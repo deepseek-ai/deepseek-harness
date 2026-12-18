@@ -72,9 +72,9 @@ internal static class Input
 
     private static ResolvedKey ResolveKey(string name, nint layout, bool includeModifiers = false)
     {
-        var key = name.ToLowerInvariant();
-        if (includeModifiers && key is ("shift" or "ctrl" or "control" or "alt" or "win" or "fn"))
-            return new ResolvedKey(Modifier(KeyChord.NormalizeModifier(key)), key == "win", []);
+        var key = KeyChord.NormalizeKey(name);
+        if (includeModifiers && key is ("shift" or "ctrl" or "alt" or "win" or "fn"))
+            return new ResolvedKey(Modifier(key), key == "win", []);
         if (key.StartsWith("kp_", StringComparison.Ordinal))
         {
             var keypad = key[3..];
@@ -83,11 +83,11 @@ internal static class Input
             return keypad switch
             {
                 "enter" => new ResolvedKey(Forms.Keys.Enter, true, []),
-                "add" or "plus" => new ResolvedKey(Forms.Keys.Add, false, []),
-                "subtract" or "minus" => new ResolvedKey(Forms.Keys.Subtract, false, []),
+                "add" => new ResolvedKey(Forms.Keys.Add, false, []),
+                "subtract" => new ResolvedKey(Forms.Keys.Subtract, false, []),
                 "multiply" => new ResolvedKey(Forms.Keys.Multiply, false, []),
                 "divide" => new ResolvedKey(Forms.Keys.Divide, true, []),
-                "decimal" or "period" => new ResolvedKey(Forms.Keys.Decimal, false, []),
+                "decimal" => new ResolvedKey(Forms.Keys.Decimal, false, []),
                 _ => throw new NativeFailure("UNSUPPORTED", "Unknown numeric-keypad key"),
             };
         }
@@ -95,20 +95,20 @@ internal static class Input
             return new ResolvedKey((Forms.Keys)((int)Forms.Keys.F1 + function - 1), false, []);
         Forms.Keys named = key switch
         {
-            "enter" or "return" => Forms.Keys.Enter,
+            "enter" => Forms.Keys.Enter,
             "tab" => Forms.Keys.Tab,
-            "escape" or "esc" => Forms.Keys.Escape,
+            "escape" => Forms.Keys.Escape,
             "backspace" => Forms.Keys.Back,
-            "delete" or "forwarddelete" => Forms.Keys.Delete,
+            "delete" => Forms.Keys.Delete,
             "insert" => Forms.Keys.Insert,
             "home" => Forms.Keys.Home,
             "end" => Forms.Keys.End,
             "pageup" => Forms.Keys.PageUp,
             "pagedown" => Forms.Keys.PageDown,
-            "left" or "arrowleft" => Forms.Keys.Left,
-            "up" or "arrowup" => Forms.Keys.Up,
-            "right" or "arrowright" => Forms.Keys.Right,
-            "down" or "arrowdown" => Forms.Keys.Down,
+            "left" => Forms.Keys.Left,
+            "up" => Forms.Keys.Up,
+            "right" => Forms.Keys.Right,
+            "down" => Forms.Keys.Down,
             "space" => Forms.Keys.Space,
             "capslock" => Forms.Keys.CapsLock,
             "numlock" => Forms.Keys.NumLock,
@@ -121,7 +121,7 @@ internal static class Input
             var code = (int)named;
             return new ResolvedKey(named, code is >= 0x21 and <= 0x2E || named == Forms.Keys.NumLock, []);
         }
-        var character = key == "plus" ? '+' : name.Length == 1 ? char.IsAsciiLetter(name[0]) ? char.ToLowerInvariant(name[0]) : name[0] : '\0';
+        var character = key is "+" or "-" ? key[0] : name.Length == 1 ? char.IsAsciiLetter(name[0]) ? char.ToLowerInvariant(name[0]) : name[0] : '\0';
         if (character == '\0') throw new NativeFailure("UNSUPPORTED", "Unknown key name; use typeText for text input");
         var mapped = Win32.VkKeyScanEx(character, layout);
         if (mapped == -1) throw new NativeFailure("UNSUPPORTED", "This character has no key in the target keyboard layout; use typeText");
@@ -138,17 +138,6 @@ internal static class Input
         var key = ResolveKey(name, layout);
         return key with { Modifiers = held.Concat(key.Modifiers).Distinct().ToArray() };
     }
-
-    internal static string HoldKeyName(string name) => name.ToLowerInvariant() switch
-    {
-        "control" => "ctrl",
-        "return" => "enter",
-        "esc" => "escape",
-        "forwarddelete" => "delete",
-        "arrowleft" => "left", "arrowright" => "right", "arrowup" => "up", "arrowdown" => "down",
-        "kp_plus" => "kp_add", "kp_minus" => "kp_subtract", "kp_period" => "kp_decimal",
-        var key => key,
-    };
 
     private static void UpdateKeyboardState(byte[] state, Forms.Keys key, bool down)
     {
@@ -174,7 +163,7 @@ internal static class Input
         return () =>
         {
             var recipient = SendWindowKeyEvents(window, [(key.Key, key.Extended, down)], context.Cancellation, context: context);
-            context.HeldInputs.RecordWindowEvent(connection, new(handle, window.Id, recipient), (ushort)key.Key, HoldKeyName(name), true, down, () =>
+            context.HeldInputs.RecordWindowEvent(connection, new(handle, window.Id, recipient), (ushort)key.Key, KeyChord.NormalizeKey(name), true, down, () =>
             {
                 try { return SendWindowKeyEvents(window, [(key.Key, key.Extended, false)], CancellationToken.None, recipient) != 0; }
                 finally { window.PressedKeys.Remove(key.Key); }

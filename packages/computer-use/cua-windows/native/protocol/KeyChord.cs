@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace DeepSeek.Cua.Protocol;
 
 public static class KeyChord
@@ -12,6 +14,21 @@ public static class KeyChord
             throw new NativeFailure("UNSUPPORTED", "This shortcut acts on the system rather than the selected application");
         return modifiers;
     }
+
+    /// <summary>The lower-case name under which every accepted spelling of one key resolves and is held.</summary>
+    public static string NormalizeKey(string value) =>
+        Regex.Replace(value.ToLowerInvariant(), "^(?:numpad|keypad|kp)_?", "kp_") switch
+        {
+            "control" => "ctrl",
+            "return" => "enter",
+            "esc" => "escape",
+            "forwarddelete" => "delete",
+            "arrowleft" => "left", "arrowright" => "right", "arrowup" => "up", "arrowdown" => "down",
+            "page_up" => "pageup", "page_down" => "pagedown",
+            "kp_plus" => "kp_add", "kp_minus" => "kp_subtract", "kp_period" => "kp_decimal",
+            "plus" => "+", "minus" => "-",
+            var key => key,
+        };
 
     public static string NormalizeModifier(string value) => value.ToLowerInvariant() switch
     {

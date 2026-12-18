@@ -10,6 +10,8 @@ it.each([
   ['esc', 'macos', 'Esc'], ['Escape', 'windows', 'Esc'], ['pagedown', 'windows', 'Page Down'], ['f11', 'macos', 'F11'],
   ['left_arrow', 'macos', '←'], ['arrowup', 'windows', '↑'], ['down', 'macos', '↓'], ['right', 'windows', '→'],
   ['kp_7', 'windows', 'Numpad 7'], ['kp_add', 'macos', 'Numpad +'], ['kp_clear', 'macos', 'Numpad Clear'], ['kp_tab', 'macos', 'Numpad Tab'],
+  ['Numpad1', 'macos', 'Numpad 1'], ['KP7', 'windows', 'Numpad 7'], ['NumpadAdd', 'macos', 'Numpad +'], ['keypad_decimal', 'windows', 'Numpad .'],
+  ['Page_Down', 'macos', 'Page Down'], ['page_up', 'windows', 'Page Up'], ['minus', 'macos', '-'], ['kp', 'windows', 'Kp'],
   ['shift', 'macos', '⇧'], ['shift', 'windows', 'Shift'], ['cmd', 'macos', '⌘'], ['control', 'macos', '⌃'], ['alt', 'macos', '⌥'],
   ['win', 'windows', 'Win'], ['ctrl', 'windows', 'Ctrl'], ['fn', 'macos', 'Fn'],
   ['volumeup', 'macos', 'Volumeup'], ['ß', 'windows', 'ß'], ['', 'macos', ''],

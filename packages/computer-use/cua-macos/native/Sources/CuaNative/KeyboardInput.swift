@@ -109,9 +109,9 @@ final class KeyboardInput {
     func resolvePress(_ name: String, modifiers: [String], to pid: Int32, useSystemInput: Bool = false) throws -> KeyPress {
         try checkCancellation()
         var chord = try modifiers.map(Self.modifier)
-        let isPlus = name == "+" || name.lowercased() == "plus"
-        if isPlus { chord.append(try Self.modifier("shift")) }
-        let code = try Self.keyCode(isPlus ? "=" : name)
+        let unshifted = Self.shiftedKeys[name.lowercased()]
+        if unshifted != nil { chord.append(try Self.modifier("shift")) }
+        let code = try Self.keyCode(unshifted ?? name)
         chord.append(Key(keyCode: code, flag: Self.namedModifier(name)?.flag ?? []))
         let alreadyHeld = held.snapshot(pid: pid, system: useSystemInput)
         guard alreadyHeld[code] == nil else {
@@ -255,9 +255,17 @@ final class KeyboardInput {
         try names.reduce(into: CGEventFlags()) { flags, name in flags.formUnion(try modifier(name).flag) }
     }
 
+    /// Symbols that the US keyboard layout types with Shift, and `plus`, by the unshifted character of their key.
+    private static let shiftedKeys: [String: String] = [
+        "~": "`", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0",
+        "_": "-", "+": "=", "plus": "=", "{": "[", "}": "]", "|": "\\", ":": ";", "\"": "'", "<": ",", ">": ".", "?": "/",
+    ]
+
     static func keyCode(_ key: String) throws -> CGKeyCode {
         if let modifier = namedModifier(key) { return modifier.keyCode }
-        switch key.lowercased() {
+        // A keypad key also takes the prefix `numpad` or `keypad`, with or without the underscore.
+        let name = key.lowercased().replacing(/^(?:numpad|keypad|kp)_?/, with: "kp_")
+        switch name {
         case "kp_0": return 82
         case "kp_1": return 83
         case "kp_2": return 84
@@ -268,14 +276,14 @@ final class KeyboardInput {
         case "kp_7": return 89
         case "kp_8": return 91
         case "kp_9": return 92
-        case "kp_decimal": return 65
+        case "kp_decimal", "kp_period": return 65
         case "kp_separator": return 95
         case "kp_multiply": return 67
-        case "kp_add": return 69
+        case "kp_add", "kp_plus": return 69
         case "kp_clear": return 71
         case "kp_divide": return 75
         case "kp_enter": return 76
-        case "kp_subtract": return 78
+        case "kp_subtract", "kp_minus": return 78
         case "kp_equal": return 81
         case "return", "enter": return 36
         case "tab": return 48
@@ -284,14 +292,14 @@ final class KeyboardInput {
         case "escape", "esc": return 53
         case "capslock": return 57
         case "home": return 115
-        case "pageup": return 116
+        case "pageup", "page_up": return 116
         case "del", "forward_delete": return 117
         case "end": return 119
-        case "pagedown": return 121
-        case "left", "left_arrow": return 123
-        case "right", "right_arrow": return 124
-        case "down", "down_arrow": return 125
-        case "up", "up_arrow": return 126
+        case "pagedown", "page_down": return 121
+        case "left", "left_arrow", "arrowleft": return 123
+        case "right", "right_arrow", "arrowright": return 124
+        case "down", "down_arrow", "arrowdown": return 125
+        case "up", "up_arrow", "arrowup": return 126
         case "f1": return 122
         case "f2": return 120
         case "f3": return 99
@@ -330,7 +338,7 @@ final class KeyboardInput {
         case "=": return 24
         case "9": return 25
         case "7": return 26
-        case "-": return 27
+        case "-", "minus": return 27
         case "8": return 28
         case "0": return 29
         case "]": return 30
@@ -351,7 +359,11 @@ final class KeyboardInput {
         case "m": return 46
         case ".": return 47
         case "`": return 50
-        default: throw RequestParameters.invalid("Unknown key name: \(key)")
+        default:
+            if let unshifted = shiftedKeys[name] {
+                throw RequestParameters.invalid("Key '\(key)' needs Shift. Send shift and '\(unshifted)' as separate key events, or use pressKey.")
+            }
+            throw RequestParameters.invalid("Unknown key name: \(key)")
         }
     }
 }

@@ -466,6 +466,15 @@ Check(KeyChord.ModifiersForPress("+", []).Length == 0, "Bare plus has no modifie
 Check(KeyChord.ModifiersForPress("a", ["SHIFT", "Control", "ctrl", "ALT"]).SequenceEqual(["shift", "ctrl", "alt"]),
     "Application shortcuts normalize aliases and preserve modifier order");
 Check(KeyChord.NormalizeModifier("win") == "win", "Pointer gestures accept the Win modifier");
+foreach (var (spelling, canonical) in new[]
+{
+    ("Numpad1", "kp_1"), ("numpad_0", "kp_0"), ("Keypad7", "kp_7"), ("KP9", "kp_9"), ("KP_Enter", "kp_enter"),
+    ("NumpadAdd", "kp_add"), ("NumpadDecimal", "kp_decimal"), ("KP_Plus", "kp_add"), ("KP_Minus", "kp_subtract"), ("KP_Period", "kp_decimal"),
+    ("ArrowLeft", "left"), ("ArrowRight", "right"), ("ArrowUp", "up"), ("ArrowDown", "down"), ("Page_Up", "pageup"), ("Page_Down", "pagedown"),
+    ("Return", "enter"), ("Esc", "escape"), ("ForwardDelete", "delete"), ("Control", "ctrl"), ("plus", "+"), ("minus", "-"),
+    ("A", "a"), ("F5", "f5"), ("PageDown", "pagedown"), ("NumLock", "numlock"),
+})
+    Check(KeyChord.NormalizeKey(spelling) == canonical, "Key " + spelling + " resolves and is held as " + canonical);
 foreach (var key in new[] { "r", "l", "d", "a" })
     Refuses(() => KeyChord.ModifiersForPress(key, ["shift", "WIN"]), "UNSUPPORTED");
 Refuses(() => KeyChord.ModifiersForPress("Tab", ["alt"]), "UNSUPPORTED");
