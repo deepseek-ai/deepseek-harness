@@ -30,8 +30,6 @@ export interface DesktopPublishOperations {
   readonly transport: DesktopPublishTransport
   record(event: DesktopPublishEvent): Promise<void>
 }
-/** All files and feeds have been verified. */
-export type DesktopPublishResult = { readonly status: 'complete' }
 
 /** A publication failure that requires reconciliation rather than a blind retry. */
 export class DesktopPublishError extends Error {
@@ -97,7 +95,7 @@ function version(contents: string, remote = false): string {
  * @param operations Locked transport and durable audit sink.
  * @returns Completion after feed verification.
  */
-export async function publishDesktopRelease(plan: DesktopUploadPlan, operations: DesktopPublishOperations): Promise<DesktopPublishResult> {
+export async function publishDesktopRelease(plan: DesktopUploadPlan, operations: DesktopPublishOperations): Promise<void> {
   const files = plan.artifacts.filter(file => !file.channelMetadata)
   const feeds = plan.artifacts.filter(file => file.channelMetadata)
   if (files.length === 0 || feeds.length === 0 || new Set(plan.artifacts.map(file => file.key)).size !== plan.artifacts.length) {
@@ -144,5 +142,4 @@ export async function publishDesktopRelease(plan: DesktopUploadPlan, operations:
   }
   await operations.record({ type: 'feeds-complete' })
   await operations.record({ type: 'complete' })
-  return { status: 'complete' }
 }

@@ -35,7 +35,7 @@ function fixture(environment: 'test' | 'production' = 'test') {
 
 it('uploads files before the feed and skips identical bytes on a repeat invocation', async () => {
   const f = fixture()
-  await expect(publishDesktopRelease(f.plan, f.operations)).resolves.toEqual({ status: 'complete' })
+  await expect(publishDesktopRelease(f.plan, f.operations)).resolves.toBeUndefined()
   expect(f.writes).toEqual(['bin/installer.exe', 'bin/installer.blockmap', 'feed/nightly.yml'])
   await publishDesktopRelease(f.plan, f.operations)
   expect(f.writes).toHaveLength(3)
@@ -59,7 +59,7 @@ it('recovers an ambiguous binary write without repeating it or publishing the fe
 
 it('completes production publication after verifying the feed', async () => {
   const f = fixture('production')
-  await expect(publishDesktopRelease(f.plan, f.operations)).resolves.toEqual({ status: 'complete' })
+  await expect(publishDesktopRelease(f.plan, f.operations)).resolves.toBeUndefined()
   expect(f.writes).toHaveLength(3)
 })
 
@@ -162,7 +162,7 @@ it.each([
       return f.objects.get(name) ?? null
     }
     const result = publishDesktopRelease(f.plan, f.operations)
-    const check = error ? expect(result).rejects.toThrow(error) : expect(result).resolves.toEqual({ status: 'complete' })
+    const check = error ? expect(result).rejects.toThrow(error) : expect(result).resolves.toBeUndefined()
     await vi.runAllTimersAsync()
     await check
     expect(times).toEqual(expectedTimes)
