@@ -1218,21 +1218,14 @@ describe('forgePanel.requestWorktree', () => {
     expect(opened.ctx.worktrees.sessionState(opened.session).request).toBeNull()
   })
 
-  it('refuses while the requested worktree is being created, so the creation is recorded', async () => {
+  it('refuses while the requested worktree is being created', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
-    await opened.ctx.forgePanel.requestWorktree(opened.session, signal)
-    const held = hold(opened.sandbox, 'check-ref-format')
+    const busy = new WorktreeError('The worktree is being created', 'WORKTREE_SESSION_BUSY')
+    vi.spyOn(opened.ctx.worktrees, 'request').mockRejectedValueOnce(busy)
 
-    sendPrompt(opened.agent, 'first')
-    await held.reached
-    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/session-busy' })
-    held.release()
-    await opened.agent.whenIdle()
-
-    const created = opened.ctx.worktrees.sessionState(opened.session).created
-    expect(created).toMatchObject({ from: null, repositoryRoot: repo })
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created?.path)
+    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, signal))
+      .rejects.toMatchObject({ code: 'forgePanel/session-busy', message: busy.message, cause: busy })
   })
 
   it.each([

@@ -365,7 +365,7 @@ export function watch(ctx: Context, session: Session): Watcher {
  * Holds the turn of each message entering an inbox with `ctx.worktrees.holdTurn`, as the Host of the worktree
  * surfaces does; disposing its fiber ends every hold it asked for.
  */
-const turnHolder = {
+export const turnHolder = {
   name: 'worktree-turn-holder',
   inject: ['worktrees'],
   apply(scope: Context): void {

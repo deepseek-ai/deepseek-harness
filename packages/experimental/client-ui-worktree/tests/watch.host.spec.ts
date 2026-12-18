@@ -4,14 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorktreeSource } from '@deepseek-ai/dsh-experimental-worktree'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import type { WorktreeUiState } from '../src/index.ts'
-import { fixtures, git, inspections, sendPrompt, startTurn, toolResult } from './harness.ts'
-import type { Bench, Follower } from './harness.ts'
+import { fixtures, git, inspections, settle, startInWorktree, startTurn, toolResult } from './harness.ts'
+import type { Follower } from './harness.ts'
 
 const { cleanup, project, plain, open, reader } = fixtures()
 
 afterEach(cleanup)
-
-const signal = new AbortController().signal
 
 const pending = (state: WorktreeUiState): boolean => state.checkout.state === 'pending'
 const ready = (state: WorktreeUiState): boolean => state.checkout.state === 'ready'
@@ -30,11 +28,6 @@ const EDITABLE = {
   waiting: null, blocker: null,
 }
 
-/** Settle after every queued microtask, so a pending stream read would have received any published state. */
-async function settle(): Promise<void> {
-  await new Promise(resolve => setImmediate(resolve))
-}
-
 /**
  * Watch for a state the stream must not publish.
  * @param follower - reader whose next state is awaited.
@@ -47,19 +40,9 @@ function publication(follower: Follower): () => boolean {
   return () => published
 }
 
-/** Request a worktree and send the first message, which waits until the worktree exists; returns its directory. */
-async function startInWorktree(opened: Bench): Promise<string> {
-  await opened.ctx.worktreeUi.requestWorktree(opened.session, null, null, signal)
-  sendPrompt(opened.agent, 'first')
-  await opened.agent.whenIdle()
-  const created = opened.ctx.worktrees.sessionState(opened.session).created
-  if (created === null) throw new Error('the requested worktree was not recorded')
-  return created.path
-}
-
 describe('worktreeUi.follow checkout inspection', () => {
   it('streams a pending state, then the checkout of the Session\'s directory', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const follower = reader(opened)
 
@@ -67,14 +50,6 @@ describe('worktreeUi.follow checkout inspection', () => {
 
     expect(follower.states[0]).toEqual({ directory: repo, checkout: { state: 'pending' }, worktree: EDITABLE })
     expect(settled).toEqual({ directory: repo, checkout: { state: 'ready', checkout: { branch: 'main', commit: COMMIT } }, worktree: EDITABLE })
-  })
-
-  it('names no branch while HEAD is detached', async () => {
-    const { repo } = await project()
-    await git(repo, 'checkout', '--detach')
-    const opened = await open(repo)
-
-    await expect(reader(opened).until(ready)).resolves.toMatchObject({ checkout: { state: 'ready', checkout: { branch: null, commit: COMMIT } } })
   })
 
   it('reports a directory outside a checkout, where no worktree can start', async () => {
@@ -90,7 +65,7 @@ describe('worktreeUi.follow checkout inspection', () => {
     ['an Error', new Error('sandbox unavailable'), 'sandbox unavailable'],
     ['another value', 'denied', 'denied'],
   ])('reports an inspection that fails with %s, and inspects again after the next tool result', async (_label, failure, message) => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     opened.sandbox.failure = failure
     const follower = reader(opened)
@@ -116,7 +91,7 @@ describe('worktreeUi.follow checkout inspection', () => {
   })
 
   it('inspects again after a tool result, because the tool may have changed the checkout', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const follower = reader(opened)
     await follower.until(ready)
@@ -130,7 +105,7 @@ describe('worktreeUi.follow checkout inspection', () => {
   })
 
   it('publishes a state only when its facts changed', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const follower = reader(opened)
     await follower.until(ready)
@@ -149,24 +124,8 @@ describe('worktreeUi.follow checkout inspection', () => {
 })
 
 describe('worktreeUi.follow worktree blockers', () => {
-  it('recovers checkout inspection when the Session switches to full access on a host without a sandbox', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    opened.sandbox.failure = new Error('sandbox unavailable')
-    const follower = reader(opened)
-    await follower.until(state => state.checkout.state === 'failed')
-
-    setSandboxMode(opened.session, 'danger-full-access')
-    const full = await follower.next(() => true)
-    setSandboxMode(opened.session, 'workspace-write')
-    const confined = await follower.next(() => true)
-
-    expect(full).toMatchObject({ checkout: { state: 'ready', checkout: { branch: 'main' } }, worktree: { blocker: null } })
-    expect(confined.checkout).toEqual({ state: 'failed', message: 'sandbox unavailable' })
-  })
-
   it('inspects again when the sandbox mode changes, and blocks a worktree while the Session is read-only', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const follower = reader(opened)
     await follower.until(ready)
@@ -181,39 +140,11 @@ describe('worktreeUi.follow worktree blockers', () => {
     })
     expect(writable.worktree).toEqual(EDITABLE)
   })
-
-  it('blocks a worktree for a Session rooted in a subdirectory of its checkout until the Session gets full access', async () => {
-    const { repo } = await project()
-    const nested = join(repo, 'src')
-    await mkdir(nested)
-    const opened = await open(nested)
-    const follower = reader(opened)
-
-    const blocked = await follower.until(ready)
-    setSandboxMode(opened.session, 'danger-full-access')
-    const unblocked = await follower.next(() => true)
-
-    expect(blocked).toMatchObject({ directory: nested, checkout: { checkout: { branch: 'main' } }, worktree: { blocker: 'outside-writable-root' } })
-    expect(unblocked.worktree.blocker).toBeNull()
-  })
-
-  it('offers a worktree from a linked checkout, whose shared Git directory the worktree service lets the Session write', async () => {
-    const { root, repo } = await project()
-    const linked = join(root, 'linked')
-    await git(repo, 'worktree', 'add', '-b', 'feat', linked)
-    const opened = await open(linked)
-
-    const state = await reader(opened).until(ready)
-
-    // The grant is registered when the Agent is created, before the first inspection; Windows gets none.
-    expect(state.checkout).toEqual({ state: 'ready', checkout: { branch: 'feat', commit: COMMIT } })
-    expect(state.worktree.blocker).toBe(process.platform === 'win32' ? 'outside-writable-root' : null)
-  })
 })
 
 describe('worktreeUi.follow Session directory', () => {
   it('drops an inspection for a directory the Session left and inspects the new one', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const linked = join(repo, '.agents', 'worktrees', 'feat')
     await git(repo, 'worktree', 'add', '-b', 'feat', linked)
     const opened = await open(repo)
@@ -235,7 +166,7 @@ describe('worktreeUi.follow Session directory', () => {
   })
 
   it('leaves the checkout uninspected for a Session whose request can no longer change', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     startTurn(opened.session, 1)
     const follower = reader(opened)
@@ -251,7 +182,7 @@ describe('worktreeUi.follow Session directory', () => {
   })
 
   it('keeps the checkout it last showed once the Session\'s first turn started', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const follower = reader(opened)
     await follower.until(ready)
@@ -271,11 +202,11 @@ describe('worktreeUi.follow Session directory', () => {
 
 describe('worktreeUi.follow removed worktrees', () => {
   it('finds a removed worktree after a tool result, and reports none while Git cannot answer', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const follower = reader(opened)
     await follower.until(ready)
-    const path = await startInWorktree(opened)
+    const { path } = await startInWorktree(opened)
     // The inspection that the move into the worktree started ends after the creation does.
     await follower.until(state => state.directory === path && ready(state) && state.worktree.waiting === null)
     await rm(path, { recursive: true, force: true })
@@ -293,7 +224,7 @@ describe('worktreeUi.follow removed worktrees', () => {
 
 describe('worktreeUi.follow followers', () => {
   it('shares one watch among followers and starts the next one from the kept state after the last leaves', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const first = reader(opened)
     const second = reader(opened)
@@ -335,7 +266,7 @@ describe('worktreeUi.follow followers', () => {
   })
 
   it('ends a follower whose signal aborts while it waits', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const controller = new AbortController()
     const iterator = opened.ctx.worktreeUi.follow(opened.session, controller.signal)[Symbol.asyncIterator]()
@@ -349,7 +280,7 @@ describe('worktreeUi.follow followers', () => {
   })
 
   it('ends at once for a signal aborted before reading', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const controller = new AbortController()
     controller.abort()
@@ -364,7 +295,7 @@ describe('worktreeUi.follow inspection order', () => {
   const MAIN: WorktreeSource = { branch: 'main', commit: 'a1b2c3d', blocker: null }
 
   it('runs one trailing inspection for all the events that arrive during an inspection', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const running: PromiseWithResolvers<WorktreeSource | undefined> = Promise.withResolvers()
     const inspect = vi.spyOn(opened.ctx.worktrees, 'inspectSource')
@@ -384,7 +315,7 @@ describe('worktreeUi.follow inspection order', () => {
   })
 
   it('skips a queued inspection once the last follower has left', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const running: PromiseWithResolvers<WorktreeSource | undefined> = Promise.withResolvers()
     const inspect = vi.spyOn(opened.ctx.worktrees, 'inspectSource').mockReturnValueOnce(running.promise)

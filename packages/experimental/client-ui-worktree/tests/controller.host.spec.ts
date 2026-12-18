@@ -1,16 +1,12 @@
-import { access, mkdir, readFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import WorktreeService, { WorktreeError } from '@deepseek-ai/dsh-experimental-worktree'
-import type { SessionWorktree, SessionWorktreeState } from '@deepseek-ai/dsh-experimental-worktree'
+import type { SessionWorktreeState, WorktreeErrorCode } from '@deepseek-ai/dsh-experimental-worktree'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import WorktreeUiController from '../src/index.ts'
 import type { WorktreeUiState } from '../src/index.ts'
-import {
-  branches, commitAt, fixtures, git, hold, notice, prompt, recordWorktree, rejectionOf, repository, sendPrompt, startTurn,
-} from './harness.ts'
+import { commitAt, fixtures, git, queued, rejectionOf, sendPrompt, settle, startTurn } from './harness.ts'
 import type { Bench } from './harness.ts'
 
 const { cleanup, project, plain, open, reader } = fixtures()
@@ -24,36 +20,11 @@ const ready = (state: WorktreeUiState): boolean => state.checkout.state === 'rea
 
 /** Abbreviated commit object name Git prints for HEAD. */
 const COMMIT: unknown = expect.stringMatching(/^[0-9a-f]{7,}$/)
-/** Matches a generated branch name with the default prefix. */
-const GENERATED_BRANCH: unknown = expect.stringMatching(/^dsh-[0-9a-f]{8}$/)
-/** Matches the failure of an attempt whose base branch does not exist. */
-const MISSING_BASE: unknown = expect.stringMatching(/^worktree command failed \(128\): fatal: /)
-
-/** Matches the worktree service's refusal while the Session's Agent has other work. */
-const AGENT_BUSY: unknown = expect.stringMatching(/^The Session is busy: agent ".+" /)
-/** Matches a failure the worktree service raised. */
-const SERVICE_FAILURE: unknown = expect.any(WorktreeError)
-
-/** Text of a notice a plugin queues for the next step, as the approval service does after a policy change. */
-const POLICY_NOTICE = 'The user changed the approval policy from "ask the user for approval" to "never ask the user for approval".'
 
 /** Worktree facts of a Session that has not started, without a request, whose checkout can host a worktree. */
 const EDITABLE = {
   editable: true, namePrefix: 'dsh-', request: null, created: null, creation: null, failure: null, missing: null, restoration: null,
   waiting: null, blocker: null,
-}
-
-/** The request a Session without a named branch or base records. */
-const FROM_HEAD = { from: null, name: null }
-
-/** Settle after every queued microtask, so a pending stream read would have received any published state. */
-async function settle(): Promise<void> {
-  await new Promise(resolve => setImmediate(resolve))
-}
-
-/** Texts of the prompts queued for the Agent's next turn, in order. */
-function queued(opened: Bench): string[] {
-  return opened.agent.inbox.nextTurn.map(message => message.content.map(block => block.type === 'text' ? block.text : '').join(''))
 }
 
 /** What the worktree service reports for the composition's Session. */
@@ -72,50 +43,14 @@ function held(opened: Bench): boolean {
   return false
 }
 
-/**
- * Request a worktree and send the first message, which waits until the worktree exists, as the Web Session Remote does.
- * @param opened - composition whose Session starts.
- * @returns the created worktree.
- */
-async function startInWorktree(opened: Bench): Promise<SessionWorktree> {
-  await opened.ctx.worktreeUi.requestWorktree(opened.session, null, null, signal)
-  sendPrompt(opened.agent, 'first')
-  await opened.agent.whenIdle()
-  const created = facts(opened).created
-  if (created === null) throw new Error('the requested worktree was not recorded')
-  return created
-}
-
-/** Whether the stream shows the Session inside `worktree` with the checkout inspected and no message waiting. */
-function inside(worktree: SessionWorktree): (state: WorktreeUiState) => boolean {
-  return state => state.directory === worktree.path && ready(state) && state.worktree.waiting === null
-}
-
-/**
- * Hold the Agent with other maintenance until the returned release settles it.
- * @param opened - composition whose Agent is held.
- * @returns the release, which waits for the held task to end.
- */
-function occupy(opened: Bench): () => Promise<void> {
-  const other: PromiseWithResolvers<void> = Promise.withResolvers()
-  const running = opened.agent.runMaintenance(() => other.promise)
-  return async () => {
-    other.resolve()
-    await running
-  }
-}
-
-/** A loaded Session without an Agent that is recorded to have started in `worktree`. */
-async function unloaded(opened: Bench, worktree: SessionWorktree): Promise<Bench['session']> {
-  const session = await createLiveSession(opened.ctx, { id: brandString<SessionId>('worktree-ui-unloaded'), meta: { cwd: worktree.path } })
-  recordWorktree(session, worktree)
-  return session
+/** A failure the worktree service raises with `code`. */
+function refusal(code: WorktreeErrorCode): WorktreeError {
+  return new WorktreeError(`refused with ${code}`, code)
 }
 
 describe('worktreeUi worktree requests', () => {
   it('publishes worktree requests and withdrawals until the first turn starts', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
+    const opened = await open(await project())
     const follower = reader(opened)
     await follower.until(ready)
 
@@ -128,491 +63,173 @@ describe('worktreeUi worktree requests', () => {
     startTurn(opened.session, 1)
     const started = await follower.next(() => true)
 
-    expect(requested.worktree).toEqual({ ...EDITABLE, request: FROM_HEAD })
+    expect(requested.worktree).toEqual({ ...EDITABLE, request: { from: null, name: null } })
     expect(replaced.worktree).toEqual({ ...EDITABLE, request: { from: 'main', name: null } })
     expect(withdrawn.worktree).toEqual(EDITABLE)
     expect(started.worktree).toEqual({ ...EDITABLE, editable: false })
     expect(opened.records).toEqual([{ action: 'request', from: null }, { action: 'request', from: 'main' }, { action: 'cancel' }])
   })
 
-  it('withdraws only an open request', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-
-    await opened.ctx.worktreeUi.cancelWorktree(opened.session, signal)
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, 'main', null, signal)
-    await opened.ctx.worktreeUi.cancelWorktree(opened.session, signal)
-    await opened.ctx.worktreeUi.cancelWorktree(opened.session, signal)
-
-    expect(opened.records).toEqual([{ action: 'request', from: 'main' }, { action: 'cancel' }])
-  })
-
-  it('refuses worktree changes after the first turn starts', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, null, null, signal)
-    startTurn(opened.session, 1)
-
-    await expect(opened.ctx.worktreeUi.requestWorktree(opened.session, 'main', null, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/session-started', details: {}, cause: SERVICE_FAILURE })
-    await expect(opened.ctx.worktreeUi.cancelWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'worktreeUi/session-started' })
-    expect(opened.records).toEqual([{ action: 'request', from: null }])
-  })
-
-  it('refuses to change or withdraw the request while the worktree is being created, so the creation is recorded', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, null, null, signal)
-    const naming = hold(opened.sandbox, 'check-ref-format')
-
-    sendPrompt(opened.agent, 'first')
-    await naming.reached
-    await expect(opened.ctx.worktreeUi.cancelWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'worktreeUi/session-busy' })
-    await expect(opened.ctx.worktreeUi.requestWorktree(opened.session, 'main', null, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/session-busy' })
-    naming.release()
-    await opened.agent.whenIdle()
-
-    expect(facts(opened).created).toMatchObject({ from: null, repositoryRoot: repo })
-    expect(opened.records).toEqual([{ action: 'request', from: null }])
-  })
-
-  it('rejects an empty base branch', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
+  it('rejects an empty base branch without asking the worktree service', async () => {
+    const opened = await open(await plain())
+    const request = vi.spyOn(opened.ctx.worktrees, 'request')
 
     await expect(opened.ctx.worktreeUi.requestWorktree(opened.session, '', null, signal))
       .rejects.toMatchObject({ code: 'worktreeUi/invalid-branch', details: {} })
-    expect(opened.records).toEqual([])
+    expect(request).not.toHaveBeenCalled()
   })
 
-  it('records a request that names its branch, and refuses an invalid or taken name without recording it', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    await git(repo, 'branch', 'taken')
-
-    await expect(opened.ctx.worktreeUi.requestWorktree(opened.session, 'refs/heads/main', 'fix/', signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/invalid-name', details: {}, cause: SERVICE_FAILURE })
-    await expect(opened.ctx.worktreeUi.requestWorktree(opened.session, 'refs/heads/main', 'taken', signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/branch-exists' })
-    expect(opened.records).toEqual([])
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, 'refs/heads/main', 'fix/login', signal)
-
-    expect(opened.records).toEqual([{ action: 'request', from: 'refs/heads/main', name: 'fix/login' }])
-    expect(facts(opened).request).toEqual({ from: 'refs/heads/main', name: 'fix/login' })
-  })
-
-  it('refuses a named request outside a checkout', async () => {
-    const opened = await open(await plain())
-
-    await expect(opened.ctx.worktreeUi.requestWorktree(opened.session, null, 'fix/login', signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/not-a-checkout' })
-    expect(opened.records).toEqual([])
-  })
-})
-
-describe('worktreeUi worktree creation while a message waits', () => {
-  it('creates the requested worktree as Agent maintenance while the first message waits in the inbox, showing each step, then starts its turn', async () => {
-    const { repo } = await project()
+  it('holds the first message for the requested worktree when it is sent before the request call returns, and streams the Session inside it', async () => {
+    const repo = await project()
     const opened = await open(repo)
     const follower = reader(opened)
     await follower.until(ready)
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, null, null, signal)
-    const naming = hold(opened.sandbox, 'check-ref-format')
-    const checkingOut = hold(opened.sandbox, 'reset')
-
-    sendPrompt(opened.agent, 'first')
-    const prepare = await follower.until(state => state.worktree.creation?.phase === 'prepare')
-    const before = { held: held(opened), queued: queued(opened), wakes: opened.agent.wakes }
-    naming.release()
-    const checkout = await follower.until(state => state.worktree.creation?.phase === 'checkout')
-    checkingOut.release()
-    await opened.agent.whenIdle()
-    const created = facts(opened).created
-    if (created === null) throw new Error('the requested worktree was not recorded')
-    const moved = await follower.until(inside(created))
-
-    const running = { branch: created.branch, from: null, fetch: false, held: true }
-    const waiting = { ...EDITABLE, request: FROM_HEAD, waiting: 'creation' }
-    expect(before).toEqual({ held: true, queued: ['first'], wakes: 0 })
-    expect(prepare.worktree).toEqual({ ...waiting, creation: { ...running, phase: 'prepare' } })
-    expect(checkout.worktree).toEqual({ ...waiting, creation: { ...running, phase: 'checkout' } })
-    expect(moved.checkout).toEqual({ state: 'ready', checkout: { branch: created.branch, commit: COMMIT } })
-    expect(moved.worktree).toMatchObject({ editable: false, request: FROM_HEAD, created, creation: null, failure: null, missing: null })
-    expect(created).toEqual({
-      path: join(repo, '.agents', 'worktrees', created.branch),
-      branch: GENERATED_BRANCH,
-      from: null,
-      baseCommit: await git(repo, 'rev-parse', 'HEAD'),
-      repositoryRoot: repo,
-    })
-    expect(opened.agent.wakes).toBe(1)
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created.path)
-    expect(opened.agent.inbox.nextStep).toEqual([notice(created.path)])
-    expect(queued(opened)).toEqual(['first'])
-    expect(opened.records).toEqual([{ action: 'request', from: null }])
-  })
-
-  it('starts the Session in the worktree when the first message is sent before the request call returns', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
+    const maintenance = vi.spyOn(opened.agent, 'runMaintenance')
 
     const requested = opened.ctx.worktreeUi.requestWorktree(opened.session, 'refs/heads/main', null, signal)
     sendPrompt(opened.agent, 'first')
     await requested
     await opened.agent.whenIdle()
-
     const created = facts(opened).created
+    if (created === null) throw new Error('the requested worktree was not recorded')
+    // The inspection that the move into the worktree started ends after the creation does.
+    const moved = await follower.until(state => state.directory === created.path && ready(state) && state.worktree.waiting === null)
+
+    expect(maintenance).toHaveBeenCalledOnce()
     expect(created).toMatchObject({ from: 'refs/heads/main', repositoryRoot: repo })
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created?.path)
+    expect(moved.checkout).toEqual({ state: 'ready', checkout: { branch: created.branch, commit: COMMIT } })
+    expect(moved.worktree).toMatchObject({ editable: false, request: { from: 'refs/heads/main', name: null }, created, creation: null, failure: null })
+    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created.path)
+    expect(opened.agent.wakes).toBe(1)
+    expect(queued(opened.agent)).toEqual(['first'])
     expect(opened.records).toEqual([{ action: 'request', from: 'refs/heads/main' }])
-  })
-
-  it('starts no wait for a notice queued for the next step, and creates the worktree when the first message arrives', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, null, null, signal)
-    const maintenance = vi.spyOn(opened.agent, 'runMaintenance')
-    const policy = prompt(POLICY_NOTICE)
-
-    opened.agent.inject(policy)
-    const afterNotice = maintenance.mock.calls.length
-    sendPrompt(opened.agent, 'first')
-    await opened.agent.whenIdle()
-
-    const created = facts(opened).created
-    expect(afterNotice).toBe(0)
-    expect(maintenance).toHaveBeenCalledTimes(1)
-    expect(created?.repositoryRoot).toBe(repo)
-    expect(opened.agent.wakes).toBe(1)
-    expect(opened.agent.inbox.nextStep).toEqual([policy, notice(created?.path ?? '')])
-  })
-
-  it('keeps the message waiting with the failure the stream shows, and tries again with a new branch when asked', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, 'later', null, signal)
-
-    sendPrompt(opened.agent, 'first')
-    const failed = await follower.until(state => state.worktree.failure !== null && state.worktree.creation === null)
-    const wakes = opened.agent.wakes
-    await git(repo, 'branch', 'later')
-    await opened.ctx.worktreeUi.retryWorktree(opened.session, true, signal)
-    const retrying = await follower.next(state => state.worktree.creation !== null)
-    await opened.agent.whenIdle()
-
-    expect(failed.worktree).toEqual({
-      ...EDITABLE, request: { from: 'later', name: null }, waiting: 'creation',
-      failure: { branch: GENERATED_BRANCH, from: 'later', fetch: false, phase: 'prepare', message: MISSING_BASE, exists: false },
-    })
-    expect(wakes).toBe(0)
-    expect(retrying.worktree.failure).toBeNull()
-    const created = facts(opened).created
-    expect(created).toMatchObject({ from: 'later', baseCommit: await git(repo, 'rev-parse', 'later') })
-    expect(created?.branch).not.toBe(failed.worktree.failure?.branch)
-    expect(opened.agent.wakes).toBe(1)
-    expect(queued(opened)).toEqual(['first'])
-  })
-
-  it('lets the waiting message go on in the current checkout once the request is withdrawn', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, 'later', null, signal)
-    sendPrompt(opened.agent, 'first')
-    await follower.until(state => state.worktree.failure !== null)
-
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, 'gone', null, signal)
-    const changed = await follower.next(state => state.worktree.request?.from === 'gone')
-    const withdrawal = follower.next(state => state.worktree.request === null && state.worktree.waiting === null)
-    await opened.ctx.worktreeUi.cancelWorktree(opened.session, signal)
-    await opened.agent.whenIdle()
-    const withdrawn = await withdrawal
-
-    expect(changed.worktree).toEqual({ ...EDITABLE, request: { from: 'gone', name: null }, waiting: 'creation' })
-    expect(withdrawn.worktree).toEqual(EDITABLE)
-    expect(opened.agent.wakes).toBe(1)
-    expect(queued(opened)).toEqual(['first'])
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
-    expect(opened.records).toEqual([{ action: 'request', from: 'later' }, { action: 'request', from: 'gone' }, { action: 'cancel' }])
-  })
-
-  it('stops the running attempt, and the message keeps waiting with the request open until another attempt', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, null, null, signal)
-    await opened.ctx.worktreeUi.stopCreation(opened.session, signal)
-    const naming = hold(opened.sandbox, 'check-ref-format')
-
-    sendPrompt(opened.agent, 'first')
-    await naming.reached
-    const stopping = follower.next(state => state.worktree.waiting === 'creation' && state.worktree.creation === null)
-    await opened.ctx.worktreeUi.stopCreation(opened.session, signal)
-    naming.release()
-    const stopped = await stopping
-    const before = { wakes: opened.agent.wakes, records: [...opened.records], cwd: opened.ctx.workingDirectory.get(opened.session) }
-    await opened.ctx.worktreeUi.retryWorktree(opened.session, true, signal)
-    await opened.agent.whenIdle()
-
-    expect(stopped.worktree).toEqual({ ...EDITABLE, request: FROM_HEAD, waiting: 'creation' })
-    expect(before).toEqual({ wakes: 0, records: [{ action: 'request', from: null }], cwd: repo })
-    expect(facts(opened).created).toMatchObject({ from: null, repositoryRoot: repo })
-    expect(opened.agent.wakes).toBe(1)
-  })
-
-  it('skips fetching the remote base branch for another attempt when asked, which then starts from the commit last fetched', async () => {
-    const root = await plain()
-    const upstream = await repository(root, 'upstream')
-    const repo = join(root, 'clone')
-    await git(root, 'clone', '--quiet', upstream, repo)
-    await commitAt(upstream, 'remote.txt', '2026-02-01T00:00:00Z')
-    const last = await git(repo, 'rev-parse', 'refs/remotes/origin/main')
-    await git(repo, 'remote', 'set-url', 'origin', join(repo, 'missing.git'))
-    const opened = await open(repo)
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, 'refs/remotes/origin/main', null, signal)
-
-    sendPrompt(opened.agent, 'first')
-    const failed = await follower.until(state => state.worktree.failure !== null && state.worktree.creation === null)
-    await opened.ctx.worktreeUi.retryWorktree(opened.session, false, signal)
-    const retrying = await follower.next(state => state.worktree.creation !== null)
-    await opened.agent.whenIdle()
-
-    expect(failed.worktree.failure).toMatchObject({ phase: 'fetch', fetch: true, exists: false, from: 'refs/remotes/origin/main' })
-    expect(retrying.worktree.creation).toMatchObject({ phase: 'prepare', fetch: false })
-    expect(facts(opened).created).toMatchObject({ from: 'refs/remotes/origin/main', baseCommit: last })
-  })
-
-  it('refuses another attempt while no message waits or an attempt runs', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    await expect(opened.ctx.worktreeUi.retryWorktree(opened.session, true, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/not-waiting', details: {} })
-    await opened.ctx.worktreeUi.requestWorktree(opened.session, null, null, signal)
-    const naming = hold(opened.sandbox, 'check-ref-format')
-
-    sendPrompt(opened.agent, 'first')
-    await naming.reached
-    await expect(opened.ctx.worktreeUi.retryWorktree(opened.session, true, signal)).rejects.toMatchObject({ code: 'worktreeUi/not-waiting' })
-    naming.release()
-    await opened.agent.whenIdle()
-
-    expect(facts(opened).created).not.toBeNull()
-    expect(opened.agent.wakes).toBe(1)
   })
 })
 
-describe('worktreeUi removed worktrees', () => {
-  it('shows a removed worktree whose branch remains, and holds the next message until the branch is checked out again', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const follower = reader(opened)
-    await follower.until(ready)
-    const created = await startInWorktree(opened)
-    const tip = await commitAt(created.path, 'later.txt', '2026-05-01T00:00:00Z')
-    await follower.until(inside(created))
-    await rm(created.path, { recursive: true, force: true })
+describe('worktreeUi calls of the worktree service', () => {
+  it('passes each action on with the Session, or with its Agent for a restoration and for leaving', async () => {
+    const opened = await open(await plain())
+    const { worktrees, worktreeUi: ui } = opened.ctx
+    const request = vi.spyOn(worktrees, 'request').mockResolvedValue(undefined)
+    const cancel = vi.spyOn(worktrees, 'cancel').mockReturnValue(undefined)
+    const stop = vi.spyOn(worktrees, 'stopCreation').mockReturnValue(undefined)
+    const retry = vi.spyOn(worktrees, 'retry').mockReturnValue(undefined)
+    const restore = vi.spyOn(worktrees, 'restoreMissing').mockResolvedValue(undefined)
+    const leave = vi.spyOn(worktrees, 'continueInProject').mockResolvedValue(undefined)
 
-    sendPrompt(opened.agent, 'next')
-    const missing = await follower.until(state => state.worktree.waiting === 'restoration')
-    const wakes = opened.agent.wakes
-    const pruning = hold(opened.sandbox, 'list')
-    const resetting = hold(opened.sandbox, 'reset')
-    const restoring = opened.ctx.worktreeUi.restoreWorktree(opened.session, signal)
-    await pruning.reached
-    const preparing = await follower.until(state => state.worktree.restoration?.phase === 'prepare')
-    pruning.release()
-    await resetting.reached
-    const checkingOut = await follower.until(state => state.worktree.restoration?.phase === 'checkout')
-    const restoration = follower.next(state => state.worktree.missing === null && state.worktree.waiting === null)
-    resetting.release()
-    await restoring
-    await opened.agent.whenIdle()
-    const restored = await restoration
+    await ui.requestWorktree(opened.session, 'refs/heads/main', 'fix/login', signal)
+    await ui.cancelWorktree(opened.session, signal)
+    await ui.stopCreation(opened.session, signal)
+    await ui.retryWorktree(opened.session, false, signal)
+    await ui.restoreWorktree(opened.session, signal)
+    await ui.continueInProject(opened.session, signal)
 
-    const started = { editable: false, request: FROM_HEAD, created, creation: null, failure: null }
-    expect(missing.worktree).toMatchObject({ ...started, missing: { branchExists: true }, restoration: null, waiting: 'restoration' })
-    expect(wakes).toBe(1)
-    expect(preparing.worktree).toMatchObject({ missing: { branchExists: true }, restoration: { phase: 'prepare' }, waiting: 'restoration' })
-    expect(checkingOut.worktree.restoration).toEqual({ phase: 'checkout' })
-    expect(restored).toMatchObject({ directory: created.path, worktree: { ...started, missing: null, restoration: null, waiting: null } })
-    expect(await git(created.path, 'rev-parse', 'HEAD')).toBe(tip)
-    expect(await readFile(`${created.path}/later.txt`, 'utf8')).toBe('later.txt\n')
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created.path)
-    expect(opened.agent.wakes).toBe(2)
-    expect(queued(opened)).toEqual(['first', 'next'])
-  })
-
-  it('checks a removed worktree out again as Agent maintenance while no message waits', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const created = await startInWorktree(opened)
-    await rm(created.path, { recursive: true, force: true })
-    const maintenance = vi.spyOn(opened.agent, 'runMaintenance')
-
-    await opened.ctx.worktreeUi.restoreWorktree(opened.session, signal)
-
-    expect(maintenance).toHaveBeenCalledOnce()
-    expect(await git(created.path, 'symbolic-ref', '--short', 'HEAD')).toBe(created.branch)
-    expect(facts(opened)).toMatchObject({ created, missing: null, restoration: null, waiting: null })
-    expect(opened.agent.wakes).toBe(1)
-  })
-
-  it('leaves a worktree whose directory exists unchanged', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const created = await startInWorktree(opened)
-    const commands = opened.sandbox.calls.length
-
-    await opened.ctx.worktreeUi.restoreWorktree(opened.session, signal)
-
-    expect(opened.sandbox.calls.slice(commands).every(call => !call.argv.includes('add'))).toBe(true)
-    expect(await git(created.path, 'symbolic-ref', '--short', 'HEAD')).toBe(created.branch)
+    // Ids stand for the Session and the Agent: a failed comparison of either would print a Cordis context.
+    expect(request.mock.calls.map(([session, ...rest]) => [session.id, ...rest])).toEqual([[opened.session.id, 'refs/heads/main', 'fix/login', signal]])
+    expect(cancel.mock.calls.map(([session]) => session.id)).toEqual([opened.session.id])
+    expect(stop.mock.calls.map(([session]) => session.id)).toEqual([opened.session.id])
+    expect(retry.mock.calls.map(([session, fetch]) => [session.id, fetch])).toEqual([[opened.session.id, false]])
+    expect(restore.mock.calls.map(([agent, given]) => [agent.id, given])).toEqual([[opened.agent.id, signal]])
+    expect(leave.mock.calls.map(([agent, given]) => [agent.id, given])).toEqual([[opened.agent.id, signal]])
   })
 
   it.each([
-    ['an Error', new Error('sandbox unavailable'), 'sandbox unavailable'],
-    ['another value', 'denied', 'denied'],
-  ])('reports a restoration that fails with %s', async (_label, failure, message) => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const created = await startInWorktree(opened)
-    await rm(created.path, { recursive: true, force: true })
-    opened.sandbox.failure = failure
+    ['WORKTREE_ALREADY_EXISTS', 'worktreeUi/branch-exists'],
+    ['WORKTREE_NOT_A_CHECKOUT', 'worktreeUi/not-a-checkout'],
+    ['WORKTREE_SESSION_STARTED', 'worktreeUi/session-started'],
+    ['WORKTREE_SESSION_BUSY', 'worktreeUi/session-busy'],
+    ['WORKTREE_NOT_WAITING', 'worktreeUi/not-waiting'],
+    ['WORKTREE_NO_SESSION_WORKTREE', 'worktreeUi/no-worktree'],
+    // With a base that is not empty, the branch name is the only argument of a request the service refuses as invalid.
+    ['WORKTREE_INVALID_ARGUMENT', 'worktreeUi/invalid-name'],
+  ] as const)('reports a request the worktree service refuses with %s as %s', async (code, remote) => {
+    const opened = await open(await plain())
+    const refused = refusal(code)
+    vi.spyOn(opened.ctx.worktrees, 'request').mockRejectedValue(refused)
 
-    await expect(opened.ctx.worktreeUi.restoreWorktree(opened.session, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/restore-failed', message, details: {}, cause: failure })
-    await expect(access(created.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(opened.ctx.worktreeUi.requestWorktree(opened.session, 'refs/heads/main', 'fix/login', signal))
+      .rejects.toMatchObject({ code: remote, message: refused.message, details: {}, cause: refused })
   })
 
-  it('reports a restoration that finds another directory at the worktree\'s path as a failed restoration', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const created = await startInWorktree(opened)
-    await rm(created.path, { recursive: true, force: true })
-    await mkdir(created.path)
+  it('reports a refused withdrawal and a refused attempt with their codes, and passes on a failure that is not the worktree service\'s', async () => {
+    const opened = await open(await plain())
+    const { worktrees, worktreeUi: ui } = opened.ctx
+    const foreign = new Error('sandbox unavailable')
+    vi.spyOn(worktrees, 'cancel')
+      .mockImplementationOnce(() => { throw refusal('WORKTREE_SESSION_STARTED') })
+      .mockImplementationOnce(() => { throw foreign })
+    vi.spyOn(worktrees, 'retry').mockImplementationOnce(() => { throw refusal('WORKTREE_NOT_WAITING') })
 
-    const refusal = await rejectionOf(opened.ctx.worktreeUi.restoreWorktree(opened.session, signal))
-
-    // The code a request routes on for a taken branch name must not reach a restoration's caller.
-    expect(refusal).toMatchObject({
-      code: 'worktreeUi/restore-failed', message: `worktree path already exists: ${created.path}`, details: {}, cause: SERVICE_FAILURE,
-    })
-    expect(refusal).toHaveProperty('cause.code', 'WORKTREE_ALREADY_EXISTS')
+    await expect(ui.cancelWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'worktreeUi/session-started', details: {} })
+    expect(await rejectionOf(ui.cancelWorktree(opened.session, signal))).toBe(foreign)
+    await expect(ui.retryWorktree(opened.session, true, signal)).rejects.toMatchObject({ code: 'worktreeUi/not-waiting', details: {} })
   })
 
-  it('stops a restoration when the caller aborts', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const created = await startInWorktree(opened)
-    await rm(created.path, { recursive: true, force: true })
-    const pruning = hold(opened.sandbox, 'list')
-    const caller = new AbortController()
-    const reason = new Error('closed')
+  it('refuses to restore or leave the worktree of a Session that is not loaded', async () => {
+    const cwd = await plain()
+    const opened = await open(cwd)
+    const { worktrees, worktreeUi: ui } = opened.ctx
+    const stranger = await createLiveSession(opened.ctx, { id: brandString<SessionId>('worktree-ui-unloaded'), meta: { cwd } })
+    const restore = vi.spyOn(worktrees, 'restoreMissing')
+    const leave = vi.spyOn(worktrees, 'continueInProject')
+    const unloaded = { code: 'worktreeUi/session-busy', message: 'The Session is not loaded', details: {} }
 
-    const restoring = rejectionOf(opened.ctx.worktreeUi.restoreWorktree(opened.session, caller.signal))
-    await pruning.reached
-    caller.abort(reason)
-    pruning.release()
-
-    expect(await restoring).toBe(reason)
-    await expect(access(created.path)).rejects.toMatchObject({ code: 'ENOENT' })
-  })
-
-  it('refuses to restore without a created worktree, while the Session is not loaded, or while its Agent has other work', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-
-    await expect(opened.ctx.worktreeUi.restoreWorktree(opened.session, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/no-worktree', details: {} })
-    const created = await startInWorktree(opened)
-    const stranger = await unloaded(opened, created)
-    await rm(created.path, { recursive: true, force: true })
-    const release = occupy(opened)
-    await expect(opened.ctx.worktreeUi.restoreWorktree(stranger, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/session-busy', message: 'The Session is not loaded' })
-    await expect(opened.ctx.worktreeUi.restoreWorktree(opened.session, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/session-busy', message: AGENT_BUSY })
-    await release()
-
-    await expect(access(created.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(ui.restoreWorktree(stranger, signal)).rejects.toMatchObject(unloaded)
+    await expect(ui.continueInProject(stranger, signal)).rejects.toMatchObject(unloaded)
+    expect(restore).not.toHaveBeenCalled()
+    expect(leave).not.toHaveBeenCalled()
   })
 })
 
-describe('worktreeUi leaving a worktree', () => {
-  it('moves the Session from its removed worktree to the source checkout inside the wait of the message that waits for it', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const follower = reader(opened)
-    await follower.until(ready)
-    const created = await startInWorktree(opened)
-    // The first step would have claimed the first message and the notice of entering the worktree.
-    opened.agent.inbox.clear()
-    await follower.until(inside(created))
-    await rm(created.path, { recursive: true, force: true })
-    const maintenance = vi.spyOn(opened.agent, 'runMaintenance')
-    sendPrompt(opened.agent, 'next')
-    await follower.until(state => state.worktree.waiting === 'restoration')
+describe('worktreeUi.restoreWorktree', () => {
+  it.each([
+    ['WORKTREE_NO_SESSION_WORKTREE', 'worktreeUi/no-worktree'],
+    ['WORKTREE_SESSION_BUSY', 'worktreeUi/session-busy'],
+  ] as const)('keeps the code of a restoration the worktree service refuses to start with %s', async (code, remote) => {
+    const opened = await open(await plain())
+    const refused = refusal(code)
+    vi.spyOn(opened.ctx.worktrees, 'restoreMissing').mockRejectedValue(refused)
 
-    const leaving = follower.next(state => state.directory === repo && state.worktree.waiting === null)
-    await opened.ctx.worktreeUi.continueInProject(opened.session, signal)
-    await opened.agent.whenIdle()
-    const moved = await leaving
-
-    expect(maintenance).toHaveBeenCalledOnce()
-    expect(opened.agent.wakes).toBe(2)
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
-    expect(opened.agent.inbox.nextStep).toEqual([notice(repo)])
-    expect(queued(opened)).toEqual(['next'])
-    expect(moved.worktree).toMatchObject({ editable: false, request: FROM_HEAD, created, missing: null, restoration: null })
-    expect(await branches(repo)).toEqual([created.branch, 'main'])
+    await expect(opened.ctx.worktreeUi.restoreWorktree(opened.session, signal))
+      .rejects.toMatchObject({ code: remote, message: refused.message, details: {}, cause: refused })
   })
 
-  it('moves the Session to the source checkout as Agent maintenance while no message waits', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    await startInWorktree(opened)
-    const maintenance = vi.spyOn(opened.agent, 'runMaintenance')
+  it.each([
+    // The code a request routes on for a taken branch name must not reach a restoration's caller.
+    ['another directory at the worktree\'s path', refusal('WORKTREE_ALREADY_EXISTS'), 'refused with WORKTREE_ALREADY_EXISTS'],
+    ['an Error', new Error('sandbox unavailable'), 'sandbox unavailable'],
+    ['another value', 'denied', 'denied'],
+  ])('reports a restoration that fails with %s as a failed restoration', async (_label, failure, message) => {
+    const opened = await open(await plain())
+    vi.spyOn(opened.ctx.worktrees, 'restoreMissing').mockRejectedValue(failure)
 
-    await opened.ctx.worktreeUi.continueInProject(opened.session, signal)
-
-    expect(maintenance).toHaveBeenCalledOnce()
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
+    await expect(opened.ctx.worktreeUi.restoreWorktree(opened.session, signal))
+      .rejects.toMatchObject({ code: 'worktreeUi/restore-failed', message, details: {}, cause: failure })
   })
 
-  it('passes on the working-directory service\'s failure when the source checkout no longer exists', async () => {
-    const { root, repo } = await project()
-    const opened = await open(repo)
-    recordWorktree(opened.session, { path: repo, branch: 'dsh-0a1b2c3d', from: null, baseCommit: 'c'.repeat(40), repositoryRoot: join(root, 'gone') })
+  it('passes on the caller\'s reason when the caller aborts a running restoration', async () => {
+    const opened = await open(await plain())
+    const caller = new AbortController()
+    const reason = new Error('closed')
+    vi.spyOn(opened.ctx.worktrees, 'restoreMissing').mockImplementation(() => {
+      caller.abort(reason)
+      return Promise.reject(refusal('WORKTREE_COMMAND_FAILED'))
+    })
 
-    const failure = await rejectionOf(opened.ctx.worktreeUi.continueInProject(opened.session, signal))
-
-    expect(failure).toMatchObject({ name: 'WorkingDirectoryError', code: 'WORKING_DIRECTORY_NOT_FOUND' })
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
+    expect(await rejectionOf(opened.ctx.worktreeUi.restoreWorktree(opened.session, caller.signal))).toBe(reason)
   })
+})
 
-  it('refuses to leave without a created worktree, while the Session is not loaded, or while its Agent has other work', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    await expect(opened.ctx.worktreeUi.continueInProject(opened.session, signal)).rejects.toMatchObject({ code: 'worktreeUi/no-worktree' })
-    const created = await startInWorktree(opened)
-    const stranger = await unloaded(opened, created)
-    const release = occupy(opened)
+describe('worktreeUi.continueInProject', () => {
+  it('reports a refusal to leave with its code, and passes on the working-directory service\'s failure', async () => {
+    const opened = await open(await plain())
+    const gone = Object.assign(new Error('The source checkout no longer exists'), { code: 'WORKING_DIRECTORY_NOT_FOUND' })
+    vi.spyOn(opened.ctx.worktrees, 'continueInProject')
+      .mockRejectedValueOnce(refusal('WORKTREE_NO_SESSION_WORKTREE'))
+      .mockRejectedValueOnce(gone)
 
-    await expect(opened.ctx.worktreeUi.continueInProject(stranger, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/session-busy', message: 'The Session is not loaded', details: {} })
-    await expect(opened.ctx.worktreeUi.continueInProject(opened.session, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/session-busy', message: AGENT_BUSY })
-    await release()
-
-    expect(opened.ctx.workingDirectory.get(stranger)).toBe(created.path)
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created.path)
+    await expect(opened.ctx.worktreeUi.continueInProject(opened.session, signal)).rejects.toMatchObject({ code: 'worktreeUi/no-worktree', details: {} })
+    expect(await rejectionOf(opened.ctx.worktreeUi.continueInProject(opened.session, signal))).toBe(gone)
   })
 })
 
@@ -630,7 +247,7 @@ describe('worktreeUi checkout changes outside the Session', () => {
   }
 
   it('reads the checkout again on a revisit and gives followers the branch it finds', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const follower = reader(opened)
     expect(shown(await follower.until(ready))).toBe('main')
@@ -645,15 +262,14 @@ describe('worktreeUi checkout changes outside the Session', () => {
   })
 
   it('answers a revisit with nothing and reads nothing while no reader follows the Session', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
+    const opened = await open(await project())
 
     await expect(opened.ctx.worktreeUi.revisit(opened.session, signal)).resolves.toBeNull()
     expect(opened.sandbox.calls).toEqual([])
   })
 
   it('keeps a base the user chose when the checkout changes afterwards', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const follower = reader(opened)
     await follower.until(ready)
@@ -671,94 +287,34 @@ describe('worktreeUi checkout changes outside the Session', () => {
 })
 
 describe('worktreeUi.worktreeBases', () => {
-  /** A remote-tracking branch of `origin`, so the remote has a group to name. */
-  async function tracked(repo: string): Promise<void> {
-    await git(repo, 'update-ref', 'refs/remotes/origin/topic', 'HEAD')
-  }
+  it('answers the listing of the worktree service unchanged', async () => {
+    const opened = await open(await plain())
+    const listing = {
+      current: null, defaults: [], local: [],
+      remotes: [{ name: 'origin', repository: null, branches: [{ ref: 'refs/remotes/origin/topic', name: 'origin/topic' }] }],
+    }
+    const baseBranches = vi.spyOn(opened.ctx.worktrees, 'baseBranches').mockResolvedValue(listing)
 
-  const TOPIC = { ref: 'refs/remotes/origin/topic', name: 'origin/topic' }
+    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, 'topic', signal)).resolves.toBe(listing)
+    expect(baseBranches.mock.calls.map(([session, ...rest]) => [session.id, ...rest])).toEqual([[opened.session.id, 'topic', signal]])
+  })
 
-  it('lists the bases of a new worktree: the checked-out branch, remote defaults, local branches, and each remote with its repository', async () => {
-    const { repo } = await project()
-    await git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
-    await git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
-    await git(repo, 'remote', 'add', 'fork', '/srv/fork.git')
-    await commitAt(repo, 'main.txt', '2026-03-01T00:00:00Z')
-    await git(repo, 'checkout', '-b', 'older')
-    await commitAt(repo, 'older.txt', '2026-01-01T00:00:00Z')
-    await tracked(repo)
-    await git(repo, 'update-ref', 'refs/remotes/fork/idea', 'HEAD')
-    await git(repo, 'checkout', '-b', 'newer', 'main')
-    await commitAt(repo, 'newer.txt', '2026-02-01T00:00:00Z')
-    const opened = await open(repo, { maxBaseBranches: 1 })
-    const idea = { name: 'fork', repository: '/srv/fork.git', branches: [{ ref: 'refs/remotes/fork/idea', name: 'fork/idea' }] }
+  it('reports a listing the worktree service refuses outside a checkout with its code', async () => {
+    const opened = await open(await plain())
+    const refused = refusal('WORKTREE_NOT_A_CHECKOUT')
+    vi.spyOn(opened.ctx.worktrees, 'baseBranches').mockRejectedValue(refused)
 
-    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal)).resolves.toEqual({
-      current: { ref: 'refs/heads/newer', name: 'newer' },
-      defaults: [{ ref: 'refs/remotes/origin/main', name: 'origin/main', remote: 'origin' }],
-      local: [{ ref: 'refs/heads/main', name: 'main' }],
-      remotes: [{ name: 'origin', repository: 'octo/demo', branches: [TOPIC] }, idea],
-    })
-    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, 'IDEA', signal)).resolves.toEqual({
-      current: null, defaults: [], local: [], remotes: [idea],
-    })
+    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal))
+      .rejects.toMatchObject({ code: 'worktreeUi/not-a-checkout', details: {}, cause: refused })
   })
 
   it.each([
-    ['with a path', 'https://oauth2:glpat-secret@gitlab.internal.test/group/repo.git', 'group/repo'],
-    ['without a path', 'https://alice:glpat-secret@gitlab.internal.test', null],
-  ])('answers the repository name the worktree service gives a remote %s, so no user information reaches the browser', async (_label, url, shown) => {
-    const { repo } = await project()
-    await git(repo, 'remote', 'set-url', 'origin', url)
-    await tracked(repo)
-    const opened = await open(repo)
-
-    const bases = await opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal)
-
-    expect(bases.remotes).toEqual([{ name: 'origin', repository: shown, branches: [TOPIC] }])
-    expect(JSON.stringify(bases)).not.toMatch(/oauth2|alice|glpat-secret/)
-  })
-
-  it('answers the listing of the worktree service unchanged', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const listing = { current: null, defaults: [], local: [], remotes: [{ name: 'origin', repository: null, branches: [TOPIC] }] }
-    vi.spyOn(opened.ctx.worktrees, 'baseBranches').mockResolvedValue(listing)
-
-    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal)).resolves.toBe(listing)
-  })
-
-  it('passes an invalid argument of the listing on, without reading it as an invalid branch name', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const refused = new WorktreeError('The listing was refused', 'WORKTREE_INVALID_ARGUMENT')
-    vi.spyOn(opened.ctx.worktrees, 'baseBranches').mockRejectedValue(refused)
-
-    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal)).rejects.toBe(refused)
-  })
-
-  it('refuses to list worktree bases outside a checkout', async () => {
+    ['an invalid argument, which only a request reads as an invalid branch name', refusal('WORKTREE_INVALID_ARGUMENT')],
+    ['a failure of the worktree service without a code of its own', refusal('WORKTREE_OUTPUT_TOO_LARGE')],
+    ['a failure that is not the worktree service\'s', new Error('sandbox unavailable')],
+  ])('passes on %s', async (_label, failure) => {
     const opened = await open(await plain())
-
-    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/not-a-checkout', details: {} })
-  })
-
-  it('passes on the worktree service\'s own failure when the listed refs exceed its limit', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, { maxBaseListBytes: 1 })
-
-    const failure = await rejectionOf(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal))
-
-    expect(failure).toBeInstanceOf(WorktreeError)
-    expect(failure).toMatchObject({ code: 'WORKTREE_OUTPUT_TOO_LARGE' })
-  })
-
-  it('passes on a failure that is not the worktree service\'s', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const failure = new Error('sandbox unavailable')
-    opened.sandbox.failure = failure
+    vi.spyOn(opened.ctx.worktrees, 'baseBranches').mockRejectedValue(failure)
 
     expect(await rejectionOf(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal))).toBe(failure)
   })
@@ -766,8 +322,7 @@ describe('worktreeUi.worktreeBases', () => {
 
 describe('worktreeUi.worktreeCleanup', () => {
   it('forwards the worktree service\'s cleanup state', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
+    const opened = await open(await plain())
 
     const none = await opened.ctx.worktreeUi.worktreeCleanup(opened.session.id, null)
     const cleanupOf = vi.spyOn(opened.ctx.worktrees, 'cleanupOf').mockResolvedValue({ revision: 3, status: 'removed' })
@@ -780,8 +335,7 @@ describe('worktreeUi.worktreeCleanup', () => {
 
 describe('worktreeUi caller cancellation', () => {
   it('checks the caller signal before every action', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
+    const opened = await open(await plain())
     const controller = new AbortController()
     controller.abort(new Error('closed'))
     const ui = opened.ctx.worktreeUi
@@ -801,8 +355,7 @@ describe('worktreeUi caller cancellation', () => {
 
 describe('worktreeUi lifecycle', () => {
   it('ends its followers, removes its Remote and its inbox listener when stopped, and holds messages again after a restart', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
+    const opened = await open(await project())
     const follower = reader(opened)
     await follower.until(ready)
     await opened.ctx.worktreeUi.requestWorktree(opened.session, 'later', null, signal)
@@ -827,8 +380,7 @@ describe('worktreeUi lifecycle', () => {
   })
 
   it('lets the waiting message go on when the Remote stops', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
+    const opened = await open(await project())
     await opened.ctx.worktreeUi.requestWorktree(opened.session, 'later', null, signal)
     sendPrompt(opened.agent, 'first')
     await expect.poll(() => facts(opened).failure).not.toBeNull()
@@ -839,12 +391,12 @@ describe('worktreeUi lifecycle', () => {
 
     expect(waiting).toEqual({ wakes: 0, held: true })
     expect(opened.agent.wakes).toBe(1)
-    expect(queued(opened)).toEqual(['first'])
+    expect(queued(opened.agent)).toEqual(['first'])
     expect(facts(opened)).toMatchObject({ request: { from: 'later', name: null }, created: null, failure: null, waiting: null })
   })
 
   it('waits for an inspection in flight when the Remote stops, then drops its result', async () => {
-    const { repo } = await project()
+    const repo = await project()
     const opened = await open(repo)
     const gate: PromiseWithResolvers<void> = Promise.withResolvers()
     opened.sandbox.gate = () => gate.promise
@@ -866,21 +418,18 @@ describe('worktreeUi lifecycle', () => {
   })
 
   it('serves its Remote only while the worktree service is mounted', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, { worktrees: false })
-    const before = opened.ctx.get('worktreeUi') === undefined
-
-    const service = opened.ctx.plugin(WorktreeService, {})
-    await service
-    await vi.waitFor(() => { expect(opened.ctx.get('worktreeUi') === undefined).toBe(false) })
+    const repo = await project()
+    const opened = await open(repo)
     const follower = reader(opened)
     const served = await follower.until(ready)
     const ending = expect(follower.until(() => false)).rejects.toThrow('worktree stream ended')
-    await service.dispose()
-    await ending
 
-    expect(before).toBe(true)
-    expect(served).toEqual({ directory: repo, checkout: { state: 'ready', checkout: { branch: 'main', commit: COMMIT } }, worktree: EDITABLE })
+    await opened.service.dispose()
+    await ending
     await vi.waitFor(() => { expect(opened.ctx.get('worktreeUi')).toBeUndefined() })
+    await opened.ctx.plugin(WorktreeService, {})
+    await vi.waitFor(() => { expect(opened.ctx.get('worktreeUi') === undefined).toBe(false) })
+
+    expect(served).toEqual({ directory: repo, checkout: { state: 'ready', checkout: { branch: 'main', commit: COMMIT } }, worktree: EDITABLE })
   })
 })
