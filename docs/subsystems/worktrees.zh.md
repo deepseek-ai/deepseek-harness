@@ -131,7 +131,7 @@ interface WorktreeCleanup {
 
 新 Session 可以在工作树中开始。`ctx.worktrees.request` 把这一选择记为一条 `plugin:worktree/request` 记录，其中给出基准分支（或 HEAD）以及可选的新分支名；在 Session 的第一个轮次开始或工作树创建之前，后一次请求替换前一次，`cancel` 撤回请求；创建进行期间，两者都以 `WORKTREE_SESSION_BUSY` 拒绝。此前版本写入的 `plugin:client-ui-forge/worktree` 记录按同样的方式读取。`sessionWorktree` [Session 投影](session-projection.zh.md)把这些记录与 Session 的轮次、步骤和目录变更一起折叠，并在 Session 位于所创建的工作树内工作时，把该工作树发布到 Session 摘要中。
 
-服务在两个时机之一创建所请求的工作树。让消息等待的消费方在自己的 `agent/inbox/inserted` 监听器中调用 `ctx.worktrees.holdTurn`，[工作树界面](#worktree-surfaces)就是这样做的：Agent 空闲时，服务在这次投递唤醒 [Agent](../../packages/core/agent/README.zh.md) 之前启动它的维护任务，暂留这条消息的这一轮并创建工作树；尝试失败或被停止后，等待 `retry` 或请求被撤回。对在所创建工作树中工作的 Session，这次暂留会检查该工作树；工作树已不存在时，等待 `restoreMissing` 重新检出它，或 `continueInProject` 把 Session 移到源检出目录。没有这类消费方的组合中，消息不会等待。对于没有被暂留的消息，由第一个步骤提议创建工作树。第一个轮次已开始或工作树已创建之后，`request` 与 `cancel` 会拒绝。暂留之外的 `restoreMissing` 与 `continueInProject` 以 Session 的 Agent 的维护任务运行，因此其他客户端发来的消息会等它们完成。
+服务在两个时机之一创建所请求的工作树。让消息等待的消费方在自己的 `agent/inbox/inserted` 监听器中调用 `ctx.worktrees.holdTurn`，[工作树界面](#worktree-surfaces)就是这样做的：Agent 空闲时，服务在这次投递唤醒 [Agent](../../packages/core/agent/README.zh.md) 之前启动它的维护任务，暂留这条消息的这一轮并创建工作树；尝试失败或被停止后，等待 `retry` 或请求被撤回。对在所创建工作树中工作的 Session，这次暂留会检查该工作树；工作树已不存在时，等待 `restoreMissing` 重新检出它、`continueInProject` 把 Session 移到源检出目录，或之后的某次 `checkMissing` 发现工作树又可用。没有这类消费方的组合中，消息不会等待。对于没有被暂留的消息，由第一个步骤提议创建工作树。第一个轮次已开始或工作树已创建之后，`request` 与 `cancel` 会拒绝。暂留之外的 `restoreMissing` 与 `continueInProject` 以 Session 的 Agent 的维护任务运行，因此其他客户端发来的消息会等它们完成。
 
 `sessionState` 报告未完成的请求、已创建的工作树、正在进行的创建或恢复、最近一次失败的尝试、已不存在的工作树，以及消息在等待什么；每次变化由 `worktree/session-changed` 通知；使 Session 离开其工作树的目录变更除外，它由 `workspace-root/change` 报告。`inspectSource` 读取新工作树将从中开始的检出目录，以及 Session 的沙箱是否允许在那里创建工作树；`checkMissing` 记录 Session 所在的工作树是否已不存在：目录不存在、不再是所记录仓库的检出，或恢复尚未完成，都算作不存在；`baseBranches` 列出工作树可以作为起点的分支，并用获取地址（没有获取地址的远程用推送地址）的路径命名各远程的仓库，地址没有路径时不命名，因此列表中没有远程 URL。每个查询都在 Session 的沙箱策略下运行 Git，并受 `queryTimeoutMs` 限制。
 
@@ -247,7 +247,7 @@ interface SessionWorktreeFailure {
 /**
  * What a message waits for before its turn starts: the creation of the
  * requested worktree, or the restoration or leaving of the removed worktree
- * the Session works in.
+ * the Session works in, which also ends once a check finds that worktree usable.
  */
 type SessionWorktreeWaiting = 'creation' | 'restoration'
 ```
@@ -524,7 +524,8 @@ async inspectSource(session: Session, signal: AbortSignal): Promise<WorktreeSour
  * Check whether the worktree a Session started in and works in is gone, and whether its branch still exists.
  * {@link WorktreeService.sessionState} reports the answer until the next check or a restoration replaces it;
  * a change is announced with `worktree/session-changed`. A Session that changes directory during the check gets
- * no answer.
+ * no answer. An answer that the worktree is usable lets a message that waits for its restoration go on, which
+ * covers a worktree put back outside the Session.
  * @param session - Session to check.
  * @param signal - cancellation of the check.
  * @returns the unavailable worktree, or null for a valid checkout, a Session working elsewhere, and a Session that
@@ -620,7 +621,8 @@ async continueInProject(agent: Agent, signal: AbortSignal): Promise<void>
  * Call it from an `agent/inbox/inserted` listener: the message is entering, so the delivery has not woken the
  * Agent yet and its wake waits for the hold. The caller offers what ends a wait: {@link WorktreeService.retry},
  * {@link WorktreeService.cancel}, {@link WorktreeService.restoreMissing}, and
- * {@link WorktreeService.continueInProject}. A message for the next step, such as a notice another plugin queues,
+ * {@link WorktreeService.continueInProject}; a {@link WorktreeService.checkMissing} that finds the worktree
+ * usable again ends the wait for a restoration too. A message for the next step, such as a notice another plugin queues,
  * opens no turn and gets no hold, and neither does a message of an Agent with other work.
  * @param agent - Agent whose inbox receives the message.
  * @param message - the entering message.

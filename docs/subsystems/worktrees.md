@@ -131,7 +131,7 @@ interface WorktreeCleanup {
 
 A new Session can start in a worktree. `ctx.worktrees.request` records the choice as a `plugin:worktree/request` record that names the base branch, or HEAD, and an optional new branch name; until the Session's first turn starts or its worktree is created, a later request replaces it and `cancel` withdraws it; while a creation runs, both reject with `WORKTREE_SESSION_BUSY`. A record that an earlier release wrote as `plugin:client-ui-forge/worktree` reads the same way. The `sessionWorktree` [Session projection](session-projection.md) folds these records with the Session's turns, steps, and directory changes, and publishes the created worktree in the Session summary while the Session works inside it.
 
-The service creates the requested worktree at one of two points. A consumer that lets a message wait calls `ctx.worktrees.holdTurn` from its `agent/inbox/inserted` listener, as the [worktree surfaces](#worktree-surfaces) do: while the Agent is idle, the service holds the message's turn with maintenance of the [Agent](../../packages/core/agent/README.md) that starts before the delivery wakes the Agent, creates the worktree, and after a failed or stopped attempt waits for `retry` or for the request's withdrawal. For a Session that works in its created worktree the hold checks that worktree and, when it is missing, waits until `restoreMissing` checks it out again or `continueInProject` moves the Session to the source checkout. In a composition without such a consumer no message waits. The first step proposal creates the worktree for a message that no hold took. `request` and `cancel` reject once the first turn has started or the worktree exists. Outside a hold, `restoreMissing` and `continueInProject` run as maintenance of the Session's Agent, so a message from another client waits for them.
+The service creates the requested worktree at one of two points. A consumer that lets a message wait calls `ctx.worktrees.holdTurn` from its `agent/inbox/inserted` listener, as the [worktree surfaces](#worktree-surfaces) do: while the Agent is idle, the service holds the message's turn with maintenance of the [Agent](../../packages/core/agent/README.md) that starts before the delivery wakes the Agent, creates the worktree, and after a failed or stopped attempt waits for `retry` or for the request's withdrawal. For a Session that works in its created worktree the hold checks that worktree and, when it is missing, waits until `restoreMissing` checks it out again, `continueInProject` moves the Session to the source checkout, or a later `checkMissing` finds the worktree usable again. In a composition without such a consumer no message waits. The first step proposal creates the worktree for a message that no hold took. `request` and `cancel` reject once the first turn has started or the worktree exists. Outside a hold, `restoreMissing` and `continueInProject` run as maintenance of the Session's Agent, so a message from another client waits for them.
 
 `sessionState` reports the open request, the created worktree, a running creation or restoration, the last failed attempt, the missing worktree, and what a message waits for; `worktree/session-changed` announces each change except a directory change that takes the Session out of its worktree, which `workspace-root/change` reports. `inspectSource` reads the checkout a new worktree would start from and whether the Session's sandbox lets one be created there, `checkMissing` records whether the worktree the Session works in is missing, which it is when its directory is gone or is no checkout of the recorded repository, or when its restoration has not finished, and `baseBranches` lists the branches a worktree can start from, naming each remote's repository by the path of its fetch address, or of its push address for a remote without one, and leaving it unnamed when the address has no path, so the listing carries no remote URL. Each query runs Git under the Session's sandbox policy within `queryTimeoutMs`.
 
@@ -247,7 +247,7 @@ interface SessionWorktreeFailure {
 /**
  * What a message waits for before its turn starts: the creation of the
  * requested worktree, or the restoration or leaving of the removed worktree
- * the Session works in.
+ * the Session works in, which also ends once a check finds that worktree usable.
  */
 type SessionWorktreeWaiting = 'creation' | 'restoration'
 ```
@@ -524,7 +524,8 @@ async inspectSource(session: Session, signal: AbortSignal): Promise<WorktreeSour
  * Check whether the worktree a Session started in and works in is gone, and whether its branch still exists.
  * {@link WorktreeService.sessionState} reports the answer until the next check or a restoration replaces it;
  * a change is announced with `worktree/session-changed`. A Session that changes directory during the check gets
- * no answer.
+ * no answer. An answer that the worktree is usable lets a message that waits for its restoration go on, which
+ * covers a worktree put back outside the Session.
  * @param session - Session to check.
  * @param signal - cancellation of the check.
  * @returns the unavailable worktree, or null for a valid checkout, a Session working elsewhere, and a Session that
@@ -620,7 +621,8 @@ async continueInProject(agent: Agent, signal: AbortSignal): Promise<void>
  * Call it from an `agent/inbox/inserted` listener: the message is entering, so the delivery has not woken the
  * Agent yet and its wake waits for the hold. The caller offers what ends a wait: {@link WorktreeService.retry},
  * {@link WorktreeService.cancel}, {@link WorktreeService.restoreMissing}, and
- * {@link WorktreeService.continueInProject}. A message for the next step, such as a notice another plugin queues,
+ * {@link WorktreeService.continueInProject}; a {@link WorktreeService.checkMissing} that finds the worktree
+ * usable again ends the wait for a restoration too. A message for the next step, such as a notice another plugin queues,
  * opens no turn and gets no hold, and neither does a message of an Agent with other work.
  * @param agent - Agent whose inbox receives the message.
  * @param message - the entering message.

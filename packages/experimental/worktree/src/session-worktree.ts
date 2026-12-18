@@ -284,7 +284,8 @@ function isRemoteRef(ref: string | null): boolean {
  * the message's turn once the hold ends. A creation hold makes an attempt
  * and, after a failed or stopped one, waits for another attempt or for the
  * request to be withdrawn; a restoration hold checks the worktree the Session
- * works in and, when it is gone, waits until it is restored or left. The
+ * works in and, when it is gone, waits until it is restored or left, or until
+ * a later check finds it usable again. The
  * Agent's cancellation, the service's stop, and the signal of whoever asked
  * for the hold end it. The first step proposal of a Session whose request is
  * still open also creates the worktree, which covers a message no hold took.
@@ -438,6 +439,15 @@ export class WorktreeCreations {
     const done = Promise.withResolvers<void>()
     hold.next.resolve({ work, done })
     return done.promise
+  }
+
+  /**
+   * Let the message that waits for the removed worktree of a Session go on without restoring or leaving the
+   * worktree, as after a check that found it usable again. Without such a message the Session is unchanged.
+   * @param session - Session whose worktree needs no restoration.
+   */
+  release(session: Session): void {
+    void this.within(session, () => Promise.resolve())
   }
 
   /**

@@ -6581,7 +6581,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async checkMissing(session: Session, signal: AbortSignal): Promise<MissingSessionWorktree | null>',
-        description: 'Check whether the worktree a Session started in and works in is gone, and whether its branch still exists. WorktreeService.sessionState reports the answer until the next check or a restoration replaces it; a change is announced with `worktree/session-changed`. A Session that changes directory during the check gets no answer.',
+        description: 'Check whether the worktree a Session started in and works in is gone, and whether its branch still exists. WorktreeService.sessionState reports the answer until the next check or a restoration replaces it; a change is announced with `worktree/session-changed`. A Session that changes directory during the check gets no answer. An answer that the worktree is usable lets a message that waits for its restoration go on, which covers a worktree put back outside the Session.',
         parameters: [{ name: 'session', description: 'Session to check.' }, { name: 'signal', description: 'cancellation of the check.' }],
         returns: 'the unavailable worktree, or null for a valid checkout, a Session working elsewhere, and a Session that moved during the check.',
         throws: ['when the filesystem or Git cannot answer; `sessionState` then reports no missing worktree, so no surface offers a restoration.'],
@@ -6630,7 +6630,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'holdTurn(agent: Agent, message: UserMessage, signal: AbortSignal): void',
-        description: 'Hold the turn of a message entering a Session\'s next-turn queue while the Session\'s requested worktree does not exist yet, or while the worktree the Session works in is checked and, when gone, until it is restored or left. Call it from an `agent/inbox/inserted` listener: the message is entering, so the delivery has not woken the Agent yet and its wake waits for the hold. The caller offers what ends a wait: WorktreeService.retry, WorktreeService.cancel, WorktreeService.restoreMissing, and WorktreeService.continueInProject. A message for the next step, such as a notice another plugin queues, opens no turn and gets no hold, and neither does a message of an Agent with other work.',
+        description: 'Hold the turn of a message entering a Session\'s next-turn queue while the Session\'s requested worktree does not exist yet, or while the worktree the Session works in is checked and, when gone, until it is restored or left. Call it from an `agent/inbox/inserted` listener: the message is entering, so the delivery has not woken the Agent yet and its wake waits for the hold. The caller offers what ends a wait: WorktreeService.retry, WorktreeService.cancel, WorktreeService.restoreMissing, and WorktreeService.continueInProject; a WorktreeService.checkMissing that finds the worktree usable again ends the wait for a restoration too. A message for the next step, such as a notice another plugin queues, opens no turn and gets no hold, and neither does a message of an Agent with other work.',
         parameters: [{ name: 'agent', description: 'Agent whose inbox receives the message.' }, { name: 'message', description: 'the entering message.' }, { name: 'signal', description: 'ends the hold when the caller stops, after which the message goes on.' }],
       },
     ],

@@ -401,7 +401,8 @@ export class WorktreeService extends Service {
    * Check whether the worktree a Session started in and works in is gone, and whether its branch still exists.
    * {@link WorktreeService.sessionState} reports the answer until the next check or a restoration replaces it;
    * a change is announced with `worktree/session-changed`. A Session that changes directory during the check gets
-   * no answer.
+   * no answer. An answer that the worktree is usable lets a message that waits for its restoration go on, which
+   * covers a worktree put back outside the Session.
    * @param session - Session to check.
    * @param signal - cancellation of the check.
    * @returns the unavailable worktree, or null for a valid checkout, a Session working elsewhere, and a Session that
@@ -422,6 +423,7 @@ export class WorktreeService extends Service {
       }
       if (!stays()) return null
       this.recordMissing(session, missing)
+      if (missing === null) this.creations.release(session)
       return missing
     })
   }
@@ -557,7 +559,8 @@ export class WorktreeService extends Service {
    * Call it from an `agent/inbox/inserted` listener: the message is entering, so the delivery has not woken the
    * Agent yet and its wake waits for the hold. The caller offers what ends a wait: {@link WorktreeService.retry},
    * {@link WorktreeService.cancel}, {@link WorktreeService.restoreMissing}, and
-   * {@link WorktreeService.continueInProject}. A message for the next step, such as a notice another plugin queues,
+   * {@link WorktreeService.continueInProject}; a {@link WorktreeService.checkMissing} that finds the worktree
+   * usable again ends the wait for a restoration too. A message for the next step, such as a notice another plugin queues,
    * opens no turn and gets no hold, and neither does a message of an Agent with other work.
    * @param agent - Agent whose inbox receives the message.
    * @param message - the entering message.

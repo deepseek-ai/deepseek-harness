@@ -1,7 +1,7 @@
 /** Worktree Sessions and the change request panel through the real optional bundle, a Git checkout, and a scripted GitHub CLI. */
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1771,6 +1771,40 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   await showSessionPanel(page)
   await expect.poll(() => checkout.getAttribute('data-missing')).toBeNull()
   // The waiting message goes on in the restored worktree.
+  await page.getByText(FOLLOW_UP_REPLY, { exact: true }).waitFor({ timeout: 20_000 })
+  expect(await turns()).toBe(2)
+  expect(scaffold.ctx.workingDirectory.get(session)).toBe(directory)
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
+it.skipIf(MODE === 'record')('sends the message that waited for a moved worktree once the worktree is back in place, without a restoration', async () => {
+  const { scaffold, page, tripwire } = await requestReleaseWorktree('web-e2e-forge-panel-returned', true)
+  const { settled } = await sendPrompt(page, scaffold)
+  const sessionId = await settled
+  await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+  const session = scaffold.ctx.sessions.get(sessionId)
+  if (session === undefined) throw new Error('The worktree Session must stay loaded')
+  const directory = scaffold.ctx.workingDirectory.get(session)
+  const turns = async (): Promise<number> => (await readPersistedEvents(scaffold, sessionId)).filter(event => event.type === 'turn/start').length
+
+  // Moved away outside the Session, as a rename in a file manager does, the worktree holds the next message.
+  await rename(directory, `${directory}-away`)
+  const composer = page.locator('[data-composer-input]').first()
+  await writeComposerDraft(page, composer, FOLLOW_UP)
+  await composer.press('Enter')
+  const missing = page.locator('[data-forge-missing]')
+  await missing.getByText('恢复工作树或在项目目录继续后，消息会接着发送', { exact: true }).waitFor()
+  expect(await turns()).toBe(1)
+
+  // Back in place, it needs no restoration: the next check of the shown panel lets the message go on. The panel
+  // revisits a Session at most once in ten seconds, so the window regains focus until a revisit has run.
+  await rename(`${directory}-away`, directory)
+  await showSessionPanel(page)
+  await expect.poll(async () => {
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
+    return await missing.count()
+  }, { timeout: 30_000, interval: 500 }).toBe(0)
   await page.getByText(FOLLOW_UP_REPLY, { exact: true }).waitFor({ timeout: 20_000 })
   expect(await turns()).toBe(2)
   expect(scaffold.ctx.workingDirectory.get(session)).toBe(directory)

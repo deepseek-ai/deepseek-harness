@@ -189,7 +189,7 @@ export interface SessionWorktreeFailure {
 /**
  * What a message waits for before its turn starts: the creation of the
  * requested worktree, or the restoration or leaving of the removed worktree
- * the Session works in.
+ * the Session works in, which also ends once a check finds that worktree usable.
  */
 export type SessionWorktreeWaiting = 'creation' | 'restoration'
 

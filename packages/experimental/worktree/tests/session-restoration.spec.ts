@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, rm } from 'node:fs/promises'
+import { access, mkdir, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -393,6 +393,31 @@ describe('holding a message while the worktree a Session works in is gone', () =
     expect(stateOf(opened).waiting).toBeNull()
     expect(opened.agent.wakes).toBe(1)
     await expect(access(created.path)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('keeps the message waiting while a check still finds the worktree gone, and lets it go on once one finds it put back outside the Session', async () => {
+    const opened = await opening()
+    const created = await startInWorktree(opened)
+    const watcher = watch(opened.ctx, opened.session)
+    const away = `${created.path}-away`
+    await rename(created.path, away)
+    sendPrompt(opened.agent, 'next')
+    await watcher.until(state => state.waiting === 'restoration')
+
+    await expect(opened.ctx.worktrees.checkMissing(opened.session, signal)).resolves.toEqual({ branchExists: true })
+    await settle()
+    const gone = { waiting: stateOf(opened).waiting, wakes: opened.agent.wakes }
+    await rename(away, created.path)
+    await expect(opened.ctx.worktrees.checkMissing(opened.session, signal)).resolves.toBeNull()
+    await opened.agent.whenIdle()
+
+    expect(gone).toEqual({ waiting: 'restoration', wakes: 1 })
+    expect(stateOf(opened)).toEqual(startedIn(created))
+    expect(opened.agent.wakes).toBe(2)
+    expect(queued(opened.agent)).toEqual(['first', 'next'])
+    // Nothing was restored: the checkout that came back is the one the Session works in.
+    expect(actions(opened)).toEqual(['request'])
+    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created.path)
   })
 })
 
