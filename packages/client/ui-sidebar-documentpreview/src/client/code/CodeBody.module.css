@@ -141,7 +141,7 @@
   outline: 1px solid var(--dsw-alias-state-business-primary);
 }
 
-/* The find panel floats over the source instead of taking a row; CodeMirror keeps revealed matches below it. */
+/* The find panel floats over the top right instead of taking a row; scrolled matches clear it, while top lines at scrollTop 0 can sit behind it. */
 .editor :global(.cm-panels-top) {
   position: absolute;
   top: 8px;
@@ -232,7 +232,7 @@
 .editor :global(.cm-panel.cm-search) [data-search-field] button {
   width: 22px;
   height: 22px;
-  font: 600 11px/1 var(--dsw-font-family);
+  font: 500 11px/1 var(--dsw-font-family);
 }
 
 .editor :global(.cm-panel.cm-search button[name='word']) {

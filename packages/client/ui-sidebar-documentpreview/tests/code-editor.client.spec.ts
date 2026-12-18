@@ -150,6 +150,81 @@ describe('PreviewEditor review regressions', () => {
     expect(load).toHaveBeenCalled()
   })
 
+  it('normalizes CRLF page boundaries without injecting blank lines and preserves mid-line CR line counts', () => {
+    const page1 = 'line1\r\nline2\r'
+    const editor = mount(page1)
+    expect(editor.view.state.doc.lines).toBe(2)
+    expect(editor.view.state.doc.toString()).toBe('line1\nline2')
+    editor.run('selectAll')
+    expect(editor.copiedText()).toBe('line1\nline2')
+    editor.view.dispatch({ selection: { anchor: 0, head: 5 } })
+    const joined = `${page1}\nline3\r\nline4\r`
+    editor.update({ text: joined, wrap: false, phrases: {}, label: 'Code' })
+    expect(editor.view.state.doc.lines).toBe(4)
+    expect(editor.view.state.doc.toString()).toBe('line1\nline2\nline3\nline4')
+    expect(editor.view.state.selection.main).toMatchObject({ anchor: 0, head: 5 })
+    editor.revealLine(3)
+    expect(editor.view.dom.querySelector('[data-textpreview-mark="3"]')?.textContent).toBe('line3')
+    // A bare mid-line CR does not split a line, matching workspaceFiles.read line numbers.
+    editor.update({ text: 'foo\rbar\nbaz', wrap: false, phrases: {}, label: 'Code' })
+    expect(editor.view.state.doc.lines).toBe(2)
+    expect(editor.view.state.doc.line(1).text).toBe('foo\rbar')
+    expect(editor.view.state.doc.line(2).text).toBe('baz')
+  })
+
+  it('keeps CRLF unified diff hunk decorations aligned across appended pages', () => {
+    const page1 = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,2 +1,2 @@', ' keep'].join('\r\n') + '\r'
+    const page2 = ['-old', '+new', '--- a/b.ts', '+++ b/b.ts'].join('\r\n') + '\r'
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const editor = new PreviewEditor(parent, {
+      text: page1, wrap: false, phrases: {}, label: 'Code', path: 'change.patch', onHighlightFailure: vi.fn(),
+    })
+    editors.push(editor)
+    editor.update({ text: `${page1}\n${page2}`, wrap: false, phrases: {}, label: 'Code' })
+    expect(editor.view.state.doc.lines).toBe(9)
+    const kinds = [...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')].map(row => row.dataset.diffLine)
+    expect(kinds).toEqual(['meta', 'meta', 'meta', 'hunk', undefined, 'del', 'add', 'meta', 'meta'])
+  })
+
+  it('mounts only language parsing without editing keymaps or paste handlers, and blocks external document changes', async () => {
+    const source = '- hello world\n- second item'
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const editor = new PreviewEditor(parent, {
+      text: source, wrap: false, phrases: {}, label: 'Code', path: 'README.md', onHighlightFailure: vi.fn(),
+    })
+    editors.push(editor)
+    await waitFor(() => { expect(editor.view.state.languageDataAt('commentTokens', 0)).not.toEqual([]) })
+    const { view } = editor
+    view.focus()
+    view.dispatch({ selection: { anchor: '- hello world'.length } })
+    expect(fireEvent.keyDown(view.contentDOM, { key: 'Enter', code: 'Enter' })).toBe(true)
+    view.dispatch({ selection: { anchor: 2 } })
+    expect(fireEvent.keyDown(view.contentDOM, { key: 'Backspace', code: 'Backspace' })).toBe(true)
+    view.dispatch({ selection: { anchor: 2, head: 7 } })
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', {
+      value: { getData: (type: string) => (type === 'text/plain' ? 'https://example.com' : '') },
+    })
+    view.contentDOM.dispatchEvent(paste)
+    view.dispatch({ changes: { from: 0, insert: 'mutated ' } })
+    expect(view.state.doc.toString()).toBe(source)
+  })
+
+  it.each(['App.tsx', 'App.jsx'])('highlights JSX syntax in %s without misparsing closing tags or apostrophes', async (path) => {
+    const source = 'export const App = () => <p className="note">Don\'t panic</p>'
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const editor = new PreviewEditor(parent, {
+      text: source, wrap: false, phrases: {}, label: 'Code', path, onHighlightFailure: vi.fn(),
+    })
+    editors.push(editor)
+    await waitFor(() => { expect(editor.view.dom.querySelector('.tok-propertyName')?.textContent).toBe('className') })
+    const strings = [...editor.view.dom.querySelectorAll('.tok-string, .tok-string2')].map(node => node.textContent)
+    expect(strings).toEqual(['"note"'])
+  })
+
   it('lets a line navigation supersede a pending restore and disposes queued measurements', async () => {
     const editor = mount()
     vi.spyOn(editor.view.scrollDOM, 'scrollHeight', 'get').mockReturnValue(25_000)

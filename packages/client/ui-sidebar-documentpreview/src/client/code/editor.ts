@@ -2,7 +2,7 @@
  * Read-only CodeMirror instance; React owns its lifetime and the document owner owns file loading. CodeMirror binds no
  * keys: the preview forwards the keys that `keys.ts` lists through `run`, and every other key keeps its browser behavior.
  */
-import { Compartment, EditorState, type Range, StateEffect, StateField, type Text } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, type Range, StateEffect, StateField, type Text } from '@codemirror/state'
 import {
   cursorCharLeft, cursorCharRight, cursorLineBoundaryBackward, cursorLineBoundaryForward, cursorLineDown, cursorLineUp,
   cursorPageDown, cursorPageUp, selectAll, selectCharLeft, selectCharRight, selectLineBoundaryBackward,
@@ -23,8 +23,18 @@ import { findPanel } from './search-panel.ts'
 
 /** Duration of the `reveal-line` animation in ./CodeBody.module.css. */
 const MARK_FADE_MS = 2000
+/** Tag for document changes initiated by {@link PreviewEditor.update}; all other document changes are rejected. */
+const previewDocumentChange = Annotation.define<boolean>()
 // classHighlighter has no class for function names, which the shared code palette colors.
 const functionHighlighter = tagHighlighter([{ tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], class: 'tok-function' }])
+
+/**
+ * Strip CR before LF or at the end of a page so CodeMirror keeps the Host reader's line breaks without injecting
+ * blank lines at CRLF page boundaries or rendering trailing CRs as extra visual line breaks.
+ */
+function normalizeLineEndings(text: string): string {
+  return text.replace(/\r(?=\n|$)/gu, '')
+}
 
 const added = Decoration.line({ attributes: { 'data-diff-line': 'add' } })
 const deleted = Decoration.line({ attributes: { 'data-diff-line': 'del' } })
@@ -147,16 +157,19 @@ export class PreviewEditor {
 
   /** @param parent - mounted container. @param options - initial source and localized controls. */
   constructor(parent: HTMLElement, options: PreviewEditorOptions) {
-    this.text = options.text
+    const initial = normalizeLineEndings(options.text)
+    this.text = initial
     this.wrap = options.wrap
     this.phrases = options.phrases
     const hint = languageForPath(options.path) ?? ''
     this.view = new EditorView({
       parent,
       state: EditorState.create({
-        doc: options.text,
+        doc: initial,
         extensions: [
           EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.allowMultipleSelections.of(true),
+          EditorState.lineSeparator.of('\n'),
+          EditorState.changeFilter.of(transaction => !transaction.docChanged || transaction.annotation(previewDocumentChange) === true),
           lineNumbers(), drawSelection(), lineMark,
           syntaxHighlighting(classHighlighter), syntaxHighlighting(functionHighlighter),
           search({ createPanel: findPanel }),
@@ -170,7 +183,9 @@ export class PreviewEditor {
     const language = grammarFor(options.path, hint)
     if (language !== null) {
       void language.load().then((support) => {
-        if (!this.destroyed) this.view.dispatch({ effects: this.language.reconfigure(support) })
+        // Mount only the language parser and its languageData; LanguageSupport.support carries editing extensions
+        // (such as Markdown's Enter/Backspace keymap and pasteURLAsLink) that bypass readOnly.
+        if (!this.destroyed) this.view.dispatch({ effects: this.language.reconfigure(support.language) })
       }, (_error: unknown) => {
         // Source and search remain usable without the optional grammar.
         if (!this.destroyed) options.onHighlightFailure()
@@ -199,17 +214,19 @@ export class PreviewEditor {
     const reopen = localeChanged && searchPanelOpen(state)
     if (reopen) closeSearchPanel(this.view)
     if (localeChanged) effects.push(this.locale.reconfigure(this.localized(options.phrases, options.label)))
-    const appended = options.text.startsWith(previous)
-    if (previous !== options.text || effects.length > 0) {
+    const next = normalizeLineEndings(options.text)
+    const appended = next.startsWith(previous)
+    if (previous !== next || effects.length > 0) {
       this.view.dispatch({
         changes: appended
-          ? { from: state.doc.length, insert: options.text.slice(previous.length) }
-          : { from: 0, to: state.doc.length, insert: options.text },
+          ? { from: state.doc.length, insert: next.slice(previous.length) }
+          : { from: 0, to: state.doc.length, insert: next },
         // A replaced document no longer holds the marked line.
         effects: appended ? effects : [...effects, markLine.of(-1)],
+        annotations: previewDocumentChange.of(true),
       })
     }
-    this.text = options.text
+    this.text = next
     this.wrap = options.wrap
     this.phrases = options.phrases
     if (reopen) {
