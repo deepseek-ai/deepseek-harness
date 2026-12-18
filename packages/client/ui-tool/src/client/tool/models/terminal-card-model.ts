@@ -208,11 +208,11 @@ function shellCall(block: ToolCallBlock, { name, args }: ParsedToolCall): ShellC
   // sandbox mode, which only the Host knows, and a rejected call settles as an
   // error result on the generic body.
   if (description !== undefined && (typeof description !== 'string' || description.trim() === '')) return null
-  // Only one-shot Bash records cwd. Until a result identifies it, a command alone
-  // can also be a persistent shell call with no single exit status.
+  // Only the one-shot Bash and PowerShell tools record cwd. Until a result identifies
+  // one, a command alone can also be a persistent shell call with no single exit status.
   if (description === undefined) {
-    const oneShotBash = name === 'bash' && 'kind' in block && recordedAbsolutePath(block.meta, 'cwd') !== undefined
-    if (!oneShotBash) return { kind: 'shell', command, description, workdir: undefined, persistent: true, background: false }
+    const oneShot = 'kind' in block && recordedAbsolutePath(block.meta, 'cwd') !== undefined
+    if (!oneShot) return { kind: 'shell', command, description, workdir: undefined, persistent: true, background: false }
   }
   return {
     kind: 'shell',

@@ -232,24 +232,30 @@ describe('terminalCardModel', () => {
     expect(terminalCardModel(settled({ ...done, isError: true }))).toBeNull()
   })
 
-  it('recognizes a one-shot Bash result without a description by its recorded cwd', () => {
+  it.each([
+    ['bash', '/work'],
+    ['pwsh', 'C:\\work'],
+  ])('recognizes a one-shot %s result without a description by its recorded cwd', (name, cwd) => {
     const argsRaw = JSON.stringify({ command: 'exit 3' })
     const block = settled({
-      call: { name: 'bash', argsRaw }, meta: { cwd: '/work' },
+      call: { name, argsRaw }, meta: { cwd },
       content: [{ type: 'text', text: 'failed\n[exit code: 3]' }],
     })
-    expect(terminalCardModel(block)?.card).toMatchObject({ cwd: '/work', output: 'failed', exitCode: 3 })
+    expect(terminalCardModel(block)?.card).toMatchObject({ cwd, output: 'failed', exitCode: 3 })
     expect(terminalCardModel({ ...block, parentCallId: 'parent' })?.card.exitCode).toBe(3)
     expect(terminalCardModel({ ...block, meta: { cwd: 'relative' } })).toBeNull()
   })
 
-  it('shows a background Bash result without a description as a job acknowledgement', () => {
+  it.each([
+    ['bash', '/work'],
+    ['pwsh', 'C:\\work'],
+  ])('shows a background %s result without a description as a job acknowledgement', (name, cwd) => {
     const argsRaw = JSON.stringify({ command: 'pwd', run_in_background: true })
     const block = settled({
-      call: { name: 'bash', argsRaw }, meta: { cwd: '/work' },
-      content: [{ type: 'text', text: 'started background job bash-1' }],
+      call: { name, argsRaw }, meta: { cwd },
+      content: [{ type: 'text', text: `started background job ${name}-1` }],
     })
-    expect(terminalCardModel(block)?.card).toEqual({ cwd: '/work', running: false, background: true })
+    expect(terminalCardModel(block)?.card).toEqual({ cwd, running: false, background: true })
   })
 
   it('preserves persistent-shell running cards and settled generic output', () => {
@@ -552,6 +558,19 @@ describe('chat row terminal body', () => {
     expect(view.getByText('退出码 2')).toBeTruthy()
     expect(view.getByText('退出码 2').previousElementSibling?.textContent).toBe('List files')
     expect(view.container.querySelector('[class*="_errorSummary_"]')).toBeNull()
+  })
+
+  it('shows a one-shot pwsh result without a description as a terminal with its exit status', () => {
+    const view = render(<GenericToolCard {...ownerProps(settled({
+      call: { name: 'pwsh', argsRaw: JSON.stringify({ command: 'Get-ChildItem' }) }, meta: { cwd: 'C:\\work' },
+      content: [{ type: 'text', text: 'boom\n[exit code: 2]' }],
+    }))} toolName="pwsh" />)
+    expect(view.container.querySelector('[data-state]')?.getAttribute('data-state')).toBe('error')
+    expect(view.getByText('退出码 2').previousElementSibling?.textContent).toBe('Get-ChildItem')
+    toggleRow(view)
+    expect(view.container.querySelector('[data-terminal]')).not.toBeNull()
+    expect(view.getByText('boom', RAW)).toBeTruthy()
+    expect(view.queryByText(/"command"/)).toBeNull()
   })
 })
 
