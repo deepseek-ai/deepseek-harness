@@ -28,8 +28,33 @@
   direction: ltr;
 }
 
-.body :global(.page):not([data-loaded]) {
+.body :global(.page):not([data-loaded]):not([data-pdf-page-failed]) {
   background-color: var(--dsw-alias-bg-skeleton);
+}
+
+/* Corrupted pages stay inside the 12px border inset via pseudo-elements so PDFPageView.reset() cannot wipe them. */
+.body :global(.page)[data-pdf-page-failed]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-color: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.body :global(.page)[data-pdf-page-failed]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: min(28px, calc(100% - 8px));
+  height: min(28px, calc(100% - 8px));
+  margin: auto;
+  background-color: var(--dsw-alias-state-warn-label);
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='%23000'%20stroke-linecap='round'%20stroke-linejoin='round'%20stroke-width='1.2'%3E%3Cpath%20d='M6.87%202.6a1.33%201.33%200%200%201%202.26%200l5.34%209.33A1.33%201.33%200%200%201%2013.33%2014H2.67a1.33%201.33%200%200%201-1.14-2.07Z'/%3E%3Cpath%20d='M8%206v3m0%202.33h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.body :global(.page)[data-pdf-page-failed] :global(.canvasWrapper),
+.body :global(.page)[data-pdf-page-failed] :global(.textLayer) {
+  display: none;
 }
 
 .body :global(.canvasWrapper) {

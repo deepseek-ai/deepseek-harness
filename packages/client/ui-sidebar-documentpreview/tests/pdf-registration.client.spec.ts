@@ -16,6 +16,7 @@ const renderedPdf = vi.hoisted(() => vi.fn(() => null))
 vi.mock('../src/client/pdf/pdf.tsx', () => ({ PdfBody: renderedPdf }))
 import { apply, PDF_BODY_ID } from '../src/client/pdf/index.ts'
 import { LazyPdfBody } from '../src/client/pdf/LazyPdfBody.tsx'
+import { PdfPageNoticeAction } from '../src/client/pdf/PageNotice.tsx'
 import { en, ja, zh, es, fr, de, ru, pt } from '../src/client/pdf/locales.ts'
 
 afterEach(() => { cleanup(); renderedPdf.mockClear() })
@@ -36,12 +37,13 @@ describe('PDF registration', () => {
       key: string
       locale: string
       store: ReturnType<typeof createPdfStore>
-      inject: (sessionId: SessionId, actions: ReturnType<ReturnType<typeof createPdfStore>['create']>['actions']) => PdfBodyInjected
+      inject?: (sessionId: SessionId, actions: ReturnType<ReturnType<typeof createPdfStore>['create']>['actions']) => PdfBodyInjected
+      component: unknown
     }> = []
-    const register = vi.fn((options: typeof entries[number], component: unknown) => {
-      expect(component).toBe(LazyPdfBody)
-      entries.push(options)
-      return () => { entries.splice(entries.indexOf(options), 1) }
+    const register = vi.fn((options: Omit<typeof entries[number], 'component'>, component: unknown) => {
+      const recorded = { ...options, component }
+      entries.push(recorded)
+      return () => { entries.splice(entries.indexOf(recorded), 1) }
     })
     ctx.provide('documentPreviews', previews)
     ctx.provide('locale', {
@@ -59,9 +61,13 @@ describe('PDF registration', () => {
       ])
       expect(previews.candidates('report.pdf')[0]!.title()).toBe('PDF')
       expect(dictionaries.get('sidebarPdf')).toEqual({ zh, en, ja, es, fr, de, ru, pt })
-      expect(entries[0]).toMatchObject({ name: 'sidebar.right.tab.document', key: PDF_BODY_ID, locale: 'sidebarPdf' })
+      expect(entries[0]).toMatchObject({ name: 'sidebar.right.tab.document', key: PDF_BODY_ID, locale: 'sidebarPdf', component: LazyPdfBody })
+      expect(entries[1]).toMatchObject({
+        name: 'sidebar.right.tab.document.action', key: PDF_BODY_ID, locale: 'sidebarPdf',
+        store: entries[0]!.store, component: PdfPageNoticeAction,
+      })
       const instance = entries[0]!.store.create()
-      const face = entries[0]!.inject('s1' as SessionId, instance.actions)
+      const face = entries[0]!.inject!('s1' as SessionId, instance.actions)
       const controller = new AbortController()
       face.retainTab('one' as TabId, controller.signal)
       face.retainTab('one' as TabId, controller.signal)

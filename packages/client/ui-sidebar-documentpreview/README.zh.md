@@ -69,7 +69,7 @@ PNG、JPEG、GIF、WebP、BMP、ICO 和 SVG 通过 Blob URL 在 `<img>` 静态�
 
 首次读取及渲染器准备（包括 Office 转换）共用居中的 28px ongoing `StateDot`，下方显示本地化状态文字“文档渲染中...”。状态向辅助技术提供相同的名称，并遵循减少动态效果偏好。追加文本页时使用紧凑的行内转圈，同时保留已显示的内容。
 
-仅在挂载 PDF 预览时加载包内的 `client.pdf.js` chunk；启动时的 `client.js` 不包含 PDF.js、Worker 源码和内嵌支持数据。PDF.js 的 `PDFViewer` 纵向排列 PDF 以及由 Word 和 PowerPoint 转换而来的页面。页间距与四周留白均为 12px，文档横向溢出时也保留留白。所有页面使用同一倍率；比面板窄的页面居中显示，比面板宽的页面向右溢出。新打开的 PDF 按首页适应宽度，扣除左右留白后按需缩小，并在读者选定倍率前跟随面板尺寸。选择**适应宽度**时，倍率设为能让面板中线处的页面适应宽度的百分比，文档在中线之前结束时取最后一页；与其他百分比一样，之后保持不变。预览在同一标签页内重新挂载时会回到上次阅读的页面。任一页渲染失败时，预览会显示文档级错误。点击**重试**会用保留的文件字节重新打开整份 PDF。
+仅在挂载 PDF 预览时加载包内的 `client.pdf.js` chunk；启动时的 `client.js` 不包含 PDF.js、Worker 源码和内嵌支持数据。PDF.js 的 `PDFViewer` 纵向排列 PDF 以及由 Word 和 PowerPoint 转换而来的页面。页间距与四周留白均为 12px，文档横向溢出时也保留留白。所有页面使用同一倍率；比面板窄的页面居中显示，比面板宽的页面向右溢出。新打开的 PDF 按首页适应宽度，扣除左右留白后按需缩小，并在读者选定倍率前跟随面板尺寸。选择**适应宽度**时，倍率设为能让面板中线处的页面适应宽度的百分比，文档在中线之前结束时取最后一页；与其他百分比一样，之后保持不变。预览在同一标签页内重新挂载时会回到上次阅读的页面。整份文档无法打开时（包括需要密码、首页加载失败或渲染进程致命错误），预览显示文档级错误与**重试**，点击后会用保留的文件字节重新打开整份 PDF。文档已打开但个别页面加载或渲染失败时，其余页面仍可正常预览，损坏页中央显示警告图标，并在文档工具栏的刷新按钮前显示黄色圆角三角形警告以列出受损页码（Office 转换后的 PDF 通过 `sidebar.right.tab.document.office.pdf.action` 透传）。
 
 等待渲染的页面按预估尺寸显示骨架底色。PDF.js 绘制视口附近的页面，缓存最近渲染的 10 页或可见页数的两倍加一，取较大值。页面被淘汰时，即使含有选区，也会释放位图和文字层。缩放手势期间，PDF.js 缩放已有位图，暂时隐藏文字层。倍率稳定 400 ms 后，按设备分辨率重绘可见内容。选择预设倍率或适应宽度的倍率变化时会立即请求重绘。
 
@@ -130,7 +130,7 @@ CSV 和 TSV 默认使用表格查看器，也可选择纯文本；CSV 还提供�
 
 紧凑的外部打开边框位于预览标题行的工作区导航开关之前。它与显示控件之间留出独立间距。当操作 slot 没有渲染内容时，该组不占间距，剩余图标与上排工具栏共用纵向列。
 
-Office 注册、加载、缓存和字体提示位于 `src/client/office/`。注入的 Office face 通过已声明的 store action 写入转换后的 PDF 字节、字体元数据和失败。Office 正文触发加载，将取消绑定到自身生命周期，并声明嵌套 PDF slot，复用惰性 PDF 正文及其 tab 阅读状态。keyed slot `sidebar.right.tab.document.action` 将渲染器操作放在刷新按钮前。Office 操作与正文共享 store，仅读取当前 revision 的字体元数据。Host 渲染器缺失时，注册仍然可用；可选的 `remote.officeKit` 和 `remote.workspaceFiles` 注入提供转换与版本检查回调，移除后恢复不可用提示。注册和 tab 状态保留都遵循 effect 生命周期。[转换服务](../../document/office-kit/README.zh.md)拥有 Host Remote 方法，由 `api/remotes` 挂载。
+Office 注册、加载、缓存和字体提示位于 `src/client/office/`。注入的 Office face 通过已声明的 store action 写入转换后的 PDF 字节、字体元数据和失败。Office 正文触发加载，将取消绑定到自身生命周期，并声明嵌套 PDF slot，复用惰性 PDF 正文及其 tab 阅读状态。keyed slot `sidebar.right.tab.document.action` 将渲染器操作放在刷新按钮前。Office 操作与正文共享 store，仅读取当前 revision 的字体元数据，并通过 keyed 子 slot `sidebar.right.tab.document.office.pdf.action` 透传嵌套 PDF 预览的损坏页提示。Host 渲染器缺失时，注册仍然可用；可选的 `remote.officeKit` 和 `remote.workspaceFiles` 注入提供转换与版本检查回调，移除后恢复不可用提示。注册和 tab 状态保留都遵循 effect 生命周期。[转换服务](../../document/office-kit/README.zh.md)拥有 Host Remote 方法，由 `api/remotes` 挂载。
 
 Office Remote 通过 Connection 的 multipart 二进制传输返回原生 `Uint8Array` PDF。渲染器以只读方式借用保留的字节，并在传给 Worker 前复制。
 

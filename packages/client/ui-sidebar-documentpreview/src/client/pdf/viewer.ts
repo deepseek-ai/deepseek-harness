@@ -10,8 +10,9 @@ interface ViewerOptions {
   readonly zoom: number
   readonly page: number
   readonly pageLabel: (page: number) => string
+  readonly failedPageLabel: (page: number) => string
   readonly onPage: (page: number) => void
-  readonly onFailure: (error: unknown) => void
+  readonly onPageFailure: (page: number) => void
 }
 
 // Supplying the public localization methods prevents PDF.js from loading its own catalog.
@@ -28,14 +29,23 @@ const l10n: Omit<ViewerL10n, '_setL10n'> = {
 }
 
 // PDF.js prefetch callbacks read page views even after setDocument(null) has discarded them.
-// Leave obsolete requests pending on both outcomes rather than calling either continuation.
-function viewerDocument(document: PDFDocumentProxy, signal: AbortSignal): PDFDocumentProxy {
+// Leave obsolete requests pending on both outcomes rather than calling either continuation, and
+// report live page-load failures while letting PDF.js finish its own prefetch bookkeeping.
+function viewerDocument(
+  document: PDFDocumentProxy,
+  signal: AbortSignal,
+  onPageFailure: (page: number) => void,
+): PDFDocumentProxy {
   const getPage = (page: number): Promise<PDFPageProxy> => {
     const request = Promise.withResolvers<PDFPageProxy>()
     if (!signal.aborted) {
       void document.getPage(page).then(
         (value) => { if (!signal.aborted) request.resolve(value) },
-        (error: unknown) => { if (!signal.aborted) request.reject(error) },
+        (error: unknown) => {
+          if (signal.aborted) return
+          onPageFailure(page)
+          request.reject(error)
+        },
       )
     }
     return request.promise
@@ -54,8 +64,11 @@ export class PreviewViewer {
   private readonly lifetime = new AbortController()
   private readonly pdf: PDFViewer
   private readonly resize: ResizeObserver
+  private readonly failedPages = new Set<number>()
+  private readonly onPageFailure: ViewerOptions['onPageFailure']
   private initialZoom: number | undefined
   private pageLabel: ViewerOptions['pageLabel']
+  private failedPageLabel: ViewerOptions['failedPageLabel']
 
   /**
    * Mount a PDF.js viewer into the scrollport for a loaded document.
@@ -81,6 +94,8 @@ export class PreviewViewer {
     this.pdf = pdf
     this.initialZoom = options.zoom
     this.pageLabel = options.pageLabel
+    this.failedPageLabel = options.failedPageLabel
+    this.onPageFailure = options.onPageFailure
     // Scale setters scroll to a page. Wait for its DOM and a visible scrollport, but set the
     // measured scale synchronously in pagesinit before PDF.js queues the first paint.
     const initialize = (): void => {
@@ -93,14 +108,14 @@ export class PreviewViewer {
       container.scrollLeft = 0
     }
     eventBus.on('pagesinit', () => {
-      this.labelPages(this.pageLabel)
+      this.labelPages(this.pageLabel, this.failedPageLabel)
       initialize()
     }, { signal })
     eventBus.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => {
       options.onPage(pageNumber)
     }, { signal })
-    eventBus.on('pagerendered', ({ error }: { error?: unknown }) => {
-      if (error != null) options.onFailure(error)
+    eventBus.on('pagerendered', ({ pageNumber, error }: { pageNumber: number; error?: unknown }) => {
+      if (error != null) this.markPageFailed(pageNumber)
     }, { signal })
     // PDF.js watches scrolls but does not schedule newly visible pages on resize.
     this.resize = new ResizeObserver(() => {
@@ -109,18 +124,37 @@ export class PreviewViewer {
       pdf.update()
     })
     this.resize.observe(container)
-    pdf.setDocument(viewerDocument(document, signal))
+    pdf.setDocument(viewerDocument(document, signal, (page) => { this.markPageFailed(page) }))
+  }
+
+  private markPageFailed(page: number): void {
+    const first = !this.failedPages.has(page)
+    this.failedPages.add(page)
+    if (this.pdf.pagesCount >= page) {
+      const view = this.pdf.getPageView(page - 1) as PDFPageView
+      view.div.setAttribute('data-pdf-page-failed', '')
+      view.div.setAttribute('aria-label', this.failedPageLabel(page))
+    }
+    if (first) this.onPageFailure(page)
   }
 
   /**
-   * Set the localized accessible label on every page container.
-   * @param label - localized accessible name for each 1-based page, including detached pages.
+   * Set the localized accessible label on every page container, preserving failed-page state.
+   * @param label - localized accessible name for each readable 1-based page, including detached pages.
+   * @param failedLabel - localized accessible name for each 1-based page that failed to load or render.
    */
-  labelPages(label: ViewerOptions['pageLabel']): void {
+  labelPages(label: ViewerOptions['pageLabel'], failedLabel: ViewerOptions['failedPageLabel']): void {
     this.pageLabel = label
+    this.failedPageLabel = failedLabel
     for (let index = 0; index < this.pdf.pagesCount; index++) {
-      const page = this.pdf.getPageView(index) as PDFPageView
-      page.div.setAttribute('aria-label', label(index + 1))
+      const page = index + 1
+      const view = this.pdf.getPageView(index) as PDFPageView
+      if (this.failedPages.has(page)) {
+        view.div.setAttribute('data-pdf-page-failed', '')
+        view.div.setAttribute('aria-label', failedLabel(page))
+      } else {
+        view.div.setAttribute('aria-label', label(page))
+      }
     }
   }
 

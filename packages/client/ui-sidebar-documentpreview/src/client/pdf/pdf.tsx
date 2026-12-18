@@ -63,10 +63,14 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
     fitWidth: t('zoomFitWidth'), value: percent => t('zoomValue', { percent }),
   }
   const pageLabel = useCallback((page: number) => t('pageImage', { page }), [t])
-  const latest = useRef({ page: view.page, pageLabel })
-  latest.current = { page: view.page, pageLabel }
+  const failedPageLabel = useCallback((page: number) => t('pageFailed', { page }), [t])
+  const latest = useRef({ page: view.page, pageLabel, failedPageLabel })
+  latest.current = { page: view.page, pageLabel, failedPageLabel }
   const pageVisible = useCallback((page: number): void => {
     actions.page(tab.id, page)
+  }, [actions, tab.id])
+  const pageFailed = useCallback((page: number): void => {
+    actions.failPage(tab.id, page)
   }, [actions, tab.id])
   const setPreference = useCallback((value: ZoomPreference): void => {
     // Choosing Fit width sets the scale that fits the page in view. Only a tab without a chosen scale
@@ -76,13 +80,14 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
   }, [actions, tab.id])
   const retry = useCallback(() => { setAttempt(value => value + 1) }, [])
 
-  useEffect(() => { viewer.current?.labelPages(pageLabel) }, [pageLabel])
+  useEffect(() => { viewer.current?.labelPages(pageLabel, failedPageLabel) }, [pageLabel, failedPageLabel])
   useEffect(() => { retainTab(tab.id, tab.signal) }, [retainTab, tab.id, tab.signal])
   useEffect(() => {
     if (data === undefined || tab.signal.aborted) return
     const lifetime = new AbortController()
     const signal = AbortSignal.any([lifetime.signal, tab.signal])
     setLoad(undefined)
+    actions.clearFailedPages(tab.id)
     const fail = (error: unknown): void => {
       if (signal.aborted) return
       lifetime.abort()
@@ -92,6 +97,7 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
     signal.addEventListener('abort', () => {
       viewer.current?.destroy()
       viewer.current = undefined
+      actions.clearFailedPages(tab.id)
       void session.dispose()
     }, { once: true })
     void session.document.then(async (document) => {
@@ -110,13 +116,13 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
           }
           // The viewport supplies its first measured zoom after both DOM refs are attached.
           viewer.current = new PreviewViewer(host.current as HTMLDivElement, document, {
-            ...latest.current, zoom, onPage: pageVisible, onFailure: fail,
+            ...latest.current, zoom, onPage: pageVisible, onPageFailure: pageFailed,
           })
         },
       })
     }).catch(fail)
     return () => { lifetime.abort() }
-  }, [data, tab.signal, attempt, pageVisible])
+  }, [actions, attempt, data, pageFailed, pageVisible, tab.id, tab.signal])
 
   if (data === undefined) return <p className={css.status} role="alert">{t('unsupported')}</p>
   if (load?.data !== data) return props.loading

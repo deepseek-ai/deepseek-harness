@@ -42,6 +42,18 @@ export function selectionPdfFixture(): Uint8Array {
   ])
 }
 
+/** @returns a two-page PDF whose first page is valid and whose second page points to a missing object. */
+export function corruptedSecondPagePdfFixture(): Uint8Array {
+  const stream = '0.9 0.1 0.1 rg 10 10 100 80 re f\nBT /F1 8 Tf 0 0 0 rg 10 92 Td (Healthy first page) Tj ET'
+  return pdfObjects([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 99 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 100] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ])
+}
+
 function pdfObjects(objects: readonly string[]): Uint8Array {
   let text = '%PDF-1.7\n'
   const offsets = [0]

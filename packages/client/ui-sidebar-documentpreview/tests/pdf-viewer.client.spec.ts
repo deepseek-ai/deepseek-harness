@@ -23,12 +23,14 @@ function mount(source = pdfDocument(), page = 1) {
   onTestFinished(() => { container.remove() })
   const width = vi.spyOn(container, 'clientWidth', 'get').mockReturnValue(700)
   const onPage = vi.fn<(page: number) => void>()
+  const onPageFailure = vi.fn<(page: number) => void>()
   const preview = new PreviewViewer(viewer, source, {
-    page, zoom: 0.66, pageLabel: number => `Sheet ${number}`, onPage, onFailure: vi.fn(),
+    page, zoom: 0.66, pageLabel: number => `Sheet ${number}`, failedPageLabel: number => `Broken sheet ${number}`,
+    onPage, onPageFailure,
   })
   const pdf = PDFViewer.created.mock.lastCall![0]
   onTestFinished(() => { if (pdf.document !== null) preview.destroy() })
-  return { preview, pdf, width, onPage, resize: () => { resize(container) } }
+  return { preview, pdf, width, onPage, onPageFailure, resize: () => { resize(container) } }
 }
 
 it('keeps native selection and annotation appearances without loading the PDF.js locale or overriding bitmap limits', async () => {
@@ -120,26 +122,56 @@ it('stops reporting pages once detached, without a signal that would end the sel
   expect(onPage).toHaveBeenCalledExactlyOnceWith(2)
 })
 
-it('forwards document values, getters and methods with their original receiver and preserves live page outcomes', async () => {
+it('forwards document values, getters and methods with their original receiver and reports page load failures once', async () => {
   const page = await pdfDocument().getPage(1)
   const failure = new Error('page is unavailable')
   class Source {
     #data = new Uint8Array([1, 2])
     readonly fingerprints = ['fixture', null]
-    readonly getPage = vi.fn<PDFDocumentProxy['getPage']>().mockResolvedValueOnce(page).mockRejectedValueOnce(failure)
+    readonly getPage = vi.fn<PDFDocumentProxy['getPage']>()
+      .mockResolvedValueOnce(page)
+      .mockRejectedValueOnce(failure)
+      .mockRejectedValueOnce(failure)
     get numPages() { return this.#data.length }
     async getData() { return this.#data }
   }
   const source: Pick<PDFDocumentProxy, 'numPages' | 'getPage' | 'getData' | 'fingerprints'> = new Source()
-  const { pdf } = mount(source as PDFDocumentProxy)
+  const { preview, pdf, onPageFailure } = mount(source as PDFDocumentProxy)
   const forwarded = pdf.document!
   expect(forwarded.fingerprints).toBe(source.fingerprints)
   expect(forwarded.numPages).toBe(2)
   await expect(forwarded.getData()).resolves.toBe(await source.getData())
   await expect(forwarded.getPage(1)).resolves.toBe(page)
+  // A failure arriving before pagesinit notifies immediately and marks the page once pagesinit creates its container.
   await expect(forwarded.getPage(2)).rejects.toBe(failure)
+  expect(onPageFailure).toHaveBeenCalledExactlyOnceWith(2)
+  pdf.initialize()
+  expect(pdf.getPageView(0).div.hasAttribute('data-pdf-page-failed')).toBe(false)
+  expect(pdf.getPageView(0).div.getAttribute('aria-label')).toBe('Sheet 1')
+  expect(pdf.getPageView(1).div.hasAttribute('data-pdf-page-failed')).toBe(true)
+  expect(pdf.getPageView(1).div.getAttribute('aria-label')).toBe('Broken sheet 2')
+  // A repeat rejection after pagesinit updates the marker without firing duplicate notifications.
+  await expect(forwarded.getPage(2)).rejects.toBe(failure)
+  expect(onPageFailure).toHaveBeenCalledExactlyOnceWith(2)
+  // Locale updates preserve the failed-page label while relabeling readable pages.
+  preview.labelPages(n => `Page ${n}`, n => `Damaged ${n}`)
+  expect(pdf.getPageView(0).div.getAttribute('aria-label')).toBe('Page 1')
+  expect(pdf.getPageView(1).div.getAttribute('aria-label')).toBe('Damaged 2')
   expect(source.getPage).toHaveBeenNthCalledWith(1, 1)
   expect(source.getPage).toHaveBeenNthCalledWith(2, 2)
+  expect(source.getPage).toHaveBeenNthCalledWith(3, 2)
+})
+
+it('marks individual pagerendered failures on the affected page without blocking healthy pages', () => {
+  const { pdf, onPageFailure } = mount(pdfDocument(3))
+  pdf.initialize()
+  pdf.options.eventBus.dispatch('pagerendered', { pageNumber: 1, error: null })
+  expect(onPageFailure).not.toHaveBeenCalled()
+  pdf.options.eventBus.dispatch('pagerendered', { pageNumber: 3, error: new Error('corrupt stream') })
+  expect(onPageFailure).toHaveBeenCalledExactlyOnceWith(3)
+  expect(pdf.getPageView(2).div.hasAttribute('data-pdf-page-failed')).toBe(true)
+  expect(pdf.getPageView(2).div.getAttribute('aria-label')).toBe('Broken sheet 3')
+  expect(pdf.getPageView(0).div.hasAttribute('data-pdf-page-failed')).toBe(false)
 })
 
 it('leaves both prefetch continuations pending when the viewer detaches before getPage settles', async () => {
@@ -148,7 +180,7 @@ it('leaves both prefetch continuations pending when the viewer detaches before g
   const success = Promise.withResolvers<PDFPageProxy>()
   const failure = Promise.withResolvers<PDFPageProxy>()
   const getPage = vi.spyOn(source, 'getPage').mockReturnValueOnce(success.promise).mockReturnValueOnce(failure.promise)
-  const { preview, pdf } = mount(source)
+  const { preview, pdf, onPageFailure } = mount(source)
   const forwarded = pdf.document!
   const settled = vi.fn()
   const first = forwarded.getPage(1).then(settled, settled)
@@ -160,5 +192,6 @@ it('leaves both prefetch continuations pending when the viewer detaches before g
   await Promise.allSettled([success.promise, failure.promise])
   await expect(Promise.race([first, second, late, Promise.resolve('pending')])).resolves.toBe('pending')
   expect(settled).not.toHaveBeenCalled()
+  expect(onPageFailure).not.toHaveBeenCalled()
   expect(getPage).toHaveBeenCalledTimes(2)
 })
