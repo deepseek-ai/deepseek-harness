@@ -16,8 +16,9 @@ using VerticalAlignment = System.Windows.VerticalAlignment;
 
 namespace DeepSeek.Cua.Animations;
 
-/// Standalone borderless diagonal-sheen cobalt pill floating above the bottom window rim.
-/// Shows, hides, and fades together with the window border; its entrance is baked into WPF keyframes aligned to
+/// Standalone borderless diagonal-sheen pill floating above the bottom window rim (cobalt while automating,
+/// cool mist gray while paused). Driven by `HintPresence` (the running pill hides after 10 s while the border remains;
+/// the paused pill stays until resumed or the border leaves); its entrance is baked into WPF keyframes aligned to
 /// `border_arrival(0)` in `BorderColor.h`, so the STA thread ticks only until the entrance ends.
 internal sealed class WindowHint : Canvas
 {
@@ -124,8 +125,8 @@ internal sealed class WindowHint : Canvas
             var naturalWidth = Math.Ceiling(LeadingPadding + IconSize + IconGap + textWidth + TrailingPadding);
             width = Math.Min(naturalWidth, maxWidth);
         }
-        var x = Math.Round((windowWidth - width) / 2);
-        var y = Math.Round(windowHeight - BottomGap - PillHeight);
+        var x = Math.Round((windowWidth - width) / 2, MidpointRounding.AwayFromZero);
+        var y = Math.Round(windowHeight - BottomGap - PillHeight, MidpointRounding.AwayFromZero);
         return new Box(x, y, width, PillHeight);
     }
 

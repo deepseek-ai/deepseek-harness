@@ -3,8 +3,9 @@ import CoreGraphics
 import QuartzCore
 
 /// Standalone borderless diagonal-sheen pill floating above the bottom window rim (cobalt while automating,
-/// cool mist gray while paused). Shows, hides, and fades together with the window border; its entrance is baked into
-/// Core Animation keyframes aligned to `border_arrival(0)` in `BorderColor.h`, so the animator does not tick while the compositor plays it.
+/// cool mist gray while paused). Driven by `HintPresence` (the running pill hides after 10 s while the border remains;
+/// the paused pill stays until resumed or the border leaves); its entrance is baked into Core Animation keyframes aligned
+/// to `border_arrival(0)` in `BorderColor.h`, so the animator does not tick while the compositor plays it.
 @MainActor final class WindowHint {
     enum Variant: Equatable {
         case full

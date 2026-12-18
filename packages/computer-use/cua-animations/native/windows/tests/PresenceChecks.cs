@@ -100,5 +100,39 @@ internal static class PresenceChecks
         check(presence.At(150_000, true) == Phase.Shown, "Owner B holds the drawing");
         presence.Pause("b", 200_000);
         check(presence.At(200_000, true) == Phase.Fading(1), "Pausing an already-expired owner drops it");
+
+        // HintPresence: running auto-hides after 10s, paused stays indefinitely.
+        var hint = new HintPresence();
+        check(hint.At(Phase.Shown, false, 0, true) == (Phase.Shown, true) && hint.NextUpdate(0) == 10_000,
+            "Fresh border entry shows the running hint for 10s with entrance");
+        check(hint.At(Phase.Shown, false, 6_000, true) == (Phase.Shown, false) && hint.NextUpdate(6_000) == 10_000,
+            "Staying running does not reset the 10s hint timer");
+        check(hint.At(Phase.Shown, false, 10_000, true) == (Phase.Fading(1), false)
+            && hint.At(Phase.Shown, false, 10_500, true) == (Phase.Fading(0.5), false)
+            && hint.At(Phase.Shown, false, 11_000, true) == (Phase.Gone, false)
+            && hint.NextUpdate(11_000) == long.MaxValue,
+            "Running hint fades out after 10s while the border stays");
+        check(hint.At(Phase.Shown, true, 20_000, true) == (Phase.Shown, false)
+            && hint.NextUpdate(20_000) == long.MaxValue
+            && hint.At(Phase.Shown, true, 500_000, true) == (Phase.Shown, false),
+            "Paused hint reappears immediately without entrance and never expires");
+        check(hint.At(Phase.Shown, false, 500_000, true) == (Phase.Shown, false)
+            && hint.NextUpdate(500_000) == 510_000
+            && hint.At(Phase.Shown, false, 510_000, false) == (Phase.Gone, false),
+            "Resuming starts a fresh 10s running window and hides immediately without fades");
+        check(hint.At(Phase.Fading(1), false, 520_000, true) == (Phase.Gone, false)
+            && hint.At(Phase.Shown, false, 520_500, true) == (Phase.Shown, false)
+            && hint.NextUpdate(520_500) == 530_500,
+            "Border fade does not resurrect a hidden hint, while restoring from fade shows it again");
+        check(hint.At(Phase.Fading(1), false, 523_000, true) == (Phase.Fading(1), false)
+            && hint.At(Phase.Gone, false, 524_000, true) == (Phase.Gone, false)
+            && hint.At(Phase.Shown, false, 530_000, true) == (Phase.Shown, true)
+            && hint.NextUpdate(530_000) == 540_000,
+            "Border fade fades a visible hint, and going gone restores fresh entrance");
+        var pausedHint = new HintPresence();
+        check(pausedHint.At(Phase.Shown, true, 0, true) == (Phase.Shown, true)
+            && pausedHint.NextUpdate(0) == long.MaxValue
+            && pausedHint.At(Phase.Fading(1), true, 100_000, true) == (Phase.Fading(1), false),
+            "Entering paused plays entrance, stays indefinitely, and fades when the border leaves");
     }
 }

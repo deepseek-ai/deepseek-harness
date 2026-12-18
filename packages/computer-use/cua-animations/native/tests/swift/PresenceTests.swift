@@ -169,3 +169,49 @@ private func at(_ seconds: Double) -> ContinuousClock.Instant { start.advanced(b
     #expect(presence.activeOwners.isEmpty)
     #expect(presence.phase(at: at(200), fades: true) == .fading(opacity: 1))
 }
+
+@Test func hintPresenceAutoHidesRunningAfterTenSecondsAndKeepsPaused() {
+    var hint = HintPresence()
+    // Fresh border entry starts the 10s running hint timer and requests the entrance animation.
+    let entered = hint.phase(for: .shown, paused: false, at: at(0), fades: true)
+    #expect(entered == (.shown, true))
+    #expect(hint.expiry == at(10))
+
+    // Staying running (including later settles) does not extend the 10s timer or replay entrance.
+    #expect(hint.phase(for: .shown, paused: false, at: at(6), fades: true) == (.shown, false))
+    #expect(hint.expiry == at(10))
+    #expect(hint.phase(for: .shown, paused: false, at: at(10), fades: true) == (.fading(opacity: 1), false))
+    #expect(hint.phase(for: .shown, paused: false, at: at(10.5), fades: true) == (.fading(opacity: 0.5), false))
+    #expect(hint.phase(for: .shown, paused: false, at: at(11), fades: true) == (.gone, false))
+    #expect(hint.expiry == nil)
+
+    // Pausing after the running pill hid shows the paused pill immediately without entrance and with no expiry.
+    #expect(hint.phase(for: .shown, paused: true, at: at(20), fades: true) == (.shown, false))
+    #expect(hint.expiry == nil)
+    #expect(hint.phase(for: .shown, paused: true, at: at(500), fades: true) == (.shown, false))
+
+    // Resuming from pause starts a fresh 10s running window without replaying the border entrance.
+    #expect(hint.phase(for: .shown, paused: false, at: at(500), fades: true) == (.shown, false))
+    #expect(hint.expiry == at(510))
+    #expect(hint.phase(for: .shown, paused: false, at: at(510), fades: false) == (.gone, false))
+    #expect(hint.expiry == nil)
+
+    // Border fading while the running pill is already gone does not resurrect it; restoring from fade shows it again.
+    #expect(hint.phase(for: .fading(opacity: 1), paused: false, at: at(520), fades: true) == (.gone, false))
+    #expect(hint.phase(for: .shown, paused: false, at: at(520.5), fades: true) == (.shown, false))
+    #expect(hint.expiry == at(530.5))
+
+    // Border fading while the pill is visible fades the pill in sync; going gone resets fresh entrance.
+    #expect(hint.phase(for: .fading(opacity: 1), paused: false, at: at(523), fades: true) == (.fading(opacity: 1), false))
+    #expect(hint.phase(for: .gone, paused: false, at: at(524), fades: true) == (.gone, false))
+    #expect(hint.expiry == nil)
+    #expect(hint.phase(for: .shown, paused: false, at: at(530), fades: true) == (.shown, true))
+    #expect(hint.expiry == at(540))
+
+    // Entering paused directly plays entrance and stays indefinitely; fading releases it.
+    var pausedHint = HintPresence()
+    #expect(pausedHint.phase(for: .shown, paused: true, at: at(0), fades: true) == (.shown, true))
+    #expect(pausedHint.expiry == nil)
+    #expect(pausedHint.phase(for: .fading(opacity: 1), paused: true, at: at(100), fades: true) == (.fading(opacity: 1), false))
+    #expect(pausedHint.phase(for: .gone, paused: false, at: at(101), fades: true) == (.gone, false))
+}

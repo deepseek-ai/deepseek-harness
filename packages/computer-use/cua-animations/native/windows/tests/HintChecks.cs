@@ -8,7 +8,7 @@ internal static class HintChecks
         var wide = WindowHint.Placement(680, 400, 16, 240);
         check(wide is { Width: 281, Height: 26 }, "Wide window uses the pill's natural width and 26 dip height");
         check(wide is { } w && w.Y + w.Height == 400 - 14, "Pill sits 14 dip above the window's bottom edge");
-        check(wide is { } centered && centered.X == Math.Round((680 - 281) / 2.0), "Pill centers horizontally");
+        check(wide is { } centered && centered.X == Math.Round((680 - 281) / 2.0, MidpointRounding.AwayFromZero), "Pill centers horizontally");
         check(WindowHint.VariantFor(480, 200, 16) == WindowHint.Variant.Full, "480 dip uses the full variant");
 
         check(WindowHint.VariantFor(479, 200, 16) == WindowHint.Variant.Short

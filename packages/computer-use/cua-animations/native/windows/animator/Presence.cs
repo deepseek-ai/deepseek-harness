@@ -92,3 +92,54 @@ internal sealed class Presence
         return Phase.Fading((end - now) / (double)FadeMs);
     }
 }
+
+/// Visibility and fade of one window's hint pill, driven by its border's `Presence` phase and paused state.
+/// A running pill stays visible for `RunningDurationMs` on fresh border entry, border restore from fade, or resume from
+/// pause, then fades out while the border remains; a paused pill stays visible until resumed or the border leaves.
+/// `HintPresence` in `Presence.swift` implements the same rules.
+internal sealed class HintPresence
+{
+    /// Milliseconds the running hint pill remains visible before fading out.
+    internal const long RunningDurationMs = 10_000;
+
+    private enum Mode { Inactive, Fading, Running, Paused }
+
+    private const string Owner = "hint";
+    private readonly Presence presence = new();
+    private Mode mode = Mode.Inactive;
+
+    /// The next scheduled hint-pill transition (running timeout or fade step), or `long.MaxValue` when idle or paused.
+    internal long NextUpdate(long now) => presence.NextUpdate(now);
+
+    /// Advances the hint pill to `now` for the border's `border` phase and `paused` state.
+    /// `Enter` is true only when the border transitions out of `Stage.Gone`, so the pill replays its entrance with the border.
+    internal (Phase Phase, bool Enter) At(Phase border, bool paused, long now, bool fades)
+    {
+        var next = border.Stage switch
+        {
+            Stage.Gone => Mode.Inactive,
+            Stage.Fading => Mode.Fading,
+            _ => paused ? Mode.Paused : Mode.Running,
+        };
+        var enter = mode == Mode.Inactive && next != Mode.Inactive;
+        if (next != mode)
+        {
+            switch (next)
+            {
+                case Mode.Inactive:
+                case Mode.Fading:
+                    presence.Release(Owner);
+                    break;
+                case Mode.Running:
+                    presence.Hold(Owner, now + RunningDurationMs);
+                    break;
+                case Mode.Paused:
+                    presence.Hold(Owner, now + RunningDurationMs);
+                    presence.Pause(Owner, now);
+                    break;
+            }
+            mode = next;
+        }
+        return (presence.At(now, next != Mode.Inactive && fades), enter);
+    }
+}

@@ -90,3 +90,53 @@ struct Presence {
         return .fading(opacity: now.duration(to: end) / .seconds(Self.fade))
     }
 }
+
+/// Visibility and fade of one window's hint pill, driven by its border's `Presence` phase and paused state.
+/// A running pill stays visible for `runningDuration` on fresh border entry, border restore from fade, or resume from
+/// pause, then fades out while the border remains; a paused pill stays visible until resumed or the border leaves.
+/// `HintPresence` in `Presence.cs` implements the same rules.
+struct HintPresence {
+    /// Seconds the running hint pill remains visible before fading out.
+    static let runningDuration = 10.0
+
+    private enum Mode: Equatable {
+        case inactive
+        case fading
+        case running
+        case paused
+    }
+
+    private static let owner = "hint"
+    private var presence = Presence()
+    private var mode: Mode = .inactive
+
+    /// The next scheduled hint-pill transition (running timeout or fade end), or `nil` when idle or paused.
+    var expiry: ContinuousClock.Instant? { presence.expiry }
+
+    /// Advances the hint pill to `now` for the border's `phase` and `paused` state.
+    /// `enter` is true only when the border transitions out of `.gone`, so the pill replays its entrance with the border.
+    mutating func phase(
+        for border: Presence.Phase, paused: Bool, at now: ContinuousClock.Instant, fades: Bool
+    ) -> (phase: Presence.Phase, enter: Bool) {
+        let next: Mode
+        switch border {
+        case .gone: next = .inactive
+        case .fading: next = .fading
+        case .shown: next = paused ? .paused : .running
+        }
+        let enter = mode == .inactive && next != .inactive
+        if next != mode {
+            switch next {
+            case .inactive, .fading:
+                presence.release(Self.owner)
+            case .running:
+                presence.hold(Self.owner, until: now.advanced(by: .seconds(Self.runningDuration)))
+            case .paused:
+                presence.hold(Self.owner, until: now.advanced(by: .seconds(Self.runningDuration)))
+                presence.pause(Self.owner, at: now)
+            }
+            mode = next
+        }
+        return (presence.phase(at: now, fades: next != .inactive && fades), enter)
+    }
+}

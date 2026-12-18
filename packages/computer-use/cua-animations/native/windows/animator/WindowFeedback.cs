@@ -18,6 +18,7 @@ internal sealed class WindowFeedback
         internal readonly WindowBorder Border = new();
         /// The owners of the border and of the pointer, and the fade of each after its last owner leaves.
         internal readonly Presence Lit = new(), Pointed = new();
+        internal readonly HintPresence Hinted = new();
         /// Owners whose pointer action has not finished; `FinishedInput` starts the stay of their pointer.
         internal readonly HashSet<string> Acting = [];
         internal HwndSource? HintSource;
@@ -172,10 +173,15 @@ internal sealed class WindowFeedback
             var pointed = Pointed.At(now, animated && drawable);
             if (lit.Stage == Stage.Gone && pointed.Stage == Stage.Gone)
                 return false;
+            var borderVisible = lit.Stage != Stage.Gone && Border.IsAvailable;
+            if (lit.Stage == Stage.Shown)
+                HintState = resolveHint(Lit);
+            var (hinted, enterHint) = Hinted.At(borderVisible ? lit : Phase.Gone, HintState.Paused, now, animated && drawable);
             if (!drawable)
             {
                 Border.Hide();
-                HintState = WindowHint.State.Automating;
+                if (lit.Stage == Stage.Gone)
+                    HintState = WindowHint.State.Automating;
                 HideHint();
                 Pointer?.Show(false, false);
                 if (PointerSource != null && Win32.IsWindowVisible(PointerSource.Handle))
@@ -209,20 +215,18 @@ internal sealed class WindowFeedback
                     }
                 }
                 var clampedRadius = Math.Min(radius, Math.Min(logicalWidth, logicalHeight) / 2);
-                if (lit.Stage == Stage.Shown)
-                    HintState = resolveHint(Lit);
                 // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
                 Border.Frozen = lit.Stage == Stage.Fading;
                 Border.Layout(new BorderGrid(r.Width, r.Height, Scale, clampedRadius, Paused: HintState.Paused), animated);
                 Border.Opacity = lit.Opacity;
-                if (EnsureHint() is { } hint && HintSource != null)
+                if (hinted.Stage != Stage.Gone && EnsureHint() is { } hint && HintSource != null)
                 {
                     var variant = WindowHint.VariantFor(logicalWidth, logicalHeight, clampedRadius);
                     var textWidth = hint.SetState(HintState.Text, HintState.ShortText, HintState.Paused, variant);
                     if (WindowHint.Placement(logicalWidth, logicalHeight, clampedRadius, textWidth) is { } pillBox)
                     {
-                        hint.Layout(pillBox.Width, animated, playEntrance: lit.Stage == Stage.Shown);
-                        hint.Opacity = lit.Opacity;
+                        hint.Layout(pillBox.Width, animated, playEntrance: enterHint);
+                        hint.Opacity = hinted.Opacity;
                         var hintRect = WindowHint.HostBounds(r, Scale, pillBox);
                         PlaceAbove(HintSource.Handle, Border.Handle, top, hintRect, ref previousHintRect);
                     }
@@ -230,6 +234,10 @@ internal sealed class WindowFeedback
                     {
                         HideHint();
                     }
+                }
+                else
+                {
+                    HideHint();
                 }
             }
             else
@@ -479,7 +487,7 @@ internal sealed class WindowFeedback
         var now = clock.ElapsedMilliseconds;
         var next = long.MaxValue;
         foreach (var s in surfaces.Values)
-            next = Math.Min(next, Math.Min(s.Lit.NextUpdate(now), s.Pointed.NextUpdate(now)));
+            next = Math.Min(next, Math.Min(s.Lit.NextUpdate(now), Math.Min(s.Hinted.NextUpdate(now), s.Pointed.NextUpdate(now))));
         if (next == scheduled)
             return;
         watch.Stop();

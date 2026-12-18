@@ -25,6 +25,7 @@ import QuartzCore
         let pid: Int32
         /// The owners of the border and of the pointer, and the fade of each after its last owner leaves.
         var lit = Presence()
+        var hinted = HintPresence()
         var pointed = Presence()
         /// Owners whose pointer action has not finished; `finishedInput` starts the stay of their pointer.
         var activePointers = Set<String>()
@@ -261,10 +262,14 @@ import QuartzCore
                 entries.removeValue(forKey: window)
                 continue
             }
+            if lit == .shown { e.hintState = resolvedHint(for: e) }
+            let hintStep = e.hinted.phase(for: lit, paused: e.hintState.paused, at: now, fades: fades)
             guard let (i, frame, screen) = place else {
                 e.panel.orderOut(nil)
                 e.border.layout(nil, animated: false)
-                e.hintState = WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
+                if lit == .gone {
+                    e.hintState = WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
+                }
                 e.hint.hide()
                 e.pointer.show(false, animated: false)
                 continue
@@ -288,20 +293,23 @@ import QuartzCore
                 e.hint.hide()
             } else {
                 let radius = frame.contains(screen.frame) ? 0 : e.radius
-                if lit == .shown { e.hintState = resolvedHint(for: e) }
                 // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
                 e.border.frozen = lit != .shown
                 e.border.layout(
                     BorderGrid(size: frame.size, scale: screen.backingScaleFactor, radius: radius,
                                paused: e.hintState.paused),
                     animated: animated)
-                e.hint.layout(
-                    size: frame.size, scale: screen.backingScaleFactor, radius: radius,
-                    text: e.hintState.text, shortText: e.hintState.shortText, paused: e.hintState.paused,
-                    animated: animated, playEntrance: lit == .shown)
+                if hintStep.phase == .gone {
+                    e.hint.hide()
+                } else {
+                    e.hint.layout(
+                        size: frame.size, scale: screen.backingScaleFactor, radius: radius,
+                        text: e.hintState.text, shortText: e.hintState.shortText, paused: e.hintState.paused,
+                        animated: animated, playEntrance: hintStep.enter)
+                }
             }
             e.border.layer.play(lit)
-            e.hint.layer.play(lit)
+            e.hint.layer.play(hintStep.phase)
             if pointed != .gone { e.pointer.prepare(size: frame.size, scale: screen.backingScaleFactor) }
             let shared = pointed != .gone && sharing.requested(window, by: e.pointerOwner)
             e.pointer.show(pointed != .gone, animated: animated && !shared)
@@ -318,7 +326,7 @@ import QuartzCore
         let tracking = updateTracking()
         publishPointers(rows)
         guard tracking else { return }
-        let next = entries.values.lazy.flatMap { [$0.lit.expiry, $0.pointed.expiry] }.compactMap { $0 }.min()
+        let next = entries.values.lazy.flatMap { [$0.lit.expiry, $0.hinted.expiry, $0.pointed.expiry] }.compactMap { $0 }.min()
         guard next != expiry?.deadline else { return }
         expiry?.task.cancel()
         expiry = next.map { deadline in
