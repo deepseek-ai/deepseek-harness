@@ -2,6 +2,7 @@
  * Find panel of the code preview: one row of icon controls over CodeMirror's search state and commands. The panel
  * handles no keys itself; the preview forwards its keys as `keys.ts` lists them.
  */
+import type { EditorState } from '@codemirror/state'
 import type { EditorView, Panel, ViewUpdate } from '@codemirror/view'
 import {
   SearchCursor, SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery,
@@ -43,6 +44,15 @@ function button(name: string, label: string, content: string | SVGSVGElement, on
   return control
 }
 
+/**
+ * Word characters that decide the matches of a whole-word query, or an empty string for any other query. CodeMirror
+ * reads them from the language at the main selection head, so in a file that embeds another language they change
+ * when the selection enters that language.
+ */
+function wordChars(query: SearchQuery, state: EditorState): string {
+  return query.wholeWord ? state.languageDataAt<string>('wordChars', state.selection.main.head).join('\n') : ''
+}
+
 class FindPanel implements Panel {
   readonly dom = document.createElement('div')
   readonly top = true
@@ -50,9 +60,12 @@ class FindPanel implements Panel {
   private readonly count = document.createElement('span')
   private readonly options: Record<OptionName, HTMLButtonElement>
   private query: SearchQuery
+  /** {@link wordChars} of the query and selection that {@link FindPanel.matches} was collected for. */
+  private words: string
   /**
-   * The first {@link COUNT_LIMIT} matches the count numbers, collected when the panel opens and whenever the query or
-   * the document changes; a selection change only looks up the main selection in this list.
+   * The first {@link COUNT_LIMIT} matches the count numbers, collected when the panel opens and whenever the query, the
+   * document, or {@link FindPanel.words} changes; any other selection change only looks up the main selection in this
+   * list.
    */
   private matches: { readonly from: number; readonly to: number }[] = []
   /** Whether the document holds a counted match beyond {@link FindPanel.matches}. */
@@ -61,6 +74,7 @@ class FindPanel implements Panel {
   constructor(private readonly view: EditorView) {
     const phrase = (key: string): string => view.state.phrase(key)
     this.query = getSearchQuery(view.state)
+    this.words = wordChars(this.query, view.state)
     this.field.name = 'search'
     this.field.placeholder = phrase('Find')
     this.field.setAttribute('aria-label', phrase('Find'))
@@ -141,8 +155,10 @@ class FindPanel implements Panel {
 
   update(update: ViewUpdate): void {
     const query = getSearchQuery(update.state)
-    const changed = !query.eq(this.query)
+    const words = wordChars(query, update.state)
+    const changed = !query.eq(this.query) || words !== this.words
     this.query = query
+    this.words = words
     if (changed || update.docChanged) this.scan()
     if (changed || update.docChanged || update.selectionSet) this.show()
   }

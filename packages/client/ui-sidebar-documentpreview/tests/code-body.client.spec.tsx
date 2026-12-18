@@ -329,6 +329,31 @@ describe('CodeBody', () => {
     expect(scans).toHaveBeenCalledTimes(3)
   })
 
+  it('recounts a whole-word query when the selection enters an embedded language with other word characters', async () => {
+    // HTML counts "-" as a word character and JavaScript does not: "foo" in "foo-bar" is a whole word only in the script.
+    const text = '<script>const foo = "foo-bar";</script><div>foo-bar</div>'
+    await LanguageDescription.matchLanguageName(languages, 'html')!.load()
+    const view = await renderCode(props(text, { resourceAddress: sessionFileAddress(SESSION, 'page.html') }))
+    const cm = editor(view.container)
+    await waitFor(() => { expect(cm.state.languageDataAt('wordChars', text.indexOf('foo'))).toEqual(['$']) })
+    cm.dispatch({ selection: { anchor: text.lastIndexOf('bar') } })
+    search(view, 'foo')
+    fireEvent.click(view.getByRole('button', { name: 'Whole word', pressed: false }))
+    expect(view.getByText('? of 1')).toBeTruthy()
+    const scans = vi.spyOn(SearchQuery.prototype, 'getCursor')
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(view.getByText('1 of 3')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 21, to: 24 })
+    expect(view.getByText('2 of 3')).toBeTruthy()
+    expect(scans).toHaveBeenCalledTimes(1)
+    // The find command chose this match by the script's word characters; by the markup's it is not a match.
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 44, to: 47 })
+    expect(view.getByText('? of 1')).toBeTruthy()
+    expect(scans).toHaveBeenCalledTimes(2)
+  })
+
   it.each(['source.unknown', 'table.csv', 'CMakeLists.txt'])('keeps %s searchable with filename-only or absent grammar metadata', async (name) => {
     const bound = vi.fn<CodeBodyProps['scrollportRef']>()
     const view = await renderCode(props('alpha', { resourceAddress: sessionFileAddress(SESSION, name), scrollportRef: bound }))
