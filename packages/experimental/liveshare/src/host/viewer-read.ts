@@ -18,6 +18,7 @@ import type { ForkRegistry } from './fork-registry.ts'
 import type { ForkShareState } from './fork-policy.ts'
 import type { ReaderWriteAction } from './viewer-access-policy.ts'
 import type { ShareViewerPrincipal } from './viewer-principal.ts'
+import type { ViewerUploadSink } from './viewer-upload.ts'
 import type { ShareRpcActor } from '@deepseek-ai/dsh-experimental-liveshare-protocol'
 import { createViewerDispatch, type ViewerDispatch } from './viewer-dispatch.ts'
 import { createViewerFork, type ViewerFork } from './viewer-fork.ts'
@@ -172,6 +173,11 @@ export interface ViewerReadDeps {
    * Absent, every image read is refused as unavailable.
    */
   readonly readImage?: ViewerImageReader
+  /**
+   * Store one assembled upload for one visible Session, for the `liveshareViewer/uploadOpen` / `uploadChunk` / `uploadComplete` calls.
+   * Absent, every upload is refused as unavailable.
+   */
+  readonly upload?: ViewerUploadSink
 }
 
 /** Owner-side reader answering one share's forwarded viewer requests. */
@@ -210,8 +216,11 @@ export interface ViewerReadService {
    * @returns How many streams were released.
    */
   closeViewerStreams(shareId: string, viewer: ShareRpcActor): number
-  /** Cancel pending calls, release every open stream, and dispose every reader Peer. */
-  close(): void
+  /**
+   * Cancel pending calls, release every open stream, dispose every reader Peer, and wait for upload sinks to settle.
+   * @returns Resolves after every upload sink settles.
+   */
+  close(): Promise<void>
 }
 
 /**
@@ -229,9 +238,18 @@ export function createViewerReadService(deps: ViewerReadDeps): ViewerReadService
   return {
     answer: (shareId, request, actor, signal) => dispatch.answer(shareId, request, actor, signal),
     cancelPendingCalls: (shareId) => { lifecycle.cancelPendingCalls(shareId) },
-    recheckAdmission: (shareId) => { lifecycle.recheckAdmission(shareId) },
-    closeShare: (shareId) => { lifecycle.closeShare(shareId) },
-    closeViewerStreams: (shareId, viewer) => lifecycle.closeViewerStreams(shareId, viewer),
-    close: () => { lifecycle.close() },
+    recheckAdmission: (shareId) => {
+      lifecycle.recheckAdmission(shareId)
+      dispatch.recheckUploads(shareId)
+    },
+    closeShare: (shareId) => { dispatch.closeUploads(shareId); lifecycle.closeShare(shareId) },
+    closeViewerStreams: (shareId, viewer) => {
+      dispatch.closeViewerUploads(shareId, viewer)
+      return lifecycle.closeViewerStreams(shareId, viewer)
+    },
+    close: async () => {
+      lifecycle.close()
+      await dispatch.closeAllUploads()
+    },
   }
 }

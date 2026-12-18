@@ -112,7 +112,7 @@ async function harness(mode: ViewerSessionMode = 'write') {
     gateway: ctx.typertGateway,
     writeRefusal: (viewer, action, sessionId, concrete) => readerWriteRefusal(accessFacts, viewer, action, sessionId, concrete),
   })
-  onTestFinished(() => { reader.close() })
+  onTestFinished(() => { void reader.close() })
   return { ctx, reader, dispatch, peers, followup, cancelled, attachment, readImage, controller, image, agents }
 }
 

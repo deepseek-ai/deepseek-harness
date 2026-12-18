@@ -293,7 +293,7 @@ export interface TunnelSupervision {
    * Stop the worker and release every timer and pending registration this module holds.
    * @param closeViewer - Releases the viewer reader at its point in the shutdown order.
    */
-  dispose(closeViewer: () => void): Promise<void>
+  dispose(closeViewer: () => void | Promise<void>): Promise<void>
 }
 
 function nonEmpty(value: string | undefined): string | undefined {
@@ -1009,10 +1009,12 @@ export function createTunnelSupervision(deps: TunnelSupervisionDeps): TunnelSupe
     }
   }
 
-  const dispose = async (closeViewer: () => void): Promise<void> => {
+  const dispose = async (closeViewer: () => void | Promise<void>): Promise<void> => {
     for (const controller of forwardedRequests.values()) controller.abort(new Error('Host disposed'))
     if (pendingRemovalTimer !== undefined) clearTimeout(pendingRemovalTimer)
-    closeViewer()
+    // Start the viewer close at the same point, but do not leave its sink wait holding up the
+    // supervisor's timer and worker cleanup.
+    const viewerClosed = Promise.resolve().then(closeViewer)
     for (const armed of expiryTimers.values()) clearTimeout(armed)
     expiryTimers.clear()
     for (const entry of pending.values()) {
@@ -1022,6 +1024,7 @@ export function createTunnelSupervision(deps: TunnelSupervisionDeps): TunnelSupe
     pending.clear()
     await worker?.stop()
     await Promise.all(forwardedTasks)
+    await viewerClosed
     forwardedRequests.clear()
     worker = undefined
   }
