@@ -10,7 +10,6 @@ function fixture(environment: 'test' | 'production' = 'test') {
   const objects = new Map<string, DesktopRemoteObject>()
   const writes: string[] = []
   const events: DesktopPublishEvent[] = []
-  let tags = 0
   const plan: DesktopUploadPlan = {
     environment, target: 'win-x64', version: '1.0.0', bucket: 'fixture', publicUrl: 'https://example.com/feed/',
     secretIdEnvName: 'ID', secretKeyEnvName: 'KEY', commit: 'a'.repeat(40), dirty: false,
@@ -30,9 +29,8 @@ function fixture(environment: 'test' | 'production' = 'test') {
       },
     },
     async record(event) { events.push(event) },
-    async tag() { tags++ },
   }
-  return { plan, operations, objects, writes, events, tags: () => tags }
+  return { plan, operations, objects, writes, events }
 }
 
 it('uploads files before the feed and skips identical bytes on a repeat invocation', async () => {
@@ -41,7 +39,6 @@ it('uploads files before the feed and skips identical bytes on a repeat invocati
   expect(f.writes).toEqual(['bin/installer.exe', 'bin/installer.blockmap', 'feed/nightly.yml'])
   await publishDesktopRelease(f.plan, f.operations)
   expect(f.writes).toHaveLength(3)
-  expect(f.tags()).toBe(0)
   expect(f.events.find(event => event.key === 'feed/nightly.yml' && event.type === 'put-intent'))
     .toMatchObject({ before: null, after: 'version: 1.0.0\n' })
 })
@@ -60,17 +57,10 @@ it('recovers an ambiguous binary write without repeating it or publishing the fe
   expect(f.writes).toEqual(['bin/installer.exe', 'bin/installer.blockmap', 'feed/nightly.yml'])
 })
 
-it('reports published but tag pending and retries only the tag', async () => {
+it('completes production publication after verifying the feed', async () => {
   const f = fixture('production')
-  let fail = true
-  const tag = f.operations.tag.bind(f.operations)
-  f.operations.tag = async () => { if (fail) throw new Error('GitHub unavailable'); await tag() }
-  await expect(publishDesktopRelease(f.plan, f.operations)).resolves.toMatchObject({ status: 'published-tag-pending' })
-  expect(f.events.at(-1)?.type).toBe('tag-pending')
-  fail = false
   await expect(publishDesktopRelease(f.plan, f.operations)).resolves.toEqual({ status: 'complete' })
   expect(f.writes).toHaveLength(3)
-  expect(f.tags()).toBe(1)
 })
 
 it.each(['binary', 'same-version-feed', 'newer-feed'] as const)('stops on %s conflict', async (kind) => {
@@ -93,7 +83,6 @@ it.each(['1.0.0-rc.1', '1.0.0-test.20261104.1.1'])('rejects %s before writing wh
   f.objects.set('feed/stable.yml', observed('version: 1.0.0\n'))
   await expect(publishDesktopRelease(plan, f.operations)).rejects.toMatchObject({ code: 'superseded' })
   expect(f.writes).toEqual([])
-  expect(f.tags()).toBe(0)
 })
 
 it('rejects a files-only plan and a production build without clean commit evidence', async () => {
@@ -142,7 +131,6 @@ it.each(['version: [private-feed', 'version: 42\n', 'version: invalid-private-ve
         message: `desktop publish: invalid ${remote ? 'remote' : 'planned'} channel version`,
       })
       expect(f.writes).toEqual([])
-      expect(f.tags()).toBe(0)
     }
   },
 )
@@ -179,7 +167,6 @@ it.each([
     await check
     expect(times).toEqual(expectedTimes)
     expect(f.writes.filter(name => name === key)).toHaveLength(1)
-    expect(f.tags()).toBe(error ? 0 : 1)
     expect(warning.mock.calls).toEqual(scenario === 'exhausted' ? [['desktop feed readback:', JSON.stringify('x'.repeat(3000))]] : [])
   } finally { vi.useRealTimers(); warning.mockRestore() }
 })
