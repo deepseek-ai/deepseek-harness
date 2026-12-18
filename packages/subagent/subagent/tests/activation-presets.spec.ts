@@ -18,7 +18,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { mountLocalActivations, startPreparedActivation } from './local-activation.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -118,28 +118,6 @@ describe('a child agent composed in-process', () => {
     expect((adapter.requests.at(-1)?.tools ?? []).map(tool => tool.name)).toEqual(['reviewing_only'])
     expect(run.localAgent?.session.header.agentPreset).toBe('reviewing')
     await run.dispose()
-  })
-
-  it('registers runtime result tools alongside an independently selected preset', async () => {
-    const { adapter, parent } = await setupPresetHost([
-      toolCallResponse('submit-result', 'structured_output', { answer: 42 }),
-    ])
-    const run = await startPreparedActivation({
-      ...spawnRequest(parent),
-      agentPreset: 'reviewing',
-      outputSchema: {
-        type: 'object',
-        properties: { answer: { type: 'number' } },
-        required: ['answer'],
-        additionalProperties: false,
-      },
-    })
-    try {
-      expect((await run.result).structured).toEqual({ answer: 42 })
-      expect(adapter.requests[0]?.tools?.map(tool => tool.name)).toEqual(['reviewing_only', 'structured_output'])
-    } finally {
-      await run.dispose()
-    }
   })
 
   it('uses the current generation for an explicit same-id selection while omission shares the parent', async () => {
