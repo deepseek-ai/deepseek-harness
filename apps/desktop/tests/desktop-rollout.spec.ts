@@ -501,9 +501,15 @@ it('confirms a rollout after one stale GET without repeating the PUT', async () 
       const current = await read(key, channel)
       return mock.reads.length === 3 ? { contents, ...digest(contents) } : current
     }
-    await rolloutDesktopRelease(f.plan, 30, { transport: mock.api, record: mock.record })
+    vi.useFakeTimers()
+    const result = rolloutDesktopRelease(f.plan, 30, { transport: mock.api, record: mock.record })
+    await vi.runAllTimersAsync()
+    await result
     expect(mock.reads).toHaveLength(4)
     expect(mock.writes).toHaveLength(1)
     expect(mock.events.map(event => event.type)).toEqual(['put-intent', 'put-verified'])
-  } finally { await rm(f.root, { recursive: true, force: true }) }
+  } finally {
+    vi.useRealTimers()
+    await rm(f.root, { recursive: true, force: true })
+  }
 })

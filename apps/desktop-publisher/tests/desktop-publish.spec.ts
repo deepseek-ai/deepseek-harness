@@ -147,7 +147,13 @@ it.each(['version: [private-feed', 'version: 42\n', 'version: invalid-private-ve
   },
 )
 
-it.each(['missing', 'previous', 'exhausted', 'unexpected', 'error'])('bounds feed GETs after one PUT: %s', async (scenario) => {
+it.each([
+  { scenario: 'missing', expectedTimes: [0, 1000] },
+  { scenario: 'previous', expectedTimes: [0, 1000] },
+  { scenario: 'exhausted', expectedTimes: [0, 1000, 3000, 8000], error: 'remote bytes differ' },
+  { scenario: 'unexpected', expectedTimes: [0, 1000, 3000, 8000] },
+  { scenario: 'error', expectedTimes: [0], error: 'GET failed' },
+])('bounds feed GETs after one PUT: $scenario', async ({ scenario, expectedTimes, error }) => {
   const f = fixture('production')
   const key = 'feed/nightly.yml'
   const old = observed('version: 0.9.0\n')
@@ -167,16 +173,13 @@ it.each(['missing', 'previous', 'exhausted', 'unexpected', 'error'])('bounds fee
       }
       return f.objects.get(name) ?? null
     }
-    const success = scenario !== 'exhausted' && scenario !== 'error'
     const result = publishDesktopRelease(f.plan, f.operations)
-    const check = success ? expect(result).resolves.toEqual({ status: 'complete' })
-      : expect(result).rejects.toThrow(scenario === 'error' ? 'GET failed' : 'remote bytes differ')
+    const check = error ? expect(result).rejects.toThrow(error) : expect(result).resolves.toEqual({ status: 'complete' })
     await vi.runAllTimersAsync()
     await check
-    expect(times).toEqual(scenario === 'error' ? [0]
-      : scenario === 'missing' || scenario === 'previous' ? [0, 1000] : [0, 1000, 3000, 8000])
+    expect(times).toEqual(expectedTimes)
     expect(f.writes.filter(name => name === key)).toHaveLength(1)
-    expect(f.tags()).toBe(success ? 1 : 0)
+    expect(f.tags()).toBe(error ? 0 : 1)
     expect(warning.mock.calls).toEqual(scenario === 'exhausted' ? [['desktop feed readback:', JSON.stringify('x'.repeat(3000))]] : [])
   } finally { vi.useRealTimers(); warning.mockRestore() }
 })
