@@ -3,9 +3,11 @@
  * with the picks to import, the confirmation of the local commands among the picks, and the outcome of each picked
  * server when one of them was not imported.
  */
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, Checkbox, Modal, Pill, RiskConfirmation, StateDot, Tag, Tooltip, focusWithoutRing, type StateDotState,
+  useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode,
+} from 'react'
+import {
+  Button, Checkbox, Modal, RiskConfirmation, StateDot, Tag, Tooltip, focusWithoutRing, type StateDotState,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -211,15 +213,104 @@ function SourceButton({ kind, pressed, disabled, t, onShow }: {
 }): ReactNode {
   const show = useCallback((): void => { onShow(kind) }, [kind, onShow])
   return (
-    <Pill id={`${SOURCES}-${kind}`} active={pressed} aria-pressed={pressed} aria-controls={`${SOURCES}-${kind}-panel`}
-      disabled={disabled} onClick={show}>
+    <button type="button" id={`${SOURCES}-${kind}`} className={css.source} aria-pressed={pressed}
+      aria-controls={`${SOURCES}-${kind}-panel`} disabled={disabled} onClick={show}>
       {t(`import.source.${kind}`)}
-    </Pill>
+    </button>
+  )
+}
+
+/** Where the thumb of the source switch lies in its track. */
+interface ThumbPlace {
+  readonly left: number
+  readonly width: number
+  /** Whether the thumb slides there: it does after a press, and not when it is first placed or a width changes. */
+  readonly slides: boolean
+}
+
+/** The button of a track that shows keyboard focus. A pointer focuses the button it presses without showing it. */
+function keyed(root: HTMLElement): HTMLElement | undefined {
+  const focused = root.querySelector<HTMLElement>(':focus')
+  return focused?.matches(':focus-visible') === true ? focused : undefined
+}
+
+/** Scrolls a track so that one of its buttons lies at its middle, as far as the track's ends allow. */
+function center(root: HTMLElement, button: HTMLElement, behavior: ScrollBehavior): void {
+  root.scrollTo({ left: button.offsetLeft + (button.offsetWidth - root.clientWidth) / 2, behavior })
+}
+
+/**
+ * The switch that chooses the file whose list shows: one button per file on a track, and a thumb that slides under
+ * the pressed button. A track too narrow for its buttons keeps them on one line and scrolls sideways: it fades at an
+ * edge past which a button lies, and a press or a change of width brings the pressed button to its middle. A button
+ * that shows keyboard focus is brought there instead, when it takes the focus and when a width changes; scrolling at
+ * a pointer's focus could move the button from under the pointer before its click.
+ */
+function SourceSwitch({ kinds, shown, disabled, t, onShow }: {
+  readonly kinds: readonly ImportSourceKind[]
+  /** The file whose list shows. */
+  readonly shown: ImportSourceKind
+  readonly disabled: boolean
+  readonly t: T
+  readonly onShow: (kind: ImportSourceKind) => void
+}): ReactNode {
+  const track = useRef<HTMLDivElement>(null)
+  const [thumb, setThumb] = useState<ThumbPlace | undefined>(undefined)
+  const [cut, setCut] = useState({ start: false, end: false })
+  const fade = useCallback((): void => {
+    const root = track.current
+    const buttons = root?.querySelectorAll('button')
+    const [first, last] = [buttons?.[0], buttons?.[buttons.length - 1]]
+    /* v8 ignore next -- The track is mounted whenever it scrolls or is measured, and holds a button for each file. */
+    if (root === null || first === undefined || last === undefined) return
+    const start = root.scrollLeft > first.offsetLeft
+    // A button's measured edge is a whole number of pixels, up to one pixel past the edge the track lays out.
+    const end = root.scrollLeft + root.clientWidth < last.offsetLeft + last.offsetWidth - 1
+    setCut(now => now.start === start && now.end === end ? now : { start, end })
+  }, [])
+  const place = useCallback((press: boolean): void => {
+    const root = track.current
+    const pressed = root?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    /* v8 ignore next -- The track is mounted whenever it is measured, and the button of the shown file is pressed. */
+    if (root == null || pressed == null) return
+    const { offsetLeft: left, offsetWidth: width } = pressed
+    setThumb(placed => ({ left, width, slides: press && placed !== undefined }))
+    center(root, keyed(root) ?? pressed, 'auto')
+    fade()
+  }, [fade])
+  const follow = useCallback((event: FocusEvent<HTMLDivElement>): void => {
+    const button = keyed(event.currentTarget)
+    // At once: Chromium can stop a smooth scroll short of its end when the next one follows it closely, as while Tab is held.
+    if (button !== undefined) center(event.currentTarget, button, 'instant')
+  }, [])
+  useLayoutEffect(() => { place(true) }, [place, shown])
+  useLayoutEffect(() => {
+    const root = track.current
+    /* v8 ignore next -- The track is mounted whenever the effect runs. */
+    if (root === null) return
+    const observer = new ResizeObserver(() => { place(false) })
+    observer.observe(root)
+    for (const button of root.querySelectorAll('button')) observer.observe(button)
+    return () => { observer.disconnect() }
+  }, [place])
+  const classes = [css.track, cut.start ? css.cutStart : '', cut.end ? css.cutEnd : ''].join(' ')
+  const placed = thumb === undefined
+    ? undefined
+    : { '--dsh-thumb-left': `${String(thumb.left)}px`, '--dsh-thumb-width': `${String(thumb.width)}px` } as CSSProperties
+  return (
+    <div className={css.sources} role="group" aria-label={t('import.sources')}>
+      <div ref={track} className={classes} onScroll={fade} onFocus={follow}>
+        <span aria-hidden="true" className={thumb?.slides === true ? `${css.thumb} ${css.slides}` : css.thumb} style={placed} />
+        {kinds.map(kind => (
+          <SourceButton key={kind} kind={kind} pressed={kind === shown} disabled={disabled} t={t} onShow={onShow} />
+        ))}
+      </div>
+    </div>
   )
 }
 
 /**
- * The preview's content: the notices, the source buttons with their lists, and the confirmation of the picked local
+ * The preview's content: the notices, the source switch with the lists, and the confirmation of the picked local
  * commands.
  */
 function PreviewLists({ state, view, shown, t, setChoice, onShow, onImport }: {
@@ -248,11 +339,7 @@ function PreviewLists({ state, view, shown, t, setChoice, onShow, onImport }: {
       {state.failure === undefined
         ? null
         : <p className={shared.notice} role="alert">{t('import.refused', { message: state.failure })}</p>}
-      <div className={css.sources} role="group" aria-label={t('import.sources')}>
-        {state.sources.map(({ kind }) => (
-          <SourceButton key={kind} kind={kind} pressed={kind === shown} disabled={state.importing} t={t} onShow={onShow} />
-        ))}
-      </div>
+      <SourceSwitch kinds={state.sources.map(({ kind }) => kind)} shown={shown} disabled={state.importing} t={t} onShow={onShow} />
       <div className={css.panels}>
         {state.sources.map((source) => {
           const hidden = source.kind !== shown
@@ -338,9 +425,10 @@ function Results({ id, items, results, t }: {
 /**
  * Show the import in one modal through its phases: the scan, a failed scan with a retry, the found servers with the
  * picks, and the outcomes of an import that did not write every pick. The servers are listed by name, one file of the
- * scan at a time. A row of buttons, one for each file, chooses the list that shows, and takes another line where the
- * dialog is too narrow for the row. The dialog opens on the first file whose list holds a server, or else on the first
- * file. Every list stays mounted, those that do not show hidden and inert, so the dialog keeps one height. A scan that
+ * scan at a time. A switch with one button for each file chooses the list that shows; its thumb slides to the pressed
+ * button, and its buttons keep one line, which scrolls sideways where the dialog is too narrow for them. The dialog
+ * opens on the first file whose list holds a server, or else on the first file.
+ * Every list stays mounted, those that do not show hidden and inert, so the dialog keeps one height. A scan that
  * names no file shows that there is no server, and a file whose servers the tab all holds already shows that they are
  * imported. The lists start with the picks of {@link defaultPicks}, and servers of one name take one pick, in
  * whichever list they are. A tag beside a name says that the server cannot be imported, that an existing server has

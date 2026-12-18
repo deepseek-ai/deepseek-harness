@@ -227,10 +227,10 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await ctx.plugin(LocalSubprocessRuntime)
     const runtime = new WindowsNativeRuntime(ctx, 25, 'pipe')
     onTestFinished(() => runtime.dispose())
-    const connect = (history: number | 'off' = 30_000, inputGap = Config({}).inputGap, activityReadKey?: string) => {
+    const connect = (history: number | 'off' = 30_000, inputGap = Config({}).inputGap,
+      options: { activityReadKey?: string; simulateUserInput?: boolean } = {}) => {
       const client = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
-        (_owner, config) => runtime.connect({ ...config, inputGap, recentActivityWindowMs: history,
-          ...activityReadKey && { activityReadKey } }))
+        (_owner, config) => runtime.connect({ ...config, inputGap, recentActivityWindowMs: history, ...options }))
       onTestFinished(() => client.dispose())
       return client
     }
@@ -345,7 +345,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect(await client.request('show', target, signal)).toMatchObject({ dispatched: true })
 
     const readKey = randomUUID()
-    const actionOnly = connect(30_000, Config({}).inputGap, readKey)
+    const actionOnly = connect(30_000, Config({}).inputGap, { activityReadKey: readKey })
     const selectAlias = async () => App.parse(await actionOnly.request('getApp', { selector: fixturePath! }, signal)).appHandle
     const firstHandle = await selectAlias()
     const alias = await selectAlias()
@@ -360,4 +360,12 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
       { appHandle: alias, windowId: target.windowId, source: 'external-input' },
     ])
     expect(await actionOnly.request('takeWindowActivity', {}, signal)).toEqual([])
+
+    const simulator = connect('off', Config({}).inputGap, { simulateUserInput: true })
+    const simulatedApp = App.parse(await simulator.request('getApp', { selector: fixturePath! }, signal))
+    await actionOnly.request('show', { appHandle: alias, windowId: target.windowId }, signal)
+    await simulator.request('pressKey', { ...target, appHandle: simulatedApp.appHandle, key: 'F12' }, signal)
+    expect(await actionOnly.request('takeWindowActivity', {}, signal)).toEqual([
+      { appHandle: alias, windowId: target.windowId, source: 'external-input' },
+    ])
   }, 90_000)

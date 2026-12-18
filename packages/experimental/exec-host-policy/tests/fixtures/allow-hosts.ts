@@ -31,10 +31,10 @@ export const Config: z<Config> = z.object({
  * @param config - the machines every new Session may use, and the one its calls start on.
  */
 export function apply(ctx: Context, config: Config): void {
-  ctx.on('agent/created', ({ agent, source }) => {
+  ctx.on('agent/created', async ({ agent, source }) => {
     if (source !== 'startup') return undefined
     ctx.execHostPolicy.setAllowedHosts(agent.session, config.hosts)
-    if (config.current !== undefined) ctx.execHostPolicy.setCurrentHost(agent.session, config.current)
+    if (config.current !== undefined) await ctx.execHostPolicy.setCurrentHost(agent, config.current)
     return undefined
   })
 }

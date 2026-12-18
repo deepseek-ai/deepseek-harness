@@ -208,15 +208,8 @@ async function unlinkIdempotent(path: string, warn: WarnFn): Promise<void> {
 }
 
 /**
- * Sweep one spill session directory: delete expired regular files, skip
- * everything else, and report the directory empty afterward so the caller can
- * prune it. The `dir` entry MUST be a real directory — the caller `lstat`s it
- * first and skips a symlink, so this never follows a `session-*` symlink into a
- * foreign tree. Inside, a symlink or any non-regular entry (socket, fifo, nested
- * dir) is left untouched — `lstat` never follows a link, so a planted symlink
- * can neither be deleted nor redirect the age check. Every per-entry failure is
- * contained: one unreadable file does not abort the directory.
- *
+ * Require a real directory verified by lstat. Remove only expired regular files and isolate failures
+ * per entry. Leave symlinks and other special entries untouched.
  * @param dir The absolute session directory to scan (already confirmed a real dir).
  * @param cutoffMs Files with `mtime` strictly older than this are deleted.
  * @param warn Sink for contained filesystem failures.
@@ -362,16 +355,8 @@ export async function sweepSpillRoots(options: SweepOptions): Promise<void> {
 }
 
 /**
- * Discover prior default spill roots: the `dsh-spill-<6 chars>` directories
- * directly under `base` (the OS tmpdir) that earlier default-root runs created.
- * A long-lived deployment
- * with a configured root will find none; a series of default-root runs
- * accumulates one per process, so the startup sweep reclaims them all. Matching
- * is the EXACT `mkdtemp` shape (see {@link DEFAULT_ROOT_RE}), not the bare
- * prefix, so an unrelated `dsh-spill-test-*` fixture or a foreign
- * differently-shaped directory is never swept; symlinks and non-directories are
- * excluded too — only real directories the backend could have created.
- *
+ * Match only real directories with the exact mkdtemp suffix under the default temp root. A prefix
+ * match could sweep unrelated files.
  * @param warn Sink for a failure reading `base` (returns `[]` on failure).
  * @param base The directory to scan; defaults to the OS tmpdir (a test seam).
  * @returns Absolute paths of the discovered default roots (possibly empty).

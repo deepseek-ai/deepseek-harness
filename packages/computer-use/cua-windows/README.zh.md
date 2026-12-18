@@ -88,6 +88,8 @@ inputGap:
 
 读取授权窗口的辅助功能树或截图时，监视从采样开始，读取成功后生效。向窗口派发动作也会开启或续期监视，默认 30 秒。第一次命中该窗口的外部按键、鼠标按下、滚轮或其他 Agent 的派发会消耗本次监视。下一次模型请求前，Host 核对授权，把命中按来源合并成一条提醒，每种来源下的窗口按编号排序并去重。已命中的提醒可以跨回合保留到提取，断开连接会清除。`recentActivityWindowMs` 接受正整数毫秒或 `"off"`；关闭监视不影响输入让路。[WindowInputMonitor.cs](native/entry/WindowInputMonitor.cs) 负责外部按键、鼠标按下与滚轮输入的窗口归属。
 
+要测试智能体受到打扰时的反应，请在 Windows 提供方[设置 `simulateUserInput: true`](../cua/README.zh.md#simulate-user-input)。
+
 1. 选择操作前先检查 `cua.getCapabilities()`。Windows 的辅助功能和键盘输入仅支持窗口作用域；截图和指针操作也必须使用 Window 对象。
 2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`relative: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。
 3. `pressKey`、`click` 和 `drag` 都接受 `ctrl`（别名 `control`）、`alt` 和 `shift`。只有 `click` 和 `drag` 接受 `win`。使用 `useSystemInput: true` 时，键盘和指针输入要求目标窗口位于前台；解释必要的焦点切换，显式激活应用或让用户聚焦目标窗口，再重新观察。省略或传 false 则通过窗口消息投递，不改变前台。不要假定选择 App 或 Window 会改变焦点。

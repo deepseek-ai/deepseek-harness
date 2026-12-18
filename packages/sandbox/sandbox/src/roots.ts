@@ -1,15 +1,7 @@
 /**
- * The writable-root derivation shared by every enforcement dialect that
- * expresses a mode as a canonical allow-list: `workspace-write` means "the
- * workspace root, explicit extra directories, and platform temp areas", and this module is that
- * meaning's one home. The Seatbelt profile
- * (`@deepseek-ai/dsh-sandbox-local`) and the in-process filesystem fence
- * (`@deepseek-ai/dsh-fs-sandbox`) both derive their allow-list here, so "the
- * write tool cannot write /tmp but bash can" asymmetries cannot arise between
- * them. The bwrap and Landlock dialects keep their own grant spellings (an
- * ephemeral `/tmp` mount, launcher-owned flags) — the honest per-runner
- * differences recorded in the sandbox RFC — with parity pinned by test.
- *
+ * Derives workspace, extra and platform temp roots for Seatbelt and filesystem checks. Linux runners
+ * express grants separately through mounts and launcher flags.
+ * @see [Modes and enforcement](../README.md#modes-and-enforcement)
  * @module dsh-sandbox/roots
  */
 

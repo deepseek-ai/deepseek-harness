@@ -1,19 +1,8 @@
 /**
- * Viewer page carrier: the script the Relay places at the top of the owner's served index document.
- *
- * It installs the page's Connection transport over the Relay read channel and names the share the
- * page presents. It performs no Liveshare business: grants, page status, and refusal handling belong
- * to the Liveshare client plugin, which reads them through ordinary reads. The carrier only converts
- * Connection calls into `call` requests, Gateway streams into `stream-open`/`stream-next`/
- * `stream-cancel` polls, and marks each failure as a retryable carrier loss or a terminal refusal.
- *
- * It also forwards the page-origin owner routes the Relay cannot answer, so app code that calls `fetch`
- * directly reaches the owner instead of the Relay's tail. That set is explicit and read-only; every
- * other request keeps the page's own `fetch`.
- *
- * {@link installViewerCarrier} runs in the browser from its own source text, so it must reference no
- * module binding: every constant and helper it needs is declared inside its body.
- *
+ * Bridges the viewer's Connection to Relay calls and stream polls. Forward only explicitly listed
+ * read-only fetches. Keep {@link installViewerCarrier} self-contained because the browser executes its
+ * serialized source.
+ * @see [Understand the implementation](../README.md#understand-the-implementation)
  * @module @deepseek-ai/dsh-experimental-liveshare-protocol
  */
 

@@ -6,9 +6,9 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 ## Directory selection
 
-`ctx.workingDirectory.get(session)` reads the logged value. `ensure(agent)` validates it and restores the original project when the directory disappeared. `set(agent, path, signal?, host?)` validates and records a move that a Host operation chose, such as worktree creation, the forge panel, or an SDK request, and the execution host selection that operation made, which it records as given without checking that the host is registered or that the Session may use it; the model has no tool that moves the directory. Sessions without a header directory use the configured runtime fallback; an unavailable fallback produces an error.
+`ctx.workingDirectory.get(session)` reads the logged value. `ensure(agent)` validates it and restores the original project when the directory disappeared; the restore keeps the execution host the Session selected. `set(agent, path, signal?, host?)` validates and records a move that a Host operation chose, such as worktree creation, the forge panel, or an SDK request, and the execution host selection that operation made. `setHost(agent, host, signal?)` records a selection alone and keeps the directory. Both record the host as given, without checking that it is registered or that the Session may use it; the model has no tool that moves the directory. `ensure`, `set`, and `setHost` of one Session run one at a time in call order, and each passes through `working-directory/access`, whose request names the execution host the access would select, so a listener can refuse the access. Sessions without a header directory use the configured runtime fallback; an unavailable fallback produces an error.
 
-`get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`.
+`get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`, and the service is that event's only writer. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`.
 
 `host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it. Host-wide files, such as the user-global instruction chain and installed skills, stay on the local host, except that the files of the selected host's home join or replace them while `ctx.execHostPolicy` reports that the model cannot switch hosts.
 
@@ -32,7 +32,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 One owner for each Session's directory and its model-visible changes.
 
-A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it.
+A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service also records the execution host a Session's tool calls run on, which set and setHost select.
 
 ```ts cordis-catalog
 /**
@@ -77,7 +77,8 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  *   same `workspace-root/change` as the directory; `null` selects the local host. When omitted, a move
  *   selects the local host and a request for the current directory keeps the selection. The service
  *   checks neither that the host is registered nor that the Session may use it; the caller decides
- *   both. The value applies when the call commits and replaces a selection recorded while it was pending.
+ *   both. The value applies when the call commits, in call order with the Session's other {@link set},
+ *   {@link setHost}, and {@link ensure} calls.
  * @returns the canonical absolute directory, committed before fulfillment. A request that changes
  * neither the directory nor the selection records nothing. One that changes only the selection queues no
  * notice, and neither does a move whose commit leaves the Session's tool calls on an execution host.
@@ -87,6 +88,23 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  *   `working-directory/access` listener.
  */
 set(agent: Agent, path: string, signal?: AbortSignal, host?: WorkingDirectoryHost | null): Promise<string>
+
+/**
+ * Select the machine that one Session's following tool calls run on, and keep its directory. The call is ordered
+ * with {@link set} and {@link ensure} of the same Session, reads no file, and queues no notice. It fulfills once
+ * the selection is committed in a `workspace-root/change` that carries the Session's directory as recorded; a
+ * selection equal to the recorded one records nothing. The call must not be made from a `working-directory/access`
+ * listener of the same Session, where it would wait for the access it runs in.
+ * @param agent - live or unpublished Agent owning the Session.
+ * @param host - execution host the Session's following tool calls target, or `null` for the local host. It is
+ *   recorded as given: the service checks neither that the host is registered nor that the Session may use it,
+ *   so the caller decides both.
+ * @param signal - cancellation before the durable change.
+ * @throws the rejection of a `working-directory/access` listener; the reason of `signal` when it aborts before
+ *   the change; {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the service is disposed; or the
+ *   inactive-context error of an Agent that was disposed.
+ */
+async setHost(agent: Agent, host: WorkingDirectoryHost | null, signal?: AbortSignal): Promise<void>
 ```
 
 Types: [Agent](core.md) · [Session](session.md)
@@ -101,12 +119,13 @@ Source: [`packages/session/working-directory/src/index.ts`](../../packages/sessi
 
 #### `working-directory/access` — waterfall
 
-Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory and the selected execution host unchanged; it is not a fallback.
+Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed, and let a listener refuse the execution host an access would select. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory and the selected execution host unchanged; it is not a fallback.
 
 ```ts cordis-catalog
 /**
  * Coordinate directory validation and publication with a resource operation
- * on the directory, such as a checkout being removed. A listener that must
+ * on the directory, such as a checkout being removed, and let a listener
+ * refuse the execution host an access would select. A listener that must
  * wait awaits that operation, then calls `next()`; every other listener
  * calls `next()` at once. A rejection fails this access and leaves the
  * recorded directory and the selected execution host unchanged; it is not

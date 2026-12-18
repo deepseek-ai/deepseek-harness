@@ -1,14 +1,7 @@
 /**
- * Compaction checkpoint source: the correlated constructor and type
- * every backend uses for its replacement user message, plus the predicate that
- * recognizes persisted checkpoints.
- *
- * The seam itself lives in `@deepseek-ai/dsh-compaction`, which re-exports these
- * contracts; this module is a Cordis-free value/predicate outlet (no cordis
- * imports, no module augmentation). Client programs use the type-only `./types`
- * entry to name the checkpoint source without loading the host plugin's
- * Context merges.
- *
+ * Creates and recognizes persisted checkpoint messages without loading Cordis. Clients import the source
+ * type through the types entry to avoid Host Context declarations.
+ * @see [Recognizing condensed history](../README.md#recognizing-condensed-history)
  * @module @deepseek-ai/dsh-compaction/checkpoint
  */
 

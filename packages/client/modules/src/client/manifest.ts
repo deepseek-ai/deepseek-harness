@@ -1,38 +1,8 @@
 /**
- * Client module system: the browser peer of Node's internal ESM loader, built
- * as a lazy CJS table. The vendored cordis Loader consumes this object
- * through its `internal` contract (the only call site is `EntryTree.import` →
- * `internal.import`), which keeps entry governance (fiber lifecycle, inject
- * waiting, update/refresh) entirely on the vendored side while this package
- * owns code arrival.
- *
- * Lazy CJS model: executing a plugin bundle only REGISTERS its
- * factory and deferred metadata producer. JavaScript module body side effects
- * run at materialization, not registration; metadata remains opaque to the loader. Materialization
- * (factory(require) → exports) happens on first import/require and is
- * memoized in {@link ClientModuleLoader.loadCache}; a factory that requires
- * another registered-but-unmaterialized module materializes it recursively,
- * so load order needs no external sequencing.
- *
- * Resolution branch order (import): memoized
- * record → exports; graph row → register its dependency factories and own
- * factory; registered factory → materialize; module id that an entry
- * registration provides → materialize it with the providing package's
- * `require`, as a record of that package; anything else → throw (loud — the
- * runtime mirror of the build-time bundle purity gate).
- * The synchronous `require` handed to factories walks the same order minus
- * the load branch. Loading is async, so a requested dynamic package must have
- * registered its factory before a consumer materializes; likewise a
- * `./client.<name>.js` request answers only a registered chunk of the same
- * package, which the registration `deps` of its requester bring in first. A
- * provided id has no supplier that a consumer could name, so only an
- * `immediately` row, whose script runs before any bundle is imported, may
- * provide one.
- *
- * This file declares the Client-only types around {@link ClientModuleSystem}
- * and `ctx.modules`. The `__DSH_BOOT__` wire types, the boot-manifest parser,
- * and the declaration validators live in `../protocol.ts`, which the Host half
- * compiles too; this file re-exports them for the Client modules.
+ * Loads browser plugins for the Cordis Loader. Registration defers module execution until first import.
+ * Synchronous require can only use registered factories, so dependencies and local chunks must register
+ * first. Only immediately loaded rows can provide additional module IDs.
+ * @see [Lazy-CJS model](../../README.md#lazy-cjs-model)
  */
 
 import type {} from '@deepseek-ai/cordis'

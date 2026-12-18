@@ -1,31 +1,13 @@
 /**
- * The single file-extension to syntax-highlighting language table shared by every
- * code surface: the Client's document Code preview and diff review, and the Host
- * read tool's persisted `lang` hint. Language ids are the grammar ids the Client
- * highlighter's alias table resolves, so a language returned here reaches
- * `highlightLines`/`highlightToHtml` unchanged; a filename outside the table, or
- * one naming a language the highlighter does not register, renders as plain text.
- * The read tool persists a short `lang` id, so {@link readLangHintForPath}
- * projects short ids over this table: a suffix keeps the value a recorded session
- * already holds, and every other suffix persists the language's short name —
- * which for `kotlin`, `swift`, `yaml`, `json`, and similar equals that
- * language's grammar id.
+ * Maps extensions to shared highlighting hints. Preserve recorded short language IDs when deriving the
+ * read tool's persisted hint.
+ * @see [Language selection](../README.md#language-selection)
  * @module @deepseek-ai/dsh-util-code-language
  */
 
 /**
- * Recognized extensions per canonical language id. Values are lowercase
- * extensions without the dot; the id names the grammar rather than a display
- * label. The set covers common source, config, script, data, and markup
- * extensions a line-numbered code view or preview benefits from highlighting; it
- * is deliberately not an exhaustive linguist registry. Extensions whose Shiki
- * grammar does not exist map to the nearest available grammar
- * (`properties` to `ini`, whose registration carries the `properties` alias) or
- * stay unlisted. Certificate and lock extensions (`pem`, `crt`, `key`, `cer`,
- * `lock`) stay unlisted. Preview registries order specialized viewers before
- * Code so CSV can default to Spreadsheet while retaining syntax highlighting.
- * `makefile` covers only the suffix
- * (`foo.makefile`); the extensionless `Makefile` name stays unlisted.
+ * Use lowercase suffixes without dots. Leave certificate and lock files unlisted. The makefile suffix
+ * does not match an extensionless Makefile. Specialized previews take priority over highlighting.
  */
 const LANGUAGE_EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
   typescript: ['ts', 'tsx', 'mts', 'cts'],

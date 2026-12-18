@@ -1,16 +1,7 @@
 /**
- * The browser roster of a `dsh --profile`, read from its bundle patch files
- * the way the launcher composes them: each bundle's `dsh.bundle.patch` file list is
- * parsed with the include plugin's `parseEntryYaml` and
- * composed by its `applyEntryPatches`; every enabled row whose package
- * declares `dsh.client.platform === 'web'` becomes a roster row carrying that
- * declaration's `inject` and `immediately`; rows nested in Loader groups count
- * like the Loader counts them, a disabled group disabling every row beneath
- * it. A patch that matches nothing
- * throws here where the launcher warns. Nothing is copied from the bundles: a
- * bundle change is visible at the next import. Node only — the
- * whole-client tier runs under vitest, and this is the one place it reads the
- * repository.
+ * Derives the browser test roster from real bundle patches, respecting disabled groups. Treat unmatched
+ * patches as test failures even when the launcher only warns.
+ * @see [Roster and startup behavior](../../README.md#roster-and-startup-behavior)
  * @module @deepseek-ai/dsh-client-test-runtime/src/assembly/bundle-roster
  */
 import { existsSync, readFileSync, realpathSync } from 'node:fs'

@@ -15,8 +15,8 @@ Session 携带一份列表，列出其工具调用可以在哪些机器上运行
 - **一个条目是一台机器。** `{ kind: 'local' }` 是 dsh 所在的机器；`{ kind: 'exec-host', id, cwd }` 是一台以注册表句柄指定的执行主机，以及该主机上解析相对路径的目录。本机与其他条目一样是一个条目，因此被放到其他主机上的 Session 不会保留本机。日志中没有列表时，表示只有本机。
 - **列表是一条插件记录。** `plugin:exec-host-policy/allowed-hosts` 携带完整列表，以日志中读取方接受的最后一条记录为准：payload 未通过校验的记录会被跳过，与其他插件记录的折叠相同，因此它之前的列表仍是该 Session 的列表。`execHostPolicy` 投影折叠该记录，因此恢复和 fork 无需运行时状态即可读回列表。
 - **Host 插件代人写入列表。** `ctx.execHostPolicy.setAllowedHosts(session, hosts)` 只记录列表，不做其他任何事。它不联系任何主机，既不检查主机是否已注册，也不检查目录是否存在；它只拒绝空列表、重复列出的机器和 `id` 为空的执行主机。没有任何模型工具写入该列表。
-- **从进程外部接受路径的调用方先检查该路径。** 新建会话选项的 Remote 从浏览器收到主机和目录，因此它在记录列表之前先在该主机上读取这个目录。
-- **当前主机仍记录在原处。** `workspace-root/change` 记录调用当前在哪台机器上运行，记录列表不会改变它。`ctx.execHostPolicy.setCurrentHost(session, host)` 为 Host 插件选择列表中的一台机器，同样不联系任何主机。列表记录人允许了什么；模型的 `change_host` 只改变当前主机。
+- **从进程外部接受路径的调用方先检查该路径。** 为主机上某个文件夹创建工作区的 Remote 从浏览器收到主机和目录，因此它在保存二者之前先在该主机上检查这个目录。该工作区的新 Session 从保存的值得到其列表，不联系主机。
+- **当前主机仍记录在原处。** `workspace-root/change` 记录调用当前在哪台机器上运行，记录列表不会改变它。`ctx.execHostPolicy.setCurrentHost(agent, host)` 为 Host 插件选择列表中的一台机器，同样不联系任何主机；它通过 `ctx.workingDirectory.setHost()` 记录选择，并返回 promise。列表记录人允许了什么；模型的 `change_host` 只改变当前主机。
 - **调用只在列表中的机器上运行。** 检查位于调用解析其主机之处，在审批和策略之前：switch 风格拒绝列表不包含的所选机器；parameter 风格在列表范围内解析主机名，并在列表不包含本机时拒绝省略的参数；prefix 风格为列表中的主机提供副本，并在同样的情况下拒绝不带前缀的名称。`change_host` 和 `list_host` 只给出列表中的机器。在列表不包含的机器上发起的调用以 `HOST_NOT_ALLOWED` 失败，列表之外的主机名则属于未知主机。程序入口与其他任何已绑定条目一样解析，因此只要 Session 的列表包含 `run_code` 所针对的机器，它就会为该 Session 启动程序，而运行程序代码的运行时仍在本机上；列表限制的是程序发起的工具调用，而不是程序自身的代码。
 - **列表的长度决定模型能否切换。** 没有配置标志来决定这一点。switch 风格向 Session 可以使用多于一台机器的 Agent 提供 `list_host`、`change_host` 和选中主机的上下文，`canSwitchHosts(session)` 则回答 Session 的列表是否包含多于一台机器。它只读取列表的长度，不读取调用所在的机器：列表中只有一台机器而选择在列表之外时，模型两个工具都没有，只有 Host 操作（例如 `setCurrentHost`）或新的 Session 才能改变选择。构建模型上下文的插件读取同一个答案，因此包含多台机器却不包含本机的列表仍会让这些插件给出本机的目录和文件。
 - **不得使用本机的 Session 保留其本地目录。** 不指明主机的本地目录移动会选择本机，因此插件拒绝这种移动。Session 的调用在执行主机上运行期间，worktree 插件在分配任何内容之前就拒绝创建或进入 worktree。访问请求携带这次访问将选择的执行主机，选择本机时为 `null`，因此指明列表中某台执行主机的移动可以通过，并让 Session 的调用留在那台主机上。请求和已记录的目录都通过 `ctx.fs` 解析，因此指向当前目录的任何写法都不会移动任何内容。工作目录服务用一条保留所选执行主机的 `workspace-root/change` 恢复已消失的目录，并且 Session 的调用在主机上运行期间不排入通知。
@@ -47,7 +47,7 @@ Session 携带一份列表，列出其工具调用可以在哪些机器上运行
 
 **位于父级的主机上、另一个本地目录中的子级。** `cwd` 指的是本机上的目录，而这样的子级的调用在该主机上运行，因此其中没有任何调用会使用该子级的调用方所要求的目录。使启动失败可以把这一点报告给调用方。
 
-**`cwd` 指向另一个本地目录时位于本机上的子级。** 创建建议的 Creator 需要这样的子级。新建会话选项使所选主机成为该 Session 唯一可以使用的机器，因此在本机上运行调用的子级会使用一台人没有允许的机器。
+**`cwd` 指向另一个本地目录时位于本机上的子级。** 创建建议的 Creator 需要这样的子级。主机上某个文件夹对应的工作区使该主机成为其 Session 唯一可以使用的机器，因此在本机上运行调用的子级会使用一台人没有允许的机器。
 
 **由 exec-host-policy 中的 Agent 创建监听器复制到子级。** subagent 运行时本来就在委派开始时同步捕获委派策略，并决定其设置步骤的顺序，因此由它记录列表，并在子级的目录变更中指明当前主机。
 
@@ -57,4 +57,4 @@ Session 携带一份列表，列出其工具调用可以在哪些机器上运行
 
 该列表是实验包的插件记录，格式迁移以尽力而为的方式保留这类记录，而 `workspace-root/change` 是已发布的事件（[保留的可忽略事件](2026-08-30-retain-ignorable-external-session-events.zh.md)）。没有列表记录的日志读出的列表只有本机，仍然可以把某台执行主机指明为当前主机，并把这份列表传给它的子级。
 
-`ctx.workingDirectory.set()` 按原样记录主机，因此 exec-host-policy 对使用过 worktree 插件的 Session 的拒绝不会作用到它，而允许主机的规则读取的是访问请求携带的主机。已有提案建议[把 worktree 拒绝移到 worktree 插件](../../proposed/architecture/2026-12-16-worktree-owns-execution-host-refusal.zh.md)。
+`ctx.workingDirectory.set()` 和 `ctx.workingDirectory.setHost()` 按原样记录主机；允许主机的规则读取的是它们的访问请求携带的主机。对目录位于 worktree 中的 Session 拒绝执行主机，这项拒绝属于 worktree 插件，[worktree 插件拒绝为 checkout 中的 Session 选择执行主机](2026-12-16-worktree-owns-execution-host-refusal.zh.md)记录了这一点。

@@ -1,13 +1,7 @@
 /**
- * Dynamic-package runner, browser half: the load engine that turns one browser
- * half's source into a live cordis plugin (closure → guard → module table →
- * loader entry, ./runtime.ts), plus the retract announcement that unloads it.
- *
- * Nothing loads on activation: this page holds no dynamic package until a
- * dispatch arrives, and a dispatch only follows a model `cordis_run` or a user
- * pressing a card's start control. A refresh therefore starts clean by design —
- * host process memory still holds the definition, the page simply does not run
- * it until asked again.
+ * Loads a dynamic browser plugin only on explicit dispatch and unloads it on retraction. Refreshing the
+ * page never restarts definitions retained by the Host.
+ * @see [Lifecycle boundaries](../../README.md#lifecycle-boundaries)
  */
 
 import type { Context } from '@deepseek-ai/cordis'

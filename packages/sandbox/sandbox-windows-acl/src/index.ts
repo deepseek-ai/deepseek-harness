@@ -1,45 +1,9 @@
 /**
- * Windows ACL write-restriction sandbox backend for the DeepSeek Harness
- * sandbox seam. Mirrors the mechanism of github.com/huoyaoyuan/
- * windows-acl-restrict-poc @ 10e4dfb (the fixed revision): a WRITE_RESTRICTED
- * token whose restricting SIDs include distinct workspace and temp write
- * SIDs that this sandbox adds to their owning directories' DACLs — the
- * intersection check then allows writes exactly where either capability has
- * a Write ACE, and nowhere else those SIDs are concerned (the check ALSO
- * inherits the ambient write ACEs of the other restricting SIDs — the
- * keep-alive group logon SID + Everyone; Authenticated Users, INTERACTIVE,
- * and LOCAL are absent from both lists — see the seam's dual-list contract
- * in `packages/sandbox/sandbox-local` and the package README's Modes section
- * for the complete boundary). The intersection covers only the object's own
- * access check, so the token is also lowered to Low integrity and every
- * granted directory carries a Low no-write-up label and the ambient-delete
- * deny the `acl` module documents. The write SID is the per-WORKSPACE identity
- * ({@link workspaceWriteSid}): deterministic from the canonical workspace
- * path, so the workspace-root ACE materializes once per workspace per
- * machine and every later provision hits the exact-ACE skip — the
- * grant-reuse story the per-session random SID paid a full tree propagation
- * per session for. Each private temp directory instead receives its own SID,
- * so sibling sessions sharing a workspace cannot enter one another's temp
- * trees. Unlike the POC, every API failure throws with the API
- * name and exact Win32 code; a child is NEVER spawned unrestricted.
- *
- * Known boundaries (inherent to restricted tokens, not this port):
- *  - writes are restricted; reads, network, and process visibility are NOT
- *    (WRITE_RESTRICTED intersects only write accesses);
- *  - console isolation is unavailable — children share the host console
- *    (CREATE_NO_WINDOW / CREATE_NEW_CONSOLE children die with
- *    STATUS_DLL_INIT_FAILED under the restriction);
- *  - the private temp directory and every writable directory must be owned by the
- *    caller (owner-implicit WRITE_DAC);
- *  - grants are standing ACE mutations on real directories. WORKSPACE grants
- *    are deliberately never revoked — the ACE is the cross-session reuse
- *    cache (revoking would force the next session to re-propagate the whole
- *    tree). TEMP grants are revocable: dispose() removes them so a standing
- *    inheritable ACE never outlives its session's temp directory. The
- *    ambient temp root is never granted implicitly. With `manageDacls: false`
- *    the CALLER owns the DACLs (the sandbox seam's grant reuse):
- *    init()/dispose() skip grant/revoke entirely and the caller must not
- *    revoke under live children.
+ * Restricts writes with a Low integrity token and distinct workspace and private temp SIDs. Reads,
+ * networking and the console stay shared. Never spawn unrestricted on failure. Workspace grants persist.
+ * Callers managing DACLs must keep grants until all children exit.
+ * Based on github.com/huoyaoyuan/windows-acl-restrict-poc at 10e4dfb.
+ * @see [Mechanism](../README.md#mechanism)
  * @module @deepseek-ai/dsh-sandbox-windows-acl
  */
 
@@ -253,14 +217,9 @@ export class AclSandbox {
       }
       this.tempDirResolved = tempDir
 
-      // manageDacls: false — the caller (the sandbox seam's grant) already
-      // materialized the ACEs; this instance must neither add nor remove any.
-      // When this instance owns the DACLs, writableDir ACEs are STANDING (the
-      // per-workspace reuse cache — dispose() never revokes them, or the next
-      // provision would re-propagate the whole tree) and the temp ACE is
-      // REVOCABLE (dispose() removes it before the private directory is
-      // deleted; the ambient temp root is never granted).
-      // The Low label SID and the world SID the grants deny and label with.
+      // Skip ACL changes for caller-managed grants. Otherwise retain the workspace grant across
+      // Sessions and revoke the private temp grant before removing its directory. Never grant the
+      // ambient temp root.
       const lowLabelSid = makeWellKnownSid(api, abi.WinLowLabelSid)
       const worldSid = makeWellKnownSid(api, abi.WinWorldSid)
       this.sidAllocations.push(lowLabelSid, worldSid)
@@ -289,18 +248,9 @@ export class AclSandbox {
       )
       restrictTokenIntegrity(api, restrictedToken, lowLabelSid)
       this.token = restrictedToken
-      // The restricted token's default DACL still names only the user's
-      // ambient SIDs — none of the restricting SIDs. Every NEW object the
-      // confined process creates (anonymous stdio pipes, sync objects) takes
-      // its DACL from that default, so the write pass-2 check would deny
-      // pipe creation (ERROR_ACCESS_DENIED; Node EPERM) and break every
-      // piped-stdio grandchild spawn. Merge a full-access ACE for a
-      // restricting SID (the PRIVATE temp SID when present, otherwise the
-      // workspace SID, or Everyone under read-only): new-object creation
-      // stays gated by the parent object's DACL, while the new object's own
-      // DACL passes pass-2. Choosing the temp SID prevents default-DACL
-      // objects in one session's temp tree from acquiring the shared
-      // workspace capability.
+      // Newly created pipes inherit this DACL and must pass the restricted token's second access
+      // check. Prefer the private temp SID so sibling Sessions cannot share the grant. Creation still
+      // requires access to the parent.
       setTokenDefaultDaclGrant(api, restrictedToken, this.tempWriteSidPtr ?? this.writeSidPtr ?? worldSid)
       if (api.closeHandle(currentToken) === 0) throwLastError(api, 'CloseHandle', 'current process token')
       currentTokenOpen = false

@@ -1,14 +1,7 @@
 /**
- * Server-side write-grant materialization. The sandbox seam holds one
- * standing workspace grant per workspace and one revocable temp grant per
- * live session/workspace pair. Workspace identities survive by deterministic
- * derivation and their standing ACE; temp identities derive from random
- * private paths and are deliberately new after a restart.
- *
- * Fail-closed: `add` throws on any grant failure and the caller disposes the
- * instance (revoking every path granted so far); `dispose` revokes every
- * revocable grant, leaves the standing workspace edits in place, and reports
- * every cleanup failure.
+ * Reuse standing workspace grants and revoke private temp grants on disposal. Dispose even after a partial
+ * grant failure and report every cleanup failure.
+ * @see [Mechanism](../README.md#mechanism)
  * @module @deepseek-ai/dsh-sandbox-windows-acl/grant
  */
 

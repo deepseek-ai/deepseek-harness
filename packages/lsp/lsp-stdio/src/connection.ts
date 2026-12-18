@@ -1,12 +1,7 @@
 /**
- * A JSON-RPC endpoint over one language server spawned through the subprocess
- * capability. Owns id correlation, outbound requests/notifications, and inbound
- * server→client requests: it answers `workspace/configuration` from static
- * config, and rejects `workspace/applyEdit` (this host never applies edits or
- * runs commands). It caps stderr, surfaces framing/decoder failures as a
- * fatal close, and exposes managed-range termination through the handle so the
- * instance owns teardown; platform mechanics live in the subprocess
- * Service Provider.
+ * Correlates JSON-RPC requests for one language server. Answer configuration reads, refuse workspace edits
+ * and close on framing or decoding errors. The owning instance terminates the subprocess.
+ * @see [Protocol behavior](../README.md#protocol-behavior)
  * @module @deepseek-ai/dsh-lsp-stdio/connection
  */
 

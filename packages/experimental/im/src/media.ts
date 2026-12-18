@@ -1,14 +1,7 @@
 /**
- * Platform-neutral media admission: media references of stored messages, stable ids `#<seq>.<n>`, and bounded download
- * through the core resource fetcher (`bot` resources and platform URLs) into attachments.
- *
- * Identifiers are per chat and stable for the lifetime of the stored message: `#<seq>.<n>` names the *n*-th media
- * element of the message stored with that `seq`, so a model that saw `[图片 #12.1]` can ask for it later with
- * `im_read_image { id: '12.1' }` even after the record was paged out of the transcript.
- *
- * Images are admitted as normalized image blocks; every other kind (`file`, `audio`, `video`) is admitted as the exact
- * bytes of a durable verbatim file, which request assembly projects to a handle naming the stored copy and
- * `im_read_file` materializes in the caller's own filesystem.
+ * Keeps chat-local media IDs stable while the stored message exists. Normalize images and preserve other
+ * files byte for byte so callers can materialize them in their own filesystem.
+ * @see [Outbound publication, formatting, and history](../README.md#outbound-publication-formatting-and-history)
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { createResourceFetcher, ResourceTooLargeError, type Element, type PrepareContext } from '@deepseek-ai/cordis-plugin-im-core'
