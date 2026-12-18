@@ -349,7 +349,7 @@ describe('ui-workspace apply', () => {
     expect(b.slots.entries('workspace.toast').map(row => row.options.key)).toEqual([
       'readingFailed',
       'sessionIdCopied', 'sessionIdCopyFailed', 'pinFailed', 'unpinFailed', 'archivedNotOpenable',
-      'defaultWorkspaceFailed', 'shortcutForkFailed', 'sessionDeleted', 'sessionDeleteInUse', 'sessionDeleteFailed',
+      'defaultWorkspaceFailed', 'shortcutForkFailed', 'sessionDeleted', 'sessionDeleteFailed',
       'createFailed', 'forkRequiresOpen', 'archived', 'stoppedAndArchived',
       'workspaceSessionsArchived', 'workspaceSessionsActive', 'workspaceSessionsArchiveFailed',
     ])
@@ -638,14 +638,13 @@ describe('ui-workspace apply', () => {
     const b = await bench()
     declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
     await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
-    const refusal = (code: 'session/not-found' | 'session/in-use' | 'workspace/session-delete-failed') =>
+    const refusal = (code: 'session/not-found' | 'workspace/session-delete-failed') =>
       Object.assign(new Error(`workspace session delete failed: ${code}: refused`), {
         name: 'WorkspaceSessionDeleteError', rpcError: { code, message: 'refused', details: {} },
       })
     const deleteSession = vi.spyOn(b.ctx.uiWorkspace, 'deleteSession')
       .mockResolvedValueOnce([sid('doomed')])
       .mockRejectedValueOnce(refusal('session/not-found'))
-      .mockRejectedValueOnce(refusal('session/in-use'))
       .mockRejectedValueOnce(refusal('workspace/session-delete-failed'))
       .mockRejectedValueOnce(new Error('wire down'))
     const confirm = faceOf(entry(b.slots, 'shell.overlay', 'workspace.session-delete')) as SessionDeleteConfirmInjected
@@ -664,7 +663,7 @@ describe('ui-workspace apply', () => {
     expect(deleteSession).not.toHaveBeenCalled()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      const outcomes = ['sessionDeleted', 'sessionDeleted', 'sessionDeleteInUse', 'sessionDeleteFailed', 'sessionDeleteFailed']
+      const outcomes = ['sessionDeleted', 'sessionDeleted', 'sessionDeleteFailed', 'sessionDeleteFailed']
       for (const [index, kind] of outcomes.entries()) {
         confirm.deleteSession(sid('doomed'))
         await settled()

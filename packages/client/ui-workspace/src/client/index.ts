@@ -310,10 +310,6 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
           notify({ kind: 'sessionDeleted' })
           return
         }
-        if (code === 'session/in-use') {
-          notify({ kind: 'sessionDeleteInUse' })
-          return
-        }
         console.warn('session delete rejected:', reason)
         notify({ kind: 'sessionDeleteFailed' })
       })

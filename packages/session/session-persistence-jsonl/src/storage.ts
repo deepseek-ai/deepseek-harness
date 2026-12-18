@@ -401,8 +401,6 @@ export class JsonlBackendTracker {
   private readonly pending = new Map<SessionId, PendingSession>()
   /** Held deletion reservations; teardown releases what a caller left behind. */
   private readonly reservations = new Map<SessionId, SessionDeletionReservation>()
-  /** In-flight write-lock probes, one per session, so concurrent probes agree. */
-  private readonly writeProbes = new Map<SessionId, Promise<boolean>>()
   private counter = 0
 
   /** @param name - backend label used in in-memory revision tokens and teardown errors. */
@@ -441,15 +439,6 @@ export class JsonlBackendTracker {
   }
 
   /**
-   * Whether this process holds a write claim or write handle for the session.
-   * @param id - the session to test.
-   * @returns true while a claim or write handle exists.
-   */
-  isWriting(id: SessionId): boolean {
-    return this.writers.has(id)
-  }
-
-  /**
    * Drop a write claim: roll a failed write open back, or end a deletion reservation.
    * @param id - the session whose claim is dropped.
    */
@@ -472,26 +461,6 @@ export class JsonlBackendTracker {
    */
   dropDeletion(id: SessionId): void {
     this.reservations.delete(id)
-  }
-
-  /**
-   * Join an in-flight write-lock probe of the same session, so concurrent
-   * callers observe one answer instead of each other's probe lock.
-   * @param id - the session to probe.
-   * @param probe - starts the probe; called only when none is in flight.
-   * @returns the shared probe's answer.
-   */
-  joinWriteProbe(id: SessionId, probe: () => Promise<boolean>): Promise<boolean> {
-    const running = this.writeProbes.get(id)
-    if (running !== undefined) return running
-    const started = probe()
-    this.writeProbes.set(id, started)
-    void started.finally(() => {
-      this.writeProbes.delete(id)
-    }).catch(() => {
-      // The waiting callers observe the probe's rejection.
-    })
-    return started
   }
 
   /**

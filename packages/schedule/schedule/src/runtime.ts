@@ -398,7 +398,8 @@ export class ScheduleRuntime {
     }
   }
 
-  /** Earliest wall-clock instant at which this task may admit another delivery. */  private nextAdmissionAt(task: ScheduleTask): number {
+  /** Earliest wall-clock instant at which this task may admit another delivery. */
+  private nextAdmissionAt(task: ScheduleTask): number {
     const receipt = task.lastDelivery
     if (receipt === undefined) return Number.NEGATIVE_INFINITY
     const interval = task.target.kind === 'new' ? this.limits.newSessionIntervalMs : MIN_DELIVERY_INTERVAL_MS
@@ -409,7 +410,7 @@ export class ScheduleRuntime {
     return anchor + interval
   }
 
-  /** Whether the Workspace registry blocks this Session from work; without a registry, no Session is blocked. */
+  /** Whether the Workspace registry blocks this Session from work as archived or being deleted. */
   private blocked(sessionId: SessionIdType): boolean {
     return this.ctx.get('workspaceRegistry')?.isSessionBlocked(sessionId) ?? false
   }

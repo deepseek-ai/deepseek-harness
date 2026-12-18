@@ -58,6 +58,7 @@ async function createArchiveHarness() {
     deletingSessionIds: [],
     list: () => [],
     archivedSessionIds: archived,
+    isSessionBlocked: (sessionId: SessionId) => archived.includes(sessionId),
     archiveSession,
   } as never)
   ctx.provide('agentDefaultModel', {

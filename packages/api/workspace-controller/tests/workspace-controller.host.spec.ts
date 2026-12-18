@@ -12,7 +12,7 @@ import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { RemoteError, type PeerId, type Principal, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
 import WorkspaceRegistry, {
   WorkspaceSessionDeleteFailedError, WorkspaceSessionDeleteOriginError, WorkspaceSessionDeleteUnsupportedError,
-  WorkspaceSessionInUseError, WorkspaceUnknownSessionError,
+  WorkspaceUnknownSessionError,
 } from '@deepseek-ai/dsh-workspace'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import RemoteAccessService, { type RemoteAccessCondition, type RemoteAccessRole } from '@deepseek-ai/dsh-api-remote-access'
@@ -358,7 +358,6 @@ describe('WorkspaceController commands', () => {
     const refusals = [
       [new WorkspaceUnknownSessionError(root, 'delete'), { code: 'session/not-found', details: { sessionId: root } }],
       [new WorkspaceSessionDeleteOriginError(root), { code: 'gateway/bad-request' }],
-      [new WorkspaceSessionInUseError(root, [child]), { code: 'session/in-use', details: { sessionId: root, sessionIds: [child] } }],
       [new WorkspaceSessionDeleteUnsupportedError(root), { code: 'session/delete-unsupported', details: { sessionId: root } }],
       [new WorkspaceSessionDeleteFailedError(root, [child], cause), {
         code: 'workspace/session-delete-failed', details: { sessionId: root, remainingSessionIds: [child] },

@@ -450,14 +450,14 @@ describe('WorkspaceController', () => {
     mock.remote.workspace.unpinSession.mockResolvedValueOnce(err(missingSession))
     await expect(controller.unpinSession(sid('session')))
       .rejects.toThrow('workspace session unpin failed: session/not-found: missing session')
-    const inUse = new RemoteError('session/in-use', 'held', { sessionId: sid('session'), sessionIds: [sid('session')] })
-    mock.remote.workspace.deleteSession.mockResolvedValueOnce(err(inUse))
-    const deleteHeld = controller.deleteSession(sid('session'))
-    await expect(deleteHeld).rejects.toBeInstanceOf(WorkspaceSessionDeleteError)
-    await expect(deleteHeld).rejects.toMatchObject({
+    const unsupported = new RemoteError('session/delete-unsupported', 'closed backend', { sessionId: sid('session') })
+    mock.remote.workspace.deleteSession.mockResolvedValueOnce(err(unsupported))
+    const deleteUnsupported = controller.deleteSession(sid('session'))
+    await expect(deleteUnsupported).rejects.toBeInstanceOf(WorkspaceSessionDeleteError)
+    await expect(deleteUnsupported).rejects.toMatchObject({
       name: 'WorkspaceSessionDeleteError',
-      message: 'workspace session delete failed: session/in-use: held',
-      rpcError: { code: 'session/in-use', details: { sessionIds: ['session'] } },
+      message: 'workspace session delete failed: session/delete-unsupported: closed backend',
+      rpcError: { code: 'session/delete-unsupported', details: { sessionId: 'session' } },
     })
     mock.remote.workspace.insertSessionBefore.mockResolvedValueOnce(err(new RemoteError(
       'workspace/move-invalid', 'invalid move', { workspaceId: wid('missing'), sessionId: sid('session') },

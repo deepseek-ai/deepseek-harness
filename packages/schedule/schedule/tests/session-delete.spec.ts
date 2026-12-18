@@ -52,10 +52,6 @@ class DeletionPersistence {
     return { delete: true }
   }
 
-  isWriteHeldElsewhere(): Promise<boolean> {
-    return Promise.resolve(false)
-  }
-
   reserveDeletion(sessionId: SessionId): Promise<SessionDeletionReservation> {
     const release = async (): Promise<void> => {}
     return Promise.resolve({

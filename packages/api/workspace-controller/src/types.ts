@@ -56,12 +56,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         readonly activity: readonly SessionActivity[]
       }[]
     }
-    /**
-     * Another process, such as a terminal or SDK process, has a Session of the
-     * deletion set open, so the deletion was refused before anything changed;
-     * `sessionIds` names the held Sessions.
-     */
-    'session/in-use': { readonly sessionId: SessionId; readonly sessionIds: readonly SessionId[] }
     /** The Host's session persistence backend cannot delete Sessions; nothing changed. */
     'session/delete-unsupported': { readonly sessionId: SessionId }
     /**

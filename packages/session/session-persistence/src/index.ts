@@ -137,12 +137,6 @@ export interface SessionPersistenceCapabilities {
   readonly delete: boolean
 }
 
-/** Options for {@link SessionPersistence.isWriteHeldElsewhere}. */
-export interface SessionPersistenceWriteHeldOptions {
-  /** Optional cancellation observed before backend work starts. */
-  readonly signal?: AbortSignal
-}
-
 /** Options for {@link SessionPersistence.reserveDeletion}. */
 export interface SessionPersistenceReserveDeletionOptions {
   /** Optional cancellation observed before the write lock is taken. */
@@ -284,19 +278,6 @@ export abstract class SessionPersistence extends Service {
    * @returns the backend's fixed capability set.
    */
   abstract capabilities(): SessionPersistenceCapabilities
-
-  /**
-   * Check, without keeping any lock, whether another process holds the
-   * session's write lock at this moment. The answer reflects only the moment
-   * of the call. Write ownership held by this process, and a session that
-   * does not exist, both answer `false`. A backend may briefly take the lock
-   * to answer, so a concurrent write open in another process can be refused
-   * once, exactly as when two writers race.
-   * @param id - the session to check.
-   * @param options - optional cancellation.
-   * @returns whether another process holds the write lock.
-   */
-  abstract isWriteHeldElsewhere(id: SessionId, options?: SessionPersistenceWriteHeldOptions): Promise<boolean>
 
   /**
    * Take and keep the session's cross-process write lock for deletion,

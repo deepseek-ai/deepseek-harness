@@ -897,7 +897,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   SessionPersistenceListOptions: 'persistence.md',
   SessionPersistenceSnapshot: 'persistence.md',
   SessionPersistenceCapabilities: 'persistence.md',
-  SessionPersistenceWriteHeldOptions: 'persistence.md',
   SessionPersistenceReserveDeletionOptions: 'persistence.md',
   SessionDeletionReservation: 'persistence.md',
   SessionInspection: 'persistence.md',
