@@ -273,15 +273,6 @@ ${HTTP_HOST}`)
     await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
   })
 
-  it('accepts pending operations only on an ordinary admission lock', async () => {
-    const host = hostProcess(projectWithHost(HTTP_HOST.replace("active: message.action === 'lock'", "active: 'pending'")))
-    await host.start()
-    await expect(host.updateTasks('lock')).resolves.toBe('pending')
-    await expect(host.updateTasks('inspect')).rejects.toThrow('unexpected drain result')
-    await expect(host.updateTasks('lock-approved')).rejects.toThrow('unexpected drain result')
-    await host.stop(true)
-  })
-
   it('correlates quit inspections with task requests and fails an unanswered one at its own deadline', async () => {
     const host = hostProcess(projectWithHost())
     await expect(host.inspectQuit()).rejects.toThrow('desktop quit: Host is unavailable')

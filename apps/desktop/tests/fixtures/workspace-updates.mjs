@@ -328,7 +328,7 @@ async function qualify() {
     const stop = await dialogWith(messages.updateActiveTasks)
     const stoppedHost = fixture.host
     await control('hold-shutdown')
-    await clickText(stop, messages.installAndRestart)
+    await clickText(stop, messages.updateStopTasks)
     await documentReady(mainWindow, `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === ${JSON.stringify(messages.updateInstalling)})`)
     assert.equal(await mainWindow.webContents.executeJavaScript("document.body.innerText.includes('重新连接中')"), false)
     await screenshot(mainWindow, 'installing-before-host-exit.png')
@@ -374,7 +374,7 @@ async function qualify() {
     assert.equal(fixture.installations.length, 0)
     await control('queue')
     await press(forcedRecovery, `document.getElementById('update')`)
-    await documentReady(forcedRecovery, `document.getElementById('update')?.textContent === ${JSON.stringify(messages.installAndRestart)}`)
+    await documentReady(forcedRecovery, `document.getElementById('update')?.textContent === ${JSON.stringify(messages.updateStopTasks)}`)
     await screenshot(forcedRecovery, 'mandatory-recovered-confirmation.png')
     await press(forcedRecovery, `document.getElementById('later')`)
     await waitFor(() => fixture.coordinator.state.phase === 'ready', 'mandatory deferred retry readiness')

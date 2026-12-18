@@ -56,7 +56,7 @@ function idleAgent(): AgentState { return { id: brandString<SessionId>('update-t
 function request(next: () => Promise<void>) {
   const incoming = Readable.from([]) as IncomingMessage
   const response = { writeHead: vi.fn(), end: vi.fn() }
-  return { incoming, response, done: ctx.waterfall('connection/request', incoming, response as unknown as ServerResponse, next) }
+  return { response, done: ctx.waterfall('connection/request', incoming, response as unknown as ServerResponse, next) }
 }
 
 describe('Desktop Host update task protection', () => {
@@ -112,44 +112,31 @@ describe('Desktop Host update task protection', () => {
     expect(await inspect('inspect')).toBe(false)
   })
 
-  it.each([true, false])('releases an event stream before lock: %s, still waits for ordinary work', async (before) => {
-    const finish = Promise.withResolvers<undefined>()
-    const stream = request(() => finish.promise)
-    const write = Promise.withResolvers<undefined>()
-    const ordinary = request(() => write.promise)
-    try {
-      if (before) ctx.emit('connection/event-stream', stream.incoming)
-      const locked = inspect('lock')
-      if (!before) ctx.emit('connection/event-stream', stream.incoming)
-      write.resolve(undefined)
-      await ordinary.done
-      expect(await locked).toBe(false)
-    } finally {
-      finish.resolve(undefined)
-      await stream.done
-    }
-  })
-
-  it('bounds draining, restores admission on deferral and skips waiting after approval', async () => {
+  it.each([
+    { requestMs: 0, graceMs: 500 },
+    { requestMs: 100, graceMs: 100 },
+    { requestMs: 10_000, graceMs: 2_000 },
+  ])('allows $graceMs ms when request duration is $requestMs ms', async ({ requestMs, graceMs }) => {
     vi.useFakeTimers()
     const finish = Promise.withResolvers<undefined>()
-    const held = request(() => finish.promise)
+    const pending = requestMs === 0 ? undefined : request(() => finish.promise)
     try {
-      const locked = inspect('lock')
-      await vi.advanceTimersByTimeAsync(5000)
-      expect(await locked).toBe('pending')
-      await inspect('unlock')
-      const next = vi.fn(async () => {})
-      await request(next).done
-      expect(next).toHaveBeenCalledOnce()
-      expect(await inspect('lock-approved')).toBe(false)
-      const refused = request(next)
+      if (requestMs > 0 && requestMs <= graceMs) setTimeout(() => { finish.resolve(undefined) }, requestMs)
+      const settled = vi.fn()
+      const locking = inspect('lock').then(settled)
+      await vi.advanceTimersByTimeAsync(graceMs - 1)
+      expect(settled).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settled).toHaveBeenCalledWith(false)
+      await locking
+      expect(vi.getTimerCount()).toBe(0)
+      const refused = request(async () => {})
       await refused.done
       expect(refused.response.writeHead).toHaveBeenCalledWith(503)
     } finally {
-      vi.useRealTimers()
       finish.resolve(undefined)
-      await held.done
+      await pending?.done
+      vi.useRealTimers()
     }
   })
 

@@ -1,6 +1,5 @@
 /** Desktop installation admission and task inspection for the shared Web Host. */
 
-import type { IncomingMessage } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-jobs'
@@ -21,60 +20,53 @@ export function hasDesktopActiveTasks(liveAgents: ReturnType<Context['agents']['
       .some(job => job.status === 'running' || job.status === 'stopping'))
 }
 
-// Leave time for the Host to answer before the shell's 10 s control deadline.
-const REQUEST_DRAIN_MS = 5_000
+const REQUEST_DRAIN_MS = 2_000
+const IDLE_GRACE_MS = 500
 
 /**
  * Register update admission on the owning Host context.
  * @param ctx - Booted Desktop profile context; disposal removes the request listener.
- * @returns Task inspector that reports pending requests after five seconds unless interruption was approved.
+ * @returns Task inspector whose lock refuses new API requests, allows bounded time for admitted requests, and rechecks work.
  */
-export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect' | 'lock' | 'lock-approved' | 'unlock') => Promise<boolean | 'pending'> {
+export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect' | 'lock' | 'unlock') => Promise<boolean> {
   let locked = false
   let lockGeneration = 0
   let stopped = false
   ctx.effect(() => () => { stopped = true })
-  const pendingRequests = new Set<IncomingMessage>()
-  let drained: (() => void) | undefined
-  const release = (request: IncomingMessage): void => {
-    pendingRequests.delete(request)
-    if (pendingRequests.size === 0) drained?.()
-  }
-  ctx.on('connection/event-stream', release)
-  ctx.on('connection/request', async (request, response, next) => {
+  const pendingRequests = new Set<Promise<void>>()
+  ctx.on('connection/request', async (_request, response, next) => {
     if (locked) {
       response.writeHead(503)
       response.end()
       return
     }
-    pendingRequests.add(request)
+    const finished = Promise.withResolvers<void>()
+    pendingRequests.add(finished.promise)
     try { await next() }
-    finally { release(request) }
+    finally { pendingRequests.delete(finished.promise); finished.resolve() }
   })
   return async (action) => {
     if (stopped) throw new Error('desktop update: Host is stopping')
-    if (action === 'unlock') { locked = false; lockGeneration++; drained?.() }
+    if (action === 'unlock') { locked = false; lockGeneration++ }
     const agents = ctx.get('agents')
     const jobs = ctx.get('jobs')
     if (agents === undefined || jobs === undefined) throw new Error('desktop update: task services are unavailable')
-    if (action === 'lock-approved') locked = true
     if (action === 'lock') {
       locked = true
       const generation = ++lockGeneration
-      if (pendingRequests.size > 0) {
-        const wait = Promise.withResolvers<void>()
-        drained = wait.resolve
-        const timer = setTimeout(wait.resolve, REQUEST_DRAIN_MS)
-        try { await wait.promise }
-        finally {
-          clearTimeout(timer)
-          if (drained === wait.resolve) drained = undefined
-        }
+      // A long-lived response must not consume the shell's entire IPC deadline.
+      const idle = pendingRequests.size === 0
+      const deadline = Promise.withResolvers<undefined>()
+      const timer = setTimeout(() => { deadline.resolve(undefined) }, idle ? IDLE_GRACE_MS : REQUEST_DRAIN_MS)
+      try {
+        if (idle) await deadline.promise
+        else await Promise.race([Promise.all(pendingRequests), deadline.promise])
+      } finally {
+        clearTimeout(timer)
       }
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can run while admitted requests drain.
       if (stopped) throw new Error('desktop update: Host is stopping')
       if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded')
-      if (pendingRequests.size > 0) return 'pending'
     }
     return hasDesktopActiveTasks(agents.list(), jobs)
   }

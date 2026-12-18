@@ -173,7 +173,7 @@ const harness = await vi.hoisted(async () => {
     }
   }
   class FakeHost {
-    readonly updateTasks = vi.fn(async (_action: 'inspect' | 'lock' | 'lock-approved' | 'unlock'): Promise<boolean | 'pending'> => false)
+    readonly updateTasks = vi.fn(async (_action: 'inspect' | 'lock' | 'unlock') => false)
     readonly inspectQuit = vi.fn(async () => ({ activeTasks: false, scheduledTasks: false }))
     url = 'http://127.0.0.1:3080/'
     fetch = vi.fn(async () => Response.json({ hasApiKey: true, writable: true, localePreference: null, themePreference: 'system' }))
@@ -2756,29 +2756,14 @@ describe('desktop main startup', () => {
     await expect(preparing).resolves.toBe(true)
   })
 
-  it.each([0, 1])('reopens admission for the pending-operation warning, response %i', async (response) => {
-    const host = await readyForUpdate()
-    host.updateTasks.mockResolvedValueOnce(false).mockResolvedValueOnce('pending')
-    harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 }).mockResolvedValueOnce({ response })
-    const preparing = harness.prepareUpdate()
-    if (response === 0) {
-      await host.stopping.promise
-      host.exited.resolve()
-    }
-    await expect(preparing).resolves.toBe(response === 0)
-    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock'], ...response === 0 ? [['lock-approved']] : []])
-    expect(host.stop).toHaveBeenCalledTimes(response === 0 ? 1 : 0)
-  })
-
   it('warns about active tasks and waits for a graceful Host exit after approval', async () => {
     const host = await readyForUpdate()
     host.updateTasks.mockResolvedValue(true)
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
     const preparing = harness.prepareUpdate()
     await host.stopping.promise
-    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock-approved']])
     expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'Operations are still in progress', buttons: ['Install and Restart', 'Update later'],
+      message: 'Tasks are still in progress', buttons: ['Stop tasks and update', 'Update later'],
     }))
     expect(host.stop).toHaveBeenCalledWith(true)
     host.exited.resolve()

@@ -47,7 +47,7 @@ export async function qualifyUpdateDialogs(root, fixture) {
         title: messages.updateTitle,
         message: active ? messages.updateActiveTasks : ready.message,
         detail: active ? messages.updateActiveTasksDetail : ready.detail,
-        buttons: active ? [messages.installAndRestart, messages.updateLater] : [messages.installAndRestart], cancelId: 1,
+        buttons: active ? [messages.updateStopTasks, messages.updateLater] : [messages.installAndRestart], cancelId: 1,
       }
       f.restart(async () => (await dialogs.show(parent, options)).response === 0)
       const created = once(app, 'web-contents-created', { signal: AbortSignal.timeout(10_000) })

@@ -58,12 +58,6 @@ export const name = 'client-connection'
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
-     * A successful GET has started an event stream. The bridge still owns the body.
-     * @mode emit
-     * @param request - The admitted HTTP request.
-     */
-    'connection/event-stream'(request: IncomingMessage): void
-    /**
      * Admit or wrap an authenticated shared API request, including body transfer.
      * Existing requests continue when a listener refuses subsequent requests.
      * @param request - Authenticated incoming HTTP request.
@@ -134,9 +128,7 @@ export function apply(ctx: Context, config?: ConnectionConfig): void {
         auth: 'required',
         handler: async (req, res, peer) => {
           if (peer === undefined || res.destroyed) return
-          const onEventStream = (): void => { webCtx.emit('connection/event-stream', req) }
-          await webCtx.waterfall('connection/request', req, res, () =>
-            bridge(req, res, fetchHandler, peer, maxRequestBodyBytes, onEventStream))
+          await webCtx.waterfall('connection/request', req, res, () => bridge(req, res, fetchHandler, peer, maxRequestBodyBytes))
         },
       }
       webCtx.effect(() => webCtx.webServer.register(route), 'client-connection: /api route')

@@ -6791,14 +6791,6 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'payload', description: '.signal - optional compaction cancellation signal.' }, { name: 'next', description: 'delegate to the next recovery listener.' }],
   },
   {
-    name: 'connection/event-stream',
-    mode: 'emit',
-    signature: '\'connection/event-stream\'(request: IncomingMessage): void',
-    summary: 'A successful GET has started an event stream.',
-    description: 'A successful GET has started an event stream. The bridge still owns the body.',
-    parameters: [{ name: 'request', description: 'The admitted HTTP request.' }],
-  },
-  {
     name: 'connection/request',
     mode: 'waterfall',
     signature: '\'connection/request\'(request: IncomingMessage, response: ServerResponse, next: () => Promise<void>): Promise<void>',

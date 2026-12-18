@@ -32,7 +32,6 @@ interface BridgeServerResponse {
  * @param res - node:http response the bridge writes and owns to completion.
  * @param apiHandler - fetch-shaped API carrier the request is dispatched to.
  * @param peer - Peer the carrier admitted the request as.
- * @param onEventStream - Release update waiters after a GET event subscription opens.
  * @param maxRequestBodyBytes - maximum bytes buffered for a buffered route.
  */
 export async function bridge(
@@ -41,7 +40,6 @@ export async function bridge(
   apiHandler: ConnectionFetchHandler,
   peer: PeerScope,
   maxRequestBodyBytes = DEFAULT_MAX_REQUEST_BODY_BYTES,
-  onEventStream?: () => void,
 ): Promise<void> {
   const abort = new AbortController()
   // Client-disconnect detection MUST hang off the response, not the request:
@@ -112,9 +110,6 @@ export async function bridge(
     res.end()
     if (requestUnread) req.destroy()
     return
-  }
-  if (method === 'GET' && response.ok && response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() === 'text/event-stream') {
-    onEventStream?.()
   }
   for await (const chunk of response.body) {
     // Drain without writing after disconnect: cancelling Node multipart bodies

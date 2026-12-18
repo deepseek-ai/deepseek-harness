@@ -517,23 +517,6 @@ Source: [`packages/host/webserver/src/index.ts`](../../packages/host/webserver/s
 
 ### `connection/*` events
 
-<a id="connectionevent-stream--emit"></a>
-
-#### `connection/event-stream` — emit
-
-A successful GET has started an event stream. The bridge still owns the body.
-
-```ts cordis-catalog
-/**
- * A successful GET has started an event stream. The bridge still owns the body.
- * @mode emit
- * @param request - The admitted HTTP request.
- */
-'connection/event-stream'(request: IncomingMessage): void
-```
-
-Source: [`packages/client/connection/src/index.ts`](../../packages/client/connection/src/index.ts)
-
 <a id="connectionrequest--waterfall"></a>
 
 #### `connection/request` — waterfall
