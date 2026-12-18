@@ -179,7 +179,7 @@ interface SessionActivity {
 
 `deleteSession(sessionId)` permanently deletes a Session together with its subagent and side-conversation descendants and resolves the deleted ids, root first. The [deletion set](session.md#session-deletion-set) is computed once from the stored and live headers. Deletions run one at a time on a chain of their own; only two short steps enter the registry write queue, so archive and pin calls for other Sessions do not wait for a deletion.
 
-1. **Checks and admission block.** The root must be known (`WorkspaceUnknownSessionError`) and must not be a subagent (`WorkspaceSessionDeleteOriginError`); session persistence must report `capabilities().delete` (`WorkspaceSessionDeleteUnsupportedError`). The registry then marks every member blocked in an in-memory deletion gate: [`isSessionBlocked`](../../packages/workspace/workspace/README.md#api-behavior) reports them blocked, so admission gates start no new work, while the archive set, pins, and durable marker stay unchanged.
+1. **Checks.** The root must be known (`WorkspaceUnknownSessionError`) and must not be a subagent (`WorkspaceSessionDeleteOriginError`); session persistence must report `capabilities().delete` (`WorkspaceSessionDeleteUnsupportedError`). Nothing is written and no admission gate changes.
 2. **Release.** `workspace/session-release` (parallel) asks every holder of a live Agent in the set to release it: drain its subagent descendants and dispose it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits up to `deleteReleaseTimeoutMs` (default 3000); a timeout fails the deletion without changing registry state, while the release continues in the background.
 3. **Reservation.** The registry takes a [deletion reservation](persistence.md#session-deletion) for every member and holds it until removal ends. A member that another process still owns, including one this process failed to release, throws `SessionAlreadyOwnedError`; any reservation already taken is released and the deletion fails without writing registry state.
 4. **Marker.** Inside the registry queue the root is checked again, and one global write stores `pendingDeletion.sessionIds` and drops the members' pins; the archive set is not touched. From here `isSessionBlocked` reports the members as blocked through the marker, and the Workspace feed hides them.
@@ -698,11 +698,10 @@ delete(id: WorkspaceId): Promise<boolean>
 insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>
 
 /**
- * Whether a Session must not start or resume work: it is archived, a
- * deletion in progress holds it in its in-memory gate, or its durable
- * deletion marker names it. Admission gates ask this instead of reading the
- * archive set, so archive and deletion share one blocking decision while
- * the archive set never lists a Session being deleted.
+ * Whether a Session must not start or resume work: it is archived or its
+ * durable deletion marker names it. Admission gates ask this instead of
+ * reading the archive set, so archive and deletion share one blocking
+ * decision while the archive set never lists a Session being deleted.
  * @param sessionId - The Session to test.
  * @returns whether the Session is archived or being deleted.
  */

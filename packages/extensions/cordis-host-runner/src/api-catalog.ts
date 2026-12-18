@@ -6477,7 +6477,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'isSessionBlocked(sessionId: SessionId): boolean',
-        description: 'Whether a Session must not start or resume work: it is archived, a deletion in progress holds it in its in-memory gate, or its durable deletion marker names it. Admission gates ask this instead of reading the archive set, so archive and deletion share one blocking decision while the archive set never lists a Session being deleted.',
+        description: 'Whether a Session must not start or resume work: it is archived or its durable deletion marker names it. Admission gates ask this instead of reading the archive set, so archive and deletion share one blocking decision while the archive set never lists a Session being deleted.',
         parameters: [{ name: 'sessionId', description: 'The Session to test.' }],
         returns: 'whether the Session is archived or being deleted.',
       },

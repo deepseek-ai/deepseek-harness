@@ -404,8 +404,6 @@ export class WorkspaceRegistry extends Service {
   private operationTail: Promise<void> = Promise.resolve()
   /** Serializes Session deletions; only one deletion marker exists at a time. */
   private deletionTail: Promise<void> = Promise.resolve()
-  /** Members of a deletion in progress before its durable marker is written. */
-  private readonly deletionGate = new Set<SessionId>()
 
   private readonly host: WorkspaceEntityHost = {
     table: () => this.requireTable(),
@@ -607,18 +605,16 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
-   * Whether a Session must not start or resume work: it is archived, a
-   * deletion in progress holds it in its in-memory gate, or its durable
-   * deletion marker names it. Admission gates ask this instead of reading the
-   * archive set, so archive and deletion share one blocking decision while
-   * the archive set never lists a Session being deleted.
+   * Whether a Session must not start or resume work: it is archived or its
+   * durable deletion marker names it. Admission gates ask this instead of
+   * reading the archive set, so archive and deletion share one blocking
+   * decision while the archive set never lists a Session being deleted.
    * @param sessionId - The Session to test.
    * @returns whether the Session is archived or being deleted.
    */
   isSessionBlocked(sessionId: SessionId): boolean {
     const state = this.requireState()
     return state.archivedSessionIds.includes(sessionId)
-      || this.deletionGate.has(sessionId)
       || (state.pendingDeletion?.sessionIds.includes(sessionId) ?? false)
   }
 
@@ -850,7 +846,6 @@ export class WorkspaceRegistry extends Service {
       ...await this.listStoredHeaders(),
       ...(this.ctx.get('sessions')?.list() ?? []).map(session => session.header),
     ])
-    for (const id of sessionIds) this.deletionGate.add(id)
     let reservations: SessionDeletionReservation[] = []
     try {
       reservations = await this.acquireDeletionReservations(sessionIds)
@@ -890,7 +885,6 @@ export class WorkspaceRegistry extends Service {
       return sessionIds
     } finally {
       await this.releaseReservations(reservations)
-      for (const id of sessionIds) this.deletionGate.delete(id)
     }
   }
 
@@ -1051,10 +1045,9 @@ export class WorkspaceRegistry extends Service {
     }
   }
 
-  /** Whether a deletion in progress, marked or not yet marked, owns the session. */
+  /** Whether the durable deletion marker names the session. */
   private deletionInFlight(sessionId: SessionId): boolean {
-    return this.deletionGate.has(sessionId)
-      || (this.requireState().pendingDeletion?.sessionIds.includes(sessionId) ?? false)
+    return this.requireState().pendingDeletion?.sessionIds.includes(sessionId) ?? false
   }
 
   /** The live or stored header of a Session, or `undefined` for a definite miss. */

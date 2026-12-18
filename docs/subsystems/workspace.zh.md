@@ -179,7 +179,7 @@ interface SessionActivity {
 
 `deleteSession(sessionId)` 永久删除一个会话及其子代理和侧边对话后代，返回被删除的 id，root 排第一。[删除集合](session.zh.md#session-deletion-set)根据持久化和 live 的 header 只计算一次。删除在自己的串行链上逐个执行；只有两个短步骤进入注册表写队列，因此其他会话的归档、置顶调用不会等待删除。
 
-1. **检查与准入阻塞。** root 必须已知（`WorkspaceUnknownSessionError`），且不能是子代理（`WorkspaceSessionDeleteOriginError`）；会话持久化必须报告 `capabilities().delete`（`WorkspaceSessionDeleteUnsupportedError`）。随后注册表在内存删除闸门中把每个成员标为阻塞：[`isSessionBlocked`](../../packages/workspace/workspace/README.zh.md#api-behavior) 报告它们被阻塞，准入闸门因此不发起新工作，而归档集合、置顶和持久标记保持不变。
+1. **检查。** root 必须已知（`WorkspaceUnknownSessionError`），且不能是子代理（`WorkspaceSessionDeleteOriginError`）；会话持久化必须报告 `capabilities().delete`（`WorkspaceSessionDeleteUnsupportedError`）。不写入任何状态，也不改变准入闸门。
 2. **释放。** `workspace/session-release`（parallel）请集合中每个 live Agent 的持有方释放它：先 drain 子代理后代再 dispose，从而停止回合、取消所属后台工作并关闭写句柄。注册表最多等待 `deleteReleaseTimeoutMs`（默认 3000）；超时会使删除失败且不改变注册表状态，释放在后台继续。
 3. **预留。** 注册表为每个成员取得[删除预留](persistence.zh.md#session-deletion)，并持有到移除结束。仍被其他进程占用的成员（包括本进程未能释放的成员）会抛出 `SessionAlreadyOwnedError`；已经取得的预留被释放，删除失败且不写注册表状态。
 4. **标记。** 在注册表写队列中再次确认 root 存在，然后一次全局写入保存 `pendingDeletion.sessionIds` 并取消成员的置顶；归档集合不受影响。从这时起 `isSessionBlocked` 通过标记报告成员阻塞，Workspace feed 隐藏它们。
@@ -698,11 +698,10 @@ delete(id: WorkspaceId): Promise<boolean>
 insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>
 
 /**
- * Whether a Session must not start or resume work: it is archived, a
- * deletion in progress holds it in its in-memory gate, or its durable
- * deletion marker names it. Admission gates ask this instead of reading the
- * archive set, so archive and deletion share one blocking decision while
- * the archive set never lists a Session being deleted.
+ * Whether a Session must not start or resume work: it is archived or its
+ * durable deletion marker names it. Admission gates ask this instead of
+ * reading the archive set, so archive and deletion share one blocking
+ * decision while the archive set never lists a Session being deleted.
  * @param sessionId - The Session to test.
  * @returns whether the Session is archived or being deleted.
  */
