@@ -6,13 +6,11 @@
  * @module @deepseek-ai/dsh-agent/dispatch
  */
 
-import { randomUUID } from 'node:crypto'
 import type { Context, Events } from '@deepseek-ai/cordis'
-import { brandString } from '@deepseek-ai/dsh-brand'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
-import type { Agent, AgentPauseId, AgentPauseReason } from './types.ts'
+import type { Agent } from './types.ts'
 
 /** Extract the parameter tuple from an event handler type (its `this` is not part of the tuple). */
 type Params<F> = F extends (...args: infer P) => unknown ? P : never
@@ -164,29 +162,6 @@ export function emitAgentEvent<K extends AgentSubjectEvent>(
   payload: PayloadRest<K>,
 ): void {
   agentEvents(ctx, agent).emit(name, payload)
-}
-
-/**
- * Run one blocking wait on `agent` bracketed by `agent/paused` and its paired `agent/resumed`.
- * @param ctx - the context to dispatch through.
- * @param agent - the blocked agent and scope key.
- * @param reason - category explaining what the agent is waiting on.
- * @param run - the blocking wait; its settlement, rejection, or abort ends the pause.
- * @returns the result of `run`.
- */
-export async function withAgentPause<T>(
-  ctx: Context,
-  agent: Agent,
-  reason: AgentPauseReason,
-  run: () => Promise<T>,
-): Promise<T> {
-  const id = brandString<AgentPauseId>(randomUUID())
-  emitAgentEvent(ctx, agent, 'agent/paused', { id, reason })
-  try {
-    return await run()
-  } finally {
-    emitAgentEvent(ctx, agent, 'agent/resumed', { id })
-  }
 }
 
 /**
