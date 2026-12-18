@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { h } from '@deepseek-ai/cordis-plugin-im-core'
+import { createThreadChat, h, normalize } from '@deepseek-ai/cordis-plugin-im-core'
 import type { Bot, InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, mountFakeAdapter, type FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import Storage from '@deepseek-ai/dsh-storage'
@@ -16,7 +16,7 @@ import {
 import { Config } from '../src/config.ts'
 import { ImError } from '../src/error.ts'
 import { ImDispatcher, sourceDispatcherKey } from '../src/dispatcher.ts'
-import { admit, DELIVERY_ENVELOPE_BYTES, draftOf, ImIntake, parseCommand } from '../src/intake.ts'
+import { admit, admitsChat, DELIVERY_ENVELOPE_BYTES, draftOf, ImIntake, parseCommand } from '../src/intake.ts'
 import { sessionIdOf } from '../src/hosting.ts'
 import { ImSourceRegistry } from '../src/sources.ts'
 import { ImStore, inputBytes } from '../src/store.ts'
@@ -549,6 +549,81 @@ describe('ImIntake admission', () => {
     expect(inputBytes(captured[0]!)).toBeLessThanOrEqual(maxInputBytes)
   })
 
+  it('registers parent chat automatically and admits thread chats under an admitted parent', async () => {
+    const { bot, store, intake, dispatched } = await boot({
+      source: { id: 'team', bot: 'fake:bot', chats: ['chat'], writable: true },
+    })
+    const parentRef = { id: 'chat', type: 'group' as const, name: 'Main Group' }
+    const threadRef = createThreadChat(parentRef, 'om_root', 'Topic 1')
+    const threadKey = ImChatKey('fake:bot', threadRef.id)
+
+    await deliver(bot, 'evt-root', inbound({ id: 'om_root', chat: parentRef, content: h('message', h.text('root body')) }))
+    await deliver(bot, 'evt-other', inbound({ id: 'om_other', chat: parentRef, content: h('message', h.text('other body')) }))
+    await deliver(bot, 'evt-thread-1', inbound({
+      id: 'om_t1',
+      chat: threadRef,
+      quote: { id: 'om_root' },
+      content: h('message', h.text('thread reply')),
+    }))
+    await deliver(bot, 'evt-thread-2', inbound({
+      id: 'om_t2',
+      chat: threadRef,
+      quote: { id: 'om_other' },
+      content: h('message', h.text('cross-quote non-root')),
+    }))
+    // A thread under an unadmitted parent chat is rejected.
+    const foreignThread = createThreadChat({ id: 'unlisted', type: 'group' }, 'om_x')
+    await deliver(bot, 'evt-foreign', inbound({ id: 'om_foreign', chat: foreignThread }))
+    await intake.idle()
+
+    expect(dispatched.map(m => m.key)).toEqual([
+      ImMessageKey('fake:bot', 'om_root'),
+      ImMessageKey('fake:bot', 'om_other'),
+      ImMessageKey('fake:bot', 'om_t1'),
+      ImMessageKey('fake:bot', 'om_t2'),
+    ])
+    const threadStored = store.chat(threadKey)
+    expect(threadStored).toMatchObject({
+      key: threadKey,
+      parent: CHAT,
+      rootMessage: ImMessageKey('fake:bot', 'om_root'),
+      ref: threadRef,
+    })
+    expect(store.chat(CHAT)).toMatchObject({ key: CHAT, ref: parentRef })
+    // Thread chat inherits quote text for its parent rootMessage, but not for unrelated messages in parent chat.
+    expect(store.get(ImMessageKey('fake:bot', 'om_t1'))?.quote?.text).toBe('root body')
+    expect(store.get(ImMessageKey('fake:bot', 'om_t2'))?.quote?.text).toBeUndefined()
+    // 1 message = 1 chat: thread messages live in threadChat, not parent chat.
+    expect(store.after(CHAT, 0, 10).map(m => m.key)).toEqual([
+      ImMessageKey('fake:bot', 'om_root'),
+      ImMessageKey('fake:bot', 'om_other'),
+    ])
+    expect(store.after(threadKey, 0, 10).map(m => m.key)).toEqual([
+      ImMessageKey('fake:bot', 'om_t1'),
+      ImMessageKey('fake:bot', 'om_t2'),
+    ])
+    expect(store.chat(ImChatKey('fake:bot', foreignThread.id))).toBeUndefined()
+  })
+
+  it('auto-registers an unseen parent chat when the first message arrives directly inside a thread chat', async () => {
+    const { bot, store, intake } = await boot({
+      source: { id: 'team', bot: 'fake:bot', chats: ['unseen-group'], writable: true },
+    })
+    const parentRef = { id: 'unseen-group', type: 'group' as const }
+    const threadRef = createThreadChat(parentRef, 'om_root_0')
+    await deliver(bot, 'evt-t0', inbound({ id: 'om_t0', chat: threadRef }))
+    await intake.idle()
+
+    const parentKey = ImChatKey('fake:bot', 'unseen-group')
+    const threadKey = ImChatKey('fake:bot', threadRef.id)
+    expect(store.chat(parentKey)).toMatchObject({ key: parentKey, ref: parentRef })
+    expect(store.chat(threadKey)).toMatchObject({
+      key: threadKey,
+      parent: parentKey,
+      rootMessage: ImMessageKey('fake:bot', 'om_root_0'),
+    })
+  })
+
   it('acknowledges an input over maxInputBytes instead of leaving it unacknowledged', async () => {
     const { bot, store, intake } = await boot({ config: { maxInputBytes: 64 } })
     const oversized = inbound({ content: h('message', h.text('x'.repeat(200))) })
@@ -729,7 +804,10 @@ describe('ImIntake pump', () => {
   }
 
   it('settles a pending record whose admitting source was removed once the start-up wait has passed', async () => {
-    const harness = await boot({ config: { sourceWaitMs: 0 } })
+    const harness = await boot({
+      config: { sourceWaitMs: 0 },
+      source: { id: 'team', bot: 'fake:bot', chats: ['chat'], writable: true },
+    })
     const key = await ghost(harness, 'gone')
     harness.intake.pump()
     await harness.intake.idle()
@@ -738,7 +816,9 @@ describe('ImIntake pump', () => {
   })
 
   it('keeps a record of an unknown source pending during the start-up wait and dispatches it once provided', async () => {
-    const harness = await boot()
+    const harness = await boot({
+      source: { id: 'team', bot: 'fake:bot', chats: ['chat'], writable: true },
+    })
     const key = await ghost(harness, 'late')
     harness.intake.pump()
     await harness.intake.idle()
@@ -749,6 +829,17 @@ describe('ImIntake pump', () => {
     await vi.waitFor(() => { expect(harness.store.state(key)?.dispatch).toBe('done') })
     expect(harness.dispatched.map(message => message.chat.source)).toEqual(['late'])
     withdraw()
+  })
+
+  it('dispatches a pending record under a migrated active source when its historical source id was replaced', async () => {
+    const harness = await boot({
+      source: { id: 'im-connector:bot-1', bot: 'fake:bot', chats: ['ghost'], writable: true },
+    })
+    const key = await ghost(harness, 'old-team')
+    harness.intake.pump()
+    await harness.intake.idle()
+    expect(harness.store.state(key)?.dispatch).toBe('done')
+    expect(harness.dispatched.map(m => m.key)).toEqual([key])
   })
 
   it('re-dispatches records left pending by an earlier process', async () => {
@@ -842,59 +933,84 @@ describe('ImIntake outbound', () => {
     expect(await intake.outbound(bot, result)).toBe(message)
   })
 
-  it('keeps the thread of the published message', async () => {
-    const { bot, intake, store } = await boot()
-    const quoted = await intake.outbound(bot, await bot.send({ ...target, thread: 't1' }, content))
-    expect(quoted?.thread).toEqual({ id: 't1' })
-    const chained = await intake.outbound(bot, await bot.send({ ...target, thread: true }, content))
-    expect(chained?.thread).toBeUndefined()
-    expect(chained?.sender.name).toBeUndefined()
-
-    const parent = await store.put({
-      key: ImMessageKey('fake:bot', 'm-threaded'),
+  it('stores outbound messages in a thread chat, auto-registers parent chat, and carries root referrer', async () => {
+    const { bot, intake, store } = await boot({
+      source: { id: 'team', bot: 'fake:bot', chats: ['chat'], writable: true },
+    })
+    const threadRef = createThreadChat(target.chat, 'om_root')
+    const threadKey = ImChatKey('fake:bot', threadRef.id)
+    const root = await store.put({
+      key: ImMessageKey('fake:bot', 'om_root'),
       chat: { key: CHAT, bot: 'fake:bot', ref: target.chat, source: ImSourceId('team') },
       sender: { id: 'u1', self: false },
-      content: h('message', h.text('hi')),
-      text: 'hi',
+      content: h('message', h.text('root')),
+      text: 'root',
       mentions: { self: false, all: false, users: [] },
       addressed: true,
       time: 1000,
       via: 'platform',
-      thread: { id: 'omt_1', root: 'om_root' },
-      referrer: { threadId: 'omt_1', messageId: 'm-threaded' },
+      referrer: { messageId: 'om_root', threadId: 'omt_1' },
     }, 'none')
+
     const replyResult = await bot.send(
-      { ...target, thread: true, referrer: parent.referrer },
-      h('message', h('quote', { id: 'm-threaded' }), h.text('reply')),
+      { chat: threadRef, referrer: root.referrer },
+      h('message', h('quote', { id: 'om_root' }), h.text('reply')),
     )
     const ownReply = await intake.outbound(bot, replyResult)
-    expect(ownReply?.thread).toEqual({ id: 'omt_1', root: 'om_root' })
-    expect(ownReply?.referrer).toEqual({ threadId: 'omt_1', messageId: 'm-threaded' })
+    expect(ownReply?.chat).toMatchObject({
+      key: threadKey,
+      parent: CHAT,
+      rootMessage: ImMessageKey('fake:bot', 'om_root'),
+      ref: threadRef,
+    })
+    expect(ownReply?.referrer).toEqual({ messageId: 'om_root', threadId: 'omt_1' })
+    expect(ownReply?.sender.name).toBeUndefined()
+    expect(store.chat(CHAT)).toBeDefined()
+    expect(store.chat(threadKey)?.parent).toBe(CHAT)
 
-    const explicitReply = await bot.send(
-      { ...target, thread: 'omt_1', referrer: parent.referrer },
-      h('message', h('quote', { id: 'm-threaded' }), h.text('explicit')),
-    )
-    const ownExplicit = await intake.outbound(bot, explicitReply)
-    expect(ownExplicit?.thread).toEqual({ id: 'omt_1', root: 'om_root' })
-
-    // A platform that reports the thread of the sent part without its root keeps the thread id alone.
-    const rootlessResult = await bot.send({ ...target, thread: true }, content)
-    rootlessResult.handle.parts[0]!.thread = { id: 'omt_rootless' }
-    expect((await intake.outbound(bot, rootlessResult))?.thread).toEqual({ id: 'omt_rootless' })
-
-    // When replying with `thread: true` to an unthreaded root message creates a new platform thread,
-    // `SentPart.thread` and `SentPart.referrer` override the unthreaded quote/target defaults.
-    const createdThreadResult = await bot.send({ ...target, thread: true, referrer: { messageId: 'om_root' } }, content)
-    createdThreadResult.handle.parts[0]!.thread = { id: 'omt_created', root: 'om_root' }
-    createdThreadResult.handle.parts[0]!.referrer = { messageId: createdThreadResult.handle.parts[0]!.id, threadId: 'omt_created', rootId: 'om_root' }
-    const ownCreated = await intake.outbound(bot, createdThreadResult)
-    expect(ownCreated?.thread).toEqual({ id: 'omt_created', root: 'om_root' })
-    expect(ownCreated?.referrer).toEqual({
-      messageId: createdThreadResult.handle.parts[0]!.id,
-      threadId: 'omt_created',
+    // SentPart.referrer overrides target.referrer when the platform stamps a new referrer.
+    const overrideResult = await bot.send({ chat: threadRef, referrer: { messageId: 'om_root' } }, content)
+    overrideResult.handle.parts[0]!.referrer = { messageId: overrideResult.handle.parts[0]!.id, rootId: 'om_root' }
+    const ownOverride = await intake.outbound(bot, overrideResult)
+    expect(ownOverride?.referrer).toEqual({
+      messageId: overrideResult.handle.parts[0]!.id,
       rootId: 'om_root',
     })
+  })
+
+  it('stores a newly created topic-group main post in SentPart.chat so later replies share the same thread history', async () => {
+    const topicRef = { id: 'oc_topic', type: 'topic' as const }
+    const topicKey = ImChatKey('fake:bot', 'oc_topic')
+    const { bot, intake, store } = await boot({
+      source: { id: 'team', bot: 'fake:bot', chats: ['oc_topic'], writable: true },
+    })
+    const sendResult = await bot.send({ chat: topicRef }, h('message', h.text('announcement')))
+    const postId = sendResult.handle.parts[0]!.id
+    const threadRef = createThreadChat(topicRef, postId)
+    const threadKey = ImChatKey('fake:bot', threadRef.id)
+    sendResult.handle.parts[0]!.chat = threadRef
+
+    const ownPost = await intake.outbound(bot, sendResult)
+    expect(ownPost?.chat).toMatchObject({
+      key: threadKey,
+      parent: topicKey,
+      rootMessage: ImMessageKey('fake:bot', postId),
+      ref: threadRef,
+    })
+    expect(store.chat(topicKey)).toBeDefined()
+    expect(store.after(topicKey, 0, 10)).toEqual([])
+    expect(store.after(threadKey, 0, 10).map(m => m.key)).toEqual([ImMessageKey('fake:bot', postId)])
+
+    await deliver(bot, 'evt-topic-reply', inbound({
+      id: 'om_reply',
+      chat: threadRef,
+      content: h('message', h.text('follow up')),
+      quote: { id: postId },
+    }))
+    expect(store.after(threadKey, 0, 10).map(m => m.key)).toEqual([
+      ImMessageKey('fake:bot', postId),
+      ImMessageKey('fake:bot', 'om_reply'),
+    ])
   })
 
   it('falls back to the local clock when the platform does not stamp the part', async () => {
@@ -961,20 +1077,33 @@ describe('admission and drafts', () => {
     expect(admit([{ ...source, chats: ['chat'] }], 'fake:bot', message)).toBeDefined()
     expect(admit([{ ...source, users: ['user-1'] }], 'fake:bot', message)).toBeDefined()
     expect(admit([{ ...source, users: ['nobody'] }], 'fake:bot', message)).toBeUndefined()
+    // Parent chat admitted automatically admits child thread chats.
+    const threadRef = createThreadChat({ id: 'chat', type: 'group' }, 'om_root')
+    const otherThread = createThreadChat({ id: 'other', type: 'group' }, 'om_root')
+    expect(admitsChat({ ...source, chats: ['chat'] }, 'fake:bot', threadRef)).toBe(true)
+    expect(admitsChat({ ...source, chats: ['chat'] }, 'fake:bot', otherThread)).toBe(false)
+    expect(admitsChat({ ...source, chats: [threadRef.id] }, 'fake:bot', threadRef)).toBe(true)
   })
 
   it('builds the draft of a stored message', () => {
     const bot = { id: 'fake:bot', selfId: 'bot-user' } as Bot
+    const threadRef = createThreadChat({ id: 'chat', type: 'group' }, 'r1')
     const quoted = inbound({
-      thread: { id: 't1', root: 'r1' },
+      chat: threadRef,
       quote: { id: 'q1', sender: { id: 'user-2' }, content: h('message', h.text('quoted')) },
       sender: { id: 'bot-user' },
       mentions: { self: true, all: false, users: [{ id: 'bot-user' }] },
     })
     expect(draftOf(bot, quoted, source, 'self')).toEqual({
       key: ImMessageKey('fake:bot', 'm1'),
-      chat: { key: CHAT, bot: 'fake:bot', ref: quoted.chat, source: ImSourceId('team') },
-      thread: { id: 't1', root: 'r1' },
+      chat: {
+        key: ImChatKey('fake:bot', threadRef.id),
+        bot: 'fake:bot',
+        ref: threadRef,
+        parent: CHAT,
+        rootMessage: ImMessageKey('fake:bot', 'r1'),
+        source: ImSourceId('team'),
+      },
       sender: { id: 'bot-user', self: true },
       content: quoted.content,
       text: 'hello',
@@ -986,7 +1115,8 @@ describe('admission and drafts', () => {
     })
     const bare = draftOf(bot, inbound({ quote: { id: 'q2' } }), source, 'platform')
     expect(bare.quote).toEqual({ key: ImMessageKey('fake:bot', 'q2') })
-    expect(bare.thread).toBeUndefined()
+    expect(bare.chat.parent).toBeUndefined()
+    expect(bare.chat.rootMessage).toBeUndefined()
     expect(bare.command).toBeUndefined()
     // The adapter's referrer is carried verbatim; a message without one gains no key at all.
     const referrer = { msg_id: 'ROBOT.1.abc', chatId: 'chat' }
@@ -1014,8 +1144,39 @@ describe('admission and drafts', () => {
     expect(command(h('message', h.text('/new/project')))).toBeUndefined()
     expect(command(h('message', h.text('/clear()')))).toBeUndefined()
     expect(command(h('message', h.text('/stop()')))).toBeUndefined()
-    // A command's arguments keep further mentions and text after the first run.
+    // A command's arguments keep further mentions, whitespace runs, and text after the first run.
     expect(command(h('message', h.text('/ai'), at('user-9'), h.text('rest'))))
       .toEqual({ name: 'ai', rawInput: '@user-9rest' })
+    expect(command(h('message', h.text('/stop'), h.text(' '), h.text('now'))))
+      .toEqual({ name: 'stop', rawInput: ' now' })
+    expect(command(h('message', h.text('/ai '), at('a'), h.text(' '), at('b'))))
+      .toEqual({ name: 'ai', rawInput: ' @a @b' })
+  })
+
+  it('parses a slash command out of a block-normalized body', () => {
+    // The QQ and Lark adapters hand `normalize()` output to intake, where a bare inline run sits inside a paragraph:
+    // the command is one block down from the children the parser used to read.
+    const at = (id: string) => h('at', { type: 'user', id, name: id })
+    const command = (content: InboundMessage['content'], selfId = 'bot-user') => parseCommand(content, selfId)
+    expect(command(normalize(h('message', h.text(' /help '))))).toEqual({ name: 'help', rawInput: ' ' })
+    expect(command(normalize(h('message', at('bot-user'), h.text(' /stop'))))).toEqual({ name: 'stop', rawInput: '' })
+    // An empty first block is skipped, and the next paragraph carries the command.
+    expect(command(h('message', h('p'), h('p', h.text('/stop'))))).toEqual({ name: 'stop', rawInput: '' })
+    expect(command(normalize(h('message', h.text('/ai'), at('user-9'), h.text('rest')))))
+      .toEqual({ name: 'ai', rawInput: '@user-9rest' })
+    expect(command(normalize(h('message', h.text('/ai '), at('a'), h.text(' '), at('b')))))
+      .toEqual({ name: 'ai', rawInput: ' @a @b' })
+    // Following blocks preserve the block newline separator from `toText()` so passthrough commands keep boundaries.
+    expect(command(normalize(h('message', h('p', h.text('/compact')), h('p', h.text('keep the summary'))))))
+      .toEqual({ name: 'compact', rawInput: '\nkeep the summary' })
+    expect(command(normalize(h('message', h('p', h.text('/compact focus')), h('p', h.text('keep the summary'))))))
+      .toEqual({ name: 'compact', rawInput: ' focus\nkeep the summary' })
+    expect(command(h('message', h('p', h.text('/stop')), h('p'))))
+      .toEqual({ name: 'stop', rawInput: '' })
+    // The first block with content decides: prose, a path, somebody else's mention or a non-text block is no command.
+    expect(command(normalize(h('message', h('p', h.text('plain text')), h('p', h.text('/stop')))))).toBeUndefined()
+    expect(command(normalize(h('message', h.text('/new/project'))))).toBeUndefined()
+    expect(command(normalize(h('message', at('someone-else'), h.text('/stop'))))).toBeUndefined()
+    expect(command(normalize(h('message', h.markdown('/stop'))))).toBeUndefined()
   })
 })

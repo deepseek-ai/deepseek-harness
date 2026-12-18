@@ -1,5 +1,6 @@
 /** Browser controls for the provider's application decisions and native permission work. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/dsh-ptc-runtime'
@@ -25,6 +26,8 @@ import type {
 } from './access-types.ts'
 export { ApplicationAuthorizationResult } from './application-access.ts'
 export type * from './access-types.ts'
+
+const EMPTY_HOLDERS: ReadonlyMap<SessionId, Pick<ReadonlySet<CuaApplicationId>, 'has'>> = new Map()
 
 interface AppViewer {
   dirty: boolean
@@ -81,13 +84,16 @@ export class CuaAccess extends TypertRemoteService {
     ctx.on('cua/operation-submit', ({ sessionId, method, target }) => {
       // Explicit window operations and launchApp confirm active application permission and count as app activity.
       if (target === undefined || (target.windowId === undefined && method !== 'launchApp')) return
+      const agent = ctx.agents.get(sessionId)
+      if (agent === undefined) return
       const now = Date.now()
-      const access = { appId: target.appId, appName: target.appName }
-      for (const ownerId of this.sessionAncestors(sessionId)) {
+      const appsByAgent = policy.activeApplications()
+      const iconTarget = appsByAgent.get(agent)?.get(target.appId)
+      for (const ownerId of this.panelSessions(agent)) {
         const current = this.trackedApps.get(ownerId) ?? EMPTY_TRACKED_APPS
-        this.trackedApps.set(ownerId, recordAppAccess(current, access, sessionId, now))
+        this.trackedApps.set(ownerId, recordAppAccess(current, target, sessionId, now, iconTarget))
       }
-      this.reconcileAllApps(now)
+      this.reconcileAllApps(appsByAgent, now)
     })
     ctx.on('session/event', (_session, event) => {
       if ((event.type === 'turn/start' || event.type === 'turn/end') && this.trackedApps.size > 0) {
@@ -95,16 +101,14 @@ export class CuaAccess extends TypertRemoteService {
       }
     })
     ctx.effect(() => policy.onHandlesChanged(() => {
-      if (this.trackedApps.size === 0) return
-      this.pruneAppOperations((operatorId, appId) => this.policy.hasActiveHandle(new Set([operatorId]), appId))
-      this.reconcileAllApps()
+      if (this.trackedApps.size > 0) this.reconcileAllApps()
     }), 'cua-access.handles')
     ctx.on('agent/disposed', ({ agent }) => {
       const hadOwn = this.trackedApps.delete(agent.id)
       this.publishedApps.delete(agent.id)
       if (hadOwn) this.notifyAppViewers(agent.id)
-      const prunedParent = this.pruneAppOperations(operatorId => operatorId !== agent.id)
-      if (hadOwn || prunedParent) this.reconcileAllApps()
+      const appsByAgent = policy.activeApplications()
+      if (hadOwn || appsByAgent.has(agent)) this.reconcileAllApps(appsByAgent)
     })
     ctx.effect(() => () => {
       this.lifetime.abort()
@@ -115,19 +119,9 @@ export class CuaAccess extends TypertRemoteService {
     }, 'cua-access.apps')
   }
 
-  private sessionAncestors(sessionId: SessionId): SessionId[] {
-    const sessions: SessionId[] = [sessionId]
-    const seen = new Set<SessionId>(sessions)
-    const agents = this.ctx.get('agents')
-    let currentId: SessionId = sessionId
-    while (true) {
-      const header = agents?.get(currentId)?.session.header
-      if (header?.origin !== 'subagent' || header.parentSession === undefined || seen.has(header.parentSession)) break
-      seen.add(header.parentSession)
-      sessions.push(header.parentSession)
-      currentId = header.parentSession
-    }
-    return sessions
+  private panelSessions(agent: Agent): readonly SessionId[] {
+    const rootId = this.policy.consentSession(agent)
+    return rootId === agent.id ? [agent.id] : [agent.id, rootId]
   }
 
   private isOperatorRunning(sessionId: SessionId): boolean {
@@ -137,26 +131,30 @@ export class CuaAccess extends TypertRemoteService {
     return agent !== undefined && agents.turnBoundaryOf(agent.session).openTurnStartSeq !== null
   }
 
-  private pruneAppOperations(keep: (operatorId: SessionId, appId: CuaApplicationId) => boolean): boolean {
-    let changed = false
-    for (const [sessionId, current] of [...this.trackedApps]) {
-      const next = pruneSessionAppOperations(current, keep)
-      if (next === current) continue
-      this.trackedApps.set(sessionId, next)
-      changed = true
-    }
-    return changed
-  }
-
-  private reconcileAllApps(now = Date.now()): void {
+  private reconcileAllApps(appsByAgent = this.policy.activeApplications(), now = Date.now()): void {
     clearTimeout(this.appStatusTimer)
     this.appStatusTimer = undefined
-    const hasHandle = (sessions: ReadonlySet<SessionId>, appId: CuaApplicationId): boolean =>
-      this.policy.hasActiveHandle(sessions, appId)
+    if (this.trackedApps.size === 0) return
+    const panels = new Map<SessionId, Map<SessionId, Pick<ReadonlySet<CuaApplicationId>, 'has'>>>()
+    for (const [agent, apps] of appsByAgent) {
+      for (const panelId of this.panelSessions(agent)) {
+        if (!this.trackedApps.has(panelId)) continue
+        let holders = panels.get(panelId)
+        if (holders === undefined) {
+          holders = new Map()
+          panels.set(panelId, holders)
+        }
+        holders.set(agent.id, apps)
+      }
+    }
     const isRunning = (sessionId: SessionId): boolean => this.isOperatorRunning(sessionId)
     let earliest: number | undefined
-    for (const [sessionId, tracked] of this.trackedApps) {
-      const { apps, nextExpiryAt } = projectSessionApps(tracked, sessionId, hasHandle, isRunning, now)
+    for (const [sessionId, current] of this.trackedApps) {
+      const holders = panels.get(sessionId) ?? EMPTY_HOLDERS
+      const tracked = pruneSessionAppOperations(current, (operatorId, appId) =>
+        holders.get(operatorId)?.has(appId) === true)
+      if (tracked !== current) this.trackedApps.set(sessionId, tracked)
+      const { apps, nextExpiryAt } = projectSessionApps(tracked, holders, isRunning, now)
       if (nextExpiryAt !== undefined && (earliest === undefined || nextExpiryAt < earliest)) earliest = nextExpiryAt
       const previous = this.publishedApps.get(sessionId) ?? EMPTY_SESSION_APPS
       if (sameSessionApps(previous, apps)) continue
@@ -296,26 +294,15 @@ export class CuaAccess extends TypertRemoteService {
   revoke(id: CuaApplicationId): Promise<void> { return this.policy.revoke(id) }
 
   /**
-   * Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a
-   * decision for. The saved decision names the native lookup target, so a caller cannot name a path.
-   * @param sessionId - Session whose decision, or rolled-up subagent operators' decisions, names the application.
+   * Load the icon of an application in this Session's panel. Without a live row, use the Session's saved decision.
+   * @param sessionId - Session whose application icon to read.
    * @param id - Application whose icon to load.
-   * @returns native PNG data URL; null without a decision, when it recorded no target, or when the target no
-   *   longer exists.
+   * @returns Native PNG data URL, or null when the application has no target or the target has no icon.
    */
   @Remote
   async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null> {
-    const candidates = new Set<SessionId>([sessionId])
-    for (const app of this.trackedApps.get(sessionId) ?? EMPTY_TRACKED_APPS) {
-      if (app.appId === id) {
-        for (const operator of app.operatorSessions) candidates.add(operator)
-      }
-    }
-    let target: string | undefined
-    for (const candidate of candidates) {
-      target = await this.policy.sessionIconTarget(candidate, id)
-      if (target !== undefined) break
-    }
+    const app = this.trackedApps.get(sessionId)?.find(entry => entry.appId === id)
+    const target = app === undefined ? await this.policy.sessionIconTarget(sessionId, id) : app.iconTarget
     if (target === undefined) return null
     const icons = z.record(z.string(), ApplicationIcon).parse(await this.control('applicationIcons', { paths: [target] }))
     return icons[target] ?? null
@@ -372,7 +359,10 @@ export class CuaAccess extends TypertRemoteService {
  * @param options Native transport and profile persistence.
  * @returns Consent selection, guarded dispatch, selected-application lookup, and task cleanup capabilities.
  */
-export function installCuaAccess(ctx: Context, options: ControlOptions): Pick<ApplicationAccess, 'select' | 'run' | 'readCached' | 'selectedApplication' | 'forget' | 'dispose'> {
+export function installCuaAccess(
+  ctx: Context,
+  options: ControlOptions,
+): Pick<ApplicationAccess, 'confirmFirstUse' | 'select' | 'run' | 'readCached' | 'selectedApplication' | 'forget' | 'dispose'> {
   const policy = new ApplicationAccess(ctx, options)
   const lifetime = new AbortController()
   let client: NativeClient | undefined
@@ -402,6 +392,13 @@ export function installCuaAccess(ctx: Context, options: ControlOptions): Pick<Ap
     await client?.dispose()
   }, 'cua-access.dispose')
   new CuaAccess(ctx, policy, control, options.permissionParameters, options.systemInputBlocked, options.systemInputEntry)
-  return { select: policy.select.bind(policy), run: policy.run.bind(policy), readCached: policy.readCached.bind(policy),
-    selectedApplication: policy.selectedApplication.bind(policy), forget: policy.forget.bind(policy), dispose }
+  return {
+    confirmFirstUse: policy.confirmFirstUse.bind(policy),
+    select: policy.select.bind(policy),
+    run: policy.run.bind(policy),
+    readCached: policy.readCached.bind(policy),
+    selectedApplication: policy.selectedApplication.bind(policy),
+    forget: policy.forget.bind(policy),
+    dispose,
+  }
 }

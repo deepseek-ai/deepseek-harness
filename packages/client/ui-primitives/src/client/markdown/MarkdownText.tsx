@@ -1,14 +1,7 @@
 /**
- * Untrusted assistant-Markdown renderer over the direct mdast pipeline:
- * `parse.ts` grammars, the incremental streaming parser, and `render.tsx`.
- * While a message streams, all but the trailing two blocks freeze as cached
- * React elements and only the source tail behind them re-parses per chunk,
- * so per-chunk work tracks the tail size instead of the whole reply. Frozen
- * blocks keep their source-offset keys when they cross the freeze boundary,
- * so React reconciles instead of remounting. Known deviation while
- * streaming: a reference-style link or footnote whose definition sits on the
- * other side of the freeze boundary renders literally until the settled
- * full parse self-heals it.
+ * Reuses settled Markdown blocks by source offset so React preserves their identity. Cross-block
+ * references can remain literal until the final full parse.
+ * @see [Streaming markdown](../../../README.md#streaming-markdown)
  */
 
 import { memo, useMemo, useRef } from 'react'

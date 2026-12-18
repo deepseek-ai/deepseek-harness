@@ -21,6 +21,8 @@ extension PointerGesture: Decodable {
 
 /// One JSON line from the Host. `configure` requires `reducedMotion`; `point` requires `owner`, `window`, `pointer`
 /// and `timeoutMs`; `settle` requires `owner` and `window`; `clear` requires `owner`.
+/// `watch` requires `watch`, `owner` and `window`. Its optional `document` is the origin for a transient.
+/// `unwatch` requires only `watch` in addition to the instruction ID and method.
 struct Instruction: Decodable {
     struct Pointer: Decodable {
         let x: Double
@@ -31,9 +33,11 @@ struct Instruction: Decodable {
     let method: String
     let owner: String?
     let window: String?
+    let document: String?
     let pointer: Pointer?
     let timeoutMs: Int?
     let reducedMotion: Bool?
+    let watch: Int?
 }
 
 /// Runs each instruction and answers it with one JSON line: `{"id"}`, or `{"id","error"}` for a refused instruction.
@@ -55,6 +59,20 @@ struct Instruction: Decodable {
         let id = instruction.id
         let window = instruction.window.flatMap { UInt32($0) }
         switch instruction.method {
+        case "watch":
+            let document = instruction.document.flatMap { UInt32($0) }
+            guard let key = instruction.watch, key > 0, let owner = instruction.owner, let window,
+                  instruction.document == nil || document != nil else { break }
+            WindowFeedback.shared.sharing.watch(key, owner: owner, target: window, document: document)
+            WindowFeedback.shared.refresh()
+            reply(["id": id])
+            return
+        case "unwatch":
+            guard let key = instruction.watch, key > 0 else { break }
+            WindowFeedback.shared.sharing.unwatch(key)
+            WindowFeedback.shared.refresh()
+            reply(["id": id])
+            return
         case "configure":
             guard let reducedMotion = instruction.reducedMotion else { break }
             WindowFeedback.shared.setReducedMotion(reducedMotion)
@@ -68,7 +86,7 @@ struct Instruction: Decodable {
             Task {
                 // The wait ends early only with this task, which nothing cancels.
                 try? await WindowFeedback.shared.point(
-                    window, at: CGPoint(x: pointer.x, y: pointer.y), gesture: pointer.gesture, owner: owner,
+                    window, at: CGPoint(x: pointer.x, y: pointer.y), gesture: pointer.gesture, owner: owner, sequence: id,
                     deadline: latest)
                 reply(["id": id])
             }
@@ -95,11 +113,28 @@ struct Instruction: Decodable {
         signal(SIGPIPE, SIG_IGN)
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
-        let animator = Animator { answer in
+        func write(_ answer: [String: Any]) {
             guard var line = try? JSONSerialization.data(withJSONObject: answer) else { return }
             line.append(0x0A)
             // A Host that has gone closes standard input next, which ends this process.
             try? FileHandle.standardOutput.write(contentsOf: line)
+        }
+        let animator = Animator(reply: write)
+        WindowFeedback.shared.sharing.publish = { watch, panel in
+            var event: [String: Any] = ["event": "cursor", "watch": watch, "cursor": NSNull()]
+            if let cue = panel?.cue {
+                let data: [String: Any] = [
+                    "sequence": cue.sequence, "startedAt": cue.startedAt, "reducedMotion": cue.reducedMotion,
+                    "fromX": cue.from.x, "fromY": cue.from.y, "x": cue.point.x, "y": cue.point.y,
+                    "toX": cue.end.x, "toY": cue.end.y, "travelMs": cue.travelMs, "dragMs": cue.dragMs,
+                    "clicks": cue.clicks, "holdMs": cue.holdMs,
+                ]
+                event["cursor"] = data
+            }
+            if let rect = panel?.rect {
+                event["rect"] = ["x": rect.minX, "y": rect.minY, "width": rect.width, "height": rect.height]
+            }
+            write(event)
         }
         DispatchQueue.global(qos: .userInitiated).async {
             while let line = readLine(strippingNewline: true) {

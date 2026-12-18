@@ -1,13 +1,7 @@
 /**
- * Headless popupSelect shell state: one controller per client
- * session, owned by CommandUiRuntime's per-session map and torn down by the
- * session scope disposer. The shell is a transient layer (never in the input
- * state machine): it loads options once, filters them locally against the
- * shell's own search text, and settles a selection through the context
- * captured at open time. Draft consumption and composer focus are injected
- * callbacks — the session wiring dispatches the consume-token event (the
- * Input side owns the span/bare-token CAS guard) and focuses the composer;
- * the controller never touches the input machine.
+ * Holds a transient picker per Session. Settle against the context captured on open and let the composer
+ * validate the draft before consuming the command token.
+ * @see [Kinds and decorations](../../README.md#kinds-and-decorations)
  */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'

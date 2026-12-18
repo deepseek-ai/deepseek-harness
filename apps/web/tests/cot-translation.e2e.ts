@@ -197,10 +197,11 @@ it.skipIf(MODE === 'record')('persists Bing reasoning translation across reopen 
   await settings.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await settings.getByRole('button', { name: '插件', exact: true }).click()
   const panel = settings.locator('[data-plugin-panel]')
-  await panel.getByRole('button', { name: '更多', exact: true }).click()
+  await panel.locator('[data-mine-group="experimental"] button[aria-expanded]').click()
   const card = panel.locator(`[data-plugin-package="${BUNDLE_NAME}"]`)
   const toggle = card.getByRole('switch')
-  await toggle.waitFor()
+  await card.waitFor()
+  await card.hover()
   expect(await toggle.getAttribute('aria-checked')).toBe('false')
   await toggle.click()
   await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
@@ -213,12 +214,11 @@ it.skipIf(MODE === 'record')('persists Bing reasoning translation across reopen 
   await panel.getByText('展开的思考内容会发送给所选翻译服务，可能包含私有代码或对话细节。', { exact: true }).waitFor()
   await panel.getByText(`v${bundleVersion}`, { exact: true }).waitFor()
   await panel.getByText(bundleVersion, { exact: true }).waitFor()
-  // The bundle's detail document is shown between its components and its source.
-  await panel.locator('[data-detail-document]').getByRole('img', { name: '展开的思考行从英文翻译成中文，并显示“查看原文”按钮', exact: true }).waitFor()
   await compareOrRefreshGolden(join(EXPECTED, 'preferences.expected.md'),
-    await captureStableAria(settings, '[data-plugin-panel]', scaffold.workspaceCwd, {
+    await captureStableAria(settings, '[data-plugin-detail]', scaffold.workspaceCwd, {
       replacements: [[BUNDLE, '{{bundle}}'], [bundleVersion, '{{version}}']],
     }), MODE)
+  await panel.locator('[data-plugin-preview]').getByRole('img', { name: '展开的思考行从英文翻译成中文，并显示“查看原文”按钮', exact: true }).waitFor()
   expect(calls).toEqual([])
   await reasoning.locator('[data-disclosure-row]').first().click()
   const body = reasoning.locator('[data-cot-translation="true"]')
@@ -346,7 +346,7 @@ it.skipIf(MODE === 'record')('persists Bing reasoning translation across reopen 
   await expect.poll(() => body.getAttribute('data-translation-state')).toBe('ready')
   expect(calls).toHaveLength(6)
 
-  await panel.getByRole('button', { name: '返回 实验性插件', exact: true }).click()
+  await card.hover()
   await toggle.click()
   await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
   await body.waitFor({ state: 'detached' })

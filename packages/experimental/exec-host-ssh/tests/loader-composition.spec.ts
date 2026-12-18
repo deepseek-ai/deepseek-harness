@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import type { Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,6 +22,7 @@ import { SshHostKeyUntrustedError } from '../src/index.ts'
 import { shellQuote } from '../src/openssh.ts'
 import * as Bootstrap from '../src/bootstrap/daemon.ts'
 import type { BootstrapRelease } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
+import { destinationPath } from './fixtures/destination-path.ts'
 import { gzipTar, integrityOf, ripgrepRelease, serve } from './fixtures/tarball.ts'
 
 /** The pinned release these tests install from; it has no build until a test adds one for this host. */
@@ -176,6 +177,42 @@ it.skipIf(process.platform === 'win32')('bootstraps Node and pinned ripgrep offl
   expect(downloads).toBe(0)
 })
 
+it.skipIf(process.platform === 'win32')('starts the daemon with the Node and rg on the destination PATH, installing neither', async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-rx-ssh-')))
+  root = directory
+  const bin = join(directory, "destination's own bin")
+  const started = join(directory, 'started-node.txt')
+  const path = destinationPath(bin, {
+    node: `printf '%s\\n' "$0" >> ${shellQuote(started)}\nexec ${shellQuote(node)} "$@"`, rg: 'echo "ripgrep 14.1.0 of the destination"',
+  })
+  const offline = join(directory, 'offline executable')
+  await writeFile(offline, 'never uploaded')
+  pinRipgrep({ integrity: 'unused', sha256: 'unused' })
+  let downloads = 0
+  const registry = await serve(servers, () => { downloads++; return { status: 503, body: Buffer.alloc(0) } })
+  const { ctx } = await boot({ state: { home: directory, path }, config: {
+    node: undefined, hostKeys: [fingerprint],
+    bootstrap: { node: { file: offline, sources: ['https://node.example.invalid/dist'] }, ripgrep: { file: offline, sources: [registry] } },
+  } })
+  const lines: string[] = []
+  await ctx.execHosts.capabilities(ctx.execHosts.handle('box'), {
+    signal: new AbortController().signal, progress: { stage: () => {}, log: (_level, message) => { lines.push(message) } },
+  })
+  // The connection log names the executables the destination already had.
+  expect(lines).toContain(`Use Node.js ${process.versions.node} at ${join(bin, 'node')} on box`)
+  expect(lines).toContain(`Use ripgrep 14.1.0 at ${join(bin, 'rg')} on box`)
+  const search = ctx.execHosts.define(async (_input: null, env) => ({
+    ripgrep: env.ripgrep, version: (await env.exec([env.ripgrep!, '--version'])).stdout,
+  }), { result: z.object({ ripgrep: z.string(), version: z.string() }) })
+  await expect(search(ctx.execHosts.handle('box'), null, { signal: new AbortController().signal })).resolves
+    .toEqual({ ripgrep: join(bin, 'rg'), version: 'ripgrep 14.1.0 of the destination\n' })
+  // The version lookup, the daemon probe, its installation and the daemon itself all start the destination's Node.
+  expect(new Set((await readFile(started, 'utf8')).trim().split('\n'))).toEqual(new Set([join(bin, 'node')]))
+  expect(existsSync(join(directory, '.cache', 'dsh', 'daemon', 'node'))).toBe(false)
+  expect(await readdir(join(directory, "remote directory's"))).toEqual(['daemon.mjs'])
+  expect(downloads).toBe(0)
+})
+
 describe.skipIf(process.platform === 'win32')('native SSH file copies through Loader', () => {
   it('uploads and downloads literal paths through the alias and its strict SSH configuration without starting the daemon', async () => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-rx-ssh-')))
@@ -195,7 +232,8 @@ describe.skipIf(process.platform === 'win32')('native SSH file copies through Lo
     expect(await readFile(knownHosts, 'utf8')).toBe(`box-key ssh-ed25519 ${keyBase64}\n`)
     expect(JSON.parse(await readFile(`${statePath}.scp`, 'utf8'))).toEqual([
       '-s', '-S', join(directory, 'fake ssh'), '-F', configFile, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-      '-o', `UserKnownHostsFile="${knownHosts}" "${join(directory, 'user_known_hosts')}"`, '-o', 'ControlPath=none',
+      '-o', `UserKnownHostsFile="${knownHosts}" "${join(directory, 'user_known_hosts')}"`, '-o', 'ConnectTimeout=10',
+      '-o', 'ControlPath=none',
       '-o', 'Compression=yes', '-l', '8', '--', localPath, `login@box:${remotePath}`,
     ])
     const received = join(directory, 'received')
@@ -215,6 +253,17 @@ describe.skipIf(process.platform === 'win32')('native SSH file copies through Lo
       .rejects.toBeInstanceOf(SshHostKeyUntrustedError)
     expect(existsSync(`${statePath}.scp`)).toBe(false)
     expect(existsSync(request.remotePath)).toBe(false)
+  })
+
+  it('applies the configured connection timeout to SCP copies', async () => {
+    const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-rx-ssh-')))
+    root = directory
+    const { ctx, statePath } = await boot({ nativeCopy: true, config: { hostKeys: [fingerprint], connectTimeoutMs: 1500 } })
+    const source = join(directory, 'source')
+    const destination = join(directory, 'destination')
+    await writeFile(source, 'exact')
+    await ctx.execHosts.copy(ctx.execHosts.handle('box'), { direction: 'upload', localPath: source, remotePath: destination }, { signal: new AbortController().signal })
+    expect(JSON.parse(await readFile(`${statePath}.scp`, 'utf8'))).toContain('ConnectTimeout=2')
   })
 
   it('stops waiting for confirmation on cancellation without recording a later answer', async () => {
@@ -362,7 +411,7 @@ describe('SSH transport through real Loader composition', () => {
   })
 
   it('asks a person to trust an unknown host key and records it only when they agree', async () => {
-    const { ctx, knownHosts } = await boot()
+    const { ctx, knownHosts } = await boot({ state: { connectTimeout: '10' } })
     const untrusted = daemonPid(ctx)
     await expect(untrusted).rejects.toBeInstanceOf(SshHostKeyUntrustedError)
     await expect(untrusted).rejects.toThrow(`SSH host key of box.example is not trusted. After verifying it on the host, add its fingerprint to hostKeys:\nED25519 ${fingerprint}`)
@@ -378,6 +427,11 @@ describe('SSH transport through real Loader composition', () => {
       detail: `Trust the SSH host key of box.example? Compare with \`ssh-keygen -lf\` of the host's /etc/ssh/ssh_host_*_key.pub:\nED25519 ${fingerprint}`,
     }])
     expect(await readFile(knownHosts, 'utf8')).toBe(`box.example ssh-ed25519 ${keyBase64}\n`)
+  })
+
+  it('bounds each SSH connection attempt by the configured timeout, rounding up to whole seconds', async () => {
+    const { ctx } = await boot({ state: { connectTimeout: '2' }, config: { hostKeys: [fingerprint], connectTimeoutMs: 1500 } })
+    await expect(daemonPid(ctx)).resolves.toMatch(/^\d+$/)
   })
 
   it('uses keys the user already trusts without fetching, under the alias OpenSSH records and a home-relative file', async () => {
@@ -495,7 +549,20 @@ describe('SSH transport through real Loader composition', () => {
     const bootstrap = vi.spyOn(Bootstrap, 'bootstrapDaemon')
     const { ctx } = await boot({ config: { hostKeys: [fingerprint], bootstrap: { ripgrep: { sources: ['http://127.0.0.1:9'] } } } })
     const warnings = providerWarnings(ctx)
+    const stages: string[] = []
+    const warnLogs: string[] = []
+    await ctx.execHosts.capabilities(ctx.execHosts.handle('box'), {
+      signal: new AbortController().signal,
+      progress: {
+        stage: (stage) => { stages.push(stage) },
+        log: (level, message) => { if (level === 'warn') warnLogs.push(message) },
+      },
+    })
     await expect(installed(ctx)).resolves.toBe(false)
+    expect(stages).toEqual(['connect', 'platform', 'node', 'daemon', 'ripgrep', 'start'])
+    expect(warnLogs).toHaveLength(2)
+    expect(warnLogs[0]).toMatch(/^Downloading ripgrep on box failed: /u)
+    expect(warnLogs[1]).toContain('ripgrep could not be installed on box')
     // Port 9 is one fetch refuses to contact, so both downloads fail at once.
     const [warning, ...others] = warnings.filter(text => text.startsWith('exec-host-ssh:'))
     expect(others).toEqual([])
@@ -536,11 +603,14 @@ describe('SSH transport through real Loader composition', () => {
     const owner = new Context()
     const base = {
       handle: 'box', host: 'box', daemonPath: '/opt/daemon.js', node: 'node', hostKeys: [],
-      ssh: ['ssh'], sshKeygen: ['ssh-keygen'], scp: ['scp'], killGraceMs: 1, maxOutputBytes: 1,
+      ssh: ['ssh'], sshKeygen: ['ssh-keygen'], connectTimeoutMs: 10_000, scp: ['scp'], killGraceMs: 1, maxOutputBytes: 1,
     }
     expect(() => { SshTransport.apply(owner, { ...base, daemonPath: 'daemon.js' }) }).toThrow('daemonPath must be an absolute path on the destination')
     expect(() => { SshTransport.apply(owner, { ...base, host: '-oProxyCommand=x' }) }).toThrow('host must not start with a dash')
     expect(() => { SshTransport.apply(owner, { ...base, ssh: ['ssh', '-o', 'StrictHostKeyChecking=no'] }) }).toThrow('tool prefixes must not contain options')
+    expect(() => { SshTransport.apply(owner, { ...base, connectTimeoutMs: 0 }) }).toThrow()
+    expect(() => SshTransport.Config({ host: 'box', connectTimeoutMs: 0 })).toThrow()
+    expect(SshTransport.Config({ host: 'box' }).connectTimeoutMs).toBe(10_000)
     expect(() => { SshTransport.apply(owner, { ...base, knownHostsFile: 'known_hosts' }) }).toThrow('knownHostsFile must be an absolute path')
     expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { ripgrep: { sources: ['file:///registry'] } } }) }).toThrow('Expected a plain HTTP or HTTPS npm registry base URL')
     expect(() => { SshTransport.apply(owner, { ...base, nodeRuntimeFile: node } as never) }).toThrow('nodeRuntimeFile')

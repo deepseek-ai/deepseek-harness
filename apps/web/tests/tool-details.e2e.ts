@@ -49,7 +49,7 @@ describe.skipIf(MODE === 'record')('web e2e: compact Tool details', () => {
     try { await browser?.close() } finally { await scaffold?.close() }
   })
 
-  it('expands every recorded tool through its keyed renderer', async () => {
+  it('expands current tool details and historical generic results', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-tool-details'))
     // `[data-chat-call-id]` scopes the keyed tool cells: the Schedule client's
     // turn-tail create card carries the same `data-tool` marker without being
@@ -58,8 +58,13 @@ describe.skipIf(MODE === 'record')('web e2e: compact Tool details', () => {
     expect(await rows.count()).toBe(50)
     for (const row of await rows.all()) {
       await row.getByRole('button', { expanded: false }).first().click()
-      expect(await row.getByRole('listitem').count()).toBeGreaterThan(0)
-      expect(await row.locator('[class*="ioCard"]').count()).toBe(0)
+      const tool = await row.getAttribute('data-tool')
+      if (tool === 'workflow' || tool === 'ralph') {
+        expect(await row.locator('[class*="ioCard"]').count()).toBeGreaterThan(0)
+      } else {
+        expect(await row.getByRole('listitem').count()).toBeGreaterThan(0)
+        expect(await row.locator('[class*="ioCard"]').count()).toBe(0)
+      }
       expect(await row.getByRole('button', { name: 'Inspect', exact: true }).count()).toBe(1)
     }
     const agentRow = page.locator('[data-tool="list_agents"]').getByRole('listitem').first()

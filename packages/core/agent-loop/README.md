@@ -29,7 +29,7 @@ Mount `dsh-agent-loop` in any composition that should run agents. It registers t
 
 `maxParallelToolCalls` is a volatile positive-integer Config field with default `10`; `1` selects serial execution. The loop passes its current value to each batch's `execute()` call, taking precedence over the root registry's own limit. Live edits apply to the next batch. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-agent-loop) lists every accepted field.
 
-The removed `agents` config key fails config validation; create and resume Agents through `ctx.agents`.
+The loop ignores the legacy `agents` setting. Omitting it or supplying an empty array or a falsy value (such as `null`, `false`, `0`, or `""`) is silent. Other values produce one warning per plugin load. Use `ctx.agents` to create and resume Agents.
 
 ### Create or resume agents
 
@@ -84,7 +84,7 @@ The loop deep-freezes each derived message identity on its first request and reu
 
 ### Creation and teardown
 
-Fork creation prepares the caller's `seed` exactly like direct replay and does not open or flush the parent; `parentSource` only names the parent and the cut. A backend that shares the stored prefix drains the parent writer itself before referencing it.
+Fork creation prepares the caller's `seed` exactly like direct replay and does not open or flush the parent; `parentSource` only names the parent and the cut. The persistence backend drains an open parent writer itself before reading or referencing the stored prefix.
 
 Fresh creation and resume share one rollback-covered initialization: construct the concrete agent and scoped context around the acquired Session; store constructor history, enter the SessionStore, and complete `session/created`; await optional setup and its commit; enter the AgentRegistry; await serial `agent/created` listeners; then release queued input. The caller Context owns the transaction and live handle; delegation services bind their runtime relationships during setup. Setup, commit, or listener failure and owner disposal roll back the prepared resources. The Session is writable during setup, and every removal emits `session/disposed`, including setup failure before Agent creation is announced. Failed initialization preserves restored inbox input and any events already stored; it rejects only after releasing its scope and closing the acquired Session data. Cancellation while `ctx.sessionData` is still creating data can reject earlier; that data closes when creation settles. Announcements already delivered remain observable and receive matching disposal notifications. Teardown stops and drains the driver, unwinds the scope, closes the session's write path, detaches the agent, then detaches the session. Every detach binds the exact entered object, so a stale disposer cannot remove a later same-id replacement.
 
@@ -92,7 +92,7 @@ The loop awaits its required registrations before publishing its factory. It cal
 
 ### Persistence integration
 
-The loop acquires writable Session data through `ctx.sessionData` and constructs each Session from it; with a backend, the data owns the Session's write handle. Fresh creation passes the id, metadata, seed, and fork `parentSource` to `sessionData.create()`, which builds the header internally; the persisted provider passes a fork's complete constructed log to `persistence.create()`, which stores that history before returning. SQLite owns prefix sharing, parent draining, and Segment creation; JSONL copies the log. Other constructor history is stored through the data immediately before publication, and setup appends through the live event feed. Resume calls `sessionData.open(id, { mode: 'write' })`, which acquires a write handle before reading history and stores interrupted-tail repair as ordinary events before it returns the data; a `SessionPersistenceNotFoundError` lets a configured exact `sessionId` fall back to first creation. The backend routes published Session events, flush barriers, and retirement into the active handle. Teardown closes the data after the driver commits its closing events; close drains the routed buffer and releases ownership. Without a backend, Sessions are memory-only.
+The loop acquires writable Session data through `ctx.sessionData` and constructs each Session from it; with a backend, the data owns the Session's write handle. Fresh creation passes the id, metadata, seed, and fork `parentSource` to `sessionData.create()`, which builds the header internally; the persisted provider validates a fork's complete constructed log and passes `parentSource` with the child's continuation from `endSeq` to `persistence.create()`, which drains an open parent writer and stores the complete fork history before returning: SQLite shares the parent prefix across Segments, and JSONL copies the parent's first `endSeq` stored events before the continuation. Other constructor history is stored through the data immediately before publication, and setup appends through the live event feed. Resume calls `sessionData.open(id, { mode: 'write' })`, which acquires a write handle before reading history and stores interrupted-tail repair as ordinary events before it returns the data; a `SessionPersistenceNotFoundError` lets a configured exact `sessionId` fall back to first creation. The backend routes published Session events, flush barriers, and retirement into the active handle. Teardown closes the data after the driver commits its closing events; close drains the routed buffer and releases ownership. Without a backend, Sessions are memory-only.
 
 Normal resume constructs the Session and flushes its resume marker before checking owner and factory liveness. `ctx.agents.createFromData(data, { mode: 'restore' })` also constructs the Session first, but skips that flush when the caller's signal is already aborted: the marker remains in memory, storage is unchanged by the handover, and initialization closes the data before rejecting cancellation. A construction or marker-write failure closes the acquired data and preserves the original error.
 
@@ -144,7 +144,7 @@ The package-level contract is enough for most consumers; read these when you nee
 
 #### What the model sees
 
-The model receives derived messages, including initial system instructions and additive section updates, plus visible tool schemas. The loop supplies `provider` and `model` variables; working-directory-context contributes required user context. Request headers record active tools, and name changes emit a `developer/message` independently of model capability. Requests carry `Session.toolHistory()` for adapter-owned declarations.
+The model receives derived messages, including initial system instructions and additive section updates, plus visible tool schemas. The loop supplies `provider` and `model` variables; working-directory-context contributes user context by default. Request headers record active tools, and name changes emit a `developer/message` independently of model capability. Requests carry `Session.toolHistory()` for adapter-owned declarations.
 
 #### Token effect
 
@@ -220,8 +220,6 @@ These limits define when the loop needs special care. They are current package c
 - **Classification is unary** — calls whose safety depends on comparing siblings or resources must remain exclusive ([rationale](../../../.agents/notes/implemented/feature/2026-07-10-parallel-tool-call-execution.md)).
 - **Root shutdown persistence** — shutting down the root context with an active Agent can leave its final `turn/end` in memory but absent from the persisted log. Agent teardown completing does not guarantee that this event was saved.
 - **Previously closed inconsistent history** — failed-step recovery does not rewrite unanswered calls in already-closed historical turns.
-- **Config labels are fresh by default** — omitting `sessionId` creates a fresh `${id}-session-<uuid>` on every startup; exact resume-or-create behavior requires an explicit stable `sessionId`, while `resumeSessionId` requires existing persisted history.
-- **Config agents have no per-agent persona field or setup hook** — they use the deployment persona; scoped persona and tool composition are available only through the programmatic `ctx.agents.create()` / `resume()` factory options.
 - **No built-in turn budget** — tool calls or steering continue the current turn; a policy that bounds runaway turns must cancel from an existing lifecycle extension point such as `agent/turn-stopping`.
 
 <a id="dev-note"></a>

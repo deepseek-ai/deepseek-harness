@@ -16,7 +16,8 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import {
-  commandRunner, describeEnd, fetchHostKeys, isKnownHost, remoteCommand, resolveDestination, sshOptionQuote,
+  commandRunner, connectTimeoutOption, describeEnd, fetchHostKeys, isKnownHost, remoteCommand, resolveDestination,
+  sshOptionQuote,
   type CommandRunner, type RemoteDaemon, type ScannedKey, type SshDestination,
 } from './openssh.ts'
 import { bootstrapDaemon, loadDaemon, type Installation } from './bootstrap/daemon.ts'
@@ -25,6 +26,7 @@ import { provisionNode } from './bootstrap/node-runtime.ts'
 import { probeRuntimeTarget, type RuntimeCommandRunner } from './bootstrap/runtime-platform.ts'
 import { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from '@deepseek-ai/dsh-exec-host'
 import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
+import { SILENT_PROGRESS } from './progress.ts'
 
 export { SshExecHostError } from './errors.ts'
 
@@ -58,9 +60,15 @@ export interface Config {
    * machine, so releases of different protocol majors share one destination.
    */
   daemonPath?: string
-  /** Use this destination executable instead of provisioning Node. Omit for managed Node. Incompatible with a local Node file. */
+  /**
+   * Use this destination executable. Omission uses the Node on the destination's `PATH` when its version satisfies the
+   * daemon's engine range, and managed Node otherwise. Incompatible with a local Node file.
+   */
   node?: string
-  /** Managed executable options. Each omitted field uses its default. */
+  /**
+   * Managed executable options. They apply only when the destination's `PATH` supplies no usable executable, except
+   * that `node.version` must always satisfy the daemon's engine range. Each omitted field uses its default.
+   */
   bootstrap?: {
     /** Node sources are HTTPS distribution bases. The first supplies checksums for unpinned releases. */
     node?: BinaryBootstrapConfig & {
@@ -75,17 +83,29 @@ export interface Config {
        */
       setupTimeoutMs?: number
     }
-    /** Node source and checksum probe budget, and maximum time without data during a ripgrep download, in milliseconds. */
+    /**
+     * Node source and checksum probe budget, time the `rg` on the destination's `PATH` may take to report its version,
+     * and maximum time without data during a ripgrep download, in milliseconds.
+     */
     downloadStallTimeoutMs?: number
   }
   /** `SHA256:` host-key fingerprints trusted without confirmation when the host is not yet in known_hosts. */
   hostKeys: string[]
   /** Absolute known_hosts file where trusted keys are recorded; read before the user's own files. Omission uses the DSH state directory. */
   knownHostsFile?: string
-  /** `ssh` argv prefix; it cannot contain options, so the transport's host-key options always apply. Use ssh_config for options. */
+  /**
+   * `ssh` argv prefix; it cannot contain options, so the transport's host-key and connection-timeout options always
+   * apply. Use ssh_config for other options.
+   */
   ssh: string[]
   /** `ssh-keygen` argv prefix. */
   sshKeygen: string[]
+  /**
+   * Time in milliseconds for each OpenSSH connection to the destination, passed to OpenSSH as `ConnectTimeout` and
+   * rounded up to whole seconds. OpenSSH documents that option to cover connecting and the initial protocol handshake
+   * and key exchange. This limit does not include waiting for host-key confirmation, bootstrap transfers or commands.
+   */
+  connectTimeoutMs: number
   /**
    * `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`. The default, an empty
    * prefix, copies through the daemon, as a missing executable does.
@@ -154,6 +174,7 @@ export const Config: schema<Partial<Config>, Config> = schema.object({
   knownHostsFile: schema.string().pattern(process.platform === 'win32' ? /^(?:[a-zA-Z]:[\\/]|\\\\|\/)/ : /^\//),
   ssh: schema.array(schema.string().min(1).pattern(/^[^-]/)).min(1).default(['ssh']),
   sshKeygen: schema.array(schema.string().min(1).pattern(/^[^-]/)).min(1).default(['ssh-keygen']),
+  connectTimeoutMs: schema.natural().min(1).max(2_147_483_647).default(10_000),
   scp: schema.array(schema.string().min(1).pattern(/^[^-]/)).default([]),
   killGraceMs: schema.natural().min(1).max(2_147_483_647).default(2000),
   maxOutputBytes: schema.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(64 * 1024),
@@ -187,7 +208,7 @@ const configSchema = z.object({
   }).prefault({}),
   hostKeys: z.array(z.string().startsWith('SHA256:')),
   knownHostsFile: z.string().refine(isAbsolute, 'knownHostsFile must be an absolute path').optional(),
-  ssh: argv, sshKeygen: argv, scp: z.union([z.tuple([]), argv]).default([]),
+  ssh: argv, sshKeygen: argv, connectTimeoutMs: timeoutMs.default(10_000), scp: z.union([z.tuple([]), argv]).default([]),
   killGraceMs: z.number().int().positive().max(2_147_483_647), maxOutputBytes: z.number().int().positive(),
 }).strict().superRefine((value, context) => {
   if (value.node !== undefined && value.bootstrap.node.file !== undefined) {
@@ -232,39 +253,50 @@ export function apply(ctx: Context, config: Config): void {
   const knownHostsFile = resolved.knownHostsFile ?? dshPath('state', 'exec-host-ssh', 'known_hosts')
   const cwd = dirname(knownHostsFile)
   const run = commandRunner(ctx.subprocess, cwd, resolved.killGraceMs, resolved.maxOutputBytes)
-  const prepareConnection = async (context: Pick<ExecHostOpenContext, 'signal' | 'confirm'>): Promise<readonly string[]> => {
+  const prepareConnection = async (
+    context: Pick<ExecHostOpenContext, 'signal' | 'confirm'>, progress = SILENT_PROGRESS,
+  ): Promise<readonly string[]> => {
     await mkdir(cwd, { recursive: true, mode: 0o700 })
     const destination = await resolveDestination(run, ssh, resolved.host, context.signal)
+    progress.log('info', `SSH destination ${resolved.host} -> ${destination.hostname}:${destination.port}`)
     await trust(run, resolved, knownHostsFile, destination, context)
-    return sshConnectionOptions([knownHostsFile, ...destination.userKnownHostsFiles])
+    progress.log('info', 'SSH host key is trusted')
+    return sshConnectionOptions([knownHostsFile, ...destination.userKnownHostsFiles], resolved.connectTimeoutMs)
   }
   // A daemon this provider cannot reconcile is reported once: later opens fail with that report instead of repeating
   // the SSH round trips, and only a provider reload clears it, including after the file is replaced.
   let refused: SshExecHostError | undefined
-  // A failed ripgrep installation is reported once: later connections start the daemon without ripgrep and download
-  // nothing, until a provider reload clears it.
+  // A failed ripgrep installation is reported once: later connections start the daemon without ripgrep, look for none
+  // and download nothing, until a provider reload clears it.
   let ripgrepFailure: string | undefined
   const transport: ExecHostTransport = {
     async open(context) {
       if (refused !== undefined) throw refused
-      const connection = await prepareConnection(context)
+      const { progress } = context
+      progress.stage('connect')
+      const connection = await prepareConnection(context, progress)
       const remoteRun: RuntimeCommandRunner = (command, input, signal) => run(ssh, [
         '-T', ...connection, '--', resolved.host, command,
       ], { signal, ...input === undefined ? {} : { input } })
       const bundle = await loadDaemon()
+      progress.stage('platform')
       const target = await probeRuntimeTarget(remoteRun, context.signal, resolved.node !== undefined)
+      progress.log('info', `Detected ${[[target.platform, target.arch].filter(Boolean).join('/'), target.distribution].filter(Boolean).join(' ')}`)
       const shell = target.platform === 'win32' ? 'windows' : 'posix'
       if (resolved.daemonPath !== undefined && !(shell === 'windows'
         ? /^(?:[a-zA-Z]:[\\/]|\\\\)/.test(resolved.daemonPath) : posix.isAbsolute(resolved.daemonPath))) {
         throw new SshExecHostError('EXEC_HOST_SSH_BOOTSTRAP_FAILED', `daemonPath must be an absolute path on ${resolved.host}.`)
       }
-      const node = resolved.node ?? await provisionNode(remoteRun, target, bootstrap.node, bundle.node, context.signal)
+      progress.stage('node')
+      if (resolved.node !== undefined) progress.log('info', `Use the configured Node.js executable ${resolved.node}`)
+      const node = resolved.node ?? await provisionNode(remoteRun, target, bootstrap.node, bundle.node, context.signal, progress)
       let installed: Installation
       try {
         const release = ripgrepFailure === undefined ? ripgrepRelease : undefined
+        if (ripgrepFailure !== undefined) progress.log('info', `Skip the ripgrep lookup and installation on ${resolved.host}, which failed earlier; reload the provider to retry`)
         installed = await bootstrapDaemon(remoteRun, {
           host: resolved.host, daemonPath: resolved.daemonPath, node, shell, ...bootstrap.ripgrep,
-        }, bundle, release, context.signal)
+        }, bundle, release, context.signal, progress)
       } catch (error) {
         if (error instanceof SshExecHostError && error.code === EXEC_HOST_DAEMON_UPGRADE_REQUIRED) refused = error
         throw error
@@ -361,9 +393,10 @@ async function record(file: string, keys: readonly ScannedKey[]): Promise<void> 
   await appendFile(file, keys.map(key => `${key.line}\n`).join(''), { mode: 0o600 })
 }
 
-function sshConnectionOptions(knownHostsFiles: readonly string[]): string[] {
+function sshConnectionOptions(knownHostsFiles: readonly string[], connectTimeoutMs: number): string[] {
   return ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-    '-o', `UserKnownHostsFile=${knownHostsFiles.map(sshOptionQuote).join(' ')}`]
+    '-o', `UserKnownHostsFile=${knownHostsFiles.map(sshOptionQuote).join(' ')}`,
+    '-o', connectTimeoutOption(connectTimeoutMs)]
 }
 
 function scpOperands(host: string, { localPath, remotePath, direction }: ExecHostCopyRequest): readonly [string, string] | undefined {

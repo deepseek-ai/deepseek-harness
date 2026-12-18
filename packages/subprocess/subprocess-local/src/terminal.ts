@@ -365,15 +365,9 @@ export class LocalTerminalHandle implements SubprocessTerminalHandle {
   }
 
   private async stopShellWindows(): Promise<void> {
-    // node-pty's Windows kill(signal) throws ("Signals not supported on
-    // windows"), and its bare kill() reaches the console host by a per-host
-    // path: Windows' own host goes through a console-list agent that fails when
-    // the parent has no console, while the bundled OpenConsole runs a native
-    // kill plus conout teardown. taskkill tree escalation is the teardown path,
-    // fenced on the shell's start identity like every descendant; a root
-    // identity miss falls back to the bare kill. taskkill termination also does
-    // not reliably fire node-pty's exit notification, so the tiers verify the
-    // shell's absence through the inspector instead of waiting on `done` alone.
+    // On Windows, terminate the tree only after checking process identity. Fall back to bare kill when
+    // the root cannot be identified. Verify exit independently because node-pty can miss taskkill
+    // notifications.
     const shellGone = (): boolean =>
       this.exited || (this.rootIdentity !== undefined && !this.inspector.isAlive(this.rootIdentity))
     if (!shellGone() && this.rootIdentity !== undefined) {

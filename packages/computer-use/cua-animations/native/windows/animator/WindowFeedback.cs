@@ -21,6 +21,9 @@ internal sealed class WindowFeedback
         /// Owners whose pointer action has not finished; `FinishedInput` starts the stay of their pointer.
         internal readonly HashSet<string> Acting = [];
         internal HwndSource? PointerSource;
+        internal string? PointerOwner;
+        internal Motion? LastMotion;
+        internal bool Watched;
         internal Canvas? PointerRoot;
         internal FeedbackPointer? Pointer;
         /// Seconds on the feedback clock at which the latest pointer action dispatched its input, whether it
@@ -63,12 +66,21 @@ internal sealed class WindowFeedback
             return Pointer;
         }
 
+        internal Panel? Placement(nint? document)
+        {
+            if (LastMotion is not { } pointer || previousPointerRect is not { } frame) return null;
+            if (document is not { } parent) return new Panel(pointer, null);
+            if (!new TargetWindow(parent, Target.ProcessId).TryBounds(out var bounds)) return null;
+            return new Panel(pointer, new Region(frame.Left - bounds.Left, frame.Top - bounds.Top, frame.Width, frame.Height));
+        }
+
         private void ClosePointer()
         {
             if (PointerSource == null) return;
             Pointer?.Show(false, false);
             PointerSource.Dispose();
             PointerSource = null;
+            LastMotion = null;
             PointerRoot = null;
             Pointer = null;
             previousPointerRect = null;
@@ -107,9 +119,7 @@ internal sealed class WindowFeedback
         internal bool Update(long now, bool animated)
         {
             var h = Target.Handle;
-            Win32.Rect r = default;
-            var hasBounds = Target.IsCurrent && TargetWindow.IsOnScreen(h) &&
-                (Win32.DwmGetWindowAttribute(h, 9, out r, 16) == 0 || Win32.GetWindowRect(h, out r));
+            var hasBounds = Target.TryBounds(out var r);
             var scale = hasBounds ? Win32.DisplayScale(h) : 0;
             var drawable = r.CanShowFeedback(scale);
             // Only a drawing on screen fades; one whose window has left is gone with it.
@@ -165,7 +175,7 @@ internal sealed class WindowFeedback
 
             if (pointed.Stage != Stage.Gone)
             {
-                EnsurePointer()?.Show(true, animated);
+                EnsurePointer()?.Show(true, animated && !Watched);
                 if (PointerRoot != null && PointerSource != null)
                 {
                     PointerRoot.Width = logicalWidth;
@@ -192,7 +202,59 @@ internal sealed class WindowFeedback
         }
     }
 
+    internal sealed record Region(int X, int Y, int Width, int Height);
+    // Coordinates are physical window pixels, before the WPF display scale conversion.
+    internal sealed record Motion(long Sequence, long StartedAt, double FromX, double FromY, double X, double Y,
+        double ToX, double ToY, double TravelMs, int DragMs, int Clicks, int HoldMs, bool ReducedMotion);
+    internal sealed record Panel(Motion Cursor, Region? Rect);
+    private sealed record Subscription(string Owner, nint Target, nint? Document)
+    {
+        internal Panel? Announced;
+    }
+
+    private readonly Dictionary<long, Subscription> watches = [];
+    private readonly Action<long, Panel?> publish;
     private readonly Dictionary<nint, Surface> surfaces = [];
+
+    internal void Watch(long id, string owner, nint target, nint? document)
+    {
+        watches[id] = new Subscription(owner, target, document);
+        PublishPointers();
+    }
+
+    internal void Unwatch(long id)
+    {
+        watches.Remove(id);
+        PublishPointers();
+    }
+
+    private void PublishPointers()
+    {
+        foreach (var pair in surfaces)
+        {
+            var target = pair.Key;
+            var surface = pair.Value;
+            var watched = watches.Values.Any(w => w.Target == target && w.Owner == surface.PointerOwner);
+            if (surface.Watched != watched)
+            {
+                surface.Watched = watched;
+                surface.PlacedPointer?.Show(true, Animated && !watched);
+            }
+            foreach (var watch in watches)
+                if (watch.Value.Target == target)
+                    Notify(watch.Key, watch.Value, watch.Value.Owner == surface.PointerOwner
+                        ? surface.Placement(watch.Value.Document) : null);
+        }
+        foreach (var watch in watches)
+            if (!surfaces.ContainsKey(watch.Value.Target)) Notify(watch.Key, watch.Value, null);
+    }
+
+    private void Notify(long id, Subscription watch, Panel? panel)
+    {
+        if (watch.Announced == panel) return;
+        watch.Announced = panel;
+        publish(id, panel);
+    }
     // Scope object events to the followed processes so unrelated cursor moves do not wake this STA.
     private readonly Dictionary<uint, nint[]> hooks = [];
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -213,8 +275,9 @@ internal sealed class WindowFeedback
         Refresh();
     }
 
-    internal WindowFeedback()
+    internal WindowFeedback(Action<long, Panel?> publish)
     {
+        this.publish = publish;
         watch.Tick += (_, _) =>
         {
             watch.Stop();
@@ -223,7 +286,7 @@ internal sealed class WindowFeedback
         };
         listener = (_, kind, handle, obj, child, _, _) =>
         {
-            if (obj != 0 || child != 0 || !surfaces.ContainsKey(handle))
+            if (obj != 0 || child != 0 || (!surfaces.ContainsKey(handle) && !watches.Values.Any(w => w.Document == handle)))
                 return;
             if (kind == 0x8001 && surfaces.Remove(handle, out var old))
                 old.Dispose();
@@ -288,6 +351,7 @@ internal sealed class WindowFeedback
     /// Arm one wake-up for the earliest change across all windows. Window events update geometry separately.
     private void Schedule()
     {
+        PublishPointers();
         var now = clock.ElapsedMilliseconds;
         var next = long.MaxValue;
         foreach (var s in surfaces.Values)
@@ -355,6 +419,7 @@ internal sealed class WindowFeedback
     {
         foreach (var s in surfaces.Values)
         {
+            if (s.PointerOwner == owner) s.PointerOwner = null;
             s.Lit.Release(owner);
             s.Acting.Remove(owner);
             s.Pointed.Release(owner);
@@ -369,7 +434,7 @@ internal sealed class WindowFeedback
 
     /// Plays `cue` over `target` and returns when the input that the cue stands for should be posted. The pointer
     /// stays until `FinishedInput` or `Clear` for `owner`. Call from any thread; a cancelled `token` throws.
-    internal async Task Present(TargetWindow target, string owner, Cue cue, CancellationToken token)
+    internal async Task Present(TargetWindow target, string owner, Cue cue, long sequence, CancellationToken token)
     {
         Surface? s = null;
         try
@@ -382,6 +447,8 @@ internal sealed class WindowFeedback
                     var surface = SurfaceFor(target);
                     if (surface == null) return null;
                     // A pointer that is fading out stays and plays this action from where it rests.
+                    if (surface.PointerOwner != owner) surface.LastMotion = null;
+                    surface.PointerOwner = owner;
                     surface.Acting.Add(owner);
                     surface.Pointed.Hold(owner, long.MaxValue);
                     surface.Update(clock.ElapsedMilliseconds, Animated);
@@ -398,13 +465,23 @@ internal sealed class WindowFeedback
             double? hold = to.HasValue
                 ? PointerMotion.Grip + PointerMotion.Duration((to.Value - at).Length, cue.Duration)
                 : cue.Count == 1 && cue.Hold > 0 ? cue.Hold / 1000.0 : null;
+            void Publish(double travel, bool reducedMotion)
+            {
+                s.LastMotion = new Motion(sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    s.LastMotion?.ToX ?? cue.X, s.LastMotion?.ToY ?? cue.Y, cue.X, cue.Y,
+                    cue.Destination?.X ?? cue.X, cue.Destination?.Y ?? cue.Y,
+                    travel * 1000, cue.Duration, cue.Count, cue.Hold, reducedMotion);
+                PublishPointers();
+            }
             // Reduced motion never holds the input event; a newer action replaces this one's static state.
             var cooldown = await Invoke<double?>(
                 () =>
                 {
+                    if (s.PointerOwner != owner) return null;
                     if (Animated)
                         return PointerMotion.Cooldown(clock.Elapsed.TotalSeconds - s.HoldEnd, s.Pressed, s.ReleaseDelay);
                     s.PlacedPointer?.Still(at, cue.Count > 0, to);
+                    Publish(0, true);
                     s.Pressed = false;
                     s.ReleaseDelay = 0;
                     return null;
@@ -421,9 +498,14 @@ internal sealed class WindowFeedback
             }
             // A target can close or shrink below the minimum size during a wait.
             Task<T?> Draw<T>(Func<FeedbackPointer, T> step) where T : struct =>
-                Invoke<T?>(() => s.PlacedPointer is { } pointer ? step(pointer) : null, token);
+                Invoke<T?>(() => s.PointerOwner == owner && s.PlacedPointer is { } pointer ? step(pointer) : null, token);
             await Wait(rest);
-            if (await Draw(pointer => pointer.Move(at)) is not { } travel)
+            if (await Draw(pointer =>
+            {
+                double duration = pointer.Move(at);
+                Publish(duration, false);
+                return duration;
+            }) is not { } travel)
                 return;
             await Wait(travel);
             var elapsed = 0.0;

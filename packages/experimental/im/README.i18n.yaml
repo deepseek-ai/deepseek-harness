@@ -9,8 +9,8 @@
   en: 899689226146f12d
   zh: fe05914e0d1f44fd
 /deepseek-ai-dsh-im/summary:
-  en: e8ee4f125e882e14
-  zh: 59ec3f7ac91bf289
+  en: c7192a119ca295fd
+  zh: 7c4e823a3123df2d
 /deepseek-ai-dsh-im/table-of-contents:
   en: d152484eb41ac6b4
   zh: 4ebceb2533647b32
@@ -18,35 +18,35 @@
   en: 0ac2ca754afa106b
   zh: 79722a0aa6c6213b
 /deepseek-ai-dsh-im/use-this-package/responsibilities-across-packages:
-  en: 26b066a770c1190e
-  zh: b31bde6033aa7b10
+  en: bcedf6be6700165e
+  zh: 7bac092c0c8ef57a
 /deepseek-ai-dsh-im/use-this-package/sources-and-admission:
-  en: cefdbaecdb65e1b5
-  zh: b37f152dcd2e047f
+  en: 43f78e847df3c6a3
+  zh: b5d385e8bb2f3714
 /deepseek-ai-dsh-im/use-this-package/durability-and-the-message-store:
   en: e9da2939034e71ad
   zh: 161f0d26631f5677
 /deepseek-ai-dsh-im/use-this-package/hosted-sessions:
-  en: 520293a3899824bd
-  zh: d664ac87846b6759
+  en: 8d2a65646fb528a0
+  zh: 2fccd76bbd3c8a46
 /deepseek-ai-dsh-im/use-this-package/outbound-publication-formatting-and-history:
-  en: f36d36541c5467a4
-  zh: 71f9b8dc8e2607a1
+  en: 8efaf84c3d65db4f
+  zh: bc6a5f1b5b3470b7
 /deepseek-ai-dsh-im/use-this-package/activity-tracking-and-output-renderers:
-  en: 22919aab9d27fa53
-  zh: e1783815d8ce5116
+  en: 61ebe8a96be95ab3
+  zh: 6fd30469e495cba9
 /deepseek-ai-dsh-im/use-this-package/the-im-tools:
-  en: 6e4c09594d26bf72
-  zh: 859f892510976e47
+  en: a0532b19951adb71
+  zh: 8abc807c80581874
 /deepseek-ai-dsh-im/use-this-package/dispatcher-sessions:
-  en: c6b957f2f0bd5f7a
-  zh: bbd5270b7681263c
+  en: db48934e81b571bd
+  zh: 9d4b1983effb8e45
 /deepseek-ai-dsh-im/use-this-package/the-plugin-layer:
   en: 19c60d8bf135d9f2
   zh: 849fe709e5ff0400
 /deepseek-ai-dsh-im/understand-the-implementation:
-  en: bb2844fcd8fb5905
-  zh: 84c45d09e687ee9e
+  en: 40a21293ddfd2efb
+  zh: b3908a1a4bb005e8
 /deepseek-ai-dsh-im/further-exploration:
   en: c12f6369735c0c8d
   zh: 1fa9c20b44916fd4
@@ -72,20 +72,20 @@
   en: edc3d8b35b98e6d2
   zh: 534bfb9655dcf7d6
 /deepseek-ai-dsh-im/model-experience/im-tools-guidance-in-the-system-prompt/what-the-model-sees:
-  en: 58bfedb482b0f1b2
-  zh: 33d0680325348ffc
-/deepseek-ai-dsh-im/model-experience/im-tools-guidance-in-the-system-prompt/what-the-model-sees/sentences-of-the-section-with-the-chat-lists-substituted:
-  en: f2bcf01036d70bab
-  zh: cd4f020abd39eb63
+  en: 0ac09678ca2521d9
+  zh: 4a80b402e6eb4843
+/deepseek-ai-dsh-im/model-experience/im-tools-guidance-in-the-system-prompt/what-the-model-sees/sentences-of-the-section-with-the-default-chat-substituted:
+  en: 25798098a4fd4ece
+  zh: 6c2307063aaad639
 /deepseek-ai-dsh-im/model-experience/im-tools-guidance-in-the-system-prompt/what-the-model-sees/sentences-when-the-session-s-output-names-a-registered-renderer:
   en: 9652be2d2863d143
   zh: a97839ea4ca56c3d
 /deepseek-ai-dsh-im/model-experience/im-tools-guidance-in-the-system-prompt/token-effect:
-  en: 2042ffcb81ec868f
-  zh: 55fc0f0c7f0c8ff2
+  en: 8dc600fa0c7d1bce
+  zh: 0277dd52b912b700
 /deepseek-ai-dsh-im/model-experience/im-tools-guidance-in-the-system-prompt/kv-cache-effect:
-  en: 7e1e1287cf97b2de
-  zh: 821ab4dd4f98acae
+  en: 3ee8d29db6ac83af
+  zh: 097d68f97e152d0d
 /deepseek-ai-dsh-im/model-experience/dispatcher-guidance-in-the-system-prompt:
   en: 07809639ea13874b
   zh: b5783dcdb08c8b81
@@ -105,8 +105,8 @@
   en: e1a4178e3aee673d
   zh: 78dcc68758dce191
 /deepseek-ai-dsh-im/model-experience/im-tool-results/what-the-model-sees:
-  en: 93e497f348639351
-  zh: 708f44e99d98d00f
+  en: 16b67c935017a19c
+  zh: d728364691300cb6
 /deepseek-ai-dsh-im/model-experience/im-tool-results/what-the-model-sees/publication-result:
   en: e89c1a9c68ee60a9
   zh: 7854d264c8ea26a7
@@ -117,8 +117,8 @@
   en: a8c75f24b6bcd644
   zh: 91fb6a0b6d4768de
 /deepseek-ai-dsh-im/known-limitations-and-deferred-work:
-  en: 22b7f528dbf1b5de
-  zh: 6687a399c4205475
+  en: 84823c07916488f3
+  zh: 30335312362acd0a
 /deepseek-ai-dsh-im/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 4f9f026b33f03db6

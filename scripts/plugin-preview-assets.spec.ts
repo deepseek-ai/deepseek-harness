@@ -9,7 +9,33 @@ const svgPaths = globSync('packages/*/*/docs/*.svg', { cwd: root }).sort()
 /** Combined size of one language pair, as the standalone bundle and Host routes both serve the files individually. */
 const MAX_PAIR_BYTES = 1024 * 1024
 
-it('keeps every preview a self-contained 640×300 SVG with English and Chinese variants', () => {
+function expectPreviewCanvas(element: Element, path: string): void {
+  expect(element.getAttribute('width'), path).toBe('640')
+  expect(element.getAttribute('height'), path).toBe('360')
+  expect(element.getAttribute('viewBox'), path).toBe('0 0 640 360')
+}
+
+it.each([
+  { height: '300', viewBox: '0 0 640 300' },
+  { height: '300', viewBox: '0 0 640 360' },
+  { height: '360', viewBox: '0 0 640 300' },
+])('rejects preview canvas height=$height viewBox=$viewBox', ({ height, viewBox }) => {
+  const browser = new JSDOM('')
+  onTestFinished(() => { browser.window.close() })
+  const parser = new browser.window.DOMParser()
+  const document = parser.parseFromString(
+    [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="${height}" viewBox="${viewBox}">`,
+      `<rect width="640" height="${height}" />`,
+      '</svg>',
+    ].join(''),
+    'image/svg+xml',
+  )
+  expect(document.querySelector('parsererror')).toBeNull()
+  expect(() => { expectPreviewCanvas(document.documentElement, 'invalid preview') }).toThrow()
+})
+
+it('keeps every preview a self-contained 640×360 SVG with English and Chinese variants', () => {
   // Guard against a narrowed corpus: each preview moved into a bundle's docs directory stays checked.
   expect(svgPaths.length).toBeGreaterThan(0)
   const browser = new JSDOM('')
@@ -40,9 +66,7 @@ it('keeps every preview a self-contained 640×300 SVG with English and Chinese v
       expect(document.querySelector('parsererror'), path).toBeNull()
       expect(document.documentElement.namespaceURI, path).toBe('http://www.w3.org/2000/svg')
       expect(document.documentElement.localName, path).toBe('svg')
-      expect(document.documentElement.getAttribute('width'), path).toBe('640')
-      expect(document.documentElement.getAttribute('height'), path).toBe('300')
-      expect(document.documentElement.getAttribute('viewBox'), path).toBe('0 0 640 300')
+      expectPreviewCanvas(document.documentElement, path)
       expect(document.querySelector('path, rect, circle, ellipse, line, polyline, polygon'), path).not.toBeNull()
       expect(document.querySelector('script, style, foreignObject, text, animate, animateTransform, animateMotion, set'), path).toBeNull()
       const ids = new Set([...document.querySelectorAll('[id]')].map(element => element.id))

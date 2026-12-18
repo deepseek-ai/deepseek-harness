@@ -78,13 +78,6 @@ export interface ViewerFork {
    */
   lineageFor(shareId: string, sessionId: string, actor: ShareRpcActor): ForkLineage | undefined
   /**
-   * One owner answer with the branch facts added to its page's projection block.
-   * @param answer - The owner gateway's own answer.
-   * @param lineage - Branch facts for the Session that answer describes.
-   * @returns The answer, with the facts added to its projections.
-   */
-  withLineageAnswer(answer: ViewerAnswer, lineage: ForkLineage): ViewerAnswer
-  /**
    * Add the branch facts this reader was given wherever a relayed stream carries a projection block.
    * @param values - Frames the owner gateway streams for one endpoint.
    * @param endpoint - Stream endpoint being relayed.
@@ -513,31 +506,6 @@ export function createViewerFork(input: ViewerForkDeps): ViewerFork {
   }
 
   /**
- * One owner answer with the branch facts added to its page's projection block.
- * @param answer - The owner gateway's own answer.
- * @param lineage - Branch facts for the Session that answer describes.
- * @returns The answer, with the facts added to its projections.
- */
-  function withForkLineageAnswer(answer: ViewerAnswer, lineage: ForkLineage): ViewerAnswer {
-    if (answer.status !== 200 || !isRecord(answer.body)) return answer
-    const result = answer.body.result
-    if (!isRecord(result) || result.ok !== true || !isRecord(result.value)) return answer
-    return {
-      ...answer,
-      body: {
-        ...answer.body,
-        result: {
-          ...result,
-          value: {
-            ...result.value,
-            projections: withForkLineageValues(result.value.projections, lineage),
-          },
-        },
-      },
-    }
-  }
-
-  /**
  * Add the branch facts this reader was given wherever a relayed stream carries a projection block.
  *
  * The facts are not folded from the Session log, so an owner baseline never states them: without
@@ -589,7 +557,6 @@ export function createViewerFork(input: ViewerForkDeps): ViewerFork {
     prepareColdChild,
     annotateSessionList: (answer, shareId, actor) => annotateSessionList(answer, shareId, actor, deps.forks),
     lineageFor: (shareId, sessionId, actor) => forkLineageFor(shareId, sessionId, actor, deps.forks),
-    withLineageAnswer: withForkLineageAnswer,
     withLineageFrames: withForkLineageFrames,
   }
 }

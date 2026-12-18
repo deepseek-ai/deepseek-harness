@@ -42,19 +42,14 @@ it('selects packages manually and gates production secrets with the production E
   expect(workflow.jobs.route?.if).toBeUndefined()
   const publish = workflow.jobs.publish!
   expect(publish.defaults).toBeUndefined()
-  expect(publish.steps.find(step => step.id === 'key')?.run).toBe('node apps/desktop/scripts/read-desktop-app-key.mjs')
   expect(publish.if).toBe("needs.prepare.outputs.channels-requested == 'true'")
   expect(publish['runs-on']).toEqual(['self-hosted', '${{ needs.route.outputs.runner }}'])
   expect(workflow.jobs.prepare!.outputs?.['deployment-environment']).toBe('${{ steps.local.outputs.deployment-environment }}')
   expect(publish.environment).toBe('${{ needs.prepare.outputs.deployment-environment }}')
   const ids = publish.steps.map(step => step.id)
-  expect(ids.indexOf('check')).toBeLessThan(ids.indexOf('key'))
-  expect(ids.indexOf('key')).toBeLessThan(ids.indexOf('app'))
-  expect(ids.indexOf('app')).toBeLessThan(ids.indexOf('publish'))
-  for (const id of ['key', 'app']) expect(publish.steps.find(step => step.id === id)?.if)
-    .toBe("needs.prepare.outputs.preset == 'production'")
-  expect(publish.steps.find(step => step.id === 'app')?.with).toMatchObject({ 'permission-contents': 'write' })
-  expect(publish.steps.find(step => step.id === 'publish')?.env?.DESKTOP_TAG_TOKEN).toBe('${{ steps.app.outputs.token }}')
+  expect(ids.indexOf('check')).toBeGreaterThanOrEqual(0)
+  expect(ids.indexOf('check')).toBeLessThan(ids.indexOf('publish'))
+  expect(JSON.stringify(workflow)).not.toMatch(/create-github-app-token|DESKTOP_TAG_TOKEN|read-desktop-app-key/u)
 })
 
 

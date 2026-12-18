@@ -1,17 +1,7 @@
 /**
- * The floating layer: one overlay panel per floating pane, bottom-to-top in the
- * model's z order. A floating pane hosts exactly one tab; its header is the
- * strip's row holding that tab's chip, never selectable or closable from the
- * chip, and the send-back and close controls. Pressing a panel's body raises it. Its grip
- * and corner report through their gesture instead: a press released in place is
- * a click and raises the panel; a drag records the move or resize, and that
- * operation raises the panel itself, so one gesture is one intent. Raising a
- * panel that is active and on top already changes nothing and reports nothing.
- *
- * The layer owns its own drag and resize gestures, so where it mounts is not
- * part of its contract: panels are positioned in viewport coordinates and read
- * only `state` and the outward contracts. An embedder may portal it anywhere,
- * and nothing here assumes the docked tree is an ancestor or even present.
+ * Positions floating panes in viewport coordinates so they can render outside the dock tree. Move and
+ * resize already raise the pane. Emit a separate raise only for a click that changes stacking.
+ * @see [Interaction rules worth keeping](../../../README.md#interaction-rules-worth-keeping)
  */
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'

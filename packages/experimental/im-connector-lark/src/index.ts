@@ -1,16 +1,7 @@
 /**
- * `@deepseek-ai/dsh-im-connector-lark` — Feishu / Lark bots for the IM connector. The plugin registers the
- * `lark` platform with `ctx.imConnector`: each bot runs one `@deepseek-ai/cordis-plugin-im-adapter-lark` instance
- * (`lark:<appId>`), a new application is created when the human scans a QR code, and a readiness check reports what
- * the application still lacks.
- *
- * Contract:
- * - **Options.** A bot's options are {@link LarkBotOptions}; the rest of the adapter configuration keeps its defaults.
- * - **Provisioning.** `provision` runs the app registration device flow (`registration.ts`): one notice carries the
- *   page URL and user code, the creation page offers the bot's label as the application name and adds the scopes,
- *   events and callbacks of `requestedItems`. The bot's owner is the creator's open id and its `platform` option is
- *   the product the application was issued on.
- * - **Readiness.** `check` reports the issues of `readiness.ts`.
+ * Registers Feishu and Lark bot adapters, QR provisioning and readiness checks. Bind each created bot to
+ * the creator's open ID and the product that issued the application.
+ * @see [Create a bot by scanning](../README.md#create-a-bot-by-scanning)
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-http'

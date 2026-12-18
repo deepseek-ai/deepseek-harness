@@ -110,7 +110,7 @@ describe('shareableViewerCatalog', () => {
     for (const namespace of ['session', 'workspaceFiles', 'settings', 'credentials', 'terminal', 'pluginManager', 'liveshareShares']) {
       expect(EXCLUDED_SHARE_NAMESPACES.has(namespace)).toBe(true)
     }
-    expect(shareableViewerCatalog(registry('session/page', 'settings/mutate', 'mekGit/getGraph'),
+    expect(shareableViewerCatalog(registry('session/events', 'settings/mutate', 'mekGit/getGraph'),
       byNamespace, metadata({ package: '@fixture/plugins' }))).toEqual([
       { plugin: 'mekGit', package: '@fixture/plugins', endpoints: ['mekGit/getGraph'] },
     ])
@@ -207,7 +207,7 @@ describe('shareableEndpointOffer', () => {
         { id: '@fixture/core#webRuntime/info', namespace: 'webRuntime', method: 'info' },
         { id: '@fixture/loose#mekGit/getGraph', namespace: 'mekGit', method: 'getGraph' },
         { id: 'plain', namespace: 'plain', method: 'read' },
-        { id: '@fixture/core#session/page', namespace: 'session', method: 'page' },
+        { id: '@fixture/core#session/events', namespace: 'session', method: 'events' },
       ],
     }
     const groupingOf: PluginGroupingReader = name => name === '@fixture/bundle'

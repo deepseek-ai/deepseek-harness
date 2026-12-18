@@ -2,17 +2,20 @@
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import { createSectionLedger } from '@deepseek-ai/dsh-client-ui-plugin-manager/src/client/section-ledger.ts'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { inject, mountConnectors } from '../src/client/mount.ts'
-import { AddServerAction } from '../src/client/AddServerAction.tsx'
-import type { ConnectorsFace } from '../src/client/connectors-store.ts'
+import { ConnectorsController, type ConnectorsFace } from '../src/client/connectors-store.ts'
+import { createConnectorsSectionSource } from '../src/client/connectors-section-source.ts'
 import type { CustomServersFace } from '../src/client/custom-servers-store.ts'
+import { CustomServersFailureToast } from '../src/client/CustomServersFailureToast.tsx'
 import { CustomServersSection } from '../src/client/CustomServersSection.tsx'
 import type { ImportServersFace } from '../src/client/import-store.ts'
-import { ImportServersAction } from '../src/client/ImportServersAction.tsx'
+import { ImportServersOverlay } from '../src/client/ImportServersAction.tsx'
+import { StdioEnableConfirmation } from '../src/client/StdioEnableConfirmation.tsx'
+import type { AddServerDialogFace } from '../src/client/AddServerDialog.tsx'
 import type { CustomServersList } from '../src/types.ts'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-connectors', descriptors: [] }
@@ -28,53 +31,83 @@ class MountingRemote extends TestRemote {
   }
 }
 
-async function bench(namespaces: Readonly<Record<string, object>> = { pluginManager: { listBundles: vi.fn() } }) {
+const defaultListBundles = () => Promise.resolve({ ok: true as const, value: [] })
+
+async function bench(
+  namespaces: Readonly<Record<string, object>> = { pluginManager: { listBundles: vi.fn(defaultListBundles) } },
+) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(SlotRegistry).await()
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
+  const sectionLedger = createSectionLedger()
+  ctx.provide('pluginSections', sectionLedger.registry)
+  const navigation = { openBundle: vi.fn(), openList: vi.fn(), openSection: vi.fn() }
+  ctx.provide('pluginNavigation', navigation)
   const remote = new MountingRemote(ctx, namespaces)
   const slots = ctx.get('slots') as SlotRegistry
-  slots.register({ name: 'root', children: { 'plugins.tab': { kind: 'list', scope: 'root' } } } as never, () => null)
+  slots.register({
+    name: 'root',
+    children: {
+      'plugins.section.detail': { kind: 'keyed', scope: 'root' },
+      'shell.overlay': { kind: 'list', scope: 'root' },
+    },
+  } as never, () => null)
   const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountConnectors(child, contribution) })
   await fiber.await()
-  return { ctx, locale, remote, slots, fiber }
+  return { ctx, locale, remote, slots, fiber, sectionLedger, navigation }
 }
 
-it('contributes the Connectors tab, follows Host changes, and withdraws the tab with its fiber', async () => {
+it('contributes the Connectors workspace section and detail slot, follows Host changes, and withdraws cleanly on dispose', async () => {
   const listBundles = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
-  const { ctx, locale, remote, slots, fiber } = await bench({ pluginManager: { listBundles } })
-  const [entry] = slots.entries('plugins.tab')
-  expect(entry?.options.id).toBe('connectors')
-  expect(resolveSlotLabel(entry?.options.label)).toBe('Connectors')
+  const { ctx, locale, remote, slots, fiber, sectionLedger } = await bench({ pluginManager: { listBundles } })
+  const [section] = sectionLedger.source.getSnapshot()
+  expect(section?.id).toBe('connectors')
+  expect(section?.snapshot.label).toBe('Connectors')
+  expect(section?.snapshot.initiallyVisibleCount).toBe(6)
+  expect(section?.snapshot.entries.map(item => item.id)).toEqual([
+    'official:feishu', 'official:wecom', 'official:dingtalk', 'official:tencent-meeting',
+    'official:notion', 'official:tencent-docs', 'official:linear',
+  ])
+  expect(section?.snapshot.action).toBeUndefined()
+
+  const [detail] = slots.entries('plugins.section.detail')
+  expect(detail?.options.key).toBe('connectors')
   remote.emit('plugin-manager/changed', [{ reason: 'install' }])
   ctx.emit('connection/reset')
   expect(listBundles).not.toHaveBeenCalled()
-  const injected: object = entry!.inject!()
+
+  const injected: object = detail!.inject!()
   const face = injected as ConnectorsFace
   expect(face.version).toBe(process.env.DSH_CLIENT_VERSION)
   expect(face.hooks.locale).toBe(locale)
-  face.ensure()
+  const snapBefore = sectionLedger.source.getSnapshot()
+  expect(sectionLedger.source.getSnapshot()).toBe(snapBefore)
+  const off1 = sectionLedger.source.subscribe(() => {})
+  const off2 = sectionLedger.source.subscribe(() => {})
   await vi.waitFor(() => { expect(face.hooks.connectors.getSnapshot().status).toBe('ready') })
   remote.emit('plugin-manager/changed', [{ reason: 'install' }])
   ctx.emit('connection/reset')
   await vi.waitFor(() => { expect(listBundles).toHaveBeenCalledTimes(3) })
+  off1()
+  off2()
+
   expect(remote.mounted).toHaveBeenCalledWith(contribution)
   await fiber.dispose()
-  expect(slots.entries('plugins.tab')).toEqual([])
+  expect(sectionLedger.source.getSnapshot()).toEqual([])
+  expect(slots.entries('plugins.section.detail')).toEqual([])
   expect(locale.bind('connectors')('title')).toBe('title')
   expect(remote.unmounted).toHaveBeenCalledOnce()
 })
 
-it('adds the custom servers section with its import and add actions once its Remote and the manager\'s exist, follows the server rows once the section asks, and closes their stream before its Remote goes', async () => {
-  const { remote, slots, fiber } = await bench()
+it('attaches custom MCP servers, the `+` action, the import action, and the stdio confirmation overlay once Remotes exist, and closes their stream before unmounting', async () => {
+  const { remote, slots, fiber, sectionLedger, navigation } = await bench()
   expect(slots.entries('connectors.custom')).toEqual([])
-  expect(slots.entries('connectors.actions')).toEqual([])
+  expect(slots.entries('shell.overlay')).toEqual([])
 
   const steps: string[] = []
   remote.unmounted.mockImplementation(async () => { steps.push('remote unmounted') })
-  /** The Host stream: the list, then nothing until the client closes it. */
   async function* watchServers(signal: AbortSignal): AsyncGenerator<CustomServersList> {
     steps.push('stream opened')
     const closed: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -82,43 +115,94 @@ it('adds the custom servers section with its import and add actions once its Rem
       steps.push('stream closed')
       closed.resolve()
     }, { once: true })
-    yield { available: true, revision: 'r1', servers: [] }
+    yield {
+      available: true,
+      revision: 'r1',
+      servers: [{
+        id: 'mcp-server-first',
+        name: 'first',
+        state: 'off',
+        inherited: false,
+        raw: { serverName: 'first', transport: 'streamable-http', url: 'https://first.example/mcp' },
+      }, {
+        id: 'mcp-server-docs',
+        name: 'docs',
+        state: 'on',
+        inherited: false,
+        raw: { serverName: 'docs', transport: 'streamable-http', url: 'https://docs.example/mcp' },
+      }],
+    }
     await closed.promise
   }
   const scanImports = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
+  const saveServer = vi.fn()
+  const setServerEnabled = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
+  const off = sectionLedger.source.subscribe(() => {})
   remote.provideNamespaces({
     connectors: {
-      watchServers, saveServer: vi.fn(), removeServer: vi.fn(), setServerEnabled: vi.fn(), scanImports, importServers: vi.fn(),
+      watchServers, saveServer, removeServer: vi.fn(), setServerEnabled, scanImports, importServers: vi.fn(),
     },
     mcpManager: { probe: vi.fn() },
   })
   await vi.waitFor(() => { expect(slots.entries('connectors.custom')).toHaveLength(1) })
   const [entry] = slots.entries('connectors.custom')
   expect(entry).toMatchObject({ locale: 'connectors', component: CustomServersSection })
+  const overlay = slots.entries('shell.overlay').find(entry => entry.options.id === 'connectors.stdio-confirm')
+  expect(overlay).toMatchObject({ locale: 'connectors', component: StdioEnableConfirmation })
+  expect(overlay?.options.id).toBe('connectors.stdio-confirm')
+  const failureOverlay = slots.entries('shell.overlay').find(entry => entry.options.id === 'connectors.failure')
+  expect(failureOverlay).toMatchObject({ locale: 'connectors', component: CustomServersFailureToast })
   const injected: object = entry!.inject!()
   const face = injected as CustomServersFace
-  // The import action stands before the add action, which reads the state the section reads.
-  const [importAction, action] = slots.entries('connectors.actions')
-  expect(action).toMatchObject({ locale: 'connectors', component: AddServerAction })
-  expect(action?.options.id).toBe('add-server')
-  expect(action!.inject!()).toBe(injected)
-  expect(importAction).toMatchObject({ locale: 'connectors', component: ImportServersAction })
-  expect(importAction?.options.id).toBe('import-servers')
-  const importInjected: object = importAction!.inject!()
+  expect(overlay!.inject!()).toBe(injected)
+  const importOverlay = slots.entries('shell.overlay').find(entry => entry.options.id === 'connectors.import-servers')!
+  expect(importOverlay).toMatchObject({ locale: 'connectors', component: ImportServersOverlay })
+  const importInjected: object = importOverlay.inject!()
   const importing = importInjected as ImportServersFace
   expect(importing.hooks.customServers).toBe(face.hooks.customServers)
-  expect(steps).toEqual([])
-  face.ensure()
   await vi.waitFor(() => { expect(face.hooks.customServers.getSnapshot()).toMatchObject({ status: 'ready', revision: 'r1' }) })
   expect(steps).toEqual(['stream opened'])
-  // The import scans through the same Remote once its dialog opens.
   expect(scanImports).not.toHaveBeenCalled()
   importing.openImport()
   await vi.waitFor(() => { expect(importing.hooks.imports.getSnapshot()).toMatchObject({ phase: 'preview', sources: [] }) })
+  const [section] = sectionLedger.source.getSnapshot()
+  expect(section?.snapshot.action).toMatchObject({ id: 'add-server', label: 'Add MCP server',
+    items: [{ id: 'add-server', label: 'Add MCP server' }, { id: 'import-servers', label: 'Import MCP servers' }] })
+  const addOverlay = slots.entries('shell.overlay').find(entry => entry.options.id === 'connectors.add-server')!
+  const creationInjected: object = addOverlay.inject!()
+  const creation = creationInjected as AddServerDialogFace
+  expect(failureOverlay!.inject!()).toBe(creationInjected)
+  section!.snapshot.action!.items![0]!.onSelect()
+  expect(creation.hooks.addServer.getSnapshot()).toBe(true)
+  creation.closeAdd()
+  expect(creation.hooks.addServer.getSnapshot()).toBe(false)
+  section!.snapshot.action!.items![0]!.onSelect()
+  const pendingSave = Promise.withResolvers<{ ok: true; value: CustomServersList }>()
+  saveServer.mockReturnValueOnce(pendingSave.promise)
+  const saving = creation.save({
+    name: 'hold', transport: 'streamable-http', url: 'https://hold.example/mcp', headers: [], command: '', args: [], env: [], cwd: '',
+    auth: 'none', token: '', clientId: '', scope: '',
+  })
+  creation.closeAdd()
+  expect(creation.hooks.addServer.getSnapshot()).toBe(true)
+  pendingSave.resolve({ ok: true, value: { available: true, revision: 'r2', servers: [] } })
+  await saving
+  creation.added('new-server')
+  expect(navigation.openSection).toHaveBeenCalledWith('connectors', 'server:mcp-server-new-server')
+  expect(creation.hooks.addServer.getSnapshot()).toBe(false)
+  // Newly added custom MCP servers lead the Connectors section in newest-first order before official connectors.
+  expect(section?.snapshot.entries.slice(0, 3).map(item => item.id)).toEqual([
+    'server:mcp-server-docs', 'server:mcp-server-first', 'official:feishu',
+  ])
+  const customEntry = section?.snapshot.entries[0]
+  expect(customEntry?.label).toBe('docs')
+  customEntry?.toggle?.onChange(false)
+  expect(setServerEnabled).toHaveBeenCalledWith('mcp-server-docs', false, 'r1')
+  off()
 
   await fiber.dispose()
   expect(slots.entries('connectors.custom')).toEqual([])
-  expect(slots.entries('connectors.actions')).toEqual([])
+  expect(slots.entries('shell.overlay')).toEqual([])
   expect(steps).toEqual(['stream opened', 'stream closed', 'remote unmounted'])
 })
 
@@ -132,9 +216,11 @@ it('shows nothing of a scan that the Host answers after the plugin is gone', asy
     },
     mcpManager: { probe: vi.fn() },
   })
-  await vi.waitFor(() => { expect(slots.entries('connectors.actions')).toHaveLength(2) })
-  const [importAction] = slots.entries('connectors.actions')
-  const injected: object = importAction!.inject!()
+  await vi.waitFor(() => {
+    expect(slots.entries('shell.overlay').some(entry => entry.options.id === 'connectors.import-servers')).toBe(true)
+  })
+  const importOverlay = slots.entries('shell.overlay').find(entry => entry.options.id === 'connectors.import-servers')!
+  const injected: object = importOverlay.inject!()
   const importing = injected as ImportServersFace
   importing.openImport()
   expect(importing.hooks.imports.getSnapshot()).toEqual({ phase: 'scanning' })
@@ -159,4 +245,34 @@ it('loads the browser entry through its generated Remote contribution', async ()
   expect(remote.mounted).toHaveBeenCalledWith(contribution)
   await fiber.dispose()
   expect(remote.unmounted).toHaveBeenCalledOnce()
+})
+
+it('caches clean section snapshots and shares one subscription across multiple direct subscribers', () => {
+  const ctx = new Context()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  const locale = new LocaleRuntime(ctx)
+  ctx.provide('locale', locale)
+  new MountingRemote(ctx, { pluginManager: { listBundles: vi.fn(() => Promise.resolve({ ok: true as const, value: [] })) } })
+  const controller = new ConnectorsController(ctx)
+  const source = createConnectorsSectionSource(ctx, key => key, controller)
+  const first = source.observable.getSnapshot()
+  expect(source.observable.getSnapshot()).toBe(first)
+  const off1 = source.observable.subscribe(() => {})
+  const off2 = source.observable.subscribe(() => {})
+  off1()
+  off2()
+
+  // Locale changes while unsubscribed must not be masked by a stale cached snapshot on remount.
+  const titleSpy = vi.fn((key: string) => `${locale.getSnapshot().active}:${key}`)
+  const localized = createConnectorsSectionSource(ctx, titleSpy, controller)
+  const offLocale = localized.observable.subscribe(() => {})
+  expect(localized.observable.getSnapshot().label).toBe('en:title')
+  offLocale()
+  locale.setLocale('zh')
+  expect(localized.observable.getSnapshot().label).toBe('zh:title')
+  locale.setLocale('en')
+  const offLocale2 = localized.observable.subscribe(() => {})
+  expect(localized.observable.getSnapshot().label).toBe('en:title')
+  offLocale2()
+  controller.dispose()
 })

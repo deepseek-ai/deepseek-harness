@@ -209,7 +209,7 @@ export interface ExecHostContext<H extends ExecHostHandlers = Record<never, neve
   readonly platform: string
   /**
    * Absolute path on the daemon machine of the ripgrep executable the daemon was started with (`--ripgrep`); absent
-   * when its provider installed none.
+   * when its provider supplied none.
    */
   readonly ripgrep?: string
   /** This run's sandbox policy, read-only; a run cannot widen it. */
@@ -313,12 +313,38 @@ export interface ExecHostConfirmation {
   readonly detail: string
 }
 
+/**
+ * One stage of opening an execution-host connection. `connect` through `ripgrep` belong to the transport;
+ * `start` spans starting the daemon and authenticating its handshake.
+ */
+export type ExecHostOpenStage = 'connect' | 'platform' | 'node' | 'daemon' | 'ripgrep' | 'start'
+
+/** Severity of one diagnostic line reported while a connection opens. */
+export type ExecHostOpenLogLevel = 'info' | 'warn' | 'error'
+
+/** Progress reported while one connection opens. */
+export interface ExecHostOpenProgressReporter {
+  /**
+   * Report that the open entered a stage; stages are entered in their declared order and may be omitted.
+   * @param stage - stage whose work starts now.
+   */
+  stage(stage: ExecHostOpenStage): void
+  /**
+   * Report one diagnostic line for the opening connection.
+   * @param level - severity of the line.
+   * @param message - technical text, without secrets.
+   */
+  log(level: ExecHostOpenLogLevel, message: string): void
+}
+
 /** Inputs to one {@link ExecHostTransport.open}. */
 export interface ExecHostOpenContext {
   /** Aborts opening; an opened channel is ended with `close`. */
   readonly signal: AbortSignal
   /** Grace negotiated for exec process groups; process supervisors allow this before forcing daemon termination. */
   readonly killGraceMs: number
+  /** Reports stages and diagnostics of this open to every run waiting for it. */
+  readonly progress: ExecHostOpenProgressReporter
   /**
    * Ask a person to agree, when the run that opens the channel can reach one.
    * @param question - the decision and the facts to verify.
@@ -367,7 +393,7 @@ export interface ExecHostCopyOptions {
 export interface ExecHostTransport {
   /**
    * Open a channel to the daemon, starting it when the transport can.
-   * @param context - cancellation and an optional person to confirm trust decisions.
+   * @param context - cancellation, an optional person to confirm trust decisions, and the open's progress reporter.
    * @returns the open channel.
    */
   open(context: ExecHostOpenContext): Promise<ExecHostChannel>

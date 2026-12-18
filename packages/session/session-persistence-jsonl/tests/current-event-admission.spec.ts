@@ -47,6 +47,29 @@ describe('current event admission at EOF', () => {
     return path
   }
 
+  it('preserves recorded workflow members and their outcomes across a write open', async () => {
+    const fixture = new URL('../../../../snapshots/session/workflow-run/session.v4.jsonl', import.meta.url)
+    const rows = (await readFile(fixture, 'utf8')).trim().split('\n')
+      .map(line => JSON.parse(line) as { type: string; data: unknown })
+      .filter(row => row.type.startsWith('tool-workflow/'))
+      .map((row, index) => ({ ...row, seq: index + 1, time: index + 2 }))
+    expect(rows.map(row => row.type)).toEqual([
+      'tool-workflow/run-start', 'tool-workflow/agent-start', 'tool-workflow/agent-end', 'tool-workflow/run-end',
+    ])
+    const bytes = Buffer.from(prefix + rows.map(row => JSON.stringify(row)).join('\n') + '\n')
+    const path = await store(bytes)
+    const writer = await ctx.sessionPersistence.open(id, 'write')
+    try {
+      expect((await writer.read()).events).toEqual([start, ...rows])
+      await writer.append([{
+        type: 'turn/end', seq: SessionSeq(rows.length + 1), time: rows.length + 2, data: { turn: 1, reason: { kind: 'completed' } },
+      }])
+    } finally {
+      await writer.close()
+    }
+    expect((await readFile(path)).subarray(0, bytes.length)).toEqual(bytes)
+  })
+
   it.each([{ surfaceOp: 'append' }, { sourceEventSeqs: [] }])('refuses unknown required metadata %j without truncating a provider append', async (metadata) => {
     const event = { type: 'future/required', seq: 0, time: 1, data: {}, ...metadata }
     const bytes = Buffer.from([header, event].map(row => JSON.stringify(row)).join('\n') + '\n')

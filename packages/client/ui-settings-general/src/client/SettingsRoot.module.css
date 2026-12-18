@@ -265,9 +265,8 @@
 }
 
 /* Browsers below 768px use the full-viewport panel and horizontal navigation.
-   Windows custom captions and macOS native titlebars retain the desktop rail;
-   their independent root markers exclude both window-chrome layouts. Linux
-   follows the browser layout. The selected cell receives initial focus and
+   Windows and Linux custom captions and macOS native titlebars retain the
+   desktop rail. The selected cell receives initial focus and
    scrolls into view when the panel opens. */
 @media (max-width: 767px) {
   :global(html:not([data-windows-titlebar]):not([data-platform='darwin'])) .overlay {

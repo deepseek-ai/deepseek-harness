@@ -39,7 +39,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-对话框是本包的 `DirectoryBrowser.tsx`，一个由 ui-primitives 原子组件构成的 680×500 Miller 分栏视图（在较矮或较窄的视口中限制尺寸）；所有者提供列目录调用并可选提供子目录创建，工作区拾取经 `ctx.uiWorkspace` 到达 Host 的 `listDirectory` 与 `createDirectory` 原语。它的文案住在自己包内的 `directory-browser` locale 命名空间下，`locales.ts` 中带类型的字典通过一次调用注册。`ctx.slots.registerFactory()` 安装两个定义：`directory.browser.web` 以 `DirectoryFlowOwnerProps` 为入参 props、`BrowseFlowInjected`（列目录/创建回调与翻译文案）为注入面；`directory.browser.dialog` 接受任意所有者的目录来源与可选的创建调用，并注入本包翻译好的 label。两者都不依赖父声明，随本插件的 fiber 存活。浏览类失败留在对话框自己的提示区内，因此两个定义都不驱动所有者的 `onError` 分支。node 半部是一个空 `apply`，让插件留在宿主名单上。
+对话框是本包的 `DirectoryBrowser.tsx`，一个由 ui-primitives 原子组件构成的 680×500 Miller 分栏视图（在较矮或较窄的视口中限制尺寸）；所有者提供列目录调用并可选提供子目录创建，工作区拾取经 `ctx.uiWorkspace` 到达 Host 的 `listDirectory` 与 `createDirectory` 原语。它的文案住在自己包内的 `directory-browser` locale 命名空间下，`locales.ts` 中带类型的字典通过一次调用注册。`ctx.slots.registerFactory()` 安装两个定义：`directory.browser.web` 以 `DirectoryFlowOwnerProps` 为入参 props、`BrowseFlowInjected`（列目录/创建回调与翻译文案）为注入面；`directory.browser.dialog` 接受任意所有者的目录来源与可选的创建调用，并注入本包翻译好的 label。如果对话框自身的标题不能说明所有者的目录来源（例如另一台机器），所有者传入本地化的 `title`，它会替换对话框的标题和无障碍名称。两者都不依赖父声明，随本插件的 fiber 存活。浏览类失败留在对话框自己的提示区内，因此两个定义都不驱动所有者的 `onError` 分支。node 半部是一个空 `apply`，让插件留在宿主名单上。
 
 New folder 和 Cancel 操作使用共享 [Button](../ui-primitives/README.zh.md) 的内侧细描边，保留布局边框，并使小数宽度的按钮保持完整描边。
 

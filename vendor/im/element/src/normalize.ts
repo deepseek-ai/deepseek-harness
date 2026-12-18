@@ -204,7 +204,7 @@ function checkOneOf(tag: Tag, name: string, value: unknown, allowed: readonly st
   }
 }
 
-/** The optional `ButtonStyle` attributes: closed values, a positive pixel width and a complete confirmation. */
+/** The optional `ButtonStyle` attributes: closed values, a positive pixel width, a complete confirmation and permission. */
 function checkButtonStyle(attrs: Record<string, unknown>, path: string) {
   checkOneOf('button', 'size', attrs.size, ['tiny', 'small', 'medium', 'large'], path)
   checkOneOf('button', 'variant', attrs.variant, [
@@ -215,7 +215,7 @@ function checkButtonStyle(attrs: Record<string, unknown>, path: string) {
     && !(typeof width === 'number' && Number.isFinite(width) && width > 0)) {
     throw new NormalizeError(`<button> width must be default | fill | a positive number of pixels, got ${String(width)}`, path)
   }
-  for (const name of ['icon', 'tip', 'disabledTip']) {
+  for (const name of ['icon', 'tip', 'disabledTip', 'visitedLabel']) {
     if (attrs[name] !== undefined && !nonEmptyString(attrs[name])) {
       throw new NormalizeError(`<button> ${name} must be a non-empty string`, path)
     }
@@ -224,6 +224,17 @@ function checkButtonStyle(attrs: Record<string, unknown>, path: string) {
   if (confirm !== undefined && (typeof confirm !== 'object' || confirm === null
     || !nonEmptyString(confirm.title) || !nonEmptyString(confirm.text))) {
     throw new NormalizeError('<button> confirm requires a non-empty "title" and "text"', path)
+  }
+  const permission = attrs.permission as { type?: unknown; specifyUserIds?: unknown } | undefined
+  if (permission !== undefined) {
+    if (typeof permission !== 'object' || permission === null
+      || (permission.type !== 0 && permission.type !== 1 && permission.type !== 2)) {
+      throw new NormalizeError('<button> permission.type must be 0 | 1 | 2', path)
+    }
+    if (permission.type === 0 && (!Array.isArray(permission.specifyUserIds) || !permission.specifyUserIds.length
+      || !permission.specifyUserIds.every(nonEmptyString))) {
+      throw new NormalizeError('<button> permission with type 0 requires a non-empty "specifyUserIds" string[]', path)
+    }
   }
 }
 

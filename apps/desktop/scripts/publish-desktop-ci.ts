@@ -14,7 +14,6 @@ import { createDesktopPublicationRecord, wasDesktopAttemptPublished, withDesktop
 import { publishDesktopRelease, type DesktopPublishTransport } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish.ts'
 import { desktopPublicationFailure } from '@deepseek-ai/dsh-desktop-publisher/desktop-publication-failure.ts'
 import { desktopPublicationSummary } from './desktop-publication-summary.ts'
-import { publishDesktopTag } from './desktop-publish-tag.ts'
 import { websiteApproval } from '@deepseek-ai/dsh-desktop-publisher/publish-website-ci.ts'
 import { desktopPublishQualificationError } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-qualification.mjs'
 
@@ -68,10 +67,6 @@ export async function prepareDesktopPublication(
   const route = routeSchema.parse(JSON.parse(env.DESKTOP_PUBLISH_ROUTE || '{}'))
   if (route.runnerName !== env.RUNNER_NAME) throw new Error('desktop publish: task was dispatched to a different machine')
   const channels = selectedPublishChannels(env, uploadWebsite, options.rollbackChannel)
-  if (route.target === 'linux-x64' && (route.preset !== 'test' || route.channel !== 'nightly' || uploadWebsite
-    || booleanEnv(env, 'DESKTOP_PUBLISH_STABLE') || booleanEnv(env, 'DESKTOP_PUBLISH_DEVELOP') || channels.some(channel => channel !== 'nightly'))) {
-    throw new Error('desktop publish: Linux supports only the test nightly feed')
-  }
   if (channels.length === 0 && uploadWebsite && route.preset !== 'production') {
     throw new Error('desktop publish: website publication requires production')
   }
@@ -117,23 +112,21 @@ export async function prepareDesktopPublication(
 }
 
 /**
- * Publish each selected target channel sequentially under its own lock, journal, and production tag check.
+ * Publish each selected target channel sequentially under its own lock and journal.
  * @param prepared Validated publication context from {@link prepareDesktopPublication}.
- * @param env Actions environment providing actor, summary, output, and tag token settings.
- * @param dependencies COS transport factory, tag publisher, and phase tracker; tests inject local doubles.
- * @returns Nothing after all selected channels complete; sets exitCode 1 when a published channel leaves a tag pending.
+ * @param env Actions environment providing actor, summary and output settings.
+ * @param dependencies COS transport factory and phase tracker; tests inject local doubles.
+ * @returns Nothing after all selected channels complete.
  */
 export async function executeDesktopChannelPublications(
   prepared: Awaited<ReturnType<typeof prepareDesktopPublication>>,
   env: NodeJS.ProcessEnv,
   dependencies: {
     readonly createTransport: (plan: typeof prepared.plans[number]['plan']) => DesktopPublishTransport
-    readonly createTag?: typeof publishDesktopTag
     readonly onPhase?: (phase: string) => void
   },
 ): Promise<void> {
   const { route, manifest, plans, root, stagingPercentage } = prepared
-  const createTag = dependencies.createTag ?? publishDesktopTag
   const setPhase = dependencies.onPhase ?? (() => {})
   const recordsRoot = join(dirname(root), 'upload-records')
   const directories: string[] = []
@@ -154,38 +147,21 @@ export async function executeDesktopChannelPublications(
         await appendFile(env.GITHUB_OUTPUT,
           `record=${journal.directory}\nrecords<<EOF\n${directories.map(dir => `${dir}/`).join('\n')}\nEOF\n`)
       }
-      let status: 'complete' | 'failed' | 'published-tag-pending' = 'failed'
+      let status: 'complete' | 'failed' = 'failed'
       try {
         phase = `remote object reconciliation and publication (${channel})`
         setPhase(phase)
-        const tag = async () => {
-          await createTag(manifest.source.repository, plan.version, route.commit, env.DESKTOP_TAG_TOKEN || '')
-        }
-        const result = published
-          ? await (async () => {
-            await journal.record({ type: 'feeds-complete' })
-            if (plan.environment === 'production') {
-              try { await tag() } catch (cause) {
-                await journal.record({ type: 'tag-pending' })
-                return { status: 'published-tag-pending' as const, cause }
-              }
-            }
-            await journal.record({ type: 'complete' })
-            return { status: 'complete' as const }
-          })()
-          : await publishDesktopRelease(plan, {
+        if (published) {
+          await journal.record({ type: 'feeds-complete' })
+          await journal.record({ type: 'complete' })
+        } else {
+          await publishDesktopRelease(plan, {
             transport: dependencies.createTransport(plan), record: event => journal.record(event),
-            tag,
           })
-        status = result.status
+        }
+        status = 'complete'
         if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY,
           `\nDesktop publication (${channel}): **${status}**\n\n${plan.target} ${plan.version}\n\nSource: ${route.runId}, attempt ${route.attempt}\n`)
-        if (result.status === 'published-tag-pending') {
-          const failure = desktopPublicationFailure(result.cause, 'release tag creation')
-          await journal.record({ type: 'failed', failure })
-          process.stderr.write(`${JSON.stringify(failure)}\n`)
-          process.exitCode = 1
-        }
       } catch (error) {
         await journal.record({ type: 'failed', failure: desktopPublicationFailure(error, phase) })
         throw error
@@ -223,12 +199,9 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
       if (env.GITHUB_STEP_SUMMARY && !env.DESKTOP_APPROVED_PACKAGE) await appendFile(env.GITHUB_STEP_SUMMARY,
         await desktopPublicationSummary(manifest.source, plans, approval, uploadWebsite,
           deploymentEnvironmentSchema.parse(route.deploymentEnvironment), config.bucket))
-      if (env.GITHUB_OUTPUT && config.githubApp) await appendFile(env.GITHUB_OUTPUT,
-        `app-client-id=${config.githubApp.clientId}\napp-key-file=${config.githubApp.privateKeyFile}\n`)
       process.stdout.write(`desktop publish: verified ${route.target} ${manifest.source.version}; no credentials read or COS requests made\n`)
     } else {
       if (!channelsRequested) throw new Error('desktop publish: no update channel selected for COS feed publication')
-      if (route.preset === 'production' && !env.DESKTOP_TAG_TOKEN) throw new Error('desktop publish: GitHub App token is required before production upload')
       phase = 'upload credential loading'
       const credentials = await readDesktopUploadCredentials(config)
       await executeDesktopChannelPublications(prepared, env, {

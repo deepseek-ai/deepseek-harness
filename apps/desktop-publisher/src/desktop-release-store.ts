@@ -26,8 +26,8 @@ const sourceSchema = z.strictObject({
   // Older retained manifests carry this flag; manual publication does not depend on it.
   publishRequested: z.boolean().optional(),
   qualification: z.enum(['signed', 'notarized', 'unsigned', 'unnotarized', 'appimage']),
-}).refine(source => source.target !== 'linux-x64' || (source.preset === 'test' && source.channel === 'nightly' && source.qualification === 'appimage'),
-  'Linux publication requires a test nightly AppImage').refine(source => source.preset === 'test' || /^(?:master|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
+}).refine(source => source.target !== 'linux-x64' || source.qualification === 'appimage',
+  'Linux publication requires an AppImage').refine(source => source.preset === 'test' || /^(?:master|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
   'Production source must be master or dsh-v*')
 const manifestSchema = z.strictObject({
   schemaVersion: z.literal(1),

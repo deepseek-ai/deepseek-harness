@@ -13,21 +13,22 @@ import { Config } from '../src/config.ts'
 import * as sessionCommandsPlugin from '../src/index.ts'
 import { boot, COMPOSITION, delivery } from '../../im/tests/support/sessions-harness.ts'
 import {
-  bootCommands, cleanAll, inbound, CHAT, THREAD, type CommandsHarness,
+  bootCommands, cleanAll, inbound, CHAT, THREAD_CHAT, type CommandsHarness,
 } from './support/harness.ts'
 
 afterEach(cleanAll)
 
 const CHAT_KEY = ImChatKey('fake:bot', CHAT.id)
+const THREAD_CHAT_KEY = ImChatKey('fake:bot', THREAD_CHAT.id)
 const OTHER_CHAT = ImChatKey('fake:bot', 'other')
 
-/** The home session of the test chat, owned by the default dispatcher. */
+/** The session of the test chat, owned by the default dispatcher. */
 function spec(patch: Partial<ImSessionSpec> = {}): ImSessionSpec {
   return {
     key: 'im:dispatcher',
     owner: 'dispatcher',
     composition: COMPOSITION,
-    bindings: [{ chat: CHAT_KEY, writable: true, home: true }],
+    chat: CHAT_KEY,
     ...patch,
   }
 }
@@ -38,8 +39,8 @@ async function ensureShared(harness: CommandsHarness, patch: Partial<ImSessionSp
 }
 
 /** Start a running turn on one session and resolve once its request reached the scripted model. */
-async function running(harness: CommandsHarness, record: ImSessionRecord): Promise<Agent> {
-  await harness.base.host.deliver(record.key, delivery('followup', 'work', record.key))
+async function running(harness: CommandsHarness, record: ImSessionRecord, id: string = record.key): Promise<Agent> {
+  await harness.base.host.deliver(record.key, delivery('followup', 'work', id))
   const agent = await harness.base.host.agent(record.sessionId)
   await vi.waitFor(() => { expect(agent.status).toBe('running') })
   return agent
@@ -104,21 +105,21 @@ describe('routing', () => {
 })
 
 describe('/stop', () => {
-  it('stops only the thread-bound session when the message is in that thread', async () => {
+  it('stops only the thread chat session when the message arrives in that thread chat', async () => {
     const harness = await bootCommands()
     const shared = await ensureShared(harness)
     const task = await ensureShared(harness, {
-      key: 'task:1', owner: 'tasks', bindings: [{ chat: CHAT_KEY, writable: true, home: true, thread: THREAD }],
+      key: 'task:1', owner: 'tasks', chat: THREAD_CHAT_KEY,
     })
     const foreign = await harness.base.host.ensure(spec({
-      key: 'conv:other', bindings: [{ chat: OTHER_CHAT, writable: true, home: true }],
+      key: 'conv:other', chat: OTHER_CHAT,
     }))
     const keep = harness.base.model.gate()
     const sharedAgent = await running(harness, shared)
     const taskAgent = await running(harness, task)
     const foreignAgent = await running(harness, foreign)
 
-    const message = inbound('/stop', { thread: { id: THREAD } })
+    const message = inbound('/stop', { chat: THREAD_CHAT })
     await harness.receive(message)
 
     await taskAgent.whenIdle()
@@ -133,13 +134,11 @@ describe('/stop', () => {
     await foreignAgent.whenIdle()
   })
 
-  it('stops every running session of the chat when no thread owns the message', async () => {
+  it('stops every running session of the chat', async () => {
     const harness = await bootCommands()
     const shared = await ensureShared(harness)
-    const idle = await ensureShared(harness, { key: 'task:idle', owner: 'tasks', bindings: [{ chat: CHAT_KEY, writable: true }] })
-    const task = await ensureShared(harness, {
-      key: 'task:2', owner: 'tasks', bindings: [{ chat: CHAT_KEY, writable: true, home: true }],
-    })
+    const idle = await ensureShared(harness, { key: 'task:idle', owner: 'tasks', chat: CHAT_KEY })
+    const task = await ensureShared(harness, { key: 'task:2', owner: 'tasks', chat: CHAT_KEY })
     const keep = harness.base.model.gate()
     const agents = [await running(harness, shared), await running(harness, task)]
 
@@ -164,19 +163,20 @@ describe('/stop', () => {
     expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY })
   })
 
-  it('falls back to the chat sessions when the thread owns no session', async () => {
+  it('does not touch parent chat sessions when /stop arrives in a thread chat with no session of its own', async () => {
     const harness = await bootCommands()
     const shared = await ensureShared(harness)
     const keep = harness.base.model.gate()
     const agent = await running(harness, shared)
 
-    const message = inbound('/stop', { thread: { id: 'th-unknown' } })
+    const message = inbound('/stop', { chat: THREAD_CHAT })
     await harness.receive(message)
 
-    await agent.whenIdle()
-    expect(text(harness)).toBe('已停止 1 个会话。')
-    expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY, sessions: [shared.sessionId] })
+    expect(agent.status).toBe('running')
+    expect(text(harness)).toBe('没有正在运行的会话。')
+    expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY })
     keep()
+    await agent.whenIdle()
   })
 
   it('replays the original /stop reply and outcome when store.settle fails after stopping the session', async () => {
@@ -215,17 +215,87 @@ describe('/stop', () => {
     expect(harness.outcome(followUp.id)).toEqual({ kind: 'handled', by: BY, sessions: [shared.sessionId] })
     keep()
   })
+
+  it('stops a source dispatcher session from a second non-default chat without duplicate-stopping in its default chat', async () => {
+    const harness = await bootCommands()
+    const dispatcher = await ensureShared(harness, {
+      key: 'im:dispatcher:team',
+      owner: 'dispatcher',
+      chat: CHAT_KEY,
+    })
+    const localOther = await ensureShared(harness, {
+      key: 'task:other',
+      owner: 'tasks',
+      chat: OTHER_CHAT,
+    })
+    const keep = harness.base.model.gate()
+    const dispatcherAgent = await running(harness, dispatcher)
+    const otherAgent = await running(harness, localOther)
+
+    // `/stop` in chat B stops both chat B's local session and the source dispatcher whose default chat is chat A.
+    const fromOther = inbound('/stop', { chat: { id: 'other', type: 'group' } })
+    await harness.receive(fromOther)
+    await Promise.all([dispatcherAgent.whenIdle(), otherAgent.whenIdle()])
+    expect(dispatcherAgent.status).toBe('idle')
+    expect(otherAgent.status).toBe('idle')
+    expect(text(harness)).toBe('已停止 2 个会话。')
+    expect(harness.outcome(fromOther.id)).toEqual({
+      kind: 'handled', by: BY, sessions: [localOther.sessionId, dispatcher.sessionId],
+    })
+
+    // `/stop` in chat A (the dispatcher's default chat) deduplicates the dispatcher instead of stopping it twice.
+    const againAgent = await running(harness, dispatcher, `${dispatcher.key}:2`)
+    const stopSpy = vi.spyOn(harness.base.host, 'stop')
+    const fromDefault = inbound('/stop')
+    await harness.receive(fromDefault)
+    await againAgent.whenIdle()
+    expect(stopSpy).toHaveBeenCalledTimes(1)
+    expect(stopSpy).toHaveBeenCalledWith('im:dispatcher:team')
+    expect(text(harness)).toBe('已停止 1 个会话。')
+    expect(harness.outcome(fromDefault.id)).toEqual({
+      kind: 'handled', by: BY, sessions: [dispatcher.sessionId],
+    })
+    stopSpy.mockRestore()
+
+    // `/clear` and `/status` stay scoped to sessions whose default chat matches the command chat.
+    const clearOther = inbound('/clear', { chat: { id: 'other', type: 'group' } })
+    await harness.receive(clearOther)
+    expect(text(harness)).toBe('没有可重置的会话。')
+    expect(harness.base.host.get('im:dispatcher:team')?.generation).toBe(0)
+
+    keep()
+  })
+
+  it('ignores a non-dispatcher session holding the source dispatcher key when /stop arrives in another chat', async () => {
+    const harness = await bootCommands()
+    const squatter = await ensureShared(harness, {
+      key: 'im:dispatcher:team',
+      owner: 'other-plugin',
+      chat: CHAT_KEY,
+    })
+    const keep = harness.base.model.gate()
+    const agent = await running(harness, squatter)
+
+    const fromOther = inbound('/stop', { chat: { id: 'other', type: 'group' } })
+    await harness.receive(fromOther)
+    expect(agent.status).toBe('running')
+    expect(text(harness)).toBe('没有正在运行的会话。')
+    expect(harness.outcome(fromOther.id)).toEqual({ kind: 'handled', by: BY })
+
+    keep()
+    await agent.whenIdle()
+  })
 })
 
 describe('/clear and /new', () => {
-  it('resets the resettable home sessions of the chat and leaves other owners alone', async () => {
+  it('resets the resettable sessions of the chat and leaves other owners and thread chats alone', async () => {
     const harness = await bootCommands()
     const shared = await ensureShared(harness)
     const oneshot = await ensureShared(harness, {
-      key: 'oneshot:1', owner: 'oneshot', bindings: [{ chat: CHAT_KEY, writable: true, home: true }],
+      key: 'oneshot:1', owner: 'oneshot', chat: CHAT_KEY,
     })
-    const worker = await ensureShared(harness, {
-      key: 'task:1', owner: 'dispatcher', bindings: [{ chat: CHAT_KEY, writable: true }],
+    const threadWorker = await ensureShared(harness, {
+      key: 'task:1', owner: 'dispatcher', chat: THREAD_CHAT_KEY,
     })
     const message = inbound('/clear')
     await harness.receive(message)
@@ -234,7 +304,7 @@ describe('/clear and /new', () => {
     expect(harness.base.resets).toEqual([{ record: shared, reason: 'session-commands:/clear' }])
     expect(harness.base.host.get(shared.key)?.generation).toBe(1)
     expect(harness.base.host.get(oneshot.key)).toBe(oneshot)
-    expect(harness.base.host.get(worker.key)).toBe(worker)
+    expect(harness.base.host.get(threadWorker.key)).toBe(threadWorker)
     expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY, sessions: [shared.sessionId] })
   })
 
@@ -425,6 +495,29 @@ describe('passthrough', () => {
     expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY, sessions: [record.sessionId] })
     expect(seen[0]!.agent.session.snapshotEvents().map(event => event.type))
       .toContain('command/run')
+  })
+
+  it('forwards a multi-paragraph normalized command with the paragraph newline preserved', async () => {
+    const harness = await bootCommands()
+    const record = await ensureShared(harness)
+    const seen: string[] = []
+    harness.ctx.commands.register({
+      name: 'compact',
+      description: 'Compact history',
+      handler: (invocation) => {
+        seen.push(invocation.rawInput)
+        return { kind: 'success', text: 'Compacted.' }
+      },
+    })
+
+    const message = inbound('', {
+      content: normalize(h('message', h('p', h.text('/compact')), h('p', h.text('keep the summary')))),
+    })
+    await harness.receive(message)
+
+    expect(seen).toEqual(['\nkeep the summary'])
+    expect(text(harness)).toBe('Compacted.')
+    expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY, sessions: [record.sessionId] })
   })
 
   it('relays the failure text of a failing command', async () => {

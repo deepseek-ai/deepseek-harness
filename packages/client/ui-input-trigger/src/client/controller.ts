@@ -602,14 +602,8 @@ export class InputTriggerController {
     // and the caret returns.
     if (action === 'pick') this.rememberDismissed()
     this.reduce({ type: 'close' })
-    // Claimed before the edit, and after the close above so the reducer's own
-    // teardown cannot clear it: the input may apply the descent through a
-    // synchronous editor commit that re-enters track(), and the header and
-    // candidate requests raised there read this flag. A refused edit (stale
-    // draft revision, or an unmappable span) mutates nothing and so reaches
-    // no re-entry, which is why withdrawing the claim afterwards still keeps
-    // a header off a draft nobody descended into — one that would name a
-    // directory while hiding the locations its rows still need.
+    // Claim the drill after closing but before editing. A synchronous editor commit can re-enter
+    // tracking and must see the claim. Refused edits cannot re-enter, so release the claim on refusal.
     this.drilled = action === 'drill'
     if (!this.execute(outcome, hit.span)) this.drilled = false
   }

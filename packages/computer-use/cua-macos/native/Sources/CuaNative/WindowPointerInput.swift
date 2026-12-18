@@ -18,13 +18,24 @@ final class WindowPointerInput {
     private let held: HeldInputs
     private let poster: PIDEventPoster
     private let systemKeyboard: SystemKeyboardInput
+    private let simulator: UUID?
     private let checkCancellation: @Sendable () throws -> Void
 
-    init(poster: PIDEventPoster, held: HeldInputs = HeldInputs(), systemKeyboard: SystemKeyboardInput? = nil, checkCancellation: @escaping @Sendable () throws -> Void = {}) {
+    init(poster: PIDEventPoster, held: HeldInputs = HeldInputs(), systemKeyboard: SystemKeyboardInput? = nil,
+         simulator: UUID? = nil, checkCancellation: @escaping @Sendable () throws -> Void = {}) {
+        self.simulator = simulator
         self.poster = poster
         self.held = held
-        self.systemKeyboard = systemKeyboard ?? SystemKeyboardInput(post: held.systemEvents.post)
+        self.systemKeyboard = systemKeyboard ?? SystemKeyboardInput(post: { [events = held.systemEvents] event in
+            events.postPointerModifier(event, simulator: simulator)
+        })
         self.checkCancellation = checkCancellation
+    }
+
+    private func postPointer(_ event: CGEvent, to pid: Int32, system: Bool) {
+        if system { held.systemEvents.post(event) }
+        else { poster.post(event, to: pid) }
+        if let simulator { held.systemEvents.recordSimulatedInput(owner: simulator, keyboard: false) }
     }
 
     /// Requested movement time is distributed across every validated drag segment.
@@ -184,8 +195,7 @@ final class WindowPointerInput {
         defer { releaseModifiers?() }
         if useSystemInput { releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation) }
         func post(_ event: CGEvent) {
-            if useSystemInput { held.systemEvents.post(event) }
-            else { poster.post(event, to: route.owner.pid) }
+            postPointer(event, to: route.owner.pid, system: useSystemInput)
         }
         try checkCancellation()
         post(move)
@@ -213,7 +223,8 @@ final class WindowPointerInput {
 
     /// Send one two-axis line-unit wheel event after its window-local tracking primer.
     func scroll(
-        in route: WindowRoute, at point: WindowPoint, deltaLinesX: Int32, deltaLinesY: Int32
+        in route: WindowRoute, at point: WindowPoint, deltaLinesX: Int32, deltaLinesY: Int32,
+        posted: (@MainActor @Sendable () -> Void)? = nil
     ) throws {
         try checkCancellation()
         try Self.validateScroll(in: route, at: point, deltaLinesX: deltaLinesX, deltaLinesY: deltaLinesY)
@@ -233,10 +244,11 @@ final class WindowPointerInput {
         wheel.flags = []
         try poster.stampWindow(wheel, pid: route.owner.pid, windowID: route.windowID, point: point)
         try checkCancellation()
-        poster.post(move, to: route.owner.pid)
+        postPointer(move, to: route.owner.pid, system: false)
+        if let posted { DispatchQueue.main.async(execute: posted) }
         Thread.sleep(forTimeInterval: 0.012)
         try checkCancellation()
-        poster.post(wheel, to: route.owner.pid)
+        postPointer(wheel, to: route.owner.pid, system: false)
         Thread.sleep(forTimeInterval: 0.030)
         try checkCancellation()
     }
@@ -267,11 +279,7 @@ final class WindowPointerInput {
             return try SystemPointerInput.event(type, source: source, at: screen, button: selected, group: group, flags: flags)
         }
         func post(_ event: CGEvent) {
-            if useSystemInput {
-                held.systemEvents.post(event)
-            } else {
-                poster.post(event, to: route.owner.pid)
-            }
+            postPointer(event, to: route.owner.pid, system: useSystemInput)
         }
         let down = try event(Self.down(selected), at: start)
         let initialRelease = try event(Self.up(selected), at: start)

@@ -1,18 +1,7 @@
 /**
- * Linear operation history over `applyOp`. Recording is total — every operation
- * lands in the sequence, focus moves included — and grouped by intent: the
- * operations one gesture or command produced form one entry, so stepping lands
- * on a point the user actually stopped at. Stepping is coarser still across
- * focus: a run of consecutive focus-only entries undoes and redoes as one step.
- *
- * Redoing re-applies the recorded operations; undoing applies the inverses that
- * were captured when they ran, so both directions stay exact. A new entry after
- * an undo drops the redo branch.
- *
- * Two shapes, one implementation. `record`/`stepBack`/`stepForward` are pure
- * functions over a plain `History`, which is what an embedder holding its layout
- * in an external store needs; `Sequencer` is a thin mutable wrapper over exactly
- * those functions, for an embedder that would rather hold the state here.
+ * Records each intent with its inverse operations. Undo and redo group consecutive focus-only entries into
+ * one step. Recording after undo discards the redo branch.
+ * @see [The two layers](../../../README.md#the-two-layers)
  */
 import type { FocusOpType, LayoutOp, LayoutState } from '../contract/types.ts'
 import { applyOp } from './operations.ts'

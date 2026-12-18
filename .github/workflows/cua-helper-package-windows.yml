@@ -32,25 +32,7 @@ env:
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
-  validate-signing-source:
-    if: inputs.sign
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: /package.json
-          sparse-checkout-cone-mode: false
-      - name: Require master or a matching release tag before scheduling the signing runner
-        run: |
-          node -e 'const { GITHUB_EVENT_NAME, GITHUB_REF } = process.env;
-          const version = JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version;
-          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (GITHUB_REF !== "refs/heads/master" && GITHUB_REF !== "refs/tags/dsh-v" + version))
-            throw Error("Windows npm signing requires a manual release from master or a matching dsh-v* tag");'
-
   package:
-    needs: validate-signing-source
-    if: ${{ !cancelled() && (!inputs.sign || needs.validate-signing-source.result == 'success') }}
     runs-on: ${{ inputs.sign && 'dsh-win-package-trial' || 'windows-latest' }}
     concurrency:
       group: ${{ inputs.sign && 'ci4web-package' || format('cua-windows-{0}-{1}', github.run_id, github.run_attempt) }}
@@ -78,10 +60,17 @@ jobs:
           node -e "const fs = require('node:fs'); fs.rmSync(process.argv[1], { recursive: true, force: true, maxRetries: 3 }); fs.mkdirSync(process.argv[1])" $workspace
           if ($LASTEXITCODE -ne 0) { throw 'Checkout cleanup failed' }
       - uses: actions/checkout@v7.0.1
-        id: checkout
         with:
           persist-credentials: false
           clean: true
+      - name: Validate Windows signing source
+        id: validate-signing-source
+        if: inputs.sign
+        run: |
+          node -e 'const { GITHUB_EVENT_NAME, GITHUB_REF } = process.env;
+          const version = JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version;
+          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (GITHUB_REF !== "refs/heads/master" && GITHUB_REF !== "refs/tags/dsh-v" + version))
+            throw Error("Windows npm signing requires a manual release from master or a matching dsh-v* tag");'
       - name: Configure the signing runner's writable .NET directory
         if: inputs.sign
         run: '"DOTNET_INSTALL_DIR=$env:RUNNER_TOOL_CACHE/dotnet" >> $env:GITHUB_ENV'
@@ -192,7 +181,7 @@ jobs:
           retention-days: 14
       - name: Retain packaging diagnostics
         continue-on-error: true
-        if: always() && inputs.sign && steps.checkout.outcome == 'success' && steps.retained.outputs.artifact-id == ''
+        if: always() && inputs.sign && steps.validate-signing-source.outcome == 'success' && steps.retained.outputs.artifact-id == ''
         uses: actions/upload-artifact@v7.0.1
         with:
           name: cua-windows-signing-logs-${{ github.run_id }}-${{ github.run_attempt }}

@@ -1,17 +1,7 @@
 /**
- * The owner's own Relay sign-in, driven from the page that is about to share.
- *
- * The owner host is the authority here as it is for every other identity fact: it mints one
- * short-lived transaction bound to the Relay address, the Relay instance, and this page's origin, and
- * it keeps that transaction's verifier to itself. This page opens the transaction's Relay address in a
- * browser — a window it reserved inside the click, or whatever the shell opens for the address — and
- * always offers the same address to open by hand. The owner may finish signing in in any browser: the
- * Relay holds the code it issues, the host collects and redeems it, and this page asks its host how the
- * transaction stands until it settles.
- *
- * The page holds no credential and no code, reads no cookie, and writes nothing to the URL, to storage,
- * or to a log.
- *
+ * Opens the Relay sign-in page and polls the owner Host. Only the Host holds the verifier and redeems the
+ * code. Keep credentials and codes out of browser state, URLs and logs.
+ * @see [Sign in and manage shares](../../README.md#sign-in-and-manage-shares)
  * @module @deepseek-ai/dsh-experimental-liveshare/src/client/owner-login
  */
 

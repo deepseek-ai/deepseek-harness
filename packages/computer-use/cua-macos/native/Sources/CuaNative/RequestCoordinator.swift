@@ -61,11 +61,13 @@ struct AXReadDelivery {
         self.permissions = permissions
         self.connectionID = connectionID
         let systemEvents = scheduler.heldInputs.systemEvents
-        self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.idleTime)
+        let simulation = configuration.simulateUserInput ? systemEvents : nil
+        self.desktopInput = DesktopInputActivity(configuration: configuration, sample: { scope in
+            systemEvents.idleTime(scope, excluding: connectionID)
+        })
         self.activity = activity
-        if let duration = configuration.recentActivityWindowMs {
-            activity.connect(connectionID, durationMs: duration, readKey: configuration.activityReadKey)
-        }
+        activity.connect(connectionID, durationMs: configuration.recentActivityWindowMs ?? 0,
+                         readKey: configuration.activityReadKey, simulation: simulation)
         self.cancellation = cancellation
         self.channel = channel
         self.scheduler = scheduler
@@ -73,7 +75,8 @@ struct AXReadDelivery {
         self.onFatal = onFatal
         worker = AXWorker(cancellation: cancellation, axTimeout: configuration.axTimeoutSeconds,
                           textEventInterval: configuration.textEventIntervalSeconds, maxClickHoldMs: configuration.maxClickHoldMs,
-                          heldInputs: scheduler.heldInputs, connectionID: connectionID)
+                          heldInputs: scheduler.heldInputs, connectionID: connectionID,
+                          simulatedActivity: configuration.simulateUserInput ? activity : nil)
         input = JSONLInput(limit: configuration.maxRequestBytes, cancellation: cancellation, channel: channel)
         self.writer = writer
     }
@@ -254,12 +257,13 @@ struct AXReadDelivery {
             return try scheduler.heldInputs.held(connection: connectionID)
         }
         if request.method == "releaseHeldInputs" {
-            return .array(try scheduler.heldInputs.release(connection: connectionID))
+            return .array(try activity.release(scheduler.heldInputs, owner: connectionID))
         }
         if request.method == "screenshot" { try capture.requireAvailable() }
         // A dispatched action can invalidate the snapshot that identifies its window.
         let track = configuration.recentActivityWindowMs != nil || activity.hasInterests
-        let target = track && !params.usesAppKeyboard && params.contains("appHandle") ? await worker.activityTarget(params) : nil
+        let trackAction = track || configuration.simulateUserInput
+        let target = trackAction && !params.usesAppKeyboard && params.contains("appHandle") ? await worker.activityTarget(params) : nil
         let keyboardActivity: KeyboardActivity?
         if track && params.usesAppKeyboard {
             let systemRelease = request.method == "sendKeyEvent" && params.values["direction"] == .string("up")
@@ -278,9 +282,19 @@ struct AXReadDelivery {
         let didDispatch = target.map { activity.beginAction($0, owner: connectionID) }
         let result = try await dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: keyboardActivity,
                                         pointerDown: didDispatch, outside: outside)
-        if let target, result["dispatched"] == .bool(true) {
-            didDispatch?()
-            activity.arm(target, handle: try params.string("appHandle"), owner: connectionID)
+        if result["dispatched"] == .bool(true), !params.usesAppKeyboard {
+            // App-level show and activate may identify the affected window only in the reply.
+            var affected = target
+            if affected == nil, configuration.simulateUserInput, let id = result["windowId"].string.flatMap(UInt32.init) {
+                affected = await worker.activityTarget(params, reportedWindow: id)
+            }
+            if let affected {
+                let confirm = didDispatch ?? activity.beginAction(affected, owner: connectionID)
+                confirm()
+                activity.arm(affected, handle: try params.string("appHandle"), owner: connectionID)
+            } else {
+                activity.simulatedAction(owner: connectionID)
+            }
         }
         return result
     }
@@ -362,18 +376,20 @@ struct AXReadDelivery {
                                                  checkCancellation: { try cancellation.check() })
                 result = AXWorker.actionResult
             case .paste(let plan):
-                var destination: ActivityTarget?
                 try await clipboard.perform(text: plan.text, format: plan.format, maxBytes: plan.maxBytes, readTimeout: plan.readTimeout,
                     checkCancellation: { try cancellation.check() }) { requireClipboard in
-                    destination = try await worker.performPaste(plan, observeWindow: keyboardActivity != nil, beforeDispatch: requireClipboard)
+                    if let destination = try await worker.performPaste(plan, observeWindow: keyboardActivity != nil, beforeDispatch: requireClipboard) {
+                        keyboardActivity?.report(destination, plan.handle, nil)
+                    }
                 }
-                if let destination { keyboardActivity?.report(destination, plan.handle, nil) }
                 result = AXWorker.actionResult
             case .launch(let plan):
                 if plan.source != nil {
                     try ApplicationAuthorization.requireLaunchSelection(plan.authorization, application: plan.application)
                 }
-                let pid = try await ApplicationDiscovery.launch(plan.application, newInstance: plan.source != nil, cancellation: cancellation)
+                let pid = try await ApplicationDiscovery.launch(plan.application, newInstance: plan.source != nil, cancellation: cancellation) {
+                    activity.simulatedAction(owner: connectionID)
+                }
                 result = try await worker.finishLaunch(plan, pid: pid, catalog: ApplicationCatalog.snapshot())
             }
         }
@@ -385,6 +401,11 @@ struct AXReadDelivery {
         if activationRequested {
             try cancellation.check()
             try ApplicationCatalog.activate(plan.identity)
+            if configuration.simulateUserInput {
+                let front = NativePlatform.foregroundAppWindow()
+                let window = front.pid == plan.identity.pid ? front.windowID : nil
+                activity.simulatedAction(owner: connectionID, target: window.map { ActivityTarget(process: plan.identity, windowID: $0) })
+            }
             try await settleActivation(plan, deadline: deadline)
         }
         let after = try await worker.foregroundObservation(plan)
@@ -440,7 +461,7 @@ struct AXReadDelivery {
             await companion?.stop()
             deadline?.cancel()
             deadline = nil
-            do { try scheduler.heldInputs.release(connection: connectionID) }
+            do { try activity.release(scheduler.heldInputs, owner: connectionID) }
             catch { fputs("Could not confirm input release on disconnect: \(error)\n", stderr) }
             await worker.shutdown()
             onClose()

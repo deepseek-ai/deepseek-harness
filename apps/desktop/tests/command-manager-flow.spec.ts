@@ -20,7 +20,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>()
   const { promisify } = await import('node:util')
   const execute = promisify(actual.execFile)
-  const invoke = async (file: string, args: string[], options: ExecFileOptions) => {
+  const invoke = (file: string, args: string[], options: ExecFileOptions) => {
     if (file !== '/usr/bin/osascript') return execute(file, args, options)
     external.elevations++
     // Exercise AppleScript's real stdout/error transport without authorizing an OS mutation.
@@ -34,6 +34,7 @@ afterEach(() => { external.shell = null; external.cancelAuthorization = false; e
 
 async function fixture(options: {
   failure?: string
+  registrationError?: 'ENOENT' | 'EINVAL'
   managed?: boolean
   shadowed?: boolean
   elevate?: boolean
@@ -51,14 +52,14 @@ async function fixture(options: {
   else await symlink(process.execPath, node)
   await writeFile(join(worker, 'package.json'), '{"type":"module"}\n')
   const state = {
-    fingerprint: 'a'.repeat(64), managed: options.managed ?? false, available: true, kind: options.managed ? 'symlink' : 'file',
+    registrationError: options.registrationError, fingerprint: 'a'.repeat(64), managed: options.managed ?? false, available: true, kind: options.managed ? 'symlink' : 'file',
     destination: join(root, process.platform === 'win32' ? 'dsh.cmd' : 'dsh'),
     directory: root, launcher: join(root, 'desktop-dsh'),
     activeCommand: options.managed && !options.shadowed ? join(root, process.platform === 'win32' ? 'dsh.cmd' : 'dsh') : join(root, 'other-dsh'),
   }
-  if (process.platform === 'darwin') {
+  if (process.platform !== 'win32') {
     const shell = join(root, 'lookup-shell')
-    await writeFile(shell, '#!/bin/sh\nprintf "\\0DSH_COMMAND\\0"\ncat "$(dirname "$0")/selected-command"\nprintf "\\0"\n', { mode: 0o755 })
+    await writeFile(shell, '#!/bin/sh\nread answer\nprintf "\\0DSH_COMMAND\\0"\ncat "$(dirname "$0")/selected-command"\nprintf "\\0"\n', { mode: 0o755 })
     await writeFile(join(root, 'selected-command'), state.activeCommand + '\n')
     external.shell = shell
   }
@@ -73,7 +74,7 @@ async function fixture(options: {
     "appendFileSync(join(import.meta.dirname, 'calls.jsonl'), JSON.stringify({operation, expected:process.argv[3]})+'\\n')",
     "if (operation === 'install' && elevate && !attempted) {",
     "  process.stdout.write(JSON.stringify({ok:false,code:'EACCES',message:'authorization required'}))",
-    "} else if (operation === 'install' && failure) {",
+    "} else if ((operation === 'install' && failure) || failure === 'EIMAGECONFLICT') {",
     "  process.stdout.write(JSON.stringify({ok:false,code:failure,message:'worker declined'}))",
     '} else {',
     '  process.stdout.write(JSON.stringify({ok:true,state}))',
@@ -87,8 +88,24 @@ async function fixture(options: {
   })
   const calls = async (): Promise<Array<{ operation: string; expected?: string }>> =>
     (await readFile(join(worker, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { operation: string; expected?: string })
-  return { manager, show, calls }
+  return { manager, show, calls, state }
 }
+
+it.skipIf(process.platform === 'win32')('keeps shell lookup paths and filters Desktop credentials', async () => {
+  const f = await fixture({ managed: true })
+  vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
+  vi.stubEnv('SHELL', '/bin/sh')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  await writeFile(external.shell!, [
+    '#!/bin/sh',
+    'test -z "${DEEPSEEK_API_KEY+x}" && test -n "$PATH" && test -n "$HOME" && test "$SHELL" = /bin/sh || exit 1',
+    'printf "\\0DSH_COMMAND\\0"; cat "$(dirname "$0")/selected-command"; printf "\\0"',
+  ].join('\n'))
+  f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
+  await f.manager.show()
+  expect(f.show.mock.calls[0]![0].detail).not.toContain(en.cliCommandSelectionUnknown)
+  expect(await f.calls()).toEqual([{ operation: 'inspect' }])
+})
 
 it('requires confirmation before replacing an existing command', async () => {
   const f = await fixture()
@@ -114,6 +131,19 @@ it.each([['en-US', en], ['zh-CN', zh]] as const)('repairs its own selected comma
   expect(await f.calls()).toEqual([{ operation: 'inspect' }, { operation: 'install', expected: 'a'.repeat(64) }, { operation: 'inspect' }])
   await expect(JSON.stringify(f.show.mock.calls.map(([options]) => ({ message: options.message, buttons: options.buttons })), null, 2) + '\n')
     .toMatchFileSnapshot(join(import.meta.dirname, 'expected', `command-repair-${locale}.json`))
+})
+
+it('shows both the installed path and the command taking precedence after repair', async () => {
+  const f = await fixture({ managed: true, shadowed: true })
+  f.show.mockResolvedValueOnce({ response: 1, checkboxChecked: false }).mockResolvedValue({ response: 0, checkboxChecked: false })
+  await f.manager.show()
+  const result = f.show.mock.lastCall![0]
+  expect(result.message).toBe(en.cliCommandInstalled)
+  expect(result.detail).toContain([
+    en.cliCommandLocation.replace('{path}', f.state.destination),
+    en.cliCommandSelected.replace('{path}', f.state.activeCommand),
+    en.cliCommandShadowed,
+  ].join('\n\n'))
 })
 
 it('keeps confirmation when repairing a command shadowed by another installation', async () => {
@@ -159,4 +189,37 @@ it('coalesces repeated menu clicks and keeps update preparation waiting for the 
   await Promise.all([first, waiting])
   expect(idle).toBe(true)
   expect(await f.calls()).toEqual([{ operation: 'inspect' }])
+})
+
+it('offers only an acknowledgement when the image occupies the command path', async () => {
+  const f = await fixture({ failure: 'EIMAGECONFLICT', messages: zh })
+  f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
+  await f.manager.show()
+  expect(f.show).toHaveBeenCalledTimes(1)
+  expect(f.show.mock.calls[0]![0]).toMatchObject({
+    message: zh.cliCommandImageConflict, detail: zh.cliCommandMoveImage, buttons: [zh.updateAcknowledge],
+  })
+  expect(await f.calls()).toEqual([{ operation: 'inspect' }])
+})
+
+it.skipIf(process.platform === 'win32').each([
+  { managed: false, registrationError: 'ENOENT' }, { managed: true, registrationError: 'ENOENT' },
+  { managed: false, registrationError: 'EINVAL' }, { managed: true, registrationError: 'EINVAL' },
+] as const)('restricts $registrationError to safe actions (managed=$managed)', async ({ managed, registrationError }) => {
+  const f = await fixture({ registrationError, managed, messages: zh })
+  vi.stubGlobal('process', { ...process, platform: 'linux' })
+  try {
+    f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
+    await f.manager.show()
+    expect(f.show.mock.calls[0]![0]).toMatchObject({
+      message: zh.cliCommandRegistration,
+      buttons: managed ? [zh.cliCommandClose, zh.cliCommandRemove] : [zh.cliCommandClose],
+    })
+    const detail = f.show.mock.calls[0]![0].detail
+    if (registrationError === 'EINVAL') expect(detail).toMatch(/启动入口被占用，请检查 .*desktop-dsh。/u)
+    else expect(detail).toBe(zh.cliCommandRestoreEntry)
+    expect(await f.calls()).toEqual([{ operation: 'inspect' }])
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

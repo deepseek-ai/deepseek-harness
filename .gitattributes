@@ -21,7 +21,6 @@ docs/persistence-changes/historical-formats/*.schema.json linguist-generated=tru
 docs/persistence-catalog.zh.md linguist-generated=true
 docs/experimental-persistence-catalog.zh.md linguist-generated=true
 docs/config-catalog.zh.md linguist-generated=true
-packages/workflow/workflow-ptc/src/guest-source.ts linguist-generated=true
 packages/extensions/cordis-host-runner/src/api-catalog.ts linguist-generated=true
 packages/extensions/cordis-client-runner/src/client/api-catalog.ts linguist-generated=true
 packages/extensions/cordis-client-runner/src/client/slot-catalog.ts linguist-generated=true

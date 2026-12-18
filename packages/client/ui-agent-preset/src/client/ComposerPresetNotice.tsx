@@ -1,13 +1,7 @@
 /**
- * The notice above the composer agent-preset chip: it says that the Session's
- * preset can still be chosen and what the two everyday presets are for.
- *
- * It takes no focus, and the chip stays reachable below it. It covers part of
- * the composer's editor, so it steps aside when the user turns to the editor:
- * a click on the notice focuses the editor, and that click or the first input
- * in the editor asks the caller to hide the notice without dismissing it.
- * Only its close button dismisses it; the caller decides what else does and
- * remembers the dismissal.
+ * Keep the preset chip reachable without moving focus. Editing hides the notice temporarily. Only explicit
+ * dismissal asks the caller to remember the choice.
+ * @see [Use this package](../../README.md#use-this-package)
  */
 
 import { useEffect, useId, useRef, type KeyboardEvent, type MouseEvent } from 'react'

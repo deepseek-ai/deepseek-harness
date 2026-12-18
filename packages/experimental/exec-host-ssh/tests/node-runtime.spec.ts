@@ -36,6 +36,39 @@ it('reuses a verified remote cache without probing a distribution', async () => 
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it('uses a compatible Node on the destination PATH without a cache lookup, download or upload', async () => {
+  const run = vi.fn<RuntimeCommandRunner>()
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  const found = { ...target, node: { path: '/usr/local/bin/node', version: '26.13.1' } }
+  await expect(provisionNode(run, found, config, engine, active())).resolves.toBe(found.node.path)
+  // Neither a configured local executable nor a pinned release without a build for the target is needed.
+  await expect(provisionNode(run, found, { ...config, file: '/nonexistent/node' }, engine, active())).resolves.toBe(found.node.path)
+  await expect(provisionNode(run, { ...found, distribution: 'linux-riscv64' }, { ...config, version: pinnedNode.version }, engine, active()))
+    .resolves.toBe(found.node.path)
+  expect(run).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it.each(['24.22.2', '25.9.0', 'v26.14.0-nightly', ''])('provisions managed Node when the Node on PATH reports %j', async (version) => {
+  const run = vi.fn<RuntimeCommandRunner>().mockResolvedValue(success(`${path}\n`))
+  await expect(provisionNode(run, { ...target, node: { path: '/usr/bin/node', version } }, config, engine, active())).resolves.toBe(path)
+  expect(run).toHaveBeenCalledTimes(1)
+})
+
+it('starts only a compatible Node on a target without a managed Node build', async () => {
+  const run = vi.fn<RuntimeCommandRunner>()
+  const unmanaged = { platform: 'posix', arch: 'amd64', distribution: '' } as const
+  await expect(provisionNode(run, { ...unmanaged, node: { path: '/usr/local/bin/node', version: '24.22.3' } }, config, engine, active()))
+    .resolves.toBe('/usr/local/bin/node')
+  await expect(provisionNode(run, { ...unmanaged, node: { path: '/usr/local/bin/node', version: '22.11.0' } }, config, engine, active())).rejects.toMatchObject({
+    code: 'EXEC_HOST_SSH_NODE_UNSUPPORTED',
+    message: 'Node 22.11.0 at /usr/local/bin/node on build does not satisfy ^24.22.3 || >=26.13.1, and build has no managed Node target. '
+      + 'Install a compatible Node there or configure a supported Node executable.',
+  })
+  expect(run).not.toHaveBeenCalled()
+})
+
 it('probes the remote networks and downloads the pinned build there first', async () => {
   const run = vi.fn<RuntimeCommandRunner>(async (command, input) => {
     expect(input).toBeUndefined()

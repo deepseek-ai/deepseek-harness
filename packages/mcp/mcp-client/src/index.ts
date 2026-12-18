@@ -1,17 +1,7 @@
 /**
- * MCP client bridge plugin: connects to an external MCP server and registers
- * its tools on `ctx.tools` under server-qualified public names
- * (`mcp__<serverName>__<rawName>`). Each plugin instance connects to one MCP
- * server; load multiple instances in `cordis.yml` for multiple servers. A
- * plugin that manages servers, such as the MCP manager, creates its own
- * `McpClientHost` to validate, mount, probe, and authorize them.
- *
- * Namespace plugin (named exports, no default export). Lifecycle is
- * effect-scoped: disposal disconnects from the server, unregisters all tools,
- * and releases the `serverName` namespace reservation. HMR hot-swaps by
- * disposing the old instance and creating a new one; identical `serverName`
- * reproduces identical public tool names.
- *
+ * Connects one MCP server per plugin instance. Disposal disconnects it and releases both its tools and
+ * server name so a replacement can reuse the same public names.
+ * @see [Tool naming and coexistence](../README.md#tool-naming-and-coexistence)
  * @module @deepseek-ai/dsh-mcp-client
  */
 

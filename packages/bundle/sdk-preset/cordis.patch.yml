@@ -32,6 +32,9 @@
 # these rows register into stay on the Host plane
 # (.agents/notes/implemented/architecture/2026-08-10-host-plane-ownership-after-presets.md).
 
+- id: progress-updates
+  disabled: true
+
 - id: tool-plugin-manager
   disabled: true
 
@@ -81,12 +84,6 @@
   disabled: true
 
 - id: tool-subagent-fork
-  disabled: true
-
-- id: workflow-ptc
-  disabled: true
-
-- id: tool-workflow
   disabled: true
 
 - id: agent-instructions

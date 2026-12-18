@@ -24,6 +24,11 @@ it('preserves Windows physical capture units and observed foreground changes', (
 it('resolves Windows input defaults without a compiler path setting', () => {
   const resolved = Config({})
   expect(resolved).not.toHaveProperty('dotnetPath')
+  expect(resolved.simulateUserInput).toBe(false)
+  for (const simulateUserInput of ['true', 'false', 1, 'session-id']) {
+    const fields: Record<string, unknown> = { simulateUserInput }
+    expect(() => Config(fields)).toThrow()
+  }
   expect(resolved.recentActivityWindowMs).toBe(30_000)
   expect(Config({ recentActivityWindowMs: 'off' }).recentActivityWindowMs).toBe('off')
   for (const invalid of [0, -1, 0.5, 2 ** 31]) expect(() => Config({ recentActivityWindowMs: invalid })).toThrow()
