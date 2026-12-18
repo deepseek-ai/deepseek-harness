@@ -706,10 +706,13 @@ export class ClientSessions implements ISessions {
     }
     for (const [id, record] of this.scopes) {
       const row = byId[id]
-      const address = row === undefined ? this.manager.subagentAddress(id) : undefined
-      const previous = address === undefined ? undefined : previousById[id]
-      record.session.handleDirectory((row ?? previous)?.cwd)
+      if (row !== undefined) {
+        record.session.handleDirectory(row.cwd)
+        continue
+      }
+      const address = this.manager.subagentAddress(id)
       if (address === undefined) continue
+      const previous = previousById[id]
       const snapshot = record.session.getSnapshot()
       const projectionValues = this.manager.projectionValues(id)
       const projectedTitle = projectionValues?.title

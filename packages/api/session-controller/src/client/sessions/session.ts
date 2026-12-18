@@ -618,11 +618,12 @@ export class Session implements SessionFace {
   // ---- Manager-only entry points (@internal; never called by the UI) ----
 
   /**
-   * Publish the header directory when a catalog row arrives or disappears.
-   * @param cwd - Original project directory, or undefined without a row.
+   * Record the header directory that a catalog row or the follow opening supplies.
+   * Both carry the same header field, so the latest known value replaces the earlier one.
+   * @param cwd - Original project directory; undefined keeps the recorded value.
    */
   handleDirectory(cwd: string | undefined): void {
-    if (this.cwd === cwd) return
+    if (cwd === undefined || this.cwd === cwd) return
     this.cwd = cwd
     this.notifier.markDirty()
   }
@@ -790,6 +791,7 @@ export class Session implements SessionFace {
   private acceptEventChange(change: SessionJournalChange): void {
     switch (change.type) {
       case 'replace':
+        this.handleDirectory(change.page.header?.cwd)
         this.installWindow(
           change.entries,
           change.hasMore,

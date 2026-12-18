@@ -67,7 +67,7 @@ export interface PromptError {
 
 /** Immutable Session lifecycle and control snapshot. */
 export interface SessionSnapshot {
-  /** Original project directory from the Session header, when known. */
+  /** Original project directory from the Session header, absent until a catalog row or the follow opening supplies it. */
   readonly cwd?: string
   readonly sessionId: SessionId
   /** Local prompt-submission echoes the Host accepted and that are not yet observed as durable events or queue occurrences. */
