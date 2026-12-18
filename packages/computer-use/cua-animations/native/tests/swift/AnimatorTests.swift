@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import QuartzCore
 import Testing
 @testable import CuaAnimator
 
@@ -204,13 +205,22 @@ private func motion(_ sequence: Int) -> CursorCue {
     #expect(pill.bounds.width == defaultWidth)
 
     // Shrinking past the 480 pt and 220 pt breakpoints transitions to short text and then the 26 pt icon-only badge.
+    let body = try #require(pill.sublayers?.first)
+    let label = try #require(body.sublayers?.compactMap { $0 as? CATextLayer }.first)
+    let icon = try #require(body.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
+    #expect(!label.isHidden && label.string as? String == "DeepSeek Harness is automating on this app")
+    #expect(icon.path != nil)
+
     hint.layout(size: CGSize(width: 320, height: 240), scale: 2, radius: 16, text: nil, shortText: "Automating", paused: false, animated: true)
     #expect(hint.variant == .short)
     #expect(pill.bounds.width > 26 && pill.bounds.width < defaultWidth)
+    #expect(!label.isHidden && label.string as? String == "Automating")
 
     hint.layout(size: CGSize(width: 160, height: 160), scale: 2, radius: 16, text: nil, shortText: "Automating", paused: false, animated: true)
     #expect(hint.variant == .iconOnly)
     #expect(pill.bounds.width == 26 && pill.bounds.height == 26)
+    #expect(label.isHidden && label.string == nil)
+    #expect(icon.path != nil)
 }
 
 @MainActor @Test func hintInstructionValidatesFieldsAndAnswers() throws {

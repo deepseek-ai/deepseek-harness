@@ -30,14 +30,17 @@ import QuartzCore
     private let body = CALayer()
     private let gradient = CAGradientLayer()
     private let surge = CAGradientLayer()
-    private let content = CALayer()
+    private let icon = CAShapeLayer()
+    private let label = CATextLayer()
     private var shown = false
     private var lastFrame: CGRect = .zero
     private var lastScale: CGFloat = 0
     private var lastWidth: CGFloat = 0
-    private var lastText = defaultMessage
+    private var lastText: String?
     private var lastPaused: Bool?
     private var lastVariant: Variant?
+    private var measuredText: String?
+    private var measuredSize: CGSize = .zero
     private nonisolated static let defaultMessage = "DeepSeek Harness is automating on this app"
     private nonisolated static let defaultShortMessage = "Automating"
     private nonisolated static let defaultPausedShortMessage = "Paused"
@@ -101,11 +104,13 @@ import QuartzCore
         }
     }
 
-    private static let defaultTextWidth: CGFloat = measureTextWidth(defaultMessage)
-
-    private static func measureTextWidth(_ text: String) -> CGFloat {
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        return ceil((text as NSString).size(withAttributes: attributes).width)
+    private func textSize(for text: String) -> CGSize {
+        if measuredText == text { return measuredSize }
+        let measured = (text as NSString).size(withAttributes: [.font: Self.font])
+        let rounded = CGSize(width: ceil(measured.width), height: ceil(measured.height))
+        measuredText = text
+        measuredSize = rounded
+        return rounded
     }
 
     private static func color(_ red: Double, _ green: Double, _ blue: Double, _ alpha: Double = 1) -> CGColor {
@@ -173,11 +178,22 @@ import QuartzCore
         surge.locations = [0, 0.60, 0.86]
         surge.opacity = 0
 
+        label.isWrapped = false
+        label.truncationMode = .end
+        label.alignmentMode = .left
+        label.allowsFontSubpixelQuantization = true
+        label.font = Self.font
+        label.fontSize = Self.font.pointSize
+        label.foregroundColor = Self.color(255, 255, 255, 1)
+        label.shadowOffset = CGSize(width: 0, height: 1)
+        label.shadowRadius = 1.5
+
         applyPalette(paused: false)
 
         body.addSublayer(gradient)
         body.addSublayer(surge)
-        body.addSublayer(content)
+        body.addSublayer(icon)
+        body.addSublayer(label)
         pill.addSublayer(body)
         layer.addSublayer(pill)
     }
@@ -191,9 +207,11 @@ import QuartzCore
         lastFrame = .zero
         lastWidth = 0
         lastScale = 0
-        lastText = Self.defaultMessage
+        lastText = nil
         lastPaused = nil
         lastVariant = nil
+        label.string = nil
+        label.isHidden = true
         pill.removeAllAnimations()
         surge.removeAllAnimations()
         pill.opacity = 1
@@ -217,6 +235,10 @@ import QuartzCore
                 Self.color(164, 172, 184, 0.12),
                 Self.color(164, 172, 184, 0),
             ]
+            icon.path = Self.pauseOutline
+            icon.fillColor = Self.color(255, 255, 255, 0.96)
+            label.shadowColor = Self.color(22, 26, 34, 1)
+            label.shadowOpacity = 0.34
         } else {
             // Option A: borderless diagonal sheen (112 deg) echoing BorderColor.h's mid -> base -> mid sweep.
             pill.shadowColor = Self.color(18, 46, 118, 1)
@@ -231,6 +253,10 @@ import QuartzCore
                 Self.color(107, 169, 250, 0.12),
                 Self.color(107, 169, 250, 0),
             ]
+            icon.path = Self.pointerOutline
+            icon.fillColor = Self.color(246, 249, 255, 0.96)
+            label.shadowColor = Self.color(20, 52, 128, 1)
+            label.shadowOpacity = 0.32
         }
     }
 
@@ -241,20 +267,20 @@ import QuartzCore
     ) {
         let chosen = Self.variant(in: size, radius: radius)
         let resolvedText: String
-        let textWidth: CGFloat
+        let measured: CGSize
         switch chosen {
         case .full:
             resolvedText = (text?.isEmpty == false) ? text! : Self.defaultMessage
-            textWidth = resolvedText == Self.defaultMessage ? Self.defaultTextWidth : Self.measureTextWidth(resolvedText)
+            measured = textSize(for: resolvedText)
         case .short:
             let fallback = paused ? Self.defaultPausedShortMessage : Self.defaultShortMessage
             resolvedText = (shortText?.isEmpty == false) ? shortText! : fallback
-            textWidth = Self.measureTextWidth(resolvedText)
+            measured = textSize(for: resolvedText)
         case .iconOnly:
             resolvedText = ""
-            textWidth = 0
+            measured = .zero
         }
-        guard let frame = Self.placement(in: size, radius: radius, textWidth: textWidth) else {
+        guard let frame = Self.placement(in: size, radius: radius, textWidth: measured.width) else {
             hide()
             return
         }
@@ -262,10 +288,14 @@ import QuartzCore
         shown = true
         isPaused = paused
         variant = chosen
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         layer.isHidden = false
         layer.frame = CGRect(origin: .zero, size: size)
 
-        if lastPaused != paused {
+        let pausedChanged = lastPaused != paused
+        if pausedChanged {
             applyPalette(paused: paused)
         }
 
@@ -279,18 +309,54 @@ import QuartzCore
             body.frame = bounds
             gradient.frame = bounds
             surge.frame = bounds
-            content.frame = bounds
         }
 
-        if frame.width != lastWidth || scale != lastScale || resolvedText != lastText || lastPaused != paused || lastVariant != chosen {
+        let contentChanged = frame.width != lastWidth || scale != lastScale || pausedChanged || lastVariant != chosen
+            || (chosen != .iconOnly && resolvedText != lastText)
+        if contentChanged {
+            if scale != lastScale {
+                icon.contentsScale = scale
+                label.contentsScale = scale
+                lastScale = scale
+            }
+            let iconBox = paused ? Self.pauseIconSize : Self.iconSize
+            let iconX: CGFloat
+            if chosen == .iconOnly {
+                iconX = (frame.width - iconBox) / 2 + (paused ? 0 : Self.pointerIconOnlyOffsetX)
+            } else if paused {
+                iconX = Self.leadingPadding + (Self.iconSize - Self.pauseIconSize) / 2
+            } else {
+                iconX = Self.leadingPadding
+            }
+            let iconY = (Self.pillHeight - iconBox) / 2 + (paused ? 0 : Self.pointerOffsetY)
+            icon.frame = CGRect(x: iconX, y: iconY, width: iconBox, height: iconBox)
+
+            if chosen == .iconOnly {
+                label.isHidden = true
+                if lastText != nil {
+                    label.string = nil
+                    lastText = nil
+                }
+            } else {
+                let textX = Self.leadingPadding + Self.iconSize + Self.iconGap
+                let availableTextWidth = max(0, frame.width - textX - Self.trailingPadding)
+                label.isHidden = availableTextWidth <= 0
+                let textOffsetY: CGFloat = Self.containsCjk(resolvedText) ? 0 : Self.latinTextOffsetY
+                label.frame = CGRect(
+                    x: textX,
+                    y: (Self.pillHeight - measured.height) / 2 + textOffsetY,
+                    width: availableTextWidth,
+                    height: measured.height)
+                if resolvedText != lastText {
+                    label.string = resolvedText
+                    lastText = resolvedText
+                }
+            }
             lastWidth = frame.width
-            lastScale = scale
-            lastText = resolvedText
             lastPaused = paused
             lastVariant = chosen
-            content.contents = Self.renderContent(text: resolvedText, paused: paused, variant: chosen, width: frame.width, scale: scale)
-            content.contentsScale = scale
         }
+        CATransaction.commit()
 
         if !animated {
             pill.removeAllAnimations()
@@ -360,77 +426,5 @@ import QuartzCore
         var transform = CATransform3DMakeTranslation(0, offsetY, 0)
         transform = CATransform3DScale(transform, scale, scale, 1)
         return transform
-    }
-
-    private static func renderContent(text: String, paused: Bool, variant: Variant, width: CGFloat, scale: CGFloat) -> CGImage? {
-        let pixelsW = max(1, Int(ceil(width * scale)))
-        let pixelsH = max(1, Int(ceil(pillHeight * scale)))
-        guard
-            let context = CGContext(
-                data: nil, width: pixelsW, height: pixelsH, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
-
-        // Flip into top-left origin points to match the layer tree and pointer geometry.
-        context.scaleBy(x: scale, y: -scale)
-        context.translateBy(x: 0, y: -pillHeight)
-
-        // Draw pause glyph when paused or optically centered miniature pointer glyph while automating.
-        context.saveGState()
-        if paused {
-            let iconX = variant == .iconOnly
-                ? (width - pauseIconSize) / 2
-                : leadingPadding + (iconSize - pauseIconSize) / 2
-            let iconY = (pillHeight - pauseIconSize) / 2
-            context.translateBy(x: iconX, y: iconY)
-            context.addPath(pauseOutline)
-            context.setFillColor(color(255, 255, 255, 0.96))
-            context.fillPath()
-        } else {
-            let iconX = variant == .iconOnly
-                ? (width - iconSize) / 2 + pointerIconOnlyOffsetX
-                : leadingPadding
-            let iconY = (pillHeight - iconSize) / 2 + pointerOffsetY
-            context.translateBy(x: iconX, y: iconY)
-            context.addPath(pointerOutline)
-            context.setFillColor(color(246, 249, 255, 0.96))
-            context.fillPath()
-        }
-        context.restoreGState()
-
-        // Draw white medium system label with subtle shadow, optical vertical centering, and tail truncation.
-        let textX = leadingPadding + iconSize + iconGap
-        let availableTextWidth = max(0, width - textX - trailingPadding)
-        if variant != .iconOnly, availableTextWidth > 0 {
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.lineBreakMode = .byTruncatingTail
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: NSColor.white,
-                .paragraphStyle: paragraph,
-            ]
-            let measured = (text as NSString).size(withAttributes: attributes)
-            let textOffsetY: CGFloat = containsCjk(text) ? 0 : latinTextOffsetY
-            let textRect = CGRect(
-                x: textX,
-                y: (pillHeight - measured.height) / 2 + textOffsetY,
-                width: availableTextWidth,
-                height: ceil(measured.height))
-            context.saveGState()
-            // Shadow offsets ignore the context transform: 1 pt down is negative y in bitmap space.
-            let shadow = paused ? color(22, 26, 34, 0.34) : color(20, 52, 128, 0.32)
-            context.setShadow(
-                offset: CGSize(width: 0, height: -1 * scale), blur: 2 * scale,
-                color: shadow)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-            (text as NSString).draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                                    attributes: attributes)
-            NSGraphicsContext.restoreGraphicsState()
-            context.restoreGState()
-        }
-
-        return context.makeImage()
     }
 }
