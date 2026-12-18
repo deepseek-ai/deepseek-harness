@@ -329,16 +329,20 @@ export class UserQuestionService extends TypertRemoteService {
     calls.set(callId, wait)
     this.waits.set(request.agent, calls)
     try {
-      try {
-        return await this.ask({ ...request, signal: wait.signal, wait: { callId, timed: true } })
-      } catch (error) {
-        if (wait.signal.aborted) throw wait.signal.reason
-        if (error instanceof UserQuestionError && error.code === 'NO_PROVIDER') {
-          await wait.done
-          throw wait.signal.reason
+      const inner: AskUserQuestionRequest = { ...request, signal: wait.signal, wait: { callId, timed: true } }
+      this.validateAsk(inner)
+      return await this.withPause(request.agent, request.questions, async () => {
+        try {
+          return await this.executeAsk(inner)
+        } catch (error) {
+          if (wait.signal.aborted) throw wait.signal.reason
+          if (error instanceof UserQuestionError && error.code === 'NO_PROVIDER') {
+            await wait.done
+            throw wait.signal.reason
+          }
+          throw error
         }
-        throw error
-      }
+      })
     } catch (error) {
       if (error instanceof UserQuestionError && error.code === 'ASK_TIMED_OUT') return { pending: true, callId }
       if (wait.signal.aborted) throw abortedQuestion(error)
@@ -370,6 +374,26 @@ export class UserQuestionService extends TypertRemoteService {
    *   and `code`.
    */
   async ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer> {
+    this.validateAsk(request)
+    if (request.agent === undefined) return this.executeAsk(request)
+    return this.withPause(request.agent, request.questions, () => this.executeAsk(request))
+  }
+
+  private async withPause<T>(
+    agent: Agent,
+    questions: readonly AskUserQuestionItem[],
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const pauseId = brandString<AgentPauseId>(randomUUID())
+    try {
+      emitAgentEvent(this.ctx, agent, 'agent/paused', { id: pauseId, reason: pauseReasonFor(questions) })
+      return await run()
+    } finally {
+      emitAgentEvent(this.ctx, agent, 'agent/resumed', { id: pauseId })
+    }
+  }
+
+  private validateAsk(request: AskUserQuestionRequest): void {
     if (request.signal?.aborted) {
       throw abortedQuestion()
     }
@@ -423,39 +447,33 @@ export class UserQuestionService extends TypertRemoteService {
       }
     }
     if (request.timeoutMs !== undefined) validateTimeout(request.timeoutMs)
-    const pauseId = agent === undefined ? undefined : brandString<AgentPauseId>(randomUUID())
-    if (agent !== undefined && pauseId !== undefined) {
-      emitAgentEvent(this.ctx, agent, 'agent/paused', { id: pauseId, reason: pauseReasonFor(request.questions) })
-    }
-    try {
-      if (request.signal?.aborted) throw abortedQuestion()
-      if (request.timeoutMs === undefined) return await this.dispatch(request)
+  }
 
-      const { timeoutMs, ...question } = request
-      const id = brandString<QuestionTimeoutId>(randomUUID())
-      const expired = new UserQuestionError('user question timed out before the user answered', 'ASK_TIMED_OUT')
-      const deadline = new QuestionDeadline(timeoutMs, expired)
-      const signal = question.signal === undefined ? deadline.signal : AbortSignal.any([question.signal, deadline.signal])
-      this.deadlines.set(id, { agent, deadline })
-      try {
-        // A provider may ignore cancellation or resolve from its abort listener.
-        const cancelled = once(signal, 'abort').then(() => { throw signal.reason })
-        const answer = await Promise.race([cancelled, this.dispatch({ ...question, signal, timeout: { id } })])
-        deadline.checkExpiry()
-        signal.throwIfAborted()
-        return answer
-      } catch (error) {
-        if (signal.reason === expired) throw expired
-        if (signal.aborted) throw abortedQuestion(error)
-        throw error
-      } finally {
-        this.deadlines.delete(id)
-        deadline.close(abortedQuestion())
-      }
+  private async executeAsk(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer> {
+    const agent = request.agent
+    if (request.signal?.aborted) throw abortedQuestion()
+    if (request.timeoutMs === undefined) return await this.dispatch(request)
+
+    const { timeoutMs, ...question } = request
+    const id = brandString<QuestionTimeoutId>(randomUUID())
+    const expired = new UserQuestionError('user question timed out before the user answered', 'ASK_TIMED_OUT')
+    const deadline = new QuestionDeadline(timeoutMs, expired)
+    const signal = question.signal === undefined ? deadline.signal : AbortSignal.any([question.signal, deadline.signal])
+    this.deadlines.set(id, { agent, deadline })
+    try {
+      // A provider may ignore cancellation or resolve from its abort listener.
+      const cancelled = once(signal, 'abort').then(() => { throw signal.reason })
+      const answer = await Promise.race([cancelled, this.dispatch({ ...question, signal, timeout: { id } })])
+      deadline.checkExpiry()
+      signal.throwIfAborted()
+      return answer
+    } catch (error) {
+      if (signal.reason === expired) throw expired
+      if (signal.aborted) throw abortedQuestion(error)
+      throw error
     } finally {
-      if (agent !== undefined && pauseId !== undefined) {
-        emitAgentEvent(this.ctx, agent, 'agent/resumed', { id: pauseId })
-      }
+      this.deadlines.delete(id)
+      deadline.close(abortedQuestion())
     }
   }
 

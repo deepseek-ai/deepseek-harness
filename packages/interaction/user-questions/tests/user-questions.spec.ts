@@ -559,14 +559,26 @@ describe('askTimed', () => {
       const ctx = await timedContext()
       const agent = await liveAgent('timed-unclaimed')
       ctx.agents.enter(agent)
+      const events: Array<{ type: 'paused' | 'resumed'; id: string; reason?: string }> = []
+      ctx.on('agent/paused', ({ agent: subject, id, reason }) => {
+        if (subject === agent) events.push({ type: 'paused', id, reason })
+      }, { global: true })
+      ctx.on('agent/resumed', ({ agent: subject, id }) => {
+        if (subject === agent) events.push({ type: 'resumed', id })
+      }, { global: true })
       let settled = false
       const result = ctx.userQuestions.askTimed({ agent, questions: timedQuestions }, timedCallId, 5_000)
         .finally(() => { settled = true })
 
       await vi.advanceTimersByTimeAsync(4_999)
       expect(settled).toBe(false)
+      expect(events).toEqual([{ type: 'paused', id: events[0]!.id, reason: 'question' }])
       await vi.advanceTimersByTimeAsync(1)
       await expect(result).resolves.toEqual({ pending: true, callId: timedCallId })
+      expect(events).toEqual([
+        { type: 'paused', id: events[0]!.id, reason: 'question' },
+        { type: 'resumed', id: events[0]!.id },
+      ])
       await ctx.fiber.dispose()
     } finally {
       vi.useRealTimers()
@@ -579,6 +591,13 @@ describe('askTimed', () => {
       const ctx = await timedContext()
       const agent = await liveAgent('timed-aborted-hold')
       ctx.agents.enter(agent)
+      const events: Array<{ type: 'paused' | 'resumed'; id: string; reason?: string }> = []
+      ctx.on('agent/paused', ({ agent: subject, id, reason }) => {
+        if (subject === agent) events.push({ type: 'paused', id, reason })
+      }, { global: true })
+      ctx.on('agent/resumed', ({ agent: subject, id }) => {
+        if (subject === agent) events.push({ type: 'resumed', id })
+      }, { global: true })
       const controller = new AbortController()
       const result = ctx.userQuestions.askTimed(
         { agent, questions: timedQuestions, signal: controller.signal }, timedCallId, 5_000,
@@ -586,9 +605,14 @@ describe('askTimed', () => {
       const rejection = expect(result).rejects.toMatchObject({ code: 'ASK_ABORTED' })
 
       await vi.advanceTimersByTimeAsync(1_000)
+      expect(events).toEqual([{ type: 'paused', id: events[0]!.id, reason: 'question' }])
       controller.abort()
 
       await rejection
+      expect(events).toEqual([
+        { type: 'paused', id: events[0]!.id, reason: 'question' },
+        { type: 'resumed', id: events[0]!.id },
+      ])
       await ctx.fiber.dispose()
     } finally {
       vi.useRealTimers()
