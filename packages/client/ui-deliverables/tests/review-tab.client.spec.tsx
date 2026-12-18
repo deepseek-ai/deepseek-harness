@@ -4,10 +4,10 @@ import { renderFileActions } from './file-actions.tsx'
 import { useSyncExternalStore } from 'react'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SidebarRightTabActions } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { makeTranslate, sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceDiffHunk } from '@deepseek-ai/dsh-workspace-changes/types'
@@ -163,12 +163,7 @@ describe('ReviewTab', () => {
       reloadPresentedHost: vi.fn<ReviewInjected['reloadPresentedHost']>(() => Promise.resolve()),
       openChanged: vi.fn<ReviewInjected['openChanged']>(() => Promise.resolve({ kind: 'opened' })),
     }
-    const sessions: SessionListState = {
-      ids: [SESSION],
-      byId: { [SESSION]: { id: SESSION, displayTitle: 'Workspace', cwd: options.cwd ?? '/work/app',
-        running: false, retainedBy: {}, blank: false, updatedAt: 0 } },
-      phase: 'ready', projectionsBySession: {},
-    }
+    const session = { ...sessionSnapshot(SESSION), cwd: options.cwd ?? '/work/app' }
     const navigation = { address: options.address ?? ADDRESS, params: options.params, revision: options.revision ?? 1 }
     const runtime = {
       renderSlot: renderFileActions,
@@ -177,7 +172,8 @@ describe('ReviewTab', () => {
         tab: { id: TAB, kind: 'changes-review', contentId: options.address ?? ADDRESS, title: 'Review', visible: true, navigation, signal: aborter.signal, actions: tabActions },
       }),
       sessionId: SESSION,
-      useSessions: <T,>(select: (state: SessionListState) => T): T => select(sessions),
+      useSession: <T,>(select: (state: SessionSnapshot) => T): T => select(session),
+      useProjection: () => undefined,
       useStore: hookOf(store),
       actions: store.actions,
       useChangesSummary: hookOf(summaries.state),

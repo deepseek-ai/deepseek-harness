@@ -54,7 +54,7 @@ The optional render options select a keyed entry with `entryKey` or a list item 
 
 For actual portal placement, document keyboard events and viewport changes, mount the production UI renderer. To test live media queries in the Slot tier, first `await runtime.releaseResponsiveSource()` and mount the production `ui-responsive` service. Stub `window.matchMedia` in jsdom when testing a media query.
 
-The Session fixture resolves subagent addresses from explicitly supplied addresses or loaded parent projections without retaining a Session generation. External catalog entries have no local browsing address.
+The Session fixture resolves subagent addresses from explicitly supplied addresses or loaded parent projections without retaining a Session generation. External catalog entries have no local browsing address. Projection values supplied through `setProjection` and `updateSummary` reach both the Session and the list snapshot. Removing a row also clears its list projection.
 
 ### Local DOM snapshots
 
