@@ -6,6 +6,15 @@
 import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 
+/** Resolve the CodeMirror language name for a path and code-language hint. */
+function languageName(path: string, hint: string): string {
+  // CodeMirror separates JSX/TSX from JS/TS and lists zsh as a Shell alias rather than an extension.
+  if (/\.tsx$/iu.test(path)) return 'tsx'
+  if (/\.jsx$/iu.test(path)) return 'jsx'
+  if (hint === 'shellscript') return 'shell'
+  return hint
+}
+
 /**
  * Find the grammar that highlights a code preview file: TSX/JSX for `.tsx`/`.jsx` paths, the grammar that the file's
  * language id names, otherwise the first grammar whose filename pattern or extension matches the path as given, then
@@ -16,11 +25,7 @@ import { languages } from '@codemirror/language-data'
  */
 export function grammarFor(path: string, hint: string): LanguageDescription | null {
   if (hint === 'diff') return null
-  // CodeMirror separates JSX/TSX from JS/TS and lists zsh as a Shell alias rather than an extension.
-  const name = /\.tsx$/iu.test(path) ? 'tsx'
-    : /\.jsx$/iu.test(path) ? 'jsx'
-      : hint === 'shellscript' ? 'shell' : hint
-  return LanguageDescription.matchLanguageName(languages, name, false)
+  return LanguageDescription.matchLanguageName(languages, languageName(path, hint), false)
     ?? LanguageDescription.matchFilename(languages, path)
     ?? LanguageDescription.matchFilename(languages, path.toLowerCase())
 }
