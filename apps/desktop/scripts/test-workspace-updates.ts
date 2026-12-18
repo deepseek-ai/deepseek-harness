@@ -11,10 +11,10 @@ import { DESKTOP_HOST_PROTOCOL_VERSION } from '../src/host-protocol.ts'
 import { desktopTargetPlatform, developmentRuntimeDirectory, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
 
 const repo = resolve(import.meta.dirname, '../../..')
-const interactive = process.argv.includes('--interactive')
-const race = process.argv.includes('--confirmation-race')
-if (process.argv.length > 4 || (process.argv.length === 4 && !interactive && !race)) {
-  throw new Error('Expected --interactive or --confirmation-race')
+const args = process.argv.slice(2)
+const interactive = args[0] === '--interactive'
+if (args.length > 1 || (args.length === 1 && !interactive && args[0] !== '--confirmation-race')) {
+  throw new Error('Expected at most one option: --interactive or --confirmation-race')
 }
 const evidence = join(repo, 'apps/desktop/.desktop-build/qualification')
 await mkdir(evidence, { recursive: true })
@@ -63,7 +63,7 @@ try {
   const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     /^(?:path|systemroot|windir|comspec|pathext)$/iu.test(name)))
   const child = spawn(electron, [fileURLToPath(new URL('../tests/fixtures/workspace-updates.mjs', import.meta.url)), '--lang=zh-CN',
-    ...process.argv.slice(2)], {
+    ...args], {
     cwd: root, env: { ...environment, DSH_CLIENT_VERSION: manifest.version,
       DSH_HOME: join(root, 'home'), USERPROFILE: root, HOME: root,
       TEMP: root, TMP: root, TMPDIR: root, DSH_WORKSPACE_UPDATE_ROOT: root, DSH_WORKSPACE_UPDATE_TOKEN: randomUUID(),
