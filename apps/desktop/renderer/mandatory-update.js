@@ -20,7 +20,6 @@ function render(view) {
   const authenticationRequired = policy.error === 'authentication-required'
   const preparationMessages = {
     'stop-failed': messages.updateStopFailed,
-    'tasks-changed': messages.updateTasksChanged,
     'tasks-unavailable': messages.updateTasksUnavailable,
     'fullscreen-timeout': messages.updateFullscreenTimeout,
   }
