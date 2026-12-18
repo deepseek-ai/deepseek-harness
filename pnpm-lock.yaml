@@ -1421,6 +1421,9 @@ importers:
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../packages/util/values
+      '@deepseek-ai/dsh-util-workspace-path':
+        specifier: workspace:*
+        version: link:../packages/util/workspace-path
       '@deepseek-ai/dsh-workspace':
         specifier: workspace:*
         version: link:../packages/workspace/workspace
