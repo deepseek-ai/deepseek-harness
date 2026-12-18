@@ -1596,7 +1596,7 @@ describe('WorkspaceBrowser', () => {
     expect(input.value).toBe('kept')
   })
 
-  it.each(Object.entries({ zh, en, ja, es, fr, de, ru, pt }))('renders result and coverage counts in %s', async (_, dictionary) => {
+  it.each(Object.entries({ zh, en, ja, es, fr, de, ru, pt }))('announces pending search without visible footer text in %s', async (_, dictionary) => {
     vi.useFakeTimers()
     try {
       mount({
@@ -1611,11 +1611,11 @@ describe('WorkspaceBrowser', () => {
         },
       })
       fireEvent.change(screen.getByPlaceholderText(dictionary['search.placeholder']), { target: { value: 'needle' } })
+      const status = screen.getByRole('status', { name: dictionary['search.pending'] })
+      expect(status.textContent).toBe('')
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
-      const status = screen.getByRole('status')
-      expect(status.textContent).toContain(dictionary['search.count'].replace('{n}', '1'))
-      expect(status.textContent).toContain('17/23')
-      expect(status.title).toBe(dictionary['search.unreadable'].replace('{n}', '6'))
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(screen.getByText('needle')).toBeTruthy()
     } finally {
       vi.useRealTimers()
     }
@@ -1638,13 +1638,12 @@ describe('WorkspaceBrowser', () => {
       mount({ useSessions: hook(sessionState([summary('one', 1), summary('two', 2)])), searchSessions })
       fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
-      expect(screen.getByRole('status').textContent).toBe('正在索引… · 已索引 1/3')
+      expect(screen.getByRole('status', { name: '正在搜索会话历史…' }).childElementCount).toBe(1)
       await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
       expect(screen.getAllByRole('treeitem').map(row => row.textContent)).toEqual([
         expect.stringContaining('needle A'), expect.stringContaining('needle B'),
       ])
-      expect(screen.getByRole('status').textContent).toBe('2 条结果 · 已索引 2/3')
-      expect(screen.getByRole('status').title).toBe('有 1 个会话无法读取')
+      expect(screen.queryByRole('status')).toBeNull()
       await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
       expect(searchSessions).toHaveBeenCalledTimes(2)
     } finally {
@@ -1657,7 +1656,7 @@ describe('WorkspaceBrowser', () => {
       yield { type: 'done', available: true, complete: false, hasMore: false, progress: { state: 'settled' } }
     } })
     fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
-    expect(await screen.findByText('0 条结果 · 部分会话历史暂不可用')).toBeTruthy()
+    expect(await screen.findByText('部分会话历史暂不可用')).toBeTruthy()
   })
 
   it('expands at the bottom, caches subsequent pages and resets on a new query', async () => {
@@ -1680,6 +1679,7 @@ describe('WorkspaceBrowser', () => {
       fireEvent.scroll(seat, { target: { scrollTop: 600 } })
       fireEvent.scroll(seat, { target: { scrollTop: 600 } })
       expect(screen.getAllByRole('treeitem')).toHaveLength(20)
+      expect(screen.getByRole('status', { name: '正在搜索会话历史…' }).childElementCount).toBe(1)
       await act(async () => { await vi.advanceTimersByTimeAsync(1) })
       expect(searchSessions).toHaveBeenLastCalledWith({
         query: 'needle', archived: 'exclude', expanded: true, continuation: true, seen: rows.slice(0, 20).map(row => row.id),
@@ -1687,7 +1687,8 @@ describe('WorkspaceBrowser', () => {
       expect(screen.getAllByRole('treeitem')).toHaveLength(40)
       fireEvent.click(screen.getByRole('button', { name: '更多' }))
       expect(screen.getAllByRole('treeitem')).toHaveLength(60)
-      expect(screen.getByText('60 条结果')).toBeTruthy()
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(screen.queryByRole('button', { name: '更多' })).toBeNull()
       expect(searchSessions).toHaveBeenCalledTimes(2)
       fireEvent.change(input, { target: { value: 'other' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
@@ -1738,7 +1739,7 @@ describe('WorkspaceBrowser', () => {
       expect(screen.queryByText('Research Workspace')).toBeNull()
       expect(screen.getByText('waterfall token', { selector: 'mark' }).parentElement?.textContent)
         .toBe('…the waterfall token appears here…')
-      expect(screen.getByText('更多')).toBeTruthy()
+      expect(screen.getByRole('button', { name: '更多' }).textContent).toBe('')
       fireEvent.click(screen.getByRole('treeitem'))
       expect(open).toHaveBeenCalledWith(sid('body-hit'))
       expect(input.value).toBe('')
@@ -1946,7 +1947,7 @@ describe('WorkspaceBrowser', () => {
     }
   })
 
-  it('shows the metadata-only search scope with or without local matches', async () => {
+  it('shows the metadata-only search scope only as an empty state', async () => {
     vi.useFakeTimers()
     try {
       const searchSessions = async function* (): AsyncGenerator<SessionSearchFrame> {
@@ -1961,7 +1962,8 @@ describe('WorkspaceBrowser', () => {
         fireEvent.change(input, { target: { value: query } })
         expect(screen.getByRole('status', { name: '正在搜索会话历史…' })).toBeTruthy()
         await act(async () => { await vi.advanceTimersByTimeAsync(150) })
-        expect(screen.getByRole('status').textContent).toBe('仅搜索会话标题、工作区和会话 ID')
+        expect(screen.queryByRole('status')).toBeNull()
+        expect(screen.queryByText('仅搜索会话标题、工作区和会话 ID') !== null).toBe(query === 'absent')
         expect(screen.queryByText('无匹配会话')).toBeNull()
         expect(screen.queryByRole('treeitem') !== null).toBe(query === 'needle')
       }
@@ -2141,7 +2143,7 @@ describe('WorkspaceBrowser', () => {
     }
   })
 
-  it('notes a partial result and repeats the search until the Host index covers every Session', async () => {
+  it('shows a skeleton after partial results and repeats the search until the Host index covers every Session', async () => {
     vi.useFakeTimers()
     try {
       let runs = 0
@@ -2164,17 +2166,17 @@ describe('WorkspaceBrowser', () => {
       fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(screen.getByText('Recent title')).toBeTruthy()
-      expect(screen.getByText('正在索引…')).toBeTruthy()
+      expect(screen.getByRole('status', { name: '正在搜索会话历史…' }).childElementCount).toBe(1)
       await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
       expect(searchSessions).toHaveBeenCalledTimes(2)
       expect(screen.getByText('Recent title')).toBeTruthy()
-      // The failed refresh ends the repeats; the indexing note goes with them.
-      expect(screen.queryByText('正在索引…')).toBeNull()
+      // A failed refresh stops retries and removes the skeleton.
+      expect(screen.queryByRole('status')).toBeNull()
       fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needles' } })
       fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(screen.getByText('Older title')).toBeTruthy()
-      expect(screen.queryByText('正在索引…')).toBeNull()
+      expect(screen.queryByRole('status')).toBeNull()
       await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
       expect(searchSessions).toHaveBeenCalledTimes(3)
     } finally {

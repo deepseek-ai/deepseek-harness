@@ -3,4 +3,3 @@
     - text: "NavScenario: first run bash to …and a fenced code block containing echo"
     - mark: WATERFALL
     - text: . Then stop.
-- status: "Results: 1"

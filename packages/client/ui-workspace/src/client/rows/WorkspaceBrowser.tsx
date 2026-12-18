@@ -864,11 +864,17 @@ function SearchResults({
     () => deriveSearchResults(local, statuses, currentRemote, resultLimit),
     [local, statuses, currentRemote, resultLimit],
   )
-  const pending = currentRemote.status === 'loading'
+  const loading = currentRemote.status === 'loading'
   const indexing = !currentRemote.complete && (currentRemote.progress?.state ?? 'indexing') === 'indexing'
-  const finished = currentRemote.status === 'ready' && !results.hasMore && !indexing && (!currentRemote.complete || results.items.length > 0)
-  const counts = currentRemote.progress?.counts
-  const reason = counts && !indexing ? t('search.unreadable', { n: counts.total - counts.indexed }) : undefined
+  const skeleton = (loading || indexing || results.hasMore) && (
+    <span className={css.skeletonRow} aria-hidden="true">
+      <span className={css.skeletonDot} />
+      <span className={css.skeletonBars}>
+        <span className={css.skeletonBar} />
+        <span className={clsx(css.skeletonBar, css.skeletonBarWide)} />
+      </span>
+    </span>
+  )
   const currentId = panelActive
     ? undefined
     : currentRowSessionId(list)
@@ -890,41 +896,21 @@ function SearchResults({
             />
           ))}
         </div>
-        {pending && (
-          /* Two skeleton rows on an empty list, one when local matches already
-             show and only the content hits are outstanding. */
-          <div role="status" aria-label={t('search.pending')}>
-            {(results.items.length === 0 ? [0, 1] : [0]).map(i => (
-              <div key={i} className={css.skeletonRow} aria-hidden="true">
-                <span className={css.skeletonDot} />
-                <span className={css.skeletonBars}>
-                  <span className={css.skeletonBar} />
-                  <span className={clsx(css.skeletonBar, css.skeletonBarWide)} />
-                </span>
-              </div>
-            ))}
+        {!loading && results.hasMore ? (
+          <button ref={moreRef} type="button" className={css.searchMore} aria-label={t('search.more')} onClick={showMore}>
+            {skeleton}
+          </button>
+        ) : skeleton && (
+          <div role="status" className={css.searchTail} aria-label={t('search.pending')}>
+            {skeleton}
+            {results.items.length === 0 && skeleton}
           </div>
         )}
-        {currentRemote.status === 'unavailable' && (
-          <div className={css.searchStatus} role="status">{t('search.metadataOnly')}</div>
+        {!skeleton && results.items.length === 0 && currentRemote.status === 'unavailable' && (
+          <div className={css.empty}>{t('search.metadataOnly')}</div>
         )}
-        {currentRemote.status === 'ready' && currentRemote.complete && results.items.length === 0 && (
-          <div className={css.empty}>{t('search.noMatches')}</div>
-        )}
-        {!pending && (results.hasMore || indexing || finished) && (
-          <div className={css.searchFooter}>
-            {results.hasMore && (
-              <button ref={moreRef} type="button" className={css.sessionOverflowButton} onClick={showMore}>
-                {t('search.more')}
-              </button>
-            )}
-            {(indexing || finished) && <span role="status" title={reason}>
-              {indexing && t('search.indexing')}
-              {finished && t('search.count', { n: results.items.length })}
-              {counts && ` · ${t('search.coverage', counts)}`}
-              {finished && !currentRemote.complete && !counts && ` · ${t('search.unavailable')}`}
-            </span>}
-          </div>
+        {!skeleton && results.items.length === 0 && currentRemote.status === 'ready' && (
+          <div className={css.empty}>{t(currentRemote.complete ? 'search.noMatches' : 'search.unavailable')}</div>
         )}
       </div>
     </div>

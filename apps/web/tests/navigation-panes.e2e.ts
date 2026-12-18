@@ -115,7 +115,10 @@ it.skipIf(MODE === 'record')('reveals more content hits by scrolling and by keyb
     await more.press('Enter')
     await expect.poll(() => rows.count(), { timeout: 10_000 }).toBe(count)
   }
-  expect(await seat.getByRole('status').textContent()).toBe('Results: 121')
+  // The pending skeleton stays until the Host reports the search complete, which can follow the last page. Result
+  // rows carry status regions of their own, so the check names the search's.
+  const pending = seat.getByRole('status', { name: 'Searching session history…', exact: true })
+  await expect.poll(() => pending.count(), { timeout: 10_000 }).toBe(0)
   expect(await more.count()).toBe(0)
 }, 90_000)
 

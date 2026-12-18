@@ -426,28 +426,27 @@
   margin-top: 2px;
 }
 
-.searchFooter {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 6px 0;
-  font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
+/* The trailing skeleton never anchors scrolling. Otherwise a page inserted above it keeps the list at its bottom,
+   and that scroll requests the next page in turn. */
+.searchTail,
+.searchMore {
+  overflow-anchor: none;
 }
 
-.searchFooter > .sessionOverflowButton {
-  width: auto;
-  padding: 0 12px;
-  color: var(--dsw-alias-label-secondary);
+.searchMore {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-lg);
+  background: transparent;
+  cursor: pointer;
 }
 
-.searchStatus {
-  padding: 10px 12px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
+@media (hover: hover) {
+  .searchMore:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 /* Pending content search: skeleton rows on searchResultRow metrics — a round
