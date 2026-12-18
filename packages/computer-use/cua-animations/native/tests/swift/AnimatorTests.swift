@@ -172,29 +172,36 @@ private func motion(_ sequence: Int) -> CursorCue {
     #expect(!hint.layer.isHidden)
     #expect(pill.animation(forKey: "entranceOpacity") == nil)
 
-    // Updating the text while visible resizes the pill in place without replaying the entrance.
+    // Updating to the paused state resizes the pill in place, flips the paused flag, and skips entrance replay.
     let defaultWidth = pill.bounds.width
+    #expect(!hint.isPaused)
     hint.layout(
         size: size, scale: 2, radius: 16,
-        text: "DeepSeek Harness has paused for a permission request", animated: true)
-    #expect(pill.bounds.width > defaultWidth)
+        text: "DeepSeek Harness is paused", paused: true, animated: true)
+    #expect(hint.isPaused)
+    #expect(pill.bounds.width < defaultWidth)
     #expect(pill.animation(forKey: "entranceOpacity") == nil)
 
-    // Clearing the text back to nil restores the default pill width.
-    hint.layout(size: size, scale: 2, radius: 16, text: nil, animated: true)
+    // Clearing the text back to nil and paused: false restores the default pill width and palette.
+    hint.layout(size: size, scale: 2, radius: 16, text: nil, paused: false, animated: true)
+    #expect(!hint.isPaused)
     #expect(pill.bounds.width == defaultWidth)
 }
 
 @MainActor @Test func hintInstructionValidatesFieldsAndAnswers() throws {
     var answers: [[String: Any]] = []
     let animator = Animator { answers.append($0) }
-    animator.accept(#"{"id":1,"method":"hint","owner":"s1","text":"DeepSeek Harness has paused for a permission request"}"#)
-    animator.accept(#"{"id":2,"method":"hint","owner":"s1","text":null}"#)
+    animator.accept(#"{"id":1,"method":"hint","owner":"s1","text":"DeepSeek Harness is paused","paused":true}"#)
+    animator.accept(#"{"id":2,"method":"hint","owner":"s1","text":null,"paused":false}"#)
     animator.accept(#"{"id":3,"method":"hint","text":"Missing owner"}"#)
     animator.accept(#"{"id":4,"method":"hint","owner":"s1","text":123}"#)
-    #expect(answers.count == 4)
+    animator.accept(#"{"id":5,"method":"hint","owner":"s1","text":"Paused","paused":"yes"}"#)
+    animator.accept(#"{"id":6,"method":"configure","reducedMotion":false,"defaultHint":"DeepSeek Harness 正在操作此应用"}"#)
+    #expect(answers.count == 6)
     #expect(answers[0]["id"] as? Int == 1 && answers[0]["error"] == nil)
     #expect(answers[1]["id"] as? Int == 2 && answers[1]["error"] == nil)
     #expect(answers[2]["id"] as? Int == 3 && answers[2]["error"] != nil)
     #expect(answers[3]["id"] as? Int == 4 && answers[3]["error"] != nil)
+    #expect(answers[4]["id"] as? Int == 5 && answers[4]["error"] != nil)
+    #expect(answers[5]["id"] as? Int == 6 && answers[5]["error"] == nil)
 }

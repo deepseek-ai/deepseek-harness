@@ -35,7 +35,7 @@ import QuartzCore
         var releaseDelay = 0.0
         var lastSize: CGSize?
         var radius: CGFloat = 0
-        var hintText: String?
+        var hintState = WindowHint.State.automating
 
         @MainActor init(pid: Int32) {
             self.pid = pid
@@ -60,8 +60,13 @@ import QuartzCore
             pointer.layer.isHidden = true
         }
     }
+    private struct HintOverride: Equatable {
+        let text: String
+        let paused: Bool
+    }
     private var entries: [UInt32: Entry] = [:]
-    private var ownerHints: [String: String] = [:]
+    private var ownerHints: [String: HintOverride] = [:]
+    private var defaultHint: String?
     private var expiry: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var dragMonitor: Any?
     private var followLink: CADisplayLink?
@@ -74,21 +79,26 @@ import QuartzCore
         !reducedMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    func setReducedMotion(_ reducedMotion: Bool) {
-        guard self.reducedMotion != reducedMotion else { return }
+    func configure(reducedMotion: Bool, defaultHint: String? = nil) {
+        let nextDefault = defaultHint.map { $0.isEmpty ? nil : $0 } ?? self.defaultHint
+        guard self.reducedMotion != reducedMotion || self.defaultHint != nextDefault else { return }
         self.reducedMotion = reducedMotion
+        self.defaultHint = nextDefault
         refresh()
     }
 
-    func setHint(_ text: String?, owner: String) {
-        let normalized = text.flatMap { $0.isEmpty ? nil : $0 }
-        guard ownerHints[owner] != normalized else { return }
-        ownerHints[owner] = normalized
+    func setHint(_ text: String?, paused: Bool = false, owner: String) {
+        let next = text.flatMap { $0.isEmpty ? nil : HintOverride(text: $0, paused: paused) }
+        guard ownerHints[owner] != next else { return }
+        ownerHints[owner] = next
         refresh()
     }
 
-    private func hintText(for entry: Entry) -> String? {
-        entry.lit.activeOwners.sorted().compactMap { ownerHints[$0] }.first
+    private func resolvedHint(for entry: Entry) -> WindowHint.State {
+        if let override = entry.lit.activeOwners.sorted().compactMap({ ownerHints[$0] }).first {
+            return WindowHint.State(text: override.text, paused: override.paused)
+        }
+        return WindowHint.State(text: defaultHint, paused: false)
     }
 
     /// Only show overlays on windows that WindowServer can track.
@@ -223,7 +233,7 @@ import QuartzCore
             guard let (i, frame, screen) = place else {
                 e.panel.orderOut(nil)
                 e.border.layout(nil, animated: false)
-                e.hintText = nil
+                e.hintState = WindowHint.State(text: defaultHint, paused: false)
                 e.hint.hide()
                 e.pointer.show(false, animated: false)
                 continue
@@ -243,7 +253,7 @@ import QuartzCore
             }
             if lit == .gone {
                 e.border.layout(nil, animated: false)
-                e.hintText = nil
+                e.hintState = WindowHint.State(text: defaultHint, paused: false)
                 e.hint.hide()
             } else {
                 let radius = frame.contains(screen.frame) ? 0 : e.radius
@@ -252,10 +262,11 @@ import QuartzCore
                 e.border.layout(
                     BorderGrid(size: frame.size, scale: screen.backingScaleFactor, radius: radius),
                     animated: animated)
-                if lit == .shown { e.hintText = hintText(for: e) }
+                if lit == .shown { e.hintState = resolvedHint(for: e) }
                 e.hint.layout(
                     size: frame.size, scale: screen.backingScaleFactor, radius: radius,
-                    text: e.hintText, animated: animated, playEntrance: lit == .shown)
+                    text: e.hintState.text, paused: e.hintState.paused,
+                    animated: animated, playEntrance: lit == .shown)
             }
             e.border.layer.play(lit)
             e.hint.layer.play(lit)

@@ -2,11 +2,18 @@ import AppKit
 import CoreGraphics
 import QuartzCore
 
-/// Standalone borderless diagonal-sheen cobalt pill floating above the bottom window rim.
-/// Shows, hides, and fades together with the window border; its entrance is baked into Core Animation keyframes
-/// aligned to `border_arrival(0)` in `BorderColor.h`, so the animator does not tick while the compositor plays it.
+/// Standalone borderless diagonal-sheen pill floating above the bottom window rim (cobalt while automating,
+/// cool mist gray while paused). Shows, hides, and fades together with the window border; its entrance is baked into
+/// Core Animation keyframes aligned to `border_arrival(0)` in `BorderColor.h`, so the animator does not tick while the compositor plays it.
 @MainActor final class WindowHint {
+    struct State: Equatable {
+        let text: String?
+        let paused: Bool
+        static let automating = State(text: nil, paused: false)
+    }
+
     let layer = CALayer()
+    private(set) var isPaused = false
     private let pill = CALayer()
     private let body = CALayer()
     private let gradient = CAGradientLayer()
@@ -17,12 +24,16 @@ import QuartzCore
     private var lastScale: CGFloat = 0
     private var lastWidth: CGFloat = 0
     private var lastText = defaultMessage
+    private var lastPaused: Bool?
     private nonisolated static let defaultMessage = "DeepSeek Harness is automating on this app"
     private nonisolated static let pillHeight: CGFloat = 26
     private nonisolated static let bottomGap: CGFloat = 14
     private nonisolated static let leadingPadding: CGFloat = 11
     private nonisolated static let trailingPadding: CGFloat = 13
     private nonisolated static let iconSize: CGFloat = 11
+    private nonisolated static let pauseIconSize: CGFloat = 10.5
+    private nonisolated static let pointerOffsetY: CGFloat = 0.5
+    private nonisolated static let latinTextOffsetY: CGFloat = -0.5
     private nonisolated static let iconGap: CGFloat = 6
     private nonisolated static let horizontalMargin: CGFloat = 24
     private nonisolated static let minimumPillWidth: CGFloat = 64
@@ -49,11 +60,30 @@ import QuartzCore
         line(15.167, 27.945)
         curve(10.984, 27.883, 13, 33)
         path.closeSubpath()
-        // Fit the (-2, -2, 36, 36) artwork viewBox into 11 x 11 pt.
-        let scale = Double(iconSize) / 36.0
-        var transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: 2.0 * scale, ty: 2.0 * scale)
+        // Fit the tight (0.4, 0.4, 30.8, 30.8) ink bounds into 11 x 11 pt to remove dead top/left slack.
+        let scale = Double(iconSize) / 30.8
+        var transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: -0.4 * scale, ty: -0.4 * scale)
         return path.copy(using: &transform)!
     }()
+
+    private static let pauseOutline: CGPath = {
+        let path = CGMutablePath()
+        let scale = Double(pauseIconSize) / 12.0
+        path.addRoundedRect(
+            in: CGRect(x: 2.2 * scale, y: 1.8 * scale, width: 2.7 * scale, height: 8.4 * scale),
+            cornerWidth: 1.05 * scale, cornerHeight: 1.05 * scale)
+        path.addRoundedRect(
+            in: CGRect(x: 7.1 * scale, y: 1.8 * scale, width: 2.7 * scale, height: 8.4 * scale),
+            cornerWidth: 1.05 * scale, cornerHeight: 1.05 * scale)
+        return path
+    }()
+
+    private static func containsCjk(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            let v = scalar.value
+            return (0x3000...0x9FFF).contains(v) || (0xF900...0xFAFF).contains(v) || (0xFF00...0xFFEF).contains(v)
+        }
+    }
 
     private static let defaultTextWidth: CGFloat = measureTextWidth(defaultMessage)
 
@@ -99,13 +129,7 @@ import QuartzCore
         body.masksToBounds = true
         body.borderWidth = 0
 
-        // Option A: borderless diagonal sheen (112 deg) echoing BorderColor.h's mid -> base -> mid sweep.
         gradient.isGeometryFlipped = true
-        gradient.colors = [
-            Self.color(76, 142, 242, 0.88),
-            Self.color(44, 106, 220, 0.91),
-            Self.color(70, 136, 239, 0.88),
-        ]
         gradient.locations = [0, 0.52, 1]
         gradient.startPoint = CGPoint(x: 0, y: 0.30)
         gradient.endPoint = CGPoint(x: 1, y: 0.70)
@@ -114,13 +138,10 @@ import QuartzCore
         surge.type = .radial
         surge.startPoint = CGPoint(x: 0.5, y: 1.0)
         surge.endPoint = CGPoint(x: 1.3, y: -0.3)
-        surge.colors = [
-            Self.color(196, 226, 255, 0.42),
-            Self.color(107, 169, 250, 0.12),
-            Self.color(107, 169, 250, 0),
-        ]
         surge.locations = [0, 0.60, 0.86]
         surge.opacity = 0
+
+        applyPalette(paused: false)
 
         body.addSublayer(gradient)
         body.addSublayer(surge)
@@ -133,10 +154,12 @@ import QuartzCore
     func hide() {
         guard shown || !layer.isHidden else { return }
         shown = false
+        isPaused = false
         lastFrame = .zero
         lastWidth = 0
         lastScale = 0
         lastText = Self.defaultMessage
+        lastPaused = nil
         pill.removeAllAnimations()
         surge.removeAllAnimations()
         pill.opacity = 1
@@ -145,9 +168,42 @@ import QuartzCore
         layer.isHidden = true
     }
 
+    private func applyPalette(paused: Bool) {
+        if paused {
+            // H · Cool Mist Gray: borderless 112 deg diagonal sheen for the paused state.
+            pill.shadowColor = Self.color(24, 30, 38, 1)
+            pill.shadowOpacity = 0.26
+            gradient.colors = [
+                Self.color(122, 128, 138, 0.90),
+                Self.color(96, 102, 112, 0.93),
+                Self.color(116, 122, 132, 0.90),
+            ]
+            surge.colors = [
+                Self.color(232, 238, 246, 0.36),
+                Self.color(164, 172, 184, 0.12),
+                Self.color(164, 172, 184, 0),
+            ]
+        } else {
+            // Option A: borderless diagonal sheen (112 deg) echoing BorderColor.h's mid -> base -> mid sweep.
+            pill.shadowColor = Self.color(18, 46, 118, 1)
+            pill.shadowOpacity = 0.28
+            gradient.colors = [
+                Self.color(76, 142, 242, 0.88),
+                Self.color(44, 106, 220, 0.91),
+                Self.color(70, 136, 239, 0.88),
+            ]
+            surge.colors = [
+                Self.color(196, 226, 255, 0.42),
+                Self.color(107, 169, 250, 0.12),
+                Self.color(107, 169, 250, 0),
+            ]
+        }
+    }
+
     /// Place the pill in a window of `size`, playing the synchronized entrance when appearing with `animated` and `playEntrance`.
     func layout(
-        size: CGSize, scale: CGFloat, radius: CGFloat, text: String? = nil, animated: Bool, playEntrance: Bool = true
+        size: CGSize, scale: CGFloat, radius: CGFloat, text: String? = nil, paused: Bool = false,
+        animated: Bool, playEntrance: Bool = true
     ) {
         let resolvedText = (text?.isEmpty == false) ? text! : Self.defaultMessage
         let textWidth = resolvedText == Self.defaultMessage ? Self.defaultTextWidth : Self.measureTextWidth(resolvedText)
@@ -157,8 +213,13 @@ import QuartzCore
         }
         let appearing = !shown
         shown = true
+        isPaused = paused
         layer.isHidden = false
         layer.frame = CGRect(origin: .zero, size: size)
+
+        if lastPaused != paused {
+            applyPalette(paused: paused)
+        }
 
         if frame != lastFrame {
             lastFrame = frame
@@ -173,11 +234,12 @@ import QuartzCore
             content.frame = bounds
         }
 
-        if frame.width != lastWidth || scale != lastScale || resolvedText != lastText {
+        if frame.width != lastWidth || scale != lastScale || resolvedText != lastText || lastPaused != paused {
             lastWidth = frame.width
             lastScale = scale
             lastText = resolvedText
-            content.contents = Self.renderContent(text: resolvedText, width: frame.width, scale: scale)
+            lastPaused = paused
+            content.contents = Self.renderContent(text: resolvedText, paused: paused, width: frame.width, scale: scale)
             content.contentsScale = scale
         }
 
@@ -251,7 +313,7 @@ import QuartzCore
         return transform
     }
 
-    private static func renderContent(text: String, width: CGFloat, scale: CGFloat) -> CGImage? {
+    private static func renderContent(text: String, paused: Bool, width: CGFloat, scale: CGFloat) -> CGImage? {
         let pixelsW = max(1, Int(ceil(width * scale)))
         let pixelsH = max(1, Int(ceil(pillHeight * scale)))
         guard
@@ -265,16 +327,25 @@ import QuartzCore
         context.scaleBy(x: scale, y: -scale)
         context.translateBy(x: 0, y: -pillHeight)
 
-        // Draw miniature pointer glyph on the left.
-        let iconY = (pillHeight - iconSize) / 2
+        // Draw pause glyph when paused or optically centered miniature pointer glyph while automating.
         context.saveGState()
-        context.translateBy(x: leadingPadding, y: iconY)
-        context.addPath(pointerOutline)
-        context.setFillColor(color(240, 246, 255, 0.95))
-        context.fillPath()
+        if paused {
+            let iconX = leadingPadding + (iconSize - pauseIconSize) / 2
+            let iconY = (pillHeight - pauseIconSize) / 2
+            context.translateBy(x: iconX, y: iconY)
+            context.addPath(pauseOutline)
+            context.setFillColor(color(255, 255, 255, 0.96))
+            context.fillPath()
+        } else {
+            let iconY = (pillHeight - iconSize) / 2 + pointerOffsetY
+            context.translateBy(x: leadingPadding, y: iconY)
+            context.addPath(pointerOutline)
+            context.setFillColor(color(246, 249, 255, 0.96))
+            context.fillPath()
+        }
         context.restoreGState()
 
-        // Draw white medium system label with subtle cobalt shadow and tail truncation.
+        // Draw white medium system label with subtle shadow, optical vertical centering, and tail truncation.
         let textX = leadingPadding + iconSize + iconGap
         let availableTextWidth = max(0, width - textX - trailingPadding)
         if availableTextWidth > 0 {
@@ -286,16 +357,18 @@ import QuartzCore
                 .paragraphStyle: paragraph,
             ]
             let measured = (text as NSString).size(withAttributes: attributes)
+            let textOffsetY: CGFloat = containsCjk(text) ? 0 : latinTextOffsetY
             let textRect = CGRect(
                 x: textX,
-                y: round((pillHeight - measured.height) / 2),
+                y: (pillHeight - measured.height) / 2 + textOffsetY,
                 width: availableTextWidth,
                 height: ceil(measured.height))
             context.saveGState()
             // Shadow offsets ignore the context transform: 1 pt down is negative y in bitmap space.
+            let shadow = paused ? color(22, 26, 34, 0.34) : color(20, 52, 128, 0.32)
             context.setShadow(
                 offset: CGSize(width: 0, height: -1 * scale), blur: 2 * scale,
-                color: color(20, 52, 128, 0.32))
+                color: shadow)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
             (text as NSString).draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],

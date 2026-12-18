@@ -41,7 +41,7 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 | Feedback | Animations on | Static mode |
 |---|---|---|
 | Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward while a cobalt hint pill (“DeepSeek Harness is automating on this app”) rises above the bottom rim. The entrance takes two seconds. | The finished border and hint pill appear immediately. |
-| Pause status | When an agent pauses for approval, a question, or plan review (`agent/paused`), the pill updates in place to report the first active pause reason and restores the default text once all pauses end (`agent/resumed`). | Same, updating the pill text in place. |
+| Pause status | When an agent is blocked on a mid-turn wait (`agent/paused`), the pill switches in place to cool mist gray with a pause icon and a unified paused message (`“DeepSeek Harness is paused”`, localized to the app language), restoring the cobalt automation pill once all pauses end (`agent/resumed`). | Same, updating the pill in place. |
 | Pointer | The pointer travels to the target. Its idle glow pulses except while the pointer is shared with a preview. | The pointer jumps to the target and stays still. |
 | Click | The pointer presses down and a ripple expands. | The pointer shrinks and brightens with a fixed ripple for 200 ms. |
 | Drag | The pointer slides along the drag path. | The pointer shows the press at the start for 200 ms, then jumps to the end and shows a dashed line for 260 ms. |
@@ -93,7 +93,8 @@ The Host plugin translates [`cua/*` events](../../../docs/subsystems/computer-us
 
 - On `cua/operation-prepare`, the plugin sends `point` only for pointer input targeting a window. The listener waits for the reply. If the helper requested a wait and the request is still active, the Host sends `dispatch` once the prepare listeners finish.
 - When the operation reported by `cua/operation-submit` finishes, the plugin sends `settle` for the specified window or the window returned by `activate` or `show`. Without either window ID it sends nothing.
-- On `agent/paused` and `agent/resumed`, the plugin tracks active blocking waits per Session and sends `hint` to the running animator whenever the first active pause reason changes (or clears to `null`). Active hints are replayed if a fresh animator starts while paused.
+- On `agent/paused` and `agent/resumed`, the plugin tracks active blocking waits per Session and sends `hint` (with `paused: true` and the localized unified paused message, or `text: null` and `paused: false`) when a Session enters or leaves the paused state. Active hints are replayed if a fresh animator starts while paused.
+- Changes to the `locale` settings namespace (falling back to the system locale and English across the eight baseline locales) send `configure` with `defaultHint` and refresh paused hints on the running animator.
 - On `turn/end` or `agent/disposed`, the plugin drops tracked pauses and sends `clear` to the running animator.
 - Changes to `cuaAnimationPreference` send `configure` to the running animator. If the plugin preference blocks animations, a new animator receives `configure` before its first operation.
 
@@ -115,10 +116,10 @@ The animator reads UTF-8 JSON lines from stdin. For each instruction with a nume
 
 | Instruction | Effect | Answered |
 |---|---|---|
-| `{"id","method":"configure","reducedMotion"}` | Switches whether the animator forces its static reduced-motion presentation (combined with the operating system setting) and refreshes active overlays immediately. | At once. |
+| `{"id","method":"configure","reducedMotion","defaultHint"}` | Switches whether the animator forces its static reduced-motion presentation (combined with the operating system setting), optionally updates the localized default automation hint, and refreshes active overlays immediately. | At once. |
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
 | `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
-| `{"id","method":"hint","owner","text"}` | Replaces the bottom hint pill text on windows kept by `owner`, or restores the default message when `text` is `null`. | At once. |
+| `{"id","method":"hint","owner","text","paused"}` | Replaces the bottom hint pill text and cool-mist-gray paused styling (with pause icon) on windows kept by `owner`, or restores the default cobalt automation pill when `text` is `null`. | At once. |
 | `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer and clears its hint override. Other owners keep their holds. | At once. |
 | `{"id","method":"watch","watch","owner","window"}` | Watch a Session’s pointer motion. For a transient, also pass its enclosing `document` window ID. | At once. |
 | `{"id","method":"unwatch","watch"}` | Stop the subscription. | At once. |

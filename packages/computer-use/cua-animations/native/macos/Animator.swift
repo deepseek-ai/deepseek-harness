@@ -37,7 +37,9 @@ struct Instruction: Decodable {
     let pointer: Pointer?
     let timeoutMs: Int?
     let reducedMotion: Bool?
+    let defaultHint: String?
     let text: String?
+    let paused: Bool?
     let watch: Int?
 }
 
@@ -76,7 +78,7 @@ struct Instruction: Decodable {
             return
         case "configure":
             guard let reducedMotion = instruction.reducedMotion else { break }
-            WindowFeedback.shared.setReducedMotion(reducedMotion)
+            WindowFeedback.shared.configure(reducedMotion: reducedMotion, defaultHint: instruction.defaultHint)
             reply(["id": id])
             return
         case "point":
@@ -100,7 +102,7 @@ struct Instruction: Decodable {
             return
         case "hint":
             guard let owner = instruction.owner else { break }
-            WindowFeedback.shared.setHint(instruction.text, owner: owner)
+            WindowFeedback.shared.setHint(instruction.text, paused: instruction.paused ?? false, owner: owner)
             reply(["id": id])
             return
         case "clear":

@@ -9,10 +9,12 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CuaOperationPrepareEvent, CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
 import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
 import { SessionSeq, type Session, type SessionId, type TurnEndReason } from '@deepseek-ai/dsh-session'
+import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, expect, test, vi } from 'vitest'
 import * as Animations from '../src/index.ts'
 import { animatorExecutable } from '../src/animator.ts'
+import { resolveHintLocale } from '../src/locales.ts'
 import { processes } from './process.ts'
 
 // Whether this package holds a built animator depends on the machine; each test decides it.
@@ -365,7 +367,7 @@ test('cursor watches do not launch the animator, follow replacements and end ind
   await vi.waitFor(() => { expect(unregister).toHaveBeenCalledOnce() })
 })
 
-test('agent pauses update the hint text while running, track overlapping waits, and replay on restart', async () => {
+test('agent pauses show the unified paused hint while running, collapse overlapping waits, and replay on restart', async () => {
   const { ctx, p, submit, turnEnded } = await fixture()
   const agent = { id: session } as Agent
   const otherAgent = { id: child } as Agent
@@ -389,42 +391,33 @@ test('agent pauses update the hint text while running, track overlapping waits, 
 
   pause('p1', 'approval')
   expect(await animator.at(1)).toEqual({
-    id: 2, method: 'hint', owner: session, text: 'DeepSeek Harness has paused for a permission request',
+    id: 2, method: 'hint', owner: session, text: 'DeepSeek Harness is paused', paused: true,
   })
   animator.answer(2)
 
-  // A second overlapping pause keeps the first pause's text without sending a duplicate hint.
+  // A second overlapping pause keeps the unified paused state without sending a duplicate hint.
   pause('p2', 'plan-review')
   expect(animator.received).toHaveLength(2)
 
-  // Resuming the first pause transitions to the still-active second pause.
+  // Resuming only the first pause leaves the agent paused with no extra hint.
   resume('p1')
-  expect(await animator.at(2)).toEqual({
-    id: 3, method: 'hint', owner: session, text: 'DeepSeek Harness has paused for plan review',
-  })
+  expect(animator.received).toHaveLength(2)
+
+  // Resuming the last pause restores the default automation message.
+  resume('p2')
+  expect(await animator.at(2)).toEqual({ id: 3, method: 'hint', owner: session, text: null, paused: false })
   animator.answer(3)
 
-  // Resuming the last pause restores the default automation message (text: null).
-  resume('p2')
-  expect(await animator.at(3)).toEqual({ id: 4, method: 'hint', owner: session, text: null })
-  animator.answer(4)
-
-  // Resuming an unknown pause id is a no-op; question and unknown extension reasons map cleanly.
+  // Resuming an unknown pause id is a no-op.
   resume('unknown')
-  pause('p3', 'question')
-  expect(await animator.at(4)).toEqual({
-    id: 5, method: 'hint', owner: session, text: 'DeepSeek Harness has paused for your input',
-  })
-  animator.answer(5)
-  resume('p3')
-  expect(await animator.at(5)).toEqual({ id: 6, method: 'hint', owner: session, text: null })
-  animator.answer(6)
+  expect(animator.received).toHaveLength(3)
 
-  pause('p4', 'custom-wait' as AgentPauseReason, otherAgent)
-  expect(await animator.at(6)).toEqual({
-    id: 7, method: 'hint', owner: child, text: 'DeepSeek Harness is paused',
+  // Another agent pausing with any reason uses the same unified paused message.
+  pause('p3', 'question', otherAgent)
+  expect(await animator.at(3)).toEqual({
+    id: 4, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', paused: true,
   })
-  animator.answer(7)
+  animator.answer(4)
 
   // After an animator exits while paused, the replacement animator replays active hints before the next operation.
   animator.exit.resolve({ exitCode: 0, signal: null })
@@ -433,21 +426,87 @@ test('agent pauses update the hint text while running, track overlapping waits, 
   submit('screenshot', notes)
   const restarted = await p.animator(1)
   expect(await restarted.at(0)).toEqual({
-    id: 8, method: 'hint', owner: child, text: 'DeepSeek Harness is paused',
+    id: 5, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', paused: true,
   })
-  expect(await restarted.at(1)).toEqual({ id: 9, method: 'settle', owner: session, window: '42' })
-  restarted.answer(8)
-  restarted.answer(9)
+  expect(await restarted.at(1)).toEqual({ id: 6, method: 'settle', owner: session, window: '42' })
+  restarted.answer(5)
+  restarted.answer(6)
 
   // Ending a turn clears tracked pauses so a fresh animator does not replay stale hints.
   turnEnded(child)
-  expect(await restarted.at(2)).toEqual({ id: 10, method: 'clear', owner: child })
-  restarted.answer(10)
+  expect(await restarted.at(2)).toEqual({ id: 7, method: 'clear', owner: child })
+  restarted.answer(7)
   restarted.exit.resolve({ exitCode: 0, signal: null })
   await Promise.resolve()
   await Promise.resolve()
   submit('screenshot', notes)
   const third = await p.animator(2)
-  expect(await third.at(0)).toEqual({ id: 11, method: 'settle', owner: session, window: '42' })
-  third.answer(11)
+  expect(await third.at(0)).toEqual({ id: 8, method: 'settle', owner: session, window: '42' })
+  third.answer(8)
+})
+
+test('hint copy follows the Harness locale setting and updates live for running and paused agents', async () => {
+  expect(resolveHintLocale(undefined)).toBe('en')
+  expect(resolveHintLocale('zh-CN')).toBe('zh')
+  expect(resolveHintLocale('ko-KR')).toBe('en')
+
+  const { ctx, p, submit } = await fixture()
+  const agent = { id: session } as Agent
+  let localeValue: Record<string, unknown> | null = { preference: 'zh-CN' }
+  const settings = {
+    describe: () => (localeValue === null ? [] : [{ ns: 'locale', value: localeValue }]),
+  } as never as Context['settings']
+  ctx.provide('settings', settings)
+  await Promise.resolve()
+
+  // Pause before starting the animator; startup sends both the localized defaultHint and paused hint.
+  ctx.emit('agent/paused', { agent, id: brandString<AgentPauseId>('p1'), reason: 'approval' })
+  submit('screenshot', notes)
+  const animator = await p.animator(0)
+  expect(await animator.at(0)).toEqual({
+    id: 1, method: 'configure', reducedMotion: false, defaultHint: 'DeepSeek Harness 正在操作此应用',
+  })
+  expect(await animator.at(1)).toEqual({
+    id: 2, method: 'hint', owner: session, text: 'DeepSeek Harness 已暂停', paused: true,
+  })
+  expect(await animator.at(2)).toEqual({ id: 3, method: 'settle', owner: session, window: '42' })
+  animator.answer(1)
+  animator.answer(2)
+  animator.answer(3)
+
+  // Unrelated namespace updates are ignored.
+  ctx.emit('settings/document-updated', 'ui-theme' as SettingsNamespace, 1)
+  expect(animator.received).toHaveLength(3)
+
+  // Switching locale live updates both defaultHint and active paused owners.
+  localeValue = { preference: 'ja' }
+  ctx.emit('settings/document-updated', 'locale' as SettingsNamespace, 2)
+  expect(await animator.at(3)).toEqual({
+    id: 4, method: 'configure', reducedMotion: false, defaultHint: 'DeepSeek Harness がこのアプリを操作中です',
+  })
+  expect(await animator.at(4)).toEqual({
+    id: 5, method: 'hint', owner: session, text: 'DeepSeek Harness は一時停止中です', paused: true,
+  })
+  animator.answer(4)
+  animator.answer(5)
+
+  // Emitting with the same resolved locale is a no-op.
+  ctx.emit('settings/document-updated', 'locale' as SettingsNamespace, 3)
+  expect(animator.received).toHaveLength(5)
+
+  // Missing preference falls back to the system locale.
+  const resolvedSpy = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+    locale: 'fr-FR', calendar: 'gregory', numberingSystem: 'latn', timeZone: 'UTC',
+  })
+  localeValue = null
+  ctx.emit('settings/document-updated', 'locale' as SettingsNamespace, 4)
+  expect(await animator.at(5)).toEqual({
+    id: 6, method: 'configure', reducedMotion: false, defaultHint: 'DeepSeek Harness automatise cette application',
+  })
+  expect(await animator.at(6)).toEqual({
+    id: 7, method: 'hint', owner: session, text: 'DeepSeek Harness est en pause', paused: true,
+  })
+  animator.answer(6)
+  animator.answer(7)
+  resolvedSpy.mockRestore()
 })
