@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Read-only selection, forwarded key actions, copied text, and renderer-owned scroll restoration use the real CodeMirror view. */
+/** Read-only selection, forwarded key actions, copied text, language resolution, and scroll restoration use CodeMirror. */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -8,7 +8,7 @@ import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { getSearchQuery } from '@codemirror/search'
 import { fireEvent, waitFor } from '@testing-library/react'
-import { PreviewEditor } from '../src/client/code/editor.ts'
+import { PreviewEditor } from '../src/client/editor.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 
 let restoreGeometry: () => void
@@ -21,17 +21,23 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function mount(text = Array.from({ length: 2000 }, (_, index) => `line ${index} alpha`).join('\n')): PreviewEditor {
+function mount(
+  text = Array.from({ length: 2000 }, (_, index) => `line ${index} alpha`).join('\n'),
+  overrides: { path?: string | undefined; language?: string | undefined; onHighlightFailure?: (() => void) | undefined } = {},
+): PreviewEditor {
   const parent = document.createElement('div')
   document.body.append(parent)
   const editor = new PreviewEditor(parent, {
-    text, wrap: false, phrases: {}, label: 'Code', path: 'source.unknown', onHighlightFailure: vi.fn(),
+    text, wrap: false, phrases: {}, label: 'Code',
+    path: 'path' in overrides ? overrides.path : 'source.unknown',
+    language: overrides.language,
+    onHighlightFailure: overrides.onHighlightFailure ?? vi.fn(),
   })
   editors.push(editor)
   return editor
 }
 
-describe('PreviewEditor review regressions', () => {
+describe('PreviewEditor', () => {
   it('binds no keys of its own and runs forwarded actions without changing the source', () => {
     const editor = mount('alpha beta\nsecond line')
     const { view } = editor
@@ -146,10 +152,45 @@ describe('PreviewEditor review regressions', () => {
     const load = vi.spyOn(shell, 'load')
     mount('echo alpha').destroy()
     expect(load).not.toHaveBeenCalled()
-    const parent = document.createElement('div')
-    document.body.append(parent)
-    editors.push(new PreviewEditor(parent, { text: 'echo alpha', wrap: false, phrases: {}, label: 'Code', path: 'script.SH', onHighlightFailure: vi.fn() }))
+    mount('echo alpha', { path: 'script.SH' })
     expect(load).toHaveBeenCalled()
+  })
+
+  it('supports explicit language without a path, overrides path hints, and updates language dynamically', async () => {
+    const onFailure = vi.fn()
+    const editor = mount('def greet():\n  return 1', { path: undefined, language: 'python', onHighlightFailure: onFailure })
+    await waitFor(() => { expect(editor.view.dom.querySelector('.tok-keyword')?.textContent).toBe('def') })
+    // Switch to diff decorations via language update, then to plain text without a path or language.
+    editor.update({ text: '-old\n+new', wrap: false, phrases: {}, label: 'Code', path: 'App.tsx', language: 'diff' })
+    expect([...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')].map(row => row.dataset.diffLine)).toEqual(['del', 'add'])
+    // Explicit language overrides the .tsx extension when both are provided.
+    const python = LanguageDescription.matchLanguageName(languages, 'python', false)!
+    const pythonSupport = await python.load()
+    const pendingPython = Promise.withResolvers<typeof pythonSupport>()
+    vi.spyOn(python, 'load').mockReturnValueOnce(pendingPython.promise)
+    editor.update({ text: 'def greet():\n  pass', wrap: false, phrases: {}, label: 'Code', path: 'App.tsx', language: 'python' })
+    // A newer language update supersedes an in-flight grammar load from the previous generation.
+    const ts = LanguageDescription.matchLanguageName(languages, 'typescript', false)!
+    vi.spyOn(ts, 'load').mockRejectedValueOnce(new Error('ts grammar failed'))
+    editor.update({ text: 'const x = 1', wrap: false, phrases: {}, label: 'Code', path: 'mod.ts', language: undefined })
+    await waitFor(() => { expect(onFailure).toHaveBeenCalledTimes(1) })
+    pendingPython.resolve(pythonSupport)
+    await pendingPython.promise
+    // Clear both path and language to render plain unhighlighted text.
+    editor.update({ text: 'plain', wrap: false, phrases: {}, label: 'Code', path: undefined, language: undefined })
+    expect(editor.view.state.doc.toString()).toBe('plain')
+  })
+
+  it('ignores a rejected grammar load from a superseded language generation', async () => {
+    const onFailure = vi.fn()
+    const python = LanguageDescription.matchLanguageName(languages, 'python', false)!
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof python.load>>>()
+    vi.spyOn(python, 'load').mockReturnValueOnce(pending.promise)
+    const editor = mount('def greet(): pass', { path: undefined, language: 'python', onHighlightFailure: onFailure })
+    editor.update({ text: 'plain', wrap: false, phrases: {}, label: 'Code', path: undefined, language: undefined })
+    pending.reject(new Error('stale failure'))
+    await pending.promise.catch(() => {})
+    expect(onFailure).not.toHaveBeenCalled()
   })
 
   it('normalizes CRLF page boundaries without injecting blank lines and preserves mid-line CR line counts', () => {
@@ -177,12 +218,7 @@ describe('PreviewEditor review regressions', () => {
   it('keeps CRLF unified diff hunk decorations aligned across appended pages', () => {
     const page1 = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,2 +1,2 @@', ' keep'].join('\r\n') + '\r'
     const page2 = ['-old', '+new', '--- a/b.ts', '+++ b/b.ts'].join('\r\n') + '\r'
-    const parent = document.createElement('div')
-    document.body.append(parent)
-    const editor = new PreviewEditor(parent, {
-      text: page1, wrap: false, phrases: {}, label: 'Code', path: 'change.patch', onHighlightFailure: vi.fn(),
-    })
-    editors.push(editor)
+    const editor = mount(page1, { path: 'change.patch' })
     editor.update({ text: `${page1}\n${page2}`, wrap: false, phrases: {}, label: 'Code' })
     expect(editor.view.state.doc.lines).toBe(9)
     const kinds = [...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')].map(row => row.dataset.diffLine)
@@ -191,12 +227,7 @@ describe('PreviewEditor review regressions', () => {
 
   it('mounts only language parsing without editing keymaps or paste handlers, and blocks external document changes', async () => {
     const source = '- hello world\n- second item'
-    const parent = document.createElement('div')
-    document.body.append(parent)
-    const editor = new PreviewEditor(parent, {
-      text: source, wrap: false, phrases: {}, label: 'Code', path: 'README.md', onHighlightFailure: vi.fn(),
-    })
-    editors.push(editor)
+    const editor = mount(source, { path: 'README.md' })
     await waitFor(() => { expect(editor.view.state.languageDataAt('commentTokens', 0)).not.toEqual([]) })
     const { view } = editor
     view.focus()
@@ -216,12 +247,7 @@ describe('PreviewEditor review regressions', () => {
 
   it.each(['App.tsx', 'App.jsx'])('highlights JSX syntax in %s without misparsing closing tags or apostrophes', async (path) => {
     const source = 'export const App = () => <p className="note">Don\'t panic</p>'
-    const parent = document.createElement('div')
-    document.body.append(parent)
-    const editor = new PreviewEditor(parent, {
-      text: source, wrap: false, phrases: {}, label: 'Code', path, onHighlightFailure: vi.fn(),
-    })
-    editors.push(editor)
+    const editor = mount(source, { path })
     await waitFor(() => { expect(editor.view.dom.querySelector('.tok-propertyName')?.textContent).toBe('className') })
     const strings = [...editor.view.dom.querySelectorAll('.tok-string, .tok-string2')].map(node => node.textContent)
     expect(strings).toEqual(['"note"'])
@@ -243,7 +269,7 @@ describe('PreviewEditor review regressions', () => {
   })
 
   it('uses translucent diff row tokens so `.cm-selectionLayer` behind `.cm-content` stays visible', () => {
-    const sheet = readFileSync(join(import.meta.dirname, '../src/client/code/CodeBody.module.css'), 'utf8')
+    const sheet = readFileSync(join(import.meta.dirname, '../src/client/CodeViewer.module.css'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//gu, '')
     const rule = (selector: string): string => {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\s+/gu, '\\s+')

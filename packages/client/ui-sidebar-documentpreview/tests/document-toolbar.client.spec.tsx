@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { EditorView } from '@codemirror/view'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TextPreview } from '../src/client/TextPreview.tsx'
@@ -13,12 +12,17 @@ import { textBodyDefinition, PLAIN_BODY_ID } from '../src/client/text/index.ts'
 import { pdfBodyDefinition } from '../src/client/pdf/index.ts'
 import { imageBodyDefinition } from '../src/client/image/index.ts'
 import { htmlBodyDefinition } from '../src/client/html/index.ts'
-import { codeWithoutKeyboard, documentSlots, ABSOLUTE_PATH, FILE, harness, page, settle, TAB_ID } from './fixtures.client.ts'
+import { codeViewerFactory, documentSlots, ABSOLUTE_PATH, FILE, harness, page, settle, TAB_ID } from './fixtures.client.ts'
 
 afterEach(cleanup)
 
 const binary: DocumentPreviewDefinition = {
   id: 'complete-document', extensions: ['md'], title: () => 'Complete document', loading: 'bytes-complete',
+}
+
+/** Read the rendered lines from CodeMirror's content DOM without importing CodeMirror internals. */
+function editorText(content: HTMLElement): string {
+  return Array.from(content.querySelectorAll('.cm-line'), line => line.textContent ?? '').join('\n')
 }
 
 function codeProps(h: ReturnType<typeof harness>): TextPreviewProps {
@@ -30,7 +34,9 @@ function codeProps(h: ReturnType<typeof harness>): TextPreviewProps {
   return {
     ...props,
     useDocumentPreviews: selector => selector([definition]),
-    renderSlot: documentSlots((_key, owner) => <CodeBody {...props} {...owner as unknown as OwnerOf<'sidebar.right.tab.document'>} {...codeWithoutKeyboard} t={key => key} />),
+    renderSlot: documentSlots((_key, owner) => (
+      <CodeBody {...props} {...owner as unknown as OwnerOf<'sidebar.right.tab.document'>} renderFactorySlot={codeViewerFactory} />
+    )),
   }
 }
 
@@ -93,7 +99,7 @@ describe('document toolbar', () => {
     h.read.mockReturnValueOnce(first.promise).mockReturnValueOnce(next.promise).mockReturnValueOnce(reload.promise)
     const view = render(<TextPreview {...codeProps(h)} />)
     const body = view.container.querySelector('[data-textpreview-body]')
-    expect(view.container.querySelector('[data-code-preview]')).toBeNull()
+    expect(view.container.querySelector('[data-code-viewer]')).toBeNull()
     expect(body?.firstElementChild).toBe(view.getByRole('status'))
     expect(view.getByRole('status').getAttribute('aria-label')).toBe('loading')
     expect(view.getByRole('status').textContent).toBe('loading')
@@ -101,26 +107,25 @@ describe('document toolbar', () => {
 
     await act(async () => { first.resolve(page(1, ['const prefix = 1;'], false)); await first.promise })
     const renderer = await view.findByRole('textbox', { name: 'editor' })
-    const editor = EditorView.findFromDOM(renderer)!
-    expect(editor.state.doc.toString()).toBe('const prefix = 1;')
+    expect(editorText(renderer)).toBe('const prefix = 1;')
     expect(view.queryByRole('status')).toBeNull()
     fireEvent.click(view.getByRole('button', { name: 'loadMore' }))
     expect(view.getByRole('textbox', { name: 'editor' })).toBe(renderer)
-    expect(editor.state.doc.toString()).toBe('const prefix = 1;')
+    expect(editorText(renderer)).toBe('const prefix = 1;')
     expect(view.getByRole('status').closest('[data-textpreview-more]')).not.toBeNull()
     await act(async () => { next.resolve(page(2, ['const tail = 2;'], true)); await next.promise })
     expect(view.getByRole('textbox', { name: 'editor' })).toBe(renderer)
-    expect(editor.state.doc.toString()).toBe('const prefix = 1;\nconst tail = 2;')
+    expect(editorText(renderer)).toBe('const prefix = 1;\nconst tail = 2;')
     expect(view.queryByRole('status')).toBeNull()
     expect(view.container.querySelector('[data-textpreview-more]')).toBeNull()
 
     fireEvent.click(view.getByRole('button', { name: 'reload' }))
-    expect(view.container.querySelector('[data-code-preview]')).toBeNull()
+    expect(view.container.querySelector('[data-code-viewer]')).toBeNull()
     expect(renderer.isConnected).toBe(false)
     expect(body?.firstElementChild).toBe(view.getByRole('status'))
     expect(view.container.querySelector('[data-textpreview-more]')).toBeNull()
     await act(async () => { reload.resolve(page(1, ['const refreshed = 3;'], true, 'v2')); await reload.promise })
-    expect(EditorView.findFromDOM(await view.findByRole('textbox', { name: 'editor' }))?.state.doc.toString()).toBe('const refreshed = 3;')
+    expect(editorText(await view.findByRole('textbox', { name: 'editor' }))).toBe('const refreshed = 3;')
     expect(view.queryByRole('status')).toBeNull()
   })
 
@@ -134,10 +139,10 @@ describe('document toolbar', () => {
     })
     h.read.mockReturnValueOnce(pending.promise)
     const view = render(<TextPreview {...codeProps(h)} />)
-    expect(view.container.querySelector('[data-code-preview]')).toBeNull()
+    expect(view.container.querySelector('[data-code-viewer]')).toBeNull()
     expect(view.getByRole('status').getAttribute('aria-label')).toBe('loading')
     await act(async () => { pending.resolve(page(1, [], true)); await pending.promise })
-    expect(EditorView.findFromDOM(await view.findByRole('textbox', { name: 'editor' }))?.state.doc.toString()).toBe('')
+    expect(editorText(await view.findByRole('textbox', { name: 'editor' }))).toBe('')
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.pages).toEqual({ 1: { text: '', lines: 0 } })
     expect(view.queryByRole('status')).toBeNull()
     expect(view.container.querySelector('[data-textpreview-more]')).toBeNull()

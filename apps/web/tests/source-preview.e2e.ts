@@ -53,7 +53,7 @@ it('reveals unloaded source lines and restores their virtual viewport without st
     await page.locator('[data-sidebar-right-guide-entry="files"]').click()
     const jump = page.getByRole('button', { name: 'SOURCE_TAIL', exact: true })
     await jump.click()
-    const preview = page.locator('[data-code-preview]')
+    const preview = page.locator('[data-code-viewer]')
     const viewport = preview.locator('.cm-scroller')
     const target = preview.locator('[data-textpreview-mark="180"]')
     await target.waitFor()

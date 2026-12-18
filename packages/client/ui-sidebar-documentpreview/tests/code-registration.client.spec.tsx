@@ -44,7 +44,8 @@ describe('code renderer registration', () => {
     await h.declare()
     const entries = h.rt.slots.entries(SLOT)
     expect(entries).toHaveLength(1)
-    expect(entries[0]).toMatchObject({ options: { key: ID }, locale: 'sidebarCodePreview', component: CodeBody })
+    expect(entries[0]).toMatchObject({ options: { key: ID }, component: CodeBody })
+    expect(entries[0]?.locale).toBeUndefined()
     expect(h.previews.candidates('notes.unknown')).toEqual([])
   })
 

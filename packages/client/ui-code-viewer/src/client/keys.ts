@@ -1,6 +1,6 @@
 /**
- * Keys of the code preview editor, without CodeMirror: the physical combinations that the keyboard service forwards
- * to a focused preview, by focus position. Every other key keeps its browser behavior.
+ * Keys of the code viewer editor, without CodeMirror: the physical combinations that the keyboard service forwards to
+ * a focused viewer, by focus position. Every other key keeps its browser behavior.
  */
 import type { ShortcutGesture } from '@deepseek-ai/dsh-client-shortcuts/client'
 
@@ -55,7 +55,7 @@ function panelAction(gesture: ShortcutGesture, target: Element, primary: Primary
 }
 
 /**
- * Resolve the editor action of a key pressed with focus inside a code preview editor.
+ * Resolve the editor action of a key pressed with focus inside a code viewer editor.
  * @param gesture - physical key and modifier state.
  * @param target - focused element: the source text (`.cm-content`) or a control of the find panel (`.cm-search`).
  * @param primary - the device's Mod modifier.

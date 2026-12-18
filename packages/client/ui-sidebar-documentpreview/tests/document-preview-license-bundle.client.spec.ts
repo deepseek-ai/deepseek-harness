@@ -1,6 +1,5 @@
 /**
- * Published source, PDF, and spreadsheet chunks retain their bundled license notices, and the code editor chunk carries
- * only the grammars that a code-highlight suffix selects.
+ * Published PDF, frontmatter, and spreadsheet chunks retain their bundled license notices and lazy boundaries.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -62,7 +61,7 @@ describe('published document preview licenses', () => {
       const client = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.js'], packageRoot, task.timeout)
       const pdf = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.pdf.js'], packageRoot, task.timeout)
       expect([...client.matchAll(/require\.async\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
-        .toEqual(['./client.frontmatter-fields.js', './client.pdf.js', './client.editor.js', './client.excel.js'])
+        .toEqual(['./client.frontmatter-fields.js', './client.pdf.js', './client.excel.js'])
       expect(client).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
       expect([...pdf.matchAll(/require\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
         .toEqual([])
@@ -71,43 +70,6 @@ describe('published document preview licenses', () => {
       expect(pdf).toContain('//! Bundled PDF.js license notices')
       const excel = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.excel.js'], packageRoot, task.timeout)
       expect(excel).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
-      const code = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.editor.js'], packageRoot, task.timeout)
-      expect(code).not.toMatch(/\brequire(?:\.async)?\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
-      expect(code).toContain('//! Bundled code editor license notices')
-      const grammarRequire = createRequire(require.resolve('@codemirror/language-data'))
-      for (const dependency of [
-        '@codemirror/commands', '@codemirror/language', '@codemirror/language-data',
-        '@codemirror/search', '@codemirror/state', '@codemirror/view', '@lezer/highlight',
-        '@codemirror/lang-vue', '@codemirror/legacy-modes/mode/clike',
-      ]) {
-        const resolver = dependency === '@codemirror/lang-vue' || dependency.startsWith('@codemirror/legacy-modes/') ? grammarRequire : require
-        const root = dirname(dirname(resolver.resolve(dependency)))
-        const license = readFileSync(join(root, 'LICENSE'), 'utf8').trimEnd()
-        expect(code, dependency).toContain(license.split('\n').map(line => `// ${line}`).join('\n'))
-      }
-      expect(client).not.toContain('class EditorView')
-      expect(code).toContain('class EditorView')
-      expect([...code.matchAll(/\bclass EditorState\b/gu)]).toHaveLength(1)
-      const codeMap = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.editor.js.map'], packageRoot, task.timeout)
-      const { sources } = JSON.parse(codeMap) as { sources: string[] }
-      const bundled = (module: string): boolean => sources.some(source => source.endsWith(`/node_modules/@codemirror/${module}`))
-      // The .sql suffix selects SQL, whose loader imports its grammar through a helper that every SQL dialect shares.
-      expect(bundled('lang-sql/dist/index.js')).toBe(true)
-      expect(bundled('lang-angular/dist/index.js')).toBe(false)
-      expect(bundled('legacy-modes/mode/cobol.js')).toBe(false)
-      expect(code).toContain('ui-sidebar-documentpreview: this grammar is not bundled')
-      let sourceInitialized = false
-      runInNewContext(code, { window: { __ModuleLoader__: { load: (registration: {
-        factory: (resolve: (specifier: string) => unknown) => { PreviewEditor: unknown }
-      }) => {
-        const loaded = registration.factory((specifier) => {
-          if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client') return {}
-          throw new Error(`Unexpected browser dependency: ${specifier}`)
-        })
-        expect(typeof loaded.PreviewEditor).toBe('function')
-        sourceInitialized = true
-      } } } })
-      expect(sourceInitialized).toBe(true)
       expect(client).not.toContain('FortuneSheet')
       expect(excel).toContain('//! Bundled spreadsheet license notices')
       expect(excel).toContain('Copyright (c) 2022 Suzhou Ruilisi Technology Co., Ltd')

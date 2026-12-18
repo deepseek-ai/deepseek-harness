@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Code viewer",
+    "description": "Display read-only source code with syntax highlighting, in-file search, and copy controls."
+  }
+}

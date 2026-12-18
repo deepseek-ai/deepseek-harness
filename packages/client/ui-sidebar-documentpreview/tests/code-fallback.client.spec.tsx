@@ -1,21 +1,21 @@
 // @vitest-environment jsdom
-/** An editor that fails to load or mount leaves the loaded pages readable through the plain text renderer. */
+/** CodeBody delegates to the `code.viewer` Factory and falls back to plain text on absence or load failure. */
+import { useEffect, useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, waitFor } from '@testing-library/react'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { ComposedProps } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { CodeViewerProps } from '@deepseek-ai/dsh-client-ui-code-viewer/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import { apply } from '../src/client/code/index.ts'
+import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { DocumentPreviewRegistry } from '../src/client/document/registry.ts'
 import { documentTabInfoFactory } from '../src/client/document/contract.ts'
+import type { DocumentContent } from '../src/client/document/contract.ts'
 import { harness } from './fixtures.client.ts'
-
-const failure = vi.hoisted(() => ({ stage: 'load' as 'load' | 'mount' }))
-vi.mock('../src/client/code/editor.ts', () => {
-  if (failure.stage === 'load') throw new Error('chunk unavailable')
-  return { PreviewEditor: function PreviewEditor() { throw new Error('editor failed to start') } }
-})
 
 const CODE_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
 const SLOT = 'sidebar.right.tab.document'
@@ -28,7 +28,7 @@ afterEach(async () => {
 
 const text = 'const answer = 42'
 
-async function open() {
+async function boot(options: { registerViewer?: boolean; failPaths?: ReadonlySet<string> } = {}) {
   const rt = await SlotTestRuntime.create()
   runtime = rt
   const locale = new LocaleRuntime(rt.ctx)
@@ -40,37 +40,109 @@ async function open() {
   const reference = rt.sessions.retainFor(rt.ctx, sessionId)
   await reference.ready
   await rt.mount({ inject: ['slots', 'locale', 'documentPreviews'], apply })
+
+  if (options.registerViewer === true) {
+    const failPaths = options.failPaths ?? new Set<string>()
+    const findShortcut = createSnapshotStore(undefined, { flush: 'sync' })
+    function StubCodeViewer({ code, path, onLoadFailure }: CodeViewerProps) {
+      useEffect(() => {
+        if (path !== undefined && failPaths.has(path)) onLoadFailure?.()
+      }, [path, onLoadFailure])
+      return <div data-stub-code-viewer={path}>{code}</div>
+    }
+    rt.ctx.effect(() => rt.ctx.slots.registerFactory({
+      name: 'code.viewer',
+      scope: 'root',
+      locale: 'codeViewer',
+      inject: () => ({ registerEditor: () => () => {}, hooks: { findShortcut } }),
+    }, StubCodeViewer))
+  }
+
   const { useTabInfo } = harness().props({ params: { line: 1 }, revision: 1 })
+  const state = createSnapshotStore<{
+    resourceAddress: string
+    content: DocumentContent
+  }>({
+    resourceAddress: sessionFileAddress(sessionId, 'source.ts'),
+    content: { kind: 'text', text, pages: [{ offset: 1, text, lines: 1 }], eof: true },
+  }, { flush: 'sync' })
+
+  const subscribe = (listener: () => void) => state.subscribe(listener)
+  const snapshot = () => state.getSnapshot()
+
+  function Frame({ renderSlot, SessionProvider }: ComposedProps<'root', never, typeof SLOT, undefined, object>) {
+    const current = useSyncExternalStore(subscribe, snapshot)
+    return (
+      <SessionProvider session={reference}>
+        {renderSlot(SLOT, {
+          resourceAddress: current.resourceAddress,
+          content: current.content,
+          wrap: false,
+          scrollportRef: vi.fn(),
+          addResource: vi.fn(),
+          setResources: vi.fn(),
+        }, { entryKey: CODE_ID, hookContext: useTabInfo })}
+      </SessionProvider>
+    )
+  }
+
   await rt.root.declare({
     [SLOT]: { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } } },
-  }, ({ renderSlot, SessionProvider }) => (
-    <SessionProvider session={reference}>
-      {renderSlot(SLOT, {
-        resourceAddress: sessionFileAddress(sessionId, 'source.ts'),
-        content: { kind: 'text', text, pages: [{ offset: 1, text, lines: 1 }], eof: true },
-        wrap: false, scrollportRef: vi.fn(), addResource: vi.fn(), setResources: vi.fn(),
-      }, { entryKey: CODE_ID, hookContext: useTabInfo })}
-    </SessionProvider>
-  ))
-  return rt.renderRoot()
+  }, Frame)
+  return {
+    sessionId,
+    view: rt.renderRoot(),
+    setDocument: (resourceAddress: string, content: DocumentContent) => {
+      act(() => { state.set({ resourceAddress, content }) })
+    },
+  }
 }
 
-// The first successful import is kept for later bodies, so each stage unmounts before it falls back.
-describe.each(['load', 'mount'] as const)('an editor that fails to %s', (stage) => {
-  it('is ignored when its module settles after unmount', async () => {
-    failure.stage = stage
-    const slot = await open()
-    slot.unmount()
-    await act(async () => { await vi.dynamicImportSettled() })
-    expect(slot.container.textContent).toBe('')
+describe('CodeBody fallback and address validation', () => {
+  it('rejects malformed file addresses and renders nothing for non-text content', async () => {
+    const h = harness()
+    const base = h.props()
+    expect(() => CodeBody({
+      ...base,
+      resourceAddress: 'not-a-file-address',
+      content: { kind: 'text', text, pages: [{ offset: 1, text, lines: 1 }], eof: true },
+      wrap: false,
+      scrollportRef: vi.fn(),
+      addResource: vi.fn(),
+      setResources: vi.fn(),
+    })).toThrow('not a file address')
+
+    const { sessionId, view, setDocument } = await boot({ registerViewer: true })
+    expect(view.container.querySelector('[data-stub-code-viewer="source.ts"]')?.textContent).toBe(text)
+    setDocument(sessionFileAddress(sessionId, 'binary.bin'), { kind: 'bytes', data: new Uint8Array() })
+    expect(view.container.textContent).toBe('')
   })
 
-  it('leaves the loaded text readable', async () => {
-    failure.stage = stage
-    const slot = await open()
-    await act(async () => {})
-    await waitFor(() => { expect(slot.container.querySelector('[data-textpreview-plain] [data-textpreview-target="1"]')).not.toBeNull() })
-    expect(slot.container.querySelector('.cm-editor')).toBeNull()
-    expect(slot.container.textContent).toContain(text)
+  it('renders TextBody when the code.viewer Factory is not registered', async () => {
+    const { view } = await boot({ registerViewer: false })
+    expect(view.container.querySelector('[data-textpreview-plain] [data-textpreview-target="1"]')).not.toBeNull()
+    expect(view.container.textContent).toContain(text)
+  })
+
+  it('switches to TextBody on onLoadFailure and resets failure state when switching files', async () => {
+    const { sessionId, view, setDocument } = await boot({
+      registerViewer: true,
+      failPaths: new Set(['source.ts']),
+    })
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-textpreview-plain] [data-textpreview-target="1"]')).not.toBeNull()
+    })
+    expect(view.container.querySelector('[data-stub-code-viewer]')).toBeNull()
+    expect(view.container.textContent).toContain(text)
+
+    // Switching to another file resets the per-address failure state and uses code.viewer again.
+    const nextText = 'export const next = true'
+    setDocument(sessionFileAddress(sessionId, 'next.ts'), {
+      kind: 'text', text: nextText, pages: [{ offset: 1, text: nextText, lines: 1 }], eof: true,
+    })
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-stub-code-viewer="next.ts"]')?.textContent).toBe(nextText)
+    })
+    expect(view.container.querySelector('[data-textpreview-plain]')).toBeNull()
   })
 })

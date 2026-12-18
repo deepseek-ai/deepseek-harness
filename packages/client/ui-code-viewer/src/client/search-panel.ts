@@ -1,6 +1,6 @@
 /**
- * Find panel of the code preview: one row of icon controls over CodeMirror's search state and commands. The panel
- * handles no keys itself; the preview forwards its keys as `keys.ts` lists them.
+ * Find panel of the code viewer: one row of icon controls over CodeMirror's search state and commands. The panel
+ * handles no keys itself; the viewer plugin forwards its keys as `keys.ts` lists them.
  */
 import type { EditorState } from '@codemirror/state'
 import type { EditorView, Panel, ViewUpdate } from '@codemirror/view'

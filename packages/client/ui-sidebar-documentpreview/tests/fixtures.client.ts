@@ -11,7 +11,7 @@ import { sessionSnapshot, contextMenuHook } from '@deepseek-ai/dsh-client-test-r
 import { onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ResourceRegistry } from '../../resources/src/client/resources.ts'
-import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Mock } from 'vitest'
 import { act } from '@testing-library/react'
 import { createElement, useSyncExternalStore } from 'react'
@@ -29,7 +29,8 @@ import type { DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, Sessi
 import { createTextStore } from '../src/client/store.ts'
 import type { TextStore } from '../src/client/store.ts'
 import type { DocumentPreviewProps } from '../src/client/document/contract.ts'
-import type { CodeBodyProps } from '../src/client/code/CodeBody.tsx'
+import type { CodeViewerInput } from '@deepseek-ai/dsh-client-ui-code-viewer/client'
+import { CodeViewer } from '@deepseek-ai/dsh-client-ui-code-viewer/src/client/CodeViewer.tsx'
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { textBodyDefinition } from '../src/client/text/index.ts'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
@@ -42,10 +43,19 @@ export function createResources(): ResourceRegistry {
   return new ResourceRegistry(ctx)
 }
 
-/** Code body inject members of a page without a keyboard service: no key forwarding and no find shortcut. */
-export const codeWithoutKeyboard: Pick<CodeBodyProps, 'registerEditor' | 'useFindShortcut'> = {
-  registerEditor: () => () => {},
-  useFindShortcut: select => select(undefined),
+const noopRegisterEditor = () => () => {}
+const emptyFindShortcut: <T>(select: (value: undefined) => T) => T = select => select(undefined)
+const echoTranslate = (key: string): string => key
+
+/** Factory renderer mounting the real `CodeViewer` for `code.viewer` occurrences without a keyboard service. */
+export const codeViewerFactory: PropsRenderFactories['renderFactorySlot'] = (name, input) => {
+  if (name !== 'code.viewer') return createElement('div', { 'data-navigator-factory': name })
+  return createElement(CodeViewer, {
+    ...(input as CodeViewerInput),
+    registerEditor: noopRegisterEditor,
+    useFindShortcut: emptyFindShortcut,
+    t: echoTranslate,
+  })
 }
 
 /** Preserve the body-slot callback used by component fixtures. */

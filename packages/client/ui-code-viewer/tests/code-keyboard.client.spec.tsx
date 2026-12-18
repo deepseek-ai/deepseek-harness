@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Keys pressed in a code preview reach its editor only through the production keyboard service: the service's DOM
- * adapter captures each keydown on the window, and the Code plugin forwards the supported keys to the focused editor.
+ * Factory registration, locale lifecycle, and keyboard forwarding through the production keyboard service:
+ * the service captures keydown on the window and ui-code-viewer forwards supported keys to the focused editor.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, waitFor } from '@testing-library/react'
@@ -12,22 +12,15 @@ import { getSearchQuery } from '@codemirror/search'
 import { SlotTestRuntime, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { ComposedProps } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ShortcutFixedInput, ShortcutGesture } from '@deepseek-ai/dsh-client-shortcuts/client'
 import ShortcutsService from '@deepseek-ai/dsh-client-shortcuts/src/client/index.ts'
-import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
-import { apply } from '../src/client/code/index.ts'
-import type { CodeBodyProps } from '../src/client/code/CodeBody.tsx'
-import { en } from '../src/client/code/locales.ts'
-import { DocumentPreviewRegistry } from '../src/client/document/registry.ts'
-import { documentTabInfoFactory } from '../src/client/document/contract.ts'
+import { apply, inject } from '../src/client/index.ts'
+import type { CodeViewerInput } from '../src/client/index.ts'
+import { en } from '../src/client/locales.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
-import { harness } from './fixtures.client.ts'
 
-const CODE_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
-const SLOT = 'sidebar.right.tab.document'
-const FIND_ID = 'documentPreview.code.find'
+const FIND_ID = 'codeViewer.find'
 type Platform = 'macos' | 'linux'
 
 let runtime: SlotTestRuntime | undefined
@@ -94,7 +87,7 @@ function copyEvent(content: HTMLElement): string | undefined {
 }
 
 /**
- * Deliver a keydown straight to the Code plugin's input observer, as the keyboard service does.
+ * Deliver a keydown straight to the plugin's input observer, as the keyboard service does.
  * @returns whether the observer consumed the key.
  */
 function deliver(observer: (input: ShortcutFixedInput) => void, target: Element | null, code: string,
@@ -117,10 +110,10 @@ async function keyboard(rt: SlotTestRuntime, platform: Platform) {
 }
 
 /**
- * Mount the Code plugin, under the keyboard service of `platform` when one is given, and render one preview per source.
- * @param sources - text of each preview, in render order.
+ * Mount the code viewer plugin, under the keyboard service of `platform` when one is given, and render one viewer per source.
+ * @param sources - text of each viewer, in render order.
  * @param platform - the browser platform the keyboard service detects, or null for a page without the service.
- * @returns the runtime, the rendered page, and controls over the rendered previews.
+ * @returns the runtime, the rendered page, and controls over the rendered viewers.
  */
 async function open(sources: readonly string[], platform: Platform | null = 'linux') {
   const rt = await SlotTestRuntime.create()
@@ -129,52 +122,44 @@ async function open(sources: readonly string[], platform: Platform | null = 'lin
   rt.ctx.provide('locale', locale)
   rt.slots.installLocale(locale)
   locale.setLocale('en')
-  rt.ctx.provide('documentPreviews', new DocumentPreviewRegistry())
   if (platform !== null) await keyboard(rt, platform)
   const shortcuts = rt.ctx.get('shortcuts')
   const observe = shortcuts === undefined ? undefined : vi.spyOn(shortcuts, 'observeFixedInput')
-  const sessionId = 'code-keys' as SessionId
-  await rt.sessions.add({ id: sessionId })
-  const reference = rt.sessions.retainFor(rt.ctx, sessionId)
-  await reference.ready
-  const feature = await rt.mount({ inject: ['slots', 'locale', 'documentPreviews'], apply })
-  const { useTabInfo } = harness().props({ revision: 1 })
-  const owner = { addResource: vi.fn(), setResources: vi.fn() }
-  const page = createSnapshotStore({ sources, scrollportRef: vi.fn<CodeBodyProps['scrollportRef']>() }, { flush: 'sync' })
+  const feature = await rt.mount({ inject: [...inject], apply })
+  const page = createSnapshotStore({ sources, scrollportRef: vi.fn<NonNullable<CodeViewerInput['scrollportRef']>>() }, { flush: 'sync' })
   const subscribe = (listener: () => void) => page.subscribe(listener)
   const snapshot = () => page.getSnapshot()
-  function Frame({ renderSlot, SessionProvider }: ComposedProps<'root', never, typeof SLOT, undefined, object>) {
+  function Frame({ renderFactorySlot }: PropsRenderFactories) {
     const { sources: shown, scrollportRef } = useSyncExternalStore(subscribe, snapshot)
     return (
-      <SessionProvider session={reference}>
-        {shown.map((text, index) => (
+      <>
+        {shown.map((code, index) => (
           <div key={index}>
-            {renderSlot(SLOT, {
-              resourceAddress: sessionFileAddress(sessionId, `source-${index}.ts`),
-              content: { kind: 'text', text, pages: [{ offset: 1, text, lines: text.split('\n').length }], eof: true },
-              wrap: false, scrollportRef, ...owner,
-            }, { entryKey: CODE_ID, hookContext: useTabInfo })}
+            {renderFactorySlot('code.viewer', {
+              code,
+              path: `source-${index}.ts`,
+              wrap: false,
+              scrollportRef,
+            })}
           </div>
         ))}
-      </SessionProvider>
+      </>
     )
   }
-  await rt.root.declare({
-    [SLOT]: { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } } },
-  }, Frame)
+  await rt.root.declare({}, Frame)
   const view = rt.renderRoot()
   const editors = (): EditorView[] => [...view.container.querySelectorAll<HTMLElement>('.cm-editor')]
     .map(dom => EditorView.findFromDOM(dom) as EditorView)
   await waitFor(() => { expect(editors()).toHaveLength(sources.length) })
   return {
     rt, locale, view, shortcuts, feature,
-    /** The mounted editor of the preview at `index`. */
+    /** The mounted editor of the viewer at `index`. */
     editor: (index: number): EditorView => editors()[index] as EditorView,
-    /** The Code plugin's keyboard observer. */
+    /** The plugin's keyboard observer. */
     observer: (): ((input: ShortcutFixedInput) => void) => observe?.mock.calls[0]?.[0] as (input: ShortcutFixedInput) => void,
-    /** Render only the first `count` previews. */
+    /** Render only the first `count` viewers. */
     show: (count: number) => { act(() => { page.set({ ...page.getSnapshot(), sources: sources.slice(0, count) }) }) },
-    /** Give the previews a new scrollport callback, which remounts their editors. */
+    /** Give the viewers a new scrollport callback, which remounts their editors. */
     remount: () => { act(() => { page.set({ ...page.getSnapshot(), scrollportRef: vi.fn() }) }) },
   }
 }
@@ -187,7 +172,7 @@ function search(view: Awaited<ReturnType<typeof open>>['view'], query: string): 
   return input
 }
 
-describe('code preview keyboard', () => {
+describe('code.viewer factory and keyboard forwarding', () => {
   it.each(['macos', 'linux'] as const)('moves the cursor and extends the selection from the source on %s', async (platform) => {
     const lines = Array.from({ length: 400 }, (_, index) => `const value${index} = ${index}`)
     const h = await open([lines.join('\n')], platform)
@@ -470,7 +455,7 @@ describe('code preview keyboard', () => {
     expect(cm.state.selection.main.head).toBe(1)
   })
 
-  it('forwards keys only to the preview that holds focus', async () => {
+  it('forwards keys only to the viewer that holds focus', async () => {
     const h = await open(['first alpha', 'second alpha'])
     const [first, second] = [h.editor(0), h.editor(1)]
     const clipboard = stubClipboard()
@@ -518,7 +503,7 @@ describe('code preview keyboard', () => {
     expect(deliver(observer, remounted.contentDOM, 'ArrowRight')).toBe(true)
   })
 
-  it('lists only Find in file and releases the row, keycaps, and forwarding with the plugin', async () => {
+  it('lists only Find in file and releases the row, keycaps, factory, and forwarding with the plugin', async () => {
     const h = await open(['alpha'], 'macos')
     const shortcuts = h.shortcuts as NonNullable<typeof h.shortcuts>
     expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([{
@@ -540,6 +525,7 @@ describe('code preview keyboard', () => {
     expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
     expect(shortcuts.describeBinding({ code: 'KeyF', modifiers: ['primary'] }).conflicts).toEqual([])
     expect(deliver(observer, content, 'KeyA', { meta: true })).toBe(false)
+    expect(h.locale.bind('codeViewer')('search')).toBe('search')
   })
 
   it('keeps the buttons and offers neither keys nor keycaps without a keyboard service, until one arrives', async () => {

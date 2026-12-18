@@ -813,7 +813,7 @@ else process.exit(1);
     expect(markdownTabId).not.toBeNull()
     const tabCount = await column.locator('[data-dockkit-tab]').count()
     const markdownViewers = [await viewer.innerText()]
-    const codeBlock = preview.locator('[data-code-preview]')
+    const codeBlock = preview.locator('[data-code-viewer]')
     const copyCode = codeBlock.getByRole('button', { name: /^(Copy|Copied)$/ })
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
     // Chromium exposes native CRLFs when the Windows clipboard carries multiple lines.
@@ -1314,7 +1314,7 @@ else process.exit(1);
       await expectDocumentLoading(preview)
       initialReading = await reading.isVisible()
       expect(initialReading).toBe(true)
-      expect(await preview.locator('[data-code-preview]').count()).toBe(0)
+      expect(await preview.locator('[data-code-viewer]').count()).toBe(0)
       const bounds = await reading.evaluate((node) => {
         const body = node.closest('[data-textpreview-body]')
         if (body === null) throw new Error('reading indicator has no document body')
@@ -1354,7 +1354,7 @@ else process.exit(1);
       return target
     })
     await expect.poll(() => codeScrollport.evaluate((node) => {
-      const toolbar = node.closest('[data-code-preview]')?.firstElementChild
+      const toolbar = node.closest('[data-code-viewer]')?.firstElementChild
       const line = node.querySelector('.cm-line')
       if (toolbar == null || line === null) throw new Error('missing code toolbar or source line')
       const bounds = node.getBoundingClientRect()

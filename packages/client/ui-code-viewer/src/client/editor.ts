@@ -1,6 +1,7 @@
 /**
- * Read-only CodeMirror instance; React owns its lifetime and the document owner owns file loading. CodeMirror binds no
- * keys: the preview forwards the keys that `keys.ts` lists through `run`, and every other key keeps its browser behavior.
+ * Read-only CodeMirror instance; React owns its lifetime and the caller owns source loading. CodeMirror binds no
+ * keys: the viewer plugin forwards the keys that `keys.ts` lists through `run`, and every other key keeps its browser
+ * behavior.
  */
 import { Annotation, Compartment, EditorState, StateEffect, StateField } from '@codemirror/state'
 import {
@@ -22,7 +23,7 @@ import { grammarFor } from './grammar.ts'
 import type { CodeKeyAction } from './keys.ts'
 import { findPanel } from './search-panel.ts'
 
-/** Duration of the `reveal-line` animation in ./CodeBody.module.css. */
+/** Duration of the `reveal-line` animation in ./CodeViewer.module.css. */
 const MARK_FADE_MS = 2000
 /** Token highlighter for function names, which `classHighlighter` omits and the shared code palette colors. */
 const functionHighlighter = tagHighlighter([
@@ -37,6 +38,13 @@ const previewDocumentChange = Annotation.define<boolean>()
  */
 function normalizeLineEndings(text: string): string {
   return text.replace(/\r(?=\n|$)/gu, '')
+}
+
+/** Resolve the language hint from an explicit identifier or file path. */
+function resolveLanguageHint(path?: string, language?: string): string {
+  if (language !== undefined) return language
+  if (path === undefined || path === '') return ''
+  return languageForPath(path) ?? ''
 }
 
 const markLine = StateEffect.define<number>()
@@ -81,7 +89,8 @@ interface PreviewEditorOptions {
   readonly wrap: boolean
   readonly phrases: Record<string, string>
   readonly label: string
-  readonly path: string
+  readonly path?: string | undefined
+  readonly language?: string | undefined
   readonly onHighlightFailure: () => void
 }
 
@@ -92,10 +101,14 @@ export class PreviewEditor {
   private readonly wrapping = new Compartment()
   private readonly locale = new Compartment()
   private readonly language = new Compartment()
+  private readonly onHighlightFailure: () => void
   private destroyed = false
   private text: string
   private wrap: boolean
   private phrases: Record<string, string>
+  private path: string
+  private hint: string
+  private languageGeneration = 0
   private markTimer: ReturnType<typeof setTimeout> | undefined
   private cancelScrollRestore: (() => void) | undefined
   private readonly cancelOnInput = (): void => { this.cancelScrollRestore?.() }
@@ -107,7 +120,11 @@ export class PreviewEditor {
     this.text = initial
     this.wrap = options.wrap
     this.phrases = options.phrases
-    const hint = languageForPath(options.path) ?? ''
+    this.onHighlightFailure = options.onHighlightFailure
+    const path = options.path ?? ''
+    const hint = resolveLanguageHint(options.path, options.language)
+    this.path = path
+    this.hint = hint
     this.view = new EditorView({
       parent,
       state: EditorState.create({
@@ -126,17 +143,7 @@ export class PreviewEditor {
       }),
     })
     for (const event of this.inputEvents) this.view.dom.addEventListener(event, this.cancelOnInput, { capture: true, passive: true })
-    const language = grammarFor(options.path, hint)
-    if (language !== null) {
-      void language.load().then((support) => {
-        // Mount only the language parser and its languageData; LanguageSupport.support carries editing extensions
-        // (such as Markdown's Enter/Backspace keymap and pasteURLAsLink) that bypass readOnly.
-        if (!this.destroyed) this.view.dispatch({ effects: this.language.reconfigure(support.language) })
-      }, (_error: unknown) => {
-        // Source and search remain usable without the optional grammar.
-        if (!this.destroyed) options.onHighlightFailure()
-      })
-    }
+    this.loadGrammar(path, hint, options.onHighlightFailure)
   }
 
   private localized(phrases: Record<string, string>, label: string) {
@@ -145,11 +152,28 @@ export class PreviewEditor {
     })]
   }
 
+  private loadGrammar(path: string, hint: string, onHighlightFailure: () => void): void {
+    const generation = ++this.languageGeneration
+    const language = grammarFor(path, hint)
+    if (language === null) return
+    void language.load().then((support) => {
+      // Mount only the language parser and its languageData; LanguageSupport.support carries editing extensions
+      // (such as Markdown's Enter/Backspace keymap and pasteURLAsLink) that bypass readOnly.
+      if (!this.destroyed && this.languageGeneration === generation) {
+        this.view.dispatch({ effects: this.language.reconfigure(support.language) })
+      }
+    }, (_error: unknown) => {
+      // Source and search remain usable without the optional grammar.
+      if (!this.destroyed && this.languageGeneration === generation) onHighlightFailure()
+    })
+  }
+
   /**
    * Append loaded pages without replacing the editor or its query; any other text change replaces the document.
-   * @param options - current accumulated source, wrap preference, and localized labels.
+   * @param options - current accumulated source, wrap preference, localized labels, and optional language target.
    */
-  update(options: Pick<PreviewEditorOptions, 'text' | 'wrap' | 'phrases' | 'label'>): void {
+  update(options: Pick<PreviewEditorOptions, 'text' | 'wrap' | 'phrases' | 'label'>
+    & Partial<Pick<PreviewEditorOptions, 'path' | 'language' | 'onHighlightFailure'>>): void {
     const { state } = this.view
     const previous = this.text
     const effects: StateEffect<unknown>[] = []
@@ -160,6 +184,18 @@ export class PreviewEditor {
     const reopen = localeChanged && searchPanelOpen(state)
     if (reopen) closeSearchPanel(this.view)
     if (localeChanged) effects.push(this.locale.reconfigure(this.localized(options.phrases, options.label)))
+    let nextPath = this.path
+    let nextHint = this.hint
+    if ('path' in options || 'language' in options) {
+      nextPath = options.path ?? ''
+      nextHint = resolveLanguageHint(options.path, options.language)
+    }
+    const languageChanged = nextPath !== this.path || nextHint !== this.hint
+    if (languageChanged) {
+      effects.push(this.language.reconfigure(nextHint === 'diff'
+        ? diffExtensions(options.onHighlightFailure ?? this.onHighlightFailure)
+        : []))
+    }
     const next = normalizeLineEndings(options.text)
     const appended = next.startsWith(previous)
     if (previous !== next || effects.length > 0) {
@@ -175,6 +211,11 @@ export class PreviewEditor {
     this.text = next
     this.wrap = options.wrap
     this.phrases = options.phrases
+    if (languageChanged) {
+      this.path = nextPath
+      this.hint = nextHint
+      this.loadGrammar(nextPath, nextHint, options.onHighlightFailure ?? this.onHighlightFailure)
+    }
     if (reopen) {
       const query = getSearchQuery(this.view.state)
       openSearchPanel(this.view)
@@ -189,7 +230,7 @@ export class PreviewEditor {
 
   /**
    * Run the action of a key that the keyboard service forwarded to this editor.
-   * @param action - action of the pressed key; the preview performs `copy` itself with {@link PreviewEditor.copiedText}.
+   * @param action - action of the pressed key; the viewer performs `copy` itself with {@link PreviewEditor.copiedText}.
    */
   run(action: Exclude<CodeKeyAction, 'copy'>): void {
     COMMANDS[action](this.view)
@@ -215,7 +256,8 @@ export class PreviewEditor {
     return lines.join(state.lineBreak)
   }
 
-  /** Reveal and mark a loaded line without moving keyboard focus; the mark clears after its CSS fade.
+  /**
+   * Reveal and mark a loaded line without moving keyboard focus; the mark clears after its CSS fade.
    * @param line - 1-based loaded source line.
    */
   revealLine = (line: number): void => {
@@ -228,7 +270,8 @@ export class PreviewEditor {
     this.markTimer = setTimeout(() => { this.view.dispatch({ effects: markLine.of(-1) }) }, MARK_FADE_MS)
   }
 
-  /** Restore a saved vertical offset after viewport measurement.
+  /**
+   * Restore a saved vertical offset after viewport measurement.
    * @param top - saved vertical offset in pixels.
    */
   restoreScroll = (top: number): void => {

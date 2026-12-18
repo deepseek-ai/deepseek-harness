@@ -1,0 +1,108 @@
+---
+description: "Read-only CodeMirror code viewer: provider of the code.viewer Component Factory with syntax highlighting, file-local search, and copy controls."
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-client-ui-code-viewer
+
+English | [中文](README.zh.md)
+
+## Summary
+
+This package provides a reusable read-only CodeMirror 6 viewer for the Web GUI as the root-scoped Component Factory `code.viewer`. Any UI plugin can render syntax-highlighted source code with line numbers, optional wrapping, incremental appends, file-local search, clipboard copy, and virtualized scroll/line navigation without importing CodeMirror directly. The web-app roster mounts this plugin so document previews and other surfaces share one lazy-loaded CodeMirror bundle.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+Compose the web-app bundle or include `@deepseek-ai/dsh-client-ui-code-viewer` in the client roster. Callers import this package type-only (`import type {} from '@deepseek-ai/dsh-client-ui-code-viewer/client'`) and render occurrences through `renderFactorySlot('code.viewer', props, { fallback })`.
+
+`CodeViewerInput` accepts `code` (the source string), optional `path` and `language` (an explicit language identifier overrides path-based detection), `wrap` (default `false`), `partial` (shows the partial-content search notice while `true`), `showToolbar` (default `true`), `scrollportRef` (reports CodeMirror's `.cm-scroller` and `{ revealLine, restoreScroll }` navigation handle, or `null` on unmount), and `onLoadFailure` (invoked when the lazy editor chunk fails to load or mount). When `onLoadFailure` is not handled by replacing the viewer, the component falls back internally to readable plain text (`<pre data-code-viewer-fallback><code>`).
+
+### Syntax highlighting, diff lines, search, and copy
+
+The viewer displays line numbers, syntax highlighting, and a toolbar with the resolved language label, **Find in file**, and **Copy** (when `showToolbar` is not `false`). **Copy** copies the entire current `code` string without line numbers, including lines outside the rendered viewport; a failed write shows a status notice until the next attempt. Incremental prefix updates append lines without resetting the search query, selection, or scroll offset.
+
+`.tsx` and `.jsx` files use the TSX and JSX grammars, and `.zsh` files use the Shell grammar. Unified `.diff` and `.patch` inputs (or `language: 'diff'`) distinguish file and hunk headers, color added and deleted lines, and separate the original `+` and `-` markers from the text while preserving them for search and copy. Inside each file section of a patch, the viewer highlights old-side and new-side code separately with the bundled grammar that the file header's path selects, when one matches.
+
+**Find in file** opens a floating panel at the top right of the source. While the [keyboard service](../shortcuts/README.md) is mounted, the button's tooltip and `aria-keyshortcuts` name Mod+F, and the keyboard service captures the keys below for the focused viewer; CodeMirror binds no keys itself. Mod is Command on macOS and Ctrl on other platforms. Held keys repeat. Composing input, keys already consumed by another handler, and keys pressed while a modal dialog is open are not forwarded. Without the keyboard service, the viewer offers no keyboard actions while toolbar and find-panel buttons continue working.
+
+| Focus | Keys | Action |
+|---|---|---|
+| Source | Mod+F | Open Find in file and focus its query field |
+| Source | Mod+A | Select the whole document |
+| Source | Mod+D | Add the next occurrence of the selection |
+| Source | Mod+C | Copy the selection |
+| Source | Mod+V | Nothing: the source is read-only, and the clipboard is not read |
+| Source | Arrow keys, Home, End, PageUp, PageDown | Move the cursor; with Shift, extend the selection |
+| Query field | Enter, Shift+Enter | Select the next or previous match |
+| Find panel | Escape | Close the panel and return focus to the source |
+| Find panel | Mod+F | Focus the query field and select its text |
+
+Mod+C writes the selected ranges joined by line breaks, or each line holding a cursor when nothing is selected, read directly from the editor state so lines outside the viewport are included. Only **Find in file** (`codeViewer.find`) appears in the shortcut reference as a fixed Application row, leaving the remaining combinations available to editable commands.
+
+The find panel offers toggles for match case, whole word, and regular expression, plus a match count (up to 1,000, showing `1000+` for larger totals, or `?` when the selection is outside the first 1,000 matches or does not match) and previous, next, and close buttons. Overlapping matches of plain-text queries count separately; zero-length matches do not count. Whole-word matching reads word characters from the language at the main selection head and recounts when the selection enters an embedded language with different word characters.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+`src/client/index.ts` registers the `codeViewer` locale dictionaries across all eight shipped locales and installs the root-scoped `code.viewer` Factory via `ctx.slots.registerFactory()`, exposing only `inject` and `apply` as runtime exports. When the optional `shortcuts` service mounts, `ctx.inject(['shortcuts'], ...)` registers the fixed `codeViewer.find` row, publishes its keycaps through an injected snapshot hook, and attaches `observeFixedInput` to dispatch actions resolved by `keys.ts` to the mounted editor holding focus.
+
+`CodeViewer.tsx` lazy-loads `editor.ts` on first use and caches the loaded module for subsequent mounts. During initial chunk loading it renders a centered 28px ongoing `StateDot` with `role="status"` and `data-code-viewer-loading`. `editor.ts` normalizes CRLF endings, pins `EditorState.lineSeparator` to `\n`, guards document mutations with `EditorState.changeFilter` + an internal annotation, and mounts only `support.language` from loaded grammars so language-specific editing keymaps and paste handlers stay disabled. `tsdown.config.ts` bundles CodeMirror and every `@codemirror/language-data` grammar selected by [code-language](../../util/code-language/README.md) into a single lazy `lib/client.editor.js` chunk with third-party license notices preserved, replacing unselected grammars with a throwing stub. The node half (`src/index.ts`) is an empty `apply` keeping the plugin on the host roster.
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [ui-sidebar-documentpreview](../ui-sidebar-documentpreview/README.md) — consumes `code.viewer` for Sidebar code file previews and falls back to plain text on absence or load failure.
+- [code-language](../../util/code-language/README.md) — filename-suffix table used to resolve language identifiers and select bundled grammars.
+- [shortcuts](../shortcuts/README.md) — application keyboard service that forwards focus-scoped keys and publishes the shortcut reference.
+- [ui-slots](../ui-slots/README.md) — reusable Component Factory registration and rendering primitives.
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+None, as the code viewer is browser-only presentation; nothing here registers a tool, prompt section, or Session event, and nothing reaches a model request.
+
+#### KV Cache effect
+
+None; this package neither assembles nor sends a provider request.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- **All selected grammars load on first use.** `client.editor.js` bundles CodeMirror with each `@codemirror/language-data` grammar that a suffix in the [code-language table](../../util/code-language/README.md) selects; the build replaces other grammars with a module that throws. If no grammar matches the language id or filename, the editor renders unhighlighted source; a grammar load failure displays a notice while search and copy remain usable.
+- **Regular-expression search can stall the page.** Search runs the browser's `RegExp` over all loaded content without a time limit, so patterns with catastrophic backtracking block the page while recounting or navigating matches.
+- **Keys match physical positions.** Like the keyboard service, the viewer matches `KeyboardEvent.code`, so Mod+F, Mod+A, Mod+D, Mod+C, and Mod+V follow US physical key positions across keyboard layouts.
+- **Read-only presentation only.** The viewer does not support editing, replace controls, or persisting search state across remounts.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+None.
+
+</details>
