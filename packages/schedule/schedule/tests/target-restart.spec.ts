@@ -43,13 +43,17 @@ it('reopens Host tasks of every target kind byte-identical without activating a 
   const bytes = await readFile(file, 'utf8')
   const document = storedUnit(bytes)
   expect(document.unit).toEqual({ name: 'schedule', version: 3 })
-  // The stored `new_once` target holds a directory, which the store records: that directory names no Workspace.
-  expect(document.global).toEqual({ workspaceAdoptionClosed: true })
   expect(Object.keys(document.tables.tasks).sort()).toEqual(created.map(entry => entry.id).sort())
-  for (const entry of created) {
-    const { target, involvedSessionIds, status, createdAt, updatedAt, ...record } = entry
+  // Each creation target is stored with its destination by kind; the catalog reports `workspaceId`, `cwd`, or neither.
+  const stored = [
+    created[0]!.target,
+    { ...created[1]!.target, create: { destination: { kind: 'directory', cwd: '/work' } } },
+    { kind: 'new', create: { destination: { kind: 'default' }, agentPreset: 'reviewer' } },
+  ]
+  for (const [index, entry] of created.entries()) {
+    const { target: _reported, involvedSessionIds, status, createdAt, updatedAt, ...record } = entry
     expect(document.tables.tasks[entry.id]).toEqual({
-      record, target, involvedSessionIds, status, createdAt, updatedAt,
+      record, target: stored[index], involvedSessionIds, status, createdAt, updatedAt,
       deliveryHistory: { records: [], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
     })
   }

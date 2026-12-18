@@ -83,7 +83,7 @@ RRULE 时间规则使用 `{ kind: "rrule", rrule: "DTSTART:…\nRRULE:…" }`。
 
 Schedule 在 Host 打开时将全部任务载入内存并校验。任务查找、按活动状态/到期时间/目标筛选、排序、分页与历史查询均使用该内存。SQLite 不查询 JSON 内部，也不维护独立的时间、状态或目标列；其任务操作只有首次全表读取及按键写入/删除。分页限制响应，不限制载入的已存行数。任务解码器约束下述 JSON 字段；SQLite 将 `value` 视为不透明文本。
 
-当前 JSON 任务使用以下封套；表键必须等于 `record.id`。在存入一个带目录的创建目标之前，`global` 为 `null`，见“已存任务何时升级”一节：
+当前 JSON 任务使用以下封套；表键必须等于 `record.id`。这个存储域没有声明全局值，所以 `global` 为 `null`：
 
 ```json
 {
@@ -109,7 +109,7 @@ Schedule 在 Host 打开时将全部任务载入内存并校验。任务查找�
 | 任务成员 | 含义与读取默认值 |
 |---|---|
 | `record` | 必需的公共字段与所选类型的全部且仅有字段，定义见下文。七种类型均保持一等支持。 |
-| `target` | 已有 `session`、预留后复用的 `new_once`，或每次投递新建的 `new`。缺失时，已有顶层 `sessionId` 提供原目的地；两者都缺失时，确定性预留 `new_once` 目的地。显式目标忽略旧绑定。`new_once` 或 `new` 目标带有 `create`：可选的 `agentPreset`，以及至多其一的 `workspaceId`（所创建 Session 的起始位置和归属的 Workspace）和 `cwd`（不属于任何 Workspace 的 Session 的目录）。 |
+| `target` | 已有 `session`、预留后复用的 `new_once`，或每次投递新建的 `new`。缺失时，已有顶层 `sessionId` 提供原目的地；两者都缺失时，确定性预留 `new_once` 目的地。显式目标忽略旧绑定。`new_once` 或 `new` 目标带有 `create`：可选的 `agentPreset`，以及按 `kind` 区分的 `destination`：`workspace` 带 `workspaceId`（所创建 Session 的起始位置和归属的 Workspace），`directory` 带 `cwd`（不属于任何 Workspace 的 Session 的目录），`default` 表示 Host 项目目录。v3 之前写入的行没有 `destination`；它可选的 `cwd` 指代当时在该目录注册的 Workspace。管理 API 对这些形式一律报告并接受 `workspaceId` 或 `cwd`。 |
 | `status` | `active`、`paused` 或 `ended`；省略表示 `active`，旧 `inactive` 表示 `ended`。 |
 | `involvedSessionIds` | 通知目的地；省略时从可复用或预留目标开始，`new` 则使用 `[]`。 |
 | `createdAt`、`updatedAt` | 可选的已知时间戳。未知历史值保持缺失。 |
@@ -160,8 +160,8 @@ Schedule 在 Host 打开时将全部任务载入内存并校验。任务查找�
 | 打开、目录或查看 | Host 打开时解码一次；后续读取使用已规范化内存。不写文件，也不激活 Session。 |
 | 保存/编辑，包括等价保存 | 将被编辑行写为当前格式，并原子地将单元标记为 v3。未改动行保留原字段。 |
 | 触发或立即执行 | 正常投递提交会写入当前任务状态，包括目的地预留和回执。没有额外迁移扫描。 |
-| 每次 Host 启动后的第一次投递扫描，前提是挂载了 Workspace 注册表且 `global.workspaceAdoptionClosed` 尚未设置 | v3 之前写入的 `new_once` 或 `new` 目标用 `create.cwd` 里的目录指代它的 Workspace。目录恰好是一个 Workspace 的起始目录的行，会被改写成该 Workspace 的 `workspaceId`。没有 Workspace 或有多个 Workspace 从该目录开始、或无法检查的目录，保持原样，并在下一次 Host 启动时再查。没有可改写的行时不写存储。写入失败会记录日志，并在下一次投递之前重做。Host 可能在 Workspace 注册表就绪之前就开始一次扫描：这时投递这样的行会按目录创建 Session，并在 Session 存在之后把它挂到该目录指代的 Workspace 上，所以 Session 仍然属于那个 Workspace。 |
-| 创建或编辑时存入带 `create.cwd` 的 `new_once` 或 `new` 目标 | 这个目录不指代任何 Workspace。第一次这样写入之前，Host 在挂载了 Workspace 注册表时再做一次上面的改写，然后写入 `global: { "workspaceAdoptionClosed": true }`；此后不再查找任何已存目录。没有 Workspace 注册表的 Host 无法做这次改写，所以 v3 之前保存的目录保持为目录。 |
+| 每次 Host 启动后的第一次投递扫描，前提是挂载了 Workspace 注册表 | v3 之前写入的 `new_once` 或 `new` 目标用 `create.cwd` 里的目录指代它的 Workspace。这样的行逐条判断：目录恰好是一个 Workspace 的起始目录的行，会被改写成 `workspace` 目标。没有 Workspace 或有多个 Workspace 从该目录开始、或无法检查的目录，保持原样，并在下一次 Host 启动时再查。没有可改写的行时不写存储。写入失败会记录日志，并在下一次投递之前重做。Host 可能在 Workspace 注册表就绪之前就开始一次扫描：这时投递这样的行会按目录创建 Session，并在 Session 存在之后把它挂到该目录所指代的 Workspace 上，所以 Session 仍然属于那个 Workspace。 |
+| 创建或编辑时指定目录 | 该行存入 `directory` 目标，它不指代任何 Workspace，也不会被拿去查找；其他行不变。编辑时重复目录里报告的目标会保留已存的值，所以 v3 之前写入的目录仍然指代它的 Workspace。 |
 | 删除 | 通过同一持久 API 移除行；成功写入使用当前单元版本。 |
 
 规范化遍历任务及保留回执，不枚举错过的发生时点，也不解析 Session。打开成本随已存数据增长。SQLite 写入一行，首次版本更新与数据处于同一事务；JSON 原子地重新发布整个单元，因此写入成本随文件增长。查看任务不会增加 I/O。成功编辑和投递本就执行所需写入，规范化不额外写入。

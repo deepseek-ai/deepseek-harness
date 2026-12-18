@@ -169,24 +169,28 @@ it.each([0, 4])('rejects an unsupported envelope version %s without modifying th
   expect(await readFile(saved.file, 'utf8')).toBe(saved.bytes)
 })
 
-it('reads a version 2 creation target that names a directory unchanged, and writes the Workspace id an edit gives it', async () => {
+it('reads a version 2 creation target that names a directory unchanged, and writes the destination an edit gives it by kind', async () => {
   const saved = await store({ record: cron, target: { kind: 'new', create: { cwd: '/work', agentPreset: 'minimal' } } }, 2)
   const test = await saved.open()
   expect(await test.service.view({ id })).toMatchObject({ target: { kind: 'new', create: { cwd: '/work', agentPreset: 'minimal' } } })
-  // A Host without a Workspace registry upgrades nothing: the row and the absent global value stay as saved.
+  // A Host without a Workspace registry upgrades nothing: the row stays as saved.
   await vi.advanceTimersByTimeAsync(0)
   expect(await readFile(saved.file, 'utf8')).toBe(saved.bytes)
   test.ctx.provide('workspaceRegistry', {
-    get: (workspaceId: string) => ({ id: workspaceId }), resolveByPath: async () => undefined, archivedSessionIds: [],
+    get: (workspaceId: string) => ({ id: workspaceId }), findByMainDirectory: async () => [], archivedSessionIds: [],
   })
   await test.service.edit({ id, action: 'update', patch: { target: { kind: 'new', create: { workspaceId: brandString<WorkspaceId>('project') } } } })
   const document = storedUnit(await readFile(saved.file, 'utf8'))
   expect(document.unit).toEqual({ name: 'schedule', version: 3 })
-  expect(document.tables.tasks[id]?.target).toEqual({ kind: 'new', create: { workspaceId: 'project' } })
+  expect(document.tables.tasks[id]?.target).toEqual({ kind: 'new', create: { destination: { kind: 'workspace', workspaceId: 'project' } } })
 })
 
-it('rejects a stored creation target that names both a Workspace and a directory', async () => {
-  const saved = await store({ record: cron, target: { kind: 'new', create: { workspaceId: 'project', cwd: '/work' } } }, 3)
+it.each([
+  ['a destination beside a directory written before version 3', { destination: { kind: 'workspace', workspaceId: 'project' }, cwd: '/work' }],
+  ['a destination of an unknown kind', { destination: { kind: 'host', id: 'build-box' } }],
+  ['a Workspace id outside a destination', { workspaceId: 'project' }],
+])('rejects a stored creation target that holds %s', async (_case, create) => {
+  const saved = await store({ record: cron, target: { kind: 'new', create } }, 3)
   await expect(saved.open()).rejects.toThrow()
   expect(await readFile(saved.file, 'utf8')).toBe(saved.bytes)
 })
