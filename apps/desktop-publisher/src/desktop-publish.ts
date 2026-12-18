@@ -9,12 +9,7 @@ import type { DesktopUploadArtifact, DesktopUploadPlan } from './desktop-upload-
 /** File identity computed from bytes, never inferred from COS ETags. */
 export interface DesktopObjectDigest { readonly size: number; readonly sha512: string }
 /** Remote bytes, optional download filename header, and exact YAML for channel objects. */
-export interface DesktopRemoteObject extends DesktopObjectDigest {
-  readonly etag?: string
-  readonly requestId?: string
-  readonly contents?: string
-  readonly contentDisposition?: string
-}
+export interface DesktopRemoteObject extends DesktopObjectDigest { readonly contents?: string; readonly contentDisposition?: string }
 /** Transport owned by the caller holding the destination channel lock. */
 export interface DesktopPublishTransport {
   /** Read and hash remote bytes; only a confirmed missing object returns null. */
@@ -66,38 +61,24 @@ function same(left: DesktopObjectDigest | null, right: DesktopObjectDigest | nul
   return left === null || right === null ? left === right : left.size === right.size && left.sha512 === right.sha512
 }
 
-function summary(value: DesktopObjectDigest | null) {
-  return value && { size: value.size, sha512Prefix: value.sha512.slice(0, 16) }
-}
-
 /**
- * Retry only reads that still match the state immediately before a successful feed PUT.
+ * Verify a feed PUT with at most four GETs, logging only the final mismatch.
  * @param transport Locked COS reader.
  * @param key Channel object key.
- * @param before Pre-write bytes or verified absence.
  * @param expected Digest of the written feed.
- * @returns Whether COS returned the intended bytes within five reads.
+ * @returns Whether COS returned the intended bytes.
  */
 export async function confirmDesktopFeed(transport: Pick<DesktopPublishTransport, 'read'>, key: string,
-  before: DesktopRemoteObject | null, expected: DesktopObjectDigest): Promise<boolean> {
-  const started = performance.now()
-  const delays = [500, 1000, 2000, 4000]
-  for (let attempt = 0; ; attempt++) {
-    const actual = await transport.read(key, true)
-    const confirmed = same(actual, expected)
-    const stale = same(actual, before)
-    if (!confirmed || attempt > 0) {
-      console.warn('desktop feed readback', JSON.stringify({
-        attempt: attempt + 1, elapsedMs: Math.round(performance.now() - started),
-        state: confirmed ? 'confirmed' : stale ? 'previous' : 'unexpected',
-        before: summary(before), expected: summary(expected), actual: summary(actual),
-        etag: actual?.etag, requestId: actual?.requestId,
-      }))
-    }
-    const delay = delays[attempt]
-    if (confirmed || !stale || delay === undefined) return confirmed
+  expected: DesktopObjectDigest): Promise<boolean> {
+  let actual = await transport.read(key, true)
+  for (const delay of [1000, 2000, 5000]) {
+    if (same(actual, expected)) return true
     await new Promise<void>(resolve => setTimeout(resolve, delay))
+    actual = await transport.read(key, true)
   }
+  if (same(actual, expected)) return true
+  console.warn('desktop feed readback:', JSON.stringify(actual?.contents?.slice(0, 3000) ?? null))
+  return false
 }
 
 function version(contents: string, remote = false): string {
@@ -158,7 +139,7 @@ export async function publishDesktopRelease(plan: DesktopUploadPlan, operations:
       ...(artifact.channelMetadata ? { before: remote?.contents ?? null, after: artifact.contents } : {}) })
     await operations.transport.put(artifact, digest, !artifact.channelMetadata)
     const verified = artifact.channelMetadata
-      ? await confirmDesktopFeed(operations.transport, artifact.key, remote, digest)
+      ? await confirmDesktopFeed(operations.transport, artifact.key, digest)
       : same(await operations.transport.read(artifact.key, false), digest)
     if (!verified) throw new DesktopPublishError('verification-failed', `desktop publish: remote bytes differ: ${artifact.key}`)
     await operations.record({ type: 'put-verified', key: artifact.key })

@@ -123,10 +123,16 @@ it.each(['missing', 'version', 'url', 'hash', 'size', 'policy', 'percentage', 'd
         if (scenario === 'unconfirmed' && reads === 3) mock.replace(null)
         return mock.api.read(key, channel)
       } }
-      await expect(rolloutDesktopRelease(f.plan, scenario === 'decrease' ? 5 : 30,
+      if (scenario === 'unconfirmed') vi.useFakeTimers()
+      const check = expect(rolloutDesktopRelease(f.plan, scenario === 'decrease' ? 5 : 30,
         { transport: api, record: mock.record })).rejects.toThrow()
+      if (scenario === 'unconfirmed') await vi.runAllTimersAsync()
+      await check
       expect(mock.writes).toHaveLength(scenario === 'unconfirmed' ? 1 : 0)
-    } finally { await rm(f.root, { recursive: true, force: true }) }
+    } finally {
+      if (scenario === 'unconfirmed') vi.useRealTimers()
+      await rm(f.root, { recursive: true, force: true })
+    }
   })
 
 it('rejects changed retained YAML before reading remote metadata', async () => {

@@ -50,12 +50,7 @@ export function desktopPublishCos(
       try {
         const cos = client()
         const response = await cosOperation(cos, 900_000, () => cos.getObject({ ...address, Output: output }))
-        const etag = response.headers?.etag
-        const requestId = response.headers?.['x-cos-request-id']
-        return { size,
-          ...(channel && typeof etag === 'string' && /^"?[a-f0-9]{32}(-[0-9]{1,8})?"?$/iu.test(etag) ? { etag } : {}),
-          ...(channel && typeof requestId === 'string' && /^[a-z0-9_-]{1,128}$/iu.test(requestId) ? { requestId } : {}),
-          sha512: sha512.digest('base64'),
+        return { size, sha512: sha512.digest('base64'),
           ...(typeof response.headers?.['content-disposition'] === 'string' ? { contentDisposition: response.headers['content-disposition'] } : {}), ...(channel ? { contents: Buffer.concat(chunks).toString('utf8') } : {}) }
       } catch (error) {
         if (missing(error)) return null

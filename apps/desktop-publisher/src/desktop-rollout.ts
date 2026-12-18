@@ -125,7 +125,7 @@ export async function rolloutDesktopRelease(plan: DesktopRolloutPlan, target: nu
   if (confirmed?.contents !== before.contents) throw new Error('desktop rollout: feed changed before write; inspect and retry')
   await operations.record({ type: 'put-intent', key: artifact.key, before: before.contents, after: updated.contents })
   await operations.transport.put(updated, digest, false)
-  if (!await confirmDesktopFeed(operations.transport, artifact.key, confirmed, digest)) {
+  if (!await confirmDesktopFeed(operations.transport, artifact.key, digest)) {
     throw new Error('desktop rollout: written feed is unconfirmed; inspect before retrying')
   }
   await operations.record({ type: 'put-verified', key: artifact.key })

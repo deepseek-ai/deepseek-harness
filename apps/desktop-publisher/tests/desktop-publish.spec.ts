@@ -160,21 +160,23 @@ it.each(['missing', 'previous', 'exhausted', 'unexpected', 'error'])('bounds fee
       if (name === key && f.writes.includes(key)) {
         times.push(Date.now())
         if (scenario === 'error') throw new Error('GET failed')
-        if (scenario === 'unexpected') return observed('private YAML')
+        if (scenario === 'unexpected' && times.length < 4) return observed('other feed')
         if (scenario === 'missing' && times.length === 1) return null
-        if (scenario === 'exhausted' || times.length === 1) return old
+        if (scenario === 'exhausted') return times.length < 4 ? old : observed('x'.repeat(3000) + 'extra')
+        if (times.length === 1) return old
       }
       return f.objects.get(name) ?? null
     }
-    const success = scenario === 'previous' || scenario === 'missing'
+    const success = scenario !== 'exhausted' && scenario !== 'error'
     const result = publishDesktopRelease(f.plan, f.operations)
     const check = success ? expect(result).resolves.toEqual({ status: 'complete' })
       : expect(result).rejects.toThrow(scenario === 'error' ? 'GET failed' : 'remote bytes differ')
     await vi.runAllTimersAsync()
     await check
-    expect(times).toEqual(success ? [0, 500] : scenario === 'exhausted' ? [0, 500, 1500, 3500, 7500] : [0])
+    expect(times).toEqual(scenario === 'error' ? [0]
+      : scenario === 'missing' || scenario === 'previous' ? [0, 1000] : [0, 1000, 3000, 8000])
     expect(f.writes.filter(name => name === key)).toHaveLength(1)
     expect(f.tags()).toBe(success ? 1 : 0)
-    expect(JSON.stringify(warning.mock.calls)).not.toMatch(/private YAML|version:/u)
+    expect(warning.mock.calls).toEqual(scenario === 'exhausted' ? [['desktop feed readback:', JSON.stringify('x'.repeat(3000))]] : [])
   } finally { vi.useRealTimers(); warning.mockRestore() }
 })
