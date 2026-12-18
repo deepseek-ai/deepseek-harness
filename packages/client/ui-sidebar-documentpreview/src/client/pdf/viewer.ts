@@ -98,21 +98,44 @@ export class PreviewViewer {
     this.onPageFailure = options.onPageFailure
     // Scale setters scroll to a page. Wait for its DOM and a visible scrollport, but set the
     // measured scale synchronously in pagesinit before PDF.js queues the first paint.
+    // Pages 2..N start with the first page's dimensions until PDF.js finishes loading their own
+    // sizes; re-apply a saved page > 1 on pagesloaded so a short first page cannot clamp scrollTop
+    // and let intermediate layout shifts overwrite the saved page.
+    let pagesLoaded = false
+    let pendingPage: number | undefined
+    const cancelRestore = (): void => { pendingPage = undefined }
+    const finishRestore = (): void => {
+      if (pendingPage === undefined || !pagesLoaded || container.clientWidth === 0) return
+      const target = pendingPage
+      pendingPage = undefined
+      pdf.currentPageNumber = target
+      container.scrollLeft = 0
+    }
     const initialize = (): void => {
       if (this.initialZoom === undefined || container.clientWidth === 0) return
       pdf.currentScale = this.initialZoom
       this.initialZoom = undefined
       const page = Math.min(options.page, pdf.pagesCount)
-      if (page > 1) pdf.currentPageNumber = page
-      else container.scrollTop = 0
+      if (page > 1) {
+        if (!pagesLoaded) pendingPage = page
+        pdf.currentPageNumber = page
+      } else {
+        container.scrollTop = 0
+      }
       container.scrollLeft = 0
     }
+    container.addEventListener('wheel', cancelRestore, { passive: true, signal })
+    container.addEventListener('pointerdown', cancelRestore, { passive: true, signal })
     eventBus.on('pagesinit', () => {
       this.labelPages(this.pageLabel, this.failedPageLabel)
       initialize()
     }, { signal })
+    eventBus.on('pagesloaded', () => {
+      pagesLoaded = true
+      finishRestore()
+    }, { signal })
     eventBus.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => {
-      options.onPage(pageNumber)
+      if (pendingPage === undefined) options.onPage(pageNumber)
     }, { signal })
     eventBus.on('pagerendered', ({ pageNumber, error }: { pageNumber: number; error?: unknown }) => {
       if (error != null) this.markPageFailed(pageNumber)
@@ -121,6 +144,7 @@ export class PreviewViewer {
     this.resize = new ResizeObserver(() => {
       if (pdf.pagesCount === 0 || container.clientWidth === 0) return
       initialize()
+      finishRestore()
       pdf.update()
     })
     this.resize.observe(container)

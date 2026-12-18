@@ -122,6 +122,49 @@ it('stops reporting pages once detached, without a signal that would end the sel
   expect(onPage).toHaveBeenCalledExactlyOnceWith(2)
 })
 
+it('re-applies a saved page after pagesloaded without letting placeholder-size pagechanging overwrite it', async () => {
+  const { pdf, onPage, width, resize } = mount(pdfDocument(3), 3)
+  pdf.initialize()
+  expect(pdf.currentPageNumber).toBe(3)
+  // Resize before pagesloaded keeps the restore pending; layout expansion shifting back to page 1 is ignored.
+  resize()
+  pdf.currentPageNumber = 1
+  pdf.options.eventBus.dispatch('pagechanging', { pageNumber: 1 })
+  expect(onPage).not.toHaveBeenCalled()
+  // Hiding the pane before pagesloaded defers the final restore until it becomes visible again.
+  width.mockReturnValue(0)
+  await pdf.loadPages()
+  expect(pdf.currentPageNumber).toBe(1)
+  width.mockReturnValue(700)
+  resize()
+  expect(pdf.currentPageNumber).toBe(3)
+  // Subsequent reader scrolling reports normally.
+  pdf.options.eventBus.dispatch('pagechanging', { pageNumber: 2 })
+  expect(onPage).toHaveBeenCalledExactlyOnceWith(2)
+})
+
+it('cancels a pending page restore on user input and restores immediately when pagesloaded already settled while hidden', async () => {
+  const interactive = mount(pdfDocument(3), 3)
+  interactive.pdf.initialize()
+  interactive.pdf.currentPageNumber = 2
+  interactive.pdf.container.dispatchEvent(new WheelEvent('wheel'))
+  interactive.pdf.options.eventBus.dispatch('pagechanging', { pageNumber: 2 })
+  expect(interactive.onPage).toHaveBeenCalledExactlyOnceWith(2)
+  await interactive.pdf.loadPages()
+  expect(interactive.pdf.currentPageNumber).toBe(2)
+
+  const hidden = mount(pdfDocument(3), 3)
+  hidden.width.mockReturnValue(0)
+  hidden.pdf.initialize()
+  await hidden.pdf.loadPages()
+  expect(hidden.pdf.currentPageNumber).toBe(1)
+  hidden.width.mockReturnValue(700)
+  hidden.resize()
+  expect(hidden.pdf.currentPageNumber).toBe(3)
+  hidden.pdf.options.eventBus.dispatch('pagechanging', { pageNumber: 2 })
+  expect(hidden.onPage).toHaveBeenCalledExactlyOnceWith(2)
+})
+
 it('forwards document values, getters and methods with their original receiver and reports page load failures once', async () => {
   const page = await pdfDocument().getPage(1)
   const failure = new Error('page is unavailable')

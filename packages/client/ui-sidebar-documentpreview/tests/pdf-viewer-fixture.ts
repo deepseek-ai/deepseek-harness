@@ -73,6 +73,7 @@ export class PDFViewer {
   async loadPages(): Promise<void> {
     const loaded = await Promise.all(this.pages.map((_, index) => this.document!.getPage(index + 1)))
     this.widths = loaded.map(page => page.getViewport({ scale: PixelsPerInch.PDF_TO_CSS_UNITS }).width)
+    this.options.eventBus.dispatch('pagesloaded', { pagesCount: this.pages.length })
   }
 }
 
