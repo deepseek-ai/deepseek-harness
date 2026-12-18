@@ -127,15 +127,15 @@ async function open(sources: readonly string[], platform: Platform | null = 'lin
   const shortcuts = rt.ctx.get('shortcuts')
   const observe = shortcuts === undefined ? undefined : vi.spyOn(shortcuts, 'observeFixedInput')
   const feature = await rt.mount({ inject: [...inject], apply })
-  const page = createSnapshotStore({ sources, scrollportRef: vi.fn<NonNullable<CodeViewerInput['scrollportRef']>>() }, { flush: 'sync' })
+  const page = createSnapshotStore({ sources, generation: 0, scrollportRef: vi.fn<NonNullable<CodeViewerInput['scrollportRef']>>() }, { flush: 'sync' })
   const subscribe = (listener: () => void) => page.subscribe(listener)
   const snapshot = () => page.getSnapshot()
   function Frame({ renderFactorySlot }: PropsRenderFactories) {
-    const { sources: shown, scrollportRef } = useSyncExternalStore(subscribe, snapshot)
+    const { sources: shown, generation, scrollportRef } = useSyncExternalStore(subscribe, snapshot)
     return (
       <>
         {shown.map((code, index) => (
-          <div key={index}>
+          <div key={`${generation}-${index}`}>
             {renderFactorySlot('code.viewer', {
               code,
               path: `source-${index}.ts`,
@@ -160,8 +160,13 @@ async function open(sources: readonly string[], platform: Platform | null = 'lin
     observer: (): ((input: ShortcutFixedInput) => void) => observe?.mock.calls[0]?.[0] as (input: ShortcutFixedInput) => void,
     /** Render only the first `count` viewers. */
     show: (count: number) => { act(() => { page.set({ ...page.getSnapshot(), sources: sources.slice(0, count) }) }) },
-    /** Give the viewers a new scrollport callback, which remounts their editors. */
-    remount: () => { act(() => { page.set({ ...page.getSnapshot(), scrollportRef: vi.fn() }) }) },
+    /** Remount the viewers under a fresh React key so their editors are replaced. */
+    remount: () => {
+      act(() => {
+        const current = page.getSnapshot()
+        page.set({ ...current, generation: current.generation + 1 })
+      })
+    },
   }
 }
 

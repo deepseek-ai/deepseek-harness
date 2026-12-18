@@ -3,7 +3,7 @@
  * on first use to keep the CodeMirror runtime and grammars out of application startup.
  * Each mounted editor registers with the plugin's keyboard forwarding, which runs the supported keys on it.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import {
@@ -99,7 +99,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
   const releaseKeys = useRef<(() => void) | undefined>(undefined)
   const findShortcut = useFindShortcut(value => value)
   const [copyStatus, setCopyStatus] = useState<'copy' | 'copied' | 'copyFailed'>('copy')
-  const languageKey = `${path ?? ''}\0${language ?? ''}`
+  const languageKey = language !== undefined ? `\0${language}` : `${path ?? ''}\0`
   const [highlightFailureKey, setHighlightFailureKey] = useState<string | undefined>(undefined)
   const highlightFailed = highlightFailureKey === languageKey
   const options = {
@@ -156,8 +156,14 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
         })
       })
     }
-    scrollportRef?.(instance?.view.scrollDOM ?? null, instance ?? undefined)
+  }, [runtime, registerEditor])
+  useLayoutEffect(() => {
+    const instance = editor.current
+    if (instance === null || scrollportRef === undefined) return
+    scrollportRef(instance.view.scrollDOM, instance)
+    return () => { scrollportRef(null, undefined) }
   }, [scrollportRef, runtime, registerEditor])
+  useEffect(() => { setHighlightFailureKey(undefined) }, [languageKey])
   useEffect(() => { editor.current?.update(options) }, [code, wrap, t, path, language])
   useEffect(() => {
     if (copyStatus !== 'copied') return

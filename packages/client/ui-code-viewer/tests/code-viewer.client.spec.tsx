@@ -88,12 +88,13 @@ describe('CodeViewer', () => {
   })
 
   it('omits the toolbar when showToolbar is false and works without path or language', async () => {
-    const view = await renderCode(props('plain snippet', { path: undefined, language: undefined, showToolbar: false, partial: true }))
+    const view = await renderCode(props('plain snippet', { path: undefined, language: undefined, showToolbar: false, partial: true, wrap: true }))
     expect(view.container.querySelector('[data-code-viewer]')).not.toBeNull()
     expect(view.queryByRole('button', { name: 'Find in file' })).toBeNull()
     expect(view.queryByRole('button', { name: 'Copy' })).toBeNull()
     expect(view.getByText('Search includes loaded content only')).toBeTruthy()
     expect(editor(view.container).state.doc.toString()).toBe('plain snippet')
+    expect(editor(view.container).contentDOM.classList.contains('cm-lineWrapping')).toBe(true)
     // Toolbar with neither path nor language renders empty language label cleanly.
     view.rerender(<CodeViewer {...props('plain snippet', { path: undefined, language: undefined, showToolbar: true })} />)
     expect(view.getByRole('button', { name: 'Copy' })).toBeTruthy()
@@ -402,20 +403,57 @@ describe('CodeViewer', () => {
     expect(document.querySelector('.cm-editor')).toBeNull()
   })
 
-  it('keeps source and search usable when a grammar fails, clears the notice on language change, and ignores late failure after unmount', async () => {
+  it('keeps source and search usable when a grammar fails, clears the notice on language change and retry success, and ignores late failure after unmount', async () => {
     const language = LanguageDescription.matchLanguageName(languages, 'typescript')!
-    const pending = Promise.withResolvers<Awaited<ReturnType<typeof language.load>>>()
-    vi.spyOn(language, 'load').mockReturnValueOnce(Promise.reject(new Error('chunk unavailable'))).mockReturnValueOnce(pending.promise)
-    const view = await renderCode(props('alpha'))
+    const support = await language.load()
+    const pending = Promise.withResolvers<typeof support>()
+    vi.spyOn(language, 'load')
+      .mockReturnValueOnce(Promise.reject(new Error('chunk unavailable')))
+      .mockResolvedValueOnce(support)
+      .mockReturnValueOnce(pending.promise)
+    const view = await renderCode(props('const alpha = 1', { path: undefined, language: 'typescript' }))
     await waitFor(() => { expect(view.getByRole('status').textContent).toBe(en.highlightFailed) })
     search(view, 'alpha')
-    expect(editor(view.container).state.doc.toString()).toBe('alpha')
-    view.rerender(<CodeViewer {...props('alpha', { path: 'plain.unknown' })} />)
+    expect(editor(view.container).state.doc.toString()).toBe('const alpha = 1')
+    view.rerender(<CodeViewer {...props('const alpha = 1', { path: undefined, language: 'python' })} />)
+    expect(view.queryByRole('status')).toBeNull()
+    // Switching back to the previously failed language clears the stale failure and stays clear once loading succeeds.
+    view.rerender(<CodeViewer {...props('const alpha = 1', { path: undefined, language: 'typescript' })} />)
+    expect(view.queryByRole('status')).toBeNull()
+    await waitFor(() => { expect(view.container.querySelector('.tok-keyword')?.textContent).toBe('const') })
     expect(view.queryByRole('status')).toBeNull()
     view.unmount()
     const next = await renderCode(props('beta'))
     next.unmount()
     await act(async () => { pending.reject(new Error('unmounted import')); await pending.promise.catch(() => {}) })
     expect(document.querySelector('.cm-editor')).toBeNull()
+  })
+
+  it('keeps the editor instance, search query, selection, and scroll position when scrollportRef identity changes', async () => {
+    const firstRef = vi.fn<NonNullable<CodeViewerProps['scrollportRef']>>()
+    const secondRef = vi.fn<NonNullable<CodeViewerProps['scrollportRef']>>()
+    const view = await renderCode(props('alpha beta alpha', { scrollportRef: firstRef }))
+    const cm = editor(view.container)
+    expect(firstRef).toHaveBeenCalledTimes(1)
+    const [firstScrollport, firstNavigation] = firstRef.mock.calls[0]!
+    expect(firstScrollport).toBe(cm.scrollDOM)
+    expect(typeof firstNavigation?.revealLine).toBe('function')
+    expect(typeof firstNavigation?.restoreScroll).toBe('function')
+    search(view, 'alpha')
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    cm.scrollDOM.scrollTop = 42
+    // Passing a new inline callback identity must rebind the ref without recreating PreviewEditor.
+    view.rerender(<CodeViewer {...props('alpha beta alpha', { scrollportRef: secondRef })} />)
+    expect(editor(view.container)).toBe(cm)
+    expect(getSearchQuery(cm.state).search).toBe('alpha')
+    expect(cm.state.selection.main).toMatchObject({ from: 0, to: 5 })
+    expect(cm.scrollDOM.scrollTop).toBe(42)
+    expect(firstRef).toHaveBeenLastCalledWith(null, undefined)
+    expect(secondRef).toHaveBeenCalledTimes(1)
+    expect(secondRef).toHaveBeenLastCalledWith(cm.scrollDOM, firstNavigation)
+    // Removing scrollportRef detaches the previous callback while keeping the mounted editor intact.
+    view.rerender(<CodeViewer {...props('alpha beta alpha', { scrollportRef: undefined })} />)
+    expect(editor(view.container)).toBe(cm)
+    expect(secondRef).toHaveBeenLastCalledWith(null, undefined)
   })
 })

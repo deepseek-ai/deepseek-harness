@@ -181,6 +181,29 @@ describe('PreviewEditor', () => {
     expect(editor.view.state.doc.toString()).toBe('plain')
   })
 
+  it('suppresses path grammar fallback and TSX rewriting whenever an explicit language is given', async () => {
+    const onFailure = vi.fn()
+    const ts = LanguageDescription.matchLanguageName(languages, 'typescript', false)!
+    const tsx = LanguageDescription.matchLanguageName(languages, 'tsx', false)!
+    const tsLoad = vi.spyOn(ts, 'load')
+    const tsxLoad = vi.spyOn(tsx, 'load')
+    const editor = mount('const x = 1', { path: 'example.ts', language: 'plaintext', onHighlightFailure: onFailure })
+    expect(tsLoad).not.toHaveBeenCalled()
+    // An unbundled filename extension must not run or trigger failure when explicit language overrides it.
+    editor.update({ text: 'IDENTIFICATION DIVISION.', wrap: false, phrases: {}, label: 'Code', path: 'prog.cob', language: 'plaintext' })
+    const cob = mount('IDENTIFICATION DIVISION.', { path: 'prog.cob', language: 'plaintext', onHighlightFailure: onFailure })
+    expect(cob.view.state.doc.toString()).toBe('IDENTIFICATION DIVISION.')
+    // Explicit `typescript` stays TypeScript instead of being rewritten to TSX for a `.tsx` path.
+    editor.update({ text: 'const n: number = 1', wrap: false, phrases: {}, label: 'Code', path: 'App.tsx', language: 'typescript' })
+    expect(tsLoad).toHaveBeenCalledTimes(1)
+    expect(tsxLoad).not.toHaveBeenCalled()
+    // Clearing explicit language restores path-based TSX resolution.
+    editor.update({ text: 'const el = <div />', wrap: false, phrases: {}, label: 'Code', path: 'App.tsx', language: undefined })
+    expect(tsxLoad).toHaveBeenCalledTimes(1)
+    await waitFor(() => { expect(editor.view.dom.querySelector('.tok-keyword')?.textContent).toBe('const') })
+    expect(onFailure).not.toHaveBeenCalled()
+  })
+
   it('ignores a rejected grammar load from a superseded language generation', async () => {
     const onFailure = vi.fn()
     const python = LanguageDescription.matchLanguageName(languages, 'python', false)!

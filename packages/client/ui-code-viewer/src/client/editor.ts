@@ -40,11 +40,11 @@ function normalizeLineEndings(text: string): string {
   return text.replace(/\r(?=\n|$)/gu, '')
 }
 
-/** Resolve the language hint from an explicit identifier or file path. */
-function resolveLanguageHint(path?: string, language?: string): string {
-  if (language !== undefined) return language
-  if (path === undefined || path === '') return ''
-  return languageForPath(path) ?? ''
+/** Resolve the path and language hint passed to grammar matching; an explicit language suppresses path matching. */
+function resolveGrammarTarget(path?: string, language?: string): { path: string; hint: string } {
+  if (language !== undefined) return { path: '', hint: language }
+  if (path === undefined || path === '') return { path: '', hint: '' }
+  return { path, hint: languageForPath(path) ?? '' }
 }
 
 const markLine = StateEffect.define<number>()
@@ -121,10 +121,9 @@ export class PreviewEditor {
     this.wrap = options.wrap
     this.phrases = options.phrases
     this.onHighlightFailure = options.onHighlightFailure
-    const path = options.path ?? ''
-    const hint = resolveLanguageHint(options.path, options.language)
-    this.path = path
-    this.hint = hint
+    const target = resolveGrammarTarget(options.path, options.language)
+    this.path = target.path
+    this.hint = target.hint
     this.view = new EditorView({
       parent,
       state: EditorState.create({
@@ -138,12 +137,12 @@ export class PreviewEditor {
           search({ createPanel: findPanel }),
           this.wrapping.of(options.wrap ? EditorView.lineWrapping : []),
           this.locale.of(this.localized(options.phrases, options.label)),
-          this.language.of(hint === 'diff' ? diffExtensions(options.onHighlightFailure) : []),
+          this.language.of(target.hint === 'diff' ? diffExtensions(options.onHighlightFailure) : []),
         ],
       }),
     })
     for (const event of this.inputEvents) this.view.dom.addEventListener(event, this.cancelOnInput, { capture: true, passive: true })
-    this.loadGrammar(path, hint, options.onHighlightFailure)
+    this.loadGrammar(target.path, target.hint, options.onHighlightFailure)
   }
 
   private localized(phrases: Record<string, string>, label: string) {
@@ -187,8 +186,9 @@ export class PreviewEditor {
     let nextPath = this.path
     let nextHint = this.hint
     if ('path' in options || 'language' in options) {
-      nextPath = options.path ?? ''
-      nextHint = resolveLanguageHint(options.path, options.language)
+      const target = resolveGrammarTarget(options.path, options.language)
+      nextPath = target.path
+      nextHint = target.hint
     }
     const languageChanged = nextPath !== this.path || nextHint !== this.hint
     if (languageChanged) {
