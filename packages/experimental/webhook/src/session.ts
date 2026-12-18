@@ -67,15 +67,16 @@ async function workspaceOf(ctx: Context, choice: WebhookWorkspaceChoice): Promis
     }
     return named
   }
-  const workspace = await registry.create(choice.workspacePath)
-  const main = registry.environments.mainDirectory(workspace.defaultEnvironmentId)
-  const starting = registry.list().filter(candidate => registry.environments.mainDirectory(candidate.defaultEnvironmentId) === main)
+  const starting = await registry.findByMainDirectory(choice.workspacePath)
+  const [only] = starting
+  if (only === undefined) return await registry.create(choice.workspacePath)
   if (starting.length > 1) {
+    const main = registry.environments.mainDirectory(only.defaultEnvironmentId)
     throw /* plain-error: the dispatcher reports it in its warning, and no caller reads a code */ new Error(
       `${starting.length} Workspaces start in ${JSON.stringify(main)}; the webhook Session request must name one by workspaceId`,
     )
   }
-  return workspace
+  return only
 }
 
 /** Snapshot and validate a same-process rule result before crossing awaits. */

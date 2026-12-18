@@ -6573,6 +6573,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the first workspace in registry order whose default environment has the canonical path as its main directory, or `undefined` when none has.',
       },
       {
+        signature: 'async findByMainDirectory(path: string): Promise<readonly Workspace[]>',
+        description: 'Find every workspace that starts in a directory, without creating or mutating anything. Several workspaces may start in one directory, so a caller that needs exactly one decides what several mean. A missing path rejects during `realpath`.',
+        parameters: [{ name: 'path', description: 'Existing directory path in a fully qualified spelling.' }],
+        returns: 'the workspaces, in registry order, whose default environment has the canonical path as its main directory; empty when none has.',
+      },
+      {
         signature: 'resolveBySession(sessionId: SessionId): Workspace | undefined',
         description: 'Find the workspace that accounts a Session, without persistence reads.',
         parameters: [{ name: 'sessionId', description: 'Session id.' }],

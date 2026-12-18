@@ -664,6 +664,18 @@ export class WorkspaceRegistry extends Service {
    *   main directory, or `undefined` when none has.
    */
   async resolveByPath(path: string): Promise<Workspace | undefined> {
+    return this.startingIn(await realpathNormalize(path)).at(0)
+  }
+
+  /**
+   * Find every workspace that starts in a directory, without creating or mutating anything. Several
+   * workspaces may start in one directory, so a caller that needs exactly one decides what several mean.
+   * A missing path rejects during `realpath`.
+   * @param path - Existing directory path in a fully qualified spelling.
+   * @returns the workspaces, in registry order, whose default environment has the canonical path as its
+   *   main directory; empty when none has.
+   */
+  async findByMainDirectory(path: string): Promise<readonly Workspace[]> {
     return this.startingIn(await realpathNormalize(path))
   }
 
@@ -679,17 +691,18 @@ export class WorkspaceRegistry extends Service {
     return undefined
   }
 
-  /** The first workspace in registry order whose default environment has `canonical` as its main directory. */
-  private startingIn(canonical: string): WorkspaceEntity | undefined {
+  /** The workspaces, in registry order, whose default environment has `canonical` as its main directory. */
+  private startingIn(canonical: string): WorkspaceEntity[] {
+    const starting: WorkspaceEntity[] = []
     for (const id of this.requireState().workspaceIds) {
       const entity = this.entities.get(id)
-      if (entity !== undefined && this.environments.mainDirectory(entity.defaultEnvironmentId) === canonical) return entity
+      if (entity !== undefined && this.environments.mainDirectory(entity.defaultEnvironmentId) === canonical) starting.push(entity)
     }
-    return undefined
+    return starting
   }
 
   private async createCanonical(canonical: string, title?: string, firstUse = false): Promise<WorkspaceEntity> {
-    const existing = this.startingIn(canonical)
+    const existing = this.startingIn(canonical).at(0)
     if (existing !== undefined) return existing
 
     const table = this.requireTable()

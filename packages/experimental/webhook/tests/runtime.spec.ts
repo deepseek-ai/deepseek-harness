@@ -235,8 +235,7 @@ describe('WebhookRuntime', () => {
     } as never)
     const workspace = { defaultEnvironmentId: 'environment-1', attachSession, detachSession: async () => {} }
     ctx.provide('workspaceRegistry', {
-      create: async () => workspace,
-      list: () => [workspace],
+      findByMainDirectory: async () => [workspace],
       environments: { mainDirectory: () => '/workspace' },
     } as never)
     ctx.provide('sessionTitle', { rename: () => ({}) } as never)

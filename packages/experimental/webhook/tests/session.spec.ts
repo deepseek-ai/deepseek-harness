@@ -120,14 +120,17 @@ function harness(options: HarnessOptions = {}): SessionHarness {
     workspaceRegistry: {
       // The registry resolves the requested path to the physical main directory of the default environment.
       environments: { mainDirectory: () => '/physical/workspace' },
-      async create(path: string) {
+      async findByMainDirectory(path: string) {
         calls.push(`workspace:${path}`)
         if (options.failAt === 'workspace') throw new Error('workspace failed')
         if (options.abortAt === 'workspace') controller.abort(new Error('abort after workspace'))
+        return Array.from({ length: options.starting ?? 1 }, () => workspace)
+      },
+      async create(path: string) {
+        calls.push(`workspace-create:${path}`)
         return workspace
       },
       get: (id: string) => id === workspace.id ? workspace : undefined,
-      list: () => Array.from({ length: options.starting ?? 1 }, () => workspace),
     },
     agents: {
       async create(createOptions: {
@@ -249,6 +252,16 @@ describe('webhook Session creation', () => {
     await expect(create(test, { ...rest, workspaceId: 'gone' as NonNullable<WebhookSessionRequest['workspaceId']> }))
       .rejects.toThrow('names no existing Workspace: "gone"')
     expect(test.calls).not.toContain('agent-create')
+  })
+
+  it('creates the Workspace of a directory that no Workspace starts in, and uses the one that does without creating', async () => {
+    const none = harness({ starting: 0 })
+    await create(none)
+    const lookup = none.calls.indexOf('workspace:/workspace')
+    expect(none.calls.slice(lookup, lookup + 2)).toEqual(['workspace:/workspace', 'workspace-create:/workspace'])
+    const one = harness()
+    await create(one)
+    expect(one.calls).not.toContain('workspace-create:/workspace')
   })
 
   it('creates no Session for a directory that several Workspaces start in, which only an id tells apart', async () => {

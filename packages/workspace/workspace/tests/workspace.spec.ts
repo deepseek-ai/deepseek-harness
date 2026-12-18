@@ -3,7 +3,7 @@ import type { z } from 'zod'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join, relative } from 'node:path'
+import { basename, join, relative, sep } from 'node:path'
 import { scheduler } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import Storage from '@deepseek-ai/dsh-storage'
@@ -1930,6 +1930,20 @@ describe('environments of workspaces', () => {
     expect(await registry.create(dir)).toBe(newer)
     await registry.insertBefore(older.id, newer.id)
     expect(await registry.resolveByPath(dir)).toBe(older)
+  })
+
+  it('finds every workspace that starts in a directory, in registry order, and none for a directory nobody starts in', async () => {
+    const dir = await makeDir('find-start')
+    const unowned = await makeDir('find-unowned')
+    const { registry } = await harness()
+    const older = await registry.create(dir)
+    expect(await registry.findByMainDirectory(dir)).toEqual([older])
+    const newer = await registry.create(await makeDir('find-start-newer'))
+    await registry.environments.setResources(newer.defaultEnvironmentId, directories(dir))
+    // The canonical path decides: a spelling with a trailing separator finds the same workspaces.
+    expect(await registry.findByMainDirectory(`${dir}${sep}`)).toEqual([newer, older])
+    expect(await registry.findByMainDirectory(unowned)).toEqual([])
+    await expect(registry.findByMainDirectory(join(dir, 'missing'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 })
 
