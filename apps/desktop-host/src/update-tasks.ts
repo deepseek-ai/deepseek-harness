@@ -6,18 +6,19 @@ import type {} from '@deepseek-ai/dsh-jobs'
 import type {} from '@deepseek-ai/dsh-client-connection'
 
 /**
- * Whether stopping the Host now would interrupt work: a generating or tool-running
+ * Work interrupted by stopping the Host: a generating or tool-running
  * agent (including subagents and turns waiting for approval), queued inbox
  * messages, or a running or stopping background job.
  * @param liveAgents - Current agent roster.
  * @param jobs - Job registry queried for the global roster and each agent's own jobs.
- * @returns true when any of those conditions holds.
+ * @returns Session work takes precedence over background jobs. Null means idle.
  */
-export function hasDesktopActiveTasks(liveAgents: ReturnType<Context['agents']['list']>, jobs: Context['jobs']): boolean {
-  return liveAgents.some(agent => agent.status === 'running'
-    || agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0)
-    || [undefined, ...liveAgents].some(agent => jobs.list(agent?.id)
-      .some(job => job.status === 'running' || job.status === 'stopping'))
+export function desktopActiveWork(liveAgents: ReturnType<Context['agents']['list']>, jobs: Context['jobs']): 'session' | 'background' | null {
+  if (liveAgents.some(agent => agent.status === 'running'
+    || agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0)) return 'session'
+  const background = [undefined, ...liveAgents].some(agent => jobs.list(agent?.id)
+    .some(job => job.status === 'running' || job.status === 'stopping'))
+  return background ? 'background' : null
 }
 
 const REQUEST_DRAIN_MS = 2_000
@@ -28,7 +29,7 @@ const IDLE_GRACE_MS = 500
  * @param ctx - Booted Desktop profile context; disposal removes the request listener.
  * @returns Task inspector whose lock refuses new API requests, allows bounded time for admitted requests, and rechecks work.
  */
-export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect' | 'lock' | 'unlock') => Promise<boolean> {
+export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect' | 'lock' | 'unlock') => Promise<ReturnType<typeof desktopActiveWork>> {
   let locked = false
   let lockGeneration = 0
   let stopped = false
@@ -68,6 +69,6 @@ export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect
       if (stopped) throw new Error('desktop update: Host is stopping')
       if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded')
     }
-    return hasDesktopActiveTasks(agents.list(), jobs)
+    return desktopActiveWork(agents.list(), jobs)
   }
 }

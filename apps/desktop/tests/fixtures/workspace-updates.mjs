@@ -224,7 +224,7 @@ async function qualify() {
       await waitFor(() => fixture.installations.length === 1, 'installer handoff after one approval')
       assert.equal((await installation).phase, 'installing')
       const queries = fixture.taskQueries.slice(queryStart).map(({ action, active }) => [action, active])
-      assert.deepEqual(queries, [['inspect', false], ['lock', true]])
+      assert.deepEqual(queries, [['inspect', null], ['lock', 'session']])
       await writeFile(join(root, 'result.json'), JSON.stringify({ queries, handoffs: fixture.installations.length }))
       return
     }
