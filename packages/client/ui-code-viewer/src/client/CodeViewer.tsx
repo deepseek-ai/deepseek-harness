@@ -100,6 +100,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
   const findShortcut = useFindShortcut(value => value)
   const [copyStatus, setCopyStatus] = useState<'copy' | 'copied' | 'copyFailed'>('copy')
   const languageKey = language !== undefined ? `\0${language}` : `${path ?? ''}\0`
+  const previousLanguageKey = useRef(languageKey)
   const [highlightFailureKey, setHighlightFailureKey] = useState<string | undefined>(undefined)
   const highlightFailed = highlightFailureKey === languageKey
   const options = {
@@ -163,7 +164,11 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
     scrollportRef(instance.view.scrollDOM, instance)
     return () => { scrollportRef(null, undefined) }
   }, [scrollportRef, runtime, registerEditor])
-  useEffect(() => { setHighlightFailureKey(undefined) }, [languageKey])
+  useEffect(() => {
+    if (previousLanguageKey.current === languageKey) return
+    previousLanguageKey.current = languageKey
+    setHighlightFailureKey(undefined)
+  }, [languageKey])
   useEffect(() => { editor.current?.update(options) }, [code, wrap, t, path, language])
   useEffect(() => {
     if (copyStatus !== 'copied') return

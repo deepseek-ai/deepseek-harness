@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** Source search, language resolution, toolbar visibility, and incremental updates use the real CodeMirror view. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createRoot } from 'react-dom/client'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { EditorView } from '@codemirror/view'
 import { LanguageDescription } from '@codemirror/language'
@@ -427,6 +428,29 @@ describe('CodeViewer', () => {
     next.unmount()
     await act(async () => { pending.reject(new Error('unmounted import')); await pending.promise.catch(() => {}) })
     expect(document.querySelector('.cm-editor')).toBeNull()
+  })
+
+  it('preserves the highlight failure notice on initial mount when a cached editor rejects grammar loading in a microtask before passive effects flush', async () => {
+    // Warm the module-level loadedEditor cache first so the next viewer mounts PreviewEditor synchronously in its ref callback.
+    const warm = await renderCode(props('const warm = 1'))
+    warm.unmount()
+    const language = LanguageDescription.matchLanguageName(languages, 'typescript')!
+    vi.spyOn(language, 'load').mockImplementationOnce(() => Promise.reject(new Error('unbundled grammar')))
+    const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined }
+    const previousActEnv = actEnv.IS_REACT_ACT_ENVIRONMENT
+    actEnv.IS_REACT_ACT_ENVIRONMENT = false
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    try {
+      root.render(<CodeViewer {...props('const alpha = 1', { path: undefined, language: 'typescript' })} />)
+      await new Promise((resolve) => { setTimeout(resolve, 30) })
+      expect(host.querySelector('[role="status"]')?.textContent).toBe(en.highlightFailed)
+    } finally {
+      root.unmount()
+      host.remove()
+      actEnv.IS_REACT_ACT_ENVIRONMENT = previousActEnv
+    }
   })
 
   it('keeps the editor instance, search query, selection, and scroll position when scrollportRef identity changes', async () => {

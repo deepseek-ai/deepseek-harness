@@ -448,16 +448,20 @@ describe.skipIf(process.env.DSH_PREVIEW_PERF !== '1')('source preview manual per
     await mkdir(parent, { recursive: true })
     output = await mkdtemp(join(parent, 'codemirror-'))
     const diagnostic = await readFile(fileURLToPath(import.meta.url), 'utf8')
-    const previewDir = 'packages/client/ui-sidebar-documentpreview'
-    const sourceFiles = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '--', `${previewDir}/src`,
-      `${previewDir}/package.json`, `${previewDir}/tsdown.config.ts`], { cwd: REPO_ROOT, encoding: 'utf8' }).trim().split('\n').sort()
+    const measuredDirs = ['packages/client/ui-sidebar-documentpreview', 'packages/client/ui-code-viewer'] as const
+    const sourceArgs = measuredDirs.flatMap(dir => [`${dir}/src`, `${dir}/package.json`, `${dir}/tsdown.config.ts`])
+    const sourceFiles = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '--', ...sourceArgs],
+      { cwd: REPO_ROOT, encoding: 'utf8' }).trim().split('\n').sort()
     const sourceHashes = Object.fromEntries(await Promise.all(sourceFiles.map(async path =>
       [path, sha256(await readFile(join(REPO_ROOT, path)))] as const)))
-    const builtDir = join(REPO_ROOT, previewDir, 'lib')
-    const builtFiles = (await readdir(builtDir)).filter(name => /^client(?:\.|-).*\.js$|^client\.js$/.test(name)).sort()
-    if (!builtFiles.includes('client.js')) throw new Error('Build the checkout before measuring its source preview')
-    const builtHashes = Object.fromEntries(await Promise.all(builtFiles.map(async name =>
-      [name, sha256(await readFile(join(builtDir, name)))] as const)))
+    const builtEntries = (await Promise.all(measuredDirs.map(async (dir) => {
+      const builtDir = join(REPO_ROOT, dir, 'lib')
+      const builtFiles = (await readdir(builtDir)).filter(name => /^client(?:\.|-).*\.js$|^client\.js$/.test(name)).sort()
+      if (!builtFiles.includes('client.js')) throw new Error(`Build ${dir} before measuring source preview`)
+      return Promise.all(builtFiles.map(async name =>
+        [`${dir}/lib/${name}`, sha256(await readFile(join(builtDir, name)))] as const))
+    }))).flat()
+    const builtHashes = Object.fromEntries(builtEntries)
     metadata = {
       schemaVersion: 2, variant: 'codemirror', samplesPerWorkload: SAMPLE_COUNT, followupTargetMs: FOLLOWUP_MS, startedAt: new Date().toISOString(),
       revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim(),
