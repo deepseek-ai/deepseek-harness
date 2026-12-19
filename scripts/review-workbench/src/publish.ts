@@ -9,7 +9,12 @@ const kind = 'embedded_html'
 const number = z.int().positive()
 const sha = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
 const revision = z.object({ sha })
-const current = z.object({ number, head: revision, base: revision })
+const current = z.object({
+  number,
+  head: revision,
+  base: revision.extend({ ref: z.string() }),
+  state: z.enum(['open', 'closed']),
+})
 const stored = z.object({
   number,
   name: z.literal(name),
@@ -70,9 +75,12 @@ export function publish(selection: Selection, html: string, request: Request = a
   const path = `repos/${repo}/pulls/${number.parse(initial)}`
   const head = sha.parse(pull.headRefOid)
   const base = pull.baseRefOid
+  const branch = pull.baseRefName
+  const open = pull.state === 'OPEN'
   function assertCurrent() {
     const live = current.parse(request('GET', path))
-    if (live.number !== initial || live.head.sha !== head || live.base.sha !== base)
+    if (open && live.state !== 'open') throw new Error('The PR closed during publication.')
+    if (live.number !== initial || live.head.sha !== head || live.base.sha !== base || live.base.ref !== branch)
       throw new Error('The PR head or base changed. Regenerate the report.')
   }
   assertCurrent()

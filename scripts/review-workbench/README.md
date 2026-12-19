@@ -33,6 +33,20 @@ File groups assign one role per path. Interface filters can overlap. **Public AP
 
 An **Incomplete analysis** banner identifies affected sections. Inspect the full patch when a source cannot be mapped. A zero means no matches in the inputs examined. Binary files show metadata only.
 
+## Run from GitHub Actions
+
+Open **Actions → Review workbench → Run workflow** on the default branch. Enter one open PR number, including a draft or a stack layer. The run is optional. A push does not refresh it. Start a new run for each revision you want to review.
+
+```sh
+gh workflow run review-workbench.yml -f pull_number=123
+```
+
+The [workflow](../../.github/workflows/review-workbench.yml) runs the generator from the exact PR head with read-only permissions. If the branch lacks this generator, update the branch first. Review changes to the generator before running it. The resulting report reflects the PR author's code.
+
+A separate runner uses the default-branch publisher to check the latest PR, merge base and diff totals. It reads the uploaded HTML back and links the verified version in the run summary. GitHub stores the intermediate HTML as an Actions artifact with one day of retention. The PR artifact belongs to the Actions bot. A personal CLI upload can appear alongside it.
+
+A partial analysis publishes with a warning and fails the run. A stale revision, closed PR or inconsistent diff prevents publication when detected before writing. If verification fails after the write, inspect the PR and rerun for its current head. The result does not block merging.
+
 ## Publish from the CLI
 
 ```sh

@@ -78,7 +78,18 @@ function checkTotals(files: Patch[], pull: Pull, report: Report) {
 export function buildReport(repo: Repository, pull: Pull, fetch = false): Report {
   const head = repo.ensure(pull.headRefOid, fetch)
   const target = repo.ensure(pull.baseRefOid, fetch)
-  const base = repo.mergeBase(target, head)
+  return compareRevisions(repo, pull, repo.mergeBase(target, head))
+}
+
+/**
+ * Compare two snapshots when the caller has already resolved the merge base.
+ * @param repo - Repository containing both snapshots, possibly shallow.
+ * @param pull - Pinned PR metadata.
+ * @param base - Git merge base for the exact base and head commits.
+ * @returns Patches and analysis for the single PR.
+ */
+export function compareRevisions(repo: Repository, pull: Pull, base: string): Report {
+  const head = pull.headRefOid
   const files = repo.patches(base, head)
   const oldIndex = repo.tree(base),
     newIndex = repo.tree(head)

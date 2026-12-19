@@ -25,7 +25,8 @@ const selection: Selection = {
 const body = '<html><body>Hello</body></html>\n'
 const pull = {
   number: 7,
-  base: { sha: selection.layers[0]!.baseRefOid },
+  state: 'open',
+  base: { ref: 'main', sha: selection.layers[0]!.baseRefOid },
   head: { sha: selection.layers[0]!.headRefOid },
 }
 const artifact = {
@@ -61,7 +62,7 @@ test('publication refuses mismatched heads and bases before sending any HTML', (
       () =>
         publish(selection, body, (method) => {
           calls.push(method)
-          return { ...pull, [part]: { sha: 'd'.repeat(40) } }
+          return { ...pull, [part]: { ref: 'main', sha: 'd'.repeat(40) } }
         }),
       /changed/,
     )
@@ -126,5 +127,14 @@ test('offline comparisons and untargeted stacks cannot publish', () => {
       () => execFileSync(process.execPath, [fileURLToPath(new URL('../src/cli.ts', import.meta.url)), ...args, '--publish'], { stdio: 'pipe' }),
       /--publish requires one GitHub PR/,
     )
+  }
+})
+
+test('the last check before PUT refuses closed and retargeted PRs even if both commit IDs match', () => {
+  for (const updated of [{ ...pull, state: 'closed' }, { ...pull, base: { ...pull.base, ref: 'release' } }]) {
+    assert.throws(() => publish(selection, body, (method) => {
+      assert.equal(method, 'GET')
+      return updated
+    }), /closed|changed/)
   }
 })

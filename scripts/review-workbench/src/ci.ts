@@ -1,0 +1,38 @@
+/** Run one side of the manual workbench workflow. The two jobs never share a working tree. */
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { readTarget, checkReport } from './actions.ts'
+import { publish } from './publish.ts'
+
+const { GITHUB_REPOSITORY, RUNNER_TEMP, GITHUB_STEP_SUMMARY } = process.env
+if (!GITHUB_REPOSITORY || !RUNNER_TEMP || !GITHUB_STEP_SUMMARY) throw new Error('Missing Actions environment.')
+const target = readTarget(GITHUB_REPOSITORY, readFileSync(join(RUNNER_TEMP, 'target.json'), 'utf8'))
+const file = join(RUNNER_TEMP, 'review-workbench.html')
+
+switch (process.argv[2]) {
+  case 'generate': {
+    const { Repository } = await import('./git.ts')
+    const { compareRevisions } = await import('./report.ts')
+    const { render } = await import('./html.ts')
+    const repo = new Repository('.')
+    if (repo.resolve('HEAD') !== target.pull.headRefOid) throw new Error('Generator checkout differs from PR head.')
+    const report = compareRevisions(repo, target.pull, target.base)
+    const html = await render(target.selection, [report], true)
+    checkReport(target, html)
+    writeFileSync(file, html, { flag: 'wx', mode: 0o600 })
+    break
+  }
+  case 'publish': {
+    const html = readFileSync(file, 'utf8')
+    const limits = checkReport(target, html)
+    const url = publish(target.selection, html)
+    const label = limits ? 'Incomplete analysis' : 'Verified report'
+    const summary = '## ' + label + '\n\n[Review PR #' + String(target.pull.number) + '](' + url + ')\n\n'
+    appendFileSync(GITHUB_STEP_SUMMARY, summary + target.pull.headRefOid + '\n')
+    console.log(url)
+    if (limits) throw new Error(`Published with ${limits} analysis notice(s). Inspect the report before relying on it.`)
+    break
+  }
+  default:
+    throw new Error('Choose generate or publish.')
+}
