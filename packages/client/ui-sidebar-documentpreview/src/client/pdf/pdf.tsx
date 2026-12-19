@@ -1,6 +1,6 @@
 /** PDF page presentation; binary content and tab information come from the document owner. */
 import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { PixelsPerInch } from 'pdfjs-dist'
+import { PixelsPerInch, type PDFPageProxy } from 'pdfjs-dist'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
@@ -111,8 +111,10 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
         : undefined
       const first = await firstRequest
       signal.throwIfAborted()
-      const initialPage = targetOutcome === undefined ? undefined
-        : targetOutcome.status === 'fulfilled' ? targetOutcome.value : 'failed'
+      let initialPage: PDFPageProxy | 'failed' | undefined
+      if (targetOutcome !== undefined) {
+        initialPage = targetOutcome.status === 'fulfilled' ? targetOutcome.value : 'failed'
+      }
       const { width } = first.getViewport({ scale: PixelsPerInch.PDF_TO_CSS_UNITS })
       setLoad({
         kind: 'loaded', data, width,
