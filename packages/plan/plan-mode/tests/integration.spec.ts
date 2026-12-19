@@ -187,8 +187,8 @@ describe('plan mode through the agent loop', () => {
     ])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('it-plan-retry-flip'), { provider: 'mock', model: 'mock' })
-    ctx.on('agent/request-error', async ({ agent: subject }, next) => {
-      if (subject !== agent) return next()
+    ctx.on('agent/request-finish', async ({ agent: subject, finish }, next) => {
+      if (subject !== agent || finish.kind !== 'error') return next()
       ctx.planMode.set(agent, true)
       return { kind: 'retry' }
     })

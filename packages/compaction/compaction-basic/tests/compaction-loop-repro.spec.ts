@@ -331,7 +331,8 @@ describe('token pressure after loop-admitted system prompts', () => {
       let prompt = 'initial guidance '.repeat(8)
       ctx.systemPrompt.section({ name: 'meter-test', order: 0, complete: true, text: () => prompt })
       ctx.on('agent/request', async (_payload, next) => ({ ...await next(), temperature: 0.5 }))
-      ctx.on('agent/request-error', async ({ agent, turn, step }, next) => {
+      ctx.on('agent/request-finish', async ({ agent, turn, step, finish }, next) => {
+        if (finish.kind !== 'error') return next()
         const action = await next()
         if (action !== undefined) return action
         const node = agent.session.surface.nodes[0]!
