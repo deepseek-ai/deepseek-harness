@@ -9,13 +9,13 @@
  * service keys.
  */
 
-import { execFileSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import ts from 'typescript'
 import { listInventorySources } from './baseline-inventory.ts'
+import { cordisConfigFiles } from './cordis-config-files.ts'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -46,7 +46,6 @@ const IDENTIFIER_SEGMENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/u
 const SERVICE_READ_SURFACE = /(?:[A-Za-z_$]*[Cc]tx|[A-Za-z_$]*[Cc]ontext)\s*(?:\.(?:get|set)\s*\(|\[)/u
 const CONTEXT_RECEIVER = /(?:^|\.)(?:ctx|scope|root|child|parent|owner|reflect|provider|context)$/i
 const NON_CONTEXT_PROVIDE_RECEIVER = /(?:^|\.)(?:sources|sessions|slots|store|cache|map|set|records|registry|table)$/i
-const CORDIS_CONFIG_YAML = /(?:^|\/)(?:cordis(?:\.[^/]+)?\.yml|[^/]+\.(?:patch|overlay)\.yml)$/u
 
 /**
  * Check whether `key` is a valid Cordis service key: one or more JavaScript identifiers joined by `:`.
@@ -328,22 +327,15 @@ export function findInvalidYamlServiceKeys(file: string, text: string): CordisSe
   return findings
 }
 
-function listConfigYamls(repoRoot: string): string[] {
-  const output = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  })
-  return output.split(/\r?\n/u)
-    .map(line => line.replaceAll('\\', '/'))
-    .filter(file => CORDIS_CONFIG_YAML.test(file) && !file.startsWith('vendor/'))
-    .filter((file) => {
-      try { return statSync(resolve(repoRoot, file)).isFile() } catch (error) {
-        // Deleted working-tree entries may still appear in `git ls-files --cached`.
-        void error
-        return false
-      }
-    })
+/**
+ * List the shipped Cordis YAML configuration files this gate checks.
+ * @param repoRoot - repository root to scan.
+ * @returns sorted repository-relative paths with forward slashes.
+ */
+export function listConfigYamls(repoRoot: string): string[] {
+  return cordisConfigFiles(repoRoot)
+    .map(file => file.replaceAll('\\', '/'))
+    .filter(file => !file.startsWith('vendor/'))
     .sort()
 }
 

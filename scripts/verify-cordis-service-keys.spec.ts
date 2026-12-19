@@ -1,9 +1,13 @@
 /** Unit tests for `scripts/verify-cordis-service-keys.ts`. */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   findInvalidCordisServiceKeys,
   findInvalidYamlServiceKeys,
   isValidCordisServiceKey,
+  listConfigYamls,
 } from './verify-cordis-service-keys.ts'
 
 describe('isValidCordisServiceKey', () => {
@@ -187,5 +191,29 @@ describe('findInvalidYamlServiceKeys', () => {
       { file: 'packages/bundle/web-app/cordis.patch.yml', line: 1, kind: 'yaml isolate', key: 'connection.authentication' },
       { file: 'packages/bundle/web-app/cordis.patch.yml', line: 1, kind: 'yaml intercept', key: 'uiSession.sessionStatus' },
     ])
+  })
+})
+
+describe('listConfigYamls', () => {
+  it('discovers *.<name>.cordis.yml configs outside vendor and rejects their invalid keys', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-verify-cordis-service-keys-'))
+    try {
+      mkdirSync(join(root, 'apps', 'cli', 'config', 'examples', 'mcp-memory'), { recursive: true })
+      mkdirSync(join(root, 'vendor', 'pkg'), { recursive: true })
+      const yaml = `- id: demo
+  name: '@deepseek-ai/demo'
+  inject: ['remote.legacyProbe']
+`
+      const file = 'apps/cli/config/examples/mcp-memory/engram.cordis.yml'
+      writeFileSync(join(root, file), yaml)
+      writeFileSync(join(root, 'vendor', 'pkg', 'hidden.cordis.yml'), yaml)
+
+      expect(listConfigYamls(root)).toEqual([file])
+      expect(findInvalidYamlServiceKeys(file, readFileSync(join(root, file), 'utf8'))).toEqual([
+        { file, line: 1, kind: 'yaml inject', key: 'remote.legacyProbe' },
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
