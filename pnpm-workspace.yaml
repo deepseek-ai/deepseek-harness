@@ -10,6 +10,7 @@ packages:
   - apps/*
   # Private package owning repository-level benchmark dependencies.
   - benchmarks
+  - scripts/review-workbench
   - website
   # Deploy root of the single-exe build: a pure dependency manifest whose
   # closure is what the exe bundles and what the Python runtime distributes.

@@ -1,0 +1,136 @@
+/** Check local HTML without a server, GitHub, repository-specific fixtures or screenshots in Git. */
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
+import { resolve, join } from 'node:path'
+import { chromium, type Browser } from 'playwright'
+import { fixture } from './fixture.ts'
+import { render } from '../src/html.ts'
+import type { Report } from '../src/types.ts'
+
+const sample = fixture()
+const supplied = process.argv.slice(2)
+const output = process.env.REVIEW_SCREENSHOTS
+if (output) mkdirSync(output, { recursive: true })
+let browser: Browser | undefined
+try {
+  browser = await chromium.launch({ headless: true })
+  const tab = await browser.newPage()
+  const errors: string[] = []
+  tab.on('pageerror', e => errors.push(e.message))
+  tab.on('request', (r) => {
+    if (/^https?:/.test(r.url())) errors.push('Unexpected request ' + r.url())
+  })
+  if (!supplied.length)
+    execFileSync(process.execPath, [
+      fileURLToPath(new URL('../src/cli.ts', import.meta.url)),
+      '123',
+      '--repo',
+      sample.dir,
+      '--base',
+      sample.base,
+      '--head',
+      sample.head,
+      '-o',
+      sample.html,
+    ])
+  let checked = 0
+  for (const file of supplied.length ? supplied : [sample.html]) {
+    await tab.goto(pathToFileURL(resolve(file)).href)
+    await tab.waitForSelector('main h1')
+    const payload = JSON.parse(
+      (await tab.locator('#payload').textContent()) || '{}',
+    ) as { reports: Report[]; initial: number; repository: string }
+    assert(payload.reports.length > 0)
+    assert.equal(await tab.evaluate(() => 'unexpected' in window), false)
+    const views = await tab
+      .locator('aside nav a')
+      .evaluateAll(xs => xs.map(a => a.getAttribute('href')?.split('/')[1] ?? ''))
+    for (const report of payload.reports) {
+      const pr = report.pull.number
+      for (const width of [1440, 390]) {
+        await tab.setViewportSize({ width, height: width === 1440 ? 940 : 844 })
+        for (const v of views) {
+          await tab.evaluate(
+            (hash) => {
+              location.hash = hash
+            },
+            String(pr) + '/' + v,
+          )
+          await tab.waitForFunction(
+            ([n, view]) =>
+              document.title.includes('#' + String(n) + ' ·') &&
+              !!document.querySelector('aside nav .selected[href="#' + String(n) + '/' + String(view) + '"]'),
+            [pr, v],
+          )
+          const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+          assert(overflow <= 1, `${pr} ${v} at ${width}px overflowed by ${overflow}px`)
+          if (output) await tab.screenshot({ path: join(output, `${pr}-${v}-${width}.png`) })
+          checked++
+        }
+      }
+    }
+    if (!supplied.length) {
+      await tab.locator('aside [href="#123/api"]').click()
+      const removed = tab.locator('.decl').filter({ hasText: 'Request.origin' })
+      await removed.locator('.diff-links a').click()
+      await tab.waitForSelector('.line.remove.sought')
+      assert.match(await tab.locator('.sought').innerText(), /origin/)
+      await tab.getByText('Back to API').click()
+      await removed.waitFor()
+      const added = tab.locator('.decl').filter({ hasText: 'Request.title' })
+      await added.locator('.diff-links a').click()
+      await tab.waitForSelector('.line.add.sought')
+      assert.match(await tab.locator('.sought').innerText(), /title/)
+      await tab.locator('aside [href="#123/replace"]').click()
+      await tab.waitForSelector('.match mark')
+      assert.equal(await tab.locator('.match mark').first().textContent(), 'ctx.fs')
+      await tab.locator('.context a').first().click()
+      await tab.waitForSelector('.sought')
+      await tab.keyboard.press('/')
+      await tab.locator('#picker input').fill('test file.md')
+      await tab.keyboard.press('Enter')
+      await tab.waitForSelector('article.patch .filetop:has-text("test file.md")')
+      assert.equal(await tab.evaluate(() => 'unexpected' in window), false)
+      const embedded = await render(
+        {
+          repository: payload.repository,
+          initial: payload.initial,
+          layers: payload.reports.map(r => r.pull),
+        },
+        payload.reports,
+        true,
+      )
+      // Exercise the same in-frame fragment navigation in an isolated document.
+      await tab.setContent('<iframe sandbox="allow-scripts" style="width:380px;height:640px"></iframe>')
+      await tab.locator('iframe').evaluate((element, html) => {
+        ;(element as HTMLIFrameElement).srcdoc = html
+      }, embedded)
+      const frame = tab.frameLocator('iframe')
+      await frame.locator('aside [href="#123/api"]').click()
+      await frame.locator('.diff-links a').first().click()
+      await frame.locator('.sought').waitFor()
+      await frame.getByText('Back to API').click()
+      await frame.locator('.decl').first().waitFor()
+      // GitHub Preview can display markup without executing the interactive reader.
+      const plain = await browser.newPage({ javaScriptEnabled: false })
+      await plain.setContent(embedded)
+      await plain.locator('input[value="api"]').click()
+      await plain.locator('.decl summary').first().click()
+      await plain.locator('.line.sought').first().waitFor()
+      await plain.locator('input[value="titles"]').click()
+      await plain.locator('.page-titles summary').first().click()
+      assert.match(await plain.locator('.page-titles').innerText(), /new behavior/)
+      await plain.close()
+    }
+  }
+  assert.deepEqual(errors, [])
+  console.log(`Checked ${checked} browser states.`)
+} finally {
+  try {
+    await browser?.close()
+  } finally {
+    sample.dispose()
+  }
+}
