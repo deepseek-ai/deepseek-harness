@@ -37,15 +37,23 @@ pnpm review 123 --base origin/master --head HEAD
 
 ## 从 GitHub Actions 运行
 
-在默认分支打开 **Actions → Review workbench → Run workflow**。输入一个处于打开状态的 PR 编号，可以是草稿或堆栈中的一层。每次只分析指定的 PR。工作流按需运行。推送改动后请重新发起运行。
+创建、重新打开 PR，向 PR 推送提交或更换目标分支时，GitHub 会刷新报告。变基或强制推送后，只针对最新提交生成一份报告。草稿和堆栈中的各层 PR 都适用。编辑标题或描述不会发布报告。发布结果不影响合并。
+
+PR 分支包含 #10803 的合并提交后，工作流才会自动运行。旧分支可以通过变基启用。已有 PR 不批量补发报告。把仓库变量 `REVIEW_WORKBENCH_MODE` 设为 `off` 可暂停自动运行。取消设置或设为 `report` 可启用自动运行。
+
+[发生合并冲突时，GitHub 会跳过常规 PR 工作流](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)。由于 GitHub 可能将 PR 的令牌权限限制为只读，试运行期间，来自 fork 或 Dependabot 的 PR 也需要手动发布。同仓库的其他机器人仍按常规条件自动运行。
+
+要为这些 PR 生成报告、重试失败的上传，或在暂停自动运行期间刷新报告，请在默认分支打开 **Actions → Review workbench → Run workflow**，输入一个处于打开状态的 PR 编号。PR 的最新提交必须包含生成器。手动运行前，请检查 PR 中的生成器及其依赖。
 
 ```sh
 gh workflow run review-workbench.yml -f pull_number=123
 ```
 
-[工作流](../../.github/workflows/review-workbench.yml) 以只读权限运行 PR 最新提交中的生成器。如果分支中缺少生成器，请先更新分支。运行前请检查生成器的改动。生成的报告取决于 PR 作者提交的代码。
+[工作流](../../.github/workflows/review-workbench.yml) 以只读权限运行 PR 最新提交中的生成器。每次只比较一个 PR。符合条件的分支缺少生成器时，生成会失败。使用报告前请检查生成器的改动。报告取决于 PR 作者提交的代码。
 
-另一台运行器使用默认分支中的发布程序核对 PR 最新提交、目标分支名称、合并基点和差异统计。只要四项一致，目标分支可以包含其他新提交。发布程序读回并核对产物编号、关联提交和完整 HTML。这些检查不能确定分析结论是否准确。工作流指定 Actions 中间产物的保留期为一天。
+核验通过后，在 Actions 运行摘要中查看报告链接。生成摘要列出改动文件数、HTML 字节数、生成耗时和分析警告数。生成耗时不包括检出、安装和发布。
+
+另一台运行器使用默认分支中的发布程序核对 PR 最新提交、目标分支名称、合并基点和差异统计。手动和自动发布的写入操作按 PR 排队。只要四项一致，目标分支可以包含其他新提交。发布程序读回并核对产物编号、关联提交和完整 HTML。这些检查不能确定分析结论是否准确。工作流指定 Actions 中间产物的保留期为一天。
 
 分析不完整时，工作流会发布带警告的报告并将本次运行标记为失败。写入前发现 PR 已关闭、比较结果有变或预览无效时，不上传报告。写入失败后请先查看 PR 再重试。此工作流不影响合并。
 

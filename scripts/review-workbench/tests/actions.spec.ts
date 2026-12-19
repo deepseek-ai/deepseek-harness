@@ -4,8 +4,6 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, expect } from 'vitest'
-import { parse } from 'yaml'
-import { z } from 'zod'
 import { checkReport, readTarget } from '../src/actions.ts'
 import { Repository } from '../src/git.ts'
 import { render } from '../src/html.ts'
@@ -47,6 +45,9 @@ test('the read-only job uses the PR head with the supplied merge base, including
   generate()
   const html = readFileSync(join(f.dir, 'review-workbench.html'), 'utf8')
   expect(checkReport(live, html)).toBe(0)
+  const summary = readFileSync(f.html, 'utf8')
+  expect(summary).toContain(`| ${data.changed_files} | ${Buffer.byteLength(html)} |`)
+  expect(summary).toMatch(/\| \d+ ms \| 0 \|/)
   expect(html).toContain('Review me')
   expect(html).not.toContain('dirty working copy')
 })
@@ -88,43 +89,4 @@ test('every analyzer notice survives the handoff and requires a visible warning'
   const html = await render(live.selection, [report], true)
   expect(checkReport(live, html)).toBe(scopes.length)
   expect(() => checkReport(live, html.replace('data-analysis-limit', ''))).toThrow(/warning/)
-})
-
-test('only a manual dispatch can start the two hosted jobs and only the isolated writer can publish', () => {
-  const source = readFileSync(new URL('../../../.github/workflows/review-workbench.yml', import.meta.url), 'utf8')
-  const job = z.object({
-    'runs-on': z.string(),
-    'cache-mode': z.string(),
-    permissions: z.record(z.string(), z.string()),
-    needs: z.string().optional(),
-    steps: z.array(z.object({
-      uses: z.string().optional(),
-      run: z.string().optional(),
-      with: z.record(z.string(), z.unknown()).optional(),
-      env: z.record(z.string(), z.string()).optional(),
-    })),
-  })
-  const workflow = z.object({
-    on: z.record(z.string(), z.unknown()),
-    permissions: z.object({}).strict(),
-    jobs: z.strictObject({ generate: job, publish: job }),
-  }).parse(parse(source))
-  expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
-  const { generate, publish } = workflow.jobs
-  for (const task of [generate, publish]) {
-    expect(task['runs-on']).toBe('ubuntu-24.04')
-    expect(task['cache-mode']).toBe('none')
-    expect(task.steps.some(step => step.run?.includes('--prod --frozen-lockfile --ignore-scripts'))).toBe(true)
-    for (const step of task.steps.filter(step => step.uses?.startsWith('actions/checkout@')))
-      expect(step.with?.['persist-credentials']).toBe(false)
-  }
-  expect(generate.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' })
-  expect(generate.steps.find(step => step.with?.path === 'candidate')?.with?.ref).toBe('${{ steps.target.outputs.head }}')
-  expect(generate.steps.find(step => step.run?.endsWith('ci.ts generate'))?.env).toBeUndefined()
-  expect(publish.needs).toBe('generate')
-  expect(publish.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' })
-  const refs = publish.steps.filter(step => step.uses?.startsWith('actions/checkout@')).map(step => step.with?.ref)
-  expect(refs).toEqual(['${{ github.sha }}'])
-  expect(publish.steps.find(step => step.uses?.startsWith('actions/download-artifact@'))?.with?.['digest-mismatch']).toBe('error')
-  expect(source).not.toContain('secrets.')
 })

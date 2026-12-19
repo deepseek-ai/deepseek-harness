@@ -22,7 +22,7 @@ const target = z.object({
 
 /**
  * Read the pinned PR and comparison returned by the GitHub API.
- * @param repository - Repository of the dispatch event.
+ * @param repository - Repository that owns the PR.
  * @param input - JSON produced by target.sh in this job.
  * @returns A single open PR and its GitHub merge base.
  */
