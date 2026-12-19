@@ -8,7 +8,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type {
-  LlmAttemptId, LlmCallConfig, LlmFailure, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk,
+  FinishReason, LlmAttemptId, LlmCallConfig, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import type { AgentCancelCause, Session, SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
 export type { AgentCancelCause } from '@deepseek-ai/dsh-session'
@@ -145,8 +145,8 @@ export type PreStepDecision =
     startsRequestSeries?: true
   }
 
-/** Action returned by a listener that owns model-request recovery. */
-export type RequestErrorAction = { kind: 'retry' } | undefined
+/** Action returned by a listener that decides what follows one finished model-request attempt. */
+export type RequestFinishAction = { kind: 'retry' } | undefined
 
 /** Why a session lifecycle began; seeded creates are `startup`, while persisted loads are `resume`. */
 export type SessionStartSource = 'startup' | 'resume' | 'clear' | 'compact'
@@ -373,21 +373,28 @@ declare module '@deepseek-ai/cordis' {
     */
     'agent/request'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; signal: AbortSignal }, next: () => Promise<LlmCallConfig>): Promise<LlmCallConfig>
     /**
-     * Handle one failed model-request attempt before the loop retries or closes
-     * its step. A listener returns `{ kind: 'retry' }` without calling `next()`
-     * when it owns recovery, or calls `next()` to delegate. The default
-     * `undefined` leaves the failure terminal.
-     * @param payload.agent - the agent whose request failed.
-     * @param payload.turn - the turn containing the failed request.
-     * @param payload.step - the step containing the failed request attempt.
-     * @param payload.provider - the provider selected for the failed request.
-     * @param payload.failure - serializable facts normalized at the final adapter boundary.
-     * @param payload.retryPolicy - the policy of the adapter registration that served the failed request.
+     * Decide what follows one finished model-request attempt, whatever its
+     * finish reason. A listener returns `{ kind: 'retry' }` without calling
+     * `next()` to make the loop discard the attempt and send the step's request
+     * again, or calls `next()` to delegate. With the default `undefined`, a
+     * failed attempt (`error` or `aborted`) ends the step with its failure and
+     * any other attempt becomes the step's assistant message. A failed attempt
+     * is already logged as `assistant/attempt` when listeners run; any other
+     * attempt is logged only after they return. Until then, cancelling the turn
+     * keeps its text and reasoning as an interrupted `assistant/message`, and a
+     * listener that throws makes the loop log it as `assistant/attempt` and
+     * fail the turn with that error.
+     * @param payload.agent - the agent whose request finished.
+     * @param payload.turn - the turn containing the request.
+     * @param payload.step - the step containing the finished attempt.
+     * @param payload.provider - the provider selected for the request.
+     * @param payload.finish - the finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary.
+     * @param payload.retryPolicy - the policy of the adapter registration that served the request.
      * @param payload.signal - the turn abort signal.
      * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
      * @mode waterfall
      */
-    'agent/request-error'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; failure: LlmFailure; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestErrorAction>): Promise<RequestErrorAction>
+    'agent/request-finish'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; finish: FinishReason; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
     /**
      * Process-local assistant-stream publication. Chunk frames are transient;
      * the loop appends one final v2 `assistant/message` or `assistant/attempt`
