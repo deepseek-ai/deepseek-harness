@@ -9,6 +9,7 @@
   position: absolute;
   inset: 0;
   overflow: auto;
+  overflow-anchor: none;
 }
 
 .surface {

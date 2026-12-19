@@ -1733,6 +1733,7 @@ else process.exit(1);
 
     await openPreviewFile(column, filesTab, preview, 'short-zoom.pdf')
     await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
+    expect(await scrollport.evaluate(node => getComputedStyle(node).overflowAnchor)).toBe('none')
 
     // Pinching while the zoom menu is already open clears the Fit width check mark immediately.
     let zoomButton = await revealDocumentZoom(page, preview)
@@ -1768,6 +1769,7 @@ else process.exit(1);
     expect(await scrollport.evaluate(node => node.scrollTop)).toBe(0)
     await openPreviewFile(column, filesTab, preview, 'short-zoom.pdf')
     await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
+    expect(await scrollport.evaluate(node => getComputedStyle(node).overflowAnchor)).toBe('none')
     await expect.poll(() => scrollport.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(100)
     expect(await scrollport.evaluate(node => node.scrollTop)).toBe(0)
 
