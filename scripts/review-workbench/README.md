@@ -41,13 +41,15 @@ GitHub refreshes the report when you open, reopen, push to or retarget a PR. A r
 
 Automatic runs start when the PR head includes the merge of #10803. Rebase older branches to opt in. Existing PRs receive no backfill. Set the repository variable `REVIEW_WORKBENCH_MODE` to `off` to pause automatic runs. Leave it unset or set it to `report` to enable them.
 
-To refresh a report manually, open **Actions → Review workbench → Run workflow** on the default branch and enter one open PR number. The manual trigger remains available when automatic runs are paused.
+[GitHub skips ordinary PR workflows on merge conflicts](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request). To review a conflicting PR, retry a failed publication or refresh a report while automatic runs are paused, open **Actions → Review workbench → Run workflow** on the default branch and enter one open PR number. The PR head must contain the generator.
 
 ```sh
 gh workflow run review-workbench.yml -f pull_number=123
 ```
 
 The [workflow](../../.github/workflows/review-workbench.yml) runs the generator from the exact PR head with read-only permissions. Each comparison covers one PR. If the generator is missing from an eligible head, generation fails. Review changes to the generator before relying on the report. The resulting report reflects the PR author's code.
+
+Open the Actions run summary to see the report link after verification. The generation summary shows the changed file count, HTML size in bytes, generation time and number of analysis notices. Generation time excludes checkout, installation and publication.
 
 A separate runner uses the default-branch publisher to check the PR head, base branch name, merge base and diff totals. Manual and automatic writes queue per PR. An unrelated advance of the base branch is allowed when all four still match. The publisher checks the artifact ID, associated commit and exact HTML on read-back. These checks do not establish the accuracy of the analysis. The workflow requests one day of retention for its intermediate Actions artifact.
 

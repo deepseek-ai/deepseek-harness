@@ -41,13 +41,15 @@ pnpm review 123 --base origin/master --head HEAD
 
 PR 分支包含 #10803 的合并提交后，工作流才会自动运行。旧分支可以通过变基启用。已有 PR 不批量补发报告。把仓库变量 `REVIEW_WORKBENCH_MODE` 设为 `off` 可暂停自动运行。取消设置或设为 `report` 可启用自动运行。
 
-要手动刷新报告，请在默认分支打开 **Actions → Review workbench → Run workflow**，输入一个处于打开状态的 PR 编号。暂停自动运行期间仍可手动触发。
+[发生合并冲突时，GitHub 会跳过常规 PR 工作流](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)。要评审有冲突的 PR、重试失败的发布，或在暂停自动运行期间刷新报告，请在默认分支打开 **Actions → Review workbench → Run workflow**，输入一个处于打开状态的 PR 编号。PR 的最新提交必须包含生成器。
 
 ```sh
 gh workflow run review-workbench.yml -f pull_number=123
 ```
 
 [工作流](../../.github/workflows/review-workbench.yml) 以只读权限运行 PR 最新提交中的生成器。每次只比较一个 PR。符合条件的分支缺少生成器时，生成会失败。使用报告前请检查生成器的改动。报告取决于 PR 作者提交的代码。
+
+核验通过后，在 Actions 运行摘要中查看报告链接。生成摘要列出改动文件数、HTML 字节数、生成耗时和分析警告数。生成耗时不包括检出、安装和发布。
 
 另一台运行器使用默认分支中的发布程序核对 PR 最新提交、目标分支名称、合并基点和差异统计。手动和自动发布的写入操作按 PR 排队。只要四项一致，目标分支可以包含其他新提交。发布程序读回并核对产物编号、关联提交和完整 HTML。这些检查不能确定分析结论是否准确。工作流指定 Actions 中间产物的保留期为一天。
 

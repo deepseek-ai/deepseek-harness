@@ -13,6 +13,7 @@ async function main() {
 
   switch (process.argv[2]) {
     case 'generate': {
+      const started = performance.now()
       const { Repository } = await import('./git.ts')
       const { compareRevisions } = await import('./report.ts')
       const { render } = await import('./html.ts')
@@ -20,8 +21,19 @@ async function main() {
       if (repo.resolve('HEAD') !== target.pull.headRefOid) throw new Error('Generator checkout differs from PR head.')
       const report = compareRevisions(repo, target.pull, target.base)
       const html = await render(target.selection, [report], true)
-      checkReport(target, html)
+      const notices = checkReport(target, html)
       writeFileSync(file, html, { flag: 'wx', mode: 0o600 })
+      const elapsed = Math.round(performance.now() - started)
+      const summary = [
+        '## Workbench generation',
+        '',
+        '| Changed files | HTML bytes | Generation time | Analysis notices |',
+        '| ---: | ---: | ---: | ---: |',
+        `| ${report.files.length} | ${Buffer.byteLength(html)} | ${elapsed} ms | ${notices} |`,
+        '',
+      ].join('\n')
+      console.log(summary)
+      appendFileSync(GITHUB_STEP_SUMMARY, summary)
       break
     }
     case 'publish': {
