@@ -11,6 +11,8 @@ English | [中文](guide.zh.md)
 
 DSH no longer ships `@deepseek-ai/dsh-agent-tool-presentation`. Custom profiles, presets and plugins that use the selector must name the registry directly. With the selector, a PTC preset could use inherited native tools while the runtime was missing. The direct PTC row keeps the preset unavailable until the runtime arrives.
 
+If a preset disappears from the new session picker, open **Agent presets** in settings. A row that reports `<id> (@deepseek-ai/dsh-agent-tool-presentation): never started` still names the removed package. Replace it using the table below.
+
 ## Migration
 
 1. Find each `@deepseek-ai/dsh-agent-tool-presentation` declaration in `cordis.yml`, `cordis.patch.yml` or plugin code. Select the registry that matches its `config.mode`.
@@ -20,7 +22,7 @@ DSH no longer ships `@deepseek-ai/dsh-agent-tool-presentation`. Custom profiles,
    | `native` | `@deepseek-ai/dsh-tool-registry-native` | `tool-registry-native` |
    | `ptc` | `@deepseek-ai/dsh-tool-registry-ptc` | `tool-registry-ptc` |
 
-2. Declare the registry directly in the original scope. If a plugin mounts the selector with `ctx.plugin()` in `apply`, remove that call and the selector import. A nested plugin can hide a missing `ptcRuntime` from the preset loader.
+2. Declare the registry directly in the original scope. If a plugin mounts the selector with `ctx.plugin()` in `apply`, remove that call and the selector import. Do not mount the PTC registry inside another plugin. The preset loader can miss its `ptcRuntime` dependency and allow inherited native calls.
 
    - **Host with the base bundle.** Remove the selector row and reuse the existing roots. Set `disabled: false` on the selected row and `disabled: true` on the other. Do not insert a second root.
    - **Host without the base bundle.** Replace the selector with one registry row in the profile. Use the matching host ID above. Startup checks required entries by ID. A custom ID can leave a missing runtime as a warning.

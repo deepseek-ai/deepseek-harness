@@ -10,6 +10,8 @@ The deprecated `@deepseek-ai/dsh-agent-tool-presentation` plugin translated a pr
 
 ## Decision
 
+Direct registration supersedes only the `mode` setting in the [PTC decision](../feature/2026-06-15-ptc.md). Its rules for presentation, composition and settlement still apply.
+
 A preset that overrides its inherited root names the registry plugin directly. The [preset registry](../../../../packages/preset/agent-preset-registry/README.md) checks the dependencies of that row. A PTC row stays pending without its runtime. The preset rejects activation until the host supplies the service. A later activation uses the same preset definition.
 
 The [base bundle](../../../../packages/bundle/base/cordis.patch.yml) enables only the native root by default. Presets can select different roots in one process. The [tools service](../../../../packages/core/tools/README.md#compose-registries) permits one live root per scope. This preserves [one invocation form per agent](./2026-10-05-native-or-ptc-presentation.md) and the [TypeScript requirement for PTC](./2026-11-12-typescript-only-ptc.md).
@@ -19,6 +21,8 @@ The [base bundle](../../../../packages/bundle/base/cordis.patch.yml) enables onl
 **Keep the selector for existing configurations.** This saves a one-time edit but preserves two ways to choose a registry with different behavior when a runtime is missing.
 
 **Require the runtime on the selector.** Native presets would then depend on a program runtime they never use.
+
+**Reject every pending child plugin.** A preset row can use `ctx.inject()` for an optional feature such as image reading. Rejecting it when the attachment store is absent would also block ordinary file reads. The loader checks the declared rows. A custom plugin that nests the PTC registry can still leave inherited native tools available while the runtime is missing.
 
 ## Consequences
 
