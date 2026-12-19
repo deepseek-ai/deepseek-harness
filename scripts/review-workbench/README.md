@@ -27,6 +27,8 @@ Use `--repo PATH` for another clone or a bare repository, `--worktree PATH` for 
 
 ## Read the evidence
 
+Use the file tree in file groups, **Public API** and **Test titles**. A chain of folders with one visible subfolder per level shares a row such as `packages/client`. A file keeps its own row even when it is the only child. Expand a folder to see its files or use the two header buttons to expand or collapse all folders. The static preview opens the same groups inline.
+
 File groups assign one role per path. Interface filters can overlap. **Public API** follows explicit TypeScript declarations, destructured bindings and local re-exports. Generated Typert exports link to the package entry point. In the interactive viewer, **View diff** opens the patch. In the static preview, **View context** expands a nearby excerpt. Check inferred types and runtime compatibility separately.
 
 **Tool schemas** compares the catalog, recorded tools, shared references and native operations. **Persistence** follows changed Session inventory nodes and matches decisions by root and digest. Source links identify candidates. The generator does not run plugins, migrations or tests. Repeated edits and literal test titles are syntax matches.

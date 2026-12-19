@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { reportVersion, type Report, type Selection } from './types.ts'
 import { lineRows } from './lines.ts'
+import { buildFileTree } from './file-tree.ts'
 import { workbench } from '../web/viewer.js'
 import { formatDeclarations } from './signature.ts'
 
@@ -12,6 +13,11 @@ const icons = [
   'git-pull-request',
   'circle-alert',
   'file-code',
+  'folder',
+  'folder-open',
+  'file',
+  'chevrons-down-up',
+  'chevrons-up-down',
   'arrow-up-right',
   'layers',
   'chevron-right',
@@ -56,13 +62,16 @@ function sprite() {
  */
 export async function render(selection: Selection, reports: Report[], withPreview = false) {
   const css = readFileSync(new URL('../web/style.css', import.meta.url), 'utf8')
-  const script = `(${workbench.toString()})(JSON.parse(document.getElementById('payload').textContent), false, (${lineRows.toString()}))`
+  const script = `(${workbench.toString()})(
+    JSON.parse(document.getElementById('payload').textContent), false,
+    (${lineRows.toString()}), (${buildFileTree.toString()})
+  )`
   const { initial, repository, stack } = selection
   const payload = {
     formatVersion: reportVersion, initial, repository, ...(stack === undefined ? {} : { stack }),
     reports: await Promise.all(reports.map(formatDeclarations)),
   }
-  const fallback = withPreview ? workbench(payload, true, lineRows) : ''
+  const fallback = withPreview ? workbench(payload, true, lineRows, buildFileTree) : ''
   const data = JSON.stringify(payload)
     .replaceAll('<', '\\u003c')
     .replaceAll('>', '\\u003e')

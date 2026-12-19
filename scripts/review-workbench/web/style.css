@@ -506,6 +506,117 @@ h3 {
   gap: 4px;
   font-size: 11px;
 }
+.file-split {
+  grid-template-columns: minmax(0, 1fr) clamp(255px, 21vw, 340px);
+  gap: min(var(--gap), 22px);
+}
+.file-tree {
+  scroll-padding-block-start: 42px;
+}
+.tree-header {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: white;
+  padding: 0 4px 7px 8px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--hair);
+}
+.tree-header .caption {
+  margin-right: auto;
+  justify-content: start;
+  gap: 8px;
+  padding: 0;
+}
+.tree-header button {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  width: 28px;
+  padding: 0;
+  border: 0;
+  color: var(--dim);
+}
+.tree-folder {
+  border: 0;
+}
+.tree-folder > summary,
+.tree-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  min-height: 30px;
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--navy);
+}
+.tree-folder > summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.tree-folder[open] > summary {
+  background: transparent;
+}
+.tree-folder > summary > svg,
+.tree-file > svg {
+  color: var(--dim);
+}
+.folder-icon {
+  display: flex;
+  color: #3262a2;
+}
+.tree-folder[open] > summary .folder-icon svg:first-child,
+.tree-folder:not([open]) > summary .folder-icon svg:last-child {
+  display: none;
+}
+.tree-children {
+  margin-inline-start: 13px;
+  border-inline-start: 1px solid var(--line);
+}
+.tree-file {
+  padding-inline-start: 26px;
+}
+.tree-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.tree-folder > summary small,
+.tree-file > small {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: auto;
+  font-weight: 450;
+  flex: none;
+}
+.file-tree .tree-file.current,
+.tree-folder.contains-current:not([open]) > summary {
+  color: var(--blue);
+  background: var(--light);
+  font-weight: 550;
+  box-shadow: inset 3px 0 var(--blue);
+}
+.tree-file.current > svg,
+.tree-file.current > small {
+  color: inherit;
+}
+.file-tree .tree-file:focus-visible,
+.tree-header button:focus-visible {
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .tree-header button:hover,
+  .tree-file:hover,
+  .tree-folder > summary:hover {
+    background: var(--canvas);
+    color: var(--blue);
+  }
+}
 .panel,
 .patch {
   border: 1px solid var(--line);
@@ -1080,6 +1191,10 @@ summary:focus-visible,
   .split {
     grid-template-columns: minmax(0, 1fr) 193px;
   }
+  .file-split {
+    grid-template-columns: minmax(0, 1fr) 235px;
+    gap: 14px;
+  }
   .line {
     grid-template-columns: 33px 33px 18px minmax(0, 1fr);
     font-size: 12px;
@@ -1379,6 +1494,18 @@ summary:focus-visible,
     position: relative;
     top: auto;
   }
+  .file-tree {
+    max-height: min(33vh, 240px);
+    scroll-padding-block-start: 54px;
+  }
+  .tree-folder > summary,
+  .tree-file {
+    min-height: 40px;
+  }
+  .tree-header button {
+    width: 40px;
+    height: 40px;
+  }
 }
 .embedded {
   padding: 0 16px 18px;
@@ -1443,8 +1570,18 @@ summary:focus-visible,
   border-radius: 6px;
   overflow: clip;
 }
-.embedded > section > details > pre {
+.preview-tree .tree-name {
+  font-weight: 550;
+}
+.preview-tree details:not(.tree-folder) > pre {
   padding: 3px 12px;
+}
+.preview-tree .tree-folder > summary {
+  background: var(--canvas);
+}
+.preview-tree .tree-children {
+  margin-block: 3px;
+  padding-inline-start: 6px;
 }
 .embedded .decl .rowtitle {
   position: static;
