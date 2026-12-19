@@ -13,19 +13,20 @@ DSH 不再随附 `@deepseek-ai/dsh-agent-tool-presentation`。使用该选择器
 
 ## 迁移
 
-1. 在 `cordis.yml`、`cordis.patch.yml` 的 `insert` 或 preset 的 `plugins` 列表中找到选择器的声明。保留其 `id`，删除 `config.mode`，按下表替换 `name`。同步修改检查旧名称或设置旧模式的补丁。
+1. 在 `cordis.yml`、`cordis.patch.yml` 或插件代码中找到各处 `@deepseek-ai/dsh-agent-tool-presentation` 声明。按原有的 `config.mode` 选择注册表。
 
-   | 原 `config.mode` | 新 `name` |
-   |---|---|
-   | `native` | `@deepseek-ai/dsh-tool-registry-native` |
-   | `ptc` | `@deepseek-ai/dsh-tool-registry-ptc` |
+   | 原 `config.mode` | 注册表包 | 宿主配置项 ID |
+   |---|---|---|
+   | `native` | `@deepseek-ai/dsh-tool-registry-native` | `tool-registry-native` |
+   | `ptc` | `@deepseek-ai/dsh-tool-registry-ptc` | `tool-registry-ptc` |
 
-2. 如果自定义插件在 `apply` 中通过 `ctx.plugin()` 挂载选择器，请删除该调用和选择器的导入。在原作用域直接声明注册表，让 loader 检查其依赖。
+2. 在原作用域直接声明注册表。如果插件在 `apply` 中通过 `ctx.plugin()` 挂载选择器，请删除该调用和选择器的导入。嵌套挂载插件可能让 preset loader 无法发现缺失的 `ptcRuntime`。
 
-   - 对于宿主插件，在 profile 中声明注册表。未指定根注册表的 preset 会继承它。
-   - 对于 preset 插件，在该 preset 的 `plugins` 列表中声明注册表。嵌套挂载 PTC 插件可能使 loader 无法发现缺少的 `ptcRuntime`，导致继承的原生工具仍然可用。
+   - **使用基础组合包的宿主。** 删除选择器配置项，复用已有的根注册表。为选中的配置项设置 `disabled: false`，为另一个设置 `disabled: true`。不要再插入第二个根注册表。
+   - **未使用基础组合包的宿主。** 在 profile 中将选择器替换为一个注册表配置项。使用上表中对应的宿主配置项 ID。启动时按 ID 检查必需项。如果使用自定义 ID，缺少运行时可能只会触发警告。
+   - **Preset。** 在该 preset 的 `plugins` 列表中替换选择器，保留配置项 ID。未指定根注册表的 preset 会继承最近的根注册表。
 
-3. 从 `package.json` 中移除选择器依赖。由加载注册表的组合包或插件声明相应的注册表包依赖。版本需与已安装的 DSH 一致。宿主保留 `@deepseek-ai/dsh-tools`。该服务拒绝 `mode` 配置。
-4. 每个作用域启用一个根注册表，或省略该配置项以继承最近的根注册表。基础组合包已声明两个根注册表。要切换到 PTC，请为 `tool-registry-native` 设置 `disabled: true`，为 `tool-registry-ptc` 设置 `disabled: false`。
+3. 替换配置项时，请删除 `config.mode`，并在创建该配置项的声明或 `insert` 中修改 `name`。覆盖已有配置项的补丁可以校验 `name`，但无法重命名插件。请更新或删除引用旧 ID、名称或模式的补丁。
+4. 将 `package.json` 中的选择器依赖替换为组合包或插件实际加载的注册表包。版本需与已安装的 DSH 一致。宿主保留 `@deepseek-ai/dsh-tools`。该服务拒绝 `mode` 字段。
 5. 使用 PTC 时，宿主必须提供 `systemPrompt` 和支持 TypeScript 的 `ptcRuntime`。为 agent（智能体）运行的程序还需要 `workingDirectory`。基础组合包通过 `@deepseek-ai/dsh-system-prompt`、`@deepseek-ai/dsh-ptc-runtime-node` 和 `@deepseek-ai/dsh-working-directory` 提供这些服务。
-6. 重启 profile 并激活 preset。若提示 `waiting for ptcRuntime`，请在宿主中启用提供方，再次激活 preset。运行一个工具，确认原生模式直接调用该工具，或 PTC 模式通过 `run_code` 调用该工具。
+6. 重启 profile。若 preset 提示 `waiting for ptcRuntime`，请在宿主中启用提供方。重新加载 Web 页面或重启 Desktop，刷新 preset 列表后再尝试激活。运行一个工具，确认原生模式直接调用该工具，或 PTC 模式通过 `run_code` 调用该工具。

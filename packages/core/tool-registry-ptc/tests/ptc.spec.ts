@@ -2396,8 +2396,9 @@ describe('the run_code dispatch bridge', () => {
     expect(calls).toEqual([{ value: 'x' }])
   })
 
-  it('executing run_code under a missing runtime is a structured isError, not a crash', async () => {
+  it('identifies the required TypeScript provider when run_code has no runtime', async () => {
     const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
     provideWorkingDirectoryFixture(ctx)
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjections)
@@ -2406,7 +2407,10 @@ describe('the run_code dispatch bridge', () => {
     new PtcToolRegistry(ctx, { name: RUN_CODE_NAME }).mountRoot()
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(true)
-    expect((result.content[0] as { text: string }).text).toContain('requires a PTC runtime')
+    expect(result.content).toEqual([{
+      type: 'text',
+      text: 'Error: This program requires a PTC runtime. Mount a TypeScript provider for ctx.ptcRuntime on the host.',
+    }])
     expect(result.error?.info).toEqual({ name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' })
   })
 
@@ -3106,14 +3110,14 @@ describe('per-agent presentation', () => {
     expect(() => registerEcho(ctx, RUN_CODE_NAME)).toThrow('is reserved')
   })
 
-  it('reports the missing runtime against the agent\'s own mode', async () => {
+  it('reports a missing runtime for the Agent’s PTC root even with a native parent', async () => {
     const { ctx, systemPrompt } = await setup({ mode: 'native', runtime: false })
     registerEcho(ctx)
     const { scope, agent } = await mintAgentScope(ctx)
     new PtcToolRegistry(scope.ctx, { name: RUN_CODE_NAME }).mountRoot()
 
     await expect(systemPrompt.assemble({ scope: agent }))
-      .rejects.toThrow('mode "ptc" requires a PTC runtime')
+      .rejects.toThrow('This program requires a PTC runtime. Mount a TypeScript provider for ctx.ptcRuntime on the host.')
   })
 })
 

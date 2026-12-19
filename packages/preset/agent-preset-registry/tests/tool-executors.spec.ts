@@ -1,5 +1,5 @@
 /** Root registry plugins follow the Loader-owned preset revision lifetime. */
-import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { executeModelToolFixture, stepToolNames } from '@deepseek-ai/dsh-tool-testkit'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -214,7 +214,9 @@ it('keeps a PTC preset separate from its native parent when a late runtime uses 
   await declare(ctx, { id: 'ptc', plugins: [{ id: 'root', name: 'cordis:ptc' }] })
   await ctx.plugin(UnsupportedRuntime)
   const ptc = await agentOn(ctx, 'unsupported-language', 'ptc')
-  await expect(ctx.systemPrompt.assemble({ scope: ptc })).rejects.toMatchObject({ code: 'TOOL_CONTEXT_UNAVAILABLE' })
+  const assembly = ctx.systemPrompt.assemble({ scope: ptc })
+  await expect(assembly).rejects.toMatchObject({ code: 'TOOL_CONTEXT_UNAVAILABLE' })
+  await expect(assembly).rejects.toThrow('unsupported PTC runtime language "python"')
   expect(await echo(ctx, ptc)).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } })
   const inherited = await agentOn(ctx, 'inherited', 'standard')
   expect(await echo(ctx, inherited)).toMatchObject({ isError: false, value: 'shared' })
@@ -269,7 +271,7 @@ it.each([true, false])('loads native and PTC roots from cordis.yml with the runt
   const ptc = await agentOn(ctx, 'ptc-package', 'ptc')
   const assembly = await ctx.systemPrompt.assemble({ scope: ptc, toolStep: ToolStep.capture(ctx.tools, ptc) })
   expect(assembly.tools.map(tool => tool.name)).toEqual(['run_code'])
-  expect(assembly.sections.find(section => section.name === 'tools:sdk')?.text).toContain('echo')
+  expect(stepToolNames(assembly)).toEqual(['echo'])
   expect(await executeModelToolFixture(ctx, {
     agent: ptc, name: 'echo', arguments: { value: 'direct' }, callId: brandString<ToolCallId>('direct'), signal,
   })).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } })
