@@ -39,7 +39,7 @@ console.log(result.exitCode, result.stdout.text)
 
 ### Background processes
 
-Resolve with `onExpiry: 'none'` for a command without a deadline. `readOutput()` consumes each increment once. A lossy read reports the spill path when the full stream is available. `ShellProcess.observed` lets observers read independently by byte offset, including a provider failure note on stderr. Use `kill()` to request termination and await `done` for direct-command settlement. The tools register jobs with `ctx.jobs`, which owns their identifiers, polling and notifications.
+Resolve with `onExpiry: 'none'` for a command without a deadline. `readOutput()` consumes each increment once. A lossy read reports the spill path when the full stream is available. `ShellProcess.observed` lets observers read independently by byte offset, including a provider failure note on stderr. While the command is running, `kill()` requests termination of the provider-managed process range and returns `true`. Repeated calls and calls after the direct command settles return `false`. Await `done` for that command to finish. The tools register jobs with `ctx.jobs`, which owns their identifiers, polling and notifications.
 
 ### Deadlines and bounded waits
 
@@ -53,7 +53,7 @@ Every execution starts from a `ShellExecRequest` with optional fields; the execu
 
 ### Choosing and composing an executor
 
-Mount one provider of `ctx.shell`. The [local providers](../shell-local/README.md) require `ctx.subprocess`. The base bundle selects `dsh-bash-sandbox` on POSIX and `dsh-pwsh-sandbox` on Windows. They extend `dsh-bash-local` and `dsh-pwsh-local` respectively. The `program` property identifies the executable for telemetry. The `bash` and `pwsh` tools advertise escalation fields only with a sandboxing executor. For an unconfined Bash provider, add this entry to a composition with a subprocess service.
+Mount one provider of `ctx.shell`. The local providers require `ctx.subprocess` to run commands through the [shared executor base](../shell-local/README.md). The base bundle selects `dsh-bash-sandbox` on POSIX and `dsh-pwsh-sandbox` on Windows. They extend `dsh-bash-local` and `dsh-pwsh-local` respectively. The `program` property identifies the executable for telemetry. The `bash` and `pwsh` tools advertise escalation fields only with a sandboxing executor. For an unconfined Bash provider, add this entry to a composition with a subprocess service.
 
 ```yaml
 - id: bash

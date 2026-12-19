@@ -24,6 +24,9 @@
       "path": "../../shell/shell"
     },
     {
+      "path": "../../util/error"
+    },
+    {
       "path": "../../util/timeout"
     }
   ]

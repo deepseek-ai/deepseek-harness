@@ -16,6 +16,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { SANDBOX_UNAVAILABLE, SandboxProvider, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, SandboxExecutionPolicy, SandboxMode, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+import { LocalBashExecutor } from '@deepseek-ai/dsh-bash-local'
 import { SandboxBashExecutor } from '@deepseek-ai/dsh-bash-sandbox'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import type { SubprocessHandle, SubprocessOutputReader } from '@deepseek-ai/dsh-subprocess'
@@ -104,6 +105,10 @@ function runResult(exitCode: number | null, stderr: string): ShellRunResult {
 function executionPolicy(mode: SandboxMode, workspaceRoot = resolve(process.cwd())): SandboxExecutionPolicy {
   return { mode, workspaceRoot }
 }
+
+it('declares every service required by the local bash provider', () => {
+  expect(SandboxBashExecutor.inject).toEqual(expect.arrayContaining(LocalBashExecutor.inject))
+})
 
 describe('the provider hand-off', () => {
   it('reports caller cancellation when a failed launch result is read after abort', async () => {

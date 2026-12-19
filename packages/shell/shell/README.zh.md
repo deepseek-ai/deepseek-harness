@@ -39,7 +39,7 @@ console.log(result.exitCode, result.stdout.text)
 
 ### 后台进程
 
-用 `onExpiry: 'none'` 解析请求时，命令没有 deadline。`readOutput()` 只消费一次增量输出。若读取有损且保留了完整输出流，读取结果包含 spill 路径。观察者可通过 `ShellProcess.observed` 按字节偏移独立读取，包括 stderr 上的提供方失败提示。调用 `kill()` 请求终止，再等待 `done` 以确认命令结算。工具向 `ctx.jobs` 登记任务，任务标识、轮询和通知由该服务管理。
+用 `onExpiry: 'none'` 解析请求时，命令没有 deadline。`readOutput()` 只消费一次增量输出。若读取有损且保留了完整输出流，读取结果包含 spill 路径。观察者可通过 `ShellProcess.observed` 按字节偏移独立读取，包括 stderr 上的提供方失败提示。命令运行时，`kill()` 请求终止提供方管理的整个进程范围并返回 `true`。重复调用或直接命令结算后再调用时返回 `false`。等待 `done` 即可确认直接命令结束。工具向 `ctx.jobs` 登记任务，任务标识、轮询和通知由该服务管理。
 
 ### deadline 与有界等待
 
@@ -53,7 +53,7 @@ seam 只有两种到期策略，没有任何移交协议。`'kill'` 在 deadline
 
 ### 选择并组合一个执行器
 
-挂载一个 `ctx.shell` 提供方。[本地提供方](../shell-local/README.zh.md) 依赖 `ctx.subprocess`。基础 bundle 在 POSIX 上选择 `dsh-bash-sandbox`，在 Windows 上选择 `dsh-pwsh-sandbox`。两者分别继承 `dsh-bash-local` 和 `dsh-pwsh-local`。遥测通过 `program` 属性识别可执行文件。`bash` 和 `pwsh` 工具仅在挂载沙箱执行器时公布升权字段。如需使用不受沙箱限制的 Bash 提供方，可在包含子进程服务的组合中添加以下条目。
+挂载一个 `ctx.shell` 提供方。本地提供方通过[共享执行器基类](../shell-local/README.zh.md) 调用 `ctx.subprocess` 运行命令。基础 bundle 在 POSIX 上选择 `dsh-bash-sandbox`，在 Windows 上选择 `dsh-pwsh-sandbox`。两者分别继承 `dsh-bash-local` 和 `dsh-pwsh-local`。遥测通过 `program` 属性识别可执行文件。`bash` 和 `pwsh` 工具仅在挂载沙箱执行器时公布升权字段。如需使用不受沙箱限制的 Bash 提供方，可在包含子进程服务的组合中添加以下条目。
 
 ```yaml
 - id: bash

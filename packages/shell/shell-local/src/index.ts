@@ -5,6 +5,7 @@
 
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { HarnessError, errorMessage } from '@deepseek-ai/dsh-error'
 import { ShellExecutor } from '@deepseek-ai/dsh-shell'
 import type { CollectedOutput, ShellExecRequest, ShellExecSpec, ShellExecution, ShellProcess, ShellProcessRead, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import type { SubprocessCollect, SubprocessHandle, SubprocessOutputReader, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
@@ -42,28 +43,41 @@ export interface LocalShellConfig {
   graceMs: Volatile<number>
 }
 
-function assertPositiveFinite(provider: string, name: string, value: number): void {
-  if (!Number.isFinite(value) || value <= 0) {
-    throw /* plain-error: Preserve the provider configuration diagnostic. */ new Error(`${provider}: ${name} must be a positive finite number`)
+/**
+ * Correct the provider settings for `LOCAL_SHELL_INVALID_CONFIG` or the
+ * per-command overrides for `LOCAL_SHELL_INVALID_REQUEST` before retrying.
+ */
+export type LocalShellErrorCode = 'LOCAL_SHELL_INVALID_CONFIG' | 'LOCAL_SHELL_INVALID_REQUEST'
+
+/** Invalid command budgets prevent resolution before a process can start. */
+export class LocalShellError extends HarnessError {
+  override readonly code: LocalShellErrorCode
+
+  /**
+   * @param message - provider, field and constraint.
+   * @param code - identifies which input needs correction.
+   * @param options - preserves the original failure when a dependency rejects an input.
+   */
+  constructor(message: string, code: LocalShellErrorCode, options?: ErrorOptions) {
+    super(message, code, options)
+    this.name = 'LocalShellError'
+    this.code = code
   }
 }
 
-/**
- * Reject a resolved section this executor could not run with. The schema
- * expresses neither "positive and finite" nor the timer bound `graceMs` has to
- * fit, so a stored value that cannot be used fails at the next command.
- * @param provider - plugin name for diagnostics.
- * @param config - the live configuration, schema-valid by construction.
- * @throws Error naming the field that cannot be used.
- */
+function assertPositiveFinite(provider: string, field: string, value: number, code: LocalShellErrorCode): void {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new LocalShellError(`${provider}: ${field} must be a positive finite number`, code)
+  }
+}
+
+/** Live settings can change after the provider loads. Check them before applying request overrides. */
 function assertServiceableShellConfig(provider: string, config: LocalShellConfig): void {
-  assertPositiveFinite(provider, 'timeoutMs', config.timeoutMs.get())
-  assertPositiveFinite(provider, 'maxTimeoutMs', config.maxTimeoutMs.get())
-  assertPositiveFinite(provider, 'maxOutputBytes', config.maxOutputBytes.get())
-  assertPositiveFinite(provider, 'maxSpillBytes', config.maxSpillBytes.get())
-  assertPositiveFinite(provider, 'graceMs', config.graceMs.get())
+  for (const field of ['timeoutMs', 'maxTimeoutMs', 'maxOutputBytes', 'maxSpillBytes', 'graceMs'] as const) {
+    assertPositiveFinite(provider, field, config[field].get(), 'LOCAL_SHELL_INVALID_CONFIG')
+  }
   if (config.graceMs.get() > MAX_TIMER_DELAY_MS) {
-    throw /* plain-error: Preserve the provider configuration diagnostic. */ new Error(`${provider}: graceMs must be no greater than ${MAX_TIMER_DELAY_MS}`)
+    throw new LocalShellError(`${provider}: graceMs must be no greater than ${MAX_TIMER_DELAY_MS}`, 'LOCAL_SHELL_INVALID_CONFIG')
   }
 }
 
@@ -112,22 +126,24 @@ export abstract class LocalShellExecutor<C extends LocalShellConfig> extends She
   protected abstract argv(spec: ShellExecSpec): readonly string[]
 
   /**
-   * Resolve a request into a fully-specified spec: fill `workdir` from
-   * `config.cwd` (else `process.cwd()`), and `timeoutMs` from
-   * `config.timeoutMs`, capped at `config.maxTimeoutMs`. The tool layer calls
-   * this before {@link execute}, so it receives explicit values and never
-   * re-defaults.
+   * Apply the configured budgets and working directory without starting a process.
+   * @param request - command and per-call overrides. An omitted workdir uses
+   *   the configured cwd or the current process directory.
+   * @returns the resolved spec with the timeout capped at `maxTimeoutMs`.
+   * @throws LocalShellError for an invalid live budget or request override.
    */
   resolve(request: ShellExecRequest): ShellExecSpec {
     assertServiceableShellConfig(this.provider, this.config)
-    const timeoutMs = clampTimeout(
-      request.timeoutMs,
-      this.config.timeoutMs.get(),
-      this.config.maxTimeoutMs.get(),
-      `${this.provider}: request.timeoutMs`,
-    )
+    const defaultTimeout = this.config.timeoutMs.get()
+    const maxTimeout = this.config.maxTimeoutMs.get()
+    let timeoutMs: number
+    try {
+      timeoutMs = clampTimeout(request.timeoutMs, defaultTimeout, maxTimeout, `${this.provider}: request.timeoutMs`)
+    } catch (cause) {
+      throw new LocalShellError(errorMessage(cause), 'LOCAL_SHELL_INVALID_REQUEST', { cause })
+    }
     const stdoutMaxBytes = request.stdoutMaxBytes ?? this.config.maxOutputBytes.get()
-    assertPositiveFinite(this.provider, 'request.stdoutMaxBytes', stdoutMaxBytes)
+    assertPositiveFinite(this.provider, 'request.stdoutMaxBytes', stdoutMaxBytes, 'LOCAL_SHELL_INVALID_REQUEST')
     return {
       command: request.command,
       workdir: request.workdir ?? this.config.cwd.get() ?? process.cwd(),
@@ -372,5 +388,3 @@ export abstract class LocalShellExecutor<C extends LocalShellConfig> extends She
    */
   protected onProcessDone(_proc: ShellProcess, _stderr: string, _providerRejected: boolean, _providerError?: unknown): void {}
 }
-
-export default LocalShellExecutor

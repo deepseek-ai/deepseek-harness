@@ -26,6 +26,6 @@ The [subprocess service](../architecture/2026-07-28-portable-execution-world-con
 
 ## Consequences
 
-A fix to the command lifecycle reaches both providers. The extra [local provider package](../../../../packages/shell/shell-local/README.md) needs its own release and a matching peer in manual installations. Importing the service definition alone leaves the local implementation and its timeout dependency unloaded.
+A fix to the command lifecycle reaches both providers. The extra [shared executor library](../../../../packages/shell/shell-local/README.md) needs its own release and a matching peer in manual installations. Importing the service definition alone leaves the local implementation and its timeout dependency unloaded.
 
 Both providers depend on the same cancellation and output rules. The sandbox tests hold preparation open to check late completion. Real Bash and PowerShell processes exercise argument parsing, Unicode output, byte limits, spill files and cleanup. Captured arguments alone cannot verify those effects.

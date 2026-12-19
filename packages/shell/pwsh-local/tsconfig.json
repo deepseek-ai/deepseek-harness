@@ -21,9 +21,6 @@
       "path": "../../util/brand"
     },
     {
-      "path": "../../util/timeout"
-    },
-    {
       "path": "../../shell/shell"
     },
     {

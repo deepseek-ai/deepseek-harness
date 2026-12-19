@@ -1,6 +1,6 @@
 ---
 description: "Share bounded one-shot command execution across local shell providers while keeping each dialect’s arguments and environment."
-kind: "package-reference"
+kind: "package-library"
 ---
 
 # @deepseek-ai/dsh-shell-local
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Run each command in a fresh subprocess with bounded output. An optional deadline covers both command preparation and execution. Providers choose the arguments and environment for their shell. Consumers can import the [execution interface](../shell/README.md) without loading local command settings or timeout handling.
+The Bash and PowerShell providers use this library to run each local command in a fresh process. They share limits, cancellation and output handling. Each provider chooses its arguments and terminal environment. Consumers that only need the [execution interface](../shell/README.md) can omit this library.
 
 ## Table of Contents
 
@@ -25,9 +25,18 @@ Run each command in a fresh subprocess with bounded output. An optional deadline
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount a concrete provider such as [Bash](../bash-local/README.md) or [PowerShell](../pwsh-local/README.md). Both extend the abstract `LocalShellExecutor` and require `ctx.subprocess`. Their schemas share `LocalShellConfigFields`. PowerShell adds `pwshPath`. If you manage peer dependencies manually, follow the [provider upgrade guide](../../../docs/upgrade-guide/v0.3.0-rc.4/local-shell-providers/guide.md).
+`dsh-shell-local` supplies the abstract `LocalShellExecutor` base. It has no plugin entry to mount. Select [Bash](../bash-local/README.md) or [PowerShell](../pwsh-local/README.md) as the `ctx.shell` provider. Both require `ctx.subprocess`. PowerShell also supports `pwshPath`. If you manage peer dependencies manually, follow the [provider upgrade guide](../../../docs/upgrade-guide/v0.3.0-rc.4/local-shell-providers/guide.md).
 
-Call `resolve(request)` to validate the current budgets before passing the resulting spec to `execute`. If a setting is invalid, correct the named field before retrying. Resolving a request starts no process.
+Provider authors can build the common configuration schema from `LocalShellConfigFields`.
+
+```text
+import z from '@deepseek-ai/schemastery'
+import { LocalShellConfigFields } from '@deepseek-ai/dsh-shell-local'
+
+const Config = z.object(LocalShellConfigFields)
+```
+
+Call `resolve(request)` on the mounted provider to get a command spec without starting a process. If a budget fails validation, `LocalShellError.code` identifies the input to correct. For `LOCAL_SHELL_INVALID_CONFIG`, fix the provider settings. For `LOCAL_SHELL_INVALID_REQUEST`, fix the caller’s `timeoutMs` or `stdoutMaxBytes`.
 
 -----
 

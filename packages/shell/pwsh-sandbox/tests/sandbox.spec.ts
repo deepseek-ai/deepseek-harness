@@ -14,7 +14,7 @@ import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { SandboxProvider, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, RunnerFailureRule, SandboxExecutionPolicy, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
-import { resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local'
+import { PwshLocalExecutor, resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
@@ -90,6 +90,10 @@ async function setup(
   await ctx.use(SandboxPwshExecutor, { graceMs: 200 })
   return { executor: ctx.shell as SandboxPwshExecutor, calls }
 }
+
+it('declares every service required by the local pwsh provider', () => {
+  expect(SandboxPwshExecutor.inject).toEqual(expect.arrayContaining(PwshLocalExecutor.inject))
+})
 
 describe('helpers (pure)', () => {
   const workdir = mkdtempSync(join(tmpdir(), 'dsh-pwsh-sandbox-helpers-'))

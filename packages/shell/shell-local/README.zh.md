@@ -1,6 +1,6 @@
 ---
 description: "本地 shell 提供方共享输出有界的单次命令执行逻辑，各自保留相应的命令参数和环境设置。"
-kind: "package-reference"
+kind: "package-library"
 ---
 
 # @deepseek-ai/dsh-shell-local
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-每条命令都在新的子进程中运行，收集的输出有大小限制。设置 deadline 后，准备与执行共用同一个时间限额。各提供方自行选择对应 shell 的参数和环境。消费方可直接导入[执行接口](../shell/README.zh.md)，无需加载本地命令设置和超时处理逻辑。
+Bash 和 PowerShell 提供方通过本库执行单条本地命令。两者共用命令预算、取消处理和输出读取逻辑，各自选择参数和终端环境。只需[执行接口](../shell/README.zh.md) 的消费方无需加载本库。
 
 ## 目录
 
@@ -25,9 +25,18 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂载 [Bash](../bash-local/README.zh.md) 或 [PowerShell](../pwsh-local/README.zh.md) 等具体提供方。两者都继承抽象类 `LocalShellExecutor`，并依赖 `ctx.subprocess`。两者的 schema 共用 `LocalShellConfigFields`，PowerShell 另加 `pwshPath`。如果手动管理对等依赖（peer dependency），请参阅[提供方升级指南](../../../docs/upgrade-guide/v0.3.0-rc.4/local-shell-providers/guide.zh.md)。
+`dsh-shell-local` 提供抽象基类 `LocalShellExecutor`，没有可直接挂载的插件入口。请选择 [Bash](../bash-local/README.zh.md) 或 [PowerShell](../pwsh-local/README.zh.md) 作为 `ctx.shell` 提供方。两者都依赖 `ctx.subprocess`，PowerShell 还支持 `pwshPath`。如果手动管理对等依赖（peer dependency），请参阅[提供方升级指南](../../../docs/upgrade-guide/v0.3.0-rc.4/local-shell-providers/guide.zh.md)。
 
-先调用 `resolve(request)` 校验当前预算，再将解析出的执行参数传给 `execute`。如果设置无效，先修正提示中指出的字段，再重试。解析请求不会启动进程。
+编写提供方时，用 `LocalShellConfigFields` 创建共用的配置 schema。
+
+```text
+import z from '@deepseek-ai/schemastery'
+import { LocalShellConfigFields } from '@deepseek-ai/dsh-shell-local'
+
+const Config = z.object(LocalShellConfigFields)
+```
+
+在挂载的提供方上调用 `resolve(request)` 可以得到执行参数，无需启动进程。预算校验失败时，`LocalShellError.code` 指明修正位置。`LOCAL_SHELL_INVALID_CONFIG` 表示提供方设置无效，`LOCAL_SHELL_INVALID_REQUEST` 表示调用方需要修正 `timeoutMs` 或 `stdoutMaxBytes`。
 
 -----
 
