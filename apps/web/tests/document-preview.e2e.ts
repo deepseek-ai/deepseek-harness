@@ -1712,10 +1712,14 @@ else process.exit(1);
     if (cwd === undefined) throw new Error('Session has no workspace cwd')
     const shortPath = join(cwd, 'short-zoom.pdf')
     const heteroPath = join(cwd, 'hetero-restore.pdf')
+    const rotatedPath = join(cwd, 'rotated-restore.pdf')
+    const wideLaterPath = join(cwd, 'wide-later-restore.pdf')
     const heteroPages = [{ width: 450, height: 100 }, { width: 450, height: 900 }, { width: 450, height: 900 }] as const
     await Promise.all([
       writeFile(shortPath, customPagesPdfFixture([{ width: 450, height: 420 }, { width: 450, height: 420 }])),
       writeFile(heteroPath, customPagesPdfFixture(heteroPages, 'Initial')),
+      writeFile(rotatedPath, customPagesPdfFixture([{ width: 900, height: 1000, rotate: 90 }], 'Rotated')),
+      writeFile(wideLaterPath, customPagesPdfFixture([{ width: 240, height: 900 }, { width: 1000, height: 900 }], 'WideLater')),
     ])
     const column = page.locator('[data-rightbar-col]')
     const expand = page.locator('[data-sidebar-right-expand]')
@@ -1843,6 +1847,49 @@ else process.exit(1);
     await expect.poll(() => preview.locator('.page[data-page-number]').count()).toBe(1)
     await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
     await expect.poll(() => scrollport.evaluate(node => [node.scrollTop, node.scrollLeft])).toEqual([0, 0])
+
+    // Quarter-turn rotated page (/Rotate 90): vertical reading offset with scrollLeft = 0 survives tab remount.
+    await openPreviewFile(column, filesTab, preview, 'rotated-restore.pdf')
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
+    zoomButton = await revealDocumentZoom(page, preview)
+    await zoomButton.click()
+    await page.getByRole('menuitem', { name: '100%', exact: true }).click()
+    await expect.poll(() => scrollport.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(260)
+    await scrollport.evaluate(node => new Promise<void>((resolve) => {
+      node.addEventListener('scroll', () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => { resolve() }))
+      }, { once: true })
+      node.scrollTop = 250
+      node.scrollLeft = 0
+    }))
+    const rotatedTab = column.locator('[data-dockkit-tab]').filter({ has: page.getByText('rotated-restore.pdf', { exact: true }) })
+    await filesTab.click()
+    await expect.poll(() => preview.locator('[data-pdf-preview]').count()).toBe(0)
+    await rotatedTab.click()
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
+    await expect.poll(() => scrollport.evaluate(node => Math.max(Math.abs(node.scrollTop - 250), node.scrollLeft))).toBeLessThanOrEqual(2)
+
+    // Narrow page 1 + wide page 2: horizontal scroll on page 1 waits until page 2 widens scrollWidth.
+    await openPreviewFile(column, filesTab, preview, 'wide-later-restore.pdf')
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
+    zoomButton = await revealDocumentZoom(page, preview)
+    await zoomButton.click()
+    await page.getByRole('menuitem', { name: '100%', exact: true }).click()
+    await expect.poll(() => scrollport.evaluate(node => node.scrollWidth - node.clientWidth)).toBeGreaterThan(200)
+    await scrollport.evaluate(node => new Promise<void>((resolve) => {
+      node.addEventListener('scroll', () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => { resolve() }))
+      }, { once: true })
+      node.scrollTop = 200
+      node.scrollLeft = 150
+    }))
+    const wideLaterTab = column.locator('[data-dockkit-tab]').filter({ has: page.getByText('wide-later-restore.pdf', { exact: true }) })
+    await filesTab.click()
+    await expect.poll(() => preview.locator('[data-pdf-preview]').count()).toBe(0)
+    await wideLaterTab.click()
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
+    await expect.poll(() => scrollport.evaluate(
+      node => Math.max(Math.abs(node.scrollTop - 200), Math.abs(node.scrollLeft - 150)))).toBeLessThanOrEqual(2)
     expect(tripwire.pageErrors).toEqual([])
   })
 })

@@ -60,7 +60,7 @@ export function corruptedSecondPagePdfFixture(): Uint8Array {
  * @returns deterministic multi-page PDF bytes without external resources.
  */
 export function customPagesPdfFixture(
-  pages: ReadonlyArray<{ width: number; height: number; broken?: boolean }>, tag = 'Page',
+  pages: ReadonlyArray<{ width: number; height: number; rotate?: number; broken?: boolean }>, tag = 'Page',
 ): Uint8Array {
   const objects: string[] = ['<< /Type /Catalog /Pages 2 0 R >>', '']
   const kids: string[] = []
@@ -72,11 +72,12 @@ export function customPagesPdfFixture(
     }
     const pageId = objects.length + 1
     const streamId = pageId + 1
+    const rotate = page.rotate === undefined ? '' : ` /Rotate ${String(page.rotate)}`
     const stream = `0.2 0.4 0.8 rg 10 10 ${String(Math.max(10, page.width - 20))} ${String(Math.max(10, page.height - 30))} re f\n`
       + `BT /F1 10 Tf 0 0 0 rg 14 ${String(Math.max(12, page.height - 16))} Td (${tag} ${String(index + 1)}) Tj ET`
     kids.push(`${String(pageId)} 0 R`)
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${String(page.width)} ${String(page.height)}] /Resources << /Font << /F1 ${String(fontId)} 0 R >> >> /Contents ${String(streamId)} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R${rotate} /MediaBox [0 0 ${String(page.width)} ${String(page.height)}] /Resources << /Font << /F1 ${String(fontId)} 0 R >> >> /Contents ${String(streamId)} 0 R >>`,
       `<< /Length ${String(stream.length)} >>\nstream\n${stream}\nendstream`,
     )
   }

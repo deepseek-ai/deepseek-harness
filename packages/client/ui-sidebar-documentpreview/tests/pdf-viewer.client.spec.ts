@@ -152,7 +152,8 @@ it('reports PDF-coordinate anchors from updateviewarea, omitting axes at 0 and s
 it('restores exact PDF coordinates across heterogeneous page heights, bottom clamping, and shrunken reloaded pages', async () => {
   const source = pdfDocument(4, [600, 600, 1200, 600], [100, 1000, 1000, 1000])
   const page3 = await source.getPage(3)
-  const { pdf, onPosition, width, resize } = mount(source, { page: 3, top: 750, left: 200 }, page3)
+  // Same-scale applyZoom (e.g. ZoomViewport re-measuring after a temporary 0-width hide) keeps pendingAnchor alive.
+  const { pdf, preview, onPosition, width, resize } = mount(source, { page: 3, top: 750, left: 200 }, page3)
   vi.spyOn(pdf.container, 'clientHeight', 'get').mockReturnValue(1500)
   let rawTop = 0
   vi.spyOn(pdf.container, 'scrollTop', 'get').mockImplementation(() => rawTop)
@@ -161,6 +162,7 @@ it('restores exact PDF coordinates across heterogeneous page heights, bottom cla
     rawTop = Math.max(0, Math.min(next, max))
   })
   pdf.initialize(800, 133.33333333333334)
+  preview.applyZoom(0.66)
   // Our own programmatic scroll event while pendingAnchor is active does not cancel restoration.
   pdf.container.dispatchEvent(new Event('scroll'))
   // Intermediate updateviewarea while page 2 and bottom-clamping page 4 are pending does not overwrite saved position.
@@ -175,6 +177,7 @@ it('restores exact PDF coordinates across heterogeneous page heights, bottom cla
   // Still bottom-clamped until page 4 expands scrollHeight past clientHeight + desiredTop.
   expect(onPosition).not.toHaveBeenCalled()
   pdf.getPageView(3).setPdfPage(await source.getPage(4))
+  await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
   // Now all pages are settled; scrollTop sits on page 3 at top=750pt and subsequent updates report normally.
   const expectedPage3Top = pdf.getPageView(2).div.offsetTop + (1000 - 750) * 0.66 * (96 / 72)
   expect(pdf.container.scrollTop).toBeCloseTo(expectedPage3Top)
@@ -260,6 +263,119 @@ it('yields immediately to any reader scroll, zoom change, or move away from a fa
   await damaged.pdf.loadPages()
   expect(damaged.pdf.currentPageNumber).toBe(1)
   expect(damaged.pdf.container.scrollTop).toBe(0)
+
+  // 4. Reader scrolls after a frame batch was already queued (before rAF flushes), or viewer destroys with a queued frame.
+  const midBatch = mount(doc, { page: 4, top: 500 }, await doc.getPage(4))
+  midBatch.pdf.initialize()
+  midBatch.pdf.getPageView(1).setPdfPage(await doc.getPage(2))
+  midBatch.pdf.container.scrollTop = 0
+  midBatch.pdf.currentPageNumber = 1
+  await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
+  expect(midBatch.pdf.currentPageNumber).toBe(1)
+  expect(midBatch.pdf.update).not.toHaveBeenCalled()
+
+  const destroyedMidBatch = mount(doc, { page: 4, top: 500 }, await doc.getPage(4))
+  destroyedMidBatch.pdf.initialize()
+  destroyedMidBatch.pdf.getPageView(1).setPdfPage(await doc.getPage(2))
+  destroyedMidBatch.preview.destroy()
+  await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
+  expect(destroyedMidBatch.pdf.update).not.toHaveBeenCalled()
+})
+
+it('maps rotated page axes, waits for wide later pages when horizontally clamped, and coalesces multi-page bursts per frame', async () => {
+  // 1. Quarter-turn and half-turn page rotations (90, 180, 270 degrees).
+  const rot90Doc = pdfDocument(1, [700], [1000], [90])
+  const saving90 = mount(rot90Doc)
+  saving90.pdf.initialize(1333.3333333333333, 933.3333333333334, 90)
+  saving90.pdf.container.scrollTop = 250
+  saving90.pdf.container.scrollLeft = 0
+  saving90.pdf.options.eventBus.dispatch('updateviewarea', { location: { pageNumber: 1, top: -9, left: 178.5 } })
+  expect(saving90.onPosition).toHaveBeenLastCalledWith({ page: 1, left: 178.5 })
+  saving90.pdf.container.scrollTop = 0
+  saving90.pdf.container.scrollLeft = 160
+  saving90.pdf.options.eventBus.dispatch('updateviewarea', { location: { pageNumber: 1, top: 120, left: -9 } })
+  expect(saving90.onPosition).toHaveBeenLastCalledWith({ page: 1, top: 120 })
+
+  const restored90 = mount(rot90Doc, { page: 1, left: 178.5 })
+  restored90.pdf.initialize(1333.3333333333333, 933.3333333333334, 90)
+  expect(restored90.pdf.container.scrollTop).toBeCloseTo(12 + 178.5 * 0.66 * (96 / 72))
+  expect(restored90.pdf.container.scrollLeft).toBe(0)
+
+  const restored90Horizontal = mount(rot90Doc, { page: 1, top: 120 })
+  restored90Horizontal.pdf.initialize(1333.3333333333333, 933.3333333333334, 90)
+  expect(restored90Horizontal.pdf.container.scrollTop).toBe(0)
+  expect(restored90Horizontal.pdf.container.scrollLeft).toBeCloseTo(120 * 0.66 * (96 / 72))
+
+  const rot180Doc = pdfDocument(1, [700], [1000], [180])
+  const restored180 = mount(rot180Doc, { page: 1, top: 178.5 })
+  restored180.pdf.initialize(933.3333333333334, 1333.3333333333333, 180)
+  expect(restored180.pdf.container.scrollTop).toBeCloseTo(12 + 178.5 * 0.66 * (96 / 72))
+  expect(restored180.pdf.container.scrollLeft).toBe(0)
+
+  const rot270Doc = pdfDocument(1, [700], [1000], [270])
+  const restored270 = mount(rot270Doc, { page: 1, left: 521.5 })
+  restored270.pdf.initialize(1333.3333333333333, 933.3333333333334, 270)
+  expect(restored270.pdf.container.scrollTop).toBeCloseTo(12 + (700 - 521.5) * 0.66 * (96 / 72))
+  expect(restored270.pdf.container.scrollLeft).toBe(0)
+
+  // 2. Narrow first page (300x1000 pt) scrolled horizontally because page 2 is wide (1000x1000 pt).
+  const mixedWidths = pdfDocument(2, [300, 1000], [1000, 1000])
+  const wideLater = mount(mixedWidths, { page: 1, top: 850, left: 112.5 })
+  wideLater.width.mockReturnValue(600)
+  wideLater.preview.applyZoom(1)
+  let rawLeft = 0
+  vi.spyOn(wideLater.pdf.container, 'scrollLeft', 'get').mockImplementation(() => rawLeft)
+  vi.spyOn(wideLater.pdf.container, 'scrollLeft', 'set').mockImplementation((next) => {
+    const max = Math.max(0, wideLater.pdf.container.scrollWidth - wideLater.pdf.container.clientWidth)
+    rawLeft = Math.max(0, Math.min(next, max))
+  })
+  wideLater.pdf.initialize(400, 1333.3333333333333)
+  expect(wideLater.pdf.container.scrollLeft).toBe(0)
+  // Still horizontally clamped; pendingAnchor stays active until page 2 widens scrollWidth.
+  wideLater.pdf.options.eventBus.dispatch('updateviewarea', { location: { pageNumber: 1, top: 850, left: 0 } })
+  expect(wideLater.onPosition).not.toHaveBeenCalled()
+  await wideLater.pdf.loadPages()
+  expect(wideLater.pdf.container.scrollLeft).toBeCloseTo(150)
+
+  // 3. Multi-page setPdfPage burst within one frame coalesces into a single re-anchor + pdf.update(), and a shorter
+  //    settling page clamping scrollTop downward mid-batch does not falsely cancel restoration.
+  const burstDoc = pdfDocument(5, [600, 600, 600, 600, 600], [1000, 100, 100, 100, 1000])
+  const burst = mount(burstDoc, { page: 5, top: 800 }, await burstDoc.getPage(5))
+  vi.spyOn(burst.pdf.container, 'clientHeight', 'get').mockReturnValue(600)
+  let burstTop = 0
+  vi.spyOn(burst.pdf.container, 'scrollTop', 'get').mockImplementation(() => burstTop)
+  const clampBurst = () => {
+    const max = Math.max(0, burst.pdf.container.scrollHeight - burst.pdf.container.clientHeight)
+    burstTop = Math.max(0, Math.min(burstTop, max))
+  }
+  vi.spyOn(burst.pdf.container, 'scrollTop', 'set').mockImplementation((next) => {
+    burstTop = next
+    clampBurst()
+  })
+  burst.pdf.initialize(800, 1333.3333333333333)
+  // Automatic fit-width re-measurement (e.g. when a vertical scrollbar appears) keeps pendingAnchor alive at the new scale.
+  const frame = document.createElement('section')
+  frame.setAttribute('data-document-zoom-mode', 'fit-width')
+  document.body.append(frame)
+  onTestFinished(() => { frame.remove() })
+  frame.append(burst.pdf.container)
+  burst.preview.applyZoom(0.6)
+  burst.pdf.scrollPageIntoView.mockClear()
+  for (const page of [2, 3, 4]) {
+    burst.pdf.getPageView(page - 1).setPdfPage(await burstDoc.getPage(page))
+    clampBurst()
+  }
+  // Browser dispatches a clamp scroll event before requestAnimationFrame flushes.
+  burst.pdf.container.dispatchEvent(new Event('scroll'))
+  expect(burst.pdf.scrollPageIntoView).not.toHaveBeenCalled()
+  expect(burst.pdf.update).not.toHaveBeenCalled()
+  await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
+  expect(burst.pdf.scrollPageIntoView).toHaveBeenCalledOnce()
+  expect(burst.pdf.update).toHaveBeenCalledOnce()
+  expect(burst.pdf.container.scrollTop).toBeCloseTo(burst.pdf.getPageView(4).div.offsetTop + (1000 - 800) * 0.6 * (96 / 72))
+  // Once restoration is finished, later automatic fit-width resizes scale normally.
+  burst.preview.applyZoom(0.5)
+  expect(burst.pdf.currentScale).toBe(0.5)
 })
 
 it('forwards document values, getters and methods with their original receiver and reports page load failures once', async () => {

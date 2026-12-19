@@ -30,6 +30,8 @@ type ViewerOptions = Omit<ConstructorParameters<typeof Viewer>[0], 'eventBus' | 
 export interface MockPageView {
   readonly div: HTMLDivElement
   pdfPage: PDFPageProxy | null
+  readonly rotation: 0
+  viewport: { readonly rotation: number; readonly viewBox: readonly number[] }
   readonly scale: number
   readonly width: number
   readonly height: number
@@ -52,9 +54,27 @@ export class PDFViewer {
     this.currentPageNumber = pageNumber
     const view = this.pageViews[pageNumber - 1]!
     const unit = this.scale * PixelsPerInch.PDF_TO_CSS_UNITS
-    const pageHeightPt = view.height / unit
-    const spotLeft = destArray?.[2] != null ? destArray[2] * unit : 0
-    const spotTop = destArray?.[3] != null ? (pageHeightPt - destArray[3]) * unit : 0
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = view.viewport.viewBox
+    const rotation = ((view.viewport.rotation % 360) + 360) % 360
+    let spotLeft = 0
+    let spotTop = 0
+    if (destArray !== undefined) {
+      const x = destArray[2] ?? 0
+      const y = destArray[3] ?? (y1 - y0)
+      if (rotation === 90) {
+        spotLeft = (y - y0) * unit
+        spotTop = (x - x0) * unit
+      } else if (rotation === 180) {
+        spotLeft = (x1 - x) * unit
+        spotTop = (y - y0) * unit
+      } else if (rotation === 270) {
+        spotLeft = (y1 - y) * unit
+        spotTop = (x1 - x) * unit
+      } else {
+        spotLeft = (x - x0) * unit
+        spotTop = (y1 - y) * unit
+      }
+    }
     this.container.scrollTop = view.div.offsetTop + view.div.clientTop + spotTop
     if (destArray !== undefined) this.container.scrollLeft = view.div.offsetLeft + view.div.clientLeft + spotLeft
   })
@@ -67,9 +87,15 @@ export class PDFViewer {
     this.scale = Math.round(this.scale * scaleFactor * 100) / 100
   })
   constructor(readonly options: ViewerOptions) {
-    Object.defineProperty(this.options.container, 'scrollHeight', {
-      configurable: true,
-      get: () => this.pageViews.reduce((sum, view) => sum + (view.div.isConnected ? view.height + PAGE_GAP_PX : 0), PAGE_GAP_PX),
+    Object.defineProperties(this.options.container, {
+      scrollHeight: {
+        configurable: true,
+        get: () => this.pageViews.reduce((sum, view) => sum + (view.div.isConnected ? view.height + PAGE_GAP_PX : 0), PAGE_GAP_PX),
+      },
+      scrollWidth: {
+        configurable: true,
+        get: () => Math.max(this.options.container.clientWidth, ...this.pageViews.map(view => view.div.isConnected ? view.width : 0)),
+      },
     })
     PDFViewer.created(this)
   }
@@ -86,13 +112,20 @@ export class PDFViewer {
     this.preset(scale)
   }
   /** As in PDF.js, page 1 starts with its loaded `pdfPage` while pages 2..N use page 1's placeholder size. */
-  initialize(firstWidth = 1000, firstHeight = 1200): void {
+  initialize(firstWidth = 1000, firstHeight = 1200, firstRotation = 0): void {
     const getScale = () => this.scale
     const views = (): readonly MockPageView[] => this.pageViews
+    const unrotatedWidthPt = (firstRotation % 180 !== 0 ? firstHeight : firstWidth) / PixelsPerInch.PDF_TO_CSS_UNITS
+    const unrotatedHeightPt = (firstRotation % 180 !== 0 ? firstWidth : firstHeight) / PixelsPerInch.PDF_TO_CSS_UNITS
+    const defaultBox: readonly [number, number, number, number] = [0, 0, unrotatedWidthPt, unrotatedHeightPt]
     const firstProxy = {
+      rotate: firstRotation,
+      view: [...defaultBox],
       getViewport: ({ scale }: { scale: number }) => ({
         width: (firstWidth / PixelsPerInch.PDF_TO_CSS_UNITS) * scale,
         height: (firstHeight / PixelsPerInch.PDF_TO_CSS_UNITS) * scale,
+        rotation: firstRotation,
+        viewBox: [...defaultBox],
       }),
     } as PDFPageProxy
     this.pageViews = Array.from({ length: this.document!.numPages }, (_, index) => {
@@ -105,6 +138,8 @@ export class PDFViewer {
       const view: MockPageView = {
         div,
         pdfPage: index === 0 ? firstProxy : null,
+        rotation: 0,
+        viewport: { rotation: firstRotation, viewBox: defaultBox },
         get scale() { return getScale() },
         get width() { return cssWidth * getScale() },
         get height() { return cssHeight * getScale() },
@@ -113,6 +148,11 @@ export class PDFViewer {
           const viewport = pdfPage.getViewport({ scale: PixelsPerInch.PDF_TO_CSS_UNITS })
           cssWidth = viewport.width
           cssHeight = viewport.height
+          const box: readonly number[] | undefined = viewport.viewBox
+          view.viewport = {
+            rotation: viewport.rotation ?? pdfPage.rotate ?? 0,
+            viewBox: box ?? [0, 0, cssWidth / PixelsPerInch.PDF_TO_CSS_UNITS, cssHeight / PixelsPerInch.PDF_TO_CSS_UNITS],
+          }
         },
       }
       Object.defineProperties(div, {
@@ -145,6 +185,7 @@ export class PDFViewer {
       )
     }))
     this.options.eventBus.dispatch('pagesloaded', { pagesCount: this.pageViews.length })
+    await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
   }
 }
 
@@ -153,13 +194,24 @@ export function pdfDocument(
   numPages = 3,
   widthsPt: readonly number[] = [],
   heightsPt: readonly number[] = [],
+  rotations: readonly number[] = [],
 ): PDFDocumentProxy {
-  const pages = Array.from({ length: numPages }, (_, index) => ({
-    getViewport: ({ scale }: { scale: number }) => ({
-      width: (widthsPt[index] ?? 750) * scale,
-      height: (heightsPt[index] ?? 900) * scale,
-    }),
-  } as PDFPageProxy))
+  const pages = Array.from({ length: numPages }, (_, index) => {
+    const widthPt = widthsPt[index] ?? 750
+    const heightPt = heightsPt[index] ?? 900
+    const rotation = rotations[index] ?? 0
+    const sideways = rotation % 180 !== 0
+    return {
+      rotate: rotation,
+      view: [0, 0, widthPt, heightPt],
+      getViewport: ({ scale }: { scale: number }) => ({
+        width: (sideways ? heightPt : widthPt) * scale,
+        height: (sideways ? widthPt : heightPt) * scale,
+        rotation,
+        viewBox: [0, 0, widthPt, heightPt],
+      }),
+    } as PDFPageProxy
+  })
   const source: Pick<PDFDocumentProxy, 'numPages' | 'getPage'> = { numPages, getPage: async number => pages[number - 1]! }
   return source as PDFDocumentProxy
 }

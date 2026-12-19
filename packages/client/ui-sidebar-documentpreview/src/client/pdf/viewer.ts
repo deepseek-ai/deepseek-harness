@@ -68,6 +68,20 @@ function viewerDocument(
   })
 }
 
+function pageRotation(view: PDFPageView): number {
+  return ((view.viewport.rotation % 360) + 360) % 360
+}
+
+// Viewport top-left (0, 0) in unrotated PDF user space for each quarter-turn page rotation.
+function pageOrigin(view: PDFPageView): readonly [left: number, top: number] {
+  const [x0, y0, x1, y1] = view.viewport.viewBox as [number, number, number, number]
+  const rotation = pageRotation(view)
+  if (rotation === 90) return [x0, y0]
+  if (rotation === 180) return [x1, y0]
+  if (rotation === 270) return [x1, y1]
+  return [x0, y1]
+}
+
 /** PDF.js page layout, redraw and scroll position for a single preview. */
 export class PreviewViewer {
   private readonly lifetime = new AbortController()
@@ -75,9 +89,12 @@ export class PreviewViewer {
   private readonly resize: ResizeObserver
   private readonly failedPages = new Set<number>()
   private readonly settledPages = new Set<number>([1])
+  private settledPrefix = 1
   private readonly onPageFailure: ViewerOptions['onPageFailure']
+  private readonly beforeLayoutMutation: () => void
   private readonly cancelRestore: () => void
   private readonly checkReaderScroll: () => void
+  private readonly scheduleRestore: () => void
   private readonly syncRestore: () => boolean
   private initialZoom: number | undefined
   private pageLabel: ViewerOptions['pageLabel']
@@ -110,34 +127,58 @@ export class PreviewViewer {
     this.failedPageLabel = options.failedPageLabel
     this.onPageFailure = options.onPageFailure
     let pendingAnchor: PdfPosition | undefined
+    let restoreFrame: number | undefined
     let restored = false
     let expectedTop = 0
     let expectedLeft = 0
-    this.cancelRestore = (): void => { pendingAnchor = undefined }
-    this.checkReaderScroll = (): void => {
-      if (pendingAnchor === undefined || !restored) return
-      if (Math.abs(container.scrollTop - expectedTop) <= 1 && Math.abs(container.scrollLeft - expectedLeft) <= 1) return
+    const clearRestoreFrame = (): void => {
+      if (restoreFrame === undefined) return
+      cancelAnimationFrame(restoreFrame)
+      restoreFrame = undefined
+    }
+    this.cancelRestore = (): void => {
+      clearRestoreFrame()
       pendingAnchor = undefined
     }
+    this.checkReaderScroll = (): void => {
+      if (pendingAnchor === undefined || !restored) return
+      // While a frame batch is queued, a shorter settled page may clamp scroll offsets downward before flush.
+      const targetTop = restoreFrame === undefined
+        ? expectedTop
+        : Math.min(expectedTop, Math.max(0, container.scrollHeight - container.clientHeight))
+      const targetLeft = restoreFrame === undefined
+        ? expectedLeft
+        : Math.min(expectedLeft, Math.max(0, container.scrollWidth - container.clientWidth))
+      if (Math.abs(container.scrollTop - targetTop) <= 1 && Math.abs(container.scrollLeft - targetLeft) <= 1) return
+      this.cancelRestore()
+    }
+    this.beforeLayoutMutation = (): void => {
+      if (restoreFrame === undefined) this.checkReaderScroll()
+    }
     const applyPosition = (target: PdfPosition): void => {
-      const hasOffset = target.top !== undefined || target.left !== undefined
-      pdf.scrollPageIntoView({
-        pageNumber: target.page,
-        ...(hasOffset ? {
-          destArray: [null, { name: 'XYZ' }, target.left ?? null, target.top ?? null, null],
+      const view = pdf.getPageView(target.page - 1) as PDFPageView
+      const sideways = pageRotation(view) % 180 !== 0
+      const vertical = sideways ? target.left : target.top
+      const horizontal = sideways ? target.top : target.left
+      if (vertical !== undefined || horizontal !== undefined) {
+        const [originLeft, originTop] = pageOrigin(view)
+        pdf.scrollPageIntoView({
+          pageNumber: target.page,
+          destArray: [null, { name: 'XYZ' }, target.left ?? originLeft, target.top ?? originTop, null],
           allowNegativeOffset: true,
           ignoreDestinationZoom: true,
-        } : {}),
-      })
-      const view = pdf.getPageView(target.page - 1) as PDFPageView
-      if (target.top === undefined) {
+        })
+      } else {
+        pdf.scrollPageIntoView({ pageNumber: target.page })
+      }
+      if (vertical === undefined) {
         if (target.page === 1) container.scrollTop = 0
       } else if (view.div.clientHeight > 0) {
         const minTop = target.page === 1 ? 0 : Math.max(0, view.div.offsetTop - PAGE_GAP_PX)
         const maxTop = view.div.offsetTop + view.div.clientTop + view.div.clientHeight
         container.scrollTop = Math.min(maxTop, Math.max(minTop, container.scrollTop))
       }
-      if (target.left === undefined) {
+      if (horizontal === undefined) {
         container.scrollLeft = 0
       } else if (view.div.clientWidth > 0) {
         const maxLeft = view.div.offsetLeft + view.div.clientLeft + view.div.clientWidth
@@ -149,23 +190,38 @@ export class PreviewViewer {
     }
     const syncRestore = (): boolean => {
       if (pendingAnchor === undefined || this.initialZoom !== undefined || container.clientWidth === 0) return false
+      clearRestoreFrame()
       applyPosition(pendingAnchor)
-      let prefixReady = true
-      for (let page = 1; page <= pendingAnchor.page; page++) {
-        if (!this.settledPages.has(page)) {
-          prefixReady = false
-          break
-        }
-      }
+      const view = pdf.getPageView(pendingAnchor.page - 1) as PDFPageView
+      const sideways = pageRotation(view) % 180 !== 0
+      const vertical = sideways ? pendingAnchor.left : pendingAnchor.top
+      const horizontal = sideways ? pendingAnchor.top : pendingAnchor.left
+      const prefixReady = this.settledPrefix >= pendingAnchor.page
       const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight)
       const bottomClamped = container.clientHeight > 0 && container.scrollTop >= maxScrollTop - 1
-        && (pendingAnchor.page > 1 || pendingAnchor.top !== undefined)
-      if (this.settledPages.size >= pdf.pagesCount || (prefixReady && !bottomClamped)) {
+        && (pendingAnchor.page > 1 || vertical !== undefined)
+      const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth)
+      const rightClamped = container.clientWidth > 0 && container.scrollLeft >= maxScrollLeft - 1
+        && horizontal !== undefined
+      if (this.settledPages.size >= pdf.pagesCount || (prefixReady && !bottomClamped && !rightClamped)) {
         pendingAnchor = undefined
       }
       return true
     }
     this.syncRestore = syncRestore
+    this.scheduleRestore = (): void => {
+      if (
+        pendingAnchor === undefined
+        || restoreFrame !== undefined
+        || this.initialZoom !== undefined
+        || container.clientWidth === 0
+      ) return
+      restoreFrame = requestAnimationFrame(() => {
+        this.checkReaderScroll()
+        restoreFrame = undefined
+        if (syncRestore()) pdf.update()
+      })
+    }
     const initialize = (): void => {
       if (this.initialZoom === undefined || container.clientWidth === 0) return
       pdf.currentScale = this.initialZoom
@@ -183,7 +239,7 @@ export class PreviewViewer {
           this.markPageFailed(targetPage)
         } else if (options.initialPage !== undefined) {
           ;(pdf.getPageView(targetPage - 1) as PDFPageView).setPdfPage(options.initialPage)
-          this.settledPages.add(targetPage)
+          this.recordSettled(targetPage)
         }
       }
       for (let index = 1; index < pdf.pagesCount; index++) {
@@ -191,8 +247,8 @@ export class PreviewViewer {
         const view = pdf.getPageView(index) as PDFPageView
         const setPdfPage = view.setPdfPage.bind(view)
         view.setPdfPage = (pdfPage: PDFPageProxy): void => {
-          // Browsers coalesce scroll events until the next frame; check live offsets before page layout mutates them.
-          this.checkReaderScroll()
+          // Check live offsets once before the frame's first page resize mutates layout; skip redundant reads mid-batch.
+          this.beforeLayoutMutation()
           setPdfPage(pdfPage)
           this.settlePage(page)
         }
@@ -202,10 +258,16 @@ export class PreviewViewer {
     }, { signal })
     eventBus.on('updateviewarea', ({ location }: { location?: ViewerLocation | null }) => {
       if (location == null || this.initialZoom !== undefined || pendingAnchor !== undefined) return
+      const view = pdf.getPageView(location.pageNumber - 1) as PDFPageView
+      const sideways = pageRotation(view) % 180 !== 0
+      const keepVertical = container.scrollTop > 0
+      const keepHorizontal = container.scrollLeft > 0
+      const keepTop = sideways ? keepHorizontal : keepVertical
+      const keepLeft = sideways ? keepVertical : keepHorizontal
       options.onPosition({
         page: location.pageNumber,
-        ...(container.scrollTop > 0 ? { top: location.top } : {}),
-        ...(container.scrollLeft > 0 ? { left: location.left } : {}),
+        ...(keepTop ? { top: location.top } : {}),
+        ...(keepLeft ? { left: location.left } : {}),
       })
     }, { signal })
     eventBus.on('pagerendered', ({ pageNumber, error }: { pageNumber: number; error?: unknown }) => {
@@ -222,13 +284,18 @@ export class PreviewViewer {
     pdf.setDocument(viewerDocument(document, signal, (page) => { this.markPageFailed(page) }))
   }
 
-  private settlePage(page: number): void {
+  private recordSettled(page: number): void {
     this.settledPages.add(page)
-    if (this.syncRestore()) this.pdf.update()
+    while (this.settledPages.has(this.settledPrefix + 1)) this.settledPrefix++
+  }
+
+  private settlePage(page: number): void {
+    this.recordSettled(page)
+    this.scheduleRestore()
   }
 
   private markPageFailed(page: number): void {
-    this.checkReaderScroll()
+    this.beforeLayoutMutation()
     const first = !this.failedPages.has(page)
     this.failedPages.add(page)
     if (this.pdf.pagesCount >= page) {
@@ -292,15 +359,17 @@ export class PreviewViewer {
       this.initialZoom = zoom
       return
     }
-    this.cancelRestore()
     const { pdf } = this
     if (zoom === pdf.currentScale) return
     const { container } = pdf
+    const autoFit = origin === undefined && container.parentElement?.getAttribute('data-document-zoom-mode') === 'fit-width'
+    if (!autoFit) this.cancelRestore()
     if (origin === undefined) {
       // PDF.js keeps the top-left visible point in place. At the start of an axis that point lies in
       // the inset before the first page, and a smaller scale would scroll part of the inset away.
       const { scrollTop, scrollLeft } = container
       pdf.currentScale = zoom
+      if (autoFit && this.syncRestore()) return
       if (scrollTop === 0) container.scrollTop = 0
       if (scrollLeft === 0) container.scrollLeft = 0
       return
@@ -315,6 +384,7 @@ export class PreviewViewer {
 
   /** Cancel rendering and detach the viewer before the session destroys its document. */
   destroy(): void {
+    this.cancelRestore()
     this.resize.disconnect()
     // PDF.js accepts null for teardown even though its declaration requires a document.
     ;(this.pdf.setDocument as (document: PDFDocumentProxy | null) => void)(null)
