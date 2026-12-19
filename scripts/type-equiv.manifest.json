@@ -214,7 +214,7 @@
     },
     {
       "doc": "docs/subsystems/core.md",
-      "symbol": "RequestErrorAction",
+      "symbol": "RequestFinishAction",
       "source": "packages/core/agent/src/runtime-types.ts"
     },
     {
