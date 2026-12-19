@@ -19,7 +19,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
-import LlmRuntime, { createAssistantMessage, createDeveloperMessage, createSystemMessage, createToolResultMessage, createUserMessage, LlmError, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createAssistantMessage, createDeveloperMessage, createSystemMessage, createToolResultMessage, createUserMessage, lastAssistantStreamChunk, LlmError, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import LocalCredentials from '@deepseek-ai/dsh-credentials-local'
@@ -522,11 +522,8 @@ describe('Cordis provider composition', () => {
     })
     const agent = await ctx.agentLoop.create(brandString<SessionId>('response-identifier'), { provider: 'deepseek-official', model: MODEL })
     await send(agent, 'hello')
-    expect(agent.session.snapshotEvents().find(event => event.type === 'assistant/message')?.data).toMatchObject({
-      stream: expect.arrayContaining([
-        { type: 'chunk', time: expect.any(Number) as number, chunk: expect.objectContaining({ type: 'finish', requestId: 'trace-turn' }) as unknown },
-      ]) as unknown,
-    })
+    const logged = agent.session.snapshotEvents().filter(event => event.type === 'assistant/message')
+    expect(logged.map(event => lastAssistantStreamChunk(event.data.stream, 'finish')?.requestId)).toEqual(['trace-turn'])
   })
 
   it('does not remove account credentials for HTTP 403', async () => {
