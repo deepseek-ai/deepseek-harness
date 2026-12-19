@@ -1,4 +1,4 @@
-/** Run one side of the manual workbench workflow. The two jobs never share a working tree. */
+/** Run one side of the workbench workflow. Generation and publication use separate checkouts. */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readTarget, checkReport } from './actions.ts'

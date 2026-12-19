@@ -21,6 +21,13 @@ if ! jq -e --arg pr "$PULL_NUMBER" '.state == "open" and (.number | tostring) ==
   echo 'Select an open PR in this repository. Drafts are supported.' >&2
   exit 1
 fi
+if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+  if ! jq -e --arg head "$EVENT_HEAD" --arg ref "$EVENT_BASE" \
+    '.head.sha == $head and .base.ref == $ref' <<< "$pull" >/dev/null; then
+    echo "PR #$PULL_NUMBER moved since this event. Use the latest run." >&2
+    exit 1
+  fi
+fi
 base=$(jq -r .base.sha <<< "$pull")
 head=$(jq -r .head.sha <<< "$pull")
 oid='^([a-f0-9]{40}|[a-f0-9]{64})$'

@@ -1,7 +1,9 @@
 name: Review workbench
-run-name: Review workbench for PR ${{ inputs.pull_number }}
+run-name: Review workbench for PR ${{ github.event.pull_request.number || inputs.pull_number }}
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
     inputs:
       pull_number:
@@ -10,16 +12,66 @@ on:
         required: true
 
 permissions: {}
-concurrency:
-  group: review-workbench-${{ inputs.pull_number }}
-  cancel-in-progress: false
 
 env:
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
-  PULL_NUMBER: ${{ inputs.pull_number }}
+  PULL_NUMBER: ${{ github.event.pull_request.number || inputs.pull_number }}
+  EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+  EVENT_BASE: ${{ github.event.pull_request.base.ref }}
+  # A PR's github.sha contains the candidate. Keep both control checkouts on the default branch.
+  CONTROL_REF: ${{ github.event_name == 'workflow_dispatch' && github.sha || format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
+  select:
+    name: Check workbench eligibility
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.REVIEW_WORKBENCH_MODE != 'off' &&
+       (github.event.action != 'edited' || github.event.changes.base.ref.from != null))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.select.outputs.eligible }}
+    steps:
+      - name: Check the PR head's ancestry
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+              echo 'Select the default branch in Run workflow. The PR number selects the generator.' >&2
+              exit 1
+            fi
+          else
+            # A branch can inherit this workflow via the test merge while its own head predates the generator.
+            pilot=$(gh api "repos/$GITHUB_REPOSITORY/pulls/10803" --jq 'select(.merged) | .merge_commit_sha')
+            if [[ ! "$pilot" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]; then
+              echo 'Cannot resolve the merged workbench pilot PR.' >&2
+              exit 1
+            fi
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$pilot...$EVENT_HEAD?per_page=1" --jq .status)
+            case "$status" in
+              ahead|identical) ;;
+              behind|diverged)
+                echo 'This PR predates the review workbench. Rebase on the updated default branch to opt in.' >> "$GITHUB_STEP_SUMMARY"
+                echo 'eligible=false' >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+              *) echo 'Cannot determine workbench ancestry.' >&2; exit 1 ;;
+            esac
+          fi
+          echo 'eligible=true' >> "$GITHUB_OUTPUT"
+
   generate:
+    needs: select
+    if: needs.select.outputs.eligible == 'true'
     name: Generate from PR head
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -28,18 +80,9 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Require a default-branch dispatch
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
-            echo 'Select the default branch in Run workflow. The PR number selects the generator.' >&2
-            exit 1
-          fi
-
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.CONTROL_REF }}
           path: control
           sparse-checkout: scripts/review-workbench
           persist-credentials: false
@@ -89,6 +132,11 @@ jobs:
   publish:
     name: Publish review workbench
     needs: generate
+    # Serialize writes, including manual reruns. A late obsolete job cannot evict a newer pending writer.
+    concurrency:
+      group: review-workbench-${{ github.event.pull_request.number || inputs.pull_number }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     cache-mode: none
@@ -99,7 +147,7 @@ jobs:
       # The writer never checks out the candidate, installs its dependencies, or runs its HTML.
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.CONTROL_REF }}
           persist-credentials: false
       - uses: pnpm/action-setup@v5.0.0
       - uses: actions/setup-node@v7.0.0
