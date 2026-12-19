@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-19-finish-chunk-request-id.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-19-finish-chunk-request-id.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-19-finish-chunk-request-id:
+  en: 6a72683ced22983c
+  zh: d71241b1e37a989c
+/2026-12-19-finish-chunk-request-id/summary:
+  en: 135c6f351b0c4cb8
+  zh: d3b4cb3db4800967
+/2026-12-19-finish-chunk-request-id/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-19-finish-chunk-request-id/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-19-finish-chunk-request-id/compatibility:
+  en: 3320eb106607379a
+  zh: 6a1b262858cc4fe3
+/2026-12-19-finish-chunk-request-id/verification:
+  en: f3ec45c5e4f7c731
+  zh: 427cda472bcaaca9
+/2026-12-19-finish-chunk-request-id/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

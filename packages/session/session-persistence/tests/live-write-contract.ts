@@ -18,6 +18,7 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createAssistantMessage, type ProviderRequestId } from '@deepseek-ai/dsh-llm'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
@@ -114,6 +115,36 @@ export function runLiveWritePathContract(
         undefined,
         { type: 'plugin:persistence-test/state', seq: 1, time: events[1]?.time, data: { count: 1 } },
       ])
+      await restarted.fiber.dispose()
+    })
+
+    it('persists the response identifier of a finish chunk that a restarted process reads back', async () => {
+      const { ctx, remount } = await make()
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('finish-request-id') })
+      const handle = await ctx.sessionPersistence.create(session.header)
+      const finish = { type: 'finish', reason: { kind: 'stop' }, requestId: brandString<ProviderRequestId>('trace-1') } as const
+      session.append('turn/start', { turn: 1 })
+      session.append('step/start', { turn: 1, step: 1 })
+      session.append('assistant/message', {
+        turn: 1,
+        step: 1,
+        message: createAssistantMessage({ content: [{ type: 'text', text: 'hello' }], source: { provider: 'test', model: 'test-model' } }),
+        stream: [
+          { type: 'text-chunks', time0: 1, index: 0, dt: [], texts: ['hello'] },
+          { type: 'chunk', time: 2, chunk: finish },
+        ],
+      }, { surfaceOp: 'append' })
+      session.append('step/end', { turn: 1, step: 1 })
+      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      await expect(ctx.sessions.flush(session)).resolves.toBe(true)
+      await handle.close()
+      await ctx.fiber.dispose()
+
+      const restarted = await remount()
+      const events = await readAll(restarted.sessionPersistence, session.id)
+      expect(events.find(event => event.type === 'assistant/message')?.data).toMatchObject({
+        stream: [{ type: 'text-chunks' }, { type: 'chunk', time: 2, chunk: finish }],
+      })
       await restarted.fiber.dispose()
     })
 

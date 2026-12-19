@@ -1,7 +1,7 @@
 /** Direct Messages transport with one cancellable lifecycle per model request. */
 
 import { attributionHeaders, LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCall, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCall, ProviderRequestId, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { DeepSeekLlmApiJson } from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { modelInfo } from './model-info.ts'
@@ -14,9 +14,14 @@ import { imagePricing, inlineImages, prepareFileIds, prepareImages } from './ima
 import { serialize } from './serialize.ts'
 import { parseSse } from './sse.ts'
 import { translate } from './translate.ts'
-import { providerError, providerErrorDetail } from './transport.ts'
+import { providerError, providerErrorDetail, responseRequestId } from './transport.ts'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { resolveRequestImageTarget } from './request-pricing.ts'
+
+/** The 2xx response one model request is streaming; a failure after its headers arrived reports its identifier. */
+interface StreamingResponse {
+  requestId?: ProviderRequestId
+}
 
 /** DeepSeek provider using Messages content and native thinking replay. */
 export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapter {
@@ -71,7 +76,8 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     const consumer = new AbortController()
     const signal = options.signal === undefined ? consumer.signal : AbortSignal.any([consumer.signal, options.signal])
     using watchdog = idleWatchdog(signal, connection.streamIdleTimeoutMs, 'MESSAGES_IDLE')
-    const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() })
+    const streaming: StreamingResponse = {}
+    const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() }, streaming)
     try {
       while (true) {
         const next = await watchdog.next(iterator)
@@ -79,10 +85,13 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
         yield next.value
       }
     } catch (error) {
-      if (timeoutOf(watchdog.signal, 'MESSAGES_IDLE') !== undefined) throw new LlmError('DeepSeek Messages stream idle timeout', 'TIMEOUT', { cause: error })
-      if (options.signal?.aborted) throw new LlmError('DeepSeek Messages request aborted', 'ABORTED', { cause: error })
-      if (error instanceof LlmError) throw error
-      throw new LlmError('DeepSeek Messages transport failed', 'TRANSPORT', { cause: error })
+      const { requestId } = streaming
+      const facts = { cause: error, ...requestId === undefined ? {} : { requestId } }
+      if (timeoutOf(watchdog.signal, 'MESSAGES_IDLE') !== undefined) throw new LlmError('DeepSeek Messages stream idle timeout', 'TIMEOUT', facts)
+      if (options.signal?.aborted) throw new LlmError('DeepSeek Messages request aborted', 'ABORTED', facts)
+      if (!(error instanceof LlmError)) throw new LlmError('DeepSeek Messages transport failed', 'TRANSPORT', facts)
+      if (requestId === undefined || error.failure.requestId !== undefined) throw error
+      throw LlmError.fromFailure({ ...error.failure, requestId }, { cause: error })
     } finally {
       consumer.abort()
       // The abort above owns the socket teardown. A demand the deadline abandoned
@@ -94,7 +103,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
   }
 
   private async * request(
-    options: GenerateOptions<string>, connection: C, signal: AbortSignal, activity: () => void,
+    options: GenerateOptions<string>, connection: C, signal: AbortSignal, activity: () => void, streaming: StreamingResponse,
   ): AsyncGenerator<StreamChunk> {
     signal.throwIfAborted()
     const { messages, versions } = await prepareImages(
@@ -174,9 +183,11 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
           const message = files.errorMessage(response.status, failure.message, detail)
           throw LlmError.fromFailure({ ...failure.failure, message }, { cause: new Error(text) })
         }
+        const requestId = responseRequestId(response.headers)
+        if (requestId !== undefined) streaming.requestId = requestId
         await extensions.accept()
         if (response.body === null) throw new LlmError('DeepSeek Messages returned no response body', 'EMPTY_RESPONSE')
-        yield* translate(parseSse(response.body, activity), options.model)
+        yield* translate(parseSse(response.body, activity), options.model, requestId)
         return
       }
     } catch (error) {

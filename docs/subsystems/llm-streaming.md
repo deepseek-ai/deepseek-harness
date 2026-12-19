@@ -214,6 +214,11 @@ type StreamChunk =
     reason: FinishReason
     /** Replay metadata for a successful response; see {@link ReplayEnvelope}. */
     replayState?: ReplayEnvelope
+    /**
+     * Opaque provider-issued identifier of a successful response, for diagnostics.
+     * An `error` or `aborted` finish carries its identifier in `reason.failure.requestId`.
+     */
+    requestId?: ProviderRequestId
   }
 ```
 
@@ -231,7 +236,7 @@ Process-local `agent/assistant-stream` frames carry live presentation. Durable r
 
 ## `LlmFailure`
 
-Every thrown or in-band final-adapter failure normalizes to one serializable provider-neutral payload. `providerRetryAfterMs` is a validated positive delay requested by the provider, not a retry decision; `ProviderRequestId` is an opaque branded string for diagnostics.
+Every thrown or in-band final-adapter failure normalizes to one serializable provider-neutral payload. `providerRetryAfterMs` is a validated positive delay requested by the provider, not a retry decision; `ProviderRequestId` is an opaque branded string for diagnostics. A failed response reports it in `LlmFailure.requestId`; a successful response reports it as `requestId` on its `finish` chunk, and both reach the Session log inside the attempt's stream.
 
 ```ts type-equiv
 /** Serializable provider or transport failure facts; policy decides whether they are retryable. */

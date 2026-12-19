@@ -214,6 +214,11 @@ type StreamChunk =
     reason: FinishReason
     /** Replay metadata for a successful response; see {@link ReplayEnvelope}. */
     replayState?: ReplayEnvelope
+    /**
+     * Opaque provider-issued identifier of a successful response, for diagnostics.
+     * An `error` or `aborted` finish carries its identifier in `reason.failure.requestId`.
+     */
+    requestId?: ProviderRequestId
   }
 ```
 
@@ -231,7 +236,7 @@ type StreamChunk =
 
 ## `LlmFailure`
 
-每个抛出的失败或最终适配器的带内失败都会规范化为一种可序列化、提供方无关的 payload。`providerRetryAfterMs` 是经校验、由提供方请求的正数延迟，而不是重试决策；`ProviderRequestId` 是用于诊断的不透明品牌字符串。
+每个抛出的失败或最终适配器的带内失败都会规范化为一种可序列化、提供方无关的 payload。`providerRetryAfterMs` 是经校验、由提供方请求的正数延迟，而不是重试决策；`ProviderRequestId` 是用于诊断的不透明品牌字符串。失败的响应把它记在 `LlmFailure.requestId`；成功的响应把它记在 `finish` 流块的 `requestId`，两者都随该次尝试的流写入 Session 日志。
 
 ```ts type-equiv
 /** Serializable provider or transport failure facts; policy decides whether they are retryable. */

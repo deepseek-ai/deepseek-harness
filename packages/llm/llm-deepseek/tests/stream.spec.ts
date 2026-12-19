@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { translate } from '../src/translate.ts'
 import { parseSse } from '../src/sse.ts'
-import { providerError } from '../src/transport.ts'
+import { providerError, responseRequestId } from '../src/transport.ts'
 import { assemble, chunks, end, events, MODEL, sse, start, textEvents } from './helpers.ts'
 
 describe('Messages stream', () => {
@@ -150,5 +150,11 @@ describe('SSE framing and provider failures', () => {
     expect(providerError(null, 429, new Headers({ 'retry-after': '2', 'request-id': 'r1' })).failure).toMatchObject({ requestId: 'r1', providerRetryAfterMs: 2000 })
     expect(providerError({}, 503, new Headers({ 'retry-after': new Date(Date.now() + 60_000).toUTCString(), 'x-request-id': 'r2' })).failure.providerRetryAfterMs).toBeGreaterThan(0)
     expect(providerError({}, 500, new Headers({ 'retry-after': 'invalid', 'x-deepseek-request-id': 'r3' })).failure).toMatchObject({ requestId: 'r3' })
+  })
+  it('reads the official trace header before gateway names and skips empty values', () => {
+    expect(responseRequestId(new Headers({ 'x-request-id': 'gateway', 'x-ds-trace-id': 'trace' }))).toBe('trace')
+    expect(responseRequestId(new Headers({ 'x-ds-trace-id': '', 'x-request-id': 'gateway' }))).toBe('gateway')
+    expect(responseRequestId(new Headers({ 'content-type': 'text/event-stream' }))).toBeUndefined()
+    expect(providerError({}, 500, new Headers({ 'x-ds-trace-id': 'trace' })).failure).toMatchObject({ requestId: 'trace' })
   })
 })

@@ -505,6 +505,11 @@ export type StreamChunk =
     reason: FinishReason
     /** Replay metadata for a successful response; see {@link ReplayEnvelope}. */
     replayState?: ReplayEnvelope
+    /**
+     * Opaque provider-issued identifier of a successful response, for diagnostics.
+     * An `error` or `aborted` finish carries its identifier in `reason.failure.requestId`.
+     */
+    requestId?: ProviderRequestId
   }
 
 /**
