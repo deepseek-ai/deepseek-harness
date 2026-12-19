@@ -71,7 +71,7 @@ it('supports empty failed-page arrays and localized Chinese copy', () => {
   const emptyProps = {
     content: { kind: 'bytes', data: new Uint8Array() },
     useTabInfo: () => ({ tab: { id: TAB_ID, signal: new AbortController().signal } }),
-    useStore: <T,>(selector: (state: PdfState) => T): T => selector({ byTab: { [TAB_ID]: { page: 1, failedPages: [] } } }),
+    useStore: <T,>(selector: (state: PdfState) => T): T => selector({ byTab: { [TAB_ID]: { position: { page: 1 }, failedPages: [] } } }),
     useDocumentPortal: () => Portal, t: makeTranslate(pdfZh),
   } as PdfPageNoticeActionProps
   const emptyView = render(<PdfPageNoticeAction {...emptyProps} />)

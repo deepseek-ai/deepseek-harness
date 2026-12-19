@@ -10,6 +10,8 @@ export const AnnotationMode = { ENABLE: 1 }
 /** One PDF point in CSS pixels. */
 export const PixelsPerInch = { PDF_TO_CSS_UNITS: 96 / 72 }
 
+const PAGE_GAP_PX = 12
+
 /** Events and listener disposal follow each simulated viewer independently. */
 export class EventBus extends EventTarget {
   on(name: string, listener: (detail: object) => void, options: AddEventListenerOptions): void {
@@ -25,31 +27,57 @@ type ViewerOptions = Omit<ConstructorParameters<typeof Viewer>[0], 'eventBus' | 
   eventBus: EventBus
 }
 
+export interface MockPageView {
+  readonly div: HTMLDivElement
+  pdfPage: PDFPageProxy | null
+  readonly scale: number
+  readonly width: number
+  readonly height: number
+  setPdfPage: (pdfPage: PDFPageProxy) => void
+}
+
 /** The document is attached first; a test controls when page regions are ready and drawing can start. */
 export class PDFViewer {
   static readonly created = vi.fn<(viewer: PDFViewer) => void>()
   private scale = 1
-  private pages: HTMLDivElement[] = []
-  private widths: number[] = []
+  private pageViews: MockPageView[] = []
   currentPageNumber = 1
   document: PDFDocumentProxy | null = null
   readonly update = vi.fn<() => void>()
   readonly preset = vi.fn<(zoom: number) => void>()
+  readonly scrollPageIntoView = vi.fn(({ pageNumber, destArray }: {
+    pageNumber: number
+    destArray?: readonly [null, { readonly name: string }, number | null, number | null, null]
+  }) => {
+    this.currentPageNumber = pageNumber
+    const view = this.pageViews[pageNumber - 1]!
+    const unit = this.scale * PixelsPerInch.PDF_TO_CSS_UNITS
+    const pageHeightPt = view.height / unit
+    const spotLeft = destArray?.[2] != null ? destArray[2] * unit : 0
+    const spotTop = destArray?.[3] != null ? (pageHeightPt - destArray[3]) * unit : 0
+    this.container.scrollTop = view.div.offsetTop + view.div.clientTop + spotTop
+    if (destArray !== undefined) this.container.scrollLeft = view.div.offsetLeft + view.div.clientLeft + spotLeft
+  })
   readonly setDocument = vi.fn((source: PDFDocumentProxy | null) => {
     this.document = source
     this.options.viewer.replaceChildren()
-    this.pages = []
-    this.widths = []
+    this.pageViews = []
   })
   readonly updateScale = vi.fn(({ scaleFactor }: { scaleFactor: number }) => {
     this.scale = Math.round(this.scale * scaleFactor * 100) / 100
   })
-  constructor(readonly options: ViewerOptions) { PDFViewer.created(this) }
+  constructor(readonly options: ViewerOptions) {
+    Object.defineProperty(this.options.container, 'scrollHeight', {
+      configurable: true,
+      get: () => this.pageViews.reduce((sum, view) => sum + (view.div.isConnected ? view.height + PAGE_GAP_PX : 0), PAGE_GAP_PX),
+    })
+    PDFViewer.created(this)
+  }
   get container(): HTMLDivElement { return this.options.container }
-  get pagesCount(): number { return this.pages.length }
-  /** As in PDF.js, a page view reports its width at the current scale. */
-  getPageView(index: number) {
-    return { div: this.pages[index]!, scale: this.scale, width: this.widths[index]! * this.scale }
+  get pagesCount(): number { return this.pageViews.length }
+  /** As in PDF.js, a page view reports its dimensions at the current scale and holds `pdfPage` only after `setPdfPage`. */
+  getPageView(index: number): MockPageView {
+    return this.pageViews[index]!
   }
   get currentScale(): number { return this.scale }
   set currentScale(scale: number) {
@@ -57,30 +85,81 @@ export class PDFViewer {
     this.scale = scale
     this.preset(scale)
   }
-  /** As in PDF.js, every page view starts with the first page's size. */
-  initialize(first = 1000): void {
-    this.widths = Array.from({ length: this.document!.numPages }, () => first)
-    this.pages = Array.from({ length: this.document!.numPages }, (_, index) => {
-      const page = document.createElement('div')
-      page.setAttribute('role', 'region')
-      page.dataset.pageNumber = String(index + 1)
-      this.options.viewer.append(page)
-      return page
+  /** As in PDF.js, page 1 starts with its loaded `pdfPage` while pages 2..N use page 1's placeholder size. */
+  initialize(firstWidth = 1000, firstHeight = 1200): void {
+    const getScale = () => this.scale
+    const views = (): readonly MockPageView[] => this.pageViews
+    const firstProxy = {
+      getViewport: ({ scale }: { scale: number }) => ({
+        width: (firstWidth / PixelsPerInch.PDF_TO_CSS_UNITS) * scale,
+        height: (firstHeight / PixelsPerInch.PDF_TO_CSS_UNITS) * scale,
+      }),
+    } as PDFPageProxy
+    this.pageViews = Array.from({ length: this.document!.numPages }, (_, index) => {
+      const div = document.createElement('div')
+      div.setAttribute('role', 'region')
+      div.dataset.pageNumber = String(index + 1)
+      this.options.viewer.append(div)
+      let cssWidth = firstWidth
+      let cssHeight = firstHeight
+      const view: MockPageView = {
+        div,
+        pdfPage: index === 0 ? firstProxy : null,
+        get scale() { return getScale() },
+        get width() { return cssWidth * getScale() },
+        get height() { return cssHeight * getScale() },
+        setPdfPage(pdfPage: PDFPageProxy) {
+          view.pdfPage = pdfPage
+          const viewport = pdfPage.getViewport({ scale: PixelsPerInch.PDF_TO_CSS_UNITS })
+          cssWidth = viewport.width
+          cssHeight = viewport.height
+        },
+      }
+      Object.defineProperties(div, {
+        offsetTop: {
+          configurable: true,
+          get: () => {
+            if (!div.isConnected) return 0
+            let top = PAGE_GAP_PX
+            for (let prior = 0; prior < index; prior++) {
+              const previous = views()[prior]!
+              if (previous.div.isConnected) top += previous.height + PAGE_GAP_PX
+            }
+            return top
+          },
+        },
+        clientWidth: { configurable: true, get: () => view.width },
+        clientHeight: { configurable: true, get: () => view.height },
+      })
+      return view
     })
     this.options.eventBus.dispatch('pagesinit')
   }
-  /** PDF.js fetches the remaining pages after the first paint and then knows their own sizes. */
+  /** PDF.js fetches pages 2..N after the first paint and skips views already populated via `setPdfPage`. */
   async loadPages(): Promise<void> {
-    const loaded = await Promise.all(this.pages.map((_, index) => this.document!.getPage(index + 1)))
-    this.widths = loaded.map(page => page.getViewport({ scale: PixelsPerInch.PDF_TO_CSS_UNITS }).width)
-    this.options.eventBus.dispatch('pagesloaded', { pagesCount: this.pages.length })
+    await Promise.all(this.pageViews.map(async (view, index) => {
+      if (index === 0 || view.pdfPage !== null) return
+      await this.document!.getPage(index + 1).then(
+        (loaded) => { if (view.pdfPage === null) view.setPdfPage(loaded) },
+        () => {},
+      )
+    }))
+    this.options.eventBus.dispatch('pagesloaded', { pagesCount: this.pageViews.length })
   }
 }
 
-/** @returns a PDF whose pages are 1,000 CSS pixels wide at actual size, or as wide as the given points. */
-export function pdfDocument(numPages = 3, points: readonly number[] = []): PDFDocumentProxy {
-  const pages = Array.from({ length: numPages }, (_, index) => (
-    { getViewport: ({ scale }: { scale: number }) => ({ width: (points[index] ?? 750) * scale }) } as PDFPageProxy))
+/** @returns a PDF whose pages are 1,000 × 1,200 CSS pixels at actual size unless custom point sizes are given. */
+export function pdfDocument(
+  numPages = 3,
+  widthsPt: readonly number[] = [],
+  heightsPt: readonly number[] = [],
+): PDFDocumentProxy {
+  const pages = Array.from({ length: numPages }, (_, index) => ({
+    getViewport: ({ scale }: { scale: number }) => ({
+      width: (widthsPt[index] ?? 750) * scale,
+      height: (heightsPt[index] ?? 900) * scale,
+    }),
+  } as PDFPageProxy))
   const source: Pick<PDFDocumentProxy, 'numPages' | 'getPage'> = { numPages, getPage: async number => pages[number - 1]! }
   return source as PDFDocumentProxy
 }

@@ -3,15 +3,24 @@
 import { AnnotationEditorType, AnnotationMode, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist'
 import { EventBus, PDFViewer, type PDFPageView } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import type { ZoomViewportProps } from '../zoom/ZoomViewport.tsx'
+import type { PdfPosition } from './store.ts'
 
 const DRAWING_DELAY_MS = 400
+const PAGE_GAP_PX = 12
+
+interface ViewerLocation {
+  readonly pageNumber: number
+  readonly top: number
+  readonly left: number
+}
 
 interface ViewerOptions {
   readonly zoom: number
-  readonly page: number
+  readonly position: PdfPosition
+  readonly initialPage?: PDFPageProxy | 'failed'
   readonly pageLabel: (page: number) => string
   readonly failedPageLabel: (page: number) => string
-  readonly onPage: (page: number) => void
+  readonly onPosition: (position: PdfPosition) => void
   readonly onPageFailure: (page: number) => void
 }
 
@@ -65,7 +74,11 @@ export class PreviewViewer {
   private readonly pdf: PDFViewer
   private readonly resize: ResizeObserver
   private readonly failedPages = new Set<number>()
+  private readonly settledPages = new Set<number>([1])
   private readonly onPageFailure: ViewerOptions['onPageFailure']
+  private readonly cancelRestore: () => void
+  private readonly checkReaderScroll: () => void
+  private readonly syncRestore: () => boolean
   private initialZoom: number | undefined
   private pageLabel: ViewerOptions['pageLabel']
   private failedPageLabel: ViewerOptions['failedPageLabel']
@@ -74,7 +87,7 @@ export class PreviewViewer {
    * Mount a PDF.js viewer into the scrollport for a loaded document.
    * @param viewer - unpositioned page host directly inside the zoom scrollport.
    * @param document - loaded PDF, with its first page already available.
-   * @param options - measured zoom, saved page and tab-local callbacks.
+   * @param options - measured zoom, saved reading anchor, optional preloaded target page, and tab-local callbacks.
    */
   constructor(viewer: HTMLDivElement, document: PDFDocumentProxy, options: ViewerOptions) {
     const container = viewer.parentElement as HTMLDivElement
@@ -96,46 +109,104 @@ export class PreviewViewer {
     this.pageLabel = options.pageLabel
     this.failedPageLabel = options.failedPageLabel
     this.onPageFailure = options.onPageFailure
-    // Scale setters scroll to a page. Wait for its DOM and a visible scrollport, but set the
-    // measured scale synchronously in pagesinit before PDF.js queues the first paint.
-    // Pages 2..N start with the first page's dimensions until PDF.js finishes loading their own
-    // sizes; re-apply a saved page > 1 on pagesloaded so a short first page cannot clamp scrollTop
-    // and let intermediate layout shifts overwrite the saved page.
-    let pagesLoaded = false
-    let pendingPage: number | undefined
-    const cancelRestore = (): void => { pendingPage = undefined }
-    const finishRestore = (): void => {
-      if (pendingPage === undefined || !pagesLoaded || container.clientWidth === 0) return
-      const target = pendingPage
-      pendingPage = undefined
-      pdf.currentPageNumber = target
-      container.scrollLeft = 0
+    let pendingAnchor: PdfPosition | undefined
+    let restored = false
+    let expectedTop = 0
+    let expectedLeft = 0
+    this.cancelRestore = (): void => { pendingAnchor = undefined }
+    this.checkReaderScroll = (): void => {
+      if (pendingAnchor === undefined || !restored) return
+      if (Math.abs(container.scrollTop - expectedTop) <= 1 && Math.abs(container.scrollLeft - expectedLeft) <= 1) return
+      pendingAnchor = undefined
     }
+    const applyPosition = (target: PdfPosition): void => {
+      const hasOffset = target.top !== undefined || target.left !== undefined
+      pdf.scrollPageIntoView({
+        pageNumber: target.page,
+        ...(hasOffset ? {
+          destArray: [null, { name: 'XYZ' }, target.left ?? null, target.top ?? null, null],
+          allowNegativeOffset: true,
+          ignoreDestinationZoom: true,
+        } : {}),
+      })
+      const view = pdf.getPageView(target.page - 1) as PDFPageView
+      if (target.top === undefined) {
+        if (target.page === 1) container.scrollTop = 0
+      } else if (view.div.clientHeight > 0) {
+        const minTop = target.page === 1 ? 0 : Math.max(0, view.div.offsetTop - PAGE_GAP_PX)
+        const maxTop = view.div.offsetTop + view.div.clientTop + view.div.clientHeight
+        container.scrollTop = Math.min(maxTop, Math.max(minTop, container.scrollTop))
+      }
+      if (target.left === undefined) {
+        container.scrollLeft = 0
+      } else if (view.div.clientWidth > 0) {
+        const maxLeft = view.div.offsetLeft + view.div.clientLeft + view.div.clientWidth
+        container.scrollLeft = Math.min(maxLeft, Math.max(0, container.scrollLeft))
+      }
+      restored = true
+      expectedTop = container.scrollTop
+      expectedLeft = container.scrollLeft
+    }
+    const syncRestore = (): boolean => {
+      if (pendingAnchor === undefined || this.initialZoom !== undefined || container.clientWidth === 0) return false
+      applyPosition(pendingAnchor)
+      let prefixReady = true
+      for (let page = 1; page <= pendingAnchor.page; page++) {
+        if (!this.settledPages.has(page)) {
+          prefixReady = false
+          break
+        }
+      }
+      const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight)
+      const bottomClamped = container.clientHeight > 0 && container.scrollTop >= maxScrollTop - 1
+        && (pendingAnchor.page > 1 || pendingAnchor.top !== undefined)
+      if (this.settledPages.size >= pdf.pagesCount || (prefixReady && !bottomClamped)) {
+        pendingAnchor = undefined
+      }
+      return true
+    }
+    this.syncRestore = syncRestore
     const initialize = (): void => {
       if (this.initialZoom === undefined || container.clientWidth === 0) return
       pdf.currentScale = this.initialZoom
       this.initialZoom = undefined
-      const page = Math.min(options.page, pdf.pagesCount)
-      if (page > 1) {
-        if (!pagesLoaded) pendingPage = page
-        pdf.currentPageNumber = page
-      } else {
-        container.scrollTop = 0
-      }
-      container.scrollLeft = 0
+      syncRestore()
     }
-    container.addEventListener('wheel', cancelRestore, { passive: true, signal })
-    container.addEventListener('pointerdown', cancelRestore, { passive: true, signal })
+    // Any scroll away from the last restored offset — wheel, keyboard, scrollbar, or touch — yields to the reader.
+    container.addEventListener('scroll', this.checkReaderScroll, { passive: true, signal })
     eventBus.on('pagesinit', () => {
+      const clamped = options.position.page > pdf.pagesCount
+      const targetPage = clamped ? pdf.pagesCount : Math.max(1, options.position.page)
+      pendingAnchor = clamped ? { page: targetPage } : { ...options.position, page: targetPage }
+      if (targetPage > 1) {
+        if (options.initialPage === 'failed') {
+          this.markPageFailed(targetPage)
+        } else if (options.initialPage !== undefined) {
+          ;(pdf.getPageView(targetPage - 1) as PDFPageView).setPdfPage(options.initialPage)
+          this.settledPages.add(targetPage)
+        }
+      }
+      for (let index = 1; index < pdf.pagesCount; index++) {
+        const page = index + 1
+        const view = pdf.getPageView(index) as PDFPageView
+        const setPdfPage = view.setPdfPage.bind(view)
+        view.setPdfPage = (pdfPage: PDFPageProxy): void => {
+          // Browsers coalesce scroll events until the next frame; check live offsets before page layout mutates them.
+          this.checkReaderScroll()
+          setPdfPage(pdfPage)
+          this.settlePage(page)
+        }
+      }
       this.labelPages(this.pageLabel, this.failedPageLabel)
       initialize()
     }, { signal })
-    eventBus.on('pagesloaded', () => {
-      pagesLoaded = true
-      finishRestore()
-    }, { signal })
-    eventBus.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => {
-      if (pendingPage === undefined) options.onPage(pageNumber)
+    eventBus.on('updateviewarea', ({ location }: { location?: ViewerLocation | null }) => {
+      if (location == null || this.initialZoom !== undefined || pendingAnchor !== undefined) return
+      options.onPosition({
+        page: location.pageNumber,
+        ...(container.scrollTop > 0 ? { top: location.top } : {}),
+        ...(container.scrollLeft > 0 ? { left: location.left } : {}),
+      })
     }, { signal })
     eventBus.on('pagerendered', ({ pageNumber, error }: { pageNumber: number; error?: unknown }) => {
       if (error != null) this.markPageFailed(pageNumber)
@@ -143,15 +214,21 @@ export class PreviewViewer {
     // PDF.js watches scrolls but does not schedule newly visible pages on resize.
     this.resize = new ResizeObserver(() => {
       if (pdf.pagesCount === 0 || container.clientWidth === 0) return
-      initialize()
-      finishRestore()
+      if (this.initialZoom !== undefined) initialize()
+      else syncRestore()
       pdf.update()
     })
     this.resize.observe(container)
     pdf.setDocument(viewerDocument(document, signal, (page) => { this.markPageFailed(page) }))
   }
 
+  private settlePage(page: number): void {
+    this.settledPages.add(page)
+    if (this.syncRestore()) this.pdf.update()
+  }
+
   private markPageFailed(page: number): void {
+    this.checkReaderScroll()
     const first = !this.failedPages.has(page)
     this.failedPages.add(page)
     if (this.pdf.pagesCount >= page) {
@@ -160,6 +237,7 @@ export class PreviewViewer {
       view.div.setAttribute('aria-label', this.failedPageLabel(page))
     }
     if (first) this.onPageFailure(page)
+    this.settlePage(page)
   }
 
   /**
@@ -186,7 +264,7 @@ export class PreviewViewer {
    * Compute the width-fitting scale for the page crossing the scrollport midpoint.
    * @param inset - horizontal space kept free beside the page, in CSS pixels.
    * @returns the scale at which the page crossing the middle of the scrollport spans it, never above
-   *   actual size; undefined until PDF.js has laid out the pages.
+   *   actual size; undefined until that page's own dimensions have loaded.
    */
   fitZoom(inset: number): number | undefined {
     const { pdf } = this
@@ -196,11 +274,12 @@ export class PreviewViewer {
     let page: PDFPageView | undefined
     for (let index = 0; index < pdf.pagesCount; index++) {
       const candidate = pdf.getPageView(index) as PDFPageView
-      if (candidate.div.offsetTop > middle) break
+      if (candidate.div.offsetTop > middle && page !== undefined) break
       // Single-page scrolling, which PDF.js forces for very long documents, attaches only the page in view.
       if (candidate.div.isConnected) page = candidate
     }
-    return page && Math.min(1, Math.max(1, container.clientWidth - inset) / (page.width / page.scale))
+    if (page === undefined || page.pdfPage == null) return undefined
+    return Math.min(1, Math.max(1, container.clientWidth - inset) / (page.width / page.scale))
   }
 
   /**
@@ -213,6 +292,7 @@ export class PreviewViewer {
       this.initialZoom = zoom
       return
     }
+    this.cancelRestore()
     const { pdf } = this
     if (zoom === pdf.currentScale) return
     const { container } = pdf

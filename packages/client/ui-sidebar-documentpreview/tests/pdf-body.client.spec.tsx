@@ -13,12 +13,16 @@ const open = vi.hoisted(() => vi.fn<typeof openPdf>())
 vi.mock('../src/client/pdf/runtime.ts', () => ({ openPdf: open }))
 vi.mock('pdfjs-dist', () => import('./pdf-viewer-fixture.ts'))
 vi.mock('pdfjs-dist/web/pdf_viewer.mjs', () => import('./pdf-viewer-fixture.ts'))
+import type { DocumentBodyOwner } from '../src/client/document/contract.ts'
 import { PdfBody, type PdfBodyProps } from '../src/client/pdf/pdf.tsx'
+import { pdfBodyDefinition } from '../src/client/pdf/index.ts'
 import { createPdfStore, type PdfState } from '../src/client/pdf/store.ts'
 import { en, zh } from '../src/client/pdf/locales.ts'
 import { LoadingIndicator } from '../src/client/LoadingIndicator.tsx'
 import { PdfWorkerFailure } from '../src/client/pdf/errors.ts'
+import { TextPreview, type TextPreviewProps } from '../src/client/TextPreview.tsx'
 import { ZoomViewport } from '../src/client/zoom/ZoomViewport.tsx'
+import { byteResult, harness as previewHarness, settle, TAB_ID } from './fixtures.client.ts'
 
 let resize: ReturnType<typeof mockResize>
 beforeEach(() => {
@@ -88,7 +92,7 @@ it('reports non-byte content and does not load a closed tab', () => {
   expect(open).not.toHaveBeenCalled()
 })
 
-it('waits for the first page, hands the scrollport to the owner, and labels all pages in the active locale', async () => {
+it('waits for the first page, keeps scroll ownership local, and labels all pages in the active locale', async () => {
   const h = harness()
   const load = nextLoad()
   const view = render(<h.View />)
@@ -104,7 +108,7 @@ it('waits for the first page, hands the scrollport to the owner, and labels all 
   const viewer = PDFViewer.created.mock.lastCall![0]
   expect(viewer.document?.numPages).toBe(3)
   expect(viewer.options.viewer.parentElement).toBe(viewer.container)
-  expect(h.scrollportRef).toHaveBeenLastCalledWith(viewer.container)
+  expect(h.scrollportRef).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('50%')
   expect(viewer.preset).not.toHaveBeenCalled()
   viewer.initialize()
@@ -114,7 +118,7 @@ it('waits for the first page, hands the scrollport to the owner, and labels all 
   view.rerender(<h.View t={makeTranslate(zh)} />)
   expect(screen.getByRole('region', { name: 'PDF 第 2 页' })).toBe(viewer.getPageView(1).div)
   view.unmount()
-  expect(h.scrollportRef).toHaveBeenLastCalledWith(null)
+  expect(h.scrollportRef).not.toHaveBeenCalled()
   expectDisposed(viewer, load)
 })
 
@@ -213,21 +217,47 @@ it('anchors Ctrl+wheel in offset coordinates and commits the viewer scale withou
   expect(viewer.updateScale).toHaveBeenCalledOnce()
 })
 
-it('remembers the current page and restores it on the first scaled layout after remount', async () => {
+it('remembers the PDF reading anchor and preloads the saved target page across remounts and reloads, including when damaged', async () => {
   const h = harness()
   const first = nextLoad()
   const view = render(<h.View />)
-  const viewer = await first.show()
+  const viewer = await first.show(pdfDocument(3, [750, 1500, 750]))
   viewer.initialize()
-  act(() => { viewer.options.eventBus.dispatch('pagechanging', { pageNumber: 2 }) })
-  expect(h.instance.getSnapshot().byTab[h.tabId]?.page).toBe(2)
+  viewer.container.scrollTop = 240
+  viewer.container.scrollLeft = 90
+  act(() => { viewer.options.eventBus.dispatch('updateviewarea', { location: { pageNumber: 2, top: 610, left: 140 } }) })
+  expect(h.instance.getSnapshot().byTab[h.tabId]?.position).toEqual({ page: 2, top: 610, left: 140 })
   view.unmount()
+
+  // Remounting preloads page 2 in parallel with page 1 so page 2 has its real 1500pt width on first paint.
   const second = nextLoad()
-  render(<h.View />)
-  const restored = await second.show()
+  const remounted = render(<h.View />)
+  const restored = await second.show(pdfDocument(3, [750, 1500, 750]))
   expect(restored.currentPageNumber).toBe(1)
   restored.initialize()
   expect(restored.currentPageNumber).toBe(2)
+  expect(restored.getPageView(1).pdfPage).not.toBeNull()
+  expect(restored.scrollPageIntoView).toHaveBeenLastCalledWith({
+    pageNumber: 2,
+    destArray: [null, { name: 'XYZ' }, 140, 610, null],
+    allowNegativeOffset: true,
+    ignoreDestinationZoom: true,
+  })
+
+  // Reloading a document where the saved target page 2 is now corrupted still mounts and marks page 2 failed.
+  const reloadDoc = pdfDocument(3)
+  const realGetPage = reloadDoc.getPage.bind(reloadDoc)
+  vi.spyOn(reloadDoc, 'getPage').mockImplementation(async (page) => {
+    if (page === 2) throw new Error('corrupt reloaded page')
+    return realGetPage(page)
+  })
+  const third = nextLoad()
+  remounted.rerender(<h.View data="reloaded" />)
+  const damaged = await third.show(reloadDoc)
+  damaged.initialize()
+  expect(damaged.currentPageNumber).toBe(2)
+  expect(damaged.getPageView(1).div.hasAttribute('data-pdf-page-failed')).toBe(true)
+  expect(h.instance.getSnapshot().byTab[h.tabId]?.failedPages).toEqual([2])
 })
 
 it('shows load failures and retries the same PDF bytes', async () => {
@@ -359,9 +389,10 @@ it('disposes on content replacement and tab closure, independently of a second p
   act(() => { a.controller.abort() })
   expectDisposed(replacement, second)
   act(() => { a.instance.actions.zoom(a.tabId, { kind: 'fixed', scale: 2 }) })
-  act(() => { right.options.eventBus.dispatch('pagechanging', { pageNumber: 3 }) })
-  expect(b.instance.getSnapshot().byTab[b.tabId]?.page).toBe(3)
-  expect(a.instance.getSnapshot().byTab[a.tabId]?.page).toBe(1)
+  right.container.scrollTop = 100
+  act(() => { right.options.eventBus.dispatch('updateviewarea', { location: { pageNumber: 3, top: 480, left: 0 } }) })
+  expect(b.instance.getSnapshot().byTab[b.tabId]?.position).toEqual({ page: 3, top: 480 })
+  expect(a.instance.getSnapshot().byTab[a.tabId]?.position).toEqual({ page: 1 })
   expect(right.setDocument).not.toHaveBeenCalledWith(null)
   expect(other.dispose).not.toHaveBeenCalled()
   expect(screen.getAllByRole('region')).toHaveLength(3)
@@ -390,4 +421,52 @@ it('ignores a superseded document, its Worker errors and a page measurement that
   })
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.getAllByRole('region')).toHaveLength(2)
+})
+
+it('does not let TextPreview record or replay pixel scrollTop when a mounted PDF tab is revealed again', async () => {
+  const outer = previewHarness({}, TAB_ID, 'dsh-resource://file/session/s-1/work/report.pdf')
+  outer.bytes.mockResolvedValue(byteResult(new TextEncoder().encode('%PDF-1.4')))
+  const pdfStore = createPdfStore().create()
+  const subscribe = (listener: () => void) => pdfStore.subscribe(listener)
+  const snapshot = () => pdfStore.getSnapshot()
+  const usePdfStore = <T,>(selector: (state: PdfState) => T): T => selector(useSyncExternalStore(subscribe, snapshot))
+  const definition = pdfBodyDefinition(() => 'PDF')
+  const english = makeTranslate(en)
+  const compose = (revision: number): TextPreviewProps => {
+    const base = outer.props({ revision })
+    return {
+      ...base,
+      useDocumentPreviews: selector => selector([definition]),
+      renderSlot: ((name: string, owner: unknown) => {
+        if (name !== 'sidebar.right.tab.document') return null
+        const props: PdfBodyProps = {
+          ...base, ...(owner as DocumentBodyOwner),
+          useStore: usePdfStore, actions: pdfStore.actions, retainTab: () => {}, t: english, ZoomViewport,
+        }
+        return <PdfBody {...props} loading={<LoadingIndicator label={en.loading} />} />
+      }) as TextPreviewProps['renderSlot'],
+    }
+  }
+  const load = nextLoad()
+  const view = render(<TextPreview {...compose(1)} />)
+  await settle()
+  const viewer = await load.show(pdfDocument(2))
+  viewer.initialize()
+  const menu = screen.getByRole('button', { name: 'Choose zoom' })
+  fireEvent.click(menu)
+  fireEvent.click(screen.getByRole('menuitem', { name: '200%' }))
+  viewer.container.scrollTop = 1374
+  fireEvent.scroll(viewer.container)
+  expect(outer.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(0)
+  fireEvent.click(menu)
+  fireEvent.click(screen.getByRole('menuitem', { name: '25%' }))
+  viewer.container.scrollTop = 0
+  fireEvent.scroll(viewer.container)
+  fireEvent.click(menu)
+  fireEvent.click(screen.getByRole('menuitem', { name: '100%' }))
+  expect(viewer.container.scrollTop).toBe(0)
+  // Clicking the file link again advances navigation.revision; TextPreview must leave the PDF at 0.
+  view.rerender(<TextPreview {...compose(2)} />)
+  await settle()
+  expect(viewer.container.scrollTop).toBe(0)
 })

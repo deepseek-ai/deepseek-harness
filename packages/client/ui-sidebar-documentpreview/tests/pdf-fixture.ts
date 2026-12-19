@@ -54,6 +54,37 @@ export function corruptedSecondPagePdfFixture(): Uint8Array {
   ])
 }
 
+/**
+ * @param pages - Ordered page specifications in PDF points; `broken` points `/Kids` to a missing object.
+ * @param tag - Text prefix drawn on each valid page so updated fixtures produce distinct bytes.
+ * @returns deterministic multi-page PDF bytes without external resources.
+ */
+export function customPagesPdfFixture(
+  pages: ReadonlyArray<{ width: number; height: number; broken?: boolean }>, tag = 'Page',
+): Uint8Array {
+  const objects: string[] = ['<< /Type /Catalog /Pages 2 0 R >>', '']
+  const kids: string[] = []
+  const fontId = 2 + pages.filter(page => !page.broken).length * 2 + 1
+  for (const [index, page] of pages.entries()) {
+    if (page.broken) {
+      kids.push(`${String(90 + index)} 0 R`)
+      continue
+    }
+    const pageId = objects.length + 1
+    const streamId = pageId + 1
+    const stream = `0.2 0.4 0.8 rg 10 10 ${String(Math.max(10, page.width - 20))} ${String(Math.max(10, page.height - 30))} re f\n`
+      + `BT /F1 10 Tf 0 0 0 rg 14 ${String(Math.max(12, page.height - 16))} Td (${tag} ${String(index + 1)}) Tj ET`
+    kids.push(`${String(pageId)} 0 R`)
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${String(page.width)} ${String(page.height)}] /Resources << /Font << /F1 ${String(fontId)} 0 R >> >> /Contents ${String(streamId)} 0 R >>`,
+      `<< /Length ${String(stream.length)} >>\nstream\n${stream}\nendstream`,
+    )
+  }
+  objects[1] = `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${String(pages.length)} >>`
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+  return pdfObjects(objects)
+}
+
 function pdfObjects(objects: readonly string[]): Uint8Array {
   let text = '%PDF-1.7\n'
   const offsets = [0]

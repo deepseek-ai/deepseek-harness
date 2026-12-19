@@ -5,7 +5,7 @@ import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { DocumentPreviewProps } from '../document/contract.ts'
-import type { PdfStore, PdfView } from './store.ts'
+import type { PdfPosition, PdfStore, PdfView } from './store.ts'
 import { openPdf } from './runtime.ts'
 import { PdfWorkerFailure } from './errors.ts'
 import { PreviewViewer } from './viewer.ts'
@@ -38,7 +38,7 @@ type LoadState =
   }
   | { readonly kind: 'failed'; readonly data: Uint8Array<ArrayBuffer>; readonly error: unknown }
 
-const DEFAULT_PDF_VIEW: PdfView = { page: 1 }
+const DEFAULT_PDF_VIEW: PdfView = { position: { page: 1 } }
 const FIT_WIDTH: ZoomPreference = { kind: 'fit-width' }
 /** Document background kept visible beside a fitted page: 12px on each side. */
 const SIDE_INSETS = 24
@@ -64,17 +64,17 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
   }
   const pageLabel = useCallback((page: number) => t('pageImage', { page }), [t])
   const failedPageLabel = useCallback((page: number) => t('pageFailed', { page }), [t])
-  const latest = useRef({ page: view.page, pageLabel, failedPageLabel })
-  latest.current = { page: view.page, pageLabel, failedPageLabel }
-  const pageVisible = useCallback((page: number): void => {
-    actions.page(tab.id, page)
+  const latest = useRef({ position: view.position, pageLabel, failedPageLabel })
+  latest.current = { position: view.position, pageLabel, failedPageLabel }
+  const positionChanged = useCallback((position: PdfPosition): void => {
+    actions.position(tab.id, position)
   }, [actions, tab.id])
   const pageFailed = useCallback((page: number): void => {
     actions.failPage(tab.id, page)
   }, [actions, tab.id])
   const setPreference = useCallback((value: ZoomPreference): void => {
     // Choosing Fit width sets the scale that fits the page in view. Only a tab without a chosen scale
-    // keeps fitting its first page as the pane resizes. Before the pages are laid out there is nothing to fit.
+    // keeps fitting its first page as the pane resizes. Before that page's dimensions load there is nothing to fit.
     const scale = value.kind === 'fixed' ? value.scale : viewer.current?.fitZoom(SIDE_INSETS)
     if (scale !== undefined) actions.zoom(tab.id, { kind: 'fixed', scale })
   }, [actions, tab.id])
@@ -102,9 +102,17 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
     }, { once: true })
     void session.document.then(async (document) => {
       signal.throwIfAborted()
-      // PDF.js caches this page. Resolve its rotated, unit-adjusted width before any drawing.
-      const first = await document.getPage(1)
+      const savedPosition = latest.current.position
+      const targetPage = Math.min(savedPosition.page, document.numPages)
+      // PDF.js caches loaded pages. Preload the saved target page in parallel so pagesinit sizes it on first paint.
+      const firstRequest = document.getPage(1)
+      const targetOutcome = targetPage > 1
+        ? (await Promise.allSettled([firstRequest, document.getPage(targetPage)]))[1]
+        : undefined
+      const first = await firstRequest
       signal.throwIfAborted()
+      const initialPage = targetOutcome === undefined ? undefined
+        : targetOutcome.status === 'fulfilled' ? targetOutcome.value : 'failed'
       const { width } = first.getViewport({ scale: PixelsPerInch.PDF_TO_CSS_UNITS })
       setLoad({
         kind: 'loaded', data, width,
@@ -114,15 +122,17 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
             viewer.current.applyZoom(zoom, origin)
             return
           }
-          // The viewport supplies its first measured zoom after both DOM refs are attached.
+          // The viewport supplies its first measured zoom after its DOM ref is attached.
           viewer.current = new PreviewViewer(host.current as HTMLDivElement, document, {
-            ...latest.current, zoom, onPage: pageVisible, onPageFailure: pageFailed,
+            pageLabel: latest.current.pageLabel, failedPageLabel: latest.current.failedPageLabel,
+            position: savedPosition, ...(initialPage === undefined ? {} : { initialPage }),
+            zoom, onPosition: positionChanged, onPageFailure: pageFailed,
           })
         },
       })
     }).catch(fail)
     return () => { lifetime.abort() }
-  }, [actions, attempt, data, pageFailed, pageVisible, tab.id, tab.signal])
+  }, [actions, attempt, data, pageFailed, positionChanged, tab.id, tab.signal])
 
   if (data === undefined) return <p className={css.status} role="alert">{t('unsupported')}</p>
   if (load?.data !== data) return props.loading
@@ -133,7 +143,7 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
     </div>
   }
   return <ZoomViewport preference={preference} intrinsicWidth={load.width} horizontalInset={SIDE_INSETS} labels={labels}
-    signal={tab.signal} scrollportRef={props.scrollportRef} onPreference={setPreference} applyZoom={load.applyZoom}>
+    signal={tab.signal} onPreference={setPreference} applyZoom={load.applyZoom}>
     <div ref={host} className={css.body} data-pdf-preview />
   </ZoomViewport>
 }
