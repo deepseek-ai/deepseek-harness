@@ -9,6 +9,7 @@ import { Repository } from '../src/git.ts'
 import { render } from '../src/html.ts'
 import { buildReport } from '../src/report.ts'
 import type { Pull, Report } from '../src/types.ts'
+import { snapshot } from './snapshot.ts'
 import { fixture } from './fixture.ts'
 
 function request(base: string, head: string): Pull {
@@ -16,7 +17,7 @@ function request(base: string, head: string): Pull {
     number: 42,
     title: 'Demo',
     isDraft: false,
-    state: 'LOCAL',
+    state: 'local',
     baseRefName: 'main',
     headRefName: 'example',
     baseRefOid: base,
@@ -91,26 +92,18 @@ test('changed tools and malformed evidence have explicit statuses', (t) => {
   f.git('commit', '-q', '-m', 'Unrecognized formats')
   const repo = new Repository(f.dir)
   const report = buildReport(repo, request(f.head, repo.resolve('HEAD')))
-  assert.equal(report.notices.filter(n => n.scope === 'Tool schemas').length, 1)
-  assert.equal(report.notices.filter(n => n.scope === 'Persistence').length, 1)
+  assert.equal(report.notices.filter(n => n.scope === 'tools').length, 1)
+  assert.equal(report.notices.filter(n => n.scope === 'persistence').length, 1)
 })
 test('only a matching root and digest attach a recorded compatibility decision', (t) => {
   const f = fixture()
   t.onTestFinished(f.dispose)
-  const id = 'b'.repeat(64),
-    key = id.slice(0, 16)
-  f.add(
-    'docs/persistence-schema.json',
-    JSON.stringify({
-      formatVersion: 2,
-      roots: [{ key: 'event:test', kind: 'event', digest: id }],
-      nodes: { [key]: { kind: 'primitive', type: 'number' } },
-    }),
-  )
+  const { digest: id, text } = snapshot([{ kind: 'primitive', type: 'number' }])
+  f.add('docs/persistence-schema.json', text)
   const fence = '\x60\x60\x60'
   const record = (digest: string) =>
     fence +
-    'yaml persistence-change\nchanges:\n  - root: "event:test"\n    after: "' +
+    'yaml persistence-change\nchanges:\n  - root: "SessionHeader"\n    after: "' +
     digest +
     '"\n    decision: same-version\n' +
     fence +
@@ -176,7 +169,7 @@ test('a manifest switching shared schemas compares its two logical tool sets', (
   f.add(manifest, 'header:\n  toolSchemasSource: missing\n')
   f.git('add', 'snapshots')
   f.git('commit', '-q', '-m', 'Dangling source')
-  assert.equal(buildReport(repo, request(base, repo.resolve('HEAD'))).notices[0]!.scope, 'Tool schemas')
+  assert.equal(buildReport(repo, request(base, repo.resolve('HEAD'))).notices[0]!.scope, 'tools')
 })
 
 test('manifest-only edits trace Typert outputs and JS entries back to the pinned TypeScript sources', async (t) => {
@@ -215,7 +208,7 @@ test('an unrecognized generated entry leaves a visible analysis warning', async 
   f.git('commit', '-q', '-m', 'Unknown export')
   const pull = request(f.head, f.git('rev-parse', 'HEAD'))
   const report = buildReport(new Repository(f.dir), pull)
-  assert.equal(report.notices[0]?.scope, 'Public API')
+  assert.equal(report.notices[0]?.scope, 'api')
   assert.deepEqual(report.generatedEntries, [])
   const html = await render({ initial: 42, repository: 'example/demo', layers: [pull] }, [report], true)
   assert.match(html.split('<script')[0]!, /<strong>Incomplete analysis<\/strong>.*Public API/)

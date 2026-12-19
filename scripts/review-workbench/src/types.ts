@@ -23,13 +23,13 @@ export interface Ref {
   side: Side
   line: number
 }
-export interface Change {
-  name: string
-  before?: string | undefined
-  after?: string | undefined
-  source: Ref
-}
-export interface Declaration extends Change {
+/** Additions and deletions require at least one present side. */
+export type Difference =
+  | { before: string; after?: string | undefined }
+  | { before?: undefined; after: string }
+
+export type Change = Difference & { name: string; source: Ref }
+export type Declaration = Change & {
   scope: 'entry' | 'augmentation'
   form: 'header' | 'member' | 'binding' | 'statement'
   baseLine?: number | undefined
@@ -44,11 +44,10 @@ export interface Replacement {
   after: string
   occurrences: { file: number; oldLine: number; newLine: number }[]
 }
-export interface SchemaField {
+export type SchemaField = Difference & {
   path: string
-  before?: string | undefined
-  after?: string | undefined
   label: string
+  kind: 'structure' | 'description' | 'metadata' | 'constraint'
 }
 export interface ToolDelta {
   name: string
@@ -79,11 +78,12 @@ export interface StorageMatch {
   source: Ref
   fields: string[]
 }
+/** Normalized PR metadata shared by GitHub and local comparisons. */
 export interface Pull {
   number: number
   title: string
-  author?: { login: string } | null
-  state: string
+  author?: string | null
+  state: 'open' | 'merged' | 'closed' | 'local'
   isDraft: boolean
   baseRefName: string
   headRefName: string
@@ -92,7 +92,7 @@ export interface Pull {
   changedFiles?: number
   additions?: number
   deletions?: number
-  commits?: { totalCount: number }
+  commitCount?: number
 }
 export interface Selection {
   repository: string
@@ -113,9 +113,31 @@ export interface Report {
   tools: ToolComparison[]
   toolSources: StorageMatch[]
   persistence: { roots: PersistedRoot[]; total?: number; artifacts: number[]; storage: StorageMatch[] }
-  notices: { scope: string; message: string; file?: number }[]
+  notices: Notice[]
 }
 export interface SourcePair {
   base: Map<string, string>
   head: Map<string, string>
+}
+
+/** Stable view keys, independent of the labels displayed in the report. */
+export interface Notice {
+  scope: 'git' | 'sources' | 'encoding' | 'api' | 'tools' | 'persistence' | 'dependencies' | 'titles' | 'replace'
+  message: string
+  file?: number
+}
+
+/** Format understood by the independent publisher on the default branch. */
+export const reportVersion = 1
+
+/**
+ * Compare the actual per-file totals with GitHub metadata independently of analyzer notices.
+ * @param pull - GitHub supplies all counts. Local comparisons have none.
+ * @param files - Actual patch statistics.
+ * @returns Whether every available GitHub count matches.
+ */
+export function totalsMatch(pull: Pull, files: readonly Pick<Patch, 'additions' | 'deletions'>[]) {
+  return (pull.changedFiles === undefined || pull.changedFiles === files.length) &&
+    (pull.additions === undefined || pull.additions === files.reduce((n, f) => n + f.additions, 0)) &&
+    (pull.deletions === undefined || pull.deletions === files.reduce((n, f) => n + f.deletions, 0))
 }

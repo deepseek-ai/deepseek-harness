@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { commandOptions } from '../src/process.ts'
 import { join, dirname } from 'node:path'
 
 /**
@@ -10,11 +11,27 @@ import { join, dirname } from 'node:path'
  */
 export function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'workbench-'))
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/KEY|SECRET|TOKEN|PASSWORD|^GIT_/i.test(key)))
+  try {
+    return populate(dir)
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true })
+    throw error
+  }
+}
+
+function populate(dir: string) {
+  const env = {
+    ...commandOptions('git', false).env,
+    HOME: dir,
+    USERPROFILE: dir,
+    XDG_CONFIG_HOME: dir,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: join(dir, 'empty-config'),
+  }
   const git = (...args: string[]) =>
     execFileSync('git', ['-C', dir, ...args], {
       encoding: 'utf8',
-      env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(dir, 'empty-config') },
+      env,
     }).trim()
   const add = (p: string, s: string) => {
     const full = join(dir, p)
@@ -94,5 +111,5 @@ export function fixture() {
   const head = commit('Sample </script> change')
   add('packages/a/b/src/request.ts', 'dirty working copy\n')
   const html = join(dir, 'report.html')
-  return { dir, base, head, html, git, add, dispose: () => { rmSync(dir, { recursive: true, force: true }) } }
+  return { dir, base, head, env, html, git, add, dispose: () => { rmSync(dir, { recursive: true, force: true }) } }
 }

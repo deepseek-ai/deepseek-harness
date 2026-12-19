@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import type { Report, Selection } from './types.ts'
+import { reportVersion, type Report, type Selection } from './types.ts'
+import { lineRows } from './lines.ts'
 import { workbench } from '../web/viewer.js'
 import { formatDeclarations } from './signature.ts'
 
@@ -50,15 +51,18 @@ function sprite() {
  * Embed escaped JSON, icons and the viewer without external resources.
  * @param selection - Requested PR or ordered stack.
  * @param reports - One comparison per selected layer.
- * @param withPreview - Include a script-free preview for GitHub.
+ * @param withPreview - Add static markup before the interactive script. Defaults to interactive only.
  * @returns Standalone HTML document.
  */
 export async function render(selection: Selection, reports: Report[], withPreview = false) {
   const css = readFileSync(new URL('../web/style.css', import.meta.url), 'utf8')
-  const script = `(${workbench.toString()})(JSON.parse(document.getElementById('payload').textContent))`
+  const script = `(${workbench.toString()})(JSON.parse(document.getElementById('payload').textContent), false, (${lineRows.toString()}))`
   const { initial, repository, stack } = selection
-  const payload = { initial, repository, stack, reports: await Promise.all(reports.map(formatDeclarations)) }
-  const fallback = withPreview ? workbench(payload, true) : ''
+  const payload = {
+    formatVersion: reportVersion, initial, repository, ...(stack === undefined ? {} : { stack }),
+    reports: await Promise.all(reports.map(formatDeclarations)),
+  }
+  const fallback = withPreview ? workbench(payload, true, lineRows) : ''
   const data = JSON.stringify(payload)
     .replaceAll('<', '\\u003c')
     .replaceAll('>', '\\u003e')

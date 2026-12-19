@@ -52,7 +52,7 @@ test('formatting preserves the Git coordinates of each side and escapes declarat
     baseRefName: 'base',
     headRefName: 'head',
     title: 'Test',
-    state: 'OPEN',
+    state: 'open',
     isDraft: false,
   }
   const report = buildReport(repo, pull)
@@ -62,7 +62,7 @@ test('formatting preserves the Git coordinates of each side and escapes declarat
   const html = await render({ initial: 91, repository: 'example/project', layers: [pull] }, [report], true)
   assert(!html.includes('<script>oops</script>'))
   assert(html.includes('read  file'))
-  assert(html.includes('View diff · L2'))
+  assert(html.includes('View context · L2'))
   assert(html.includes('class="signature after"'))
   assert(html.includes('class="lit"'))
   assert(html.includes('class="kw"'))

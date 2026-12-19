@@ -1,5 +1,5 @@
 /** Render one comparison at a time from the data embedded by the CLI. */
-export function workbench(data, embedded = false) {
+export function workbench(data, embedded, lines) {
   const repository = 'https://github.com/' + data.repository
   const format = (n) => n.toLocaleString('en-US')
   const count = (n, a, b = a + 's') => format(n) + ' ' + (n === 1 ? a : b)
@@ -22,22 +22,33 @@ export function workbench(data, embedded = false) {
   const byCount = (xs, key) => group(xs, key).sort((a, b) => b[1].length - a[1].length)
   const more = (title, body, open = false) =>
     `<details${open ? ' open' : ''}><summary>${icon('chevron-right', 14)}<span>${title}</span></summary>${body}</details>`
-  const outbound = (url, t) =>
-    `<a class="external" href="${esc(url)}" rel="noreferrer" target="_blank">${t}${icon('arrow-up-right', 14)}</a>`
+  const outbound = (url, t) => {
+    if (!data.repository) {
+      if (t === 'GitHub' || t === 'Source') return ''
+      return t
+    }
+    return `<a class="external" href="${esc(url)}" rel="noreferrer" target="_blank">${t}${icon('arrow-up-right', 14)}</a>`
+  }
+  function atLine(side, line) {
+    return (side === 'base' ? 'b' : 'h') + line
+  }
   const link = (id, label, style = 'link') => {
     if (embedded) {
       const [, view, file, number] = id.split('/')
       if (view !== 'file' || !files[Number(file)]) return label
       const f = files[Number(file)]
-      const base = Number(number) < 0 || f.status === 'D'
+      const base = number?.startsWith('b') || f.status === 'D'
+      const line = Number(number?.slice(1))
       const path = (base ? f.oldPath : f.path).split('/').map(encodeURIComponent).join('/')
       const ref = base ? pr.base : pull.headRefOid
       return outbound(
-        repository + '/blob/' + ref + '/' + path + (Number(number) ? '#L' + Math.abs(number) : ''),
+        repository + '/blob/' + ref + '/' + path + (line ? '#L' + line : ''),
         label,
       )
     }
-    return `<a class="${style}" href="${esc(id)}">${label}</a>`
+    const active = style.split(' ').some(name => ['active', 'selected', 'current'].includes(name))
+    const current = active ? ' aria-current="page"' : ''
+    return `<a class="${style}" href="${esc(id)}"${current}>${label}</a>`
   }
   const path = (p) => {
     const pos = p.lastIndexOf('/') + 1
@@ -88,9 +99,9 @@ export function workbench(data, embedded = false) {
   const state = (p) =>
     p.isDraft
       ? 'Draft'
-      : { OPEN: 'Open', CLOSED: 'Closed', MERGED: 'Merged', LOCAL: 'Local' }[p.state] || p.state
+      : { open: 'Open', closed: 'Closed', merged: 'Merged', local: 'Local' }[p.state] || p.state
   const stateColor = (p) =>
-    p.isDraft ? '' : { OPEN: 'green', MERGED: 'violet', CLOSED: 'red' }[p.state] || ''
+    p.isDraft ? '' : { open: 'green', merged: 'violet', closed: 'red' }[p.state] || ''
   function tagFor(r) {
     if (r.before === undefined) return pill('Added', 'green')
     if (r.after === undefined) return pill('Removed', 'red')
@@ -101,7 +112,7 @@ export function workbench(data, embedded = false) {
     return '#' + [pull.number, ...parts].map(encodeURIComponent).join('/')
   }
   const to = (v, t, ...args) => link(route(v, ...args), t)
-  const gotoRef = (src, t) => to('file', t, src.file, src.side === 'base' ? -src.line : src.line)
+  const gotoRef = (src, t) => to('file', t, src.file, atLine(src.side, src.line))
   const full = (i, t = 'Full diff') => to('file', t, i)
   const roll = (files) =>
     diff(
@@ -137,19 +148,21 @@ export function workbench(data, embedded = false) {
     }
     return stats.code ? 'code' : 'all'
   }
-  const warnings = {
-    api: 'Public API',
-    tools: 'Tool schemas',
-    persistence: 'Persistence',
-    dependencies: 'Dependencies',
-    titles: 'Test titles',
+  function scopeLabel(n) {
+    return esc(names[n.scope] || { git: 'Git', encoding: 'Text encoding', sources: 'Source analysis' }[n.scope] || n.scope)
+  }
+  function analysisNotice(n) {
+    const file = files[n.file]
+    const target = file ? '<p>' + full(n.file, path(file.path)) + '</p>' : ''
+    return more('Analysis limits · ' + scopeLabel(n), '<div class="pad">' + esc(n.message) + target + '</div>')
   }
   function navigation(keys, label, heading) {
-    return `<nav>${caption(label, heading)}${keys
+    return `<nav aria-label="${esc(label)}">${caption(label, heading)}${keys
       .map((k) => {
         const other =
           (k === 'api' && pr.generatedEntries.length) || (k === 'tools' && pr.toolSources.length) || (k === 'persistence' && pr.persistence.storage.length)
-        const unread = pr.notices.some((n) => n.scope === warnings[k])
+        const dependsOnSource = ['api', 'tools', 'persistence', 'titles'].includes(k)
+        const unread = pr.notices.some((n) => n.scope === k || (dependsOnSource && n.scope === 'sources'))
         let number = format(stats[k])
         if (!stats[k] && other) number = 'src'
         if (!stats[k] && unread) number = '?'
@@ -175,19 +188,25 @@ export function workbench(data, embedded = false) {
           )
           .join('')
       : `<div class="single">${icon('git-branch')}${code(pull.headRefName)}<small>into ${esc(pull.baseRefName)}</small></div>`
-    return `<aside><div class="layers">${stack}</div>${navigation(Object.keys(roleNames), 'File groups', 'Files')}${navigation(['api', 'tools', 'persistence', 'dependencies'], 'Interfaces', '')}${navigation(['repeat', 'replace', 'titles'], 'Review', '')}<div class="legend">Counts use Git data and syntax matches. <b>src</b> links to source candidates. <b>?</b> indicates incomplete analysis.</div></aside>`
+    return `<aside><div class="layers">${stack}</div>${navigation(Object.keys(roleNames), 'File groups', 'Files')}${navigation(['api', 'tools', 'persistence', 'dependencies'], 'Interfaces', '')}${navigation(['repeat', 'replace', 'titles'], 'Review', '')}<div class="legend"><details><summary>File groups and symbols</summary>
+      Snapshots and fixtures with expected output use Expected output. Package and app SKILL.md files count as Core code.
+      Config &amp; tooling includes unclassified data. <b>src</b> marks source candidates. <b>?</b> means analysis was incomplete.</details></div></aside>`
   }
   function banner() {
     const subject = pull.title.match(/^([a-z-]+(?:\([^)]*\))?!?): (.*)$/i)
     const title = subject ? subject[2].replace(/^./, (c) => c.toUpperCase()) : pull.title
     const warning = pr.notices.length
-      ? hint('<strong>Incomplete analysis</strong> · ' + unique(pr.notices.map(n => esc(n.scope))).join(', ') + '. Check the full diff.', true)
+      ? hint('<span data-analysis-limit><strong>Incomplete analysis</strong></span> · ' + unique(pr.notices.map(scopeLabel)).join(', ') + '. Check the full diff.', true)
       : ''
-    return warning + `<div class="intro"><div class="facts">${outbound(repository + '/pull/' + pull.number, '#' + pull.number)}${pill(state(pull), stateColor(pull))}${subject ? code(subject[1]) : ''}<span class="space"></span><span class="slug">${esc(data.repository)}</span></div>
-   <h1>${esc(title)}</h1><div class="facts">${pull.author ? '<span>' + esc(pull.author.login) + '</span><i>·</i>' : ''}${pull.commits ? count(pull.commits.totalCount, 'commit') + '<i>·</i>' : ''}${outbound(repository + '/compare/' + pr.base + '...' + pull.headRefOid, code(pr.base.slice(0, 9) + ' → ' + pull.headRefOid.slice(0, 9)))}<i>·</i>${to('all', count(files.length, 'file'))}${roll(files)}</div></div>`
+    return warning + `<div class="intro"><div class="facts">${outbound(repository + '/pull/' + pull.number, '#' + pull.number)}${pill(state(pull), stateColor(pull))}${subject ? code(subject[1]) : ''}<span class="space"></span><span class="slug">${esc(data.repository || 'Local comparison')}</span></div>
+   <h1>${esc(title)}</h1><div class="facts">${pull.author ? '<span>' + esc(pull.author) + '</span><i>·</i>' : ''}${pull.commitCount ? count(pull.commitCount, 'commit') + '<i>·</i>' : ''}${outbound(repository + '/compare/' + pr.base + '...' + pull.headRefOid, code(pr.base.slice(0, 9) + ' → ' + pull.headRefOid.slice(0, 9)))}<i>·</i>${to('all', count(files.length, 'file'))}${roll(files)}</div></div>`
   }
   function rail(rows, title) {
-    return `<div class="rail">${caption(title, rows.length)}${rows.map(([k, t, n]) => link(route(view, k), `<span>${t}</span><small>${n}</small>`, String(k) === arg || (!arg && k === rows[0][0]) ? 'current' : 'item')).join('')}</div>`
+    const items = rows.map(([k, t, n]) => {
+      const selected = String(k) === arg || (!arg && k === rows[0][0])
+      return link(route(view, k), `<span>${t}</span><small>${n}</small>`, selected ? 'current' : 'item')
+    })
+    return `<div class="rail">${caption(title, rows.length)}${items.join('')}</div>`
   }
   function railFileName(i, indices) {
     const p = files[i].path,
@@ -216,17 +235,6 @@ export function workbench(data, embedded = false) {
       })
       .join('')
   }
-  // Row matching is by Git coordinate. A deletion never receives a head line number.
-  function lines(h) {
-    let b = h.oldStart,
-      t = h.newStart
-    return h.lines.map((row) => ({
-      base: ' -'.includes(row[0]) ? b++ : 0,
-      head: ' +'.includes(row[0]) ? t++ : 0,
-      op: row[0],
-      text: row.slice(1),
-    }))
-  }
   function tokens(str) {
     if (str.length > 550) return esc(str)
     if (/^\s*(?:\/\/|\* |\/\*)/.test(str)) return `<span class="comment">${esc(str)}</span>`
@@ -244,7 +252,9 @@ export function workbench(data, embedded = false) {
       .join('')
   }
   function row(l, match = 0, highlight = '') {
-    const sought = match > 0 ? l.head === match : match < 0 && l.base === -match
+    const onBase = String(match).startsWith('b')
+    const line = Number(String(match).slice(1))
+    const sought = line > 0 && line === (onBase ? l.base : l.head)
     let body = tokens(l.text)
     const at = l.text.indexOf(highlight)
     if (highlight && at >= 0)
@@ -257,24 +267,23 @@ export function workbench(data, embedded = false) {
     if (l.text.length > 650)
       body = more(
         esc(l.text.slice(0, 160)) + '… ' + format(l.text.length) + ' characters',
-        esc(l.text),
-        sought,
+        body,
+        sought || Boolean(highlight && at >= 0),
       )
     return `<div class="line ${({ '+': 'add', '-': 'remove' })[l.op] || ''} ${sought ? 'sought' : ''}"><span>${l.base || ''}</span><span>${l.head || ''}</span><i>${l.op === '-' ? '−' : esc(l.op)}</i><code>${body || ' '}</code></div>`
   }
   function patch(i, match = 0) {
-    const back =
-      view === 'file' && pr.declarations[returnIndex]?.source?.file === i
-        ? to('api', 'Back to API', i, returnIndex)
-        : ''
+    let back = ''
+    if (view === 'file' && pr.declarations[returnIndex]?.source?.file === i)
+      back = to('api', 'Back to API', i, returnIndex)
     const f = files[i]
-    const ref = f.status === 'D' ? pull.baseRefOid : pull.headRefOid
+    const onBase = f.status === 'D' || String(match).startsWith('b')
     const target =
       repository +
       '/blob/' +
-      (f.status === 'D' ? pr.base : ref) +
+      (onBase ? pr.base : pull.headRefOid) +
       '/' +
-      (f.status === 'D' ? f.oldPath : f.path).split('/').map(encodeURIComponent).join('/')
+      (onBase ? f.oldPath : f.path).split('/').map(encodeURIComponent).join('/')
     const content = f.hunks
       .map(
         (h) =>
@@ -296,13 +305,13 @@ export function workbench(data, embedded = false) {
         'File diff',
         `${i + 1} / ${files.length} · ${roleNames[files[i].role]}`,
         `${i ? full(i - 1, '← Previous') : ''}${i < files.length - 1 ? full(i + 1, 'Next →') : ''}`,
-      ) + patch(i, Number(sub) || 0)
+      ) + patch(i, sub)
     )
   }
   function filesView() {
-    const ids = files.flatMap((f, i) => (view === 'all' || f.role === view ? [i] : []))
+    const ids = [...files.keys()].filter(i => view === 'all' || files[i].role === view)
     const filtered = ids.map((i) => files[i])
-    const chosen = ids.includes(Number(arg)) && arg !== '' ? Number(arg) : ids[0]
+    const chosen = ids.find(i => String(i) === arg) ?? ids[0]
     const head = heading(
       roleNames[view],
       `${count(ids.length, 'file')} ${roll(filtered)}`,
@@ -321,9 +330,11 @@ export function workbench(data, embedded = false) {
     )
   }
 
+  function titleGroups() {
+    return byCount([...pr.cases.removed, ...pr.cases.added], t => t.source.file)
+  }
   function testTitles() {
-    const list = [...pr.cases.removed, ...pr.cases.added]
-    const groups = byCount(list, (r) => r.source.file)
+    const groups = titleGroups()
     const header = heading(
       'Test title changes',
       `${pill('+ ' + pr.cases.added.length, 'green')} ${pill('− ' + pr.cases.removed.length, 'red')}`,
@@ -334,7 +345,7 @@ export function workbench(data, embedded = false) {
     const ids = groups.map((g) => g[0])
     const items = cur[1].map((r) =>
       link(
-        route('file', r.source.file, r.source.side === 'head' ? r.source.line : -r.source.line),
+        route('file', r.source.file, atLine(r.source.side, r.source.line)),
         `${r.source.side === 'head' ? pill('Added', 'green') : pill('Removed', 'red')}<span>${esc(r.title)}</span><code>L${r.source.line}</code>`,
         'case',
       ),
@@ -371,10 +382,10 @@ export function workbench(data, embedded = false) {
   function declarationRow(r) {
     const index = pr.declarations.indexOf(r)
     const jump = (line, t) => link(route('file', r.source.file, line, index), t, 'link api-jump')
-    const primary = r.source.side === 'base' ? -r.source.line : r.source.line
+    const primary = atLine(r.source.side, r.source.line)
     const links =
       r.baseLine && r.headLine
-        ? `<span>View diff</span> ${jump(-r.baseLine, 'Base L' + r.baseLine)} ${jump(r.headLine, 'Head L' + r.headLine)}`
+        ? `<span>View diff</span> ${jump(atLine('base', r.baseLine), 'Base L' + r.baseLine)} ${jump(atLine('head', r.headLine), 'Head L' + r.headLine)}`
         : jump(primary, 'View diff · L' + r.source.line)
     return `<div class="decl" id="decl-${index}"><div class="rowtitle">${tagFor(r)}${jump(primary, code(r.name))}<span class="space"></span><small>${r.scope}</small><div class="diff-links">${links}</div></div>
       ${signature(r.before, 'before')}${signature(r.after, 'after')}</div>`
@@ -444,7 +455,7 @@ export function workbench(data, embedded = false) {
     const header = heading('Repeated patches', count(pr.repeated.length, 'group'))
     if (!n) return header + hint('No repeated full patches matched within a file group.')
     const selected = pr.repeated.find((g) => String(g[0]) === arg) || pr.repeated[0]
-    const index = selected.includes(+sub) && sub !== '' ? +sub : selected[0]
+    const index = selected.find(i => String(i) === sub) ?? selected[0]
     const f = files[index]
     const occurrences = selected
       .map((i) =>
@@ -465,8 +476,8 @@ export function workbench(data, embedded = false) {
       ) +
       split(
         panel(
-          count(selected.length, 'matching file'),
-          more('Choose a file context', occurrences),
+          path(f.path),
+          more('File ' + (selected.indexOf(index) + 1) + ' / ' + selected.length + ' · Choose context', occurrences, selected.length <= 4),
           full(index),
         ) + patch(index),
         rail(
@@ -481,6 +492,11 @@ export function workbench(data, embedded = false) {
     )
   }
   const fullText = (f) => diff(f.additions, f.deletions)
+  function substitutionRows(all, hit, change) {
+    const before = all.find(l => l.base === hit.oldLine)
+    const after = all.find(l => l.head === hit.newLine)
+    return row(before, 0, change.before) + row(after, 0, change.after)
+  }
   function substitutions() {
     const header = heading('Recurring substitutions', count(pr.replacements.length, 'group'))
     if (!pr.replacements.length)
@@ -496,9 +512,7 @@ export function workbench(data, embedded = false) {
         path(f.path),
         items
           .map((x) => {
-            const b = all.find((l) => l.base === x.oldLine),
-              t = all.find((l) => l.head === x.newLine)
-            return `<div class="match">${row(b, 0, chosen.before)}${row(t, 0, chosen.after)}<div class="context">${gotoRef({ file: i, side: 'head', line: x.newLine }, 'Context · L' + x.newLine)}</div></div>`
+            return `<div class="match">${substitutionRows(all, x, chosen)}<div class="context">${gotoRef({ file: i, side: 'head', line: x.newLine }, 'Context · L' + x.newLine)}</div></div>`
           })
           .join(''),
         full(i),
@@ -569,6 +583,7 @@ export function workbench(data, embedded = false) {
     return more(title + ' · ' + count(byFile.length, 'file'), body)
   }
   function fieldPath(s) {
+    if (!s || s === '$') return '<span>Root</span>'
     return s
       .split(/(\[[^\]]*\])/)
       .map((part) => {
@@ -592,7 +607,7 @@ export function workbench(data, embedded = false) {
     }
     const items = rows.map(
       (r) => `<div class="field">
-    <div class="fieldtop"><div class="trail">${fieldPath(r.path) || '<span>Root</span>'}</div>${pill(r.label, color(r))}</div>
+    <div class="fieldtop"><div class="trail">${fieldPath(r.path)}</div>${pill(r.label, color(r))}</div>
     <div class="values">${r.before === undefined ? '' : `<div class="before"><b>−</b>${val(r.before)}</div>`}${r.after === undefined ? '' : `<div class="after"><b>+</b>${val(r.after)}</div>`}</div>
   </div>`,
     )
@@ -603,9 +618,13 @@ export function workbench(data, embedded = false) {
   }
 
   // Put constraints beside their input. A constraint with no matching field remains visible.
+  function separator(f) {
+    if (f.before === undefined || f.after === undefined) return ''
+    return ' → '
+  }
   function inputTree(fields) {
     const properties = fields.filter(
-      (f) => !['Constraint', 'Metadata', 'Description', 'Representation'].includes(f.label),
+      (f) => f.kind === 'structure',
     )
     const annotations = new Map()
     const rest = []
@@ -619,12 +638,12 @@ export function workbench(data, embedded = false) {
     }
     const rows = properties.map((f) => {
       const info = annotations.get(f.path) || []
-      const descriptions = info.filter((x) => x.label === 'Description')
+      const descriptions = info.filter((x) => x.kind === 'description')
       const constraints = info
-        .filter((x) => x.label !== 'Description')
+        .filter((x) => x.kind !== 'description')
         .map((x) => {
           const key = x.path.slice(x.path.lastIndexOf('.') + 1)
-          return `<div class="rule">${code(key)} ${x.before !== undefined ? val(x.before) : ''}${x.before !== undefined && x.after !== undefined ? ' → ' : ''}${x.after !== undefined ? val(x.after) : ''}</div>`
+          return `<div class="rule">${code(key)} ${x.before !== undefined ? val(x.before) : ''}${separator(x)}${x.after !== undefined ? val(x.after) : ''}</div>`
         })
         .join('')
       const type = (s, mode) => {
@@ -634,7 +653,7 @@ export function workbench(data, embedded = false) {
       }
       const value =
         (f.before === undefined ? '' : type(f.before, 'cut')) +
-        (f.before !== undefined && f.after !== undefined ? ' → ' : '') +
+        (separator(f)) +
         (f.after === undefined ? '' : type(f.after, 'put'))
       const desc = descriptions
         .map(
@@ -663,19 +682,26 @@ export function workbench(data, embedded = false) {
         for (const f of constants) {
           const root = f.path.slice(0, -'.method.const'.length)
           const fields = change.fields.filter((x) => x.path === root || x.path.startsWith(root + '.'))
-          const name = f.after ?? f.before
+          const value = f.after ?? f.before
+          const name = value.startsWith('"') ? JSON.parse(value) : value
           const label = files[t.file].path.split('/').slice(-3, -1).join('/')
           entries.push({ name, fields, root, change, label })
         }
       }
     }
-    return group(entries, (x) => x.name)
-      .filter(([, rows]) => rows.length > 1 && rows.length <= 5)
+    const groups = group(entries, (x) => x.name).filter(([, rows]) => rows.length > 1)
+    if (!groups.length) return ''
+    const large = groups.filter(([, rows]) => rows.length > 5)
+    const caption = 'Methods shared by 2–5 changed artifacts. Copied definitions are excluded.'
+    const extra = large.map(([name, rows]) => code(name) + ' (' + rows.length + ')').join(', ')
+    const overflow = extra ? ' Larger groups appear in the details below · ' + extra : ''
+    return hint(caption + overflow) + groups
+      .filter(([, rows]) => rows.length <= 5)
       .map(([name, rows]) => {
         const paths = unique(
           rows.flatMap((r) =>
             r.fields
-              .filter((f) => !['Description', 'Metadata'].includes(f.label) && f.path !== r.root)
+              .filter((f) => !['description', 'metadata'].includes(f.kind) && f.path !== r.root)
               .map((f) => f.path.slice(r.root.length + 1)),
           ),
         )
@@ -703,6 +729,7 @@ export function workbench(data, embedded = false) {
   }
 
   // Group identical observed type changes, while retaining all source paths and decisions.
+  const missingDecision = pill('No matching record')
   function rootCards(roots) {
     const edits = roots.flatMap((root) => root.fields.map((f) => ({ root, f })))
     const groups = group(edits, (x) => JSON.stringify([x.f.label, x.f.before, x.f.after]))
@@ -715,7 +742,7 @@ export function workbench(data, embedded = false) {
           return [
             gotoRef(root.source, code(root.name)),
             `<span class="trail">${fieldPath(f.path)}</span>`,
-            rec ? gotoRef(rec.source, pill(rec.value, 'blue')) : pill('No match'),
+            rec ? gotoRef(rec.source, pill(rec.value, 'blue')) : missingDecision,
           ]
         })
         return panel(
@@ -740,7 +767,7 @@ export function workbench(data, embedded = false) {
     const intro = list.length
       ? metrics([
           ['Changed definitions', changed.length],
-          ['Identical inputs', sum(list, (t) => t.identical)],
+          ['Unchanged definitions', sum(list, (t) => t.identical)],
           ['Copied definitions', sum(seen, (t) => t.changes.length)],
         ])
       : ''
@@ -766,9 +793,12 @@ export function workbench(data, embedded = false) {
             )
           : ''
         const show = (d) => {
-          const title = `<div class="rowtitle">${pill(d.kind === 'same-content' ? 'Copied' : d.kind, ({ removed: 'red', added: 'green' })[d.kind] || 'blue')}${gotoRef(d.source, code(d.name))}<span class="space"></span><small>${esc(d.artifact)}</small></div>`
+          const label = { added: 'Added', removed: 'Removed', changed: 'Changed', 'same-content': 'Copied' }[d.kind]
+          const color = { removed: 'red', added: 'green' }[d.kind] || 'blue'
+          const title = `<div class="rowtitle">${pill(label, color)}${gotoRef(d.source, code(d.name))}<span class="space"></span><small>${esc(d.artifact)}</small></div>`
           const visual = inputTree(d.fields)
-          if (t.changes.length > 4) return more(code(d.name) + ' · ' + esc(d.kind), title + visual)
+          if (t.changes.length > 4)
+            return more(code(d.name) + ' · ' + label, gotoRef(d.source, esc(d.artifact) + ' · View source') + visual)
           return title + visual
         }
         const source = t.references
@@ -783,9 +813,10 @@ export function workbench(data, embedded = false) {
           (t.changes.length
             ? t.changes.map(show).join('')
             : hint('All parsed input definitions match across the two revisions.'))
-        return matrix
-          ? more(path(files[i].path) + ' · ' + count(t.changes.length, 'change'), body)
-          : panel(path(files[i].path), body)
+        const copied = t.changes.filter(d => d.kind === 'same-content').length
+        const changed = t.changes.length - copied
+        const summary = [count(changed, 'change'), copied && count(copied, 'copy', 'copies')].filter(Boolean)
+        return panel(path(files[i].path), body, summary.join(' · '))
       })
       .join('')
     return (
@@ -815,7 +846,7 @@ export function workbench(data, embedded = false) {
       .map((r) => {
         const ack = r.decision
           ? gotoRef(r.decision.source, pill(r.decision.value, 'blue'))
-          : pill('No matching record')
+          : missingDecision
         const meta = `<div class="artifactCount">${code(r.before?.slice(0, 12) || 'New root')}${icon('arrow-right', 15)}${code(r.after?.slice(0, 12) || 'Removed')}<span class="space"></span>${gotoRef(r.source, 'Inventory diff')}</div>`
         return panel(code(r.name), meta + schemaFlow(r.fields), ack)
       })
@@ -824,7 +855,7 @@ export function workbench(data, embedded = false) {
     return (
       header +
       inventory +
-      (shared ? shared + more('Digests and individual root comparisons', cards) : cards) +
+      (shared ? shared + more(count(roots.length, 'root') + ' · Digests and comparisons', cards, true) : cards) +
       candidates(storage, 'Storage domains and projection source') +
       (artifacts.length ? more('All persistence artifacts · ' + artifacts.length, fileRows(artifacts)) : '') +
       hint(
@@ -833,7 +864,8 @@ export function workbench(data, embedded = false) {
     )
   }
 
-  function render() {
+  function render(event) {
+    const restoreFocus = Boolean(event || app.querySelector('main'))
     const parts = location.hash.slice(1).split('/').map(decodeURIComponent)
     pr =
       data.reports.find((r) => r.pull.number === Number(parts[0])) ||
@@ -860,29 +892,28 @@ export function workbench(data, embedded = false) {
     else if (Object.hasOwn(pages, view)) content = pages[view]()
     else if (Object.hasOwn(roleNames, view)) content = filesView()
     else content = hint('Unknown view. Choose a filter to continue.')
-    const messages = pr.notices.filter((n) => n.scope === 'Git' || n.scope === warnings[view])
-    const alerts = messages
-      .map((n) =>
-        more(
-          'Analysis limits · ' + esc(n.scope),
-          `<div class="pad">${esc(n.message)}${n.file !== undefined ? full(n.file) : ''}</div>`,
-        ),
-      )
-      .join('')
+    const messages = pr.notices.filter((n) => ['git', 'encoding', 'sources', view].includes(n.scope))
+    const alerts = messages.map(analysisNotice).join('')
     const title = `<header><div class="brand">${icon('git-pull-request', 20)}</div><b>Review workbench</b><i>/</i><span>Code review</span><div class="space"></div><button id="search">${icon('search')} Find a file <kbd>/</kbd></button>${outbound(repository + '/pull/' + pull.number + '/files', 'GitHub')}</header>`
     app.innerHTML =
       title +
       `<div class="layout">${side()}<main>${banner()}${alerts}${content}</main></div>
-    <dialog id="picker"><div class="search">${icon('search')}<input placeholder="Filter changed paths" aria-label="Filter changed paths"><button aria-label="Close">${icon('x')}</button></div><div id="matches"></div></dialog>`
+    <dialog id="picker" aria-label="Find a file" closedby="any"><div class="search">${icon('search')}<input placeholder="Filter changed paths" aria-label="Filter changed paths"><button aria-label="Close">${icon('x')}</button></div><div id="matches"></div></dialog>`
     const dialog = document.getElementById('picker')
     const input = dialog.querySelector('input')
     input.oninput = () => {
       const q = input.value.toLowerCase().trim()
-      const ids = files.flatMap((f, i) => ((f.path + ' ' + f.oldPath).toLowerCase().includes(q) ? [i] : []))
+      const ids = [...files.keys()].filter(i => (files[i].path + ' ' + files[i].oldPath).toLowerCase().includes(q))
       document.getElementById('matches').innerHTML = caption(count(ids.length, 'file')) + fileRows(ids)
     }
     input.onkeydown = (e) => {
       if (e.key === 'Enter') dialog.querySelector('a')?.click()
+    }
+    dialog.onclick = e => {
+      if (e.target !== dialog) return
+      const rect = dialog.getBoundingClientRect()
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
+        dialog.close()
     }
     dialog.querySelector('button').onclick = () => dialog.close()
     document.getElementById('search').onclick = () => {
@@ -892,7 +923,15 @@ export function workbench(data, embedded = false) {
     }
     document.title = `#${pull.number} · ${names[view] || 'Diff'} · Review workbench`
     const focus = document.querySelector('.sought')
-    const decl = view === 'api' && sub !== '' ? document.getElementById('decl-' + sub) : null
+    const backToApi = view === 'api' && sub !== ''
+    const decl = backToApi ? document.getElementById('decl-' + sub) : null
+    if (restoreFocus) {
+      const target = focus || decl || app.querySelector('main h2') || app.querySelector('main h1')
+      if (target) {
+        target.tabIndex = -1
+        target.focus({ preventScroll: true })
+      }
+    }
     if (focus) focus.scrollIntoView({ block: 'center' })
     else if (decl) decl.scrollIntoView({ block: 'start' })
     else window.scrollTo(0, 0)
@@ -915,18 +954,19 @@ export function workbench(data, embedded = false) {
     }
     function context(src) {
       const f = files[src.file]
+      if (!src.line) return gotoRef(src, 'Open source')
       for (const h of f.hunks) {
         const rows = lines(h)
         const pos = rows.findIndex((r) => r[src.side] === src.line)
         if (pos < 0) continue
         const excerpt = rows.slice(Math.max(0, pos - 3), pos + 5)
-        return excerpt.map((l) => row(l, src.side === 'base' ? -src.line : src.line)).join('')
+        return excerpt.map((l) => row(l, atLine(src.side, src.line))).join('')
       }
       return hint('See the full patch under ' + roleNames[f.role] + '.')
     }
     function inlineDeclaration(r) {
       const side = r.source
-      return `<div class="decl"><div class="rowtitle">${tagFor(r)}${code(r.name)}</div>${signature(r.before, 'before')}${signature(r.after, 'after')}${more('View diff · L' + side.line, context(side))}</div>`
+      return `<div class="decl"><div class="rowtitle">${tagFor(r)}${code(r.name)}</div>${signature(r.before, 'before')}${signature(r.after, 'after')}${more('View context · L' + side.line, context(side))}</div>`
     }
     pane(
       'api',
@@ -978,16 +1018,8 @@ export function workbench(data, embedded = false) {
             `<code class="cut">${esc(r.before)}</code> → <code class="put">${esc(r.after)}</code> · ${count(r.occurrences.length, 'line pair')}`,
             r.occurrences
               .map((m) => {
-                const l = files[m.file].hunks.flatMap(lines)
-                return `<div class="pad">${path(files[m.file].path)}</div>${row(
-                  l.find((x) => x.base === m.oldLine),
-                  0,
-                  r.before,
-                )}${row(
-                  l.find((x) => x.head === m.newLine),
-                  0,
-                  r.after,
-                )}`
+                const rows = files[m.file].hunks.flatMap(lines)
+                return `<div class="pad">${path(files[m.file].path)}</div>${substitutionRows(rows, m, r)}`
               })
               .join(''),
           ),
@@ -996,7 +1028,7 @@ export function workbench(data, embedded = false) {
     )
     pane(
       'titles',
-      byCount([...pr.cases.removed, ...pr.cases.added], (t) => t.source.file)
+      titleGroups()
         .map(([i, ts]) =>
           more(
             path(files[i].path) + ' · ' + count(ts.length, 'title'),
@@ -1045,20 +1077,22 @@ export function workbench(data, embedded = false) {
       )
     }
     const first = panes.find((x) => x.key === initial()) ?? panes[0]
-    const tabs = panes
-      .map(
-        ({ key }) =>
-          `<label><input type="radio" name="surface" value="${key}" ${first.key === key ? 'checked' : ''}><span>${names[key]} <small>${stats[key]}</small></span></label>`,
-      )
-      .join('')
+    const radios = panes.map(({ key }) =>
+      `<input class="tab-control" id="tab-${key}" type="radio" name="surface" value="${key}" ${first.key === key ? 'checked' : ''}>`,
+    ).join('')
+    const tabs = panes.map(({ key }) =>
+      `<label for="tab-${key}">${names[key]} <small>${stats[key]}</small></label>`,
+    ).join('')
     const contents = panes.map(({ key, body }) => `<section class="page-${key}">${body}</section>`).join('')
-    const styles = panes
-      .map(({ key }) => `.embedded:has(input[value="${key}"]:checked) .page-${key}{display:block}`)
-      .join('')
-    const alerts = pr.notices
-      .map((n) => more(esc(n.scope) + ' · Analysis limits', `<div class="pad">${esc(n.message)}</div>`))
-      .join('')
-    return `<main class="embedded"><style>@supports selector(:has(*)){.embedded>section{display:none}${styles}}</style>${banner()}<div class="tabs">${tabs}</div>${alerts}${contents || hint('No changed files.')}</main>`
+    const styles = panes.map(({ key }) => {
+      const radio = '#tab-' + key
+      const label = '.tabs label[for="tab-' + key + '"]'
+      return `${radio}:checked ~ .page-${key}{display:block}
+        ${radio}:checked ~ ${label}{background:var(--blue);color:white;font-weight:550}
+        ${radio}:focus-visible ~ ${label}{outline:2px solid var(--blue);outline-offset:1px}`
+    }).join('')
+    const alerts = pr.notices.map(analysisNotice).join('')
+    return `<main data-workbench-preview class="embedded"><style>@supports selector(input:checked ~ section){.embedded>section{display:none}${styles}}</style>${banner()}${radios}<div class="tabs">${tabs}</div>${alerts}${contents || hint('No changed files.')}</main>`
   }
 
   if (embedded) return embeddedReview()
@@ -1085,7 +1119,7 @@ export function workbench(data, embedded = false) {
       // Set the frame's own hash so the report stays loaded.
       const hash = a.getAttribute('href')
       e.preventDefault()
-      if (hash === location.hash) render()
+      if (hash === location.hash) render(e)
       else location.hash = hash
     }
   })

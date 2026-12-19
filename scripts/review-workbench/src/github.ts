@@ -1,9 +1,10 @@
 /** Discover official stack membership through GitHub. Never infer a stack from branch names. */
-import { execFileSync } from 'node:child_process'
+import { gh } from './process.ts'
 import { z } from 'zod'
-import type { Selection } from './types.ts'
+import type { Pull, Selection } from './types.ts'
 
-const oid = z.string().regex(/^[0-9a-f]{40,64}$/)
+/** Complete SHA-1 or SHA-256 object name, shared by all Git and GitHub readers. */
+export const objectId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 const layer = z.object({
   number: z.int().positive(),
   title: z.string(),
@@ -12,13 +13,19 @@ const layer = z.object({
   author: z.object({ login: z.string() }).nullable(),
   baseRefName: z.string(),
   headRefName: z.string(),
-  baseRefOid: oid,
-  headRefOid: oid,
+  baseRefOid: objectId,
+  headRefOid: objectId,
   commits: z.object({ totalCount: z.int() }),
   changedFiles: z.int(),
   additions: z.int(),
   deletions: z.int(),
 })
+function githubPull(raw: z.infer<typeof layer>): Pull {
+  const { state, author, commits, ...pull } = raw
+  const states = { OPEN: 'open', CLOSED: 'closed', MERGED: 'merged' } as const
+  return { ...pull, state: states[state], author: author?.login ?? null, commitCount: commits.totalCount }
+}
+
 const membership = z.object({ number: z.int(), size: z.int() })
 const entry = z.object({ position: z.int(), pullRequest: layer })
 const page = z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() })
@@ -30,12 +37,8 @@ function queryGitHub(query: string, variables: Record<string, number | string>):
   const args = ['api', '--hostname', 'github.com', 'graphql', '-f', 'query=' + query]
   for (const [name, value] of Object.entries(variables))
     args.push(typeof value === 'number' ? '-F' : '-f', name + '=' + String(value))
-  const answer = execFileSync('gh', args, {
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  return z.object({ data: z.object({ repository: z.object({}).loose() }) }).parse(JSON.parse(answer)).data
+  const answer = gh(args)
+  return z.object({ data: z.object({ repository: z.object({}).loose() }) }).parse(answer).data
     .repository
 }
 
@@ -55,7 +58,7 @@ export function validateSlug(value: string) {
  * @param repository - GitHub owner and repository.
  * @param number - PR or stack number.
  * @param mode - Selection mode.
- * @param query - GraphQL transport.
+ * @param query - GraphQL transport. Defaults to authenticated gh API requests.
  * @returns Pinned PR metadata and initial layer.
  */
 export function selectGitHub(
@@ -93,15 +96,16 @@ export function selectGitHub(
         member = match.number
         break
       }
-      if (!pageInfo.hasNextPage || !pageInfo.endCursor || pageInfo.endCursor === cursor)
+      if (!pageInfo.hasNextPage)
         throw new Error(`No visible member of stack #${number} in ${repository}`)
+      if (!pageInfo.endCursor || pageInfo.endCursor === cursor) throw new Error('Stack lookup pagination stalled.')
       cursor = pageInfo.endCursor
     }
   }
   if (mode === 'single') {
     const result = ask('$member:Int!', 'pullRequest(number:$member){' + fields + '}', { member })
     const pull = z.object({ pullRequest: layer }).parse(result).pullRequest
-    return { repository, initial: member, layers: [pull] }
+    return { repository, initial: member, layers: [githubPull(pull)] }
   }
   let cursor: string | null = null
   const entries: z.infer<typeof entry>[] = []
@@ -122,7 +126,7 @@ export function selectGitHub(
     if (!stack) {
       if (expected || mode === 'stack')
         throw new Error('Stack membership changed during lookup. Retry the request.')
-      return { repository, initial: member, layers: [layer.parse(pull)] }
+      return { repository, initial: member, layers: [githubPull(layer.parse(pull))] }
     }
     if (
       (mode === 'stack' && stack.number !== number) ||
@@ -137,7 +141,7 @@ export function selectGitHub(
     cursor = info.endCursor
   }
   entries.sort((a, b) => a.position - b.position)
-  const layers = entries.map(e => e.pullRequest)
+  const layers = entries.map(e => githubPull(e.pullRequest))
   const first = layers[0]
   if (
     !first || layers.length !== expected.size ||

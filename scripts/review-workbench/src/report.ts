@@ -1,11 +1,12 @@
 /** Combine independent analyzers over one merge-base comparison per PR. */
-import type { Patch, Pull, Report, SourcePair } from './types.ts'
+import { totalsMatch, type Patch, type Pull, type Report, type SourcePair } from './types.ts'
 import { Repository, sourcePaths, changedLines } from './git.ts'
 import { recurring, repeatedPatches } from './edits.ts'
+import { sourceFile } from './paths.ts'
 import { analyzeTypes } from './typescript.ts'
 import { analyzeTools } from './tools.ts'
 import { analyzePersistence } from './persistence.ts'
-import { keys, object, own } from './json.ts'
+import { difference, keys, object, own } from './json.ts'
 
 const sections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
 function dependencies(report: Report, pair: SourcePair) {
@@ -39,15 +40,14 @@ function dependencies(report: Report, pair: SourcePair) {
             package: packageName,
             name,
             section,
-            before,
-            after,
+            ...difference(before, after),
             source: { file, line: match?.line ?? 0, side },
           })
         }
       }
     } catch {
       report.notices.push({
-        scope: 'Dependencies',
+        scope: 'dependencies',
         file,
         message: `Cannot read package manifest · ${f.path}`,
       })
@@ -57,13 +57,9 @@ function dependencies(report: Report, pair: SourcePair) {
 function checkTotals(files: Patch[], pull: Pull, report: Report) {
   const added = files.reduce((n, f) => n + f.additions, 0),
     deleted = files.reduce((n, f) => n + f.deletions, 0)
-  if (
-    (pull.changedFiles !== undefined && pull.changedFiles !== files.length) ||
-    (pull.additions !== undefined && pull.additions !== added) ||
-    (pull.deletions !== undefined && pull.deletions !== deleted)
-  ) {
+  if (!totalsMatch(pull, files)) {
     report.notices.push({
-      scope: 'Git',
+      scope: 'git',
       message: `Local comparison has ${files.length} files (+${added} −${deleted}). GitHub reports ${pull.changedFiles} files (+${pull.additions} −${pull.deletions}). Compare the pinned revisions before relying on these results.`,
     })
   }
@@ -72,8 +68,9 @@ function checkTotals(files: Patch[], pull: Pull, report: Report) {
  * Compare one PR with its merge base, ignoring uncommitted files.
  * @param repo - Repository containing both revisions.
  * @param pull - Pinned PR metadata.
- * @param fetch - Allow fetching missing commits from origin.
+ * @param fetch - Fetch missing commits from origin if true. Otherwise require local objects.
  * @returns All patches, analysis results and notices.
+ * @throws If the revisions cannot be read or the patch is inconsistent.
  */
 export function buildReport(repo: Repository, pull: Pull, fetch = false): Report {
   const head = repo.ensure(pull.headRefOid, fetch)
@@ -90,18 +87,32 @@ export function buildReport(repo: Repository, pull: Pull, fetch = false): Report
  */
 export function compareRevisions(repo: Repository, pull: Pull, base: string): Report {
   const head = pull.headRefOid
-  const files = repo.patches(base, head)
+  const encoding = new Set<string>()
+  const files = repo.patches(base, head, encoding)
   const oldIndex = repo.tree(base),
     newIndex = repo.tree(head)
+  const notices: Report['notices'] = []
+  const oldPaths = sourcePaths(files, oldIndex, 'base')
+  const newPaths = sourcePaths(files, newIndex, 'head')
+  const overBudget = repo.exceedsSourceBudget(oldIndex, oldPaths) || repo.exceedsSourceBudget(newIndex, newPaths)
+  if (overBudget) {
+    for (const paths of [oldPaths, newPaths]) {
+      for (const path of paths) if (sourceFile.test(path)) paths.delete(path)
+    }
+    notices.push({
+      scope: 'sources',
+      message: 'Skipped API, test title and source matching. A revision exceeds 4096 source files or 32 MiB of source.',
+    })
+  }
   const pair: SourcePair = {
-    base: repo.read(oldIndex, sourcePaths(files, oldIndex, 'base')),
-    head: repo.read(newIndex, sourcePaths(files, newIndex, 'head')),
+    base: repo.read(oldIndex, oldPaths, encoding),
+    head: repo.read(newIndex, newPaths, encoding),
   }
   const report: Report = {
     pull,
     base,
     files,
-    notices: [],
+    notices,
     tools: [],
     toolSources: [],
     persistence: { roots: [], artifacts: [], storage: [] },
@@ -110,11 +121,18 @@ export function compareRevisions(repo: Repository, pull: Pull, base: string): Re
     generatedEntries: [],
     dependencies: [],
     repeated: repeatedPatches(files),
-    replacements: recurring(files),
+    replacements: recurring(files, notices),
+  }
+  for (const path of encoding) {
+    report.notices.push({ scope: 'encoding', message: 'Non-UTF-8 bytes in ' + path + '. Check the original Git object.' })
   }
   checkTotals(files, pull, report)
   dependencies(report, pair)
-  analyzeTypes(report, pair, oldIndex, newIndex)
+  if (!overBudget) {
+    const candidates = analyzeTypes(report, pair, oldIndex, newIndex)
+    report.toolSources = candidates.toolSources
+    report.persistence.storage = candidates.storage
+  }
   analyzeTools(report, pair, oldIndex, newIndex, repo)
   analyzePersistence(report, pair)
   return report

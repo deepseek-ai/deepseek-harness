@@ -1,5 +1,6 @@
 /** Format only the displayed signatures. Patch coordinates always come from the original syntax tree. */
 import { format } from 'prettier'
+import { difference } from './json.ts'
 import type { Declaration, Report } from './types.ts'
 
 const options = {
@@ -17,7 +18,6 @@ const options = {
  * @returns Indented TypeScript or the original fragment if incomplete.
  */
 export async function formatSignature(value: string, form: Declaration['form']): Promise<string> {
-  if (value.length <= options.printWidth && !value.includes('\n')) return value
   // Members and variable bindings are fragments. Supply the context needed to parse them.
   const member = form === 'member'
   let prefix = ''
@@ -55,7 +55,7 @@ export async function formatDeclarations(report: Report): Promise<Report> {
   for (const r of report.declarations) {
     const before = r.before === undefined ? undefined : await formatSignature(r.before, r.form)
     const after = r.after === undefined ? undefined : await formatSignature(r.after, r.form)
-    if (before !== after) declarations.push({ ...r, before, after })
+    if (before !== after) declarations.push({ ...r, ...difference(before, after) })
   }
   return { ...report, declarations }
 }

@@ -1,7 +1,8 @@
 /** Compare committed model-facing catalogs, recorded tool sets and native method schemas. */
 import { z } from 'zod'
-import { distinct, field, keys, object, own, record, strings, type Dict } from './json.ts'
+import { distinct, field, jsonField, keys, object, own, record, strings, type Dict } from './json.ts'
 import { changedLines, type Repository } from './git.ts'
+import { toolArtifact, toolCatalog, toolSet } from './paths.ts'
 import { resolveScenarios } from './scenarios.ts'
 import type { Patch, Ref, Report, SchemaField, Side, SourcePair, ToolDelta } from './types.ts'
 
@@ -14,12 +15,10 @@ type Definition = {
 }
 const tool = z.looseObject({ name: z.string(), parameters: z.unknown() })
 const snapshot = z.strictObject({ initial: z.array(tool), changes: z.array(z.array(tool)) })
-const labels = new Map([['description', 'Description'], ['required', 'Presence']])
-const category = 'docs/tool-catalog.md'
 
 function definitions(path: string, text: string): Definition[] {
   if (!text) return []
-  if (path === category) {
+  if (path === toolCatalog) {
     const list: Definition[] = []
     const section = /^### \x60([^\x60\n]+)\x60[^\n]*\n([\s\S]*?)(?=^## |^### |(?![\s\S]))/gm
     for (const m of text.matchAll(section)) {
@@ -37,7 +36,7 @@ function definitions(path: string, text: string): Definition[] {
     return list
   }
   const json: unknown = JSON.parse(text)
-  if (path.endsWith('tool-schemas.expected.json')) {
+  if (path.endsWith(toolSet)) {
     const data = snapshot.parse(json)
     let from = 0
     return [data.initial, ...data.changes].flatMap((arr, step) =>
@@ -108,7 +107,7 @@ function compareSchema(
 ) {
   if (!distinct(a, b) && oldRequired === newRequired) return
   if ((a !== undefined && !record(a)) || (b !== undefined && !record(b))) {
-    out.push(field(path, 'Schema', a, b))
+    out.push(jsonField(path, 'structure', a, b))
     return
   }
   const left = object(a ?? {}),
@@ -151,7 +150,12 @@ function compareSchema(
     const old = own(left, key),
       next = own(right, key)
     if (!distinct(old, next)) continue
-    if (key === 'required' && [...oldList, ...newList].every(k => propertyNames.includes(k))) continue
+    if (key === 'required') {
+      const prior = oldList.filter(k => !propertyNames.includes(k)).sort()
+      const revised = newList.filter(k => !propertyNames.includes(k)).sort()
+      if (distinct(prior, revised)) out.push(jsonField(path + '.required', 'constraint', prior, revised))
+      continue
+    }
     if (key === 'items' && (record(old) || old === undefined) && (record(next) || next === undefined)) {
       compareSchema(old, next, path + '[]', out)
       continue
@@ -165,14 +169,8 @@ function compareSchema(
         continue
       }
     }
-    out.push(
-      field(
-        path + '.' + key,
-        labels.get(key) ?? 'Constraint',
-        old,
-        next,
-      ),
-    )
+    const kind = key === 'description' ? 'description' : 'constraint'
+    out.push(jsonField(path + '.' + key, kind, old, next))
   }
 }
 
@@ -185,7 +183,6 @@ function compareSchema(
 export function schemaFields(before: unknown, after: unknown) {
   const out: SchemaField[] = []
   compareSchema(before, after, 'input', out)
-  if (!out.length && distinct(before, after)) out.push(field('input', 'Representation', before, after))
   return out
 }
 
@@ -238,16 +235,9 @@ export function analyzeTools(
   newIndex: Map<string, string>,
   repo: Repository,
 ) {
-  const { items, replaced } = resolveScenarios(repo, report, pair, oldIndex, newIndex)
+  const { items, replaced, referenced } = resolveScenarios(repo, report, pair, oldIndex, newIndex)
   const artifacts = report.files.flatMap((f, file) => {
-    if (
-      replaced.has(file) ||
-      ![f.path, f.oldPath].some(
-        p =>
-          p === category || p.endsWith('/tool-schemas.expected.json') || p.endsWith('/protocol.schema.json'),
-      )
-    )
-      return []
+    if (replaced.has(file) || ![f.path, f.oldPath].some(toolArtifact)) return []
     return [{ file, before: f.oldPath, after: f.path }]
   })
   for (const { file, before, after } of [...artifacts, ...items]) {
@@ -255,13 +245,13 @@ export function analyzeTools(
     if (!f) throw new Error('Missing patch for tool schema')
     const shared = f.path !== after || f.oldPath !== before
     try {
-      const prev = definitions(before, pair.base.get(before) ?? ''),
-        next = definitions(after, pair.head.get(after) ?? '')
+      const prev = definitions(before, referenced.base.get(before) ?? pair.base.get(before) ?? ''),
+        next = definitions(after, referenced.head.get(after) ?? pair.head.get(after) ?? '')
       const hash = newIndex.get(after)
       const copies =
         !shared && f.status === 'A' && hash
           ? [...oldIndex]
-            .filter(([k, v]) => v === hash && k.endsWith('/tool-schemas.expected.json'))
+            .filter(([k, v]) => v === hash && k.endsWith('/' + toolSet))
             .map(([k]) => k)
           : []
       const count = (items: Definition[]) =>
@@ -276,7 +266,7 @@ export function analyzeTools(
           b = right?.details ?? {}
         for (const k of keys(a, b)) {
           if (distinct(own(a, k), own(b, k)))
-            fields.push(field('tool.' + k, 'Metadata', own(a, k), own(b, k)))
+            fields.push(jsonField('tool.' + k, 'metadata', own(a, k), own(b, k)))
         }
         if (!fields.length) {
           identical += count([item])
@@ -305,7 +295,7 @@ export function analyzeTools(
       })
     } catch (err) {
       report.notices.push({
-        scope: 'Tool schemas',
+        scope: 'tools',
         file,
         message: err instanceof Error ? err.message : 'Unrecognized tool schema',
       })

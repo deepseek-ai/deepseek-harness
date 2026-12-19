@@ -15,6 +15,7 @@
     "native/system",
     "native/system/packages/*",
     "apps/*",
+    "scripts/review-workbench",
     "website"
   ],
   "scripts": {

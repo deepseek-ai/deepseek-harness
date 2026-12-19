@@ -2,47 +2,50 @@
 import ts from 'typescript'
 import { posix } from 'node:path'
 import { changedLines } from './git.ts'
-import { object, record } from './json.ts'
+import { difference, object, record } from './json.ts'
+import { sourceFile as tsPath } from './paths.ts'
 import type { CaseTitle, Declaration, Patch, Ref, Report, Side, SourcePair, StorageMatch } from './types.ts'
 
-const tsPath = /\.[cm]?[jt]sx?$/
 const print = ts.createPrinter({ removeComments: true })
 function text(node: ts.Node, source: ts.SourceFile) {
   return print.printNode(ts.EmitHint.Unspecified, node, source).trim().replace(/;$/, '')
 }
-function shape(node: ts.Node, source: ts.SourceFile) {
-  if (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)) {
+function signature(node: ts.Node, source: ts.SourceFile) {
+  if (ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node))
     return source.text.slice(node.getStart(source), node.members.pos).trim().replace(/\{$/, '').trim()
+  if (ts.isFunctionLike(node) && 'body' in node && node.body && ts.isBlock(node.body))
+    return source.text.slice(node.getStart(source), node.body.getStart(source)).trim()
+  if (!ts.isPropertyDeclaration(node) && !ts.isVariableDeclaration(node)) return text(node, source)
+  // Keep the whole property prefix, including static, readonly and optionality.
+  const prefix = source.text.slice(node.getStart(source), node.name.end)
+  const optional = ts.isPropertyDeclaration(node) && node.questionToken
+  const name = prefix + (optional ? '?' : '')
+  if (node.type) return name + ': ' + text(node.type, source)
+  const value = node.initializer
+  if (!value) return name
+  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) {
+    const params = value.parameters.map(p => text(p, source)).join(', ')
+    const generics = value.typeParameters?.map(param => text(param, source)).join(', ')
+    const types = generics ? `<${generics}>` : ''
+    const result = value.type ? text(value.type, source) : '…'
+    return `${name}: ${types}(${params}) => ${result}`
   }
-  if (ts.isFunctionLike(node) && 'body' in node && node.body && ts.isBlock(node.body)) {
-    return source.text.slice(node.getStart(source), (node.body as ts.Node).getStart(source)).trim()
-  }
-  if (ts.isPropertyDeclaration(node) || ts.isVariableDeclaration(node)) {
-    if (node.type)
-      return (
-        node.name.getText(source) +
-        (ts.isPropertyDeclaration(node) && node.questionToken ? '?' : '') +
-        ': ' +
-        text(node.type, source)
-      )
-    if (node.initializer) {
-      const v = node.initializer
-      if (ts.isArrowFunction(v) || ts.isFunctionExpression(v))
-        return (
-          node.name.getText(source) +
-          '(' +
-          v.parameters.map(p => text(p, source)).join(', ') +
-          ')' +
-          (v.type ? ': ' + text(v.type, source) : '')
-        )
-      if (!ts.isLiteralExpression(v)) return node.name.getText(source)
-    }
-  }
-  return text(node, source)
+  if (ts.isLiteralExpression(value) || value.kind === ts.SyntaxKind.TrueKeyword ||
+    value.kind === ts.SyntaxKind.FalseKeyword || value.kind === ts.SyntaxKind.NullKeyword ||
+    (ts.isPrefixUnaryExpression(value) && ts.isNumericLiteral(value.operand))) return text(node, source)
+  return name
 }
-// Manifest-only changes need the tree index for entry resolution, without parsing every package.
+
+interface Entry {
+  file: string
+  specifier: string
+  target: string
+  path: string
+}
+
 function exportedPaths(files: Map<string, string>, tree: ReadonlyMap<string, string>) {
-  const entries = new Set<string>()
+  const entries: Entry[] = []
+  const invalid: string[] = []
   const generated = new Map<string, string>()
   const missing: string[] = []
   for (const [file, body] of files) {
@@ -52,11 +55,12 @@ function exportedPaths(files: Map<string, string>, tree: ReadonlyMap<string, str
       pkg = object(JSON.parse(body))
     } catch (error) {
       if (!(error instanceof Error)) throw error
-      missing.push(file)
+      invalid.push(file + ' · ' + error.message)
       continue
     }
     const dir = posix.dirname(file)
-    const candidates = new Set<unknown>([pkg.types])
+    const candidates = new Map<string, unknown>()
+    if (pkg.types) candidates.set('.', pkg.types)
     const outputs = new Set<string>()
     let primary = pkg.types
     if (record(pkg.exports)) {
@@ -67,12 +71,12 @@ function exportedPaths(files: Map<string, string>, tree: ReadonlyMap<string, str
           if ((key === './typert' && value.types === './lib/typert.host.d.ts') ||
             (key === './remote' && value.types === './lib/typert.remote-client.d.ts')) {
             outputs.add(posix.join(dir, value.types))
-          } else candidates.add(value.types)
-        } else if (typeof value === 'string' && tsPath.test(value)) candidates.add(value)
+          } else if (value.types) candidates.set(key, value.types)
+        } else if (typeof value === 'string' && tsPath.test(value)) candidates.set(key, value)
       }
     }
     let input: string | undefined
-    for (const item of candidates) {
+    for (const [specifier, item] of candidates) {
       if (typeof item !== 'string') continue
       const original = posix.join(dir, item)
       const rel = item.replace(/^\.\//, '').replace(/\.d\.([cm]?)ts$/, '.$1ts')
@@ -84,14 +88,14 @@ function exportedPaths(files: Map<string, string>, tree: ReadonlyMap<string, str
         continue
       }
       if (item === primary) input = target
-      if (files.has(target)) entries.add(target)
+      if (files.has(target)) entries.push({ file, specifier, target: item, path: target })
     }
     for (const output of outputs) {
       if (input) generated.set(output, input)
       else missing.push(output)
     }
   }
-  return { entries, missing, generated }
+  return { entries, missing, generated, invalid }
 }
 
 /** Restrict module resolution to the Git blobs supplied by the caller. */
@@ -137,25 +141,42 @@ function programFor(files: Map<string, string>, tree: ReadonlyMap<string, string
           base + '/index.tsx',
         ]
         const resolvedFileName = candidates.find(k => paths.has(k))
-        const extension = resolvedFileName?.endsWith('.tsx') ? ts.Extension.Tsx : ts.Extension.Ts
+        const jsx = resolvedFileName?.endsWith('.tsx')
+        const extension = jsx ? ts.Extension.Tsx : ts.Extension.Ts
         return { resolvedModule: resolvedFileName ? { resolvedFileName, extension } : undefined }
       })
     },
   }
-  const { entries, missing, generated } = exportedPaths(files, tree)
+  const { entries, missing, generated, invalid } = exportedPaths(files, tree)
   const program = ts.createProgram([...paths], options, host)
   const checker = program.getTypeChecker(),
     visible = new Set<ts.Node>()
-  for (const p of entries) {
-    const source = program.getSourceFile(p)
+  const exportsByEntry = new Map<string, Exposure>()
+  for (const entry of entries) {
+    const source = program.getSourceFile(entry.path)
     const symbol = source && checker.getSymbolAtLocation(source)
     if (!symbol) continue
     for (const ex of checker.getExportsOfModule(symbol)) {
       const target = ex.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(ex) : ex
       for (const d of target.declarations ?? []) visible.add(d)
+      const name = ex.name
+      const site = ex.declarations?.find(ts.isExportSpecifier)
+      const origin = target.declarations?.[0]?.getSourceFile().fileName ?? entry.path
+      let via: ts.ExportDeclaration | undefined
+      if (site && ts.isNamedExports(site.parent)) via = site.parent.parent
+      else if (origin !== entry.path) {
+        via = source.statements.filter(ts.isExportDeclaration).find((stmt) => {
+          if (stmt.exportClause || !stmt.moduleSpecifier) return false
+          const mod = checker.getSymbolAtLocation(stmt.moduleSpecifier)
+          return mod && checker.getExportsOfModule(mod).some(x => x.name === name)
+        })
+      }
+      const key = JSON.stringify([entry.file, entry.specifier, name])
+      exportsByEntry.set(key, { entry, name, origin, via, site })
     }
   }
-  return { program, visible, missing, generated }
+  const targets = new Map(entries.map(e => [JSON.stringify([e.file, e.specifier]), e.target]))
+  return { program, checker, visible, missing, generated, invalid, exportsByEntry, targets }
 }
 
 interface Item {
@@ -172,8 +193,10 @@ function analyzeFile(
   f: Patch,
   file: number,
   visible: Set<ts.Node>,
-  report: Report,
+  checker: ts.TypeChecker,
 ) {
+  const toolSources: StorageMatch[] = []
+  const storage: StorageMatch[] = []
   const titles: CaseTitle[] = [],
     symbols = new Map<string, Item>()
   const coordinates = [...f.hunks.flatMap(h => [...changedLines(h)])]
@@ -184,7 +207,7 @@ function analyzeFile(
     line(n),
     source.getLineAndCharacterOfPosition(n.end - 1).line + 1,
   ]
-  function add(name: string, node: ts.Node, scope: Item['scope'], form: Declaration['form']) {
+  function add(name: string, node: ts.Node, scope: Item['scope'], form: Declaration['form'], value = signature(node, source)) {
     const [start, end] = range(node)
     const hit = coordinates.find(n => n >= start && n <= end)
     let key = scope + ' ' + name,
@@ -192,7 +215,7 @@ function analyzeFile(
     while (symbols.has(key)) key = scope + ' ' + name + '#' + String(++i)
     symbols.set(key, {
       name,
-      value: shape(node, source),
+      value,
       form,
       source: { file, side, line: hit ?? start },
       scope,
@@ -244,8 +267,28 @@ function analyzeFile(
         for (const d of stmt.body.statements)
           if (ts.isInterfaceDeclaration(d)) expose(d, 'augmentation', stmt.name.text + ' / ')
       }
-      const nodes = ts.isVariableStatement(stmt) ? stmt.declarationList.declarations : [stmt]
-      for (const n of nodes) if (visible.has(n)) expose(n, 'entry')
+      if (!ts.isVariableStatement(stmt)) {
+        if (visible.has(stmt)) expose(stmt, 'entry')
+        continue
+      }
+      for (const decl of stmt.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name)) {
+          if (visible.has(decl)) expose(decl, 'entry')
+        } else {
+          const bindings = (pattern: ts.BindingPattern) => {
+            for (const element of pattern.elements) {
+              if (ts.isOmittedExpression(element)) continue
+              if (!ts.isIdentifier(element.name)) bindings(element.name)
+              else if (visible.has(element)) {
+                const name = element.name.text
+                const type = checker.typeToString(checker.getTypeAtLocation(element), element, ts.TypeFormatFlags.NoTruncation)
+                add(name, decl, 'entry', 'binding', name + ': ' + type)
+              }
+            }
+          }
+          bindings(decl.name)
+        }
+      }
     }
   }
   function candidate(n: ts.Node, name: string, bucket: StorageMatch[]) {
@@ -274,21 +317,21 @@ function analyzeFile(
       if (ts.isCallExpression(n)) {
         const fn = n.expression.getText(source).split('.').at(-1) ?? ''
         if (['defineDomain', 'defineStorageDomain', 'defineStorageTable'].includes(fn))
-          candidate(n, fn, report.persistence.storage)
-        if (['defineTool', 'registerTool'].includes(fn)) candidate(n, fn, report.toolSources)
+          candidate(n, fn, storage)
+        if (['defineTool', 'registerTool'].includes(fn)) candidate(n, fn, toolSources)
       }
       if (ts.isPropertyAssignment(n) || ts.isPropertySignature(n)) {
         const key = n.name.getText(source).replace(/['"]/g, '')
         if (['stateSchema', 'stateVersion', 'valueSchema'].includes(key))
-          candidate(n, key, report.persistence.storage)
+          candidate(n, key, storage)
         if (['parameters', 'inputSchema', 'outputSchema', 'argsSchema'].includes(key))
-          candidate(n, key, report.toolSources)
+          candidate(n, key, toolSources)
       }
     }
     ts.forEachChild(n, visit)
   }
   visit(source)
-  return { titles, symbols }
+  return { titles, symbols, toolSources, storage }
 }
 function minus(a: CaseTitle[], b: CaseTitle[]) {
   const counts = new Map<string, number>()
@@ -307,6 +350,7 @@ function minus(a: CaseTitle[], b: CaseTitle[]) {
  * @param pair - Original and revised Git blobs.
  * @param oldTree - Original tree index.
  * @param newTree - Revised tree index.
+ * @returns Tool and persistence candidates collected during the same syntax walk.
  */
 export function analyzeTypes(
   report: Report,
@@ -314,32 +358,39 @@ export function analyzeTypes(
   oldTree: ReadonlyMap<string, string>,
   newTree: ReadonlyMap<string, string>,
 ) {
+  const toolSources: StorageMatch[] = []
+  const storage: StorageMatch[] = []
   const base = programFor(pair.base, oldTree)
   const head = programFor(pair.head, newTree)
   for (const [output, input] of base.generated) {
     if (head.generated.get(output) !== input) report.generatedEntries.push({ output, input, side: 'base' })
   }
   for (const [output, input] of head.generated) report.generatedEntries.push({ output, input, side: 'head' })
+  for (const invalid of new Set([...base.invalid, ...head.invalid]))
+    report.notices.push({ scope: 'api', message: 'Invalid API manifest · ' + invalid })
   const missing = new Set([...base.missing, ...head.missing])
   if (missing.size)
     report.notices.push({
-      scope: 'Public API',
+      scope: 'api',
       message: `${missing.size} typed entry paths could not be mapped to source: ${[...missing].join(', ')}`,
     })
   report.files.forEach((f, i) => {
     if (f.binary || !['code', 'tests'].includes(f.role)) return
     function readSide(side: Side) {
-      const { program, visible } = side === 'base' ? base : head
+      const { program, visible, checker } = side === 'base' ? base : head
       const key = side === 'base' ? f.oldPath : f.path
       const source = program.getSourceFile(key)
       if (!source) return { symbols: new Map<string, Item>(), titles: [] }
       if (program.getSyntacticDiagnostics(source).length)
         report.notices.push({
-          scope: f.role === 'tests' ? 'Test titles' : 'Public API',
+          scope: f.role === 'tests' ? 'titles' : 'api',
           file: i,
           message: `Syntax errors in ${side} · results may be incomplete`,
         })
-      return analyzeFile(source, side, f, i, visible, report)
+      const result = analyzeFile(source, side, f, i, visible, checker)
+      toolSources.push(...result.toolSources)
+      storage.push(...result.storage)
+      return result
     }
     const a = readSide('base'), b = readSide('head')
     report.cases.added.push(...minus(b.titles, a.titles))
@@ -356,11 +407,93 @@ export function analyzeTypes(
         scope,
         source,
         form,
-        before: old?.value,
-        after: next?.value,
+        ...difference(old?.value, next?.value),
         baseLine: old?.touched ? old.source.line : undefined,
         headLine: next?.touched ? next.source.line : undefined,
       })
     }
   })
+  compareExports(report, base, head)
+  return { toolSources, storage }
+}
+
+interface Exposure {
+  entry: Entry
+  name: string
+  origin: string
+  via: ts.ExportDeclaration | undefined
+  site: ts.ExportSpecifier | undefined
+}
+
+function exportText(value: Exposure, manifestChange: boolean) {
+  const { site, via, entry, name } = value
+  if (manifestChange) return name + ' · ' + entry.specifier + ' → ' + entry.target
+  const specifier = site ? text(site, site.getSourceFile()) : name
+  const type = via?.isTypeOnly ? 'type ' : ''
+  const from = via?.moduleSpecifier
+  const suffix = from ? ' from ' + text(from, from.getSourceFile()) : ''
+  return 'export ' + type + '{ ' + specifier + ' }' + suffix
+}
+
+function exportRef(files: Patch[], exposure: Exposure, side: Side, manifestChange: boolean): Ref | undefined {
+  const { entry, site, via } = exposure
+  const node = site ?? via
+  const source = node?.getSourceFile()
+  let path = source?.fileName
+  if (manifestChange) path = entry.file
+  if (!path) return
+  const file = files.findIndex(f => (side === 'base' ? f.oldPath : f.path) === path)
+  const patch = files[file]
+  if (!patch) return
+  const edited = patch.hunks.flatMap(h => [...changedLines(h)]).filter(l => l.side === side)
+  let line
+  if (manifestChange) {
+    line = edited.find(l => l.text.includes(JSON.stringify(entry.target))) ??
+      edited.find(l => l.text.includes(JSON.stringify(entry.specifier))) ?? edited[0]
+  } else if (source && node) {
+    const first = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
+    const last = source.getLineAndCharacterOfPosition(node.getEnd() - 1).line + 1
+    line = edited.find(l => first <= l.line && l.line <= last)
+    if (!line && via) {
+      const end = source.getLineAndCharacterOfPosition(via.getEnd() - 1).line + 1
+      line = edited.find(l => l.line === end)
+    }
+  }
+  if (line) return { file, side, line: line.line }
+}
+
+function compareExports(report: Report, previous: ReturnType<typeof programFor>, current: ReturnType<typeof programFor>) {
+  const base = previous.exportsByEntry
+  const head = current.exportsByEntry
+  const seen = new Set<string>()
+  for (const key of new Set([...base.keys(), ...head.keys()])) {
+    const a = base.get(key)
+    const b = head.get(key)
+    const entry = b ?? a
+    if (!entry) continue
+    const targetKey = JSON.stringify([entry.entry.file, entry.entry.specifier])
+    const switched = previous.targets.get(targetKey) !== current.targets.get(targetKey)
+    const manifestChange = switched && report.files.some(f => f.path === entry.entry.file && f.status === 'M')
+    if (!manifestChange && !a?.via && !b?.via) continue
+    const before = a && exportText(a, manifestChange)
+    const after = b && exportText(b, manifestChange)
+    if (before === after) continue
+    // An alias edit can add a name in a package whose manifest also has an unrelated change.
+    const locate = (row: Exposure, side: Side) => {
+      const source = exportRef(report.files, row, side, false)
+      if (source || !manifestChange) return source
+      return exportRef(report.files, row, side, true)
+    }
+    const left = a && locate(a, 'base')
+    const right = b && locate(b, 'head')
+    const source = right ?? left
+    if (!source) continue
+    const id = JSON.stringify([source, before, after])
+    if (seen.has(id)) continue
+    seen.add(id)
+    report.declarations.push({
+      name: entry.name, ...difference(before, after), scope: 'entry', form: 'statement', source,
+      baseLine: left?.line, headLine: right?.line,
+    })
+  }
 }

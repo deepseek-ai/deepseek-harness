@@ -12,9 +12,9 @@ import type { Report } from '../src/types.ts'
 const sample = fixture()
 const supplied = process.argv.slice(2)
 const output = process.env.REVIEW_SCREENSHOTS
-if (output) mkdirSync(output, { recursive: true })
 let browser: Browser | undefined
 try {
+  if (output) mkdirSync(output, { recursive: true })
   browser = await chromium.launch({ headless: true })
   const tab = await browser.newPage()
   const errors: string[] = []
@@ -73,6 +73,13 @@ try {
     }
     if (!supplied.length) {
       await tab.locator('aside [href="#123/api"]').click()
+      await tab.locator('aside nav[aria-label="Interfaces"] a[aria-current="page"]').waitFor()
+      assert.equal(await tab.locator('main h2').first().evaluate(e => document.activeElement === e), true)
+      const picker = tab.getByRole('dialog', { name: 'Find a file' })
+      await tab.getByRole('button', { name: 'Find a file' }).click()
+      await picker.waitFor()
+      await tab.mouse.click(2, 2)
+      await picker.waitFor({ state: 'hidden' })
       const removed = tab.locator('.decl').filter({ hasText: 'Request.origin' })
       await removed.locator('.diff-links a').click()
       await tab.waitForSelector('.line.remove.sought')
@@ -116,10 +123,11 @@ try {
       // GitHub Preview can display markup without executing the interactive reader.
       const plain = await browser.newPage({ javaScriptEnabled: false })
       await plain.setContent(embedded)
-      await plain.locator('input[value="api"]').click()
+      assert.equal(embedded.includes('.embedded:has('), false)
+      await plain.locator('label[for="tab-api"]').click()
       await plain.locator('.decl summary').first().click()
       await plain.locator('.line.sought').first().waitFor()
-      await plain.locator('input[value="titles"]').click()
+      await plain.locator('label[for="tab-titles"]').click()
       await plain.locator('.page-titles summary').first().click()
       assert.match(await plain.locator('.page-titles').innerText(), /new behavior/)
       await plain.close()

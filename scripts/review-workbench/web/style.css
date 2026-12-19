@@ -54,9 +54,11 @@ button {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-a:hover,
-button:hover {
-  color: var(--blue);
+@media (hover: hover) {
+  a:hover,
+  button:hover {
+    color: var(--blue);
+  }
 }
 :focus-visible {
   outline: 2px solid var(--blue);
@@ -101,10 +103,12 @@ pre {
   align-items: center;
   max-width: 100%;
 }
-.external:hover,
-.link:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+@media (hover: hover) {
+  .external:hover,
+  .link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 header,
 .stacktop,
@@ -174,8 +178,10 @@ header > .external {
   background: #f9fbfe;
   color: var(--dim);
 }
-#search:hover {
-  border-color: #7b9fe2;
+@media (hover: hover) {
+  #search:hover {
+    border-color: #7b9fe2;
+  }
 }
 kbd {
   font-size: 12px;
@@ -321,27 +327,23 @@ nav {
   font-weight: 450;
 }
 .navlink.empty {
-  color: #667993;
+  color: var(--dim);
 }
-.navlink svg {
-  color: #586b85;
-}
-.navlink:hover,
-.layer:hover,
-.rail > a:hover,
-.fileRow:hover,
-.case:hover,
-summary:hover {
-  background: #e9f0fc;
-  color: var(--blue);
+@media (hover: hover) {
+  .navlink:hover,
+  .layer:hover,
+  .rail > a:hover,
+  .fileRow:hover,
+  .case:hover,
+  summary:hover {
+    background: #e9f0fc;
+    color: var(--blue);
+  }
 }
 .navlink.selected {
   background: var(--blue);
   color: white;
   font-weight: 550;
-}
-.navlink.selected svg {
-  color: white;
 }
 .legend {
   color: var(--dim);
@@ -835,6 +837,14 @@ details:last-child {
   margin-top: 2px;
   color: var(--blue);
 }
+.note.alert {
+  background: #fff4de;
+  border: 1px solid #d4a450;
+  color: #6d3700;
+}
+.note.alert svg {
+  color: currentColor;
+}
 .panel .note {
   margin: 0;
   border-radius: 0;
@@ -994,8 +1004,10 @@ th {
 tr:last-child td {
   border: 0;
 }
-tbody tr:hover {
-  background: #f7faff;
+@media (hover: hover) {
+  tbody tr:hover {
+    background: #f7faff;
+  }
 }
 dialog {
   border: 1px solid var(--line);
@@ -1016,8 +1028,26 @@ dialog::backdrop {
 .search input {
   min-width: 0;
   flex: 1;
-  outline: none;
+  font-size: 16px;
   border: 0;
+}
+.search:focus-within {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+.search button {
+  min-width: 40px;
+  min-height: 40px;
+}
+.fileRow:focus-visible,
+.case:focus-visible,
+.rail > a:focus-visible,
+summary:focus-visible,
+.navlink:focus-visible,
+.layer:focus-visible {
+  outline-offset: -3px;
+}
+.navlink.selected:focus-visible {
+  outline-color: white;
 }
 #matches {
   max-height: 61vh;
@@ -1112,8 +1142,8 @@ dialog::backdrop {
     height: 26px;
   }
   #search {
-    height: 30px;
-    font-size: 12px;
+    height: 40px;
+    font-size: 13px;
     gap: 6px;
   }
   .layout {
@@ -1132,11 +1162,10 @@ dialog::backdrop {
     flex-wrap: wrap;
     padding: 5px 9px;
   }
-  .layers:has(.single),
-  .legend,
-  .layer p,
+  .legend { padding: 4px 12px; }
+  .legend summary { min-height: 36px; padding: 6px 0; }
+  .layer p { max-width: 180px; }
   .layer > span,
-  .layer small,
   .layer:before,
   .layer:after,
   nav .caption,
@@ -1146,8 +1175,8 @@ dialog::backdrop {
     display: none;
   }
   .navlink {
-    font-size: 11.5px;
-    min-height: 24px;
+    font-size: 13px;
+    min-height: 40px;
     gap: 5px;
     padding-inline: 6px;
   }
@@ -1159,8 +1188,10 @@ dialog::backdrop {
     font-size: 12px;
   }
   .layer {
-    display: block;
-    padding: 2px 5px;
+    display: flex;
+    min-height: 44px;
+    max-width: 100%;
+    padding: 5px 7px;
   }
   .layer b {
     font-size: 11.5px;
@@ -1211,6 +1242,8 @@ dialog::backdrop {
   .source,
   .panelhead,
   .field,
+  .pad,
+  .shared,
   .artifactCount {
     padding: 9px 10px;
     gap: 7px;
@@ -1372,41 +1405,34 @@ dialog::backdrop {
   z-index: 3;
   border-bottom: 1px solid var(--line);
 }
-.embedded .tabs label {
-  cursor: pointer;
-  position: relative;
-}
-.embedded .tabs label input {
+.embedded .tab-control {
   position: absolute;
-  inset: 0;
+  width: 1px;
+  height: 1px;
   margin: 0;
-  width: 100%;
-  height: 100%;
   opacity: 0;
-  cursor: pointer;
 }
-.embedded .tabs label > span {
-  display: block;
+.embedded .tabs label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
   font-size: 13px;
-  line-height: 21px;
+  min-height: 32px;
   color: var(--navy);
   padding: 4px 8px;
   border-radius: 5px;
 }
-.embedded .tabs label:hover > span {
-  background: var(--canvas);
+@media (hover: hover) {
+  .embedded .tabs label:hover {
+    background: var(--canvas);
+  }
 }
-.embedded .tabs input:checked + span {
-  color: white;
-  background: var(--blue);
-  font-weight: 500;
-}
-.embedded .tabs input:checked + span small {
+.embedded .tabs label small {
   color: inherit;
 }
-.embedded .tabs input:focus-visible + span {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
+@media (max-width: 760px) {
+  .embedded .tabs label { min-height: 40px; }
 }
 .embedded > section {
   padding-block: 9px;

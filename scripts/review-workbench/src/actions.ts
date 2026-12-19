@@ -1,9 +1,8 @@
 /** The writer reads the HTML as data and resolves the target independently of the PR runner. */
 import { z } from 'zod'
-import { validateSlug } from './github.ts'
-import type { Pull, Selection } from './types.ts'
+import { objectId as oid, validateSlug } from './github.ts'
+import { totalsMatch, reportVersion, type Pull, type Selection } from './types.ts'
 
-const oid = z.string().regex(/^[0-9a-f]{40}$/)
 const revision = z.object({ ref: z.string().min(1), sha: oid })
 const count = z.int().nonnegative()
 const target = z.object({
@@ -32,9 +31,9 @@ export function readTarget(repository: string, input: string) {
   const pull = {
     number: raw.number,
     title: raw.title,
-    state: 'OPEN',
+    state: raw.state,
     isDraft: raw.draft,
-    author: raw.author ? { login: raw.author } : null,
+    author: raw.author,
     baseRefName: raw.base.ref,
     headRefName: raw.head.ref,
     baseRefOid: raw.base.sha,
@@ -42,13 +41,19 @@ export function readTarget(repository: string, input: string) {
     changedFiles: raw.changed_files,
     additions: raw.additions,
     deletions: raw.deletions,
-    commits: { totalCount: raw.commits },
+    commitCount: raw.commits,
   } satisfies Pull
   const selection: Selection = { repository: validateSlug(repository), initial: pull.number, layers: [pull] }
   return { selection, pull, base: raw.mergeBase }
 }
 
+const change = z.union([
+  z.object({ before: z.string(), after: z.string().optional() }),
+  z.object({ after: z.string(), before: z.undefined().optional() }),
+])
+const fields = z.object({ fields: z.array(change) })
 const payload = z.object({
+  formatVersion: z.literal(reportVersion),
   repository: z.string(),
   initial: z.int().positive(),
   stack: z.never().optional(),
@@ -56,6 +61,10 @@ const payload = z.object({
     pull: z.object({ number: z.int().positive(), baseRefName: z.string(), baseRefOid: oid, headRefOid: oid }),
     base: oid,
     files: z.array(z.object({ additions: count, deletions: count })),
+    declarations: z.array(change),
+    dependencies: z.array(change),
+    tools: z.array(z.object({ changes: z.array(fields) })),
+    persistence: z.object({ roots: z.array(fields) }),
     notices: z.array(z.object({ scope: z.string().min(1), message: z.string() })),
   })]),
 })
@@ -66,28 +75,31 @@ const payload = z.object({
  * @param html - Untrusted, standalone document from the generator.
  * @returns Number of analysis notices that must fail the run after publication.
  */
-export function checkReport(live: ReturnType<typeof readTarget>, html: string): number {
+export function checkReport(live: { selection: Selection; pull: Pull; base: string }, html: string): number {
   const marker = '<script id="payload" type="application/json">'
   const start = html.indexOf(marker)
   const end = html.indexOf('</script>', start + marker.length)
-  if (start < 0 || end < 0 || start !== html.lastIndexOf(marker) || !html.includes('<main class="embedded">'))
-    throw new Error('Expected one review workbench payload and a GitHub preview.')
-  const data = payload.parse(JSON.parse(html.slice(start + marker.length, end)))
+  if (start < 0 || end < 0 || start !== html.lastIndexOf(marker))
+    throw new Error('Expected exactly one review workbench payload.')
+  const preview = html.slice(0, start).split('<div id="app">')[1]
+  if (!preview?.startsWith('<main data-workbench-preview ') || !preview.trimEnd().endsWith('</main></div>'))
+    throw new Error('Missing GitHub preview before the payload.')
+  const parsed = payload.safeParse(JSON.parse(html.slice(start + marker.length, end)))
+  if (!parsed.success) throw new Error('Unsupported or invalid workbench payload. Check the report format version and records.')
+  const data = parsed.data
   const [report] = data.reports
   const { pull, selection, base } = live
   if (
     data.repository !== selection.repository || data.initial !== pull.number ||
     report.pull.number !== pull.number || report.pull.baseRefName !== pull.baseRefName ||
-    report.pull.headRefOid !== pull.headRefOid || report.pull.baseRefOid !== pull.baseRefOid ||
+    report.pull.headRefOid !== pull.headRefOid ||
     report.base !== base
   ) throw new Error('The report does not match the live PR and its revisions. Run the workflow again.')
   if (
-    report.files.length !== pull.changedFiles ||
-    report.files.reduce((n, f) => n + f.additions, 0) !== pull.additions ||
-    report.files.reduce((n, f) => n + f.deletions, 0) !== pull.deletions ||
-    report.notices.some(n => n.scope === 'Git')
+    !totalsMatch(pull, report.files) ||
+    report.notices.some(n => n.scope === 'git')
   ) throw new Error('Diff totals disagree with GitHub. No report was published.')
-  if (report.notices.length && !html.slice(0, start).includes('<strong>Incomplete analysis</strong>'))
+  if (report.notices.length && !preview.includes('data-analysis-limit'))
     throw new Error('The partial report is missing its visible warning.')
   return report.notices.length
 }

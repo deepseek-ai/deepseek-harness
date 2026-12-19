@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { diffArrays } from 'diff'
 import { changedLines } from './git.ts'
-import type { Patch, Replacement } from './types.ts'
+import type { Notice, Patch, Replacement } from './types.ts'
 
 type Line = { text: string; line: number }
 function* runs(file: Patch) {
@@ -63,13 +63,14 @@ function tokens(s: string) {
  */
 function contextPair(a: string, b: string): [string, string] {
   if (!isMember.test(a) || !isMember.test(b)) return [a, b]
-  const left = a.split('.'),
-    right = b.split('.')
+  const left = a.split(/(\?\.|\.)/)
+  const right = b.split(/(\?\.|\.)/)
   let common = 0
   while (common < Math.min(left.length, right.length) && left.at(-common - 1) === right.at(-common - 1))
     common++
-  if (common < 2) return [a, b]
-  const trim = (v: string[]) => v.slice(0, 1 - common).join('.')
+  const drop = 2 * Math.floor((common - 1) / 2)
+  if (drop <= 0) return [a, b]
+  const trim = (v: string[]) => v.slice(0, -drop).join('')
   return [trim(left), trim(right)]
 }
 
@@ -80,11 +81,14 @@ function contextPair(a: string, b: string): [string, string] {
  * @returns Distinct replacement pairs on this line.
  */
 export function substitutions(before: string, after: string) {
+  return compareTokens(before, after) ?? []
+}
+function compareTokens(before: string, after: string) {
   const a = tokens(before),
     b = tokens(after)
   const parts = diffArrays(a, b, { comparator: (x, y) => x.text === y.text, maxEditLength: 256 })
   const results = new Map<string, [string, string]>()
-  if (!parts) return []
+  if (!parts) return undefined
   for (let j = 1; j < parts.length; j++) {
     const prev = parts[j - 1],
       cur = parts[j]
@@ -104,9 +108,11 @@ export function substitutions(before: string, after: string) {
 /**
  * Locate substitutions on multiple paired lines.
  * @param files - Patches in report order.
+ * @param notices - Receives any skipped line count when supplied.
  * @returns Replacements sorted by frequency.
  */
-export function recurring(files: Patch[]) {
+export function recurring(files: Patch[], notices: Notice[] = []) {
+  let skipped = 0
   const pairs = new Map<string, Replacement>()
   files.forEach((f, file) => {
     if (f.role !== 'code' || f.binary) return
@@ -116,8 +122,13 @@ export function recurring(files: Patch[]) {
         const l = base[j],
           r = head[j]
         if (!l || !r) continue
-        if (l.text.length + r.text.length > 4096) continue
-        for (const [before, after] of substitutions(l.text, r.text)) {
+        const small = l.text.length + r.text.length <= 4096
+        const edits = small ? compareTokens(l.text, r.text) : undefined
+        if (!edits) {
+          skipped++
+          continue
+        }
+        for (const [before, after] of edits) {
           const key = JSON.stringify([before, after])
           const item = pairs.get(key) ?? { before, after, occurrences: [] }
           item.occurrences.push({ file, oldLine: l.line, newLine: r.line })
@@ -126,6 +137,7 @@ export function recurring(files: Patch[]) {
       }
     }
   })
+  if (skipped) notices.push({ scope: 'replace', message: `Skipped ${skipped} line pairs over 4096 characters or 256 edits.` })
   return [...pairs.values()]
     .filter(item => item.occurrences.length > 1)
     .sort((a, b) => b.occurrences.length - a.occurrences.length)

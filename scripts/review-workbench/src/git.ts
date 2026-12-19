@@ -2,20 +2,36 @@
 import { execFileSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { posix } from 'node:path'
-import { TextDecoder } from 'node:util'
+import { lineRows } from './lines.ts'
+import { isUtf8 } from 'node:buffer'
+import { commandOptions } from './process.ts'
+import { decision, inventory, manifest, scenario, sourceFile, toolArtifact } from './paths.ts'
+import { objectId } from './github.ts'
 import type { Patch, Role, Hunk } from './types.ts'
 
-const decoder = new TextDecoder('utf8', { fatal: true, ignoreBOM: true })
+const maxBytes = 256 * 1024 * 1024
 function run(dir: string, args: string[], input?: string) {
-  const sensitive = /KEY|SECRET|TOKEN|PASSWORD|^GIT_(CONFIG_|DIR$|WORK_TREE$|INDEX_FILE$)/i
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !sensitive.test(key)))
-  return execFileSync('git', ['--literal-pathspecs', '-C', dir, ...args], {
-    input,
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' },
-  })
+  try {
+    return execFileSync('git', ['--literal-pathspecs', '-C', dir, ...args], {
+      ...commandOptions('git', args[0] === 'fetch'),
+      input,
+      maxBuffer: maxBytes,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOBUFS')
+      throw new Error('Git output exceeds 256 MiB. Split the comparison into smaller revisions.', { cause: error })
+    throw error
+  }
 }
+
+// Preserve invalid bytes as hex instead of folding different filenames into the same replacement character.
+function gitPath(raw: string) {
+  const bytes = Buffer.from(raw, 'latin1')
+  if (isUtf8(bytes)) return bytes.toString()
+  return '[non-UTF-8 path 0x' + bytes.toString('hex') + ']'
+}
+
 function common(dir: string) {
   return realpathSync(run(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).toString().trim())
 }
@@ -29,6 +45,8 @@ export function role(p: string): Role {
   if (p.startsWith('snapshots/') || /\/(expected|__snapshots__)\//.test(p) || p.includes('.expected.'))
     return 'output'
   if (
+    /^(THIRD_PARTY_NOTICES\.md|docs\/(cli-help[^/]*|cordis-api\/[^/]+|agent-lifecycle)(\.zh)?\.md)$/.test(p) ||
+    /^packages\/(core\/session\/src\/known-event-types|session\/session-format-catalog\/src\/generated)\.ts$/.test(p) ||
     /\.i18n\.yaml$|^packages\/.*\/(api|slot)-catalog\.ts$/.test(p) ||
     /^docs\/(persistence-schema\.json|(.+-)?(config|tool|persistence)-catalog\.)/.test(p) ||
     /^docs\/(event-producer-consumer\.|module-graph\.|dependency-catalog\.json)/.test(p) ||
@@ -44,18 +62,17 @@ export function role(p: string): Role {
   if (/^(packages|apps)\/.*\/SKILL\.md$/.test(p)) return 'code'
   if (/\.(md|mdx|rst|txt)$|^docs\/|^\.agents\/notes\/|\/docs\//.test(p)) return 'docs'
   if (/^(scripts|\.github|\.agents)\/|(^|\/)(tsconfig[^/]*|.*\.config)\.[^/]+$/.test(p)) return 'config'
-  return /\.(?:[mc]?[jt]sx?|css|scss|vue|svelte|c|cc|h|hpp|cxx|cpp|cs|m|mm|rs|py|swift|sql|kt|java|go|rb|zig|html)$|\/locale\//.test(
+  const code = /\.(?:[mc]?[jt]sx?|css|scss|vue|svelte|c|cc|h|hpp|cxx|cpp|cs|m|mm|rs|py|swift|sql|kt|java|go|rb|zig|html)$|\/locale\//.test(
     p,
   )
-    ? 'code'
-    : 'config'
+  return code ? 'code' : 'config'
 }
 function parsePatch(text: string, file: Patch) {
   const parts = text.replace(/\n$/, '').split(/^@@ /m)
-  file.metadata = (parts.shift() ?? '')
+  file.metadata.push(...(parts.shift() ?? '')
     .split('\n')
     .slice(1)
-    .filter(s => s && !/^(index |--- |\+\+\+ |rename (from|to) )/.test(s))
+    .filter(s => s && !/^(index |--- |\+\+\+ |rename (from|to) )/.test(s)))
   let plus = 0,
     minus = 0
   for (const part of parts) {
@@ -80,8 +97,32 @@ function parsePatch(text: string, file: Patch) {
       throw new Error(`Incomplete hunk for ${file.path}`)
     file.hunks.push({ oldStart: Number(match[1]), newStart: Number(match[3]), context: match[5] ?? '', lines })
   }
-  if (plus !== file.additions || minus !== file.deletions)
-    throw new Error(`Diff totals disagree for ${file.path}`)
+  return { plus, minus }
+}
+
+function attachPatches(files: Patch[], data: Buffer, issues: Set<string>) {
+  // A mode change from file to symlink has one numstat row but separate deletion and addition patches.
+  const parts = data.toString('latin1').split(/(?:^|\n)diff --git /).slice(1)
+  let cursor = 0
+  for (const file of files) {
+    let plus = 0
+    let minus = 0
+    const count = file.status === 'T' ? 2 : 1
+    const header = parts[cursor]?.split('\n', 1)[0]
+    for (let part = 0; part < count; part++) {
+      const block = parts[cursor++]
+      if (!block || !header || !block.startsWith(header + '\n'))
+        throw new Error('Inconsistent Git patch blocks for ' + file.path)
+      const bytes = Buffer.from(block, 'latin1')
+      if (!isUtf8(bytes)) issues.add(file.path)
+      const result = parsePatch(bytes.toString(), file)
+      plus += result.plus
+      minus += result.minus
+    }
+    if (!file.binary && (plus !== file.additions || minus !== file.deletions))
+      throw new Error(`Diff totals disagree for ${file.path}`)
+  }
+  if (cursor !== parts.length) throw new Error('Git returned more patch blocks than files')
 }
 
 /**
@@ -90,15 +131,9 @@ function parsePatch(text: string, file: Patch) {
  * @returns Changed lines on either side.
  */
 export function* changedLines(hunk: Hunk) {
-  let b = hunk.oldStart,
-    t = hunk.newStart
-  for (const row of hunk.lines) {
-    if (row[0] === '+') yield { side: 'head' as const, line: t++, text: row.slice(1) }
-    else if (row[0] === '-') yield { side: 'base' as const, line: b++, text: row.slice(1) }
-    else if (row[0] === ' ') {
-      b++
-      t++
-    }
+  for (const row of lineRows(hunk)) {
+    if (row.op === '+') yield { side: 'head' as const, line: row.head, text: row.text }
+    if (row.op === '-') yield { side: 'base' as const, line: row.base, text: row.text }
   }
 }
 
@@ -106,6 +141,11 @@ export function* changedLines(hunk: Hunk) {
 export class Repository {
   readonly dir: string
   readonly repo: string
+  /**
+   * @param repo - Working or bare repository.
+   * @param worktree - Optional existing linked checkout for ref resolution. Defaults to repo.
+   * @throws If the two directories do not share a repository.
+   */
   constructor(repo: string, worktree?: string) {
     this.repo = realpathSync(repo)
     this.dir = realpathSync(worktree ?? repo)
@@ -127,7 +167,7 @@ export class Repository {
     return this.git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}').trim()
   }
   ensure(sha: string, fetch: boolean) {
-    if (!/^[a-f0-9]{40,64}$/.test(sha)) throw new Error('Invalid commit ID in PR metadata')
+    if (!objectId.safeParse(sha).success) throw new Error('Invalid commit ID in PR metadata')
     try {
       return this.resolve(sha)
     } catch (error) {
@@ -137,9 +177,16 @@ export class Repository {
     return this.resolve(sha)
   }
   mergeBase(base: string, head: string) {
-    return this.git('merge-base', base, head).trim()
+    try {
+      return this.git('merge-base', base, head).trim()
+    } catch (error) {
+      if (!(error instanceof Error && 'status' in error && error.status === 1)) throw error
+      const shallow = this.git('rev-parse', '--is-shallow-repository').trim() === 'true'
+      const remedy = shallow ? 'Fetch more history with git fetch --unshallow.' : 'Choose revisions with shared history.'
+      throw new Error(`No merge base for ${base} and ${head}. ${remedy}`, { cause: error })
+    }
   }
-  patches(base: string, head: string) {
+  patches(base: string, head: string, issues = new Set<string>()) {
     const diff = (arg: string[]) =>
       run(this.dir, [
         '-c',
@@ -158,21 +205,24 @@ export class Repository {
         head,
         '--',
       ])
-    const tokens = decoder.decode(diff(['--numstat', '-z'])).split('\0')
-    const statuses = decoder.decode(diff(['--name-status', '-z'])).split('\0')
+    const tokens = diff(['--numstat', '-z']).toString('latin1').split('\0')
+    const statuses = diff(['--name-status', '-z']).toString('latin1').split('\0')
     const patches: Patch[] = []
     let j = 0
     for (let i = 0; tokens[i]; i++) {
       const [a, d, ...parts] = (tokens[i] ?? '').split('\t')
       const joined = parts.join('\t')
-      const oldPath = joined || tokens[++i],
-        path = joined || tokens[++i]
-      if (!oldPath || !path) throw new Error('Missing path in Git diff')
+      const oldRaw = joined || tokens[++i]
+      const raw = joined || tokens[++i]
+      if (!oldRaw || !raw) throw new Error('Missing path in Git diff')
       const status = statuses[j++]?.[0]
-      if (statuses[j++] !== oldPath || (status === 'R' && statuses[j++] !== path))
+      if (statuses[j++] !== oldRaw || (status === 'R' && statuses[j++] !== raw))
         throw new Error('Git path and status order disagree')
       if (status !== 'A' && status !== 'D' && status !== 'R' && status !== 'M' && status !== 'T')
         throw new Error('Unknown Git file status')
+      const oldPath = gitPath(oldRaw)
+      const path = gitPath(raw)
+      if (!isUtf8(Buffer.from(oldRaw + raw, 'latin1'))) issues.add(path)
       patches.push({
         path,
         oldPath,
@@ -185,23 +235,36 @@ export class Repository {
         role: role(path),
       })
     }
-    const text = decoder.decode(diff(['--patch', '--unified=3', '--src-prefix=a/', '--dst-prefix=b/']))
-    const parts = text.split(/^diff --git /m).slice(1)
-    if (parts.length !== patches.length) throw new Error('Git returned inconsistent file lists')
-    patches.forEach((patch, i) =>{  parsePatch(parts[i] ?? '', patch) })
+    attachPatches(patches, diff(['--patch', '--unified=3', '--src-prefix=a/', '--dst-prefix=b/']), issues)
     return patches
   }
   tree(sha: string) {
     const index = new Map<string, string>()
-    for (const entry of decoder.decode(run(this.dir, ['ls-tree', '-rz', '--full-tree', sha])).split('\0')) {
+    for (const entry of run(this.dir, ['ls-tree', '-rz', '--full-tree', sha]).toString('latin1').split('\0')) {
       if (!entry) continue
       const tab = entry.indexOf('\t')
       const [, kind, id] = entry.slice(0, tab).split(' ')
-      if (kind === 'blob' && id) index.set(entry.slice(tab + 1), id)
+      if (kind === 'blob' && id) index.set(gitPath(entry.slice(tab + 1)), id)
     }
     return index
   }
-  read(index: Map<string, string>, paths: Set<string>) {
+  /**
+   * Limit compiler inputs before fetching file contents into memory.
+   * @param index - The revision's blob index.
+   * @param paths - Selected analysis inputs.
+   * @returns Whether the count or combined byte size exceeds the compiler budget.
+   */
+  exceedsSourceBudget(index: Map<string, string>, paths: Set<string>) {
+    const ids = [...paths].filter(k => sourceFile.test(k) && index.has(k)).map(k => index.get(k))
+    if (ids.length > 4096) return true
+    if (!ids.length) return false
+    const sizes = run(this.dir, ['cat-file', '--batch-check=%(objectsize)'], ids.join('\n') + '\n')
+    const bytes = sizes.toString().trim().split('\n').reduce((sum, value) => sum + Number(value), 0)
+    if (!Number.isSafeInteger(bytes)) throw new Error('Git could not measure the compiler inputs.')
+    return bytes > 32 * 1024 * 1024
+  }
+
+  read(index: Map<string, string>, paths: Set<string>, issues = new Set<string>()) {
     const keys = [...paths].filter(k => index.has(k)),
       result = new Map<string, string>()
     for (let start = 0; start < keys.length; start += 128) {
@@ -214,7 +277,10 @@ export class Repository {
         if (end < 0 || sha !== index.get(k) || type !== 'blob' || !Number.isSafeInteger(Number(size)))
           throw new Error(`Git could not read ${k}`)
         pos = end + 1
-        result.set(k, decoder.decode(data.subarray(pos, pos + Number(size))))
+        const chunk = data.subarray(pos, pos + Number(size))
+        if (chunk.length !== Number(size)) throw new Error('Truncated Git blob for ' + k)
+        if (!isUtf8(chunk)) issues.add(k)
+        result.set(k, chunk.toString())
         pos += Number(size) + 1
       }
     }
@@ -234,12 +300,9 @@ export function sourcePaths(files: Patch[], index: Map<string, string>, side: 'b
   for (const f of files) {
     if (f.binary) continue
     const p = side === 'base' ? f.oldPath : f.path
-    if (
-      /\.[cm]?[jt]sx?$|(^|\/)package\.json$/.test(p) ||
-      /^docs\/(?:tool-catalog\.md|persistence-schema\.json|persistence-changes\/.+\.md)$/.test(p) ||
-      /tool-schemas\.expected\.json$|protocol\.schema\.json$|^snapshots\/.+\/snapshot\.yml$/.test(p)
-    )
-      paths.add(p)
+    if (sourceFile.test(p) || manifest.test(p) || toolArtifact(p) ||
+      p === inventory || decision.test(p) || scenario.test(p)) paths.add(p)
+    if (p.endsWith('/package.json')) packages.add(posix.dirname(p))
     if (f.role === 'code' && p.includes('/src/')) packages.add(p.slice(0, p.indexOf('/src/')))
   }
   for (const p of index.keys()) {
@@ -247,7 +310,7 @@ export function sourcePaths(files: Patch[], index: Map<string, string>, side: 'b
     if (
       p.includes('/src/') &&
       packages.has(p.slice(0, p.indexOf('/src/'))) &&
-      /\.[cm]?[jt]sx?$/.test(p) &&
+      sourceFile.test(p) &&
       !p.endsWith('-catalog.ts')
     )
       paths.add(p)

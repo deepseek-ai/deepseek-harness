@@ -1,19 +1,21 @@
 /** Publish one pinned report through the GitHub PR Artifacts API and verify the returned version. */
-import { execFileSync } from 'node:child_process'
+import { gh } from './process.ts'
 import { z } from 'zod'
-import { validateSlug } from './github.ts'
+import { objectId as sha, validateSlug } from './github.ts'
 import type { Selection } from './types.ts'
 
 const name = 'review-workbench'
 const kind = 'embedded_html'
 const number = z.int().positive()
-const sha = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
 const revision = z.object({ sha })
 const current = z.object({
   number,
   head: revision,
   base: revision.extend({ ref: z.string() }),
   state: z.enum(['open', 'closed']),
+  changed_files: z.int().nonnegative(),
+  additions: z.int().nonnegative(),
+  deletions: z.int().nonnegative(),
 })
 const stored = z.object({
   number,
@@ -43,23 +45,19 @@ const api: Request = (method, path, input) => {
   ]
   if (input) args.push('--input', '-')
   // Pass the complete document on stdin to keep its contents out of shell arguments.
-  const answer = execFileSync('gh', args, {
-    input: input ? JSON.stringify(input) : undefined,
-    encoding: 'utf8',
-    maxBuffer: 128 * 1024 * 1024,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  })
-  return JSON.parse(answer)
+  return gh(args, input)
 }
 
 /**
  * Write one PR artifact and verify the exact version before returning.
- * @param selection - Requested PR or ordered stack.
+ * @param selection - One GitHub PR. The CLI also accepts a historical PR.
  * @param html - Self-contained report to upload.
- * @param request - Synchronous GitHub transport.
+ * @param mergeBase - Merge base used to generate this report.
+ * @param request - Synchronous transport, defaulting to the authenticated gh CLI.
+ * @throws For stacks, local comparisons, changed diffs and unconfirmed writes or read-backs.
  * @returns Verified artifact URL.
  */
-export function publish(selection: Selection, html: string, request: Request = api) {
+export function publish(selection: Selection, html: string, mergeBase: string, request: Request = api) {
   const { initial, layers } = selection
   const pull = layers[0]
   if (
@@ -67,7 +65,7 @@ export function publish(selection: Selection, html: string, request: Request = a
     layers.length !== 1 ||
     !pull ||
     pull.number !== initial ||
-    pull.state === 'LOCAL'
+    pull.state === 'local'
   ) {
     throw new Error('Publishing requires a single GitHub PR report.')
   }
@@ -76,12 +74,21 @@ export function publish(selection: Selection, html: string, request: Request = a
   const head = sha.parse(pull.headRefOid)
   const base = pull.baseRefOid
   const branch = pull.baseRefName
-  const open = pull.state === 'OPEN'
+  const open = pull.state === 'open'
+  const expected = pull
+  const comparison = sha.parse(mergeBase)
   function assertCurrent() {
     const live = current.parse(request('GET', path))
     if (open && live.state !== 'open') throw new Error('The PR closed during publication.')
-    if (live.number !== initial || live.head.sha !== head || live.base.sha !== base || live.base.ref !== branch)
-      throw new Error('The PR head or base changed. Regenerate the report.')
+    if (live.number !== initial || live.head.sha !== head || live.base.ref !== branch ||
+      live.changed_files !== expected.changedFiles || live.additions !== expected.additions ||
+      live.deletions !== expected.deletions)
+      throw new Error('The PR head, target or diff totals changed. Regenerate the report.')
+    if (live.base.sha !== base) {
+      const diff = request('GET', `repos/${repo}/compare/${live.base.sha}...${head}?per_page=1`)
+      if (z.object({ merge_base_commit: revision }).parse(diff).merge_base_commit.sha !== comparison)
+        throw new Error('The merge base changed. Regenerate the report.')
+    }
   }
   assertCurrent()
   let id: number

@@ -1,6 +1,6 @@
 /** JSON comparison helpers shared by tool and persisted type views. */
 import { isDeepStrictEqual } from 'node:util'
-import type { SchemaField } from './types.ts'
+import type { Difference, SchemaField } from './types.ts'
 
 export type Dict = Record<string, unknown>
 export function record(x: unknown): x is Dict {
@@ -21,8 +21,28 @@ export function summarize(x: unknown) {
   if (x === undefined) return undefined
   return typeof x === 'string' ? x : JSON.stringify(x)
 }
+/**
+ * Preserve the present side of each comparison, including empty values.
+ * @param before - Original text, absent for additions.
+ * @param after - Revised text, absent for deletions.
+ * @returns A pair with at least one side.
+ */
+export function difference(before: string | undefined, after: string | undefined): Difference {
+  if (before !== undefined) return { before, after }
+  if (after !== undefined) return { before, after }
+  throw new Error('A reported change has neither an original nor a revised value.')
+}
+
+/** Format a structural difference whose sides are already display values. */
 export function field(path: string, label: string, before: unknown, after: unknown): SchemaField {
-  return { path, label, before: summarize(before), after: summarize(after) }
+  return { path, label, kind: 'structure', ...difference(summarize(before), summarize(after)) }
+}
+
+const labels = { constraint: 'Constraint', metadata: 'Metadata', description: 'Description', structure: 'Schema' }
+
+/** Preserve JSON scalar types, even when a string spells a number, boolean or null. */
+export function jsonField(path: string, kind: SchemaField['kind'], before: unknown, after: unknown): SchemaField {
+  return { path, kind, label: labels[kind], ...difference(JSON.stringify(before), JSON.stringify(after)) }
 }
 export function distinct(a: unknown, b: unknown) {
   return !isDeepStrictEqual(a, b)

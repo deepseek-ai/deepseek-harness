@@ -1,11 +1,14 @@
 /** Reducers are tested with synthetic patches, including negative cases. */
+import { canonicalizeSchema, encodePersistenceSnapshot, schemaDigest } from '../../persistence-schema-model.ts'
+import { parseSnapshot } from '../../persistence-snapshot.ts'
+import { snapshot } from './snapshot.ts'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { recurring, repeatedPatches, substitutions } from '../src/edits.ts'
 import { schemaFields } from '../src/tools.ts'
 import { comparePersistence } from '../src/persistence.ts'
 import { selectGitHub } from '../src/github.ts'
-import type { Patch, Pull } from '../src/types.ts'
+import type { Notice, Patch } from '../src/types.ts'
 
 function patch(path: string, lines: string[]): Patch {
   return {
@@ -89,42 +92,50 @@ test('tool changes retain false, zero, null and fields with special names', () =
   assert.equal(schemaFields({}, key)[0]!.path, 'input.__proto__')
 })
 
-function schema(digest: string, types: string[], extra: string[] = []) {
-  return JSON.stringify({
-    formatVersion: 2,
-    roots: [{ key: 'event:demo', digest, kind: 'event' }],
-    nodes: {
-      [digest.slice(0, 16)]: {
-        kind: 'object',
-        properties: [{ name: 'events', type: 'seq', optional: false }],
-        indices: [],
-      },
-      seq: { kind: 'array', element: 'variants' },
-      variants: { kind: 'union', types },
-      atom: { kind: 'primitive', type: 'number' },
-      label: { kind: 'literal', value: 'resume' },
-      branch: { kind: 'object', properties: [{ name: 'kind', type: 'label', optional: false }], indices: [] },
-      options: { kind: 'union', types: extra },
-    },
-  })
-}
 test('the comparison follows content-addressed references and retains path changes', () => {
-  const a = schema('aaaaaaaaaaaaaaaa01', ['atom'])
-  const b = schema('bbbbbbbbbbbbbbbb02', ['atom', 'branch'])
-    .replaceAll('seq', 'newseq')
-    .replaceAll('variants', 'newvariants')
+  const list = (types: number[]) => snapshot([
+    { kind: 'object', properties: [{ name: 'events', type: 1, optional: false }], indices: [] },
+    { kind: 'array', element: 2 },
+    { kind: 'union', types },
+    { kind: 'primitive', type: 'number' },
+    { kind: 'object', properties: [{ name: 'kind', type: 5, optional: false }], indices: [] },
+    { kind: 'literal', value: 'resume' },
+    { kind: 'primitive', type: 'string' },
+  ]).text
+  const a = list([3, 6])
+  const b = list([3, 4, 6])
   const result = comparePersistence(a, b, 0)
   assert.equal(result.total, 1)
   assert.equal(result.roots[0]!.fields[0]!.path, '$.events[][kind="resume"]')
   assert.equal(result.roots[0]!.fields[0]!.label, 'Added')
   assert.equal(comparePersistence(a, a, 0).roots.length, 0)
-  assert.throws(() => comparePersistence(a, b.replace('"newseq":', '"absent":'), 0), /Unknown type node/)
+  assert.throws(() => comparePersistence(a, b.replace('"element":"', '"element":"absent'), 0), /unknown schema node/)
 })
+
+test('a shared tag cannot pair two arms and a reordered index is identified by key digest', () => {
+  const variants = (type: 'string' | 'number') => snapshot([
+    { kind: 'union', types: [1, 2] },
+    { kind: 'object', properties: [{ name: 'kind', type: 3, optional: false }], indices: [] },
+    { kind: 'object', properties: [{ name: 'kind', type: 3, optional: false }, { name: 'item', type: 4, optional: false }], indices: [] },
+    { kind: 'literal', value: 'shared' },
+    { kind: 'primitive', type },
+  ]).text
+  const rows = comparePersistence(variants('number'), variants('string'), 0).roots[0]!.fields
+  assert.deepEqual(rows.map(r => r.label).sort(), ['Added', 'Removed'])
+  const index = (key: number) => snapshot([
+    { kind: 'object', properties: [], indices: [{ key, value: 3 }] },
+    { kind: 'primitive', type: 'number' },
+    { kind: 'primitive', type: 'string' },
+    { kind: 'primitive', type: 'boolean' },
+  ]).text
+  assert.deepEqual(comparePersistence(index(1), index(2), 0).roots[0]!.fields.map(r => r.path), ['$[number]', '$[string]'])
+})
+
 test('an unsupported schema layout never looks like an empty diff', () => {
   assert.throws(() => comparePersistence('{}', '{}', 0))
 })
 
-const pull = (number: number): Pull => ({
+const pull = (number: number) => ({
   number,
   title: 'Demo',
   state: 'OPEN',
@@ -180,4 +191,38 @@ test('stack lookup follows cursors and starts at the bottom PR', () => {
 })
 test('a partial stack fails instead of implying complete coverage', () => {
   assert.throws(() => selectGitHub('example/project', 2, 'pr', () => stacked(2, 2, false)), /Incomplete/)
+})
+
+test('ordering is immaterial for required keys and uniquely discriminated alternatives', () => {
+  const a = { properties: { kind: { const: 'a' } } }
+  const b = { properties: { kind: { const: 'b' } } }
+  for (const key of ['oneOf', 'anyOf']) {
+    assert.deepEqual(schemaFields({ [key]: [a, b] }, { [key]: [b, a] }), [])
+  }
+  assert.deepEqual(schemaFields({ required: ['a', 'b'] }, { required: ['b', 'a'] }), [])
+  for (const value of [true, null, 1]) {
+    const [row] = schemaFields({ const: value }, { const: String(value) })
+    assert.equal(row?.before, String(value))
+    assert.equal(row?.after, JSON.stringify(String(value)))
+  }
+})
+
+test('optional chaining preserves complete members when shortening a substitution', () => {
+  assert.deepEqual(substitutions('const x = a?.b', 'const x = x?.a?.b'), [['a', 'x?.a']])
+  assert.deepEqual(substitutions('foo?.bar?.baz()', 'other?.bar?.baz()'), [['foo?.bar', 'other?.bar']])
+  const notices: Notice[] = []
+  const changes = patch('a.ts', ['-' + 'a'.repeat(4097), '+b', ' separator', '-' + '+'.repeat(300), '+' + '-'.repeat(300)])
+  recurring([changes], notices)
+  assert.match(notices[0]!.message, /Skipped 2/)
+})
+
+test('review reads legacy source coordinates without allowing them in current or historical validation', () => {
+  const schema = canonicalizeSchema([{ kind: 'primitive', type: 'number' }], 0)
+  const text = encodePersistenceSnapshot({
+    formatVersion: 2, roots: [], types: [{ schema, digest: schemaDigest(schema), names: ['Sample'], sources: ['a.ts:1'] }],
+  })
+  assert.throws(() => parseSnapshot(text, 'current'), /line numbers/)
+  assert.throws(() => parseSnapshot(text, 'historical'), /line numbers/)
+  assert.equal(parseSnapshot(text, 'review').inventory.types.length, 1)
+  assert.throws(() => parseSnapshot(text.replace('"number"', '"string"'), 'review'), /digest/)
 })

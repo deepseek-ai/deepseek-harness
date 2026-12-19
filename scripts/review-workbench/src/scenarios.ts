@@ -3,9 +3,7 @@ import { parse } from 'yaml'
 import type { Repository } from './git.ts'
 import type { Report, SourcePair } from './types.ts'
 import { object } from './json.ts'
-
-const manifest = /^snapshots\/([^/]+)\/([^/]+)\/snapshot\.yml$/
-const schema = 'tool-schemas.expected.json'
+import { scenario as manifest, toolSet as schema } from './paths.ts'
 
 interface Scenario {
   file: number
@@ -23,7 +21,8 @@ function resolve(path: string, body: string | undefined) {
     relative.split('/').some(x => x === '.' || x === '..')
   )
     throw new Error('Invalid toolSchemasSource')
-  const id = relative.includes('/') ? relative : String(match[1]) + '/' + relative
+  let id = relative
+  if (!relative.includes('/')) id = String(match[1]) + '/' + relative
   return 'snapshots/' + id + '/' + schema
 }
 /**
@@ -31,9 +30,9 @@ function resolve(path: string, body: string | undefined) {
  * @param repo - Repository containing both revisions.
  * @param report - Report receiving the comparison.
  * @param pair - Original and revised Git blobs.
- * @param base - Original revision or document.
- * @param head - Revised revision or document.
- * @returns Scenario pairs and the file indices they replace.
+ * @param base - Base path-to-blob index.
+ * @param head - Head path-to-blob index.
+ * @returns Scenario pairs, replaced indices and extra referenced blobs. The input maps remain unchanged.
  */
 export function resolveScenarios(
   repo: Repository,
@@ -52,11 +51,10 @@ export function resolveScenarios(
       const before = resolve(f.oldPath, pair.base.get(f.oldPath))
       const after = resolve(f.path, pair.head.get(f.path))
       if (before === after) return
-      const related = report.files.findIndex(
-        p =>
-          p.path === f.path.replace(/snapshot\.yml$/, schema) ||
-          p.oldPath === f.oldPath.replace(/snapshot\.yml$/, schema),
-      )
+      const related = report.files.findIndex((p, index) => index !== file && (
+        (manifest.test(f.path) && p.path === f.path.replace(/snapshot\.yml$/, schema)) ||
+        (manifest.test(f.oldPath) && p.oldPath === f.oldPath.replace(/snapshot\.yml$/, schema))
+      ))
       if (related >= 0 && (!before || !after)) return
       const shared =
         pair.head.get(f.path)?.includes('toolSchemasSource') ||
@@ -71,12 +69,11 @@ export function resolveScenarios(
     } catch (error) {
       report.notices.push({
         file,
-        scope: 'Tool schemas',
+        scope: 'tools',
         message: error instanceof Error ? error.message : 'Unknown scenario reference',
       })
     }
   })
-  for (const [k, v] of repo.read(base, oldPaths)) pair.base.set(k, v)
-  for (const [k, v] of repo.read(head, newPaths)) pair.head.set(k, v)
-  return { items, replaced }
+  const referenced = { base: repo.read(base, oldPaths), head: repo.read(head, newPaths) }
+  return { items, replaced, referenced }
 }

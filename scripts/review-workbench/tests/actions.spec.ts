@@ -38,7 +38,7 @@ test('the read-only job uses the PR head with the supplied merge base, including
   const f = fixture()
   t.onTestFinished(f.dispose)
   const { live, json, data } = example(f)
-  const env = { PATH: process.env.PATH, RUNNER_TEMP: f.dir, GITHUB_REPOSITORY: project, GITHUB_STEP_SUMMARY: f.html }
+  const env = { ...f.env, RUNNER_TEMP: f.dir, GITHUB_REPOSITORY: project, GITHUB_STEP_SUMMARY: f.html }
   const generate = () => execFileSync(process.execPath, [ci, 'generate'], { cwd: f.dir, env, stdio: 'pipe' })
   const input = join(f.dir, 'target.json')
   writeFileSync(input, JSON.stringify({ ...data, head: data.base }))
@@ -57,19 +57,24 @@ test('the publisher rejects stale, retargeted, foreign, truncated or unverified 
   const { live, report, data } = example(f)
   const html = await render(live.selection, [report], true)
   for (const update of [
-    { number: 8 }, { base: { ...data.base, ref: 'release' } }, { base: data.head },
+    { number: 8 }, { base: { ...data.base, ref: 'release' } },
     { head: data.base }, { mergeBase: f.head }, { changed_files: 0 }, { additions: 0 }, { deletions: 0 },
   ]) {
     const fresh = readTarget(project, JSON.stringify({ ...data, ...update }))
     expect(() => checkReport(fresh, html)).toThrow(/live PR|totals disagree/)
   }
+  const advanced = { ...data, base: { ...data.base, sha: 'f'.repeat(40) } }
+  expect(checkReport(readTarget(project, JSON.stringify(advanced)), html)).toBe(0)
+  const localOnly = await render(live.selection, [report], false)
+  expect(() => checkReport(live, localOnly)).toThrow(/preview/)
+  expect(() => checkReport(live, html.replace('"formatVersion":1', '"formatVersion":2'))).toThrow(/version/)
   expect(() => readTarget(project, JSON.stringify({ ...data, state: 'closed' }))).toThrow()
   expect(() => checkReport(readTarget('other/project', JSON.stringify(data)), html)).toThrow(/live PR/)
   expect(() => checkReport(live, html.slice(0, 300))).toThrow(/payload/)
   expect(() => checkReport(live, html + html)).toThrow(/payload/)
   const stack = await render({ ...live.selection, stack: 12 }, [report], true)
   expect(() => checkReport(live, stack)).toThrow()
-  const mismatch = { ...report, notices: [{ scope: 'Git', message: 'Mismatch' }] }
+  const mismatch = { ...report, notices: [{ scope: 'git' as const, message: 'Mismatch' }] }
   const invalid = await render(live.selection, [mismatch], true)
   expect(() => checkReport(live, invalid)).toThrow(/totals disagree/)
 })
@@ -78,11 +83,11 @@ test('every analyzer notice survives the handoff and requires a visible warning'
   const f = fixture()
   t.onTestFinished(f.dispose)
   const { live, report } = example(f)
-  const scopes = ['Dependencies', 'Tool schemas', 'Persistence', 'Public API', 'Test titles', 'Other']
+  const scopes = ['dependencies', 'tools', 'persistence', 'api', 'titles', 'encoding', 'replace'] as const
   report.notices = scopes.map(scope => ({ scope, message: 'Incomplete input' }))
   const html = await render(live.selection, [report], true)
   expect(checkReport(live, html)).toBe(scopes.length)
-  expect(() => checkReport(live, html.replace('<strong>Incomplete analysis</strong>', ''))).toThrow(/warning/)
+  expect(() => checkReport(live, html.replace('data-analysis-limit', ''))).toThrow(/warning/)
 })
 
 test('only a manual dispatch can start the two hosted jobs and only the isolated writer can publish', () => {

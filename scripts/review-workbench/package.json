@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Turn a DeepSeek Harness PR or stack into a self-contained review page.",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
