@@ -1,5 +1,5 @@
 /** Render one comparison at a time from the data embedded by the CLI. */
-export function workbench(data, embedded, lines) {
+export function workbench(data, embedded, lines, buildFileTree) {
   const repository = 'https://github.com/' + data.repository
   const format = (n) => n.toLocaleString('en-US')
   const count = (n, a, b = a + 's') => format(n) + ' ' + (n === 1 ? a : b)
@@ -108,6 +108,7 @@ export function workbench(data, embedded, lines) {
     return pill('Changed', 'blue')
   }
   let pr, files, pull, view, arg, sub, stats, returnIndex
+  const folded = new Map()
   function route(...parts) {
     return '#' + [pull.number, ...parts].map(encodeURIComponent).join('/')
   }
@@ -208,19 +209,45 @@ export function workbench(data, embedded, lines) {
     })
     return `<div class="rail">${caption(title, rows.length)}${items.join('')}</div>`
   }
-  function railFileName(i, indices) {
-    const p = files[i].path,
-      parts = p.split('/')
-    let length = 1
-    while (
-      length < parts.length &&
-      indices.some((k) => k !== i && files[k].path.endsWith('/' + parts.slice(-length).join('/')))
-    )
-      length++
-    const name = parts.pop()
-    return `${length > 1 ? '<small>' + esc(parts.slice(1 - length).join('/')) + '/</small>' : ''}${esc(name)}`
+  function treeRows(indices, renderFile, selected) {
+    const closed = embedded ? undefined : folded.get(route(view))
+    const activePath = files[selected]?.path
+    function rows(nodes) {
+      return nodes.map((node) => {
+        if (node.kind === 'file') {
+          const name = esc(node.name).replace(/\.(?=[^.]+\.)/g, '<wbr>.')
+          return renderFile(node.index, name)
+        }
+        const dir = esc(node.path)
+        const active = activePath?.startsWith(node.path + '/')
+        const open = active || !closed?.has(node.path)
+        const label = node.name.split('/').map(esc).join('/<wbr>')
+        return `<details class="tree-folder${active ? ' contains-current' : ''}" data-path="${dir}"${open ? ' open' : ''}>
+          <summary title="${dir}">${icon('chevron-right', 13)}
+            <span class="folder-icon">${icon('folder', 15)}${icon('folder-open', 15)}</span>
+            <span class="tree-name">${label}</span><small title="${count(node.count, 'file')}">${format(node.count)}</small>
+          </summary><div class="tree-children">${rows(node.children)}</div></details>`
+      }).join('')
+    }
+    return rows(buildFileTree(files, indices))
   }
-  const split = (body, tools) => `<div class="split"><div>${body}</div>${tools}</div>`
+  function fileRail(indices, title, selected, metric) {
+    const items = treeRows(indices, (i, name) => {
+      const active = i === selected
+      const file = esc(files[i].path)
+      return `<a class="tree-file${active ? ' current' : ''}" href="${route(view, i)}"
+        title="${file}"${active ? ' aria-current="page"' : ''}>
+        ${icon('file', 14)}<span class="tree-name">${name}</span><small>${metric(i)}</small></a>`
+    }, selected)
+    const controls = indices.some(i => files[i].path.includes('/'))
+      ? `<button type="button" aria-label="Expand all folders" title="Expand all folders" data-expand="true">${icon('chevrons-up-down')}</button>
+         <button type="button" aria-label="Collapse all folders" title="Collapse all folders" data-expand="false">${icon('chevrons-down-up')}</button>`
+      : ''
+    return `<div class="rail file-tree" role="navigation" aria-label="${title}" data-view="${route(view)}">
+      <div class="tree-header">${caption(title, indices.length)}${controls}</div>${items}</div>`
+  }
+  const split = (body, tools, extra = '') => `<div class="split${extra}"><div>${body}</div>${tools}</div>`
+  const fileSplit = (body, tree) => split(body, tree, ' file-split')
   const columns = (items, headers) =>
     `<div class="grid"><table><thead><tr>${headers.map((s) => `<th>${esc(s)}</th>`).join('')}</tr></thead><tbody>${items.map((row) => `<tr>${row.map((s, i) => `<td data-label="${esc(headers[i])}">${s}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
   function fileRows(ids) {
@@ -320,18 +347,18 @@ export function workbench(data, embedded, lines) {
     if (!ids.length) return head + hint('No paths matched this file group.')
     return (
       head +
-      split(
+      fileSplit(
         patch(chosen),
-        rail(
-          ids.map((i) => [i, railFileName(i, ids), diff(files[i].additions, files[i].deletions)]),
-          'Files',
-        ),
+        fileRail(ids, 'Files', chosen, i => fullText(files[i])),
       )
     )
   }
 
   function titleGroups() {
     return byCount([...pr.cases.removed, ...pr.cases.added], t => t.source.file)
+  }
+  function tagForTitle(t) {
+    return t.source.side === 'head' ? pill('Added', 'green') : pill('Removed', 'red')
   }
   function testTitles() {
     const groups = titleGroups()
@@ -342,11 +369,11 @@ export function workbench(data, embedded, lines) {
     )
     if (!groups.length) return header + hint('No added or removed literal it() or test() titles matched.')
     const cur = groups.find((g) => String(g[0]) === arg) || groups[0]
-    const ids = groups.map((g) => g[0])
+    const byFile = new Map(groups)
     const items = cur[1].map((r) =>
       link(
         route('file', r.source.file, atLine(r.source.side, r.source.line)),
-        `${r.source.side === 'head' ? pill('Added', 'green') : pill('Removed', 'red')}<span>${esc(r.title)}</span><code>L${r.source.line}</code>`,
+        `${tagForTitle(r)}<span>${esc(r.title)}</span><code>L${r.source.line}</code>`,
         'case',
       ),
     )
@@ -355,7 +382,7 @@ export function workbench(data, embedded, lines) {
       hint(
         'Test names are compared per file. Renamed titles appear on both sides. A parameterized declaration counts once, independent of test execution.',
       ) +
-      split(
+      fileSplit(
         panel(
           path(files[cur[0]].path),
           items.slice(0, 15).join('') +
@@ -364,10 +391,7 @@ export function workbench(data, embedded, lines) {
               : ''),
           full(cur[0]),
         ),
-        rail(
-          groups.map(([i, x]) => [i, railFileName(i, ids), x.length]),
-          'Test files',
-        ),
+        fileRail([...byFile.keys()], 'Test files', cur[0], i => format(byFile.get(i).length)),
       )
     )
   }
@@ -417,7 +441,7 @@ export function workbench(data, embedded, lines) {
         )
       )
     const [i, rs] = groups.find((g) => String(g[0]) === arg) || groups[0]
-    const ids = groups.map((g) => g[0])
+    const byFile = new Map(groups)
     const owners = new Set(rs.filter((r) => !r.before || !r.after).map((r) => r.name))
     const children = (r) => rs.filter((m) => m.name.startsWith(r.name + '.') && owners.has(r.name))
     const sorted = rs
@@ -438,15 +462,12 @@ export function workbench(data, embedded, lines) {
       .join('')
     return (
       header +
-      split(
+      fileSplit(
         panel(path(files[i].path), body, full(i)) +
           hint(
             'Explicit TypeScript signatures reached through manifest type exports and local re-exports, plus interface augmentations. Members count separately. A signature change does not determine compatibility.',
           ),
-        rail(
-          groups.map(([file, items]) => [file, railFileName(file, ids), items.length]),
-          'Source files',
-        ),
+        fileRail([...byFile.keys()], 'Source files', i, file => format(byFile.get(file).length)),
       )
     )
   }
@@ -866,6 +887,13 @@ export function workbench(data, embedded, lines) {
 
   function render(event) {
     const restoreFocus = Boolean(event || app.querySelector('main'))
+    const previous = app.querySelector('.file-tree')
+    const treeFocused = previous?.contains(document.activeElement)
+    const scroll = previous?.scrollTop
+    if (previous) {
+      const closed = [...previous.querySelectorAll('details:not([open])')].map(dir => dir.dataset.path)
+      folded.set(previous.dataset.view, new Set(closed))
+    }
     const parts = location.hash.slice(1).split('/').map(decodeURIComponent)
     pr =
       data.reports.find((r) => r.pull.number === Number(parts[0])) ||
@@ -925,22 +953,22 @@ export function workbench(data, embedded, lines) {
     const focus = document.querySelector('.sought')
     const backToApi = view === 'api' && sub !== ''
     const decl = backToApi ? document.getElementById('decl-' + sub) : null
+    const rail = app.querySelector('.rail')
+    const current = rail?.querySelector('.current')
+    const sameTree = previous && previous.dataset.view === rail?.dataset.view
+    if (sameTree) rail.scrollTop = scroll
     if (restoreFocus) {
-      const target = focus || decl || app.querySelector('main h2') || app.querySelector('main h1')
+      const selected = sameTree && treeFocused && current
+      const target = focus || decl || selected || app.querySelector('main h2') || app.querySelector('main h1')
       if (target) {
-        target.tabIndex = -1
+        if (target !== current) target.tabIndex = -1
         target.focus({ preventScroll: true })
       }
     }
     if (focus) focus.scrollIntoView({ block: 'center' })
     else if (decl) decl.scrollIntoView({ block: 'start' })
     else window.scrollTo(0, 0)
-    const current = document.querySelector('.current')
-    if (current)
-      current.parentElement.scrollTop = Math.max(
-        0,
-        current.getBoundingClientRect().top - current.parentElement.getBoundingClientRect().top - 32,
-      )
+    if (current) current.scrollIntoView({ block: 'nearest', container: 'nearest' })
   }
   // GitHub may render only document markup. Native controls keep every review group readable there.
   function embeddedReview() {
@@ -968,18 +996,23 @@ export function workbench(data, embedded, lines) {
       const side = r.source
       return `<div class="decl"><div class="rowtitle">${tagFor(r)}${code(r.name)}</div>${signature(r.before, 'before')}${signature(r.after, 'after')}${more('View context · L' + side.line, context(side))}</div>`
     }
-    pane(
-      'api',
-      generatedEntries() + byCount(pr.declarations, (r) => r.source.file)
-        .map(([file, items], j) =>
-          more(
-            path(files[file].path) + ' · ' + count(items.length, 'declaration'),
-            items.map(inlineDeclaration).join(''),
-            j === 0,
-          ),
-        )
-        .join(''),
-    )
+    // Without scripts the same tree opens each file's evidence in place.
+    function previewTree(indices, metric, content, expanded) {
+      if (!indices.length) return ''
+      const rows = treeRows(indices, (i, name) => {
+        const label = `<span class="tree-name" title="${esc(files[i].path)}">${name}</span>`
+        return more(label + ' ' + metric(i), content(i), i === expanded)
+      })
+      return '<div class="preview-tree">' + rows + '</div>'
+    }
+    const sources = new Map(byCount(pr.declarations, r => r.source.file))
+    const sourceIds = [...sources.keys()]
+    pane('api', generatedEntries() + previewTree(
+      sourceIds,
+      i => count(sources.get(i).length, 'declaration'),
+      i => sources.get(i).map(inlineDeclaration).join(''),
+      sourceIds[0],
+    ))
     if (pr.tools.length || pr.toolSources.length) pane('tools', tools())
     if (pr.persistence.artifacts.length || pr.persistence.storage.length) pane('persistence', persistence())
     if (pr.dependencies.length) {
@@ -1026,55 +1059,35 @@ export function workbench(data, embedded, lines) {
         )
         .join(''),
     )
-    pane(
-      'titles',
-      titleGroups()
-        .map(([i, ts]) =>
-          more(
-            path(files[i].path) + ' · ' + count(ts.length, 'title'),
-            ts
-              .map((t) =>
-                more(
-                  (t.source.side === 'head' ? pill('Added', 'green') : pill('Removed', 'red')) +
-                    ' ' +
-                    esc(t.title),
-                  context(t.source),
-                ),
-              )
-              .join(''),
-          ),
-        )
-        .join(''),
-    )
-    for (const [key] of Object.entries(roleNames)) {
+    const titles = new Map(titleGroups())
+    pane('titles', previewTree(
+      [...titles.keys()],
+      i => count(titles.get(i).length, 'title'),
+      i => titles.get(i).map(t => more(tagForTitle(t) + ' ' + esc(t.title), context(t.source))).join(''),
+    ))
+    function inlinePatch(i) {
+      const f = files[i]
+      const raw = f.hunks
+        .map((h) => {
+          const prefix = `@@ −${h.oldStart} +${h.newStart} ${h.context}`
+          const rows = h.lines.map((l) =>
+            ({ '+': 'after', '-': 'before' })[l[0]] || '',
+          )
+          let body = ''
+          for (let start = 0, end = 0; start < rows.length; start = end) {
+            while (end < rows.length && rows[end] === rows[start]) end++
+            body += `<pre class="${rows[start]}">${esc(h.lines.slice(start, end).join('\n'))}</pre>`
+          }
+          return `<div class="hunk">${code(prefix)}</div>${body}`
+        })
+        .join('')
+      const meta = [...(f.oldPath === f.path ? [] : ['From ' + f.oldPath]), ...f.metadata]
+      return (meta.length ? `<pre>${esc(meta.join('\n'))}</pre>` : '') + raw
+    }
+    for (const key of Object.keys(roleNames)) {
       if (key === 'all') continue
-      pane(
-        key,
-        files
-          .filter((f) => f.role === key)
-          .map((f) => {
-            const raw = f.hunks
-              .map((h) => {
-                const prefix = `@@ −${h.oldStart} +${h.newStart} ${h.context}`
-                const rows = h.lines.map((l) =>
-                  ({ '+': 'after', '-': 'before' })[l[0]] || '',
-                )
-                let body = ''
-                for (let start = 0, end = 0; start < rows.length; start = end) {
-                  while (end < rows.length && rows[end] === rows[start]) end++
-                  body += `<pre class="${rows[start]}">${esc(h.lines.slice(start, end).join('\n'))}</pre>`
-                }
-                return `<div class="hunk">${code(prefix)}</div>${body}`
-              })
-              .join('')
-            const meta = [...(f.oldPath === f.path ? [] : ['From ' + f.oldPath]), ...f.metadata]
-            return more(
-              path(f.path) + ' ' + fullText(f),
-              (meta.length ? `<pre>${esc(meta.join('\n'))}</pre>` : '') + raw,
-            )
-          })
-          .join(''),
-      )
+      const ids = [...files.keys()].filter(i => files[i].role === key)
+      pane(key, previewTree(ids, i => fullText(files[i]), inlinePatch))
     }
     const first = panes.find((x) => x.key === initial()) ?? panes[0]
     const radios = panes.map(({ key }) =>
@@ -1112,6 +1125,13 @@ export function workbench(data, embedded, lines) {
     }
   })
   window.addEventListener('click', (e) => {
+    const toggle = e.target.closest('button[data-expand]')
+    if (toggle) {
+      const rail = toggle.closest('.file-tree')
+      for (const folder of rail.querySelectorAll('details')) folder.open = toggle.dataset.expand === 'true'
+      rail.scrollTop = 0
+      return
+    }
     const a = e.target.closest('a')
     if (a?.getAttribute('href')?.startsWith('#')) {
       document.getElementById('picker')?.close()
