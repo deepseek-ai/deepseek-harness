@@ -1,0 +1,70 @@
+---
+description: "Review one PR or move through a stack using a self-contained HTML diff."
+---
+
+# Review workbench
+
+English | [中文](README.zh.md)
+
+## Summary
+
+Open one PR at a time, filter its patches by file group or interface, and jump from a declaration to its source. The viewer uses a high-contrast light theme. The report uses Git objects and syntax analysis and sends no code to a model.
+
+## Generate a report
+
+Run `pnpm install` at the repository root and sign in with `gh auth login`. Replace the example number with a PR number. Open the resulting `review-123.html` locally.
+
+```sh
+pnpm review 123 --fetch
+pnpm review 123 --with-stack --fetch -o review-123.html
+pnpm review --stack 456 --fetch
+pnpm review 123 --base origin/master --head HEAD
+```
+
+A PR number loads only that PR. The explicit `--single` flag has the same effect. Add `--with-stack` to analyze all layers and open the requested member. Use `--stack` with a stack number to start at the bottom. Stack discovery can scan many GitHub pages. Each layer uses its own merge base.
+
+Use `--repo PATH` for another clone or a bare repository, `--worktree PATH` for a linked checkout, and `--github OWNER/REPO` to specify the GitHub repository. Only `--fetch` downloads missing commits from a matching origin. Local edits and the index never enter the diff. With `--base` and `--head`, the PR number is a label. An offline comparison needs no remote. Set `--github` to include GitHub links.
+
+## Read the evidence
+
+File groups assign one role per path. Interface filters can overlap. **Public API** follows explicit TypeScript declarations, destructured bindings and local re-exports. Generated Typert exports link to the package entry point. In the interactive viewer, **View diff** opens the patch. In the static preview, **View context** expands a nearby excerpt. Check inferred types and runtime compatibility separately.
+
+**Tool schemas** compares the catalog, recorded tools, shared references and native operations. **Persistence** follows changed Session inventory nodes and matches decisions by root and digest. Source links identify candidates. The generator does not run plugins, migrations or tests. Repeated edits and literal test titles are syntax matches.
+
+An **Incomplete analysis** banner identifies affected sections. Inspect the full patch when a source cannot be mapped. A zero means no matches in the inputs examined. Binary files show metadata only.
+
+Git output over 256 MiB per command stops generation. A revision over 4,096 source files or 32 MiB of compiler inputs skips source analysis on both sides. Substitutions skip pairs over 4,096 characters or 256 token edits. The report flags these skips and non-UTF-8 input. For network calls from Node, `REVIEW_NETWORK_TIMEOUT_MS` defaults to 120000.
+
+## Run from GitHub Actions
+
+Open **Actions → Review workbench → Run workflow** on the default branch. Enter one open PR number. Drafts and individual stack layers are eligible. Each run covers only the requested PR. The workflow is optional. Start a new run after pushing changes.
+
+```sh
+gh workflow run review-workbench.yml -f pull_number=123
+```
+
+The [workflow](../../.github/workflows/review-workbench.yml) runs the generator from the exact PR head with read-only permissions. If the branch lacks this generator, update the branch first. Review changes to the generator before running it. The resulting report reflects the PR author's code.
+
+A separate runner uses the default-branch publisher to check the PR head, base branch name, merge base and diff totals. An unrelated advance of the base branch is allowed when all four still match. The publisher checks the artifact ID, associated commit and exact HTML on read-back. These checks do not establish the accuracy of the analysis. The workflow requests one day of retention for its intermediate Actions artifact.
+
+A partial analysis publishes with a warning and fails the run. A closed PR, changed comparison or invalid preview detected before writing prevents upload. After a write failure, check the PR before retrying. The workflow does not block merging.
+
+## Publish from the CLI
+
+```sh
+pnpm review 123 --fetch --publish
+```
+
+With PR write access, `--publish` updates the authenticated account’s `review-workbench` artifact by name, including on a closed or merged PR. The CLI also saves the local file. It refuses inconsistent comparisons. After a successful upload with analysis notices it prints the URL and exits nonzero. Check the PR before retrying. Uploads from different accounts may appear separately. [GitHub artifact API](https://docs.github.com/en/rest/pulls/artifacts)
+
+Follow [GitHub’s instructions](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request) to enable **Feature preview → Pull Request Artifacts**. Reload the PR and open **Artifacts → review-workbench → Preview**. Only preview HTML you trust. The uploaded document contains an inline script for search and navigation, plus static markup for viewers that disable scripts.
+
+## Test the viewer
+
+```sh
+pnpm exec vitest run scripts/review-workbench
+pnpm --filter @deepseek-ai/dsh-review-workbench exec playwright install chromium
+pnpm --filter @deepseek-ai/dsh-review-workbench run test:browser
+```
+
+The tests use temporary repositories and synthetic GitHub responses. The HTML includes the license for its Lucide icons. This private workspace is repository tooling and has its own version outside the DSH release series.
