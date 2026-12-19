@@ -103,6 +103,7 @@ function run(script: string, overrides: NodeJS.ProcessEnv) {
         ...commandOptions('git', false).env, RUNNER_TEMP: dir, GITHUB_OUTPUT: output,
         GITHUB_REPOSITORY: 'example/project', GITHUB_STEP_SUMMARY: join(dir, 'summary'),
         GITHUB_REF: 'refs/pull/42/merge', GITHUB_EVENT_NAME: 'pull_request', PULL_NUMBER: '42',
+        HEAD_REPOSITORY: 'example/project', PR_AUTHOR: 'contributor', GITHUB_ACTOR: 'contributor',
         EVENT_HEAD: head, EVENT_BASE: 'main', DEFAULT_BRANCH: 'main', PILOT: pilot,
         BASE: 'c'.repeat(40), HEAD: head,
         PULL: JSON.stringify({ state: 'open', number: 42, base: { ref: 'main', sha: 'c'.repeat(40) }, head: { sha: head } }),
@@ -128,7 +129,28 @@ test.skipIf(process.platform === 'win32')('the pilot merge must be an ancestor, 
   expect(run(script, { ...manual, GITHUB_REF: 'refs/heads/main' }).output).toBe('eligible=true\n')
 })
 
-test.skipIf(process.platform === 'win32')('both jobs refuse stale PR events and manual runs resolve the current revision', () => {
+test.skipIf(process.platform === 'win32')('restricted PR events defer to manual publication without requesting a write token', () => {
+  const step = select.steps.find(s => s.id === 'select')
+  if (!step?.run) throw new Error('Missing workflow selection script.')
+  expect(step.env?.HEAD_REPOSITORY).toBe('${{ github.event.pull_request.head.repo.full_name }}')
+  expect(step.env?.PR_AUTHOR).toBe('${{ github.event.pull_request.user.login }}')
+  for (const event of [
+    { HEAD_REPOSITORY: 'fork/project' },
+    { PR_AUTHOR: 'dependabot[bot]' },
+    { GITHUB_ACTOR: 'dependabot[bot]' },
+  ]) {
+    expect(run(step.run, { ...event, STATUS: 'ahead' }).output).toBe('eligible=false\n')
+    expect(run(step.run, { ...event, GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main' }).output)
+      .toBe('eligible=true\n')
+  }
+  expect(run(step.run, { PR_AUTHOR: 'ci-helper[bot]', STATUS: 'ahead' }).output).toBe('eligible=true\n')
+})
+
+const hasJq = process.platform !== 'win32' && spawnSync('bash', ['-c', 'command -v jq'], {
+  ...commandOptions('git', false), stdio: 'ignore',
+}).status === 0
+
+test.skipIf(!hasJq)('both jobs refuse stale PR events and manual runs resolve the current revision', () => {
   const script = readFileSync(fileURLToPath(new URL('../target.sh', import.meta.url)), 'utf8')
   expect(run(script, {}).output).toContain('head=' + head)
   expect(run(script, { EVENT_HEAD: 'd'.repeat(40) }).error).toContain('moved since this event')

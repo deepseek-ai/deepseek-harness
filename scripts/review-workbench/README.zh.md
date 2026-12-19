@@ -41,7 +41,9 @@ pnpm review 123 --base origin/master --head HEAD
 
 PR 分支包含 #10803 的合并提交后，工作流才会自动运行。旧分支可以通过变基启用。已有 PR 不批量补发报告。把仓库变量 `REVIEW_WORKBENCH_MODE` 设为 `off` 可暂停自动运行。取消设置或设为 `report` 可启用自动运行。
 
-[发生合并冲突时，GitHub 会跳过常规 PR 工作流](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)。要评审有冲突的 PR、重试失败的发布，或在暂停自动运行期间刷新报告，请在默认分支打开 **Actions → Review workbench → Run workflow**，输入一个处于打开状态的 PR 编号。PR 的最新提交必须包含生成器。
+[发生合并冲突时，GitHub 会跳过常规 PR 工作流](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)。由于 GitHub 可能将 PR 的令牌权限限制为只读，试运行期间，来自 fork 或 Dependabot 的 PR 也需要手动发布。同仓库的其他机器人仍按常规条件自动运行。
+
+要为这些 PR 生成报告、重试失败的上传，或在暂停自动运行期间刷新报告，请在默认分支打开 **Actions → Review workbench → Run workflow**，输入一个处于打开状态的 PR 编号。PR 的最新提交必须包含生成器。手动运行前，请检查 PR 中的生成器及其依赖。
 
 ```sh
 gh workflow run review-workbench.yml -f pull_number=123

@@ -41,7 +41,9 @@ GitHub refreshes the report when you open, reopen, push to or retarget a PR. A r
 
 Automatic runs start when the PR head includes the merge of #10803. Rebase older branches to opt in. Existing PRs receive no backfill. Set the repository variable `REVIEW_WORKBENCH_MODE` to `off` to pause automatic runs. Leave it unset or set it to `report` to enable them.
 
-[GitHub skips ordinary PR workflows on merge conflicts](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request). To review a conflicting PR, retry a failed publication or refresh a report while automatic runs are paused, open **Actions → Review workbench → Run workflow** on the default branch and enter one open PR number. The PR head must contain the generator.
+[GitHub skips ordinary PR workflows on merge conflicts](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request). This pilot also leaves fork and Dependabot PRs for manual publication because GitHub can restrict the PR token to read-only access. Other same-repository bots follow the normal eligibility check.
+
+For these PRs, failed uploads or paused automation, open **Actions → Review workbench → Run workflow** on the default branch and enter one open PR number. The PR head must contain the generator. Review the proposed generator and its dependencies before dispatching a manual run.
 
 ```sh
 gh workflow run review-workbench.yml -f pull_number=123

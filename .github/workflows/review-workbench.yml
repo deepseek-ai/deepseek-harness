@@ -37,11 +37,13 @@ jobs:
     outputs:
       eligible: ${{ steps.select.outputs.eligible }}
     steps:
-      - name: Check the PR head's ancestry
+      - name: Check the trigger and the PR head's ancestry
         id: select
         env:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
@@ -49,6 +51,11 @@ jobs:
               echo 'Select the default branch in Run workflow. The PR number selects the generator.' >&2
               exit 1
             fi
+          elif [[ "$HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" || "$PR_AUTHOR" == 'dependabot[bot]' || "$GITHUB_ACTOR" == 'dependabot[bot]' ]]; then
+            # A PR workflow can receive a read-only token even with pull-requests: write.
+            echo 'Automatic publication is paused for fork and Dependabot PRs. Review the generator before using Run workflow on the default branch.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'eligible=false' >> "$GITHUB_OUTPUT"
+            exit 0
           else
             # A branch can inherit this workflow via the test merge while its own head predates the generator.
             pilot=$(gh api "repos/$GITHUB_REPOSITORY/pulls/10803" --jq 'select(.merged) | .merge_commit_sha')
