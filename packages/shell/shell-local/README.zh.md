@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂载 [Bash](../bash-local/README.zh.md) 或 [PowerShell](../pwsh-local/README.zh.md) 等具体提供方。两者都继承抽象类 `LocalShellExecutor`，并依赖 `ctx.subprocess`。两者的 schema 共用 `LocalShellConfigFields`，PowerShell 另加 `pwshPath`。如果手动管理对等依赖（peer dependency），请参阅[提供方升级指南](../../../docs/upgrade-guide/v0.3.0-rc.2/local-shell-providers/guide.zh.md)。
+挂载 [Bash](../bash-local/README.zh.md) 或 [PowerShell](../pwsh-local/README.zh.md) 等具体提供方。两者都继承抽象类 `LocalShellExecutor`，并依赖 `ctx.subprocess`。两者的 schema 共用 `LocalShellConfigFields`，PowerShell 另加 `pwshPath`。如果手动管理对等依赖（peer dependency），请参阅[提供方升级指南](../../../docs/upgrade-guide/v0.3.0-rc.4/local-shell-providers/guide.zh.md)。
 
 先调用 `resolve(request)` 校验当前预算，再将解析出的执行参数传给 `execute`。如果设置无效，先修正提示中指出的字段，再重试。解析请求不会启动进程。
 

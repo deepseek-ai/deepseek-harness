@@ -25,7 +25,7 @@ Run each command in a fresh subprocess with bounded output. An optional deadline
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount a concrete provider such as [Bash](../bash-local/README.md) or [PowerShell](../pwsh-local/README.md). Both extend the abstract `LocalShellExecutor` and require `ctx.subprocess`. Their schemas share `LocalShellConfigFields`. PowerShell adds `pwshPath`. If you manage peer dependencies manually, follow the [provider upgrade guide](../../../docs/upgrade-guide/v0.3.0-rc.2/local-shell-providers/guide.md).
+Mount a concrete provider such as [Bash](../bash-local/README.md) or [PowerShell](../pwsh-local/README.md). Both extend the abstract `LocalShellExecutor` and require `ctx.subprocess`. Their schemas share `LocalShellConfigFields`. PowerShell adds `pwshPath`. If you manage peer dependencies manually, follow the [provider upgrade guide](../../../docs/upgrade-guide/v0.3.0-rc.4/local-shell-providers/guide.md).
 
 Call `resolve(request)` to validate the current budgets before passing the resulting spec to `execute`. If a setting is invalid, correct the named field before retrying. Resolving a request starts no process.
 
