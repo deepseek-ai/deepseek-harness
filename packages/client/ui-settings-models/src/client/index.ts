@@ -18,6 +18,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face
 // (settings/credentials invalidations ride the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import { auxiliaryActions } from './AuxiliaryModels.tsx'
+import { registerPluginModels } from './PluginModels.tsx'
 import { ModelsSection } from './ModelsSection.tsx'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
@@ -105,6 +107,18 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     schema,
     t,
   })
+  ctx.inject(['modelDirectories'], (child) => {
+    const settings = child.configForms.describe()
+    registerPluginModels(child, {
+      ...auxiliaryActions(controller, operations),
+      t, hooks: { settings, catalog: child.modelDirectories.catalogState },
+      reload: async () => {
+        child.modelDirectories.refreshCatalog()
+        await settings.ensure({ refresh: true })
+        return settings.getSnapshot().error
+      },
+    })
+  })
   const deepSeekOnboardingInjected = (): DeepSeekOnboardingInjected => ({
     track: (name, attributes) => ctx.get('productAnalytics')?.track(name, attributes),
     controller,
@@ -132,6 +146,8 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
       ctx.remote.$on('credentials/record-updated', refreshModels),
       ctx.remote.$on('credentials/reference-updated', refreshModels),
       ctx.remote.$on('llm/adapters-updated', refreshModels),
+      ctx.remote.$on('llm/models-updated', refreshModels),
+      ctx.remote.$on('auxiliary-model/changed', refreshModels),
       ctx.on('connection/reset', refreshModels),
     ]
     return () => {

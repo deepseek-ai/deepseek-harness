@@ -11,6 +11,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
   CredentialInfo, LlmConfigurableProvider, LlmNativeAuth, LlmProviderInfo, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -133,6 +134,14 @@ export interface ProviderRow {
   credentialChecks?: Readonly<Record<string, CredentialInfo>>
 }
 
+/** Shared preference namespace used on both the Models and Plugins pages. */
+export const AUXILIARY_NS = 'auxiliary-model'
+
+/** Active model preferences and the provider catalog from the same page load. */
+export type AuxiliarySettings =
+  | { catalog: ModelCatalog; namespace: SettingsNamespaceView }
+  | { error: string }
+
 /** Page snapshot. */
 export interface ModelsSettingsState {
   status: 'idle' | 'loading' | 'ready' | 'error'
@@ -144,6 +153,8 @@ export interface ModelsSettingsState {
   writable: boolean
   /** Every configurable provider joined with its configured/credential state. */
   rows: readonly ProviderRow[]
+  /** Configurable only in profiles serving auxiliary models. */
+  auxiliary?: AuxiliarySettings
   /** Namespace views by ns, for the editor's schema/layers/secrets. */
   namespaces: ReadonlyMap<string, SettingsNamespaceView>
 }
@@ -242,6 +253,34 @@ export class ModelsSettingsStore {
   ) {}
 
   /**
+   * Resolve a plugin's label in the current UI language.
+   * @param label - Localized name from the declaration.
+   * @returns Name for the current locale.
+   */
+  slotLabel(label: NonNullable<ModelCatalog['auxiliarySlots']>[number]['label']): string {
+    return this.ctx.locale.resolveText(label)
+  }
+
+  /**
+   * Fold a confirmed change only if the settings mirror still holds the edited row.
+   * @param previous - Snapshot used for the revision check.
+   * @param saved - Host response to the write.
+   */
+  acceptWrite(previous: SettingsNamespaceView, saved: SettingsNamespaceView): void {
+    if (this.describeFace.getSnapshot().view?.namespaces.includes(previous)) this.describeFace.acceptView(saved)
+  }
+
+  /**
+   * Revalidate the shared settings before retrying a model edit. A held view alone cannot confirm a write.
+   * @returns The refresh failure, or null after the Host confirmed the settings.
+   */
+  async reloadAuxiliary(): Promise<string | null> {
+    await this.describeFace.ensure({ refresh: true })
+    await this.load()
+    return this.describeFace.getSnapshot().error
+  }
+
+  /**
    * Refresh the whole page snapshot: the provider directory and the mirror's
    * settings answer in parallel, then one batched credential describe over
    * every referenced ref. Provider failure or absence of an initial settings
@@ -301,8 +340,14 @@ export class ModelsSettingsStore {
         credential: undefined,
       }
     })
-    if (rows.some(row => row.entry.provider === 'deepseek-account')) {
+    const namespace = namespaces.get(AUXILIARY_NS)
+    let auxiliary: AuxiliarySettings | undefined
+    if (namespace !== undefined || rows.some(row => row.entry.provider === 'deepseek-account')) {
       const catalog = await this.ctx.remote.models.catalog()
+      if (namespace !== undefined) {
+        if (!catalog.ok) auxiliary = { error: catalog.error.message }
+        else if (catalog.value.auxiliarySlots !== undefined) auxiliary = { catalog: catalog.value, namespace }
+      }
       for (const row of rows) {
         if (row.entry.provider === 'deepseek-account') row.accountAvailable = catalog.ok
           && catalog.value.groups.some(group => group.id === 'deepseek-account' && group.models.length > 0)
@@ -344,6 +389,8 @@ export class ModelsSettingsStore {
           ) } : {},
         }
       })
+      if (auxiliary === undefined) delete s.auxiliary
+      else s.auxiliary = auxiliary
       s.namespaces = namespaces
     })
   }

@@ -97,7 +97,13 @@ The **Components** heading shows only the total component count; each row retain
 <a id="configuration-pages"></a>
 ### Configuration pages
 
-A plugin that carries its own configuration renders it on this page rather than in Settings, through three slots the page declares: `plugins.item` (list) for an official plugin, listed in Built-in plugin settings by its `label`; `plugins.bundle.config` (keyed by the bundle's package name) for a bundle's own configuration, shown on the bundle's page between its description and its rows; and `plugins.row.config` (keyed by `<package name>#<row id>`) for one row's configuration, which gives that row a **Configure** control opening the row's page. The page renders `view: 'page'` for forms with their own save controls. Official plugin cards also render `view: 'summary'` under the title; a row's detail page uses that view only when its package description is absent. Only a save writes: the page draws the title, icon, and crumb, and the entry's form drops its staged edits when the page is left. The four host-plane pages the installation ships — the shell executor, the agent loop, Subagent, and the DeepSeek search provider — come from one companion package each, [ui-settings-shell](../ui-settings-shell/README.md), [ui-settings-agent-loop](../ui-settings-agent-loop/README.md), [ui-settings-subagent](../ui-settings-subagent/README.md), and [ui-settings-web-search](../ui-settings-web-search/README.md), registered while the Host serves their namespaces. A bundle's browser half registers the same way:
+A plugin registers its own configuration page through one of three slots. `plugins.item` lists an official plugin under **Built-in** using its `label`. `plugins.bundle.config` uses the bundle's package name as its key and shows the form before the component list. `plugins.row.config` uses `<package name>#<row id>` as its key and adds a **Configure** control that opens the row's page.
+
+The page draws the title, icon and breadcrumb. Entries receive `view: 'page'` and own saving. Forms with a **Save** button discard unsaved edits on exit. Official plugin cards also render `view: 'summary'` below the title. A row's page uses that view only when the package description is absent.
+
+To add settings alongside a bundle's own form, register a `plugins.bundle.settings` list entry. The **Settings** tab renders it after the forms and before **Components**, even when the bundle has no form. Use `subject.pkg.rows` on a bundle subject to identify the relevant components and return null for unrelated bundles.
+
+The Host supplies the namespaces for [shell settings](../ui-settings-shell/README.md), [the agent loop](../ui-settings-agent-loop/README.md), [Subagent](../ui-settings-subagent/README.md) and [DeepSeek search](../ui-settings-web-search/README.md). Each companion package registers its page while the Host serves that namespace. [Model settings](../ui-settings-models/README.md) supplies the built-in page for first-prompt session titles. A bundle's browser plugin can register a row page as follows.
 
 ```tsx ignore-check
 ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
@@ -179,7 +185,7 @@ These pages cover the sidebar, the Remote calls, and the Host-side manager.
 - [ui-sidebar](../ui-sidebar/README.md) — the panel list the Plugins entry registers into; [ui-layout](../ui-layout/README.md) — the main slot the page occupies.
 - [api-remotes](../../api/remotes/README.md) — the Remote BFF surface behind `pluginManager.*` and `pluginInventory.*`.
 - [plugin-manager](../../boot/plugin-manager/README.md) — the Host-side manager this page drives.
-- [ui-settings-shell](../ui-settings-shell/README.md), [ui-settings-agent-loop](../ui-settings-agent-loop/README.md), [ui-settings-subagent](../ui-settings-subagent/README.md), [ui-settings-web-search](../ui-settings-web-search/README.md) — the official configuration pages that register into this page's `plugins.item` slot.
+- [ui-settings-shell](../ui-settings-shell/README.md), [ui-settings-agent-loop](../ui-settings-agent-loop/README.md), [ui-settings-subagent](../ui-settings-subagent/README.md), [ui-settings-web-search](../ui-settings-web-search/README.md), [ui-settings-models](../ui-settings-models/README.md) — the official configuration pages that register into this page's `plugins.item` slot.
 
 -----
 

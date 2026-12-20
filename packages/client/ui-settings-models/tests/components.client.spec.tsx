@@ -4,6 +4,13 @@ import { es, fr, de, ru, pt } from '../src/client/locales.ts'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Schema from '@deepseek-ai/schemastery'
+import { auxiliaryActions } from '../src/client/AuxiliaryModels.tsx'
+import { PluginModels } from '../src/client/PluginModels.tsx'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { ModelDirectoryResolver } from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import type { PluginsSubject } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { Context } from '@deepseek-ai/cordis'
 import { bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
@@ -434,6 +441,194 @@ async function withProviderRows(scripted = scriptedFace(), team = 'hub-team') {
 
 const TEAM_TARGET = { provider: 'team-gateway', displayName: 'Team Gateway' }
 const BUNDLE_TARGET = { provider: 'bundle-gateway', displayName: 'Bundle Gateway' }
+
+describe('Auxiliary models', () => {
+  const flash = {
+    id: 'deepseek-flash', name: 'Flash', reasoning: { efforts: [{ id: 'low', name: 'Low' }] },
+  }
+  const chat = { provider: 'another', model: 'custom/1' }
+  const options: ModelCatalog = {
+    default: chat, failures: [], routableProviders: ['deepseek-official', 'another'],
+    groups: [
+      { id: 'deepseek-official', name: 'DeepSeek', models: [flash] },
+      { id: 'another', name: 'Another', models: [
+        { id: chat.model, name: 'Custom', reasoning: { efforts: [{ id: 'high', name: 'High' }] } },
+      ] },
+    ],
+    auxiliarySlots: [
+      { id: 'title', label: { en: 'Title', zh: '标题' }, defaultModel: 'auxiliary' },
+      { id: 'review', entryId: 'review-engine', label: 'Review', defaultModel: 'conversation' },
+    ],
+  }
+  const row = (value: JsonValue, revision = 1): SettingsNamespaceView => ({
+    ns: 'auxiliary-model', value, revision, schema: {}, applies: 'live', autoGenerate: false, secrets: [],
+  })
+  const field = (label: string) => screen.getByRole<HTMLSelectElement>('combobox', { name: label })
+  const change = (label: string, value: string) => fireEvent.change(field(label), { target: { value } })
+
+  async function mount(value: JsonValue, catalog = vi.fn(async (): Promise<RemoteResult<ModelCatalog>> => remoteOk(options))) {
+    const mutate = vi.fn()
+    const scripted = scriptedFace({ mutate })
+    const ctx = ctxWith(scripted.face)
+    ctx.provide('locale', new LocaleRuntime(ctx))
+    Object.assign(ctx.remote.models, { catalog })
+    scripted.face.settings.describe.mockResolvedValue(remoteOk({ writable: true, hasDocument: false, namespaces: [row(value)] }))
+    const page = await mountFace(scripted)
+    const source = createSnapshotStore<ReturnType<ModelDirectoryResolver['catalogState']['getSnapshot']>>({
+      value: options, status: 'ready', error: null,
+    })
+    const props = {
+      ...auxiliaryActions(page.controller, operationsWith(scripted.face)), t, reload: () => page.controller.reloadAuxiliary(),
+      useSettings: bindSnapshotSelector(page.mirror),
+      useCatalog: bindSnapshotSelector(source),
+    }
+    const subject: PluginsSubject = { kind: 'bundle', pkg: {
+      name: 'review', installed: true, enabled: true, official: true, availability: 'profile',
+      rows: [{ rowId: 'review-engine', moduleName: 'review', enabled: true }],
+    } }
+    const title = render(<PluginModels {...props} view="page" taskId="title" />)
+    const bundle = render(<PluginModels {...props} subject={subject} />)
+    return { ...page, mutate, title, bundle, source, subject, props }
+  }
+
+  it('keeps the default in Models and shows only the active tasks of the selected plugin', async () => {
+    const { view, bundle, title, props, subject, source } = await mount({})
+    expect(within(view.container).getAllByRole('combobox')).toHaveLength(2)
+    expect(within(bundle.container).getAllByRole('combobox')).toHaveLength(2)
+    expect(within(title.container).getAllByRole('combobox')).toHaveLength(2)
+    expect(within(bundle.container).getByLabelText('Review')).toBeTruthy()
+    expect(within(title.container).getByLabelText('Title')).toBeTruthy()
+    title.rerender(<PluginModels {...props} view="summary" taskId="title" />)
+    expect(title.container.textContent).toBe(en.taskModelSummary)
+    bundle.rerender(<PluginModels {...props} subject={{ ...subject, pkg: { ...subject.pkg, enabled: false } }} />)
+    expect(bundle.container.textContent).toBe('')
+    bundle.rerender(<PluginModels {...props} subject={{ ...subject, pkg: { ...subject.pkg, rows: [] } }} />)
+    expect(bundle.container.textContent).toBe('')
+    act(() => { source.set({ value: null, status: 'loading', error: null }) })
+    expect(bundle.container.textContent).toBe('')
+  })
+
+  it('uses each declared policy, joins effort options by model and clears the old level on a model change', async () => {
+    const { mutate } = await mount({ default: { model: 'automatic', reasoningEffort: 'low' }, slots: { dormant: { model: 'conversation' } } })
+    expect(field(en.auxiliaryDefaultModel).value).toBe('automatic')
+    expect(field('Title').value).toBe('auxiliary')
+    expect(field('Review').value).toBe('conversation')
+    expect(field('Title · Reasoning levels').selectedOptions[0]?.text).toBe('Default (Low)')
+    expect(screen.queryByText('dormant')).toBeNull()
+    mutate.mockResolvedValueOnce(remoteOk(row({ slots: { review: { model: 'conversation', reasoningEffort: 'high' } } }, 2)))
+    change('Review · Reasoning levels', 'high')
+    await waitFor(() => { expect(field('Review · Reasoning levels').value).toBe('high') })
+    expect(mutate).toHaveBeenCalledWith('auxiliary-model', [
+      { op: 'set', path: ['slots', 'review'], value: { model: 'conversation', reasoningEffort: 'high' } },
+    ], 1)
+    mutate.mockResolvedValueOnce(remoteOk(row({ slots: { review: { model: chat } } }, 3)))
+    change('Review', JSON.stringify([chat.provider, chat.model]))
+    await waitFor(() => { expect(field('Review · Reasoning levels').value).toBe('') })
+    expect(mutate).toHaveBeenLastCalledWith('auxiliary-model', [
+      { op: 'set', path: ['slots', 'review'], value: { model: chat } },
+    ], 2)
+    mutate.mockResolvedValueOnce(remoteOk(row({ default: { model: chat } }, 4)))
+    change(en.auxiliaryDefaultModel, JSON.stringify([chat.provider, chat.model]))
+    await waitFor(() => { expect(field(en.auxiliaryDefaultModel).value).toBe(JSON.stringify([chat.provider, chat.model])) })
+    expect(mutate).toHaveBeenLastCalledWith('auxiliary-model', [{ op: 'set', path: ['default'], value: { model: chat } }], 3)
+    expect(within(field('Title · Reasoning levels')).getByText('High')).toBeTruthy()
+  })
+
+  it('saves a plugin preference without opening Models or querying the credential directory', async () => {
+    const scripted = scriptedFace({ mutate: vi.fn(async () => remoteOk(row({ slots: { title: { model: 'conversation' } } }, 2))) })
+    const ctx = ctxWith(scripted.face)
+    const mirror = new SettingsDescribeMirror(ctx)
+    const controller = new ModelsSettingsStore(ctx, settingsSchema, mirror)
+    const actions = auxiliaryActions(controller, operationsWith(scripted.face))
+    const saved = await actions.save(row({}), { op: 'set', path: ['slots', 'title'], value: { model: 'conversation' } })
+    expect(saved.kind).toBe('written')
+    expect(scripted.face.credentials.describe).not.toHaveBeenCalled()
+    expect(controller.store.getSnapshot().status).toBe('idle')
+  })
+
+  it('keeps unavailable choices visible and restores the confirmed choice after failed saves', async () => {
+    const model = { provider: 'old', model: 'gone' }
+    const { mutate } = await mount({ slots: { title: { model, reasoningEffort: 'low' } } })
+    expect(field('Title').selectedOptions[0]?.text).toContain('old/gone')
+    expect(field('Title · Reasoning levels').selectedOptions[0]?.text).toContain('Unavailable')
+    mutate.mockResolvedValueOnce(remoteFail('locked by overlay', 'settings/rejected'))
+    change('Title · Reasoning levels', '')
+    expect(await screen.findByText('locked by overlay')).toBeTruthy()
+    expect(mutate).toHaveBeenCalledWith('auxiliary-model', [{ op: 'set', path: ['slots', 'title'], value: { model } }], 1)
+    expect(field('Title · Reasoning levels').value).toBe('low')
+    mutate.mockRejectedValueOnce(new Error('connection lost'))
+    change('Title', 'auxiliary')
+    expect(await screen.findByText(en.auxiliaryUnconfirmed)).toBeTruthy()
+    expect(field('Title').value).toBe(JSON.stringify([model.provider, model.model]))
+  })
+
+  it('marks the inherited effort unavailable when the auxiliary model cannot use it', async () => {
+    await mount({ default: { model: 'automatic', reasoningEffort: 'high' } })
+    expect(field('Title · Reasoning levels').selectedOptions[0]?.text).toBe('Unavailable · high')
+    expect(field('Review · Reasoning levels').selectedOptions[0]?.text).toBe('Default')
+  })
+
+  it.each(['conflict', 'lost response'])('revalidates the Host revision after a %s without an invalidation event', async (reason) => {
+    const { mutate, face } = await mount({})
+    if (reason === 'conflict') mutate.mockResolvedValueOnce(remoteFail('revision changed', 'settings/conflict'))
+    else mutate.mockRejectedValueOnce(new Error('disconnected'))
+    change('Title', 'conversation')
+    await screen.findByRole('alert')
+    expect(field('Title').disabled).toBe(true)
+    const retry = () => fireEvent.click(screen.getByRole('button', { name: en.retry }))
+    face.settings.describe.mockRejectedValueOnce(new Error('offline'))
+    retry()
+    expect(await screen.findByText('offline')).toBeTruthy()
+    expect(field('Title').disabled).toBe(true)
+    face.llm.listProviders.mockRejectedValueOnce(new Error('disconnected'))
+    retry()
+    expect(await screen.findByText(en.auxiliaryUnconfirmed)).toBeTruthy()
+    face.settings.describe.mockResolvedValueOnce(remoteOk({
+      writable: true, hasDocument: false, namespaces: [row({ slots: { title: { model: 'conversation' } } }, 7)],
+    }))
+    retry()
+    await waitFor(() => { expect(field('Title').disabled).toBe(false) })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(field('Title').value).toBe('conversation')
+    expect(mutate).toHaveBeenCalledTimes(1)
+    mutate.mockResolvedValueOnce(remoteOk(row({}, 8)))
+    change('Title', 'auxiliary')
+    await waitFor(() => { expect(field('Title').value).toBe('auxiliary') })
+    expect(mutate).toHaveBeenLastCalledWith('auxiliary-model', [
+      { op: 'set', path: ['slots', 'title'], value: { model: 'auxiliary' } },
+    ], 7)
+  })
+
+  it('keeps a newer preference and hides all rows when the service goes away before a catalog refresh', async () => {
+    const catalog = vi.fn(async (): Promise<RemoteResult<ModelCatalog>> => remoteOk(options))
+    const { mutate, mirror, controller } = await mount({}, catalog)
+    const response = Promise.withResolvers<ReturnType<typeof remoteOk<SettingsNamespaceView>>>()
+    mutate.mockReturnValueOnce(response.promise)
+    change('Title', 'conversation')
+    expect(field('Title').disabled).toBe(true)
+    mirror.acceptView(row({ slots: { title: { model: chat } } }, 3))
+    response.resolve(remoteOk(row({ slots: { title: { model: 'conversation' } } }, 2)))
+    await waitFor(() => { expect(field('Title').value).toBe(JSON.stringify([chat.provider, chat.model])) })
+    const { auxiliarySlots: _inactive, ...withoutService } = options
+    catalog.mockResolvedValueOnce(remoteOk(withoutService))
+    await act(() => controller.load())
+    expect(screen.queryByRole('region', { name: en.auxiliaryModels })).toBeNull()
+  })
+
+  it('retries an unavailable catalog and reports partial discovery without skipping a failed automatic candidate', async () => {
+    const catalog = vi.fn(async (): Promise<RemoteResult<ModelCatalog>> => remoteOk({
+      ...options, failures: [{ id: 'deepseek-account', name: 'Account', message: 'offline' }],
+    })).mockResolvedValueOnce(remoteFail('network', 'gateway/internal'))
+    const { source } = await mount({}, catalog)
+    act(() => { source.update((state) => { state.value = { ...options, failures: [{ id: 'deepseek-account', name: 'Account', message: 'offline' }] } }) })
+    const error = screen.getByRole('alert')
+    expect(error.textContent).toContain('network')
+    fireEvent.click(within(error).getByRole('button', { name: en.retry }))
+    await waitFor(() => { expect(screen.getAllByText(/Loading the provider directory failed.*Account/)).toHaveLength(3) })
+    expect(field('Title · Reasoning levels').disabled).toBe(true)
+    expect(field('Review · Reasoning levels').disabled).toBe(false)
+  })
+})
 
 describe('ModelsSection', () => {
   it('lays out a pi-ai provider row as a pi-ai route with the config it runs with, and offers no removal', async () => {

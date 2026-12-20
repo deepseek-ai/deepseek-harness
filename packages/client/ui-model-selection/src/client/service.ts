@@ -9,7 +9,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
-import { ModelCatalogDirectory } from './catalog.ts'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import { ModelCatalogDirectory, type ModelCatalogState } from './catalog.ts'
 import { ModelDirectory } from './directory.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -42,12 +43,19 @@ export class ModelDirectoryResolver extends Service {
       this.catalog.resetGeneration()
       for (const directory of this.live.directories.values) directory.resetConnected()
     })
+    ctx.remote.$on('auxiliary-model/changed', () => { this.catalog.refresh() })
     ctx.remote.$on('llm/adapters-updated', () => { this.catalog.refresh() })
     ctx.remote.$on('llm/models-updated', () => { this.catalog.refresh() })
     ctx.remote.$on('settings/document-updated', () => { this.catalog.refresh() })
     ctx.remote.$on('credentials/record-updated', () => { this.catalog.refresh() })
     ctx.remote.$on('credentials/reference-updated', () => { this.catalog.refresh() })
   }
+
+  /** Shared provider catalog and active task declarations, independent of the current Session. */
+  get catalogState(): ObservableSnapshot<ModelCatalogState> { return this.catalog.store }
+
+  /** Retry discovery for plugin selectors after a partial provider failure. */
+  refreshCatalog(): void { this.catalog.refresh() }
 
   /**
    * Resolve the per-session shared directory (lazy; the scope disposer

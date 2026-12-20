@@ -250,6 +250,18 @@ describe('ui-model-selection dual entry', () => {
     })
   })
 
+  it('refreshes the shared catalog when plugins change their task declarations', async () => {
+    const b = await bench()
+    const state = b.ctx.modelDirectories.catalogState
+    await vi.waitFor(() => { expect(state.getSnapshot().status).toBe('ready') })
+    const previous = state.getSnapshot().value
+    b.remote.emit('auxiliary-model/changed', [])
+    await vi.waitFor(() => { expect(state.getSnapshot().value).not.toBe(previous) })
+    const changed = state.getSnapshot().value
+    b.ctx.modelDirectories.refreshCatalog()
+    await vi.waitFor(() => { expect(state.getSnapshot().value).not.toBe(changed) })
+  })
+
   it('registers the /model contribution and the composer model seat', async () => {
     const b = await bench()
     expect(b.contribution().name).toBe('model')

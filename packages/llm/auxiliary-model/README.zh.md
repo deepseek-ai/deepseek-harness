@@ -1,5 +1,5 @@
 ---
-description: "配置共用的辅助模型，并为各项任务单独指定模型和推理等级。"
+description: "配置统一的辅助模型，了解官方 DeepSeek Flash 的选择规则，并提供对话模型作为回退。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在配置档的 `cordis.patch.yml` 中指定共用的默认模型和推理等级。会话标题、模型翻译和时间线报告默认使用共用的辅助模型。自动审查默认使用主模型。每项任务都可以单独指定模型和推理等级。
+在**设置 → 模型**中指定共用的默认模型和推理等级。在**插件**中打开对应页面，为各项任务单独设置。标题、翻译和时间线报告默认使用共用的辅助模型。自动审查默认使用主模型。每项任务可以单独指定模型，不能引用其他任务。
 
 ## 目录
 
@@ -71,7 +71,7 @@ kind: "package-reference"
 ## 延伸阅读
 
 - [LLM 服务](../llm/README.zh.md) — 模型发现、准备与流式调用。
-- [模型配置](../../../docs/user/guide/providers.zh.md) — 提供商配置和模型选择。
+- [实时配置表单](../../../docs/cookbook/adding-a-settings-card.zh.md) — 持久化与实时配置更新。
 - [LLM 能力家族](../README.zh.md) — 提供方适配器及相关服务。
 
 <a id="model-experience"></a>

@@ -86,3 +86,12 @@
       - button "取消"
       - button "保存"
   - button "添加模型提供商"
+  - region "辅助模型":
+    - heading "辅助模型" [level=3]
+    - paragraph: 自动模式优先使用 DeepSeek 账号提供的 Flash，其次是 API 密钥提供的 Flash。两者都没有时使用对话模型。如需为某项任务单独选择模型，请打开对应插件的设置。
+    - text: 默认辅助模型
+    - combobox "默认辅助模型":
+      - option "自动" [selected]
+    - combobox "默认辅助模型 · 推理等级" [disabled]:
+      - option "默认" [selected]
+    - paragraph: 即使选择自动模式，时间线也可能将对话历史发给其他提供方。自动审查模型可以批准具有完全访问权限的工具调用。

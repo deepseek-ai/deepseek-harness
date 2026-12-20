@@ -332,6 +332,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      */
     'plugins.bundle.config': { kind: 'keyed'; scope: 'root'; owner: PluginConfigViewProps }
     /**
+     * Additional settings for a bundle, after its own configuration and before
+     * its component rows. Entries receive the bundle subject and render null
+     * when they have no settings for it.
+     */
+    'plugins.bundle.settings': { kind: 'list'; scope: 'root'; owner: PluginDetailProps }
+    /**
      * The configuration of one row a bundle declares, keyed by
      * `<package name>#<row id>` with the row id as the bundle's patch declares
      * it: the row on the bundle's page gains a configure control that opens

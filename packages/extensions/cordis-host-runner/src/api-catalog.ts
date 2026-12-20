@@ -578,8 +578,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'auxiliaryModel',
-    summary: 'Profile preferences and active declarations for auxiliary tasks.',
-    description: 'Profile preferences and active declarations for auxiliary tasks.',
+    summary: 'Profile preferences and the active task list displayed in Models.',
+    description: 'Profile preferences and the active task list displayed in Models.',
     methods: [
       {
         signature: 'list(): AuxiliarySlotDescriptor[]',
@@ -6988,7 +6988,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     mode: 'emit',
     signature: '\'auxiliary-model/changed\'(): void',
     summary: 'Active auxiliary tasks changed.',
-    description: 'Active auxiliary tasks changed. Read the current declarations with list().',
+    description: 'Active auxiliary tasks changed. Reload the model catalog.',
     parameters: [],
   },
   {
@@ -11069,7 +11069,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ModelCatalog',
-    declaration: 'export interface ModelCatalog {\n    readonly default: ModelCatalogSelection;\n    readonly routableProviders: readonly string[];\n    readonly groups: readonly ModelProviderGroup[];\n    readonly failures: readonly ModelCatalogFailure[];\n}',
+    declaration: 'export interface ModelCatalog {\n    readonly default: ModelCatalogSelection;\n    readonly auxiliarySlots?: readonly AuxiliarySlotDescriptor[];\n    readonly routableProviders: readonly string[];\n    readonly groups: readonly ModelProviderGroup[];\n    readonly failures: readonly ModelCatalogFailure[];\n}',
   },
   {
     name: 'ModelCatalogFailure',

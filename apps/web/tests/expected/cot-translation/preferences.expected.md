@@ -20,6 +20,15 @@
     - text: auto
   - paragraph: auto 使用界面语言；也可填写语言代码，例如 zh、en、ja
   - button "保存" [disabled]
+  - region "模型":
+    - heading "模型" [level=3]
+    - paragraph: 选择“使用辅助模型”时，使用“设置 → 模型”中的默认辅助模型。选择“使用对话模型”时，跟随当前对话的模型。
+    - text: 翻译
+    - combobox "翻译":
+      - option "使用辅助模型" [selected]
+      - option "使用对话模型"
+    - combobox "翻译 · 推理等级" [disabled]:
+      - option "默认" [selected]
   - heading "包含的组件" [level=4]
   - text: 共 2 个
   - list:

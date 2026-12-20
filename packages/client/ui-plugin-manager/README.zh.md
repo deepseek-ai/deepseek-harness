@@ -97,7 +97,13 @@ Host 将网络失败或超时归因于 GitHub 地址，且提供 npmmirror 时�
 <a id="configuration-pages"></a>
 ### 配置页
 
-自带配置的插件把配置渲染在本页而不是设置里，通过本页声明的三个 slot：`plugins.item`（list）用于官方插件，按其 `label` 列在内置插件配置分组里；`plugins.bundle.config`（以组合包的包名为键）用于组合包自己的配置，显示在组合包页面的描述与行之间；`plugins.row.config`（以 `<包名>#<行 id>` 为键）用于某一行的配置，这一行由此多出一个**配置**控件，打开该行自己的页面。页面用 `view: 'page'` 渲染带自己保存控件的表单。官方插件卡片还在标题下渲染 `view: 'summary'`；行详情页只在缺少包描述时使用该视图。只有保存才写入：页面负责画标题、图标与面包屑，条目的表单在离开页面时丢弃暂存的修改。安装随附的四个宿主平面配置页——shell 执行器、agent loop、子智能体、DeepSeek 搜索提供方——各来自一个伴生包：[ui-settings-shell](../ui-settings-shell/README.zh.md)、[ui-settings-agent-loop](../ui-settings-agent-loop/README.zh.md)、[ui-settings-subagent](../ui-settings-subagent/README.zh.md) 与 [ui-settings-web-search](../ui-settings-web-search/README.zh.md)，在 Host 服务其命名空间期间注册。组合包的浏览器半侧用同样的方式注册：
+插件通过三个 slot 之一注册自己的配置页。`plugins.item` 按 `label` 将官方插件列在**内置**分组中。`plugins.bundle.config` 以组合包的包名为键，在组件列表前显示表单。`plugins.row.config` 以 `<包名>#<行 id>` 为键，为该行添加打开行配置页的**配置**控件。
+
+页面绘制标题、图标和面包屑。条目接收 `view: 'page'` 并负责保存。带**保存**按钮的表单在离开页面时丢弃未保存的修改。官方插件卡片还在标题下渲染 `view: 'summary'`。行详情页只在缺少包描述时使用该视图。
+
+要在组合包自己的表单之外补充设置，请注册一个 `plugins.bundle.settings` 列表条目。**设置**标签页在表单之后、**包含的组件**之前渲染该条目，即使组合包没有自己的表单也会显示。通过组合包 subject 的 `subject.pkg.rows` 识别相关组件，对无关的组合包返回 null。
+
+Host 为 [shell 设置](../ui-settings-shell/README.zh.md)、[agent loop](../ui-settings-agent-loop/README.zh.md)、[子智能体](../ui-settings-subagent/README.zh.md)和 [DeepSeek 搜索](../ui-settings-web-search/README.zh.md)提供命名空间。每个伴生包在 Host 提供相应命名空间期间注册自己的配置页。[模型设置](../ui-settings-models/README.zh.md)提供根据首条提示生成会话标题的内置配置页。组合包的浏览器插件可以按以下方式注册行配置页。
 
 ```tsx ignore-check
 ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
@@ -180,7 +186,7 @@ Host 入口通过生成的 Remote 接口暴露 `pluginRegistryProbe.fastest()`�
 - [ui-sidebar](../ui-sidebar/README.zh.md)——插件入口注册进的面板列表；[ui-layout](../ui-layout/README.zh.md)——页面占用的主 slot。
 - [api-remotes](../../api/remotes/README.zh.md)——`pluginManager.*` 与 `pluginInventory.*` 背后的 Remote BFF 面。
 - [plugin-manager](../../boot/plugin-manager/README.zh.md)——本页驱动的 Host 侧管理器。
-- [ui-settings-shell](../ui-settings-shell/README.zh.md)、[ui-settings-agent-loop](../ui-settings-agent-loop/README.zh.md)、[ui-settings-subagent](../ui-settings-subagent/README.zh.md)、[ui-settings-web-search](../ui-settings-web-search/README.zh.md)——注册进本页 `plugins.item` slot 的官方配置页。
+- [ui-settings-shell](../ui-settings-shell/README.zh.md)、[ui-settings-agent-loop](../ui-settings-agent-loop/README.zh.md)、[ui-settings-subagent](../ui-settings-subagent/README.zh.md)、[ui-settings-web-search](../ui-settings-web-search/README.zh.md)、[ui-settings-models](../ui-settings-models/README.zh.md)——注册进本页 `plugins.item` slot 的官方配置页。
 
 -----
 

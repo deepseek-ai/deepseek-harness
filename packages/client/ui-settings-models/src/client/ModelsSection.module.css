@@ -1318,3 +1318,39 @@ select.input {
     font-size: 16px;
   }
 }
+
+.auxiliary {
+  container-type: inline-size;
+  gap: 10px;
+}
+
+.auxiliary .rowName {
+  margin: 0;
+}
+
+.auxiliaryRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 39%) minmax(0, 28%);
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.auxiliaryRow select.input {
+  min-width: 0;
+  max-width: none;
+  text-overflow: ellipsis;
+}
+
+@container (width < 500px) {
+  .auxiliaryRow {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    row-gap: 4px;
+  }
+
+  .auxiliaryRow > span:first-child {
+    grid-column: 1 / -1;
+  }
+}

@@ -1018,7 +1018,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.auxiliaryModel` — `AuxiliaryModel`
 
-Profile preferences and active declarations for auxiliary tasks.
+Profile preferences and the active task list displayed in Models.
 
 ```ts cordis-catalog
 /**
@@ -1302,11 +1302,11 @@ Source: [`packages/llm/llm-pi-ai/src/registry.ts`](../../packages/llm/llm-pi-ai/
 
 #### `auxiliary-model/changed` — emit
 
-Active auxiliary tasks changed. Read the current declarations with list().
+Active auxiliary tasks changed. Reload the model catalog.
 
 ```ts cordis-catalog
 /**
- * Active auxiliary tasks changed. Read the current declarations with list().
+ * Active auxiliary tasks changed. Reload the model catalog.
  * @mode emit
  */
 'auxiliary-model/changed'(): void

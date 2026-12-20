@@ -3,7 +3,8 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import Schema from '@deepseek-ai/schemastery'
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ModelDirectoryResolver } from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import { resolveSlotLabel, type PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { syncedConfig, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
@@ -251,6 +252,54 @@ describe('ui-settings-models apply', () => {
     expect(b.slots.entries('settings.models.footer')).toHaveLength(0)
   })
 
+  it('moves the title controls from the built-in list to the active bundle and removes stale registrations', async () => {
+    const { ctx, slots } = await bench()
+    onTestFinished(() => ctx.fiber.dispose())
+    const source = createSnapshotStore<ReturnType<ModelDirectoryResolver['catalogState']['getSnapshot']>>({
+      status: 'loading', value: null, error: null,
+    })
+    const refreshCatalog = vi.fn()
+    const service: Pick<ModelDirectoryResolver, 'catalogState' | 'refreshCatalog'> = { catalogState: source, refreshCatalog }
+    ctx.provide('modelDirectories', service as ModelDirectoryResolver)
+    slots.register({
+      name: 'root',
+      children: { 'plugins.bundle.settings': { kind: 'list', scope: 'root' }, 'plugins.item': { kind: 'list', scope: 'root' } },
+    }, ({ renderSlot }: PropsRenderSlots<'plugins.item' | 'plugins.bundle.settings'>) =>
+      renderSlot('plugins.item', { view: 'summary' }))
+    const fiber = ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
+    await fiber.await()
+    await ctx.fiber.await()
+    const task = { id: 'session-title', label: { en: 'Titles', zh: '标题' }, defaultModel: 'auxiliary' } as const
+    const catalog = { default: { provider: 'p', model: 'm' }, groups: [], routableProviders: [], failures: [] }
+    const set = (entryId?: string) => {
+      const descriptor = entryId === undefined ? task : { ...task, entryId }
+      source.set({ status: 'ready', error: null, value: { ...catalog, auxiliarySlots: [descriptor] } })
+    }
+    expect(slots.entries('plugins.item')).toHaveLength(0)
+    set()
+    await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
+    const first = slots.entries('plugins.item')[0]!
+    expect(resolveSlotLabel(first.options.label)).toBe('标题')
+    expect((first.inject as () => object)()).toMatchObject({ taskId: task.id })
+    const bundle = slots.entries('plugins.bundle.settings')[0]!
+    const injected = (bundle.inject as () => { reload(): Promise<string | null> })()
+    expect(injected).toHaveProperty('hooks.catalog', source)
+    await injected.reload()
+    expect(refreshCatalog).toHaveBeenCalledOnce()
+    set()
+    expect(slots.entries('plugins.item')[0]).toBe(first)
+    set('optional-session-title-all-prompts')
+    await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(0) })
+    source.set({ value: null, status: 'idle', error: null })
+    expect(slots.entries('plugins.item')).toHaveLength(0)
+    set()
+    await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
+    await fiber.dispose()
+    set()
+    expect(slots.entries('plugins.item')).toHaveLength(0)
+    expect(slots.entries('plugins.bundle.settings')).toHaveLength(0)
+  })
+
   it('registers the zh/en nav dictionaries and disposes everything with the fiber', async () => {
     const b = await bench()
     declare(b.slots)
@@ -307,7 +356,9 @@ describe('pushed invalidations', () => {
     injected.controller.store.update((state) => { state.status = 'ready' })
     const load = vi.spyOn(injected.controller, 'load').mockResolvedValue()
     b.remote.emit('credentials/reference-updated', ['DEEPSEEK_API_KEY'])
-    expect(load).toHaveBeenCalledTimes(1)
+    b.remote.emit('llm/models-updated', ['deepseek-account'])
+    b.remote.emit('auxiliary-model/changed', [])
+    expect(load).toHaveBeenCalledTimes(3)
   })
 
   it('welcome state follows the shared mirror across document commits', async () => {

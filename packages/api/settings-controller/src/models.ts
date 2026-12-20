@@ -2,6 +2,7 @@
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-auxiliary-model'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -63,7 +64,9 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
   }))
   const groups = catalog.flatMap(item => item.kind === 'group' ? [item.group] : [])
     .filter(group => group.models.length > 0)
+  const auxiliary = ctx.get('auxiliaryModel')
   return {
+    ...auxiliary === undefined ? {} : { auxiliarySlots: auxiliary.list() },
     default: { ...defaultSelection },
     routableProviders: groups.map(group => group.id),
     groups,

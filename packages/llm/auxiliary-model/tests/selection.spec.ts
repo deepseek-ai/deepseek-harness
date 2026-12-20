@@ -344,6 +344,23 @@ describe('auxiliary model selection', () => {
     expect(descriptor()).toBeUndefined()
   })
 
+  it('associates bundle tasks with the live Loader row and keeps built-in tasks independent', async () => {
+    const { ctx } = await fixture()
+    const { fiber, entry } = await liveConfig(ctx, {
+      name: 'reports',
+      apply(owner: Context) {
+        AuxiliaryModel.bindSlot(owner, { ...task, id: 'report' })
+        AuxiliaryModel.bindSlot(owner, { ...task, id: 'title' }, 'builtin')
+      },
+    })
+    await ctx.fiber.await()
+    expect(ctx.auxiliaryModel.list()).toEqual([
+      task, { ...task, id: 'report', entryId: entry.options.id }, { ...task, id: 'title' },
+    ])
+    await fiber.dispose()
+    expect(ctx.auxiliaryModel.list()).toEqual([task])
+  })
+
   it('publishes active tasks and retains their settings across plugin disposal and remount', async () => {
     const { ctx } = await fixture()
     await row(ctx, 'review', { model: chat })

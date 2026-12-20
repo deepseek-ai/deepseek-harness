@@ -1,6 +1,7 @@
 /** Model Remote catalog projection and account default-model initialization. */
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { LlmAdapter, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
@@ -86,6 +87,20 @@ async function bootConfigured(credentials: object) {
 }
 
 describe('models catalog', () => {
+  it('lists active auxiliary tasks only while the optional service is available', async () => {
+    const { ctx, models } = await boot()
+    try {
+      expect(await models.catalog()).not.toHaveProperty('auxiliarySlots')
+      const task = { id: 'title', label: 'Title', defaultModel: 'auxiliary' } as const
+      AuxiliaryModel.bindSlot(ctx, task)
+      await ctx.plugin(AuxiliaryModel)
+      await ctx.fiber.await()
+      expect((await models.catalog()).auxiliarySlots).toEqual([task])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('groups successful providers and isolates provider failures', async () => {
     const { ctx, models } = await boot()
     ctx.llm.registerAdapter(['deepseek-official'], new CatalogAdapter('DeepSeek', [
