@@ -40,7 +40,7 @@ import type { Session as SessionInterface, SessionStore as SessionStoreInterface
 import { SESSION_STATE_UNREGISTERED } from '@deepseek-ai/dsh-session-data'
 import type { ReadonlySessionData, SessionData } from '@deepseek-ai/dsh-session-data'
 import { SurfaceManager } from './surface.ts'
-import { requestContextStateDefinition, requestHeaderStateDefinition } from './request-header.ts'
+import { readRequestHeader, requestContextStateDefinition, requestHeaderStateDefinition } from './request-header.ts'
 import { snapshotToolHistory, toolHistoryStateDefinition } from './tool-history.ts'
 import type { ToolHistoryState } from './tool-history.ts'
 import { replaySurfaceEvents } from './validation.ts'
@@ -48,7 +48,7 @@ import { replaySurfaceEvents } from './validation.ts'
 export { SessionPreparation } from './preparation.ts'
 export type { SessionPreparationOptions } from './preparation.ts'
 export { foldSurface } from './surface.ts'
-export { canonicalHeader, headerEquals } from './request-header.ts'
+export { canonicalHeader, headerEquals, readRequestHeader } from './request-header.ts'
 export { validateSessionLog } from './validation.ts'
 
 type SessionCallback = (...args: unknown[]) => unknown
@@ -511,9 +511,7 @@ export class Session implements SessionInterface {
    * @returns the immutable header, or undefined when no header event exists yet.
    */
   requestHeader(): EpochHeader | undefined {
-    const entry = this.data.getState(requestHeaderStateDefinition.key)
-    if (entry?.meta.error) throw entry.error
-    const header = (entry?.value as EpochHeader | null | undefined) ?? undefined
+    const header = readRequestHeader(this.data) ?? undefined
     // Frozen before it is returned: the header is session state exposed by
     // reference — a consumer mutating it in place (instead of building a
     // replacement) would desync every later comparison against the log, so
