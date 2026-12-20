@@ -42,7 +42,11 @@ Endpoints accept HTTP(S) URLs without credentials or fragments. Native `fetch` u
 
 Supply an existing `sessionId` to save requests and successful translations in the Session. The translator can reuse a result after a restart if the source text, languages, provider, model and request settings match. A cache hit needs no live Session. On a miss, the caller must activate the Session so the translator can write new records. Bing and Google requests without a `sessionId` remain stateless.
 
-`availableProviders(signal?)` lists Bing and Google, plus `llm` when the LLM service is available. It performs no model discovery or inference. The `llm` option uses the `translation` slot of the [auxiliary model service](../../llm/auxiliary-model/README.md). This slot defaults to the shared auxiliary model. The conversation model comes from the last logged Session request. The translator selects the model before cache lookup. If selection fails, translation stops. Only a cache miss requires checking the requested reasoning effort against the model that will handle the request. Without an override, translation uses the model’s lowest available reasoning effort.
+`availableProviders(signal?)` lists Bing and Google, plus `llm` when the LLM service is mounted. It does not check credentials, query model catalogs or send text. To configure `llm`, set the `translation` task under [auxiliary-model](../../llm/auxiliary-model/README.md) in the profile’s `cordis.patch.yml`. The task defaults to the shared auxiliary model.
+
+For nonempty model requests, the translator selects the provider and model before looking up saved results. Only a selection that needs the conversation model reads the latest request header. If selection fails, translation stops. Pin a provider and model to reuse matching results without catalog discovery. On a cache miss, translation uses the model’s lowest available reasoning effort unless you select another supported effort.
+
+A change to the requested effort can incur another charge even if both choices resolve to the same effort. For example, a saved Flash result with explicit `off` requires the same provider, model, explicit `off` and output-token limit. Leaving the effort unset uses a separate cache entry.
 
 The anonymous service maps `zh`, `zh-CN`, `zh-SG` and `zh-Hans` to Simplified Chinese, and `zh-TW`, `zh-HK`, `zh-MO` and `zh-Hant` to Traditional Chinese. Other tags pass through to the selected provider. Empty text returns an empty string without a network request.
 
@@ -63,6 +67,10 @@ Each translation retains its original persistence provider and any live Session 
 `TranslationError.code` distinguishes input limits, HTTP failures, response limits, invalid provider responses, transport failures, missing durable Sessions, storage failures, unavailable auxiliary selection, and the service's `TRANSLATION_TIMEOUT` deadline. `TRANSLATION_SESSION_INACTIVE` rejects an uncached inactive Session before dispatching a translation request. Diagnostics include no submitted text or provider error body. `translate()` always returns a Promise and rejects admission or provider failures. Caller cancellation and service disposal preserve their original abort reasons, including caller-owned timeout reasons. Queued cancellation rejects promptly; unloading aborts accepted requests and waits for their underlying storage and network work to settle. Input limits apply in both `resolve()` and `translate()`.
 
 `TRANSLATION_UNAVAILABLE` identifies missing model services or auxiliary selection failures. Preparation and stream failures map to `TRANSLATION_REQUEST_FAILED`; no failed model request selects a fallback. A `finish` with reason `error` also maps to `TRANSLATION_REQUEST_FAILED`; missing or non-`stop` finishes, empty text, and tool output map to `TRANSLATION_INVALID_RESPONSE`. Reasoning and text both count toward the response-byte ceiling, but reasoning is not returned or stored as translated text.
+
+`TRANSLATION_STORAGE_ERROR` also covers failures reading the conversation model. A Session with no requests has no conversation model yet. For model selection and preparation failures, a coded cause retains its name and code. Provider messages and response bodies stay out of the diagnostic.
+
+The translator and its consumers use `withTranslationProviderMigration` to identify obsolete provider settings during Loader validation. The translator rejects custom `deepseekTimeoutMs` or `deepseekMaxOutputTokens` values at load with `TRANSLATION_INVALID_CONFIG`. Rename them to `llmTimeoutMs` and `llmMaxOutputTokens` to preserve your limits.
 
 </details>
 

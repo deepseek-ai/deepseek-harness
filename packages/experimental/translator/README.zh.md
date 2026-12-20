@@ -42,7 +42,11 @@ kind: "package-reference"
 
 提供已有的 `sessionId` 可将请求和成功译文存入 Session。原文、语言、提供方、模型和翻译参数相同时，重新挂载或重启后可复用译文。查找缓存无需激活 Session。缓存未命中时，调用方负责激活 Session 以写入记录。Bing 和 Google 请求省略 `sessionId` 时不保存记录。
 
-`availableProviders(signal?)` 列出 Bing 和 Google，加载 LLM 服务时还会提供 `llm`，不查询模型目录或发起推理。`llm` 使用[辅助模型服务](../../llm/auxiliary-model/README.zh.md)的 `translation` 槽位，默认跟随辅助模型。对话模型取自 Session 最后记录的请求。翻译服务在查找缓存前选择模型，选择失败时停止翻译。只有缓存未命中时，才会校验实际处理请求的模型是否支持指定的推理强度。未指定强度时使用模型支持的最低强度。
+`availableProviders(signal?)` 列出 Bing 和 Google，已加载 LLM 服务时还会列出 `llm`。该方法不检查凭据、不查询模型目录，也不发送文本。要配置 `llm`，请在配置档的 `cordis.patch.yml` 中设置 [auxiliary-model](../../llm/auxiliary-model/README.zh.md) 下的 `translation` 任务。该任务默认使用共用辅助模型。
+
+使用模型翻译非空文本时，翻译服务先选择提供方和模型，再查找已保存的译文。只有选择过程需要对话模型时，才会读取最新请求头。选择失败时停止翻译。固定提供方和模型后，即可在不查询目录的情况下复用匹配的译文。缓存未命中时，除非你指定其他受支持的推理强度，否则翻译服务使用模型支持的最低推理强度。
+
+更改推理强度偏好后，即使两种偏好最终使用相同的推理强度，也可能再次产生费用。例如，要复用显式指定 `off` 时保存的 Flash 译文，必须使用相同的提供方、模型和输出 token 上限，并显式指定 `off`。未指定推理强度时使用单独的缓存条目。
 
 匿名服务将 `zh`、`zh-CN`、`zh-SG` 和 `zh-Hans` 映射为简体中文，将 `zh-TW`、`zh-HK`、`zh-MO` 和 `zh-Hant` 映射为繁体中文。其他标签原样传给所选提供者。空文本直接返回空字符串，不发送网络请求。
 
@@ -63,6 +67,10 @@ Google 接收使用 `gtx` 客户端的表单 POST 请求；Bing 通过 Microsoft
 `TranslationError.code` 区分输入限制、HTTP 失败、响应限制、无效提供方响应、传输失败、缺少持久 Session、存储失败、不可用的辅助模型选择以及服务自身的 `TRANSLATION_TIMEOUT` 超时。未激活 Session 缓存未命中时，在派发翻译请求之前以 `TRANSLATION_SESSION_INACTIVE` 拒绝。诊断不包含提交的文本或提供者错误正文。`translate()` 始终返回 Promise，准入或提供者失败都会使其拒绝。调用者取消和服务卸载保留原始中止原因，包括调用者自身的超时原因。排队期间取消会立即返回拒绝；卸载会取消已接纳的请求，并等待底层存储和网络工作结束。`resolve()` 和 `translate()` 都执行输入限制。
 
 `TRANSLATION_UNAVAILABLE` 表示模型服务缺失或辅助模型选择失败。准备与流式请求失败映射为 `TRANSLATION_REQUEST_FAILED`；模型请求失败不会选择回退路由。结束原因为 `error` 时同样映射为 `TRANSLATION_REQUEST_FAILED`；缺失 finish、非 `stop` 结束、空文本及工具输出映射为 `TRANSLATION_INVALID_RESPONSE`。推理和文本都计入响应字节上限，但推理不会作为译文返回或保存。
+
+读取对话模型失败也会触发 `TRANSLATION_STORAGE_ERROR`。尚未发起请求的 Session 暂无对话模型。模型选择和准备失败时，带错误码的底层错误会保留名称和错误码。诊断信息中不含提供方的错误消息或响应正文。
+
+翻译服务及其使用方通过 `withTranslationProviderMigration` 在 Loader 校验时识别已停用的提供方设置。若 `deepseekTimeoutMs` 或 `deepseekMaxOutputTokens` 使用自定义值，翻译服务会在加载时报告 `TRANSLATION_INVALID_CONFIG` 并停止加载。请将它们分别改名为 `llmTimeoutMs` 和 `llmMaxOutputTokens` 以保留限制。
 
 </details>
 

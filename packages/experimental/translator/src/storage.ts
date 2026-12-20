@@ -1,7 +1,8 @@
 /** Durable provider-independent translations through an existing Session writer. */
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionSeq, type EpochHeader, type Session, type SessionId } from '@deepseek-ai/dsh-session'
-import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import type {} from '@deepseek-ai/dsh-session-data'
+import { appendPluginRecord, pluginRecordOf, readRequestHeader } from '@deepseek-ai/dsh-session-store'
 import { SessionPersistenceNotFoundError, type SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import { deepEqualJson, deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type { TranslationIdentity, TranslationRequestRecord } from './types.ts'
@@ -23,19 +24,20 @@ export interface TranslationLog {
   result(requestSeq: SessionSeq, text: string): Promise<void>
 }
 
-function required(): TranslationError {
-  return new TranslationError('TRANSLATION_SESSION_REQUIRED', 'Translation requires an existing durable Session')
+function required(options?: ErrorOptions): TranslationError {
+  return new TranslationError('TRANSLATION_SESSION_REQUIRED', 'Translation requires an existing durable Session', options)
 }
 
-function invalid(): TranslationError {
-  return new TranslationError('TRANSLATION_STORAGE_ERROR', 'Stored translation records are invalid or unavailable')
+function invalid(options?: ErrorOptions): TranslationError {
+  return new TranslationError('TRANSLATION_STORAGE_ERROR', 'Stored translation records are invalid or unavailable', options)
 }
 
-function failure(error: unknown, signal: AbortSignal): never {
+function failure(error: unknown, signal: AbortSignal, message?: string): never {
   signal.throwIfAborted()
-  if (error instanceof SessionPersistenceNotFoundError) throw required()
+  if (error instanceof SessionPersistenceNotFoundError) throw required({ cause: error })
   if (error instanceof TranslationError) throw error
-  throw invalid()
+  if (message !== undefined) throw new TranslationError('TRANSLATION_STORAGE_ERROR', message, { cause: error })
+  throw invalid({ cause: error })
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -98,16 +100,19 @@ export class TranslationStorage {
   async conversationModel(source: TranslationSession): Promise<EpochHeader['config'] | undefined> {
     const { id, persistence, session, signal, current } = source
     try {
+      current()
       if (session !== undefined) return session.requestHeader()?.config
       if (await persistence.stat(id, { signal }) === undefined) throw required()
       current()
-      const stored = await this.ctx.get('sessionData')?.open(id, { mode: 'read', signal })
+      const data = this.ctx.get('sessionData')
+      if (data === undefined) throw new TranslationError('TRANSLATION_STORAGE_ERROR', 'Reading the conversation model requires the Session data service')
+      const stored = await data.open(id, { mode: 'read', signal })
       current()
-      const header = stored?.getState('requestHeader')
-      if (header?.meta.error) throw header.error
-      return (header?.value as EpochHeader | null | undefined)?.config
+      const header = readRequestHeader(stored)
+      if (header === undefined) throw new TranslationError('TRANSLATION_STORAGE_ERROR', 'The stored conversation model state is unavailable')
+      return header?.config
     } catch (error) {
-      failure(error, signal)
+      failure(error, signal, 'Could not read the conversation model from the Session')
     }
   }
 

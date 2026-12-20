@@ -1,6 +1,6 @@
 /** Shared auxiliary selection, independent model requests, durable audit, and cancellation. */
 import { Context } from '@deepseek-ai/cordis'
-import { LlmAdapter, type ReasoningEffortId, type GenerateOptions, type StreamChunk, type LlmResolvedModelInfo, createUserMessage, createAssistantMessage, type PreparedLlmCall } from '@deepseek-ai/dsh-llm'
+import { LlmAdapter, LlmError, type ReasoningEffortId, type GenerateOptions, type StreamChunk, type LlmResolvedModelInfo, createUserMessage, createAssistantMessage, type PreparedLlmCall } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { type SessionId } from '@deepseek-ai/dsh-session'
@@ -222,15 +222,25 @@ describe('auxiliary-model translation', () => {
 
   it('sanitizes native model errors and does not select another route', async () => {
     const b = await paidFixture(cleanups)
-    vi.spyOn(b.ctx.llm, 'prepareCall').mockRejectedValueOnce(new Error('private credentials or original prompt'))
-    await expect(b.translate('deepseek-official')).rejects.toMatchObject({ code: 'TRANSLATION_REQUEST_FAILED', message: 'Auxiliary translation request failed' })
+    const failed = new LlmError('private credentials or original prompt', 'NO_ADAPTER')
+    const prepare = vi.spyOn(b.ctx.llm, 'prepareCall').mockRejectedValueOnce(failed)
+    const error = await b.translate('deepseek-official').catch((error: unknown) => error)
+    expect(error).toMatchObject({ code: 'TRANSLATION_REQUEST_FAILED', message: 'Auxiliary translation request failed' })
+    expect(error).toHaveProperty('cause', { name: 'LlmError', code: 'NO_ADAPTER' })
+    prepare.mockRejectedValueOnce(new Error('private provider details'))
+    const foreign = await b.translate('deepseek-official').catch((error: unknown) => error)
+    expect(foreign).toMatchObject({ code: 'TRANSLATION_REQUEST_FAILED', message: 'Auxiliary translation request failed' })
+    expect(foreign).not.toHaveProperty('cause')
     expect(b.requests).toEqual([])
-    const discovery = vi.spyOn(b.ctx.llm, 'listModels').mockRejectedValueOnce(new Error('private catalog error'))
+    const discovery = vi.spyOn(b.ctx.llm, 'listModels').mockRejectedValueOnce(new LlmError('private catalog error', 'SERVER'))
     expect(await b.ctx.translator.availableProviders()).toEqual(['bing', 'google', 'llm'])
     expect(discovery).not.toHaveBeenCalled()
     await b.select('automatic')
     await expect(b.ctx.translator.translate(b.ctx.translator.resolve({ provider: 'llm', text: 'source',
-      targetLanguage: 'zh', sessionId: b.session!.id }))).rejects.toMatchObject({ code: 'TRANSLATION_UNAVAILABLE' })
+      targetLanguage: 'zh', sessionId: b.session!.id }))).rejects.toMatchObject({
+      code: 'TRANSLATION_UNAVAILABLE', cause: { name: 'LlmError', code: 'SERVER' },
+    })
+    expect(discovery).toHaveBeenCalledTimes(1)
     discovery.mockRestore()
   })
 
@@ -402,7 +412,10 @@ describe('auxiliary-model translation', () => {
     for (const field of ['deepseekTimeoutMs', 'deepseekMaxOutputTokens']) {
       const ctx = new Context()
       cleanups.push(async () => { await ctx.fiber.dispose() })
-      await expect(ctx.plugin(Translator, Translator.Config({ [field]: 10 }))).rejects.toThrow('replace deepseekTimeoutMs')
+      await expect(ctx.plugin(Translator, Translator.Config({ [field]: 10 }))).rejects.toMatchObject({
+        name: 'TranslationError', code: 'TRANSLATION_INVALID_CONFIG',
+        message: 'Replace deepseekTimeoutMs with llmTimeoutMs and deepseekMaxOutputTokens with llmMaxOutputTokens in the translator configuration.',
+      })
     }
   })
 
@@ -429,16 +442,65 @@ describe('auxiliary-model translation', () => {
     expect(b.requests).toEqual([])
   })
 
-  it('refuses a stale conversation route when the stored request header failed to load', async () => {
+  it.each(['pinned', 'shared', 'automatic'])('reuses cached results for %s selection without reading the conversation model', async (selection) => {
+    const b = await paidFixture(cleanups, { signedIn: false }), sessionId = b.session!.id
+    await b.translate('deepseek-official')
+    await b.restart()
+    if (selection === 'pinned') {
+      const entry = [...b.ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
+      await entry.update({ config: { slots: { translation: { model: { provider: 'deepseek-official', model: 'deepseek-flash' } } } } })
+    } else if (selection === 'automatic') await b.select('automatic')
+    const read = vi.spyOn(b.ctx.sessionData, 'open').mockRejectedValue(new Error('header unavailable'))
+    const spec = b.ctx.translator.resolve({ provider: 'llm', text: 'Original paragraph', targetLanguage: 'zh', sessionId })
+    await expect(b.ctx.translator.translate(spec)).resolves.toBe('翻译结果')
+    expect(read).not.toHaveBeenCalled()
+    expect(b.requests).toHaveLength(1)
+  })
+
+  it('keeps an unsupported task effort as the private cause without sending a request', async () => {
+    const b = await paidFixture(cleanups)
+    const entry = [...b.ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
+    await entry.update({ config: { slots: { translation: {
+      model: { provider: 'deepseek-official', model: 'deepseek-flash' }, reasoningEffort: 'unsupported',
+    } } } })
+    await expect(b.translate('deepseek-official')).rejects.toMatchObject({
+      code: 'TRANSLATION_REQUEST_FAILED', cause: { name: 'LlmError', code: 'UNSUPPORTED_REASONING_EFFORT' },
+    })
+    expect(b.requests).toEqual([])
+    expect(b.session?.snapshotEvents()).toEqual([])
+  })
+
+  it.each(['missing service', 'missing state', 'failed state', 'open failed', 'no requests'])('handles the stored conversation model with %s', async (scenario) => {
     const b = await paidFixture(cleanups), sessionId = b.session!.id
     await b.translate('deepseek-official')
     await b.restart()
-    const data = await b.ctx.sessionData.open(sessionId, { mode: 'read' })
-    const header = data.getState('requestHeader')!
-    vi.spyOn(data, 'getState').mockReturnValue({ ...header, meta: { ...header.meta, error: true }, error: new Error('header unavailable') })
-    vi.spyOn(b.ctx.sessionData, 'open').mockResolvedValueOnce(data)
+    const entry = [...b.ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
+    await entry.update({ config: { slots: { translation: { model: 'conversation' } } } })
+    if (scenario === 'no requests') {
+      const missing = b.ctx.translator.resolve({ provider: 'llm', text: 'source', targetLanguage: 'zh', sessionId: brandString<SessionId>('missing') })
+      await expect(b.ctx.translator.translate(missing)).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_REQUIRED' })
+    }
+    const failure = new Error('private diagnostic')
+    if (scenario === 'missing service') {
+      await [...b.ctx.loader.entries()].find(value => value.options.id === 'session-data')!.fiber!.dispose()
+    } else if (scenario === 'open failed') {
+      vi.spyOn(b.ctx.sessionData, 'open').mockRejectedValueOnce(failure)
+    } else if (scenario !== 'no requests') {
+      const data = await b.ctx.sessionData.open(sessionId, { mode: 'read' })
+      const header = data.getState('requestHeader')!
+      vi.spyOn(data, 'getState').mockReturnValue(scenario === 'missing state' ? undefined
+        : { ...header, meta: { ...header.meta, error: true }, error: failure })
+      vi.spyOn(b.ctx.sessionData, 'open').mockResolvedValueOnce(data)
+    }
     const spec = b.ctx.translator.resolve({ provider: 'llm', text: 'source', targetLanguage: 'zh', sessionId })
-    await expect(b.ctx.translator.translate(spec)).rejects.toMatchObject({ code: 'TRANSLATION_STORAGE_ERROR' })
+    const error = await b.ctx.translator.translate(spec).catch((error: unknown) => error)
+    if (scenario === 'no requests') {
+      expect(error).toMatchObject({ code: 'TRANSLATION_UNAVAILABLE', cause: { code: 'AUXILIARY_MODEL_UNAVAILABLE' } })
+    } else {
+      expect(error).toMatchObject({ code: 'TRANSLATION_STORAGE_ERROR' })
+      expect(String(error)).toContain('conversation model')
+      if (scenario === 'failed state' || scenario === 'open failed') expect(error).toHaveProperty('cause', failure)
+    }
     expect(b.requests).toHaveLength(1)
   })
 

@@ -3,7 +3,7 @@ import { addAbortListener } from 'node:events'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AuxiliarySelection, AuxiliarySlot } from '@deepseek-ai/dsh-auxiliary-model'
 import {
-  BlockAssembler,
+  BlockAssembler, HarnessError,
   type FinishReason, type GenerateOptions, type RequestUserInput,
 } from '@deepseek-ai/dsh-llm'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
@@ -28,14 +28,9 @@ async function awaitMetadata<T>(start: () => Promise<T>, signal: AbortSignal, tr
   return await Promise.race([work, cancelled.promise])
 }
 
-/** Capability changes under one model ID preserve cache identity; misses audit the effective effort. */
-function identity(spec: LlmTranslationSpec, config: Config, selection?: AuxiliarySelection): TranslationIdentity {
-  return {
-    provider: selection?.route.provider ?? 'llm',
-    text: spec.text, sourceLanguage: spec.sourceLanguage, targetLanguage: spec.targetLanguage,
-    recipe: selection === undefined ? 'empty-fragment-v1'
-      : JSON.stringify([selection.route.model, 'literal-fragment-v1', selection.requestedEffort ?? null, config.llmMaxOutputTokens]),
-  }
+/** Provider messages, stacks and nested causes can contain submitted fragments or credentials. */
+function modelCause(error: unknown): ErrorOptions {
+  return error instanceof HarnessError ? { cause: { name: error.name, code: error.code } } : {}
 }
 
 function failure(error: unknown, signal: AbortSignal, caller: AbortSignal): never {
@@ -43,7 +38,7 @@ function failure(error: unknown, signal: AbortSignal, caller: AbortSignal): neve
   if (expired !== undefined && expired !== caller.reason) throw new TranslationError('TRANSLATION_TIMEOUT', 'Auxiliary translation timed out')
   signal.throwIfAborted()
   if (error instanceof TranslationError) throw error
-  throw new TranslationError('TRANSLATION_REQUEST_FAILED', 'Auxiliary translation request failed')
+  throw new TranslationError('TRANSLATION_REQUEST_FAILED', 'Auxiliary translation request failed', modelCause(error))
 }
 
 async function generate(ctx: Context, spec: LlmTranslationSpec, config: Config, selection: AuxiliarySelection,
@@ -85,7 +80,10 @@ async function generate(ctx: Context, spec: LlmTranslationSpec, config: Config, 
     }
   }
   signal.throwIfAborted()
-  if (terminal?.kind === 'error') throw new TranslationError('TRANSLATION_REQUEST_FAILED', 'Auxiliary translation request failed')
+  if (terminal?.kind === 'error') {
+    throw new TranslationError('TRANSLATION_REQUEST_FAILED', 'Auxiliary translation request failed',
+      { cause: { name: 'LlmError', code: terminal.failure.code } })
+  }
   if (terminal?.kind !== 'stop') throw new TranslationError('TRANSLATION_INVALID_RESPONSE', 'Auxiliary translation did not finish normally')
   const text = assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('')
   if (text.trim() === '') throw new TranslationError('TRANSLATION_INVALID_RESPONSE', 'Auxiliary translation returned empty output')
@@ -112,24 +110,31 @@ export async function translateWithAuxiliaryModel(ctx: Context, slot: AuxiliaryS
   using timeout = deadline(signal, config.llmTimeoutMs, 'TRANSLATION_TIMEOUT')
   try {
     const source = storage.capture(spec.sessionId, timeout.signal)
-    let selection: AuxiliarySelection | undefined
-    if (spec.text !== '') {
-      const conversation = await awaitMetadata(() => storage.conversationModel(source), timeout.signal, track)
-      try {
-        selection = await awaitMetadata(() => slot.resolve(conversation, timeout.signal), timeout.signal, track)
-      } catch (_selectionFailed) {
-        timeout.signal.throwIfAborted()
-        throw new TranslationError('TRANSLATION_UNAVAILABLE', 'Selected auxiliary model is unavailable')
-      }
+    const fragment = { text: spec.text, sourceLanguage: spec.sourceLanguage, targetLanguage: spec.targetLanguage }
+    if (spec.text === '') {
+      const empty = { ...fragment, provider: 'llm', recipe: 'empty-fragment-v1' }
+      return await awaitMetadata(() => storage.run(source, empty, async (log) => {
+        const seq = await log.request(empty)
+        await log.result(seq, '')
+        return ''
+      }), timeout.signal, track)
     }
-    const requestIdentity = identity(spec, config, selection)
+    let selection: AuxiliarySelection
+    try {
+      selection = await awaitMetadata(() => slot.resolve(() => storage.conversationModel(source), timeout.signal), timeout.signal, track)
+    } catch (error) {
+      timeout.signal.throwIfAborted()
+      if (error instanceof TranslationError) throw error
+      throw new TranslationError('TRANSLATION_UNAVAILABLE',
+        'Check the translation model and provider credentials in the profile.', modelCause(error))
+    }
+    const requestIdentity = {
+      ...fragment,
+      provider: selection.route.provider,
+      recipe: JSON.stringify([selection.route.model, 'literal-fragment-v1', selection.requestedEffort ?? null, config.llmMaxOutputTokens]),
+    }
     return await awaitMetadata(() => storage.run(source, requestIdentity, async (log) => {
       try {
-        if (selection === undefined) {
-          const seq = await awaitMetadata(() => log.request(requestIdentity), timeout.signal, track)
-          await awaitMetadata(() => log.result(seq, ''), timeout.signal, track)
-          return ''
-        }
         return await generate(ctx, spec, config, selection, timeout.signal, track, log, requestIdentity)
       } catch (error) {
         failure(error, timeout.signal, signal)

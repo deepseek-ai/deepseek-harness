@@ -1,7 +1,7 @@
 /** Common paid requests and results survive Host restart without altering main conversation input. */
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
-import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import type { JsonlHandleStorage } from '../../../session/session-persistence-jsonl/src/storage.ts'
 import { readFile } from 'node:fs/promises'
@@ -40,6 +40,31 @@ function historicalEvents(): SessionEvent[] {
 }
 
 describe('common paid translation persistence', () => {
+  it('reads legacy Flash results offline only with the same provider, explicit off effort and token cap', async () => {
+    const b = await paidFixture(cleanups), session = b.session!
+    const fragment = { text: 'Source', sourceLanguage: 'auto', targetLanguage: 'zh' }
+    const requestSeq = appendPluginRecord(session, 'plugin:translator/request', {
+      ...fragment, provider: 'deepseek-official', recipe: '["deepseek-flash","literal-fragment-v1","off",8192]',
+    })
+    appendPluginRecord(session, 'plugin:translator/result', { requestSeq, text: 'Saved' })
+    await b.ctx.sessions.flush(session)
+    await b.restart({ withNativeOwners: false })
+    const spec = b.ctx.translator.resolve({ ...fragment, provider: 'llm', sessionId: session.id })
+    const pin = async (provider: string) => {
+      const entry = [...b.ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
+      await entry.update({ config: { slots: { translation: { model: { provider, model: 'deepseek-flash' }, reasoningEffort: 'off' } } } })
+    }
+    await expect(b.ctx.translator.translate(spec)).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_INACTIVE' })
+    await pin('deepseek-account')
+    await expect(b.ctx.translator.translate(spec)).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_INACTIVE' })
+    await pin('deepseek-official')
+    expect(await b.ctx.translator.translate(spec)).toBe('Saved')
+    await b.restart({ translator: { llmMaxOutputTokens: 4096 } })
+    await pin('deepseek-official')
+    await expect(b.ctx.translator.translate(spec)).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_INACTIVE' })
+    expect(b.requests).toEqual([])
+  })
+
   it.each(['caller cancellation', 'provider deadline'] as const)(
     'keeps a pending result ahead of an immediate retry after %s without billing again', async (interruption) => {
       const b = await paidFixture(cleanups, { translator: { llmTimeoutMs: 60_000 } }), backend = b.ctx.sessionPersistence as SessionPersistence & Pick<JsonlHandleStorage, 'persistBatch'>
