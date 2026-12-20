@@ -578,8 +578,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'auxiliaryModel',
-    summary: 'Profile preferences and the active task list displayed in Models.',
-    description: 'Profile preferences and the active task list displayed in Models.',
+    summary: 'Shared auxiliary model preferences and active task declarations for the model catalog.',
+    description: 'Shared auxiliary model preferences and active task declarations for the model catalog.',
     methods: [
       {
         signature: 'list(): AuxiliarySlotDescriptor[]',

@@ -1018,7 +1018,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.auxiliaryModel` — `AuxiliaryModel`
 
-Profile preferences and the active task list displayed in Models.
+Shared auxiliary model preferences and active task declarations for the model catalog.
 
 ```ts cordis-catalog
 /**

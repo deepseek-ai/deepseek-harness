@@ -355,7 +355,7 @@ describe('auxiliary model selection', () => {
     })
     await ctx.fiber.await()
     expect(ctx.auxiliaryModel.list()).toEqual([
-      task, { ...task, id: 'report', entryId: entry.options.id }, { ...task, id: 'title' },
+      task, { ...task, id: 'report', rowId: entry.options.id }, { ...task, id: 'title' },
     ])
     await fiber.dispose()
     expect(ctx.auxiliaryModel.list()).toEqual([task])
