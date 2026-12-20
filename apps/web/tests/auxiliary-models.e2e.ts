@@ -25,8 +25,8 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
   const panel = page.locator('[data-plugin-panel]')
   const settle = { timeout: PLUGIN_TOGGLE_SETTLE_MS }
   const preferences = () => scaffold.ctx.settings.describe().find(row => row.ns === 'auxiliary-model')?.value
-  const builtin = panel.locator('[data-plugin-item="session-title"]')
-  const title = panel.locator('[data-plugin-item-detail="session-title"] [data-auxiliary-slot="session-title"]')
+  const builtin = panel.locator('[data-plugin-item="auxiliary-model:session-title"]')
+  const title = panel.locator('[data-plugin-item-detail="auxiliary-model:session-title"] [data-auxiliary-slot="session-title"]')
   const bundle = (name: string) => panel.locator(`[data-plugin-package="@deepseek-ai/dsh-${name}"]`)
   const open = async (name: string, task: string) => {
     await bundle(name).getByRole('button').click()
@@ -82,5 +82,6 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
   expect(await section.getByLabel('Default auxiliary model', { exact: true }).inputValue()).toBe('automatic')
   expect(await section.getByRole('combobox').count()).toBe(2)
   expect(await dialog.locator('[data-auxiliary-slot]').count()).toBe(0)
+  expect(errors.warnings).toEqual([])
   expect(errors.pageErrors).toEqual([])
 })

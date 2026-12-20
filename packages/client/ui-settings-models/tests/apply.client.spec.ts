@@ -1,9 +1,10 @@
 /** Models section registration: slot declaration injection, the locale-following label thunk, and HMR recovery. */
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import Schema from '@deepseek-ai/schemastery'
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { ModelDirectoryResolver } from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import type { ModelCatalogState, ModelDirectoryResolver } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { resolveSlotLabel, type PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -253,21 +254,32 @@ describe('ui-settings-models apply', () => {
     expect(b.slots.entries('settings.models.footer')).toHaveLength(0)
   })
 
-  async function pluginModels() {
+  const catalog = { default: { provider: 'p', model: 'm' }, groups: [], routableProviders: [], failures: [] }
+
+  async function pluginModels(ready?: { value: ModelCatalog; occupied: string[] }) {
     const mock = RemoteMock.create().load(remoteDefaultResponses)
     const { ctx, slots } = await bench(mock)
     onTestFinished(() => ctx.fiber.dispose())
-    const source = createSnapshotStore<ReturnType<ModelDirectoryResolver['catalogState']['getSnapshot']>>({
+    const source = createSnapshotStore<ModelCatalogState>({
       status: 'loading', value: null, error: null,
     })
     const refreshCatalog = vi.fn<ModelDirectoryResolver['refreshCatalog']>().mockResolvedValue(undefined)
-    const service: Pick<ModelDirectoryResolver, 'catalogState' | 'refreshCatalog'> = { catalogState: source, refreshCatalog }
+    const service: Pick<ModelDirectoryResolver, 'catalogState' | 'refreshCatalog' | 'readCatalog'> = {
+      catalogState: source, refreshCatalog, readCatalog: async () => source.getSnapshot(),
+    }
     ctx.provide('modelDirectories', service as ModelDirectoryResolver)
     slots.register({
       name: 'root',
-      children: { 'plugins.bundle.settings': { kind: 'list', scope: 'root' }, 'plugins.item': { kind: 'list', scope: 'root' } },
+      children: {
+        'plugins.bundle.settings': { kind: 'list', scope: 'root' }, 'plugins.item': { kind: 'list', scope: 'root' },
+        'settings.section': { kind: 'list', scope: 'root' },
+      },
     }, ({ renderSlot }: PropsRenderSlots<'plugins.item' | 'plugins.bundle.settings'>) =>
       renderSlot('plugins.item', { view: 'summary' }))
+    if (ready) {
+      for (const id of ready.occupied) slots.register({ name: 'plugins.item', id }, () => null)
+      source.set({ status: 'ready', error: null, value: ready.value })
+    }
     const fiber = ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
     await fiber.await()
     await ctx.fiber.await()
@@ -276,6 +288,40 @@ describe('ui-settings-models apply', () => {
     expect(injected).toHaveProperty('hooks.catalog', source)
     return { source, slots, fiber, injected, refreshCatalog, settings: ctx.configForms.describe(), mock }
   }
+
+  it('recovers the shared catalog and built-in task page from Models retry', async () => {
+    const { source, slots, refreshCatalog, settings, mock } = await pluginModels()
+    const namespace = { ns: 'auxiliary-model', revision: 1, schema: {}, value: {}, applies: 'live' as const, secrets: [], autoGenerate: false }
+    mock.remote.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: false, namespaces: [namespace] }))
+    await settings.ensure({ refresh: true })
+    source.set({ status: 'error', value: null, error: 'offline' })
+    const entry = slots.entries('settings.section')[0]!
+    const { controller } = (entry.inject!() as object) as import('../src/client/ModelsSection.tsx').ModelsSectionInjected
+    await controller.load()
+    expect(controller.store.getSnapshot().auxiliary).toMatchObject({ error: zh.loadFailed })
+    expect(slots.entries('plugins.item')).toHaveLength(0)
+
+    const recovered: ModelCatalog = {
+      ...catalog, auxiliarySlots: [{ id: 'session-title', label: 'Titles', defaultModel: 'auxiliary' }],
+    }
+    refreshCatalog.mockImplementationOnce(async () => {
+      source.set({ status: 'ready', value: recovered, error: null })
+    })
+    await expect(controller.reloadAuxiliary()).resolves.toBeNull()
+    expect(refreshCatalog).toHaveBeenCalledOnce()
+    expect(controller.store.getSnapshot().auxiliary).toEqual({ catalog: recovered, namespace })
+    expect(slots.entries('plugins.item')).toHaveLength(1)
+
+    mock.remote.settings.describe.mockResolvedValueOnce(ok({ writable: true, hasDocument: false, namespaces: [] }))
+    await settings.ensure({ refresh: true })
+    mock.remote.settings.describe.mockResolvedValueOnce({
+      ok: false, error: new RemoteError('gateway/internal', 'read failed', {}),
+    })
+    await expect(controller.reloadAuxiliary()).resolves.toBe(zh.auxiliarySettingsFailed)
+    expect(controller.store.getSnapshot().auxiliary).toEqual({ error: zh.auxiliarySettingsFailed })
+    await expect(controller.reloadAuxiliary()).resolves.toBeNull()
+    expect(controller.store.getSnapshot().auxiliary).toEqual({ catalog: recovered, namespace })
+  })
 
   it('waits for both plugin settings and catalog retries and reports their failures', async () => {
     const { injected, settings, source, refreshCatalog, mock } = await pluginModels()
@@ -291,16 +337,15 @@ describe('ui-settings-models apply', () => {
       ok: false, error: new RemoteError('gateway/internal', 'read failed', {}),
     })
     await expect(injected.reload()).resolves.toBe(zh.auxiliarySettingsFailed)
-    source.set({ value: null, status: 'idle', error: null })
+    source.set({ value: catalog, status: 'ready', error: null })
     await expect(injected.reload()).resolves.toBeNull()
   })
 
   it('moves the title controls from the built-in list to the active bundle and removes stale registrations', async () => {
     const { source, slots, fiber } = await pluginModels()
     const task = { id: 'session-title', label: { en: 'Titles', zh: '标题' }, defaultModel: 'auxiliary' } as const
-    const catalog = { default: { provider: 'p', model: 'm' }, groups: [], routableProviders: [], failures: [] }
-    const set = (entryId?: string) => {
-      const descriptor = entryId === undefined ? task : { ...task, entryId }
+    const set = (rowId?: string) => {
+      const descriptor = rowId === undefined ? task : { ...task, rowId }
       source.set({ status: 'ready', error: null, value: { ...catalog, auxiliarySlots: [descriptor] } })
     }
     expect(slots.entries('plugins.item')).toHaveLength(0)
@@ -311,6 +356,12 @@ describe('ui-settings-models apply', () => {
     expect((first.inject as () => object)()).toMatchObject({ taskId: task.id })
     set()
     expect(slots.entries('plugins.item')[0]).toBe(first)
+    const renamed = { ...task, label: { en: 'New titles', zh: '新标题' } }
+    source.set({ status: 'ready', error: null, value: { ...catalog, auxiliarySlots: [renamed] } })
+    expect(resolveSlotLabel(slots.entries('plugins.item')[0]!.options.label)).toBe('新标题')
+    const current = slots.entries('plugins.item')[0]
+    source.set({ status: 'ready', error: null, value: { ...catalog, auxiliarySlots: [structuredClone(renamed)] } })
+    expect(slots.entries('plugins.item')[0]).toBe(current)
     set('optional-session-title-all-prompts')
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(0) })
     source.set({ value: null, status: 'idle', error: null })
@@ -321,6 +372,22 @@ describe('ui-settings-models apply', () => {
     set()
     expect(slots.entries('plugins.item')).toHaveLength(0)
     expect(slots.entries('plugins.bundle.settings')).toHaveLength(0)
+  })
+
+  it('isolates occupied plugin ids on initial catalog sync and releases the subscription on unload', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => { report.mockRestore() })
+    const occupied = ['shell', 'auxiliary-model:blocked']
+    const auxiliarySlots = ['shell', 'blocked', 'after'].map(id => ({ id, label: id, defaultModel: 'auxiliary' as const }))
+    const { source, slots, fiber } = await pluginModels({ occupied, value: { ...catalog, auxiliarySlots } })
+    const ids = () => slots.entries('plugins.item').map(entry => entry.options.id)
+    expect(ids()).toEqual([...occupied, 'auxiliary-model:shell', 'auxiliary-model:after'])
+    expect(report).toHaveBeenCalledWith(expect.stringContaining('blocked'), expect.any(Error))
+    await fiber.dispose()
+    const read = vi.spyOn(source, 'getSnapshot')
+    source.set({ status: 'ready', error: null, value: { ...catalog, auxiliarySlots: auxiliarySlots.slice(1) } })
+    expect(read).not.toHaveBeenCalled()
+    expect(ids()).toEqual(occupied)
   })
 
   it('registers the zh/en nav dictionaries and disposes everything with the fiber', async () => {
