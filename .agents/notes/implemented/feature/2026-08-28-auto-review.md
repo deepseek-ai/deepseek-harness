@@ -30,7 +30,7 @@ The reviewer derives authority from existing Session facts. Text with `source.ki
 
 ### One complete reviewer request
 
-The integration uses only the latest `request/header.config` provider/model and the shipped adapter's default reasoning. It neither compares redundant route metadata nor copies the main agent's request. The request is a fixed system prompt followed by user messages:
+The reviewer follows the latest `request/header.config` model by default. `classifyRisk()` resolves the [review task](../architecture/2026-12-20-auxiliary-models.md) with `slot.resolve()` and applies `effortFor(info)` when preparing the call. An unavailable route fails the review with `AUTO_REVIEW_FAILED`. The request contains a fixed system prompt followed by these user messages.
 
 | Part | Retained input |
 | --- | --- |
