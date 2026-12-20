@@ -379,16 +379,15 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
     expect(added.title).toBe('workspace')
     await page.getByRole('treeitem').filter({ hasText: /^workspace/u }).first().waitFor({ timeout: 15_000 })
 
-    // Adding a workspace opens a blank Session in it, which may use the host alone and runs in the chosen folder.
-    const started = () => scaffold.ctx.agents.list().find(agent => agent.session.header.cwd === added.path)
-    await expect.poll(() => started() !== undefined, { timeout: 15_000 }).toBe(true)
-    const owner = started()!
+    // The registry lists the Agent before host selection finishes. The workspace mark reflects the recorded host.
+    const control = page.getByRole('button', { name: `Runs on ${EXEC_HOST} Choose workspace`, exact: true })
+    await control.waitFor({ timeout: 15_000 })
+    const owner = scaffold.ctx.agents.list().find(agent => agent.session.header.cwd === added.path)
+    if (!owner) throw new Error('The execution host workspace has no live Agent')
     expect(scaffold.ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([{ kind: 'exec-host', id: 'build', cwd: workspace }])
     expect(scaffold.ctx.workingDirectory.host(owner.session)).toEqual({ id: 'build', cwd: workspace })
     // The workspace control above the composer marks the host before the workspace's title, in one button whose name
     // starts with a statement of the host. Nothing of the bundle stands beside the workspace and preset controls.
-    const control = page.getByRole('button', { name: `Runs on ${EXEC_HOST} Choose workspace`, exact: true })
-    await control.waitFor({ timeout: 15_000 })
     expect(await control.locator('[data-exec-host-mark] > [aria-hidden="true"]').textContent()).toBe(EXEC_HOST)
     expect(await control.locator(':scope > span').last().textContent()).toBe('workspace')
     expect(await control.locator('button, [tabindex]').count()).toBe(0)
