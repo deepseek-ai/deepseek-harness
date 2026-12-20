@@ -323,7 +323,8 @@ describe('auxiliary model selection', () => {
 
   it('rejects a task row missing its task name', async () => {
     const { ctx } = await fixture()
-    expect(() => Slot.apply(ctx, z.resolve({}, Slot.Config, {})[0])).toThrow(/auxiliary-model-<task>/)
+    const absent = { get: () => undefined }
+    expect(() => { Slot.apply(ctx, { model: absent, reasoningEffort: absent }) }).toThrow(/auxiliary-model-<task>/)
   })
 
   it('withdraws the task row’s generated-page suppression on disposal', async () => {
