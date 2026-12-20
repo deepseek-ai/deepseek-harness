@@ -3,7 +3,27 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { commandOptions } from '../src/process.ts'
+import type { Report } from '../src/types.ts'
 import { join, dirname } from 'node:path'
+
+/**
+ * Assign overlapping review scopes to the sample comparison.
+ * @param report - Report generated from the fixture's two commits.
+ * @returns A copy in which both reviewers cover the interface change.
+ */
+export function withReviewers(report: Report): Report {
+  function index(path: string) {
+    const file = report.files.findIndex(patch => patch.path === path)
+    if (file < 0) throw new Error('Missing fixture file: ' + path)
+    return file
+  }
+  const shared = index('packages/a/b/src/request.ts')
+  const reviewers = [
+    { login: 'alice', files: [index('packages/a/b/src/alpha.ts'), shared] },
+    { login: 'bob', files: [index('docs/renamed.md'), index('packages/a/b/src/beta.ts'), shared] },
+  ]
+  return { ...report, reviewers }
+}
 
 /**
  * Create two commits and leave an unrelated uncommitted edit.

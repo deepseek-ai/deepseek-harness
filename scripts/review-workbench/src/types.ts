@@ -104,6 +104,8 @@ export interface Report {
   pull: Pull
   base: string
   files: Patch[]
+  /** Advisory file indices per GitHub login. Absent when no reviewer mapping was loaded. */
+  reviewers?: { login: string; files: number[] }[]
   repeated: number[][]
   replacements: Replacement[]
   cases: { added: CaseTitle[]; removed: CaseTitle[] }

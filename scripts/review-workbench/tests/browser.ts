@@ -4,10 +4,14 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { resolve, join } from 'node:path'
-import { chromium, type Browser } from 'playwright'
-import { fixture } from './fixture.ts'
+import { chromium, type Browser, type Locator } from 'playwright'
+import { fixture, withReviewers } from './fixture.ts'
 import { render } from '../src/html.ts'
 import type { Report } from '../src/types.ts'
+
+function paths(files: Locator) {
+  return files.evaluateAll(rows => rows.map(row => row.getAttribute('title')).sort())
+}
 
 const sample = fixture()
 const supplied = process.argv.slice(2)
@@ -72,6 +76,7 @@ try {
       }
     }
     if (!supplied.length) {
+      assert.equal(await tab.getByRole('combobox', { name: 'Reviewer' }).count(), 0)
       await tab.setViewportSize({ width: 1280, height: 800 })
       await tab.locator('aside [href="#123/all"]').click()
       const tree = tab.locator('.file-tree')
@@ -134,15 +139,14 @@ try {
       await tab.keyboard.press('Enter')
       await tab.waitForSelector('article.patch .filetop:has-text("test file.md")')
       assert.equal(await tab.evaluate(() => 'unexpected' in window), false)
-      const embedded = await render(
-        {
-          repository: payload.repository,
-          initial: payload.initial,
-          layers: payload.reports.map(r => r.pull),
-        },
-        payload.reports,
-        true,
-      )
+      const [report] = payload.reports
+      assert(report)
+      const selection = { repository: payload.repository, initial: payload.initial, layers: [report.pull] }
+      const embedded = await render(selection, [withReviewers(report)], true)
+      const alice = ['packages/a/b/src/alpha.ts', 'packages/a/b/src/request.ts']
+      const bob = ['docs/renamed.md', 'packages/a/b/src/beta.ts', 'packages/a/b/src/request.ts']
+      const all = report.files.map(file => file.path).sort()
+      const unassigned = all.filter(file => !alice.includes(file) && !bob.includes(file))
       // Exercise the same in-frame fragment navigation in an isolated document.
       await tab.setContent('<iframe sandbox="allow-scripts" style="width:380px;height:640px"></iframe>')
       await tab.locator('iframe').evaluate((element, html) => {
@@ -154,6 +158,34 @@ try {
       await frame.locator('.sought').waitFor()
       await frame.getByText('Back to API').click()
       await frame.locator('.decl').first().waitFor()
+      const reviewer = frame.getByRole('combobox', { name: 'Reviewer' })
+      const scopedFiles = frame.locator('.file-tree .tree-file')
+      await reviewer.selectOption('@alice')
+      await frame.locator('.file-tree [title="packages/a/b/src/alpha.ts"]').waitFor()
+      assert.deepEqual(await paths(scopedFiles), alice)
+      const overflow = await frame.locator('html').evaluate(root => root.scrollWidth - innerWidth)
+      assert(overflow <= 1, `Reviewer view at 380px overflowed by ${overflow}px`)
+      await frame.getByRole('button', { name: 'Find a file' }).click()
+      const matches = frame.locator('#matches .fileRow')
+      assert.deepEqual(await matches.locator('.path').allTextContents(), alice)
+      await matches.filter({ hasText: 'request.ts' }).click()
+      await frame.locator('article.patch .filetop:has-text("request.ts")').waitFor()
+      assert.equal(await frame.getByRole('link', { name: /Next/ }).count(), 0)
+      await frame.getByRole('link', { name: /Previous/ }).click()
+      await frame.locator('article.patch .filetop:has-text("alpha.ts")').waitFor()
+      assert.equal(await reviewer.inputValue(), '@alice')
+      await reviewer.selectOption('@bob')
+      await frame.locator('.file-tree [title="docs/renamed.md"]').waitFor()
+      assert.deepEqual(await paths(scopedFiles), bob)
+      await frame.locator('aside [href^="#123/code"]').click()
+      await frame.locator('aside [href^="#123/code"][aria-current="page"]').waitFor()
+      assert.deepEqual(await paths(scopedFiles), bob.filter(file => file.endsWith('.ts')))
+      await reviewer.selectOption('unassigned')
+      await frame.locator('.file-tree [title="docs/test file.md"]').waitFor()
+      assert.deepEqual(await paths(scopedFiles), unassigned)
+      await reviewer.selectOption('')
+      await frame.locator('.file-tree [title="docs/renamed.md"]').waitFor()
+      assert.deepEqual(await paths(scopedFiles), all)
       // GitHub Preview can display markup without executing the interactive reader.
       const plain = await browser.newPage({ javaScriptEnabled: false })
       await plain.setContent(embedded)
@@ -168,7 +200,25 @@ try {
       await plain.locator('label[for="tab-titles"]').click()
       await plain.locator('.page-titles .tree-children > details:not(.tree-folder) > summary').first().click()
       assert.match(await plain.locator('.page-titles').innerText(), /new behavior/)
+      const previewFiles = plain.locator('.preview-tree .tree-name[title]:visible')
+      await plain.locator('label[for="reviewer-1"]').click()
+      assert.deepEqual(await paths(previewFiles), alice)
+      await plain.locator('.page-code .tree-name[title="packages/a/b/src/request.ts"]').click()
+      assert.match(await plain.locator('.page-code').innerText(), /title\?: string/)
+      await plain.locator('label[for="reviewer-2"]').click()
+      assert.deepEqual(await paths(previewFiles), bob)
+      await plain.locator('label[for="reviewer-unassigned"]').click()
+      assert.deepEqual(await paths(previewFiles), unassigned)
+      const empty = await render(selection, [{ ...report, reviewers: [] }], true)
+      await plain.setContent(empty)
+      await plain.locator('label[for="reviewer-unassigned"]').click()
+      assert.deepEqual(await paths(previewFiles), all)
       await plain.close()
+      await tab.goto('about:blank')
+      await tab.setContent(empty)
+      await tab.getByRole('combobox', { name: 'Reviewer' }).selectOption('unassigned')
+      await tab.locator('.file-tree [title="docs/renamed.md"]').waitFor()
+      assert.deepEqual(await paths(tab.locator('.file-tree .tree-file')), all)
     }
   }
   assert.deepEqual(errors, [])

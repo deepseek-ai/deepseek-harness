@@ -16,6 +16,7 @@ description: "用独立 HTML 差异报告评审单个 PR 或逐层查看整个�
 
 ```sh
 pnpm review 123 --fetch
+pnpm review 123 --fetch --reviewers reviewers.json
 pnpm review 123 --with-stack --fetch -o review-123.html
 pnpm review --stack 456 --fetch
 pnpm review 123 --base origin/master --head HEAD
@@ -26,6 +27,12 @@ pnpm review 123 --base origin/master --head HEAD
 用 `--repo PATH` 指定其他克隆或裸仓库，用 `--worktree PATH` 指定关联工作树，用 `--github OWNER/REPO` 指定 GitHub 仓库。只有 `--fetch` 会从匹配的 origin 下载缺少的提交。本地改动和暂存内容不参与比较。 同时指定 `--base` 和 `--head` 时，PR 编号只用作标签。离线比较无需远程仓库。指定 `--github` 可加入 GitHub 链接。
 
 ## 查看依据
+
+本地筛选时，从对应的 Actions 运行记录中下载并解压 **workbench-reviewers** 产物，把其中的 `reviewers.json` 传给 `--reviewers`。文件由路径和登录名列表配对组成，例如 `[["src/a.ts", ["alice", "bob"]], ["docs/a.md", []]]`。所选 PR 的每条变更路径都要列出且只能出现一次，重命名须包含新旧路径。不传此选项时，本地查看器不显示评审人筛选器。
+
+在 **Reviewer** 下选择 GitHub 登录名，查看该评审人的文件。文件树、文件分组、搜索和前后跳转都遵循当前选择。选择 **Unassigned** 查看没有列出评审人的文件，选择 **All files** 清除筛选。切换 PR 或打开面向整个 PR 的分析也会清除筛选。在不执行脚本的静态预览中，从 **Entire PR** 标签上方选择评审人。
+
+同一文件可以出现在多位评审人的列表里。重命名同时匹配新旧路径。已知 PR 作者时，报告会从评审人中排除作者。筛选只改变当前显示的补丁，HTML 仍包含完整差异。查看器不发送评审请求，也不影响审批和合并条件。
 
 文件分组、**Public API** 和 **Test titles** 视图均提供文件树。连续多层目录中，如果每层仅包含一个可见子目录，就会合并为一行，例如 `packages/client`。即使目录中只有一个文件，该文件也会单独显示一行。展开目录可查看其中的文件，也可以用顶部的两个按钮展开或收起所有目录。静态预览在原位展开相同的分组。
 
@@ -50,6 +57,8 @@ PR 分支包含 #10803 的合并提交后，工作流才会自动运行。旧分
 ```sh
 gh workflow run review-workbench.yml -f pull_number=123
 ```
+
+默认情况下，独立任务用只有 `deepseek-harness-check` 仓库内容读取权限的 GitHub App 令牌加载当前评审领域。所有变更路径都按领域中明确列名的评审人匹配，不应用免审条件，也不包含仅由通配符推荐的人。任务只将路径和匹配到的 GitHub 登录名存入保留一天的 Actions 产物。若查询失败，工作流会报告失败，并尝试发布不含评审人筛选器的完整比较。
 
 [工作流](../../.github/workflows/review-workbench.yml) 以只读权限运行 PR 最新提交中的生成器。每次只比较一个 PR。符合条件的分支缺少生成器时，生成会失败。使用报告前请检查生成器的改动。报告取决于 PR 作者提交的代码。
 
