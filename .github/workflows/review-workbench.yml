@@ -18,7 +18,7 @@ env:
   PULL_NUMBER: ${{ github.event.pull_request.number || inputs.pull_number }}
   EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
   EVENT_BASE: ${{ github.event.pull_request.base.ref }}
-  # A PR's github.sha contains the candidate. Keep both control checkouts on the default branch.
+  # A PR's github.sha contains the candidate. Keep control checkouts on the default branch.
   CONTROL_REF: ${{ github.event_name == 'workflow_dispatch' && github.sha || format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
@@ -76,9 +76,81 @@ jobs:
           fi
           echo 'eligible=true' >> "$GITHUB_OUTPUT"
 
-  generate:
+  reviewers:
     needs: select
     if: needs.select.outputs.eligible == 'true'
+    name: Look up reviewers for changed paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.CONTROL_REF }}
+          path: control
+          sparse-checkout: scripts/review-workbench
+          persist-credentials: false
+      - name: List both sides of renames without checking out the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash control/scripts/review-workbench/target.sh
+          base=$(jq -r .mergeBase "$RUNNER_TEMP/target.json")
+          head=$(jq -r .head.sha "$RUNNER_TEMP/target.json")
+          git init --bare -q objects.git
+          git -C objects.git -c credential.helper='!gh auth git-credential' fetch --no-tags --filter=blob:none --depth=1 \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$base" "$head"
+          git -C objects.git diff --no-renames --name-only -z "$base" "$head" -- > "$RUNNER_TEMP/paths"
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+          package-manager-cache: false
+      - name: Create a read-only token for the review rules
+        id: policy-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          client-id: ${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}
+          owner: deepseek-harness
+          repositories: deepseek-harness-check
+          permission-contents: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: deepseek-harness/deepseek-harness-check
+          ref: master
+          token: ${{ steps.policy-token.outputs.token }}
+          path: policy
+          persist-credentials: false
+      - name: Resolve named reviewers from the current review areas
+        working-directory: policy
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          import { loadRuleSet } from './packages/merge-policy/src/rule-set.ts'
+          import { needOf } from './packages/merge-policy/src/coverage.ts'
+          const { review } = await loadRuleSet({ rulesDir: 'rules' })
+          if (!review || review.mode === 'off') throw new Error('Review areas are unavailable.')
+          const dir = process.env.RUNNER_TEMP
+          const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+          const paths = utf8.decode(readFileSync(dir + '/paths')).split('\0').filter(Boolean)
+          const rows = paths.map(path => [path, needOf(review, path, '')?.capable.map(user => user.login) ?? []])
+          writeFileSync(dir + '/reviewers.json', JSON.stringify(rows))
+          JS
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: workbench-reviewers
+          path: ${{ runner.temp }}/reviewers.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  generate:
+    needs: [select, reviewers]
+    if: "!cancelled() && needs.select.outputs.eligible == 'true'"
     name: Generate from PR head
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -125,9 +197,24 @@ jobs:
       - name: Install generator dependencies
         working-directory: candidate
         run: pnpm --filter @deepseek-ai/dsh-review-workbench --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8.0.1
+        id: reviewer-map
+        if: needs.reviewers.result == 'success'
+        continue-on-error: true
+        with:
+          name: workbench-reviewers
+          path: ${{ runner.temp }}/reviewer-map
+          digest-mismatch: error
       - name: Render the PR version
         working-directory: candidate
-        run: node scripts/review-workbench/src/ci.ts generate
+        run: |
+          if [[ "${{ steps.reviewer-map.outcome }}" == success ]]; then
+            mv "$RUNNER_TEMP/reviewer-map/reviewers.json" "$RUNNER_TEMP/reviewers.json"
+            node scripts/review-workbench/src/ci.ts generate --reviewers
+          else
+            echo '::warning::Reviewer lookup failed. Publishing the full comparison without reviewer filters.'
+            node scripts/review-workbench/src/ci.ts generate
+          fi
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: workbench-html
@@ -139,6 +226,7 @@ jobs:
   publish:
     name: Publish review workbench
     needs: generate
+    if: "!cancelled() && needs.generate.result == 'success'"
     # Serialize writes, including manual reruns. A late obsolete job cannot evict a newer pending writer.
     concurrency:
       group: review-workbench-${{ github.event.pull_request.number || inputs.pull_number }}

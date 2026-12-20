@@ -52,6 +52,23 @@ test('the read-only job uses the PR head with the supplied merge base, including
   expect(html).not.toContain('dirty working copy')
 })
 
+test('the generator joins the reviewer artifact to both paths before rendering the static preview', (t) => {
+  const f = fixture()
+  t.onTestFinished(f.dispose)
+  const { live, json, report } = example(f)
+  const env = { ...f.env, RUNNER_TEMP: f.dir, GITHUB_REPOSITORY: project, GITHUB_STEP_SUMMARY: f.html }
+  const paths = new Set(report.files.flatMap(file => [file.path, file.oldPath]))
+  const rows = [...paths].map(path => [path, path === 'docs/old.md' ? ['alice', 'User'] : []])
+  writeFileSync(join(f.dir, 'target.json'), json)
+  writeFileSync(join(f.dir, 'reviewers.json'), JSON.stringify(rows))
+  execFileSync(process.execPath, [ci, 'generate', '--reviewers'], { cwd: f.dir, env, stdio: 'pipe' })
+  const html = readFileSync(join(f.dir, 'review-workbench.html'), 'utf8')
+  expect(checkReport(live, html)).toBe(0)
+  expect(html).toContain('>@alice <small>1</small>')
+  expect(html).not.toContain('>@User')
+  expect(html).toContain('>Unassigned <small>7</small>')
+})
+
 test('the publisher rejects stale, retargeted, foreign, truncated or unverified reports', async (t) => {
   const f = fixture()
   t.onTestFinished(f.dispose)

@@ -20,6 +20,11 @@ async function main() {
       const repo = new Repository('.')
       if (repo.resolve('HEAD') !== target.pull.headRefOid) throw new Error('Generator checkout differs from PR head.')
       const report = compareRevisions(repo, target.pull, target.base)
+      if (process.argv[3] === '--reviewers') {
+        const { readReviewers, reviewerScopes } = await import('./reviewers.ts')
+        const owners = readReviewers(join(RUNNER_TEMP, 'reviewers.json'))
+        report.reviewers = reviewerScopes(report, owners)
+      }
       const html = await render(target.selection, [report], true)
       const notices = checkReport(target, html)
       writeFileSync(file, html, { flag: 'wx', mode: 0o600 })

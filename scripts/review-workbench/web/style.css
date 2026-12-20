@@ -294,6 +294,36 @@ nav {
 .single small {
   grid-column: 2;
 }
+.reviewer-picker {
+  display: grid;
+  gap: 5px;
+}
+.report-label {
+  display: none;
+}
+.reviewer-picker label {
+  padding-inline: 10px;
+  font-size: 13px;
+  color: var(--navy);
+}
+.reviewer-picker select {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding-inline: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.heading h2,
+#matches .caption span {
+  overflow-wrap: anywhere;
+}
 .caption {
   display: flex;
   align-items: center;
@@ -1279,6 +1309,21 @@ summary:focus-visible,
   }
   .legend { padding: 4px 12px; }
   .legend summary { min-height: 36px; padding: 6px 0; }
+  .reviewer-picker {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    padding: 7px 14px;
+  }
+  .reviewer-picker label {
+    padding-inline: 0 5px;
+  }
+  .reviewer-picker select {
+    min-height: 40px;
+  }
+  .report-label {
+    display: block;
+    padding: 8px 15px 0;
+  }
   .layer p { max-width: 180px; }
   .layer > span,
   .layer:before,
@@ -1532,6 +1577,26 @@ summary:focus-visible,
   z-index: 3;
   border-bottom: 1px solid var(--line);
 }
+.embedded .reviewer-tabs {
+  position: static;
+  padding-bottom: 4px;
+  border: 0;
+}
+.embedded .reviewer-tabs + .report-tabs {
+  position: static;
+}
+.embedded .tabs > span {
+  align-self: center;
+  min-width: 66px;
+  font-size: 13px;
+  color: var(--dim);
+}
+@supports selector(input:checked ~ section) {
+  .embedded .reviewer-control:checked ~ section [data-reviewers],
+  .embedded .reviewer-control:checked ~ section .tree-folder > summary small {
+    display: none;
+  }
+}
 .embedded .tab-control {
   position: absolute;
   width: 1px;
@@ -1549,6 +1614,7 @@ summary:focus-visible,
   color: var(--navy);
   padding: 4px 8px;
   border-radius: 5px;
+  overflow-wrap: anywhere;
 }
 @media (hover: hover) {
   .embedded .tabs label:hover {

@@ -16,6 +16,7 @@ Run `pnpm install` at the repository root and sign in with `gh auth login`. Repl
 
 ```sh
 pnpm review 123 --fetch
+pnpm review 123 --fetch --reviewers reviewers.json
 pnpm review 123 --with-stack --fetch -o review-123.html
 pnpm review --stack 456 --fetch
 pnpm review 123 --base origin/master --head HEAD
@@ -26,6 +27,12 @@ A PR number loads only that PR. The explicit `--single` flag has the same effect
 Use `--repo PATH` for another clone or a bare repository, `--worktree PATH` for a linked checkout, and `--github OWNER/REPO` to specify the GitHub repository. Only `--fetch` downloads missing commits from a matching origin. Local edits and the index never enter the diff. With `--base` and `--head`, the PR number is a label. An offline comparison needs no remote. Set `--github` to include GitHub links.
 
 ## Read the evidence
+
+For local filtering, download and extract the **workbench-reviewers** artifact from the matching Actions run. Pass its `reviewers.json` to `--reviewers`. The file contains pairs such as `[["src/a.ts", ["alice", "bob"]], ["docs/a.md", []]]`. Include every changed path in the selected PRs exactly once, including both sides of renames. Without this option the local viewer omits the reviewer filter.
+
+Choose a GitHub login under **Reviewer** to see that person's files. The file tree, file groups, search, and previous and next links follow the selection. Choose **Unassigned** for files with no listed reviewer, or **All files** to clear the filter. Switching PRs or opening a whole-PR analysis also clears it. In the script-free preview, choose a reviewer above the **Entire PR** tabs.
+
+One file can appear for several reviewers. A rename uses both paths. The report omits the PR author when known. The selection changes only which patches you see. The HTML still contains the full diff, and the viewer neither requests reviews nor affects approval or merge requirements.
 
 Use the file tree in file groups, **Public API** and **Test titles**. A chain of folders with one visible subfolder per level shares a row such as `packages/client`. A file keeps its own row even when it is the only child. Expand a folder to see its files or use the two header buttons to expand or collapse all folders. The static preview opens the same groups inline.
 
@@ -50,6 +57,8 @@ For these PRs, failed uploads or paused automation, open **Actions → Review wo
 ```sh
 gh workflow run review-workbench.yml -f pull_number=123
 ```
+
+By default, a separate job uses a GitHub App token with read access to the contents of `deepseek-harness-check` to load its current review areas. It matches all changed paths to explicitly named reviewers, without applying approval exemptions or including wildcard suggestions. The job shares only the paths and matching GitHub logins in a one-day Actions artifact. If lookup fails, the workflow reports the failure and attempts to publish the full comparison without reviewer filters.
 
 The [workflow](../../.github/workflows/review-workbench.yml) runs the generator from the exact PR head with read-only permissions. Each comparison covers one PR. If the generator is missing from an eligible head, generation fails. Review changes to the generator before relying on the report. The resulting report reflects the PR author's code.
 

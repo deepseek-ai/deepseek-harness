@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, renameSync, rmSync } from 'node:
 import { Repository } from './git.ts'
 import { selectGitHub, validateSlug } from './github.ts'
 import { buildReport } from './report.ts'
+import { readReviewers, reviewerScopes } from './reviewers.ts'
 import { render } from './html.ts'
 import { checkReport } from './actions.ts'
 import { commandFailed } from './process.ts'
@@ -22,6 +23,7 @@ const usage = `review-workbench — offline pull request reviews
   --repo PATH       Existing Git clone or bare repository (default current directory)
   --worktree PATH   Use this existing working tree of the same Git repository
   --github SLUG     GitHub owner/repo (default inferred from origin)
+  --reviewers FILE  Read path and login pairs from a workbench reviewers.json
   --stack NUMBER    Look up a stack through its member PRs
   --publish         Upload this PR and verify its commit and exact HTML
   --single          Only the requested PR (default)
@@ -39,6 +41,7 @@ async function generate() {
       repo: { type: 'string' },
       worktree: { type: 'string' },
       github: { type: 'string' },
+      reviewers: { type: 'string' },
       stack: { type: 'string' },
       single: { type: 'boolean' },
       'with-stack': { type: 'boolean' },
@@ -110,8 +113,10 @@ async function generate() {
     const mode = expand ? 'pr' : 'single'
     selection = selectGitHub(slug, id, stack ? 'stack' : mode)
   }
+  const owners = v.reviewers === undefined ? undefined : readReviewers(v.reviewers)
   const reports = selection.layers.map((p) => {
     const report = buildReport(repo, p, v.fetch)
+    if (owners) report.reviewers = reviewerScopes(report, owners)
     console.error(
       `#${p.number} · ${report.base.slice(0, 10)}…${p.headRefOid.slice(0, 10)} · ${report.files.length} files`,
     )

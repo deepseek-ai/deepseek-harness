@@ -20,8 +20,8 @@ export function workbench(data, embedded, lines, buildFileTree) {
   const unique = (xs) => [...new Set(xs)]
   const group = (xs, key) => [...Map.groupBy(xs, key)]
   const byCount = (xs, key) => group(xs, key).sort((a, b) => b[1].length - a[1].length)
-  const more = (title, body, open = false) =>
-    `<details${open ? ' open' : ''}><summary>${icon('chevron-right', 14)}<span>${title}</span></summary>${body}</details>`
+  const more = (title, body, open = false, members) =>
+    `<details${reviewerAttribute(members)}${open ? ' open' : ''}><summary>${icon('chevron-right', 14)}<span>${title}</span></summary>${body}</details>`
   const outbound = (url, t) => {
     if (!data.repository) {
       if (t === 'GitHub' || t === 'Source') return ''
@@ -107,10 +107,46 @@ export function workbench(data, embedded, lines, buildFileTree) {
     if (r.after === undefined) return pill('Removed', 'red')
     return pill('Changed', 'blue')
   }
-  let pr, files, pull, view, arg, sub, stats, returnIndex
+  let pr, files, pull, view, arg, sub, stats, returnIndex, scopes, scope
   const folded = new Map()
+  function reviewerOptions() {
+    const ids = [...files.keys()]
+    const all = { id: 'reviewer-all', value: '', label: 'All files', files: ids }
+    if (!pr.reviewers) return [all]
+    const assigned = new Set()
+    const reviewers = pr.reviewers.map(({ login, files: indices }, i) => {
+      for (const file of indices) assigned.add(file)
+      const label = '@' + login
+      return { id: 'reviewer-' + (i + 1), value: label, label, files: indices }
+    })
+    const unassigned = ids.filter(i => !assigned.has(i))
+    return [all, ...reviewers, { id: 'reviewer-unassigned', value: 'unassigned', label: 'Unassigned', files: unassigned }]
+  }
+  function reviewerPicker() {
+    if (!pr.reviewers) return ''
+    const options = scopes.map(s =>
+      `<option value="${esc(s.value)}"${s === scope ? ' selected' : ''}>${esc(s.label)} · ${format(s.files.length)}</option>`,
+    )
+    return `<div class="reviewer-picker"><label for="reviewer">Reviewer</label>
+      <select id="reviewer" title="${esc(scope.label)}">${options.join('')}</select></div>`
+  }
+  const filePage = key => key === 'file' || Object.hasOwn(roleNames, key)
+  function selectReport(report, reviewer) {
+    pr = report
+    pull = pr.pull
+    files = pr.files
+    scopes = reviewerOptions()
+    scope = scopes.find(s => s.value === reviewer) ?? scopes[0]
+    stats = fileCounts()
+  }
+  function reviewerQuery(value) {
+    if (!value) return ''
+    return '?reviewer=' + encodeURIComponent(value)
+  }
   function route(...parts) {
-    return '#' + [pull.number, ...parts].map(encodeURIComponent).join('/')
+    const hash = '#' + [pull.number, ...parts].map(encodeURIComponent).join('/')
+    if (filePage(parts[0])) return hash + reviewerQuery(scope.value)
+    return hash
   }
   const to = (v, t, ...args) => link(route(v, ...args), t)
   const gotoRef = (src, t) => to('file', t, src.file, atLine(src.side, src.line))
@@ -120,9 +156,13 @@ export function workbench(data, embedded, lines, buildFileTree) {
       sum(files, (f) => f.additions),
       sum(files, (f) => f.deletions),
     )
+  function filesInGroup(key) {
+    if (key === 'all') return scope.files
+    return scope.files.filter(i => files[i].role === key)
+  }
   function fileCounts() {
     const result = Object.fromEntries(
-      Object.keys(roleNames).map((g) => [g, files.filter((f) => g === 'all' || f.role === g).length]),
+      Object.keys(roleNames).map(g => [g, filesInGroup(g).length]),
     )
     return {
       ...result,
@@ -189,7 +229,13 @@ export function workbench(data, embedded, lines, buildFileTree) {
           )
           .join('')
       : `<div class="single">${icon('git-branch')}${code(pull.headRefName)}<small>into ${esc(pull.baseRefName)}</small></div>`
-    return `<aside><div class="layers">${stack}</div>${navigation(Object.keys(roleNames), 'File groups', 'Files')}${navigation(['api', 'tools', 'persistence', 'dependencies'], 'Interfaces', '')}${navigation(['repeat', 'replace', 'titles'], 'Review', '')}<div class="legend"><details><summary>File groups and symbols</summary>
+    const coverage = scope.value ? 'Entire PR' : ''
+    return `<aside><div class="layers">${stack}</div>${reviewerPicker()}
+      ${navigation(Object.keys(roleNames), 'File groups', 'Files')}
+      ${coverage && `<small class="report-label">${coverage}</small>`}
+      ${navigation(['api', 'tools', 'persistence', 'dependencies'], 'Interfaces', coverage)}
+      ${navigation(['repeat', 'replace', 'titles'], 'Review', coverage)}
+      <div class="legend"><details><summary>File groups and symbols</summary>
       Snapshots and fixtures with expected output use Expected output. Package and app SKILL.md files count as Core code.
       Config &amp; tooling includes unclassified data. <b>src</b> marks source candidates. <b>?</b> means analysis was incomplete.</details></div></aside>`
   }
@@ -200,7 +246,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
       ? hint('<span data-analysis-limit><strong>Incomplete analysis</strong></span> · ' + unique(pr.notices.map(scopeLabel)).join(', ') + '. Check the full diff.', true)
       : ''
     return warning + `<div class="intro"><div class="facts">${outbound(repository + '/pull/' + pull.number, '#' + pull.number)}${pill(state(pull), stateColor(pull))}${subject ? code(subject[1]) : ''}<span class="space"></span><span class="slug">${esc(data.repository || 'Local comparison')}</span></div>
-   <h1>${esc(title)}</h1><div class="facts">${pull.author ? '<span>' + esc(pull.author) + '</span><i>·</i>' : ''}${pull.commitCount ? count(pull.commitCount, 'commit') + '<i>·</i>' : ''}${outbound(repository + '/compare/' + pr.base + '...' + pull.headRefOid, code(pr.base.slice(0, 9) + ' → ' + pull.headRefOid.slice(0, 9)))}<i>·</i>${to('all', count(files.length, 'file'))}${roll(files)}</div></div>`
+   <h1>${esc(title)}</h1><div class="facts">${pull.author ? '<span>' + esc(pull.author) + '</span><i>·</i>' : ''}${pull.commitCount ? count(pull.commitCount, 'commit') + '<i>·</i>' : ''}${outbound(repository + '/compare/' + pr.base + '...' + pull.headRefOid, code(pr.base.slice(0, 9) + ' → ' + pull.headRefOid.slice(0, 9)))}<i>·</i>${link('#' + pull.number + '/all', count(files.length, 'file'))}${roll(files)}</div></div>`
   }
   function rail(rows, title) {
     const items = rows.map(([k, t, n]) => {
@@ -209,27 +255,37 @@ export function workbench(data, embedded, lines, buildFileTree) {
     })
     return `<div class="rail">${caption(title, rows.length)}${items.join('')}</div>`
   }
-  function treeRows(indices, renderFile, selected) {
+  // The preview uses internal control IDs so GitHub logins never enter CSS selectors.
+  function reviewerAttribute(members) {
+    if (!members) return ''
+    return ` data-reviewers="${[...members].join(' ')}"`
+  }
+  function treeRows(indices, renderFile, selected, audience) {
     const closed = embedded ? undefined : folded.get(route(view))
     const activePath = files[selected]?.path
-    function rows(nodes) {
+    function rows(nodes, parent) {
       return nodes.map((node) => {
         if (node.kind === 'file') {
           const name = esc(node.name).replace(/\.(?=[^.]+\.)/g, '<wbr>.')
-          return renderFile(node.index, name)
+          const members = audience?.byFile[node.index]
+          if (members) for (const id of members) parent.add(id)
+          return renderFile(node.index, name, members)
         }
         const dir = esc(node.path)
         const active = activePath?.startsWith(node.path + '/')
         const open = active || !closed?.has(node.path)
         const label = node.name.split('/').map(esc).join('/<wbr>')
-        return `<details class="tree-folder${active ? ' contains-current' : ''}" data-path="${dir}"${open ? ' open' : ''}>
+        const members = audience ? new Set() : undefined
+        const children = rows(node.children, members)
+        if (members) for (const id of members) parent.add(id)
+        return `<details class="tree-folder${active ? ' contains-current' : ''}" data-path="${dir}"${reviewerAttribute(members)}${open ? ' open' : ''}>
           <summary title="${dir}">${icon('chevron-right', 13)}
             <span class="folder-icon">${icon('folder', 15)}${icon('folder-open', 15)}</span>
             <span class="tree-name">${label}</span><small title="${count(node.count, 'file')}">${format(node.count)}</small>
-          </summary><div class="tree-children">${rows(node.children)}</div></details>`
+          </summary><div class="tree-children">${children}</div></details>`
       }).join('')
     }
-    return rows(buildFileTree(files, indices))
+    return rows(buildFileTree(files, indices), audience?.members)
   }
   function fileRail(indices, title, selected, metric) {
     const items = treeRows(indices, (i, name) => {
@@ -326,25 +382,36 @@ export function workbench(data, embedded, lines, buildFileTree) {
   ${content || hint(f.binary ? 'Git reports binary content. Open the source to inspect the file.' : 'No changed text in this file.')}</article>`
   }
   function fileView() {
-    const i = files[+arg] ? +arg : 0
+    const ids = scope.files
+    const position = Math.max(0, ids.indexOf(+arg))
+    const i = ids[position]
+    if (i === undefined) return hint('No files in this selection.')
     return (
       heading(
-        'File diff',
-        `${i + 1} / ${files.length} · ${roleNames[files[i].role]}`,
-        `${i ? full(i - 1, '← Previous') : ''}${i < files.length - 1 ? full(i + 1, 'Next →') : ''}`,
+        scopedTitle('File diff'),
+        `${position + 1} / ${ids.length} · ${roleNames[files[i].role]}`,
+        `${position ? full(ids[position - 1], '← Previous') : ''}${position < ids.length - 1 ? full(ids[position + 1], 'Next →') : ''}`,
       ) + patch(i, sub)
     )
   }
+  function scopedTitle(title) {
+    if (!scope.value) return title
+    if (view === 'all') {
+      if (scope.value === 'unassigned') return 'Unassigned files'
+      return 'Files for ' + scope.label
+    }
+    return scope.label + ' · ' + title
+  }
   function filesView() {
-    const ids = [...files.keys()].filter(i => view === 'all' || files[i].role === view)
+    const ids = filesInGroup(view)
     const filtered = ids.map((i) => files[i])
     const chosen = ids.find(i => String(i) === arg) ?? ids[0]
     const head = heading(
-      roleNames[view],
+      scopedTitle(roleNames[view]),
       `${count(ids.length, 'file')} ${roll(filtered)}`,
       { tests: to('titles', 'Test titles'), output: to('repeat', 'Repeated patches') }[view] || '',
     )
-    if (!ids.length) return head + hint('No paths matched this file group.')
+    if (!ids.length) return head + hint('No files in this selection.')
     return (
       head +
       fileSplit(
@@ -887,6 +954,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
 
   function render(event) {
     const restoreFocus = Boolean(event || app.querySelector('main'))
+    const reviewerFocused = document.activeElement?.id === 'reviewer'
     const previous = app.querySelector('.file-tree')
     const treeFocused = previous?.contains(document.activeElement)
     const scroll = previous?.scrollTop
@@ -894,13 +962,13 @@ export function workbench(data, embedded, lines, buildFileTree) {
       const closed = [...previous.querySelectorAll('details:not([open])')].map(dir => dir.dataset.path)
       folded.set(previous.dataset.view, new Set(closed))
     }
-    const parts = location.hash.slice(1).split('/').map(decodeURIComponent)
-    pr =
+    const [fragment, query] = location.hash.slice(1).split('?')
+    const parts = fragment.split('/').map(decodeURIComponent)
+    const report =
       data.reports.find((r) => r.pull.number === Number(parts[0])) ||
       data.reports.find((r) => r.pull.number === data.initial)
-    pull = pr.pull
-    files = pr.files
-    stats = fileCounts()
+    const reviewer = new URLSearchParams(query).get('reviewer')
+    selectReport(report, filePage(parts[1]) ? reviewer : '')
     view = parts[1] || initial()
     arg = parts[2] || ''
     sub = parts[3] || ''
@@ -920,19 +988,26 @@ export function workbench(data, embedded, lines, buildFileTree) {
     else if (Object.hasOwn(pages, view)) content = pages[view]()
     else if (Object.hasOwn(roleNames, view)) content = filesView()
     else content = hint('Unknown view. Choose a filter to continue.')
-    const messages = pr.notices.filter((n) => ['git', 'encoding', 'sources', view].includes(n.scope))
+    const messages = pr.notices.filter((n) =>
+      ['git', 'encoding', 'sources', view].includes(n.scope) &&
+      (!scope.value || n.file === undefined || scope.files.includes(n.file)))
     const alerts = messages.map(analysisNotice).join('')
     const title = `<header><div class="brand">${icon('git-pull-request', 20)}</div><b>Review workbench</b><i>/</i><span>Code review</span><div class="space"></div><button id="search">${icon('search')} Find a file <kbd>/</kbd></button>${outbound(repository + '/pull/' + pull.number + '/files', 'GitHub')}</header>`
     app.innerHTML =
       title +
       `<div class="layout">${side()}<main>${banner()}${alerts}${content}</main></div>
     <dialog id="picker" aria-label="Find a file" closedby="any"><div class="search">${icon('search')}<input placeholder="Filter changed paths" aria-label="Filter changed paths"><button aria-label="Close">${icon('x')}</button></div><div id="matches"></div></dialog>`
+    const picker = document.getElementById('reviewer')
+    if (picker) picker.onchange = () => {
+      location.hash = '#' + pull.number + '/all' + reviewerQuery(picker.value)
+    }
     const dialog = document.getElementById('picker')
     const input = dialog.querySelector('input')
     input.oninput = () => {
       const q = input.value.toLowerCase().trim()
-      const ids = [...files.keys()].filter(i => (files[i].path + ' ' + files[i].oldPath).toLowerCase().includes(q))
-      document.getElementById('matches').innerHTML = caption(count(ids.length, 'file')) + fileRows(ids)
+      const ids = scope.files.filter(i => (files[i].path + ' ' + files[i].oldPath).toLowerCase().includes(q))
+      const label = scope.value ? esc(scope.label) : ''
+      document.getElementById('matches').innerHTML = caption(count(ids.length, 'file'), label) + fileRows(ids)
     }
     input.onkeydown = (e) => {
       if (e.key === 'Enter') dialog.querySelector('a')?.click()
@@ -949,7 +1024,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
       input.focus()
       input.oninput()
     }
-    document.title = `#${pull.number} · ${names[view] || 'Diff'} · Review workbench`
+    document.title = `#${pull.number} · ${scopedTitle(names[view] || 'Diff')} · Review workbench`
     const focus = document.querySelector('.sought')
     const backToApi = view === 'api' && sub !== ''
     const decl = backToApi ? document.getElementById('decl-' + sub) : null
@@ -959,9 +1034,9 @@ export function workbench(data, embedded, lines, buildFileTree) {
     if (sameTree) rail.scrollTop = scroll
     if (restoreFocus) {
       const selected = sameTree && treeFocused && current
-      const target = focus || decl || selected || app.querySelector('main h2') || app.querySelector('main h1')
+      const target = focus || decl || selected || (reviewerFocused && picker) || app.querySelector('main h2') || app.querySelector('main h1')
       if (target) {
-        if (target !== current) target.tabIndex = -1
+        if (target !== current && target !== picker) target.tabIndex = -1
         target.focus({ preventScroll: true })
       }
     }
@@ -972,13 +1047,10 @@ export function workbench(data, embedded, lines, buildFileTree) {
   }
   // GitHub may render only document markup. Native controls keep every review group readable there.
   function embeddedReview() {
-    pr = data.reports[0]
-    files = pr.files
-    pull = pr.pull
-    stats = fileCounts()
+    selectReport(data.reports[0], '')
     const panes = []
-    function pane(key, body) {
-      if (body) panes.push({ key, body })
+    function pane(key, body, members) {
+      if (body) panes.push({ key, body, members })
     }
     function context(src) {
       const f = files[src.file]
@@ -997,12 +1069,12 @@ export function workbench(data, embedded, lines, buildFileTree) {
       return `<div class="decl"><div class="rowtitle">${tagFor(r)}${code(r.name)}</div>${signature(r.before, 'before')}${signature(r.after, 'after')}${more('View context · L' + side.line, context(side))}</div>`
     }
     // Without scripts the same tree opens each file's evidence in place.
-    function previewTree(indices, metric, content, expanded) {
+    function previewTree(indices, metric, content, expanded, audience) {
       if (!indices.length) return ''
-      const rows = treeRows(indices, (i, name) => {
+      const rows = treeRows(indices, (i, name, members) => {
         const label = `<span class="tree-name" title="${esc(files[i].path)}">${name}</span>`
-        return more(label + ' ' + metric(i), content(i), i === expanded)
-      })
+        return more(label + ' ' + metric(i), content(i), i === expanded, members)
+      }, undefined, audience)
       return '<div class="preview-tree">' + rows + '</div>'
     }
     const sources = new Map(byCount(pr.declarations, r => r.source.file))
@@ -1084,28 +1156,52 @@ export function workbench(data, embedded, lines, buildFileTree) {
       const meta = [...(f.oldPath === f.path ? [] : ['From ' + f.oldPath]), ...f.metadata]
       return (meta.length ? `<pre>${esc(meta.join('\n'))}</pre>` : '') + raw
     }
+    // File groups share one copy of each patch, including files with several reviewers.
+    const reviewers = pr.reviewers ? scopes : []
+    const byFile = files.map(() => [])
+    for (const s of reviewers) {
+      for (const i of s.files) byFile[i].push(s.id)
+    }
     for (const key of Object.keys(roleNames)) {
       if (key === 'all') continue
-      const ids = [...files.keys()].filter(i => files[i].role === key)
-      pane(key, previewTree(ids, i => fullText(files[i]), inlinePatch))
+      const audience = pr.reviewers && { byFile, members: new Set() }
+      const tree = previewTree(filesInGroup(key), i => fullText(files[i]), inlinePatch, undefined, audience)
+      pane(key, tree, audience?.members)
     }
-    const first = panes.find((x) => x.key === initial()) ?? panes[0]
-    const radios = panes.map(({ key }) =>
-      `<input class="tab-control" id="tab-${key}" type="radio" name="surface" value="${key}" ${first.key === key ? 'checked' : ''}>`,
+    const views = panes.map(({ key }) => ({ id: 'tab-' + key, label: names[key], size: stats[key], key }))
+    const filters = reviewers.map(({ id, label, files }) => ({ id, label, size: files.length }))
+    const controls = [...filters, ...views]
+    const selected = views.find(x => x.key === initial()) ?? controls[0]
+    const radios = controls.map(({ id, key }) =>
+      `<input class="tab-control${key || id === 'reviewer-all' ? '' : ' reviewer-control'}" id="${id}" type="radio" name="surface" value="${key ?? id}" ${selected.id === id ? 'checked' : ''}>`,
     ).join('')
-    const tabs = panes.map(({ key }) =>
-      `<label for="tab-${key}">${names[key]} <small>${stats[key]}</small></label>`,
+    function tabs(choices, title, style) {
+      const labels = choices.map(({ id, label, size }) =>
+        `<label for="${id}">${esc(label)} <small>${format(size)}</small></label>`,
+      ).join('')
+      const prefix = title ? `<span>${title}</span>` : ''
+      return `<div class="tabs ${style}">${prefix}${labels}</div>`
+    }
+    const picker = filters.length ? tabs(filters, 'Reviewer', 'reviewer-tabs') : ''
+    const sections = tabs(views, filters.length ? 'Entire PR' : '', 'report-tabs')
+    let contents = panes.map(({ key, body, members }) =>
+      `<section class="page-${key}"${reviewerAttribute(members)}>${body}</section>`,
     ).join('')
-    const contents = panes.map(({ key, body }) => `<section class="page-${key}">${body}</section>`).join('')
-    const styles = panes.map(({ key }) => {
-      const radio = '#tab-' + key
-      const label = '.tabs label[for="tab-' + key + '"]'
-      return `${radio}:checked ~ .page-${key}{display:block}
-        ${radio}:checked ~ ${label}{background:var(--blue);color:white;font-weight:550}
+    const empty = filters.filter(s => !s.size).map(s => s.id)
+    if (empty.length) contents += `<section${reviewerAttribute(empty)}>${hint('No files in this selection.')}</section>`
+    const styles = controls.map(({ id, key }) => {
+      const radio = '#' + id
+      const label = '.tabs label[for="' + id + '"]'
+      const member = `[data-reviewers~="${id}"]`
+      const target = key ? '.page-' + key : member
+      let rules = `${radio}:checked ~ ${target}{display:block}
+        ${radio}:checked ~ ${label}{background:var(--blue);color:white;font-weight:500}
         ${radio}:focus-visible ~ ${label}{outline:2px solid var(--blue);outline-offset:1px}`
+      if (!key) rules += `${radio}:checked ~ section ${member}{display:block}`
+      return rules
     }).join('')
     const alerts = pr.notices.map(analysisNotice).join('')
-    return `<main data-workbench-preview class="embedded"><style>@supports selector(input:checked ~ section){.embedded>section{display:none}${styles}}</style>${banner()}${radios}<div class="tabs">${tabs}</div>${alerts}${contents || hint('No changed files.')}</main>`
+    return `<main data-workbench-preview class="embedded"><style>@supports selector(input:checked ~ section){.embedded>section{display:none}${styles}}</style>${banner()}${radios}${picker}${sections}${alerts}${contents || hint('No changed files.')}</main>`
   }
 
   if (embedded) return embeddedReview()
@@ -1118,7 +1214,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
       !e.altKey &&
       !e.ctrlKey &&
       !e.metaKey &&
-      !e.target.closest('dialog,input,textarea')
+      !e.target.closest('dialog,input,textarea,select')
     ) {
       e.preventDefault()
       document.getElementById('search').click()
