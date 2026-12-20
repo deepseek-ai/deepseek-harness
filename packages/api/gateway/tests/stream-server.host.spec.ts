@@ -99,19 +99,19 @@ describe('Remote stream mux server carrier lifecycle', () => {
     await vi.waitFor(() => { expect(terminated).toHaveBeenCalledOnce() })
   })
 
-  it('does not count a downlink write that completed at once as liveness', async ({ onTestFinished }) => {
+  it('does not count a downlink write that completed at once as liveness', async () => {
     const stop = Promise.withResolvers<undefined>()
     const heartbeatMs = 20
-    const entry = await startMux(async () => steadyItems(stop.promise), heartbeatMs)
+    let serverSocket: WebSocket | undefined
     // The client must receive an item between probes even if loopback delivery stalls.
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    onTestFinished(() => { vi.useRealTimers() })
-    const client = await connect(entry.url, false)
-    const serverSocket = acceptedSocket(entry.mux)
-    const probe = vi.spyOn(serverSocket, 'ping')
-    const terminated = vi.spyOn(serverSocket, 'terminate')
-    Object.defineProperty(serverSocket, 'bufferedAmount', { configurable: true, value: 0 })
     try {
+      const entry = await startMux(async () => steadyItems(stop.promise), heartbeatMs)
+      const client = await connect(entry.url, false)
+      serverSocket = acceptedSocket(entry.mux)
+      const probe = vi.spyOn(serverSocket, 'ping')
+      const terminated = vi.spyOn(serverSocket, 'terminate')
+      Object.defineProperty(serverSocket, 'bufferedAmount', { configurable: true, value: 0 })
       const first = once(client, 'message')
       client.send(openFrame('flowing'))
       await first
@@ -129,7 +129,9 @@ describe('Remote stream mux server carrier lifecycle', () => {
       expect(terminated).toHaveBeenCalledOnce()
     } finally {
       stop.resolve(undefined)
-      Reflect.deleteProperty(serverSocket, 'bufferedAmount')
+      vi.clearAllTimers()
+      vi.useRealTimers()
+      if (serverSocket !== undefined) Reflect.deleteProperty(serverSocket, 'bufferedAmount')
     }
   })
 
