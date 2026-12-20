@@ -498,6 +498,14 @@ h3 {
 .split > div {
   min-width: 0;
 }
+.entry,
+.entry .patch {
+  scroll-margin-top: calc(var(--h) + 10px);
+}
+/* Leave room for a short final change to reach the same reading position. */
+.entry:last-child:not(:only-child) {
+  min-height: calc(100vh - var(--h) - 40px);
+}
 .rail {
   position: sticky;
   top: calc(var(--h) + 18px);
@@ -561,7 +569,7 @@ h3 {
   gap: 8px;
   padding: 0;
 }
-.tree-header button {
+.tree-header :is(button, a) {
   display: grid;
   place-items: center;
   height: 28px;
@@ -569,6 +577,18 @@ h3 {
   padding: 0;
   border: 0;
   color: var(--dim);
+}
+.tree-header a {
+  border-radius: 5px;
+}
+.tree-header a:not([href]) {
+  color: var(--line);
+}
+.tree-header [rel="prev"] svg {
+  transform: rotate(-90deg);
+}
+.tree-header [rel="next"] svg {
+  transform: rotate(90deg);
 }
 .tree-folder {
   border: 0;
@@ -636,11 +656,11 @@ h3 {
   color: inherit;
 }
 .file-tree .tree-file:focus-visible,
-.tree-header button:focus-visible {
+.tree-header :is(button, a):focus-visible {
   outline-offset: -2px;
 }
 @media (hover: hover) {
-  .tree-header button:hover,
+  .tree-header :is(button, a[href]):hover,
   .tree-file:hover,
   .tree-folder > summary:hover {
     background: var(--canvas);
@@ -1547,7 +1567,7 @@ summary:focus-visible,
   .tree-file {
     min-height: 40px;
   }
-  .tree-header button {
+  .tree-header :is(button, a) {
     width: 40px;
     height: 40px;
   }
