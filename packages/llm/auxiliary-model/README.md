@@ -38,9 +38,9 @@ The base bundle provides `auxiliary-model`. Set [preferences](../../../docs/conf
         model: { provider: deepseek-official, model: deepseek-flash }
 ```
 
-`automatic` looks for the exact `deepseek-flash` model on `deepseek-account`, then `deepseek-official`. Only an absent provider or missing listing advances to the next candidate. If neither offers Flash, the task uses the conversation model. Discovery and inference errors stop the operation. A missing required conversation model raises `AUXILIARY_MODEL_UNAVAILABLE`.
+`automatic` looks for the exact `deepseek-flash` model on `deepseek-account`, then `deepseek-official`. Only an absent provider or missing listing advances to the next candidate. If neither offers Flash, the task uses the conversation model. An error returned by the adapter or an inference failure stops the operation. The DeepSeek adapter can return its last known or bundled catalog when its remote listing fails. A missing required conversation model raises `AUXILIARY_MODEL_UNAVAILABLE`.
 
-An explicit task effort takes precedence over the shared effort when using the auxiliary model. Otherwise the caller chooses the effort. If an inherited model lacks the requested effort, the service warns and leaves the choice to the caller. An unsupported effort on a model pinned to the task fails the request.
+An explicit task effort applies to any model selection. Only tasks following the auxiliary model inherit its effort when they have none. Otherwise the caller chooses the effort. If an inherited model lacks the requested effort, the service warns and leaves the choice to the caller. An unsupported effort on a model pinned to the task fails the request.
 
 -----
 
@@ -50,7 +50,7 @@ An explicit task effort takes precedence over the shared effort when using the a
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Plugins call `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel })` on activation. Call `resolve(conversation, signal)` on the returned handle. Pass the returned `route` to `llm.prepareCall` and use `effortFor(model)` in its configuration callback. This checks effort against the adapter that will send the request. Disabling a plugin unregisters its task and preserves saved choices. Compositions without the service use the conversation model. Cancellation ends the wait immediately. The service drains pending lookups on unload.
+Plugins call `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel })` on activation. Call `resolve(conversation, signal)` on the returned handle. Pass the returned `route` to `llm.prepareCall` and use `effortFor(model)` in its configuration callback. This checks effort against the adapter that will send the request. Disabling a plugin unregisters its task and preserves saved choices. Compositions without the service use the conversation model. Cancellation ends the wait immediately. Concurrent tasks share a pending Flash lookup until the adapter or catalog changes. Unload waits for admitted lookups, so an adapter that never settles can delay shutdown.
 
 </details>
 

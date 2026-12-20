@@ -15,5 +15,6 @@ declare module '@deepseek-ai/cordis' {
 export interface AuxiliarySlotDescriptor {
   readonly id: string
   readonly label: LocalizedText
+  /** 'conversation' follows the current conversation's provider and model. 'auxiliary' follows the shared default. */
   readonly defaultModel: 'conversation' | 'auxiliary'
 }

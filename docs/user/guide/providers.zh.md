@@ -48,9 +48,11 @@ Provider ID 是永久的，因为请求、已保存会话、模型默认值和�
 
 ### 辅助模型
 
-在配置档的 `cordis.patch.yml` 中，找到 `auxiliary-model`，在 `config.default` 下设置共用的模型和推理等级。默认的 `model: automatic` 优先使用账号提供的 DeepSeek Flash，其次使用 API 密钥。如果两者都不提供 Flash，则使用对话模型。查询或请求失败时，本次操作停止。
+在配置档的 `cordis.patch.yml` 中，找到 `auxiliary-model`，在 `config.default` 下设置共用的模型和推理等级。默认的 `model: automatic` 优先使用账号提供的 DeepSeek Flash，其次使用 API 密钥。如果两者都不提供 Flash，则使用对话模型。远程目录不可用时，DeepSeek 可以使用缓存或内置列表。适配器返回错误或请求失败时，本次操作停止。
 
 如需单独配置某项任务，在 `config.slots` 下添加任务名，将 `model` 设为 `auxiliary`、`conversation` 或指定的提供商和模型。添加 `reasoningEffort` 可单独指定推理等级。两种标题策略都使用 `session-title`。参见[补丁示例](../../../packages/llm/auxiliary-model/README.zh.md#use-this-package)。
+
+只有跟随辅助模型的任务才会继承其推理等级。任务自身指定的等级优先。
 
 会话标题、时间线报告以及使用**所选模型**的翻译默认使用辅助模型。内容可能会发送到其他提供商并在该处计费，时间线报告还会发送对话历史。自动审查默认使用对话模型。更换审查模型后，新模型将决定是否允许工具以完全访问权限运行。
 

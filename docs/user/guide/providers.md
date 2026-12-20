@@ -48,9 +48,11 @@ If a saved default names a provider that was deleted, the composer displays **Se
 
 ### Auxiliary models
 
-In your profile’s `cordis.patch.yml`, set the shared model and reasoning effort under `auxiliary-model` → `config.default`. The default `model: automatic` uses DeepSeek Flash through your account first, then your API key. If neither offers Flash, it uses the conversation model. A failed lookup or request stops that operation.
+In your profile’s `cordis.patch.yml`, set the shared model and reasoning effort under `auxiliary-model` → `config.default`. The default `model: automatic` uses DeepSeek Flash through your account first, then your API key. If neither offers Flash, it uses the conversation model. DeepSeek can use a cached or bundled list if its remote catalog is unavailable. If the adapter returns an error or the request fails, the task stops.
 
 To override one task, add its name under `config.slots` and set `model` to `auxiliary`, `conversation` or a specific provider and model. Add `reasoningEffort` to override the effort. Both title strategies use `session-title`. See the [example patch](../../../packages/llm/auxiliary-model/README.md#use-this-package).
+
+Only tasks that follow the auxiliary model inherit its reasoning effort. A task’s own effort takes priority.
 
 Session titles, Timeline reports and translation with **Selected model** use the auxiliary model by default. This can send content, including conversation history for Timeline, to another provider and incur charges there. Auto review uses the conversation model by default. Changing its model changes which model decides whether tools may run with Full access.
 
