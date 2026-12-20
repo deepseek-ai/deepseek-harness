@@ -92,6 +92,33 @@ describe('auxiliary model selection', () => {
     expect(read).toHaveBeenCalledTimes(2)
   })
 
+  it('shares a pending Flash lookup without reusing a settled listing', async () => {
+    const { ctx, slot } = await fixture()
+    const listing = vi.spyOn(ctx.llm, 'isModelInCatalog').mockResolvedValue(true)
+    const caller = new AbortController()
+    const first = slot.resolve(chat, caller.signal)
+    const second = slot.resolve(chat)
+    caller.abort(new Error('stop one task'))
+    await expect(first).rejects.toBe(caller.signal.reason)
+    expect((await second).route.provider).toBe('deepseek-account')
+    expect(listing).toHaveBeenCalledOnce()
+    await slot.resolve(chat)
+    expect(listing).toHaveBeenCalledTimes(2)
+  })
+
+  it('starts a new discovery after an adapter change while earlier callers finish', async () => {
+    const { ctx, slot, register } = await fixture()
+    const first = Promise.withResolvers<boolean>()
+    onTestFinished(() => { first.resolve(true) })
+    const lookup = vi.spyOn(ctx.llm, 'isModelInCatalog').mockReturnValueOnce(first.promise).mockResolvedValue(true)
+    const pending = slot.resolve(chat)
+    register('deepseek-account', ['deepseek-flash'])
+    const second = slot.resolve(chat)
+    expect(lookup).toHaveBeenCalledTimes(2)
+    first.resolve(true)
+    await Promise.all([pending, second])
+  })
+
   it('propagates discovery errors without trying the API-key or chat route', async () => {
     const { slot, register } = await fixture()
     const account = register('deepseek-account', ['deepseek-flash'])

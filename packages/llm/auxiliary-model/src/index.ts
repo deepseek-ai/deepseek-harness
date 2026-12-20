@@ -107,10 +107,14 @@ export class AuxiliaryModel extends Service {
 
   private readonly tasks = new Map<string, AuxiliarySlotDescriptor>()
   private readonly lifetime = new AbortController()
-  private readonly pending = new Set<Promise<unknown>>()
+  private readonly pending = new Set<Promise<boolean>>()
+  private readonly lookups = new Map<string, Promise<boolean>>()
 
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'auxiliaryModel')
+    const invalidate = () => { this.lookups.clear() }
+    ctx.on('llm/adapters-updated', invalidate)
+    ctx.on('llm/models-updated', invalidate)
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
     ctx.effect(() => async () => {
       this.lifetime.abort()
@@ -175,7 +179,7 @@ export class AuxiliaryModel extends Service {
     if (selection === 'automatic') {
       for (const provider of ['deepseek-account', 'deepseek-official']) {
         const model = 'deepseek-flash'
-        const listed = await this.wait(this.ctx.llm.isModelInCatalog(provider, model), active)
+        const listed = await this.wait(provider, model, active)
         active.throwIfAborted()
         if (listed) return capture(task.id, { provider, model }, effort)
       }
@@ -186,10 +190,18 @@ export class AuxiliaryModel extends Service {
   }
 
   /** Discovery can outlive a caller deadline. Drain outstanding provider work when the service stops. */
-  private async wait<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-    this.pending.add(work)
-    const forget = () => { this.pending.delete(work) }
-    void work.then(forget, forget)
+  private async wait(provider: string, model: string, signal: AbortSignal): Promise<boolean> {
+    const started = this.lookups.get(provider)
+    const work = started ?? this.ctx.llm.isModelInCatalog(provider, model)
+    if (!started) {
+      this.lookups.set(provider, work)
+      this.pending.add(work)
+      const forget = () => {
+        this.pending.delete(work)
+        if (this.lookups.get(provider) === work) this.lookups.delete(provider)
+      }
+      void work.then(forget, forget)
+    }
     const cancelled = Promise.withResolvers<never>()
     using _listener = addAbortListener(signal, () => {
       cancelled.reject(signal.reason)
