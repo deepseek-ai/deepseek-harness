@@ -14,6 +14,7 @@ import type {} from './profile-context.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
 import { readProfileCompatibility } from './profile-compatibility.ts'
 import { includeFilename } from './include-filename.ts'
+import { isGroupRow } from './group-row.ts'
 
 function readManifest(filename: string): object {
   return JSON.parse(readFileSync(filename, 'utf8')) as object
@@ -128,8 +129,7 @@ function preflight(
         continue
       }
       // The `group` marker, not the module name, is what makes a row another tree carrier.
-      if ((row.group === true || row.name === 'cordis:group' || sameCordisPackage(row.name, '@deepseek-ai/cordis-plugin-group'))
-        && Array.isArray(row.config) && check(row.config as EntryOptions[], base)) blocked = true
+      if (isGroupRow(row) && Array.isArray(row.config) && check(row.config as EntryOptions[], base)) blocked = true
       if (row.name !== 'cordis:include' && !sameCordisPackage(row.name, '@deepseek-ai/cordis-plugin-include')) continue
       const reached = includedConflicts(row, base)
       if (reached !== undefined) {

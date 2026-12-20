@@ -193,6 +193,25 @@ function findEntry(
   return target === undefined ? { target, routed: {} } : { target, routed: { request: aliasCordisRequest(request) as string } }
 }
 
+/**
+ * A physical copy of the other name of an aliased Cordis package pair at the first of `searchPaths` holding one, for a
+ * request whose own name has no copy there. Node then looks up the other name from the importer, so both names load
+ * the copy nearest to the importer.
+ */
+function aliasedLocalCandidate(
+  request: string, name: string, parent: string, searchPaths: readonly string[], flavor: 'esm' | 'cjs',
+): ResolutionRouteState | undefined {
+  const alias = cordisPackageAlias(name)
+  if (alias === undefined) return undefined
+  for (const searchPath of searchPaths) {
+    const candidate = localPackageCandidate(searchPath, alias, flavor)
+    if (candidate === undefined) continue
+    const route = { kind: 'native-after-interception' as const, parent, request: aliasCordisRequest(request) as string }
+    return { route, packageDir: candidate }
+  }
+  return undefined
+}
+
 /** The JavaScript and native real paths of an existing directory; none for a directory that no longer exists. */
 function realSpellings(path: string): string[] {
   try {
@@ -516,9 +535,21 @@ class ResolutionRouter {
         rejected.push(`profile resolution: replacing ${JSON.stringify(name)} requires a process restart`)
       }
     }
+    // A request without an entry of its own name is answered by the entry of the other name of its aliased pair, so a
+    // successor that gives that name its own entry or a local copy changes which package the name loads.
+    for (const [name, next] of entries) {
+      if (this.current.entries.has(name)) continue
+      const alias = cordisPackageAlias(name)
+      const current = alias === undefined ? undefined : this.current.entries.get(alias)
+      if (current !== undefined && current.realDir !== canonicalPath(next.packageDir)) {
+        rejected.push(`profile resolution: replacing ${JSON.stringify(name)} requires a process restart`)
+      }
+    }
     const localPackageNames = new Set(successor.localPackageNames)
     for (const name of localPackageNames) {
-      if (!this.current.localPackageNames.has(name) && this.current.entries.has(name)) {
+      if (this.current.localPackageNames.has(name)) continue
+      const alias = cordisPackageAlias(name)
+      if (this.current.entries.has(name) || (alias !== undefined && this.current.entries.has(alias))) {
         rejected.push(`profile resolution: overriding ${JSON.stringify(name)} locally requires a process restart`)
       }
     }
@@ -618,6 +649,13 @@ class ResolutionRouter {
       const candidate = localPackageCandidate(searchPath, name, flavor)
       if (candidate !== undefined) candidates.push(candidate)
     }
+    if (candidates.length === 0) {
+      const aliased = aliasedLocalCandidate(request, name, parent, localSearchPaths, flavor)
+      if (aliased !== undefined) {
+        if (memo) requests.set(request, aliased)
+        return aliased
+      }
+    }
     if (candidates.length > 0) {
       if (cjs !== undefined) {
         try {
@@ -688,7 +726,11 @@ class ResolutionRouter {
         continue
       }
       const candidate = localPackageCandidate(searchPath, name, flavor)
-      if (candidate === undefined) continue
+      if (candidate === undefined) {
+        const aliased = aliasedLocalCandidate(request, name, parent, [searchPath], flavor)
+        if (aliased !== undefined) return aliased
+        continue
+      }
       if (cjs === undefined) return { route: { kind: 'native', packageDir: candidate }, packageDir: candidate }
       try {
         const resolved = cjs.resolveNative([searchPath])
@@ -703,27 +745,14 @@ class ResolutionRouter {
     return cjs === undefined ? { route: { kind: 'native' } } : { route: { kind: 'native' }, cjs: cjs.resolveNative([]) }
   }
 
-  /**
-   * Route a request for a package the active profile installed itself. CommonJS lookups find a profile-local package
-   * of the requested name on their own, so they pass `aliasOnly` and receive a route only for the other name of an
-   * aliased pair, which Node then looks up from the same importer.
-   */
   private routeLocalPackage(
-    request: string, parentRoutes: ParentRoutes, resolution: CompiledResolution, aliasOnly = false, memo = true,
+    request: string, parentRoutes: ParentRoutes, resolution: CompiledResolution,
   ): ResolutionRouteState | undefined {
     const name = barePackageName(request)
-    const { layer, parent } = parentRoutes
-    if (name === undefined || layer.kind !== 'profile' || !layer.active) return undefined
-    let state: ResolutionRouteState
-    if (resolution.localPackageNames.has(name)) {
-      if (aliasOnly) return undefined
-      state = { route: { kind: 'native' } }
-    } else {
-      const alias = cordisPackageAlias(name)
-      if (alias === undefined || !resolution.localPackageNames.has(alias)) return undefined
-      state = { route: { kind: 'native-after-interception', parent, request: aliasCordisRequest(request) as string } }
-    }
-    if (memo) parentRoutes.requests.set(request, state)
+    const { layer } = parentRoutes
+    if (name === undefined || layer.kind !== 'profile' || !layer.active || !resolution.localPackageNames.has(name)) return undefined
+    const state = { route: { kind: 'native' as const } }
+    parentRoutes.requests.set(request, state)
     return state
   }
 
@@ -786,8 +815,6 @@ class ResolutionRouter {
       resolution.cjsRoutes.set(parent, parentRoutes)
       if (parentRoutes === false) return undefined
     }
-    const local = this.routeLocalPackage(request, parentRoutes, resolution, true, cjs.cacheable)
-    if (local !== undefined) return local
     return this.routeScoped(request, parentRoutes, resolution, 'cjs', cjs)
   }
 

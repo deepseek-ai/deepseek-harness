@@ -14,7 +14,7 @@ import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { DshBundleManifest, DshPackageManifest } from '@deepseek-ai/dsh-package-manifest'
 import {
-  INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES, cordisPackageAlias, sameCordisPackage,
+  INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES, cordisPackageAlias,
 } from '@deepseek-ai/dsh-official-bundles'
 import { migrateCuaBundle } from './migrate-cua.ts'
 import { assertBundlePlatform } from './bundle-platform.ts'
@@ -23,6 +23,7 @@ import { readProfileVersionExemptions } from './profile-compatibility.ts'
 import { loadOverlayPatches } from './index.ts'
 import { realModuleDirectory } from './profile-resolution/legacy-links.ts'
 import { barePackageName } from './profile-resolution/resolver.ts'
+import { isGroupRow } from './group-row.ts'
 
 /** Directory under the Harness home holding every profile. */
 export const PROFILES_DIR = 'profiles'
@@ -449,10 +450,7 @@ function insertedPackageNames(patches: readonly PatchOptions[]): Set<string> {
     const name = typeof entry?.name === 'string' ? barePackageName(entry.name) : undefined
     if (name !== undefined) names.add(name)
     const config: unknown = entry?.config
-    // The group plugin mounts its configuration as rows with or without the `group` marker.
-    const group = entry?.group || entry?.name === 'cordis:group'
-      || (name !== undefined && sameCordisPackage(name, '@deepseek-ai/cordis-plugin-group'))
-    const rows = group ? config : (config as { plugins?: unknown } | null | undefined)?.plugins
+    const rows = isGroupRow(entry) ? config : (config as { plugins?: unknown } | null | undefined)?.plugins
     if (Array.isArray(rows)) rows.forEach(visit)
   }
   for (const patch of patches) patch.insert?.forEach(visit)
@@ -592,14 +590,21 @@ function dependencyClosure(
   versions?: Map<string, string | undefined>,
 ): Map<string, string> {
   const links = new Map<string, string>()
-  const visited = new Set(reserved)
+  // Both names of an aliased Cordis package pair denote one package, so the first name reached reserves the other.
+  const visited = new Set<string>()
+  const visit = (name: string): void => {
+    visited.add(name)
+    const alias = cordisPackageAlias(name)
+    if (alias !== undefined) visited.add(alias)
+  }
+  reserved.forEach(visit)
   for (const anchor of anchors) {
     const canonicalAnchor = join(realModuleDirectory(dirname(anchor)), basename(anchor))
     const manifest = readPackageManifest(canonicalAnchor)
     /* v8 ignore next -- an installable package manifest always declares its name */
     if (manifest.name === undefined) continue
     if (!visited.has(manifest.name)) {
-      visited.add(manifest.name)
+      visit(manifest.name)
       links.set(manifest.name, dirname(canonicalAnchor))
       declarers?.set(manifest.name, canonicalAnchor)
       versions?.set(manifest.name, manifest.version)
@@ -613,7 +618,7 @@ function dependencyClosure(
         const dir = packageDirFromAnchor(next.anchor, dep)
         // A declared-but-uninstalled dependency cannot be loader-visible.
         if (dir === undefined) continue
-        visited.add(dep)
+        visit(dep)
         links.set(dep, dir)
         declarers?.set(dep, next.anchor)
         const manifestPath = join(realModuleDirectory(dir), 'package.json')

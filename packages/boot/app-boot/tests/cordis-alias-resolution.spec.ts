@@ -201,6 +201,22 @@ describe('aliased Cordis package names', { concurrent: false }, () => {
     await expectOnePackage(registration, linkedRoot, ['cordis', '@deepseek-ai/cordis'], w.core, 1)
   })
 
+  it('answers both names from the own copy of a linked plugin that declares no peer', async () => {
+    const w = world({ core: '@deepseek-ai/cordis', timer: '@deepseek-ai/cordis-plugin-timer' })
+    const linkedRoot = join(w.root, 'work', 'my-plugin')
+    file(join(linkedRoot, 'package.json'), JSON.stringify({
+      name: 'my-plugin', version: '30.0.0', type: 'module', dependencies: { cordis: 'npm:@deepseek-ai/cordis@*' },
+    }))
+    const own = join(linkedRoot, 'node_modules', 'cordis')
+    pkg(own, '@deepseek-ai/cordis', 22)
+    link(linkedRoot, join(w.profileDir, 'node_modules', 'my-plugin'))
+    file(join(w.profileDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-web', private: true, dependencies: { 'my-plugin': '*' },
+    }))
+    const registration = install(await w.compute())
+    await expectOnePackage(registration, linkedRoot, ['cordis', '@deepseek-ai/cordis'], own, 22)
+  })
+
   it('binds a row naming the other name to the bundle that declares the package', async () => {
     const w = world({ core: '@deepseek-ai/cordis', timer: '@deepseek-ai/cordis-plugin-timer' })
     const bundleDir = join(w.profileDir, 'node_modules', 'my-bundle')
@@ -265,5 +281,66 @@ describe('aliased Cordis package names', { concurrent: false }, () => {
     const tree = pathToFileURL(w.profileDir).href + '/'
     expect(registration.packageDir('@deepseek-ai/cordis-plugin-timer', tree))
       .toBe(join(first.packageDir, 'node_modules', '@cordisjs', 'timer'))
+  })
+
+  it('keeps a nearer copy of the requested name ahead of a profile-local copy of the other name', async () => {
+    const w = world({ core: '@deepseek-ai/cordis', timer: '@deepseek-ai/cordis-plugin-timer' })
+    const local = join(w.profileDir, 'node_modules', 'cordis')
+    pkg(local, '@deepseek-ai/cordis', 5)
+    file(join(w.profileDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-web', private: true, dependencies: { cordis: 'npm:@deepseek-ai/cordis@*' },
+    }))
+    const plugin = join(w.profileDir, 'node_modules', 'plugin')
+    pkg(plugin, 'plugin', 9)
+    const nested = join(plugin, 'node_modules', '@deepseek-ai', 'cordis')
+    pkg(nested, '@deepseek-ai/cordis', 11)
+    const registration = install(await w.compute())
+    await expectOnePackage(registration, plugin, ['@deepseek-ai/cordis'], nested, 11)
+    await expectOnePackage(registration, w.profileDir, ['cordis', '@deepseek-ai/cordis'], local, 5)
+  })
+
+  it('answers both names from a hoisted copy that the profile does not declare', async () => {
+    const w = world({ core: '@deepseek-ai/cordis', timer: '@deepseek-ai/cordis-plugin-timer' })
+    const hoisted = join(w.profileDir, 'node_modules', 'cordis')
+    pkg(hoisted, '@deepseek-ai/cordis', 12)
+    const plugin = join(w.profileDir, 'node_modules', 'plugin')
+    pkg(plugin, 'plugin', 9)
+    const registration = install(await w.compute())
+    await expectOnePackage(registration, plugin, ['cordis', '@deepseek-ai/cordis'], hoisted, 12)
+  })
+
+  it('collects no profile entry for the other name of a package the installation supplies', async () => {
+    const w = world({ core: '@deepseek-ai/cordis', timer: '@deepseek-ai/cordis-plugin-timer' })
+    const bundleDir = join(w.profileDir, 'node_modules', 'my-bundle')
+    pkg(bundleDir, 'my-bundle', 6, { dependencies: { cordis: 'npm:@deepseek-ai/cordis@*' } })
+    pkg(join(bundleDir, 'node_modules', 'cordis'), '@deepseek-ai/cordis', 13)
+    const resolution = await w.compute([{ packageName: 'my-bundle', packageDir: bundleDir, patchPaths: [], patches: [] }])
+    expect(resolution.entries.map(entry => entry.name)).not.toContain('cordis')
+    const registration = install(resolution)
+    const plugin = join(w.profileDir, 'node_modules', 'plugin')
+    pkg(plugin, 'plugin', 9)
+    await expectOnePackage(registration, plugin, ['cordis', '@deepseek-ai/cordis'], w.core, 1)
+  })
+
+  it('requires a restart for a successor that gives the other name its own copy', async () => {
+    const w = world({ core: '@deepseek-ai/cordis', timer: '@deepseek-ai/cordis-plugin-timer' })
+    const current = await w.compute()
+    const registration = install(current)
+    const other = join(w.installDir, 'node_modules', 'cordis')
+    pkg(other, 'cordis', 14)
+    const core = current.entries.find(entry => entry.name === '@deepseek-ai/cordis')
+    if (core === undefined) throw new Error('the installation supplies the Cordis core')
+    const { profilesDir, profileDir, localPackageNames, entries, linkedRoots } = current
+    const successor: RuntimeResolution = {
+      profilesDir, profileDir, localPackageNames, linkedRoots, entries: [...entries, { ...core, name: 'cordis', packageDir: other }],
+    }
+    expect(() => { registration.replace(successor) }).toThrow('replacing "cordis" requires a process restart')
+    pkg(join(w.profileDir, 'node_modules', 'cordis'), '@deepseek-ai/cordis', 5)
+    file(join(w.profileDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-web', private: true, dependencies: { cordis: 'npm:@deepseek-ai/cordis@*' },
+    }))
+    expect(() => { registration.replace(current) }).not.toThrow()
+    await expect(w.compute().then((next) => { registration.replace(next) }))
+      .rejects.toThrow('overriding "cordis" locally requires a process restart')
   })
 })
