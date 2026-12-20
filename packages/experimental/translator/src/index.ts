@@ -52,9 +52,8 @@ function endpoint(value: string): string {
 /**
  * Explain how to preserve the billing provider when a profile selects a retired translation service.
  * @param schema - fresh translator or consumer configuration schema with a provider field.
- * @returns the same schema with migration diagnostics for Loader validation.
  */
-export function withTranslationProviderMigration<T extends z>(schema: T): T {
+export function explainRetiredTranslationProvider(schema: z): void {
   const standard = schema['~standard']
   Object.defineProperty(schema, '~standard', {
     value: {
@@ -68,7 +67,6 @@ export function withTranslationProviderMigration<T extends z>(schema: T): T {
       },
     },
   })
-  return schema
 }
 
 const DEFAULT_LLM_TIMEOUT_MS = 60_000
@@ -76,7 +74,7 @@ const DEFAULT_LLM_MAX_OUTPUT_TOKENS = 8192
 
 /** One Host service with explicit routing, cancellation and quiescent unload. */
 export default class Translator extends Service {
-  static Config = withTranslationProviderMigration(z.object({
+  static Config = z.object({
     provider: z.union(['google', 'bing', 'llm'] as const).default('bing'),
     googleEndpoint: z.transform(z.string(), endpoint).default('https://translate.googleapis.com/translate_a/single'),
     bingEndpoint: z.transform(z.string(), endpoint).default('https://edge.microsoft.com/translate/translatetext'),
@@ -85,7 +83,9 @@ export default class Translator extends Service {
     maxResponseBytes: z.natural().min(1).default(1024 * 1024),
     llmTimeoutMs: z.natural().min(1).max(2_147_483_647).default(DEFAULT_LLM_TIMEOUT_MS),
     llmMaxOutputTokens: z.natural().min(1).default(DEFAULT_LLM_MAX_OUTPUT_TOKENS),
-  }))
+  })
+
+  static { explainRetiredTranslationProvider(this.Config) }
 
   private readonly lifetime = new AbortController()
   private readonly pending = new Set<Promise<void>>()

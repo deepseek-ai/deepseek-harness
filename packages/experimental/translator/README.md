@@ -70,7 +70,7 @@ Each translation retains its original persistence provider and any live Session 
 
 `TRANSLATION_STORAGE_ERROR` also covers failures reading the conversation model. A Session with no requests has no conversation model yet. For model selection and preparation failures, a coded cause retains its name and code. Provider messages and response bodies stay out of the diagnostic.
 
-The translator and its consumers use `withTranslationProviderMigration` to identify obsolete provider settings during Loader validation. The translator rejects custom `deepseekTimeoutMs` or `deepseekMaxOutputTokens` values at load with `TRANSLATION_INVALID_CONFIG`. Rename them to `llmTimeoutMs` and `llmMaxOutputTokens` to preserve your limits.
+The translator and its consumers use `explainRetiredTranslationProvider` to identify obsolete provider settings during Loader validation. The translator rejects custom `deepseekTimeoutMs` or `deepseekMaxOutputTokens` values at load with `TRANSLATION_INVALID_CONFIG`. Rename them to `llmTimeoutMs` and `llmMaxOutputTokens` to preserve your limits.
 
 </details>
 
