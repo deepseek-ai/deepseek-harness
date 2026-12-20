@@ -1,7 +1,6 @@
 /** Anonymous or auxiliary-model translation with durable Session results. */
 import { Context, Service } from '@deepseek-ai/cordis'
 import { AuxiliaryModel, type AuxiliarySlot } from '@deepseek-ai/dsh-auxiliary-model'
-import { HarnessError } from '@deepseek-ai/dsh-llm'
 import z from '@deepseek-ai/schemastery'
 import type { TranslationProvider, TranslationRequest, TranslationSpec } from './types.ts'
 import { TranslationError } from './error.ts'
@@ -50,18 +49,43 @@ function endpoint(value: string): string {
   return url.href
 }
 
+/**
+ * Explain how to preserve the billing provider when a profile selects a retired translation service.
+ * @param schema - fresh translator or consumer configuration schema with a provider field.
+ * @returns the same schema with migration diagnostics for Loader validation.
+ */
+export function withTranslationProviderMigration<T extends z>(schema: T): T {
+  const standard = schema['~standard']
+  Object.defineProperty(schema, '~standard', {
+    value: {
+      ...standard,
+      validate(value: unknown) {
+        if (typeof value === 'object' && value !== null && 'provider' in value
+          && (value.provider === 'deepseek-account' || value.provider === 'deepseek-official')) {
+          return { issues: [{ path: ['provider'], message: 'Set provider to llm and configure the translation task under auxiliary-model with the same provider, model deepseek-flash and reasoningEffort off.' }] }
+        }
+        return standard.validate(value)
+      },
+    },
+  })
+  return schema
+}
+
+const DEFAULT_LLM_TIMEOUT_MS = 60_000
+const DEFAULT_LLM_MAX_OUTPUT_TOKENS = 8192
+
 /** One Host service with explicit routing, cancellation and quiescent unload. */
 export default class Translator extends Service {
-  static Config = z.object({
+  static Config = withTranslationProviderMigration(z.object({
     provider: z.union(['google', 'bing', 'llm'] as const).default('bing'),
     googleEndpoint: z.transform(z.string(), endpoint).default('https://translate.googleapis.com/translate_a/single'),
     bingEndpoint: z.transform(z.string(), endpoint).default('https://edge.microsoft.com/translate/translatetext'),
     timeoutMs: z.natural().min(1).max(2_147_483_647).default(10_000),
     maxTextChars: z.natural().min(2).default(4_000),
     maxResponseBytes: z.natural().min(1).default(1024 * 1024),
-    llmTimeoutMs: z.natural().min(1).max(2_147_483_647).default(60_000),
-    llmMaxOutputTokens: z.natural().min(1).default(8192),
-  })
+    llmTimeoutMs: z.natural().min(1).max(2_147_483_647).default(DEFAULT_LLM_TIMEOUT_MS),
+    llmMaxOutputTokens: z.natural().min(1).default(DEFAULT_LLM_MAX_OUTPUT_TOKENS),
+  }))
 
   private readonly lifetime = new AbortController()
   private readonly pending = new Set<Promise<void>>()
@@ -69,9 +93,10 @@ export default class Translator extends Service {
   private readonly slot: AuxiliarySlot
 
   constructor(ctx: Context, private readonly config: Config) {
-    if (('deepseekTimeoutMs' in config && config.deepseekTimeoutMs !== 60_000)
-      || ('deepseekMaxOutputTokens' in config && config.deepseekMaxOutputTokens !== 8192)) {
-      throw new HarnessError('translator: replace deepseekTimeoutMs and deepseekMaxOutputTokens with llmTimeoutMs and llmMaxOutputTokens', 'INVALID_CONFIG')
+    if (('deepseekTimeoutMs' in config && config.deepseekTimeoutMs !== DEFAULT_LLM_TIMEOUT_MS)
+      || ('deepseekMaxOutputTokens' in config && config.deepseekMaxOutputTokens !== DEFAULT_LLM_MAX_OUTPUT_TOKENS)) {
+      throw new TranslationError('TRANSLATION_INVALID_CONFIG',
+        'Replace deepseekTimeoutMs with llmTimeoutMs and deepseekMaxOutputTokens with llmMaxOutputTokens in the translator configuration.')
     }
     super(ctx, 'translator')
     this.storage = new TranslationStorage(ctx)
