@@ -112,7 +112,8 @@ export function AuxiliaryModels({ tasks, data, readOnly, t, reload, slotLabel, s
     setFailure(undefined)
     try {
       const outcome = await save(namespace, { op: 'set', path, value })
-      if (outcome.kind !== 'written') setFailure({ message: outcome.message, stale: outcome.kind === 'conflict' })
+      if (outcome.kind === 'unconfirmed') setFailure({ message: t('auxiliaryUnconfirmed'), stale: true })
+      else if (outcome.kind !== 'written') setFailure({ message: outcome.message, stale: outcome.kind === 'conflict' })
     } catch {
       setFailure({ message: t('auxiliaryUnconfirmed'), stale: true })
     } finally {

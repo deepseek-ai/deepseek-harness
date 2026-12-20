@@ -568,12 +568,14 @@ describe('Auxiliary models', () => {
     expect(field('Review · Reasoning levels').selectedOptions[0]?.text).toBe('Default')
   })
 
-  it.each(['conflict', 'lost response'])('revalidates the Host revision after a %s without an invalidation event', async (reason) => {
+  it.each(['conflict', 'lost response', 'gateway error'])('revalidates the Host revision after a %s without an invalidation event', async (reason) => {
     const { mutate, face } = await mount({})
     if (reason === 'conflict') mutate.mockResolvedValueOnce(remoteFail('revision changed', 'settings/conflict'))
+    else if (reason === 'gateway error') mutate.mockResolvedValueOnce(remoteFail('connection lost', 'gateway/internal'))
     else mutate.mockRejectedValueOnce(new Error('disconnected'))
     change('Title', 'conversation')
-    await screen.findByRole('alert')
+    const alert = await screen.findByRole('alert')
+    if (reason !== 'conflict') expect(alert.textContent).toContain(en.auxiliaryUnconfirmed)
     expect(field('Title').disabled).toBe(true)
     const retry = () => fireEvent.click(screen.getByRole('button', { name: en.retry }))
     face.settings.describe.mockRejectedValueOnce(new Error('offline'))
