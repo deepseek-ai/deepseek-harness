@@ -70,6 +70,34 @@ describe('ModelCatalogDirectory', () => {
     })
   })
 
+  it('settles retries with the latest catalog even when an older request is pending', async () => {
+    const first = Promise.withResolvers<unknown>()
+    const second = Promise.withResolvers<unknown>()
+    const replacement = Promise.withResolvers<unknown>()
+    const subject = directory(vi.fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+      .mockReturnValueOnce(replacement.promise))
+    const retry = async () => {
+      await subject.refresh()
+      return subject.store.getSnapshot()
+    }
+    const early = retry()
+    const firstRead = subject.load()
+    const late = retry()
+    const secondRead = subject.load()
+    subject.resetGeneration()
+    first.resolve({ ok: true, value: catalog('stale') })
+    await firstRead
+    replacement.resolve({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
+    const failure = { value: null, status: 'error', error: 'gateway/internal: offline' }
+    await expect(early).resolves.toEqual(failure)
+    await expect(late).resolves.toEqual(failure)
+    second.resolve({ ok: true, value: catalog('older') })
+    await secondRead
+    expect(subject.store.getSnapshot()).toEqual(failure)
+  })
+
   it('contains refresh failures while retaining old data and clears it on a failed Host reset', async () => {
     const models = vi.fn()
       .mockResolvedValueOnce({ ok: true, value: catalog('old') })
@@ -78,11 +106,9 @@ describe('ModelCatalogDirectory', () => {
     const subject = directory(models)
     await subject.load()
 
-    subject.refresh()
-    await vi.waitFor(() => {
-      expect(subject.store.getSnapshot()).toEqual({
-        value: catalog('old'), status: 'error', error: 'refresh failed',
-      })
+    await subject.refresh()
+    expect(subject.store.getSnapshot()).toEqual({
+      value: catalog('old'), status: 'error', error: 'refresh failed',
     })
 
     subject.resetGeneration()

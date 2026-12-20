@@ -258,8 +258,8 @@ describe('ui-model-selection dual entry', () => {
     b.remote.emit('auxiliary-model/changed', [])
     await vi.waitFor(() => { expect(state.getSnapshot().value).not.toBe(previous) })
     const changed = state.getSnapshot().value
-    b.ctx.modelDirectories.refreshCatalog()
-    await vi.waitFor(() => { expect(state.getSnapshot().value).not.toBe(changed) })
+    await b.ctx.modelDirectories.refreshCatalog()
+    expect(state.getSnapshot().value).not.toBe(changed)
   })
 
   it('registers the /model contribution and the composer model seat', async () => {

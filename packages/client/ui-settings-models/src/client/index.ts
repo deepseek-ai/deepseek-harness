@@ -109,13 +109,14 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   })
   ctx.inject(['modelDirectories'], (child) => {
     const settings = child.configForms.describe()
+    const catalog = child.modelDirectories.catalogState
     registerPluginModels(child, {
       ...auxiliaryActions(controller, operations),
-      t, hooks: { settings, catalog: child.modelDirectories.catalogState },
+      t, hooks: { settings, catalog },
       reload: async () => {
-        child.modelDirectories.refreshCatalog()
-        await settings.ensure({ refresh: true })
-        return settings.getSnapshot().error
+        await Promise.all([child.modelDirectories.refreshCatalog(), settings.ensure({ refresh: true })])
+        if (settings.getSnapshot().error !== null) return t('auxiliarySettingsFailed')
+        return catalog.getSnapshot().error === null ? null : t('loadFailed')
       },
     })
   })

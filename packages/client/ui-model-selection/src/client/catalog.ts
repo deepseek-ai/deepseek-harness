@@ -34,6 +34,8 @@ export class ModelCatalogDirectory {
 
   private generation = 0
   private inflight: Promise<ModelCatalog> | undefined
+  /** Refresh callers wait for the current result even when a newer read supersedes their own. */
+  private refreshing: PromiseWithResolvers<void> | undefined
 
   /**
    * @param ctx - the providing plugin's context, whose `remote:models`
@@ -76,7 +78,10 @@ export class ModelCatalogDirectory {
       }
       throw error
     }).finally(() => {
-      if (generation === this.generation && this.inflight === operation) this.inflight = undefined
+      if (generation !== this.generation || this.inflight !== operation) return
+      this.inflight = undefined
+      this.refreshing?.resolve()
+      this.refreshing = undefined
     })
     this.inflight = operation
     return operation
@@ -93,10 +98,15 @@ export class ModelCatalogDirectory {
     this.store.set({ value, status: 'idle', error: null })
   }
 
-  /** Invalidate and reload the catalog after a Host-side model input changes. */
-  refresh(): void {
+  /**
+   * Invalidate and reload the catalog after a Host-side model input changes.
+   * @returns Settlement after the latest read publishes its catalog or error.
+   */
+  refresh(): Promise<void> {
+    const pending = this.refreshing ??= Promise.withResolvers<void>()
     this.invalidate()
     void this.load().catch(() => { /* the selector exposes the shared error */ })
+    return pending.promise
   }
 
   /** Clear Host-specific values and load the replacement Host generation. */

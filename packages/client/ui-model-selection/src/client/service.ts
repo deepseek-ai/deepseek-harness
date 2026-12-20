@@ -43,19 +43,23 @@ export class ModelDirectoryResolver extends Service {
       this.catalog.resetGeneration()
       for (const directory of this.live.directories.values) directory.resetConnected()
     })
-    ctx.remote.$on('auxiliary-model/changed', () => { this.catalog.refresh() })
-    ctx.remote.$on('llm/adapters-updated', () => { this.catalog.refresh() })
-    ctx.remote.$on('llm/models-updated', () => { this.catalog.refresh() })
-    ctx.remote.$on('settings/document-updated', () => { this.catalog.refresh() })
-    ctx.remote.$on('credentials/record-updated', () => { this.catalog.refresh() })
-    ctx.remote.$on('credentials/reference-updated', () => { this.catalog.refresh() })
+    const refresh = () => { void this.catalog.refresh() }
+    ctx.remote.$on('auxiliary-model/changed', refresh)
+    ctx.remote.$on('llm/adapters-updated', refresh)
+    ctx.remote.$on('llm/models-updated', refresh)
+    ctx.remote.$on('settings/document-updated', refresh)
+    ctx.remote.$on('credentials/record-updated', refresh)
+    ctx.remote.$on('credentials/reference-updated', refresh)
   }
 
   /** Shared provider catalog and active task declarations, independent of the current Session. */
   get catalogState(): ObservableSnapshot<ModelCatalogState> { return this.catalog.store }
 
-  /** Retry discovery for plugin selectors after a partial provider failure. */
-  refreshCatalog(): void { this.catalog.refresh() }
+  /**
+   * Retry discovery for plugin selectors.
+   * @returns Settlement once catalogState holds the latest result or failure.
+   */
+  refreshCatalog(): Promise<void> { return this.catalog.refresh() }
 
   /**
    * Resolve the per-session shared directory (lazy; the scope disposer

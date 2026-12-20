@@ -7,7 +7,7 @@ import type { ModelDirectoryResolver } from '@deepseek-ai/dsh-client-ui-model-se
 import { resolveSlotLabel, type PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { syncedConfig, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
+import { RemoteError, syncedConfig, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { remoteDefaultResponses } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/remote-default-responses.ts'
 import { ok, RemoteMock } from '@deepseek-ai/dsh-remote-mock'
 import { apply as settingsApply, inject as settingsInject } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -16,6 +16,7 @@ import {
   WELCOME_NOTICE_ACK_FIELD, WELCOME_NOTICE_SETTINGS_NAMESPACE, WELCOME_NOTICE_VERSION,
 } from '../src/onboarding-copy.ts'
 import { ModelsSection } from '../src/client/ModelsSection.tsx'
+import { zh } from '../src/client/locales.ts'
 import { DeepSeekOnboardingDialog } from '../src/client/DeepSeekOnboardingDialog.tsx'
 import { WelcomeNotice } from '../src/client/WelcomeNotice.tsx'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -252,13 +253,14 @@ describe('ui-settings-models apply', () => {
     expect(b.slots.entries('settings.models.footer')).toHaveLength(0)
   })
 
-  it('moves the title controls from the built-in list to the active bundle and removes stale registrations', async () => {
-    const { ctx, slots } = await bench()
+  async function pluginModels() {
+    const mock = RemoteMock.create().load(remoteDefaultResponses)
+    const { ctx, slots } = await bench(mock)
     onTestFinished(() => ctx.fiber.dispose())
     const source = createSnapshotStore<ReturnType<ModelDirectoryResolver['catalogState']['getSnapshot']>>({
       status: 'loading', value: null, error: null,
     })
-    const refreshCatalog = vi.fn()
+    const refreshCatalog = vi.fn<ModelDirectoryResolver['refreshCatalog']>().mockResolvedValue(undefined)
     const service: Pick<ModelDirectoryResolver, 'catalogState' | 'refreshCatalog'> = { catalogState: source, refreshCatalog }
     ctx.provide('modelDirectories', service as ModelDirectoryResolver)
     slots.register({
@@ -269,6 +271,32 @@ describe('ui-settings-models apply', () => {
     const fiber = ctx.plugin({ inject: [...inject], apply }, syncedConfig({}))
     await fiber.await()
     await ctx.fiber.await()
+    const bundle = slots.entries('plugins.bundle.settings')[0]!
+    const injected = (bundle.inject as () => { reload(): Promise<string | null> })()
+    expect(injected).toHaveProperty('hooks.catalog', source)
+    return { source, slots, fiber, injected, refreshCatalog, settings: ctx.configForms.describe(), mock }
+  }
+
+  it('waits for both plugin settings and catalog retries and reports their failures', async () => {
+    const { injected, settings, source, refreshCatalog, mock } = await pluginModels()
+    const pending = Promise.withResolvers<undefined>()
+    refreshCatalog.mockReturnValueOnce(pending.promise)
+    const retry = injected.reload()
+    await settings.ensure()
+    source.set({ value: null, status: 'error', error: 'catalog offline' })
+    pending.resolve(undefined)
+    await expect(retry).resolves.toBe(zh.loadFailed)
+    expect(refreshCatalog).toHaveBeenCalledOnce()
+    mock.remote.settings.describe.mockResolvedValueOnce({
+      ok: false, error: new RemoteError('gateway/internal', 'read failed', {}),
+    })
+    await expect(injected.reload()).resolves.toBe(zh.auxiliarySettingsFailed)
+    source.set({ value: null, status: 'idle', error: null })
+    await expect(injected.reload()).resolves.toBeNull()
+  })
+
+  it('moves the title controls from the built-in list to the active bundle and removes stale registrations', async () => {
+    const { source, slots, fiber } = await pluginModels()
     const task = { id: 'session-title', label: { en: 'Titles', zh: '标题' }, defaultModel: 'auxiliary' } as const
     const catalog = { default: { provider: 'p', model: 'm' }, groups: [], routableProviders: [], failures: [] }
     const set = (entryId?: string) => {
@@ -281,11 +309,6 @@ describe('ui-settings-models apply', () => {
     const first = slots.entries('plugins.item')[0]!
     expect(resolveSlotLabel(first.options.label)).toBe('标题')
     expect((first.inject as () => object)()).toMatchObject({ taskId: task.id })
-    const bundle = slots.entries('plugins.bundle.settings')[0]!
-    const injected = (bundle.inject as () => { reload(): Promise<string | null> })()
-    expect(injected).toHaveProperty('hooks.catalog', source)
-    await injected.reload()
-    expect(refreshCatalog).toHaveBeenCalledOnce()
     set()
     expect(slots.entries('plugins.item')[0]).toBe(first)
     set('optional-session-title-all-prompts')
