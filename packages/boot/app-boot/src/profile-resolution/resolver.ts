@@ -535,8 +535,8 @@ class ResolutionRouter {
         rejected.push(`profile resolution: replacing ${JSON.stringify(name)} requires a process restart`)
       }
     }
-    // A request without an entry of its own name is answered by the entry of the other name of its aliased pair, so a
-    // successor that gives that name its own entry or a local copy changes which package the name loads.
+    // A request without an entry or local copy of its own name is answered by those of the other name of its aliased
+    // pair, so a successor that gives that name its own entry or local copy changes which package the name loads.
     for (const [name, next] of entries) {
       if (this.current.entries.has(name)) continue
       const alias = cordisPackageAlias(name)
@@ -549,7 +549,8 @@ class ResolutionRouter {
     for (const name of localPackageNames) {
       if (this.current.localPackageNames.has(name)) continue
       const alias = cordisPackageAlias(name)
-      if (this.current.entries.has(name) || (alias !== undefined && this.current.entries.has(alias))) {
+      if (this.current.entries.has(name)
+        || (alias !== undefined && (this.current.entries.has(alias) || this.current.localPackageNames.has(alias)))) {
         rejected.push(`profile resolution: overriding ${JSON.stringify(name)} locally requires a process restart`)
       }
     }
@@ -700,11 +701,20 @@ class ResolutionRouter {
     flavor: 'esm' | 'cjs', cjs: CommonJsLookup | undefined,
   ): ResolutionRouteState {
     const { target, routed } = findEntry(request, name, resolution)
-    if (target === undefined) return { route: { kind: 'native' } }
     const alias = cordisPackageAlias(name)
+    if (target === undefined && alias === undefined) return { route: { kind: 'native' } }
     const ancestors = this.nodeModulePaths(dirname(parent))
     const ancestorSet = new Set(ancestors)
     const searchPaths = flavor === 'esm' ? ancestors : createRequire(parent).resolve.paths(name) as string[]
+    if (target === undefined) {
+      // Without an entry, the nearest physical copy of either name answers the request.
+      for (const searchPath of searchPaths) {
+        if (localPackageCandidate(searchPath, name, flavor) !== undefined) break
+        const aliased = aliasedLocalCandidate(request, name, parent, [searchPath], flavor)
+        if (aliased !== undefined) return aliased
+      }
+      return { route: { kind: 'native' } }
+    }
     for (const searchPath of searchPaths) {
       const directory = dirname(searchPath)
       const peers = ancestorSet.has(searchPath) ? readPeerNames(directory) : undefined

@@ -201,6 +201,20 @@ describe('aliased Cordis package names', { concurrent: false }, () => {
     await expectOnePackage(registration, linkedRoot, ['cordis', '@deepseek-ai/cordis'], w.core, 1)
   })
 
+  it('requires a restart for a successor that installs the other name of a profile-local package', async () => {
+    const w = world({ core: '@deepseek-ai/cordis', timer: '@deepseek-ai/cordis-plugin-timer' })
+    const manifest = (dependencies: Record<string, string>): void => {
+      file(join(w.profileDir, 'package.json'), JSON.stringify({ name: 'dsh-profile-web', private: true, dependencies }))
+    }
+    pkg(join(w.profileDir, 'node_modules', '@cordisjs', 'hmr'), '@deepseek-ai/cordis-plugin-hmr', 24)
+    manifest({ '@cordisjs/hmr': 'npm:@deepseek-ai/cordis-plugin-hmr@*' })
+    const registration = install(await w.compute())
+    pkg(join(w.profileDir, 'node_modules', '@deepseek-ai', 'cordis-plugin-hmr'), '@deepseek-ai/cordis-plugin-hmr', 25)
+    manifest({ '@cordisjs/hmr': 'npm:@deepseek-ai/cordis-plugin-hmr@*', '@deepseek-ai/cordis-plugin-hmr': '*' })
+    await expect(w.compute().then((next) => { registration.replace(next) }))
+      .rejects.toThrow('overriding "@deepseek-ai/cordis-plugin-hmr" locally requires a process restart')
+  })
+
   it('answers both names from the own copy of a linked plugin that declares no peer', async () => {
     const w = world({ core: '@deepseek-ai/cordis', timer: '@deepseek-ai/cordis-plugin-timer' })
     const linkedRoot = join(w.root, 'work', 'my-plugin')
@@ -215,6 +229,25 @@ describe('aliased Cordis package names', { concurrent: false }, () => {
     }))
     const registration = install(await w.compute())
     await expectOnePackage(registration, linkedRoot, ['cordis', '@deepseek-ai/cordis'], own, 22)
+  })
+
+  it('answers both names from the own copy of a linked plugin when no entry supplies the pair', async () => {
+    const w = world({ core: '@deepseek-ai/cordis', timer: '@deepseek-ai/cordis-plugin-timer' })
+    const linkedRoot = join(w.root, 'work', 'my-plugin')
+    file(join(linkedRoot, 'package.json'), JSON.stringify({
+      name: 'my-plugin', version: '30.0.0', type: 'module', dependencies: { '@cordisjs/hmr': 'npm:@deepseek-ai/cordis-plugin-hmr@*' },
+    }))
+    const own = join(linkedRoot, 'node_modules', '@cordisjs', 'hmr')
+    pkg(own, '@deepseek-ai/cordis-plugin-hmr', 23)
+    link(linkedRoot, join(w.profileDir, 'node_modules', 'my-plugin'))
+    file(join(w.profileDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-web', private: true, dependencies: { 'my-plugin': '*' },
+    }))
+    const registration = install(await w.compute())
+    await expectOnePackage(registration, linkedRoot, ['@cordisjs/hmr', '@deepseek-ai/cordis-plugin-hmr'], own, 23)
+    // A pair with no copy under either name stays missing.
+    expect(() => resolveFrom('@cordisjs/include', pathToFileURL(join(linkedRoot, 'entry.mjs')).href))
+      .toThrow(expect.objectContaining({ code: 'ERR_MODULE_NOT_FOUND' }))
   })
 
   it('binds a row naming the other name to the bundle that declares the package', async () => {
