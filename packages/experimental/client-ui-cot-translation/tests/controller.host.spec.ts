@@ -61,6 +61,7 @@ it('joins ordinary Session activation only for an uncached inactive Session and 
 
 it.each([
   { error: new TranslationError('TRANSLATION_STORAGE_ERROR', 'unavailable'), request: scoped },
+  { error: new TranslationError('TRANSLATION_UNAVAILABLE', 'model selection failed'), request: scoped },
   { error: Object.assign(new Error('untyped failure'), { code: 'TRANSLATION_SESSION_INACTIVE' }), request: scoped },
   { error: inactive(), request: { text: 'original', targetLanguage: 'zh' } },
 ])('does not activate for an unrelated failure or a stateless request: $error', async ({ error, request }) => {
@@ -170,6 +171,24 @@ it('validates preference codes while providing volatile Bing and automatic langu
   expect(defaults.provider.get()).toBe('bing')
   expect(defaults.targetLanguage.get()).toBe('auto')
   expect(() => CotTranslationController.Config({ targetLanguage: 'invalid language' })).toThrow()
+})
+
+it.each(['deepseek-account', 'deepseek-official'])('explains how to retain %s as the translation provider', (provider) => {
+  expect(CotTranslationController.Config['~standard'].validate({ provider })).toMatchObject({
+    issues: [{
+      path: ['provider'],
+      message: 'Set provider to llm and configure the translation task under auxiliary-model'
+        + ' with the same provider, model deepseek-flash and reasoningEffort off.',
+    }],
+  })
+})
+
+it('keeps the model service selectable and rejects unrelated provider names without a migration hint', async () => {
+  const schema = CotTranslationController.Config['~standard']
+  expect(schema.validate({ provider: 'llm' })).toHaveProperty('value')
+  const result = await schema.validate({ provider: 'other' })
+  expect(result.issues?.[0]?.path).toEqual(['provider'])
+  expect(result.issues?.[0]?.message).not.toContain('auxiliary-model')
 })
 
 it('reports accepted Host preferences and uses them when a request omits its provider', async () => {

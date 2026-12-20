@@ -26,9 +26,9 @@ The `llm` option resolves the provider, model and reasoning preference through t
 
 ## Reasoning display
 
-The [optional bundle](../../packages/experimental/cot-translation-bundle/README.md) composes the translator with the [GUI consumer](../../packages/experimental/client-ui-cot-translation/README.md). Its `cotTranslation` Remote serves authenticated browser calls. When a Session is inactive and has no saved result, the Host joins normal Session controller activation and retries once. Activation retains normal preset hooks, resume markers, and interrupted-turn repair; cancellation stops the caller's wait and prevents a later translation call without cancelling shared activation. Bundle settings select a translation service and target language; `auto` follows the active interface language.
+The [optional bundle](../../packages/experimental/cot-translation-bundle/README.md) composes the translator with the [GUI consumer](../../packages/experimental/client-ui-cot-translation/README.md). Its `cotTranslation` Remote serves authenticated browser calls. The Host joins normal Session controller activation and retries once only when the translator reports `TRANSLATION_SESSION_INACTIVE` for a supplied Session. Model selection failures do not trigger activation. Activation retains normal preset hooks, resume markers, and interrupted-turn repair. Cancellation stops the caller's wait and prevents a later translation call without cancelling shared activation. Bundle settings select a translation service and target language. `auto` follows the active interface language.
 
-`CotTranslationPreferences` contains the accepted provider and target language. `CotTranslationSnapshot` pairs these preferences with the translator's current `maxTextChars` and eligible provider IDs. The browser reads this Host snapshot before registering translation controls, including when local settings storage is unavailable. Accepted settings updates and reconnects refresh both values; a changed request limit cancels and splits the expanded text again.
+`CotTranslationPreferences` contains the accepted provider and target language. `CotTranslationSnapshot` pairs these preferences with the translator's current `maxTextChars` and available provider IDs. `availableProviders()` includes `llm` whenever the LLM service is mounted. Model selection and request preparation check access when a translation is requested. The browser reads the Host snapshot before registering translation controls, even when local settings storage is unavailable. Accepted settings updates, adapter changes and reconnects refresh the snapshot. A changed request limit cancels and splits the expanded text again.
 
 The GUI registers in the session-scoped `conversation.chat.reasoning.body` single Slot, replacing Chat's default entry. Both entries reuse the official `conversation.chat.reasoning.content` Factory; the translation wrapper selects display text, owns its toolbar and view state, and supplies its localized labels without duplicating Markdown rendering. While enabled, the GUI translates completed paragraphs and request-sized prefixes of long streaming paragraphs only after expansion, and restores completed results from the current Session. Its local cache only optimizes that disclosure. The unfinished tail remains original. Original remains accessible. Closing the disclosure, switching provider or language, and unloading cancel outstanding calls and exclude late results. Provider failure preserves the original and requires an explicit retry; translated text never replaces original Session events or model input.
 
@@ -59,8 +59,9 @@ Optional reasoning translation delegates Session-bound storage to the translator
  * @param request - original text and Session identity supplied by the Client; provider and explicit
  * target language match accepted preferences, while auto uses the browser locale.
  * @param signal - browser cancellation or Remote contribution withdrawal.
- * @returns translated text; an inactive Session joins ordinary GUI activation when route or cache admission requires it.
- * Failures omit the source and provider response. Cancellation stops this caller's wait, not shared activation.
+ * @returns translated text. Only `TRANSLATION_SESSION_INACTIVE` for a supplied Session triggers
+ * ordinary GUI activation and one retry. Failures omit the source and provider response.
+ * Cancellation stops this caller's wait while shared activation may continue.
  */
 @Remote async translate(request: TranslationRequest, signal: AbortSignal): Promise<string>
 ```

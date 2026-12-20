@@ -996,7 +996,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote async translate(request: TranslationRequest, signal: AbortSignal): Promise<string>',
         description: 'Translate one displayed fragment through the reader\'s selected provider.',
         parameters: [{ name: 'request', description: 'original text and Session identity supplied by the Client; provider and explicit target language match accepted preferences, while auto uses the browser locale.' }, { name: 'signal', description: 'browser cancellation or Remote contribution withdrawal.' }],
-        returns: 'translated text; an inactive Session joins ordinary GUI activation when route or cache admission requires it. Failures omit the source and provider response. Cancellation stops this caller\'s wait, not shared activation.',
+        returns: 'translated text. Only `TRANSLATION_SESSION_INACTIVE` for a supplied Session triggers ordinary GUI activation and one retry. Failures omit the source and provider response. Cancellation stops this caller\'s wait while shared activation may continue.',
       },
     ],
   },

@@ -38,14 +38,15 @@ export function TranslationSettings(props: TranslationSettingsProps) {
   const availableProviders = props.useAvailableProviders(value => value)
   useEffect(() => { props.refreshProviders() }, [props.refreshProviders])
   const missingProvider = state.provider.text !== '' && !availableProviders.some(provider => provider === state.provider.text)
-  const useModel = state.provider.text === 'llm'
+  const previewModel = state.provider.text === 'llm'
   const disabled = !state.writable || state.saving
   const onResetProvider = useCallback((): void => { resetField('provider') }, [resetField])
   const onEditLanguage = useCallback((value: string): void => { edit('targetLanguage', value) }, [edit])
   const onResetLanguage = useCallback((): void => { resetField('targetLanguage') }, [resetField])
   return <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
     <p className={css.notice}>{t('privacy')}</p>
-    <p className={css.notice}>{t(useModel ? 'modelNotice' : 'anonymousNotice')}</p>
+    <p className={css.notice}>{t(previewModel ? 'modelNotice' : 'anonymousNotice')}</p>
+    {previewModel && !missingProvider && <p className={css.notice}>{t('modelRouting')}</p>}
     <div className={css.field}>
       <div className={css.toolbar}>
         <label htmlFor={providerId}>{t('provider')}</label>

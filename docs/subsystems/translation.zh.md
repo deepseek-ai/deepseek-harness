@@ -26,9 +26,9 @@ Google 在 form POST 请求体中接收原文，Bing 在 JSON POST 请求体中�
 
 ## 思考内容展示
 
-[可选 Bundle](../../packages/experimental/cot-translation-bundle/README.zh.md) 将 translator 与 [GUI 消费者](../../packages/experimental/client-ui-cot-translation/README.zh.md) 组合。其 `cotTranslation` Remote 为经过身份验证的浏览器调用提供服务。Session 未激活且没有已保存结果时，Host 等待 Session controller 的正常激活，再重试一次。激活保留正常的 preset 钩子、恢复标记和中断轮次修复；取消会结束调用者的等待并阻止随后调用翻译，不取消共享激活。Bundle 设置选择翻译服务及目标语言；`auto` 跟随当前界面语言。
+[可选组合包](../../packages/experimental/cot-translation-bundle/README.zh.md) 将 translator 与 [GUI 消费方](../../packages/experimental/client-ui-cot-translation/README.zh.md) 组合。其 `cotTranslation` Remote 为经过身份验证的浏览器调用提供服务。只有 translator 针对指定的 Session 报告 `TRANSLATION_SESSION_INACTIVE` 时，Host 才会等待 Session 控制器完成正常激活，再重试一次。模型选择失败不会触发激活。激活保留正常的 preset 钩子、恢复标记和中断轮次修复。取消会结束调用者的等待并阻止随后调用翻译，不取消共享激活。组合包设置可选择翻译服务及目标语言。`auto` 跟随当前界面语言。
 
-`CotTranslationPreferences` 包含已接受的翻译服务和目标语言。`CotTranslationSnapshot` 将这些偏好与 translator 当前的 `maxTextChars` 及可用服务 ID 一起返回。浏览器在注册翻译控件前读取此 Host 快照，本地设置存储不可用时也如此。接受的设置更新及重新连接会刷新这两项值；请求长度限制变化时，展开内容的请求被取消并重新分片。
+`CotTranslationPreferences` 包含已接受的翻译服务和目标语言。`CotTranslationSnapshot` 将这些偏好与 translator 当前的 `maxTextChars` 及可用服务 ID 一起返回。只要挂载了 LLM（大语言模型）服务，`availableProviders()` 就会列出 `llm`。发起翻译请求后，模型选择和请求准备阶段才会检查模型访问权限。浏览器在注册翻译控件前读取此 Host 快照，本地设置存储不可用时也如此。接受的设置更新、适配器变化及重新连接都会刷新快照。请求长度限制变化时，展开内容的请求被取消并重新分片。
 
 GUI 向 Session 作用域的 `conversation.chat.reasoning.body` single Slot 注册，替换 Chat 的默认条目。两个条目均复用官方 `conversation.chat.reasoning.content` Factory；翻译包装选择显示文本，自行维护工具栏和视图状态，传入自己的本地化 labels，不重复实现 Markdown 渲染。启用后，GUI 只在展开后翻译完整段落和流式长段落中达到请求长度的前缀，并从当前 Session 恢复已完成结果；本地缓存只优化当前展开区域。未完成的末尾片段保留原文。原文始终可访问。关闭展开内容、切换 Provider 或语言、卸载插件都会取消未完成调用并忽略迟到的结果。Provider 失败时保留原文，必须显式重试；译文从不替换原始 Session 事件或模型输入。
 
@@ -59,8 +59,9 @@ Optional reasoning translation delegates Session-bound storage to the translator
  * @param request - original text and Session identity supplied by the Client; provider and explicit
  * target language match accepted preferences, while auto uses the browser locale.
  * @param signal - browser cancellation or Remote contribution withdrawal.
- * @returns translated text; an inactive Session joins ordinary GUI activation when route or cache admission requires it.
- * Failures omit the source and provider response. Cancellation stops this caller's wait, not shared activation.
+ * @returns translated text. Only `TRANSLATION_SESSION_INACTIVE` for a supplied Session triggers
+ * ordinary GUI activation and one retry. Failures omit the source and provider response.
+ * Cancellation stops this caller's wait while shared activation may continue.
  */
 @Remote async translate(request: TranslationRequest, signal: AbortSignal): Promise<string>
 ```

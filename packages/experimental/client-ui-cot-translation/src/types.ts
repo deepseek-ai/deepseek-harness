@@ -16,7 +16,7 @@ export interface CotTranslationSnapshot {
   maxTextChars: number
   /** Current accepted provider and target-language preferences. */
   preferences: CotTranslationPreferences
-  /** Anonymous endpoints and the shared model choice when its required services are mounted. */
+  /** Anonymous endpoints plus the model option when the LLM service is mounted. Model access is checked on use. */
   availableProviders: readonly TranslationProvider[]
 }
 
