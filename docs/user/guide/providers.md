@@ -54,6 +54,8 @@ To override one task, add its name under `config.slots` and set `model` to `auxi
 
 Session titles, Timeline reports and translation with **Selected model** use the auxiliary model by default. This can send content, including conversation history for Timeline, to another provider and incur charges there. Auto review uses the conversation model by default. Changing its model changes which model decides whether tools may run with Full access.
 
+**Session log uploads.** A title request can go to DeepSeek even when you chat with a local or third-party model. If **Settings → General → Data management → Upload session log when using the official model API** is on (the default), eligible DeepSeek requests with a live session ID can include pending session events and environment details in addition to the task input. This applies to titles, Timeline reports and Auto review. Model translation sends no session ID. Turning off the switch stops the extra log upload. Each task still sends its own input to its selected provider.
+
 ## Advanced configuration
 
 The generated [plugin configuration catalog](../../config-catalog.md) lists every supported field and default for every plugin; [`dsh-llm-pi-ai`](../../config-catalog.md#deepseek-aidsh-llm-pi-ai) is the provider section this page configures. The [`dsh-llm-pi-ai`](../../../packages/llm/llm-pi-ai/README.md) and [`dsh-llm-deepseek`](../../../packages/llm/llm-deepseek/README.md) references own direct `cordis.patch.yml` configuration, catalog resolution, reasoning controls, credentials, and adapter errors.

@@ -11,6 +11,8 @@ description: "辅助模型设置取代了标题和时间线的模型配置以及
 
 会话标题、时间线报告和模型翻译优先使用登录账号的 DeepSeek Flash，其次使用 API 密钥的 Flash，最后使用对话模型。接收对话内容并计费的提供方可能因此改变。自动审查默认仍使用对话模型。两种标题策略共用一项设置。
 
+辅助模型与对话模型来自不同提供商时，仍遵循现有的[会话日志上传设置](../../../../packages/session/session-log-deepseek/README.zh.md#configuration)。即使是发给 DeepSeek 的标题请求，也可能包含待上传的会话事件和环境信息。如需关闭额外的日志上传，请将 `session-log-deepseek` 条目的 `config.enabled` 设为 `false`。任务输入和模型选择保持不变。
+
 ## 迁移
 
 1. 在每份受影响的 `cordis.patch.yml` 中，将标题提供方的 `provider` 和 `model` 一起移到 `auxiliary-model` 的 `config.slots.session-title.model` 下。将 `timeline-experimental` 的 `reportReasoningEffort` 移到 `config.slots.timeline-report.reasoningEffort`。要使用对话模型，请将对应任务的 `config.slots.<task>.model` 设为 `conversation`。共用的 `config.default.model` 只接受 `automatic` 或一对 `provider` 和 `model`。自定义 TypeScript 标题提供方在启动时调用 `bindSessionTitleModel(ctx)`，将返回值写入 `SessionTitleLlmPreparedRequest` 的 `slot` 字段并传给 `executeSessionTitleLlm`。

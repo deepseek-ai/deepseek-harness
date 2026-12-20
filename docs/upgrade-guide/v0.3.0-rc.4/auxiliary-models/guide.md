@@ -11,6 +11,8 @@ English | [中文](guide.zh.md)
 
 Session titles, Timeline reports and model translation now prefer DeepSeek Flash through the signed-in account, then the API key, then the conversation model. This can change which provider receives conversation content and bills the request. Auto review keeps using the conversation model by default. Both title strategies share one setting.
 
+The existing [session log upload setting](../../../../packages/session/session-log-deepseek/README.md#configuration) still applies when the auxiliary provider differs from the conversation provider. Even a title request to DeepSeek can include pending session events and environment details. To disable this extra upload, set `config.enabled` to `false` on the `session-log-deepseek` entry. This leaves the task input and model choice unchanged.
+
 ## Migration
 
 1. In each affected `cordis.patch.yml`, move the title provider’s `provider` and `model` pair to `auxiliary-model` under `config.slots.session-title.model`. Move `timeline-experimental`’s `reportReasoningEffort` to `config.slots.timeline-report.reasoningEffort`. To use the conversation model, set `config.slots.<task>.model` to `conversation`. The shared `config.default.model` accepts only `automatic` or a provider and model pair. Custom TypeScript title providers call `bindSessionTitleModel(ctx)` at startup and pass its result as `slot` in `SessionTitleLlmPreparedRequest` to `executeSessionTitleLlm`.
