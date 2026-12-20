@@ -13,7 +13,7 @@ description: "辅助模型设置取代了标题和时间线的模型配置以及
 
 ## 迁移
 
-1. 从受影响的 `cordis.patch.yml` 中移除标题提供方的 `provider` 和 `model`，以及 `timeline-experimental` 的 `reportReasoningEffort`，将这些选择移到 `auxiliary-model`。设置 `model: conversation` 可继续使用对话的提供方和模型。自定义 TypeScript 标题提供方在启动时调用 `bindSessionTitleModel(ctx)`，将返回值写入 `SessionTitleLlmPreparedRequest` 的 `slot` 字段并传给 `executeSessionTitleLlm`。
+1. 在每份受影响的 `cordis.patch.yml` 中，将标题提供方的 `provider` 和 `model` 一起移到 `auxiliary-model` 的 `config.slots.session-title.model` 下。将 `timeline-experimental` 的 `reportReasoningEffort` 移到 `config.slots.timeline-report.reasoningEffort`。要使用对话模型，请将对应任务的 `config.slots.<task>.model` 设为 `conversation`。共用的 `config.default.model` 只接受 `automatic` 或一对 `provider` 和 `model`。自定义 TypeScript 标题提供方在启动时调用 `bindSessionTitleModel(ctx)`，将返回值写入 `SessionTitleLlmPreparedRequest` 的 `slot` 字段并传给 `executeSessionTitleLlm`。
 2. 将 `translator` 和 `cot-translation` 的 `provider` 中的 `deepseek-account` 或 `deepseek-official` 改为 `llm`。`bing` 和 `google` 保持不变。将 `translator` 的 `deepseekTimeoutMs` 和 `deepseekMaxOutputTokens` 改为 `llmTimeoutMs` 和 `llmMaxOutputTokens`。TypeScript 调用方用 `LlmTranslationSpec` 和字面量 `llm` 替代 `PaidTranslationSpec` 和 `PaidTranslationProvider`。
 3. 要继续使用 API 密钥调用 Flash 翻译并关闭思考，请应用以下补丁。如需使用账号计费，请将提供方改为 `deepseek-account`。将此配置档的所有覆盖项写在同一份 `slots` 映射中。
 
