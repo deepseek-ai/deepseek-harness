@@ -43,8 +43,9 @@ export function cordisPackageAlias(name: string): string | undefined {
  * @returns the specifier under the other name, or undefined for a specifier that names no aliased package.
  */
 export function aliasCordisRequest(specifier: string): string | undefined {
-  const first = specifier.indexOf('/')
-  const end = specifier.startsWith('@') ? (first < 0 ? -1 : specifier.indexOf('/', first + 1)) : first
+  let end = specifier.indexOf('/')
+  // A scoped name spans its first separator.
+  if (specifier.startsWith('@') && end >= 0) end = specifier.indexOf('/', end + 1)
   const name = end < 0 ? specifier : specifier.slice(0, end)
   const alias = PARTNERS.get(name)
   return alias === undefined ? undefined : alias + specifier.slice(name.length)
