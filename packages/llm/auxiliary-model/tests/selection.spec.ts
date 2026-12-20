@@ -141,6 +141,21 @@ describe('auxiliary model selection', () => {
     await expect(slot.resolve(chat, during.signal)).rejects.toThrow('cancelled during discovery')
   })
 
+  it('never starts a second catalog read after the caller cancels at account lookup completion', async () => {
+    const { ctx, slot } = await fixture()
+    const account = Promise.withResolvers<boolean>()
+    const controller = new AbortController()
+    const lookup = vi.spyOn(ctx.llm, 'isModelInCatalog').mockReturnValueOnce(account.promise).mockResolvedValue(false)
+    const result = slot.resolve(chat, controller.signal)
+    // Cancel between settlement of the catalog wait and the selector resuming.
+    account.resolve(false)
+    await account.promise
+    await Promise.resolve()
+    controller.abort(new Error('stop before API-key discovery'))
+    await expect(result).rejects.toBe(controller.signal.reason)
+    expect(lookup).toHaveBeenCalledTimes(1)
+  })
+
   it('ends cancellation promptly while retaining ownership of a pending catalog read', async () => {
     const { slot, register, live } = await fixture()
     const account = register('deepseek-account', [])

@@ -161,9 +161,9 @@ export class AuxiliaryModel extends Service {
     if (selection === 'automatic') {
       for (const provider of ['deepseek-account', 'deepseek-official']) {
         const model = 'deepseek-flash'
-        if (await this.wait(this.ctx.llm.isModelInCatalog(provider, model), active)) {
-          return capture(task.id, { provider, model }, effort)
-        }
+        const listed = await this.wait(this.ctx.llm.isModelInCatalog(provider, model), active)
+        active.throwIfAborted()
+        if (listed) return capture(task.id, { provider, model }, effort)
       }
     }
     return capture(task.id, fallback, effort)
@@ -178,9 +178,7 @@ export class AuxiliaryModel extends Service {
     using _listener = addAbortListener(signal, () => {
       cancelled.reject(signal.reason)
     })
-    const result = await Promise.race([work, cancelled.promise])
-    signal.throwIfAborted()
-    return result
+    return await Promise.race([work, cancelled.promise])
   }
 }
 
