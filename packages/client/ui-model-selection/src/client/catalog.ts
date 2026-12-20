@@ -34,8 +34,8 @@ export class ModelCatalogDirectory {
 
   private generation = 0
   private inflight: Promise<ModelCatalog> | undefined
-  /** Refresh callers wait for the current result even when a newer read supersedes their own. */
-  private refreshing: PromiseWithResolvers<void> | undefined
+  /** Readers follow the latest request even if an invalidation supersedes their own. */
+  private pending: PromiseWithResolvers<ModelCatalogState> | undefined
 
   /**
    * @param ctx - the providing plugin's context, whose `remote:models`
@@ -52,10 +52,6 @@ export class ModelCatalogDirectory {
     if (state.status === 'ready' && state.value !== null) return Promise.resolve(state.value)
     if (this.inflight !== undefined) return this.inflight
     const generation = this.generation
-    this.store.update((draft) => {
-      draft.status = 'loading'
-      draft.error = null
-    })
     const operation = this.ctx.remote.models.catalog().then((response) => {
       if (!response.ok) {
         throw new Error(`${response.error.code}: ${response.error.message}`)
@@ -80,15 +76,32 @@ export class ModelCatalogDirectory {
     }).finally(() => {
       if (generation !== this.generation || this.inflight !== operation) return
       this.inflight = undefined
-      this.refreshing?.resolve()
-      this.refreshing = undefined
+      this.pending?.resolve(this.store.getSnapshot())
+      this.pending = undefined
     })
+    // A subscriber can open a selector synchronously when loading starts.
     this.inflight = operation
+    this.pending ??= Promise.withResolvers<ModelCatalogState>()
+    this.store.update((draft) => {
+      draft.status = 'loading'
+      draft.error = null
+    })
     return operation
   }
 
   /**
-   * Invalidate the loaded catalog; the next explicit menu read reloads it.
+   * Join the current read without retrying a failed catalog or invalidating a ready one.
+   * @returns The latest settled snapshot, including any discovery error.
+   */
+  read(): Promise<ModelCatalogState> {
+    if (this.store.getSnapshot().status === 'idle') {
+      void this.load().catch(() => { /* the selector exposes the shared error */ })
+    }
+    return this.pending?.promise ?? Promise.resolve(this.store.getSnapshot())
+  }
+
+  /**
+   * Retire the old request before starting a replacement.
    * @param clear - whether values from the previous Host generation must be hidden.
    */
   private invalidate(clear = false): void {
@@ -102,17 +115,15 @@ export class ModelCatalogDirectory {
    * Invalidate and reload the catalog after a Host-side model input changes.
    * @returns Settlement after the latest read publishes its catalog or error.
    */
-  refresh(): Promise<void> {
-    const pending = this.refreshing ??= Promise.withResolvers<void>()
+  async refresh(): Promise<void> {
     this.invalidate()
-    void this.load().catch(() => { /* the selector exposes the shared error */ })
-    return pending.promise
+    await this.read()
   }
 
   /** Clear Host-specific values and load the replacement Host generation. */
   resetGeneration(): void {
     this.reasoning.clear()
     this.invalidate(true)
-    void this.load().catch(() => { /* the selector exposes the shared error */ })
+    void this.read()
   }
 }

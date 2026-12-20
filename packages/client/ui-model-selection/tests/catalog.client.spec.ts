@@ -28,8 +28,25 @@ describe('ModelCatalogDirectory', () => {
     expect(subject.load()).toBe(first)
     await expect(first).rejects.toThrow('gateway/internal: catalog offline')
     expect(subject.store.getSnapshot()).toMatchObject({ status: 'error', error: 'gateway/internal: catalog offline' })
+    expect(await subject.read()).toBe(subject.store.getSnapshot())
+    expect(models).toHaveBeenCalledOnce()
     await expect(subject.load()).resolves.toEqual(catalog('recovered'))
     expect(models).toHaveBeenCalledTimes(2)
+  })
+
+  it('shares the initial read with a selector that opens during the loading notification', async () => {
+    const models = vi.fn().mockResolvedValue({ ok: true, value: catalog('current') })
+    const subject = directory(models)
+    let opened = false
+    const unsubscribe = subject.store.subscribe(() => {
+      if (opened || subject.store.getSnapshot().status !== 'loading') return
+      opened = true
+      void subject.load()
+    })
+    const initial = subject.read()
+    expect(models).toHaveBeenCalledOnce()
+    expect(await initial).toMatchObject({ status: 'ready', value: catalog('current') })
+    unsubscribe()
   })
 
   it('does not publish a successful result from an invalidated generation', async () => {

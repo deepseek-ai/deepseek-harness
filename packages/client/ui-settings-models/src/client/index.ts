@@ -113,11 +113,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     registerPluginModels(child, {
       ...auxiliaryActions(controller, operations),
       t, hooks: { settings, catalog },
-      reload: async () => {
-        await Promise.all([child.modelDirectories.refreshCatalog(), settings.ensure({ refresh: true })])
-        if (settings.getSnapshot().error !== null) return t('auxiliarySettingsFailed')
-        return catalog.getSnapshot().error === null ? null : t('loadFailed')
-      },
+      reload: () => controller.reloadAuxiliary(),
     })
   })
   const deepSeekOnboardingInjected = (): DeepSeekOnboardingInjected => ({

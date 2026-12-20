@@ -33,9 +33,9 @@ export interface SettingsMirrorSnapshot {
 }
 
 /**
- * The mirror as cross-namespace surfaces consume it: current answer,
- * subscription, first-use read, and the write-answer fold. `load` stays off
- * this face — invalidation refreshes belong to the mirror's owning plugin.
+ * The owning plugin refreshes on Host invalidation. Consumers can also
+ * revalidate after a conflict or an unconfirmed write and incorporate
+ * confirmed write responses without issuing their own describe requests.
  */
 export interface SettingsDescribeFace {
   /** @returns the current sync snapshot (stable reference until the next change). */
@@ -51,7 +51,7 @@ export interface SettingsDescribeFace {
    * @param options - Set `refresh` to revalidate a held view after a conflict or an uncertain write.
    * @returns Settlement of all reads needed for the requested freshness.
    */
-  ensure(options?: { refresh: boolean }): Promise<void>
+  ensure(options?: { refresh?: boolean }): Promise<void>
   /**
    * Fold one write answer's namespace view into the held view without a wire
    * read, invalidating any older read still in flight.
@@ -118,7 +118,7 @@ export class SettingsDescribeMirror implements SettingsDescribeFace {
    * @param options - A refresh joins any queued rerun or schedules one if a read is already on the wire.
    * @returns Settlement of the requested read.
    */
-  ensure(options?: { refresh: boolean }): Promise<void> {
+  ensure(options?: { refresh?: boolean }): Promise<void> {
     if (options?.refresh) return this.load()
     if (this.inFlight !== undefined) return this.inFlight
     if (this.getSnapshot().status === 'idle') return this.load()

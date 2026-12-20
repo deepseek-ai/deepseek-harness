@@ -38,7 +38,7 @@ export class ModelDirectoryResolver extends Service {
   constructor(ctx: Context) {
     super(ctx, 'modelDirectories')
     this.catalog = new ModelCatalogDirectory(ctx)
-    void this.catalog.load().catch(() => { /* selectors expose the shared error */ })
+    void this.catalog.read()
     ctx.on('connection/reset', () => {
       this.catalog.resetGeneration()
       for (const directory of this.live.directories.values) directory.resetConnected()
@@ -56,7 +56,13 @@ export class ModelDirectoryResolver extends Service {
   get catalogState(): ObservableSnapshot<ModelCatalogState> { return this.catalog.store }
 
   /**
-   * Retry discovery for plugin selectors.
+   * Read the shared catalog without starting another discovery request.
+   * @returns The current result or error after any in-flight refresh settles.
+   */
+  readCatalog(): Promise<ModelCatalogState> { return this.catalog.read() }
+
+  /**
+   * Retry discovery for model selectors and settings pages.
    * @returns Settlement once catalogState holds the latest result or failure.
    */
   refreshCatalog(): Promise<void> { return this.catalog.refresh() }
