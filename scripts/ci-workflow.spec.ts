@@ -1983,7 +1983,7 @@ describe('Weighted approval workflow', () => {
     expect(JSON.stringify(reviewEvent)).not.toContain('secrets.')
   })
 
-  it('re-evaluates head, base, lifecycle, draft, delegated comments, and successful signal runs', () => {
+  it('re-evaluates PR updates, title keywords, review requests, delegated comments, and successful signal runs', () => {
     const publisher = loadWorkflow('.github/workflows/weighted-approval.yml')
     const machine = loadWorkflow('.github/workflows/weighted-approval-machine.yml')
     const publishCondition = workflowJob(publisher, 'reconcile-delegations').if
@@ -1997,7 +1997,7 @@ describe('Weighted approval workflow', () => {
     const format = (template: string, ...values: unknown[]): string =>
       template.replace(/\{(\d+)\}/gu, (_placeholder: string, index: string) => String(values[Number(index)]))
     const contains = (value: unknown, search: unknown): boolean =>
-      typeof value === 'string' && typeof search === 'string' && value.includes(search)
+      typeof value === 'string' && typeof search === 'string' && value.toLowerCase().includes(search.toLowerCase())
     const context = (github: Record<string, unknown>): Record<string, unknown> => ({
       github,
       always: () => true,
@@ -2012,11 +2012,13 @@ describe('Weighted approval workflow', () => {
     // JavaScript evaluation.
     const approvalAppUserId = 345_756_341
     const pullRequest = { number: 42 }
-    const pullRequestEvent = (action: string, changes: Record<string, unknown>): Record<string, unknown> => ({
+    const pullRequestEvent = (action: string, changes: Record<string, unknown>, title = 'New title'): Record<string, unknown> => ({
       event_name: 'pull_request_target',
       run_id: '9001',
-      event: { action, changes, pull_request: { ...pullRequest, state: 'open' } },
+      event: { action, changes, pull_request: { ...pullRequest, state: 'open', title } },
     })
+    const titleEdit = (from: string, title: string): Record<string, unknown> =>
+      pullRequestEvent('edited', { base: {}, title: { from } }, title)
     const comment = (body: string, previous: string | null = null, userId = 4): Record<string, unknown> => ({
       event_name: 'issue_comment',
       run_id: '9001',
@@ -2050,7 +2052,7 @@ describe('Weighted approval workflow', () => {
       return value.group.replace(match[0], String(runInNewContext(expression, { github, contains, inputs: {}, format }, { timeout: 1000 })))
     }
     const cases: Array<[string, Record<string, unknown>, boolean]> = [
-      ['title edit', pullRequestEvent('edited', { base: {}, title: { from: 'Old title' } }), false],
+      ['title edit', titleEdit('Old title', 'New title'), false],
       ['body edit', pullRequestEvent('edited', { base: {}, body: { from: 'Old body' } }), false],
       ['base retarget', pullRequestEvent('edited', { base: { ref: { from: '0' } } }), true],
       ['current /delegate', comment('/delegate @reviewer'), true],
@@ -2070,9 +2072,34 @@ describe('Weighted approval workflow', () => {
     for (const [label, github, scores] of cases) {
       const suffix = scores ? 'weighted-approval-review-event:42' : 'ignored:9001'
       expect(condition(publishCondition, github), label).toBe(scores)
+      expect(group(publisher.concurrency, github), label).toBe(`weighted-approval-${suffix}`)
+    }
+    // Only the machine workflow evaluates title keywords and review requests.
+    cases.push(
+      ['body edit with a keyword in the title', pullRequestEvent('edited', { base: {}, body: { from: 'Old' } }, '[no-tech-changes] Fix copy'), false],
+      ['keyword unchanged', titleEdit('[NO-TECH-CHANGES] Old', 'New [no-tech-changes]'), false],
+      ['tech keyword pluralized', titleEdit('[no-tech-change]', '[no-tech-changes]'), false],
+      ['product keyword shortened', titleEdit('[no-product-changes]', '[NO-PRODUCT-CHANGE]'), false],
+      ['keyword switched', titleEdit('[no-tech-changes] Old', '[no-product-changes] New'), true],
+      ['second keyword added', titleEdit('[no-tech-changes] Old', '[no-tech-changes] [no-product-changes] New'), true],
+      ['unbracketed text', titleEdit('Old', 'no-product-changes'), false],
+      ['near match', titleEdit('Old', '[no-tech-changes-extra]'), false],
+      ['singular near match', titleEdit('Old', '[no-product-change-extra]'), false],
+      ['ordinary review request', pullRequestEvent('review_requested', {}), false],
+      ['unbracketed review request', pullRequestEvent('review_requested', {}, 'no-tech-changes'), false],
+      ['near match review request', pullRequestEvent('review_requested', {}, '[no-tech-change-extra]'), false],
+    )
+    for (const keyword of ['[no-product-change]', '[no-product-changes]', '[no-tech-change]', '[no-tech-changes]']) {
+      cases.push(
+        [`added ${keyword}`, titleEdit('Old', `New ${keyword.toUpperCase()} text`), true],
+        [`removed ${keyword}`, titleEdit(`Old ${keyword}`, 'New'), true],
+        [`review requested with ${keyword}`, pullRequestEvent('review_requested', {}, `New ${keyword.toUpperCase()}`), true],
+      )
+    }
+    for (const [label, github, scores] of cases) {
+      const suffix = scores ? 'weighted-approval-review-event:42' : 'ignored:9001'
       expect(condition(machineCondition, github), label).toBe(scores)
       expect(condition(reviewCondition, github), label).toBe(scores)
-      expect(group(publisher.concurrency, github), label).toBe(`weighted-approval-${suffix}`)
       expect(group(machineJob.concurrency, github), label).toBe(`weighted-approval-machine-${suffix}`)
       expect(group(reviewJob.concurrency, github), label).toBe(`weighted-approval-review-coverage-${suffix}`)
     }
@@ -2117,16 +2144,22 @@ describe('Weighted approval machine workflow', () => {
     })
     expect(job.environment).toBe('weighted-approval')
     expect(workflowEvent(publisher, 'issue_comment').types).toEqual(['created', 'edited', 'deleted'])
-    expect(pullRequest.types).toEqual(['opened', 'synchronize', 'reopened', 'ready_for_review', 'converted_to_draft', 'edited'])
+    expect(pullRequest.types).toEqual(['opened', 'synchronize', 'reopened', 'ready_for_review', 'converted_to_draft', 'edited', 'review_requested'])
     expect(workflowRun).toEqual({ workflows: ['weighted-approval-review-event'], types: ['completed'] })
     expect(publisher.permissions).toEqual({})
     expect(job.permissions).toBeUndefined()
     expect(publisher.concurrency).toBeUndefined()
     if (!isRecord(publisher.jobs)) throw new TypeError('weighted approval workflow must define jobs')
     expect(Object.keys(publisher.jobs)).toEqual(['review_coverage', 'evaluate'])
+    const previousProduct = "(contains(github.event.changes.title.from, '[no-product-change]') || contains(github.event.changes.title.from, '[no-product-changes]'))"
+    const currentProduct = "(contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]'))"
+    const previousTech = "(contains(github.event.changes.title.from, '[no-tech-change]') || contains(github.event.changes.title.from, '[no-tech-changes]'))"
+    const currentTech = "(contains(github.event.pull_request.title, '[no-tech-change]') || contains(github.event.pull_request.title, '[no-tech-changes]'))"
     expect(job.concurrency).toEqual({
       group: "weighted-approval-machine-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' || "
-        + "(github.event.action == 'edited' && github.event.changes.base.ref == null))) || "
+        + "(github.event.action == 'edited' && github.event.changes.base.ref == null && (github.event.changes.title == null || "
+        + `(${previousProduct} == ${currentProduct} && ${previousTech} == ${currentTech}))) || `
+        + `(github.event.action == 'review_requested' && !${currentProduct} && !${currentTech}))) || `
         + "(github.event_name == 'workflow_dispatch' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) || "
         + "(github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') || "
         + "(github.event_name == 'issue_comment' && (!github.event.issue.pull_request || github.event.issue.state != 'open' || "
@@ -2144,7 +2177,12 @@ describe('Weighted approval machine workflow', () => {
         + "  vars.DSH_APPROVAL_REVIEW_SCOPE == format('{0}', inputs.pull_number || github.event.pull_request.number || github.event.issue.number)))) &&\n"
         + "(github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && "
         + "(github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') && "
-        + "(github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) && "
+        + "(github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null ||\n"
+        + '  (github.event.changes.title != null &&\n'
+        + `    (${previousProduct} !=\n     ${currentProduct} ||\n`
+        + `     ${previousTech} !=\n     ${currentTech}))) &&\n`
+        + "(github.event_name != 'pull_request_target' || github.event.action != 'review_requested' ||\n"
+        + `  ${currentProduct} ||\n  ${currentTech}) &&\n`
         + "(github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && "
         + "(github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&\n"
         + '  github.event.comment.user.id != 345756341 &&\n'
@@ -2172,10 +2210,10 @@ describe('Weighted approval machine workflow', () => {
     const teamToken = steps.find(step => step.id === 'team-token')
     expect(teamToken).toMatchObject({
       name: 'Create team read token',
-      if: "vars.DSH_PRODUCT_APPROVAL_TEAM != ''",
       'continue-on-error': true,
       uses: 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1',
     })
+    expect(teamToken?.if).toBeUndefined()
     expect(teamToken?.with).toEqual({
       'client-id': '${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}',
       'private-key': '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
