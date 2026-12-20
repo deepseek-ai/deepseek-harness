@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### 配置
 
-插件要求 `targetWords` 与 `targetCjkCharacters`，外加共享的[执行控制](../session-title-llm/README.zh.md#configuration)。两种标题策略都在 [`session-title` 槽位](../../llm/auxiliary-model/README.zh.md)设置模型和推理强度。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-session-title-first-prompt-llm)是每个受支持字段的穷尽式真源。
+插件要求 `targetWords` 与 `targetCjkCharacters`，外加共享的[执行控制](../session-title-llm/README.zh.md#configuration)。两种标题策略都使用 [`auxiliary-model-session-title` 配置项](../../llm/auxiliary-model/README.zh.md)中的 `config.model` 和 `config.reasoningEffort`。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-session-title-first-prompt-llm)是每个受支持字段的穷尽式真源。
 
 ### 失败与恢复
 

@@ -2,6 +2,7 @@
 import type { ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import AuxiliaryModel from '@deepseek-ai/dsh-auxiliary-model'
+import * as ModelSlot from '@deepseek-ai/dsh-auxiliary-model/slot'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -27,7 +28,9 @@ it.skipIf(!enabled)('translates a small independent billed query with exact Flas
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, JSON.stringify([
       { id: 'llm', name: '@deepseek-ai/dsh-llm' },
-      { id: 'auxiliary-model', name: '@deepseek-ai/dsh-auxiliary-model', config: { default: { model: { provider: 'deepseek-official', model: 'deepseek-flash' } } } },
+      { id: 'auxiliary-model', name: '@deepseek-ai/dsh-auxiliary-model' },
+      { id: 'auxiliary-model-translation', name: '@deepseek-ai/dsh-auxiliary-model/slot',
+        config: { model: { provider: 'deepseek-official', model: 'deepseek-flash' }, reasoningEffort: 'off' } },
       { id: 'sessions', name: '@deepseek-ai/dsh-session-store' },
       { id: 'storage', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: join(root, 'sessions'), compression: 'none' } },
       { id: 'deepseek-auth', name: '@deepseek-ai/dsh-deepseek-auth' },
@@ -36,6 +39,7 @@ it.skipIf(!enabled)('translates a small independent billed query with exact Flas
     ]))
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-auxiliary-model', AuxiliaryModel],
+      ['@deepseek-ai/dsh-auxiliary-model/slot', ModelSlot],
       ['@deepseek-ai/dsh-llm', LlmRuntime], ['@deepseek-ai/dsh-session-store', SessionStore],
       ['@deepseek-ai/dsh-session-persistence-jsonl', JsonlPersistence],
       ['@deepseek-ai/dsh-deepseek-auth', DeepSeekAuth],

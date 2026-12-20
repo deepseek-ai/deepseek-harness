@@ -60,8 +60,6 @@
         maxOutputTokens: 32
         timeoutMs: 5000
 
-- id: auxiliary-model
+- id: auxiliary-model-session-title
   config:
-    slots:
-      session-title:
-        model: { provider: title-replay, model: title-model }
+    model: { provider: title-replay, model: title-model }

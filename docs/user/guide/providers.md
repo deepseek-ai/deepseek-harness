@@ -50,7 +50,7 @@ If a saved default names a provider that was deleted, the composer displays **Se
 
 In your profile’s `cordis.patch.yml`, set the shared model and reasoning effort under `auxiliary-model` → `config.default`. The default `model: automatic` uses DeepSeek Flash through your account first, then your API key. If neither offers Flash, it uses the conversation model. DeepSeek can use a cached or bundled list if its remote catalog is unavailable. If the adapter returns an error or the request fails, the task stops.
 
-To override one task, add its name under `config.slots` and set `model` to `auxiliary`, `conversation` or a specific provider and model. Add `reasoningEffort` to override the effort. Both title strategies use `session-title`. See the [example patch](../../../packages/llm/auxiliary-model/README.md#use-this-package).
+To override one task, set `config.model` to `auxiliary`, `conversation` or a specific provider and model on its `auxiliary-model-<task>` row. Set `config.reasoningEffort` to override the effort. Both title strategies use `auxiliary-model-session-title`. See the [example patch](../../../packages/llm/auxiliary-model/README.md#use-this-package).
 
 Only tasks that follow the auxiliary model inherit its reasoning effort. A task’s own effort takes priority.
 

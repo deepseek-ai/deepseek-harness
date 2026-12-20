@@ -1026,6 +1026,15 @@ Profile preferences and active declarations for auxiliary tasks.
  * @returns tasks in declaration order.
  */
 list(): AuxiliarySlotDescriptor[]
+
+/**
+ * Attach one independently configured preference row. The task may load before or after it.
+ * @param task - stable name passed to bindSlot.
+ * @param read - read this row's current model and effort at the start of each operation.
+ * @returns a disposer that restores the task's declared defaults.
+ * @throws If another row already supplies preferences for the same task.
+ */
+registerPreference(task: string, read: () => AuxiliaryTaskPreference): () => void
 ```
 
 Source: [`packages/llm/auxiliary-model/src/index.ts`](../../packages/llm/auxiliary-model/src/index.ts)

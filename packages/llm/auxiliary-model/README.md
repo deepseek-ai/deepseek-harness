@@ -27,15 +27,19 @@ Choose a shared default model and reasoning effort in your profile’s `cordis.p
 
 The base bundle provides `auxiliary-model`. Set [preferences](../../../docs/config-catalog.md#deepseek-aidsh-auxiliary-model) in the profile’s `cordis.patch.yml`. Each operation reads the current settings once at the start.
 
+Each task has an independent `auxiliary-model-<task>` row. The base bundle supplies rows for `session-title`, `timeline-report`, `translation` and `auto-review`. Patch only the row you need. A later patch for the same row replaces its entire `config`. Omit `model` to follow the task’s declared default.
+
 ```yaml
 - id: auxiliary-model
   config:
     default: { model: automatic }
-    slots:
-      session-title: { model: auxiliary, reasoningEffort: 'off' }
-      timeline-report: { model: conversation }
-      translation:
-        model: { provider: deepseek-official, model: deepseek-flash }
+- id: auxiliary-model-session-title
+  config: { model: auxiliary, reasoningEffort: 'off' }
+- id: auxiliary-model-timeline-report
+  config: { model: conversation }
+- id: auxiliary-model-translation
+  config:
+    model: { provider: deepseek-official, model: deepseek-flash }
 ```
 
 `automatic` looks for the exact `deepseek-flash` model on `deepseek-account`, then `deepseek-official`. Only an absent provider or missing listing advances to the next candidate. If neither offers Flash, the task uses the conversation model. An error returned by the adapter or an inference failure stops the operation. The DeepSeek adapter can return its last known or bundled catalog when its remote listing fails. A missing required conversation model raises `AUXILIARY_MODEL_UNAVAILABLE`.
@@ -51,6 +55,8 @@ An explicit task effort applies to any model selection. Only tasks following the
 <summary>Implementation internals — click to expand</summary>
 
 Plugins call `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel })` on activation. Call `resolve(conversation, signal)` on the returned handle. Pass the returned `route` to `llm.prepareCall` and use `effortFor(model)` in its configuration callback. This checks effort against the adapter that will send the request. Disabling a plugin unregisters its task and preserves saved choices. Compositions without the service use the conversation model. Cancellation ends the wait immediately. Concurrent tasks share a pending Flash lookup until the adapter or catalog changes. Unload waits for admitted lookups, so an adapter that never settles can delay shutdown.
+
+To make a new task configurable, insert one row in the plugin’s bundle patch. Set `name` to `@deepseek-ai/dsh-auxiliary-model/slot` and `id` to `auxiliary-model-` followed by the declared task name. Providers that implement the same task share one row.
 
 </details>
 

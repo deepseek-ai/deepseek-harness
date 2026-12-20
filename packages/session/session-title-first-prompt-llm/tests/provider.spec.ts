@@ -85,9 +85,10 @@ async function harness(
   await ctx.plugin(SessionTitleService, TITLE_CONFIG)
   const adapter = new RecordingAdapter(script, reasoningEfforts)
   ctx.llm.registerAdapter(['title-route'], adapter)
-  await ctx.plugin(AuxiliaryModel, {
-    slots: { 'session-title': { model: { provider: 'title-route', model: 'title-model' } } },
-  })
+  await ctx.plugin(AuxiliaryModel)
+  ctx.effect(() => ctx.auxiliaryModel.registerPreference('session-title', () => ({
+    model: { provider: 'title-route', model: 'title-model' },
+  })))
   await ctx.plugin(providerPlugin, LLM_CONFIG)
   return { ctx, adapter }
 }
@@ -268,9 +269,10 @@ describe('first-prompt LLM title provider', () => {
       registered = provider
       return register(provider)
     }
-    await ctx.plugin(AuxiliaryModel, {
-      slots: { 'session-title': { model: { provider: 'title-route', model: 'title-model' } } },
-    })
+    await ctx.plugin(AuxiliaryModel)
+    ctx.effect(() => ctx.auxiliaryModel.registerPreference('session-title', () => ({
+      model: { provider: 'title-route', model: 'title-model' },
+    })))
     await ctx.plugin(providerPlugin, LLM_CONFIG)
     await expect(registered!.generate({
       session: await createUnpublishedSession(ctx, { id: brandString<SessionId>('empty-first-provider') }),

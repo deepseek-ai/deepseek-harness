@@ -484,7 +484,7 @@ export interface Config {
 - `source`: [`packages/llm/auxiliary-model/src/index.ts`](../packages/llm/auxiliary-model/src/index.ts)
 
 ```ts config-catalog
-/** Preferences persist by task name even while the declaring plugin is disabled. */
+/** Shared default for all tasks that follow the auxiliary model. */
 export interface Config {
   /** Shared model and optional effort for tasks that select auxiliary. */
   default: Volatile<{
@@ -493,13 +493,6 @@ export interface Config {
     /** Model-specific effort inherited by tasks without their own effort. */
     reasoningEffort?: string
   }>
-  /** Overrides keyed by the task's declared name. Omission preserves its declared default. */
-  slots: Volatile<Record<string, {
-    /** Choose a fixed provider and model or follow a shared selection. */
-    model: Route | 'auxiliary' | 'conversation'
-    /** Task-specific effort takes precedence over the shared preference. */
-    reasoningEffort?: string
-  }>>
 }
 
 type Route = Pick<LlmCallConfig, 'provider' | 'model'>

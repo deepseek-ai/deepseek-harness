@@ -4,7 +4,8 @@ import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { HarnessError, LlmError, type LlmCallConfig, type LlmResolvedModelInfo, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-settings'
-import type { AuxiliarySlotDescriptor } from './types.ts'
+import { exact, reasoningEffort } from './preference.ts'
+import type { AuxiliarySlotDescriptor, AuxiliaryTaskPreference } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -29,7 +30,7 @@ export class AuxiliaryModelError extends HarnessError {
   }
 }
 
-/** Preferences persist by task name even while the declaring plugin is disabled. */
+/** Shared default for all tasks that follow the auxiliary model. */
 export interface Config {
   /** Shared model and optional effort for tasks that select auxiliary. */
   default: Volatile<{
@@ -38,13 +39,6 @@ export interface Config {
     /** Model-specific effort inherited by tasks without their own effort. */
     reasoningEffort?: string
   }>
-  /** Overrides keyed by the task's declared name. Omission preserves its declared default. */
-  slots: Volatile<Record<string, {
-    /** Choose a fixed provider and model or follow a shared selection. */
-    model: Route | 'auxiliary' | 'conversation'
-    /** Task-specific effort takes precedence over the shared preference. */
-    reasoningEffort?: string
-  }>>
 }
 
 /** A captured selection. Only the provider bound by prepareCall determines supported effort. */
@@ -74,9 +68,6 @@ export interface AuxiliarySlot {
   resolve(conversation?: Conversation, signal?: AbortSignal): Promise<AuxiliarySelection>
 }
 
-const exact = z.object({ provider: z.string().min(1).required(), model: z.string().min(1).required() })
-const reasoningEffort = z.string().min(1)
-
 function capture(task: string, target?: Route, effort?: string, pinned = false): AuxiliarySelection {
   if (!target) throw new AuxiliaryModelError('Select a conversation model or set an auxiliary model.', 'AUXILIARY_MODEL_UNAVAILABLE')
   const { provider, model } = target
@@ -101,10 +92,9 @@ export class AuxiliaryModel extends Service {
   static Config = z.object({
     default: z.object({ model: z.union(['automatic', exact]).default('automatic'), reasoningEffort })
       .default({ model: 'automatic' }).volatile(),
-    slots: z.dict(z.object({ model: z.union(['auxiliary', 'conversation', exact]).required(), reasoningEffort }))
-      .default({}).volatile(),
   })
 
+  private readonly preferences = new Map<string, () => AuxiliaryTaskPreference>()
   private readonly tasks = new Map<string, AuxiliarySlotDescriptor>()
   private readonly lifetime = new AbortController()
   private readonly pending = new Set<Promise<boolean>>()
@@ -148,6 +138,19 @@ export class AuxiliaryModel extends Service {
    */
   list(): AuxiliarySlotDescriptor[] { return [...this.tasks.values()] }
 
+  /**
+   * Attach one independently configured preference row. The task may load before or after it.
+   * @param task - stable name passed to bindSlot.
+   * @param read - read this row's current model and effort at the start of each operation.
+   * @returns a disposer that restores the task's declared defaults.
+   * @throws If another row already supplies preferences for the same task.
+   */
+  registerPreference(task: string, read: () => AuxiliaryTaskPreference): () => void {
+    if (this.preferences.has(task)) throw new AuxiliaryModelError(`Duplicate preferences for "${task}"`, 'AUXILIARY_TASK_CONFLICT')
+    this.preferences.set(task, read)
+    return () => { this.preferences.delete(task) }
+  }
+
   private register(task: AuxiliarySlotDescriptor): () => void {
     if (this.tasks.has(task.id)) throw new AuxiliaryModelError(`Duplicate auxiliary task "${task.id}"`, 'AUXILIARY_TASK_CONFLICT')
     this.tasks.set(task.id, task)
@@ -168,8 +171,7 @@ export class AuxiliaryModel extends Service {
   private async select(task: AuxiliarySlotDescriptor, conversation?: Conversation, signal?: AbortSignal) {
     const active = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal
     active.throwIfAborted()
-    const slots = this.config.slots.get()
-    const override = Object.hasOwn(slots, task.id) ? slots[task.id] : undefined
+    const override = this.preferences.get(task.id)?.()
     const source = override?.model ?? task.defaultModel
     const shared = source === 'auxiliary' ? this.config.default.get() : undefined
     const selection = shared?.model ?? source

@@ -17,19 +17,19 @@ The settings loader validates each plugin before activation. A retired Timeline 
 
 ## Migration
 
-1. In each affected `cordis.patch.yml`, move the title provider’s `provider` and `model` pair to `auxiliary-model` under `config.slots.session-title.model`. Move `timeline-experimental`’s `reportReasoningEffort` to `config.slots.timeline-report.reasoningEffort`. To use the conversation model, set `config.slots.<task>.model` to `conversation`. The shared `config.default.model` accepts only `automatic` or a provider and model pair. Custom TypeScript title providers call `bindSessionTitleModel(ctx)` at startup and pass its result as `slot` in `SessionTitleLlmPreparedRequest` to `executeSessionTitleLlm`.
+1. In `cordis.patch.yml`, move the title provider’s `provider` and `model` pair to `config.model` on the `auxiliary-model-session-title` row. Move `timeline-experimental`’s `reportReasoningEffort` to `config.reasoningEffort` on `auxiliary-model-timeline-report`. A task’s `config.model` accepts `conversation`, `auxiliary` or a provider and model pair. The shared `auxiliary-model` row keeps `config.default.model`, which accepts only `automatic` or a provider and model pair. Custom TypeScript title providers call `bindSessionTitleModel(ctx)` at startup and pass its result as `slot` in `SessionTitleLlmPreparedRequest` to `executeSessionTitleLlm`.
 2. Replace `deepseek-account` or `deepseek-official` with `llm` in the `provider` field of both `translator` and `cot-translation` where present. Leave `bing` and `google` unchanged. Rename `translator` fields `deepseekTimeoutMs` and `deepseekMaxOutputTokens` to `llmTimeoutMs` and `llmMaxOutputTokens`. TypeScript consumers use `LlmTranslationSpec` and the literal `llm` in place of `PaidTranslationSpec` and `PaidTranslationProvider`.
-3. This example keeps API-key Flash translation with thinking off. Replace the example title and Timeline choices with your previous provider, model and effort. Omit the Timeline effort if you did not set one. Substitute `deepseek-account` for account billing. Include all overrides for this profile in the same `slots` map.
+3. This example keeps API-key Flash translation with thinking off. Replace the example title and Timeline choices with your previous provider, model and effort. Omit the Timeline effort if you did not set one. Substitute `deepseek-account` for account billing. Each task has an independent row. A later patch replaces only the targeted row’s configuration.
 
    ```yaml
-   - id: auxiliary-model
+   - id: auxiliary-model-session-title
+     config: { model: conversation }
+   - id: auxiliary-model-timeline-report
+     config: { model: conversation, reasoningEffort: low }
+   - id: auxiliary-model-translation
      config:
-       slots:
-         session-title: { model: conversation }
-         timeline-report: { model: conversation, reasoningEffort: low }
-         translation:
-           model: { provider: deepseek-official, model: deepseek-flash }
-           reasoningEffort: 'off'
+       model: { provider: deepseek-official, model: deepseek-flash }
+       reasoningEffort: 'off'
    ```
 
-4. Run `dsh web --dump-config` and check `config.default` and the task overrides under `auxiliary-model`. The dump shows `automatic`. The actual provider is chosen at request time. For model translation, set **Translation service** to **Selected model** and save. Reusing a paid translation requires the same provider, model, output limit and explicit `off` effort. Omitting the effort can trigger a new paid request.
+4. Run `dsh web --dump-config` and check `config.default` on `auxiliary-model` and the settings on each task row. The dump shows `automatic`. The actual provider is chosen at request time. For model translation, set **Translation service** to **Selected model** and save. Reusing a paid translation requires the same provider, model, output limit and explicit `off` effort. Omitting the effort can trigger a new paid request.

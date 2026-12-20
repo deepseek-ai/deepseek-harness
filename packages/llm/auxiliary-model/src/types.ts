@@ -18,3 +18,9 @@ export interface AuxiliarySlotDescriptor {
   /** 'conversation' follows the current conversation's provider and model. 'auxiliary' follows the shared default. */
   readonly defaultModel: 'conversation' | 'auxiliary'
 }
+
+/** Live choices in one task's independent Loader row. */
+export interface AuxiliaryTaskPreference {
+  model?: { provider: string; model: string } | 'auxiliary' | 'conversation' | undefined
+  reasoningEffort?: string | undefined
+}

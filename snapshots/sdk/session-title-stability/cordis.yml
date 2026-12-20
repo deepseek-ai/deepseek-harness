@@ -9,8 +9,6 @@
         maxOutputTokens: 32
         timeoutMs: 5000
 
-- id: auxiliary-model
+- id: auxiliary-model-session-title
   config:
-    slots:
-      session-title:
-        model: { provider: deepseek-official, model: deepseek-v4-flash }
+    model: { provider: deepseek-official, model: deepseek-v4-flash }

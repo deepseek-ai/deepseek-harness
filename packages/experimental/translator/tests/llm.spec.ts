@@ -447,8 +447,8 @@ describe('auxiliary-model translation', () => {
     await b.translate('deepseek-official')
     await b.restart()
     if (selection === 'pinned') {
-      const entry = [...b.ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
-      await entry.update({ config: { slots: { translation: { model: { provider: 'deepseek-official', model: 'deepseek-flash' } } } } })
+      await b.selectTranslation({ provider: 'deepseek-official', model: 'deepseek-flash' })
+      await b.select({ provider: 'deepseek-account', model: 'deepseek-flash' })
     } else if (selection === 'automatic') await b.select('automatic')
     const read = vi.spyOn(b.ctx.sessionData, 'open').mockRejectedValue(new Error('header unavailable'))
     const spec = b.ctx.translator.resolve({ provider: 'llm', text: 'Original paragraph', targetLanguage: 'zh', sessionId })
@@ -459,10 +459,7 @@ describe('auxiliary-model translation', () => {
 
   it('keeps an unsupported task effort as the private cause without sending a request', async () => {
     const b = await paidFixture(cleanups)
-    const entry = [...b.ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
-    await entry.update({ config: { slots: { translation: {
-      model: { provider: 'deepseek-official', model: 'deepseek-flash' }, reasoningEffort: 'unsupported',
-    } } } })
+    await b.selectTranslation({ provider: 'deepseek-official', model: 'deepseek-flash' }, 'unsupported')
     await expect(b.translate('deepseek-official')).rejects.toMatchObject({
       code: 'TRANSLATION_REQUEST_FAILED', cause: { name: 'LlmError', code: 'UNSUPPORTED_REASONING_EFFORT' },
     })
@@ -474,8 +471,7 @@ describe('auxiliary-model translation', () => {
     const b = await paidFixture(cleanups), sessionId = b.session!.id
     await b.translate('deepseek-official')
     await b.restart()
-    const entry = [...b.ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
-    await entry.update({ config: { slots: { translation: { model: 'conversation' } } } })
+    await b.selectTranslation('conversation')
     if (scenario === 'no requests') {
       const missing = b.ctx.translator.resolve({ provider: 'llm', text: 'source', targetLanguage: 'zh', sessionId: brandString<SessionId>('missing') })
       await expect(b.ctx.translator.translate(missing)).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_REQUIRED' })
@@ -508,8 +504,7 @@ describe('auxiliary-model translation', () => {
     const b = await paidFixture(cleanups)
     const spec = b.ctx.translator.resolve({ provider: 'llm', text: 'source', targetLanguage: 'zh', sessionId: b.session!.id })
     await b.ctx.translator.translate(spec)
-    const entry = [...b.ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
-    await entry.update({ config: { slots: { translation: { model: { provider: 'deepseek-official', model: 'deepseek-flash' }, reasoningEffort: 'high' } } } })
+    await b.selectTranslation({ provider: 'deepseek-official', model: 'deepseek-flash' }, 'high')
     const saved = await b.ctx.translator.translate(spec)
     await [...b.ctx.loader.entries()].find(value => value.options.id === 'official-custom-id')!.fiber!.dispose()
     expect(await b.ctx.translator.translate(spec)).toBe(saved)

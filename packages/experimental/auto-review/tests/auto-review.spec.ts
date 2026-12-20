@@ -300,9 +300,10 @@ describe('native review request', () => {
     vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
       provider, id: 'reviewer', name: 'Reviewer', reasoning: { efforts: [{ id: ReasoningEffortId('high'), name: 'High' }] },
     })
-    await ctx.plugin(AuxiliaryModel, {
-      slots: { 'auto-review': { model: { provider, model: 'reviewer' }, reasoningEffort: 'high' } },
-    })
+    await ctx.plugin(AuxiliaryModel)
+    ctx.effect(() => ctx.auxiliaryModel.registerPreference('auto-review', () => ({
+      model: { provider, model: 'reviewer' }, reasoningEffort: 'high',
+    })))
     const probe = registerProbe(ctx)
     const { session, agent } = await autoSession(ctx, 'review-model')
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])

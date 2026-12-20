@@ -120,7 +120,8 @@ export function resolveSessionTitleLlmConfig(
   const value = candidate as SessionTitleLlmConfig
   for (const key of Object.keys(value)) {
     if (key === 'provider' || key === 'model') {
-      throw new HarnessError('Move provider and model to the auxiliary-model setting for session-title. See the auxiliary models upgrade guide.', 'SESSION_TITLE_INVALID_CONFIG')
+      throw new HarnessError('Move provider and model into config.model in the auxiliary-model-session-title entry.',
+        'SESSION_TITLE_INVALID_CONFIG')
     }
     if (!CONFIG_KEYS.has(key)) throw new Error(`session-title-llm: unknown config key "${key}"`)
   }

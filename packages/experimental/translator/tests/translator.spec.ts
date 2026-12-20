@@ -60,7 +60,11 @@ const bingPayload = [{ translations: [{ text: '你好，世界。', to: 'zh-Hans
 describe('anonymous translator', () => {
   it.each(['deepseek-account', 'deepseek-official'])('explains how to keep %s billing when migrating a profile', (provider) => {
     expect(Translator.Config['~standard'].validate({ provider })).toMatchObject({
-      issues: [{ path: ['provider'], message: 'Set provider to llm and configure the translation task under auxiliary-model with the same provider, model deepseek-flash and reasoningEffort off.' }],
+      issues: [{
+        path: ['provider'],
+        message: 'Set provider to llm. In the auxiliary-model-translation entry, '
+          + `set config.model.provider to ${provider}, config.model.model to deepseek-flash and config.reasoningEffort to 'off'.`,
+      }],
     })
   })
 

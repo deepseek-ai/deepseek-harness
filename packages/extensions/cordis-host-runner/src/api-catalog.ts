@@ -587,6 +587,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
         returns: 'tasks in declaration order.',
       },
+      {
+        signature: 'registerPreference(task: string, read: () => AuxiliaryTaskPreference): () => void',
+        description: 'Attach one independently configured preference row. The task may load before or after it.',
+        parameters: [{ name: 'task', description: 'stable name passed to bindSlot.' }, { name: 'read', description: 'read this row\'s current model and effort at the start of each operation.' }],
+        returns: 'a disposer that restores the task\'s declared defaults.',
+        throws: ['If another row already supplies preferences for the same task.'],
+      },
     ],
   },
   {
@@ -8065,6 +8072,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AuxiliarySlotDescriptor',
     declaration: 'export interface AuxiliarySlotDescriptor {\n    readonly id: string;\n    readonly label: LocalizedText;\n    readonly defaultModel: \'conversation\' | \'auxiliary\';\n}',
+  },
+  {
+    name: 'AuxiliaryTaskPreference',
+    declaration: 'export interface AuxiliaryTaskPreference {\n    model?: {\n        provider: string;\n        model: string;\n    } | \'auxiliary\' | \'conversation\' | undefined;\n    reasoningEffort?: string | undefined;\n}',
   },
   {
     name: 'BackendRegistry',

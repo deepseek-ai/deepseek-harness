@@ -42,7 +42,7 @@ Endpoints accept HTTP(S) URLs without credentials or fragments. Native `fetch` u
 
 Supply an existing `sessionId` to save requests and successful translations in the Session. The translator can reuse a result after a restart if the source text, languages, provider, model and request settings match. A cache hit needs no live Session. On a miss, the caller must activate the Session so the translator can write new records. Bing and Google requests without a `sessionId` remain stateless.
 
-`availableProviders(signal?)` lists Bing and Google, plus `llm` when the LLM service is mounted. It does not check credentials, query model catalogs or send text. To configure `llm`, set the `translation` task under [auxiliary-model](../../llm/auxiliary-model/README.md) in the profile’s `cordis.patch.yml`. The task defaults to the shared auxiliary model.
+`availableProviders(signal?)` lists Bing and Google, plus `llm` when the LLM service is mounted. It does not check credentials, query model catalogs or send text. The `llm` option defaults to the shared auxiliary model. To override the model or reasoning effort, set `config.model` or `config.reasoningEffort` for [`auxiliary-model-translation`](../../llm/auxiliary-model/README.md) in the profile’s `cordis.patch.yml`.
 
 For nonempty model requests, the translator selects the provider and model before looking up saved results. Only a selection that needs the conversation model reads the latest request header. If selection fails, translation stops. Pin a provider and model to reuse matching results without catalog discovery. On a cache miss, translation uses the model’s lowest available reasoning effort unless you select another supported effort.
 

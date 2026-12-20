@@ -624,9 +624,10 @@ describe('background summaries through a real agent loop', () => {
       defaultEffort: ReasoningEffortId('maximum'),
     }
     const f = await running({ reportMaxTokens: 512 }, adapter)
-    await f.ctx.plugin(AuxiliaryModel, {
-      slots: { 'timeline-report': { model: { provider: 'fixture', model: 'summary' }, reasoningEffort: 'brief' } },
-    })
+    await f.ctx.plugin(AuxiliaryModel)
+    f.ctx.effect(() => f.ctx.auxiliaryModel.registerPreference('timeline-report', () => ({
+      model: { provider: 'fixture', model: 'summary' }, reasoningEffort: 'brief',
+    })))
     await vi.advanceTimersByTimeAsync(60000)
     await f.waitRecords('plugin:timeline/report')
     expect(adapter.main.at(-1)?.reasoningEffort).toBe('maximum')
@@ -638,14 +639,16 @@ describe('background summaries through a real agent loop', () => {
   })
   it('rejects the old report effort field', () => {
     expect(Config['~standard'].validate({ reportReasoningEffort: 'off' })).toMatchObject({
-      issues: [{ path: ['reportReasoningEffort'] }],
+      issues: [{ path: ['reportReasoningEffort'],
+        message: 'Move reportReasoningEffort to config.reasoningEffort in the auxiliary-model-timeline-report entry.' }],
     })
   })
   it('rejects an unavailable report provider before recording or dispatching a request', async () => {
     const f = await running()
-    await f.ctx.plugin(AuxiliaryModel, {
-      slots: { 'timeline-report': { model: { provider: 'unavailable', model: 'summary' } } },
-    })
+    await f.ctx.plugin(AuxiliaryModel)
+    f.ctx.effect(() => f.ctx.auxiliaryModel.registerPreference('timeline-report', () => ({
+      model: { provider: 'unavailable', model: 'summary' },
+    })))
     await vi.advanceTimersByTimeAsync(60000)
     await vi.waitFor(() => {
       expect(f.records.some(record =>

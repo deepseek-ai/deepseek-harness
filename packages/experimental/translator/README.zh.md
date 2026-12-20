@@ -42,7 +42,7 @@ kind: "package-reference"
 
 提供已有的 `sessionId` 可将请求和成功译文存入 Session。原文、语言、提供方、模型和翻译参数相同时，重新挂载或重启后可复用译文。查找缓存无需激活 Session。缓存未命中时，调用方负责激活 Session 以写入记录。Bing 和 Google 请求省略 `sessionId` 时不保存记录。
 
-`availableProviders(signal?)` 列出 Bing 和 Google，已加载 LLM 服务时还会列出 `llm`。该方法不检查凭据、不查询模型目录，也不发送文本。要配置 `llm`，请在配置档的 `cordis.patch.yml` 中设置 [auxiliary-model](../../llm/auxiliary-model/README.zh.md) 下的 `translation` 任务。该任务默认使用共用辅助模型。
+`availableProviders(signal?)` 列出 Bing 和 Google，已加载 LLM 服务时还会列出 `llm`。该方法不检查凭据、不查询模型目录，也不发送文本。`llm` 默认使用共享辅助模型。如需更换模型或推理强度，请在配置档的 `cordis.patch.yml` 中设置 [`auxiliary-model-translation`](../../llm/auxiliary-model/README.zh.md) 的 `config.model` 或 `config.reasoningEffort`。
 
 使用模型翻译非空文本时，翻译服务先选择提供方和模型，再查找已保存的译文。只有选择过程需要对话模型时，才会读取最新请求头。选择失败时停止翻译。固定提供方和模型后，即可在不查询目录的情况下复用匹配的译文。缓存未命中时，除非你指定其他受支持的推理强度，否则翻译服务使用模型支持的最低推理强度。
 

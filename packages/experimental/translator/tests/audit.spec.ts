@@ -50,10 +50,7 @@ describe('common paid translation persistence', () => {
     await b.ctx.sessions.flush(session)
     await b.restart({ withNativeOwners: false })
     const spec = b.ctx.translator.resolve({ ...fragment, provider: 'llm', sessionId: session.id })
-    const pin = async (provider: string) => {
-      const entry = [...b.ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
-      await entry.update({ config: { slots: { translation: { model: { provider, model: 'deepseek-flash' }, reasoningEffort: 'off' } } } })
-    }
+    const pin = (provider: string) => b.selectTranslation({ provider, model: 'deepseek-flash' }, 'off')
     await expect(b.ctx.translator.translate(spec)).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_INACTIVE' })
     await pin('deepseek-account')
     await expect(b.ctx.translator.translate(spec)).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_INACTIVE' })

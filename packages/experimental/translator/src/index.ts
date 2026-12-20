@@ -66,7 +66,11 @@ export default class Translator extends Service {
         validate(value: unknown) {
           if (typeof value === 'object' && value !== null && 'provider' in value
             && (value.provider === 'deepseek-account' || value.provider === 'deepseek-official')) {
-            return { issues: [{ path: ['provider'], message: 'Set provider to llm and configure the translation task under auxiliary-model with the same provider, model deepseek-flash and reasoningEffort off.' }] }
+            return { issues: [{
+              path: ['provider'],
+              message: 'Set provider to llm. In the auxiliary-model-translation entry, '
+                + `set config.model.provider to ${value.provider}, config.model.model to deepseek-flash and config.reasoningEffort to 'off'.`,
+            }] }
           }
           return standard.validate(value)
         },

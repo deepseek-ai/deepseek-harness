@@ -5,6 +5,7 @@ import LlmRuntime, { LlmAdapter, LlmError, ReasoningEffortId } from '@deepseek-a
 import type { GenerateOptions, LlmModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import AuxiliaryModel from '../src/index.ts'
+import * as Slot from '../src/slot.ts'
 import { liveConfig, omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
 
 class CatalogAdapter extends LlmAdapter {
@@ -33,6 +34,10 @@ async function fixture(config: object = {}) {
   const slot = AuxiliaryModel.bindSlot(ctx, task)
   await ctx.fiber.await()
   return { ctx, live, register, slot }
+}
+
+function row(ctx: Context, taskId: string, config: object = {}) {
+  return liveConfig(ctx, { ...Slot, name: 'auxiliary-model-' + taskId }, config)
 }
 
 const task = { id: 'summary', label: 'Summary', defaultModel: 'auxiliary' } as const
@@ -220,7 +225,7 @@ describe('auxiliary model selection', () => {
   })
 
   it('shares effort only with tasks following the auxiliary model, with local effort first', async () => {
-    const { ctx, live, register, slot } = await fixture({ default: { model: chat, reasoningEffort: 'high' } })
+    const { ctx, register, slot } = await fixture({ default: { model: chat, reasoningEffort: 'high' } })
     const adapter = register(chat.provider, [chat.model])
     vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
       provider: chat.provider, id: chat.model, name: 'Chat',
@@ -230,15 +235,19 @@ describe('auxiliary model selection', () => {
     const review = AuxiliaryModel.bindSlot(ctx, { id: 'review', label: 'Review', defaultModel: 'conversation' })
     expect((await review.resolve(chat)).effortFor(info)).toBeUndefined()
     expect((await slot.resolve()).effortFor(info)).toBe('high')
-    await live.update({ slots: { summary: { model: 'auxiliary', reasoningEffort: 'off' }, review: { model: 'auxiliary' } } })
+    const summary = await row(ctx, 'summary', { reasoningEffort: 'off' })
+    const reviewRow = await row(ctx, 'review', { model: 'auxiliary' })
     expect((await slot.resolve()).effortFor(info)).toBe('off')
     expect((await review.resolve()).effortFor(info)).toBe('high')
-    await live.replace({ slots: { summary: { model: 'conversation' } } })
+    await summary.replace({ model: 'conversation' })
+    expect((await review.resolve()).effortFor(info)).toBe('high')
+    expect(reviewRow.entry.fiber).toBe(reviewRow.fiber)
     await expect(slot.resolve()).rejects.toMatchObject({ code: 'AUXILIARY_MODEL_UNAVAILABLE' })
   })
 
   it('warns for a changed inherited route and refuses an unsupported effort on a pinned task', async () => {
-    const { slot, register, live } = await fixture({ slots: { summary: { model: 'conversation', reasoningEffort: 'high' } } })
+    const { slot, register, ctx } = await fixture()
+    const live = await row(ctx, 'summary', { model: 'conversation', reasoningEffort: 'high' })
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     onTestFinished(() => { warning.mockRestore() })
     const adapter = register(chat.provider, [chat.model])
@@ -248,13 +257,14 @@ describe('auxiliary model selection', () => {
     const info = await adapter.resolveModel(chat.provider, chat.model)
     expect(selection.effortFor(info)).toBeUndefined()
     expect(warning).toHaveBeenCalledWith('[auxiliary-model]', expect.stringContaining('high'), 'Using the task default.')
-    await live.replace({ slots: { summary: { model: chat, reasoningEffort: 'high' } } })
+    await live.replace({ model: chat, reasoningEffort: 'high' })
     const pinned = await slot.resolve()
     expect(() => pinned.effortFor(info)).toThrow(expect.objectContaining({ name: 'LlmError', code: 'UNSUPPORTED_REASONING_EFFORT' }))
   })
 
   it('publishes active tasks and retains their settings across plugin disposal and remount', async () => {
-    const { ctx } = await fixture({ slots: { review: { model: chat } } })
+    const { ctx } = await fixture()
+    await row(ctx, 'review', { model: chat })
     const changed = vi.fn()
     ctx.on('auxiliary-model/changed', changed)
     const descriptor = { id: 'review', label: 'Review', defaultModel: 'conversation' } as const
@@ -298,9 +308,34 @@ describe('auxiliary model selection', () => {
     await expect(slot.resolve()).rejects.toMatchObject({ code: 'AUXILIARY_MODEL_UNAVAILABLE' })
   })
 
+  it('falls back to the declared task policy after its row is removed', async () => {
+    const { ctx, slot } = await fixture({ default: { model: chat } })
+    const live = await row(ctx, 'summary')
+    expect((await slot.resolve()).route).toEqual(chat)
+    const pinned = { provider: 'other', model: 'pinned' }
+    await live.update({ model: pinned })
+    expect(live.entry.fiber).toBe(live.fiber)
+    expect((await slot.resolve()).route).toEqual(pinned)
+    expect(() => ctx.auxiliaryModel.registerPreference('summary', () => ({}))).toThrow(/Duplicate preferences/)
+    await live.fiber.dispose()
+    expect((await slot.resolve()).route).toEqual(chat)
+  })
+
+  it('rejects a task row missing its task name', async () => {
+    const { ctx } = await fixture()
+    expect(() => Slot.apply(ctx, z.resolve({}, Slot.Config, {})[0])).toThrow(/auxiliary-model-<task>/)
+  })
+
+  it('withdraws the task row’s generated-page suppression on disposal', async () => {
+    await omitsGeneratedPage(async (ctx) => {
+      ctx.provide('auxiliaryModel', { registerPreference: () => () => {} } as never)
+      return (await row(ctx, 'summary')).fiber
+    })
+  })
+
   it('rejects slot references and incomplete model pairs in configuration', () => {
     for (const model of ['summary', 'automatic', { provider: 'p' }, { model: 'm' }, { provider: '', model: 'm' }]) {
-      expect(() => z.resolve({ slots: { summary: { model } } }, AuxiliaryModel.Config, {})).toThrow()
+      expect(() => z.resolve({ model }, Slot.Config, {})).toThrow()
     }
     expect(() => z.resolve({ default: { model: 'auxiliary' } }, AuxiliaryModel.Config, {})).toThrow()
   })

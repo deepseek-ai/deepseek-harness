@@ -35,7 +35,7 @@ kind: "package-library"
 
 ### 路由与失败约定
 
-两种标题策略共用 [`session-title` 槽位](../../llm/auxiliary-model/README.zh.md)，默认使用共享辅助模型。对话路由来自已记录的 `request/header`。首次请求之前刷新标题时，需要选择无需对话路由即可确定的模型。执行器在发送前检查完整输入、准备适配器调用，并将确切请求记录到 `session/title-llm-request`。超时限制包含选择模型的时间。取消、超时或运行错误会使调用失败，即使适配器随后返回结果也不会采纳。提供方收到组装后的内容、模型标识及结束原因 `stop`、`tool-calls` 或 `max-tokens`。
+两种标题策略默认使用共享辅助模型。如需替换默认设置，请在 [`auxiliary-model-session-title` 配置项](../../llm/auxiliary-model/README.zh.md)中设置 `config.model` 和 `config.reasoningEffort`。对话路由来自已记录的 `request/header`。首次请求之前刷新标题时，需要选择无需对话路由即可确定的模型。执行器在发送前检查完整输入、准备适配器调用，并将确切请求记录到 `session/title-llm-request`。超时限制包含选择模型的时间。取消、超时或运行错误会使调用失败，即使适配器随后返回结果也不会采纳。提供方收到组装后的内容、模型标识及结束原因 `stop`、`tool-calls` 或 `max-tokens`。
 
 ### 配置
 

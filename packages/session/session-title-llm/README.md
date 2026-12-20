@@ -35,7 +35,7 @@ Every request carries `currentTitle`, the latest accepted title snapshot the ser
 
 ### Route and failure contract
 
-Both title strategies use the [`session-title` slot](../../llm/auxiliary-model/README.md), which defaults to the shared auxiliary model. The conversation route comes from the logged `request/header`. A refresh before the first request needs a model that can resolve without that route. The executor checks the complete input before dispatch, prepares the adapter call and logs the exact request as `session/title-llm-request`. The deadline includes model selection. Cancellation, timeout and operational errors reject the call, even if the adapter returns a late result. The provider receives the assembled content, model identity and `stop`, `tool-calls` or `max-tokens` finish reason.
+Both title strategies default to the shared auxiliary model. Set `config.model` and `config.reasoningEffort` in the [`auxiliary-model-session-title` entry](../../llm/auxiliary-model/README.md) to override that choice. The conversation route comes from the logged `request/header`. A refresh before the first request needs a model that can resolve without that route. The executor checks the complete input before dispatch, prepares the adapter call and logs the exact request as `session/title-llm-request`. The deadline includes model selection. Cancellation, timeout and operational errors reject the call, even if the adapter returns a late result. The provider receives the assembled content, model identity and `stop`, `tool-calls` or `max-tokens` finish reason.
 
 ### Configuration
 

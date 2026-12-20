@@ -387,9 +387,10 @@ describe('executeSessionTitleLlm', () => {
     expect(oversized.session.snapshotEvents().some(event => event.type === 'session/title-llm-request')).toBe(false)
 
     const withinLimit = resolveSessionTitleLlmConfig({ ...config, maxInputBytes: 1_000 })
-    await ctx.plugin(AuxiliaryModel, {
-      slots: { 'session-title': { model: { provider: 'explicit-route', model: 'explicit-model' }, reasoningEffort: 'high' } },
-    })
+    await ctx.plugin(AuxiliaryModel)
+    ctx.effect(() => ctx.auxiliaryModel.registerPreference('session-title', () => ({
+      model: { provider: 'explicit-route', model: 'explicit-model' }, reasoningEffort: 'high',
+    })))
     const { session, messages, signal } = oversized
     const within = { session, messages, signal }
     await executeSessionTitleLlm(ctx, withinLimit, within, TITLE_PROVIDER, input)
@@ -413,9 +414,9 @@ describe('executeSessionTitleLlm', () => {
     expect(() => resolveSessionTitleLlmConfig({ ...CONFIG, timeoutMs: 0 }))
       .toThrow(/timeoutMs.*positive integer/)
     expect(() => resolveSessionTitleLlmConfig({ ...CONFIG, provider: 'route', model: 'model' } as SessionTitleLlmConfig))
-      .toThrow(/auxiliary-model.*session-title/)
+      .toThrow(/config\.model.*auxiliary-model-session-title/)
     expect(() => resolveSessionTitleLlmConfig({ ...CONFIG, model: 'model' } as SessionTitleLlmConfig))
-      .toThrow(/auxiliary-model.*session-title/)
+      .toThrow(/config\.model.*auxiliary-model-session-title/)
     expect(() => resolveSessionTitleLlmConfig({ ...CONFIG, timeoutMs: MAX_TIMER_DELAY_MS + 1 }))
       .toThrow(/timeoutMs must not exceed/)
     expect(() => resolveSessionTitleLlmConfig(CONFIG)).not.toThrow()

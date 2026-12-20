@@ -12,6 +12,8 @@ Users can share a cheaper model across repeated background requests. Changing th
 
 Each caller declares its own stable task name and whether to use the conversation or the shared auxiliary model by default. The [service](../../../../packages/llm/auxiliary-model/README.md) stores overrides by task name. The two title strategies share one name so switching strategy preserves the user's choice. Auto review follows the conversation because it can authorize Full access. An adapter error stops the operation because switching accounts can change who gets the input and who pays.
 
+A Cordis patch replaces a whole row’s configuration. Following [B.2](../../../../docs/core-guidelines/backend.md#b2), each task has an independent preference row so a bundle changing translation cannot erase another bundle’s title settings. The base bundle owns the four built-in preference rows. The caller declares its task only while active.
+
 Automatic prefers the signed-in account’s Flash, then API-key Flash, so routine tasks can use an available low-cost model while Auto review keeps the conversation model. This order selects a model from the catalog. [DeepSeek request authentication](2026-11-10-deepseek-request-authentication.md) still controls credentials for the selected route. A failed remote listing can leave a cached or bundled model available.
 
 ## Alternatives considered

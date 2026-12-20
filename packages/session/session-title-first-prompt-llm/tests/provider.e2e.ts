@@ -44,9 +44,10 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('first-prompt title provider with
       maxOutputTokens: 64,
       timeoutMs: 60_000,
     })
-    await ctx.plugin(AuxiliaryModel, {
-      slots: { 'session-title': { model: { provider: 'deepseek-official', model: 'deepseek-v4-flash' } } },
-    })
+    await ctx.plugin(AuxiliaryModel)
+    ctx.effect(() => ctx.auxiliaryModel.registerPreference('session-title', () => ({
+      model: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+    })))
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('real-title-provider') })
     session.append('turn/start', {
       turn: 1,

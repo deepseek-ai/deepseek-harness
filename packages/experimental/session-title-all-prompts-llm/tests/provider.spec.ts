@@ -102,9 +102,12 @@ async function harness(
   await ctx.plugin(SessionTitleService, TITLE_CONFIG)
   const adapter = new RecordingAdapter(script, reasoningEfforts)
   ctx.llm.registerAdapter(['title-route'], adapter)
-  if (!inherit) await ctx.plugin(AuxiliaryModel, {
-    slots: { 'session-title': { model: { provider: 'title-route', model: 'title-model' } } },
-  })
+  if (!inherit) {
+    await ctx.plugin(AuxiliaryModel)
+    ctx.effect(() => ctx.auxiliaryModel.registerPreference('session-title', () => ({
+      model: { provider: 'title-route', model: 'title-model' },
+    })))
+  }
   await ctx.plugin(providerPlugin, LLM_CONFIG)
   return { ctx, adapter }
 }
@@ -232,9 +235,10 @@ describe('all-messages LLM title provider', () => {
     await ctx.plugin(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 1, maxTitleBytes: 80 })
     const adapter = new RecordingAdapter()
     ctx.llm.registerAdapter(['title-route'], adapter)
-    await ctx.plugin(AuxiliaryModel, {
-      slots: { 'session-title': { model: { provider: 'title-route', model: 'title-model' } } },
-    })
+    await ctx.plugin(AuxiliaryModel)
+    ctx.effect(() => ctx.auxiliaryModel.registerPreference('session-title', () => ({
+      model: { provider: 'title-route', model: 'title-model' },
+    })))
     await ctx.plugin(providerPlugin, LLM_CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('absent-current-title') })
     const message = appendHumanPrompt(session, '番')
