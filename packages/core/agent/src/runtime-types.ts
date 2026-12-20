@@ -145,8 +145,12 @@ export type PreStepDecision =
     startsRequestSeries?: true
   }
 
-/** Action returned by a listener that decides what follows one finished model-request attempt. */
-export type RequestFinishAction = { kind: 'retry' } | undefined
+/**
+ * Action returned by a listener that decides what follows one finished model-request attempt.
+ * With `beforeResend`, the loop logs the discarded attempt, awaits the callback, and then
+ * sends the request again; a rejection fails the turn.
+ */
+export type RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined
 
 /** Why a session lifecycle began; seeded creates are `startup`, while persisted loads are `resume`. */
 export type SessionStartSource = 'startup' | 'resume' | 'clear' | 'compact'
@@ -376,7 +380,10 @@ declare module '@deepseek-ai/cordis' {
      * Decide what follows one finished model-request attempt, whatever its
      * finish reason. A listener returns `{ kind: 'retry' }` without calling
      * `next()` to make the loop discard the attempt and send the step's request
-     * again, or calls `next()` to delegate. With the default `undefined`, a
+     * again, or calls `next()` to delegate. Session changes that the resent
+     * request depends on, such as a compaction, go in the action's
+     * `beforeResend` when the attempt did not fail, so that the log keeps the
+     * discarded attempt ahead of them. With the default `undefined`, a
      * failed attempt (`error` or `aborted`) ends the step with its failure and
      * any other attempt becomes the step's assistant message. A failed attempt
      * is already logged as `assistant/attempt` when listeners run; any other

@@ -12,10 +12,11 @@ agent loop 只在模型请求尝试失败时才把它交给插件：`agent/reque
 
 ## 决策
 
-loop 对每次结束的尝试派发一次 waterfall 事件 `agent/request-finish`，payload 带有该尝试的 `finish: FinishReason`。`agent/request-error` 和 `RequestErrorAction` 不再存在；动作类型为 `RequestFinishAction = { kind: 'retry' } | undefined`。契约见[核心子系统页面](../../../../docs/subsystems/core.zh.md#interception-decisions)。
+loop 对每次结束的尝试派发一次 waterfall 事件 `agent/request-finish`，payload 带有该尝试的 `finish: FinishReason`。`agent/request-error` 和 `RequestErrorAction` 不再存在；动作类型为 `RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined`。契约见[核心子系统页面](../../../../docs/subsystems/core.zh.md#interception-decisions)。
 
 - **失败的尝试在派发之前写入日志**，记为 `assistant/attempt`。默认动作让该步骤以这次失败结束。
 - **其他尝试在派发之后写入日志**：默认记为 `assistant/message`；监听器返回 `{ kind: 'retry' }` 时记为 `assistant/attempt`，随后 loop 重发该步骤的请求。
+- **重试可以带一段在尝试写入日志之后运行的工作。** 动作带 `beforeResend` 时，loop 先把被丢弃的尝试写入日志，等待该回调，再重发请求；回调 reject 则轮次失败。
 - **监听器把自己不处理的情况委派下去。** `dsh-llm-retry`、`dsh-compaction-basic` 和 `dsh-compaction-image-offload` 只处理失败，对其他结束原因调用 `next()`。
 - **尚未写入日志的尝试仍然会被结算。** 监听器运行期间轮次被取消时，loop 把该尝试的文本与推理保留为一条中断的 `assistant/message`，与流式输出期间取消的处理相同。监听器抛出时，loop 把该尝试记为 `assistant/attempt`，轮次以该错误失败。
 
@@ -26,6 +27,8 @@ loop 对每次结束的尝试派发一次 waterfall 事件 `agent/request-finish
 **包装 `llm/stream`，把结束分片替换成失败。** 这样插件会看到每个请求的每个分片，Session 日志会记下一次提供方并未报告的失败，`LlmFailure` 还需要一个字段来标记被替换的结束。
 
 **在 `agent/turn-stopping` 里处理。** 该事件在回复追加为 `assistant/message` 之后运行。监听器只能向轮次里再 steer 一条消息：被截断的回复仍留在上下文里，轮次的结束原因仍是 `max-tokens`。
+
+**在监听器里先改动 Session，再返回 `retry`。** 对未失败的尝试，监听器在该尝试写入日志之前运行，所以在那里做的压缩在日志里排在该尝试之前，而该尝试的请求是在压缩之前构造的。从日志推导的回放脚本、用结算之前的事件重建每个请求、上下文压力采样都按顺序读日志，会把该尝试当成压缩之后发出的请求。
 
 **在派发之前写入每一次尝试。** loop 就得在监听器做出决定之前选定 `assistant/message` 或 `assistant/attempt`，而已追加的消息无法撤回。
 

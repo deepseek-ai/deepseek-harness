@@ -12,10 +12,11 @@ A plugin that must discard such an attempt had no loop event for it. Context com
 
 ## Decision
 
-The loop dispatches one waterfall, `agent/request-finish`, once per finished attempt, with the attempt's `finish: FinishReason` in the payload. `agent/request-error` and `RequestErrorAction` no longer exist; the action type is `RequestFinishAction = { kind: 'retry' } | undefined`. The [core subsystem page](../../../../docs/subsystems/core.md#interception-decisions) states the contract.
+The loop dispatches one waterfall, `agent/request-finish`, once per finished attempt, with the attempt's `finish: FinishReason` in the payload. `agent/request-error` and `RequestErrorAction` no longer exist; the action type is `RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined`. The [core subsystem page](../../../../docs/subsystems/core.md#interception-decisions) states the contract.
 
 - **A failed attempt is logged before the dispatch**, as `assistant/attempt`. The default action ends the step with the failure.
 - **Any other attempt is logged after the dispatch**: as `assistant/message` by default, or as `assistant/attempt` when a listener returns `{ kind: 'retry' }`, after which the loop sends the step's request again.
+- **A retry can carry work that runs after the attempt is logged.** With `beforeResend` on the action, the loop logs the discarded attempt, awaits the callback, and then sends the request again; a rejection fails the turn.
 - **A listener delegates what it does not handle.** `dsh-llm-retry`, `dsh-compaction-basic`, and `dsh-compaction-image-offload` handle failures only and call `next()` for every other finish reason.
 - **An attempt that is not yet logged is still settled.** When the turn is cancelled while listeners run, the loop keeps the attempt's text and reasoning as an interrupted `assistant/message`, as it does for a cancellation during streaming. When a listener throws, the loop logs the attempt as `assistant/attempt` and the turn fails with that error.
 
@@ -26,6 +27,8 @@ The loop dispatches one waterfall, `agent/request-finish`, once per finished att
 **Wrap `llm/stream` and replace the finish chunk with a failure.** The plugin then sees every chunk of every request, the Session log records a failure that the provider did not report, and `LlmFailure` needs a field that marks the replaced finish.
 
 **Act in `agent/turn-stopping`.** That event runs after the reply is appended as `assistant/message`. A listener can only steer another message into the turn: the cut reply stays in the context and the turn still ends with the reason `max-tokens`.
+
+**Change the Session inside the listener before returning `retry`.** For an attempt that did not fail, the listener runs before the attempt is logged, so a compaction done there precedes the attempt in the log although the attempt's request was built before the compaction. The replay script derived from the log, the rebuild of each request from the events before its settlement, and the context-pressure samples read the log in order and would treat the attempt as a request made after the compaction.
 
 **Log every attempt before the dispatch.** The loop would have to choose between `assistant/message` and `assistant/attempt` before the listeners decide, and an appended message cannot be withdrawn.
 

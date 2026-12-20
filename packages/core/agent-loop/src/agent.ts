@@ -548,6 +548,8 @@ export class ReactLoopAgent implements Agent {
               () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
             )
           }
+          await action.beforeResend?.()
+          signal.throwIfAborted()
           continue
         }
         const finish = live.finish

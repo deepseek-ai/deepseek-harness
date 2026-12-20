@@ -439,11 +439,15 @@ type PreStepDecision =
   }
 ```
 
-`agent/request-finish` 在每次模型请求尝试结束之后、其轮次关闭之前运行，不论结束原因。失败的尝试（`error` 或 `aborted`）此时已记为 `assistant/attempt`；其他尝试要等 listener 返回后才写入日志。listener 可以在轮次的 signal 仍然存活时修复持久状态或 await 策略工作。listener 返回 `{ kind: 'retry' }` 且不调用 `next()`，即丢弃这次尝试并重发该步骤的请求；对自己不处理的结束原因则调用 `next()`。默认的 `undefined` 会让失败保持终态，让其他尝试成为该步骤的助手消息。listener 处理未失败的尝试期间轮次被取消时，loop 把其文本与推理保留为一条中断的 `assistant/message`；listener 抛出时，loop 把该尝试记为 `assistant/attempt`，轮次以 listener 的错误失败。
+`agent/request-finish` 在每次模型请求尝试结束之后、其轮次关闭之前运行，不论结束原因。失败的尝试（`error` 或 `aborted`）此时已记为 `assistant/attempt`；其他尝试要等 listener 返回后才写入日志。listener 可以在轮次的 signal 仍然存活时修复持久状态或 await 策略工作。listener 返回 `{ kind: 'retry' }` 且不调用 `next()`，即丢弃这次尝试并重发该步骤的请求；对自己不处理的结束原因则调用 `next()`。动作带 `beforeResend` 时，loop 先把被丢弃的尝试写入日志，等待该回调，再重发请求；尝试未失败时，重发请求所依赖的 Session 变更（例如压缩）放在这里，回调 reject 则轮次失败。默认的 `undefined` 会让失败保持终态，让其他尝试成为该步骤的助手消息。listener 处理未失败的尝试期间轮次被取消时，loop 把其文本与推理保留为一条中断的 `assistant/message`；listener 抛出时，loop 把该尝试记为 `assistant/attempt`，轮次以 listener 的错误失败。
 
 ```ts type-equiv
-/** Action returned by a listener that decides what follows one finished model-request attempt. */
-type RequestFinishAction = { kind: 'retry' } | undefined
+/**
+ * Action returned by a listener that decides what follows one finished model-request attempt.
+ * With `beforeResend`, the loop logs the discarded attempt, awaits the callback, and then
+ * sends the request again; a rejection fails the turn.
+ */
+type RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined
 ```
 
 `agent/pre-step` 是请求推导前唯一的 waterfall（瀑布式）监听器链。`agent/turn-stopping` 在轮次没有工具或 steering（中途引导）后续时运行，先于最后一次 steering 排空。
@@ -1072,14 +1076,17 @@ Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/s
 
 #### `agent/request-finish` — waterfall
 
-Decide what follows one finished model-request attempt, whatever its finish reason. A listener returns `{ kind: 'retry' }` without calling `next()` to make the loop discard the attempt and send the step's request again, or calls `next()` to delegate. With the default `undefined`, a failed attempt (`error` or `aborted`) ends the step with its failure and any other attempt becomes the step's assistant message. A failed attempt is already logged as `assistant/attempt` when listeners run; any other attempt is logged only after they return. Until then, cancelling the turn keeps its text and reasoning as an interrupted `assistant/message`, and a listener that throws makes the loop log it as `assistant/attempt` and fail the turn with that error.
+Decide what follows one finished model-request attempt, whatever its finish reason. A listener returns `{ kind: 'retry' }` without calling `next()` to make the loop discard the attempt and send the step's request again, or calls `next()` to delegate. Session changes that the resent request depends on, such as a compaction, go in the action's `beforeResend` when the attempt did not fail, so that the log keeps the discarded attempt ahead of them. With the default `undefined`, a failed attempt (`error` or `aborted`) ends the step with its failure and any other attempt becomes the step's assistant message. A failed attempt is already logged as `assistant/attempt` when listeners run; any other attempt is logged only after they return. Until then, cancelling the turn keeps its text and reasoning as an interrupted `assistant/message`, and a listener that throws makes the loop log it as `assistant/attempt` and fail the turn with that error.
 
 ```ts cordis-catalog
 /**
  * Decide what follows one finished model-request attempt, whatever its
  * finish reason. A listener returns `{ kind: 'retry' }` without calling
  * `next()` to make the loop discard the attempt and send the step's request
- * again, or calls `next()` to delegate. With the default `undefined`, a
+ * again, or calls `next()` to delegate. Session changes that the resent
+ * request depends on, such as a compaction, go in the action's
+ * `beforeResend` when the attempt did not fail, so that the log keeps the
+ * discarded attempt ahead of them. With the default `undefined`, a
  * failed attempt (`error` or `aborted`) ends the step with its failure and
  * any other attempt becomes the step's assistant message. A failed attempt
  * is already logged as `assistant/attempt` when listeners run; any other
