@@ -74,7 +74,7 @@ describe('auxiliary model selection', () => {
 
   it('reports missing configuration when neither an official candidate nor a chat route exists', async () => {
     const { slot } = await fixture()
-    await expect(slot.resolve()).rejects.toMatchObject({ code: 'AUXILIARY_MODEL_UNAVAILABLE' })
+    await expect(slot.resolve()).rejects.toMatchObject({ name: 'AuxiliaryModelError', code: 'AUXILIARY_MODEL_UNAVAILABLE' })
   })
 
   it('propagates discovery errors without trying the API-key or chat route', async () => {
@@ -208,7 +208,7 @@ describe('auxiliary model selection', () => {
     expect(warning).toHaveBeenCalledWith('[auxiliary-model]', expect.stringContaining('high'), 'Using the task default.')
     await live.replace({ slots: { summary: { model: chat, reasoningEffort: 'high' } } })
     const pinned = await slot.resolve()
-    expect(() => pinned.effortFor(info)).toThrow(expect.objectContaining({ code: 'UNSUPPORTED_REASONING_EFFORT' }))
+    expect(() => pinned.effortFor(info)).toThrow(expect.objectContaining({ name: 'LlmError', code: 'UNSUPPORTED_REASONING_EFFORT' }))
   })
 
   it('publishes active tasks and retains their settings across plugin disposal and remount', async () => {

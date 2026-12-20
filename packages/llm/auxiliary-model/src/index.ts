@@ -2,7 +2,7 @@
 import { addAbortListener } from 'node:events'
 import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { HarnessError, type LlmCallConfig, type LlmResolvedModelInfo, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { HarnessError, LlmError, type LlmCallConfig, type LlmResolvedModelInfo, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-settings'
 import type { AuxiliarySlotDescriptor } from './types.ts'
 
@@ -14,6 +14,18 @@ declare module '@deepseek-ai/cordis' {
 }
 
 type Route = Pick<LlmCallConfig, 'provider' | 'model'>
+
+type AuxiliaryModelErrorCode = 'AUXILIARY_MODEL_UNAVAILABLE' | 'AUXILIARY_TASK_CONFLICT'
+
+/** A missing conversation model or a duplicate task declaration. */
+export class AuxiliaryModelError extends HarnessError {
+  declare readonly code: AuxiliaryModelErrorCode
+
+  constructor(message: string, code: AuxiliaryModelErrorCode) {
+    super(message, code)
+    this.name = 'AuxiliaryModelError'
+  }
+}
 
 /** Preferences persist by task name even while the declaring plugin is disabled. */
 export interface Config {
@@ -64,7 +76,7 @@ const exact = z.object({ provider: z.string().min(1).required(), model: z.string
 const reasoningEffort = z.string().min(1)
 
 function capture(task: string, target?: Route, effort?: string, pinned = false): AuxiliarySelection {
-  if (!target) throw new HarnessError('Select a conversation model or set an auxiliary model.', 'AUXILIARY_MODEL_UNAVAILABLE')
+  if (!target) throw new AuxiliaryModelError('Select a conversation model or set an auxiliary model.', 'AUXILIARY_MODEL_UNAVAILABLE')
   const { provider, model } = target
   return {
     route: { provider, model },
@@ -74,7 +86,7 @@ function capture(task: string, target?: Route, effort?: string, pinned = false):
       const supported = info.reasoning?.efforts.find(item => item.id === effort)
       if (supported) return supported.id
       const message = `${task}: ${provider}/${model} does not support reasoning effort "${effort}"`
-      if (pinned) throw new HarnessError(message, 'UNSUPPORTED_REASONING_EFFORT')
+      if (pinned) throw new LlmError(message, 'UNSUPPORTED_REASONING_EFFORT')
       console.warn('[auxiliary-model]', message, 'Using the task default.')
       return undefined
     },
@@ -131,7 +143,7 @@ export class AuxiliaryModel extends Service {
   list(): AuxiliarySlotDescriptor[] { return [...this.tasks.values()] }
 
   private register(task: AuxiliarySlotDescriptor): () => void {
-    if (this.tasks.has(task.id)) throw new HarnessError(`Duplicate auxiliary task "${task.id}"`, 'AUXILIARY_TASK_CONFLICT')
+    if (this.tasks.has(task.id)) throw new AuxiliaryModelError(`Duplicate auxiliary task "${task.id}"`, 'AUXILIARY_TASK_CONFLICT')
     this.tasks.set(task.id, task)
     this.notify()
     return () => {
