@@ -11,19 +11,7 @@
 import { callConfigEquals } from '@deepseek-ai/dsh-llm'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { EpochHeader, RequestContext, SessionEvent } from '@deepseek-ai/dsh-session'
-import type { ReadonlySessionData, SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
-
-/**
- * Read the latest canonical request header without opening a live Session.
- * @param data - the Session data whose registered state holds the header.
- * @returns a borrowed read-only header, null before the first request, or undefined when the state is unavailable.
- * @throws The recorded failure if the header state could not be restored or updated.
- */
-export function readRequestHeader(data: ReadonlySessionData): Readonly<EpochHeader> | null | undefined {
-  const entry = data.getState(requestHeaderStateDefinition.key)
-  if (entry?.meta.error) throw entry.error
-  return entry?.value as EpochHeader | null | undefined
-}
+import type { SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
 
 /**
  * Normalize a header to canonical form: an empty tool list becomes an absent

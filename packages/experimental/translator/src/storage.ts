@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionSeq, type EpochHeader, type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-data'
-import { appendPluginRecord, pluginRecordOf, readRequestHeader } from '@deepseek-ai/dsh-session-store'
+import { appendPluginRecord, pluginRecordOf, Session as StoredSession } from '@deepseek-ai/dsh-session-store'
 import { SessionPersistenceNotFoundError, type SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import { deepEqualJson, deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type { TranslationIdentity, TranslationRequestRecord } from './types.ts'
@@ -108,7 +108,7 @@ export class TranslationStorage {
       if (data === undefined) throw new TranslationError('TRANSLATION_STORAGE_ERROR', 'Reading the conversation model requires the Session data service')
       const stored = await data.open(id, { mode: 'read', signal })
       current()
-      const header = readRequestHeader(stored)
+      const header = StoredSession.readRequestHeader(stored)
       if (header === undefined) throw new TranslationError('TRANSLATION_STORAGE_ERROR', 'The stored conversation model state is unavailable')
       return header?.config
     } catch (error) {

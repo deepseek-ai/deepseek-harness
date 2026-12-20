@@ -1,8 +1,8 @@
-import { memoryContext } from './context.ts'
-import { fixtureSession } from './fixtures.ts'
-import { readRequestHeader } from '../src/index.ts'
 /** Request-header canonicalization and equality, the request-header and request-context state definitions, and their Session reads. */
 
+import { memoryContext } from './context.ts'
+import { fixtureSession } from './fixtures.ts'
+import { Session } from '../src/index.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { EpochHeader, RequestContext, SessionEvent } from '@deepseek-ai/dsh-session'
@@ -137,11 +137,11 @@ describe('Session.requestHeader', () => {
     const ctx = await memoryContext()
     const session = await fixtureSession(ctx, brandString<SessionId>('header-state'))
     const data = session.readonlyView()
-    expect(readRequestHeader(data)).toBeNull()
+    expect(Session.readRequestHeader(data)).toBeNull()
     session.append('request/header', { header: { config: CONFIG }, reason: 'initial' })
-    expect(readRequestHeader(data)).toEqual({ config: CONFIG })
+    expect(Session.readRequestHeader(data)).toEqual({ config: CONFIG })
     vi.spyOn(data, 'getState').mockReturnValueOnce(undefined)
-    expect(readRequestHeader(data)).toBeUndefined()
+    expect(Session.readRequestHeader(data)).toBeUndefined()
   })
 
   it('reads undefined from an empty log', async () => {
@@ -281,7 +281,7 @@ describe('kernel state failures', () => {
     const session = await fixtureSession(ctx, brandString<SessionId>('kernel-failure'))
     session.append('turn/start', { turn: 1 })
     expect(() => session.requestHeader()).toThrow(failure)
-    expect(() => readRequestHeader(session.readonlyView())).toThrow(failure)
+    expect(() => Session.readRequestHeader(session.readonlyView())).toThrow(failure)
     expect(() => session.requestContext()).toThrow(failure)
     expect(() => session.toolHistory()).toThrow(failure)
   })
