@@ -5,7 +5,7 @@ import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
-import { TranslationError, explainRetiredTranslationProvider } from '@deepseek-ai/dsh-experimental-translator'
+import Translator, { TranslationError } from '@deepseek-ai/dsh-experimental-translator'
 import type { TranslationRequest, TranslationSpec } from '@deepseek-ai/dsh-experimental-translator/types'
 import { LANGUAGE_PREFERENCE_PATTERN, PROVIDER_PREFERENCES } from './preferences.ts'
 import type { CotTranslationPreferences, CotTranslationSnapshot } from './types.ts'
@@ -33,7 +33,7 @@ export default class CotTranslationController extends TypertRemoteService {
     targetLanguage: z.string().pattern(LANGUAGE_PREFERENCE_PATTERN).default('auto').volatile(),
   })
 
-  static { explainRetiredTranslationProvider(this.Config) }
+  static { Translator.explainRetiredProvider(this.Config) }
 
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'cotTranslation', { namespace: 'cotTranslation' })

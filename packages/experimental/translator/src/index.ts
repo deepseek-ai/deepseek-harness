@@ -49,31 +49,31 @@ function endpoint(value: string): string {
   return url.href
 }
 
-/**
- * Explain how to preserve the billing provider when a profile selects a retired translation service.
- * @param schema - fresh translator or consumer configuration schema with a provider field.
- */
-export function explainRetiredTranslationProvider(schema: z): void {
-  const standard = schema['~standard']
-  Object.defineProperty(schema, '~standard', {
-    value: {
-      ...standard,
-      validate(value: unknown) {
-        if (typeof value === 'object' && value !== null && 'provider' in value
-          && (value.provider === 'deepseek-account' || value.provider === 'deepseek-official')) {
-          return { issues: [{ path: ['provider'], message: 'Set provider to llm and configure the translation task under auxiliary-model with the same provider, model deepseek-flash and reasoningEffort off.' }] }
-        }
-        return standard.validate(value)
-      },
-    },
-  })
-}
-
 const DEFAULT_LLM_TIMEOUT_MS = 60_000
 const DEFAULT_LLM_MAX_OUTPUT_TOKENS = 8192
 
 /** One Host service with explicit routing, cancellation and quiescent unload. */
 export default class Translator extends Service {
+  /**
+   * Explain how to preserve the billing provider when a profile selects a retired translation service.
+   * @param schema - fresh translator or consumer configuration schema with a provider field.
+   */
+  static explainRetiredProvider(schema: z): void {
+    const standard = schema['~standard']
+    Object.defineProperty(schema, '~standard', {
+      value: {
+        ...standard,
+        validate(value: unknown) {
+          if (typeof value === 'object' && value !== null && 'provider' in value
+            && (value.provider === 'deepseek-account' || value.provider === 'deepseek-official')) {
+            return { issues: [{ path: ['provider'], message: 'Set provider to llm and configure the translation task under auxiliary-model with the same provider, model deepseek-flash and reasoningEffort off.' }] }
+          }
+          return standard.validate(value)
+        },
+      },
+    })
+  }
+
   static Config = z.object({
     provider: z.union(['google', 'bing', 'llm'] as const).default('bing'),
     googleEndpoint: z.transform(z.string(), endpoint).default('https://translate.googleapis.com/translate_a/single'),
@@ -85,7 +85,7 @@ export default class Translator extends Service {
     llmMaxOutputTokens: z.natural().min(1).default(DEFAULT_LLM_MAX_OUTPUT_TOKENS),
   })
 
-  static { explainRetiredTranslationProvider(this.Config) }
+  static { this.explainRetiredProvider(this.Config) }
 
   private readonly lifetime = new AbortController()
   private readonly pending = new Set<Promise<void>>()

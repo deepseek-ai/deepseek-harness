@@ -70,7 +70,7 @@ Google 接收使用 `gtx` 客户端的表单 POST 请求；Bing 通过 Microsoft
 
 读取对话模型失败也会触发 `TRANSLATION_STORAGE_ERROR`。尚未发起请求的 Session 暂无对话模型。模型选择和准备失败时，带错误码的底层错误会保留名称和错误码。诊断信息中不含提供方的错误消息或响应正文。
 
-翻译服务及其使用方通过 `explainRetiredTranslationProvider` 在 Loader 校验时识别已停用的提供方设置。若 `deepseekTimeoutMs` 或 `deepseekMaxOutputTokens` 使用自定义值，翻译服务会在加载时报告 `TRANSLATION_INVALID_CONFIG` 并停止加载。请将它们分别改名为 `llmTimeoutMs` 和 `llmMaxOutputTokens` 以保留限制。
+翻译服务及其使用方通过 `Translator.explainRetiredProvider` 在 Loader 校验时识别已停用的提供方设置。若 `deepseekTimeoutMs` 或 `deepseekMaxOutputTokens` 使用自定义值，翻译服务会在加载时报告 `TRANSLATION_INVALID_CONFIG` 并停止加载。请将它们分别改名为 `llmTimeoutMs` 和 `llmMaxOutputTokens` 以保留限制。
 
 </details>
 
