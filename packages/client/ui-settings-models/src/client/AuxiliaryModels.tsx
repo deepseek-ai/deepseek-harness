@@ -38,7 +38,7 @@ export function auxiliaryActions(controller: ModelsSettingsStore, operations: Mo
 
 type Props = AuxiliaryActions & {
   tasks?: ModelCatalog['auxiliarySlots']
-  data: AuxiliarySettings
+  data: AuxiliarySettings | undefined
   readOnly: boolean
   t: ModelsSectionInjected['t']
 }
@@ -102,6 +102,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, t, reload, slotLabel, s
     <button type="button" className={css.textAction} disabled={busy} onClick={() => { void refresh() }}>{t('retry')}</button>
   )
   const heading = tasks ? t('title') : t('auxiliaryModels')
+  if (!data) return null
   if ('error' in data) return <p role="alert" className={css.error}>{t('auxiliaryModels')} · {data.error} {retry}</p>
   const { catalog, namespace } = data
   const shared = preference(field(namespace.value, 'default'), 'automatic')

@@ -1,12 +1,13 @@
 /** Show each active task on its bundle or its own built-in Plugins page. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ModelDirectoryResolver } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { AuxiliaryModels, type AuxiliaryActions } from './AuxiliaryModels.tsx'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
-import { AUXILIARY_NS } from './store.ts'
+import { AUXILIARY_NS, type AuxiliarySettings } from './store.ts'
 
 type PluginModelsInjected = AuxiliaryActions & {
   t: ModelsSectionInjected['t']
@@ -20,24 +21,37 @@ type TaskPage = InjectFace<PluginModelsInjected> & (
 
 /**
  * @param props - active bundle or built-in task page and shared catalog.
- * @returns controls only for declarations owned by the selected plugin.
+ * @returns The plugin's task controls or a retry notice if its model settings cannot load.
  */
 export function PluginModels(props: TaskPage) {
-  const catalog = props.useCatalog(state => state.value)
-  const view = props.useSettings(state => state.view)
+  const { value: catalog, error: catalogError, status } = props.useCatalog(state => state)
+  const { view, error: settingsError } = props.useSettings(state => state)
   if ('view' in props && props.view === 'summary') return props.t('taskModelSummary')
   const namespace = view?.namespaces.find(row => row.ns === AUXILIARY_NS)
-  if (!view || !namespace || !catalog) return null
-  const tasks = catalog.auxiliarySlots?.filter((task) => {
-    if ('taskId' in props) return task.entryId === undefined && task.id === props.taskId
+  if (view && !namespace) return null
+  let page: string
+  let tasks: ModelCatalog['auxiliarySlots']
+  if ('taskId' in props) {
+    page = props.taskId
+    tasks = catalog?.auxiliarySlots?.filter(task => task.entryId === undefined && task.id === page)
+  } else {
     const { subject } = props
-    return subject.kind === 'bundle' && subject.pkg.enabled
-      && subject.pkg.rows.some(row => row.enabled && row.rowId === task.entryId)
-  })
-  if (!tasks?.length) return null
+    if (subject.kind !== 'bundle' || !subject.pkg.enabled) return null
+    const active = subject.pkg.rows.filter(row => row.enabled)
+    if (!active.length) return null
+    page = subject.pkg.name
+    tasks = catalog?.auxiliarySlots?.filter(task => active.some(row => row.rowId === task.entryId))
+  }
+  if (catalog && !tasks?.length) return null
+  // Without either answer, wait for both reads to fail before offering a general retry.
+  if (!catalog && !view && (settingsError === null || catalogError === null)) return null
+  let data: AuxiliarySettings | undefined
+  if (settingsError !== null) data = { error: props.t('auxiliarySettingsFailed') }
+  else if (catalogError !== null) data = { error: props.t('loadFailed') }
+  else if (catalog && namespace) data = { catalog, namespace }
   return (
-    <AuxiliaryModels key={JSON.stringify(tasks.map(task => task.id))} tasks={tasks}
-      data={{ catalog, namespace }} readOnly={!view.writable} t={props.t}
+    <AuxiliaryModels key={page} tasks={tasks}
+      data={data} readOnly={!view?.writable || status !== 'ready'} t={props.t}
       slotLabel={props.slotLabel} reload={props.reload} save={props.save} />
   )
 }
