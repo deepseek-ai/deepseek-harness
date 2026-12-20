@@ -13,6 +13,10 @@ function paths(files: Locator) {
   return files.evaluateAll(rows => rows.map(row => row.getAttribute('title')).sort())
 }
 
+async function currentFile(tree: Locator, name: string) {
+  await tree.locator(`a[aria-current="location"][title$="/${name}"]`).waitFor()
+}
+
 const sample = fixture()
 const supplied = process.argv.slice(2)
 const output = process.env.REVIEW_SCREENSHOTS
@@ -26,7 +30,14 @@ try {
   tab.on('request', (r) => {
     if (/^https?:/.test(r.url())) errors.push('Unexpected request ' + r.url())
   })
-  if (!supplied.length)
+  if (!supplied.length) {
+    // Give both analysis pages a second file without committing the fixture's dirty request.ts.
+    const entry = 'packages/a/b/src/index.ts'
+    const test = 'packages/a/b/tests/second.spec.ts'
+    sample.add(entry, "export type * from './request.ts'\nexport type Status = 'new'\n")
+    sample.add(test, "test('second behavior', () => {})\n")
+    sample.git('add', entry, test)
+    sample.git('commit', '-qm', 'More source files')
     execFileSync(process.execPath, [
       fileURLToPath(new URL('../src/cli.ts', import.meta.url)),
       '123',
@@ -35,10 +46,11 @@ try {
       '--base',
       sample.base,
       '--head',
-      sample.head,
+      sample.git('rev-parse', 'HEAD'),
       '-o',
       sample.html,
     ])
+  }
   let checked = 0
   for (const file of supplied.length ? supplied : [sample.html]) {
     await tab.goto(pathToFileURL(resolve(file)).href)
@@ -70,6 +82,13 @@ try {
           )
           const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - innerWidth)
           assert(overflow <= 1, `${pr} ${v} at ${width}px overflowed by ${overflow}px`)
+          const files = tab.locator('.tree-file')
+          if (await files.count()) {
+            const displayed = tab.locator('.entry > .patch > .filetop .path, .entry > .panel > .panelhead .path')
+            const order = await files.evaluateAll(links => links.map(a => a.getAttribute('title')))
+            assert.deepEqual(await displayed.allTextContents(), order, v + ' follows the tree')
+            assert.equal(await displayed.filter({ visible: true }).count(), order.length)
+          }
           if (output) await tab.screenshot({ path: join(output, `${pr}-${v}-${width}.png`) })
           checked++
         }
@@ -90,10 +109,18 @@ try {
       await folder.press('Space')
       await alpha.waitFor()
       await tree.locator('summary[title="docs"]').click()
+      const first = await tab.locator('.patch').first().elementHandle()
+      assert(first)
       await alpha.click()
-      await tab.locator('article.patch .filetop:has-text("alpha.ts")').waitFor()
-      assert.equal(await alpha.getAttribute('aria-current'), 'page')
+      await currentFile(tree, 'alpha.ts')
+      assert(await first.evaluate(element => element.isConnected))
+      assert(await tab.locator('.patch .filetop:has-text("alpha.ts")').evaluate(el =>
+        Math.abs(el.getBoundingClientRect().top - (document.querySelector('header')?.offsetHeight ?? 0) - 10) < 2))
       assert.equal(await tree.locator('details[data-path="docs"]').getAttribute('open'), null)
+      await tab.locator('.patch:has(.filetop:has-text("beta.ts"))').evaluate((el) => { el.scrollIntoView() })
+      await currentFile(tree, 'beta.ts')
+      await alpha.press('Enter')
+      await currentFile(tree, 'alpha.ts')
       await tree.getByRole('button', { name: 'Collapse all folders' }).click()
       assert.equal(await tree.locator('details[open]').count(), 0)
       await tree.getByRole('button', { name: 'Expand all folders' }).click()
@@ -102,17 +129,18 @@ try {
       const compact = tab.locator('[data-view="#123/code"] summary[title="packages/a/b/src"]')
       await compact.waitFor()
       assert.equal(await compact.locator('.tree-name').textContent(), 'packages/a/b/src')
-      assert.equal(await tree.locator('.tree-file').count(), 3)
+      assert.equal(await tree.locator('.tree-file').count(), 4)
       await tree.locator('a[title="packages/a/b/src/beta.ts"]').click()
-      await tab.locator('article.patch .filetop:has-text("beta.ts")').waitFor()
+      await currentFile(tree, 'beta.ts')
       await tree.locator('.tree-file.current .delta').waitFor()
       await tab.locator('aside [href="#123/titles"]').click()
       await tab.locator('[data-view="#123/titles"] summary[title="packages/a/b/tests"]').waitFor()
       assert.equal(await tree.locator('.tree-file.current small').innerText(), '2')
+      assert.equal(await tab.locator('.case').count(), 3)
       await tab.locator('aside [href="#123/api"]').click()
       await tab.locator('aside nav[aria-label="Interfaces"] a[aria-current="page"]').waitFor()
       await tree.locator('summary[title="packages/a/b/src"]').waitFor()
-      assert.equal(await tree.locator('.tree-file.current small').innerText(), '2')
+      assert.equal(await tab.locator('.decl').count(), 3)
       assert.equal(await tab.locator('main h2').first().evaluate(e => document.activeElement === e), true)
       const picker = tab.getByRole('dialog', { name: 'Find a file' })
       await tab.getByRole('button', { name: 'Find a file' }).click()
@@ -123,21 +151,33 @@ try {
       await removed.locator('.diff-links a').click()
       await tab.waitForSelector('.line.remove.sought')
       assert.match(await tab.locator('.sought').innerText(), /origin/)
+      assert.equal(await tree.locator('.current').getAttribute('title'), 'packages/a/b/src/request.ts')
       await tab.getByText('Back to API').click()
       await removed.waitFor()
+      await currentFile(tree, 'request.ts')
+      assert(await removed.evaluate(el => el === document.activeElement))
       const added = tab.locator('.decl').filter({ hasText: 'Request.title' })
       await added.locator('.diff-links a').click()
       await tab.waitForSelector('.line.add.sought')
       assert.match(await tab.locator('.sought').innerText(), /title/)
+      await tab.locator('aside [href="#123/dependencies"]').click()
+      await tab.locator('.entry .panelhead:has-text("right")').waitFor()
+      assert.equal(await tab.locator('.entry .panelhead').count(), 2)
+      await tab.locator('aside [href="#123/repeat"]').click()
+      await tab.locator('aside [href="#123/repeat"].selected').waitFor()
+      assert.equal(await tab.locator('.entry .patch').count(), 2)
       await tab.locator('aside [href="#123/replace"]').click()
       await tab.waitForSelector('.match mark')
+      assert.equal(await tab.locator('.match').count(), 8)
+      await tab.locator('.rail .item').last().click()
+      await tab.locator('.rail .item.current:last-child').waitFor()
       assert.equal(await tab.locator('.match mark').first().textContent(), 'ctx.fs')
       await tab.locator('.context a').first().click()
       await tab.waitForSelector('.sought')
       await tab.keyboard.press('/')
       await tab.locator('#picker input').fill('test file.md')
       await tab.keyboard.press('Enter')
-      await tab.waitForSelector('article.patch .filetop:has-text("test file.md")')
+      await currentFile(tree, 'test file.md')
       assert.equal(await tab.evaluate(() => 'unexpected' in window), false)
       const [report] = payload.reports
       assert(report)
@@ -163,16 +203,19 @@ try {
       await reviewer.selectOption('@alice')
       await frame.locator('.file-tree [title="packages/a/b/src/alpha.ts"]').waitFor()
       assert.deepEqual(await paths(scopedFiles), alice)
+      const patches = frame.locator('.filetop .path')
+      assert.deepEqual(await patches.allTextContents(), alice)
       const overflow = await frame.locator('html').evaluate(root => root.scrollWidth - innerWidth)
       assert(overflow <= 1, `Reviewer view at 380px overflowed by ${overflow}px`)
       await frame.getByRole('button', { name: 'Find a file' }).click()
       const matches = frame.locator('#matches .fileRow')
       assert.deepEqual(await matches.locator('.path').allTextContents(), alice)
       await matches.filter({ hasText: 'request.ts' }).click()
-      await frame.locator('article.patch .filetop:has-text("request.ts")').waitFor()
+      await currentFile(frame.locator('.file-tree'), 'request.ts')
       assert.equal(await frame.getByRole('link', { name: /Next/ }).count(), 0)
       await frame.getByRole('link', { name: /Previous/ }).click()
-      await frame.locator('article.patch .filetop:has-text("alpha.ts")').waitFor()
+      await currentFile(frame.locator('.file-tree'), 'alpha.ts')
+      assert.deepEqual(await patches.allTextContents(), alice)
       assert.equal(await reviewer.inputValue(), '@alice')
       await reviewer.selectOption('@bob')
       await frame.locator('.file-tree [title="docs/renamed.md"]').waitFor()
@@ -180,6 +223,7 @@ try {
       await frame.locator('aside [href^="#123/code"]').click()
       await frame.locator('aside [href^="#123/code"][aria-current="page"]').waitFor()
       assert.deepEqual(await paths(scopedFiles), bob.filter(file => file.endsWith('.ts')))
+      assert.deepEqual(await patches.allTextContents(), bob.filter(file => file.endsWith('.ts')))
       await reviewer.selectOption('unassigned')
       await frame.locator('.file-tree [title="docs/test file.md"]').waitFor()
       assert.deepEqual(await paths(scopedFiles), unassigned)
@@ -198,12 +242,15 @@ try {
       await plain.locator('.decl summary').first().click()
       await plain.locator('.line.sought').first().waitFor()
       await plain.locator('label[for="tab-titles"]').click()
-      await plain.locator('.page-titles .tree-children > details:not(.tree-folder) > summary').first().click()
       assert.match(await plain.locator('.page-titles').innerText(), /new behavior/)
+      assert.match(await plain.locator('.page-titles').innerText(), /second behavior/)
       const previewFiles = plain.locator('.preview-tree .tree-name[title]:visible')
+      await plain.locator('label[for="tab-repeat"]').click()
+      assert.equal(await previewFiles.count(), 2)
+      assert.equal(await plain.locator('.page-repeat .after:visible').count(), 2)
       await plain.locator('label[for="reviewer-1"]').click()
       assert.deepEqual(await paths(previewFiles), alice)
-      await plain.locator('.page-code .tree-name[title="packages/a/b/src/request.ts"]').click()
+      assert.match(await plain.locator('.page-code').innerText(), /fs.read/)
       assert.match(await plain.locator('.page-code').innerText(), /title\?: string/)
       await plain.locator('label[for="reviewer-2"]').click()
       assert.deepEqual(await paths(previewFiles), bob)
@@ -212,6 +259,9 @@ try {
       const empty = await render(selection, [{ ...report, reviewers: [] }], true)
       await plain.setContent(empty)
       await plain.locator('label[for="reviewer-unassigned"]').click()
+      assert.deepEqual(await paths(previewFiles), all)
+      await plain.setContent(await render(selection, [report], true))
+      await plain.locator('label[for="tab-all"]').click()
       assert.deepEqual(await paths(previewFiles), all)
       await plain.close()
       await tab.goto('about:blank')

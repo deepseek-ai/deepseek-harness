@@ -34,7 +34,9 @@ Choose a GitHub login under **Reviewer** to see that person's files. The file tr
 
 One file can appear for several reviewers. A rename uses both paths. The report omits the PR author when known. The selection changes only which patches you see. The HTML still contains the full diff, and the viewer neither requests reviews nor affects approval or merge requirements.
 
-Use the file tree in file groups, **Public API** and **Test titles**. A chain of folders with one visible subfolder per level shares a row such as `packages/client`. A file keeps its own row even when it is the only child. Expand a folder to see its files or use the two header buttons to expand or collapse all folders. The static preview opens the same groups inline.
+Scroll through all matching patches in a file group. **Public API** and **Test titles** show the declarations or titles for every matching file. The file tree follows your reading position. Select a file to jump to it, or use the up and down arrows to move between files in tree order. The static preview opens all matching files by default.
+
+A chain of folders with one visible subfolder per level shares a row such as `packages/client`. A file keeps its own row even when it is the only child. Use the folder controls to expand or collapse the tree without hiding changes in the reading pane.
 
 File groups assign one role per path. Interface filters can overlap. **Public API** follows explicit TypeScript declarations, destructured bindings and local re-exports. Generated Typert exports link to the package entry point. In the interactive viewer, **View diff** opens the patch. In the static preview, **View context** expands a nearby excerpt. Check inferred types and runtime compatibility separately.
 
