@@ -9,7 +9,9 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Choose the shared default model and reasoning effort under **Settings → Models**. Set task overrides on the corresponding page in **Plugins**. Titles, translation and Timeline reports default to the shared auxiliary model. Auto review defaults to the primary model. Each task can override its model independently.
+Choose the shared default model and reasoning effort under **Settings → Models**. Set task overrides on the corresponding page in **Plugins**. Titles, translation and Timeline reports default to the shared auxiliary model. Auto review defaults to the primary model. Tasks cannot reference one another.
+
+Auxiliary requests can send user content to a different provider and incur charges. Select **Use primary model** to keep a task with the current conversation’s provider. Bing and Google use their own translation services. These choices leave the primary model unchanged. See [auxiliary models and session log uploads](../../../docs/user/guide/providers.md#auxiliary-models).
 
 ## Table of Contents
 

@@ -46,6 +46,7 @@ Provider ID 是永久的，因为请求、已保存会话、模型默认值和�
 
 如果已保存默认值指向已删除的提供商，输入框会显示**选择模型**，并在选择其他模型前阻止输入。
 
+<a id="auxiliary-models"></a>
 ### 辅助模型
 
 在配置档的 `cordis.patch.yml` 中，设置 `auxiliary-model` 行的 `config.model` 和 `config.reasoningEffort`。默认的 `automatic` 优先查询账号提供的 DeepSeek Flash，其次是 API 密钥提供的 Flash。设置 `config.candidates` 可以更改依次查询的提供商和模型组合。若所有候选模型都未列在对应提供商的目录中，任务使用主模型。远程目录不可用时，DeepSeek 可以使用缓存或内置列表。适配器返回错误或请求失败时，任务停止。

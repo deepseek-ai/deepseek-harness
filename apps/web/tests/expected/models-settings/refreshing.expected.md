@@ -28,4 +28,4 @@
       - option "自动" [selected]
     - combobox "默认辅助模型 · 推理等级" [disabled]:
       - option "默认" [selected]
-    - paragraph: 即使选择自动模式，时间线也可能将对话历史发给其他提供方。自动审查模型可以批准具有完全访问权限的工具调用。
+    - paragraph: 即使选择自动，任务内容也可能发给其他提供方并产生费用。

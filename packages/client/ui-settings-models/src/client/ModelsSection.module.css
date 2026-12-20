@@ -1344,6 +1344,24 @@ select.input {
   text-overflow: ellipsis;
 }
 
+.auxiliary[data-plugin-models] .rowName,
+.auxiliary[data-plugin-models] .auxiliaryRow {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.auxiliary[data-plugin-models] select.input {
+  height: 34px;
+  padding-left: 12px;
+  background-color: var(--dsw-alias-bg-layer-3);
+}
+
+@media not (pointer: coarse) {
+  .auxiliary[data-plugin-models] select.input {
+    font-size: 13px;
+  }
+}
+
 @container (width < 500px) {
   .auxiliaryRow {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);

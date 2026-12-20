@@ -8,6 +8,7 @@ import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ModelDirectoryResolver } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { PluginsSubject } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { SettingsMirrorSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { settingsSchema } from './settings-schema.client.ts'
 import { PluginModels } from '../src/client/PluginModels.tsx'
 import { en, type ModelsKey } from '../src/client/locales.ts'
 
@@ -16,18 +17,18 @@ afterEach(cleanup)
 const catalog: ModelCatalog = {
   default: { provider: 'p', model: 'm' }, groups: [], failures: [], routableProviders: [],
   auxiliarySlots: [
-    { id: 'timeline-report', entryId: 'timeline', label: 'Reports', defaultModel: 'auxiliary' },
+    { id: 'timeline-report', rowId: 'timeline', label: 'Reports', defaultModel: 'auxiliary' },
     { id: 'session-title', label: 'Titles', defaultModel: 'auxiliary' },
   ],
 }
 
-const profile: SettingsMirrorSnapshot = {
+const profile = {
   status: 'ready', error: null, view: {
     writable: true, hasDocument: true, namespaces: [{
       ns: 'auxiliary-model', value: {}, revision: 0, schema: {}, applies: 'live', autoGenerate: false, secrets: [],
     }],
   },
-}
+} satisfies SettingsMirrorSnapshot
 
 function bundle(rowId = 'timeline', enabled = true): PluginsSubject {
   return { kind: 'bundle', pkg: {
@@ -44,7 +45,7 @@ function page() {
   const reload = vi.fn<() => Promise<string | null>>()
   const props = {
     useCatalog: bindSnapshotSelector(source), useSettings: bindSnapshotSelector(settings),
-    slotLabel: String, t: (key: ModelsKey) => en[key], save: vi.fn(), reload,
+    schema: settingsSchema, slotLabel: String, t: (key: ModelsKey) => en[key], save: vi.fn(), reload,
   }
   return { source, settings, props, reload }
 }
@@ -110,4 +111,34 @@ it('keeps a way to retry when both first reads fail', async () => {
   fireEvent.click(screen.getByRole('button', { name: en.retry }))
   await screen.findByRole('combobox', { name: 'Reports' })
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('explains read-only deployments on plugin pages and distinguishes temporary loading', () => {
+  const { source, settings, props } = page()
+  source.set({ value: catalog, status: 'loading', error: null })
+  render(<PluginModels {...props} subject={bundle()} />)
+  expect(screen.queryByText(en.readOnly)).toBeNull()
+  act(() => {
+    source.set({ value: catalog, status: 'ready', error: null })
+    settings.set({ ...profile, view: { ...profile.view, writable: false } })
+  })
+  expect(screen.getByText(en.readOnly)).toBeTruthy()
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Reports' }).disabled).toBe(true)
+})
+
+it('shows the active task’s data or permission notice on its plugin page', () => {
+  const { source, props } = page()
+  source.set({ value: { ...catalog, auxiliarySlots: [
+    ...catalog.auxiliarySlots ?? [],
+    { id: 'auto-review', rowId: 'review', label: 'Review', defaultModel: 'conversation' },
+  ] }, status: 'ready', error: null })
+  const pageView = render(<PluginModels {...props} subject={bundle()} />)
+  expect(screen.getByText(en.timelinePrivacy)).toBeTruthy()
+  expect(screen.queryByText(en.reviewPermission)).toBeNull()
+  pageView.rerender(<PluginModels {...props} subject={bundle('review')} />)
+  expect(screen.getByText(en.reviewPermission)).toBeTruthy()
+  expect(screen.queryByText(en.timelinePrivacy)).toBeNull()
+  pageView.rerender(<PluginModels {...props} view="page" taskId="session-title" />)
+  expect(screen.getByText(en.titlePrivacy)).toBeTruthy()
+  expect(screen.queryByText(en.reviewPermission)).toBeNull()
 })

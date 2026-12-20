@@ -457,7 +457,7 @@ describe('Auxiliary models', () => {
     ],
     auxiliarySlots: [
       { id: 'title', label: { en: 'Title', zh: '标题' }, defaultModel: 'auxiliary' },
-      { id: 'review', entryId: 'review-engine', label: 'Review', defaultModel: 'conversation' },
+      { id: 'review', rowId: 'review-engine', label: 'Review', defaultModel: 'conversation' },
     ],
   }
   const row = (value: JsonValue, revision = 1): SettingsNamespaceView => ({
@@ -513,11 +513,13 @@ describe('Auxiliary models', () => {
     expect(field(en.auxiliaryDefaultModel).value).toBe('automatic')
     expect(field('Title').value).toBe('auxiliary')
     expect(field('Review').value).toBe('conversation')
+    expect(screen.getAllByText(en.auxiliaryImmediate)).toHaveLength(3)
     expect(field('Title · Reasoning levels').selectedOptions[0]?.text).toBe('Default (Low)')
     expect(screen.queryByText('dormant')).toBeNull()
     mutate.mockResolvedValueOnce(remoteOk(row({ slots: { review: { model: 'conversation', reasoningEffort: 'high' } } }, 2)))
     change('Review · Reasoning levels', 'high')
     await waitFor(() => { expect(field('Review · Reasoning levels').value).toBe('high') })
+    expect(screen.getByText(en.auxiliarySaved).getAttribute('role')).toBe('status')
     expect(mutate).toHaveBeenCalledWith('auxiliary-model', [
       { op: 'set', path: ['slots', 'review'], value: { model: 'conversation', reasoningEffort: 'high' } },
     ], 1)
@@ -532,6 +534,10 @@ describe('Auxiliary models', () => {
     await waitFor(() => { expect(field(en.auxiliaryDefaultModel).value).toBe(JSON.stringify([chat.provider, chat.model])) })
     expect(mutate).toHaveBeenLastCalledWith('auxiliary-model', [{ op: 'set', path: ['default'], value: { model: chat } }], 3)
     expect(within(field('Title · Reasoning levels')).getByText('High')).toBeTruthy()
+    mutate.mockResolvedValueOnce(remoteOk(row({ default: { model: 'automatic' } }, 5)))
+    change(en.auxiliaryDefaultModel, 'automatic')
+    await waitFor(() => { expect(field(en.auxiliaryDefaultModel).value).toBe('automatic') })
+    expect(mutate).toHaveBeenLastCalledWith('auxiliary-model', [{ op: 'set', path: ['default'], value: { model: 'automatic' } }], 4)
   })
 
   it('saves a plugin preference without opening Models or querying the credential directory', async () => {
@@ -562,6 +568,29 @@ describe('Auxiliary models', () => {
     expect(field('Title').value).toBe(JSON.stringify([model.provider, model.model]))
   })
 
+  it('shows an effort name verbatim in the inherited label', async () => {
+    const { source } = await mount({ default: { model: 'automatic', reasoningEffort: 'low' } })
+    act(() => { source.update((state) => {
+      state.value = { ...options, groups: [{ id: 'deepseek-official', name: 'DeepSeek', models: [
+        { ...flash, reasoning: { efforts: [{ id: 'low', name: 'Low $&' }] } },
+      ] }] }
+    }) })
+    expect(field('Title · Reasoning levels').selectedOptions[0]?.text).toBe('Default (Low $&)')
+  })
+
+  it.each(['settings/conflict', 'gateway/internal'] as const)('unlocks after a newer confirmed revision following %s', async (code) => {
+    const { mutate, title, mirror } = await mount({})
+    const panel = within(title.container)
+    mutate.mockResolvedValueOnce(remoteFail('internal diagnostic', code))
+    change('Title', 'conversation')
+    const alert = await panel.findByRole('alert')
+    expect(field('Title').disabled).toBe(true)
+    act(() => { mirror.acceptView(row({ slots: { title: { model: chat } } }, 2)) })
+    expect(field('Title').disabled).toBe(false)
+    expect(panel.queryByRole('alert')).toBeNull()
+    expect(alert.textContent).not.toContain('internal diagnostic')
+  })
+
   it('marks the inherited effort unavailable when the auxiliary model cannot use it', async () => {
     await mount({ default: { model: 'automatic', reasoningEffort: 'high' } })
     expect(field('Title · Reasoning levels').selectedOptions[0]?.text).toBe('Unavailable · high')
@@ -569,21 +598,22 @@ describe('Auxiliary models', () => {
   })
 
   it.each(['conflict', 'lost response', 'gateway error'])('revalidates the Host revision after a %s without an invalidation event', async (reason) => {
-    const { mutate, face, title } = await mount({})
+    const catalog = vi.fn(async (): Promise<RemoteResult<ModelCatalog>> => remoteOk(options))
+    const { mutate, face, title } = await mount({}, catalog)
     const panel = within(title.container)
     if (reason === 'conflict') mutate.mockResolvedValueOnce(remoteFail('revision changed', 'settings/conflict'))
     else if (reason === 'gateway error') mutate.mockResolvedValueOnce(remoteFail('connection lost', 'gateway/internal'))
     else mutate.mockRejectedValueOnce(new Error('disconnected'))
     change('Title', 'conversation')
     const alert = await panel.findByRole('alert')
-    if (reason !== 'conflict') expect(alert.textContent).toContain(en.auxiliaryUnconfirmed)
+    expect(alert.textContent).toContain(reason === 'conflict' ? en.auxiliaryConflict : en.auxiliaryUnconfirmed)
     expect(field('Title').disabled).toBe(true)
     const retry = () => fireEvent.click(panel.getByRole('button', { name: en.retry }))
     face.settings.describe.mockRejectedValueOnce(new Error('offline'))
     retry()
     await waitFor(() => { expect(panel.getByRole('alert').textContent).toContain(en.auxiliarySettingsFailed) })
     expect(panel.queryByRole('combobox')).toBeNull()
-    face.llm.listProviders.mockRejectedValueOnce(new Error('disconnected'))
+    catalog.mockRejectedValueOnce(new Error('disconnected'))
     retry()
     expect(await panel.findByText(en.auxiliaryUnconfirmed)).toBeTruthy()
     face.settings.describe.mockResolvedValueOnce(remoteOk({
@@ -627,7 +657,7 @@ describe('Auxiliary models', () => {
     const error = screen.getByRole('alert')
     expect(error.textContent).toContain('network')
     fireEvent.click(within(error).getByRole('button', { name: en.retry }))
-    await waitFor(() => { expect(screen.getAllByText(/Loading the provider directory failed.*Account/)).toHaveLength(3) })
+    await waitFor(() => { expect(screen.getAllByText(/Some models are unavailable.*Account/)).toHaveLength(3) })
     expect(field('Title · Reasoning levels').disabled).toBe(true)
     expect(field('Review · Reasoning levels').disabled).toBe(false)
   })
