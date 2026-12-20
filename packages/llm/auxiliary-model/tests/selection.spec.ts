@@ -77,6 +77,21 @@ describe('auxiliary model selection', () => {
     await expect(slot.resolve()).rejects.toMatchObject({ name: 'AuxiliaryModelError', code: 'AUXILIARY_MODEL_UNAVAILABLE' })
   })
 
+  it('reads conversation history only for a route that needs it', async () => {
+    const { slot, register, live } = await fixture({ default: { model: chat } })
+    const read = vi.fn(async () => chat)
+    expect((await slot.resolve(read)).route).toEqual(chat)
+    await live.replace({})
+    expect(read).not.toHaveBeenCalled()
+    expect((await slot.resolve(read)).route).toEqual(chat)
+    register('deepseek-account', ['deepseek-flash'])
+    expect((await slot.resolve(read)).route.model).toBe('deepseek-flash')
+    expect(read).toHaveBeenCalledOnce()
+    await live.fiber.dispose()
+    expect((await slot.resolve(read)).route).toEqual(chat)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
   it('propagates discovery errors without trying the API-key or chat route', async () => {
     const { slot, register } = await fixture()
     const account = register('deepseek-account', ['deepseek-flash'])

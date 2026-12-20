@@ -15,6 +15,8 @@ declare module '@deepseek-ai/cordis' {
 
 type Route = Pick<LlmCallConfig, 'provider' | 'model'>
 
+type Conversation = Route | (() => Promise<Route | undefined>)
+
 type AuxiliaryModelErrorCode = 'AUXILIARY_MODEL_UNAVAILABLE' | 'AUXILIARY_TASK_CONFLICT'
 
 /** A missing conversation model or a duplicate task declaration. */
@@ -64,12 +66,12 @@ export interface AuxiliarySelection {
 export interface AuxiliarySlot {
   /**
    * Resolve a route without inheriting conversation sampling controls.
-   * @param conversation - caller's current provider and model, if available.
+   * @param conversation - caller's current provider and model or a lazy reader used only on conversation routes.
    * @param signal - cancels model discovery.
    * @returns the route and effort policy to use during call preparation.
    * @throws If discovery fails, the required conversation is missing, or the caller cancels.
    */
-  resolve(conversation?: Route, signal?: AbortSignal): Promise<AuxiliarySelection>
+  resolve(conversation?: Conversation, signal?: AbortSignal): Promise<AuxiliarySelection>
 }
 
 const exact = z.object({ provider: z.string().min(1).required(), model: z.string().min(1).required() })
@@ -130,7 +132,7 @@ export class AuxiliaryModel extends Service {
       async resolve(conversation, signal) {
         signal?.throwIfAborted()
         const service = ctx.get('auxiliaryModel')
-        if (!service) return capture(task.id, conversation)
+        if (!service) return capture(task.id, typeof conversation === 'function' ? await conversation() : conversation)
         return service.select(task, conversation, signal)
       },
     }
@@ -159,7 +161,7 @@ export class AuxiliaryModel extends Service {
     }
   }
 
-  private async select(task: AuxiliarySlotDescriptor, conversation?: Route, signal?: AbortSignal) {
+  private async select(task: AuxiliarySlotDescriptor, conversation?: Conversation, signal?: AbortSignal) {
     const active = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal
     active.throwIfAborted()
     const slots = this.config.slots.get()
@@ -169,7 +171,7 @@ export class AuxiliaryModel extends Service {
     const selection = shared?.model ?? source
     const effort = override?.reasoningEffort ?? shared?.reasoningEffort
     if (typeof selection === 'object') return capture(task.id, selection, effort, typeof source === 'object')
-    const fallback = conversation && { provider: conversation.provider, model: conversation.model }
+    const fallback = typeof conversation === 'function' ? conversation : conversation && { ...conversation }
     if (selection === 'automatic') {
       for (const provider of ['deepseek-account', 'deepseek-official']) {
         const model = 'deepseek-flash'
@@ -178,7 +180,9 @@ export class AuxiliaryModel extends Service {
         if (listed) return capture(task.id, { provider, model }, effort)
       }
     }
-    return capture(task.id, fallback, effort)
+    const route = typeof fallback === 'function' ? await fallback() : fallback
+    active.throwIfAborted()
+    return capture(task.id, route, effort)
   }
 
   /** Discovery can outlive a caller deadline. Drain outstanding provider work when the service stops. */
