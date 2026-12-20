@@ -14,6 +14,7 @@
     - option "Bing" [selected]
     - option "Google"
     - option "所选模型"
+  - paragraph: 将翻译服务设为“所选模型”并保存后，翻译模型设置才会生效
   - text: 目标语言
   - textbox "目标语言":
     - /placeholder: ""
@@ -22,13 +23,14 @@
   - button "保存" [disabled]
   - region "模型":
     - heading "模型" [level=3]
-    - paragraph: 选择“使用辅助模型”时，使用“设置 → 模型”中的默认辅助模型。选择“使用对话模型”时，跟随当前对话的模型。
+    - paragraph: 辅助模型在「设置 → 模型」中指定。跟随对话时，按默认对话模型列出推理等级。实际模型不支持时使用任务默认值。
     - text: 翻译
     - combobox "翻译":
       - option "使用辅助模型" [selected]
       - option "使用对话模型"
     - combobox "翻译 · 推理等级" [disabled]:
       - option "默认" [selected]
+    - status: 更改模型设置后立即保存。
   - heading "包含的组件" [level=4]
   - text: 共 2 个
   - list:
