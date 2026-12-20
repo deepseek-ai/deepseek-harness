@@ -1,0 +1,187 @@
+/** Independent task preferences over the conversation and one shared auxiliary model. */
+import { addAbortListener } from 'node:events'
+import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import { HarnessError, type LlmCallConfig, type LlmResolvedModelInfo, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-settings'
+import type { AuxiliarySlotDescriptor } from './types.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Live preferences for plugin-declared auxiliary tasks. */
+    auxiliaryModel: AuxiliaryModel
+  }
+}
+
+type Route = Pick<LlmCallConfig, 'provider' | 'model'>
+
+/** Preferences persist by task name even while the declaring plugin is disabled. */
+export interface Config {
+  /** Shared model and optional effort for tasks that select auxiliary. */
+  default: Volatile<{
+    /** Automatic prefers account Flash, then API-key Flash, then the conversation. */
+    model: Route | 'automatic'
+    /** Model-specific effort inherited by tasks without their own effort. */
+    reasoningEffort?: string
+  }>
+  /** Overrides keyed by the task's declared name. Omission preserves its declared default. */
+  slots: Volatile<Record<string, {
+    /** Choose a fixed provider and model or follow a shared selection. */
+    model: Route | 'auxiliary' | 'conversation'
+    /** Task-specific effort takes precedence over the shared preference. */
+    reasoningEffort?: string
+  }>>
+}
+
+/** A captured selection. Only the provider bound by prepareCall determines supported effort. */
+export interface AuxiliarySelection {
+  /** Exact provider and model, without conversation sampling controls. */
+  readonly route: Route
+  /** Requested preference for cache keys before a provider is contacted. */
+  readonly requestedEffort?: string
+  /**
+   * Select the configured effort against the prepared call's capabilities.
+   * @param model - metadata passed to the configure callback by the bound adapter.
+   * @returns the supported override, or undefined to use the caller's policy.
+   * @throws If a task explicitly pins a model and an unsupported effort.
+   */
+  readonly effortFor: (model: Readonly<LlmResolvedModelInfo>) => ReasoningEffortId | undefined
+}
+
+/** A caller samples its current preference once per operation. */
+export interface AuxiliarySlot {
+  /**
+   * Resolve a route without inheriting conversation sampling controls.
+   * @param conversation - caller's current provider and model, if available.
+   * @param signal - cancels model discovery.
+   * @returns the route and effort policy to use during call preparation.
+   * @throws If discovery fails, the required conversation is missing, or the caller cancels.
+   */
+  resolve(conversation?: Route, signal?: AbortSignal): Promise<AuxiliarySelection>
+}
+
+const exact = z.object({ provider: z.string().min(1).required(), model: z.string().min(1).required() })
+const reasoningEffort = z.string().min(1)
+
+function capture(task: string, target?: Route, effort?: string, pinned = false): AuxiliarySelection {
+  if (!target) throw new HarnessError('Select a conversation model or set an auxiliary model.', 'AUXILIARY_MODEL_UNAVAILABLE')
+  const { provider, model } = target
+  return {
+    route: { provider, model },
+    ...effort === undefined ? {} : { requestedEffort: effort },
+    effortFor(info) {
+      if (effort === undefined) return undefined
+      const supported = info.reasoning?.efforts.find(item => item.id === effort)
+      if (supported) return supported.id
+      const message = `${task}: ${provider}/${model} does not support reasoning effort "${effort}"`
+      if (pinned) throw new HarnessError(message, 'UNSUPPORTED_REASONING_EFFORT')
+      console.warn('[auxiliary-model]', message, 'Using the task default.')
+      return undefined
+    },
+  }
+}
+
+/** Profile preferences and active declarations for auxiliary tasks. */
+export class AuxiliaryModel extends Service {
+  static inject = ['llm']
+  static Config = z.object({
+    default: z.object({ model: z.union(['automatic', exact]).default('automatic'), reasoningEffort })
+      .default({ model: 'automatic' }).volatile(),
+    slots: z.dict(z.object({ model: z.union(['auxiliary', 'conversation', exact]).required(), reasoningEffort }))
+      .default({}).volatile(),
+  })
+
+  private readonly tasks = new Map<string, AuxiliarySlotDescriptor>()
+  private readonly lifetime = new AbortController()
+  private readonly pending = new Set<Promise<unknown>>()
+
+  constructor(ctx: Context, private readonly config: Config) {
+    super(ctx, 'auxiliaryModel')
+    ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
+    ctx.effect(() => async () => {
+      this.lifetime.abort()
+      await Promise.allSettled(this.pending)
+    })
+  }
+
+  /**
+   * Declare one task for the caller's lifetime. Compositions without this service use the conversation.
+   * @param ctx - declaring plugin context.
+   * @param task - stable task name, display label and default source.
+   * @returns a handle that follows service replacement and live preference edits.
+   */
+  static bindSlot(ctx: Context, task: AuxiliarySlotDescriptor): AuxiliarySlot {
+    ctx.inject(['auxiliaryModel'], (child) => {
+      child.effect(() => child.auxiliaryModel.register(task))
+    })
+    return {
+      async resolve(conversation, signal) {
+        signal?.throwIfAborted()
+        const service = ctx.get('auxiliaryModel')
+        if (!service) return capture(task.id, conversation)
+        return service.select(task, conversation, signal)
+      },
+    }
+  }
+
+  /**
+   * Read active task metadata without querying any provider.
+   * @returns tasks in declaration order.
+   */
+  list(): AuxiliarySlotDescriptor[] { return [...this.tasks.values()] }
+
+  private register(task: AuxiliarySlotDescriptor): () => void {
+    if (this.tasks.has(task.id)) throw new HarnessError(`Duplicate auxiliary task "${task.id}"`, 'AUXILIARY_TASK_CONFLICT')
+    this.tasks.set(task.id, task)
+    this.notify()
+    return () => {
+      this.tasks.delete(task.id)
+      this.notify()
+    }
+  }
+
+  private notify(): void {
+    for (const listener of this.ctx.events.dispatch('emit', ['auxiliary-model/changed']) as Array<() => unknown>) {
+      try { void Promise.resolve(listener()).catch((error: unknown) => { this.ctx.logger.error(error) }) }
+      catch (error) { this.ctx.logger.error(error) }
+    }
+  }
+
+  private async select(task: AuxiliarySlotDescriptor, conversation?: Route, signal?: AbortSignal) {
+    const active = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal
+    active.throwIfAborted()
+    const slots = this.config.slots.get()
+    const override = Object.hasOwn(slots, task.id) ? slots[task.id] : undefined
+    const source = override?.model ?? task.defaultModel
+    const shared = source === 'auxiliary' ? this.config.default.get() : undefined
+    const selection = shared?.model ?? source
+    const effort = override?.reasoningEffort ?? shared?.reasoningEffort
+    if (typeof selection === 'object') return capture(task.id, selection, effort, typeof source === 'object')
+    const fallback = conversation && { provider: conversation.provider, model: conversation.model }
+    if (selection === 'automatic') {
+      for (const provider of ['deepseek-account', 'deepseek-official']) {
+        const model = 'deepseek-flash'
+        if (await this.wait(this.ctx.llm.isModelInCatalog(provider, model), active)) {
+          return capture(task.id, { provider, model }, effort)
+        }
+      }
+    }
+    return capture(task.id, fallback, effort)
+  }
+
+  /** Discovery can outlive a caller deadline. Drain outstanding provider work when the service stops. */
+  private async wait<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+    this.pending.add(work)
+    const forget = () => { this.pending.delete(work) }
+    void work.then(forget, forget)
+    const cancelled = Promise.withResolvers<never>()
+    using _listener = addAbortListener(signal, () => {
+      cancelled.reject(signal.reason)
+    })
+    const result = await Promise.race([work, cancelled.promise])
+    signal.throwIfAborted()
+    return result
+  }
+}
+
+export default AuxiliaryModel

@@ -4,6 +4,12 @@
     provider: cli-mock
     model: cli-mock
 
+# The placeholder search key must not route titles to the official provider.
+- id: auxiliary-model
+  config:
+    slots:
+      session-title: { model: conversation }
+
 - insert:
     - id: cli-mock-llm
       name: '../../../../../../../packages/test-support/loader-smoke/tests/fixtures/cli-mock-llm.ts'

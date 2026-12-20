@@ -42,7 +42,7 @@ If the agent goes 24 iterations in a turn without a successful task update, Time
 
 ### Read reports at several intervals
 
-During active work, Timeline generates timed reports in the background. The default minimum intervals are 15 minutes, 1 hour, and 4 hours. Each higher level combines saved reports from the level below it. If a report becomes due while the session is idle, Timeline checks for it when work resumes. The first report without tool calls starts with an active turn and waits for a full interval.
+During active work, Timeline generates timed reports in the background. The default minimum intervals are 15 minutes, 1 hour, and 4 hours. Each higher level combines saved reports from the level below it. If a report becomes due while the session is idle, Timeline checks for it when work resumes. The first report without tool calls starts with an active turn and waits for a full interval. Set the model and reasoning effort for all report levels through the [`timeline-report` slot](../../llm/auxiliary-model/README.md), which defaults to the shared auxiliary model. The first level sends conversation context to that model, which may use a different provider.
 
 In the sidebar, open **Timeline** and select the **Reports** tab to browse the reports. Select a column heading to focus its interval, or select it again to compare all columns at equal widths. Open a report to read its details and the intervals it includes. If the current window is empty, select **Jump to last report** to open the latest saved period. Set the intervals in the plugin detail page. Each level must be longer than the previous one and at most seven days. Turn off **Generate timed reports** to pause new reports and keep the saved reports available.
 
@@ -104,11 +104,11 @@ The agent uses `timeline_tree` and `timeline_tasks` to plan and update work. It 
 
 #### Token effect
 
-Task planning uses the conversation’s normal model calls. Timed reports can use separate calls to the session’s selected provider and model. These calls use additional tokens.
+Task planning uses the conversation’s normal model calls. Timed reports consume additional tokens on the selected report model.
 
 #### KV Cache effect
 
-Enabling Timeline adds tools and planning guidance to subsequent requests. The first report level reuses the latest eligible request prefix. Higher levels send the saved reports they summarize. If a draft fails validation, Timeline can send one separate repair request. The Session log stores the report request and references any reused prefix by sequence.
+Enabling Timeline adds tools and planning guidance to subsequent requests. The first report level can reuse the latest eligible request prefix when the provider and model match. Otherwise, the log stores the complete report request. Higher levels send the saved reports they summarize. If a draft fails validation, Timeline can send one separate repair request. The Session log stores the report request and references any reused prefix by sequence.
 
 ## Known Limitations and Deferred Work
 

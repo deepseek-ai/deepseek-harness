@@ -7,10 +7,10 @@ export const NS = 'cotTranslation'
 /** English copy and key source. */
 export const en = {
   provider: 'Translation service', google: 'Google', bing: 'Bing',
-  deepseekAccount: 'DeepSeek Flash — account (paid)', deepseekOfficial: 'DeepSeek Flash — official API (paid)',
+  selectedModel: 'Selected model',
   providerUnavailableOption: '{provider} — unavailable',
-  providerUnavailable: 'This provider is unavailable. Configure your DeepSeek account or official API provider, or choose an available service.',
-  paidNotice: 'Each uncached fragment sends a separate paid DeepSeek Flash request through the selected account or official API credentials. Reopening reasoning reuses saved results; changing the provider, language, source text, or request settings may send a new paid request.',
+  providerUnavailable: 'Choose another translation service or check the model settings.',
+  modelNotice: 'Each uncached fragment is sent separately to the configured translation model and may incur provider charges. Reopening reasoning reuses saved results when the text, languages, model and request settings match.',
   anonymousNotice: 'Bing and Google need no translation login or API key. Their anonymous endpoints may reject or limit requests.', targetLanguage: 'Target language',
   targetLanguageHint: 'auto follows the UI language; language codes such as zh, en, and ja also work.',
   privacy: 'Expanded reasoning is sent to the selected service. It may contain private code or conversation details.',
@@ -28,10 +28,10 @@ export type CotTranslationKey = keyof typeof en
 /** Chinese copy. */
 export const zh: Record<CotTranslationKey, string> = {
   provider: '翻译服务', google: 'Google', bing: 'Bing',
-  deepseekAccount: 'DeepSeek Flash · 账号（付费）', deepseekOfficial: 'DeepSeek Flash · 官方 API（付费）',
+  selectedModel: '所选模型',
   providerUnavailableOption: '{provider} — 不可用',
-  providerUnavailable: '此服务暂不可用，请配置 DeepSeek 账号或官方 API 服务，或选择可用的翻译服务',
-  paidNotice: '每个未缓存片段都会通过所选账号或官方 API 凭据单独发送一次付费的 DeepSeek Flash 请求；重新展开会复用已保存的译文，更改服务、语言、原文或请求设置可能发送新的付费请求',
+  providerUnavailable: '请选择其他翻译服务或检查模型设置',
+  modelNotice: '每个未缓存片段都会单独发送给配置的翻译模型，模型提供商可能收取费用。原文、语言、模型和请求设置相同时，重新展开会复用已保存的译文',
   anonymousNotice: 'Bing 和 Google 翻译无需额外登录或 API key，但匿名接口可能拒绝或限制请求', targetLanguage: '目标语言',
   targetLanguageHint: 'auto 使用界面语言；也可填写语言代码，例如 zh、en、ja',
   privacy: '展开的思考内容会发送给所选翻译服务，可能包含私有代码或对话细节。',
@@ -57,11 +57,10 @@ export const ja = {
   'provider': '翻訳サービス',
   'google': 'Google',
   'bing': 'Bing',
-  'deepseekAccount': 'DeepSeek Flash — アカウント (有料)',
-  'deepseekOfficial': 'DeepSeek Flash — 公式 API (有料)',
+  selectedModel: '選択したモデル',
   'providerUnavailableOption': '{provider} — 利用不可',
-  'providerUnavailable': 'このプロバイダーは利用できません。DeepSeek アカウントまたは公式 API プロバイダーを設定するか、利用可能なサービスを選択してください。',
-  'paidNotice': 'キャッシュされていないフラグメントごとに、選択したアカウントまたは公式 API の認証情報を通じて、個別の有料 DeepSeek Flash リクエストが送信されます。推論を再度開くと保存済みの結果が再利用されますが、プロバイダー、言語、ソーステキスト、またはリクエスト設定を変更すると、新たな有料リクエストが送信される場合があります。',
+  providerUnavailable: '別の翻訳サービスを選択するか、モデル設定を確認してください。',
+  modelNotice: 'キャッシュにない各断片は設定された翻訳モデルに個別に送信され、料金が発生する場合があります。原文、言語、モデル、リクエスト設定が同じ場合は保存済みの翻訳を再利用します。',
   'anonymousNotice': 'Bing と Google は翻訳のログインや API キーが不要です。これらの匿名エンドポイントはリクエストを拒否したり制限したりする場合があります。',
   'targetLanguage': '翻訳先の言語',
   'targetLanguageHint': 'auto は UI の言語に従います。zh、en、ja などの言語コードも使用できます。',
@@ -90,11 +89,11 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
-  provider: 'Servicio de traducción', google: 'google', bing: 'Bing',
-  deepseekAccount: 'DeepSeek Flash — cuenta (pago)', deepseekOfficial: 'Flash DeepSeek: API oficial (de pago)',
+  provider: 'Servicio de traducción', google: 'Google', bing: 'Bing',
+  selectedModel: 'Modelo seleccionado',
   providerUnavailableOption: '{provider} — no disponible',
-  providerUnavailable: 'Este proveedor no está disponible. Configura tu cuenta DeepSeek o proveedor oficial de API, o elige un servicio disponible.',
-  paidNotice: 'Cada fragmento no almacenado en caché envía una solicitud Flash DeepSeek paga por separado a través de la cuenta seleccionada o las credenciales oficiales de API. El razonamiento de reapertura reutiliza los resultados guardados; cambiar el proveedor, el idioma, el texto fuente o la configuración de la solicitud puede enviar una nueva solicitud paga.',
+  providerUnavailable: 'Elige otro servicio de traducción o revisa la configuración del modelo.',
+  modelNotice: 'Cada fragmento sin guardar se envía por separado al modelo de traducción configurado y puede generar cargos. Las traducciones guardadas se reutilizan si coinciden el texto, los idiomas, el modelo y los ajustes de la solicitud.',
   anonymousNotice: 'Bing y Google no necesitan inicio de sesión de traducción ni clave API. Sus puntos finales anónimos pueden rechazar o limitar solicitudes.', targetLanguage: 'Idioma de destino',
   targetLanguageHint: 'auto sigue el idioma de la interfaz de usuario; Los códigos de idioma como zh, en y ja también funcionan.',
   privacy: 'Se envía el razonamiento ampliado al servicio seleccionado. Puede contener código privado o detalles de la conversación.',
@@ -109,10 +108,10 @@ export const es = {
 /** French dictionary, checked against the English keys. */
 export const fr = {
   provider: 'Service de traduction', google: 'Google', bing: 'Bing',
-  deepseekAccount: 'DeepSeek Flash — compte (payant)', deepseekOfficial: 'DeepSeek Flash — API officiel (payant)',
+  selectedModel: 'Modèle sélectionné',
   providerUnavailableOption: '{provider} — indisponible',
-  providerUnavailable: "Ce fournisseur n'est pas disponible. Configurez votre compte DeepSeek ou votre fournisseur officiel API, ou choisissez un service disponible.",
-  paidNotice: "Chaque fragment non mis en cache envoie une demande Flash DeepSeek payante distincte via le compte sélectionné ou les informations d'identification officielles API. La réouverture du raisonnement réutilise les résultats enregistrés ; la modification du fournisseur, de la langue, du texte source ou des paramètres de la demande peut envoyer une nouvelle demande payante.",
+  providerUnavailable: 'Choisissez un autre service de traduction ou vérifiez les paramètres du modèle.',
+  modelNotice: 'Chaque fragment non enregistré est envoyé séparément au modèle de traduction configuré. Des frais peuvent s’appliquer. Les traductions enregistrées sont réutilisées si le texte, les langues, le modèle et les paramètres de requête sont identiques.',
   anonymousNotice: "Bing et Google n'ont pas besoin de connexion de traduction ni de clé API. Leurs points de terminaison anonymes peuvent rejeter ou limiter les demandes.", targetLanguage: 'Langue cible',
   targetLanguageHint: "auto suit la langue de l'interface utilisateur ; les codes de langue tels que zh, en et ja fonctionnent également.",
   privacy: 'Le raisonnement étendu est envoyé au service sélectionné. Il peut contenir du code privé ou des détails de conversation.',
@@ -127,10 +126,10 @@ export const fr = {
 /** German dictionary, checked against the English keys. */
 export const de = {
   provider: 'Übersetzungsdienst', google: 'Google', bing: 'Bing',
-  deepseekAccount: 'DeepSeek Flash – Konto (kostenpflichtig)', deepseekOfficial: 'DeepSeek Flash – offizieller API (kostenpflichtig)',
+  selectedModel: 'Ausgewähltes Modell',
   providerUnavailableOption: '{provider} – nicht verfügbar',
-  providerUnavailable: 'Dieser Anbieter ist nicht verfügbar. Konfigurieren Sie Ihr DeepSeek-Konto oder Ihren offiziellen API-Anbieter oder wählen Sie einen verfügbaren Dienst.',
-  paidNotice: 'Jedes nicht zwischengespeicherte Fragment sendet eine separate kostenpflichtige DeepSeek-Flash-Anfrage über das ausgewählte Konto oder die offiziellen API-Anmeldeinformationen. Beim erneuten Öffnen der Argumentation werden gespeicherte Ergebnisse wiederverwendet. Wenn Sie den Anbieter, die Sprache, den Quelltext oder die Anfrageeinstellungen ändern, wird möglicherweise eine neue kostenpflichtige Anfrage gesendet.',
+  providerUnavailable: 'Wählen Sie einen anderen Übersetzungsdienst oder prüfen Sie die Modelleinstellungen.',
+  modelNotice: 'Jeder nicht gespeicherte Abschnitt wird einzeln an das konfigurierte Übersetzungsmodell gesendet. Dafür können Kosten anfallen. Bei gleichem Text, gleichen Sprachen, gleichem Modell und gleichen Anfrageeinstellungen wird die gespeicherte Übersetzung verwendet.',
   anonymousNotice: 'Für Bing und Google ist weder ein Übersetzungs-Login noch ein API-Schlüssel erforderlich. Ihre anonymen Endpunkte können Anfragen ablehnen oder einschränken.', targetLanguage: 'Zielsprache',
   targetLanguageHint: 'folgt automatisch der UI-Sprache; Sprachcodes wie zh, en und ja funktionieren ebenfalls.',
   privacy: 'Die erweiterte Begründung wird an den ausgewählten Dienst gesendet. Es kann private Code- oder Konversationsdetails enthalten.',
@@ -145,10 +144,10 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   provider: 'Услуги перевода', google: 'Гугл', bing: 'Бинг',
-  deepseekAccount: 'DeepSeek Flash — аккаунт (платный)', deepseekOfficial: 'DeepSeek Flash — официальный API (платный)',
+  selectedModel: 'Выбранная модель',
   providerUnavailableOption: '{provider} — недоступен',
-  providerUnavailable: 'Этот провайдер недоступен. Настройте свою учетную запись DeepSeek или официального провайдера API или выберите доступную услугу.',
-  paidNotice: 'Каждый некэшированный фрагмент отправляет отдельный платный запрос DeepSeek Flash через выбранную учетную запись или официальные учетные данные API. При повторном открытии рассуждений повторно используются сохраненные результаты; изменение провайдера, языка, исходного текста или настроек запроса может привести к отправке нового платного запроса.',
+  providerUnavailable: 'Выберите другой сервис перевода или проверьте настройки модели.',
+  modelNotice: 'Каждый несохранённый фрагмент отправляется отдельно настроенной модели перевода. За это может взиматься плата. Если текст, языки, модель и параметры запроса совпадают, используется сохранённый перевод.',
   anonymousNotice: 'Bing и Google не требуют входа в систему для перевода или ключа API. Их анонимные конечные точки могут отклонять или ограничивать запросы.', targetLanguage: 'Целевой язык',
   targetLanguageHint: 'автоматически следует языку пользовательского интерфейса; коды языков, такие как zh, en и ja, также работают.',
   privacy: 'Развернутое обоснование отправляется в выбранную службу. Он может содержать личный код или детали разговора.',
@@ -162,11 +161,11 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
-  provider: 'Serviço de tradução', google: 'Google', bing: 'Google',
-  deepseekAccount: 'DeepSeek Flash — conta (paga)', deepseekOfficial: 'DeepSeek Flash — oficial API (pago)',
+  provider: 'Serviço de tradução', google: 'Google', bing: 'Bing',
+  selectedModel: 'Modelo selecionado',
   providerUnavailableOption: '{provider} — indisponível',
-  providerUnavailable: 'Este provedor não está disponível. Configure sua conta DeepSeek ou provedor API oficial ou escolha um serviço disponível.',
-  paidNotice: 'Cada fragmento não armazenado em cache envia uma solicitação Flash DeepSeek paga separada por meio da conta selecionada ou das credenciais API oficiais. A reabertura do raciocínio reutiliza resultados salvos; alterar o provedor, o idioma, o texto fonte ou as configurações da solicitação pode enviar uma nova solicitação paga.',
+  providerUnavailable: 'Escolha outro serviço de tradução ou verifique as configurações do modelo.',
+  modelNotice: 'Cada fragmento sem tradução salva é enviado separadamente ao modelo de tradução configurado e pode gerar cobranças. As traduções salvas são reutilizadas se o texto, os idiomas, o modelo e as configurações da solicitação coincidirem.',
   anonymousNotice: 'O Bing e o Google não precisam de login de tradução ou chave API. Seus endpoints anônimos podem rejeitar ou limitar solicitações.', targetLanguage: 'Idioma alvo',
   targetLanguageHint: 'auto segue o idioma da UI; códigos de idioma como zh, en e ja também funcionam.',
   privacy: 'O raciocínio expandido é enviado ao serviço selecionado. Pode conter código privado ou detalhes da conversa.',

@@ -1,3 +1,4 @@
+import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
 import { prepareStoredSession, createLiveSession, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -15,6 +16,7 @@ import LlmRuntime, {
   createToolResultMessage,
   createUserMessage,
   LlmAdapter,
+  ReasoningEffortId,
   type ToolCallId,
   type ContentBlock,
   type GenerateOptions,
@@ -293,6 +295,33 @@ async function until(predicate: () => boolean): Promise<void> {
 }
 
 describe('native review request', () => {
+  it.each(['review', 'missing'])('uses the explicit %s provider and fails closed when unavailable', async (provider) => {
+    const { ctx, adapter } = await harness([decisionChunks('{"risk":"low","decision":"allow"}')])
+    vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
+      provider, id: 'reviewer', name: 'Reviewer', reasoning: { efforts: [{ id: ReasoningEffortId('high'), name: 'High' }] },
+    })
+    await ctx.plugin(AuxiliaryModel, {
+      slots: { 'auto-review': { model: { provider, model: 'reviewer' }, reasoningEffort: 'high' } },
+    })
+    const probe = registerProbe(ctx)
+    const { session, agent } = await autoSession(ctx, 'review-model')
+    appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
+    const callId = brandString<ToolCallId>('reviewed')
+    appendAssistant(session, [{ type: 'tool-call', id: callId, name: 'probe', arguments: '{}' }])
+    appendNativeCall(session, callId, 'probe', '{}')
+    const result = await executeToolFixture(ctx, {
+      signal: new AbortController().signal, callId, name: 'probe', arguments: {}, agent,
+    })
+    if (provider === 'missing') {
+      expect(result).toMatchObject({ isError: true, error: { info: { code: 'AUTO_REVIEW_FAILED' } } })
+      expect(probe.runs()).toBe(0)
+      expect(adapter.requests).toHaveLength(0)
+    } else {
+      expect(adapter.requests[0]).toMatchObject({ provider, model: 'reviewer', reasoningEffort: 'high' })
+      expect(probe.runs()).toBe(1)
+    }
+  })
+
   it('uses the latest route and exactly the filtered logged input', async () => {
     const { ctx, adapter } = await harness([
       reasoningDecisionChunks('{"risk":"low","decision":"allow"}'),

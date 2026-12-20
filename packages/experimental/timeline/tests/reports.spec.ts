@@ -1,3 +1,4 @@
+import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -613,7 +614,7 @@ describe('background summaries through a real agent loop', () => {
     expect(f.reports()).toEqual([])
     expect(f.adapter.checks).toEqual([])
   })
-  it('uses the least intensive supported auxiliary effort while preserving the main task effort', async () => {
+  it('uses the selected report model and effort while preserving the main task effort', async () => {
     const adapter = new Adapter()
     adapter.reasoning = {
       efforts: [
@@ -622,15 +623,29 @@ describe('background summaries through a real agent loop', () => {
       ],
       defaultEffort: ReasoningEffortId('maximum'),
     }
-    const f = await running({ reportReasoningEffort: 'brief', reportMaxTokens: 512 }, adapter)
+    const f = await running({ reportMaxTokens: 512 }, adapter)
+    await f.ctx.plugin(AuxiliaryModel, {
+      slots: { 'timeline-report': { model: { provider: 'fixture', model: 'summary' }, reasoningEffort: 'brief' } },
+    })
     await vi.advanceTimersByTimeAsync(60000)
     await f.waitRecords('plugin:timeline/report')
     expect(adapter.main.at(-1)?.reasoningEffort).toBe('maximum')
-    expect(adapter.checks[0]?.reasoningEffort).toBe('brief')
+    expect(adapter.checks[0]).toMatchObject({ model: 'summary', reasoningEffort: 'brief' })
+    expect(f.records.find(record => record.type === 'plugin:timeline/request')?.data).toMatchObject({
+      prefixLength: 0, request: { model: 'summary', reasoningEffort: 'brief', messages: adapter.checks[0]?.messages },
+    })
     expect(adapter.checks[0]?.maxTokens).toBe(512)
   })
-  it('rejects an explicit unsupported report effort before recording or dispatching a request', async () => {
-    const f = await running({ reportReasoningEffort: 'unavailable' })
+  it('rejects the old report effort field', () => {
+    expect(Config['~standard'].validate({ reportReasoningEffort: 'off' })).toMatchObject({
+      issues: [{ path: ['reportReasoningEffort'] }],
+    })
+  })
+  it('rejects an unavailable report provider before recording or dispatching a request', async () => {
+    const f = await running()
+    await f.ctx.plugin(AuxiliaryModel, {
+      slots: { 'timeline-report': { model: { provider: 'unavailable', model: 'summary' } } },
+    })
     await vi.advanceTimersByTimeAsync(60000)
     await vi.waitFor(() => {
       expect(f.records.some(record =>

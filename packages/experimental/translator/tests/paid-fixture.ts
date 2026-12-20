@@ -3,6 +3,7 @@ import { prepareStoredSession, createLiveSession } from '@deepseek-ai/dsh-agent-
 import { mockDeepSeekDomain } from '../../../test-support/llm-mock-server/tests/deepseek-domain.ts'
 import type { ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import { boot } from '@deepseek-ai/dsh-app-boot'
+import AuxiliaryModel from '@deepseek-ai/dsh-auxiliary-model'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, type SessionId, SessionSeq, type Session, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -52,9 +53,12 @@ export function sse(events: Record<string, unknown>[]): string {
   return events.map(event => `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`).join('')
 }
 
+type Selection = 'automatic' | { provider: string; model: string }
+
 /** Parsed native model choices accepted by the fixture composition. */
 export interface FixtureOptions {
   translator?: Partial<Config>
+  selection?: Selection
   officialModels?: { id: string; name: string }[]
   /** Entries of the account `GET /models` listing. */
   accountModels?: { id: string; name: string }[]
@@ -74,6 +78,7 @@ export interface FixtureOptions {
 export interface RestartOptions {
   withNativeOwners?: boolean
   translator?: Partial<Config>
+  selection?: Selection
 }
 
 /** Boot actual native provider rows; cleanup is registered as soon as resources exist. */
@@ -133,6 +138,7 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
   let configured = options.credentialConfigured ?? true, signedIn = options.signedIn ?? true
   const configPath = join(root, 'cordis.yml'), storedRoot = join(root, 'sessions')
   let translator = options.translator ?? {}, withNativeOwners = true
+  let selection: Selection = options.selection ?? { provider: 'deepseek-official', model: 'deepseek-flash' }
   const rows = () => {
     const queryRows = options.withSessionQuery === true ? [
       { id: 'projections', name: '@deepseek-ai/dsh-session-projection' },
@@ -143,6 +149,7 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
       : []
     return [
       { id: 'llm', name: '@deepseek-ai/dsh-llm' },
+      { id: 'auxiliary-model', name: '@deepseek-ai/dsh-auxiliary-model', config: { default: { model: selection } } },
       { id: 'session', name: '@deepseek-ai/dsh-session-store' },
       { id: 'storage', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: storedRoot, compression: 'none' } },
       { id: 'deepseek-auth', name: '@deepseek-ai/dsh-deepseek-auth' },
@@ -160,6 +167,7 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
   }
   await writeFile(configPath, JSON.stringify(rows()))
   const modules = new Map<string, unknown>([
+    ['@deepseek-ai/dsh-auxiliary-model', AuxiliaryModel],
     ['@deepseek-ai/dsh-llm', LlmRuntime], ['@deepseek-ai/dsh-session-store', SessionStore],
     ['@deepseek-ai/dsh-session-persistence-jsonl', JsonlPersistence], ['@deepseek-ai/dsh-session-query-sqlite', SqliteSessionQuery],
     ['@deepseek-ai/dsh-deepseek-auth', DeepSeekAuth],
@@ -201,10 +209,18 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
   if (options.withSession !== false) {
     session = await createLiveSession(ctx, { id: auditId, meta: { cwd: root } })
   }
-  const translate = (provider: 'deepseek-account' | 'deepseek-official', text = 'Original paragraph', signal?: AbortSignal) =>
-    ctx.translator.translate(ctx.translator.resolve({ text, targetLanguage: 'zh', provider,
+  async function select(next: Selection) {
+    if (JSON.stringify(selection) === JSON.stringify(next)) return
+    selection = next
+    const entry = [...ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
+    await entry.update({ config: { default: { model: selection } } })
+  }
+  const translate = async (provider: 'deepseek-account' | 'deepseek-official', text = 'Original paragraph', signal?: AbortSignal) => {
+    await select({ provider, model: 'deepseek-flash' })
+    return ctx.translator.translate(ctx.translator.resolve({ text, targetLanguage: 'zh', provider: 'llm',
       ...session === undefined ? {} : { sessionId: session.id } }), signal)
-  return { get ctx() { return ctx }, get session() { return session }, root, requests, errors, translate, readEvents,
+  }
+  return { get ctx() { return ctx }, get session() { return session }, root, requests, errors, translate, readEvents, select,
     async activate(id: SessionId = auditId) {
       const data = await ctx.sessionData.open(id, { mode: 'write' })
       try {
@@ -249,6 +265,7 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
       await ctx.fiber.dispose()
       session = undefined
       withNativeOwners = changes.withNativeOwners ?? withNativeOwners
+      selection = changes.selection ?? selection
       translator = changes.translator ?? translator
       await writeFile(configPath, JSON.stringify(rows()))
       ctx = await start()

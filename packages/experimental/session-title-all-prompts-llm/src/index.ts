@@ -13,6 +13,7 @@ import {
   type SessionTitleUserMessage,
 } from '@deepseek-ai/dsh-session-title'
 import {
+  bindSessionTitleModel,
   executeSessionTitleLlm,
   resolveSessionTitleLlmConfig,
   SessionTitleLlmConfigFields,
@@ -22,7 +23,7 @@ import {
 } from '@deepseek-ai/dsh-session-title-llm'
 /* jscpd:ignore-end */
 
-export const name = 'session-title-all-prompts-llm'
+export const name = brandString<SessionTitleProviderId>('session-title-all-prompts-llm')
 export const inject = ['sessionTitle', 'llm', 'sessions']
 
 /* jscpd:ignore-start -- each provider owns its title-length targets and reasoning control. */
@@ -41,8 +42,6 @@ export const Config: z<Config> = z.object({
   maxInputBytes: SessionTitleLlmConfigFields.maxInputBytes,
   maxOutputTokens: SessionTitleLlmConfigFields.maxOutputTokens,
   timeoutMs: SessionTitleLlmConfigFields.timeoutMs,
-  provider: SessionTitleLlmConfigFields.provider,
-  model: SessionTitleLlmConfigFields.model,
 })
 
 /** Validated immutable provider policy. */
@@ -148,18 +147,19 @@ function titleFromResponse(response: SessionTitleLlmResponse): string {
 /**
  * Register the all-prompts model provider.
  * @param ctx - context exposing session-title, LLM, and session services.
- * @param config - required route, target, byte, token, and timeout policy.
+ * @param config - required target, byte, token, and timeout policy.
  */
 export function apply(ctx: Context, config: Config): void {
   const resolved = resolveConfig(config)
-  const titleProvider = brandString<SessionTitleProviderId>(name)
+  const slot = bindSessionTitleModel(ctx)
   ctx.sessionTitle.register({
-    id: titleProvider,
+    id: name,
     automatic: 'all-prompts',
     async generate(request) {
       const messageSeqs = request.messages.map(message => message.seq)
       const anchor = request.currentTitle?.source.kind === 'provider' ? request.currentTitle.title : undefined
-      const response = await executeSessionTitleLlm(ctx, resolved, request, titleProvider, {
+      const response = await executeSessionTitleLlm(ctx, resolved, request, name, {
+        slot,
         system: systemPrompt(resolved, anchor !== undefined),
         input: frameMessages(request.messages, anchor),
         messageSeqs,

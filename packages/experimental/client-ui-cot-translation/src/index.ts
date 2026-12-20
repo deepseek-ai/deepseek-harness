@@ -41,7 +41,7 @@ export default class CotTranslationController extends TypertRemoteService {
   /**
    * Read accepted translation preferences and the current request limit without sending text.
    * @param signal - browser query cancellation or Remote contribution withdrawal.
-   * @returns authoritative preferences, eligible routes, and maximum UTF-16 text length per request.
+   * @returns authoritative preferences, mounted translation mechanisms, and maximum UTF-16 text length per request.
    */
   @Remote
   async limits(signal: AbortSignal): Promise<CotTranslationSnapshot> {
@@ -57,7 +57,7 @@ export default class CotTranslationController extends TypertRemoteService {
    * @param request - original text and Session identity supplied by the Client; provider and explicit
    * target language match accepted preferences, while auto uses the browser locale.
    * @param signal - browser cancellation or Remote contribution withdrawal.
-   * @returns translated text; an uncached inactive Session joins ordinary GUI activation before retry.
+   * @returns translated text; an inactive Session joins ordinary GUI activation when route or cache admission requires it.
    * Failures omit the source and provider response. Cancellation stops this caller's wait, not shared activation.
    */
   @Remote

@@ -46,6 +46,14 @@ Provider ID 是永久的，因为请求、已保存会话、模型默认值和�
 
 如果已保存默认值指向已删除的提供商，输入框会显示**选择模型**，并在选择其他模型前阻止输入。
 
+### 辅助模型
+
+在配置档的 `cordis.patch.yml` 中，找到 `auxiliary-model`，在 `config.default` 下设置共用的模型和推理等级。默认的 `model: automatic` 优先使用账号提供的 DeepSeek Flash，其次使用 API 密钥。如果两者都不提供 Flash，则使用对话模型。查询或请求失败时，本次操作停止。
+
+如需单独配置某项任务，在 `config.slots` 下添加任务名，将 `model` 设为 `auxiliary`、`conversation` 或指定的提供商和模型。添加 `reasoningEffort` 可单独指定推理等级。两种标题策略都使用 `session-title`。参见[补丁示例](../../../packages/llm/auxiliary-model/README.zh.md#use-this-package)。
+
+会话标题、时间线报告以及使用**所选模型**的翻译默认使用辅助模型。内容可能会发送到其他提供商并在该处计费，时间线报告还会发送对话历史。自动审查默认使用对话模型。更换审查模型后，新模型将决定是否允许工具以完全访问权限运行。
+
 ## 进阶配置
 
 自动生成的[插件配置目录](../../config-catalog.zh.md)列出每个插件的所有受支持字段与默认值；[`dsh-llm-pi-ai`](../../config-catalog.zh.md#deepseek-aidsh-llm-pi-ai) 就是本页所配置的那个提供商段落。[`dsh-llm-pi-ai`](../../../packages/llm/llm-pi-ai/README.zh.md) 和 [`dsh-llm-deepseek`](../../../packages/llm/llm-deepseek/README.zh.md) 参考文档负责直接 `cordis.patch.yml` 配置、目录解析、推理控制、凭据与适配器错误。

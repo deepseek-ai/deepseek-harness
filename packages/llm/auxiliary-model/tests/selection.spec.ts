@@ -1,0 +1,257 @@
+/** Shared route selection through live Loader configuration. */
+import z from '@deepseek-ai/schemastery'
+import { Context } from '@deepseek-ai/cordis'
+import LlmRuntime, { LlmAdapter, LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, LlmModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import AuxiliaryModel from '../src/index.ts'
+import { liveConfig, omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
+
+class CatalogAdapter extends LlmAdapter {
+  constructor(private readonly models: readonly string[]) { super() }
+
+  override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+    return this.models.map(id => ({ provider, id, name: id }))
+  }
+
+  override async * stream(_options: GenerateOptions): AsyncIterable<StreamChunk> {
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+}
+
+async function fixture(config: object = {}) {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(LlmRuntime)
+  const live = await liveConfig(ctx, AuxiliaryModel, config)
+  function register(provider: string, models: readonly string[]) {
+    const adapter = new CatalogAdapter(models)
+    const release = ctx.llm.registerAdapter([provider], adapter)
+    onTestFinished(release)
+    return adapter
+  }
+  const slot = AuxiliaryModel.bindSlot(ctx, task)
+  await ctx.fiber.await()
+  return { ctx, live, register, slot }
+}
+
+const task = { id: 'summary', label: 'Summary', defaultModel: 'auxiliary' } as const
+const chat = { provider: 'chat-provider', model: 'chat-model' }
+
+describe('auxiliary model selection', () => {
+  it('prefers advertised account Flash regardless of provider registration order', async () => {
+    const { slot, register } = await fixture()
+    const official = register('deepseek-official', ['deepseek-flash'])
+    register('deepseek-account', ['deepseek-flash'])
+    const listing = vi.spyOn(official, 'listModels')
+    expect((await slot.resolve(chat)).route).toMatchObject({ provider: 'deepseek-account', model: 'deepseek-flash' })
+    expect(listing).not.toHaveBeenCalled()
+  })
+
+  it('uses API-key Flash when the account has no advertised Flash alias', async () => {
+    const { slot, register } = await fixture()
+    register('deepseek-account', ['deepseek-v4-flash', 'deepseek-v4-pro'])
+    register('deepseek-official', ['deepseek-flash'])
+    expect((await slot.resolve(chat)).route).toMatchObject({ provider: 'deepseek-official', model: 'deepseek-flash' })
+  })
+
+  it('uses the supplied chat route when official catalogs contain no Flash alias', async () => {
+    const { slot, register } = await fixture()
+    register('deepseek-account', [])
+    register('deepseek-official', ['deepseek-v4-flash'])
+    register(chat.provider, [chat.model])
+    expect((await slot.resolve(chat)).route).toMatchObject({ provider: chat.provider, model: chat.model })
+  })
+
+  it('returns only the route and leaves capability preparation to the caller', async () => {
+    const { slot, register } = await fixture()
+    const adapter = register(chat.provider, [chat.model])
+    const lookup = vi.spyOn(adapter, 'resolveModel')
+    const fallback = { ...chat, maxTokens: 8 }
+    expect((await slot.resolve(fallback)).route).toEqual(chat)
+    expect(lookup).not.toHaveBeenCalled()
+  })
+
+  it('reports missing configuration when neither an official candidate nor a chat route exists', async () => {
+    const { slot } = await fixture()
+    await expect(slot.resolve()).rejects.toMatchObject({ code: 'AUXILIARY_MODEL_UNAVAILABLE' })
+  })
+
+  it('propagates discovery errors without trying the API-key or chat route', async () => {
+    const { slot, register } = await fixture()
+    const account = register('deepseek-account', ['deepseek-flash'])
+    const official = register('deepseek-official', ['deepseek-flash'])
+    vi.spyOn(account, 'listModels').mockRejectedValue(new LlmError('catalog unavailable', 'SERVER'))
+    const listing = vi.spyOn(official, 'listModels')
+    await expect(slot.resolve(chat)).rejects.toMatchObject({ code: 'SERVER' })
+    expect(listing).not.toHaveBeenCalled()
+  })
+
+  it('keeps explicit routes unchanged and leaves unavailable-provider errors to request preparation', async () => {
+    const { ctx, slot, register, live } = await fixture({ default: { model: chat } })
+    const account = register('deepseek-account', ['deepseek-flash'])
+    register(chat.provider, [])
+    const listing = vi.spyOn(account, 'listModels')
+    expect((await slot.resolve()).route).toMatchObject({ provider: chat.provider, model: chat.model })
+    expect(listing).not.toHaveBeenCalled()
+    await live.replace({ default: { model: { provider: 'missing', model: 'model' } } })
+    const { route } = await slot.resolve(chat)
+    expect(route).toEqual({ provider: 'missing', model: 'model' })
+    await expect(ctx.llm.prepareCall(route)).rejects.toMatchObject({ code: 'NO_ADAPTER' })
+  })
+
+  it('keeps an in-flight selection stable and applies live changes to the next call', async () => {
+    const { slot, register, live } = await fixture()
+    const account = register('deepseek-account', [])
+    register(chat.provider, [chat.model])
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<readonly LlmModelInfo[]>()
+    vi.spyOn(account, 'listModels').mockImplementationOnce(() => {
+      entered.resolve(undefined)
+      return release.promise
+    })
+    const fallback = { ...chat }
+    const pending = slot.resolve(fallback)
+    onTestFinished(async () => {
+      release.resolve([])
+      await pending
+    })
+    await entered.promise
+    fallback.model = 'changed'
+    await live.replace({ default: { model: { provider: chat.provider, model: 'next-model' } } })
+    release.resolve([])
+    expect((await pending).route).toMatchObject({ provider: chat.provider, model: chat.model })
+    expect((await slot.resolve()).route).toMatchObject({ provider: chat.provider, model: 'next-model' })
+    expect(live.entry.fiber).toBe(live.fiber)
+  })
+
+  it('honors cancellation before and during discovery', async () => {
+    const { slot, register } = await fixture()
+    const account = register('deepseek-account', ['deepseek-flash'])
+    const controller = new AbortController()
+    controller.abort(new Error('cancelled'))
+    const listing = vi.spyOn(account, 'listModels')
+    await expect(slot.resolve(chat, controller.signal)).rejects.toThrow('cancelled')
+    expect(listing).not.toHaveBeenCalled()
+    const during = new AbortController()
+    listing.mockImplementationOnce(async () => {
+      during.abort(new Error('cancelled during discovery'))
+      return []
+    })
+    await expect(slot.resolve(chat, during.signal)).rejects.toThrow('cancelled during discovery')
+  })
+
+  it('ends cancellation promptly while retaining ownership of a pending catalog read', async () => {
+    const { slot, register, live } = await fixture()
+    const account = register('deepseek-account', [])
+    const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<readonly LlmModelInfo[]>()
+    onTestFinished(() => { release.resolve([]) })
+    vi.spyOn(account, 'listModels').mockImplementationOnce(() => { entered.resolve(undefined); return release.promise })
+    const caller = new AbortController(), reason = new Error('caller stopped discovery')
+    const selected = slot.resolve(chat, caller.signal)
+    const outcome = expect(selected).rejects.toBe(reason)
+    await entered.promise
+    caller.abort(reason)
+    await outcome
+    let disposed = false
+    const disposal = live.fiber.dispose().then(() => { disposed = true })
+    await Promise.resolve()
+    expect(disposed).toBe(false)
+    release.resolve([])
+    await disposal
+    expect(disposed).toBe(true)
+  })
+
+  it('shares effort only with tasks following the auxiliary model, with local effort first', async () => {
+    const { ctx, live, register, slot } = await fixture({ default: { model: chat, reasoningEffort: 'high' } })
+    const adapter = register(chat.provider, [chat.model])
+    vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
+      provider: chat.provider, id: chat.model, name: 'Chat',
+      reasoning: { efforts: ['off', 'high'].map(name => ({ name, id: ReasoningEffortId(name) })) },
+    })
+    const info = await adapter.resolveModel(chat.provider, chat.model)
+    const review = AuxiliaryModel.bindSlot(ctx, { id: 'review', label: 'Review', defaultModel: 'conversation' })
+    expect((await review.resolve(chat)).effortFor(info)).toBeUndefined()
+    expect((await slot.resolve()).effortFor(info)).toBe('high')
+    await live.update({ slots: { summary: { model: 'auxiliary', reasoningEffort: 'off' }, review: { model: 'auxiliary' } } })
+    expect((await slot.resolve()).effortFor(info)).toBe('off')
+    expect((await review.resolve()).effortFor(info)).toBe('high')
+    await live.replace({ slots: { summary: { model: 'conversation' } } })
+    await expect(slot.resolve()).rejects.toMatchObject({ code: 'AUXILIARY_MODEL_UNAVAILABLE' })
+  })
+
+  it('warns for a changed inherited route and refuses an unsupported effort on a pinned task', async () => {
+    const { slot, register, live } = await fixture({ slots: { summary: { model: 'conversation', reasoningEffort: 'high' } } })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => { warning.mockRestore() })
+    const adapter = register(chat.provider, [chat.model])
+    const lookup = vi.spyOn(adapter, 'resolveModel')
+    const selection = await slot.resolve(chat)
+    expect(lookup).not.toHaveBeenCalled()
+    const info = await adapter.resolveModel(chat.provider, chat.model)
+    expect(selection.effortFor(info)).toBeUndefined()
+    expect(warning).toHaveBeenCalledWith('[auxiliary-model]', expect.stringContaining('high'), 'Using the task default.')
+    await live.replace({ slots: { summary: { model: chat, reasoningEffort: 'high' } } })
+    const pinned = await slot.resolve()
+    expect(() => pinned.effortFor(info)).toThrow(expect.objectContaining({ code: 'UNSUPPORTED_REASONING_EFFORT' }))
+  })
+
+  it('publishes active tasks and retains their settings across plugin disposal and remount', async () => {
+    const { ctx } = await fixture({ slots: { review: { model: chat } } })
+    const changed = vi.fn()
+    ctx.on('auxiliary-model/changed', changed)
+    const descriptor = { id: 'review', label: 'Review', defaultModel: 'conversation' } as const
+    const plugin = (owner: Context) => { AuxiliaryModel.bindSlot(owner, descriptor) }
+    const caller = await ctx.plugin(plugin)
+    await ctx.fiber.await()
+    expect(ctx.auxiliaryModel.list()).toEqual([task, descriptor])
+    await caller.dispose()
+    expect(ctx.auxiliaryModel.list()).toEqual([task])
+    const restored = AuxiliaryModel.bindSlot(ctx, descriptor)
+    await ctx.fiber.await()
+    expect(changed).toHaveBeenCalledTimes(3)
+    expect((await restored.resolve()).route).toEqual(chat)
+  })
+
+  it('isolates failed observers and keeps the original declaration on duplicate registration', async () => {
+    const { ctx } = await fixture()
+    const observed = vi.fn()
+    ctx.on('auxiliary-model/changed', () => { throw new Error('event listener failed') })
+    ctx.on('auxiliary-model/changed', vi.fn().mockRejectedValue(new Error('async listener failed')))
+    ctx.on('auxiliary-model/changed', observed)
+    AuxiliaryModel.bindSlot(ctx, { ...task, label: 'Duplicate' })
+    const second = { ...task, id: 'analysis' }
+    AuxiliaryModel.bindSlot(ctx, second)
+    await ctx.fiber.await()
+    expect(ctx.auxiliaryModel.list()).toEqual([task, second])
+    expect(observed).toHaveBeenCalledOnce()
+  })
+
+  it('uses the conversation without the optional service and follows later installation', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    const slot = AuxiliaryModel.bindSlot(ctx, task)
+    expect((await slot.resolve(chat)).route).toEqual(chat)
+    await ctx.plugin(LlmRuntime)
+    const live = await liveConfig(ctx, AuxiliaryModel, { default: { model: chat } })
+    await ctx.fiber.await()
+    expect(ctx.auxiliaryModel.list()).toEqual([task])
+    expect((await slot.resolve()).route).toEqual(chat)
+    await live.fiber.dispose()
+    await expect(slot.resolve()).rejects.toMatchObject({ code: 'AUXILIARY_MODEL_UNAVAILABLE' })
+  })
+
+  it('rejects slot references and incomplete model pairs in configuration', () => {
+    for (const model of ['summary', 'automatic', { provider: 'p' }, { model: 'm' }, { provider: '', model: 'm' }]) {
+      expect(() => z.resolve({ slots: { summary: { model } } }, AuxiliaryModel.Config, {})).toThrow()
+    }
+    expect(() => z.resolve({ default: { model: 'auxiliary' } }, AuxiliaryModel.Config, {})).toThrow()
+  })
+
+  it('withdraws its generated-page suppression on disposal', async () => {
+    await omitsGeneratedPage(async (ctx) => {
+      await ctx.plugin(LlmRuntime)
+      return ctx.plugin(AuxiliaryModel)
+    })
+  })
+})

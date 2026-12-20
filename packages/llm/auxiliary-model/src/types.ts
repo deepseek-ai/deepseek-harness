@@ -1,0 +1,19 @@
+/** Metadata for tasks that choose a model independently of the conversation. */
+import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Active auxiliary tasks changed. Read the current declarations with list().
+     * @mode emit
+     */
+    'auxiliary-model/changed'(): void
+  }
+}
+
+/** One task's settings key, translated name and policy when the user has no override. */
+export interface AuxiliarySlotDescriptor {
+  readonly id: string
+  readonly label: LocalizedText
+  readonly defaultModel: 'conversation' | 'auxiliary'
+}

@@ -46,6 +46,14 @@ To change a provider’s model order, edit it in **Settings → Models** and dra
 
 If a saved default names a provider that was deleted, the composer displays **Select model** and blocks input until another model is selected.
 
+### Auxiliary models
+
+In your profile’s `cordis.patch.yml`, set the shared model and reasoning effort under `auxiliary-model` → `config.default`. The default `model: automatic` uses DeepSeek Flash through your account first, then your API key. If neither offers Flash, it uses the conversation model. A failed lookup or request stops that operation.
+
+To override one task, add its name under `config.slots` and set `model` to `auxiliary`, `conversation` or a specific provider and model. Add `reasoningEffort` to override the effort. Both title strategies use `session-title`. See the [example patch](../../../packages/llm/auxiliary-model/README.md#use-this-package).
+
+Session titles, Timeline reports and translation with **Selected model** use the auxiliary model by default. This can send content, including conversation history for Timeline, to another provider and incur charges there. Auto review uses the conversation model by default. Changing its model changes which model decides whether tools may run with Full access.
+
 ## Advanced configuration
 
 The generated [plugin configuration catalog](../../config-catalog.md) lists every supported field and default for every plugin; [`dsh-llm-pi-ai`](../../config-catalog.md#deepseek-aidsh-llm-pi-ai) is the provider section this page configures. The [`dsh-llm-pi-ai`](../../../packages/llm/llm-pi-ai/README.md) and [`dsh-llm-deepseek`](../../../packages/llm/llm-deepseek/README.md) references own direct `cordis.patch.yml` configuration, catalog resolution, reasoning controls, credentials, and adapter errors.

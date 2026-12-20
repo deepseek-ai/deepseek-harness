@@ -12,6 +12,7 @@ declare module '@deepseek-ai/dsh-llm/types' {
   }
 }
 
+import { AuxiliaryModel, type AuxiliarySlot } from '@deepseek-ai/dsh-auxiliary-model'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { createUserMessage, BlockAssembler } from '@deepseek-ai/dsh-llm'
@@ -75,10 +76,6 @@ export interface SessionTitleLlmConfig {
   readonly maxOutputTokens: number
   /** End-to-end auxiliary request deadline in milliseconds. */
   readonly timeoutMs: number
-  /** Optional explicit provider route; must be paired with `model`. */
-  readonly provider?: string
-  /** Optional explicit model id; must be paired with `provider`. */
-  readonly model?: string
 }
 
 /** Validated immutable execution controls. */
@@ -89,8 +86,6 @@ export const SessionTitleLlmConfigFields = {
   maxInputBytes: z.number().step(1).min(1).required(),
   maxOutputTokens: z.number().step(1).min(1).required(),
   timeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).required(),
-  provider: z.string(),
-  model: z.string(),
 }
 
 /** Shared Loader schema with no library defaults. */
@@ -101,8 +96,6 @@ const CONFIG_KEYS: ReadonlySet<string> = new Set([
   'maxInputBytes',
   'maxOutputTokens',
   'timeoutMs',
-  'provider',
-  'model',
 ])
 
 /** Validate one positive integer limit. */
@@ -115,7 +108,7 @@ function assertPositiveInteger(name: string, value: number): void {
 /**
  * Validate and detach required execution controls.
  * @param config - untrusted execution configuration.
- * @returns immutable controls with optional route absence preserved.
+ * @returns immutable execution controls.
  */
 export function resolveSessionTitleLlmConfig(
   config: SessionTitleLlmConfig,
@@ -134,16 +127,6 @@ export function resolveSessionTitleLlmConfig(
   if (value.timeoutMs > MAX_TIMER_DELAY_MS) {
     throw new Error(`session-title-llm: timeoutMs must not exceed ${MAX_TIMER_DELAY_MS}`)
   }
-  const hasProvider = value.provider !== undefined
-  const hasModel = value.model !== undefined
-  if (hasProvider !== hasModel) {
-    throw new Error('session-title-llm: provider and model must be supplied together')
-  }
-  if (hasProvider
-    && (typeof value.provider !== 'string' || value.provider.length === 0
-      || typeof value.model !== 'string' || value.model.length === 0)) {
-    throw new Error('session-title-llm: provider and model overrides must be non-empty strings')
-  }
   return deepFreeze({ ...value })
 }
 
@@ -152,6 +135,8 @@ export function resolveSessionTitleLlmConfig(
  * provider-owned reasoning selector forwarded to `ctx.llm.prepareCall`.
  */
 export interface SessionTitleLlmPreparedRequest {
+  /** Model preference shared by all title strategies. */
+  readonly slot: AuxiliarySlot
   /** Exact system prompt supplied by the provider. */
   readonly system: string
   /** Exact user message text supplied by the provider, including any framing. */
@@ -159,8 +144,7 @@ export interface SessionTitleLlmPreparedRequest {
   /** Exact human `user/message` seqs represented by `input`, in log order. */
   readonly messageSeqs: readonly SessionSeq[]
   /**
-   * Provider-owned reasoning selection for the captured route. The execution
-   * module combines only the returned effort with its fixed output-token cap.
+   * Choose an effort when the title slot supplies none.
    * @param model - detached, deeply frozen metadata from the captured adapter generation.
    * @returns a supported effort id, or `undefined` to use the route's normal default.
    */
@@ -180,18 +164,19 @@ export interface SessionTitleLlmResponse {
   readonly model: SessionTitleModelIdentity
 }
 
-/** Resolve the explicit pair or the exact route captured from `request/header`. */
-function resolveRoute(
-  config: ResolvedSessionTitleLlmConfig,
-  request: SessionTitleProviderRequest,
-): SessionTitleModelIdentity {
-  if (config.provider !== undefined && config.model !== undefined) {
-    return { provider: config.provider, model: config.model }
-  }
-  if (request.route === undefined) {
-    throw new Error('session-title-llm: no logged request route is available; configure provider and model together')
-  }
-  return request.route
+/**
+ * Declare the title slot for the lifetime of the active title provider.
+ * @param ctx - title provider's plugin context.
+ * @returns the slot to pass to each prepared title request.
+ */
+export function bindSessionTitleModel(ctx: Context): AuxiliarySlot {
+  return AuxiliaryModel.bindSlot(ctx, {
+    id: 'session-title', defaultModel: 'auxiliary',
+    label: {
+      en: 'Session titles', zh: '会话标题', ja: 'セッションのタイトル', de: 'Sitzungstitel',
+      es: 'Títulos de sesión', fr: 'Titres de session', pt: 'Títulos de sessão', ru: 'Названия сессий',
+    },
+  })
 }
 
 /**
@@ -221,7 +206,7 @@ function terminalFinish(finish: FinishReason): SessionTitleLlmFinish {
 /**
  * Execute one prepared auxiliary title request.
  *
- * The provider owns the system prompt, user input, reasoning selection, and
+ * The provider owns the system prompt, user input, default reasoning selection, and
  * output interpretation. This function owns route preparation, the final input
  * byte limit, the output-token cap, the end-to-end deadline, cancellation, the
  * exact `session/title-llm-request` record, and stream assembly.
@@ -229,7 +214,7 @@ function terminalFinish(finish: FinishReason): SessionTitleLlmFinish {
  * @param config - validated execution controls.
  * @param request - service-owned session, route, message snapshot, current title, and cancellation.
  * @param titleProvider - registered title-provider identity recorded with the request.
- * @param prepared - provider system prompt, input, source-message seqs, and reasoning selector.
+ * @param prepared - title slot, system prompt, input, source-message seqs, and reasoning selector.
  * @returns assembled response blocks, terminal finish, and the exact route used.
  * @throws {Error} when input bounds, route preparation, the deadline, cancellation, or an operational finish failure occurs.
  */
@@ -248,18 +233,18 @@ export async function executeSessionTitleLlm(
   if (inputBytes > config.maxInputBytes) {
     throw new Error(`session-title-llm: input is ${inputBytes} bytes, exceeding maxInputBytes ${config.maxInputBytes}`)
   }
-  const route = resolveRoute(config, request)
   const messages: Message[] = [createUserMessage({
     content: [{ type: 'text', text: prepared.input }],
     source: { kind: 'dsh-session-title-llm' },
   })]
   using callDeadline = deadline(request.signal, config.timeoutMs, SESSION_TITLE_TIMEOUT_CODE)
+  const { route, effortFor } = await prepared.slot.resolve(request.route, callDeadline.signal)
   const maxTokens = config.maxOutputTokens
   const call = await ctx.llm.prepareCall({
     ...route,
     maxTokens,
-  }, callDeadline.signal, (controls, model) => {
-    const effort = prepared.selectReasoningEffort(model)
+  }, callDeadline.signal, (controls, info) => {
+    const effort = effortFor(info) ?? prepared.selectReasoningEffort(info)
     return { ...controls, ...effort === undefined ? {} : { reasoningEffort: effort } }
   })
   const options: GenerateOptions = deepFreeze({
