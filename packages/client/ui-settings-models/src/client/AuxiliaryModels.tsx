@@ -15,12 +15,17 @@ type Selection =
   | { id?: undefined; model: Route | 'automatic' }
   | { id: string; model: Route | 'auxiliary' | 'conversation' }
 type Preference = Selection & { reasoningEffort?: string }
+type WriteStatus =
+  | { kind: 'saving' }
+  | { kind: 'saved'; revision: number }
+  | { kind: 'failed'; message: string; stale: boolean; revision: number }
+
 /** Page-owned reads and writes behind the auxiliary selectors. */
 export type AuxiliaryActions = {
   schema: SettingsSchemaOperations
   slotLabel: ModelsSettingsStore['slotLabel']
   reload: ModelsSettingsStore['reloadAuxiliary']
-  save: (namespace: SettingsNamespaceView, operation: SettingsPathOpView) => Promise<SettingsWriteOutcome>
+  save: (namespace: SettingsNamespaceView, edits: SettingsPathOpView[]) => Promise<SettingsWriteOutcome>
 }
 
 /**
@@ -33,8 +38,8 @@ export function auxiliaryActions(controller: ModelsSettingsStore, operations: Mo
   return {
     schema: controller.schema,
     slotLabel: label => controller.slotLabel(label),
-    save: async (namespace, operation) => {
-      const outcome = await operations.writeSettings(namespace.ns, [operation], namespace.revision)
+    save: async (namespace, edits) => {
+      const outcome = await operations.writeSettings(namespace.ns, edits, namespace.revision)
       if (outcome.kind === 'written') controller.acceptWrite(namespace, outcome.view)
       return outcome
     },
@@ -42,7 +47,7 @@ export function auxiliaryActions(controller: ModelsSettingsStore, operations: Mo
 }
 
 type Props = AuxiliaryActions & {
-  tasks?: ModelCatalog['auxiliarySlots']
+  tasks?: readonly (Task & { namespace: SettingsNamespaceView })[] | undefined
   data: AuxiliarySettings | undefined
   readOnly: boolean
   deploymentReadOnly?: boolean
@@ -50,7 +55,7 @@ type Props = AuxiliaryActions & {
 }
 
 function preference(schema: SettingsSchemaOperations, namespace: SettingsNamespaceView, task?: Task): Preference {
-  const value = schema.getPath(namespace.value, task ? ['slots', task.id] : ['default'])
+  const value = task ? namespace.value : schema.getPath(namespace.value, ['default'])
   const saved = schema.getPath(value, ['model'])
   const effort = schema.getPath(value, ['reasoningEffort'])
   const provider = schema.getPath(saved, ['provider'])
@@ -60,6 +65,18 @@ function preference(schema: SettingsSchemaOperations, namespace: SettingsNamespa
   if (!task) return { model: route ?? 'automatic', ...level }
   const policy = saved === 'auxiliary' || saved === 'conversation' ? saved : task.defaultModel
   return { id: task.id, model: route ?? policy, ...level }
+}
+
+/** An effort-only edit must preserve an omitted task model and its declared policy. */
+function edits({ id, model }: Selection, effort?: string): SettingsPathOpView[] {
+  if (id === undefined) {
+    const value = effort ? { model, reasoningEffort: effort } : { model }
+    return [{ op: 'set', path: ['default'], value }]
+  }
+  const clear: SettingsPathOpView = { op: 'unset', path: ['reasoningEffort'] }
+  if (effort === undefined) return [{ op: 'set', path: ['model'], value: model }, clear]
+  if (effort === '') return [clear]
+  return [{ op: 'set', path: ['reasoningEffort'], value: effort }]
 }
 
 function keyOf(model: Choice): string {
@@ -87,21 +104,21 @@ function preview(catalog: ModelCatalog, model: Choice) {
  * @returns The default and the tasks registered by running plugins.
  */
 export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, reload, slotLabel, save, schema }: Props) {
-  const [busy, setBusy] = useState(false)
-  const [saved, setSaved] = useState<number>()
-  const [failure, setFailure] = useState<{ message: string; stale: boolean; revision?: number }>()
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
+  const [writes, setWrites] = useState<ReadonlyMap<string, WriteStatus>>(() => new Map())
   const refresh = async () => {
-    setBusy(true)
-    setSaved(undefined)
+    setRefreshing(true)
+    setWrites(new Map())
     try {
-      const error = await reload()
-      setFailure(error === null ? undefined : { message: error, stale: true })
+      setRefreshError(await reload())
     } catch {
-      setFailure({ message: t('auxiliaryUnconfirmed'), stale: true })
+      setRefreshError(t('auxiliaryUnconfirmed'))
     } finally {
-      setBusy(false)
+      setRefreshing(false)
     }
   }
+  const busy = refreshing || [...writes.values()].some(status => status.kind === 'saving')
   const retry = (
     <button type="button" className={css.textAction} disabled={busy} onClick={() => { void refresh() }}>{t('retry')}</button>
   )
@@ -110,24 +127,31 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
   if ('error' in data) return <p role="alert" className={css.error}>{t('auxiliaryModels')} · {data.error} {retry}</p>
   const { catalog, namespace } = data
   const shared = preference(schema, namespace)
-  const { revision } = namespace
-  const activeFailure = failure?.revision !== undefined && revision > failure.revision ? undefined : failure
-  const disabled = readOnly || busy || activeFailure?.stale
-  const write = async ({ id, model }: Selection, reasoningEffort?: string) => {
-    const path = id === undefined ? ['default'] : ['slots', id]
-    const value = reasoningEffort ? { model, reasoningEffort } : { model }
-    setBusy(true)
-    setSaved(undefined)
-    setFailure(undefined)
+  const fields = (setting: SettingsNamespaceView, task?: Task) => {
+    const status = writes.get(setting.ns)
+    let failure
+    if (status?.kind === 'failed' && setting.revision <= status.revision) failure = status
+    return {
+      setting, failure,
+      label: task ? slotLabel(task.label) : t('auxiliaryDefaultModel'),
+      selection: task ? preference(schema, setting, task) : shared,
+      saved: status?.kind === 'saved' && status.revision === setting.revision,
+      disabled: readOnly || refreshing || refreshError !== null || status?.kind === 'saving' || failure?.stale,
+    }
+  }
+  const rows = tasks?.map(task => fields(task.namespace, task)) ?? [fields(namespace)]
+  const saved = !busy && rows.some(row => row.saved) && !rows.some(row => row.failure)
+  const write = async (setting: SettingsNamespaceView, selection: Selection, effort?: string) => {
+    const { ns, revision } = setting
+    const publish = (status: WriteStatus) => { setWrites(current => new Map(current).set(ns, status)) }
+    publish({ kind: 'saving' })
     try {
-      const outcome = await save(namespace, { op: 'set', path, value })
-      if (outcome.kind === 'written') setSaved(outcome.view.revision)
-      else if (outcome.kind === 'refused') setFailure({ message: outcome.message, stale: false, revision })
-      else setFailure({ message: t(outcome.kind === 'conflict' ? 'auxiliaryConflict' : 'auxiliaryUnconfirmed'), stale: true, revision })
+      const outcome = await save(setting, edits(selection, effort))
+      if (outcome.kind === 'written') publish({ kind: 'saved', revision: outcome.view.revision })
+      else if (outcome.kind === 'refused') publish({ kind: 'failed', message: outcome.message, stale: false, revision })
+      else publish({ kind: 'failed', message: t(outcome.kind === 'conflict' ? 'auxiliaryConflict' : 'auxiliaryUnconfirmed'), stale: true, revision })
     } catch {
-      setFailure({ message: t('auxiliaryUnconfirmed'), stale: true, revision })
-    } finally {
-      setBusy(false)
+      publish({ kind: 'failed', message: t('auxiliaryUnconfirmed'), stale: true, revision })
     }
   }
   const routes = new Map<string, Route>()
@@ -141,7 +165,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
       })}
     </optgroup>
   ))
-  const row = (label: string, selection: Preference) => {
+  const row = ({ label, setting, selection, disabled }: typeof rows[number]) => {
     const { id, model, reasoningEffort } = selection
     const current = keyOf(model)
     const target = model === 'auxiliary' ? shared.model : model
@@ -152,17 +176,17 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
     if (level !== undefined) defaultLabel = t('retryModeDefault').replace('{mode}', () => level.name)
     else if (inherited !== undefined) defaultLabel = `${t('auxiliaryUnavailable')} · ${inherited}`
     return (
-      <div className={css.auxiliaryRow} key={id} data-auxiliary-slot={id}>
+      <div className={css.auxiliaryRow} key={setting.ns} data-auxiliary-slot={id}>
         <span>{label}</span>
         <select className={`${css.input} ${css.selectInput}`} aria-label={label} value={current}
           disabled={disabled} onChange={(event) => {
             const key = event.target.value
-            if (id === undefined && key === 'automatic') void write({ model: key })
-            else if (id !== undefined && (key === 'conversation' || key === 'auxiliary')) void write({ id, model: key })
+            if (id === undefined && key === 'automatic') void write(setting, { model: key })
+            else if (id !== undefined && (key === 'conversation' || key === 'auxiliary')) void write(setting, { id, model: key })
             else {
               const selected = routes.get(key)
               /* v8 ignore next -- every selectable exact route comes from this catalog */
-              if (selected !== undefined) void write({ ...selection, model: selected })
+              if (selected !== undefined) void write(setting, { ...selection, model: selected })
             }
           }}>
           {id === undefined && <option value="automatic">{t('auxiliaryAutomatic')}</option>}
@@ -175,7 +199,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
         </select>
         <select className={`${css.input} ${css.selectInput}`} aria-label={`${label} · ${t('modelReasoning')}`}
           value={reasoningEffort ?? ''} disabled={disabled || (efforts.length === 0 && reasoningEffort === undefined)}
-          onChange={(event) => { void write(selection, event.target.value) }}>
+          onChange={(event) => { void write(setting, selection, event.target.value) }}>
           <option value="">{defaultLabel}</option>
           {reasoningEffort !== undefined && !efforts.some(item => item.id === reasoningEffort) && (
             <option value={reasoningEffort} disabled>{t('auxiliaryUnavailable')} · {reasoningEffort}</option>
@@ -194,17 +218,20 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
       <div className={css.auxiliaryRow} aria-hidden="true">
         <span /><span className={css.fieldLabel}>{t('model')}</span><span className={css.fieldLabel}>{t('modelReasoning')}</span>
       </div>
-      {tasks
-        ? tasks.map(slot => row(slotLabel(slot.label), preference(schema, namespace, slot)))
-        : row(t('auxiliaryDefaultModel'), shared)}
+      {rows.map(row)}
       {tasks && deploymentReadOnly && <p className={css.notice}>{t('readOnly')}</p>}
-      {!readOnly && <p className={css.advancedHint} role="status">{saved === revision ? t('auxiliarySaved') : t('auxiliaryImmediate')}</p>}
+      {!readOnly && <p className={css.advancedHint} role="status">{saved ? t('auxiliarySaved') : t('auxiliaryImmediate')}</p>}
       {!tasks && <p className={css.advancedHint}>{t('auxiliaryPrivacy')}</p>}
       {tasks?.some(task => task.id === 'timeline-report') && <p className={css.advancedHint}>{t('timelinePrivacy')}</p>}
       {tasks?.some(task => task.id === 'auto-review') && <p className={css.advancedHint}>{t('reviewPermission')}</p>}
       {tasks?.some(task => task.id === 'session-title') && <p className={css.advancedHint}>{t('titlePrivacy')}</p>}
       {catalog.failures.length > 0 && <p className={css.notice}>{t('auxiliaryPartial')} · {catalog.failures.map(item => item.name).join(', ')} {retry}</p>}
-      {activeFailure !== undefined && <p className={css.error} role="alert">{activeFailure.message} {retry}</p>}
+      {refreshError !== null && <p className={css.error} role="alert">{refreshError} {retry}</p>}
+      {rows.map(({ setting, failure, label }) => failure && (
+        <p key={setting.ns} className={css.error} role="alert">
+          {rows.length > 1 && `${label} · `}{failure.message} {retry}
+        </p>
+      ))}
     </section>
   )
 }

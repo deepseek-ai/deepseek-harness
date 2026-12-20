@@ -184,7 +184,7 @@ describe('ModelsSettingsStore', () => {
     const actions = auxiliaryActions(controller, {
       ...createModelsOperations(ctx), writeSettings: async () => ({ kind: 'written', view: saved }),
     })
-    const result = await actions.save(edited, { op: 'set', path: ['default'], value: saved.value.default })
+    const result = await actions.save(edited, [{ op: 'set', path: ['default'], value: saved.value.default }])
     expect(result).toEqual({ kind: 'written', view: saved })
     expect(list).not.toHaveBeenCalled()
     expect(mirror.namespace(previous.ns)).toEqual(saved)

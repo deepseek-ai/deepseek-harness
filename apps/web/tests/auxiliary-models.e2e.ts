@@ -1,4 +1,4 @@
-/** Plugin-specific models share one profile setting through provider replacement and reactivation. */
+/** Independent task preferences survive provider replacement, reactivation and shared default edits. */
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
@@ -24,7 +24,14 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
   await page.getByRole('button', { name: 'Plugins', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
   const settle = { timeout: PLUGIN_TOGGLE_SETTLE_MS }
-  const preferences = () => scaffold.ctx.settings.describe().find(row => row.ns === 'auxiliary-model')?.value
+  const preferences = (ns: string) => {
+    const row = scaffold.ctx.settings.describe().find(entry => entry.ns === ns)
+    if (!row) throw new Error(`Missing model settings for ${ns}`)
+    return { revision: row.revision, value: row.value }
+  }
+  const shared = () => preferences('auxiliary-model')
+  const titles = () => preferences('auxiliary-model-session-title')
+  const reviews = () => preferences('auxiliary-model-auto-review')
   const builtin = panel.locator('[data-plugin-item="auxiliary-model:session-title"]')
   const title = panel.locator('[data-plugin-item-detail="auxiliary-model:session-title"] [data-auxiliary-slot="session-title"]')
   const bundle = (name: string) => panel.locator(`[data-plugin-package="@deepseek-ai/dsh-${name}"]`)
@@ -44,11 +51,14 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
   }
 
   await builtin.getByRole('button', { name: 'Session titles' }).click()
+  const initialDefault = shared()
+  const initialReview = reviews()
   await title.getByRole('combobox').first().selectOption({ label: 'DeepSeek-V4-Flash-Vision-Exp · DeepSeek' })
   await title.getByRole('combobox').last().selectOption('low')
-  await expect.poll(preferences, settle).toMatchObject({ slots: { 'session-title': {
+  await expect.poll(() => titles().value, settle).toMatchObject({
     model: { provider: 'deepseek-official', model: 'deepseek-v4-flash-vision-exp' }, reasoningEffort: 'low',
-  } } })
+  })
+  expect(reviews()).toEqual(initialReview)
 
   await panel.locator('[data-mine-group="experimental"] button[aria-expanded="false"]').click()
   const following = 'experimental-session-titles-bundle'
@@ -57,7 +67,7 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
   const allPrompts = await open(following, 'session-title')
   expect(await panel.locator('[data-auxiliary-slot="session-title"]').getByRole('combobox').last().inputValue()).toBe('low')
   await allPrompts.selectOption('conversation')
-  await expect.poll(preferences, settle).toMatchObject({ slots: { 'session-title': { model: 'conversation' } } })
+  await expect.poll(() => titles().value, settle).toEqual({ model: 'conversation' })
   await toggle(following, false)
   await builtin.getByRole('button').click()
   expect(await title.getByRole('combobox').first().inputValue()).toBe('conversation')
@@ -66,8 +76,11 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
   const auto = 'experimental-auto-review'
   const review = await open(auto, 'auto-review')
   expect(await review.inputValue()).toBe('conversation')
+  const savedTitle = titles()
   await review.selectOption('auxiliary')
-  await expect.poll(preferences, settle).toMatchObject({ slots: { 'auto-review': { model: 'auxiliary' } } })
+  await expect.poll(() => reviews().value, settle).toEqual({ model: 'auxiliary' })
+  expect(titles()).toEqual(savedTitle)
+  expect(shared()).toEqual(initialDefault)
   await toggle(auto, false)
   await review.waitFor({ state: 'detached' })
   await toggle(auto, true)
@@ -79,9 +92,17 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
   const dialog = page.getByRole('dialog', { name: 'Settings' })
   await dialog.getByRole('button', { name: 'Models', exact: true }).click()
   const section = dialog.getByRole('region', { name: 'Auxiliary models' })
-  expect(await section.getByLabel('Default auxiliary model', { exact: true }).inputValue()).toBe('automatic')
+  const defaultModel = section.getByLabel('Default auxiliary model', { exact: true })
+  expect(await defaultModel.inputValue()).toBe('automatic')
   expect(await section.getByRole('combobox').count()).toBe(2)
   expect(await dialog.locator('[data-auxiliary-slot]').count()).toBe(0)
+  const savedReview = reviews()
+  await defaultModel.selectOption({ label: 'DeepSeek-V4-Flash-Vision-Exp · DeepSeek' })
+  await expect.poll(() => shared().value, settle).toMatchObject({
+    default: { model: { provider: 'deepseek-official', model: 'deepseek-v4-flash-vision-exp' } },
+  })
+  expect(titles()).toEqual(savedTitle)
+  expect(reviews()).toEqual(savedReview)
   expect(errors.warnings).toEqual([])
   expect(errors.pageErrors).toEqual([])
 })

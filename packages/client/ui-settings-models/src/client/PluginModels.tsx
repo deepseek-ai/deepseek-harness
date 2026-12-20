@@ -50,6 +50,11 @@ export function PluginModels(props: TaskPage) {
     tasks = catalog?.auxiliarySlots?.filter(task => active.some(row => row.rowId === task.rowId))
   }
   if (catalog && !tasks?.length) return null
+  const editable = tasks?.flatMap((task) => {
+    const setting = view?.namespaces.find(row => row.ns === task.settingsNs)
+    return setting ? [{ ...task, namespace: setting }] : []
+  })
+  if (view && editable?.length === 0) return null
   // Without either answer, wait for both reads to fail before offering a general retry.
   if (!catalog && !view && (settingsError === null || catalogError === null)) return null
   let data: AuxiliarySettings | undefined
@@ -57,7 +62,7 @@ export function PluginModels(props: TaskPage) {
   else if (catalogError !== null) data = { error: props.t('loadFailed') }
   else if (catalog && namespace) data = { catalog, namespace }
   return (
-    <AuxiliaryModels key={page} tasks={tasks}
+    <AuxiliaryModels key={page} tasks={editable}
       data={data} readOnly={!view?.writable || status !== 'ready'} t={props.t}
       schema={props.schema} deploymentReadOnly={view?.writable === false}
       slotLabel={props.slotLabel} reload={props.reload} save={props.save} />
@@ -75,10 +80,11 @@ export function registerPluginModels(ctx: Context, injected: PluginModelsInjecte
   }, PluginModels))
   ctx.slots.inject('plugins.item', function* () {
     const pages = new Map<string, { label: Task['label']; dispose: () => void }>()
-    const { catalog } = injected.hooks
+    const { catalog, settings } = injected.hooks
     const update = () => {
       const tasks = catalog.getSnapshot().value?.auxiliarySlots ?? []
-      const builtin = tasks.filter(isBuiltin)
+      const { view } = settings.getSnapshot()
+      const builtin = tasks.filter(task => isBuiltin(task) && (!view || view.namespaces.some(row => row.ns === task.settingsNs)))
       for (const [id, page] of pages) {
         // Plugins caches resolved labels until the slot or locale changes.
         if (builtin.some(task => task.id === id && shallowEqual(task.label, page.label))) continue
@@ -102,6 +108,7 @@ export function registerPluginModels(ctx: Context, injected: PluginModelsInjecte
       for (const page of pages.values()) page.dispose()
     }
     yield catalog.subscribe(update)
+    yield settings.subscribe(update)
     update()
   })
 }

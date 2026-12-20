@@ -95,7 +95,7 @@ describe('models catalog', () => {
       AuxiliaryModel.bindSlot(ctx, task)
       await ctx.plugin(AuxiliaryModel)
       await ctx.fiber.await()
-      expect((await models.catalog()).auxiliarySlots).toEqual([task])
+      expect((await models.catalog()).auxiliarySlots).toEqual([{ ...task, settingsNs: 'auxiliary-model-title' }])
     } finally {
       await ctx.fiber.dispose()
     }

@@ -355,10 +355,12 @@ describe('auxiliary model selection', () => {
     })
     await ctx.fiber.await()
     expect(ctx.auxiliaryModel.list()).toEqual([
-      task, { ...task, id: 'report', rowId: entry.options.id }, { ...task, id: 'title' },
+      summaryTask,
+      { ...task, id: 'report', rowId: entry.options.id, settingsNs: 'auxiliary-model-report' },
+      { ...task, id: 'title', settingsNs: 'auxiliary-model-title' },
     ])
     await fiber.dispose()
-    expect(ctx.auxiliaryModel.list()).toEqual([task])
+    expect(ctx.auxiliaryModel.list()).toEqual([summaryTask])
   })
 
   it('publishes active tasks and retains their settings across plugin disposal and remount', async () => {

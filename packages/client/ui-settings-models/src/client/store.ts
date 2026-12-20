@@ -272,7 +272,7 @@ export class ModelsSettingsStore {
   acceptWrite(previous: SettingsNamespaceView, saved: SettingsNamespaceView): void {
     const current = this.describeFace.getSnapshot().view?.namespaces.find(row => row.ns === previous.ns)
     if (current?.revision === previous.revision) this.describeFace.acceptView(saved)
-    this.updateAuxiliary(this.store.getSnapshot().auxiliary)
+    if (previous.ns === AUXILIARY_NS) this.updateAuxiliary(this.store.getSnapshot().auxiliary)
   }
 
   /**

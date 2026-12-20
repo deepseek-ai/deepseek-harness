@@ -17,16 +17,16 @@ afterEach(cleanup)
 const catalog: ModelCatalog = {
   default: { provider: 'p', model: 'm' }, groups: [], failures: [], routableProviders: [],
   auxiliarySlots: [
-    { id: 'timeline-report', rowId: 'timeline', label: 'Reports', defaultModel: 'auxiliary' },
-    { id: 'session-title', label: 'Titles', defaultModel: 'auxiliary' },
+    { id: 'timeline-report', settingsNs: 'auxiliary-model-timeline-report', rowId: 'timeline', label: 'Reports', defaultModel: 'auxiliary' },
+    { id: 'session-title', settingsNs: 'auxiliary-model-session-title', label: 'Titles', defaultModel: 'auxiliary' },
   ],
 }
 
 const profile = {
   status: 'ready', error: null, view: {
-    writable: true, hasDocument: true, namespaces: [{
-      ns: 'auxiliary-model', value: {}, revision: 0, schema: {}, applies: 'live', autoGenerate: false, secrets: [],
-    }],
+    writable: true, hasDocument: true, namespaces: [
+      'auxiliary-model', 'auxiliary-model-timeline-report', 'auxiliary-model-session-title', 'auxiliary-model-auto-review',
+    ].map(ns => ({ ns, value: {}, revision: 0, schema: {}, applies: 'live', autoGenerate: false, secrets: [] })),
   },
 } satisfies SettingsMirrorSnapshot
 
@@ -49,6 +49,18 @@ function page() {
   }
   return { source, settings, props, reload }
 }
+
+it('hides task controls while their own settings rows are absent', () => {
+  const { source, settings, props } = page()
+  source.set({ value: catalog, status: 'ready', error: null })
+  settings.set({ ...profile, view: { ...profile.view, namespaces: profile.view.namespaces.slice(0, 1) } })
+  const view = render(<PluginModels {...props} subject={bundle()} />)
+  expect(view.container.textContent).toBe('')
+  view.rerender(<PluginModels {...props} view="page" taskId="session-title" />)
+  expect(view.container.textContent).toBe('')
+  act(() => { settings.set(profile) })
+  expect(screen.getByLabelText('Titles')).toBeTruthy()
+})
 
 it('offers Retry on active bundles when the first catalog read fails', async () => {
   const { source, settings, props, reload } = page()
@@ -130,7 +142,7 @@ it('shows the active task’s data or permission notice on its plugin page', () 
   const { source, props } = page()
   source.set({ value: { ...catalog, auxiliarySlots: [
     ...catalog.auxiliarySlots ?? [],
-    { id: 'auto-review', rowId: 'review', label: 'Review', defaultModel: 'conversation' },
+    { id: 'auto-review', settingsNs: 'auxiliary-model-auto-review', rowId: 'review', label: 'Review', defaultModel: 'conversation' },
   ] }, status: 'ready', error: null })
   const pageView = render(<PluginModels {...props} subject={bundle()} />)
   expect(screen.getByText(en.timelinePrivacy)).toBeTruthy()

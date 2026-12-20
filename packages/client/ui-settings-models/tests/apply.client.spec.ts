@@ -258,6 +258,11 @@ describe('ui-settings-models apply', () => {
 
   async function pluginModels(ready?: { value: ModelCatalog; occupied: string[] }) {
     const mock = RemoteMock.create().load(remoteDefaultResponses)
+    const taskRows = ready?.value.auxiliarySlots?.map(task => task.settingsNs) ?? ['auxiliary-model-session-title']
+    const namespaces = ['auxiliary-model', ...taskRows].map(ns => ({
+      ns, revision: 1, schema: {}, value: {}, applies: 'live' as const, secrets: [], autoGenerate: false,
+    }))
+    mock.remote.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: false, namespaces }))
     const { ctx, slots } = await bench(mock)
     onTestFinished(() => ctx.fiber.dispose())
     const source = createSnapshotStore<ModelCatalogState>({
@@ -291,9 +296,8 @@ describe('ui-settings-models apply', () => {
 
   it('recovers the shared catalog and built-in task page from Models retry', async () => {
     const { source, slots, refreshCatalog, settings, mock } = await pluginModels()
-    const namespace = { ns: 'auxiliary-model', revision: 1, schema: {}, value: {}, applies: 'live' as const, secrets: [], autoGenerate: false }
-    mock.remote.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: false, namespaces: [namespace] }))
-    await settings.ensure({ refresh: true })
+    await settings.ensure()
+    const namespace = settings.getSnapshot().view!.namespaces[0]!
     source.set({ status: 'error', value: null, error: 'offline' })
     const entry = slots.entries('settings.section')[0]!
     const { controller } = (entry.inject!() as object) as import('../src/client/ModelsSection.tsx').ModelsSectionInjected
@@ -302,7 +306,9 @@ describe('ui-settings-models apply', () => {
     expect(slots.entries('plugins.item')).toHaveLength(0)
 
     const recovered: ModelCatalog = {
-      ...catalog, auxiliarySlots: [{ id: 'session-title', label: 'Titles', defaultModel: 'auxiliary' }],
+      ...catalog, auxiliarySlots: [{
+        id: 'session-title', settingsNs: 'auxiliary-model-session-title', label: 'Titles', defaultModel: 'auxiliary',
+      }],
     }
     refreshCatalog.mockImplementationOnce(async () => {
       source.set({ status: 'ready', value: recovered, error: null })
@@ -312,8 +318,9 @@ describe('ui-settings-models apply', () => {
     expect(controller.store.getSnapshot().auxiliary).toEqual({ catalog: recovered, namespace })
     expect(slots.entries('plugins.item')).toHaveLength(1)
 
-    mock.remote.settings.describe.mockResolvedValueOnce(ok({ writable: true, hasDocument: false, namespaces: [] }))
+    mock.remote.settings.describe.mockResolvedValueOnce(ok({ writable: true, hasDocument: false, namespaces: [namespace] }))
     await settings.ensure({ refresh: true })
+    expect(slots.entries('plugins.item')).toHaveLength(0)
     mock.remote.settings.describe.mockResolvedValueOnce({
       ok: false, error: new RemoteError('gateway/internal', 'read failed', {}),
     })
@@ -321,6 +328,7 @@ describe('ui-settings-models apply', () => {
     expect(controller.store.getSnapshot().auxiliary).toEqual({ error: zh.auxiliarySettingsFailed })
     await expect(controller.reloadAuxiliary()).resolves.toBeNull()
     expect(controller.store.getSnapshot().auxiliary).toEqual({ catalog: recovered, namespace })
+    expect(slots.entries('plugins.item')).toHaveLength(1)
   })
 
   it('waits for both plugin settings and catalog retries and reports their failures', async () => {
@@ -343,7 +351,9 @@ describe('ui-settings-models apply', () => {
 
   it('moves the title controls from the built-in list to the active bundle and removes stale registrations', async () => {
     const { source, slots, fiber } = await pluginModels()
-    const task = { id: 'session-title', label: { en: 'Titles', zh: '标题' }, defaultModel: 'auxiliary' } as const
+    const task = {
+      id: 'session-title', settingsNs: 'auxiliary-model-session-title', label: { en: 'Titles', zh: '标题' }, defaultModel: 'auxiliary',
+    } as const
     const set = (rowId?: string) => {
       const descriptor = rowId === undefined ? task : { ...task, rowId }
       source.set({ status: 'ready', error: null, value: { ...catalog, auxiliarySlots: [descriptor] } })
@@ -378,7 +388,9 @@ describe('ui-settings-models apply', () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => {})
     onTestFinished(() => { report.mockRestore() })
     const occupied = ['shell', 'auxiliary-model:blocked']
-    const auxiliarySlots = ['shell', 'blocked', 'after'].map(id => ({ id, label: id, defaultModel: 'auxiliary' as const }))
+    const auxiliarySlots = ['shell', 'blocked', 'after'].map(id => ({
+      id, settingsNs: `auxiliary-model-${id}`, label: id, defaultModel: 'auxiliary' as const,
+    }))
     const { source, slots, fiber } = await pluginModels({ occupied, value: { ...catalog, auxiliarySlots } })
     const ids = () => slots.entries('plugins.item').map(entry => entry.options.id)
     expect(ids()).toEqual([...occupied, 'auxiliary-model:shell', 'auxiliary-model:after'])
