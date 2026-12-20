@@ -118,7 +118,9 @@ describe('the Timeline Settings section', () => {
     const save = vi.fn().mockResolvedValue(true)
     render(<Fixture save={save} />)
     const reports = screen.getByRole('region', { name: en.progressReports })
-    expect(within(reports).getByRole('button', { name: /report model receives conversation context/ })).toBeTruthy()
+    expect(within(reports).getByRole('button', {
+      name: /report model receives conversation context.*extra tokens.*different provider or billing account.*charges/,
+    })).toBeTruthy()
     expect(within(reports).getByText(en.basePromptHint)).toBeTruthy()
     const toggle = within(reports).getByRole('switch', { name: en.reportsEnabled })
     expect(toggle.getAttribute('aria-checked')).toBe('true')

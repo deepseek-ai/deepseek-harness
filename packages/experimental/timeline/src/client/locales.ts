@@ -120,7 +120,7 @@ export const en = {
   progressReports: 'Timed reports',
   reportsEnabled: 'Generate timed reports',
   reportsEnabledHint:
-    'The report model receives conversation context and uses extra tokens. Saved reports stay available when this is off.',
+    'The report model receives conversation context and uses extra tokens. It may use a different provider or billing account and incur charges. Saved reports stay available when this is off.',
   reportsDisabled: 'Timed reports are off. Turn them on in Timeline settings on the plugin page.',
   reminderIterations: 'Task update reminder',
   iterations: 'iterations',
@@ -344,7 +344,7 @@ export const zh: Record<TimelineKey, string> = {
   taskPromptHint: '智能体写任务标题、说明和进展时会参考这段要求',
   progressReports: '定时报告',
   reportsEnabled: '生成定时报告',
-  reportsEnabledHint: '报告模型会接收对话上下文并消耗额外额度。关闭后仍可查看已生成的报告',
+  reportsEnabledHint: '报告模型会接收对话上下文，消耗额外 token。模型提供商或计费账号可能与当前对话不同，并可能产生费用。关闭后仍可查看已生成的报告。',
   reportsDisabled: '定时报告已关闭，可在插件详情页的时间线设置里重新开启',
   reminderIterations: '提醒智能体更新进度',
   iterations: '步',
@@ -561,7 +561,8 @@ export const ja: Record<TimelineKey, string> = {
   taskPromptHint: 'タスク名、説明、詳しい進捗の書き方を、タスク記述ツールの説明に追加します。',
   progressReports: '定期レポート',
   reportsEnabled: '定期レポートを生成',
-  reportsEnabledHint: 'レポート用のモデルに会話のコンテキストを送信するため、追加のトークンを消費します。オフにしても保存済みのレポートを確認できます。',
+  reportsEnabledHint:
+    'レポート用のモデルは会話のコンテキストを受け取り、追加のトークンを消費します。会話とは異なる提供元や請求先が使われ、料金が発生する場合があります。オフにしても保存済みのレポートを確認できます。',
   reportsDisabled: '定期レポートはオフです。再開するにはタイムライン設定でオンにしてください。',
   reminderIterations: 'タスク更新のリマインダー',
   iterations: '反復',
@@ -788,7 +789,7 @@ export const es: Record<TimelineKey, string> = {
   progressReports: 'Informes periódicos',
   reportsEnabled: 'Generar informes periódicos',
   reportsEnabledHint:
-    'El modelo de informes recibe el contexto de la conversación y consume tokens adicionales. Los informes guardados siguen disponibles al desactivar esta opción.',
+    'El modelo de informes recibe el contexto de la conversación y consume tokens adicionales. Puede usar otro proveedor u otra cuenta de facturación y generar cargos. Los informes guardados siguen disponibles al desactivar esta opción.',
   reportsDisabled:
     'Los informes periódicos están desactivados. Actívalos en los ajustes de Cronología para reanudarlos.',
   reminderIterations: 'Recordatorio de actualización',
@@ -1021,7 +1022,7 @@ export const fr: Record<TimelineKey, string> = {
   progressReports: 'Rapports périodiques',
   reportsEnabled: 'Générer des rapports périodiques',
   reportsEnabledHint:
-    'Le modèle de rapport reçoit le contexte de la conversation et consomme des jetons supplémentaires. Les rapports enregistrés restent accessibles si cette option est désactivée.',
+    'Le modèle de rapport reçoit le contexte de la conversation et consomme des jetons supplémentaires. Le fournisseur ou le compte de facturation peut différer de celui de la conversation, et des frais peuvent s’appliquer. Les rapports enregistrés restent accessibles si cette option est désactivée.',
   reportsDisabled:
     'Les rapports périodiques sont désactivés. Pour les reprendre, activez-les dans les paramètres de Chronologie.',
   reminderIterations: 'Rappel de mise à jour',
@@ -1252,7 +1253,7 @@ export const de: Record<TimelineKey, string> = {
   progressReports: 'Intervallberichte',
   reportsEnabled: 'Regelmäßige Berichte erstellen',
   reportsEnabledHint:
-    'Das Berichtsmodell erhält den Gesprächskontext und verbraucht zusätzliche Tokens. Gespeicherte Berichte bleiben auch bei deaktivierter Option verfügbar.',
+    'Das Berichtsmodell erhält den Gesprächskontext und verbraucht zusätzliche Tokens. Anbieter und Abrechnungskonto können vom Gespräch abweichen. Es können Kosten entstehen. Gespeicherte Berichte bleiben auch bei deaktivierter Option verfügbar.',
   reportsDisabled:
     'Regelmäßige Berichte sind deaktiviert. Aktiviere sie in den Einstellungen für den Zeitverlauf.',
   reminderIterations: 'Erinnerung zur Aktualisierung',
@@ -1485,7 +1486,7 @@ export const ru: Record<TimelineKey, string> = {
   progressReports: 'Периодические отчёты',
   reportsEnabled: 'Создавать периодические отчёты',
   reportsEnabledHint:
-    'Модель для отчётов получает контекст беседы и расходует дополнительные токены. При отключении сохранённые отчёты остаются доступными.',
+    'Модель для отчётов получает контекст беседы и расходует дополнительные токены. Поставщик или платёжный аккаунт могут отличаться от используемых в беседе. Возможна дополнительная плата. При отключении сохранённые отчёты остаются доступными.',
   reportsDisabled:
     'Периодические отчёты отключены. Чтобы возобновить их, включите отчёты в настройках хронологии.',
   reminderIterations: 'Напоминание об обновлении',
@@ -1711,7 +1712,7 @@ export const pt: Record<TimelineKey, string> = {
   progressReports: 'Relatórios periódicos',
   reportsEnabled: 'Gerar relatórios periódicos',
   reportsEnabledHint:
-    'O modelo de relatórios recebe o contexto da conversa e usa tokens adicionais. Os relatórios salvos continuam disponíveis quando esta opção está desativada.',
+    'O modelo de relatórios recebe o contexto da conversa e usa tokens adicionais. Ele pode usar outro provedor ou outra conta de cobrança e gerar custos. Os relatórios salvos continuam disponíveis quando esta opção está desativada.',
   reportsDisabled:
     'Os relatórios periódicos estão desativados. Ative-os nas configurações da Linha do tempo para retomá-los.',
   reminderIterations: 'Lembrete de atualização',
