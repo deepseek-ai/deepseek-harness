@@ -15,7 +15,7 @@ declare module '@deepseek-ai/dsh-llm/types' {
 import { AuxiliaryModel, type AuxiliarySlot } from '@deepseek-ai/dsh-auxiliary-model'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { createUserMessage, BlockAssembler } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, BlockAssembler, HarnessError } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -120,7 +120,7 @@ export function resolveSessionTitleLlmConfig(
   const value = candidate as SessionTitleLlmConfig
   for (const key of Object.keys(value)) {
     if (key === 'provider' || key === 'model') {
-      throw new Error('session-title-llm: move provider and model to the auxiliary-model setting for session-title. See the auxiliary models upgrade guide.')
+      throw new HarnessError('Move provider and model to the auxiliary-model setting for session-title. See the auxiliary models upgrade guide.', 'SESSION_TITLE_INVALID_CONFIG')
     }
     if (!CONFIG_KEYS.has(key)) throw new Error(`session-title-llm: unknown config key "${key}"`)
   }
