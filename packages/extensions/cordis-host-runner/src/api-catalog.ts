@@ -3576,7 +3576,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote catalog(): Promise<ModelCatalog>',
         description: 'Describe every currently routable model for Host-generation selectors.',
         parameters: [],
-        returns: 'provider-grouped models, the deployment default, and isolated provider failures.',
+        returns: 'the deployment default, routable provider IDs, models and failures by provider, and active auxiliary tasks when the auxiliary model service is available.',
       },
     ],
   },

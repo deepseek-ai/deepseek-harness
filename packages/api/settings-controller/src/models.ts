@@ -16,7 +16,7 @@ import type {
 /**
  * Build the browser model catalog without requiring a Session.
  * @param ctx - Host context carrying the live LLM registry.
- * @returns successful non-empty provider groups and isolated provider failures.
+ * @returns the catalog with non-empty provider groups, isolated failures and any active auxiliary tasks.
  */
 async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
   const defaultSelection = ctx.agentDefaultModel.currentSelection()
@@ -141,7 +141,8 @@ export class ModelController extends TypertRemoteService {
 
   /**
    * Describe every currently routable model for Host-generation selectors.
-   * @returns provider-grouped models, the deployment default, and isolated provider failures.
+   * @returns the deployment default, routable provider IDs, models and failures by provider,
+   * and active auxiliary tasks when the auxiliary model service is available.
    */
   @Remote
   catalog(): Promise<ModelCatalog> {
