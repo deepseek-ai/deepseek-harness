@@ -109,7 +109,7 @@ kind: "package-reference"
 
 会话请求的输出上限与它的输入占用同一个上下文窗口。`auto` 开启时，agent 循环构造的每个请求在到达适配器之前都会检查一次。适配器声明了模型的上下文窗口、且请求带有输出上限时，适配器收到的是 `min(cap, room − margin)`：`room` 是窗口减去估算的输入，`margin` 是 `room` 的四分之一、最多 32,768 tokens。调低后的值不低于 1,024 tokens；配置的上限低于 1,024 时按原值发送。会话里的请求 header 保留配置的上限。
 
-回复停在调低后的上限，说明按配置的上限它本可以继续。只要该步骤还有一次溢出重试（`maxOverflowRetries`），并且会话里有可压缩的历史，这条回复就记为一次带 `CONTEXT_WINDOW_EXCEEDED` 的失败尝试；已回答的历史按提供方溢出后的方式压缩，请求重新发送，不带被截断的回复。即使压缩失败或没有替换任何内容，一次截断也用掉一次重试，请求随后原样重发。没有剩余重试或没有可压缩的内容时，被截断的回复保留，本轮按回复停在配置上限时的方式结束。
+回复停在调低后的上限，说明按配置的上限它本可以继续。只要该步骤还有一次溢出重试（`maxOverflowRetries`），并且会话里有可压缩的历史，这条回复就被丢弃并记为一次尝试；已回答的历史按提供方溢出后的方式压缩，请求重新发送，不带被截断的回复。即使压缩失败或没有替换任何内容，一次截断也用掉一次重试，请求随后原样重发。没有剩余重试或没有可压缩的内容时，被截断的回复保留，本轮按回复停在配置上限时的方式结束。
 
 ### 切换模型
 
@@ -152,7 +152,7 @@ kind: "package-reference"
 
 压力策略从拥有持久路由的适配器解析容量。容量缺失、输出预留与余量耗尽窗口，或尾部预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
 
-`auto: true` 时，一个 `llm/stream` 监听器调低 agent 循环所构造请求的输出上限。每个挂载的实例都会收到 `llm/stream`，所以实例只处理发起请求的 Agent 在自己 scope 内的请求；挂在任何 scope 之外的实例处理全部请求。它从会话最新的 `request/context` 记录读取上下文窗口，通过 `ctx.tokenMeter` 测量会话，并计算 `fittedRequestCap`（[`src/output-cap.ts`](src/output-cap.ts)）。低于请求 `maxTokens` 的值交给 `ctx.llm.lowerMaxTokens()`，它只改变适配器收到的值。路由策略还剩一次溢出重试、且 `selectCompactableRange` 找到范围时，该监听器还会把这条流的 `max-tokens` 结束替换为带 `cutAtMaxTokens` 的 `CONTEXT_WINDOW_EXCEEDED` 失败。`agent/request-finish` 监听器对带这个字段的失败先计入重试预算再压缩，并在压缩抛错或未改变 surface 时返回 `retry`；取消仍会结束该步骤。
+`auto: true` 时，一个 `llm/stream` 监听器调低 agent 循环所构造请求的输出上限。每个挂载的实例都会收到 `llm/stream`，所以实例只处理发起请求的 Agent 在自己 scope 内的请求；挂在任何 scope 之外的实例处理全部请求。它从会话最新的 `request/context` 记录读取上下文窗口，通过 `ctx.tokenMeter` 测量会话，并计算 `fittedRequestCap`（[`src/output-cap.ts`](src/output-cap.ts)）。低于请求 `maxTokens` 的值交给 `ctx.llm.lowerMaxTokens()`，它只改变适配器收到的值；实例同时记下该会话当前请求的上限已被调低。这样的请求以 `max-tokens` 结束、路由策略还剩一次溢出重试、且 `selectCompactableRange` 找到范围时，`agent/request-finish` 监听器计入这次重试，并返回带 `beforeResend` 回调的 `retry`，压缩在该回调里执行。循环把被截断的回复记为 `assistant/attempt`，执行压缩，然后重发请求，压缩抛错或未改变 surface 时也照样重发；取消仍会结束该步骤。
 
 ### 摘要机制
 

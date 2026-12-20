@@ -811,17 +811,7 @@ describe('conversation output cap fitted to the context window', () => {
       expect(adapter.sentCaps).toEqual([lowered, CONFIGURED_CAP])
       expect(adapter.summaryRequests).toBe(1)
       expect(finishes(events)).toEqual([
-        {
-          type: 'assistant/attempt',
-          reason: {
-            kind: 'error',
-            failure: {
-              code: CONTEXT_WINDOW_EXCEEDED_CODE,
-              message: `The reply stopped at an output cap of ${lowered} tokens, lowered from ${CONFIGURED_CAP} because the context window is nearly full.`,
-              cutAtMaxTokens: lowered,
-            },
-          },
-        },
+        { type: 'assistant/attempt', reason: { kind: 'max-tokens' } },
         { type: 'assistant/message', reason: { kind: 'stop' } },
       ])
       // The cut attempt precedes the compaction that the regenerated reply follows.
@@ -847,7 +837,7 @@ describe('conversation output cap fitted to the context window', () => {
     try {
       expect(adapter.sentCaps).toEqual([expect.any(Number), CONFIGURED_CAP])
       expect(adapter.summaryRequests).toBe(1)
-      expect(finishes(events).map(finish => (finish as { reason: { kind: string } }).reason.kind)).toEqual(['error', 'max-tokens'])
+      expect(finishes(events).map(finish => (finish as { reason: { kind: string } }).reason.kind)).toEqual(['max-tokens', 'max-tokens'])
       expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } })
     } finally {
       await ctx.fiber.dispose()
@@ -864,7 +854,7 @@ describe('conversation output cap fitted to the context window', () => {
       expect(adapter.sentCaps).toEqual([lowered, lowered])
       expect(adapter.summaryRequests).toBe(1)
       expect(events.find(event => event.type === 'compaction/end')?.data).toMatchObject({ error: 'summary refused' })
-      expect(finishes(events).map(finish => (finish as { reason: { kind: string } }).reason.kind)).toEqual(['error', 'max-tokens'])
+      expect(finishes(events).map(finish => (finish as { reason: { kind: string } }).reason.kind)).toEqual(['max-tokens', 'max-tokens'])
       expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } })
     } finally {
       await ctx.fiber.dispose()
@@ -880,7 +870,7 @@ describe('conversation output cap fitted to the context window', () => {
       expect(lowered).toBeLessThan(CONFIGURED_CAP)
       expect(adapter.sentCaps).toEqual([lowered, lowered])
       expect(adapter.summaryRequests).toBe(1)
-      expect(finishes(events).map(finish => (finish as { reason: { kind: string } }).reason.kind)).toEqual(['error', 'max-tokens'])
+      expect(finishes(events).map(finish => (finish as { reason: { kind: string } }).reason.kind)).toEqual(['max-tokens', 'max-tokens'])
       expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } })
     } finally {
       await ctx.fiber.dispose()
