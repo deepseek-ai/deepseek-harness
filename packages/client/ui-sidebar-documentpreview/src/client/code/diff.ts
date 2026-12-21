@@ -1,21 +1,18 @@
 /**
- * Unified-diff row classification and per-file inner syntax highlighting for read-only `.diff` and `.patch` previews.
- * Each file section tokenizes its old side (context and deletions) and new side (context and additions) separately so an
- * unclosed delimiter on one side cannot corrupt the other and one file's grammar never leaks into the next.
+ * Unified-diff row classification and per-hunk inner syntax highlighting for read-only `.diff` and `.patch` previews.
+ * Each hunk tokenizes its old side (context and deletions) and new side (context and additions) separately up to the
+ * `@codemirror/merge` deletion-highlighting character limit so an unclosed delimiter on one side cannot corrupt the
+ * other, one file's grammar never leaks into the next, and oversized blocks never stall the main thread.
  */
-import { type Extension, type Range, StateEffect, StateField, type Text } from '@codemirror/state'
+import { type EditorState, type Extension, type Range, StateEffect, StateField, type Text } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
-import type { Language, LanguageDescription } from '@codemirror/language'
-import { classHighlighter, highlightTree, tagHighlighter, tags } from '@lezer/highlight'
+import { highlightingFor, type Language, type LanguageDescription } from '@codemirror/language'
+import { highlightTree } from '@lezer/highlight'
 import { languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { grammarFor } from './grammar.ts'
 
-/** Token highlighter for function names, which `classHighlighter` omits and the shared code palette colors. */
-export const functionHighlighter = tagHighlighter([
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], class: 'tok-function' },
-])
-
-const HIGHLIGHTERS = [classHighlighter, functionHighlighter]
+/** Maximum character length of one hunk side passed to synchronous parsing, matching `@codemirror/merge`. */
+const MAX_HIGHLIGHT_LENGTH = 3000
 const markCache = new Map<string, Decoration>()
 
 function markFor(style: string): Decoration {
@@ -45,7 +42,7 @@ interface DiffRow {
   readonly body: string
 }
 
-interface DiffSection {
+interface DiffHunk {
   readonly from: number
   to: number
   readonly oldGrammar: LanguageDescription
@@ -53,32 +50,32 @@ interface DiffSection {
   readonly rows: DiffRow[]
 }
 
-interface PendingSection {
+interface PendingFile {
   sawOld: boolean
   sawNew: boolean
   oldGrammar: LanguageDescription | null
   newGrammar: LanguageDescription | null
-  section: DiffSection | null
+  hunk: DiffHunk | null
 }
 
 interface DiffParse {
   readonly remaining: number
   readonly ranges: DecorationSet
-  readonly completed: readonly DiffSection[]
-  readonly tail: PendingSection
-  readonly sections: readonly DiffSection[]
+  readonly completed: readonly DiffHunk[]
+  readonly tail: PendingFile
+  readonly hunks: readonly DiffHunk[]
 }
 
-function emptyPending(): PendingSection {
-  return { sawOld: false, sawNew: false, oldGrammar: null, newGrammar: null, section: null }
+function emptyPending(): PendingFile {
+  return { sawOld: false, sawNew: false, oldGrammar: null, newGrammar: null, hunk: null }
 }
 
-function cloneTail(previous: PendingSection | undefined): PendingSection {
+function cloneTail(previous: PendingFile | undefined): PendingFile {
   if (previous === undefined) return emptyPending()
-  const section = previous.section === null
+  const openHunk = previous.hunk === null
     ? null
-    : { ...previous.section, rows: [...previous.section.rows] }
-  return { ...previous, section }
+    : { ...previous.hunk, rows: [...previous.hunk.rows] }
+  return { ...previous, hunk: openHunk }
 }
 
 function headerGrammar(raw: string): LanguageDescription | null {
@@ -103,16 +100,22 @@ function parseDiff(doc: Text, first = 1, previous?: DiffParse): DiffParse {
   const completed = previous === undefined ? [] : [...previous.completed]
   let tail = cloneTail(previous?.tail)
 
-  const flush = (): void => {
-    if (tail.section !== null) completed.push(tail.section)
+  const flushHunk = (): void => {
+    if (tail.hunk !== null) {
+      completed.push(tail.hunk)
+      tail.hunk = null
+    }
+  }
+  const flushFile = (): void => {
+    flushHunk()
     tail = emptyPending()
   }
   const pushRow = (kind: DiffRow['kind'], docFrom: number, body: string): void => {
     const primary = tail.oldGrammar ?? tail.newGrammar
     if (primary === null) return
     const docTo = docFrom + body.length
-    if (tail.section === null) {
-      tail.section = {
+    if (tail.hunk === null) {
+      tail.hunk = {
         from: docFrom,
         to: docTo,
         oldGrammar: tail.oldGrammar ?? primary,
@@ -120,28 +123,29 @@ function parseDiff(doc: Text, first = 1, previous?: DiffParse): DiffParse {
         rows: [{ kind, docFrom, body }],
       }
     } else {
-      tail.section.to = docTo
-      tail.section.rows.push({ kind, docFrom, body })
+      tail.hunk.to = docTo
+      tail.hunk.rows.push({ kind, docFrom, body })
     }
   }
 
   let from = doc.line(first).from
   for (const line of doc.iterLines(first)) {
     if (line.startsWith('@@')) {
+      flushHunk()
       const counts = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/u.exec(line)
       remaining = counts === null ? 0 : Number(counts[1] ?? 1) + Number(counts[2] ?? 1)
       add.push(hunk.range(from))
     } else if (line.startsWith('diff --git ')) {
       remaining = 0
-      flush()
+      flushFile()
       add.push(metadata.range(from))
     } else if (remaining <= 0 && line.startsWith('--- ')) {
-      if (tail.sawOld || tail.sawNew) flush()
+      if (tail.sawOld || tail.sawNew) flushFile()
       tail.sawOld = true
       tail.oldGrammar = headerGrammar(line)
       add.push(metadata.range(from))
     } else if (remaining <= 0 && line.startsWith('+++ ')) {
-      if (tail.sawNew || tail.section !== null) flush()
+      if (tail.sawNew || tail.hunk !== null) flushFile()
       tail.sawNew = true
       tail.newGrammar = headerGrammar(line)
       add.push(metadata.range(from))
@@ -160,8 +164,8 @@ function parseDiff(doc: Text, first = 1, previous?: DiffParse): DiffParse {
     }
     from += line.length + 1
   }
-  const sections = tail.section === null ? completed : [...completed, tail.section]
-  return { remaining, ranges: ranges.update({ add }), completed, tail, sections }
+  const hunks = tail.hunk === null ? completed : [...completed, tail.hunk]
+  return { remaining, ranges: ranges.update({ add }), completed, tail, hunks }
 }
 
 const diffState = StateField.define<DiffParse>({
@@ -187,20 +191,28 @@ interface StreamRow {
   readonly emit: boolean
 }
 
+function streamLength(rows: readonly DiffRow[]): number {
+  let total = -1
+  for (const row of rows) total += row.body.length + 1
+  return total
+}
+
 function emitStream(
+  state: EditorState,
   language: Language,
-  sourceRows: readonly { docFrom: number; body: string; emit: boolean }[],
+  sourceRows: readonly DiffRow[],
+  shouldEmit: (row: DiffRow) => boolean,
   marks: Range<Decoration>[],
 ): void {
   const rows: StreamRow[] = []
   let offset = 0
   for (const row of sourceRows) {
     const end = offset + row.body.length
-    rows.push({ streamFrom: offset, streamTo: end, docFrom: row.docFrom, emit: row.emit })
+    rows.push({ streamFrom: offset, streamTo: end, docFrom: row.docFrom, emit: shouldEmit(row) })
     offset = end + 1
   }
-  const code = sourceRows.map(row => row.body).join('\n')
-  highlightTree(language.parser.parse(code), HIGHLIGHTERS, (from, to, style) => {
+  const tree = language.parser.parse(sourceRows.map(row => row.body).join('\n'))
+  highlightTree(tree, { style: tags => highlightingFor(state, tags, tree.type) }, (from, to, style) => {
     const mark = markFor(style)
     for (const row of rows) {
       if (row.streamTo <= from) continue
@@ -215,23 +227,24 @@ function emitStream(
   })
 }
 
-function tokenizeSection(
-  section: DiffSection,
+function tokenizeHunk(
+  state: EditorState,
+  target: DiffHunk,
   loaded: ReadonlyMap<LanguageDescription, Language>,
 ): readonly Range<Decoration>[] {
-  const oldLang = loaded.get(section.oldGrammar)
-  const newLang = loaded.get(section.newGrammar)
+  const oldLang = loaded.get(target.oldGrammar)
+  const newLang = loaded.get(target.newGrammar)
   const marks: Range<Decoration>[] = []
-  const hasDel = section.rows.some(row => row.kind === 'del')
-  const hasAdd = section.rows.some(row => row.kind === 'add')
-  const runOld = oldLang !== undefined && (hasDel || !hasAdd)
+  const oldRows = target.rows.filter(row => row.kind !== 'add')
+  const newRows = target.rows.filter(row => row.kind !== 'del')
+  const hasDel = target.rows.some(row => row.kind === 'del')
+  const hasAdd = target.rows.some(row => row.kind === 'add')
+  const runOld = oldLang !== undefined && (hasDel || !hasAdd) && streamLength(oldRows) <= MAX_HIGHLIGHT_LENGTH
   if (runOld) {
-    emitStream(oldLang, section.rows.filter(row => row.kind !== 'add').map(row => ({ ...row, emit: true })), marks)
+    emitStream(state, oldLang, oldRows, () => true, marks)
   }
-  if (newLang !== undefined && (hasAdd || !runOld)) {
-    emitStream(newLang, section.rows.filter(row => row.kind !== 'del').map(row => ({
-      ...row, emit: !runOld || row.kind === 'add',
-    })), marks)
+  if (newLang !== undefined && (hasAdd || !runOld) && streamLength(newRows) <= MAX_HIGHLIGHT_LENGTH) {
+    emitStream(state, newLang, newRows, row => !runOld || row.kind === 'add', marks)
   }
   return marks
 }
@@ -245,7 +258,7 @@ interface CachedTokens {
 }
 
 /**
- * Row decorations and lazy per-section syntax highlighting for unified `.diff` and `.patch` files.
+ * Row decorations and lazy per-hunk syntax highlighting for unified `.diff` and `.patch` files.
  * @param onHighlightFailure - reports an inner grammar load failure without disabling row coloring or search.
  * @returns CodeMirror extensions for diff previews.
  */
@@ -255,7 +268,7 @@ export function diffExtensions(onHighlightFailure: () => void): Extension {
     private destroyed = false
     private readonly loaded = new Map<LanguageDescription, Language>()
     private readonly attempted = new Set<LanguageDescription>()
-    private readonly cache = new WeakMap<DiffSection, CachedTokens>()
+    private readonly cache = new WeakMap<DiffHunk, CachedTokens>()
     private readonly view: EditorView
 
     constructor(view: EditorView) {
@@ -287,18 +300,18 @@ export function diffExtensions(onHighlightFailure: () => void): Extension {
     }
 
     private build(view: EditorView): DecorationSet {
-      const { sections } = view.state.field(diffState)
+      const { hunks } = view.state.field(diffState)
       const marks: Range<Decoration>[] = []
-      for (const section of sections) {
-        if (!view.visibleRanges.some(range => section.to >= range.from && section.from <= range.to)) continue
-        this.requestLoad(section.oldGrammar)
-        this.requestLoad(section.newGrammar)
-        const oldLang = this.loaded.get(section.oldGrammar)
-        const newLang = this.loaded.get(section.newGrammar)
-        let cached = this.cache.get(section)
+      for (const target of hunks) {
+        if (!view.visibleRanges.some(range => target.to >= range.from && target.from <= range.to)) continue
+        this.requestLoad(target.oldGrammar)
+        this.requestLoad(target.newGrammar)
+        const oldLang = this.loaded.get(target.oldGrammar)
+        const newLang = this.loaded.get(target.newGrammar)
+        let cached = this.cache.get(target)
         if (cached === undefined || cached.oldLang !== oldLang || cached.newLang !== newLang) {
-          cached = { oldLang, newLang, marks: tokenizeSection(section, this.loaded) }
-          this.cache.set(section, cached)
+          cached = { oldLang, newLang, marks: tokenizeHunk(view.state, target, this.loaded) }
+          this.cache.set(target, cached)
         }
         for (const mark of cached.marks) marks.push(mark)
       }

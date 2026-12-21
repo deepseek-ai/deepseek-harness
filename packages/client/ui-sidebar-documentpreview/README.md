@@ -77,7 +77,7 @@ PDF.js lays out each text layer off the document and attaches it when ready for 
 
 **Code** displays loaded pages in one read-only CodeMirror 6 editor with line numbers and a language label. The document toolbar controls wrapping. **Copy** copies all loaded source without line numbers, including lines outside the viewport. A failed copy shows a notice until the next attempt. Existing profiles can still specify `newFilePreview` (default `false`). Both values use the same editor.
 
-Code highlights `.zsh` files with the Shell grammar. In unified `.diff` and `.patch` files, the editor distinguishes file and hunk headers, colors added and deleted lines, and separates the original `+` and `-` markers from the text. It preserves these markers for search and copy. Inside each file section of a patch, it highlights old-side and new-side code separately with the bundled grammar that the file header's path selects, when one matches.
+Code highlights `.zsh` files with the Shell grammar. In unified `.diff` and `.patch` files, the editor distinguishes file and hunk headers, colors added and deleted lines, and separates the original `+` and `-` markers from the text. It preserves these markers for search and copy. In each hunk of a patch, when the file header's path matches a bundled grammar, it highlights old-side and new-side code up to 3,000 characters per side separately; larger sides keep their diff row colors without token highlighting.
 
 **Find in file** opens a floating panel at the top right of the source. While the keyboard service is mounted, the button's tooltip and `aria-keyshortcuts` name Mod+F.
 

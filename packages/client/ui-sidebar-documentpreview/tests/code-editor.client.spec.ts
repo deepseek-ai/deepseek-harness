@@ -402,4 +402,51 @@ describe('PreviewEditor review regressions', () => {
     await Promise.allSettled([lateOk.promise, lateFail.promise])
     expect(failing).toHaveBeenCalledTimes(1)
   })
+
+  it('isolates hunks within a file and skips tokenizing hunk sides over 3,000 characters while keeping row colors', async () => {
+    const patch = [
+      'diff --git a/src/large.ts b/src/large.ts',
+      '--- a/src/large.ts',
+      '+++ b/src/large.ts',
+      '@@ -1,2 +1,2 @@',
+      `-const hugeOld = "${'x'.repeat(3050)}"`,
+      ' const sharedContext = 41',
+      '+const compactNew = 42',
+      '@@ -20,2 +20,2 @@',
+      '-const smallOld = 77',
+      '-const unclosedInPrevHunk = "unterminated',
+      `+const hugeNew = "${'y'.repeat(3050)}"`,
+      '@@ -40,1 +40,1 @@',
+      '-const afterCapOld = 88',
+      '+export function afterCap() { return 99 }',
+    ].join('\n')
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const editor = new PreviewEditor(parent, {
+      text: patch, wrap: false, phrases: {}, label: 'Code', path: 'large.patch', onHighlightFailure: vi.fn(),
+    })
+    editors.push(editor)
+    await waitFor(() => {
+      expect(editor.view.dom.querySelector('.tok-function')?.textContent).toBe('afterCap')
+    })
+    const rows = [...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')]
+    const rowContaining = (needle: string): HTMLElement => rows.find(row => row.textContent?.includes(needle))!
+
+    const hugeOldRow = rowContaining('hugeOld')
+    expect(hugeOldRow.dataset.diffLine).toBe('del')
+    expect(hugeOldRow.querySelector('[data-diff-marker]')?.textContent).toBe('-')
+    expect(hugeOldRow.querySelector('[class*="tok-"]')).toBeNull()
+
+    expect(rowContaining('sharedContext').querySelector('.tok-number')?.textContent).toBe('41')
+    expect(rowContaining('compactNew').querySelector('.tok-number')?.textContent).toBe('42')
+    expect(rowContaining('smallOld').querySelector('.tok-number')?.textContent).toBe('77')
+
+    const hugeNewRow = rowContaining('hugeNew')
+    expect(hugeNewRow.dataset.diffLine).toBe('add')
+    expect(hugeNewRow.querySelector('[data-diff-marker]')?.textContent).toBe('+')
+    expect(hugeNewRow.querySelector('[class*="tok-"]')).toBeNull()
+
+    expect(rowContaining('afterCapOld').querySelector('.tok-number')?.textContent).toBe('88')
+    expect(rowContaining('afterCap()').querySelector('.tok-number')?.textContent).toBe('99')
+  })
 })

@@ -15,15 +15,19 @@ import {
   closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, search, searchPanelOpen, selectNextOccurrence,
   setSearchQuery,
 } from '@codemirror/search'
-import { classHighlighter } from '@lezer/highlight'
+import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight'
 import { languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { diffExtensions, functionHighlighter } from './diff.ts'
+import { diffExtensions } from './diff.ts'
 import { grammarFor } from './grammar.ts'
 import type { CodeKeyAction } from './keys.ts'
 import { findPanel } from './search-panel.ts'
 
 /** Duration of the `reveal-line` animation in ./CodeBody.module.css. */
 const MARK_FADE_MS = 2000
+/** Token highlighter for function names, which `classHighlighter` omits and the shared code palette colors. */
+const functionHighlighter = tagHighlighter([
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], class: 'tok-function' },
+])
 /** Tag for document changes initiated by {@link PreviewEditor.update}; all other document changes are rejected. */
 const previewDocumentChange = Annotation.define<boolean>()
 
