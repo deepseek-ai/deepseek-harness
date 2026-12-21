@@ -427,9 +427,8 @@ export class ReactLoopAgent implements Agent {
     signal.throwIfAborted()
 
     const { assembly } = decision
-    let attempt = 0
+    let firstAttempt = true
     while (true) {
-      const firstAttempt = attempt === 0
       const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal)
       const currentContext = this.loopCtx.systemPrompt.refreshContext(assembly, {
         ...assembleContextFor(this, signal), modelSelection: decision.selection,
@@ -458,7 +457,7 @@ export class ReactLoopAgent implements Agent {
       if (context !== undefined && !contextAdmitted) {
         this.session.append('user/message', context, { surfaceOp: 'append' })
       }
-      attempt += 1
+      firstAttempt = false
       const request = this.buildRequest(config, preparedCall, assembly.tools, { turn, step }, startsRequestSeries, signal)
       const live = new AssistantStreamAttempt(
         this.session.id,
@@ -493,7 +492,6 @@ export class ReactLoopAgent implements Agent {
           'agent/request-finish', {
             turn,
             step,
-            attempt,
             attemptId: live.attemptId,
             config,
             reason: finish,

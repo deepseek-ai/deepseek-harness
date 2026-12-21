@@ -2131,7 +2131,6 @@ describe('automatic listener and loader composition', () => {
       {
         turn,
         step: 1,
-        attempt: 1,
         attemptId: brandString<LlmAttemptId>('test:1'),
         config: { provider: 'test', model: 'test' },
         reason: { kind: 'error', failure },

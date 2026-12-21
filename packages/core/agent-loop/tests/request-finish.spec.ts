@@ -184,7 +184,7 @@ describe('agent/request-finish', () => {
       event.type === 'turn/end' ? [event.data.reason.kind] : [])).toEqual(['completed', 'max-tokens'])
   })
 
-  it("gives listeners each attempt's position, stream id, config, usage and times", async () => {
+  it("gives listeners each attempt's stream id, config, usage and times", async () => {
     const adapter = new MockAdapter([fail('busy', 'RATE_LIMIT'), textResponse('done')])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-payload'), { provider: 'mock', model: 'mock' })
@@ -193,7 +193,6 @@ describe('agent/request-finish', () => {
       if (frame.type === 'start') streamIds.push(frame.attemptId)
     })
     const seen: {
-      attempt: number
       attemptId: string
       config: unknown
       header: unknown
@@ -201,8 +200,8 @@ describe('agent/request-finish', () => {
       startTime: number
       endTime: number
     }[] = []
-    ctx.on('agent/request-finish', async ({ agent: subject, attempt, attemptId, config, reason, usage, startTime, endTime }) => {
-      seen.push({ attempt, attemptId, config, header: subject.session.requestHeader()?.config, usage, startTime, endTime })
+    ctx.on('agent/request-finish', async ({ agent: subject, attemptId, config, reason, usage, startTime, endTime }) => {
+      seen.push({ attemptId, config, header: subject.session.requestHeader()?.config, usage, startTime, endTime })
       return reason.kind === 'error' ? { kind: 'retry' } : undefined
     })
 
@@ -211,12 +210,7 @@ describe('agent/request-finish', () => {
     await agent.whenIdle()
     const after = Date.now()
 
-    // The nth request of a step is the step's nth assistant event in the log.
-    expect(seen.map(({ attempt, usage }) => ({ attempt, usage }))).toEqual([
-      { attempt: 1, usage: undefined },
-      { attempt: 2, usage: { inputTokens: 10, outputTokens: 4 } },
-    ])
-    expect(assistantEvents(agent.session.snapshotEvents())).toEqual(['assistant/attempt', 'assistant/message'])
+    expect(seen.map(entry => entry.usage)).toEqual([undefined, { inputTokens: 10, outputTokens: 4 }])
     expect(seen.map(entry => entry.attemptId)).toEqual(streamIds)
     expect(new Set(streamIds).size).toBe(2)
     for (const entry of seen) {
