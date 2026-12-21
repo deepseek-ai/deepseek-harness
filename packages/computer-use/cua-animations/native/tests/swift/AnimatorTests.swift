@@ -134,10 +134,10 @@ private func motion(_ sequence: Int) -> CursorCue {
     #expect(wide.maxY == 386)
     #expect(wide.width == 281)
     #expect(wide.minX == 200)
-    #expect(WindowHint.variant(in: CGSize(width: 480, height: 200), radius: 16) == .full)
+    #expect(WindowHint.variant(in: CGSize(width: 360, height: 200), radius: 16) == .full)
 
-    // Between shortMinWidth (220) and fullMinWidth (480), the pill switches to the short variant and still clamps if needed.
-    #expect(WindowHint.variant(in: CGSize(width: 479, height: 200), radius: 16) == .short)
+    // Between shortMinWidth (220) and fullMinWidth (360), the pill switches to the short variant and still clamps if needed.
+    #expect(WindowHint.variant(in: CGSize(width: 359, height: 200), radius: 16) == .short)
     #expect(WindowHint.variant(in: CGSize(width: 220, height: 200), radius: 16) == .short)
     let short = try #require(WindowHint.placement(in: CGSize(width: 300, height: 200), radius: 16, textWidth: 70))
     #expect(short.width == 111)
@@ -164,7 +164,7 @@ private func motion(_ sequence: Int) -> CursorCue {
     #expect(hint.layer.isHidden)
 
     let size = CGSize(width: 680, height: 400)
-    let automating = "DeepSeek Harness is automating on this app"
+    let automating = "DeepSeek Harness is operating"
     hint.layout(size: size, scale: 2, radius: 16, text: automating, animated: true)
     #expect(!hint.layer.isHidden)
     let pill = try #require(hint.layer.sublayers?.first)
@@ -207,19 +207,19 @@ private func motion(_ sequence: Int) -> CursorCue {
     hint.layout(size: size, scale: 2, radius: 16, text: automating, paused: false, animated: true)
     #expect(pill.bounds.width == defaultWidth)
 
-    // Shrinking past the 480 pt and 220 pt breakpoints transitions to short text and then the 26 pt icon-only badge.
+    // Shrinking past the 360 pt and 220 pt breakpoints transitions to short text and then the 26 pt icon-only badge.
     let body = try #require(pill.sublayers?.first)
     let label = try #require(body.sublayers?.compactMap { $0 as? CATextLayer }.first)
     let icon = try #require(body.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
-    #expect(!label.isHidden && label.string as? String == "DeepSeek Harness is automating on this app")
+    #expect(!label.isHidden && label.string as? String == "DeepSeek Harness is operating")
     #expect(icon.path != nil)
 
-    hint.layout(size: CGSize(width: 320, height: 240), scale: 2, radius: 16, text: automating, shortText: "Automating", paused: false, animated: true)
+    hint.layout(size: CGSize(width: 320, height: 240), scale: 2, radius: 16, text: automating, shortText: "DSH operating", paused: false, animated: true)
     #expect(hint.variant == .short)
     #expect(pill.bounds.width > 26 && pill.bounds.width < defaultWidth)
-    #expect(!label.isHidden && label.string as? String == "Automating")
+    #expect(!label.isHidden && label.string as? String == "DSH operating")
 
-    hint.layout(size: CGSize(width: 160, height: 160), scale: 2, radius: 16, text: automating, shortText: "Automating", paused: false, animated: true)
+    hint.layout(size: CGSize(width: 160, height: 160), scale: 2, radius: 16, text: automating, shortText: "DSH operating", paused: false, animated: true)
     #expect(hint.variant == .iconOnly)
     #expect(pill.bounds.width == 26 && pill.bounds.height == 26)
     #expect(label.isHidden && label.string == nil)
@@ -229,12 +229,12 @@ private func motion(_ sequence: Int) -> CursorCue {
 @MainActor @Test func hintInstructionValidatesFieldsAndAnswers() throws {
     var answers: [[String: Any]] = []
     let animator = Animator { answers.append($0) }
-    animator.accept(#"{"id":1,"method":"hint","owner":"s1","text":"DeepSeek Harness is paused","shortText":"Paused","paused":true}"#)
+    animator.accept(#"{"id":1,"method":"hint","owner":"s1","text":"DeepSeek Harness is paused","shortText":"DSH paused","paused":true}"#)
     animator.accept(#"{"id":2,"method":"hint","owner":"s1","text":null,"shortText":null,"paused":false}"#)
     animator.accept(#"{"id":3,"method":"hint","text":"Missing owner"}"#)
     animator.accept(#"{"id":4,"method":"hint","owner":"s1","text":123}"#)
     animator.accept(#"{"id":5,"method":"hint","owner":"s1","text":"Paused","paused":"yes"}"#)
-    animator.accept(#"{"id":6,"method":"configure","reducedMotion":false,"defaultHint":"DeepSeek Harness 正在操作此应用","defaultShortHint":"正在操作"}"#)
+    animator.accept(#"{"id":6,"method":"configure","reducedMotion":false,"defaultHint":"DeepSeek Harness 正在操作","defaultShortHint":"DSH 操作中"}"#)
     #expect(answers.count == 6)
     #expect(answers[0]["id"] as? Int == 1 && answers[0]["error"] == nil)
     #expect(answers[1]["id"] as? Int == 2 && answers[1]["error"] == nil)

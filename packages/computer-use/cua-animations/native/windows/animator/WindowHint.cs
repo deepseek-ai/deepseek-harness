@@ -30,7 +30,7 @@ internal sealed class WindowHint : Canvas
     }
 
     /// Fixed logical-width breakpoints shared across all locales (sized with margin for the widest baseline locale).
-    internal const double FullMinWidth = 480;
+    internal const double FullMinWidth = 360;
     internal const double ShortMinWidth = 220;
     internal const double PillHeight = 26;
     internal const double BottomGap = 14;

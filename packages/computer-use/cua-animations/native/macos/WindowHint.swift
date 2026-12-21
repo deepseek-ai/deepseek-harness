@@ -21,7 +21,7 @@ import QuartzCore
     }
 
     /// Fixed logical-width breakpoints shared across all locales (sized with margin for the widest baseline locale).
-    nonisolated static let fullMinWidth: CGFloat = 480
+    nonisolated static let fullMinWidth: CGFloat = 360
     nonisolated static let shortMinWidth: CGFloat = 220
 
     /// Everything the last layout applied; a layout that matches it changes nothing.

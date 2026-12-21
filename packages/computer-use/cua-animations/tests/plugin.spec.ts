@@ -40,7 +40,7 @@ const notes = { ...app, windowId: '42' }
 
 const configure = (id: number, reducedMotion = false) => ({
   id, method: 'configure', reducedMotion,
-  defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+  defaultHint: 'DeepSeek Harness is operating', defaultShortHint: 'DSH operating',
 })
 
 async function fixture() {
@@ -294,7 +294,7 @@ test('the animation preference declares availability and switches the animator t
   const animator = await p.animator(0)
   expect(await animator.at(0)).toEqual({
     id: 1, method: 'configure', reducedMotion: true,
-    defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+    defaultHint: 'DeepSeek Harness is operating', defaultShortHint: 'DSH operating',
   })
   expect(await animator.at(1)).toEqual({ id: 2, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
   animator.answer(1)
@@ -305,7 +305,7 @@ test('the animation preference declares availability and switches the animator t
   notify()
   expect(await animator.at(2)).toEqual({
     id: 3, method: 'configure', reducedMotion: false,
-    defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+    defaultHint: 'DeepSeek Harness is operating', defaultShortHint: 'DSH operating',
   })
   animator.answer(3)
   notify()
@@ -313,7 +313,7 @@ test('the animation preference declares availability and switches the animator t
   notify()
   expect(await animator.at(3)).toEqual({
     id: 4, method: 'configure', reducedMotion: true,
-    defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+    defaultHint: 'DeepSeek Harness is operating', defaultShortHint: 'DSH operating',
   })
   animator.answer(4)
   expect(p.spawn).toHaveBeenCalledOnce()
@@ -325,7 +325,7 @@ test('the animation preference declares availability and switches the animator t
   const restarted = await p.animator(1)
   expect(await restarted.at(0)).toEqual({
     id: 5, method: 'configure', reducedMotion: true,
-    defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+    defaultHint: 'DeepSeek Harness is operating', defaultShortHint: 'DSH operating',
   })
   expect(await restarted.at(1)).toEqual({ id: 6, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
   restarted.answer(5)
@@ -336,7 +336,7 @@ test('the animation preference declares availability and switches the animator t
   await vi.waitFor(() => { expect(preference.available()).toBe(false) })
   expect(await restarted.at(2)).toEqual({
     id: 7, method: 'configure', reducedMotion: false,
-    defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+    defaultHint: 'DeepSeek Harness is operating', defaultShortHint: 'DSH operating',
   })
   restarted.answer(7)
   await plugin.dispose()
@@ -442,7 +442,7 @@ test('agent pauses show the unified paused hint while running, collapse overlapp
 
   pause('p1', 'approval')
   expect(await animator.at(2)).toEqual({
-    id: 3, method: 'hint', owner: session, text: 'DeepSeek Harness is paused', shortText: 'Paused', paused: true,
+    id: 3, method: 'hint', owner: session, text: 'DeepSeek Harness is paused', shortText: 'DSH paused', paused: true,
   })
   animator.answer(3)
 
@@ -468,7 +468,7 @@ test('agent pauses show the unified paused hint while running, collapse overlapp
   // Another agent pausing with any reason uses the same unified paused message.
   pause('p3', 'question', otherAgent)
   expect(await animator.at(4)).toEqual({
-    id: 5, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', shortText: 'Paused', paused: true,
+    id: 5, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', shortText: 'DSH paused', paused: true,
   })
   animator.answer(5)
 
@@ -480,7 +480,7 @@ test('agent pauses show the unified paused hint while running, collapse overlapp
   const restarted = await p.animator(1)
   expect(await restarted.at(0)).toEqual(configure(6))
   expect(await restarted.at(1)).toEqual({
-    id: 7, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', shortText: 'Paused', paused: true,
+    id: 7, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', shortText: 'DSH paused', paused: true,
   })
   expect(await restarted.at(2)).toEqual({ id: 8, method: 'settle', owner: session, window: '42' })
   restarted.answer(6)
@@ -522,10 +522,10 @@ test('hint copy follows the Harness locale setting and updates live for running 
   const animator = await p.animator(0)
   expect(await animator.at(0)).toEqual({
     id: 1, method: 'configure', reducedMotion: false,
-    defaultHint: 'DeepSeek Harness 正在操作此应用', defaultShortHint: '正在操作',
+    defaultHint: 'DeepSeek Harness 正在操作', defaultShortHint: 'DSH 操作中',
   })
   expect(await animator.at(1)).toEqual({
-    id: 2, method: 'hint', owner: session, text: 'DeepSeek Harness 已暂停', shortText: '已暂停', paused: true,
+    id: 2, method: 'hint', owner: session, text: 'DeepSeek Harness 已暂停', shortText: 'DSH 已暂停', paused: true,
   })
   expect(await animator.at(2)).toEqual({ id: 3, method: 'settle', owner: session, window: '42' })
   animator.answer(1)
@@ -541,10 +541,10 @@ test('hint copy follows the Harness locale setting and updates live for running 
   ctx.emit('settings/document-updated', 'locale' as SettingsNamespace, 2)
   expect(await animator.at(3)).toEqual({
     id: 4, method: 'configure', reducedMotion: false,
-    defaultHint: 'DeepSeek Harness がこのアプリを操作中です', defaultShortHint: '操作中',
+    defaultHint: 'DeepSeek Harness が操作中です', defaultShortHint: 'DSH 操作中',
   })
   expect(await animator.at(4)).toEqual({
-    id: 5, method: 'hint', owner: session, text: 'DeepSeek Harness は一時停止中です', shortText: '一時停止中', paused: true,
+    id: 5, method: 'hint', owner: session, text: 'DeepSeek Harness は一時停止中です', shortText: 'DSH 一時停止中', paused: true,
   })
   animator.answer(4)
   animator.answer(5)
@@ -561,10 +561,10 @@ test('hint copy follows the Harness locale setting and updates live for running 
   ctx.emit('settings/document-updated', 'locale' as SettingsNamespace, 4)
   expect(await animator.at(5)).toEqual({
     id: 6, method: 'configure', reducedMotion: false,
-    defaultHint: 'DeepSeek Harness automatise cette application', defaultShortHint: 'Automatisation',
+    defaultHint: 'DeepSeek Harness opère', defaultShortHint: 'DSH opère',
   })
   expect(await animator.at(6)).toEqual({
-    id: 7, method: 'hint', owner: session, text: 'DeepSeek Harness est en pause', shortText: 'En pause', paused: true,
+    id: 7, method: 'hint', owner: session, text: 'DeepSeek Harness est en pause', shortText: 'DSH en pause', paused: true,
   })
   animator.answer(6)
   animator.answer(7)

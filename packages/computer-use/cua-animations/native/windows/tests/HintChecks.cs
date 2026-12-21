@@ -9,10 +9,10 @@ internal static class HintChecks
         check(wide is { Width: 281, Height: 26 }, "Wide window uses the pill's natural width and 26 dip height");
         check(wide is { } w && w.Y + w.Height == 400 - 14, "Pill sits 14 dip above the window's bottom edge");
         check(wide is { } centered && centered.X == Math.Round((680 - 281) / 2.0, MidpointRounding.AwayFromZero), "Pill centers horizontally");
-        check(WindowHint.VariantFor(480, 200, 16) == WindowHint.Variant.Full, "480 dip uses the full variant");
+        check(WindowHint.VariantFor(360, 200, 16) == WindowHint.Variant.Full, "360 dip uses the full variant");
 
-        check(WindowHint.VariantFor(479, 200, 16) == WindowHint.Variant.Short
-            && WindowHint.VariantFor(220, 200, 16) == WindowHint.Variant.Short, "220..479 dip uses the short variant");
+        check(WindowHint.VariantFor(359, 200, 16) == WindowHint.Variant.Short
+            && WindowHint.VariantFor(220, 200, 16) == WindowHint.Variant.Short, "220..359 dip uses the short variant");
         var shortBox = WindowHint.Placement(300, 200, 16, 70);
         check(shortBox is { Width: 111, X: 95, Height: 26 }, "Short variant sizes to compact text");
 
