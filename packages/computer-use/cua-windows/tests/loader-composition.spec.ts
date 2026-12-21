@@ -70,7 +70,7 @@ async function setup(allow: boolean, history: number | 'off' = 30_000, simulateU
   const configPath = join(directory, 'provider.yml')
   const profile = await readFile(new URL('./fixtures/provider.yml', import.meta.url), 'utf8')
   const simulation = simulateUserInput ? '    simulateUserInput: true\n' : ''
-  await writeFile(configPath, profile + simulation + `    recentActivityWindowMs: ${history}\n` + (allow ? '    blockSystemInput: false\n' : ''))
+  await writeFile(configPath, profile + simulation + `    recentActivityWindowMs: ${history}\n` + (allow ? '' : '    blockSystemInput: true\n'))
   await mountAgentLoopTestDependencies(ctx)
   await mountAgentLoopTestHarness(ctx)
   await ctx.plugin(ComputerUseRegistry)

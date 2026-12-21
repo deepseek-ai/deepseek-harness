@@ -65,7 +65,7 @@ pnpm dsh headless --patch packages/computer-use/cua-macos/examples/macos.cordis.
 | `screenshotTarget` | 未设置 | 截图使用的固定 `{ longEdge, maxBytes }` 请求图片目标。未设置时按 Agent 的模型路由解析，该路由未声明图片输入时拒绝截图。 |
 | `allowedApps` | `[]` | 旧路径和签名许可，只导入 profile 存储一次供撤销，不授予新 Bundle ID 身份访问权限。 |
 | `helperPath` | 包内可执行文件 | 已签名 helper `.app` 内可执行文件的绝对路径；裸二进制会触发 `NATIVE_APPLICATION_REQUIRED`。 |
-| `blockSystemInput` | `true` | 隐藏并拒绝显式系统输入，已有会话授权也受此限制。 |
+| `blockSystemInput` | `false` | 隐藏并拒绝显式系统输入，已有会话授权也受此限制。 |
 | `requireSystemInputApproval` | `true` | 主任务首次请求系统键盘或鼠标输入时询问用户。 |
 | `sourceSigning` | `ad-hoc` | 源码签名：`ad-hoc` 临时签名，或 `{ identity, keychain }` 指定已有证书及钥匙串路径。安装版和 `helperPath` 忽略此项。 |
 | `buildTimeoutMs` | `300000` | 原生组件准备的最长时间。 |
@@ -152,7 +152,7 @@ inspect(await window.getScreenshot())
 
 默认拖动向目标窗口发送鼠标事件。需要系统鼠标按键状态的控件可使用 `win.drag(from, to, { useSystemInput: true })`。该操作与系统指针移动共用会话授权，起点和拖动路径必须位于可接收输入的前台窗口内。取消或失去目标窗口时，helper 在最后投递的位置释放鼠标键。
 
-开启「允许请求使用系统鼠标和键盘」后，`useSystemInput` 在 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 和 `sendKeyEvent` 上选择本次输入方式。省略或传 `false` 保留辅助功能或进程定向输入。`true` 使用系统键鼠队列，要求目标应用处于前台；系统鼠标操作还检查目标窗口未被遮挡；目标点被其他窗口或程序坞接收时返回 `WINDOW_OBSCURED`，并说明遮挡来源、被遮挡区域和替代做法。系统点击和拖动先按下所需修饰键，再发送鼠标事件，最后先释放鼠标、再反序释放修饰键；取消也执行释放。已按住的系统键返回 `INPUT_BUSY`，不会由新操作释放。`pressKey` 的选项为第三个参数；`sendKeyEvent` 的按下和松开需选择相同输入方式，松开仍可在失焦后完成。`typeText`、`paste`、`scroll` 和 AX 动作保持固定输入方式。
+「允许请求使用系统鼠标和键盘」默认开启。开启时，`useSystemInput` 在 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 和 `sendKeyEvent` 上选择本次输入方式。省略或传 `false` 保留辅助功能或进程定向输入。`true` 使用系统键鼠队列，要求目标应用处于前台；系统鼠标操作还检查目标窗口未被遮挡；目标点被其他窗口或程序坞接收时返回 `WINDOW_OBSCURED`，并说明遮挡来源、被遮挡区域和替代做法。系统点击和拖动先按下所需修饰键，再发送鼠标事件，最后先释放鼠标、再反序释放修饰键；取消也执行释放。已按住的系统键返回 `INPUT_BUSY`，不会由新操作释放。`pressKey` 的选项为第三个参数；`sendKeyEvent` 的按下和松开需选择相同输入方式，松开仍可在失焦后完成。`typeText`、`paste`、`scroll` 和 AX 动作保持固定输入方式。
 
 `paste(text, { format: "text" | "html" })` 临时提供指定格式的剪贴板内容，并调用应用已启用的标准 Paste 菜单命令。临时格式保留到剪贴板读取方请求其数据，然后只在仍持有剪贴板时恢复保存的全部原格式，保留期间产生的新复制内容。粘贴操作共用跨进程锁，取消会等待辅助进程清理。强制终止进程可能阻止恢复。应用不支持 Paste 命令时明确失败，不自动改成逐字输入；`typeText` 仍单独提供按键事件输入。
 
@@ -212,7 +212,7 @@ AppKit 的 sheet 可以出现在文档窗口的树里，并有独立的窗口 ID
 
 #### 模型可见内容
 
-配置指定的 PTC preset 通过 `run_code` 获得一个定义各方法参数的 `cua` 操作工具。在提供 `cua_run_code` 的预设中，全局 `cua` 对象可直接使用，程序内只绑定 `tools.cua`。下方逐字引用 PTC 操作指引，其中使用 `tools.write`、`tools.grep` 和 `tools.read` 处理较大的 AX 树。`cua_run_code` 版本使用 `node:fs/promises` 保存树，再在程序外直接调用普通会话工具搜索；初始化和程序说明由[共享 CUA 包](../cua/README.zh.md#model-experience)选择。
+配置指定的 PTC preset 通过 `run_code` 获得一个定义各方法参数的 `cua` 操作工具。在提供 `cua_run_code` 的预设中，全局 `cua` 对象可直接使用，程序内只绑定 `tools.cua`。下方逐字引用关闭系统输入请求时的 PTC 操作指引，其中使用 `tools.write`、`tools.grep` 和 `tools.read` 处理较大的 AX 树。`cua_run_code` 版本使用 `node:fs/promises` 保存树，再在程序外直接调用普通会话工具搜索；初始化和程序说明由[共享 CUA 包](../cua/README.zh.md#model-experience)选择。
 
 ##### PTC 操作指引（原文）
 

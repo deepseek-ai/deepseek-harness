@@ -110,7 +110,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 const config = {
   permissionPollIntervalMs: 1000, recentActivityWindowMs: 30_000,
   inputGap: NativeProvider.Config({}).inputGap,
-  blockSystemInput: false, requireSystemInputApproval: true, approvalTimeoutMs: 30_000,
+  requireSystemInputApproval: true, approvalTimeoutMs: 30_000,
   agentPreset: false, offerSkill: false, simulateUserInput: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
@@ -1324,10 +1324,9 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
   await writeFile(join(home, 'package.json'), '{"name":"test-installation"}\n')
   await writeFile(join(bundle, 'package.json'), JSON.stringify({ name: 'permission-fixture-bundle', version: '1.0.0',
     dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
-  const { blockSystemInput: _optIn, ...profileConfig } = config
   await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [
     { id: 'ui-cua', name: 'cordis:ui-cua' },
-    { id: 'cua', name: 'cordis:cua', inject: ['cuaInputPreference'], config: { ...profileConfig, allowedApps } },
+    { id: 'cua', name: 'cordis:cua', inject: ['cuaInputPreference'], config: { ...config, allowedApps } },
   ] }]))
   if (homeProviderConfig) await writeFile(join(home, 'cordis.patch.yml'), typeof homeProviderConfig === 'string'
     ? `- id: cua\n  config: !!js ${JSON.stringify(homeProviderConfig)}\n`
@@ -1361,13 +1360,17 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
   return { ...f, profile }
 }
 
-it('changes the active profile input policy for an existing agent before any approval or native input', async () => {
+it('allows system input requests by default and blocks them before approval or native input when switched off', async () => {
   const f = await permissionProfile()
-  expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: true, writable: true })
+  expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: false, writable: true })
   const interfaceText = async () => {
     const view = await f.ctx.systemPrompt.assemble({ scope: f.handle.agent })
     return JSON.stringify([view.sections, f.ctx.tools.get('cua', f.handle.agent)!.parameters])
   }
+  expect(await interfaceText()).toContain('useSystemInput')
+  expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: true })
+  await f.ctx.cuaAccess.setSystemInputBlocked(true)
+  expect(await readFile(f.profile.patchPath, 'utf8')).toContain('blockSystemInput: true')
   expect(await interfaceText()).not.toContain('useSystemInput')
   expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: false })
   await selectApplication(f)
@@ -1385,12 +1388,10 @@ it('changes the active profile input policy for an existing agent before any app
   expect(await interfaceText()).toContain('useSystemInput')
   expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: true })
   expect(await readFile(f.profile.patchPath, 'utf8')).toContain('blockSystemInput: false')
-  await f.ctx.cuaAccess.setSystemInputBlocked(true)
-  expect(await interfaceText()).not.toContain('useSystemInput')
 })
 
 it('serves permission queries while a switch change drains the previous tool connection', async () => {
-  const f = await permissionProfile()
+  const f = await permissionProfile([], undefined, true)
   expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: false })
   const closing = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
   onTestFinished(() => { release.resolve(undefined) })
@@ -1414,7 +1415,7 @@ it('saves the switch in the profile while a home patch configures native signing
   const f = await permissionProfile([], { agentPreset: false, sourceSigning: 'ad-hoc', helperPath: config.helperPath })
   const homePatch = join(f.profile.home, 'cordis.patch.yml')
   const initialHome = await readFile(homePatch, 'utf8')
-  for (const blocked of [false, true]) {
+  for (const blocked of [true, false]) {
     expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: !blocked, writable: true })
     await f.ctx.settings.update('ui-cua', { blockSystemInput: blocked })
     expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: !blocked })
