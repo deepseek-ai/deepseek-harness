@@ -51,6 +51,21 @@ export function ProviderRequestId(id: string): ProviderRequestId {
   return brandString<ProviderRequestId>(id)
 }
 
+/**
+ * Provider-issued trace identifier retained for diagnostics across package boundaries. An endpoint may
+ * assign it before the request reaches the service that assigns a {@link ProviderRequestId}.
+ */
+export type ProviderTraceId = Branded<'ProviderTraceId'>
+
+/**
+ * Brand a provider-issued trace identifier.
+ * @param id - the opaque provider-issued string.
+ * @returns the same string, branded; no validation is performed.
+ */
+export function ProviderTraceId(id: string): ProviderTraceId {
+  return brandString<ProviderTraceId>(id)
+}
+
 /** Identity of one model streaming attempt, unique within one Agent lifecycle. */
 export type LlmAttemptId = Branded<'LlmAttemptId'>
 

@@ -215,10 +215,12 @@ type StreamChunk =
     /** Replay metadata for a successful response; see {@link ReplayEnvelope}. */
     replayState?: ReplayEnvelope
     /**
-     * Opaque provider-issued identifier of a successful response, for diagnostics.
-     * An `error` or `aborted` finish carries its identifier in `reason.failure.requestId`.
+     * Opaque provider-issued request identifier of a successful response, for diagnostics.
+     * An `error` or `aborted` finish carries its identifiers in `reason.failure`.
      */
     requestId?: ProviderRequestId
+    /** Opaque provider-issued trace identifier of a successful response, for diagnostics. */
+    traceId?: ProviderTraceId
   }
 ```
 
@@ -236,7 +238,7 @@ type StreamChunk =
 
 ## `LlmFailure`
 
-每个抛出的失败或最终适配器的带内失败都会规范化为一种可序列化、提供方无关的 payload。`providerRetryAfterMs` 是经校验、由提供方请求的正数延迟，而不是重试决策；`ProviderRequestId` 是用于诊断的不透明品牌字符串。失败的响应把它记在 `LlmFailure.requestId`；成功的响应把它记在 `finish` 流块的 `requestId`，两者都随该次尝试的流写入 Session 日志。
+每个抛出的失败或最终适配器的带内失败都会规范化为一种可序列化、提供方无关的 payload。`providerRetryAfterMs` 是经校验、由提供方请求的正数延迟，而不是重试决策；`ProviderRequestId` 和 `ProviderTraceId` 是用于诊断的不透明品牌字符串，一个响应可以只带其中一个、两个都带或都不带。失败的响应把它们记在 `LlmFailure.requestId` 和 `LlmFailure.traceId`；成功的响应把它们记在 `finish` 流块的 `requestId` 和 `traceId`，两者都随该次尝试的流写入 Session 日志。
 
 ```ts type-equiv
 /** Serializable provider or transport failure facts; policy decides whether they are retryable. */
@@ -251,6 +253,8 @@ interface LlmFailure {
   readonly providerRetryAfterMs?: number
   /** Opaque provider-issued request identifier for diagnostics. */
   readonly requestId?: ProviderRequestId
+  /** Opaque provider-issued trace identifier for diagnostics; a response can carry it without a request identifier. */
+  readonly traceId?: ProviderTraceId
   /**
    * With code `IMAGE_OFFLOAD_REQUIRED`: how many more of the oldest retained
    * image occurrences the route needs offloaded before the same request fits

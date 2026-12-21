@@ -1,8 +1,8 @@
 /** Normalize HTTP and in-band Messages errors into provider-neutral failures. */
 
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { isContextWindowExceededError, isQuotaExceededError, LlmError, type ProviderRequestId } from '@deepseek-ai/dsh-llm'
-import type { BuiltinLlmFailureCode } from '@deepseek-ai/dsh-llm'
+import { isContextWindowExceededError, isQuotaExceededError, LlmError, type ProviderRequestId, type ProviderTraceId } from '@deepseek-ai/dsh-llm'
+import type { BuiltinLlmFailureCode, LlmFailure } from '@deepseek-ai/dsh-llm'
 
 /** Read only provider error fields used by bounded Files recovery.
  * @param raw - decoded HTTP error response.
@@ -25,22 +25,30 @@ export function retryAfterMs(headers?: Headers): number | undefined {
   return Number.isFinite(delay) && delay > 0 ? delay : undefined
 }
 
-/**
- * Response headers that identify one request, in lookup order. The official endpoint sends
- * `x-ds-trace-id` on every response; a gateway in front of it may send one of the other names.
- */
-const REQUEST_ID_HEADERS = ['x-ds-trace-id', 'request-id', 'x-request-id', 'x-deepseek-request-id']
+/** Request and trace identifiers of one HTTP response; a response may carry either, both, or neither. */
+export type ResponseIdentity = Pick<LlmFailure, 'requestId' | 'traceId'>
 
-/** Read the identifier the endpoint assigned to one HTTP response.
- * @param headers - headers of that response.
- * @returns the first non-empty identifier, or undefined when the response carries none.
+/**
+ * Response headers that carry a request identifier, in lookup order. The official API names it
+ * `x-ds-request-id` and assigns it only to a request that reached the API; a gateway in front of the
+ * endpoint may send one of the other names.
  */
-export function responseRequestId(headers?: Headers): ProviderRequestId | undefined {
-  for (const name of REQUEST_ID_HEADERS) {
-    const id = headers?.get(name)
-    if (id) return brandString<ProviderRequestId>(id)
+const REQUEST_ID_HEADERS = ['x-ds-request-id', 'request-id', 'x-request-id', 'x-deepseek-request-id']
+
+/** Response header carrying the official endpoint's trace identifier, assigned before a request reaches the API. */
+const TRACE_ID_HEADER = 'x-ds-trace-id'
+
+/** Read the identifiers the endpoint assigned to one HTTP response.
+ * @param headers - headers of that response.
+ * @returns the first non-empty request identifier and the trace identifier, each absent when the response carries none.
+ */
+export function responseIdentity(headers?: Headers): ResponseIdentity {
+  const requestId = REQUEST_ID_HEADERS.map(name => headers?.get(name)).find(Boolean)
+  const traceId = headers?.get(TRACE_ID_HEADER)
+  return {
+    ...requestId ? { requestId: brandString<ProviderRequestId>(requestId) } : {},
+    ...traceId ? { traceId: brandString<ProviderTraceId>(traceId) } : {},
   }
-  return undefined
 }
 
 /** Classify a provider error without trusting arbitrary response fields.
@@ -64,10 +72,9 @@ export function providerError(raw: unknown, status: number | undefined, headers?
   else if ((status !== undefined && status >= 500) || ['api_error', 'overloaded_error'].includes(type)) code = 'SERVER'
   else code = status === undefined ? 'SERVER' : `HTTP_${status}`
   const delay = retryAfterMs(headers)
-  const requestId = responseRequestId(headers)
   return new LlmError(message, code, {
     ...status === undefined ? {} : { status },
-    ...requestId === undefined ? {} : { requestId },
+    ...responseIdentity(headers),
     ...delay !== undefined ? { providerRetryAfterMs: delay } : {},
   })
 }

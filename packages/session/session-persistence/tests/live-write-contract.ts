@@ -18,7 +18,7 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createAssistantMessage, type ProviderRequestId } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, type ProviderRequestId, type ProviderTraceId } from '@deepseek-ai/dsh-llm'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
@@ -118,11 +118,13 @@ export function runLiveWritePathContract(
       await restarted.fiber.dispose()
     })
 
-    it('persists the response identifier of a finish chunk that a restarted process reads back', async () => {
+    it('persists the response identifiers of a completed and of a failed attempt that a restarted process reads back', async () => {
       const { ctx, remount } = await make()
-      const session = await createLiveSession(ctx, { id: brandString<SessionId>('finish-request-id') })
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('response-identifiers') })
       const handle = await ctx.sessionPersistence.create(session.header)
-      const finish = { type: 'finish', reason: { kind: 'stop' }, requestId: brandString<ProviderRequestId>('trace-1') } as const
+      const identity = { requestId: brandString<ProviderRequestId>('request-1'), traceId: brandString<ProviderTraceId>('trace-1') }
+      const finish = { type: 'finish', reason: { kind: 'stop' }, ...identity } as const
+      const failure = { message: 'provider busy', code: 'SERVER', status: 503, ...identity }
       session.append('turn/start', { turn: 1 })
       session.append('step/start', { turn: 1, step: 1 })
       session.append('assistant/message', {
@@ -136,6 +138,13 @@ export function runLiveWritePathContract(
       }, { surfaceOp: 'append' })
       session.append('step/end', { turn: 1, step: 1 })
       session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      session.append('turn/start', { turn: 2 })
+      session.append('step/start', { turn: 2, step: 1 })
+      session.append('assistant/attempt', {
+        turn: 2, step: 1, stream: [{ type: 'chunk', time: 3, chunk: { type: 'finish', reason: { kind: 'error', failure } } }],
+      })
+      session.append('step/end', { turn: 2, step: 1 })
+      session.append('turn/end', { turn: 2, reason: { kind: 'error', error: failure } })
       await expect(ctx.sessions.flush(session)).resolves.toBe(true)
       await handle.close()
       await ctx.fiber.dispose()
@@ -145,6 +154,10 @@ export function runLiveWritePathContract(
       expect(events.find(event => event.type === 'assistant/message')?.data).toMatchObject({
         stream: [{ type: 'text-chunks' }, { type: 'chunk', time: 2, chunk: finish }],
       })
+      expect(events.find(event => event.type === 'assistant/attempt')?.data).toMatchObject({
+        stream: [{ chunk: { reason: { kind: 'error', failure } } }],
+      })
+      expect(events.at(-1)?.data).toEqual({ turn: 2, reason: { kind: 'error', error: failure } })
       await restarted.fiber.dispose()
     })
 

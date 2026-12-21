@@ -18,7 +18,7 @@ import {
   runFirstTokenTime,
   runFirstVisibleTime,
 } from '@deepseek-ai/dsh-llm'
-import type { AssistantStreamRecord, AssistantStreamRun, ProviderRequestId, StreamChunk, TimedStreamChunk } from '@deepseek-ai/dsh-llm'
+import type { AssistantStreamRecord, AssistantStreamRun, ProviderRequestId, ProviderTraceId, StreamChunk, TimedStreamChunk } from '@deepseek-ai/dsh-llm'
 
 describe('AssistantStreamAccumulator', () => {
   it('keeps delta boundaries and timestamps while compacting one attempt', () => {
@@ -86,10 +86,13 @@ describe('AssistantStreamAccumulator', () => {
     expect(Object.isFrozen((first[0] as { texts: readonly string[] }).texts)).toBe(true)
   })
 
-  it('keeps the response identifier of a finish chunk through the durable record', () => {
+  it('keeps the response identifiers of a finish chunk through the durable record', () => {
     const finish: TimedStreamChunk = {
       time: 20,
-      chunk: { type: 'finish', reason: { kind: 'stop' }, requestId: brandString<ProviderRequestId>('trace-1') },
+      chunk: {
+        type: 'finish', reason: { kind: 'stop' },
+        requestId: brandString<ProviderRequestId>('request-1'), traceId: brandString<ProviderTraceId>('trace-1'),
+      },
     }
     const accumulator = new AssistantStreamAccumulator()
     accumulator.push(finish)
