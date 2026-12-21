@@ -69,6 +69,7 @@ export const Config = Schema.object({
 
 /**
  * Resolve the Windows helper and install the shared authorized operation pipeline.
+ * On native Windows, expose the bundled capture helper when present, independently of the CUA helper override.
  * @param ctx - Owning provider context.
  * @param config - Validated helper override, operation bounds, and application grants.
  * @returns Completion after registration, or without a provider if the build skipped the helper.
@@ -99,15 +100,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     helperPath = await prepared
     controller.signal.throwIfAborted()
   } else if (helperPath === undefined) {
-    const architecture = nativeHostArchitecture(process.platform, process.arch)
-    helperPath = await locate(architecture)
+    helperPath = await locate(nativeHostArchitecture(process.platform, process.arch))
     ctx.fiber.assertActive()
-    if (helperPath !== undefined) {
-      const candidate = appCastExecutablePath(packageRoot, architecture)
-      if (existsSync(candidate)) ctx.provide('cuaAppCastHelperPath', candidate)
-    }
   }
   if (helperPath === undefined) return
+  if (host === 'windows' && (process.arch === 'x64' || process.arch === 'arm64')) {
+    const candidate = appCastExecutablePath(packageRoot, process.arch)
+    if (existsSync(candidate)) ctx.provide('cuaAppCastHelperPath', candidate)
+  }
   const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, host === 'wsl' ? 'stdio' : 'pipe')
   installCua(ctx, config, {
     helperPath,

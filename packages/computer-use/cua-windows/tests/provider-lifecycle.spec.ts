@@ -14,7 +14,7 @@ const native = vi.hoisted(() => ({
   host: vi.fn<() => 'windows' | 'wsl'>(() => 'windows'),
   wsl: vi.fn<(spec: WslPreparation) => Promise<{ architecture: 'arm64'; cacheDirectory: string }>>(),
   retain: vi.fn<(path: string, cache: string, signal: AbortSignal) => Promise<string>>(),
-  architecture: vi.fn(() => 'x64' as const),
+  architecture: vi.fn(() => process.arch),
   appCastPath: vi.fn<(packageRoot: string, architecture: 'arm64' | 'x64') => string>((packageRoot, architecture) =>
     join(packageRoot, 'native', 'bin', `win-${architecture}`, 'dsh-app-cast-helper.exe')),
   install: vi.fn<typeof installCua>(), connect: vi.fn(), dispose: vi.fn(), construct: vi.fn(),
@@ -78,6 +78,7 @@ it('resolves the selected helper before installation without a compiler or subpr
   expect(config.buildTimeoutMs).toBe(90_000)
   expect(Object.keys(native.prepare.mock.calls[0]![0]).sort()).toEqual(['architecture', 'logger', 'packageRoot'])
   expect(native.install).not.toHaveBeenCalled()
+  expect(native.appCastPath).not.toHaveBeenCalled()
   prepared.resolve(resolve('compiled.exe'))
   await pending
   expect(native.install.mock.calls[0]![2].helperPath).toBe(resolve('compiled.exe'))
@@ -87,6 +88,7 @@ it.each(['windows', 'wsl'] as const)('does not stage an executable or install a 
   native.wsl.mockResolvedValue({ architecture: 'arm64', cacheDirectory: '/mnt/c/cache' })
   native.prepare.mockResolvedValueOnce(undefined)
   await apply(owner(), Config({}))
+  expect(native.appCastPath).not.toHaveBeenCalled()
   expect(native.retain).not.toHaveBeenCalled()
   expect(native.construct).not.toHaveBeenCalled()
   expect(native.install).not.toHaveBeenCalled()
@@ -116,6 +118,7 @@ it('joins canceled WSL staging and rejects its late success', async () => {
   expect(closed).toBe(false)
   prepared.resolve(resolve('late.exe'))
   await Promise.all([rejected, closing])
+  expect(native.construct).not.toHaveBeenCalled()
   expect(native.install).not.toHaveBeenCalled()
 })
 
@@ -127,21 +130,40 @@ it('prepares the Windows architecture and stdio transport for WSL', async () => 
   await apply(ctx, Config({}))
   expect(native.prepare.mock.calls[0]![0].architecture).toBe('arm64')
   expect(native.architecture).not.toHaveBeenCalled()
+  expect(native.appCastPath).not.toHaveBeenCalled()
   expect(native.construct).toHaveBeenCalledWith(ctx, 25, 'stdio')
   expect(native.install.mock.calls[0]![2].helperPath).toBe('/mnt/c/cache/helper.exe')
 })
 
-it('provides the bundled app-cast helper path on native Windows and withdraws it on unload', async () => {
+it.each([
+  { override: false, bundled: true },
+  { override: true, bundled: true },
+  { override: true, bundled: false },
+])('discovers the capture helper with CUA override=$override and bundled=$bundled', async ({ override, bundled }) => {
   const root = mkdtempSync(join(tmpdir(), 'cua-win-cast-'))
   onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
-  const bundled = join(root, 'dsh-app-cast-helper.exe')
-  writeFileSync(bundled, 'helper')
-  native.appCastPath.mockReturnValueOnce(bundled)
+  const capture = join(root, 'dsh-app-cast-helper.exe')
+  if (bundled) writeFileSync(capture, 'helper')
+  native.appCastPath.mockReturnValueOnce(capture)
   const ctx = owner()
-  await apply(ctx, Config({}))
-  expect(ctx.get('cuaAppCastHelperPath')).toBe(bundled)
+  const custom = { helperPath: resolve('custom-cua.exe') }
+  await apply(ctx, Config(override ? custom : {}))
+  expect(ctx.get('cuaAppCastHelperPath')).toBe(bundled ? capture : undefined)
+  expect(native.appCastPath).toHaveBeenCalledWith(resolve(import.meta.dirname, '..'), process.arch)
+  expect(native.install.mock.calls[0]![2].helperPath).toBe(override ? custom.helperPath : resolve('prepared-helper'))
   await ctx.fiber.dispose()
   expect(ctx.get('cuaAppCastHelperPath')).toBeUndefined()
+})
+
+it('skips capture discovery on an unsupported architecture without rejecting a CUA override', async () => {
+  const arch = Object.getOwnPropertyDescriptor(process, 'arch')!
+  const ctx = owner(), helperPath = resolve('custom-cua.exe')
+  try {
+    Object.defineProperty(process, 'arch', { ...arch, value: 'ia32' })
+    await apply(ctx, Config({ helperPath }))
+  } finally { Object.defineProperty(process, 'arch', arch) }
+  expect(native.appCastPath).not.toHaveBeenCalled()
+  expect(native.install.mock.calls[0]![2].helperPath).toBe(helperPath)
 })
 
 it('does not compile or register CUA when WSL interoperation fails', async () => {

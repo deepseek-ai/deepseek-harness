@@ -27,6 +27,8 @@ Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 help
 
 `helperPath` 可指定现有 exe 的绝对路径来覆盖构建选择，例如在已安装的 Windows ARM64 Host 上指向 ARM64 构建产物。包内命令 `pnpm run build:native:x64` 和 `pnpm run build:native:arm64` 将产物写入 `native/bin`，不改变本地构建选择。使用独立 win-x64 ZIP 时，需要完整解压，并将 `helperPath` 指向其中的 exe。使用 `build:native` 生成的 `native/bin/local` 产物时，需要匹配的 Windows .NET 运行时，并显式配置 `helperPath`。
 
+在原生 Windows 上，`helperPath` 只指定自动电脑操作的辅助程序。如果本包中有与 Host 架构匹配的采集程序，[app-cast](../app-cast/README.zh.md) 仍可用它预览窗口。
+
 共享服务在接受连接前加入命名的 kill-on-close Job，该 Job 的最后一个句柄关闭时 Windows 结束服务，指向安装目录外的 `helperPath` 同样适用。启动服务的 `--serve` 连接器以显式 breakaway 在自身的子进程 Job 之外启动服务。Windows 上的 Host 进程在启动连接器时得到一个句柄，并持有到进程退出或被终止，因此在所有此类 Host 退出后，最后一个剩余句柄关闭会结束服务。WSL 中的 Host 无法持有 Windows 句柄，由它的连接器持有到连接器退出。没有连接的服务也会在 `connectTimeoutMs` 后退出。
 
 提供方仍接受 `buildTimeoutMs` 以兼容旧配置，但该字段不再生效。`connectTimeoutMs` 默认 600000，`pollIntervalMs` 默认 25。辅助功能树默认最多读取 2000 个节点、深度 25。一次读取可传入 `maxElements` 和 `maxDepth`。组合包仅在原生 Windows 上加载此提供方。在 WSL 的源码仓库中显式配置提供方时，请指定 `helperPath`；`windowsPowerShellPath` 默认是 `powershell.exe`。WSL 缓存只复制 exe，多文件发布目录不能直接从该缓存启动。
