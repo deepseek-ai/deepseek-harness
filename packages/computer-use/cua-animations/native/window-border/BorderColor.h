@@ -64,6 +64,8 @@ static inline float4 border_light(float distance, float strength,
 // Fraction of the outline each entrance sweep has covered, 0 to .5: cubic-bezier(.28, 0, .14, 1) over 1.3 s.
 // It is the same for every pixel of a frame, so the vertex stage evaluates it alongside window reciprocals.
 static inline float border_progress(float seconds) {
+  if (seconds >= 1.3f)
+    return .5f;
   float low = 0.f, high = 1.f;
   for (int i = 0; i < 20; i++) {
     float t = .5f * (low + high);
@@ -73,7 +75,7 @@ static inline float border_progress(float seconds) {
       high = t;
   }
   float eased = .5f * (low + high);
-  return seconds >= 1.3f ? .5f : .5f * eased * eased * (3.f - 2.f * eased);
+  return .5f * eased * eased * (3.f - 2.f * eased);
 }
 
 // Frame-invariant reciprocals: (progress, 1 / (.36 * diag), 1 / (.38 * diag), 1 / (.30 * diag)).
@@ -98,19 +100,24 @@ static inline float border_arrival(float arc) {
   return 1.3f * t * (.84f + t * (1.42f * t - 1.26f));
 }
 
-static inline float4 border_pixel(float x, float y, float w, float h,
-                                  float r, float scale, float seconds,
-                                  float4 metrics0, float4 metrics1) {
-  float4 base = float4(42, 102, 217, 255) / 255.f;
-  float4 mid = float4(64, 130, 237, 255) / 255.f;
-  float4 accent = float4(107, 169, 250, 255) / 255.f;
-  float dx = r - min(x, w - x), dy = r - min(y, h - y);
-  float depth =
-      r - border_length(max(dx, 0.f), max(dy, 0.f)) - min(max(dx, dy), 0.f);
-  float coverage = border_clip(.5f + depth * scale);
-  if (coverage == 0.f)
-    return float4(0, 0, 0, 0);
-  float2 edge = float2(r - dx, r - dy);
+static inline float4 border_rim(float x, float y, float w, float h,
+                                float invDiag2, float4 base, float4 mid,
+                                float4 accent) {
+  float u = (x * w + y * h) * invDiag2;
+  if (u < .28f)
+    return border_mix(accent * .72f, mid * .54f, u / .28f);
+  if (u < .5f)
+    return border_mix(mid * .54f, base * .432f, (u - .28f) / .22f);
+  if (u < .74f)
+    return border_mix(base * .432f, mid * .552f, (u - .5f) / .24f);
+  return border_mix(mid * .552f, accent * .69f, (u - .74f) / .26f);
+}
+
+static inline float4 border_settled_glow(float x, float y, float w, float h,
+                                         float r, float scale, float2 edge,
+                                         float depth, float4 metrics0,
+                                         float4 base, float4 mid,
+                                         float4 accent) {
   float4 bloom =
       border_over(mid * (.6f * border_glow(edge, depth, r, 12.f)),
                   border_over(mid * (.27f * border_glow(edge, depth, r, 14.4f)),
@@ -129,51 +136,68 @@ static inline float4 border_pixel(float x, float y, float w, float h,
   float mask = max(border_clip(.5f + (2.5f - depth) * scale),
                    1.f - (1.f - border_glow(edge, depth, r, 34.8f)) *
                              (1.f - .9f * border_glow(edge, depth, r, 15.66f)));
-  float u = (x * w + y * h) * metrics1.x;
-  float4 rim;
-  if (u < .28f)
-    rim = border_mix(accent * .72f, mid * .54f, u / .28f);
-  else if (u < .5f)
-    rim = border_mix(mid * .54f, base * .432f, (u - .28f) / .22f);
-  else if (u < .74f)
-    rim = border_mix(base * .432f, mid * .552f, (u - .5f) / .24f);
-  else
-    rim = border_mix(mid * .552f, accent * .69f, (u - .74f) / .26f);
-  float4 stroke = rim * border_clip(.5f + (3.f - depth) * scale);
-  float4 glow = border_over(sheen * mask, bloom);
+  return border_over(sheen * mask, bloom);
+}
+
+static inline float4 border_pixel(float x, float y, float w, float h,
+                                  float r, float scale, float seconds,
+                                  float4 metrics0, float4 metrics1) {
+  float4 base = float4(42, 102, 217, 255) / 255.f;
+  float4 mid = float4(64, 130, 237, 255) / 255.f;
+  float4 accent = float4(107, 169, 250, 255) / 255.f;
+  float dx = r - min(x, w - x), dy = r - min(y, h - y);
+  float depth =
+      r - border_length(max(dx, 0.f), max(dy, 0.f)) - min(max(dx, dy), 0.f);
+  float coverage = border_clip(.5f + depth * scale);
+  if (coverage == 0.f)
+    return float4(0, 0, 0, 0);
+  float2 edge = float2(r - dx, r - dy);
+  float strokeAlpha = border_clip(.5f + (3.f - depth) * scale);
+  float4 stroke = float4(0, 0, 0, 0);
+  if (strokeAlpha > 0.f)
+    stroke = border_rim(x, y, w, h, metrics1.x, base, mid, accent) * strokeAlpha;
   if (seconds >= 2.f)
-    return coverage * border_over(stroke, glow);
+    return coverage *
+           border_over(stroke, border_settled_glow(x, y, w, h, r, scale, edge,
+                                                   depth, metrics0, base, mid, accent));
   // Entrance: the stroke draws from the side midpoints to the top and bottom centers, then the glow spreads
   // back out with a wider pulse at its front. arc measures the outline from the nearer center, 0 to .25.
   float progress = metrics0.x;
   float turn = metrics1.y, quarter = metrics1.z, outline = metrics1.w;
-  float spanX = w - 3.f - 2.f * turn, spanY = h - 3.f - 2.f * turn;
   float cx = abs(x - .5f * w), cy = abs(y - .5f * h);
-  float along = cx;
-  if (cx > .5f * spanX && cy > .5f * spanY)
-    along = .5f * spanX + turn * atan2(cx - .5f * spanX, cy - .5f * spanY);
-  else if (min(x, w - x) + 1e-4f < min(y, h - y))
-    along = .5f * spanX + quarter + max(0.f, .5f * spanY - cy);
-  float arc = min(.25f, along / outline);
   float strokeMask = smoothstep(0.f, .05f, seconds);
-  if (progress < .25f)
+  if (progress < .25f && strokeAlpha > 0.f) {
+    float spanX = w - 3.f - 2.f * turn, spanY = h - 3.f - 2.f * turn;
+    float along = cx;
+    if (cx > .5f * spanX && cy > .5f * spanY)
+      along = .5f * spanX + turn * atan2(cx - .5f * spanX, cy - .5f * spanY);
+    else if (min(x, w - x) + 1e-4f < min(y, h - y))
+      along = .5f * spanX + quarter + max(0.f, .5f * spanY - cy);
+    float arc = min(.25f, along / outline);
     strokeMask *= smoothstep(-6.f, 6.f, (progress - .25f + arc) * outline + 7.f);
+  }
+  float spread = max(0.f, progress - .25f);
+  if (spread <= 0.f)
+    return coverage * (stroke * strokeMask);
   // Inside the window arc steps across each corner diagonal, where the nearer edge changes. The glow front
   // measures the outline with the top or bottom edge blended into the side around that diagonal instead.
   float front = min(.25f, (cx + (quarter + edge.x + edge.y - 3.f - 2.f * turn) *
                                     smoothstep(-.5f, .5f, (edge.y - edge.x) / (edge.x + edge.y))) / outline);
-  float spread = max(0.f, progress - .25f);
-  float glowMask = 0.f;
-  if (spread > 0.f) {
-    glowMask = smoothstep(-28.f, 28.f, (spread - front) * outline + 40.f);
-    glowMask += (1.f - glowMask) * smoothstep(.242f, .25f, spread);
-  }
+  float glowMask = smoothstep(-28.f, 28.f, (spread - front) * outline + 40.f);
+  glowMask += (1.f - glowMask) * smoothstep(.242f, .25f, spread);
+  // The pulse front starts at spread == front, where glowMask is already 1, so glowMask == 0 implies pulse == 0.
+  if (glowMask <= 0.f)
+    return coverage * (stroke * strokeMask);
+  float4 glow = border_settled_glow(x, y, w, h, r, scale, edge, depth, metrics0, base, mid, accent);
   float age = (seconds - border_arrival(front)) / .7f;
   float pulse = smoothstep(0.f, .16f, age) * (1.f - smoothstep(.28f, 1.f, age));
-  float4 surge =
-      border_over(accent * (.26f * border_glow(edge, depth, r, 18.f)),
-                  border_over(mid * (.42f * border_glow(edge, depth, r, 34.f)),
-                              base * (.56f * border_glow(edge, depth, r, 54.f))));
-  return coverage * border_over(stroke * strokeMask,
-                                border_over(glow * glowMask, surge * (.96f * pulse)));
+  float4 body = glow * glowMask;
+  if (pulse > 0.f) {
+    float4 surge =
+        border_over(accent * (.26f * border_glow(edge, depth, r, 18.f)),
+                    border_over(mid * (.42f * border_glow(edge, depth, r, 34.f)),
+                                base * (.56f * border_glow(edge, depth, r, 54.f))));
+    body = border_over(body, surge * (.96f * pulse));
+  }
+  return coverage * border_over(stroke * strokeMask, body);
 }
