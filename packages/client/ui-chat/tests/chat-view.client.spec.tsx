@@ -462,6 +462,7 @@ function makeHarness(
   const loadThrough = vi.fn<(seq: number) => Promise<void>>().mockResolvedValue(undefined)
   // Mutable outline holder: tests swap the value and drive a re-render via set().
   let outlineValue: unknown
+  let executionHost: { id: string; cwd: string } | undefined
   const openView = vi.fn<(view: string, focus: ConversationFocus) => void>()
   // In-memory scroll memory matching the apply.ts per-session map contract.
   let savedScroll: ReturnType<ChatViewSlotProps['chatScroll']['read']> = null
@@ -578,7 +579,11 @@ function makeHarness(
     ),
     useWorkspaces: emptyWorkspaces(),
     ...allowAllAccess,
-    useProjection: (key: string) => key === 'workingDirectory' ? undefined : outlineValue,
+    useProjection: (key: string) => {
+      if (key === 'workingDirectory') return undefined
+      if (key === 'workingDirectoryHost') return executionHost
+      return outlineValue
+    },
     useInput: (() => { throw new Error('unused') }),
     inputActions: {
       insertQuote: () => false,
@@ -638,6 +643,7 @@ function makeHarness(
     set, setSession: session.set, setChat: chatSource.set, ChatView, props,
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
+    setExecutionHost: (id: string, cwd: string) => { executionHost = { id, cwd } },
     setOutline: (value: unknown) => { outlineValue = value },
     chatScroll, forkAt, openCompaction, toolOwners, fenceCalls, asideRenders, userActionOwners,
     setCompactionPreview: (available: boolean) => { compactionPreview.set(available) },
@@ -810,6 +816,22 @@ function formatRunDuration(ms: number, t: Parameters<typeof durationParts>[1]): 
 }
 
 describe('Chat node rendering', () => {
+
+  it('uses the projected host and its directory for both image requests and file addresses', () => {
+    const h = makeHarness()
+    h.setExecutionHost('build', '/srv')
+    function ImageTarget() {
+      const { fileImages } = useMarkdownDelegate()
+      return <img alt="chart" src={fileImages?.resolve('./chart.png')} data-address={fileImages?.resourceAddress?.('./chart.png')} />
+    }
+    const view = render(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' ? null : <ImageTarget />} />)
+    const image = view.getByAltText('chart')
+    const url = new URL(image.getAttribute('src')!)
+    expect(url.searchParams.get('path')).toBe('/srv/chart.png')
+    expect(url.searchParams.get('host')).toBe('build')
+    expect(url.searchParams.get('sessionId')).toBe(SID)
+    expect(image.getAttribute('data-address')).toBe(`dsh-resource://file/session/${SID}//srv/chart.png?host=build`)
+  })
 
   it('adapts Markdown targets with the original Session and resolves file paths when each gesture begins', () => {
     const h = makeHarness()

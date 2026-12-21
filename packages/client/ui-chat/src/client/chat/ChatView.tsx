@@ -99,7 +99,7 @@ export function ChatView({
   const directory = execHost?.cwd ?? resolveWorkingDirectory(projectedCwd, cwd)
   const fileImages = useMemo(() => ({
     fileDrag,
-    resolve: (path: string) => fileMediaUrl(document.baseURI, resolveWorkspacePath(directory, path)),
+    resolve: (path: string) => fileMediaUrl(document.baseURI, resolveWorkspacePath(directory, path), { sessionId, hostId }),
     resourceAddress: (path: string) => sessionFileAddress(sessionId, resolveWorkspacePath(directory, path), hostId),
     labels: {
       open: t('image.open'), loading: t('image.loading'), failed: t('image.failed'),

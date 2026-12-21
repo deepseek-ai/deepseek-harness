@@ -859,18 +859,24 @@ function MarkdownImage({ destination, alt, pathImages, streaming, inLink, line }
   const [load] = useState(nextImageLoad)
   const imageMeta = useMemo((): MarkdownNodeMeta => ({ kind: 'image', alt, url: destination }), [alt, destination])
   const fallbackRef = useMarkdownNodeRef(imageMeta)
-  const file = streaming ? undefined : parseFileLink(destination)
-  const resolved = file === undefined ? undefined : fileImages?.resolve(file.path)
-  const src = resolved === undefined ? imageSource(destination, pathImages, load) : freshImageUrl(resolved, load)
+  const query = destination.indexOf('?')
+  const filePath = parseFileLink(query < 0 ? destination : destination.slice(0, query))?.path
+  const resolved = streaming || filePath === undefined ? undefined : fileImages?.resolve(filePath)
+  // `fileImages` knows the execution host; `pathImages` would read the same path on the local host.
+  const fallbackPathImages = fileImages === undefined ? pathImages : undefined
+  const src = resolved === undefined
+    ? imageSource(destination, fallbackPathImages, load)
+    : freshImageUrl(resolved, load)
   if (src === undefined) return <span ref={fallbackRef} className={clsx(css.imageAlt, imageLineClass(line))}>{alt}</span>
-  return <LoadedMarkdownImage key={src} src={src} alt={alt} destination={destination} line={line}
-    preview={inLink ? undefined : fileImages} />
+  return <LoadedMarkdownImage key={src} src={src} alt={alt} destination={destination} filePath={filePath}
+    line={line} preview={inLink ? undefined : fileImages} />
 }
 
-function LoadedMarkdownImage({ src, alt, destination, line, preview }: {
+function LoadedMarkdownImage({ src, alt, destination, filePath, line, preview }: {
   src: string
   alt: string
   destination: string
+  filePath: string | undefined
   line: ImageLine | undefined
   preview: ReturnType<typeof useMarkdownDelegate>['fileImages']
 }): ReactNode {
@@ -881,20 +887,19 @@ function LoadedMarkdownImage({ src, alt, destination, line, preview }: {
   const imageMeta = useMemo((): MarkdownNodeMeta => ({ kind: 'image', alt, url: destination }), [alt, destination])
   const imageRef = useMarkdownNodeRef(imageMeta)
   if (failed) return <span ref={imageRef} className={clsx(css.imageAlt, imageLineClass(line))}>{preview === undefined ? '' : `${preview.labels.failed} · `}{alt || destination}</span>
-  const file = parseFileLink(destination)
-  const contextMenuProps = getTriggerProps?.({ kind: 'image', url: src, ...(file === undefined ? {} : { path: file.path }) })
+  const contextMenuProps = getTriggerProps?.({ kind: 'image', url: src, ...(filePath === undefined ? {} : { path: filePath }) })
   const imageProps = { className: css.image, src, alt, onError: () => { setFailed(true) },
     loading: 'lazy' as const, decoding: 'async' as const, referrerPolicy: 'no-referrer' as const }
   if (preview === undefined) {
     return <img ref={imageRef} {...imageProps} className={clsx(css.image, imageLineClass(line))} {...contextMenuProps} />
   }
-  const localFileName = file?.path.split(/[\\/]/u).at(-1)
+  const localFileName = filePath?.split(/[\\/]/u).at(-1)
   const urlFileName = destination.split('/').at(-1)?.split(/[?#]/u)[0]
   const exportName = localFileName || urlFileName || 'image'
   const img = <DraggableImage
     fileDrag={preview.fileDrag}
     {...imageProps}
-    resourceAddress={file === undefined ? undefined : preview.resourceAddress?.(file.path)}
+    resourceAddress={filePath === undefined ? undefined : preview.resourceAddress?.(filePath)}
     name={exportName}
   />
   return <>

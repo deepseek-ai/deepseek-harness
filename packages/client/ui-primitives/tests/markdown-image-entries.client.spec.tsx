@@ -77,6 +77,20 @@ it.each([
   expect(fileDrag.prepare).toHaveBeenCalledWith(expect.objectContaining({ name }), expect.any(AbortSignal))
 })
 
+it('uses the decoded file path for the image menu and drag source when the destination has a query', async () => {
+  const getTriggerProps = vi.fn(() => ({}))
+  const resourceAddress = vi.fn(() => 'dsh-resource://file/session/s/chat%20pixel.png')
+  render(<MarkdownDelegateProvider getTriggerProps={getTriggerProps} fileImages={{ ...fileImages, resourceAddress }}>
+    <MarkdownText text="![chat pixel](./chat%20pixel.png?v=1)" />
+  </MarkdownDelegateProvider>)
+  expect(getTriggerProps).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image', path: './chat pixel.png' }))
+  await act(async () => { fireEvent.pointerDown(screen.getByRole('img'), { button: 0, buttons: 1 }) })
+  expect(resourceAddress).toHaveBeenCalledWith('./chat pixel.png')
+  expect(fileDrag.prepare).toHaveBeenCalledWith(expect.objectContaining({
+    name: 'chat pixel.png', resourceAddress: 'dsh-resource://file/session/s/chat%20pixel.png',
+  }), expect.any(AbortSignal))
+})
+
 it('loads a link preview only after hover dwell and keeps its existing sidebar activation', () => {
   vi.useFakeTimers()
   const { openFile } = mount('[View comparison](.artifacts/对比%20image.png)')
@@ -159,6 +173,51 @@ it('labels empty-alt image activation and retains a localized failure descriptio
   fireEvent.error(document.querySelector('img')!)
   expect(screen.getByText('Image unavailable · image.png')).toBeTruthy()
   expect(screen.queryByRole('button')).toBeNull()
+})
+
+it('routes settled query-suffixed paths through fileImages on both local and remote hosts and never falls back to pathImages while streaming', () => {
+  const pathImages = { resolve: vi.fn((value: string) => `https://example.com/api/file?path=${encodeURIComponent(value)}`) }
+  const remoteResolve = vi.fn((path: string) => `https://example.com/api/file?path=${encodeURIComponent(path)}&sessionId=s1&host=dev-01`)
+  const remoteImages = { fileDrag, resolve: remoteResolve, labels }
+
+  // Streaming absolute or query-suffixed paths must not fall back to local pathImages.
+  const view = render(
+    <MarkdownDelegateProvider openFile={vi.fn()} fileImages={remoteImages}>
+      <MarkdownText text={'![streamed](/srv/app/pic.png) ![queried](/srv/app/pic.png?v=1) ![web](https://cdn.example.com/ok.png?w=2)'} streaming pathImages={pathImages} />
+    </MarkdownDelegateProvider>,
+  )
+  expect(pathImages.resolve).not.toHaveBeenCalled()
+  const streamingImgs = [...view.container.querySelectorAll('img')]
+  expect(streamingImgs.map(img => img.getAttribute('src'))).toEqual(['https://cdn.example.com/ok.png?w=2'])
+
+  // Once settled, both plain and query-suffixed paths route through host-aware fileImages; HTTP(S) keeps its query.
+  view.rerender(
+    <MarkdownDelegateProvider openFile={vi.fn()} fileImages={remoteImages}>
+      <MarkdownText text={'![streamed](/srv/app/pic.png) ![queried](/srv/app/pic.png?v=1) ![web](https://cdn.example.com/ok.png?w=2)'} streaming={false} pathImages={pathImages} />
+    </MarkdownDelegateProvider>,
+  )
+  expect(pathImages.resolve).not.toHaveBeenCalled()
+  expect(remoteResolve).toHaveBeenCalledWith('/srv/app/pic.png')
+  const settledImgs = [...view.container.querySelectorAll('img')]
+  expect(settledImgs).toHaveLength(3)
+  for (const alt of ['streamed', 'queried']) {
+    const src = settledImgs.find(img => img.getAttribute('alt') === alt)?.getAttribute('src') ?? ''
+    expect(src).toContain('path=%2Fsrv%2Fapp%2Fpic.png')
+    expect(src).toContain('host=dev-01')
+    expect(src).toContain('sessionId=s1')
+  }
+  expect(settledImgs.find(img => img.getAttribute('alt') === 'web')?.getAttribute('src')).toBe('https://cdn.example.com/ok.png?w=2')
+
+  // Local delegate also resolves settled query-suffixed local paths through fileImages without falling back.
+  const localResolve = vi.fn((path: string) => `https://example.com/api/file?path=${encodeURIComponent(path)}`)
+  view.rerender(
+    <MarkdownDelegateProvider openFile={vi.fn()} fileImages={{ fileDrag, resolve: localResolve, labels }}>
+      <MarkdownText text={'![local-q](/tmp/chart.png?v=1)'} streaming={false} pathImages={pathImages} />
+    </MarkdownDelegateProvider>,
+  )
+  expect(pathImages.resolve).not.toHaveBeenCalled()
+  expect(localResolve).toHaveBeenCalledWith('/tmp/chart.png')
+  expect(view.container.querySelector('img[alt="local-q"]')?.getAttribute('src')).toContain('path=%2Ftmp%2Fchart.png')
 })
 
 it.each([parseGfm, parseGfmWithMath])('uses the shared image categories for bare-space recovery', (parse) => {

@@ -184,14 +184,26 @@ export function relativizeToCwd(text: string, cwd: string | undefined): string {
   return text
 }
 
+/** Session and execution-host coordinates for `/api/file`. */
+export interface FileMediaTarget {
+  /** Session authorizing the execution host. */
+  readonly sessionId: string
+  /** Non-local execution host identifier; omit for the local filesystem. */
+  readonly hostId?: string | undefined
+}
+
 /**
  * Address a decoded absolute file path through the authenticated file route.
  * @param base - HTTP(S) application base, including its deployment prefix, or `dsh-app://app/`.
  * @param path - Native file path; URL escapes in authored Markdown must already be decoded.
+ * @param target - Session and execution host; the URL names them only when `hostId` is set.
  * @returns File URL, or undefined for unsupported transports and non-absolute paths.
  */
-export function fileMediaUrl(base: string, path: string): string | undefined {
+export function fileMediaUrl(base: string, path: string, target?: FileMediaTarget): string | undefined {
   if ((!/^https?:/u.test(base) && !base.startsWith('dsh-app://app/')) || !isAbsoluteWorkspacePath(path)
     || /^[/\\]{2}/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path)) return undefined
-  return new URL(`api/file?path=${encodeURIComponent(path)}`, base).href
+  const query = target?.hostId === undefined
+    ? ''
+    : `&sessionId=${encodeURIComponent(target.sessionId)}&host=${encodeURIComponent(target.hostId)}`
+  return new URL(`api/file?path=${encodeURIComponent(path)}${query}`, base).href
 }
