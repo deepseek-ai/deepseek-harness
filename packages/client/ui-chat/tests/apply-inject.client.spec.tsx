@@ -227,10 +227,10 @@ describe('Chat inject API', () => {
       expect(presentation.getSnapshot()).toMatchObject({ mode: 'standard', collapseTiming: 'completion' })
       expect(b.chatSettings.set).toHaveBeenLastCalledWith('collapseTiming', 'completion')
       const setFoldedReplies = preference.setFoldedReplies as TranscriptViewRowInjected['setFoldedReplies']
-      expect(presentation.getSnapshot()).toMatchObject({ foldedReplies: 'all' })
-      setFoldedReplies('final')
-      expect(presentation.getSnapshot()).toMatchObject({ mode: 'standard', collapseTiming: 'completion', foldedReplies: 'final' })
-      expect(b.chatSettings.set).toHaveBeenLastCalledWith('foldedReplies', 'final')
+      expect(presentation.getSnapshot()).toMatchObject({ foldedReplies: 'final' })
+      setFoldedReplies('all')
+      expect(presentation.getSnapshot()).toMatchObject({ mode: 'standard', collapseTiming: 'completion', foldedReplies: 'all' })
+      expect(b.chatSettings.set).toHaveBeenLastCalledWith('foldedReplies', 'all')
       expect(b.session.prompt).not.toHaveBeenCalled()
       expect(b.session.cancel).not.toHaveBeenCalled()
     } finally {

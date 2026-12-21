@@ -38,6 +38,7 @@ import { EMPTY_CONVERSATION_SNAPSHOT } from '@deepseek-ai/dsh-client-ui-conversa
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
+import { DEFAULT_FOLDED_REPLIES } from '../src/chat-settings.ts'
 import { createChatStore } from '../src/client/stores.ts'
 import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
@@ -463,7 +464,7 @@ function makeHarness(
   const chat = createChatStore().create()
   const transcriptView = createSnapshotStore<TranscriptViewMode>('compact')
   const collapseTiming = createSnapshotStore<CollapseTiming>('completion')
-  const foldedReplies = createSnapshotStore<FoldedReplies>('all')
+  const foldedReplies = createSnapshotStore<FoldedReplies>(DEFAULT_FOLDED_REPLIES)
   const performanceUsage = createSnapshotStore<'compact' | 'detailed'>('detailed')
   const originRenderer = createSnapshotStore<UserChainState>({ renderer: undefined })
   const t = makeTranslate(zh, commonZh)
@@ -2878,7 +2879,7 @@ describe('ChatView', () => {
     expect(branchButtons.map(button => button.getAttribute('aria-disabled'))).toEqual([null, null])
   })
 
-  it('keeps every Assistant reply visible while the whole Turn folds its process', () => {
+  it('keeps every Assistant reply visible under All replies while the whole Turn folds its process', () => {
     const progress = {
       ...assistant(2, 'stage reply', 1, 1),
       blocks: [
@@ -2902,6 +2903,7 @@ describe('ChatView', () => {
       ],
       turnEnds: new Map([[1, 5], [2, 9], [3, 13]]),
     })
+    h.setFoldedReplies('all')
     const view = render(<h.ChatView {...h.props} />)
     const visible = (text: string) => view.getByText(text).closest('[hidden]') === null
 
@@ -2924,7 +2926,7 @@ describe('ChatView', () => {
     expect(visible('inspect the repository')).toBe(true)
   })
 
-  it('switches between keeping every reply and only the final answer without remounting rows', () => {
+  it('folds intermediate replies by default and switches to keeping every reply without remounting rows', () => {
     const h = makeHarness({
       nodes: [
         user(1, 'question'),
@@ -2935,27 +2937,37 @@ describe('ChatView', () => {
         user(7, 'next question'),
         assistant(8, 'first notice reply', 2, 1),
         assistant(9, 'second notice reply', 2, 2),
+        user(11, 'third question'),
+        assistant(12, 'reply before the last step', 3, 1),
+        toolResult(13, 'b'),
+        reasoningAssistant(14, 'closing thought', 3, 2),
       ],
-      turnEnds: new Map([[1, 6], [2, 10]]),
+      turnEnds: new Map([[1, 6], [2, 10], [3, 15]]),
     })
     const view = render(<h.ChatView {...h.props} />)
     const stage = view.getByText('stage reply').closest<HTMLElement>('[data-chat-flow-kind]')!
     const notice = view.getByText('first notice reply').closest<HTMLElement>('[data-chat-flow-kind]')!
+    // The third Turn ends without a text reply, so it has no final answer.
+    const unanswered = view.getByText('reply before the last step').closest<HTMLElement>('[data-chat-flow-kind]')!
     const [, second] = view.container.querySelectorAll<HTMLButtonElement>('[data-turn-process]')
-    expect(stage.closest('[hidden]')).toBeNull()
-    expect(second?.disabled).toBe(true)
-
-    act(() => { h.setFoldedReplies('final') })
-    expect(view.getByText('stage reply').closest('[data-chat-flow-kind]')).toBe(stage)
     expect(stage.getAttribute('hidden')).toBe('until-found')
     expect(notice.getAttribute('hidden')).toBe('until-found')
+    expect(unanswered.getAttribute('hidden')).toBe('until-found')
     expect(view.getByText('final answer').closest('[hidden]')).toBeNull()
     expect(view.getByText('second notice reply').closest('[hidden]')).toBeNull()
     expect(second?.disabled).toBe(false)
 
     act(() => { h.setFoldedReplies('all') })
+    expect(view.getByText('stage reply').closest('[data-chat-flow-kind]')).toBe(stage)
     expect(stage.getAttribute('hidden')).toBeNull()
     expect(notice.getAttribute('hidden')).toBeNull()
+    expect(unanswered.getAttribute('hidden')).toBeNull()
+    expect(second?.disabled).toBe(true)
+
+    act(() => { h.setFoldedReplies('final') })
+    expect(stage.getAttribute('hidden')).toBe('until-found')
+    expect(notice.getAttribute('hidden')).toBe('until-found')
+    expect(unanswered.getAttribute('hidden')).toBe('until-found')
   })
 
   it('folds Think and Tool rows around visible replies without unmounting them', () => {
@@ -2978,6 +2990,7 @@ describe('ChatView', () => {
       turnTimings: new Map([[1, { startTime: 1_000, endTime: 5_000 }]]),
       turnEnds: new Map([[1, 6]]),
     })
+    h.setFoldedReplies('all')
     const view = render(<h.ChatView {...h.props} />)
     const toggle = view.getByRole('button', { name: '已完成，用时 4秒' })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')

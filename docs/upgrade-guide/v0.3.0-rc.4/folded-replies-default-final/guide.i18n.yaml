@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/folded-replies-default-final/guide.md
+/:
+  en: f9b35dde63504d20
+  zh: 6e6c4280a0892c86
+/folded-turns-show-only-the-final-answer-by-default:
+  en: 52420e39b295d872
+  zh: 25af44c37cfcc279
+/folded-turns-show-only-the-final-answer-by-default/change:
+  en: 39d8455da2f65350
+  zh: 7d20845e4d8f8377
+/folded-turns-show-only-the-final-answer-by-default/migration:
+  en: e8a71da7e3e4faa7
+  zh: 2e080e998ac9a600

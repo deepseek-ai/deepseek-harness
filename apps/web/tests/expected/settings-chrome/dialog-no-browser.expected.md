@@ -30,7 +30,7 @@
     - text: When to Collapse Work Details Choose when to automatically collapse work details
     - button "On completion"
     - text: Replies After Collapse Choose which assistant replies stay visible when work details collapse
-    - button "All replies"
+    - button "Final answer only"
     - text: Show coding view Shows trajectory, code diffs, and all Agent presets
     - switch "Show coding view"
     - text: Performance & usage Choose how much performance and usage information to show
