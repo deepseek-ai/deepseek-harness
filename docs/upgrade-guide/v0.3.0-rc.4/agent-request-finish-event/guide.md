@@ -11,7 +11,7 @@ English | [中文](guide.zh.md)
 
 The agent loop dispatches one waterfall, `agent/request-finish`, after every model-request attempt, whatever its finish reason. `agent/request-error`, which ran only for failed attempts, is removed together with the `RequestErrorAction` type of `@deepseek-ai/dsh-agent`. Plugins and runtime extensions that listen to `agent/request-error` are affected: their listener is no longer called.
 
-The payload field `failure` becomes `reason: FinishReason`. A failed attempt has `reason.kind` `error` or `aborted` and carries `reason.failure`. The action type is `RequestFinishAction`: `{ kind: 'retry' }` and `undefined` keep their meaning, and a `retry` action can carry an optional `beforeResend` callback. Returning `{ kind: 'retry' }` discards and resends any attempt, including one that did not fail.
+The payload field `failure` becomes `reason: FinishReason`. A failed attempt has `reason.kind` `error` or `aborted` and carries `reason.failure`. The payload field `provider` becomes `config: LlmCallConfig`, the call config of the request. The action type is `RequestFinishAction`: `{ kind: 'retry' }` and `undefined` keep their meaning, and a `retry` action can carry an optional `beforeResend` callback. Returning `{ kind: 'retry' }` discards and resends any attempt, including one that did not fail.
 
 ## Migration
 
@@ -32,4 +32,5 @@ The payload field `failure` becomes `reason: FinishReason`. A failed attempt has
    ```
 
    A listener that returns `{ kind: 'retry' }` without this check resends successful requests without end.
-3. Run a turn whose request fails and confirm that the recovery runs. Run a successful turn and confirm that it sends one request.
+3. Read the provider from `config.provider` where the listener read `provider`.
+4. Run a turn whose request fails and confirm that the recovery runs. Run a successful turn and confirm that it sends one request.

@@ -17,7 +17,7 @@ import {
 } from '@deepseek-ai/dsh-compaction-basic/src/config.ts'
 import type { CompactionResult } from '@deepseek-ai/dsh-compaction'
 import LlmRuntime, { createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, createToolResultMessage, LlmAdapter , createMessage } from '@deepseek-ai/dsh-llm'
-import type { ContextFormed, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { ContextFormed, LlmAttemptId, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
   ContentBlock,
   GenerateOptions,
@@ -2128,7 +2128,18 @@ describe('automatic listener and loader composition', () => {
     const turn = owner.session.snapshotEvents().findLast(event => event.type === 'turn/start')?.data.turn ?? 1
     return agentEvents(ctx, owner).waterfall(
       'agent/request-finish',
-      { turn, step: 1, provider: 'test', reason: { kind: 'error', failure }, retryPolicy: undefined, signal },
+      {
+        turn,
+        step: 1,
+        attempt: 1,
+        attemptId: brandString<LlmAttemptId>('test:1'),
+        config: { provider: 'test', model: 'test' },
+        reason: { kind: 'error', failure },
+        startTime: 0,
+        endTime: 0,
+        retryPolicy: undefined,
+        signal,
+      },
       next,
     ).then(action => action?.kind === 'retry')
   }

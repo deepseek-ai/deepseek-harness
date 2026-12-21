@@ -439,7 +439,7 @@ type PreStepDecision =
   }
 ```
 
-`agent/request-finish` 在每次模型请求尝试结束之后、其轮次关闭之前运行，不论结束原因。失败的尝试（`error` 或 `aborted`）此时已记为 `assistant/attempt`；其他尝试要等 listener 返回后才写入日志。listener 可以在轮次的 signal 仍然存活时修复持久状态或 await 策略工作。listener 返回 `{ kind: 'retry' }` 且不调用 `next()`，即丢弃这次尝试并重发该步骤的请求；对自己不处理的结束原因则调用 `next()`。动作带 `beforeResend` 时，loop 先把被丢弃的尝试写入日志，等待该回调，再重发请求；尝试未失败时，重发请求所依赖的 Session 变更（例如压缩）放在这里，回调 reject 则轮次失败。默认的 `undefined` 会让失败保持终态，让其他尝试成为该步骤的助手消息。listener 处理未失败的尝试期间轮次被取消时，loop 把其文本与推理保留为一条中断的 `assistant/message`；listener 抛出时，loop 把该尝试记为 `assistant/attempt`，轮次以 listener 的错误失败。
+`agent/request-finish` 在每次模型请求尝试结束之后、其轮次关闭之前运行，不论结束原因。失败的尝试（`error` 或 `aborted`）此时已记为 `assistant/attempt`；其他尝试要等 listener 返回后才写入日志。payload 描述这次尝试：请求的调用配置、它在该步骤各次请求中的序号、它在 `agent/assistant-stream` 中的 id、适配器报告的用量，以及 loop 发出请求和读完其流的时刻。listener 可以在轮次的 signal 仍然存活时修复持久状态或 await 策略工作。listener 返回 `{ kind: 'retry' }` 且不调用 `next()`，即丢弃这次尝试并重发该步骤的请求；对自己不处理的结束原因则调用 `next()`。动作带 `beforeResend` 时，loop 先把被丢弃的尝试写入日志，等待该回调，再重发请求；尝试未失败时，重发请求所依赖的 Session 变更（例如压缩）放在这里，回调 reject 则轮次失败。默认的 `undefined` 会让失败保持终态，让其他尝试成为该步骤的助手消息。listener 处理未失败的尝试期间轮次被取消时，loop 把其文本与推理保留为一条中断的 `assistant/message`；listener 抛出时，loop 把该尝试记为 `assistant/attempt`，轮次以 listener 的错误失败。
 
 ```ts type-equiv
 /**
@@ -1097,17 +1097,22 @@ Decide what follows one finished model-request attempt, whatever its finish reas
  * @param payload.agent - the agent whose request finished.
  * @param payload.turn - the turn containing the request.
  * @param payload.step - the step containing the finished attempt.
- * @param payload.provider - the provider selected for the request.
+ * @param payload.attempt - the 1-based position of this request among the requests the loop sent in the step.
+ * @param payload.attemptId - the attempt's id in `agent/assistant-stream` frames.
+ * @param payload.config - the call config the loop sent the request with, as logged in its `request/header`.
  * @param payload.reason - the finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary.
+ * @param payload.usage - the usage the adapter reported for the attempt; absent when it reported none.
+ * @param payload.startTime - when the loop handed the request to the `llm` service, in epoch milliseconds.
+ * @param payload.endTime - when the loop finished reading the response stream, in epoch milliseconds; never before `startTime`.
  * @param payload.retryPolicy - the policy of the adapter registration that served the request.
  * @param payload.signal - the turn abort signal.
  * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
  * @mode waterfall
  */
-'agent/request-finish'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; reason: FinishReason; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
+'agent/request-finish'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; attempt: number; attemptId: LlmAttemptId; config: Readonly<LlmCallConfig>; reason: FinishReason; usage?: Readonly<TokenUsage>; startTime: number; endTime: number; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
 ```
 
-Types: [FinishReason](llm-streaming.zh.md) · [ResolvedRetryPolicy](llm-streaming.zh.md) · [Scoped](scope.zh.md)
+Types: [FinishReason](llm-streaming.zh.md) · [LlmCallConfig](llm-streaming.zh.md) · [ResolvedRetryPolicy](llm-streaming.zh.md) · [Scoped](scope.zh.md) · [TokenUsage](llm-streaming.zh.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 

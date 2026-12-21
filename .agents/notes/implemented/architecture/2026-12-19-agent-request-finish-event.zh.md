@@ -19,6 +19,7 @@ loop 对每次结束的尝试派发一次 waterfall 事件 `agent/request-finish
 - **重试可以带一段在尝试写入日志之后运行的工作。** 动作带 `beforeResend` 时，loop 先把被丢弃的尝试写入日志，等待该回调，再重发请求；回调 reject 则轮次失败。
 - **监听器把自己不处理的情况委派下去。** `dsh-llm-retry`、`dsh-compaction-basic` 和 `dsh-compaction-image-offload` 只处理失败，对其他结束原因调用 `next()`。
 - **尚未写入日志的尝试仍然会被结算。** 监听器运行期间轮次被取消时，loop 把该尝试的文本与推理保留为一条中断的 `assistant/message`，与流式输出期间取消的处理相同。监听器抛出时，loop 把该尝试记为 `assistant/attempt`，轮次以该错误失败。
+- **payload 描述这次尝试。** 它带有请求的调用配置（`config`）、请求在该步骤各次请求中的序号（`attempt`）、它在 `agent/assistant-stream` 帧中的 id（`attemptId`）、适配器报告的用量（`usage`），以及 loop 发出请求和读完其流的时刻（`startTime`、`endTime`）。Session 日志不记录发出时刻，被丢弃尝试的用量也只记录在该尝试的流中。
 
 ## 考虑过的替代方案
 

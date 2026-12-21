@@ -8,7 +8,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type {
-  FinishReason, LlmAttemptId, LlmCallConfig, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk,
+  FinishReason, LlmAttemptId, LlmCallConfig, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk, TokenUsage,
 } from '@deepseek-ai/dsh-llm'
 import type { AgentCancelCause, Session, SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
 export type { AgentCancelCause } from '@deepseek-ai/dsh-session'
@@ -395,14 +395,19 @@ declare module '@deepseek-ai/cordis' {
      * @param payload.agent - the agent whose request finished.
      * @param payload.turn - the turn containing the request.
      * @param payload.step - the step containing the finished attempt.
-     * @param payload.provider - the provider selected for the request.
+     * @param payload.attempt - the 1-based position of this request among the requests the loop sent in the step.
+     * @param payload.attemptId - the attempt's id in `agent/assistant-stream` frames.
+     * @param payload.config - the call config the loop sent the request with, as logged in its `request/header`.
      * @param payload.reason - the finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary.
+     * @param payload.usage - the usage the adapter reported for the attempt; absent when it reported none.
+     * @param payload.startTime - when the loop handed the request to the `llm` service, in epoch milliseconds.
+     * @param payload.endTime - when the loop finished reading the response stream, in epoch milliseconds; never before `startTime`.
      * @param payload.retryPolicy - the policy of the adapter registration that served the request.
      * @param payload.signal - the turn abort signal.
      * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
      * @mode waterfall
      */
-    'agent/request-finish'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; reason: FinishReason; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
+    'agent/request-finish'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; attempt: number; attemptId: LlmAttemptId; config: Readonly<LlmCallConfig>; reason: FinishReason; usage?: Readonly<TokenUsage>; startTime: number; endTime: number; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
     /**
      * Process-local assistant-stream publication. Chunk frames are transient;
      * the loop appends one final v2 `assistant/message` or `assistant/attempt`

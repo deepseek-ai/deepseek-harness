@@ -427,8 +427,9 @@ export class ReactLoopAgent implements Agent {
     signal.throwIfAborted()
 
     const { assembly } = decision
-    let firstAttempt = true
+    let attempt = 0
     while (true) {
+      const firstAttempt = attempt === 0
       const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal)
       const currentContext = this.loopCtx.systemPrompt.refreshContext(assembly, {
         ...assembleContextFor(this, signal), modelSelection: decision.selection,
@@ -457,7 +458,7 @@ export class ReactLoopAgent implements Agent {
       if (context !== undefined && !contextAdmitted) {
         this.session.append('user/message', context, { surfaceOp: 'append' })
       }
-      firstAttempt = false
+      attempt += 1
       const request = this.buildRequest(config, preparedCall, assembly.tools, { turn, step }, startsRequestSeries, signal)
       const live = new AssistantStreamAttempt(
         this.session.id,
@@ -470,6 +471,7 @@ export class ReactLoopAgent implements Agent {
       let started = false
       let action: RequestFinishAction
       try {
+        const startTime = Date.now()
         const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request)
         signal.throwIfAborted()
         live.start()
@@ -478,6 +480,7 @@ export class ReactLoopAgent implements Agent {
           signal.throwIfAborted()
           live.push(chunk)
         }
+        const endTime = Math.max(startTime, Date.now())
         signal.throwIfAborted()
         const finish = live.finish
         if (finish.kind === 'error' || finish.kind === 'aborted') {
@@ -490,8 +493,13 @@ export class ReactLoopAgent implements Agent {
           'agent/request-finish', {
             turn,
             step,
-            provider: request.provider,
+            attempt,
+            attemptId: live.attemptId,
+            config,
             reason: finish,
+            ...live.usage === undefined ? {} : { usage: live.usage },
+            startTime,
+            endTime,
             retryPolicy: preparedCall?.retryPolicy,
             signal,
           },
