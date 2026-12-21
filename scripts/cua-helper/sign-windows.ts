@@ -1,7 +1,8 @@
-/** Sign the freshly published win-x64 helper before computing the npm payload hashes. */
+/** Sign the freshly built Windows helpers before computing the npm payload hashes. */
 import { X509Certificate } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
 import { loadDesktopPackageEnvironment } from '../../apps/desktop/scripts/desktop-package-environment.mjs'
 import { createPackagingRun, recordPackagingEvent } from '../../apps/desktop/scripts/packaging-run.mjs'
 import { packagingErrorDetails } from '../../apps/desktop/scripts/packaging-step.mjs'
@@ -13,8 +14,9 @@ import { isEntry } from '../release/process.ts'
 async function main(): Promise<void> {
   const root = resolve(import.meta.dirname, '../..')
   const desktop = join(root, 'apps/desktop')
-  const directory = join(root, 'dist/cua-helper-win-x64')
-  const executable = join(directory, 'dsh-cua-windows.exe')
+  const { values } = parseArgs({ options: { target: { type: 'string', multiple: true } }, allowPositionals: false })
+  const targets = values.target && values.target.length > 0 ? values.target : ['dist/cua-helper-win-x64/dsh-cua-windows.exe']
+  const executables = targets.map(target => resolve(root, target))
   const environment = loadDesktopPackageEnvironment('win32', { ...process.env, DSH_PACKAGING_PRESET: 'production' })
   const certificateFile = environment.DSH_DESKTOP_WINDOWS_CER_FILE
   if (!certificateFile) throw new Error('Windows CUA signing requires the Desktop release certificate')
@@ -35,13 +37,15 @@ async function main(): Promise<void> {
         certificateFile, runDirectory: run.directory, signTool: environment.DSH_DESKTOP_WINDOWS_SIGNTOOL,
         keyContainer: environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER, tokenPin: environment.DSH_DESKTOP_WINDOWS_TOKEN_PIN,
       })
-      await signWindowsCode(directory, { sign, thumbprint, record })
-      // The shared signer preserves valid third-party signatures. The entry point must belong to this release.
-      const signature = await inspectWindowsRuntimeSignature(executable)
-      if (signature.status !== 'Valid' || !signature.timestamped || signature.thumbprint?.toUpperCase() !== thumbprint) {
-        throw new Error('Windows CUA helper requires the release certificate and a valid timestamp')
+      for (const executable of executables) {
+        await signWindowsCode(dirname(executable), { sign, thumbprint, record })
+        // The shared signer preserves valid third-party signatures. The entry point must belong to this release.
+        const signature = await inspectWindowsRuntimeSignature(executable)
+        if (signature.status !== 'Valid' || !signature.timestamped || signature.thumbprint?.toUpperCase() !== thumbprint) {
+          throw new Error(`Windows helper ${basename(executable)} requires the release certificate and a valid timestamp`)
+        }
+        record({ type: 'cua-helper-verified', executable: basename(executable), ...signature })
       }
-      record({ type: 'cua-helper-verified', ...signature })
     })
   } catch (error) {
     const secrets = [environment.DSH_DESKTOP_WINDOWS_TOKEN_PIN ?? '', environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER ?? '']

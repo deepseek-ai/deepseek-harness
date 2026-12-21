@@ -8,7 +8,7 @@ import { Header } from 'tar'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { attempt, attemptEchoed, capture } from '../release/process.ts'
 import { publishRelease } from '../release/publish.ts'
-import { verifyWindowsHelperTarball } from './verify-windows.ts'
+import { verifyWindowsAppCastTarball, verifyWindowsHelperTarball } from './verify-windows.ts'
 
 vi.mock('../release/process.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../release/process.ts')>(),
@@ -80,4 +80,51 @@ it('rejects a changed provider in publish-order.txt even with a valid filename m
   await expect(publishRelease('dsh', root)).rejects.toThrow('Windows CUA executable or file list differs')
   expect(attempt).not.toHaveBeenCalled()
   expect(attemptEchoed).not.toHaveBeenCalled()
+})
+
+function appCastArchive(change = '') {
+  const root = mkdtempSync(join(tmpdir(), 'app-cast-tarball-'))
+  onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+  const chunks: Buffer[] = []
+  function add(path: string, text: string): void {
+    const header = Buffer.alloc(512)
+    const size = Buffer.byteLength(text)
+    new Header({ path, type: path.endsWith('/') ? 'Directory' : 'File', size }).encode(header)
+    chunks.push(header, Buffer.from(text), Buffer.alloc((512 - size % 512) % 512))
+  }
+  const castPrefix = 'package/native/bin/win32-x64/'
+  const castExe = 'dsh-app-cast-helper.exe'
+  const license = 'dsh-app-cast-helper.LICENSE'
+  add('package/package.json', JSON.stringify({ name: '@deepseek-ai/dsh-app-cast', version: '1.0.0' }))
+  add('package/native/windows/Main.cpp', '// source')
+  add('package/native/build.mjs', '// build')
+  const receipt = JSON.stringify({
+    platform: 'win32-x64', sdk: '0.2.5',
+    commit: change === 'commit' ? '0'.repeat(40) : commit,
+    signing: change === 'unsigned' ? 'unsigned' : 'authenticode',
+    sha256: sha256('exe'),
+    files: { [castExe]: sha256('exe'), ...(change === 'no license' ? {} : { [license]: sha256('license') }) },
+  })
+  if (change !== 'no manifest') add(castPrefix + 'dsh-app-cast-helper.json', receipt)
+  add(castPrefix + castExe, change === 'executable' ? 'modified' : 'exe')
+  if (change !== 'no license') add(castPrefix + license, 'license')
+  if (change === 'other arch') add('package/native/bin/win32-arm64/' + castExe, 'exe')
+  const file = join(root, 'app-cast.tgz')
+  writeFileSync(file, gzipSync(Buffer.concat([...chunks, Buffer.alloc(1024)])))
+  return file
+}
+
+it('accepts a signed win32-x64 app-cast archive alongside its native sources', () => {
+  expect(() => { verifyWindowsAppCastTarball(appCastArchive(), { commit }) }).not.toThrow()
+})
+
+it.each([
+  ['no manifest', 'manifest is missing'],
+  ['unsigned', 'authenticode'],
+  ['commit', 'different commit'],
+  ['executable', 'executable or file list'],
+  ['no license', 'executable or file list'],
+  ['other arch', 'native path'],
+])('rejects an app-cast archive with %s', (change, failure) => {
+  expect(() => { verifyWindowsAppCastTarball(appCastArchive(change), { commit }) }).toThrow(failure)
 })

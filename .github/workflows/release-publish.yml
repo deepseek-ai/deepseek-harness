@@ -187,6 +187,18 @@ jobs:
           test -f "$dest/dsh-cua-windows.exe"
           jq -e '.signing == "authenticode" and .commit == env.GITHUB_SHA and .buildKey == env.CUA_BUILD_KEY' "$dest/cua-helper.json" > /dev/null
 
+      - name: Stage Windows app-cast helper
+        env:
+          CUA_BUILD_KEY: ${{ needs.cua-helper-windows.outputs.build-key }}
+        run: |
+          dest=packages/computer-use/app-cast/native/bin/win32-x64
+          test ! -e "$dest"
+          mkdir -p "$dest"
+          unzip -q dist/cua-helper-windows/app-cast-helper-win32-x64.zip -d "$dest"
+          test -f "$dest/dsh-app-cast-helper.exe"
+          test -f "$dest/dsh-app-cast-helper.LICENSE"
+          jq -e '.platform == "win32-x64" and .signing == "authenticode" and .commit == env.GITHUB_SHA and .buildKey == env.CUA_BUILD_KEY' "$dest/dsh-app-cast-helper.json" > /dev/null
+
       - name: Record CUA helper builds and publication retry instructions
         env:
           CUA_MACOS_RUN_ID: ${{ needs.cua-helper-macos.outputs.run-id }}

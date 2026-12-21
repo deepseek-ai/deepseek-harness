@@ -14,7 +14,7 @@
 
 import { cuaHelperSourceDigest } from '../cua-helper/build-inputs.ts'
 import { verifyCuaHelperTarball } from '../cua-helper/verify-tarball.ts'
-import { verifyWindowsHelperTarball } from '../cua-helper/verify-windows.ts'
+import { verifyWindowsAppCastTarball, verifyWindowsHelperTarball } from '../cua-helper/verify-windows.ts'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -171,7 +171,7 @@ async function publishTarball(
 
 /**
  * Publish packed artifacts, preserving occupied explicit channels and existing version integrity.
- * DSH publication requires one Windows CUA provider built from the checked-out commit.
+ * DSH publication requires one Windows CUA provider and one app-cast package built from the checked-out commit.
  * @param familyId - release family whose default channels apply when no override is supplied.
  * @param directory - packed artifact directory containing the publication order.
  * @param distTag - optional explicit npm channel, checked across the whole batch before uploading.
@@ -190,9 +190,13 @@ export async function publishRelease(familyId: string, directory: string, distTa
   })
   const root = resolve(import.meta.dirname, '../..')
   if (family.id === 'dsh') {
+    const commit = capture('git', ['rev-parse', 'HEAD'], { cwd: root })
     const [windows, duplicate] = order.filter(member => member.name === '@deepseek-ai/dsh-cua-windows')
     if (!windows || duplicate) throw new Error('DSH publication requires exactly one Windows CUA package in publish-order.txt')
-    verifyWindowsHelperTarball(windows.tarball, { commit: capture('git', ['rev-parse', 'HEAD'], { cwd: root }) })
+    verifyWindowsHelperTarball(windows.tarball, { commit })
+    const [appCast, duplicateAppCast] = order.filter(member => member.name === '@deepseek-ai/dsh-app-cast')
+    if (!appCast || duplicateAppCast) throw new Error('DSH publication requires exactly one app-cast package in publish-order.txt')
+    verifyWindowsAppCastTarball(appCast.tarball, { commit })
   }
   for (const member of order) {
     if (member.name !== '@deepseek-ai/dsh-cua-macos') continue

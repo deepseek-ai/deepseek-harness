@@ -7,6 +7,7 @@ import { rootCertificates } from 'node:tls'
 import { expect, it, onTestFinished, vi } from 'vitest'
 
 const directory = resolve(import.meta.dirname, '../../dist/cua-helper-win-x64')
+const appCastDirectory = resolve(import.meta.dirname, '../../packages/computer-use/app-cast/native/bin/win32-x64')
 const desktop = resolve(import.meta.dirname, '../../apps/desktop')
 const fixture = vi.hoisted(() => ({
   environment: {
@@ -70,6 +71,13 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
       thumbprint: outcome === 'wrong certificate' ? '0'.repeat(40) : thumbprint.toLowerCase(),
       timestamped: outcome !== 'no timestamp',
     })
+    const previousArgv = process.argv
+    process.argv = [
+      process.execPath, 'scripts/cua-helper/sign-windows.ts',
+      '--target', 'dist/cua-helper-win-x64/dsh-cua-windows.exe',
+      '--target', 'packages/computer-use/app-cast/native/bin/win32-x64/dsh-app-cast-helper.exe',
+    ]
+    onTestFinished(() => { process.argv = previousArgv })
     const signing = import('./sign-windows.ts')
     if (outcome === 'no certificate') {
       await expect(signing).rejects.toThrow('requires the Desktop release certificate')
@@ -95,9 +103,17 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
         certificateFile, runDirectory: 'fixture-run', signTool: 'fixture-signtool.exe',
         keyContainer: 'fixture-container', tokenPin: 'fixture-pin',
       })
-      expect(fixture.signCode).toHaveBeenCalledExactlyOnceWith(directory, {
+      const expectedOptions = {
         sign: fixture.tokenSigner, thumbprint, record: fixture.stage.mock.calls[0]![0].record,
-      })
+      }
+      if (outcome === 'valid') {
+        expect(fixture.signCode.mock.calls).toEqual([
+          [directory, expectedOptions],
+          [appCastDirectory, expectedOptions],
+        ])
+      } else {
+        expect(fixture.signCode).toHaveBeenCalledWith(directory, expectedOptions)
+      }
       expect(signingRunDirectory).toBe('fixture-run')
     }
     if (signingFailed) {
@@ -105,9 +121,12 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
       expect(stderr.mock.calls.flat().join('')).toContain('signing failed [REDACTED] [REDACTED]')
     }
     if (outcome === 'valid') {
-      expect(fixture.inspect).toHaveBeenCalledExactlyOnceWith(join(directory, 'dsh-cua-windows.exe'))
+      expect(fixture.inspect.mock.calls).toEqual([
+        [join(directory, 'dsh-cua-windows.exe')],
+        [join(appCastDirectory, 'dsh-app-cast-helper.exe')],
+      ])
       expect(fixture.signCode).toHaveBeenCalledBefore(fixture.inspect)
-      expect(fixture.record).toHaveBeenCalledOnce()
+      expect(fixture.record).toHaveBeenCalledTimes(2)
     } else expect(fixture.record).not.toHaveBeenCalled()
   },
 )
@@ -131,6 +150,9 @@ it('holds the signing lock until the supervisor terminates a stalled preflight',
     try { await action() }
     finally { eventsAtRelease = readFileSync(join(supervisor.directory, 'events.jsonl'), 'utf8') }
   })
+  const previousArgv = process.argv
+  process.argv = [process.execPath, 'scripts/cua-helper/sign-windows.ts']
+  onTestFinished(() => { process.argv = previousArgv })
   await expect(import('./sign-windows.ts')).rejects.toThrow('Windows CUA signing failed')
   const events = eventsAtRelease.trim().split('\n').map(line => JSON.parse(line) as { type: string; childPid?: number })
   expect(events.at(-1)).toMatchObject({ type: 'stage-end', timedOut: true, terminationError: false })
