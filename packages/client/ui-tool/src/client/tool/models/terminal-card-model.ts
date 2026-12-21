@@ -249,18 +249,26 @@ export function isSettledPersistentShellCall(block: ToolCallBlock): boolean {
 }
 
 /**
- * Identify a settled foreground shell preview whose spill footer can hide the exit marker.
+ * The marker that ends a `bash` or `pwsh` result when a foreground command outlives its timeout and
+ * continues as a background job. The literal is owned by those tools' Host renderers.
+ */
+const PROMOTED_MARKER = /(?:^|\n)\[still running after [^;\n]+ms; moved to background job [^\]\n]+\]$/
+
+/**
+ * Identify a settled foreground shell result whose text cannot establish an exit status: a preview
+ * whose spill footer can hide the exit marker, or the output so far of a command that continues as
+ * a background job after its timeout.
  * @param block - running or settled Tool block.
  * @returns whether the shell output must remain generic without an inferred exit status.
  */
-export function isSpilledShellCall(block: ToolCallBlock): boolean {
+export function isStatuslessShellCall(block: ToolCallBlock): boolean {
   if (!('kind' in block)) return false
   const parsed = parsedToolCall(block)
   if (parsed === null) return false
   const call = shellCall(block, parsed)
   if (call === null || call.background) return false
   const output = singleResultText(block)
-  return output !== undefined && hasSpillNotice(output)
+  return output !== undefined && (hasSpillNotice(output) || PROMOTED_MARKER.test(output))
 }
 
 interface TerminalSendCall {
@@ -302,9 +310,10 @@ function parseExitStatus(text: string): { output: string; exitCode?: number | nu
  * Derive terminal props for supported shell and terminal-send calls, including
  * nested PTC dispatch calls. Standard shell results parse their final status
  * marker. Successful background shell launches retain only their command after
- * settlement; persistent shell results, spill previews, background terminal sends,
- * errors, and malformed input use the generic path. {@link isSettledPersistentShellCall} lets that generic
- * persistent result remain expandable without inventing one process status.
+ * settlement; persistent shell results, spill previews, commands moved to a background job after
+ * their timeout, background terminal sends, errors, and malformed input use the generic path.
+ * {@link isSettledPersistentShellCall} lets that generic persistent result remain expandable
+ * without inventing one process status.
  * @param block - running or settled Tool block.
  * @param sessionCwd - original workspace root used only for old results without recorded cwd.
  * @returns locale-neutral terminal-card data, or null for the generic path.
@@ -340,7 +349,7 @@ export function terminalCardModel(
       },
     }
   }
-  if (block.isError || (call.kind === 'shell' && call.persistent) || isSpilledShellCall(block)) return null
+  if (block.isError || (call.kind === 'shell' && call.persistent) || isStatuslessShellCall(block)) return null
   if (call.kind === 'shell' && call.background) {
     return { copy, card: { cwd, running: false, background: call.background } }
   }
