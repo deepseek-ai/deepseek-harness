@@ -11,7 +11,7 @@ English | [中文](guide.zh.md)
 
 The agent loop dispatches one waterfall, `agent/request-finish`, after every model-request attempt, whatever its finish reason. `agent/request-error`, which ran only for failed attempts, is removed together with the `RequestErrorAction` type of `@deepseek-ai/dsh-agent`. Plugins and runtime extensions that listen to `agent/request-error` are affected: their listener is no longer called.
 
-The payload field `failure` becomes `finish: FinishReason`. A failed attempt has `finish.kind` `error` or `aborted` and carries `finish.failure`. The action type is `RequestFinishAction` with the same values. Returning `{ kind: 'retry' }` discards and resends any attempt, including one that did not fail.
+The payload field `failure` becomes `finish: FinishReason`. A failed attempt has `finish.kind` `error` or `aborted` and carries `finish.failure`. The action type is `RequestFinishAction`: `{ kind: 'retry' }` and `undefined` keep their meaning, and a `retry` action can carry an optional `beforeResend` callback. Returning `{ kind: 'retry' }` discards and resends any attempt, including one that did not fail.
 
 ## Migration
 

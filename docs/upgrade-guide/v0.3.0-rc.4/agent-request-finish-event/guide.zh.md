@@ -11,7 +11,7 @@ description: "监听 agent/request-error 的插件需改为监听 agent/request-
 
 agent loop 在每次模型请求尝试结束后派发一个 waterfall 事件 `agent/request-finish`，不论结束原因。只在尝试失败时运行的 `agent/request-error` 已移除，`@deepseek-ai/dsh-agent` 的 `RequestErrorAction` 类型也一并移除。监听 `agent/request-error` 的插件和运行时扩展受影响：它们的监听器不再被调用。
 
-payload 字段 `failure` 改为 `finish: FinishReason`。失败尝试的 `finish.kind` 为 `error` 或 `aborted`，并带有 `finish.failure`。动作类型为 `RequestFinishAction`，取值不变。返回 `{ kind: 'retry' }` 会丢弃并重发任何一次尝试，包括没有失败的尝试。
+payload 字段 `failure` 改为 `finish: FinishReason`。失败尝试的 `finish.kind` 为 `error` 或 `aborted`，并带有 `finish.failure`。动作类型为 `RequestFinishAction`：`{ kind: 'retry' }` 和 `undefined` 的含义不变，`retry` 动作可以另带可选的 `beforeResend` 回调。返回 `{ kind: 'retry' }` 会丢弃并重发任何一次尝试，包括没有失败的尝试。
 
 ## 迁移
 
