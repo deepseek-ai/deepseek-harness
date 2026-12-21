@@ -262,8 +262,8 @@ def main():
                 assert "elementId is absent" in unknown["message"], unknown
                 combined = call(method, {**target, "x": 0, "y": 0}, "INVALID_ARGUMENT")
                 assert combined["message"] == "Element and coordinate targets cannot be combined", combined
-                raw_relative = call(method, {**target, "relative": True}, "INVALID_ARGUMENT")
-                assert raw_relative["message"] == "Unknown operation parameter", raw_relative
+                raw_normalized = call(method, {**target, "normalized": True}, "INVALID_ARGUMENT")
+                assert raw_normalized["message"] == "Unknown operation parameter", raw_normalized
                 stale = call(method, {**target, "windowId": secondary["windowId"]}, "STALE_SNAPSHOT")
                 assert f'read getAccessibilityTree on window {secondary["windowId"]}' in stale["message"], stale
                 call(method, {**other_button, "windowId": primary["windowId"]}, "STALE_SNAPSHOT")

@@ -10,6 +10,15 @@ const window = (width = 640, height = 480, x = 100): CuaWindowInfo => ({
 })
 const call = (method: string, params: object) => Request.parse({ method, params: { appHandle: handle, windowId: '7', ...params } })
 
+it('passes movement unchanged with or without a previous scaled screenshot', () => {
+  const coordinates = new CuaCoordinates()
+  const params = { appHandle: handle, windowId: '7', x: -154, y: 2048, moveBy: true }
+  const request = Request.parse({ method: 'mouseMove', params })
+  expect(coordinates.parameters(request)).toEqual(params)
+  coordinates.screenshot(handle, '7', window().bounds, { width: 1280, height: 960 })
+  expect(coordinates.parameters(request)).toEqual(params)
+})
+
 it('keeps distinct windows independently mapped and invalidated', () => {
   const coordinates = new CuaCoordinates()
   const first = 'window-main', second = 'window-secondary'
@@ -38,7 +47,7 @@ it.each(['click', 'mouseMove', 'scroll'])('preserves thousandth scaling for %s a
   const coordinates = new CuaCoordinates()
   const bounds = window(1200, 900).bounds
   coordinates.observe(handle, [window(1200, 900)])
-  const params = { relative: true, ...method === 'scroll' ? { deltaLinesX: 0, deltaLinesY: -1 } : {} }
+  const params = { normalized: true, ...method === 'scroll' ? { deltaLinesX: 0, deltaLinesY: -1 } : {} }
   const assertPoints = () => {
     expect(coordinates.parameters(call(method, { ...params, x: 500, y: 250 }))).toMatchObject({ x: 600, y: 225 })
     expect(coordinates.parameters(call(method, { ...params, x: 999, y: 999 }))).toMatchObject({ x: 1198.8, y: 899 })
@@ -51,20 +60,20 @@ it.each(['click', 'mouseMove', 'scroll'])('preserves thousandth scaling for %s a
   }
 })
 
-it('maps relative drag endpoints and keeps 999 inside a one-point window', () => {
+it('maps normalized drag endpoints and keeps 999 inside a one-point window', () => {
   const coordinates = new CuaCoordinates()
   coordinates.observe(handle, [window(1200, 900)])
-  const params = { fromX: 0, fromY: 250, toX: 999, toY: 500, relative: true }
+  const params = { fromX: 0, fromY: 250, toX: 999, toY: 500, normalized: true }
   expect(coordinates.parameters(call('drag', params))).toEqual({ appHandle: handle, windowId: '7',
     fromX: 0, fromY: 225, toX: 1198.8, toY: 450 })
   coordinates.observe(handle, [window(1, 1)])
-  expect(coordinates.parameters(call('click', { x: 999, y: 999, relative: true }))).toMatchObject({ x: 0, y: 0 })
+  expect(coordinates.parameters(call('click', { x: 999, y: 999, normalized: true }))).toMatchObject({ x: 0, y: 0 })
 })
 
 it('maps both drag endpoints and preserves button, modifiers and snapshot identity', () => {
   const coordinates = new CuaCoordinates()
   coordinates.screenshot(handle, '7', window().bounds, { width: 1280, height: 960 })
-  const options = { fromX: 320, fromY: 240, toX: 640, toY: 480, relative: false, snapshotId: 'snapshot', mouseButton: 'right', modifiers: ['shift'] }
+  const options = { fromX: 320, fromY: 240, toX: 640, toY: 480, normalized: false, snapshotId: 'snapshot', mouseButton: 'right', modifiers: ['shift'] }
   expect(coordinates.parameters(call('drag', options))).toEqual({ appHandle: handle, windowId: '7',
     fromX: 160, fromY: 120, toX: 320, toY: 240, snapshotId: 'snapshot', mouseButton: 'right', modifiers: ['shift'] })
 })
@@ -77,7 +86,7 @@ it('preserves pixels after movement but requires a new image after resize or clo
   expect(coordinates.parameters(request)).toMatchObject({ x: 320, y: 240 })
   coordinates.observe(handle, [window(800, 600)])
   expect(() => coordinates.parameters(request)).toThrow('SCREENSHOT_REQUIRED')
-  expect(coordinates.parameters(call('click', { x: 999, y: 999, relative: true }))).toMatchObject({ x: 799, y: 599 })
+  expect(coordinates.parameters(call('click', { x: 999, y: 999, normalized: true }))).toMatchObject({ x: 799, y: 599 })
   coordinates.observe(handle, [])
   expect(() => coordinates.parameters(request)).toThrow('STALE_SNAPSHOT')
 })
@@ -86,9 +95,9 @@ it('rejects unobserved, empty and out-of-image targets without native dispatch',
   const coordinates = new CuaCoordinates()
   expect(() => coordinates.parameters(call('mouseMove', { x: 1, y: 1 }))).toThrow('STALE_SNAPSHOT')
   coordinates.observe(handle, [window(0, 480)])
-  expect(() => coordinates.parameters(call('mouseMove', { x: 0, y: 0, relative: true }))).toThrow('STALE_SNAPSHOT')
+  expect(() => coordinates.parameters(call('mouseMove', { x: 0, y: 0, normalized: true }))).toThrow('STALE_SNAPSHOT')
   coordinates.observe(handle, [window(640, 0)])
-  expect(() => coordinates.parameters(call('mouseMove', { x: 0, y: 0, relative: true }))).toThrow('STALE_SNAPSHOT')
+  expect(() => coordinates.parameters(call('mouseMove', { x: 0, y: 0, normalized: true }))).toThrow('STALE_SNAPSHOT')
   coordinates.screenshot(handle, '7', window().bounds, { width: 320, height: 240 })
   for (const [x, y] of [[320, 0], [0, 240]]) expect(() => coordinates.parameters(call('click', { x, y }))).toThrow('INVALID_ARGUMENT')
 })

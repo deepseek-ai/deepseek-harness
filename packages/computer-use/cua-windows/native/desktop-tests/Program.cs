@@ -97,6 +97,7 @@ internal sealed class FixtureForm : Form
     {
         text = Editor.Text, clicks, window = Handle.ToString(CultureInfo.InvariantCulture), foreground = GetForegroundWindow().ToString(CultureInfo.InvariantCulture),
         cursor = new { x = Cursor.Position.X, y = Cursor.Position.Y },
+        client = new { width = ClientSize.Width, height = ClientSize.Height },
         under = GetAncestor(WindowFromPoint(Cursor.Position), 2).ToString(CultureInfo.InvariantCulture),
         downs = new { left = leftDowns, right = rightDowns, middle = middleDowns },
         ups = new { left = leftUps, right = rightUps, middle = middleUps },
