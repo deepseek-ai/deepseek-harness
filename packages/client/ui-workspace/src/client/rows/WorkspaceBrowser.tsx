@@ -1,18 +1,7 @@
 /**
- * The workspace/session browsing region filling the sidebar shell's
- * `sidebar.workspaces` hole: section header (title + view options + add
- * workspace), search, the grouped tree or flat list, and the workspace
- * dialogs. Wide state renders the full browser; rail state renders the two
- * region icons (search / add workspace) as 36px controls on the shell's shared
- * rail entry path, each requesting expansion through the owner share. Adding
- * is the header button's one action, so it raises the directory flow with no
- * menu in between; the flow and its error dialog live in WorkspacePicker
- * (same package — direct composition, no slot between them). A Session row's
- * "..." menu and hover buttons are the `sidebar.workspaces.session.menu.item`
- * and `sidebar.workspaces.session.row.action` lists rendered through this
- * entry's `renderSlot`; the actions in them, this package's own included,
- * are slot entries with their own behavior, so this component threads no
- * action callbacks and hosts no action surface.
+ * Renders workspace browsing and search in the sidebar. Rail actions request expansion from the shell. The
+ * shared picker owns the add flow and errors, and Session row actions come from registered contributions.
+ * @see [Header actions](../../../README.md#header-actions)
  */
 import {
   type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState,
@@ -41,7 +30,7 @@ import {
 } from '../tree.ts'
 import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
-import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
+import { WorkspacePickFlow, type WorkspacePickFlowHandle } from '../WorkspacePicker.tsx'
 import css from './WorkspaceBrowser.module.css'
 
 /**
@@ -953,6 +942,7 @@ export function WorkspaceBrowser({
   searchSessions,
   searchResultLimit,
   useDirectoryFlow,
+  useHeaderActionCount,
   useHostInfo,
   useShortcuts,
   useWorkspaceShortcuts,
@@ -988,6 +978,9 @@ export function WorkspaceBrowser({
   // Live occupancy of this surface's directory-flow hole (the same source the
   // flow reads): a composition without a picking affordance can add nothing.
   const directoryFlowAvailable = useDirectoryFlow(occupied => occupied)
+  // Registered header actions. The rail's header is the add button alone, so only the wide header counts them.
+  const headerActionCount = useHeaderActionCount(count => count)
+  const headerActions = wide ? headerActionCount : 0
   const groupBy = useStore(s => s.groupBy)
   const orderBy = useStore(s => s.orderBy)
   // Persisted view blobs written before the archived filter existed rehydrate
@@ -1146,6 +1139,10 @@ export function WorkspaceBrowser({
   // states; the menu anchors on this button).
   const wsPickerOpen = shortcutState.addRequested
   const wsPlusRef = useRef<HTMLButtonElement>(null)
+  const pickFlow = useRef<WorkspacePickFlowHandle>(null)
+  // The flow below adopts a header action's directory as it adopts one of its own picks. An action that answers
+  // after this region is gone finds no flow and adds nothing.
+  const addWorkspace = useCallback(async (path: string): Promise<boolean> => await pickFlow.current?.adopt(path) ?? false, [])
   const workspaceActionRequest = useWorkspaceActionRequest(value => value)
 
   const openSearchResult = useCallback((sessionId: SessionId): void => {
@@ -1360,6 +1357,16 @@ export function WorkspaceBrowser({
             </Tooltip>
           )}
         </div>
+        {/* Actions other packages register, in a cluster of their own that exists only while one is registered. It
+            animates its width with the cluster before it, so it is told how many buttons it holds. */}
+        {headerActions > 0 && (
+          <div
+            className={clsx(css.headerActions, css.headerActionList, searchExpanded && css.headerActionsHidden)}
+            style={{ '--workspace-header-action-count': headerActions } as CSSProperties}
+          >
+            {renderSlot('sidebar.workspaces.header.action', { busy: shortcutState.directoryBusy, addWorkspace })}
+          </div>
+        )}
         {/* Add flow + its error dialog (same package — direct composition). */}
         <WorkspacePickFlow
           t={t}
@@ -1370,6 +1377,7 @@ export function WorkspaceBrowser({
           useDirectoryFlow={useDirectoryFlow}
           renderDirectoryFlow={renderDirectoryFlow}
           addOnly
+          ref={pickFlow}
           onBusyChange={setDirectoryBusy}
           side="right"
           onPick={pickWorkspace}

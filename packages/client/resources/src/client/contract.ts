@@ -1,18 +1,7 @@
 /**
- * The resource model's published face.
- *
- * A resource is one address, and a resource address is a
- * `dsh-resource://<type>/…` URL: the host names the protocol. The protocol's
- * owning client package registers one {@link ResourceProvider} that turns an
- * address into a frame stream, and any slot component reads that stream through
- * {@link UseResource}. A protocol that needs a scope (a session, a workspace)
- * encodes it in the path, as `dsh-resource://file/session/<sessionId>/<absolute
- * path>` does; the model itself knows only addresses. Addresses under any other
- * scheme (`sidebar://guide`) are navigation addresses and name no resource.
- * `ResourceProtocolMap` (declared
- * in ui-slots) is the declaration-merged roster of protocol to value type, so a
- * consumer names the protocol as a type argument and receives the owner's value
- * type without importing the owner's runtime.
+ * Maps each dsh-resource URL to a typed stream. Encode scope in the address so providers need no ambient
+ * Session. Other URI schemes identify navigation targets only.
+ * @see [Provide a protocol](../../README.md#provide-a-protocol)
  */
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'

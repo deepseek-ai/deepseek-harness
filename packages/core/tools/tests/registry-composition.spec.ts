@@ -392,6 +392,26 @@ describe('model-direct calls to tools a root binds only in programs', () => {
     expect(seen).toEqual(['pre:ghost', 'approval', 'guard:ghost', 'execute:ghost', 'post:ghost'])
   })
 
+  it('reads a scope registration through getRegistration while get resolves only root entries', async () => {
+    const ctx = await mount({ root: false })
+    const { scope, agent } = await agentScope(ctx, 'a')
+    const read = tool('read')
+    ctx.tools.register(read)
+    ctx.tools.setRoot(programRoot([tool('program')]))
+    expect(ctx.tools.get('read', agent)).toBeUndefined()
+    expect(names(ctx.tools.getAll(agent))).toEqual(['program'])
+    expect(ctx.tools.getRegistration('read', agent)).toBe(read)
+    // A nearer registration shadows it for that scope only.
+    const shadow = tool('read', 'shadow')
+    scope.ctx.tools.register(shadow)
+    expect(ctx.tools.getRegistration('read', agent)).toBe(shadow)
+    expect(ctx.tools.getRegistration('read')).toBe(read)
+    // A restriction hides the inherited registration from the viewing scope.
+    const restricted = await agentScope(ctx, 'b')
+    restricted.scope.ctx.tools.restrict({ deny: ['read'] })
+    expect(ctx.tools.getRegistration('read', restricted.agent)).toBeUndefined()
+  })
+
   it('fails only the call whose refusal check meets an ambiguity that appears during the step', async () => {
     const ctx = await mount({ root: false })
     const { agent } = await agentScope(ctx, 'a')

@@ -8,16 +8,15 @@
  * the page declares.
  */
 
-import {
-  Fragment, useCallback, useEffect, useId, useMemo, useRef, useState,
-  type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode,
-} from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  Button, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineMedium,
-  IconChevronRightOutlineRegular, IconCloseOutlineMedium,
-  IconDownloadOutlineRegular, IconInfoOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular,
-  IconWarningOutlineRegular, Input, Menu, MenuItemButton, Modal, pointerModality,
+  Button, focusWithoutRing, IconArrowBigUpOutlineRegular, IconCheckCircleFillRegular, IconChevronDownOutlineRegular,
+  IconChevronLeftOutlineMedium,
+  IconChevronRightOutlineRegular, IconCloseOutlineMedium, IconDisableOutlineRegular, IconDownloadOutlineRegular,
+  IconEnableFillMedium, IconPackageAddOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular,
+  IconTrashOutlineRegular, IconWarningOutlineRegular, Input, Menu, MenuItemButton, Modal,
+  pointerModality,
   PluginArtworkDefault, PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
   SegmentedTabs, StateDot, Switch, Tag, TerminalBlock, Toast, Tooltip, useDismissOnOutsidePointer,
   type IconProps, type StateDotState, type TerminalBlockLabels,
@@ -27,10 +26,12 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
   GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { DESKTOP_ONLY_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import { CONNECTOR_BUNDLES, DESKTOP_ONLY_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { localizedValues, TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
+// Type-only: the `useMediaQuery` standard prop merge.
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { createNavigationStore } from './navigation-store.ts'
-import type { PluginHeaderLayoutFace } from './header-scroll.ts'
+import type { PluginSectionsFace } from './section-ledger.ts'
 import { rowConfigKey, type OfficialItem, type SettingsSectionItem } from './config-ledger.ts'
 import { INSTALL_GIT_EXAMPLE, INSTALL_PATH_EXAMPLE, type PluginManagerLocaleKey } from './locales.ts'
 import {
@@ -43,9 +44,20 @@ import type { PluginPackageRef, PluginRowRef, PluginsSubject } from './slot-cont
 import type { ConfigPageForm } from './slot-contract.ts'
 import { UpdateDialog, VersionSection } from './versions.tsx'
 import { BuildApproval } from './BuildApproval.tsx'
-import { BundleDetailSection } from './BundleDetailSection.tsx'
+import {
+  BundleDetailSection, bundleDocumentHasOverview, bundleDocumentImage,
+  type BundleDetailSectionProps, type BundleDocumentImage,
+} from './BundleDetailSection.tsx'
+import { bundleDetailKey } from './detail-store.ts'
+import { OFFICIAL_PREVIEW_DOCUMENT, officialPreviewFile } from './official-previews.ts'
 import { ClientSyncNotice } from './ClientSyncNotice.tsx'
 import { FailureNotice } from './FailureNotice.tsx'
+import { MyPluginsWorkspace, type MyPluginGroup } from './MyPluginsWorkspace.tsx'
+import { CARD_ARTWORK_SIZE, PackageArtwork, PluginDetailHero } from './PluginDetailShell.tsx'
+import { PluginDetailSkeleton } from './PluginDetailSkeleton.tsx'
+import { useDetailInformation } from './use-detail-information.ts'
+import my from './MyPluginsWorkspace.module.css'
+import unified from './UnifiedPluginDetail.module.css'
 import css from './PluginManagerPage.module.css'
 
 /** Full component props assembled by the main slot renderer. */
@@ -54,11 +66,11 @@ export type PluginManagerPageProps =
   & PropsLocale<'pluginManager'>
   & PropsRenderSlots<
     | 'plugins.item' | 'plugins.item.control' | 'plugins.bundle.config' | 'plugins.row.config' | 'plugins.bundle.activation'
-    | 'plugins.add.actions' | 'plugins.tab'
+    | 'plugins.add.actions' | 'plugins.tab' | 'plugins.section.detail'
     | 'plugins.detail.actions' | 'plugins.detail.badge' | 'plugins.detail.section'
   >
   & PropsRenderFactories
-  & InjectFace<PluginManagerFace & PluginHeaderLayoutFace>
+  & InjectFace<PluginManagerFace & PluginSectionsFace>
   & InjectFace<ClientSyncFace>
   & PropsStore<ReturnType<typeof createNavigationStore>>
 
@@ -76,6 +88,20 @@ type RenderFactory = PluginManagerPageProps['renderFactorySlot']
 
 type RowPhase = NonNullable<PackageRow['phase']>
 
+function WorkspaceEmptyState({ title, hint, colorScheme }: {
+  readonly title: string
+  readonly hint: string
+  readonly colorScheme: 'light' | 'dark'
+}): ReactNode {
+  return (
+    <div className={my.empty}>
+      <span className={my.emptyArtwork} data-plugin-empty-artwork data-color-scheme={colorScheme} aria-hidden="true" />
+      <h2>{title}</h2>
+      <p>{hint}</p>
+    </div>
+  )
+}
+
 /** The primary action installs; the adjacent menu offers every add-plugin path. */
 function AddPluginMenu({ t, disabled, openInstall, renderSlot }: {
   readonly t: Translate
@@ -85,16 +111,16 @@ function AddPluginMenu({ t, disabled, openInstall, renderSlot }: {
 }): ReactNode {
   const [open, setOpen] = useState(false)
   const onDismiss = useCallback((): void => { setOpen(false) }, [])
-  const addPlugin = useCallback((): void => { onDismiss(); openInstall() }, [onDismiss, openInstall])
-  const toggleMenu = useCallback((): void => { setOpen(value => !value) }, [])
-  const openMenuOnArrowDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>): void => {
+  const onOpenInstall = useCallback((): void => { setOpen(false); openInstall() }, [openInstall])
+  const onToggleMenu = useCallback((): void => { setOpen(value => !value) }, [])
+  const onAnchorKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>): void => {
     if (!open && event.key === 'ArrowDown') { event.preventDefault(); setOpen(true) }
   }, [open])
   return (
     <span className={css.addGroup} role="group" aria-label={t('addPlugin')}>
       <Tooltip label={t('addPlugin')} side="bottom" delayMs={500} focusDelayMs={500} portal disabled={disabled}>
         <Button variant="primary" size="sm" className={css.addPrimary} icon={<IconPlusOutlineRegular size={13} />}
-          aria-label={t('addPlugin')} disabled={disabled} onClick={addPlugin}>
+          aria-label={t('addPlugin')} disabled={disabled} onClick={onOpenInstall}>
           <span className={css.toolbarLabel}>{t('addPlugin')}</span>
         </Button>
       </Tooltip>
@@ -102,12 +128,12 @@ function AddPluginMenu({ t, disabled, openInstall, renderSlot }: {
         anchor={(
           <Button variant="primary" size="sm" className={css.addMore}
             disabled={disabled} aria-label={t('chooseAddMethod')} aria-haspopup="menu" aria-expanded={open}
-            onClick={toggleMenu}
-            onKeyDown={openMenuOnArrowDown}>
+            onClick={onToggleMenu}
+            onKeyDown={onAnchorKeyDown}>
             <IconChevronDownOutlineRegular size={12} aria-hidden="true" />
           </Button>
         )}>
-        <MenuItemButton icon={<IconDownloadOutlineRegular size={14} />} onSelect={addPlugin}>
+        <MenuItemButton icon={<IconDownloadOutlineRegular size={14} />} onSelect={onOpenInstall}>
           <span className={css.addMenuItem}>
             <span>{t('installExisting')}</span>
             <span className={css.addMenuDescription}>{t('installExistingDescription')}</span>
@@ -188,17 +214,9 @@ const PHASE_STATES = {
   unloading: 'ongoing',
 } satisfies Record<RowPhase, StateDotState>
 
-/** The count line over a pack's components: the total, then only the states that occur. */
+/** Total count above the component list. */
 function partsSummary(rows: readonly PackageRow[], t: Translate): string {
-  const failed = rows.filter(row => row.phase === 'failed').length
-  const off = rows.filter(row => !row.enabled).length
-  const running = rows.filter(row => row.enabled && row.phase === 'active').length
-  return [
-    t('partsCountTotal', { count: String(rows.length) }),
-    ...running > 0 ? [t('partsCountRunning', { count: String(running) })] : [],
-    ...off > 0 ? [t('partsCountOff', { count: String(off) })] : [],
-    ...failed > 0 ? [t('partsCountFailed', { count: String(failed) })] : [],
-  ].join(' · ')
+  return t('partsCountTotal', { count: String(rows.length) })
 }
 
 /** Switching for a pack's rows: which rows have a write in flight, and the write. */
@@ -216,12 +234,6 @@ interface RowConfigure {
 /** Rows beyond this count get a filter box above the list. */
 const ROW_FILTER_THRESHOLD = 10
 
-/** The size the 36-viewBox plugin artwork renders at inside a card's 48px frame. */
-const CARD_ARTWORK_SIZE = 36
-
-/** The size the artwork renders at inside a row's 40px frame. */
-const ROW_ARTWORK_SIZE = 30
-
 /** The artwork of the official plugins that registered their configuration, by registration id. */
 const ITEM_ARTWORK = new Map<string, (props: IconProps) => ReactNode>([
   ['shell', PluginArtworkTerminal],
@@ -237,19 +249,6 @@ function itemArtwork(id: string, icon?: string): ReactNode {
   return <Artwork size={CARD_ARTWORK_SIZE} />
 }
 
-/** Manifest images remain isolated from the page DOM; a failed decode keeps the position's default artwork. */
-function PackageArtwork({ src, row = false, size = row ? ROW_ARTWORK_SIZE : CARD_ARTWORK_SIZE }: {
-  readonly src: string | undefined
-  readonly row?: boolean
-  readonly size?: number
-}): ReactNode {
-  const [failedSource, setFailedSource] = useState<string>()
-  const Fallback = row ? PluginArtworkSubagent : PluginArtworkDefault
-  return src === undefined || src === failedSource
-    ? <Fallback size={size} />
-    : <img className={css.packageImage} src={src} width={size} height={size} alt="" onError={() => { setFailedSource(src) }} />
-}
-
 /** A row's switch: locked, saying why, when the Host refuses to address the row through the profile patch. */
 function RowSwitch({ row, title, t, busy, onSetEnabled }: {
   readonly row: PackageRow
@@ -259,14 +258,14 @@ function RowSwitch({ row, title, t, busy, onSetEnabled }: {
   readonly onSetEnabled: (row: PackageRow, enabled: boolean) => void
 }): ReactNode {
   const locked = row.readOnlyReason !== undefined || row.entryId === undefined
-  const change = useCallback((enabled: boolean): void => { onSetEnabled(row, enabled) }, [onSetEnabled, row])
+  const onChange = useCallback((enabled: boolean) => { onSetEnabled(row, enabled) }, [onSetEnabled, row])
   return (
     <Switch
       checked={row.enabled}
       label={t('partToggle', { name: title })}
       disabled={busy || locked}
       {...row.readOnlyReason === undefined ? {} : { title: managementText({ code: row.readOnlyReason }, t) }}
-      onChange={change}
+      onChange={onChange}
     />
   )
 }
@@ -307,13 +306,13 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
   readonly configure?: RowConfigure | undefined
 }): ReactNode {
   const [filter, setFilter] = useState('')
+  const onFilterChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setFilter(event.target.value) }, [])
   // Rows display one language; matching covers every language a value carries.
   const rowIndex = useMemo(() => new TextSearchIndex(rows, row => ({
     fuzzy: [row.rowId, row.moduleName, ...localizedValues(row.meta?.title)],
     substring: localizedValues(row.meta?.description),
   })), [rows])
   const shown = rowIndex.search(filter).map(row => ({ row, ...rowText(row, resolveText) }))
-  const editFilter = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setFilter(event.target.value) }, [])
   return (
     <section className={css.detailSection} data-plugin-rows>
       <div className={css.sectionHead}>
@@ -329,7 +328,7 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
             placeholder={t('partsFilter')}
             aria-label={t('partsFilter')}
             value={filter}
-            onChange={editFilter}
+            onChange={onFilterChange}
           />
         )
         : null}
@@ -381,27 +380,40 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
   )
 }
 
-/** Declared install source and versions; unavailable files retain their recorded dependency spec. */
-function SourceSection({ pkg, t }: { readonly pkg: PackageView; readonly t: Translate }): ReactNode {
-  if (pkg.source === undefined && !pkg.installed && pkg.availability === 'installation' && !pkg.optional) return null
+/** Center a highlighted sidebar entry inside its scroll rail without disturbing the detail pane. */
+function scrollHighlightedEntry(rail: HTMLElement, entry: Element): void {
+  if (rail.hasAttribute('data-mobile')) {
+    if (typeof entry.scrollIntoView === 'function') entry.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    return
+  }
+  const entryRect = entry.getBoundingClientRect()
+  const railRect = rail.getBoundingClientRect()
+  const target = Math.max(0, rail.scrollTop + entryRect.top - railRect.top - (rail.clientHeight - entryRect.height) / 2)
+  if (typeof rail.scrollTo === 'function') rail.scrollTo({ top: target, behavior: 'smooth' })
+  else rail.scrollTop = target
+}
+
+/** Version and package facts; unavailable files retain their recorded dependency spec. */
+function PackageFacts({ pkg, t }: { readonly pkg: PackageView; readonly t: Translate }): ReactNode {
   return (
-    <section className={css.detailSection} data-plugin-source>
-      <h4 className={css.sectionTitle}>{t('sourceTitle')}</h4>
-      <dl className={css.facts}>
+    <dl className={css.facts} data-plugin-source>
+      {pkg.version === undefined ? null : (
         <div>
-          <dt>{t('sourceSpec')}</dt>
-          <dd>{pkg.source !== undefined ? <code>{pkg.source}</code> : pkg.availability === 'missing'
-            ? t(pkg.installed ? 'statusMissingFiles' : 'sourceNotInstalled') : t('sourceBuiltIn')}</dd>
+          <dt>{t('sourceVersion')}</dt>
+          <dd>{pkg.version}</dd>
         </div>
-        {pkg.version === undefined
-          ? null
-          : (
-            <div>
-              <dt>{t('sourceVersion')}</dt>
-              <dd>{pkg.version}</dd>
-            </div>
-          )}
-        {pkg.installTarget === undefined ? null : (
+      )}
+      <div>
+        <dt>{t('sourceSpec')}</dt>
+        <dd>{pkg.source !== undefined ? <code>{pkg.source}</code> : pkg.availability === 'missing'
+          ? t(pkg.installed ? 'statusMissingFiles' : 'sourceNotInstalled') : t('sourceBuiltIn')}</dd>
+      </div>
+      <div>
+        <dt>{t('sourcePackageName')}</dt>
+        <dd><code data-plugin-name>{pkg.name}</code></dd>
+      </div>
+      {pkg.installTarget === undefined || pkg.name === '@deepseek-ai/dsh-subagent-codex'
+        || pkg.name === '@deepseek-ai/dsh-subagent-claude-code' ? null : (
           <>
             <div>
               <dt>{t('sourceTargetSpec')}</dt>
@@ -413,9 +425,13 @@ function SourceSection({ pkg, t }: { readonly pkg: PackageView; readonly t: Tran
             </div>
           </>
         )}
-      </dl>
-    </section>
+    </dl>
   )
+}
+
+function isPackageToggleDisabled(pkg: PackageView, busy: boolean): boolean {
+  return busy || pkg.readOnlyReason !== undefined || (!pkg.enabled && pkg.error !== undefined
+    && (pkg.error.code === 'unsupported-platform' || !(pkg.availability === 'missing' && pkg.installTarget !== undefined)))
 }
 
 /**
@@ -427,21 +443,21 @@ function EnableSwitch({ pkg, title, t, busy, onSetEnabled }: {
   readonly title: string
   readonly t: Translate
   readonly busy: boolean
-  readonly onSetEnabled: (enabled: boolean) => void
+  readonly onSetEnabled: (name: string, enabled: boolean) => void
 }): ReactNode {
+  const onChange = useCallback((enabled: boolean) => { onSetEnabled(pkg.name, enabled) }, [onSetEnabled, pkg.name])
   return (
     <span className={css.bundleToggle}>
-      <span className={css.toggleProgress} role="status">
+      <span className={css.toggleProgress} data-checked={pkg.enabled || undefined} role="status">
         <span className={css.progressAnnouncement}>{busy ? t('applyingChange', { name: title }) : ''}</span>
         {busy ? <StateDot state="ongoing" /> : null}
       </span>
       <Switch
         checked={pkg.enabled}
         label={t('enableToggle', { name: title })}
-        disabled={busy || pkg.readOnlyReason !== undefined || (!pkg.enabled && pkg.error !== undefined
-          && (pkg.error.code === 'unsupported-platform' || !(pkg.availability === 'missing' && pkg.installTarget !== undefined)))}
+        disabled={isPackageToggleDisabled(pkg, busy)}
         {...pkg.readOnlyReason === undefined ? {} : { title: managementText({ code: pkg.readOnlyReason }, t) }}
-        onChange={onSetEnabled}
+        onChange={onChange}
       />
     </span>
   )
@@ -471,78 +487,19 @@ function StatusTag({ status, t }: { readonly status: PackageStatus; readonly t: 
   return key === undefined ? null : <Tag className={css.statusTag} tone="danger">{t(key)}</Tag>
 }
 
-/** The head every card shares: the artwork, the name that opens the page beside its tags, its one-liner, and what sits at the end. */
-function CardHead({ title, t, onOpen, icon, tags, description, end }: {
-  readonly title: string
-  readonly t: Translate
-  readonly onOpen: () => void
-  readonly icon: ReactNode
-  readonly tags?: ReactNode
-  readonly description: ReactNode
-  readonly end: ReactNode
-}): ReactNode {
-  const descriptionId = useId()
-  return (
-    <div className={css.cardHead}>
-      <span className={css.cardIcon} aria-hidden="true">{icon}</span>
-      <div className={css.cardMain}>
-        <div className={css.titleRow}>
-          <button type="button" className={`${css.cardTitle} ${css.cardOpen}`} aria-label={t('openDetail', { name: title })} aria-describedby={description === undefined ? undefined : descriptionId} onClick={onOpen}>{title}</button>
-          {tags}
-        </div>
-        {description === undefined ? null : <span className={css.cardDesc} id={descriptionId}>{description}</span>}
-      </div>
-      <div className={css.cardEnd}>{end}</div>
-    </div>
-  )
-}
-
-/** First-read placeholders share the core configuration group's card and text-line layout. */
-function ListSkeleton({ label }: { readonly label: string }): ReactNode {
-  return (
-    <section className={css.group} role="status" aria-label={label} data-plugin-loading>
-      <div className={css.groupHead} aria-hidden="true">
-        <span className={`${css.groupTitle} ${css.skeletonText} ${css.skeletonHeading}`}>
-          <span className={`${css.skeletonFill} ${css.skeletonBar}`} />
-        </span>
-      </div>
-      <ul className={css.cards} aria-hidden="true">
-        {[0, 1, 2, 3].map(index => (
-          <li key={index} className={css.card}>
-            <div className={css.cardHead}>
-              <span className={`${css.cardIcon} ${css.skeletonFill} ${css.skeletonIcon}`} />
-              <div className={css.cardMain}>
-                <div className={css.titleRow}>
-                  <span className={`${css.cardTitle} ${css.skeletonText} ${css.skeletonTitle}`}>
-                    <span className={`${css.skeletonFill} ${css.skeletonBar}`} />
-                  </span>
-                </div>
-                <span className={`${css.cardDesc} ${css.skeletonText} ${css.skeletonDescription}`}>
-                  <span className={`${css.skeletonFill} ${css.skeletonBar}`} />
-                </span>
-              </div>
-              <div className={`${css.cardEnd} ${css.skeletonActions}`} />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 /**
- * The top every page shares: the crumb that leads back, then the icon with the page's actions at its right. A page
- * without an icon, as a contributed tab's own page is, has the crumb alone.
+ * The top bar a detail subpage shares: the crumb leading back, optional icon, and trailing actions.
  */
-function DetailTop({ crumbLabel, crumbText, onBack, icon, actions }: {
+function DetailTop({ crumbLabel, crumbText, onBack, icon, actions, drag = true }: {
   readonly crumbLabel: string
   readonly crumbText: string
   readonly onBack: () => void
   readonly icon?: ReactNode
   readonly actions?: ReactNode
+  readonly drag?: boolean
 }): ReactNode {
   return (
-    <div className={css.detailTop} data-window-drag>
+    <div className={css.detailTop} data-window-drag={drag ? '' : undefined}>
       <button type="button" className={css.crumb} aria-label={crumbLabel} onClick={onBack}>
         <IconChevronDownOutlineRegular className={css.crumbIcon} aria-hidden="true" />
         <span>{crumbText}</span>
@@ -564,20 +521,11 @@ function versionUpdate(check: VersionCheck | undefined): string | undefined {
   return check?.phase === 'done' ? updateCandidate(check.list)?.version : undefined
 }
 
-/**
- * The list toolbar's sentence: the last update check of every registry package. During a manual refresh it names
- * what the refresh waits for to screen readers only, since the Refresh button shows the count.
- */
-function updatesNote(packages: readonly PackageView[], state: PluginManagerState, t: Translate): { text: string; tone?: 'info' | 'error'; hidden?: true } | undefined {
-  const { versions, refreshProgress: progress } = state
-  if (progress?.phase === 'loading') return { text: t('loading'), hidden: true }
-  if (progress?.phase === 'checking') return { text: t('refreshChecking', { current: String(progress.current), total: String(progress.total) }), hidden: true }
-  const checks = packages.filter(pkg => pkg.update === 'registry').map(pkg => versions[pkg.name])
-  if (checks.length === 0 || checks.some(check => check === undefined || check.phase === 'checking')) return undefined
-  const available = checks.filter(check => versionUpdate(check) !== undefined).length
-  if (available > 0) return { text: t('updatesAvailable', { count: String(available) }), tone: 'info' }
-  if (checks.some(check => check?.phase === 'done' && check.list.status === 'refused')) return { text: t('updatesFailed'), tone: 'error' }
-  return { text: t('updatesNone') }
+/** Screen-reader announcement during a manual refresh; the Refresh button itself shows the check count. */
+function refreshAnnouncement(progress: PluginManagerState['refreshProgress'], t: Translate): string | undefined {
+  if (progress?.phase === 'loading') return t('loading')
+  if (progress?.phase === 'checking') return t('refreshChecking', { current: String(progress.current), total: String(progress.total) })
+  return undefined
 }
 
 function updateAvailable(pkg: PackageView): boolean {
@@ -586,77 +534,6 @@ function updateAvailable(pkg: PackageView): boolean {
   if (!pkg.installed || !pkg.removable || pkg.availability === 'installation' || target === undefined) return false
   return pkg.version !== target.version
     || ((target.spec.startsWith('link:') || pkg.source?.startsWith('link:') === true) && pkg.source !== target.spec)
-}
-
-/**
- * One package as a card that opens its page: its name, its one-liner, its tags, its bundle switch, and why the Host
- * skipped it or does not support its platform.
- */
-function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, onSetEnabled }: {
-  readonly pkg: PackageView
-  /** The newer registry version a version check offers. */
-  readonly newer: string | undefined
-  readonly t: Translate
-  readonly resolveText: ResolveText
-  readonly busy: boolean
-  readonly highlighted: boolean
-  readonly onOpen: (pkg: PackageView) => void
-  readonly onSetEnabled: (pkg: PackageView, enabled: boolean) => void
-}): ReactNode {
-  const { title, description, beta } = packageText(pkg, resolveText)
-  const status = packageStatus(pkg)
-  const open = useCallback((): void => { onOpen(pkg) }, [onOpen, pkg])
-  const setEnabled = useCallback((enabled: boolean): void => { onSetEnabled(pkg, enabled) }, [onSetEnabled, pkg])
-  return (
-    <li
-      className={`${css.card} ${css.cardLink}`}
-      data-plugin-package={pkg.name}
-      data-plugin-status={status}
-      {...highlighted ? { 'data-plugin-highlight': '' } : {}}
-    >
-      <CardHead
-        title={title}
-        t={t}
-        onOpen={open}
-        icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} />}
-        tags={(
-          <>
-            {beta ? <Tag className={css.statusTag} tone="info">{t('statusBeta')}</Tag> : null}
-            <StatusTag status={status} t={t} />
-            {pkg.availability === 'missing' ? <Tag className={css.statusTag}>{t(pkg.installed ? 'statusMissingFiles' : 'statusNotInstalled')}</Tag> : null}
-            {updateAvailable(pkg) || newer !== undefined ? <Tag className={css.statusTag} tone="info">{t('statusUpdateAvailable')}</Tag> : null}
-          </>
-        )}
-        description={description}
-        end={<EnableSwitch pkg={pkg} title={title} t={t} busy={busy} onSetEnabled={setEnabled} />}
-      />
-      <MetadataError error={pkg.meta?.error} t={t} />
-      {/* The card names an incompatibility without its requirement list; the page lists them. */}
-      {pkg.error !== undefined && (status === 'not-running' || pkg.error.code === 'unsupported-platform')
-        ? <p className={css.reason} role="status">{managementText({ ...pkg.error, incompatible: [] }, t)}</p>
-        : null}
-    </li>
-  )
-}
-
-/**
- * One official plugin as a card that opens its page: its icon, its title from
- * the registration, and the one-liner the entry renders in its summary view.
- */
-function ItemCard({ item, icon, t, onOpen, renderSlot }: {
-  readonly icon?: string | undefined
-  readonly item: OfficialItem
-  readonly t: Translate
-  readonly onOpen: (id: string) => void
-  readonly renderSlot: RenderConfig
-}): ReactNode {
-  const { id } = item
-  const open = useCallback((): void => { onOpen(id) }, [id, onOpen])
-  return (
-    <li className={`${css.card} ${css.cardLink}`} data-plugin-item={item.id}>
-      <CardHead title={item.label} t={t} onOpen={open} icon={itemArtwork(item.id, icon)} end={renderSlot('plugins.item.control', {}, { entryKey: item.id })} description={renderSlot('plugins.item', { view: 'summary' }, { only: item.id })} />
-    </li>
-  )
 }
 
 /** One row as the detail slots see it. */
@@ -678,40 +555,38 @@ function packageRef(pkg: PackageView): PluginPackageRef {
 }
 
 /**
- * An official plugin's page: the crumb back to the cards, its icon with the
- * contributed actions, its title with the contributed badges over its
- * one-liner, the form the entry renders, and the contributed sections.
+ * A built-in official plugin's detail & configuration pane inside the workspace.
  */
-function ItemDetail({ item, icon, t, onBack, renderSlot, form }: {
+function ItemDetail({ item, icon, renderSlot, form }: {
   readonly icon?: string | undefined
   readonly item: OfficialItem
-  readonly t: Translate
-  readonly onBack: () => void
   readonly renderSlot: RenderConfig
   readonly form: ConfigPageForm | undefined
 }): ReactNode {
   const subject: PluginsSubject = { kind: 'item', id: item.id }
   return (
-    <div className={css.detail} data-plugin-item-detail={item.id}>
-      <DetailTop
-        crumbLabel={t('backToList')}
-        crumbText={t('crumbRoot')}
-        onBack={onBack}
-        icon={itemArtwork(item.id, icon)}
-        actions={<div className={css.detailActions}>{renderSlot('plugins.item.control', {}, { entryKey: item.id })}{renderSlot('plugins.detail.actions', { subject })}</div>}
-      />
-      <div className={css.detailMain}>
-        <div className={css.titleRow}>
-          <h3 className={css.detailTitle}>{item.label}</h3>
-          {renderSlot('plugins.detail.badge', { subject })}
+    <div className={unified.detail} data-plugin-item-detail={item.id}>
+      <div className={unified.hero}>
+        <div className={unified.identity}>
+          <span className={unified.icon} aria-hidden="true">{itemArtwork(item.id, icon)}</span>
+          <div className={unified.headingRow}>
+            <h3>{item.label}</h3>
+            {renderSlot('plugins.detail.badge', { subject })}
+          </div>
+          <p className={unified.description}>{renderSlot('plugins.item', { view: 'summary' }, { only: item.id })}</p>
+          <div className={unified.actions}>
+            {renderSlot('plugins.item.control', {}, { entryKey: item.id })}
+            {renderSlot('plugins.detail.actions', { subject })}
+          </div>
         </div>
-        <p className={css.detailDesc}>{renderSlot('plugins.item', { view: 'summary' }, { only: item.id })}</p>
       </div>
-      <div className={css.detailSections}>
-        <section className={css.detailSection} data-plugin-config>
-          {renderSlot('plugins.item', { view: 'page', form }, { only: item.id })}
-        </section>
-        {renderSlot('plugins.detail.section', { subject })}
+      <div className={unified.columns} data-compact="true">
+        <div className={unified.main}>
+          <section className={unified.section} data-plugin-config>
+            {renderSlot('plugins.item', { view: 'page', form }, { only: item.id })}
+          </section>
+          {renderSlot('plugins.detail.section', { subject })}
+        </div>
       </div>
     </div>
   )
@@ -726,7 +601,7 @@ function RowDetail({ pkg, row, t, resolveText, onBack, renderSlot, renderFactory
   readonly row: PackageRow
   readonly t: Translate
   readonly resolveText: ResolveText
-  readonly onBack: (pkg: PackageView) => void
+  readonly onBack: () => void
   readonly renderSlot: RenderConfig
   readonly renderFactory: RenderFactory
   readonly form: ConfigPageForm | undefined
@@ -737,13 +612,13 @@ function RowDetail({ pkg, row, t, resolveText, onBack, renderSlot, renderFactory
   const { title: rowTitle, description } = rowText(row, resolveText)
   const key = rowConfigKey(pkg.name, row.rowId)
   const subject: PluginsSubject = { kind: 'row', pkg: packageRef(pkg), row: rowRef(row) }
-  const back = useCallback((): void => { onBack(pkg) }, [onBack, pkg])
   return (
     <div className={css.detail} data-plugin-row-detail={key}>
       <DetailTop
+        drag={false}
         crumbLabel={t('backToPackage', { name: title })}
         crumbText={title}
-        onBack={back}
+        onBack={onBack}
         icon={<PackageArtwork key={row.meta?.icon} src={row.meta?.icon} row size={CARD_ARTWORK_SIZE} />}
         actions={<div className={css.detailActions}>{renderSlot('plugins.detail.actions', { subject })}</div>}
       />
@@ -760,46 +635,29 @@ function RowDetail({ pkg, row, t, resolveText, onBack, renderSlot, renderFactory
       <RuntimeError error={row.diagnostic} t={t} />
       <div className={css.detailSections} data-plugin-config>
         {renderSlot('plugins.row.config', { view: 'page', form }, { entryKey: key })}
-        {sections.map(section => <Fragment key={section.id}>{renderFactory('settings.section.view', { id: section.id, close: back })}</Fragment>)}
+        {sections.map(section => <Fragment key={section.id}>{renderFactory('settings.section.view', { id: section.id, close: onBack })}</Fragment>)}
         {renderSlot('plugins.detail.section', { subject })}
       </div>
     </div>
   )
 }
 
-/** The package page's primary action for one newer registry version; its own component keeps the click handler stable. */
-function UpdateVersionButton({ version, t, busy, onUpdate }: {
-  readonly version: string
-  readonly t: Translate
-  readonly busy: boolean
-  readonly onUpdate: (version: string) => void
-}) {
-  const update = useCallback((): void => { onUpdate(version) }, [onUpdate, version])
-  return (
-    <Button variant="primary" size="sm" icon={<IconRefreshOutlineRegular size={13} />}
-      disabled={busy} aria-label={t('versionsUpdateLabel', { version })} onClick={update}>
-      {t('versionsUpdateLabel', { version })}
-    </Button>
-  )
-}
-
 /**
- * One package's page: the crumb back to the list; its icon with its switch
- * and, for a package the profile installed or a selection the Host can remove, uninstall; its title beside its
- * version tag, its beta tag, and its problem or not-running tag; the package name the title
- * stands for; its one-liner; the Host's problem when it reports one; the
- * configuration the bundle registered for itself; its rows with their switches
- * and configure controls, unless the Host reports an error and no rows; and where it comes from.
+ * One package's unified workspace detail pane: hero header with actions, segmented Settings/Overview tabs,
+ * and responsive Version/Source rail (or Information tab at narrow widths). Configuration stays mounted across tab switches.
  */
 function PackageDetail({
-  pkg, t, resolveText, busy, rowBusy, configured, configure, sections, renderSlot, renderFactory, inMore, versions, detail,
-  onBack, onSetEnabled, onUninstall, onUpdate, onSetRowEnabled, onEnsureVersions, onCheckVersions, onUpdateVersion,
+  pkg, t, resolveText, busy, rowBusy, configured, configure, sections, renderSlot, renderFactory, versions, document,
+  section, onSection, returnCrumb, onBack, onSetEnabled, onUninstall, onUpdate, onSetRowEnabled, onEnsureVersions,
+  onCheckVersions, onUpdateVersion,
 }: {
   readonly pkg: PackageView
   /** The package's version check, when one started. */
   readonly versions: VersionCheck | undefined
-  /** The bundle's detail document section, shown first among the page's sections. */
-  readonly detail: ReactNode
+  /** The bundle's detail document props used for hero preview extraction and Overview rendering. */
+  readonly document: BundleDetailSectionProps
+  readonly section: 'overview' | 'settings'
+  readonly onSection: (section: 'overview' | 'settings') => void
   readonly t: Translate
   readonly resolveText: ResolveText
   readonly busy: boolean
@@ -815,109 +673,234 @@ function PackageDetail({
   readonly sections: readonly SettingsSectionItem[]
   readonly renderSlot: RenderConfig
   readonly renderFactory: RenderFactory
-  readonly inMore: boolean
+  /** Show a return breadcrumb when opened from a contributed tab such as Discover or Connectors. */
+  readonly returnCrumb?: boolean
   readonly onBack: () => void
-  readonly onSetEnabled: (pkg: PackageView, enabled: boolean) => void
-  readonly onUninstall: (pkg: PackageView) => void
-  readonly onUpdate: (pkg: PackageView) => void
+  readonly onSetEnabled: (enabled: boolean) => void
+  readonly onUninstall: () => void
+  readonly onUpdate: () => void
   readonly onSetRowEnabled: (row: PackageRow, enabled: boolean) => void
   /** Check a package's versions unless a check already started. */
   readonly onEnsureVersions: (packageName: string) => void
-  readonly onCheckVersions: (pkg: PackageView) => void
+  readonly onCheckVersions: () => void
   /** Ask before installing one listed newer version. */
-  readonly onUpdateVersion: (pkg: PackageView, version: string) => void
+  readonly onUpdateVersion: (version: string) => void
 }): ReactNode {
   const { title, description, beta } = packageText(pkg, resolveText)
   const newer = versionUpdate(versions)
   const status = packageStatus(pkg)
   const subject: PluginsSubject = { kind: 'bundle', pkg: packageRef(pkg) }
-  const setEnabled = useCallback((enabled: boolean): void => { onSetEnabled(pkg, enabled) }, [onSetEnabled, pkg])
-  const uninstall = useCallback((): void => { onUninstall(pkg) }, [onUninstall, pkg])
-  const update = useCallback((): void => { onUpdate(pkg) }, [onUpdate, pkg])
-  const checkVersions = useCallback((): void => { onCheckVersions(pkg) }, [onCheckVersions, pkg])
-  const updateVersion = useCallback((version: string): void => { onUpdateVersion(pkg, version) }, [onUpdateVersion, pkg])
+  const tabsId = useId()
+  const documentKey = bundleDetailKey(document.name, document.version, document.language)
+  useEffect(() => {
+    document.load(document.name, document.version, document.language, document.fromNpm)
+  }, [documentKey, document.details])
+  const canUseOfficialPreview = pkg.official || CONNECTOR_BUNDLES.some(bundle => bundle === pkg.name)
+  const officialPreview = canUseOfficialPreview ? officialPreviewFile(pkg.name, document.language) : undefined
+  const officialPreviewSrc = officialPreview === undefined
+    ? undefined
+    : document.image(pkg.name, OFFICIAL_PREVIEW_DOCUMENT, officialPreview, document.fromNpm)
+  const docImage = canUseOfficialPreview ? bundleDocumentImage(document) : undefined
+  const preview: BundleDocumentImage | undefined = officialPreviewSrc === undefined
+    ? undefined
+    : { src: officialPreviewSrc, alt: docImage?.alt ?? '' }
+  const hasOverview = bundleDocumentHasOverview(document, preview !== undefined)
+  const hasFiles = pkg.availability !== 'missing'
+  const hasMain = hasFiles || hasOverview
+  const visibleSection: 'overview' | 'settings' = hasOverview && (section === 'overview' || !hasFiles) ? 'overview' : 'settings'
+  const information = useDetailInformation(visibleSection, onSection)
+  const compactInfo = hasMain && information.compact
+  const needsInstall = !pkg.installed && pkg.availability === 'missing'
+  const hasUpdate = updateAvailable(pkg)
+  let primaryAction: 'install' | 'upgrade' | 'update' | 'enable' = 'enable'
+  if (needsInstall) primaryAction = 'install'
+  else if (newer !== undefined) primaryAction = 'upgrade'
+  else if (hasUpdate) primaryAction = 'update'
+  let enableIcon: ReactNode = <IconEnableFillMedium size={13} />
+  if (busy) enableIcon = <StateDot state="ongoing" />
+  else if (pkg.enabled) enableIcon = <IconDisableOutlineRegular size={13} />
+  const enableDisabled = busy || pkg.readOnlyReason !== undefined || (!pkg.enabled && pkg.error !== undefined
+    && (pkg.error.code === 'unsupported-platform' || !(pkg.availability === 'missing' && pkg.installTarget !== undefined)))
+  const skippedRows = pkg.availability === 'missing' || (pkg.error !== undefined && pkg.rows.length === 0)
+  const sectionTab = <T extends 'settings' | 'overview' | 'information'>(value: T, label: string) => (
+    { value, label: <span className={css.tabLabel} data-text={label}>{label}</span>, id: `${tabsId}-${value}`, panelId: `${tabsId}-${value}-panel` }
+  )
+  const tabItems = [
+    ...(hasFiles ? [sectionTab('settings', t('unifiedSettings'))] : []),
+    ...(hasOverview ? [sectionTab('overview', t('unifiedOverview'))] : []),
+    ...(compactInfo ? [sectionTab('information', t('versionsTitle'))] : []),
+  ]
+  const [firstTab, ...restTabs] = tabItems
+  const showTabs = firstTab !== undefined
+  const onUpgrade = useCallback(() => { onUpdateVersion(newer as string) }, [onUpdateVersion, newer])
+  const onToggleEnabled = useCallback(() => { onSetEnabled(!pkg.enabled) }, [onSetEnabled, pkg.enabled])
   return (
-    <div className={css.detail} data-plugin-detail={pkg.name}>
-      <DetailTop
-        crumbLabel={inMore ? t('backToPackage', { name: t('moreTitle') }) : t('backToList')}
-        crumbText={t(inMore ? 'moreTitle' : 'crumbRoot')}
-        onBack={onBack}
-        icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} />}
+    <div className={unified.detail} data-plugin-detail={pkg.name}>
+      {returnCrumb ? (
+        <div className={my.detailBackBar}>
+          <button type="button" className={css.crumb} aria-label={t('backToList')} onClick={onBack}>
+            <IconChevronDownOutlineRegular className={css.crumbIcon} aria-hidden="true" />
+            <span>{t('crumbRoot')}</span>
+          </button>
+        </div>
+      ) : null}
+      <PluginDetailHero
+        iconSrc={pkg.meta?.icon}
+        title={title}
+        badges={(
+          <>
+            {pkg.version === undefined ? null : <Tag className={css.versionTag} tone="neutral">{t('versionTag', { version: pkg.version })}</Tag>}
+            {beta ? <Tag className={css.statusTag} tone="info">{t('statusBeta')}</Tag> : null}
+            <StatusTag status={status} t={t} />
+            {pkg.availability === 'missing' ? <Tag className={css.statusTag}>{t(pkg.installed ? 'statusMissingFiles' : 'statusNotInstalled')}</Tag> : null}
+            {renderSlot('plugins.detail.badge', { subject })}
+          </>
+        )}
+        description={description}
         actions={(
-          <div className={css.detailActions}>
-            {renderSlot('plugins.detail.actions', { subject })}
-            {updateAvailable(pkg) ? (
-              <Button variant="outline" size="sm" icon={<IconRefreshOutlineRegular size={13} />}
-                disabled={busy} aria-label={t('updateLabel', { name: title })} onClick={update}>
+          <>
+            {hasUpdate && (
+              <Button variant={primaryAction === 'update' ? 'primary' : 'outline'} size="md" className={unified.actionControl}
+                icon={<IconArrowBigUpOutlineRegular size={13} />}
+                disabled={busy} aria-label={t('updateLabel', { name: title })} onClick={onUpdate}>
                 {t('update')}
               </Button>
-            ) : null}
-            {newer === undefined ? null : (
-              <UpdateVersionButton version={newer} t={t} busy={busy} onUpdate={updateVersion} />
             )}
-            {pkg.installed || pkg.removable
-              ? (
+            {newer === undefined ? null : (
+              <Button variant="primary" size="md" className={unified.actionControl}
+                icon={<IconArrowBigUpOutlineRegular size={13} />}
+                disabled={busy} aria-label={t('versionsUpdateLabel', { version: newer })} onClick={onUpgrade}>
+                {t('versionsUpdateLabel', { version: newer })}
+              </Button>
+            )}
+            {needsInstall ? (
+              <Button variant="primary" size="md" className={unified.actionControl}
+                icon={<IconPackageAddOutlineRegular size={16} />} aria-label={t('installActionLabel', { name: title })}
+                disabled={enableDisabled || pkg.installTarget === undefined} onClick={onUpdate}>
+                {t('unifiedInstallPlugin')}
+              </Button>
+            ) : null}
+            {(!needsInstall || pkg.enabled) && (
+              <>
+                <span className={css.progressAnnouncement} role="status">
+                  {busy ? <StateDot state="ongoing" /> : null}
+                  {busy ? t('applyingChange', { name: title }) : ''}
+                </span>
+                <Button key={pkg.name} variant={!pkg.enabled && primaryAction === 'enable' ? 'primary' : 'outline'} size="md"
+                  className={unified.actionControl}
+                  role="switch" aria-checked={pkg.enabled} aria-label={t('enableToggle', { name: title })}
+                  title={pkg.readOnlyReason === undefined ? undefined : managementText({ code: pkg.readOnlyReason }, t)}
+                  aria-busy={busy || undefined} disabled={enableDisabled} onClick={onToggleEnabled}
+                  icon={enableIcon}>
+                  {t(pkg.enabled ? 'unifiedDisablePlugin' : 'unifiedEnablePlugin')}
+                </Button>
+              </>
+            )}
+            {pkg.installed || pkg.removable ? (
+              <span className={unified.secondaryActions}>
                 <Button
                   variant="outline"
-                  size="sm"
-                  className={css.danger}
+                  size="md"
+                  className={`${css.danger} ${unified.actionControl}`}
                   icon={<IconTrashOutlineRegular size={13} />}
                   aria-label={t('uninstallLabel', { name: title })}
                   disabled={busy || !pkg.removable || pkg.readOnlyReason !== undefined}
-                  onClick={uninstall}
+                  onClick={onUninstall}
                 >
                   {t('uninstall')}
                 </Button>
-              )
-              : null}
-            <EnableSwitch pkg={pkg} title={title} t={t} busy={busy} onSetEnabled={setEnabled} />
-          </div>
+              </span>
+            ) : null}
+            <div className={unified.slotActions}>
+              {renderSlot('plugins.detail.actions', { subject })}
+            </div>
+          </>
         )}
+        preview={preview}
+        previewKey={pkg.name}
+        t={t}
       />
-      <div className={css.detailMain}>
-        <div className={css.titleRow}>
-          <h3 className={css.detailTitle}>{title}</h3>
-          {pkg.version === undefined ? null : <Tag className={css.versionTag} tone="neutral">{t('versionTag', { version: pkg.version })}</Tag>}
-          {beta ? <Tag className={css.statusTag} tone="info">{t('statusBeta')}</Tag> : null}
-          <StatusTag status={status} t={t} />
-          {pkg.availability === 'missing' ? <Tag className={css.statusTag}>{t(pkg.installed ? 'statusMissingFiles' : 'statusNotInstalled')}</Tag> : null}
-          {updateAvailable(pkg) || newer !== undefined ? <Tag className={css.statusTag} tone="info">{t('statusUpdateAvailable')}</Tag> : null}
-          {renderSlot('plugins.detail.badge', { subject })}
-        </div>
-        <p className={css.detailName}><code data-plugin-name>{pkg.name}</code></p>
-        {description === undefined ? null : <p className={css.detailDesc}>{description}</p>}
-      </div>
       <MetadataError error={pkg.meta?.error} t={t} />
       {pkg.error === undefined ? null : <p className={css.reason} role="status">{t('reasonLabel')}: {managementText(pkg.error, t)}</p>}
       {pkg.readOnlyReason === undefined ? null : <p className={css.reason} role="status">{managementText({ code: pkg.readOnlyReason }, t)}</p>}
-      <div className={css.detailSections}>
-        {detail}
-        {configured
-          ? (
-            <section className={css.detailSection} data-plugin-config>
-              {renderSlot('plugins.bundle.config', { view: 'page' }, { entryKey: pkg.name })}
-            </section>
-          )
-          : null}
-        {sections.map(section => (
-          <section key={section.id} className={css.detailSection} data-plugin-config>
-            {renderFactory('settings.section.view', { id: section.id, close: onBack })}
-          </section>
-        ))}
-        {/* A Host error with no rows can mean the Host never read the patch, so the page does not claim the bundle has no components. */}
-        {pkg.availability === 'missing' || (pkg.error !== undefined && pkg.rows.length === 0) ? null : (<RowsSection
-          rows={pkg.rows}
-          t={t}
-          resolveText={resolveText}
-          toggle={pkg.enabled ? { busy: row => busy || rowBusy(row), onSetEnabled: onSetRowEnabled } : undefined}
-          configure={configure}
-        />)}
-        <VersionSection
-          pkg={pkg} check={versions} t={t} busy={busy} onEnsure={onEnsureVersions} onCheck={checkVersions} onUpdate={updateVersion}
-        />
-        <SourceSection pkg={pkg} t={t} />
-        {renderSlot('plugins.detail.section', { subject })}
+      <div ref={information.navigationRef} className={unified.sectionNavigation} data-tabs={showTabs ? 'visible' : 'hidden'}>
+        {showTabs ? (
+          <SegmentedTabs
+            className={unified.tabs}
+            label={title}
+            value={information.value}
+            onChange={information.select}
+            items={[firstTab, ...restTabs]}
+          />
+        ) : null}
       </div>
+      <div className={unified.columns} data-compact={information.compact}>
+        <div className={unified.main} hidden={!hasMain || (compactInfo && information.value === 'information')}>
+          {hasFiles && (
+            <div
+              className={unified.panel}
+              hidden={visibleSection !== 'settings'}
+              role="tabpanel"
+              id={`${tabsId}-settings-panel`}
+              aria-labelledby={`${tabsId}-settings`}
+            >
+              {configured && (
+                <section className={unified.section} data-plugin-config>
+                  {renderSlot('plugins.bundle.config', { view: 'page' }, { entryKey: pkg.name })}
+                </section>
+              )}
+              {sections.map(entry => (
+                <section key={entry.id} className={unified.section} data-plugin-config>
+                  {renderFactory('settings.section.view', { id: entry.id, close: onBack })}
+                </section>
+              ))}
+              {!skippedRows && (
+                <div className={unified.components}>
+                  <RowsSection
+                    rows={pkg.rows}
+                    t={t}
+                    resolveText={resolveText}
+                    toggle={pkg.enabled ? { busy: row => busy || rowBusy(row), onSetEnabled: onSetRowEnabled } : undefined}
+                    configure={configure}
+                  />
+                </div>
+              )}
+              {!configured && sections.length === 0 && skippedRows && (
+                <p className={unified.noSettings}>{t('unifiedNoSettings')}</p>
+              )}
+            </div>
+          )}
+          {hasOverview ? (
+            <div
+              className={unified.panel}
+              hidden={visibleSection !== 'overview'}
+              role="tabpanel"
+              id={`${tabsId}-overview-panel`}
+              aria-labelledby={`${tabsId}-overview`}
+            >
+              <div className={unified.document}>
+                <BundleDetailSection {...document} />
+              </div>
+            </div>
+          ) : null}
+        </div>
+        <aside
+          className={unified.rail}
+          data-package-info
+          hidden={compactInfo && information.value !== 'information'}
+          role={compactInfo ? 'tabpanel' : 'complementary'}
+          id={`${tabsId}-information-panel`}
+          aria-labelledby={compactInfo ? `${tabsId}-information` : undefined}
+        >
+          <section className={`${css.detailSection} ${css.versionInformation}`} data-plugin-versions>
+            <VersionSection
+              pkg={pkg} check={versions} t={t} busy={busy} onEnsure={onEnsureVersions} onCheck={onCheckVersions} onUpdate={onUpdateVersion}
+            />
+            <PackageFacts pkg={pkg} t={t} />
+          </section>
+        </aside>
+      </div>
+      {renderSlot('plugins.detail.section', { subject })}
     </div>
   )
 }
@@ -970,39 +953,6 @@ interface GuideExample {
 const GUIDE_EXAMPLES = [
   { key: 'id', titleKey: 'installGuideIdTitle', exampleKey: 'installGuideIdExample', hintKey: 'installGuideIdHint' },
 ] as const satisfies readonly GuideExample[]
-
-/** One guide row: a spec form's title and hint, its example, and the button that drops the example into the field. */
-function GuideExampleRow({ title, hint, example, disabled, t, onFill }: {
-  readonly title: string
-  readonly hint: string
-  readonly example: string
-  readonly disabled: boolean
-  readonly t: Translate
-  readonly onFill: (text: string) => void
-}) {
-  const fill = useCallback((): void => { onFill(example) }, [example, onFill])
-  return (
-    <li className={css.guideItem}>
-      <div className={css.guideMain}>
-        <span className={css.guideTitle}>{title}</span>
-        <span className={css.guideHint}>{hint}</span>
-        <span className={css.guideExample}>
-          <span className={css.guideExampleLabel}>{t('installGuideExampleLabel')}</span>
-          <code>{example}</code>
-        </span>
-      </div>
-      <Button
-        variant="outline"
-        size="sm"
-        aria-label={t('installGuideFillAria', { example })}
-        disabled={disabled}
-        onClick={fill}
-      >
-        {t('installGuideFill')}
-      </Button>
-    </li>
-  )
-}
 
 /** The one-line reading of a classified pnpm failure. */
 const FAILURE_KIND_KEYS = {
@@ -1137,6 +1087,27 @@ function useInstallComposition(active: boolean) {
   }
 }
 
+function GuideExampleFillButton({ example, label, ariaLabel, disabled, onEditSpec }: {
+  readonly example: string
+  readonly label: string
+  readonly ariaLabel: string
+  readonly disabled: boolean
+  readonly onEditSpec: (text: string) => void
+}): ReactNode {
+  const onClick = useCallback(() => { onEditSpec(example) }, [onEditSpec, example])
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
+  )
+}
+
 /**
  * The install dialog: the spec and its check, then the installing, installed,
  * and failed screens over the same subject card. A failed run that left
@@ -1192,8 +1163,8 @@ function InstallDialog({
     event.stopPropagation()
     onToggleRegistry()
   }, [onToggleRegistry])
-  const anotherWay = githubRecoveryRegistry(install) !== undefined && asksMirror(install)
-  const switchToMirror = useCallback((): void => {
+  const anotherWay = asksMirror(install)
+  const onGithubRecovery = useCallback((): void => {
     // The mirror is already asked, so the form opens with the package-name guide.
     if (anotherWay) setGuideOpen(true)
     onUseGithubMirror()
@@ -1212,7 +1183,7 @@ function InstallDialog({
             <Button
               variant="primary"
               autoFocus
-              onClick={switchToMirror}
+              onClick={onGithubRecovery}
             >
               {t(anotherWay ? 'installTryAnotherWay' : 'installUseGithubMirror')}
             </Button>
@@ -1349,10 +1320,23 @@ function InstallDialog({
               <div id={guideId} className={css.guide} data-install-guide>
                 <ol className={css.guideList}>
                   {GUIDE_EXAMPLES.map(({ key, titleKey, exampleKey, hintKey }) => (
-                    <GuideExampleRow
-                      key={key} t={t} title={t(titleKey)} hint={t(hintKey)} example={t(exampleKey)}
-                      disabled={checking} onFill={onEditSpec}
-                    />
+                    <li key={key} className={css.guideItem}>
+                      <div className={css.guideMain}>
+                        <span className={css.guideTitle}>{t(titleKey)}</span>
+                        <span className={css.guideHint}>{t(hintKey)}</span>
+                        <span className={css.guideExample}>
+                          <span className={css.guideExampleLabel}>{t('installGuideExampleLabel')}</span>
+                          <code>{t(exampleKey)}</code>
+                        </span>
+                      </div>
+                      <GuideExampleFillButton
+                        example={t(exampleKey)}
+                        label={t('installGuideFill')}
+                        ariaLabel={t('installGuideFillAria', { example: t(exampleKey) })}
+                        disabled={checking}
+                        onEditSpec={onEditSpec}
+                      />
+                    </li>
                   ))}
                 </ol>
               </div>
@@ -1601,11 +1585,11 @@ function InstallDialog({
             )
             : null}
         </div>
-        {phase !== 'done'
-          ? null
-          : install.installed !== null && install.subject?.selection === undefined
+        {phase === 'done' && (
+          install.installed !== null && install.subject?.selection !== true
             ? <Button variant="primary" className={css.wide} disabled={install.enabling} aria-busy={install.enabling} onClick={onEnableNow}>{t('installEnableNow')}</Button>
-            : <Button variant="primary" className={css.wide} onClick={onClose}>{t('installClose')}</Button>}
+            : <Button variant="primary" className={css.wide} onClick={onClose}>{t('installClose')}</Button>
+        )}
       </div>
     </Modal>
   )
@@ -1637,7 +1621,7 @@ function ConfirmDialog({ name, t, onConfirm, onCancel }: {
   )
 }
 
-/** Render the plugin manager: the official plugins and installed bundles, their pages, the install dialog, and the confirmation. */
+/** Render the plugin manager: two-column My Plugins workspace, contributed tabs, install/update dialogs, and confirmations. */
 export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const { t, ensure, renderSlot, resolveText } = props
   const Portal = props.useDocumentPortal()
@@ -1647,372 +1631,674 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     const form = props.configForm<Record<string, unknown>>(id)
     return { state: form.getSnapshot(), mutate: (ops, revision) => form.mutate(ops, revision) }
   }
+  const rememberedView = props.useStore(storeState => storeState.view), { setView, setTab } = props.actions
+  const mineCompact = props.useMediaQuery('(max-width: 767px)')
+  const [mineMobileDetail, setMineMobileDetail] = useState(
+    () => rememberedView.kind !== 'list' && rememberedView.kind !== 'empty',
+  )
+  const mineWorkspace = useRef<HTMLDivElement>(null)
+  const mineBack = useRef<HTMLButtonElement>(null)
+  const mineListScroll = useRef(0)
+  const mineFocus = useRef<'list' | 'detail' | null>(null)
+  const pageBody = useRef<HTMLDivElement>(null)
   const state = props.usePluginManager(snapshot => snapshot)
   const ledger = props.useConfigLedger(snapshot => snapshot)
-  // What is open; a package that leaves the list (uninstalled) drops back to the cards.
-  const view = props.useStore(state => state.view), { setView, setTab } = props.actions
+  const detailTabs = props.useStore(storeState => storeState.detailTabs)
+  const expandedGroupIds = props.useStore(storeState => storeState.expandedGroups)
+  const expandedGroups = useMemo(() => new Set(expandedGroupIds), [expandedGroupIds])
+  const navScrollTop = props.useStore(storeState => storeState.navScrollTop)
+  const detailScrollTop = props.useStore(storeState => storeState.detailScrollTop)
+  const sidebarWidth = props.useStore(storeState => storeState.sidebarWidth)
+  const detailScrollRef = useRef(detailScrollTop)
+  const detailScrollRestored = useRef(false)
   const tabs = props.usePluginTabs(snapshot => snapshot)
+  const sections = props.useSections(snapshot => snapshot)
   const bundleDetails = props.useBundleDetails(snapshot => snapshot)
   const language = props.useLocale(snapshot => snapshot.active)
-  const selectedTab = props.useStore(state => state.tab)
+  const colorScheme = props.useTheme(snapshot => snapshot.active.colorScheme)
+  const selectedTab = props.useStore(storeState => storeState.tab)
   // A contributed tab that left the ledger falls back to Installed, and stays there when it returns.
   const tab = tabs.some(item => item.id === selectedTab) ? selectedTab : INSTALLED_TAB
   useEffect(() => { if (tab !== selectedTab) setTab(tab) }, [tab, selectedTab, setTab])
   const tabsId = useId()
   const [activation, setActivation] = useState<string | null>(null)
-  const [headerRef] = useState(props.createHeaderRef)
   useEffect(() => { ensure() }, [ensure])
-  // Installation highlights visible cards without changing the user's current page.
+
+  const previousMineView = useRef(rememberedView)
+  useLayoutEffect(() => {
+    const changed = previousMineView.current !== rememberedView
+    previousMineView.current = rememberedView
+    if (!changed) return
+    if (!mineCompact) {
+      detailScrollRef.current = 0
+      ;(pageBody.current as HTMLDivElement).scrollTop = 0
+    }
+    if (rememberedView.kind === 'list' || rememberedView.kind === 'empty') {
+      setMineMobileDetail(false)
+      return
+    }
+    if (mineCompact) mineFocus.current = 'detail'
+    setMineMobileDetail(true)
+  }, [rememberedView, mineCompact])
+
+  useLayoutEffect(() => {
+    const workspace = mineWorkspace.current
+    const intent = mineFocus.current
+    mineFocus.current = null
+    if (workspace === null || pageBody.current === null) return
+    const active = document.activeElement
+    const hiddenFocus = active instanceof HTMLElement && active.closest('[hidden]') !== null && workspace.contains(active)
+    if (intent === null && !hiddenFocus) return
+    if (mineCompact && intent !== null) {
+      pageBody.current.scrollTop = intent === 'list' ? mineListScroll.current : 0
+    }
+    const target = mineCompact && mineMobileDetail
+      ? mineBack.current
+      : workspace.querySelector<HTMLElement>('nav [aria-current="page"]') ?? workspace.querySelector<HTMLElement>('nav button')
+    if (target !== null) focusWithoutRing(target, { preventScroll: true })
+  }, [mineCompact, mineMobileDetail])
+
+  // Installation highlights visible sidebar entries without changing the user's current tab or detail scroll.
   const { highlight, clearHighlight } = { highlight: state.highlight, clearHighlight: props.clearHighlight }
   useEffect(() => {
     if (highlight === null) return
-    const card = document.querySelector(`[data-plugin-package="${highlight}"]`)
-    if (card !== null && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const rail = mineWorkspace.current?.querySelector<HTMLElement>('nav') ?? null
+    if (rail !== null && !rail.hidden) {
+      const entry = rail.querySelector(`[data-plugin-package="${highlight}"]`)
+      if (entry !== null) scrollHighlightedEntry(rail, entry)
+    }
     const timer = setTimeout(clearHighlight, HIGHLIGHT_MS)
     return () => { clearTimeout(timer) }
   }, [highlight, clearHighlight])
+
   const noticeLine = state.notice === null || state.notice.kind === 'refresh-failed' ? null : noticeText(state.notice, t)
 
   const desktop = 'dshDesktop' in globalThis
-  const listed = state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name)
+  const listed = useMemo(() => state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name)
     && (desktop || !DESKTOP_ONLY_BUNDLES.has(pkg.name))
     && (pkg.listedByDefault !== false || pkg.enabled || pkg.installed || rowsRunning(pkg))
-    && (pkg.installed || pkg.official || pkg.error !== undefined))
-  const mine = listed.filter(pkg => !pkg.official)
-  const official = listed.filter(pkg => pkg.official)
-  // Both lists read one order over the eligible bundles: the main list holds the always-held ones plus the held-back
-  // ones the profile enabled, and the More list holds the eligible ones, so enabling a bundle from the More list pins it
-  // to the main list without moving it among its neighbours there.
-  const ordered = orderOptionalBundles(official)
-  const pinned = new Set(official.filter(pinnedToMainList).map(pkg => pkg.name))
-  const extensions = ordered.filter(pkg => pinned.has(pkg.name))
-  const more = ordered
-  const loaded = state.status === 'ready' || state.status === 'error'
-  const refreshing = state.refreshStatus === 'refreshing'
-  const openPkg = view.kind === 'package' || view.kind === 'row'
-    ? listed.find(pkg => pkg.name === view.name)
-    : undefined
-  const openItem = view.kind === 'item' ? ledger.items.find(item => item.id === view.id) : undefined
-  // A plugin's settings page also shows on the listed row whose module registered it, or else on the bundle whose
-  // package registered it, when that row or bundle registers no configuration of its own; Settings shows it either way.
-  const rowModules = new Set(listed.flatMap(pkg => pkg.rows.map(row => row.moduleName)))
+    && (pkg.installed || pkg.official || pkg.error !== undefined)), [state.packages, desktop])
+  const listedByName = useMemo(() => new Map(listed.map(pkg => [pkg.name, pkg])), [listed])
+  const ownedBySections = useMemo(
+    () => new Set(sections.flatMap(section => section.snapshot.ownedPackages ?? [])),
+    [sections],
+  )
+  const mine = useMemo(() => listed.filter(pkg => !pkg.official), [listed])
+  const installedMine = useMemo(() => mine.filter(pkg => !ownedBySections.has(pkg.name)), [mine, ownedBySections])
+  const official = useMemo(() => listed.filter(pkg => pkg.official), [listed])
+  // Official extensions stay ordered consistently between folded and expanded sidebar states.
+  const ordered = useMemo(() => orderOptionalBundles(official), [official])
+  const rowModules = useMemo(() => new Set(listed.flatMap(pkg => pkg.rows.map(row => row.moduleName))), [listed])
   const sectionsOf = (pkg: PackageView, row: PackageRow): readonly SettingsSectionItem[] =>
     ledger.rows.has(rowConfigKey(pkg.name, row.rowId)) ? [] : ledger.sections.filter(section => section.module === row.moduleName)
   const bundleSections = (pkg: PackageView): readonly SettingsSectionItem[] => ledger.bundles.has(pkg.name) || rowModules.has(pkg.name)
     ? []
     : ledger.sections.filter(section => section.module === pkg.name)
-  const openRow = view.kind === 'row' && openPkg !== undefined ? openPkg.rows.find(row => row.rowId === view.rowId) : undefined
+
+  const loaded = state.status === 'ready' || state.status === 'error'
+  const refreshing = state.refreshStatus === 'refreshing'
   const onInstalled = tab === INSTALLED_TAB
-  const showsCards = !onInstalled || (openPkg === undefined && openItem === undefined)
-  const detailFromMore = (view.kind === 'package' || view.kind === 'row')
-    && (view.from === 'more' || (openPkg !== undefined && MORE_BUNDLES.includes(view.name) && !pinned.has(view.name)))
-  const showsMoreList = onInstalled && showsCards && (view.kind === 'more' || detailFromMore)
-  // The selected contributed tab. Its own page shows only on the tab that opened it, under a crumb that names the tab.
+
+  useLayoutEffect(() => {
+    if (!onInstalled || mineCompact) {
+      detailScrollRestored.current = false
+      return
+    }
+    if (!loaded || detailScrollRestored.current) return
+    detailScrollRestored.current = true
+    detailScrollRef.current = detailScrollTop
+    const body = pageBody.current as HTMLDivElement
+    body.scrollTop = detailScrollTop
+  }, [onInstalled, mineCompact, loaded, detailScrollTop])
+
+  useLayoutEffect(() => {
+    if (!onInstalled || mineCompact) return
+    return () => { props.actions.setDetailScrollTop(detailScrollRef.current) }
+  }, [onInstalled, mineCompact, props.actions])
+  const view = rememberedView
+  const showPendingLanding = (state.status === 'idle' || state.status === 'loading')
+    && (view.kind === 'list' || view.kind === 'empty')
+
+  const activeSection = view.kind === 'section' ? sections.find(section => section.id === view.sectionId) : undefined
+  const activeSectionEntry = view.kind === 'section'
+    ? activeSection?.snapshot.entries.find(entry => entry.id === view.entryId)
+    : undefined
+  const activeSectionPkg = activeSectionEntry?.packageName === undefined
+    ? undefined
+    : listedByName.get(activeSectionEntry.packageName)
+
+  const openPkg = view.kind === 'package' || view.kind === 'row'
+    ? listedByName.get(view.name)
+    : activeSectionPkg
+  const openItem = view.kind === 'item' ? ledger.items.find(item => item.id === view.id) : undefined
+  const openRow = view.kind === 'row' && openPkg !== undefined ? openPkg.rows.find(row => row.rowId === view.rowId) : undefined
+  const openSection = view.kind === 'section' && activeSection !== undefined && activeSectionPkg === undefined
+    ? { sectionId: activeSection.id, entryId: view.entryId }
+    : undefined
+
+  // Trigger initial version checks for unselected installed registry plugins so pending-update dots appear promptly.
+  useEffect(() => {
+    if (!loaded || state.status !== 'ready' || state.install.open) return
+    for (const pkg of mine) {
+      if (pkg.name !== openPkg?.name && pkg.installed && pkg.update === 'registry' && state.versions[pkg.name] === undefined) {
+        props.ensureVersions(pkg.name)
+      }
+    }
+  }, [loaded, state.status, state.install.open, state.versions, mine, openPkg?.name, props.ensureVersions])
+
   const contributedTab = onInstalled ? undefined : tabs.find(item => item.id === tab)
   const tabPage = view.kind === 'tabPage' && view.tab === tab ? view.page : undefined
-  const showsMainList = showsCards && !showsMoreList && tabPage === undefined
-  const installedCards = onInstalled && showsCards
-  const openPkgInMore = openPkg !== undefined && openPkg.official && detailFromMore
-  const returnTab = view.kind === 'package' || view.kind === 'row' ? view.returnTab : undefined
-  const backToMore = openPkgInMore && returnTab === undefined
-  const pkgOrigin = returnTab !== undefined ? { returnTab } : backToMore ? { from: 'more' as const } : {}
-  // The Installed tab's panel, whatever it currently shows; the More list is not a tab panel.
-  const installedPanel = tabs.length === 0 || showsMoreList
+  const returnTab = (view.kind === 'package' || view.kind === 'row') && 'returnTab' in view ? view.returnTab : undefined
+  const validReturnTab = returnTab !== undefined && tabs.some(item => item.id === returnTab) ? returnTab : undefined
+
+  const installedPanel = tabs.length === 0
     ? {}
     : { role: 'tabpanel', id: `${tabsId}-${INSTALLED_TAB}-panel`, 'aria-labelledby': `${tabsId}-${INSTALLED_TAB}` }
-  // A contributed tab's panel; its own page shows without the tabs, so it is not a tab panel then.
   const tabPanel = tabPage === undefined
     ? { role: 'tabpanel', id: `${tabsId}-${tab}-panel`, 'aria-labelledby': `${tabsId}-${tab}` }
     : {}
+
+  const activationJump = useRef<string | null>(null)
   const activated = listed.find(pkg => pkg.name === activation && pkg.enabled && !state.busy.includes(pkg.name))
+  useEffect(() => {
+    if (activation === null) {
+      activationJump.current = null
+      return
+    }
+    if (!activated || state.install.open || !onInstalled || activationJump.current === activated.name) return
+    activationJump.current = activated.name
+    props.actions.setDetailTab(activated.name, 'settings')
+    setView({ kind: 'package', name: activated.name })
+    ;(pageBody.current as HTMLDivElement).scrollTop = 0
+  }, [activation, activated, state.install.open, onInstalled, props.actions, setView])
+
   const setBundleEnabled = useCallback((name: string, enabled: boolean): void => {
     setActivation(enabled ? name : null)
     props.setEnabled(name, enabled)
-  }, [props])
+  }, [props.setEnabled])
   const setRowEnabled = useCallback((row: PackageRow, enabled: boolean): void => {
     /* v8 ignore next -- a row without a live entry has its switch disabled */
     if (row.entryId !== undefined) props.setRowEnabled(row.entryId, enabled)
-  }, [props])
-  const backToList = useCallback((): void => { setView({ kind: 'list' }) }, [setView])
-  const backFromPackage = useCallback((): void => {
-    if (returnTab !== undefined) setTab(returnTab)
-    setView({ kind: backToMore ? 'more' : 'list' })
-  }, [backToMore, returnTab, setTab, setView])
-  const rowInFlight = useCallback(
+  }, [props.setRowEnabled])
+  const configure = (pkg: PackageView): RowConfigure => ({
+    has: row => ledger.rows.has(rowConfigKey(pkg.name, row.rowId)) || sectionsOf(pkg, row).length > 0,
+    open: (row) => {
+      // Cancel any pending activation jump so opening a row configuration is not overwritten when enable settles.
+      activationJump.current = pkg.name
+      setTab(INSTALLED_TAB)
+      setView({ kind: 'row', name: pkg.name, rowId: row.rowId, ...returnTab === undefined ? {} : { returnTab } })
+    },
+  })
+
+  const announcement = refreshAnnouncement(state.refreshProgress, t)
+  const updatePkg = state.update === null ? undefined : state.packages.find(pkg => pkg.name === state.update?.packageName)
+  const packageBusy = (pkg: PackageView): boolean => bundleBusy(state, pkg.name)
+
+  const sidebarToggle = (pkg: PackageView, title: string): ReactNode => pkg.availability === 'missing'
+    ? undefined
+    : (
+      <EnableSwitch
+        pkg={pkg}
+        title={title}
+        t={t}
+        busy={packageBusy(pkg)}
+        onSetEnabled={setBundleEnabled}
+      />
+    )
+
+  const selectSectionEntry = useCallback((sectionId: string, entryId: string): void => {
+    if (mineCompact) {
+      mineListScroll.current = (pageBody.current as HTMLDivElement).scrollTop
+      mineFocus.current = 'detail'
+    }
+    setMineMobileDetail(true)
+    setActivation(null)
+    setTab(INSTALLED_TAB)
+    setView({ kind: 'section', sectionId, entryId })
+  }, [mineCompact, setTab, setView])
+
+  const rowIcons = useMemo(() => new Map(state.packages.flatMap(pkg =>
+    pkg.rows.flatMap(row => row.meta?.icon ? [[row.rowId, row.meta.icon] as const] : []))), [state.packages])
+
+  const packageEntry = (
+    pkg: PackageView,
+    prefix: 'package' | 'experimental',
+    overrides?: { readonly label?: string; readonly iconSrc?: string | undefined },
+  ) => {
+    const { title } = packageText(pkg, resolveText)
+    return {
+      id: `${prefix}:${pkg.name}`,
+      label: overrides?.label ?? title,
+      packageName: pkg.name,
+      searchTitles: localizedValues(pkg.meta?.title),
+      enabled: pkg.enabled,
+      status: packageStatus(pkg),
+      iconSrc: pkg.meta?.icon ?? overrides?.iconSrc,
+      highlighted: state.highlight === pkg.name,
+      toggle: sidebarToggle(pkg, title),
+      toggleDisabled: isPackageToggleDisabled(pkg, packageBusy(pkg)),
+      hasUpdate: updateAvailable(pkg) || versionUpdate(state.versions[pkg.name]) !== undefined,
+    }
+  }
+
+  const mineGroups = [
+    {
+      id: 'installed',
+      label: t('bundlesTitle'),
+      initiallyVisibleCount: 10,
+      entries: installedMine.map(pkg => packageEntry(pkg, 'package')),
+    },
+    {
+      id: 'builtin',
+      label: t('basicTitle'),
+      entries: ledger.items.map(item => ({
+        id: `item:${item.id}`,
+        label: item.label,
+        itemId: item.id,
+        iconSrc: rowIcons.get(item.id),
+        iconKind: item.id,
+        toggle: ledger.itemControls.has(item.id)
+          ? renderSlot('plugins.item.control', {}, { entryKey: item.id })
+          : undefined,
+      })),
+    },
+    ...sections.map((section) => {
+      const { action, initiallyVisibleCount } = section.snapshot
+      let headerAction: MyPluginGroup['headerAction']
+      if (action !== undefined) {
+        headerAction = action.items === undefined
+          ? {
+            label: action.label,
+            active: openSection?.sectionId === section.id && openSection.entryId === action.entryId,
+            onClick: () => { selectSectionEntry(section.id, action.entryId) },
+          }
+          : {
+            label: action.label,
+            items: action.items,
+          }
+      }
+      return {
+        id: section.id,
+        label: section.snapshot.label,
+        keepWhenEmpty: action !== undefined,
+        ...(initiallyVisibleCount === undefined ? {} : { initiallyVisibleCount, pinEnabled: true }),
+        ...(headerAction === undefined ? {} : { headerAction }),
+        entries: section.snapshot.entries.map((entry) => {
+          const pkg = entry.packageName === undefined ? undefined : listedByName.get(entry.packageName)
+          if (pkg !== undefined) return packageEntry(pkg, 'package', { label: entry.label, iconSrc: entry.iconSrc })
+          let toggleNode: ReactNode
+          if (entry.toggle !== undefined) {
+            toggleNode = (
+              <Switch
+                checked={entry.toggle.checked}
+                {...entry.toggle.disabled === undefined ? {} : { disabled: entry.toggle.disabled }}
+                label={entry.toggle.label}
+                onChange={entry.toggle.onChange}
+              />
+            )
+          }
+          return {
+            id: `section:${section.id}:${entry.id}`,
+            label: entry.label,
+            ...(entry.packageName === undefined ? {} : { packageName: entry.packageName }),
+            ...(entry.enabled === undefined ? {} : { enabled: entry.enabled }),
+            iconSrc: entry.iconSrc,
+            ...(entry.toggle?.disabled ? { toggleDisabled: true } : {}),
+            toggle: toggleNode,
+          }
+        }),
+      }
+    }),
+    {
+      id: 'experimental',
+      label: t('extensionsTitle'),
+      initiallyVisibleIds: ordered.filter(pinnedToMainList).map(pkg => `experimental:${pkg.name}`),
+      entries: ordered.map(pkg => packageEntry(pkg, 'experimental')),
+    },
+  ]
+
+  let mineSelected: string | undefined
+  if (openPkg !== undefined) mineSelected = `${openPkg.official ? 'experimental' : 'package'}:${openPkg.name}`
+  else if (openItem !== undefined) mineSelected = `item:${openItem.id}`
+  else if (openSection !== undefined) mineSelected = `section:${openSection.sectionId}:${openSection.entryId}`
+
+  const selectMine = useCallback((id: string, section: 'overview' | 'settings' = 'settings'): void => {
+    if (id.startsWith('section:')) {
+      const rest = id.slice(8)
+      const separator = rest.indexOf(':')
+      selectSectionEntry(rest.slice(0, separator), rest.slice(separator + 1))
+      return
+    }
+    if (mineCompact) {
+      mineListScroll.current = (pageBody.current as HTMLDivElement).scrollTop
+      mineFocus.current = 'detail'
+    }
+    setMineMobileDetail(true)
+    setActivation(null)
+    if (id.startsWith('item:')) {
+      setTab(INSTALLED_TAB)
+      setView({ kind: 'item', id: id.slice(5) })
+      return
+    }
+    const separator = id.indexOf(':')
+    const name = id.slice(separator + 1)
+    props.actions.setDetailTab(name, section)
+    setTab(INSTALLED_TAB)
+    setView({ kind: 'package', name })
+  }, [selectSectionEntry, mineCompact, props.actions, setTab, setView])
+
+  const hasAnyEntries = installedMine.length > 0
+    || ledger.items.length > 0
+    || ordered.length > 0
+    || sections.some(section => section.snapshot.entries.length > 0 || section.snapshot.action !== undefined)
+  const showEmptyNotice = loaded && !hasAnyEntries && state.status !== 'error'
+  const leaveDetail = useCallback((): void => {
+    if (returnTab !== undefined) {
+      setTab(validReturnTab ?? INSTALLED_TAB)
+      setView({ kind: 'list' })
+      return
+    }
+    if (mineCompact) {
+      mineFocus.current = 'list'
+      setMineMobileDetail(false)
+    }
+  }, [returnTab, validReturnTab, mineCompact, setTab, setView])
+
+  const onTabChange = useCallback((next: string): void => {
+    if (next === INSTALLED_TAB) setMineMobileDetail(false)
+    setTab(next)
+  }, [setTab])
+  const onCloseTabPage = useCallback((): void => { setView({ kind: 'list' }) }, [setView])
+  const openPkgName = openPkg?.name ?? ''
+  const onBackFromRow = useCallback((): void => {
+    setView({ kind: 'package', name: openPkgName, ...returnTab === undefined ? {} : { returnTab } })
+  }, [openPkgName, returnTab, setView])
+  const isRowBusy = useCallback(
     (row: PackageRow): boolean => row.entryId !== undefined && state.busy.includes(rowKey(row.entryId)),
     [state.busy],
   )
-  const enableInstalledNow = useCallback((): void => {
+  const onOpenPkgSection = useCallback(
+    (nextSection: 'settings' | 'overview'): void => { props.actions.setDetailTab(openPkgName, nextSection) },
+    [props.actions, openPkgName],
+  )
+  const onOpenPkgSetEnabled = useCallback(
+    (enabled: boolean): void => { setBundleEnabled(openPkgName, enabled) },
+    [setBundleEnabled, openPkgName],
+  )
+  const onOpenPkgUninstall = useCallback((): void => { props.uninstall(openPkgName) }, [props.uninstall, openPkgName])
+  const onOpenPkgUpdate = useCallback((): void => { props.update(openPkgName) }, [props.update, openPkgName])
+  const onOpenPkgCheckVersions = useCallback((): void => { props.checkVersions(openPkgName) }, [props.checkVersions, openPkgName])
+  const onOpenPkgUpdateVersion = useCallback(
+    (version: string): void => { props.openUpdate(openPkgName, version) },
+    [props.openUpdate, openPkgName],
+  )
+  const onEnableInstalled = useCallback((): void => {
     setActivation(state.install.installed)
     props.enableInstalled()
-  }, [props, state.install.installed])
-  const openPackage = useCallback((pkg: PackageView): void => {
-    setActivation(null)
-    setView({ kind: 'package', name: pkg.name, ...showsMoreList ? { from: 'more' } : {} })
-  }, [setView, showsMoreList])
-  const openItemCard = useCallback((id: string): void => { setView({ kind: 'item', id }) }, [setView])
-  const openMoreList = useCallback((): void => { setView({ kind: 'more' }) }, [setView])
-  const backToPackage = useCallback((pkg: PackageView): void => {
-    setView({ kind: 'package', name: pkg.name, ...pkgOrigin })
-  }, [pkgOrigin, setView])
-  const setPackageEnabled = useCallback((pkg: PackageView, enabled: boolean): void => {
-    setBundleEnabled(pkg.name, enabled)
-  }, [setBundleEnabled])
-  const uninstallPackage = useCallback((pkg: PackageView): void => { props.uninstall(pkg.name) }, [props])
-  const updatePackage = useCallback((pkg: PackageView): void => { props.update(pkg.name) }, [props])
-  const checkPackageVersions = useCallback((pkg: PackageView): void => { props.checkVersions(pkg.name) }, [props])
-  const updatePackageVersion = useCallback((pkg: PackageView, version: string): void => {
-    props.openUpdate(pkg.name, version)
-  }, [props])
-  const configure = (pkg: PackageView): RowConfigure => ({
-    has: row => ledger.rows.has(rowConfigKey(pkg.name, row.rowId)) || sectionsOf(pkg, row).length > 0,
-    open: (row) => { setView({ kind: 'row', name: pkg.name, rowId: row.rowId, ...pkgOrigin }) },
-  })
-  const updates = updatesNote(mine, state, t)
-  const updatePkg = state.update === null ? undefined : state.packages.find(pkg => pkg.name === state.update?.packageName)
-  const packageBusy = (pkg: PackageView): boolean => bundleBusy(state, pkg.name)
-  const packageCard = (pkg: PackageView): ReactNode => (
-    <PackageCard
-      key={pkg.name}
-      pkg={pkg}
-      t={t}
-      resolveText={resolveText}
-      busy={packageBusy(pkg)}
-      highlighted={state.highlight === pkg.name}
-      newer={versionUpdate(state.versions[pkg.name])}
-      onOpen={openPackage}
-      onSetEnabled={setPackageEnabled}
-    />
-  )
-  const rowIcons = new Map(state.packages.flatMap(pkg =>
-    pkg.rows.flatMap(row => row.meta?.icon ? [[row.rowId, row.meta.icon] as const] : [])))
-  const basicCards = ledger.items.map(item => (
-    <ItemCard key={`item:${item.id}`} icon={rowIcons.get(item.id)} item={item} t={t} renderSlot={renderSlot} onOpen={openItemCard} />
-  ))
-  const renderGroup = (id: 'basic' | 'extensions' | 'bundles', heading: string, cards: readonly ReactNode[]): ReactNode => {
-    const offersMore = id === 'extensions' && more.length > 0
-    if (cards.length === 0 && !offersMore) return null
-    return (
-      <section className={css.group} data-plugin-scope="global" data-plugin-group={id}>
-        <div className={css.groupHead}>
-          <h3 className={css.groupTitle}>{heading}</h3>
-          {offersMore ? (
-            <Button size="sm" className={css.groupMore} onClick={openMoreList}>
-              {t('moreAction')}<IconChevronRightOutlineRegular size={14} aria-hidden="true" />
-            </Button>
-          ) : null}
-        </div>
-        {cards.length > 0 ? <ul className={css.cards}>{cards}</ul> : null}
-      </section>
+  }, [state.install.installed, props.enableInstalled])
+
+  let workspaceDetail: ReactNode = null
+  if (showPendingLanding) {
+    workspaceDetail = <WorkspaceEmptyState title={t('mineSelectTitle')} hint={t('mineSelectHint')} colorScheme={colorScheme} />
+  } else if (!loaded) {
+    if (state.status === 'loading') {
+      workspaceDetail = <PluginDetailSkeleton label={t('loading')} />
+    } else if (state.status === 'unavailable') {
+      workspaceDetail = (
+        <p className={`${css.status} ${css.statusWithDot}`} role="status">
+          <StateDot state="idle" />{t('unavailable')}
+        </p>
+      )
+    }
+  } else if (openPkg !== undefined && openRow !== undefined) {
+    workspaceDetail = (
+      <RowDetail
+        pkg={openPkg}
+        row={openRow}
+        form={formFor(openRow.rowId)}
+        sections={sectionsOf(openPkg, openRow)}
+        renderFactory={props.renderFactorySlot}
+        t={t}
+        resolveText={resolveText}
+        renderSlot={renderSlot}
+        onBack={onBackFromRow}
+      />
+    )
+  } else if (openPkg !== undefined) {
+    workspaceDetail = (
+      <PackageDetail
+        key={openPkg.name}
+        pkg={openPkg}
+        t={t}
+        resolveText={resolveText}
+        busy={packageBusy(openPkg)}
+        rowBusy={isRowBusy}
+        configured={ledger.bundles.has(openPkg.name)}
+        configure={configure(openPkg)}
+        sections={bundleSections(openPkg)}
+        renderFactory={props.renderFactorySlot}
+        renderSlot={renderSlot}
+        section={detailTabs[openPkg.name] ?? 'settings'}
+        onSection={onOpenPkgSection}
+        returnCrumb={returnTab !== undefined}
+        document={{
+          name: openPkg.name,
+          version: openPkg.version,
+          fromNpm: openPkg.availability === 'missing',
+          language,
+          details: bundleDetails,
+          t,
+          load: props.loadDetail,
+          retry: props.retryDetail,
+          image: props.detailImage,
+        }}
+        onBack={leaveDetail}
+        onSetEnabled={onOpenPkgSetEnabled}
+        onUninstall={onOpenPkgUninstall}
+        onUpdate={onOpenPkgUpdate}
+        onSetRowEnabled={setRowEnabled}
+        versions={state.versions[openPkg.name]}
+        onEnsureVersions={props.ensureVersions}
+        onCheckVersions={onOpenPkgCheckVersions}
+        onUpdateVersion={onOpenPkgUpdateVersion}
+      />
+    )
+  } else if (openItem !== undefined) {
+    workspaceDetail = <ItemDetail icon={rowIcons.get(openItem.id)} form={formFor(openItem.id)} item={openItem} renderSlot={renderSlot} />
+  } else if (openSection !== undefined) {
+    workspaceDetail = (
+      <div data-plugin-section-detail={openSection.sectionId}>
+        {renderSlot('plugins.section.detail', {
+          entryId: openSection.entryId,
+          install: props.installFrom,
+          openPackage: (name) => {
+            props.actions.setDetailTab(name, 'settings')
+            setTab(INSTALLED_TAB)
+            setView({ kind: 'package', name })
+          },
+          selectEntry: (entryId) => { selectSectionEntry(openSection.sectionId, entryId) },
+          clearSelection: () => { setView({ kind: 'empty' }) },
+        }, { entryKey: openSection.sectionId })}
+      </div>
+    )
+  } else if (showEmptyNotice) {
+    workspaceDetail = <p className={css.empty}>{t('empty')}</p>
+  } else {
+    workspaceDetail = (
+      <WorkspaceEmptyState
+        title={t(hasAnyEntries ? 'mineSelectTitle' : 'mineEmptyTitle')}
+        hint={t(hasAnyEntries ? 'mineSelectHint' : 'mineEmptyHint')}
+        colorScheme={colorScheme}
+      />
     )
   }
 
   return (
     <section className={css.page} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
-      {showsMoreList ? (
-        <header className={css.moreHead} data-window-drag>
-          <Button size="sm" className={css.moreBack} aria-label={t('backToList')} onClick={backToList}>
-            <IconChevronLeftOutlineMedium size={20} aria-hidden="true" />
-          </Button>
-          <h1 className={css.pageTitle}>{t('moreTitle')}</h1>
-        </header>
-      ) : null}
-      <div className={css.pageBody} data-plugin-body>
-        {showsMainList
-          && (
-            <div
-              className={`${css.pageBar}${tabs.length > 0 ? ` ${css.pageBarWithTabs}` : ''}`}
-              data-plugin-bar
-              ref={headerRef}
-            >
-              <header className={css.pageHead} data-window-drag>
-                <div className={css.pageHeading}>
-                  <h1 className={css.pageTitle} data-plugin-header-part="title">{t('title')}</h1>
-                  <div className={css.pageIntro} data-plugin-header-part="intro">
-                    <span>{t('intro')}</span>
-                    <Tooltip label={t('infoDescription')} side="bottom" delayMs={300} maxWidth={300} portal openOnClick>
-                      <Button variant="ghost" size="sm" className={css.infoButton} aria-label={t('infoLabel')}>
-                        <IconInfoOutlineRegular size={11} aria-hidden="true" />
+      <div
+        className={css.pageBody}
+        ref={pageBody}
+        data-plugin-body
+        onScroll={(event) => {
+          if (onInstalled && !mineCompact) detailScrollRef.current = event.currentTarget.scrollTop
+        }}
+      >
+        {tabPage === undefined && (
+          <div
+            className={`${css.pageBar} ${css.pageBarWorkspace}${tabs.length > 0 ? ` ${css.pageBarWithTabs}` : ''}`}
+            data-plugin-bar
+          >
+            <header className={css.pageHead} data-window-drag>
+              <div className={css.pageHeading}>
+                <h1 className={css.pageTitle} data-plugin-header-part="title">{t('title')}</h1>
+              </div>
+              <div className={css.toolbar} data-plugin-toolbar data-plugin-header-part="toolbar" hidden={!onInstalled}>
+                {announcement === undefined ? null : <span role="status" className={css.progressAnnouncement}>{announcement}</span>}
+                <Tooltip label={t('refresh')} delayMs={500} focusDelayMs={500} side="bottom" portal disabled={!loaded || refreshing}>
+                  <Button variant="outline" size="sm" className={css.addButton} aria-label={t('refresh')} aria-busy={refreshing}
+                    disabled={!loaded || refreshing} onClick={props.refresh}
+                    icon={refreshing ? <StateDot state="ongoing" size={13} /> : <IconRefreshOutlineRegular size={13} />}>
+                    {state.refreshProgress?.phase === 'checking'
+                      ? <span className={`${css.toolbarLabel} ${css.refreshCount}`}>{t('refreshCount', { current: String(state.refreshProgress.current), total: String(state.refreshProgress.total) })}</span>
+                      : <span className={css.toolbarLabel}>{t('refresh')}</span>}
+                  </Button>
+                </Tooltip>
+                {state.install.requestId === undefined
+                  ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />
+                  : (
+                    <Tooltip label={t('installViewTask')} side="bottom" delayMs={500} focusDelayMs={500} portal disabled={!loaded}>
+                      <Button variant="primary" size="sm" className={css.addButton} icon={<IconPlusOutlineRegular size={13} />}
+                        aria-label={t('installViewTask')} disabled={!loaded} onClick={props.openInstall}>
+                        <span className={css.toolbarLabel}>{t('installViewTask')}</span>
                       </Button>
                     </Tooltip>
-                  </div>
-                </div>
-                <div className={css.toolbar} data-plugin-toolbar data-plugin-header-part="toolbar" hidden={!onInstalled}>
-                  {updates === undefined ? null : <span role="status" className={updates.hidden ? css.progressAnnouncement : css.updatesNote} data-tone={updates.tone}>{updates.text}</span>}
-                  <Tooltip label={t('refresh')} delayMs={500} focusDelayMs={500} side="bottom" portal disabled={!loaded || refreshing}>
-                    <Button variant="outline" size="sm" className={css.addButton} aria-label={t('refresh')} aria-busy={refreshing}
-                      disabled={!loaded || refreshing} onClick={props.refresh}
-                      icon={refreshing ? <StateDot state="ongoing" size={13} /> : <IconRefreshOutlineRegular size={13} />}>
-                      {state.refreshProgress?.phase === 'checking'
-                        ? <span className={`${css.toolbarLabel} ${css.refreshCount}`}>{t('refreshCount', { current: String(state.refreshProgress.current), total: String(state.refreshProgress.total) })}</span>
-                        : <span className={css.toolbarLabel}>{t('refresh')}</span>}
-                    </Button>
-                  </Tooltip>
-                  {state.install.requestId === undefined
-                    ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />
-                    : (
-                      <Tooltip label={t('installViewTask')} side="bottom" delayMs={500} focusDelayMs={500} portal disabled={!loaded}>
-                        <Button variant="primary" size="sm" className={css.addButton} icon={<IconPlusOutlineRegular size={13} />}
-                          aria-label={t('installViewTask')} disabled={!loaded} onClick={props.openInstall}>
-                          <span className={css.toolbarLabel}>{t('installViewTask')}</span>
-                        </Button>
-                      </Tooltip>
-                    )}
-                </div>
-                {tabs.length > 0
-                  ? (
-                    <div className={css.pageTabs} data-plugin-header-part="tabs">
-                      <SegmentedTabs
-                        size="sm"
-                        className={css.pageTabList}
-                        label={t('tabsLabel')}
-                        value={tab}
-                        onChange={setTab}
-                        items={[
-                          { value: INSTALLED_TAB, label: t('installedTab'), id: `${tabsId}-${INSTALLED_TAB}`, panelId: `${tabsId}-${INSTALLED_TAB}-panel` },
-                          ...tabs.map(item => ({ value: item.id, label: item.label, id: `${tabsId}-${item.id}`, panelId: `${tabsId}-${item.id}-panel` })),
-                        ]}
-                      />
-                    </div>
-                  )
-                  : null}
-              </header>
-            </div>
-          )}
-        <ClientSyncNotice sync={props.useClientSync(snapshot => snapshot)} t={t} retry={props.retryClient} />
-        {contributedTab !== undefined
-          && (
-            <div className={tabPage === undefined ? css.tabPanel : css.tabPage} {...tabPanel}>
-              {tabPage === undefined
-                ? null
-                : (
-                  <DetailTop
-                    crumbLabel={t('backToPackage', { name: contributedTab.label })}
-                    crumbText={contributedTab.label}
-                    onBack={backToList}
-                  />
-                )}
-              {renderSlot('plugins.tab', {
-                install: props.installFrom,
-                update: props.openGitUpdate,
-                openPackage: (name) => { setTab(INSTALLED_TAB); setView({ kind: 'package', name, returnTab: tab }) },
-                page: tabPage,
-                openPage: (page) => { setView({ kind: 'tabPage', tab, page }) },
-                closePage: () => { setView({ kind: 'list' }) },
-              }, { only: tab })}
-            </div>
-          )}
-        {installedCards && !loaded ? (
-          <div className={css.installedPanel} {...installedPanel}>
-            {state.status === 'loading' ? <ListSkeleton label={t('loading')} /> : null}
-            {state.status === 'unavailable' ? (
-              <p className={`${css.status} ${css.statusWithDot}`} role="status">
-                <StateDot state="idle" />{t('unavailable')}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        {state.notice === null || noticeLine === null
-          ? null
-          : (
-            <Toast
-              key={state.notice.seq}
-              text={noticeLine}
-              icon={<IconWarningOutlineRegular />}
-              holdMs={toastHoldMs(noticeLine)}
-              onDone={props.dismissNotice}
-            />
-          )}
-        {!showsCards && state.status === 'error' && !refreshing
-          ? (
-            <FailureNotice message={t(state.refreshStatus === 'failed' ? 'refreshError' : 'error')} retryLabel={t('retry')} onRetry={props.refresh} />
-          )
-          : null}
-        {onInstalled && loaded && openPkg !== undefined && openRow !== undefined
-          ? (
-            <RowDetail
-              pkg={openPkg}
-              row={openRow}
-              form={formFor(openRow.rowId)}
-              sections={sectionsOf(openPkg, openRow)}
-              renderFactory={props.renderFactorySlot}
-              t={t}
-              resolveText={resolveText}
-              renderSlot={renderSlot}
-              onBack={backToPackage}
-            />
-          )
-          : null}
-        {onInstalled && loaded && openPkg !== undefined && openRow === undefined
-          ? (
-            <PackageDetail
-              pkg={openPkg}
-              t={t}
-              resolveText={resolveText}
-              busy={packageBusy(openPkg)}
-              rowBusy={rowInFlight}
-              configured={ledger.bundles.has(openPkg.name)}
-              configure={configure(openPkg)}
-              sections={bundleSections(openPkg)}
-              renderFactory={props.renderFactorySlot}
-              renderSlot={renderSlot}
-              inMore={backToMore}
-              detail={(
-                <BundleDetailSection name={openPkg.name} version={openPkg.version} fromNpm={openPkg.availability === 'missing'}
-                  language={language} details={bundleDetails} t={t}
-                  load={props.loadDetail} retry={props.retryDetail} image={props.detailImage} />
-              )}
-              onBack={backFromPackage}
-              onSetEnabled={setPackageEnabled}
-              onUninstall={uninstallPackage}
-              onUpdate={updatePackage}
-              onSetRowEnabled={setRowEnabled}
-              versions={state.versions[openPkg.name]}
-              onEnsureVersions={props.ensureVersions}
-              onCheckVersions={checkPackageVersions}
-              onUpdateVersion={updatePackageVersion}
-            />
-          )
-          : null}
-        {onInstalled && loaded && openItem !== undefined
-          ? <ItemDetail icon={rowIcons.get(openItem.id)} form={formFor(openItem.id)} item={openItem}
-            t={t} renderSlot={renderSlot} onBack={backToList} />
-          : null}
-        {loaded && installedCards
-          ? basicCards.length === 0 && official.length === 0 && mine.length === 0 && state.status !== 'error'
-            ? <div className={css.installedPanel} {...installedPanel}><p className={css.empty}>{t('empty')}</p></div>
-            : (
-              <div className={css.installedPanel} {...installedPanel}>
-                {showsMoreList ? (
-                  <section className={css.group} data-plugin-scope="global" data-plugin-group="more">
-                    <ul className={css.cards}>{more.map(packageCard)}</ul>
-                  </section>
-                ) : (
-                  <>
-                    {renderGroup('basic', t('basicTitle'), basicCards)}
-                    {renderGroup('extensions', t('extensionsTitle'), extensions.map(packageCard))}
-                    {renderGroup('bundles', t('bundlesTitle'), mine.map(packageCard))}
-                  </>
-                )}
-                {/* A failed package read trails the groups it left incomplete: right under the groups on a
-                    first-load failure, and after the kept cards when a refresh fails over stale data. */}
-                {state.status === 'error' && !refreshing
-                  ? (
-                    <FailureNotice message={t(state.refreshStatus === 'failed' ? 'refreshError' : 'error')} retryLabel={t('retry')} onRetry={props.refresh} />
-                  )
-                  : null}
+                  )}
               </div>
-            )
-          : null}
-        {onInstalled && activated !== undefined && !state.install.open
-          ? renderSlot('plugins.bundle.activation', {
-            packageName: activated.name,
-            onDismiss: () => { setActivation(null) },
-            onOpenDetails: () => {
-              setActivation(null)
-              setView({ kind: 'package', name: activated.name, ...showsMoreList ? { from: 'more' } : {} })
-            },
-          }, { entryKey: activated.name }) : null}
+              {tabs.length > 0 && (
+                <div className={css.pageTabs} data-plugin-header-part="tabs">
+                  <SegmentedTabs
+                    className={css.pageTabList}
+                    label={t('tabsLabel')}
+                    value={tab}
+                    onChange={onTabChange}
+                    items={[
+                      { value: INSTALLED_TAB, label: <span className={css.tabLabel} data-text={t('installedTab')}>{t('installedTab')}</span>, id: `${tabsId}-${INSTALLED_TAB}`, panelId: `${tabsId}-${INSTALLED_TAB}-panel` },
+                      ...tabs.map(item => ({ value: item.id, label: <span className={css.tabLabel} data-text={item.label}>{item.label}</span>, id: `${tabsId}-${item.id}`, panelId: `${tabsId}-${item.id}-panel` })),
+                    ]}
+                  />
+                </div>
+              )}
+            </header>
+          </div>
+        )}
+        <ClientSyncNotice sync={props.useClientSync(snapshot => snapshot)} t={t} retry={props.retryClient} fullWidth />
+        {contributedTab !== undefined && (
+          <div className={tabPage === undefined ? css.tabPanel : css.tabPage} {...tabPanel}>
+            {tabPage !== undefined && (
+              <DetailTop
+                crumbLabel={t('backToPackage', { name: contributedTab.label })}
+                crumbText={contributedTab.label}
+                onBack={onCloseTabPage}
+              />
+            )}
+            {renderSlot('plugins.tab', {
+              install: props.installFrom,
+              update: props.openGitUpdate,
+              openPackage: (name) => {
+                props.actions.setDetailTab(name, 'settings')
+                setTab(INSTALLED_TAB)
+                setView({ kind: 'package', name, returnTab: tab })
+              },
+              page: tabPage,
+              openPage: (page) => { setView({ kind: 'tabPage', tab, page }) },
+              closePage: () => { setView({ kind: 'list' }) },
+            }, { only: tab })}
+          </div>
+        )}
+        {onInstalled && state.status === 'error' && !refreshing && (
+          <div className={css.workspaceError}>
+            <FailureNotice
+              message={t(state.refreshStatus === 'failed' ? 'refreshError' : 'error')}
+              retryLabel={t('retry')}
+              onRetry={props.refresh}
+            />
+          </div>
+        )}
+        {onInstalled && (
+          <div
+            ref={mineWorkspace}
+            className={`${my.workspace} ${css.myWorkspace}`}
+            data-compact={mineCompact || undefined}
+            style={!mineCompact && sidebarWidth !== null
+              ? { '--mine-sidebar-width': `${String(sidebarWidth)}px` } as CSSProperties
+              : undefined}
+            {...installedPanel}
+          >
+            {!showEmptyNotice && (
+              <MyPluginsWorkspace
+                loading={state.status === 'loading' && state.packages.length === 0}
+                announceLoading={mineCompact || showPendingLanding}
+                compact={mineCompact}
+                hidden={mineCompact && mineMobileDetail}
+                groups={mineGroups}
+                selected={mineSelected}
+                onSelect={selectMine}
+                expandedGroups={expandedGroups}
+                onToggleGroup={props.actions.toggleGroup}
+                initialScrollTop={navScrollTop}
+                onScrollTopChange={props.actions.setNavScrollTop}
+                sidebarWidth={sidebarWidth}
+                onResizeSidebar={props.actions.setSidebarWidth}
+                t={t}
+              />
+            )}
+            <div className={my.detailPane} hidden={mineCompact && !mineMobileDetail}>
+              {mineCompact && (
+                <div className={my.mobileBar}>
+                  <button
+                    ref={mineBack}
+                    type="button"
+                    className={my.back}
+                    onClick={() => {
+                      mineFocus.current = 'list'
+                      setMineMobileDetail(false)
+                    }}
+                  >
+                    <IconChevronLeftOutlineMedium size={18} aria-hidden="true" />
+                    <span>{t('mineBackToList')}</span>
+                  </button>
+                </div>
+              )}
+              <div
+                className={my.content}
+                data-empty={showPendingLanding || (loaded && openPkg === undefined && openItem === undefined
+                  && openSection === undefined && !showEmptyNotice) || undefined}
+              >
+                {workspaceDetail}
+                {activated !== undefined && !state.install.open && (
+                  renderSlot('plugins.bundle.activation', {
+                    packageName: activated.name,
+                    onDismiss: () => { setActivation(null) },
+                    onOpenDetails: () => {
+                      setActivation(null)
+                      props.actions.setDetailTab(activated.name, 'settings')
+                      setView({ kind: 'package', name: activated.name })
+                    },
+                  }, { entryKey: activated.name })
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        {state.notice === null || noticeLine === null ? null : (
+          <Toast
+            key={state.notice.seq}
+            text={noticeLine}
+            icon={<IconWarningOutlineRegular />}
+            holdMs={toastHoldMs(noticeLine)}
+            onDone={props.dismissNotice}
+          />
+        )}
       </div>
       {state.update === null ? null : (
         <UpdateDialog
@@ -2035,26 +2321,24 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         onCancel={props.cancelInstall}
         onReconcile={props.reconcileInstall}
         onToggleDetails={props.toggleInstallDetails}
-        onEnableNow={enableInstalledNow}
+        onEnableNow={onEnableInstalled}
         onApproveBuilds={props.approveBuildsAndRetry}
         onToggleRegistry={props.toggleRegistryOptions}
         onChooseRegistry={props.chooseRegistry}
         onChangeRegistry={props.changeRegistry}
         onUseGithubMirror={props.useGithubMirror}
       />
-      {state.confirm === null
-        ? null
-        : (
-          <ConfirmDialog
-            name={packageText(
-              state.packages.find(pkg => pkg.name === state.confirm?.packageName) ?? { name: state.confirm.packageName },
-              resolveText,
-            ).title}
-            t={t}
-            onConfirm={props.confirm}
-            onCancel={props.cancelConfirm}
-          />
-        )}
+      {state.confirm === null ? null : (
+        <ConfirmDialog
+          name={packageText(
+            state.packages.find(pkg => pkg.name === state.confirm?.packageName) ?? { name: state.confirm.packageName },
+            resolveText,
+          ).title}
+          t={t}
+          onConfirm={props.confirm}
+          onCancel={props.cancelConfirm}
+        />
+      )}
     </section>
   )
 }

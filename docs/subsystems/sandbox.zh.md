@@ -72,7 +72,7 @@ interface SandboxExecutionPolicy {
 }
 ```
 
-`ctx.sandboxPolicy.resolve()` 接收活跃会话；对于已批准的重试，还接收显式模式。该服务拥有优先级与 root 回退规则，使 bash 和 fs 不必重复实现。
+`ctx.sandboxPolicy.resolve()` 接收活跃会话、用于继承外层程序提权的 `parent` 执行 token，以及已批准重试的显式模式。该服务拥有优先级与 root 回退规则，使 bash 和 fs 不必重复实现。
 
 ```ts type-equiv
 /** Inputs that select the sandbox policy for one capability call. */
@@ -81,6 +81,8 @@ interface SandboxPolicyRequest {
   session?: Session
   /** Explicit approved mode override, which outranks session policy. */
   mode?: SandboxMode
+  /** Enclosing execution token whose registered escalation mode applies to this nested call. */
+  parent?: symbol
 }
 ```
 
@@ -228,19 +230,29 @@ Source: [`packages/sandbox/sandbox/src/index.ts`](../../packages/sandbox/sandbox
 
 ### `ctx.sandboxPolicy` — `SandboxPolicyService`
 
-The sandbox-policy service (`ctx.sandboxPolicy`). Owns the deployment default mode, fallback workspace root, session-scoped directory grants, and request-time policy section. Tool layers call resolve for each execution so a session's mode and current workspace root travel together to every enforcing capability.
+The sandbox-policy service (`ctx.sandboxPolicy`). Owns the deployment default mode, fallback workspace root, session-scoped directory grants, transient execution-scoped escalation overrides (`registerExecutionMode`), and request-time policy section. Tool layers call resolve for each execution so a session's mode, any active parent execution escalation, and current workspace root travel together to every enforcing capability.
 
 ```ts cordis-catalog
 /**
- * Resolve the complete policy for one capability call. An approved explicit
- * mode outranks the session's last `sandbox/mode` event, which outranks the
- * deployment default. A session's working directory is its workspace-write
- * boundary, so a Host move of the Session moves the boundary; the configured
- * root is the fallback for agentless calls and, without the working-directory
- * service, sessions without a header directory. Configured extra roots and
- * this Session's active registrations are snapshotted together; existing
- * operations and processes keep their policy.
- * @param request - optional session and approved mode override.
+ * Scope an approved sandbox escalation to one enclosing execution token so
+ * nested tool calls inherit it without re-prompting.
+ * @param token - enclosing execution identity.
+ * @param mode - approved sandbox mode for the duration of that execution.
+ * @returns disposer that clears the scoped override when the execution settles.
+ */
+registerExecutionMode(token: symbol, mode: SandboxMode): () => void
+
+/**
+ * Resolve the complete policy for one capability call. Precedence from
+ * highest to lowest: an approved explicit `mode`, an enclosing `parent`
+ * execution token's registered escalation, the session's last `sandbox/mode`
+ * event, and the deployment default. A session's working directory is its
+ * workspace-write boundary, so a Host move of the Session moves the boundary;
+ * the configured root is the fallback for agentless calls and, without the
+ * working-directory service, sessions without a header directory. Configured
+ * extra roots and this Session's active registrations are snapshotted
+ * together; existing operations and processes keep their policy.
+ * @param request - optional session, approved mode override, and enclosing execution token.
  * @returns the fully resolved per-call mode and absolute workspace root.
  * @throws `SandboxInvalidRootError` (`SANDBOX_INVALID_ROOT`) when the session's directory is
  *   relative or contains a NUL byte.

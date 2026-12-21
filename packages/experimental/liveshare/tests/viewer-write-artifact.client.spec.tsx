@@ -98,7 +98,7 @@ describe('Assembled liveshare viewer page on a writable share', () => {
       expect(document.querySelector('[data-sample="bash"]')).not.toBeNull()
     }, { timeout: 30_000 })
     expect(document.querySelector('[contenteditable="true"]')).toBeNull()
-    expect(document.body.textContent).toContain('仅可查看')
+    expect(document.body.textContent).toContain('这个共享会话当前无法发送消息')
     expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull()
 
     // The owner widens the share to writing: the same page keeps its transcript, and the composer
@@ -107,7 +107,7 @@ describe('Assembled liveshare viewer page on a writable share', () => {
     mode = { sessionMode: 'future-mode' }
     await act(async () => { window.dispatchEvent(new Event('focus')) })
     await waitFor(() => { expect(answeredModes).toContain('future-mode') }, { timeout: 15_000 })
-    expect(document.body.textContent).toContain('仅可查看')
+    expect(document.body.textContent).toContain('这个共享会话当前无法发送消息')
     expect(document.querySelector('[contenteditable="true"]')).toBeNull()
     expect(owner.prompts).toHaveLength(0)
 
@@ -118,7 +118,7 @@ describe('Assembled liveshare viewer page on a writable share', () => {
     mode = { sessionMode: 'write' }
     await act(async () => { window.dispatchEvent(new Event('focus')) })
     await waitFor(() => { expect(answeredModes).toContain('write') }, { timeout: 15_000 })
-    expect(document.body.textContent).toContain('无法被驱动')
+    expect(document.body.textContent).toContain('这个共享会话当前无法发送消息')
     expect(document.body.textContent).not.toContain('仅可查看')
     expect(document.querySelector('[contenteditable="true"]')).toBeNull()
     expect(owner.prompts).toHaveLength(0)
@@ -188,7 +188,7 @@ describe('Assembled liveshare viewer page on a writable share', () => {
     await waitFor(() => {
       expect(document.querySelector('[contenteditable="true"]')).toBeNull()
     }, { timeout: 15_000 })
-    expect(document.body.textContent).toContain('仅可查看')
+    expect(document.body.textContent).toContain('这个共享会话当前无法发送消息')
     expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull()
     expect(screen.getAllByRole('button', { name: '在新对话中分支' }).length).toBeGreaterThan(0)
     const beforeDeniedSend = owner.prompts.length
@@ -210,7 +210,7 @@ describe('Assembled liveshare viewer page on a writable share', () => {
     await waitFor(() => {
       expect(screen.queryAllByRole('button', { name: '在新对话中分支' })).toHaveLength(0)
     }, { timeout: 15_000 })
-    expect(document.body.textContent).toContain('仅可查看')
+    expect(document.body.textContent).toContain('这个共享会话当前无法发送消息')
     expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull()
   }, 180_000)
 })

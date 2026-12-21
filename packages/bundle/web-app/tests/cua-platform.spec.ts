@@ -12,7 +12,6 @@ it.each(['darwin', 'win32', 'linux'])('loads the exported patch directly on %s a
   for (const id of ['cua-macos', 'cua-windows']) {
     const row = rows.find(entry => entry.id === id)
     expect(row?.name).toBe(`@deepseek-ai/dsh-${id}`)
-    // The bundle sets no `offerSkill`, so the `computer-use` skill keeps its default, off, until a later patch layer sets it.
     expect(row?.config).toEqual({ agentPreset: 'ptc' })
   }
   const ctx = new Context()

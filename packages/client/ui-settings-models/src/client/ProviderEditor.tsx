@@ -1,29 +1,8 @@
 /**
- * One provider's editor card, hand-written per adapter family: the primary
- * field is a single write-only **API key** input (the page never asks for an
- * environment-variable name — a typed key stores through `credentials/set`
- * under the profile's reference, deriving `<ROUTE>_API_KEY` when the profile
- * has none. The pi-ai profile records that derivation as `apiKeyEnv` only when
- * a key is entered; a blank key materializes a reference-free profile for
- * provider-native authentication);
- * the model catalog follows as its own section, shown unfolded, and the folded
- * Advanced settings section carries the per-family extras (`baseURL` and `retryPolicy`
- * for both families, and the display name and wire protocol of a pi-ai route
- * the adapter does not ship — the two fields the create card asked that route
- * for, editable here for the same reason). The actions stay at the scroll
- * edge of the settings page while the card is taller than the page. Apply
- * checks the card: a refused field is marked where it is, with its fold and
- * row unfolded and the keyboard moved to the first one, and nothing is
- * written; only a failure no field owns, such as a refused write, is reported
- * beside the actions.
- * Reasoning effort is deliberately absent: it is a per-MODEL capability, and
- * the models under one provider disagree about it, so a provider-scoped
- * control can only be set to a value some of them reject. The composer's
- * model picker offers each model its own levels; `cordis.patch.yml` keeps the
- * profile field for a deployment that knows its route. Everything else stays
- * owned by `cordis.patch.yml`. Profile edits land as minimal `settings.mutate`
- * path ops against the stored section — the card names only the fields it can
- * see instead of rebuilding the whole subtree from a partial descriptor.
+ * Edits one provider through field-level settings mutations so unshown configuration survives. Keep keys
+ * write-only and leave a new pi-ai profile without a key reference when the user supplies no key. Reveal
+ * and focus the first invalid field before any write.
+ * @see [Editing a provider](../../README.md#editing-a-provider)
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'

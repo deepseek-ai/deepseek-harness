@@ -213,11 +213,33 @@ describe('directory-picker-browse client half', () => {
     const openButton = screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' })
     await waitFor(() => { expect(openButton.disabled).toBe(false) })
     expect(listDirectory).toHaveBeenCalled()
+    // Without a title of the owner's, the dialog is named and headed by its own.
+    expect(screen.getByRole('dialog', { name: 'browser.title' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'browser.title' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'browser.newFolder' })).toBeNull()
     fireEvent.click(openButton)
     expect(onOpen).toHaveBeenCalledWith(HOME)
     fireEvent.click(screen.getByRole('button', { name: 'browser.cancel' }))
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('names and heads the dialog with the title of an owner whose source its own title does not describe', async () => {
+    render(
+      <DirectoryBrowserDialog
+        open
+        busy={false}
+        title="Select a folder on another machine"
+        listDirectory={vi.fn(async (): Promise<DirectoryListing> => homeListing)}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        t={echoT}
+      />,
+    )
+    expect(screen.getByRole('dialog', { name: 'Select a folder on another machine' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Select a folder on another machine' })).toBeTruthy()
+    expect(screen.queryByText('browser.title')).toBeNull()
+    // The rest of the dialog keeps this package's copy.
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' }).disabled).toBe(false) })
   })
 
   it('offers folder creation to a generic owner that supplies the create call', async () => {

@@ -1,19 +1,8 @@
 /**
- * Composer keymap over the Lexical command layer: menu arbitration
- * (arrows/escape/enter), prompt recall on draft-end arrows, space
- * adjudication, the Enter submit gesture, and paste routing. Registered at
- * CRITICAL priority so it decides before @lexical/plain-text's own
- * Enter/paste defaults; a handler returning false falls through to those
- * defaults (Shift+Enter's line break, ordinary spaces, text paste the bar
- * routes itself).
- *
- * IME guard: a composition-closing Enter/Space must not submit or adjudicate.
- * KeyboardEvent.isComposing covers most engines; Safari delivers the closing
- * keydown AFTER compositionend, so a root-element composition watch holds the
- * guard for 10ms more (the old textarea's proven window); keyCode
- * 229 is the legacy signal engines emit without isComposing.
- * The root's composition attribute suppresses placeholders until both the
- * native composition and the editor's final text reconciliation finish.
+ * Handles composer shortcuts before Lexical defaults. Let unclaimed keys fall through. Guard Enter and
+ * Space through IME completion, including Safari's delayed keydown and legacy key code 229. Keep
+ * placeholders hidden until text reconciliation finishes.
+ * @see [Shell and standard props](../../../../README.md#shell-and-standard-props)
  */
 import type { LexicalEditor } from 'lexical'
 import {
@@ -185,16 +174,8 @@ function movePastQuote(editor: LexicalEditor, event: KeyboardEvent): boolean {
 }
 
 /**
- * Move the caret to the start or end of its visual line for Home or End, with
- * Shift extending the selection. Apple key bindings map Home and End to
- * scrolling the document, which in the composer scrolls the conversation
- * instead of moving the caret; other platforms already move to the line
- * boundary. End immediately before a quote takes Cmd+Right's path to the end
- * of the quote's hard line, because the browser's line-boundary movement
- * stops before a quote that starts a line. Returns false and leaves the key
- * to the browser for any other key, on other platforms, with Ctrl, Cmd, or
- * Alt held, during IME composition, and when the editor has no root element
- * or its document has no selection.
+ * On Apple platforms map Home and End to visual line boundaries, extending with Shift. Before a quote
+ * use the hard line end. Leave composition, other modifiers and missing selections to the browser.
  */
 function moveToLineBoundary(editor: LexicalEditor, event: KeyboardEvent, recentlyComposing: () => boolean): boolean {
   if (event.key !== 'Home' && event.key !== 'End') return false

@@ -1,13 +1,7 @@
 /**
- * The last known state of every change request that a listed Session binds,
- * for the Session list. One run starts with the first stream and stops with
- * the last: it reads the stored states, lists the Sessions with their
- * bindings, follows binding changes of loaded Sessions, and polls the brief of
- * each bound change request, once however many Sessions bind it. The forge
- * service owns polling cadence and terminal-state refresh; a run tells it the
- * state it already holds, so a merged change request is not read again and one
- * read by an earlier run of this process waits for its interval. Every state
- * change is stored, so a restart shows it before the first poll.
+ * Shares one poll per bound change request across Sessions while any subscriber remains. Publish persisted
+ * state before polling and let the forge service decide when to refresh.
+ * @see [Understand the implementation](../README.md#understand-the-implementation)
  */
 
 import { createHash } from 'node:crypto'

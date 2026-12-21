@@ -7,6 +7,7 @@ import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError,
 import { OperationJournal } from '../src/operation-journal.ts'
 import { readOperationHistory } from '../src/operation-history.ts'
 import { renderCrashReport } from '../src/crash-report.ts'
+import { credentialsDocumentFailureOf } from '@deepseek-ai/dsh-credentials-local/document-recovery'
 
 vi.mock('node:child_process', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:child_process')>()
@@ -487,6 +488,22 @@ process.send({ type: 'starting', runId: randomUUID() })
     expect(failure).toBeInstanceOf(DesktopHostFatalError)
     expect((failure as DesktopHostFatalError).diagnostic).toBe(diagnostic)
     expect(Object.keys(failure!)).not.toContain('diagnostic')
+  })
+
+  it.each([
+    ['a valid description', { path: '/home/.dsh/.credentials.yaml', issue: { kind: 'syntax', line: 5, column: 1 }, extra: 'dropped' },
+      { path: '/home/.dsh/.credentials.yaml', issue: { kind: 'syntax', line: 5, column: 1 } }],
+    ['a malformed description', { path: 7, issue: { kind: 'syntax' } }, undefined],
+  ])('reads the rejected credentials document from a fatal event with %s', async (_case, sent, expected) => {
+    const failures: Error[] = []
+    const host = hostProcess(projectWithHost(
+      `process.send({ type: 'fatal', message: 'startup failed', credentialsDocument: ${JSON.stringify(sent)} }); process.disconnect()`,
+    ), undefined, (error) => { failures.push(error) })
+    await expect(host.start()).rejects.toThrow('startup failed')
+    expect(failures[0]).toBeInstanceOf(DesktopHostFatalError)
+    expect(credentialsDocumentFailureOf(failures[0])).toEqual(expected)
+    expect(failures[0]!.cause).toEqual(expected === undefined ? undefined
+      : expect.objectContaining({ name: 'CredentialsDocumentError', code: 'CREDENTIALS_DOCUMENT_INVALID' }))
   })
 })
 

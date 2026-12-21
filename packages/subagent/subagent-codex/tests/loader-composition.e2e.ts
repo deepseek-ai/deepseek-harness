@@ -40,7 +40,6 @@ describe('Codex provider public Loader composition', () => {
           capabilities: {
             agentOptions: false,
             agentPreset: false,
-            outputSchema: false,
             depthLimit: false,
           },
           inheritsParentContext: false,
@@ -50,7 +49,6 @@ describe('Codex provider public Loader composition', () => {
           capabilities: {
             agentOptions: false,
             agentPreset: false,
-            outputSchema: false,
             depthLimit: false,
           },
           inheritsParentContext: false,
@@ -60,7 +58,6 @@ describe('Codex provider public Loader composition', () => {
           capabilities: {
             agentOptions: false,
             agentPreset: false,
-            outputSchema: false,
             depthLimit: false,
           },
           inheritsParentContext: false,

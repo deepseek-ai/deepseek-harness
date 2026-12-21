@@ -233,4 +233,25 @@ describe('ImActivity edges', () => {
     await ended.close()
     await bare.close()
   })
+
+  it('marks activity.disposed only when turn/end is aborted by agent disposal', async () => {
+    const bare = new BareActivity()
+    const id = bare.record.sessionId
+    bare.log({ type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } })
+    bare.log({
+      type: 'turn/end', seq: SessionSeq(2), time: 2,
+      data: { turn: 1, reason: { kind: 'aborted', reason: { kind: 'disposed' } } },
+    })
+    expect(bare.tracker.current(id)).toMatchObject({ status: 'cancelled', disposed: true })
+
+    bare.log({ type: 'turn/start', seq: SessionSeq(3), time: 3, data: { turn: 2 } })
+    bare.log({
+      type: 'turn/end', seq: SessionSeq(4), time: 4,
+      data: { turn: 2, reason: { kind: 'aborted', reason: { kind: 'user' } } },
+    })
+    const second = bare.tracker.current(id)
+    expect(second?.status).toBe('cancelled')
+    expect(second?.disposed).toBeUndefined()
+    await bare.close()
+  })
 })

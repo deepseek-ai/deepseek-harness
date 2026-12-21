@@ -61,15 +61,8 @@ interface CurrentScheduleCardsProps {
 /** Created-task cards reconciled against the authoritative Host catalog. */
 function CurrentScheduleCards({ created, openTaskDetail, t, useCatalog, onRetry }: CurrentScheduleCardsProps) {
   const catalog = useCatalog(snapshot => snapshot)
-  // The cards carry the records their creation calls wrote, so only a read issued
-  // after they appeared can state that one is gone: the retained records of an
-  // earlier read may simply predate the creation. This tail requests that read
-  // itself - the source batches the requests of one commit into a single read, so a
-  // conversation with several created-task cards still sends one - which makes the
-  // order one of cause, never a comparison of the browser's clock with the Host's.
-  // The ordinal is the request the source issued, so a read sent before this tail
-  // rendered cannot pass the gate even if it resolves afterwards. A failed read
-  // leaves the figure, so the cards keep the created rule until a read succeeds.
+  // Keep created tasks visible until a successful read issued after mount omits them. A late response
+  // to an earlier request proves nothing. Batch refreshes across cards in the same commit.
   const requestAtMount = useRef(catalog.readRequest).current
   // The mount ordinal goes with the request: the source shares an in-flight read
   // only when that read was requested after this tail appeared, so a read sent

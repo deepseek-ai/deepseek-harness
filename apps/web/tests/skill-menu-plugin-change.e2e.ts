@@ -47,8 +47,11 @@ describe('web e2e: the slash menu follows plugin switches', () => {
     await plugins.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await plugins.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
     const panel = plugins.locator('[data-plugin-panel]')
-    await panel.getByRole('button', { name: 'More', exact: true }).click()
-    toggle = panel.locator(`[data-plugin-package="${BUNDLE}"]`).getByRole('switch')
+    await panel.locator('[data-mine-group="experimental"] button[aria-expanded]').click()
+    const card = panel.locator(`[data-plugin-package="${BUNDLE}"]`)
+    await card.waitFor({ timeout: 10_000 })
+    await card.hover()
+    toggle = card.getByRole('switch')
     await toggle.waitFor({ timeout: 10_000 })
   }, 120_000)
 
@@ -74,6 +77,8 @@ describe('web e2e: the slash menu follows plugin switches', () => {
    * @param enabled - the requested bundle state.
    */
   async function switchBundle(enabled: boolean): Promise<void> {
+    const card = plugins.locator(`[data-plugin-panel] [data-plugin-package="${BUNDLE}"]`)
+    await card.hover()
     expect(await toggle.getAttribute('aria-checked')).toBe(String(!enabled))
     await toggle.click()
     await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(String(enabled))

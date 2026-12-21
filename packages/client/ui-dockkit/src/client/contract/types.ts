@@ -1,16 +1,7 @@
 /**
- * Layout model and operation vocabulary. Types only: no runtime code, no React,
- * no DOM, and no host concepts — a tab's `kind` is an opaque string this kit
- * never interprets, so the embedder owns what content families exist.
- *
- * The model is a normalized recursive split tree. `nodes` holds every split and
- * pane keyed by id; `rootId` names the docked root; `floats` lists floating
- * panes bottom-to-top. A floating panel is not a second concept — it is a pane
- * whose `host` is `'float'`, capacity 1 tab, drawn without a tab strip.
- *
- * Ids are branded: a pane, a split, and a tab id never stand in for one another
- * or for a bare string, and only a mint (or a DOM round trip of an id the kit
- * wrote itself) produces one.
+ * Describes a normalized split tree with floating panes in stacking order. Each float holds one tab. The
+ * embedder interprets tab kinds and the kit keeps pane, split and tab IDs distinct.
+ * @see [The two layers](../../../README.md#the-two-layers)
  */
 import type { Branded } from '@deepseek-ai/dsh-brand'
 

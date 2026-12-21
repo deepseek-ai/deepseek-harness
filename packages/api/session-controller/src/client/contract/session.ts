@@ -70,6 +70,10 @@ export interface ISession {
   readonly sessionId: SessionId
   /** Host-computed projection values by key (the useProjection seat). */
   readonly projections: ProjectionsFace
+  /** @returns The local working directory, falling back to the original project directory, or undefined if unknown. */
+  workingDirectory(): string | undefined
+  /** @returns The selected execution host's directory, or the local working directory when no remote host is selected. */
+  executionWorkingDirectory(): string | undefined
   /**
    * Register one local submission echo before the caller serializes and sends
    * the prompt. The echo reconciles against Host events from then on, and

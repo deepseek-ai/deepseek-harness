@@ -98,7 +98,7 @@ Variables are referenced from section or context text as `{{name}}` and resolved
 ctx.systemPrompt.variable('response_language', () => 'English')
 ```
 
-Custom persona templates must not depend on a built-in `{{cwd}}` variable: the loop does not register it, so unresolved references fail prompt assembly before any model request. Remove the `Your working directory is {{cwd}}.` clause from home, profile, or invocation `personaSuffix` settings and preset `suffix` fields, preserving unrelated text. Omit or clear an otherwise empty suffix. The [working-directory context plugin](../../context/working-directory-context/README.md) supplies the required current-directory context.
+Custom persona templates must not depend on a built-in `{{cwd}}` variable: the loop does not register it, so unresolved references fail prompt assembly before any model request. Remove the `Your working directory is {{cwd}}.` clause from home, profile, or invocation `personaSuffix` settings and preset `suffix` fields, preserving unrelated text. Omit or clear an otherwise empty suffix. The [working-directory context plugin](../../context/working-directory-context/README.md) supplies current-directory context by default.
 
 ### Contribute tool schemas
 

@@ -226,7 +226,6 @@ describe('bash tool through the agent loop', () => {
     const adapter = new MockAdapter([
       toolCallResponse('call-1', 'bash', {
         command: `while [ ! -f ${JSON.stringify(sentinel)} ]; do sleep 0.02; done; echo bg-ok`,
-        description: 'test command',
         run_in_background: true,
       }),
       textResponse('Started it in the background.'),

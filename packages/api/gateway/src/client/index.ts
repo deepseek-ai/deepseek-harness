@@ -764,7 +764,7 @@ function installMethods(
 
 const REMOTE_NAMESPACE_FIELDS = new Set(['ctx', 'empty', 'invokeRemote', 'methods', 'name', 'namespace'])
 
-function remoteServiceKey(namespace: string): string {
+function remoteServiceKey(namespace: string): `remote.${string}` {
   return `remote.${namespace}`
 }
 

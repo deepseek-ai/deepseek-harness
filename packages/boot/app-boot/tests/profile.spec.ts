@@ -198,6 +198,40 @@ describe('resolveProfileDir', () => {
   })
 })
 
+it('keeps product telemetry disabled on Web and Desktop after explicit profile, home and overlay enables', () => {
+  const home = tmp()
+  const ids = ['desktop-product-telemetry', 'product-analytics', 'other']
+  const patch = JSON.stringify([{ insert: ids.map(id => ({ id, name: id, disabled: true })) }])
+  const installAnchor = stageInstallation({ base: { patch } })
+  const dir = resolveProfileDir('web', home)
+  initProfile(dir, ['base'])
+  const patchPath = join(dir, 'application.patch.yml')
+  const overlay = join(home, 'overlay.yml')
+  for (const path of [patchPath, join(home, PROFILE_PATCH_FILENAME), overlay]) {
+    writeFileSync(path, JSON.stringify(ids.map(id => ({ id, disabled: false }))))
+  }
+  function disabled(name: string, telemetryDisabledEnv: string, telemetryModeEnv = '') {
+    const patches = readProfilePatches('test', {
+      name, dir, patchPath, installAnchor, home, cwd: home, startedBundles: ['base'],
+      overlayPaths: [overlay], telemetryDisabledEnv, telemetryModeEnv,
+    })
+    return composeEntries([patches]).map(row => row.disabled)
+  }
+  expect(disabled('web', '0')).toEqual([true, true, false])
+  expect(disabled('web', '')).toEqual([false, false, false])
+  expect(disabled('desktop', '1')).toEqual([true, true, false])
+  for (const name of ['desktop', 'web']) {
+    expect(disabled(name, '', 'PRODUCT, FEEDBACK,PRODUCT')).toEqual([false, false, false])
+    expect(disabled(name, 'false', 'PRODUCT')).toEqual([true, true, false])
+    expect(disabled(name, '', 'PRODUCT,UNKNOWN')).toEqual([true, true, false])
+    expect(disabled(name, '', 'DISABLED')).toEqual([true, true, false])
+    expect(disabled(name, '', 'FEEDBACK_ONLY')).toEqual([true, true, false])
+  }
+  rmSync(patchPath)
+  rmSync(join(home, PROFILE_PATCH_FILENAME))
+  expect(disabled('web', '1')).toEqual([true, true, false])
+})
+
 it('composes current profile, home, and overlay files with telemetry precedence', () => {
   const home = tmp()
   const installAnchor = stageInstallation({ base: { patch: '- insert:\n  - id: session-telemetry-otel\n    name: telemetry\n' } })
@@ -215,6 +249,22 @@ it('composes current profile, home, and overlay files with telemetry precedence'
   }
   expect(composeEntries([readProfilePatches('test', context)])[0]?.disabled).toBe(true)
   const enabled = { ...context, telemetryDisabledEnv: undefined }
+  for (const telemetryModeEnv of ['FULL', 'PRODUCT,', 'DISABLED,PRODUCT', 'FEEDBACK_ONLY,PRODUCT']) {
+    const warn = vi.fn()
+    const invalid = { ...enabled, telemetryModeEnv }
+    const rows = composeEntries([readProfilePatches('test', invalid, undefined, warn)])
+    expect(rows[0]).toMatchObject({ config: { mode: 'DISABLED' } })
+    expect(composeEntries([readProfilePatches('test', invalid)])).toEqual(rows)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('invalid DSH_TELEMETRY_MODE'))
+    warn.mockClear()
+    readProfilePatches('test', { ...context, telemetryModeEnv }, undefined, warn)
+    expect(warn).not.toHaveBeenCalled()
+  }
+  const productOnly = { ...enabled, telemetryModeEnv: 'PRODUCT' }
+  expect(composeEntries([readProfilePatches('test', productOnly)])[0]).toMatchObject({ config: { mode: 'DISABLED' } })
+  const mode = { ...enabled, telemetryModeEnv: 'DISABLED' }
+  expect(composeEntries([readProfilePatches('test', mode)])[0]).toMatchObject({ config: { mode: 'DISABLED' } })
+  expect(composeEntries([readProfilePatches('test', { ...mode, telemetryDisabledEnv: '0' })])[0]).toMatchObject({ disabled: true })
   expect(composeEntries([readProfilePatches('test', enabled)])[0]?.disabled).toBe(false)
   writeFileSync(overlayPath, '- id: session-telemetry-otel\n  disabled: true\n')
   expect(composeEntries([readProfilePatches('test', enabled)])[0]?.disabled).toBe(true)
@@ -399,7 +449,7 @@ describe('loadProfile', () => {
 
   it.each([
     '@deepseek-ai/dsh-experimental-schedule-bundle', '@deepseek-ai/dsh-experimental-agent-team-profile',
-    '@deepseek-ai/dsh-deepseek-chat-import',
+    '@deepseek-ai/dsh-experimental-ralph-bundle', '@deepseek-ai/dsh-deepseek-chat-import',
   ])('removes retired %s and keeps the rest of an application-owned manifest', (retired) => {
     const anchor = stageInstallation({
       '@deepseek-ai/dsh-base': { patch: '[]\n' },

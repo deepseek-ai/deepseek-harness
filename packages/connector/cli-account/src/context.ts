@@ -3,7 +3,7 @@
 import { posix, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import type {} from '@deepseek-ai/dsh-tool-exec-host'
+import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
 /** What one app plugin states about its CLI. */
@@ -52,7 +52,7 @@ function pwshLiteral(text: string): string {
  * Register required runtime context that tells the model to run the CLI by its absolute path, not by name, and, when
  * the skill has scripts, to put the executable's directory first on PATH only in the commands that run them. The text
  * uses the Host platform's shell dialect ({@link cliPathContextText}) and is never interpolated. An Agent whose only
- * machine is a selected execution host, because `ctx.toolExecHosts` reports that the model cannot switch hosts,
+ * machine is a selected execution host, because `ctx.execHostPolicy` reports that the model cannot switch hosts,
  * receives nothing: the CLI is on this machine.
  * @param ctx - the registering plugin's context, which reaches `systemPrompt`; disposing it removes the context.
  * @param name - the runtime-context name, unique across plugins, such as `feishu:cli`.
@@ -70,7 +70,7 @@ export function registerCliPathContext(ctx: Context, name: string, cli: CliPathC
     interpolate: false,
     text: ({ agent }) => {
       if (ready !== undefined && !ready()) return ''
-      if (agent === undefined || ctx.get('toolExecHosts')?.allowHostSwitch !== false) return text
+      if (agent === undefined || ctx.get('execHostPolicy')?.canSwitchHosts(agent.session) !== false) return text
       // The CLI is on this machine, which an Agent whose only machine is a selected execution host does not reach.
       if (ctx.get('workingDirectory')?.host(agent.session) === undefined) return text
       return ''

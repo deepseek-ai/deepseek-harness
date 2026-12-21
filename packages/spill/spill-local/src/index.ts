@@ -118,16 +118,8 @@ export class LocalSpillStore extends SpillStore {
   }
 
   /**
-   * The roots the startup sweep covers: each discovered prior-default
-   * `dsh-spill-*` temp root (see {@link discoverDefaultRoots}), pruned when
-   * emptied, plus the active/configured root, which is never itself pruned while
-   * the live process may write into it. Empty session directories are pruned in
-   * every root. Filesystem identity de-duplicates aliases before the active root
-   * overrides a discovered match as non-prunable. A test overrides this to
-   * inject an isolated root set — and, being the sweep's one async gather point,
-   * to hold the sweep open across a disposal for the quiescence check; it is a
-   * test seam, not a deployment knob.
-   *
+   * Deduplicate sweep roots by filesystem identity. An alias of the active root must never be pruned
+   * even when discovered as an old default. Empty Session directories can be removed everywhere.
    * @param warn - sink for a contained discovery failure.
    * @returns The roots to sweep, each flagged for prune-when-empty.
    */

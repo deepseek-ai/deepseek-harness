@@ -25,6 +25,16 @@ export function desktopUpdatePayloadFilename(version: string, target: keyof type
 }
 
 /**
+ * @param version Retained build version.
+ * @param target Original package platform and architecture.
+ * @returns Versioned installer for the fixed website download.
+ */
+export function desktopInstallerFilename(version: string, target: keyof typeof desktopPackageWorkflows): string {
+  if (target === 'mac-arm64' || target === 'mac-x64') return `deepseek-harness-${version}-${target}.dmg`
+  return desktopUpdatePayloadFilename(version, target)
+}
+
+/**
  * Identify the packaging qualification required for publication.
  * @param target Original package platform and architecture.
  * @returns Qualification recorded by a publishable package job.

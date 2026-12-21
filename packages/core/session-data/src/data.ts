@@ -214,15 +214,17 @@ export interface ReadonlySessionData {
    * inherited cut, and closes a turn left open at `at` with forked results.
    * Service-backed data creates the child through the `create` of the
    * `sessionData` service bound at its construction, with this Session as the
-   * parent source, so storage receives the complete child log at creation; the
+   * parent source, so storage commits the complete child log at creation; the
    * child binds that same service. The shared parent prefix ends at `at + 1`,
-   * or at {@link ReadonlySessionData.persistedEventCount} when that is smaller.
-   * The child inherits the source header's `cwd` unless `options.meta.cwd`
-   * overrides it; other header fields come only from `options.meta`.
+   * which is also the child's `inheritedEventCount`. The child inherits the
+   * source header's `cwd` unless `options.meta.cwd` overrides it; other header
+   * fields come only from `options.meta`.
    * @param childId - identity of the new child Session.
    * @param options - fork point and child header fields.
    * @returns writable child data owned by the caller until handed to `agents.createFromData`.
-   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not an event of this data.
+   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not a stored event of this data:
+   *   it lies beyond the log, or at or beyond {@link ReadonlySessionData.persistedEventCount}, where data
+   *   opened for reading holds interrupted-turn closers that storage does not.
    * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} from array data, which does not implement
    *   fork, and when the bound service has expired; nothing is stored then.
    */
@@ -283,11 +285,11 @@ export interface SessionDataCreateOptions {
   readonly seed?: readonly SessionEvent[]
   /** Exact fork-inherited prefix length; required when `header.isSeeded`. */
   readonly inheritedEventCount?: SessionLogOffset
-  /** Fork parent: storage receives the complete child log, including the inherited marker, at creation. */
+  /** Fork parent: storage commits the complete child log, including the inherited marker, at creation. */
   readonly parentSource?: {
     /** Parent Session identity. */
     readonly sessionId: SessionId
-    /** Exclusive parent prefix length within `seed`, excluding read-time repairs. */
+    /** Exclusive parent prefix length within `seed`. */
     readonly endSeq: SessionLogOffset
   }
   /** Cancellation forwarded to storage. */
@@ -306,13 +308,13 @@ export interface BuildForkCreationResult {
  * Compute the child of {@link ReadonlySessionData.fork} from the source data:
  * validate the fork point, build the seeded child header and the child log
  * (`buildForkSeed`), and the parent source whose shared prefix ends at
- * `at + 1`, or at `source.persistedEventCount` when that is smaller. The child
- * inherits `source.header.cwd` unless `options.meta.cwd` overrides it.
+ * `at + 1`, the child's `inheritedEventCount`. The child inherits
+ * `source.header.cwd` unless `options.meta.cwd` overrides it.
  * @param source - fork source data.
  * @param childId - identity of the new child Session.
  * @param options - fork point and child header fields.
  * @returns what the `sessionData` service creates the child from.
- * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not an event of `source`.
+ * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not a stored event of `source`.
  */
 export function buildForkCreation(
   source: ReadonlySessionData,
@@ -328,13 +330,20 @@ export function buildForkCreation(
       'INVALID_BOUNDARY',
     )
   }
+  const stored = source.persistedEventCount
+  if (stored !== undefined && at >= stored) {
+    throw new SessionForkError(
+      `fork boundary ${at} is not stored in session "${source.header.id}" (last stored seq: ${stored === 0 ? 'none' : stored - 1})`,
+      'INVALID_BOUNDARY',
+    )
+  }
   if (events[at]?.seq !== at) {
     throw new SessionForkError(
       `fork boundary ${at} does not match a contiguous event seq in session "${source.header.id}"`,
       'INVALID_BOUNDARY',
     )
   }
-  const endSeq = SessionLogOffset(Math.min(at + 1, source.persistedEventCount ?? at + 1))
+  const endSeq = SessionLogOffset(at + 1)
   return {
     header: buildSessionHeader(childId, {
       ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
@@ -343,7 +352,7 @@ export function buildForkCreation(
     }),
     options: {
       seed: buildForkSeed(events, at),
-      inheritedEventCount: SessionLogOffset(at + 1),
+      inheritedEventCount: endSeq,
       parentSource: { sessionId: source.header.id, endSeq },
     },
   }

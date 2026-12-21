@@ -68,7 +68,7 @@ describe('Liveshare viewer stream reclamation', () => {
     expect(signals[0]?.aborted).toBe(true)
     expect(await read.answer('share-1', { op: 'stream-next', id: 4 }, viewer))
       .toMatchObject({ status: 404, body: { error: 'stream-not-found' } })
-    read.close()
+    void read.close()
   })
 
   it('keeps a stream a page is still polling, however long it stays open', async () => {
@@ -81,7 +81,7 @@ describe('Liveshare viewer stream reclamation', () => {
     await vi.advanceTimersByTimeAsync(VIEWER_STREAM_IDLE_TTL_MS - 1_000)
     expect(signals[0]?.aborted).toBe(false)
     expect((await read.answer('share-1', { op: 'stream-next', id: 5 }, viewer)).status).toBe(200)
-    read.close()
+    void read.close()
   })
 
   it('reclaims the streams of one share without touching another share’s', async () => {
@@ -99,6 +99,6 @@ describe('Liveshare viewer stream reclamation', () => {
 
     await vi.advanceTimersByTimeAsync(VIEWER_STREAM_IDLE_TTL_MS + 60_000)
     expect(signals.map(signal => signal.aborted)).toEqual([true, true])
-    read.close()
+    void read.close()
   })
 })

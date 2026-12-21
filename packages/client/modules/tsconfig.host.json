@@ -1,0 +1,43 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
+  },
+  "files": [
+    "src/assets.ts",
+    "src/chunks.ts",
+    "src/config-projection.ts",
+    "src/config-sync.ts",
+    "src/index.ts",
+    "src/protocol.ts",
+    "src/types.ts"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/loader"
+    },
+    {
+      "path": "../../host/webserver/tsconfig.host.json"
+    },
+    {
+      "path": "../../util/package-manifest"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../../util/values"
+    },
+    {
+      "path": "../config"
+    },
+    {
+      "path": "../../typert/protocol"
+    }
+  ]
+}

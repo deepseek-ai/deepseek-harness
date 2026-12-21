@@ -1,4 +1,4 @@
-# Native inspection, scoped PTC, then native subagents and workflow.
+# Native inspection, scoped PTC, and native subagent delegation.
 - id: agent-default-model
   name: '@deepseek-ai/dsh-agent-default-model'
   config:

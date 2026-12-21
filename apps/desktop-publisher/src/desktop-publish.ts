@@ -25,15 +25,11 @@ export interface DesktopPublishEvent {
   readonly before?: string | null
   readonly after?: string
 }
-/** Caller owns audit persistence and the separately authorized GitHub App identity. */
+/** Caller owns audit persistence. */
 export interface DesktopPublishOperations {
   readonly transport: DesktopPublishTransport
   record(event: DesktopPublishEvent): Promise<void>
-  /** Ensure the production tag names the packaged commit; never move an existing tag. */
-  tag(): Promise<void>
 }
-/** Published files and feeds can succeed even when tag creation remains outstanding. */
-export type DesktopPublishResult = { readonly status: 'complete' } | { readonly status: 'published-tag-pending'; readonly cause: unknown }
 
 /** A publication failure that requires reconciliation rather than a blind retry. */
 export class DesktopPublishError extends Error {
@@ -61,6 +57,26 @@ function same(left: DesktopObjectDigest | null, right: DesktopObjectDigest | nul
   return left === null || right === null ? left === right : left.size === right.size && left.sha512 === right.sha512
 }
 
+/**
+ * Verify a feed PUT with at most four GETs, logging only the final mismatch.
+ * @param transport Locked COS reader.
+ * @param key Channel object key.
+ * @param expected Digest of the written feed.
+ * @returns Whether COS returned the intended bytes.
+ */
+export async function confirmDesktopFeed(transport: Pick<DesktopPublishTransport, 'read'>, key: string,
+  expected: DesktopObjectDigest): Promise<boolean> {
+  let actual = await transport.read(key, true)
+  for (const delay of [1000, 2000, 5000]) {
+    if (same(actual, expected)) return true
+    await new Promise<void>(resolve => setTimeout(resolve, delay))
+    actual = await transport.read(key, true)
+  }
+  if (same(actual, expected)) return true
+  console.warn('desktop feed readback:', JSON.stringify(actual?.contents?.slice(0, 3000) ?? null))
+  return false
+}
+
 function version(contents: string, remote = false): string {
   let parsed: { version: string } | undefined
   try {
@@ -72,14 +88,14 @@ function version(contents: string, remote = false): string {
 }
 
 /**
- * Reconcile every binary, then publish feeds, then create the production tag.
+ * Reconcile every binary, then publish feeds.
  * The caller must hold the channel lock through this entire operation. No writes are retried here;
  * a later invocation hashes remote bytes to recover confirmed and ambiguous earlier writes.
  * @param plan Validated package plan containing both binaries and channel metadata.
- * @param operations Locked transport, durable audit sink, and production tag operation.
- * @returns Complete or published-with-tag-pending; other failures stop all dependent work.
+ * @param operations Locked transport and durable audit sink.
+ * @returns Completion after feed verification.
  */
-export async function publishDesktopRelease(plan: DesktopUploadPlan, operations: DesktopPublishOperations): Promise<DesktopPublishResult> {
+export async function publishDesktopRelease(plan: DesktopUploadPlan, operations: DesktopPublishOperations): Promise<void> {
   const files = plan.artifacts.filter(file => !file.channelMetadata)
   const feeds = plan.artifacts.filter(file => file.channelMetadata)
   if (files.length === 0 || feeds.length === 0 || new Set(plan.artifacts.map(file => file.key)).size !== plan.artifacts.length) {
@@ -118,17 +134,12 @@ export async function publishDesktopRelease(plan: DesktopUploadPlan, operations:
     await operations.record({ type: 'put-intent', key: artifact.key,
       ...(artifact.channelMetadata ? { before: remote?.contents ?? null, after: artifact.contents } : {}) })
     await operations.transport.put(artifact, digest, !artifact.channelMetadata)
-    const actual = await operations.transport.read(artifact.key, artifact.channelMetadata)
-    if (!same(actual, digest)) throw new DesktopPublishError('verification-failed', `desktop publish: remote bytes differ: ${artifact.key}`)
+    const verified = artifact.channelMetadata
+      ? await confirmDesktopFeed(operations.transport, artifact.key, digest)
+      : same(await operations.transport.read(artifact.key, false), digest)
+    if (!verified) throw new DesktopPublishError('verification-failed', `desktop publish: remote bytes differ: ${artifact.key}`)
     await operations.record({ type: 'put-verified', key: artifact.key })
   }
   await operations.record({ type: 'feeds-complete' })
-  if (plan.environment === 'production') {
-    try { await operations.tag() } catch (cause) {
-      await operations.record({ type: 'tag-pending' })
-      return { status: 'published-tag-pending', cause }
-    }
-  }
   await operations.record({ type: 'complete' })
-  return { status: 'complete' }
 }

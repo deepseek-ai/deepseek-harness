@@ -98,7 +98,7 @@ ctx.systemPrompt.section({
 ctx.systemPrompt.variable('response_language', () => 'English')
 ```
 
-自定义 persona 模板不得依赖内置 `{{cwd}}` 变量：循环不注册它，因此无法解析的引用会在任何模型请求之前使提示词组装失败。请从 home、profile 或单次调用的 `personaSuffix` 设置以及 preset 的 `suffix` 字段中移除 `Your working directory is {{cwd}}.` 语句，保留无关文本。后缀没有其他内容时，可省略或清空该字段。[工作目录上下文插件](../../context/working-directory-context/README.zh.md) 提供必需的当前目录上下文。
+自定义 persona 模板不得依赖内置 `{{cwd}}` 变量：循环不注册它，因此无法解析的引用会在任何模型请求之前使提示词组装失败。请从 home、profile 或单次调用的 `personaSuffix` 设置以及 preset 的 `suffix` 字段中移除 `Your working directory is {{cwd}}.` 语句，保留无关文本。后缀没有其他内容时，可省略或清空该字段。[工作目录上下文插件](../../context/working-directory-context/README.zh.md) 默认提供当前目录上下文。
 
 ### 贡献工具 schema
 

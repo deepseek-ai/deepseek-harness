@@ -374,14 +374,8 @@ export class InputHub implements SessionInputResolver {
   }
 
   /**
-   * Submit every still-pending queued message through QueueDock Steer, in FIFO
-   * request order — the same operation as the queue dock's per-row button.
-   * An Agent stopping before a command (`session/steer-unavailable`) or a row already
-   * claimed by the agent (`session/queue-item-not-found`) converges silently, while a
-   * genuine failure surfaces as one composer notice. Repeated triggers
-   * (e.g. two rapid empty-draft chords) rely on that `session/queue-item-not-found`
-   * convergence: the snapshot may still list a row the host already steered,
-   * and the duplicate Steer is a silent no-op.
+   * Submit pending rows in FIFO order. An Agent may stop or claim a row before its request arrives,
+   * including during a repeated gesture. Ignore those two outcomes and report other failures once.
    * @param session - the addressed host session.
    * @param shell - the resident shell (notice outlet).
    */

@@ -17,6 +17,7 @@
   - [G.6：不在基础设施中实现特定业务的诉求](general.zh.md#g6)
   - [G.7：在集成处将外部数据转换为领域类型](general.zh.md#g7)
   - [G.8：让类型无法表示无效状态](general.zh.md#g8)
+  - [G.9：变更输入后，按旧值的效果分级处理](general.zh.md#g9)
 - [F：前端](frontend.zh.md)
   - [F.1：布局和动画优先用 CSS 与浏览器机制，不用 JS 实时标定](frontend.zh.md#f1)
 - [B：后端](backend.zh.md)

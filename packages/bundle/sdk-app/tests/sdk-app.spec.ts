@@ -24,6 +24,7 @@ describe('dsh-sdk-app bundle', () => {
       config: { personaPrefix: 'You are a coding agent powered by the {{model}} model.' },
     })
     const rows = patches.flatMap(patch => patch.insert ?? [])
+    expect(rows.find(row => row.id === 'progress-updates')?.name).toBe('@deepseek-ai/dsh-progress-updates')
     expect(rows.find(row => row.id === 'sdk-app-startup')?.name).toBe('@deepseek-ai/dsh-sdk-app')
     expect(rows.find(row => row.id === 'sdk-jsonrpc-server')?.inject).toEqual(['sdkAppStartup', 'loader'])
   })

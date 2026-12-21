@@ -97,13 +97,14 @@ export interface CreateAgentOptions {
   readonly seed?: readonly SessionEvent[]
   /**
    * The parent a seeded fork shares its prefix with. The persistence backend
-   * stores the first `endSeq` seed events by reference or copy and rejects a
-   * parent whose stored history is shorter than `endSeq`.
+   * takes the first `endSeq` events from the parent's stored log, by reference
+   * or copy, and rejects a parent whose stored history is shorter than `endSeq`,
+   * so the first `endSeq` seed events must equal that stored prefix.
    */
   readonly parentSource?: {
     /** Parent Session identity. */
     readonly sessionId: SessionId
-    /** Exclusive parent prefix length within `seed`, excluding read-time repairs. */
+    /** Exclusive parent prefix length within `seed`. */
     readonly endSeq: SessionLogOffset
   }
   /** Route fallback and output controls; see {@link AgentOptions} for live accessor semantics. */

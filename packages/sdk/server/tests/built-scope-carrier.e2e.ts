@@ -63,7 +63,7 @@ try {
   });
   const unregister = ctx.subagents.registerProvider({
     name: "built-local",
-    capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
+    capabilities: { agentOptions: false, agentPreset: false, depthLimit: false },
     inheritsParentContext: false,
     continuable: true,
   });

@@ -40,7 +40,6 @@ import { SpillLocator } from '../packages/spill/spill/src/types.ts'
 import { SubagentRunId } from '../packages/subagent/subagent/src/types.ts'
 import { TeamId, TeamMessageId, TeamTaskId } from '../packages/team/agent-team/src/types.ts'
 import { TerminalSessionId } from '../packages/terminal/terminal/src/index.ts'
-import { WorkflowRunId } from '../packages/workflow/workflow/src/types.ts'
 import { WorkspaceId } from '../packages/workspace/workspace/src/index.ts'
 
 describe('External compatibility API: retained string constructors', () => {
@@ -88,7 +87,6 @@ describe('External compatibility API: retained string constructors', () => {
     ['agent-team.TeamMessageId', TeamMessageId],
     ['agent-team.TeamTaskId', TeamTaskId],
     ['terminal.TerminalSessionId', TerminalSessionId],
-    ['workflow.WorkflowRunId', WorkflowRunId],
     ['workspace.WorkspaceId', WorkspaceId],
   ])('%s preserves the supplied string without validation or generation', (_name, constructor) => {
     for (const value of ['', 'external-id:42', ' \t untrimmed \r\n', '标识/🔑:\u0000value']) {

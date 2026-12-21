@@ -7,8 +7,9 @@
  * an abandoned drag. Environments without the API (jsdom) simply go unhardened.
  */
 import { useEffect, useRef } from 'react'
+import css from './dockkit.module.css'
 
-/** The three window listeners one gesture installs. */
+/** Handlers for one pointer gesture. */
 export interface PointerFollowers {
   readonly move: (event: PointerEvent) => void
   readonly up: (event: PointerEvent) => void
@@ -26,7 +27,7 @@ export function capturePointer(element: HTMLElement, pointerId: number): void {
 }
 
 /**
- * Capture the pointer, then follow it on the window until release or cancel.
+ * Capture the pointer and shield embedded pages until release, cancellation or window blur.
  * Only that pointer's events count: a second finger or a pen beside the mouse
  * neither moves nor ends the gesture. The listeners remove themselves before
  * `up` or `cancel` runs; the returned callback ends the gesture early, for an
@@ -34,16 +35,17 @@ export function capturePointer(element: HTMLElement, pointerId: number): void {
  * @param element - the element the gesture started on.
  * @param pointerId - the pointer to capture and follow.
  * @param followers - listeners for move, release, and cancel.
- * @returns detach callback removing the three listeners.
+ * @returns detach callback removing the shield and listeners.
  */
 export function followPointer(element: HTMLElement, pointerId: number, followers: PointerFollowers): () => void {
   capturePointer(element, pointerId)
   const controller = new AbortController()
   const { signal } = controller
-  element.dataset.dockkitPointer = String(pointerId)
-  signal.addEventListener('abort', () => {
-    if (element.dataset.dockkitPointer === String(pointerId)) delete element.dataset.dockkitPointer
-  }, { once: true })
+  // A child document can take pointerup if Chromium releases capture early.
+  const shield = document.createElement('div')
+  shield.className = css.gestureShield as string
+  document.body.append(shield)
+  signal.addEventListener('abort', () => { shield.remove() }, { once: true })
   const own = (event: PointerEvent): boolean => event.pointerId === pointerId
   window.addEventListener('pointermove', (event) => { if (own(event)) followers.move(event) }, { signal })
   window.addEventListener('pointerup', (event) => {
@@ -51,11 +53,12 @@ export function followPointer(element: HTMLElement, pointerId: number, followers
     controller.abort()
     followers.up(event)
   }, { signal })
-  window.addEventListener('pointercancel', (event) => {
-    if (!own(event)) return
+  const cancel = (): void => {
     controller.abort()
     followers.cancel()
-  }, { signal })
+  }
+  window.addEventListener('pointercancel', (event) => { if (own(event)) cancel() }, { signal })
+  window.addEventListener('blur', cancel, { signal })
   return () => { controller.abort() }
 }
 

@@ -513,6 +513,10 @@ describe('web e2e: macOS window drag coverage', () => {
       await page.setViewportSize({ width: 1280, height: 480 })
       await page.getByRole('button', { name: 'Plugins', exact: true }).click()
       await page.locator('[data-plugin-package]').first().waitFor()
+      await page.getByRole('button', { name: 'Change requests & worktrees', exact: true }).click()
+      const forge = page.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]')
+      await forge.waitFor()
+      await forge.locator('[data-plugin-preview] img').waitFor()
       const bar = page.locator('[data-plugin-bar]')
       const body = page.locator('[data-plugin-body]')
       const toolbarGeometry = () => bar.evaluate((element) => {
@@ -529,71 +533,15 @@ describe('web e2e: macOS window drag coverage', () => {
       for (const collapsed of [false, true]) {
         if (collapsed) {
           await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+          if (platform === 'darwin') await page.locator('[data-shell-leading]').waitFor({ state: 'visible', timeout: 15_000 })
         }
         await settled(page)
-        await body.evaluate((element) => { element.scrollTop = 0 })
-        await page.waitForFunction(() => !document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
         const before = await toolbarGeometry()
-        const footprint = (await bar.boundingBox())!.height
         expect(before.top).toBe(platform === 'darwin' ? 0 : 40)
-        expect(before.headingTop).toBe(platform === 'darwin' ? 76 : 28)
+        expect(before.headingTop).toBe(8)
         expect(before.buttons).toHaveLength(2)
-        await body.evaluate((element) => { element.scrollTop = 120 })
-        await page.waitForFunction(() => document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
-        const after = await toolbarGeometry()
-        // macOS only needs the top strip cleared while the sidebar is collapsed; with it open the
-        // native controls live in the sidebar, so the compact bar keeps its own 16px spacing.
-        const compactTop = platform === 'darwin' && collapsed ? 56 : 16
-        expect(await bar.evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').height))).toBe(compactTop + 48)
-        expect(after.buttons).toEqual(before.buttons.map(button => ({ ...button, y: button.y - (before.headingTop - compactTop) })))
-        expect(after.buttons.every(button => button.y >= (platform === 'darwin' ? compactTop : 16))).toBe(true)
         expect(await body.evaluate(element => element.getBoundingClientRect().top))
           .toBe(await bar.evaluate(element => element.getBoundingClientRect().top))
-        expect((await bar.boundingBox())!.height, 'the compact header preserves its list footprint').toBe(footprint)
-        expect(await bar.locator('header').evaluate(element => element.getBoundingClientRect().height))
-          .toBe(await bar.evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').height)))
-        if (platform === 'darwin' && !collapsed) {
-          // A visible card can occupy the bar's reserved footprint below its smaller painted header.
-          const card = await page.locator('[data-plugin-group] button').evaluateAll((buttons) => {
-            const bar = document.querySelector('[data-plugin-bar]')
-            if (bar === null) throw new Error('The plugin drag fixture has no header bar')
-            const bounds = bar.getBoundingClientRect()
-            const paintBottom = bounds.y + Number.parseFloat(getComputedStyle(bar, '::before').height)
-            for (const button of buttons) {
-              const box = button.getBoundingClientRect()
-              const x = box.x + box.width / 2
-              const y = box.y + box.height / 2
-              if (y <= paintBottom || y >= bounds.bottom || !button.contains(document.elementFromPoint(x, y))) continue
-              return { x, y, region: getComputedStyle(button).getPropertyValue('app-region') }
-            }
-            return null
-          })
-          expect(card, 'a real card is hittable inside the header bar footprint').not.toBeNull()
-          if (card === null) throw new Error('No card overlapped the plugin header bar footprint')
-          expect(card.region, 'ordinary plugin cards declare no native region').toBe('none')
-          expect(isDraggableAt(await collectedRegions(page, INTERACTIVE_SELECTOR), card.x, card.y),
-            'a clipped header does not swallow a card inside its reserved footprint').toBe(false)
-          const header = bar.locator('header')
-          const previousStyle = await header.getAttribute('style')
-          try {
-            // A smaller visible clip does not reduce the owner's native region box.
-            await header.evaluate((element) => {
-              const style = (element as HTMLElement).style
-              style.height = 'var(--plugin-header-rest-height)'
-              style.clipPath = 'inset(0 0 calc(var(--plugin-header-rest-height) - var(--plugin-header-paint-height)) 0)'
-            })
-            expect(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('[data-plugin-group]')), card))
-              .toBe(true)
-            const oversized = await collectedSurface(page, INTERACTIVE_SELECTOR)
-            expect(isDraggableAt(oversized.regions, card.x, card.y), 'oversized header geometry swallows the still-hittable card').toBe(true)
-            expect(swallowedBoxes(oversized), 'the control check detects the oversized owner').not.toEqual([])
-          } finally {
-            await header.evaluate((element, style) => {
-              if (style === null) element.removeAttribute('style')
-              else element.setAttribute('style', style)
-            }, previousStyle)
-          }
-        }
         if (platform === 'darwin') expect(swallowedBoxes(await collectedSurface(page, INTERACTIVE_SELECTOR))).toEqual([])
       }
       expect(tripwire.pageErrors).toEqual([])
@@ -612,29 +560,25 @@ describe('web e2e: macOS window drag coverage', () => {
         await page.setViewportSize({ width: 1280, height: 480 })
         await page.getByRole('button', { name: 'Plugins', exact: true }).click()
         await page.locator('[data-plugin-package]').first().waitFor()
+        await page.getByRole('button', { name: 'Change requests & worktrees', exact: true }).click()
+        const forge = page.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]')
+        await forge.waitFor()
+        await forge.locator('[data-plugin-preview] img').waitFor()
         const bar = page.locator('[data-plugin-bar]')
-        const body = page.locator('[data-plugin-body]')
         const control = bar.locator(hasTabs ? '[role="tablist"]' : '[data-plugin-toolbar]')
         const top = async () => (await control.boundingBox())!.y - (await bar.boundingBox())!.y
         await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
         for (const width of [1280, 801, 520, 1280]) {
           await page.setViewportSize({ width, height: 480 })
           await settled(page)
-          await body.evaluate((element) => { element.scrollTop = 0 })
-          await page.waitForFunction(() => !document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
-          expect(await bar.locator('h1').evaluate(element => element.getBoundingClientRect().top)
-            - (await bar.boundingBox())!.y).toBe(platform === 'darwin' ? 76 : 28)
-          await body.evaluate((element) => { element.scrollTop = 500 })
-          await page.waitForFunction(() => document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
-          const inset = platform === 'darwin' ? 56 : 16
-          expect(await top()).toBe(inset)
-          expect(await bar.evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').height)))
-            .toBe(inset + (hasTabs ? 34 : 32) + 16)
+          expect(await top()).toBe(hasTabs ? 8 : 10)
+          const height = (await bar.boundingBox())!.height
+          expect(height).toBeGreaterThanOrEqual(52)
+          expect(height).toBeLessThanOrEqual(53)
         }
         await page.getByRole('button', { name: 'Open sidebar', exact: true }).last().click()
         await settled(page)
-        await body.evaluate((element) => { element.scrollTop = 500 })
-        await expect.poll(top).toBe(16)
+        await expect.poll(top).toBe(hasTabs ? 8 : 10)
         expect(tripwire.pageErrors).toEqual([])
       } finally { await page.close() }
     } finally { if (host !== scaffold) await host.close() }
@@ -942,70 +886,89 @@ describe('web e2e: macOS window drag coverage', () => {
   }, 120_000)
 
   it('keeps a detail page’s head row draggable and its body out of the drag surface', async () => {
-    const { page, tripwire } = await desktopPage()
+    const host = await launchWebScaffold({
+      profile: {
+        packages: [{ dir: join(FIXTURE_PLUGINS, 'fixture-live-client') }],
+        bundles: ['@deepseek-ai/dsh-client-ui-connectors'],
+      },
+    })
     try {
-      await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-      const cards = page.locator('[data-plugin-package], [data-plugin-item]')
-      await cards.first().waitFor({ timeout: 30_000 })
-      await settled(page)
-      // The card's head carries the one control that opens its page.
-      await cards.first().locator('button').first().click()
-      // The mark sits on the head row the detail views share, not on the detail
-      // container: marking the container would drag the window over its text and
-      // form labels wherever no control covers them.
-      const detail = page.locator('[data-plugin-item-detail], [data-plugin-detail], [data-plugin-row-detail]').first()
-      await detail.waitFor({ timeout: 15_000 })
-      const geometry = await detail.evaluate((element) => {
-        const detailBox = element.getBoundingClientRect()
-        const headBox = element.firstElementChild?.getBoundingClientRect()
-        return {
-          detail: { x: detailBox.x, y: detailBox.y, width: detailBox.width, height: detailBox.height },
-          head: headBox === undefined
-            ? null
-            : { x: headBox.x, y: headBox.y, width: headBox.width, height: headBox.height },
-          viewport: { width: innerWidth, height: innerHeight },
-        }
-      })
-      if (geometry.head === null) throw new Error('the detail view rendered no head row')
-      const { detail: detailRect, head: headRect, viewport } = geometry
-      const surface = await collectedSurface(page, INTERACTIVE_SELECTOR)
-      const { regions } = surface
+      const { page, tripwire } = await desktopPage('darwin', host)
+      try {
+        await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+        await page.locator('[data-mine-group="connectors"]').waitFor({ timeout: 30_000 })
+        await page.locator('[data-mine-group="connectors"]').getByRole('button', { name: 'Feishu', exact: true }).click()
+        await page.locator('[data-plugin-section-detail="connectors"]').waitFor({ timeout: 15_000 })
+        await settled(page)
+        // Inside the Installed workspace, the Plugins header bar owns window drag while the server form body stays non-draggable.
+        const detail = page.locator('[data-plugin-body]').first()
+        const geometry = await detail.evaluate((element) => {
+          const detailBox = element.getBoundingClientRect()
+          const headBox = element.querySelector('[data-plugin-bar]')?.getBoundingClientRect()
+          return {
+            detail: { x: detailBox.x, y: detailBox.y, width: detailBox.width, height: detailBox.height },
+            head: headBox === undefined
+              ? null
+              : { x: headBox.x, y: headBox.y, width: headBox.width, height: headBox.height },
+            viewport: { width: innerWidth, height: innerHeight },
+          }
+        })
+        if (geometry.head === null) throw new Error('the detail view rendered no head row')
+        const { detail: detailRect, head: headRect, viewport } = geometry
+        const surface = await collectedSurface(page, INTERACTIVE_SELECTOR)
+        const { regions } = surface
 
-      // The head's top inset is the window clearance above the crumb: blank, so
-      // it drags like the entry page's head. The row also starts at the window's top
-      // edge, or the strip above it belongs to no drag region.
-      expect(headRect.y, 'the detail head row starts at the window’s top edge').toBeLessThanOrEqual(0.5)
-      expect(
-        isDraggableAt(regions, headRect.x + headRect.width / 2, headRect.y + 4),
-        'the detail head row’s top inset',
-      ).toBe(true)
+        expect(headRect.y, 'the detail head row starts at the window’s top edge').toBeLessThanOrEqual(0.5)
+        expect(
+          isDraggableAt(regions, headRect.x + headRect.width / 2, headRect.y + 4),
+          'the detail head row’s top inset',
+        ).toBe(true)
 
-      // Below the head, a point that no control covers is content: pressing the
-      // description, a label, or a gap in the form must reach the page.
-      const interactive = surface.controls
-      const bodyTop = headRect.y + headRect.height
-      const bodyBottom = Math.min(detailRect.y + detailRect.height, viewport.height - 4)
-      const dragging: string[] = []
-      for (let row = 0; row < 8; row += 1) {
-        for (let column = 0; column < 5; column += 1) {
-          const x = detailRect.x + (detailRect.width * (column + 0.5)) / 5
-          const y = bodyTop + ((bodyBottom - bodyTop) * (row + 0.5)) / 8
-          if (y <= bodyTop || y > viewport.height - 4 || x > viewport.width - 4) continue
-          if (interactive.some(region => x >= region.x && x < region.x + region.width
-            && y >= region.y && y < region.y + region.height)) continue
-          if (isDraggableAt(regions, x, y)) dragging.push(`${Math.round(x)},${Math.round(y)}`)
+        // Below the head, a point that no control covers is content: pressing the
+        // description, a label, or a gap in the form must reach the page.
+        const interactive = surface.controls
+        const bodyTop = headRect.y + headRect.height
+        const bodyBottom = Math.min(detailRect.y + detailRect.height, viewport.height - 4)
+        const dragging: string[] = []
+        for (let row = 0; row < 8; row += 1) {
+          for (let column = 0; column < 5; column += 1) {
+            const x = detailRect.x + (detailRect.width * (column + 0.5)) / 5
+            const y = bodyTop + ((bodyBottom - bodyTop) * (row + 0.5)) / 8
+            if (y <= bodyTop || y > viewport.height - 4 || x > viewport.width - 4) continue
+            if (interactive.some(region => x >= region.x && x < region.x + region.width
+              && y >= region.y && y < region.y + region.height)) continue
+            if (isDraggableAt(regions, x, y)) dragging.push(`${Math.round(x)},${Math.round(y)}`)
+          }
         }
+        expect(dragging, 'content points inside the detail body that drag the window').toEqual([])
+        expect(swallowedBoxes(surface), 'interactive boxes inside the drag surface').toEqual([])
+
+        // Component configuration inside the workspace pane renders below the header and must not claim window drag.
+        await page.locator('[data-plugin-package="@fixture/live-client"] button').first().click()
+        const fixtureDetail = page.locator('[data-plugin-detail="@fixture/live-client"]')
+        await fixtureDetail.waitFor({ timeout: 15_000 })
+        await fixtureDetail.getByRole('switch', { name: 'Enable @fixture/live-client', exact: true }).click()
+        const configure = fixtureDetail.getByRole('button', { name: 'Configure @fixture/live-client', exact: true })
+        await configure.waitFor({ timeout: 15_000 })
+        await configure.click()
+        const rowDetail = page.locator('[data-plugin-row-detail]').first()
+        await rowDetail.waitFor({ timeout: 15_000 })
+        const rowSurface = await collectedSurface(page, INTERACTIVE_SELECTOR)
+        const rowHeadBox = await rowDetail.evaluate((element) => {
+          const rect = element.firstElementChild?.getBoundingClientRect()
+          return rect === undefined ? null : { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+        })
+        if (rowHeadBox === null) throw new Error('the component detail view rendered no head row')
+        expect(isDraggableAt(rowSurface.regions, rowHeadBox.x + rowHeadBox.width / 2, rowHeadBox.y + 4),
+          'workspace-hosted component detail header must not drag').toBe(false)
+        expect(tripwire.pageErrors).toEqual([])
+      } catch (error) {
+        await saveFailureShot(page, 'window-drag-coverage-detail-page')
+        throw error
+      } finally {
+        await page.close()
       }
-      expect(dragging, 'content points inside the detail body that drag the window').toEqual([])
-
-      expect(swallowedBoxes(surface), 'interactive boxes inside the drag surface').toEqual([])
-      expect(tripwire.pageErrors).toEqual([])
-    } catch (error) {
-      await saveFailureShot(page, 'window-drag-coverage-detail-page')
-      throw error
-    } finally {
-      await page.close()
-    }
+    } finally { await host.close() }
   }, 120_000)
 
   it('keeps a covering overlay out of the drag surface', async () => {

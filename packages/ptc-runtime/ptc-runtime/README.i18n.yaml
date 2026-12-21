@@ -15,11 +15,11 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-ptc-runtime/use-this-package:
-  en: df15422e3f35d6e0
-  zh: da56702eb2d50c05
+  en: 233c017341bae569
+  zh: ce1293fad956931d
 /deepseek-ai-dsh-ptc-runtime/use-this-package/run-a-program:
-  en: e4b925308deb9391
-  zh: 3fa9583cbf831e8d
+  en: 73c6882031361f37
+  zh: 2502878d6032c22c
 /deepseek-ai-dsh-ptc-runtime/use-this-package/choose-a-backend:
   en: b503bd355f7d64d8
   zh: 73caea8040d071c9
@@ -33,11 +33,11 @@
   en: 686d570f5e669fa4
   zh: 2075cf27c30f251a
 /deepseek-ai-dsh-ptc-runtime/understand-the-implementation/design-concept:
-  en: 5c966319b6dd81cd
-  zh: 2acad2cf2772ef23
+  en: 668aeae3013eaee8
+  zh: 065696a7503ebe6d
 /deepseek-ai-dsh-ptc-runtime/understand-the-implementation/service-api:
-  en: 1d7a792c9a78a517
-  zh: b49bddf18c259edc
+  en: 31646845a5121246
+  zh: da2799fcf43af96f
 /deepseek-ai-dsh-ptc-runtime/understand-the-implementation/vocabulary:
   en: a499ed426b20e296
   zh: 53a2bdb062cf85ba
@@ -51,8 +51,8 @@
   en: b845d127942f996f
   zh: f38e07b9c903bc1a
 /deepseek-ai-dsh-ptc-runtime/model-experience:
-  en: 8dbdcabac871fe89
-  zh: 94ef185ea21502c1
+  en: 1ac81c90cdb45a43
+  zh: efc459d31550f071
 /deepseek-ai-dsh-ptc-runtime/model-experience/kv-cache-effect:
   en: 40294c1c31b74824
   zh: 081cebc2e2650f03

@@ -10,9 +10,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Http from '@deepseek-ai/cordis-plugin-http'
 import {
-  normalize, PlatformError, Satori, type MessageHandle, type SendContext, type SentPart, type Target,
+  createThreadChat, normalize, PlatformError, Satori, type ChatRef, type MessageHandle, type SendContext,
+  type SentPart, type Target,
 } from '@deepseek-ai/cordis-plugin-im-core'
-import LarkBot, { Config, LarkApiError, type LarkConfig, type LarkReferrer } from '@deepseek-ai/cordis-plugin-im-adapter-lark'
+import LarkBot, { Config, LarkApiError, type LarkConfig } from '@deepseek-ai/cordis-plugin-im-adapter-lark'
 import * as Markdown from '@deepseek-ai/cordis-plugin-im-markdown'
 import {
   deleteSentPart, editMessagePayload, partKindOf, receiveIdTypeOf, replyPlan, sendMessagePayload, type LarkPayload,
@@ -108,50 +109,64 @@ describe('receiveIdTypeOf', () => {
   it('addresses a chat by its chat id, whatever the chat type', () => {
     expect(receiveIdTypeOf(group)).toBe('chat_id')
     expect(receiveIdTypeOf({ chat: { id: 'oc_p2p', type: 'direct' } })).toBe('chat_id')
+    expect(receiveIdTypeOf({ chat: createThreadChat(group.chat, 'om_root') })).toBe('chat_id')
   })
 
   it('addresses a user by the id it names', () => {
     expect(receiveIdTypeOf({ chat: { id: 'ou_user', type: 'direct' } })).toBe('open_id')
     expect(receiveIdTypeOf({ chat: { id: 'on_union', type: 'direct' } })).toBe('union_id')
+    expect(receiveIdTypeOf({ chat: createThreadChat({ id: 'ou_user', type: 'direct' }, 'om_root') })).toBe('open_id')
   })
 })
 
 describe('replyPlan', () => {
-  const bot = { referrerOf: () => undefined } as unknown as LarkBot
+  const bot = { id: 'lark:cli_lark' } as unknown as LarkBot
+  const threadTarget: Target = { chat: createThreadChat(group.chat, 'om_root') }
 
-  it('creates when nothing is answered', () => {
+  it('creates when nothing is answered in a non-thread chat', () => {
     expect(replyPlan(bot, group, send())).toEqual({ inThread: false })
   })
 
-  it('replies to the quote', () => {
+  it('replies to the quote without reply_in_thread in a non-thread chat', () => {
     expect(replyPlan(bot, group, send(0, {}, 'om_parent'))).toEqual({ messageId: 'om_parent', inThread: false })
   })
 
-  it('replies inside the thread the quote lives in', () => {
-    const threaded = {
-      referrerOf: () => ({ receivedAt: 1, chatType: 'topic', chatId: 'oc_chat', messageId: 'om_parent', threadId: 'omt_1' }),
-    } as unknown as LarkBot
-    expect(replyPlan(threaded, group, send(0, {}, 'om_parent'))).toEqual({ messageId: 'om_parent', inThread: true })
+  it('ignores referrers when targeting a non-thread chat without a quote', () => {
+    const target: Target = {
+      ...group,
+      referrer: { receivedAt: 1, chatType: 'group', chatId: 'oc_chat', messageId: 'om_trigger' },
+    }
+    expect(replyPlan(bot, target, send())).toEqual({ inThread: false })
   })
 
-  it('answers the referrer when a boolean thread was requested and defers an unmatched thread id to anchor lookup', () => {
-    const botWithReferrer = {
-      id: 'lark:cli_lark',
-      referrerOf: () => ({ receivedAt: 1, chatType: 'group', chatId: 'oc_chat', messageId: 'om_trigger' }),
-    } as unknown as LarkBot
-    expect(replyPlan(botWithReferrer, { ...group, thread: true }, send())).toEqual({ messageId: 'om_trigger', inThread: true })
-    expect(replyPlan(botWithReferrer, { ...group, thread: 'omt_9' }, send())).toEqual({ threadId: 'omt_9', inThread: true })
-    const matchingReferrer = {
-      id: 'lark:cli_lark',
-      referrerOf: () => ({
-        receivedAt: 1, chatType: 'topic', chatId: 'oc_chat', messageId: 'om_reply_2', threadId: 'omt_9', rootId: 'om_root_9',
-      }),
-    } as unknown as LarkBot
-    expect(replyPlan(matchingReferrer, { ...group, thread: 'omt_9' }, send())).toEqual({ messageId: 'om_root_9', inThread: true })
+  it('replies to rootMessageId in thread when targeting a Thread Chat without a quote', () => {
+    expect(replyPlan(bot, threadTarget, send())).toEqual({ messageId: 'om_root', inThread: true })
   })
 
-  it('never invents a reply target', () => {
-    expect(replyPlan(bot, { ...group, thread: true }, send())).toEqual({ inThread: false })
+  it('replies to ctx.quote in thread when targeting a Thread Chat with a quote', () => {
+    expect(replyPlan(bot, threadTarget, send(0, {}, 'om_quoted'))).toEqual({ messageId: 'om_quoted', inThread: true })
+  })
+
+  it('rejects malformed or non-chat Thread Chats with PlatformError(invalid, published: no)', () => {
+    const malformed: ChatRef[] = [
+      { id: 'oc_chat#om_root', type: 'thread' },
+      { id: 'oc_chat#om_root', type: 'thread', parent: group.chat },
+      { id: 'oc_chat#', type: 'thread', parent: group.chat, rootMessageId: '   ' },
+      { id: 'nested', type: 'thread', parent: threadTarget.chat, rootMessageId: 'om_2' },
+      { id: 'ou_user#om_root', type: 'thread', parent: { id: 'ou_user', type: 'direct' }, rootMessageId: 'om_root' },
+      { id: 'on_union#om_root', type: 'thread', parent: { id: 'on_union', type: 'group' }, rootMessageId: 'om_root' },
+      { id: '#om_root', type: 'thread', parent: { id: '   ', type: 'group' }, rootMessageId: 'om_root' },
+    ]
+    for (const chat of malformed) {
+      let caught: unknown
+      try {
+        replyPlan(bot, { chat }, send())
+      } catch (error) {
+        caught = error
+      }
+      expect(caught).toBeInstanceOf(PlatformError)
+      expect(caught).toMatchObject({ kind: 'invalid', published: 'no' })
+    }
   })
 })
 
@@ -212,49 +227,54 @@ describe('sendPayload: create', () => {
     await expect(bot.sendPayload(post, group, send(0, { signal: controller.signal }))).rejects.toThrow()
     expect(calls).toHaveLength(0)
   })
+
+  it('reports the derived child thread chat on SentPart when creating a new topic-group main post', async () => {
+    const { bot } = await mount({
+      '/open-apis/im/v1/messages': () => Response.json({
+        code: 0, msg: 'ok', data: { message_id: 'om_topic_1', thread_id: 'omt_topic_1', chat_id: 'oc_topic' },
+      }),
+    })
+    const topicTarget: Target = { chat: { id: 'oc_topic', type: 'topic', name: 'Topic Group' } }
+    const part = await bot.sendPayload(post, topicTarget, send())
+    expect(part.id).toBe('om_topic_1')
+    expect(part.chat).toEqual({
+      id: 'oc_topic#om_topic_1',
+      type: 'thread',
+      parent: { id: 'oc_topic', type: 'topic', name: 'Topic Group' },
+      rootMessageId: 'om_topic_1',
+    })
+    expect(part.referrer).toMatchObject({ chatType: 'topic', chatId: 'oc_topic', messageId: 'om_topic_1' })
+
+    // Even if the caller passed `type: 'group'` for a topic-mode group, a `thread_id` on create elevates parent to `topic`.
+    const unnamed = await bot.sendPayload(post, { chat: { id: 'oc_topic', type: 'group' } }, send())
+    expect(unnamed.chat).toEqual({
+      id: 'oc_topic#om_topic_1',
+      type: 'thread',
+      parent: { id: 'oc_topic', type: 'topic' },
+      rootMessageId: 'om_topic_1',
+    })
+  })
 })
 
 describe('sendPayload: reply and thread', () => {
-  it('replies to the quoted message', async () => {
+  it('replies to the quoted message without reply_in_thread in a normal chat', async () => {
     const { bot, calls } = await mount()
     const part = await bot.sendPayload(post, group, send(0, {}, 'om_parent'))
     expect(part.id).toBe('om_reply')
+    expect('thread' in part).toBe(false)
     const call = calls.find(entry => entry.path === '/open-apis/im/v1/messages/om_parent/reply')!
     expect(call.method).toBe('POST')
     expect(bodyOf(call)).toEqual({ msg_type: 'post', content: JSON.stringify(post.content) })
   })
 
-  it('replies inside the thread of a threaded referrer', async () => {
-    const { bot, calls } = await mount()
-    const target: Target = {
-      ...group,
-      referrer: { receivedAt: 5, chatType: 'topic', chatId: 'oc_chat', messageId: 'om_parent', threadId: 'omt_1' },
-    }
-    await bot.sendPayload(post, target, send())
-    const call = calls.find(entry => entry.path.endsWith('/reply'))!
-    expect(call.path).toBe('/open-apis/im/v1/messages/om_parent/reply')
-    expect(bodyOf(call)).toMatchObject({ reply_in_thread: true })
-  })
-
-  it('answers the referrer inside a thread an explicit target asked for', async () => {
-    const { bot, calls } = await mount()
-    const target: Target = {
-      ...group,
-      thread: true,
-      referrer: { receivedAt: 5, chatType: 'group', chatId: 'oc_chat', messageId: 'om_parent' },
-    }
-    await bot.sendPayload(post, target, send())
-    expect(calls[0]!.path).toBe('/open-apis/im/v1/messages/om_parent/reply')
-    expect(bodyOf(calls[0])).toMatchObject({ reply_in_thread: true })
-  })
-
-  it('creates when the referrer is not threaded and no thread was requested', async () => {
+  it('creates when targeting a non-thread chat with a referrer and no quote', async () => {
     const { bot, calls } = await mount()
     const target: Target = {
       ...group,
       referrer: { receivedAt: 5, chatType: 'group', chatId: 'oc_chat', messageId: 'om_parent' },
     }
     await bot.sendPayload(post, target, send())
+    expect(calls).toHaveLength(1)
     expect(calls[0]!.path).toBe('/open-apis/im/v1/messages')
     expect(bodyOf(calls[0])).toMatchObject({ receive_id: 'oc_chat' })
   })
@@ -267,99 +287,84 @@ describe('sendPayload: reply and thread', () => {
     expect(bodyOf(calls[0]).uuid).toBe(bodyOf(calls[1]).uuid)
   })
 
-  it('resolves an explicit thread id via listMessages and replies in thread instead of creating in the main chat', async () => {
+  it('sends into a Thread Chat without a quote by replying to rootMessageId in thread with zero extra API calls', async () => {
     const { bot, calls } = await mount({
-      '/open-apis/im/v1/messages': (call) => {
-        if (call.method === 'GET') {
-          return Response.json({
-            code: 0,
-            data: { items: [{ message_id: 'om_thread_root', chat_id: 'oc_chat', thread_id: 'omt_existing' }] },
-          })
-        }
-        throw new Error('must not call POST /im/v1/messages for an explicit thread')
-      },
-      '/open-apis/im/v1/messages/om_thread_root/reply': () =>
-        Response.json({ code: 0, data: { message_id: 'om_in_thread', root_id: 'om_thread_root', thread_id: 'omt_existing' } }),
+      '/open-apis/im/v1/messages/om_root/reply': () =>
+        Response.json({ code: 0, data: { message_id: 'om_in_thread', root_id: 'om_root', thread_id: 'omt_1' } }),
     })
-
-    // Even when an unrelated referrer from another thread or unthreaded message is present on the target,
-    // `target.thread` resolves the requested thread rather than answering `om_other`.
-    const target: Target = {
-      ...group,
-      thread: 'omt_existing',
-      referrer: { receivedAt: 5, chatType: 'topic', chatId: 'oc_chat', messageId: 'om_other', threadId: 'omt_other' },
-    }
-    const firstPart = await bot.sendPayload(post, target, send(0))
-    expect(firstPart.id).toBe('om_in_thread')
-    expect(calls).toHaveLength(2)
-    expect(calls[0]).toMatchObject({ method: 'GET', path: '/open-apis/im/v1/messages' })
-    expect(calls[0]!.search).toContain('container_id_type=thread')
-    expect(calls[0]!.search).toContain('container_id=omt_existing')
-    expect(calls[0]!.search).toContain('sort_type=ByCreateTimeAsc')
-    expect(calls[0]!.search).toContain('page_size=1')
-    expect(calls[1]!.path).toBe('/open-apis/im/v1/messages/om_thread_root/reply')
-    expect(bodyOf(calls[1])).toMatchObject({ reply_in_thread: true })
-
-    // Subsequent parts of the same multi-part send reuse part 0's thread root without repeating `listMessages`.
-    await bot.sendPayload(post, target, { index: 1, options: {}, previous: [firstPart] })
-    expect(calls).toHaveLength(3)
-    expect(calls[2]!.path).toBe('/open-apis/im/v1/messages/om_thread_root/reply')
-    expect(bodyOf(calls[2])).toMatchObject({ reply_in_thread: true })
+    const threadTarget: Target = { chat: createThreadChat(group.chat, 'om_root') }
+    const part = await bot.sendPayload(post, threadTarget, send())
+    expect(part.id).toBe('om_in_thread')
+    expect('thread' in part).toBe(false)
+    expect(part.referrer).toMatchObject({
+      chatType: 'group',
+      chatId: 'oc_chat',
+      messageId: 'om_in_thread',
+    })
+    // Directly replies without any GET /messages or listMessages call.
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ method: 'POST', path: '/open-apis/im/v1/messages/om_root/reply' })
+    expect(bodyOf(calls[0])).toEqual({
+      msg_type: 'post',
+      content: JSON.stringify(post.content),
+      reply_in_thread: true,
+    })
   })
 
-  it('verifies a root message id passed as target.thread and replies inside that thread', async () => {
+  it('sends into a Thread Chat with a quote by replying to ctx.quote in thread with zero extra API calls', async () => {
     const { bot, calls } = await mount({
-      '/open-apis/im/v1/messages/om_root': () =>
-        Response.json({ code: 0, data: { items: [{ message_id: 'om_root', chat_id: 'oc_chat' }] } }),
-      '/open-apis/im/v1/messages/om_root/reply': () =>
-        Response.json({ code: 0, data: { message_id: 'om_child', root_id: 'om_root', thread_id: 'omt_root' } }),
+      '/open-apis/im/v1/messages/om_quoted/reply': () =>
+        Response.json({ code: 0, data: { message_id: 'om_reply_q', root_id: 'om_root', thread_id: 'omt_1' } }),
     })
+    const threadTarget: Target = { chat: createThreadChat(group.chat, 'om_root') }
+    const part = await bot.sendPayload(post, threadTarget, send(0, {}, 'om_quoted'))
+    expect(part.id).toBe('om_reply_q')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ method: 'POST', path: '/open-apis/im/v1/messages/om_quoted/reply' })
+    expect(bodyOf(calls[0])).toEqual({
+      msg_type: 'post',
+      content: JSON.stringify(post.content),
+      reply_in_thread: true,
+    })
+  })
 
-    const part = await bot.sendPayload(post, { ...group, thread: 'om_root' }, send())
-    expect(part.id).toBe('om_child')
+  it('keeps all parts of a multi-part send inside the Thread Chat with zero extra API calls', async () => {
+    let seq = 0
+    const { bot, calls } = await mount({
+      '/open-apis/im/v1/messages/om_quoted/reply': () =>
+        Response.json({ code: 0, data: { message_id: `om_part_${++seq}`, root_id: 'om_root', thread_id: 'omt_1' } }),
+      '/open-apis/im/v1/messages/om_root/reply': () =>
+        Response.json({ code: 0, data: { message_id: `om_part_${++seq}`, root_id: 'om_root', thread_id: 'omt_1' } }),
+    })
+    const threadTarget: Target = { chat: createThreadChat(group.chat, 'om_root') }
+    const part0 = await bot.sendPayload(post, threadTarget, send(0, { idempotencyKey: 'mp-1' }, 'om_quoted'))
+    const part1 = await bot.sendPayload(post, threadTarget, { index: 1, options: { idempotencyKey: 'mp-1' }, previous: [part0] })
+
+    expect(part0.id).toBe('om_part_1')
+    expect(part1.id).toBe('om_part_2')
     expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([
-      'GET /open-apis/im/v1/messages/om_root',
+      'POST /open-apis/im/v1/messages/om_quoted/reply',
       'POST /open-apis/im/v1/messages/om_root/reply',
     ])
+    expect(bodyOf(calls[0])).toMatchObject({ reply_in_thread: true })
     expect(bodyOf(calls[1])).toMatchObject({ reply_in_thread: true })
+    expect(bodyOf(calls[0]).uuid).not.toBe(bodyOf(calls[1]).uuid)
   })
 
-  it('refuses invalid, empty, non-chat, foreign-chat, or mismatched-quote thread targets with published: no', async () => {
-    const { bot, calls } = await mount({
-      '/open-apis/im/v1/messages': (call) => {
-        if (call.method === 'GET' && call.search.includes('container_id=omt_empty')) {
-          return Response.json({ code: 0, data: { items: [] } })
-        }
-        if (call.method === 'GET' && call.search.includes('container_id=omt_foreign')) {
-          return Response.json({ code: 0, data: { items: [{ message_id: 'om_foreign', chat_id: 'oc_other' }] } })
-        }
-        throw new Error(`unexpected ${call.method} ${call.path}${call.search}`)
-      },
-      '/open-apis/im/v1/messages/om_wrong_thread': () =>
-        Response.json({ code: 0, data: { items: [{ message_id: 'om_wrong_thread', chat_id: 'oc_chat', thread_id: 'omt_2' }] } }),
-    })
-
-    await expect(bot.sendPayload(post, { ...group, thread: '   ' }, send())).rejects.toMatchObject({
-      kind: 'invalid',
-      published: 'no',
-    })
-    await expect(bot.sendPayload(post, { chat: { id: 'ou_user', type: 'direct' }, thread: 'omt_1' }, send())).rejects.toMatchObject({
-      kind: 'invalid',
-      published: 'no',
-    })
-    await expect(bot.sendPayload(post, { ...group, thread: 'omt_empty' }, send())).rejects.toMatchObject({
-      kind: 'invalid',
-      published: 'no',
-    })
-    await expect(bot.sendPayload(post, { ...group, thread: 'omt_foreign' }, send())).rejects.toMatchObject({
-      kind: 'invalid',
-      published: 'no',
-    })
-    await expect(bot.sendPayload(post, { ...group, thread: 'omt_1' }, send(0, {}, 'om_wrong_thread'))).rejects.toMatchObject({
-      kind: 'invalid',
-      published: 'no',
-    })
-    expect(calls.every(call => call.method === 'GET')).toBe(true)
+  it('refuses invalid thread chat targets with PlatformError(invalid, published: no) before any API call', async () => {
+    const { bot, calls } = await mount()
+    const invalidTargets: Target[] = [
+      { chat: { id: 'oc_chat#om_root', type: 'thread' } },
+      { chat: { id: 'oc_chat#', type: 'thread', parent: group.chat, rootMessageId: '   ' } },
+      { chat: { id: 'ou_user#om_root', type: 'thread', parent: { id: 'ou_user', type: 'direct' }, rootMessageId: 'om_root' } },
+    ]
+    for (const target of invalidTargets) {
+      await expect(bot.sendPayload(post, target, send())).rejects.toMatchObject({
+        kind: 'invalid',
+        published: 'no',
+      })
+    }
+    expect(calls).toHaveLength(0)
   })
 
   it('marks an HTTP 200 send answer missing data as published: unknown', async () => {
@@ -369,27 +374,6 @@ describe('sendPayload: reply and thread', () => {
     await expect(bot.sendPayload(post, group, send())).rejects.toMatchObject({
       published: 'unknown',
     })
-  })
-
-  it('verifies a quoted root message on the platform when its stored referrer has no thread info yet', async () => {
-    const { bot, calls } = await mount({
-      '/open-apis/im/v1/messages/om_root': () =>
-        Response.json({ code: 0, data: { items: [{ message_id: 'om_root', chat_id: 'oc_chat', thread_id: 'omt_1' }] } }),
-      '/open-apis/im/v1/messages/om_root/reply': () =>
-        Response.json({ code: 0, data: { message_id: 'om_reply' } }),
-    })
-    const staleReferrer: LarkReferrer = {
-      chatId: 'oc_chat',
-      chatType: 'group',
-      messageId: 'om_root',
-      receivedAt: 1,
-    }
-    await bot.sendPayload(post, { ...group, thread: 'omt_1', referrer: staleReferrer }, send(0, {}, 'om_root'))
-    expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([
-      'GET /open-apis/im/v1/messages/om_root',
-      'POST /open-apis/im/v1/messages/om_root/reply',
-    ])
-    expect(bodyOf(calls[1])).toMatchObject({ reply_in_thread: true })
   })
 })
 
@@ -480,27 +464,27 @@ describe('partKindOf', () => {
   })
 })
 
-describe('SentPart thread and referrer', () => {
-  it('records thread_id, root_id, and an updated LarkReferrer from replyMessage when a new thread is created', async () => {
+describe('SentPart referrer', () => {
+  it('records the enclosing parent chat on LarkReferrer when sending into a Thread Chat under a topic parent', async () => {
     const { bot } = await mount({
       '/open-apis/im/v1/messages/om_root/reply': () => Response.json({
         code: 0,
         data: { message_id: 'om_reply_1', thread_id: 'omt_new_1', root_id: 'om_root' },
       }),
     })
+    const threadTarget: Target = { chat: createThreadChat({ id: 'oc_topic', type: 'topic' }, 'om_root') }
     const part = await sendMessagePayload(
       bot,
       { msg_type: 'text', content: { text: 'hello' } },
-      { chat: { id: 'oc_1', type: 'group' }, thread: true },
-      { index: 0, quote: 'om_root', options: {}, previous: [] },
+      threadTarget,
+      { index: 0, options: {}, previous: [] },
     )
-    expect(part.thread).toEqual({ id: 'omt_new_1', root: 'om_root' })
-    expect(part.referrer).toMatchObject({
-      chatType: 'group',
-      chatId: 'oc_1',
+    expect('thread' in part).toBe(false)
+    expect(part.referrer).toEqual({
+      receivedAt: part.time,
+      chatType: 'topic',
+      chatId: 'oc_topic',
       messageId: 'om_reply_1',
-      threadId: 'omt_new_1',
-      rootId: 'om_root',
     })
   })
 })

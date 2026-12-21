@@ -84,27 +84,25 @@ describe('continuable settlement content', () => {
   })
 })
 
-it('includes closing text alongside structured results and diagnostics', () => {
+it('includes closing text alongside diagnostics', () => {
   expect(createSettlementMessage(childId, childName, {
     stopReason: 'completed', output: [{ type: 'text', text: 'final answer' }],
-    structured: { answer: 42 }, diagnostic: 'safe diagnostic',
+    diagnostic: 'safe diagnostic',
   }).content).toEqual([
     summary,
     { type: 'text', text: 'Its closing message:' },
     { type: 'text', text: 'final answer' },
-    { type: 'text', text: 'Structured result: {"answer":42}' },
     { type: 'text', text: 'safe diagnostic' },
   ])
 })
 
-it('omits the closing text after the child messaged its parent, keeping structured results and diagnostics', () => {
+it('omits the closing text after the child messaged its parent, keeping diagnostics', () => {
   expect(createSettlementMessage(childId, childName, {
     stopReason: 'completed', output: [{ type: 'text', text: 'final answer, restated' }],
-    structured: { answer: 42 }, diagnostic: 'safe diagnostic',
+    diagnostic: 'safe diagnostic',
   }, true, true).content).toEqual([
     summary,
     { type: 'text', text: 'It sent you a message just before finishing, so its closing message is omitted.' },
-    { type: 'text', text: 'Structured result: {"answer":42}' },
     { type: 'text', text: 'safe diagnostic' },
   ])
 })

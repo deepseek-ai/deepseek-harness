@@ -5,15 +5,17 @@
 import { Context } from '@deepseek-ai/cordis'
 import { h } from '@deepseek-ai/cordis-plugin-im-core'
 import type {
-  Bot, ChatRef, Fragment, MessageStream, Session, SessionEvent, StreamOptions,
+  Bot, ChatRef, Fragment, Session, SessionEvent, StreamOptions,
 } from '@deepseek-ai/cordis-plugin-im-core'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import {
   ImChatKey, ImMessageKey, ImSourceId,
-  type ImActivity, type ImButtonEvent, type ImChat, type ImCheckEvent, type ImMessage, type ImReactionEvent,
-  type ImSelectEvent, type ImSendOptions,
+  type ImActivity, type ImButtonEvent, type ImChat, type ImCheckEvent, type ImMessage, type ImMessageStream,
+  type ImReactionEvent, type ImResolveChatRequest, type ImSelectEvent, type ImSendOptions,
   type ImSendResult, type ImSessionRecord, type ImSourceConfig,
 } from '../../src/api.ts'
+import { ImError } from '../../src/error.ts'
+import { admittingSource } from '../../src/intake.ts'
 import { ImOutputRegistry, type ImOutputDeps } from '../../src/outputs.ts'
 import type { ImMessageDraft } from '../../src/store.ts'
 
@@ -39,9 +41,21 @@ export class FakeSender {
   readonly streams: Stream[] = []
   /** Session attributed to a stored own message. */
   readonly owners = new Map<ImMessageKey, SessionId>()
+  /** Chat scoping an unstored own message's attribution (defaults to unrestricted when absent). */
+  readonly ownerChats = new Map<ImMessageKey, ImChatKey>()
 
-  sessionOf(key: ImMessageKey): SessionId | undefined {
-    return this.owners.get(key)
+  attributionOf(key: ImMessageKey): { session: SessionId; chat: ImChatKey } | undefined {
+    const owner = this.owners.get(key)
+    const chat = this.ownerChats.get(key)
+    return owner !== undefined && chat !== undefined ? { session: owner, chat } : undefined
+  }
+
+  sessionOf(key: ImMessageKey, chat?: ImChatKey): SessionId | undefined {
+    const owner = this.owners.get(key)
+    if (owner === undefined) return undefined
+    const scopedChat = this.ownerChats.get(key)
+    if (chat !== undefined && scopedChat !== undefined && scopedChat !== chat) return undefined
+    return owner
   }
 
   async send(chat: ImChatKey, content: Fragment, options?: ImSendOptions): Promise<ImSendResult> {
@@ -49,9 +63,9 @@ export class FakeSender {
     return { status: 'confirmed' }
   }
 
-  async stream(chat: ImChatKey, options?: ImSendOptions & StreamOptions): Promise<MessageStream> {
+  async stream(chat: ImChatKey, options?: ImSendOptions & StreamOptions): Promise<ImMessageStream> {
     this.streams.push({ chat, options })
-    return {} as MessageStream
+    return {} as ImMessageStream
   }
 }
 
@@ -60,19 +74,22 @@ export function chatOf(id = 'chat', type: ChatRef['type'] = 'group'): ImChat {
   return { key: ImChatKey(BOT.id, id), bot: BOT.id, ref: { id, type }, source: ImSourceId('team') }
 }
 
-/** A hosted session record with one writable home binding. */
-export function record(patch: Partial<ImSessionRecord> = {}): ImSessionRecord {
-  const chat = chatOf()
+/** A hosted session record with a default chat. */
+export function record(
+  patch: Omit<Partial<ImSessionRecord>, 'chat'> & { chat?: ImChatKey | undefined } = {},
+): ImSessionRecord {
+  const { chat: patchChat, ...rest } = patch
+  const chat = 'chat' in patch ? patchChat : chatOf().key
   return {
-    key: `conv:${chat.key}`,
+    key: `conv:${chatOf().key}`,
     owner: 'conversation',
     composition: { agentPreset: 'im', cwd: '/tmp', provider: 'mock', model: 'mock' },
-    bindings: [{ chat: chat.key, writable: true, home: true }],
+    ...chat === undefined ? {} : { chat },
     sessionId: 'im-session' as SessionId,
     generation: 0,
     createdAt: 1,
     lastActiveAt: 2,
-    ...patch,
+    ...rest,
   }
 }
 
@@ -82,13 +99,11 @@ export function activity(session: ImSessionRecord, patch: Partial<ImActivity> = 
 }
 
 /** A stored inbound message the activity can trigger on. */
-export function inbound(thread?: string): ImMessage {
-  const chat = chatOf()
+export function inbound(chat: ImChat = chatOf(), id = 'm1'): ImMessage {
   return {
-    key: ImMessageKey(BOT.id, 'm1'),
+    key: ImMessageKey(chat.bot, id),
     seq: 1,
     chat,
-    ...thread === undefined ? {} : { thread: { id: thread } },
     sender: { id: 'user-1', self: false },
     content: h('message', h.text('hello')),
     text: 'hello',
@@ -240,8 +255,33 @@ export class OutputsHarness {
     this.sources.set('team', { id: 'team', bot: BOT.id, writable: true, store: 'all' })
     const im = {
       chat: (key: ImChatKey): ImChat | undefined => this.chats.get(key),
-      source: (id: string): ImSourceConfig | undefined => this.sources.get(id),
+      sources: { list: (): ImSourceConfig[] => [...this.sources.values()] },
       history: { get: (key: ImMessageKey) => this.messages.get(key) },
+      resolveChat: async (request: ImResolveChatRequest): Promise<ImChat> => {
+        const resolved = await this.ctx.waterfall('im/resolve-chat', request, async () => {
+          if (request.requested === undefined) {
+            if (request.session.chat === undefined) {
+              throw new ImError('access', 'This session has no default chat.')
+            }
+            const known = this.chats.get(request.session.chat)
+            if (known === undefined) throw new ImError('access', `Unknown chat ${request.session.chat}.`)
+            return known
+          }
+          const candidate = this.chats.get(request.requested as ImChatKey)
+            ?? [...this.chats.values()].find(item => item.ref.id === request.requested)
+          if (candidate === undefined) throw new ImError('access', `Unknown chat ${request.requested}.`)
+          if (candidate.key !== request.session.chat && candidate.parent !== request.session.chat) {
+            throw new ImError('access', `This session may not access chat ${candidate.key}.`)
+          }
+          return candidate
+        })
+        const source = admittingSource([...this.sources.values()], resolved.bot, resolved.ref)
+        if (source === undefined) throw new ImError('access', `Chat ${resolved.key} is not admitted.`)
+        if ((request.kind === 'write' || request.kind === 'output') && !source.writable) {
+          throw new ImError('access', `Chat ${resolved.key} is read-only.`)
+        }
+        return resolved
+      },
     } satisfies ImOutputDeps['im']
     this.registry = new ImOutputRegistry(this.ctx, { im, sender: this.sender })
     this.ctx.on('im/button', (event) => { this.buttons.push(event) })
@@ -251,12 +291,14 @@ export class OutputsHarness {
     this.registry.start()
   }
 
-  /** Host one record (by key and by session id) and admit its home chat. */
-  host(patch: Partial<ImSessionRecord> = {}): ImSessionRecord {
+  /** Host one record (by key and by session id) and admit its default chat. */
+  host(patch: Omit<Partial<ImSessionRecord>, 'chat'> & { chat?: ImChatKey | undefined } = {}): ImSessionRecord {
     const hosted = record(patch)
     this.hosted.set(hosted.key, hosted)
     this.hosted.set(hosted.sessionId, hosted)
-    for (const binding of hosted.bindings) this.chats.set(binding.chat, chatOf(binding.chat.slice(BOT.id.length + 1)))
+    if (hosted.chat !== undefined && !this.chats.has(hosted.chat)) {
+      this.chats.set(hosted.chat, chatOf(hosted.chat.slice(BOT.id.length + 1)))
+    }
     return hosted
   }
 

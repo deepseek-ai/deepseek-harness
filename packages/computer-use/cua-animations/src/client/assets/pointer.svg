@@ -1,0 +1,10 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 40 40'>
+<defs>
+<linearGradient id='blue' x2='85%' y2='100%'>
+<stop stop-color='#2855a1'/>
+<stop offset='.6' stop-color='#3972cb'/>
+<stop offset='1' stop-color='#6096e4'/>
+</linearGradient>
+</defs>
+<path fill='url(#blue)' stroke='#f0f6ff' stroke-width='2.8' paint-order='stroke' d='M1.833 4.652Q0 0 4.652 1.833L27.883 10.984Q33 13 27.945 15.167L21.941 17.739Q19 19 17.739 21.941L15.167 27.945Q13 33 10.984 27.883Z'/>
+</svg>

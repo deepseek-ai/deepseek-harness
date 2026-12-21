@@ -25,7 +25,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { expandOwningTurnProcess, newEnglishPage, openSettings, saveFailureShot } from './support.ts'
+import { expandOwningTurnProcess, isOlderSessionEventsRequest, newEnglishPage, openSettings, saveFailureShot } from './support.ts'
 
 const MODE = webSnapshotMode()
 const HISTORY_SESSION_ID = 'chat-scroll-history-e2e'
@@ -99,6 +99,16 @@ interface ScrollGeometry {
 interface FlowAnchor {
   readonly key: string
   readonly top: number
+}
+
+/** Layout sampled once after each frame of one watched interaction; lists drop consecutive repeats. */
+interface FrameTrackWatch {
+  /** Track transitions the frame started. */
+  transitions: number
+  /** Computed `grid-template-columns` values in sample order. */
+  columns: string[]
+  /** Distances of the watched Chat row from the transcript's top edge, in sample order. */
+  anchorTops: number[]
 }
 
 interface ScrollWorld {
@@ -377,11 +387,12 @@ async function holdHistoryPages(page: Page): Promise<() => Promise<void>> {
   const gate = Promise.withResolvers<undefined>()
   const pending = new Set<Promise<void>>()
   const hold = (route: Route): Promise<void> => {
+    if (!isOlderSessionEventsRequest(route.request())) return route.continue()
     const work = gate.promise.then(() => route.continue())
     pending.add(work)
     return work.finally(() => { pending.delete(work) })
   }
-  await page.route('**/api/session/page', hold)
+  await page.route('**/api/session/events', hold)
   let released = false
   return async () => {
     if (released) return
@@ -391,7 +402,7 @@ async function holdHistoryPages(page: Page): Promise<() => Promise<void>> {
     // hold still pending lets Playwright handle that route itself, after which
     // the delayed continue() fails with "Route is already handled".
     while (pending.size > 0) await Promise.all([...pending])
-    await page.unroute('**/api/session/page', hold)
+    await page.unroute('**/api/session/events', hold)
   }
 }
 
@@ -491,6 +502,54 @@ function visibleFlowAnchor(page: Page): Promise<FlowAnchor> {
       top: row.getBoundingClientRect().top - viewport.top,
     }
   })
+}
+
+/**
+ * Record the frame's column tracks once after every frame until the returned function stops it.
+ * @param page - the scenario page.
+ * @param anchorKey - a Chat row whose distance from the transcript's top edge is recorded while it is mounted.
+ * @returns a function that stops the recording and returns it.
+ */
+async function watchFrameTracks(page: Page, anchorKey?: string): Promise<() => Promise<FrameTrackWatch>> {
+  const handle = await page.evaluateHandle((key) => {
+    const frame = document.querySelector<HTMLElement>('[data-rightbar-col]')?.parentElement
+    if (frame == null) throw new Error('the frame is not mounted')
+    const watch: FrameTrackWatch = { transitions: 0, columns: [], anchorTops: [] }
+    const onRun = (event: TransitionEvent): void => {
+      if (event.target === frame && event.propertyName === 'grid-template-columns') watch.transitions += 1
+    }
+    frame.addEventListener('transitionrun', onRun)
+    // A task posted from an animation frame runs after that frame's layout, ResizeObserver delivery and paint.
+    const painted = new MessageChannel()
+    let request = 0
+    const sample = (): void => {
+      const columns = getComputedStyle(frame).gridTemplateColumns
+      if (watch.columns.at(-1) !== columns) watch.columns.push(columns)
+      const host = document.querySelector<HTMLElement>('[data-conversation-scroll]')
+      const row = key === undefined ? undefined
+        : [...document.querySelectorAll<HTMLElement>('[data-chat-anchor-key]')].find(candidate => candidate.dataset.chatAnchorKey === key)
+      if (host !== null && row !== undefined) {
+        const top = row.getBoundingClientRect().top - host.getBoundingClientRect().top
+        if (watch.anchorTops.at(-1) !== top) watch.anchorTops.push(top)
+      }
+      request = requestAnimationFrame(() => { painted.port2.postMessage(null) })
+    }
+    painted.port1.onmessage = sample
+    sample()
+    return {
+      watch,
+      stop: () => {
+        cancelAnimationFrame(request)
+        painted.port1.close()
+        frame.removeEventListener('transitionrun', onRun)
+      },
+    }
+  }, anchorKey)
+  return async () => {
+    const watch = await handle.evaluate((state) => { state.stop(); return state.watch })
+    await handle.dispose()
+    return watch
+  }
 }
 
 function flowTop(page: Page, key: string): Promise<number> {
@@ -1422,12 +1481,8 @@ describe('web e2e: long Chat scroll contract', () => {
       let releaseGate: (() => void) | undefined
       const gate = new Promise<void>((resolve) => { releaseGate = resolve })
       releaseHistory = () => { releaseGate?.() }
-      await world.page.route('**/api/session/page', async (route) => {
-        const request = route.request().postDataJSON() as {
-          method?: string
-          payload?: { args?: { request?: { beforeSeq?: number } } }
-        }
-        const historyRequest = request.method === 'session/page' && request.payload?.args?.request?.beforeSeq !== undefined
+      await world.page.route('**/api/session/events', async (route) => {
+        const historyRequest = isOlderSessionEventsRequest(route.request())
         if (historyRequest) historyRequests += 1
         if (!held && historyRequest) {
           held = true
@@ -1480,7 +1535,7 @@ describe('web e2e: long Chat scroll contract', () => {
       await settled
       await expect.poll(() => world.page.locator('[data-streaming="true"]').count(), { timeout: 15_000 }).toBe(0)
       await world.page.getByText(LIVE_TEXT_DONE, { exact: false }).last().waitFor({ timeout: 15_000 })
-      await world.page.unroute('**/api/session/page')
+      await world.page.unroute('**/api/session/events')
 
       let additionalPages = 0
       while (additionalPages < 8) {
@@ -1807,12 +1862,13 @@ describe('web e2e: long Chat scroll contract', () => {
       const pendingHistory = new Set<Promise<void>>()
       let historyHeld = false
       const holdHistory = (route: Route): Promise<void> => {
+        if (historyHeld || !isOlderSessionEventsRequest(route.request())) return route.continue()
         historyHeld = true
         const work = historyGate.promise.then(() => route.continue())
         pendingHistory.add(work)
         return work.finally(() => { pendingHistory.delete(work) })
       }
-      await world.page.route('**/api/session/page', holdHistory, { times: 1 })
+      await world.page.route('**/api/session/events', holdHistory)
       try {
         const beforeRows = await loadedFlowRows(world.page)
         await wheelToHistoryStart(world.page)
@@ -1823,7 +1879,7 @@ describe('web e2e: long Chat scroll contract', () => {
       } finally {
         historyGate.resolve(undefined)
         await Promise.all([...pendingHistory])
-        await world.page.unroute('**/api/session/page', holdHistory)
+        await world.page.unroute('**/api/session/events', holdHistory)
       }
       await expect.poll(async () => {
         const state = await world.page.locator('[data-chat-history]').getAttribute('data-chat-history')
@@ -1929,6 +1985,67 @@ describe('web e2e: long Chat scroll contract', () => {
       await world.page.mouse.wheel(0, -320)
       await expect.poll(async () => (await scrollGeometry(world.page)).scrollTop, { timeout: 10_000 })
         .toBeLessThan(beforeChain.scrollTop)
+      assertClean(world)
+    })
+  }, 180_000)
+
+  it.skipIf(MODE === 'record')('switches Sessions onto the destination right-panel layout without easing the tracks', async () => {
+    await withScrollWorld({
+      failureShot: 'web-e2e-chat-scroll-rightbar-switch',
+      seeds: [
+        { fixture: RESTORE_FIXTURE_A, id: RESTORE_SESSION_A_ID },
+        { fixture: RESTORE_FIXTURE_B, id: RESTORE_SESSION_B_ID },
+      ],
+    }, async (world) => {
+      const { page } = world
+      const frame = page.locator('[data-rightbar-col]').locator('..')
+      const columns = (): Promise<string> => frame.evaluate(node => getComputedStyle(node).gridTemplateColumns)
+      const settled = async (watch: Awaited<ReturnType<typeof watchFrameTracks>>, destination: string): Promise<FrameTrackWatch> => {
+        await expect.poll(columns, { timeout: 10_000 }).toBe(destination)
+        // The frame keeps data-animating across a track flip, eased or not.
+        await expect.poll(() => frame.getAttribute('data-animating'), { timeout: 10_000 }).toBe(null)
+        await nextPaint(page)
+        return watch()
+      }
+      await openSeed(page, RESTORE_FIXTURE_A, RESTORE_FIXTURE_A.markers.assistant(RESTORE_FIXTURE_A.turns))
+      const closed = await columns()
+
+      // The reader's own toggle eases the tracks, which also shows that the probe sees a transition.
+      const opening = await watchFrameTracks(page)
+      await page.locator('[data-sidebar-right-expand]').click()
+      await expect.poll(() => frame.getAttribute('data-rightbar-collapsed'), { timeout: 10_000 }).toBe(null)
+      await expect.poll(() => frame.getAttribute('data-animating'), { timeout: 10_000 }).toBe(null)
+      const open = await columns()
+      expect(open).not.toBe(closed)
+      expect((await opening()).transitions).toBeGreaterThan(0)
+
+      await wheelTranscript(page, -1_300)
+      await page.getByRole('button', { name: 'Back to bottom', exact: true }).waitFor({ timeout: 10_000 })
+      const anchor = await visibleFlowAnchor(page)
+
+      // The first return loads A's history again; the second finds it loaded and restores in the commit that shows A.
+      for (const visit of ['reloaded', 'loaded']) {
+        // B keeps its panel closed: the right track goes and the conversation takes the full width in one step.
+        const leaving = await watchFrameTracks(page)
+        await openSeed(page, RESTORE_FIXTURE_B, RESTORE_FIXTURE_B.markers.assistant(RESTORE_FIXTURE_B.turns))
+        expect(await settled(leaving, closed), visit).toMatchObject({ transitions: 0, columns: [open, closed] })
+
+        // A returns with its panel open, and no sampled frame shows its reading row anywhere else. A's narrowed
+        // column keeps the transcript at its minimum width, so the width the Conversation publishes after the
+        // restore (#9607) reflows nothing here.
+        const returning = await watchFrameTracks(page, anchor.key)
+        await openSeed(page, RESTORE_FIXTURE_A)
+        await expectSameFlowTop(page, anchor)
+        const returned = await settled(returning, open)
+        expect(returned, visit).toMatchObject({ transitions: 0, columns: [closed, open] })
+        expect(returned.anchorTops.length, visit).toBeGreaterThan(0)
+        for (const top of returned.anchorTops) expect(Math.abs(top - anchor.top), visit).toBeLessThanOrEqual(GEOMETRY_TOLERANCE)
+      }
+
+      // The toggle that follows a switch eases again.
+      const closing = await watchFrameTracks(page)
+      await page.locator('[data-rightbar-col] [data-sidebar-right-toggle]').click()
+      expect((await settled(closing, closed)).transitions).toBeGreaterThan(0)
       assertClean(world)
     })
   }, 180_000)

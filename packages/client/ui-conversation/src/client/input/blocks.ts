@@ -1,15 +1,7 @@
 /**
- * Composer blocks: the one way another plugin stops a session's input.
- *
- * The composer cannot read the plugins that would know — the dependency runs
- * ui-model-selection → ui-conversation, never back — so a blocker pushes here and the
- * bar reads its own session's store. A block carries the localized reason it
- * exists, because the plugin that raised it owns that copy; the composer only
- * knows how to render an inert textarea with a placeholder, exactly as it
- * already does for a session with no workspace.
- *
- * This is an affordance, not enforcement: the Host refuses a prompt it cannot
- * route regardless of what any client disables.
+ * Plugins publish localized blockers into the Session's composer store. Disabling input is only a visual
+ * cue. The Host must still reject unroutable prompts.
+ * @see [Shell and standard props](../../../README.md#shell-and-standard-props)
  */
 
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'

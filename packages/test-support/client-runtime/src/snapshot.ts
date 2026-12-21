@@ -1,14 +1,7 @@
 /**
- * DOM snapshot hygiene: a vitest snapshot serializer that keeps `.snap`
- * files structural. Two normalizations, both on a clone (the live DOM is
- * untouched, so class/tag queries keep working):
- *
- * - CSS-module scoped class names (`_frame_334d2d`, this repo's
- *   `_[local]_[hash]` shape) fold back to their semantic local (`frame`), so
- *   CSS edits do not churn snapshots.
- * - `<svg>` internals collapse to a `data-content` fingerprint on the svg
- *   element: path geometry is print noise, but the fingerprint still flips
- *   when an icon's artwork actually changes.
+ * Serializes a clone so live DOM queries keep working. Strip CSS module hashes and fingerprint SVG content
+ * so artwork changes remain visible in snapshots.
+ * @see [Local DOM snapshots](../README.md#local-dom-snapshots)
  */
 import { expect } from 'vitest'
 import type { SnapshotSerializer } from 'vitest'

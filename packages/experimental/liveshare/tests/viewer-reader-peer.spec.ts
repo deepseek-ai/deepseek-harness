@@ -49,7 +49,7 @@ function reader(fetch?: ReaderFetch, admitted: (subjectId: string) => boolean = 
     sharedSessionIds: () => ['source'],
     viewerStillAdmitted: (_shareId, actor) => admitted(actor.subjectId),
   })
-  onTestFinished(() => { read.close() })
+  onTestFinished(() => { void read.close() })
   return { read, peers, opened }
 }
 

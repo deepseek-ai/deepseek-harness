@@ -1,6 +1,7 @@
 /** Multi-file patch tool over the guarded patch executor. */
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
 import { executePatch } from './patch/index.ts'
 import { patchOutputSchema, patchToolValue, renderPatch, patchPresentationMeta } from './apply-patch-output.ts'
 import { presentPatchCall, presentPatchResult } from './apply-patch-presentation.ts'
@@ -36,7 +37,7 @@ export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController, 
           + '*** End of File anchors the last hunk to the file end. Use *** Delete File: path to delete. '
           + 'Paths are relative to the Session working directory.',
       },
-      ...sandbox.escalationModes.length > 0 ? sandbox.schemaFields() : {},
+      ...sandbox.escalationModes.length > 0 ? ESCALATION_SCHEMA_FIELDS.operation : {},
     },
     output: {
       schema: patchOutputSchema,

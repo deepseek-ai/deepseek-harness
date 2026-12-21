@@ -21,7 +21,7 @@ it('composes OAR providers and their tool through Loader without probing or star
     },
   })
   expect(stderr).toBe('')
-  const capabilities = { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false }
+  const capabilities = { agentOptions: false, agentPreset: false, depthLimit: false }
   expect(JSON.parse(stdout)).toEqual({
     providers: ['oar-codex', 'oar-claude'].map(name => ({ name, capabilities, inheritsParentContext: false })),
     tools: [{ name: 'subagent_oar', required: ['runtime', 'description', 'prompt'] }],

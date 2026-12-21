@@ -929,6 +929,47 @@ describe('ui-workspace apply', () => {
     unsubscribe()
   })
 
+  it('declares the header\'s action list, counts its entries for the header, and drops an entry with its plugin', async () => {
+    const b = await bench()
+    declare(b.slots, 'sidebar.workspaces')
+    const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
+    await fiber.await()
+    expect(b.slots.spec('sidebar.workspaces.header.action')).toEqual({ kind: 'list', scope: 'root' })
+    const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
+    const count = browser.hooks.headerActionCount
+    expect(count.getSnapshot()).toBe(0)
+    const notified = vi.fn()
+    const unsubscribe = count.subscribe(notified)
+
+    // An action registered from a plugin of its own, as a feature package registers one.
+    const occupant = b.ctx.plugin({
+      inject: ['slots'],
+      apply: (ctx: Context) => {
+        ctx.slots.inject('sidebar.workspaces.header.action', () => ctx.slots.register(
+          { name: 'sidebar.workspaces.header.action', id: 'probe' }, () => null,
+        ))
+      },
+    })
+    await occupant.await()
+    expect(b.slots.entries('sidebar.workspaces.header.action').map(row => row.options.id)).toEqual(['probe'])
+    expect(count.getSnapshot()).toBe(1)
+    await Promise.resolve()
+    expect(notified).toHaveBeenCalled()
+
+    // Unloading the plugin withdraws its action, and the header hears of it.
+    notified.mockClear()
+    await occupant.dispose()
+    expect(b.slots.entries('sidebar.workspaces.header.action')).toEqual([])
+    expect(count.getSnapshot()).toBe(0)
+    await Promise.resolve()
+    expect(notified).toHaveBeenCalled()
+    unsubscribe()
+
+    // The list goes with the browser that declares it.
+    await fiber.dispose()
+    expect(b.slots.spec('sidebar.workspaces.header.action')).toBeUndefined()
+  })
+
   it('registers the reusable picker Factory and its own directory-flow hole without an outside declaration', async () => {
     const b = await bench()
     const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))

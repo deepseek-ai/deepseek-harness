@@ -7,6 +7,7 @@ import { z } from 'zod'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { desktopNodeEnvironment } from './node-environment.ts'
 import { parsePluginOperationRecord, type PluginOperationRecord, type PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
+import { invalidCredentialsDocument, parseCredentialsDocumentFailure } from '@deepseek-ai/dsh-credentials-local/document-recovery'
 
 /** The parts of a spawned Host process a {@link DesktopHostChannel} uses; a `ChildProcess` satisfies it. */
 export interface DesktopHostChild {
@@ -40,6 +41,8 @@ interface FatalEvent {
   readonly message: string
   /** The Host's complete inspected error: stack, enumerable properties, cause chain. */
   readonly diagnostic?: string
+  /** The rejected credentials document behind the failure; a malformed value is ignored, never a reason to drop the event. */
+  readonly credentialsDocument?: unknown
 }
 
 interface PlatformSessionEvent {
@@ -319,7 +322,15 @@ export class DesktopHostProcess {
         if (this.stopping) this.shutdownCompleted = true
         else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
       }
-      else if (message.type === 'fatal') this.fail(new DesktopHostFatalError(message.message, message.diagnostic))
+      else if (message.type === 'fatal') {
+        const error = new DesktopHostFatalError(message.message, message.diagnostic)
+        // The Host's typed rejection is rebuilt as the cause, so recovery routes on its name and code as it would in the Host.
+        const rejected = parseCredentialsDocumentFailure(message.credentialsDocument)
+        if (rejected !== undefined) {
+          error.cause = invalidCredentialsDocument(rejected.path, rejected.issue, `credentials-local: the Host rejected the document at ${rejected.path}`)
+        }
+        this.fail(error)
+      }
       else {
         const request = this.controlRequests.get(message.requestId)
         if (message.error === undefined) request?.resolve(message)

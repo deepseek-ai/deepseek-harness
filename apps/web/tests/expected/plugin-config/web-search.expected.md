@@ -1,4 +1,3 @@
-- button "返回插件": 插件
 - heading "网页搜索与获取" [level=3]
 - paragraph: 选择网页搜索与网页获取使用的提供方。
 - region "网页搜索提供方":

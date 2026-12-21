@@ -3,17 +3,17 @@
  * The custom servers section lists the MCP server rows, its page edits, tests, and removes one server, and its add
  * action asks for a new server's form.
  */
-import { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { AddServerAction, type AddServerActionProps } from '../src/client/AddServerAction.tsx'
+import { CustomServersFailureToast, type CustomServersFailureToastProps } from '../src/client/CustomServersFailureToast.tsx'
 import { CustomServersSection, type CustomServersSectionProps, type CustomServersView } from '../src/client/CustomServersSection.tsx'
 import type { CustomServer, CustomServersState, ProbeState } from '../src/client/custom-servers-store.ts'
 import { en, type ConnectorsLocaleKey } from '../src/client/locales.ts'
 import { ServerDetail } from '../src/client/ServerDetail.tsx'
+import { StdioEnableConfirmation, type StdioEnableConfirmationProps } from '../src/client/StdioEnableConfirmation.tsx'
 import { emptyDraft, type ServerDraft } from '../src/server-form.ts'
 import type { CustomServerStatus } from '../src/types.ts'
 
@@ -22,7 +22,7 @@ afterEach(cleanup)
 const t = ((key: ConnectorsLocaleKey, params?: Record<string, string>): string =>
   Object.entries(params ?? {}).reduce<string>((text, [name, value]) => text.replaceAll(`{${name}}`, value), en[key])) as CustomServersSectionProps['t']
 
-const READY: CustomServersState = { status: 'ready', revision: 'r1', servers: [], saving: false, failure: undefined, probes: {} }
+const READY: CustomServersState = { status: 'ready', revision: 'r1', servers: [], saving: false, failure: undefined, probes: {}, pendingEnable: null }
 const DOCS: Readonly<Record<string, JsonValue>> = {
   serverName: 'docs', transport: 'streamable-http', url: 'https://docs.example/mcp', headers: {}, oauth: { credentialKey: 'mcp-client/docs' },
   startupTimeoutMs: 5000,
@@ -36,33 +36,24 @@ const REFUSED: CustomServerStatus = { state: 'failed', error: 'connection refuse
 const server = (name: string, raw: CustomServer['raw'], status: CustomServerStatus = ON, inherited = false): CustomServer =>
   ({ id: `mcp-server-${name}`, name, raw, inherited, ...status })
 
-/** The Connectors tab's part: it owns the view and passes it with its change. */
-function Tab({ input, initial }: { input: CustomServersSectionProps; initial: CustomServersView }) {
-  const [view, setView] = useState<CustomServersView>(initial)
-  return <CustomServersSection {...input} view={view} setView={setView} />
-}
-
-function renderSection(state: Partial<CustomServersState>, initial: CustomServersView = { kind: 'list' }) {
+function renderSection(state: Partial<CustomServersState>, view: CustomServersView = { kind: 'server', id: 'mcp-server-docs' }) {
   const store = createSnapshotStore<CustomServersState>({ ...READY, ...state })
   const actions = {
     ensure: vi.fn(), retry: vi.fn(), save: vi.fn(async (_draft: ServerDraft, _id?: string) => true),
-    remove: vi.fn(), setEnabled: vi.fn(), probe: vi.fn(), dismissFailure: vi.fn(),
+    remove: vi.fn(), setEnabled: vi.fn(), toggleServer: vi.fn(), confirmEnable: vi.fn(), cancelEnable: vi.fn(),
+    probe: vi.fn(), dismissFailure: vi.fn(), clearSelection: vi.fn(),
   }
   const renderFactorySlot = vi.fn((_name: string, input: { account: string; presentation: 'section' | 'status' }) =>
     <div data-account={input.account} data-presentation={input.presentation} />)
   const input = {
-    t, ...actions, renderFactorySlot, useCustomServers: bindSnapshotSelector(store), view: initial, setView: () => {},
+    t, ...actions, renderFactorySlot, useCustomServers: bindSnapshotSelector(store), view,
   } as CustomServersSectionProps
-  const view = render(<Tab input={input} initial={initial} />)
+  const rendered = render(<CustomServersSection {...input} />)
   const set = (next: Partial<CustomServersState>): void => { act(() => { store.set({ ...store.getSnapshot(), ...next }) }) }
-  return { actions, renderFactorySlot, view, set }
+  return { actions, renderFactorySlot, view: rendered, set }
 }
 
-const item = (name: string): HTMLElement => document.querySelector(`[data-custom-server="${name}"]`) as HTMLElement
 const page = (): HTMLElement | null => document.querySelector('[data-custom-server-page]')
-const openSettings = (name: string): void => {
-  fireEvent.click(within(item(name)).getByRole('button', { name: t('custom.settingsLabel', { name }) }))
-}
 const risk = (): HTMLElement => screen.getByRole('dialog', { name: en['stdio.title'] })
 
 describe('CustomServersSection', () => {
@@ -72,112 +63,46 @@ describe('CustomServersSection', () => {
     expect(view.container.innerHTML).toBe('')
   })
 
-  it('reports a failed read with a retry, and an empty list once read', () => {
-    const { actions, set } = renderSection({ status: 'error' })
-    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: en.retry }))
+  it('reports a failed read with a retry button', () => {
+    const { actions } = renderSection({ status: 'error' })
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain(en['custom.loadFailed'])
+    fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
     expect(actions.retry).toHaveBeenCalledOnce()
-    expect(screen.queryByText(en['custom.empty'])).toBeNull()
-    set({ status: 'ready' })
-    expect(screen.getByText(en['custom.empty'])).toBeTruthy()
   })
 
-  it('lists each server with its target, why it did not start, the account status of an OAuth server that is on, its settings, and its switch', () => {
-    const { actions, renderFactorySlot } = renderSection({
-      servers: [
-        server('docs', DOCS), server('files', FILES, OFF), server('odd', undefined),
-        server('base', { serverName: 'base', transport: 'streamable-http', url: 5 }, ON, true),
-        server('wiki', WIKI, REFUSED), server('late', { ...DOCS, serverName: 'late' }, OFF),
-      ],
-      probes: { docs: { status: 'passed', tools: 3, truncated: false } },
+  it('surfaces conflicting or refused changes through the persistent overlay even when no editor is open, and defers to AddServerDialog while open', () => {
+    const store = createSnapshotStore<CustomServersState>({
+      ...READY,
+      failure: { kind: 'conflict', message: 'stale', seq: 1 },
     })
-    expect(within(item('docs')).getByText('https://docs.example/mcp')).toBeTruthy()
-    expect(within(item('files')).getByText('npx')).toBeTruthy()
-    expect(within(item('odd')).getByText(en['custom.unreadable'])).toBeTruthy()
-    expect(within(item('wiki')).getByText(t('custom.failed', { message: 'connection refused' }))).toBeTruthy()
-    expect(item('docs').textContent).toBe('docshttps://docs.example/mcp')
-    expect(renderFactorySlot.mock.calls).toEqual([['connector.account', { account: 'mcp:docs', presentation: 'status' }]])
-    expect(item('docs').querySelector('[data-account="mcp:docs"]')).not.toBeNull()
-    expect(within(item('docs')).queryByRole('button', { name: en['custom.probe'] })).toBeNull()
-    expect(within(item('docs')).queryByRole('button', { name: en['custom.remove'] })).toBeNull()
-
-    expect(within(item('odd')).getByRole('button', { name: t('custom.settingsLabel', { name: 'odd' }) })).toHaveProperty('disabled', true)
-    expect(within(item('odd')).getByRole('switch')).toHaveProperty('disabled', true)
-    // The settings button is an icon; keyboard focus shows its name.
-    const settings = within(item('docs')).getByRole('button', { name: t('custom.settingsLabel', { name: 'docs' }) })
-    fireEvent.keyDown(document.body, { key: 'Tab' })
-    fireEvent.focus(settings)
-    expect(screen.getByRole('tooltip').textContent).toBe(en['custom.settings'])
-    fireEvent.blur(settings)
-    expect(screen.queryByRole('tooltip')).toBeNull()
-    expect(within(item('files')).getByRole('switch').getAttribute('aria-checked')).toBe('false')
-    expect(within(item('wiki')).getByRole('switch').getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(within(item('docs')).getByRole('switch', { name: t('custom.enableLabel', { name: 'docs' }) }))
-    expect(actions.setEnabled).toHaveBeenCalledWith('mcp-server-docs', false)
-  })
-
-  it('switches a remote server on and any server off at once, and a local command on only after its risk confirmation', () => {
-    const { actions } = renderSection({
-      servers: [server('files', FILES, OFF), server('wiki', WIKI, OFF), server('tools', { ...FILES, serverName: 'tools' })],
-    })
-    fireEvent.click(within(item('wiki')).getByRole('switch'))
-    expect(actions.setEnabled).toHaveBeenLastCalledWith('mcp-server-wiki', true)
-    fireEvent.click(within(item('tools')).getByRole('switch'))
-    expect(actions.setEnabled).toHaveBeenLastCalledWith('mcp-server-tools', false)
-    expect(screen.queryByRole('dialog')).toBeNull()
-
-    fireEvent.click(within(item('files')).getByRole('switch'))
-    expect(within(risk()).getByText(t('stdio.enableBody', { command: 'npx' }))).toBeTruthy()
-    expect(within(risk()).getByRole('button', { name: en['stdio.enableConfirm'] })).toHaveProperty('disabled', true)
-    fireEvent.click(within(risk()).getByRole('checkbox', { name: en['stdio.acknowledge'] }))
-    fireEvent.click(within(risk()).getByRole('button', { name: en['form.cancel'] }))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(actions.setEnabled).toHaveBeenCalledTimes(2)
-
-    fireEvent.click(within(item('files')).getByRole('switch'))
-    expect(within(risk()).getByRole('button', { name: en['stdio.enableConfirm'] })).toHaveProperty('disabled', true)
-    fireEvent.click(within(risk()).getByRole('checkbox', { name: en['stdio.acknowledge'] }))
-    fireEvent.click(within(risk()).getByRole('button', { name: en['stdio.enableConfirm'] }))
-    expect(actions.setEnabled).toHaveBeenLastCalledWith('mcp-server-files', true)
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  it('reports a conflicting or refused change until it is dismissed', () => {
-    const { actions, set } = renderSection({ failure: { kind: 'conflict', message: 'stale' } })
+    const addServer = createSnapshotStore(false)
+    const dismissFailure = vi.fn()
+    const props = {
+      t,
+      dismissFailure,
+      useCustomServers: bindSnapshotSelector(store),
+      useAddServer: bindSnapshotSelector(addServer),
+    } as CustomServersFailureToastProps
+    render(<CustomServersFailureToast {...props} />)
     expect(screen.getByRole('alert').textContent).toContain(en['custom.conflict'])
-    set({ failure: { kind: 'refused', message: 'the server row is gone' } })
-    expect(screen.getByRole('alert').textContent).toContain(t('custom.refused', { message: 'the server row is gone' }))
     fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: en.close }))
-    expect(actions.dismissFailure).toHaveBeenCalledOnce()
-  })
+    expect(dismissFailure).toHaveBeenCalledOnce()
 
-  it('adds a server on the page of a new server, which stays open until the save succeeds and offers no test or removal', async () => {
-    const { actions } = renderSection({ servers: [server('docs', DOCS)] }, { kind: 'new' })
-    const added = page()!
-    expect(within(added).getByRole('heading', { name: en['form.addTitle'] })).toBeTruthy()
-    expect(document.querySelector('[data-custom-server]')).toBeNull()
-    expect(within(added).queryByRole('button', { name: en['custom.probe'] })).toBeNull()
-    expect(within(added).queryByRole('button', { name: en['custom.remove'] })).toBeNull()
-    fireEvent.change(within(added).getByRole('textbox', { name: en['form.name'] }), { target: { value: 'docs' } })
-    fireEvent.change(within(added).getByRole('textbox', { name: en['form.url'] }), { target: { value: 'https://wiki.example/mcp' } })
-    fireEvent.click(within(added).getByRole('button', { name: en['form.save'] }))
-    expect(within(added).getByRole('alert').textContent).toBe(en['problem.name-taken'])
-    expect(actions.save).not.toHaveBeenCalled()
+    act(() => { store.set({ ...READY, failure: { kind: 'refused', message: 'the server row is gone', seq: 2 } }) })
+    expect(screen.getByRole('alert').textContent).toContain(t('custom.refused', { message: 'the server row is gone' }))
 
-    fireEvent.change(within(added).getByRole('textbox', { name: en['form.name'] }), { target: { value: 'wiki' } })
-    actions.save.mockResolvedValueOnce(false)
-    await act(async () => { fireEvent.click(within(added).getByRole('button', { name: en['form.save'] })) })
-    expect(actions.save).toHaveBeenLastCalledWith(
-      expect.objectContaining({ name: 'wiki', transport: 'streamable-http', url: 'https://wiki.example/mcp', auth: 'none' }), undefined,
-    )
-    expect(page()).not.toBeNull()
-    await act(async () => { fireEvent.click(within(added).getByRole('button', { name: en['form.save'] })) })
-    expect(page()).toBeNull()
-    expect(item('docs')).not.toBeNull()
+    act(() => { addServer.set(true) })
+    expect(screen.queryByRole('alert')).toBeNull()
+    act(() => { addServer.set(false); store.set({ ...READY, failure: undefined }) })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('edits a server on its page with its account section and saves the form\'s draft under the row\'s id', async () => {
-    const { actions, renderFactorySlot } = renderSection({ servers: [server('docs', DOCS), server('wiki', WIKI)] })
-    openSettings('docs')
+    const { actions, renderFactorySlot } = renderSection(
+      { servers: [server('docs', DOCS), server('wiki', WIKI)] },
+      { kind: 'server', id: 'mcp-server-docs' },
+    )
     const edited = page()!
     expect(within(edited).getByRole('heading', { name: t('form.editTitle', { name: 'docs' }) })).toBeTruthy()
     expect(renderFactorySlot).toHaveBeenLastCalledWith('connector.account', { account: 'mcp:docs', presentation: 'section' })
@@ -188,12 +113,13 @@ describe('CustomServersSection', () => {
     expect(actions.save).toHaveBeenLastCalledWith(
       expect.objectContaining({ name: 'docs', url: 'https://docs.example/mcp', auth: 'oauth' }), 'mcp-server-docs',
     )
-    expect(page()).toBeNull()
   })
 
   it('tests a server that is on from its page and shows the latest result', () => {
-    const { actions, set } = renderSection({ servers: [server('files', FILES)], probes: { files: { status: 'running' } } })
-    openSettings('files')
+    const { actions, set } = renderSection(
+      { servers: [server('files', FILES)], probes: { files: { status: 'running' } } },
+      { kind: 'server', id: 'mcp-server-files' },
+    )
     const files = page()!
     expect(within(files).getByText(en['custom.probing'])).toBeTruthy()
     expect(within(files).getByRole('button', { name: en['custom.probe'] })).toHaveProperty('disabled', true)
@@ -221,9 +147,8 @@ describe('CustomServersSection', () => {
     expect(within(stopped).getByRole('button', { name: en['custom.remove'] })).toBeTruthy()
   })
 
-  it('removes a server from its page only after its confirmation, then returns to the list', () => {
-    renderSection({ servers: [server('files', FILES), server('base', DOCS, ON, true)] })
-    openSettings('base')
+  it('removes a server from its page only after its confirmation, then clears selection', () => {
+    renderSection({ servers: [server('base', DOCS, ON, true)] }, { kind: 'server', id: 'mcp-server-base' })
     expect(within(page()!).queryByRole('button', { name: en['custom.remove'] })).toBeNull()
     cleanup()
     const { actions } = renderSection({ servers: [server('files', FILES)] }, { kind: 'server', id: 'mcp-server-files' })
@@ -236,8 +161,7 @@ describe('CustomServersSection', () => {
     fireEvent.click(removal())
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en['custom.remove'] }))
     expect(actions.remove).toHaveBeenCalledWith('mcp-server-files')
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(page()).toBeNull()
+    expect(actions.clearSelection).toHaveBeenCalledOnce()
   })
 
   it('waits for a list before a named page, and says in the page\'s place that its server is gone or that the form cannot read it', () => {
@@ -249,7 +173,6 @@ describe('CustomServersSection', () => {
     set({ servers: [server('docs', undefined)] })
     expect(page()).toBeNull()
     expect(screen.getByRole('alert').textContent).toBe(en['custom.gone'])
-    expect(document.querySelector('[data-custom-server]')).toBeNull()
     set({ servers: [server('docs', DOCS)] })
     expect(page()).not.toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
@@ -262,29 +185,30 @@ describe('CustomServersSection', () => {
   })
 })
 
-function renderAction(status: CustomServersState['status']) {
-  const store = createSnapshotStore<CustomServersState>({ ...READY, status })
-  const setView = vi.fn()
-  const props = { t, setView, useCustomServers: bindSnapshotSelector(store) } as AddServerActionProps
-  const view = render(<AddServerAction {...props} />)
-  const set = (next: CustomServersState['status']): void => { act(() => { store.set({ ...READY, status: next }) }) }
-  return { setView, view, set }
-}
-
-describe('AddServerAction', () => {
-  it('asks the tab for the form of a new server, before the servers are read as well', () => {
-    const { setView, set } = renderAction('idle')
-    fireEvent.click(screen.getByRole('button', { name: en['custom.add'] }))
-    expect(setView).toHaveBeenCalledExactlyOnceWith({ kind: 'new' })
-    set('ready')
-    expect(screen.getByRole('button', { name: en['custom.add'] })).toBeTruthy()
-  })
-
-  it('shows nothing while the profile cannot hold custom servers', () => {
-    const { view, set } = renderAction('unavailable')
+describe('StdioEnableConfirmation', () => {
+  it('renders nothing while idle and asks for risk acknowledgement before confirming a pending stdio server', () => {
+    const store = createSnapshotStore<CustomServersState>(READY)
+    const confirmEnable = vi.fn()
+    const cancelEnable = vi.fn()
+    const props = {
+      t, confirmEnable, cancelEnable, useCustomServers: bindSnapshotSelector(store),
+    } as StdioEnableConfirmationProps
+    const view = render(<StdioEnableConfirmation {...props} />)
     expect(view.container.innerHTML).toBe('')
-    set('ready')
-    expect(screen.getByRole('button', { name: en['custom.add'] })).toBeTruthy()
+
+    act(() => { store.set({ ...READY, pendingEnable: server('files', FILES, OFF) }) })
+    expect(within(risk()).getByText(t('stdio.enableBody', { command: 'npx' }))).toBeTruthy()
+    expect(within(risk()).getByRole('button', { name: en['stdio.enableConfirm'] })).toHaveProperty('disabled', true)
+    fireEvent.click(within(risk()).getByRole('checkbox', { name: en['stdio.acknowledge'] }))
+    fireEvent.click(within(risk()).getByRole('button', { name: en['form.cancel'] }))
+    expect(cancelEnable).toHaveBeenCalledOnce()
+
+    fireEvent.click(within(risk()).getByRole('button', { name: en['stdio.enableConfirm'] }))
+    expect(confirmEnable).toHaveBeenCalledOnce()
+
+    // Non-stdio/unreadable fallback command renders an empty string safely.
+    act(() => { store.set({ ...READY, pendingEnable: server('odd', undefined, OFF) }) })
+    expect(risk()).toBeTruthy()
   })
 })
 

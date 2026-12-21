@@ -79,7 +79,7 @@ describe('Liveshare viewer stream ownership', () => {
     expect(await read.answer('share-1', { op: 'stream-next', id: 1 }, READER)).toMatchObject({ status: 200 })
     expect(await read.answer('share-1', { op: 'stream-next', id: 2 }, READER)).toMatchObject({ status: 200 })
     expect(aborted).toEqual([])
-    read.close()
+    void read.close()
   })
 
   it('[P1] reports a live stream replaced by the same id instead of dropping it silently', async () => {
@@ -98,7 +98,7 @@ describe('Liveshare viewer stream ownership', () => {
       'viewer stream replaced share=share-1 streamId=1 endpoint=session/follow hadPending=false',
     ))
     warn.mockRestore()
-    read.close()
+    void read.close()
   })
 
   it('[P1] names a broken stream and reports its id as gone so the page can re-open', async () => {
@@ -120,7 +120,7 @@ describe('Liveshare viewer stream ownership', () => {
     expect(await read.answer('share-1', { op: 'stream-next', id: 7 }, READER))
       .toMatchObject({ status: 404, body: { error: 'stream-not-found' } })
     warn.mockRestore()
-    read.close()
+    void read.close()
   })
 })
 
@@ -148,7 +148,7 @@ describe('Liveshare owner viewer stream opener', () => {
     const values = (answer.body as { values?: readonly { endpoint: string; seq: number }[] }).values ?? []
     expect(values[0]).toEqual({ endpoint: 'session/follow', seq: 1 })
 
-    read.close()
+    void read.close()
     expect(stream?.signal.aborted).toBe(true)
     // Closing the reader also ends the Peer, so nothing the Gateway still holds for it keeps running.
     await vi.waitFor(() => { expect(stream?.peer.signal.aborted).toBe(true) })
@@ -169,6 +169,6 @@ describe('Liveshare owner viewer stream opener', () => {
 
     expect(opened.map(stream => stream.peer)).toEqual([readers.peers[0], readers.peers[0], readers.peers[1]])
     expect(readers.principalOf(1)).toEqual({ kind: 'share-viewer', shareId: 'share-1', actor: other })
-    read.close()
+    void read.close()
   })
 })

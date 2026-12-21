@@ -14,7 +14,7 @@ import type {
   SubagentCapabilities,
   SubagentProvider,
 } from '@deepseek-ai/dsh-subagent'
-import { assertUsableCwd } from '@deepseek-ai/dsh-subagent'
+import { assertUsableCwd, NO_START_CAPABILITIES } from '@deepseek-ai/dsh-subagent'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { acpConfigurationFailure, type AcpRunSpec, DEFAULT_DISPOSE_EOF_GRACE_MS, DEFAULT_DISPOSE_GRACE_MS, type PermissionPolicy, startAcpRun } from './run.ts'
 
@@ -72,18 +72,9 @@ function assertPositiveFinite(name: string, value: number): void {
 
 type ResolvedConfig = Required<Config>
 
-/**
- * The ACP provider. Advertises NO start-time capabilities: an out-of-process
- * child cannot honor `agentOptions`/`agentPreset`/`outputSchema`/`maxDepth`.
- * The service rejects a request needing any before execution starts.
- */
+/** The ACP child chooses its own model, preset, and delegation policy. */
 class AcpProvider implements SubagentProvider {
-  readonly capabilities: SubagentCapabilities = {
-    agentOptions: false,
-    agentPreset: false,
-    outputSchema: false,
-    depthLimit: false,
-  }
+  readonly capabilities: SubagentCapabilities = NO_START_CAPABILITIES
   // Context contract: an out-of-process ACP child starts fresh — no parent conversation crosses the process boundary.
   readonly inheritsParentContext = false
 

@@ -8,6 +8,7 @@ afterEach(() => { vi.restoreAllMocks() })
 function fixture() {
   let destroyed = false
   const parent = Object.assign(new EventEmitter(), {
+    isFullScreen: vi.fn(() => false),
     getContentBounds: () => ({ x: 50, y: 40, width: 900, height: 650 }), isDestroyed: () => destroyed,
     isFocused: vi.fn(() => false), focus: vi.fn(), show: vi.fn(),
     contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
@@ -42,13 +43,28 @@ it('never shows or activates its native owner on visibility or background loadin
   overlay.destroy()
 })
 
-it.each(['darwin', 'win32'] as const)('fits inside the owner with native caption clearance on %s', (platform) => {
+it.each(['darwin', 'win32', 'linux'] as const)('fits inside the owner with caption clearance on %s', (platform) => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
-  const f = fixture(); const overlay = f.create(); const top = platform === 'win32' ? 40 : 0
+  const f = fixture(); const overlay = f.create(); const top = platform === 'darwin' ? 0 : 40
   expect(f.views[0]!.setBounds).toHaveBeenCalledWith({ x: 0, y: top, width: 900, height: 650 - top })
   f.parent.emit('resize'); expect(f.views[0]!.setBounds).toHaveBeenCalledTimes(2)
   overlay.destroy()
   expect(f.parent.listenerCount('resize')).toBe(0)
+})
+
+it('covers the hidden Linux caption in fullscreen and releases it on restore', () => {
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+  const f = fixture()
+  const overlay = f.create()
+  f.parent.isFullScreen.mockReturnValue(true)
+  f.parent.emit('enter-full-screen')
+  expect(f.views[0]!.setBounds).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 900, height: 650 })
+  f.parent.isFullScreen.mockReturnValue(false)
+  f.parent.emit('leave-full-screen')
+  expect(f.views[0]!.setBounds).toHaveBeenLastCalledWith({ x: 0, y: 40, width: 900, height: 610 })
+  overlay.destroy()
+  expect(f.parent.listenerCount('enter-full-screen')).toBe(0)
+  expect(f.parent.listenerCount('leave-full-screen')).toBe(0)
 })
 
 it('blocks keyboard input and redirects focus only while the owner is focused', () => {

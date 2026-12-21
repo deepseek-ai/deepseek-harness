@@ -1,21 +1,7 @@
 /**
- * Construction of the pi-ai `Provider` that one configured route registers into
- * the adapter's `Models` collection.
- *
- * Two constructions, one decision: a route the installed catalog ships, whose
- * profile does not override the wire protocol, **reuses that catalog provider**
- * with its models replaced — the catalog provider owns API implementations this
- * package cannot reconstruct (Bedrock loads its Smithy module through a
- * separate entry point), so rebuilding it from parts would silently narrow
- * which providers work. Every other route — one pi-ai has never heard of, or a
- * catalog route pointed at a different protocol — is built by `createProvider`
- * over the protocol table below.
- *
- * Credentials never reach this module's storage: the harness resolves a route's
- * key through `ctx.credentials` before the request enters pi-ai and hands it
- * over as a stream option, which `Models` presents to `resolve()` as the
- * credential key.
- *
+ * Reuse the catalog provider unless the route changes protocol. Rebuilding from fields can lose
+ * provider-specific implementations such as Bedrock's. Credentials arrive separately as request options.
+ * @see [Resolve the model catalog](../README.md#resolve-the-model-catalog)
  * @module dsh-llm-pi-ai/provider
  */
 
@@ -28,22 +14,9 @@ import { catalogProvider, PiAiCatalogError } from './catalog.ts'
 import { createProvider } from './models.ts'
 
 /**
- * Wire protocols a configured route may name, mapped to pi-ai's lazily loaded
- * implementations. Each entry is the factory that pi-ai's matching provider
- * factory uses, so a hand-declared route reaches exactly the implementation a
- * catalog route would.
- *
- * The table is deliberately narrow: the protocols a hand-declared route
- * actually reads, each completely describable with a key, an
- * endpoint, and headers. Bedrock signs with SigV4 over AWS credentials and a
- * region, Vertex needs a project, a location, and application-default
- * credentials, Azure needs provider environment plus an api-version, and Codex
- * authenticates through OAuth — none of which this configuration shape can
- * express, so offering them would hand back a provider that cannot
- * authenticate. The remainder are absent for want of a consumer rather than a
- * blocker: each is one line here once a deployment needs it. Catalog routes
- * still reach every protocol through their own provider; only an explicit
- * override is refused.
+ * Offer only protocols that can authenticate with the configured key, endpoint and headers. Catalog
+ * providers retain their native protocols even when an explicit override would be refused.
+ * @see [Configure provider routes](../README.md#configure-provider-routes)
  */
 const PROTOCOLS: Readonly<Record<string, () => ProviderStreams>> = {
   'openai-completions': openAICompletionsApi,
@@ -64,14 +37,8 @@ export function supportedProtocols(): readonly string[] {
 }
 
 /**
- * Api-key auth for a route the harness authenticates itself. `Models` calls
- * this after the adapter has already resolved the route's credential, so a
- * missing key here is not this layer's failure: a named-but-unresolvable
- * reference has already failed the request with `MISSING_CREDENTIAL`, and a
- * route naming no credential at all is deliberately unauthenticated. Reporting
- * it as configured hands the decision to the protocol, which is where the
- * requirement actually lives — pi-ai's OpenAI-compatible implementation, for
- * one, still insists on a key or an `Authorization` header of its own.
+ * Explicit references already failed upstream if unresolved. Treat a missing key here as intentionally
+ * unauthenticated and let the protocol decide whether it needs authorization.
  * @param name - display name used as the resolution's status label.
  * @returns the api-key auth for a harness-authenticated route.
  */
@@ -108,23 +75,8 @@ export interface ProviderSpec {
 }
 
 /**
- * The auth one route resolves its credential through.
- *
- * A catalog route keeps the installed provider's own auth, which is what
- * preserves provider-native ambient discovery for a profile naming no
- * credential. That holds even when the profile repoints the protocol: which
- * environment a provider reads is a property of the provider, not of the wire
- * format its models speak.
- *
- * The single addition covers a catalog provider that offers no api-key method
- * at all. pi-ai resolves a request's `apiKey` override only when the provider
- * declares one (`resolveProviderAuth` checks `provider.auth.apiKey` before
- * honouring the override), so an OAuth-only provider — `openai-codex` is the
- * one the installed catalog ships — would refuse a profile's explicit key with
- * `Provider is not configured` before any request went out. Adding the harness
- * method beside the provider's own restores that route. A keyless profile adds
- * nothing and still reports the honest refusal, because this adapter resolves
- * credentials through its own seam and holds no OAuth store to fall back on.
+ * Preserve native credential discovery even when the protocol changes. An explicit key needs an apiKey
+ * method for pi-ai to honor it, including on an OAuth-only route. Leave keyless profiles unchanged.
  * @param spec - the resolved route facts.
  * @param catalog - the installed catalog provider, when pi-ai ships one.
  * @returns the auth to construct this route's provider with.

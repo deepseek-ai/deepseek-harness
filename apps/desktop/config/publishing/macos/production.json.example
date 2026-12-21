@@ -6,9 +6,5 @@
   "macOS": {
     "signingIdentity": "REPLACE_WITH_DEVELOPER_ID_APPLICATION_IDENTITY",
     "teamId": "XXXXXXXXXX"
-  },
-  "githubApp": {
-    "clientId": "REPLACE_WITH_GITHUB_APP_CLIENT_ID",
-    "privateKeyFile": "/absolute/path/to/packaging/publishing/keys/desktop-release-tagger.pem"
   }
 }

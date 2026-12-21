@@ -97,15 +97,9 @@ export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, re
       observer.observe(el)
       disconnect = () => { observer.disconnect() }
     }
-    // The rail scrolls horizontally ONLY: any wheel tick with a vertical
-    // component is consumed — without preventDefault it would also scroll the
-    // conversation behind the composer, and React's root wheel listener is
-    // passive, so the exclusion needs this manually attached non-passive
-    // listener. A diagonal trackpad pan keeps its horizontal intent; a pure
-    // vertical wheel converts to a horizontal step, with LINE and PAGE deltas
-    // (Firefox notch wheels) normalized to pixels before the per-tick clamp
-    // that keeps a fast wheel followable. A purely horizontal pan stays
-    // native.
+    // React's passive listener cannot prevent vertical wheel input from scrolling the conversation.
+    // Convert vertical ticks to horizontal movement here, preserving diagonal intent and leaving pure
+    // horizontal scrolling native.
     const onWheel = (event: globalThis.WheelEvent): void => {
       if (event.deltaY === 0) return
       const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE

@@ -165,7 +165,7 @@ describe('included PTC registry', () => {
     const result = (await execute({ sandbox_permissions: 'workspace-write', justification: 'Write computer output' })).results[0]!.result
     expect(result.isError).toBe(false)
     expect(requested).toEqual(['cua_run_code'])
-    expect(JSON.stringify(result.content)).toContain('Nested tools retain their own policies and approvals')
+    expect(JSON.stringify(result.content)).toContain('approves this complete program and its nested tool calls for one execution only')
   })
 
   it('records nested results while forwarding images and deferred context from private tools', async () => {

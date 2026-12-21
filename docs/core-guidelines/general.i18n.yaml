@@ -171,5 +171,29 @@
   en: b6a4c4188de31a3e
   zh: 34cb9646d4b4edf0
 /g-general/g-8-make-invalid-states-unrepresentable/enforcement:
-  en: 69aa2ba917bcd898
-  zh: c08927e788428f68
+  en: 312f1181f1da6d3f
+  zh: 7253bb6a14c41d76
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect:
+  en: 36022d8d6769c821
+  zh: 9712418af558e7c3
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/reason:
+  en: 46dfc669e6ca45be
+  zh: b2d86f60809b6169
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/example-bad:
+  en: 2a955653784bc795
+  zh: 8dd50a2ee84617b0
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/example:
+  en: 28c4a96ab8fa5cd5
+  zh: 87b9a75c954ad087
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/alternative:
+  en: 2ce7630535734427
+  zh: 2cda9ce9974499d7
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/exception:
+  en: b2c608ecf67bde40
+  zh: a47f1b1924acfbe9
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/note:
+  en: e8acf8e663ae981d
+  zh: 9bbc692827ca6dfe
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/enforcement:
+  en: 709feca60eeec475
+  zh: 8d3412683ccaf21b

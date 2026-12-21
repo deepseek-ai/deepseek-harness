@@ -529,7 +529,7 @@ describe('exec-host background bash', () => {
       .toBe(`(no new output)\n[status: failed, invalid arguments: workdir "${path.join(dir, 'missing')}" is not a directory on host "build-host"]`)
     const absent = await callOnExecHost(ctx, { command: 'true', run_in_background: true }, dir, undefined, brandString<ToolHostId>('absent'))
     expect(await settledOutput(ctx, (absent.value as { jobId: JobId }).jobId))
-      .toBe('(no new output)\n[status: failed, Execution host "absent" is not registered; registered: build-host]')
+      .toBe('(no new output)\n[status: failed, Execution host "absent" is not registered]')
   })
 
   it('fails the job on a Windows exec host', async () => {

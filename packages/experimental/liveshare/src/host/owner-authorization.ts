@@ -1,13 +1,7 @@
 /**
- * The host's half of one owner-authorization: a transaction the page starts here, a single-use code the
- * Relay issues on its own origin, and the verifier only this host holds.
- *
- * The owner authorizes one DSH instance to be reported by one Relay address. The long-term credential
- * never travels through the browser: the owner signs in on the Relay in any browser, the Relay holds the
- * code it issues for this transaction, and this host collects that code and redeems it over TLS with the
- * PKCE verifier that never left the process. The page that began the transaction reads its settlement
- * here, and only from the origin the transaction bound. The Relay and instance are checked again at
- * redemption, and the transaction is consumed by exactly one completion.
+ * Redeem the Relay code over TLS with the Host-only PKCE verifier. Recheck Relay and instance identity,
+ * allow only one completion and expose settlement only to the initiating origin.
+ * @see [Sign in and manage shares](../../README.md#sign-in-and-manage-shares)
  */
 
 import { createHash, randomBytes } from 'node:crypto'

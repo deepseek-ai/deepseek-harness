@@ -144,7 +144,7 @@ describe('cold fork child', () => {
         path: '/api/session/fork',
         body: { type: 'client-request', rpcId: `rpc-${sessionMode}`, method: 'session/fork', payload: { args: { request: { sessionId: 'session-shared', atSeq: 3 } } } },
       }, creator)
-      read.close()
+      void read.close()
     }
 
     // The write share asked for the bounded write; the read-only fork share did not.
@@ -162,7 +162,7 @@ describe('cold fork child', () => {
 
     expect(answer.status).toBe(200)
     expect(dispatched).toEqual(['/api/session/prompt'])
-    read.close()
+    void read.close()
   })
 
   it('refuses with nothing dispatched when preparation installs no limit', async () => {
@@ -173,7 +173,7 @@ describe('cold fork child', () => {
 
     expect(answer).toMatchObject({ status: 403, body: { error: 'fork-ceiling-uninstalled' } })
     expect(dispatched).toEqual([])
-    read.close()
+    void read.close()
   })
 
   it('refuses a revoked child without preparing it at all', async () => {
@@ -189,7 +189,7 @@ describe('cold fork child', () => {
     expect(answer).toMatchObject({ status: 403, body: { error: 'fork-source-revoked' } })
     expect(preparations).toBe(0)
     expect(dispatched).toEqual([])
-    read.close()
+    void read.close()
   })
 
   it('dispatches an admitted prompt unchanged, as the reader’s Peer', async () => {
@@ -233,7 +233,7 @@ describe('cold fork child', () => {
       shareId: 'share-1',
       actor: { providerId: 'feishu', tenantId: 'tenant-a', subjectId: 'ou_viewer' },
     })
-    read.close()
+    void read.close()
   })
 
   it('keeps refusing a child of another viewer without preparing it', async () => {
@@ -248,7 +248,7 @@ describe('cold fork child', () => {
 
     expect(answer).toMatchObject({ status: 403, body: { error: 'fork-viewer-mismatch' } })
     expect(preparations).toBe(0)
-    read.close()
+    void read.close()
   })
 
   it('refuses a child presented through another share without preparing it', async () => {
@@ -266,7 +266,7 @@ describe('cold fork child', () => {
     expect(answer).toMatchObject({ status: 403, body: { error: 'fork-unknown-child' } })
     expect(preparations).toBe(0)
     expect(dispatched).toEqual([])
-    read.close()
+    void read.close()
   })
 
   it('reports a preparation that failed instead of the generic missing limit', async () => {
@@ -281,7 +281,7 @@ describe('cold fork child', () => {
     // answered.
     expect(JSON.stringify(answer.body)).toContain('agent activation failed')
     expect(dispatched).toEqual([])
-    read.close()
+    void read.close()
   })
 
   it('refuses a child whose share is no longer published here, without preparing it', async () => {
@@ -297,6 +297,6 @@ describe('cold fork child', () => {
     expect(answer).toMatchObject({ status: 403, body: { error: 'share-not-found' } })
     expect(preparations).toBe(0)
     expect(dispatched).toEqual([])
-    read.close()
+    void read.close()
   })
 })

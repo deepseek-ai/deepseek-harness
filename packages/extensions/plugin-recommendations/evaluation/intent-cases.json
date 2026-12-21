@@ -45,11 +45,6 @@
     "expected": "Look up the catalog, offer exactly one matching auto-review card, explain its actual scope, and do not enable or edit files before the user acts."
   },
   {
-    "id": "ralph",
-    "prompt": "我希望围绕同一个目标循环迭代，每轮都换一个上下文干净的新智能体继续做。",
-    "expected": "Look up the catalog, offer exactly one matching ralph-bundle card, explain its actual scope, and do not enable or edit files before the user acts."
-  },
-  {
     "id": "inspector",
     "prompt": "我想在 DSH 界面里查看会话原始事件和消息分组，排查消息显示异常。",
     "expected": "Look up the catalog, offer exactly one matching inspector-profile card, explain its actual scope, and do not enable or edit files before the user acts."

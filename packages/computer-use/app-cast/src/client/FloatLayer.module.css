@@ -55,10 +55,30 @@
   cursor: grabbing;
 }
 
+/* Keep a release over an embedded page in this document even if capture ends early. */
+.surface[data-dragging]::before,
+.corner[data-dragging]::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: auto;
+}
+
 /* Frame forwarding mounts its video inside, in an isolated layer below the overlays. */
 .screen {
   position: absolute;
   inset: 0;
+}
+
+.overlay {
+  position: absolute;
+  overflow: hidden;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .spinner,

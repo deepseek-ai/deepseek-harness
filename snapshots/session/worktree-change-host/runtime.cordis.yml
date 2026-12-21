@@ -1,0 +1,21 @@
+# The worktree tools, and a second execution host: the Build box, from the shipped local provider over the workspace's
+# `build` directory, with the host tools that let the model select it.
+- insert:
+    - id: worktree
+      name: '@deepseek-ai/dsh-experimental-worktree'
+    - id: tool-worktree
+      name: '@deepseek-ai/dsh-experimental-tool-worktree'
+    - id: exec-host
+      name: '@deepseek-ai/dsh-exec-host'
+    - id: snapshot-build-environment
+      name: '../subagent-execution-host/build-environment.ts'
+      config:
+        handle: build
+        displayName: Build box
+        cwd: !!js process.cwd() + '/build'
+    - id: exec-host-policy
+      name: '@deepseek-ai/dsh-exec-host-policy'
+      config:
+        style: switch
+    - id: snapshot-allow-hosts
+      name: '../subagent-execution-host/allow-hosts.ts'

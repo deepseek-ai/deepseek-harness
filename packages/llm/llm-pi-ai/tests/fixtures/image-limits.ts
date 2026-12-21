@@ -21,7 +21,12 @@ export function apply(ctx: Context): void {
     async execute() {
       const source = await ctx.attachments.saveImage({ data: await readFile('tall.png'), mediaType: 'image/png' })
       const results = []
-      const routes = [['anthropic', 'claude-sonnet-4-6'], ['image-default', 'vision'], ['image-override', 'vision']] as const
+      const routes = [
+        ['anthropic', 'claude-sonnet-4-6'],
+        ['openai', 'gpt-6.3-astra'],
+        ['image-default', 'vision'],
+        ['image-override', 'vision'],
+      ] as const
       for (const [provider, model] of routes) {
         const target = ctx.llm.imageRequestTarget(provider, model, source)
         const encoded = await ctx.attachments.readImageRequest(source, target)

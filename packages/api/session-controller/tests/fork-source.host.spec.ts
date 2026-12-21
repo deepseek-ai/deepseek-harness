@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { AgentRegistry } from '@deepseek-ai/dsh-agent'
-import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
 import * as persistence from '@deepseek-ai/dsh-session-persistence-sqlite'
 import { MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -141,37 +141,36 @@ it('does not publish a child after a parent flush failure and allows a later for
   }
 })
 
-it('keeps cold read repairs in the child segment when the parent continues before creation', async () => {
-  const { ctx, remote, root } = await fixture()
+/** Store a parent whose log ends inside turn `turns + 1`, as a process that crashed mid-turn leaves it. */
+async function crashedParent(ctx: Context, id: string, turns: number): Promise<{ id: SessionIdType; stored: number }> {
   const memoryCtx = new Context()
   onTestFinished(() => memoryCtx.fiber.dispose())
   await memoryCtx.plugin(MemorySessionDataService)
-  const parent = await createUnpublishedSession(memoryCtx, { id: SessionId('cold-parent') })
-  parent.append('turn/start', { turn: 1 })
+  const parent = await createUnpublishedSession(memoryCtx, { id: SessionId(id) })
+  for (let turn = 1; turn <= turns; turn++) {
+    parent.append('turn/start', { turn })
+    parent.append('turn/end', { turn, reason: { kind: 'completed' } })
+  }
+  parent.append('turn/start', { turn: turns + 1 })
   const writer = await ctx.sessionPersistence.create(parent.header)
   try { await writer.append(parent.snapshotEvents()) } finally { await writer.close() }
-  const create = ctx.sessionPersistence.create.bind(ctx.sessionPersistence)
-  const creating = vi.spyOn(ctx.sessionPersistence, 'create').mockImplementation(async (header, options) => {
-    expect(options?.parentSource).toMatchObject({ sessionId: parent.id, endSeq: 1 })
-    expect(options?.parentSource?.events).toMatchObject([
-      { type: 'turn/start', seq: 0 },
-      { type: 'turn/end', seq: 1, data: { reason: { kind: 'interrupted' } } },
-      { type: 'session/end-seed', seq: 2, data: { inherited: true } },
-    ])
-    const parentWriter = await ctx.sessionPersistence.open(parent.id, 'write')
-    try {
-      await parentWriter.append([{ type: 'turn/end', seq: SessionSeq(1), time: 2,
-        data: { turn: 1, reason: { kind: 'completed' } } }])
-    } finally { await parentWriter.close() }
-    return create(header, options)
-  })
+  return { id: parent.id, stored: parent.seq }
+}
+
+it('forks a crashed cold source at its last stored completed turn without inheriting the read-time closer', async () => {
+  const { ctx, remote, root } = await fixture()
+  const parent = await crashedParent(ctx, 'crashed-parent', 1)
+  const creating = vi.spyOn(ctx.sessionPersistence, 'create')
   onTestFinished(() => { creating.mockRestore() })
   const result = await remote.fork({ sessionId: parent.id })
   if (!result.ok) throw result.error
+  // The cold read closed turn 2 in memory at seq 3; the default cut stays on the stored turn/end at seq 1.
+  expect(creating.mock.calls.at(-1)?.[1]).toMatchObject({ inheritedEventCount: 2, parentSource: { sessionId: parent.id, endSeq: 2 } })
   const child = ctx.sessions.get(result.value.sessionId)
+  expect(child?.inheritedEventCount).toBe(2)
   expect(child?.snapshotEvents()).toMatchObject([
     { type: 'turn/start', seq: 0 },
-    { type: 'turn/end', seq: 1, data: { reason: { kind: 'interrupted' } } },
+    { type: 'turn/end', seq: 1, data: { reason: { kind: 'completed' } } },
     { type: 'session/end-seed', seq: 2, data: { inherited: true } },
   ])
   const reader = await ctx.sessionPersistence.open(result.value.sessionId, 'read')
@@ -179,6 +178,61 @@ it('keeps cold read repairs in the child segment when the parent continues befor
   const db = new DatabaseSync(join(root, '.segments/sessions.sqlite'))
   try {
     expect(db.prepare('SELECT base_seq FROM segments WHERE segment_id = (SELECT head_segment_id FROM sessions WHERE session_id = ?)').get(result.value.sessionId))
-      .toEqual({ base_seq: 1 })
+      .toEqual({ base_seq: 2 })
   } finally { db.close() }
+})
+
+it('refuses the read-time closer of a crashed cold source as an explicit cut and forks inside the crashed turn', async () => {
+  const { ctx, remote } = await fixture()
+  const parent = await crashedParent(ctx, 'crashed-explicit', 1)
+  const creating = vi.spyOn(ctx.sessionPersistence, 'create')
+  onTestFinished(() => { creating.mockRestore() })
+  // Seq 3 is the interrupted turn/end the cold read appended in memory; storage holds seqs 0..2.
+  const closer = await remote.fork({ sessionId: parent.id, atSeq: parent.stored })
+  expect(closer.ok).toBe(false)
+  if (closer.ok) throw new Error('Expected refused Remote fork')
+  expect(closer.error).toMatchObject({
+    code: 'session/fork-unavailable',
+    message: `event ${String(parent.stored)} does not exist in session "${parent.id}" (last seq: ${String(parent.stored - 1)})`,
+  })
+  expect(creating).not.toHaveBeenCalled()
+  const inside = await remote.fork({ sessionId: parent.id, atSeq: parent.stored - 1 })
+  if (!inside.ok) throw inside.error
+  const child = ctx.sessions.get(inside.value.sessionId)
+  expect(child?.inheritedEventCount).toBe(parent.stored)
+  expect(child?.snapshotEvents().slice(parent.stored)).toMatchObject([
+    { type: 'session/end-seed', seq: 3, data: { inherited: true } },
+    { type: 'turn/end', seq: 4, data: { turn: 2, reason: { kind: 'forked' } } },
+  ])
+})
+
+it('refuses the default fork of a cold source whose only turn crashed', async () => {
+  const { ctx, remote } = await fixture()
+  const parent = await crashedParent(ctx, 'crashed-only-turn', 0)
+  const creating = vi.spyOn(ctx.sessionPersistence, 'create')
+  onTestFinished(() => { creating.mockRestore() })
+  const result = await remote.fork({ sessionId: parent.id })
+  expect(result.ok).toBe(false)
+  if (result.ok) throw new Error('Expected refused Remote fork')
+  expect(result.error).toMatchObject({
+    code: 'session/fork-unavailable', message: `session "${parent.id}" has no completed turn to fork from`,
+  })
+  expect(creating).not.toHaveBeenCalled()
+  expect((await ctx.sessionPersistence.list()).map(entry => entry.header.id).toSorted()).toEqual([parent.id, 'source'].toSorted())
+})
+
+it('includes the crashed turn in the default fork once a write open stored its closer', async () => {
+  const { ctx, remote } = await fixture()
+  const parent = await crashedParent(ctx, 'crashed-reopened', 0)
+  const reopened = await ctx.sessionData.open(parent.id, { mode: 'write' })
+  await reopened.close()
+  const result = await remote.fork({ sessionId: parent.id })
+  if (!result.ok) throw result.error
+  const child = ctx.sessions.get(result.value.sessionId)
+  expect(child?.inheritedEventCount).toBe(2)
+  expect(child?.snapshotEvents()).toMatchObject([
+    { type: 'turn/start', seq: 0 },
+    { type: 'turn/end', seq: 1, data: { reason: { kind: 'interrupted' } } },
+    { type: 'session/end-seed', seq: 2, data: { inherited: true } },
+  ])
 })

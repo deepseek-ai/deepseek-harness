@@ -131,7 +131,7 @@ import Testing
         return time.map { now - $0 } ?? .infinity
     }, deliver: { event in lastEvent = now; if event.type == .keyDown { lastKey = now } })
     #expect(shared.idleTime(.all) == nil && queries == 1)
-    let observer = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: shared.idleTime,
+    let observer = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { shared.idleTime($0) },
                                         backoff: { _ in Issue.record("Agent input caused a delay") })
     let key = try #require(CGEvent(keyboardEventSource: CGEventSource.agentInput(), virtualKey: 2, keyDown: true))
     let pointer = try SystemPointerInput.event(.mouseMoved, source: nil, at: .zero, button: .left, group: 0)
@@ -155,7 +155,7 @@ import Testing
     #expect(shared.idleTime(.all) == 0)
     #expect(shared.idleTime(.keyboard) == now - keyTime)
     var tick = ContinuousClock.now
-    let second = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: shared.idleTime,
+    let second = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { shared.idleTime($0) },
                                       now: { tick }, backoff: { tick += $0 })
     await #expect(throws: NativeFailure.self) {
         _ = try await second.perform("activate", protection: .window) { _, check in try check(); return .null }
@@ -170,7 +170,7 @@ import Testing
         type == event || type.rawValue == UInt32.max ? now - time : .infinity
     })
     var waits = 0
-    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: input.idleTime, backoff: { _ in waits += 1; now += 2 })
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { input.idleTime($0) }, backoff: { _ in waits += 1; now += 2 })
     _ = try await desktop.perform(method, protection: .window) { _, check in
         try check()
         return .object(["dispatched": .bool(true), "foreground": .object(["activationRequested": .bool(true)])])
@@ -188,7 +188,7 @@ func systemInputWaitsForThePointerToSettleAfterApproval(_ pointerMovementMs: Int
     var waits = 0
     let events = SystemInputEvents(now: { time }, idleSeconds: { _, _ in time - lastUserInput }, deliver: { _ in })
     let configuration = try HelperConfiguration(arguments: [])
-    let desktop = DesktopInputActivity(configuration: configuration, sample: events.idleTime,
+    let desktop = DesktopInputActivity(configuration: configuration, sample: { events.idleTime($0) },
         now: { tick }, backoff: { delay in
             #expect(delay == .milliseconds(500))
             waits += 1

@@ -1,13 +1,7 @@
 /**
- * Workspace browser tree row components (figma Cell set 14:3080): pure presentational —
- * all data and callbacks arrive via props. Hover swaps (folder->chevron,
- * time->ellipsis, action buttons) are CSS-only, and a session row's clipped
- * title marquees while the row is hovered or its menu is open. Workspace row
- * menus share captured Workspace actions with right-click. Both row types
- * render the shared `contextMenu.button` factory for their menu trigger.
- * Session hover buttons use the browser's `renderSlot` for the
- * `sidebar.workspaces.session.row.action` list. Session and Workspace
- * hover cards are suppressed while their menu is open.
+ * Renders Session and workspace rows (Figma 14:3080). Use the same captured actions for menu buttons and
+ * right-click. Suppress hover cards while the corresponding menu is open.
+ * @see [Hover cards](../../../README.md#hover-cards)
  */
 import { useCallback, useEffect, useId, useRef, type MouseEvent } from 'react'
 import clsx from 'clsx'

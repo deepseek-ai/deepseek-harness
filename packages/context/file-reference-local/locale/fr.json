@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "référence de fichier local",
-    "description": "Fournit des capacités de recherche et de référence pour les fichiers locaux."
+    "description": "Fournit des capacités de recherche et de référence pour les fichiers de la machine locale ou de l’hôte d’exécution sélectionné."
   }
 }

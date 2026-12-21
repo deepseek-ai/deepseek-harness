@@ -1,11 +1,4 @@
-// Web e2e scenario: full-session stats over paged history. A deterministic
-// 28-turn log (56 chat messages — more than one 50-message history page)
-// seeded cold through the REAL persistence API must render whole-log turn/step
-// counts from the sessionStats projection on first open, and loading the
-// older page must NOT change them. This pins the bug the projection fixed:
-// the pre-projection window fold recounted per loaded page, so 加载更早 grew
-// the counter. Zero model calls; the seed is generated, not recorded, because
-// no line of it is model output.
+/** The only timed reply belongs to the page that Chat loads last. */
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
@@ -25,7 +18,7 @@ const SEED_ID = 'stats-paged-history-web-e2e'
 
 /** Turn count: 2 chat messages per turn, so 28 turns overflow one 50-message page. */
 const TURNS = 28
-const FULL_COUNTS = `${TURNS} turns ${TURNS} steps`
+const ACTIVITY = `${TURNS} turns ${TURNS} steps · 5 tok/s`
 
 /**
  * Generate the seed: TURNS closed single-step turns of one short user prompt
@@ -64,10 +57,20 @@ function buildSeed(turns: number): string {
       },
       surfaceOp: 'append',
     })
+    // Only the first page supplies output tokens and a one-second decode interval.
+    const stream = []
+    if (turn === 1) {
+      stream.push(
+        { type: 'chunk', time: 0, chunk: { type: 'block-start', index: 0, blockType: 'text' } },
+        { type: 'chunk', time: 500, chunk: { type: 'text-delta', index: 0, text: 'r1' } },
+        { type: 'chunk', time: 1_500, chunk: { type: 'block-end', index: 0, block: { type: 'text', text: 'r1' } } },
+      )
+    }
     at({
       type: 'assistant/message',
       data: {
-        stream: [],
+        stream,
+        ...turn === 1 ? { usage: { inputTokens: 95, outputTokens: 5 } } : {},
         turn,
         step: 1,
         message: {
@@ -107,7 +110,17 @@ describe('web e2e: whole-session stats survive history paging', () => {
     await scaffold?.close()
   })
 
-  it('renders full-session counts on the partial tail page and keeps them across load-older', async () => {
+  async function checkReadings(): Promise<void> {
+    await page.getByRole('button', { name: ACTIVITY, exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Session statistics' })
+    await dialog.waitFor()
+    expect(await dialog.locator('dd').allTextContents()).toEqual(['1.6s', '0.5s', '5 tok/s'])
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    expect(await page.getByRole('button', { name: '100 tok · Cache hit 0%', exact: true }).count()).toBe(1)
+  }
+
+  it('shows whole-Session counts, speed, time and usage before and after loading the first reply', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-stats-paged'))
     const groupRow = page.locator('[role="treeitem"]').first()
     await groupRow.waitFor({ timeout: 15_000 })
@@ -117,17 +130,10 @@ describe('web e2e: whole-session stats survive history paging', () => {
     await sessionRow.click()
     // Settled barrier: the newest recorded reply renders from the tail page.
     await expect.poll(() => page.getByText(`r${TURNS}`, { exact: true }).count(), { timeout: 15_000 }).toBe(1)
-    // The tail page is partial (56 messages > one 50-message page): the first
-    // turns are NOT loaded, yet the strip already reports the whole log —
-    // the sessionStats projection, not the window fold.
     expect(await page.getByText('m1', { exact: true }).count()).toBe(0)
-    await expect.poll(() => page.getByText(FULL_COUNTS, { exact: false }).count(), { timeout: 10_000 }).toBe(1)
-    const strip = page.getByText(FULL_COUNTS, { exact: false }).locator('..')
-    const stripBeforePaging = await strip.textContent()
+    await checkReadings()
 
-    // 加载更早: prepending the older page must not move ANY strip figure —
-    // counts, wall times, or token groups. A pointer click first scrolls the
-    // control into view; that reading movement starts automatic loading, which
+    // A pointer click scrolls the control into view and starts automatic loading, which
     // can consume the final page and disable the control before the click
     // lands. The dispatched click keeps the reader at the tail, so the manual
     // intent alone loads the page.
@@ -138,7 +144,7 @@ describe('web e2e: whole-session stats survive history paging', () => {
     await expect.poll(() => history.getByRole('button', { name: 'Start of conversation', exact: true }).isDisabled(), {
       timeout: 10_000,
     }).toBe(true)
-    expect(await strip.textContent()).toBe(stripBeforePaging)
+    await checkReadings()
     // With the whole log loaded, the window mounts one turn-tail footer per
     // settled turn — the loaded-window probe the scroll/perf lanes count now
     // that the strip is whole-log-scoped.

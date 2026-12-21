@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/session/working-directory/README.md
 /:
-  en: 3c5e9c43149f762a
-  zh: 2c4dfa00b49c5c4b
+  en: 62b1b5d5379281b5
+  zh: fda4256037cacb81
 /deepseek-ai-dsh-working-directory:
   en: 95a830627ed07991
   zh: 91d15dd147bc21ab
 /deepseek-ai-dsh-working-directory/summary:
-  en: 2f4bef19644925fe
-  zh: 8f4bb681703ffa04
+  en: 62000d818ec2a98a
+  zh: 5a33dbefc59d22b9
 /deepseek-ai-dsh-working-directory/table-of-contents:
   en: d152484eb41ac6b4
   zh: 87d7d2dbd7777429
 /deepseek-ai-dsh-working-directory/use-this-package:
-  en: 42dfc4d204bb9fec
-  zh: 40bd5155506ea2df
+  en: 8d340940ce422db9
+  zh: 6855572f774a0c14
 /deepseek-ai-dsh-working-directory/understand-the-implementation:
-  en: 9cc001e71620c609
-  zh: 6cc5d401f8db8ef0
+  en: 56c028e8ed25dc74
+  zh: 48148110282ed9d7
 /deepseek-ai-dsh-working-directory/further-exploration:
   en: eabff683146786c8
   zh: 7997dec17802ef64
@@ -30,11 +30,11 @@
   en: e108589313605397
   zh: 1137c34bc144ab95
 /deepseek-ai-dsh-working-directory/model-experience/directory-change-notices/what-the-model-sees:
-  en: 7cc75315823e87ce
-  zh: 115fe6befa639016
+  en: d8a4388ac0a57914
+  zh: 6d22a9d28bd3b5dd
 /deepseek-ai-dsh-working-directory/model-experience/directory-change-notices/token-effect:
-  en: 0d47eca83dab60ca
-  zh: 2af789418e4da9d9
+  en: dd389905dfaf447f
+  zh: e76195c39b36c943
 /deepseek-ai-dsh-working-directory/model-experience/directory-change-notices/kv-cache-effect:
   en: a835733e2e717407
   zh: 976c4e24be0ef861

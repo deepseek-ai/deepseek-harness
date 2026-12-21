@@ -1,21 +1,8 @@
 /**
- * `@deepseek-ai/dsh-client-ui-im-connector` Host face: the `imConnector` Remote over `ctx.imConnector`,
- * which the IM bots page uses to follow, create, provision, edit, check and remove bots.
- *
- * Contract:
- * - **Following.** `watch` streams the platforms and bots at once and again after each change the connector reports,
- *   coalescing changes that arrive before the next read; a page never polls.
- * - **Secrets stay on the Host.** No method returns a bot secret; `create` and `setSecret` only accept one.
- * - **Failures.** An `ImConnectorError` becomes the Remote failure `imConnector/<code>`; a provisioning run the
- *   platform ends without an application becomes `imConnector/provision-failed` with the platform's error code.
- * - **Dispatch.** An access update that carries `dispatch` keeps the guidance text, output renderer, delivery mode and
- *   tool restrictions of the bot's current dispatcher; one without `dispatch` removes the dispatcher.
- * - **Provisioning.** `provision` streams the platform's notices and finally the stored bot. A platform question is
- *   refused, and cancelling the stream aborts the run.
- * - **Pages.** A page reaches the browser only over HTTPS, or HTTP on a loopback host (`links.ts`): a notice naming
- *   another page ends the run with `imConnector/provision-failed` (reason `page`), and a readiness issue keeps its
- *   text without the link.
- * - **Access.** No method names a resource, so a non-owner Peer reaches them only through a `global` grant.
+ * Exposes bot management to owners and peers with a global grant. Never return secrets. Cancelling
+ * provisioning aborts the run. Refuse interactive questions and allow page links only over HTTPS or
+ * loopback HTTP.
+ * @see [Remote `imConnector`](../README.md#remote-imconnector)
  */
 import { addAbortListener } from 'node:events'
 import { isAbsolute } from 'node:path'

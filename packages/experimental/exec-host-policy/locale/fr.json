@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hôtes d’exécution d’outils",
+    "description": "Limite les appels d’outils d’une session aux hôtes d’exécution ajoutés pour elle et permet au modèle de basculer entre eux."
+  }
+}

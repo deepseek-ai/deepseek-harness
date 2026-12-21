@@ -10,6 +10,7 @@
     "src/css-modules.d.ts",
     "src/access-types.ts",
     "src/application-types.ts",
+    "src/first-use.ts",
     "src/remote-types.ts"
   ],
   "references": [

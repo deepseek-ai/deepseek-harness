@@ -194,10 +194,48 @@ test('includes the review result in a pending status comment', async () => {
   const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
   assert.ok(typeof body === 'string')
   assert.match(body, /## Weighted approval:/u)
-  assert.match(body, /### Review coverage\n\nAsk dev-a to review/u)
+  assert.match(body, /## \(Optional\) Review coverage\n\nAsk dev-a to review/u)
   assert.doesNotMatch(body, /@dev-a/u)
   assert.match(body, /The review coverage is advisory; it does not block the weighted approval\./u)
   assert.match(body, /removed when the weighted policy holds and the review coverage is complete or unavailable/u)
+})
+
+test('labels headed and headingless review coverage as optional without duplicating its heading', async () => {
+  const content = 'Ask @dev-a to review\n\n### Source files\n\n- `packages/client/a/src/index.ts`'
+  for (const markdown of [content, `### Review coverage\n\n${content}`, `### Review coverage\r\n\r\n${content}`]) {
+    const { readApi, commentApi, comments } = pilotApis()
+    await runApprovalCheck({
+      event: pullRequestEvent(),
+      policySource,
+      getOwnership: noOwnership,
+      readApi,
+      commentApi,
+      reviewResult: reviewResult({ markdown }),
+      write: () => {},
+    })
+    assert.equal(comments[0].body, `${STATUS_MARKER}
+## Weighted approval: 0/2 points
+
+Counted approvals:
+- (none)
+
+Author credit: 0 points.
+
+2 more approval points are required.
+
+## (Optional) Review coverage
+
+Ask dev-a to review
+
+### Source files
+
+- \`packages/client/a/src/index.ts\`
+
+The review coverage is advisory; it does not block the weighted approval.
+
+This comment is updated on each evaluation and removed when the weighted policy holds and the review coverage is complete or unavailable.
+`)
+  }
 })
 
 test('marks review coverage unavailable when no result was published', async () => {
@@ -211,7 +249,7 @@ test('marks review coverage unavailable when no result was published', async () 
     write: () => {},
   })
   const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
-  assert.match(String(body), /### Review coverage\n\nUnavailable: this evaluation did not produce a review result\./u)
+  assert.match(String(body), /## \(Optional\) Review coverage\n\nUnavailable: this evaluation did not produce a review result\./u)
 })
 
 test('comments a write-capable change request while ignoring the author and read-only reviewers', async () => {
@@ -239,10 +277,45 @@ test('comments a write-capable change request while ignoring the author and read
   const created = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))
   assert.equal(created?.method, 'POST')
   assert.match(created.body.body, /2\/2 points/u)
-  assert.match(created.body.body, /Blocking change requests:\n- @blocker/u)
+  assert.match(created.body.body, /^## Blocking change requests\n\n- @blocker$/mu)
   assert.match(created.body.body, /Reviews without write access are not counted: @reader\./u)
   assert.equal(created.body.body.split('\n', 1)[0], STATUS_MARKER)
   assert.ok(readCalls.every(call => call.method === 'GET'))
+})
+
+test('keeps delegation and ignored-reviewer details in the weighted score section when reviews block approval', async () => {
+  const readApi = delegationApi({
+    comments: [comment('turtle1999', '/delegate @writer')],
+    reviews: [review('blocker', 'CHANGES_REQUESTED'), review('reader', 'CHANGES_REQUESTED')],
+    permissions: { reader: 'read' },
+  })
+  const { commentApi, comments } = pilotApis()
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    write: () => {},
+  })
+  assert.equal(result.state, 'pending')
+  assert.deepEqual(result.blockers, ['blocker'])
+  assert.equal(result.delegations[0].approved, false)
+  const sections = comments[0].body.split('\n## ')
+  assert.equal(sections.length, 4)
+  assert.equal(sections[1].trim(), `Weighted approval: 0/2 points
+
+Counted approvals:
+- (none)
+
+2 more approval points are required.
+
+Delegated reviews awaited:
+- @writer for @turtle1999
+
+Reviews without write access are not counted: @reader.`)
+  assert.equal(sections[2].trim(), 'Blocking change requests\n\n- @blocker')
+  assert.match(sections[3], /^\(Optional\) Review coverage\n/u)
 })
 
 test('submits the approving review and removes a stale status comment', async () => {
@@ -301,7 +374,7 @@ test('approves but keeps the comment while review coverage remains incomplete', 
   assert.ok(!commentCalls.some(call => call.method === 'DELETE'))
   const update = commentCalls.find(call => call.method === 'PATCH')
   assert.equal(update?.path, '/repos/deepseek-harness/deepseek-harness/issues/comments/90')
-  assert.match(update.body.body, /### Review coverage\n\nReview needed: dev-a/u)
+  assert.match(update.body.body, /## \(Optional\) Review coverage\n\nReview needed: dev-a/u)
   assert.match(update.body.body, /The weighted approval policy is satisfied\./u)
   assert.match(update.body.body, /This comment is updated on each evaluation and removed when the review coverage is complete or unavailable\./u)
   assert.equal(comments.length, 1)
@@ -1284,7 +1357,7 @@ test('holds approval and renders matched files in status comment when Product Ap
   const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
   assert.match(String(body), /## Weighted approval: 2\/2 points/u)
   assert.doesNotMatch(String(body), /more approval point/u)
-  assert.match(String(body), /Product approval is required from a member of the `product-approvers` team \(22 non-comment product files changed\):/u)
+  assert.match(String(body), /^## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team \(22 non-comment product files changed\):/mu)
   assert.match(String(body), /- `packages\/client\/pkg-01\/src\/index\.ts`/u)
   assert.match(String(body), /- `packages\/client\/pkg-20\/src\/index\.ts`/u)
   assert.doesNotMatch(String(body), /pkg-21/u)

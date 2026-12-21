@@ -13,7 +13,7 @@ Show one concrete result or recognizable capability. Omit the image when the des
 | Item | Requirement |
 |---|---|
 | Count | Zero or one feature image per bundle. English and Chinese files are alternatives for that image, not a gallery or carousel. |
-| Format | SVG: `width="640" height="300" viewBox="0 0 640 300"` (32:15). |
+| Format | SVG: `width="640" height="360" viewBox="0 0 640 360"` (16:9). |
 | Languages | Supply both an English and a Chinese file. Translate headings, annotations, and example content; preserve official brand assets and names. |
 | Composition | One main example, optionally with one close-up. Keep important content about 32 canvas units from the edges. Review text at the page's actual size. |
 | Typography | Outline lettering into paths using a suitable font. Match the feature and neighboring UI; do not rely on browser font substitution. |

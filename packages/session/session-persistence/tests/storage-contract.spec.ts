@@ -15,9 +15,11 @@ import {
   SessionPersistenceCorruptionError,
   SessionPersistenceNotFoundError,
   SessionReadOnlyError,
+  SESSION_FORK_INHERITED_COUNT_MISMATCH,
   assertContiguous,
   assertStoredId,
   assertVersion,
+  checkForkSource,
   materializeAppendBatch,
   sessionFormatVersionRefusal,
   validateStoredEvents,
@@ -277,6 +279,41 @@ describe('assertContiguous', () => {
     ] as SessionEvent[]
     expect(() => { assertContiguous(brandString<SessionId>('gapped'), gapped, 6) })
       .toThrow('append seq mismatch for "gapped": expected 7 at index 1, got 8')
+  })
+})
+
+describe('checkForkSource', () => {
+  const child = brandString<SessionId>('child')
+  const seeded = { ...meta(child), isSeeded: true }
+  const marker = (seq: number): SessionEvent[] => [
+    { type: 'session/end-seed', seq, time: 1, data: { inherited: true } },
+  ] as SessionEvent[]
+
+  it('accepts a seeded fork whose inherited count equals the shared prefix and whose continuation starts there', () => {
+    expect(checkForkSource(child, seeded, 2, { endSeq: 2, continuation: marker(2) })).toBeUndefined()
+    expect(checkForkSource(child, seeded, 0, { endSeq: 0, continuation: marker(0) })).toBeUndefined()
+  })
+
+  it('accepts an unseeded child, which inherits nothing and may omit the count', () => {
+    expect(checkForkSource(child, meta(child), undefined, { endSeq: 0, continuation: [] })).toBeUndefined()
+    expect(checkForkSource(child, meta(child), 0, { endSeq: 0, continuation: [] })).toBeUndefined()
+  })
+
+  it.each([
+    [3, 2, 'session "child": fork inherits 3 events but shares 2 with its parent'],
+    [1, 2, 'session "child": fork inherits 1 events but shares 2 with its parent'],
+    [undefined, 2, 'session "child": fork inherits undefined events but shares 2 with its parent'],
+  ] as const)('reports a seeded inherited count of %s against a shared prefix of %i', (inherited, endSeq, message) => {
+    expect(checkForkSource(child, seeded, inherited, { endSeq, continuation: marker(endSeq) })).toBe(message)
+  })
+
+  it('throws for a continuation that does not start at the shared prefix end', () => {
+    expect(() => checkForkSource(child, seeded, 2, { endSeq: 2, continuation: marker(3) }))
+      .toThrow('append seq mismatch for "child": expected 2 at index 0, got 3')
+  })
+
+  it('names the stable code every backend raises the mismatch with', () => {
+    expect(SESSION_FORK_INHERITED_COUNT_MISMATCH).toBe('SESSION_FORK_INHERITED_COUNT_MISMATCH')
   })
 })
 

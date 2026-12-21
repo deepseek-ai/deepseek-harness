@@ -292,7 +292,8 @@ class WindowsChannel implements NativeChannel {
             recentActivityWindowMs, activityReadKey, inputGap } = config
           socket.write(JSON.stringify({ type: 'hello', protocol: 1, runtimeKey: ready.runtimeKey,
             config: { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, screenshotTimeoutMs, timeoutMs,
-              graceMs, pollIntervalMs, maxClickHoldMs, maxDiffNotifications, recentActivityWindowMs, activityReadKey, inputGap } }) + '\n')
+              graceMs, pollIntervalMs, maxClickHoldMs, maxDiffNotifications, ...config.simulateUserInput && { simulateUserInput: true },
+              recentActivityWindowMs, activityReadKey, inputGap } }) + '\n')
         }
         const response = await frame
         const accepted = Ready.parse(response.value)

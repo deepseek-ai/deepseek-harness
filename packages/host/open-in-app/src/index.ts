@@ -1,19 +1,7 @@
 /**
- * Host half of open-in-app: three routes on the composition's `webServer`
- * serving the resolved application catalog, per-application icons, and the
- * launch endpoint the browser split button
- * (`@deepseek-ai/dsh-client-ui-open-in-app`) posts to.
- *
- * WebServer admits requests before dispatch; these routes require an owner Peer.
- * The open route validates its body at the wire: an `application/json` media
- * type, a 64 KiB ceiling, string `app`/`path` fields, a resolved-available
- * catalog id, and an absolute path naming an existing directory.
- *
- * The catalog resolves lazily, once per plugin life, on the first request
- * that needs it, into one map of verified launchers: the apps route serves
- * its keys and the open route launches its values, so a click, menu open, or
- * page reload never re-runs detection. A launch that finds its executable
- * gone (`ENOENT`) invalidates that one entry and re-resolves it once.
+ * Serves owner-only launcher discovery, icons and directory opening. Launch only verified catalog entries
+ * against existing absolute directories. Retry detection once for a missing executable.
+ * @see [The catalog and how it resolves](../README.md#the-catalog-and-how-it-resolves)
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'

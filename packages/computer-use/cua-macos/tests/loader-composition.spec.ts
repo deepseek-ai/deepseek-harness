@@ -66,7 +66,8 @@ class VisualModel extends LlmAdapter {
 }
 
 const AuditEvent = z.object({
-  event: z.string(), pid: z.number(), method: z.string().optional(), count: z.number().optional(),
+  event: z.string(), pid: z.number(), simulateUserInput: z.boolean().optional(),
+  method: z.string().optional(), count: z.number().optional(),
   requestId: z.string().optional(), params: z.record(z.string(), z.json()).optional(),
 })
 
@@ -94,7 +95,7 @@ it.skipIf(process.platform === 'win32')('shares one application between retained
   await writeFile(configPath, Object.keys(modules).flatMap(name => [
     `- name: 'cordis:${name}'`,
     ...name === 'attachments' ? ['  config:', `    dshHome: ${JSON.stringify(root)}`] : [],
-    ...name === 'cua' ? ['  config:', '    agentPreset: false', `    helperPath: ${JSON.stringify(helperPath)}`, '    allowedApps: [{"id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "Fixture", "executablePath": "/fixture/app"}]'] : [],
+    ...name === 'cua' ? ['  config:', '    agentPreset: false', '    simulateUserInput: true', `    helperPath: ${JSON.stringify(helperPath)}`, '    allowedApps: [{"id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "Fixture", "executablePath": "/fixture/app"}]'] : [],
   ]).join('\n') + '\n')
   context.baseUrl = pathToFileURL(root).href + '/'
   await context.plugin(Loader)
@@ -207,7 +208,7 @@ it.skipIf(process.platform === 'win32')('shares one application between retained
   expect(await retainedWindow.getAccessibilityTree()).toContain('Count: 2')
   const sharedEvents = await readEvents()
   expect(sharedEvents.filter(event => event.event === 'start')).toHaveLength(1)
-  expect(sharedEvents.filter(event => event.event === 'connect')).toHaveLength(2)
+  expect(sharedEvents.filter(event => event.event === 'connect').map(event => event.simulateUserInput)).toEqual([true, true])
   expect(new Set(sharedEvents.map(event => event.pid)).size).toBe(1)
   await handle.dispose()
   expect((await readEvents()).filter(event => event.event === 'exit')).toHaveLength(0)

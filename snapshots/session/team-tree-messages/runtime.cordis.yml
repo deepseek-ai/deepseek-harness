@@ -1,0 +1,12 @@
+- id: tool-subagent
+  config:
+    provider: spawn
+    toolName: subagent
+    maxDepth: 2
+
+# Wait for each child to settle before the next parent request.
+- insert:
+    - id: await-subagents
+      name: '../../../packages/test-support/session-snapshot/tests/fixtures/subagent-settlement-barrier.ts'
+    - id: nested-catalog-checkpoint
+      name: ./nested-catalog-checkpoint.ts

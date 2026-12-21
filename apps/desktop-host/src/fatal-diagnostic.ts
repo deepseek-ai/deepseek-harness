@@ -13,6 +13,26 @@ const MAX_ORIGINAL_ERROR_CHARS = 8 * 1024
 const MAX_STARTUP_ENTRY_CHARS = 8 * 1024
 
 /**
+ * Message the shell shows for a Host failure. The recovery dialog keeps only the last lines of a message,
+ * and a startup report ends with the table of entries that wait for services, which would push the reason
+ * out of view. For a startup failure the message is therefore the report's first line followed by each
+ * failed entry's own message without its stack, required entries last. The complete report stays in
+ * {@link formatFatalDiagnostic}.
+ * @param error - Failure received by the Host entry point.
+ * @returns The text for the shell's `fatal` event.
+ */
+export function formatFatalMessage(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  if (!(error instanceof StartupError)) return error.message
+  const failed = error.entries.flatMap(entry => entry.outcome.kind === 'failed' ? [{ entry, reason: entry.outcome.error }] : [])
+  if (failed.length === 0) return error.message
+  const line = ({ entry, reason }: typeof failed[number]): string =>
+    `${entry.id}${entry.required ? ' (required)' : ''}: ${reason instanceof Error ? reason.message : String(reason)}`
+  const [summary] = error.message.split('\n', 1)
+  return [summary, ...failed.filter(({ entry }) => !entry.required).map(line), ...failed.filter(({ entry }) => entry.required).map(line)].join('\n')
+}
+
+/**
  * Render the original error and explicitly selected startup metadata.
  * Selected metadata excludes configuration values and arbitrary startup logger arguments.
  * @param error - Failure received by the Host entry point.

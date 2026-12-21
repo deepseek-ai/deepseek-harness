@@ -76,6 +76,11 @@ describe('resourceCacheKey', () => {
     expect(namedA).not.toBe(mimeDiff)
     expect(durationDiff).not.toBe(resourceCacheKey('lark:app', 'app', 'audio', dataUrl, { name: 'a.opus', duration: 15 }))
     expect(resourceCacheKey('lark:app', 'app', 'file', dataUrl, { mime: 'text/csv', name: 'a.txt' })).toBe(mimeDiff)
+    const inlineImage = resourceCacheKey('qq:1', 'media-images', 'image', dataUrl, { inline: true })
+    const standaloneImage = resourceCacheKey('qq:1', 'media-images', 'image', dataUrl)
+    const nonInlineImage = resourceCacheKey('qq:1', 'media-images', 'image', dataUrl, { inline: false })
+    expect(inlineImage).not.toBe(standaloneImage)
+    expect(inlineImage).not.toBe(nonInlineImage)
   })
 })
 
@@ -137,6 +142,19 @@ describe('MemoryResourceCache', () => {
 
   it('rejects a nonsensical bound', () => {
     expect(() => new MemoryResourceCache({ max: 0 })).toThrow(RangeError)
+  })
+
+  it('evicts individual keys with delete() and matching entries with deleteWhere()', () => {
+    const cache = new MemoryResourceCache()
+    cache.set('k1', { key: 'u1', extra: { imageId: 'img-1' } })
+    cache.set('k2', { key: 'u2', extra: { imageId: 'img-2' } })
+    cache.set('k3', { key: 'u3', extra: { imageId: 'img-1' } })
+    expect(cache.delete('missing')).toBe(false)
+    expect(cache.delete('k2')).toBe(true)
+    expect(cache.get('k2')).toBeUndefined()
+    expect(cache.deleteWhere(value => (value.extra as { imageId?: string } | undefined)?.imageId === 'img-1')).toBe(2)
+    expect(cache.get('k1')).toBeUndefined()
+    expect(cache.get('k3')).toBeUndefined()
   })
 })
 
@@ -471,6 +489,45 @@ describe('prepare', () => {
     }
     await expect(prepare([{ ref: new ResourceRef('image', 'https://x/1.png') }], options({ adapter })))
       .rejects.toThrow(/resolved no key/)
+  })
+
+  it('passes ref to resourceScope so adapters can isolate inline and chat scopes, and honours cacheable: false', async () => {
+    const cache = new MemoryResourceCache()
+    const calls: { scope: string; inline: boolean | undefined }[] = []
+    const adapter = {
+      id: 'qq:1',
+      resourceScope(target: Target, kind: ResourceKind, ref?: ResourceRef) {
+        return kind === 'image' && ref?.meta.inline === true ? 'media-images' : target.chat.id
+      },
+      async upload(ref: ResourceRef, scope: string): Promise<ResolvedResource> {
+        calls.push({ scope, inline: ref.meta.inline })
+        if (ref.src.endsWith('fallback.png')) {
+          return { key: `file_info:${scope}`, cacheable: false }
+        }
+        return { key: `${scope}:${ref.src}` }
+      },
+    }
+    const inline = new ResourceRef('image', 'https://x/a.png', { inline: true })
+    const standalone = new ResourceRef('image', 'https://x/a.png')
+    const first = await prepare([{ inline, standalone }], options({ adapter, cache, target: TARGET }))
+    const second = await prepare([{ inline, standalone }], options({ adapter, cache, target: OTHER_TARGET }))
+    expect(first[0]!.resolved.get(inline)).toEqual({ key: 'media-images:https://x/a.png' })
+    expect(second[0]!.resolved.get(inline)).toEqual({ key: 'media-images:https://x/a.png' })
+    expect(first[0]!.resolved.get(standalone)).toEqual({ key: 'c1:https://x/a.png' })
+    expect(second[0]!.resolved.get(standalone)).toEqual({ key: 'c2:https://x/a.png' })
+    // `inline` uploaded once across both chats; `standalone` uploaded once per chat.
+    expect(calls).toEqual([
+      { scope: 'media-images', inline: true },
+      { scope: 'c1', inline: undefined },
+      { scope: 'c2', inline: undefined },
+    ])
+
+    // `cacheable: false` deduplicates within one prepare() call, but does not poison cross-publication cache.
+    const fb1 = new ResourceRef('image', 'https://x/fallback.png', { inline: true })
+    const fb2 = new ResourceRef('image', 'https://x/fallback.png', { inline: true })
+    await prepare([{ fb1, fb2 }], options({ adapter, cache, target: TARGET }))
+    await prepare([{ fb1 }], options({ adapter, cache, target: OTHER_TARGET }))
+    expect(calls.filter(call => call.scope === 'media-images')).toHaveLength(3)
   })
 })
 

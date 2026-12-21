@@ -12,3 +12,4 @@
       name: './cua-guidance.mjs'
       config:
         agentPreset: false
+        offerSkill: false

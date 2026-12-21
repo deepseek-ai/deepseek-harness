@@ -1,23 +1,8 @@
 /**
- * Local sandbox backend. It selects the platform runner chain (Linux bwrap then
- * Landlock; macOS Seatbelt; Windows the ACL restricted-token runner), functionally probes
- * competing candidates once, and reports each wrap's enforcement and stderr
- * classification facts. Missing or unusable confinement fails closed rather
- * than returning the original argv.
- *
- * The windows-acl rung additionally owns the write grants: the write SID is
- * the per-WORKSPACE identity derived from the canonical workspace path
- * (`workspaceWriteSid`), while every live session receives a RANDOM private
- * temp directory and its own derived capability (`tempWriteSid`). The
- * workspace-root ACE materializes once per workspace per server lifetime
- * and STANDS (the cross-session reuse cache — the exact-ACE skip makes
- * every later provision O(1) instead of re-propagating the tree per
- * session); the private-temp ACEs are revoked on dispose. The runner
- * receives both SIDs (their presence marks the seam-managed contract) and
- * stops managing DACLs itself. The rung reports partial enforcement because
- * NTFS hard links alias one file object across paths, reads stay unconfined,
- * and a tree another AppContainer tool has ACL'd with a package SID is not
- * readable by the Low-integrity child.
+ * Selects a working platform runner and rejects requests when confinement is unavailable. Windows
+ * enforcement is partial. Reuse workspace grants but revoke each Session's private temp grants on
+ * disposal.
+ * @see [Runner selection](../README.md#runner-selection)
  * @module @deepseek-ai/dsh-sandbox-local
  */
 
@@ -237,17 +222,9 @@ const DENIAL_SIGNATURES = {
 const WINDOWS_ACL_RUNNER_FAILURE_EXIT = 127
 
 /**
- * Runner-owned fatal diagnostics. Landlock has a versioned exit-125 plus
- * fatal-line launcher-failure contract. Bubblewrap's current fatal paths exit
- * 1 but its public contract does not reserve that status, while sandbox-exec
- * publishes no launcher-failure status; those backends remain signature-only.
- * The windows-acl runner prints `windows-acl-run: <detail>` on every
- * runner-side failure and exits 127 — the rule is exit-gated on that status
- * so a confined command that merely PRINTS the signature (or a runner
- * cleanup failure reported on a non-zero child exit) is never misclassified
- * as "the command did not run". Keep the Landlock tuple aligned with the
- * assembled snapshot fixture at
- * `packages/test-support/session-snapshot/tests/fixtures/partial-landlock-sandbox.ts`.
+ * Require both exit status and diagnostic for Landlock and Windows. A command can print the runner's
+ * prefix itself. Bubblewrap and sandbox-exec have no reserved status. Keep Landlock aligned with the
+ * partial-landlock-sandbox fixture.
  */
 const RUNNER_FAILURE_RULES = {
   bwrap: BWRAP_RUNNER_FAILURE_RULES,
@@ -397,16 +374,8 @@ export class LocalSandboxProvider extends SandboxProvider {
   }
 
   /**
-   * The windows-acl runner argv for one policy. With a calling session (the
-   * policy's `sessionId`) under workspace-write, the grants are materialized
-   * once per provider lifetime — the standing workspace-root grant per
-   * workspace and a revocable, RANDOM private-temp capability per live
-   * session/workspace pair. The runner receives `--write-sid` plus
-   * `--temp-write-sid` and grants nothing itself. Agentless workspace-write
-   * calls pass the ambient temp ROOT and no SID flags: the runner creates and
-   * removes a random private child directory for that one invocation.
-   * Additional directory grants apply only to harness filesystem operations
-   * on Windows; process confinement keeps the workspace and private temp grants.
+   * Pass both SIDs for managed Windows workspace writes. Without a Session the runner creates its own
+   * private temp directory. Additional filesystem grants do not widen process confinement.
    * @param policy - the resolved per-call policy.
    * @returns the runner invocation.
    */
@@ -432,17 +401,9 @@ export class LocalSandboxProvider extends SandboxProvider {
   }
 
   /**
-   * Materialize one workspace-write policy's ACEs once per provider
-   * lifetime. The workspace SID and standing root grant are shared by the
-   * workspace. The temp directory is random and carries a distinct SID, so
-   * another session on the same workspace cannot use the shared workspace
-   * SID to enter it. A fresh provider always chooses a new path; crash
-   * residue therefore cannot collide with or authorize a resumed session.
-   * Fail-closed: a half-materialized temp grant is revoked and its directory
-   * removed before the error propagates. A temp root inside the workspace
-   * throws `SandboxPreparationError` `SANDBOX_INVALID_TEMP_ROOT` before any ACL
-   * change; any other failure throws `SANDBOX_PREPARATION_FAILED` with the
-   * platform error as `cause`.
+   * Reject a temp root inside the workspace before changing ACLs. Keep the workspace grant but
+   * allocate a separate private temp grant per Session and workspace. Roll back partial temp grants
+   * before reporting preparation failures.
    * @param sessionId - the policy's calling-session identity.
    * @param workspaceRoot - the resolved policy root.
    * @returns the pair's private temp directory and write capability.

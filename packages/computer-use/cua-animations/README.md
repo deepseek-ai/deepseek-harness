@@ -41,12 +41,14 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 | Feedback | Animations on | Static mode |
 |---|---|---|
 | Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward. The entrance takes two seconds. | The finished border appears immediately. |
-| Pointer | The pointer travels to the target and its glow pulses while idle. | The pointer jumps to the target and stays still. |
+| Pointer | The pointer travels to the target. Its idle glow pulses except while the pointer is shared with a preview. | The pointer jumps to the target and stays still. |
 | Click | The pointer presses down and a ripple expands. | The pointer shrinks and brightens with a fixed ripple for 200 ms. |
 | Drag | The pointer slides along the drag path. | The pointer shows the press at the start for 200 ms, then jumps to the end and shows a dashed line for 260 ms. |
 | Last owner releases the overlay | Fade out over one second. | Hide immediately. |
 
 Each Session keeps the border for 60 seconds after a window operation and the pointer for about 30 seconds after a pointer action. The Session releases both when its turn ends or its Agent is disposed. Other Sessions can keep either overlay visible. During a fade, a new operation can restore the border without replaying its entrance or continue from the pointer's current position.
+
+On macOS, the animator asks the system screenshot picker to skip the feedback panel. You can select the window beneath it while the border and pointer remain visible on screen. The window screenshot omits both overlays.
 
 In static mode, the animator acknowledges a pointer action after scheduling the feedback. Input can still wait for that reply, including process startup and IPC. The helper does not wait for the static frames to finish. A new pointer action in the same window replaces them immediately.
 
@@ -62,7 +64,7 @@ In animated mode, the animator normally replies on arrival for a move, at contac
 
 If the native helper rejects the action before sending a pointer target, no pointer appears. After waiting for dispatch, the helper checks the target again. A move or resize can cause `WINDOW_CHANGED`, and other checks such as user activity or an obscured target can also prevent input. The border can still light when the operation finishes.
 
-If both overlays disappear, look for `CUA_ANIMATOR_DIAGNOSTIC` in the Host log. The Host reads stderr as the animator runs and logs the first warning of each recognized kind per process. Computer Use continues after a tracking failure and retries tracking on the next window operation.
+For feedback or window screenshot problems, look for `CUA_ANIMATOR_DIAGNOSTIC` in the Host log. The Host reads stderr as the animator runs and logs the first warning of each recognized kind per process. Computer Use continues after a tracking failure and retries tracking on the next window operation.
 
 | Warning in the Host log | What failed | Effect |
 |---|---|---|
@@ -70,6 +72,7 @@ If both overlays disappear, look for `CUA_ANIMATOR_DIAGNOSTIC` in the Host log. 
 | `NATIVE_TRACKING_SUBSCRIBE` | SkyLight rejected an event subscription. The warning includes the event number and status. | The animator closes all overlays. |
 | `NATIVE_TRACKING_SELECT` | SkyLight rejected the set of windows to track. The warning includes the status. | The animator closes all overlays. |
 | `NATIVE_TRACKING_HOOK` | Windows could not install a WinEvent hook for the reported event range. | The animator releases partial registrations and skips drawing for that target. |
+| `NATIVE_FEEDBACK_CAPTURE` (macOS) | SkyLight could not set `IgnoreForScreencaptureWindowSelection` on the panel. | Feedback and Computer Use continue. The system screenshot picker may select the panel and fail to capture the window. |
 
 If GPU lighting is unavailable, the pointer can still appear without a border. The Host also warns on startup failure, instruction refusal or unexpected exit. A refused instruction leaves the animator running. An unexpected nonzero exit or signal produces `CUA_ANIMATOR_EXITED` with up to the last 64 KiB of stderr.
 
@@ -102,6 +105,10 @@ For each border and pointer, the last owner's deadline determines when it can di
 
 ### Animator protocol
 
+With [Application cast](../app-cast/README.md) loaded, the Host registers the `cua-pointer` source through `ctx.appCastOverlays`. Subscriptions never launch the animator. The Host sends active subscriptions on startup. Swift and C# each plan and play desktop motion locally. The Host forwards snapshots to the TypeScript and CSS renderer in `app-cast.overlay`. TypeScript passes the coordinates and gesture durations to CSS and computes the start and press offsets at mount. CSS sequences the press, slide and release, interpolating motion independently of the video frame rate. Dispatch never waits for the preview.
+
+The animator's `cursor` event carries the subscription ID, action sequence, start time and motion parameters, with a null pointer when hidden. A transient includes a `rect` relative to the document's top left, in macOS points or Windows physical pixels. Moving or resizing either window updates placement only if the relative rectangle changes. The sequence stays the same so the preview does not replay the action.
+
 The animator reads UTF-8 JSON lines from stdin. For each instruction with a numeric `id`, stdout carries one reply, either `{"id":1}` for success or `{"id":1,"error":"…"}` for refusal. Instructions can overlap. Match replies by `id`. An instruction targeting a missing window succeeds without drawing. Closing stdin removes all overlays and ends the process.
 
 | Instruction | Effect | Answered |
@@ -110,6 +117,8 @@ The animator reads UTF-8 JSON lines from stdin. For each instruction with a nume
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
 | `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
 | `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer. Other owners keep their holds. | At once. |
+| `{"id","method":"watch","watch","owner","window"}` | Watch a Session’s pointer motion. For a transient, also pass its enclosing `document` window ID. | At once. |
+| `{"id","method":"unwatch","watch"}` | Stop the subscription. | At once. |
 
 `window` is the provider-issued window identifier. The protocol is private to this package and its two animators; it carries no version, because the animator ships in the same build as the Host plugin.
 

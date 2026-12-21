@@ -287,18 +287,19 @@ describe('document validation', () => {
       /pre-release flat layout/],
     ['a future version', 'version: 2\nrefs: {}\n', /this build reads version 1/],
     ['a non-mapping refs section', 'version: 1\nrefs: nope\n', /"refs" .* must be a mapping/],
-    ['a key that is not a POSIX identifier', 'version: 1\nrefs:\n  not-a-ref: value\n', /credential ref/],
+    ['a key that is not a POSIX identifier', 'version: 1\nrefs:\n  not-a-ref: value\n',
+      /under "refs" in .* at line 3, column 3 has a name that is not a credential reference/],
     ['a non-string value', 'version: 1\nrefs:\n  DSH_CRED_TEST: 123\n', /must be a string/],
     ['an empty value', 'version: 1\nrefs:\n  DSH_CRED_TEST: ""\n', /is empty/],
     ['a record key that is not scoped', 'version: 1\nrecords:\n  codex:\n    kind: grant\n    payload: 1\n',
-      /must be "<scope>\/<id>"/],
+      /under "records" in .* at line 3, column 3 has a name that is not of the form "<scope>\/<id>"/],
     ['a record that is not a mapping', 'version: 1\nrecords:\n  llm-pi-ai/codex: token\n',
       /record "llm-pi-ai\/codex" .* must be a mapping/],
     ['a record with no kind', 'version: 1\nrecords:\n  llm-pi-ai/codex:\n    payload: 1\n', /has no kind/],
     ['a record with an unknown kind', 'version: 1\nrecords:\n  llm-pi-ai/codex:\n    kind: token\n',
-      /unknown kind "token"/],
+      /has an unknown kind; expected "api-key" or "grant"/],
     ['a record with an unknown field', 'version: 1\nrecords:\n  llm-pi-ai/codex:\n    kind: grant\n'
-      + '    payload: 1\n    extra: 2\n', /unknown field "extra"/],
+      + '    payload: 1\n    extra: 2\n', /has an unknown field at line 6, column 5; allowed fields: kind, payload/],
     ['a grant with no payload', 'version: 1\nrecords:\n  llm-pi-ai/codex:\n    kind: grant\n', /has no payload/],
     // YAML spells values JSON has none for. The seam promises an owner its
     // payload comes back exactly as written, which a lossy round trip breaks.
@@ -314,6 +315,7 @@ describe('document validation', () => {
       + '    env:\n      AWS_PROFILE: ""\n', /env "AWS_PROFILE" .* must be a non-empty string/],
     ['duplicate keys', 'version: 1\nrefs:\n  DSH_CRED_TEST: one\n  DSH_CRED_TEST: two\n', /invalid document/],
     ['malformed yaml', 'DSH_CRED_TEST: "unterminated\n', /invalid document/],
+    ['an alias without an anchor', 'version: 1\nrefs:\n  DSH_CRED_TEST: *unquoted\n', /holds YAML aliases that cannot be resolved/],
   ])('fails boot on %s', async (_case, text, message) => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
@@ -343,7 +345,7 @@ describe('document validation', () => {
     expect((failure as Error).stack ?? '').not.toContain(secret)
   })
 
-  it('boots past an unknown top-level key, warns by name, and keeps it through a write', async () => {
+  it('boots past an unknown top-level key, warns with the count, and keeps it through a write', async () => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
     vi.stubEnv('GITLAB_TOKEN', '')
@@ -358,8 +360,9 @@ describe('document validation', () => {
     await fiber
     expect(await ctx.credentials.resolve(KEY)).toEqual({ value: 'sk-file', source: 'file' })
     expect(await ctx.credentials.resolve(credentialRef('GITLAB_TOKEN'))).toBeUndefined()
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ignoring unknown top-level'), '"GITLAB_TOKEN", "ACCOUNT_ID"', path)
-    expect(JSON.stringify(warn.mock.calls)).not.toContain('glpat-secret')
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ignoring %d unknown top-level'), 2, 'keys', path)
+    // A key may be a value written in the wrong place, so neither names nor values are logged.
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/glpat-secret|GITLAB_TOKEN|ACCOUNT_ID/)
     await ctx.credentials.set(OTHER, 'sk-other')
     expect(await readFile(path, 'utf8')).toBe(
       'version: 1\nGITLAB_TOKEN: glpat-secret\nACCOUNT_ID: 9007199254740993\n'
@@ -517,8 +520,11 @@ describe('real hot reload', () => {
 
     // Wholesale replacement: an entry deleted on disk never lingers in memory.
     await writeCredentials(path, 'version: 1\nrefs:\n  DSH_CRED_TEST: live\n')
+    // The kept entry is checked too: a reload that reads the file while the rewrite has it truncated
+    // publishes an empty store, which has no OTHER entry either.
     await vi.waitFor(async () => {
       expect(await ctx.credentials.resolve(OTHER)).toBeUndefined()
+      expect(await ctx.credentials.resolve(KEY)).toEqual({ value: 'live', source: 'file' })
     })
 
     const before = seen.length

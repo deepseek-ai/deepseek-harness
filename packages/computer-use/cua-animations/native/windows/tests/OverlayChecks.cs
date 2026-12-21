@@ -65,6 +65,12 @@ internal static class OverlayChecks
             Size = new System.Drawing.Size(640, 400),
             ShowInTaskbar = false,
         };
+        using var document = new Forms.Form
+        {
+            FormBorderStyle = Forms.FormBorderStyle.None, StartPosition = Forms.FormStartPosition.Manual,
+            Location = new System.Drawing.Point(160, 140), Size = new System.Drawing.Size(720, 560), ShowInTaskbar = false,
+        };
+        document.Show();
         target.Show();
         using var process = Process.Start(new ProcessStartInfo(animator)
         {
@@ -115,16 +121,39 @@ internal static class OverlayChecks
         const string clear = "\"method\":\"clear\",\"owner\":\"session\"";
 
         var point = $"\"method\":\"point\",{window},\"timeoutMs\":1000,\"pointer\":{{\"x\":20,\"y\":20,\"gesture\":{{\"kind\":\"move\"}}}}";
+        Send($"\"method\":\"watch\",\"watch\":1,{window}");
         Send(point);
+        Send($"\"method\":\"watch\",\"watch\":2,{window},\"document\":\"{document.Handle.ToInt64()}\"");
+        void ExpectOffset(int x)
+        {
+            var expected = $"\"rect\":{{\"x\":{x},\"y\":60,";
+            var deadline = clock.Elapsed.TotalSeconds + 5;
+            while (!answers.Any(line => line.Contains(expected)))
+            {
+                Forms.Application.DoEvents();
+                if (clock.Elapsed.TotalSeconds > deadline) throw new Exception($"Missing pointer offset {x}");
+                Thread.Sleep(15);
+            }
+        }
+        ExpectOffset(40);
+        target.Left += 100;
+        ExpectOffset(140);
+        document.Left += 30;
+        ExpectOffset(110);
+        Send("\"method\":\"unwatch\",\"watch\":2");
         Send(settle);
         var settled = clock.Elapsed.TotalSeconds;
         var stay = Record(29.5);
+        Expect(answers.Any(line => line.Contains("\"event\":\"cursor\"") && line.Contains("\"cursor\":{") && line.Contains("\"x\":20,")),
+            "The active Session receives the pointer position");
         Expect(stay.Skip(20).All(sample => sample.Pointer), "The pointer stays for 30 seconds after its operation");
         Expect(stay.Skip(20).All(sample => sample.Border == 255), "A lit border is opaque");
         var leave = Record(3);
         var left = leave.FirstOrDefault(sample => !sample.Pointer).At - settled;
         // 30 seconds of stay and a one-second fade, with scheduling tolerance.
         Expect(left is >= 30.9 and <= 31.6 && !leave[^1].Pointer, $"The pointer leaves after its stay and its fade, not after {left:0.00} s");
+        Expect(answers.Any(line => line.Contains("\"cursor\":null")), "The subscription observes the pointer leaving");
+        Send("\"method\":\"unwatch\",\"watch\":1");
         Expect(leave.All(sample => sample.Border == 255), "A pointer that leaves keeps the border");
 
         Send(clear);

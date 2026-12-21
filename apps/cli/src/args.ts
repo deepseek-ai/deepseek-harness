@@ -1,17 +1,7 @@
 /**
- * Commander adapter for the `dsh` command line.
- *
- * The launcher parses only what it owns — which profile to boot, which extra
- * patch overlays to apply, and the config dumps — and hands **everything after
- * its own flags** to the booted tree verbatim, where injected app plugins parse
- * their own flag families and print their own `--help` (see
- * `@deepseek-ai/dsh-cmdline`). Launcher flags therefore come first: the first
- * token this parser does not recognize starts the inner arguments, so
- * `dsh --profile tui --resume abc` boots the tui profile with `--resume abc`,
- * and `dsh --profile web -h` prints the web app's help, not this one's.
- *
- * `dsh <name>` abbreviates `dsh --profile <name>`; `plugin` manages a profile's
- * plugin dependencies by forwarding to pnpm.
+ * Parses launcher flags only up to the first unrecognized token. Forward the remainder verbatim so the
+ * selected app owns its flags, help text and parse errors.
+ * @see [App arguments](../README.md#app-arguments)
  * @module @deepseek-ai/dsh/args
  */
 

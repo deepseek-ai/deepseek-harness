@@ -1,6 +1,4 @@
-import type {
-  ConversationNode, ConversationTimelineSnapshot, PartialAssistant, RunningToolCall,
-} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { ConversationTimelineSnapshot } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ChatConversationViewNode, ChatNodeDataMap, ChatNodeKind } from './chat-nodes.ts'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { TurnProcessSpec } from './turn-process.ts'
@@ -98,15 +96,6 @@ export interface ChatTurnProcessPresentation {
   readonly hasInterleavedInput: boolean
 }
 
-/** Compatibility projection backing the composer stats pills (StatsPills.tsx) and the legacy top-level snapshot fields. */
-export interface LegacyConversationSlice {
-  readonly nodes: readonly ConversationNode[]
-  readonly turnTimings: ReadonlyMap<number, { readonly startTime: number; readonly endTime?: number }>
-  readonly turnEnds: ReadonlyMap<number, number>
-  readonly partial: PartialAssistant | null
-  readonly runningCalls: readonly RunningToolCall[]
-}
-
 /** Incremental Chat publication with immutable order and stable live keyed readers. */
 export interface ChatSnapshot {
   readonly order: readonly string[]
@@ -114,7 +103,6 @@ export interface ChatSnapshot {
   readonly locations: ChatLocationNodeIndex
   readonly navigation: ChatTurnNavigationIndex
   readonly timeline: ConversationTimelineSnapshot
-  readonly legacy: LegacyConversationSlice
 }
 
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
@@ -161,11 +149,4 @@ export const EMPTY_CHAT_SNAPSHOT: ChatSnapshot = {
     items: () => EMPTY_LIST,
   },
   timeline: EMPTY_TIMELINE,
-  legacy: {
-    nodes: EMPTY_LIST,
-    turnTimings: new Map(),
-    turnEnds: new Map(),
-    partial: null,
-    runningCalls: EMPTY_LIST,
-  },
 }

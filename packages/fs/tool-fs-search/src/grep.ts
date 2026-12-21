@@ -1,13 +1,7 @@
 /**
- * The model-facing `grep` tool: search file contents with a ripgrep regular
- * expression. Execution spawns the packaged ripgrep binary
- * (`@vscode/ripgrep`) directly through the subprocess seam with a plain argv
- * vector using a fixed line-oriented `rg --json` command so file path, line
- * number, and line text parse without colon-splitting ambiguity — this module
- * owns the model-facing schema, argument validation, argv construction,
- * `--json` record parsing, per-line preview retention, match retention,
- * grouping, and formatting; process concerns stay behind `ctx.subprocess`.
- *
+ * Parses ripgrep JSON records to distinguish filenames, line numbers and text even when they contain
+ * colons. Keep command arguments separate from shell parsing.
+ * @see [How a search runs](../README.md#how-a-search-runs)
  * @module @deepseek-ai/dsh-tool-fs-search/grep
  */
 

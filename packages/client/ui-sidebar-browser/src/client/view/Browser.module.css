@@ -198,11 +198,6 @@
   -webkit-app-region: no-drag;
 }
 
-/* Native guest input must not consume a docking gesture's window events. */
-:global(html:has([data-dockkit-pointer])) .webview {
-  pointer-events: none;
-}
-
 .start {
   display: flex;
   flex: 1 1 auto;

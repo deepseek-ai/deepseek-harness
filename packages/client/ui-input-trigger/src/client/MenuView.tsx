@@ -1,16 +1,7 @@
 /**
- * Trigger candidate menu: renders the InputTriggerService menu store into the
- * conversation.input.overlay anchor. Closed state renders null (the overlay
- * slot stays mounted); groups render in roster order under localized title
- * rows. A pending group keeps showing the items it already had (the reducer
- * retains them across a query refinement) and falls back to two skeleton
- * rows only while it has none; pointer picks route back through
- * the service (combobox pattern — focus never leaves the textarea, so rows
- * are mousedown-handled and the highlight is exposed via
- * aria-activedescendant on the listbox). A row reads title, then the
- * command-name alias when the title is not the name in another letter case
- * (a localized title), then the description right-aligned. A source publishing crumbs gets a breadcrumb
- * header pinned above the scrolling list.
+ * Keeps editor focus during pointer picks. Pending groups retain previous results and show placeholders
+ * only when empty. Closing the menu leaves its overlay mounted.
+ * @see [Keyboard and mouse](../../README.md#keyboard-and-mouse)
  */
 import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'

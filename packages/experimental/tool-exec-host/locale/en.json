@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "Tool execution hosts",
-    "description": "Let the model run file tools on another registered execution host."
-  }
-}

@@ -1,16 +1,7 @@
 /**
- * Why each Remote endpoint may be called on a share viewer's behalf.
- *
- * LiveShare refuses by default: the `share-viewer` policy binds only the actions its roles list. This
- * table states, for every endpoint a Client build can name, which access condition puts that endpoint
- * on the list, so adding an endpoint cannot silently extend the reader’s reach. The Host derives
- * `POLICY_DECIDED_ACTIONS` from the `reader-*` entries, the Client compilation face proves the table
- * covers `RemoteEndpoint`, and the Host asserts at load that the derived set is exactly the actions its
- * roles list.
- *
- * Classes: `reader-*` entries are decided by the share-viewer policy and can never be exposed through
- * a plugin declaration; `always-allowed` bypasses every policy; `plugin-offered` is reachable only
- * through a plugin's live declaration and the owner's selection; `owner-only` is never exposed.
+ * Classifies every Remote endpoint for viewer access. Host roles must match the policy-controlled set.
+ * Plugin declarations can offer only plugin endpoints, and each share still requires owner selection.
+ * @see [Session tiers](../README.md#session-tiers)
  * @module @deepseek-ai/dsh-experimental-liveshare/src/endpoint-classification
  */
 
@@ -72,7 +63,6 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'userQuestions/attachWait': 'reader-session-read', // the page joins a pending question of a visible Session
   'session/attachment': 'reader-session-read', // the page reads an attachment of a visible Session
   'session/follow': 'reader-session-read', // the page follows a visible Session
-  'session/page': 'reader-session-read', // the page reads a visible Session page
   'session/projections': 'reader-session-read', // the page reads visible Session projections
   'skills/list': 'reader-session-read', // the page lists the skills of a visible Session
   'session/events': 'reader-session-read', // the page reads the event history of a visible Session
@@ -112,6 +102,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/reportNotificationEvent': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/hasRunningAccountTasks': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/signOut': 'owner-only', // owner account and sign-in; the served page never reads it
+  'userQuestions/watchTimeout': 'owner-only', // only owners receive blocking questions
+  'userQuestions/holdTimeout': 'owner-only', // only owners can disable expiry
   'account/startSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/watch': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/watchExpiry': 'owner-only', // owner account and sign-in; the served page never reads it

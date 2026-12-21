@@ -74,7 +74,7 @@ kind: "package-reference"
 
 ### 执行主机
 
-两个工具都声明 `host: 'bound'`。当调用的 `exec.host` 指向非本地执行主机时，工具在该机器上运行相同的 ripgrep 参数：一个自包含函数通过可选的 `ctx.execHosts` 服务（`@deepseek-ai/dsh-exec-host`，仅以类型导入的开发依赖）运行，经 `host.exec` 启动执行主机提供方安装的 ripgrep 可执行文件（`host.ripgrep`），附带 `--no-config` 且不带沙箱策略，因为 ripgrep 只读取文件。随后发起调用的 dsh 按与本地搜索相同的规则解释退出状态并解析输出，再执行渲染、采样、展示元数据与格式化结果 spill。相对路径与显示结果基于目标的 `cwd` 解析；目标未指定时使用执行主机自身的工作目录。未加载 `ctx.execHosts` 时调用以工具运行时的 `HOST_UNAVAILABLE` 失败；在未安装 ripgrep 的机器上以 `SEARCH_FAILED` 失败，并指出该机器的平台。执行主机最多保留 ripgrep 输出的 `floor((maxMessageBytes - 4096) / 4)` 字节，在注册表默认配置下约为 16 MiB；被丢弃的输出与超过 `rawOutputMaxBytes` 的原始输出一样，在解析之前以 `SEARCH_RAW_OUTPUT_OVERFLOW` 失败。
+两个工具都声明 `host: 'bound'`。当调用的 `exec.host` 指向非本地执行主机时，工具在该机器上运行相同的 ripgrep 参数：一个自包含函数通过可选的 `ctx.execHosts` 服务（`@deepseek-ai/dsh-exec-host`，仅以类型导入的开发依赖）运行，经 `host.exec` 启动执行主机提供方提供的 ripgrep 可执行文件（`host.ripgrep`），附带 `--no-config` 且不带沙箱策略，因为 ripgrep 只读取文件。随后发起调用的 dsh 按与本地搜索相同的规则解释退出状态并解析输出，再执行渲染、采样、展示元数据与格式化结果 spill。相对路径与显示结果基于目标的 `cwd` 解析；目标未指定时使用执行主机自身的工作目录。未加载 `ctx.execHosts` 时调用以工具运行时的 `HOST_UNAVAILABLE` 失败；在未安装 ripgrep 的机器上以 `SEARCH_FAILED` 失败，并指出该机器的平台。执行主机最多保留 ripgrep 输出的 `floor((maxMessageBytes - 4096) / 4)` 字节，在注册表默认配置下约为 16 MiB；被丢弃的输出与超过 `rawOutputMaxBytes` 的原始输出一样，在解析之前以 `SEARCH_RAW_OUTPUT_OVERFLOW` 失败。
 
 ### 部署要求
 

@@ -1,15 +1,7 @@
 /**
- * koffi-backed Win32 bindings for the folder dialog: the COM vtable calls
- * behind {@link Win32DialogBindings} plus the cross-thread window closer the
- * driver uses to service aborts. The module loads on every platform; koffi
- * itself is imported lazily inside each function, so non-Windows processes
- * never load it — the same containment as the repo's other `win32.ts`
- * modules.
- *
- * The COM surface used here (IModalWindow/IFileDialog/IFileOpenDialog and
- * IShellItem vtable order, the GUIDs, `FOS_*` and `SIGDN_FILESYSPATH`) is
- * frozen Windows ABI since Vista; slots are offsets into the vtable at the
- * object's first pointer.
+ * Binds Windows folder-dialog COM methods and cross-thread cancellation. Load koffi only on demand so
+ * other platforms can import this module. Index vtable slots by native pointer width.
+ * @see [Platform mechanics](../README.md#platform-mechanics)
  */
 
 import type { Win32DialogBindings, Win32FolderDialog } from './win32-dialog-logic.ts'

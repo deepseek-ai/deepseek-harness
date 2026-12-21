@@ -58,7 +58,10 @@ it('mounts the standard preset without a launch patch and detects a one-sided Ho
   const extra = await collect('sdk', [hostTool], { profile: 'sdk-preset' })
   expect(() => { assertParity(runtimeLayers, contextDifferences(extra, desktop), presetParityExceptions.standard) })
     .toThrow('tool parity_probe (sdk only)')
-  // A tool a Host row registers also reaches the Agent of the preset with the smallest tool list.
   const minimal = await collect('sdk', [select('minimal'), hostTool], { profile: 'sdk-preset' })
   expect(names(minimal)).toContain('parity_probe')
+  expect(minimal.requestTexts.join('\n')).toContain('Current working directory:')
+  const chat = await collect('sdk', [select('chat'), hostTool], { profile: 'sdk-preset' })
+  expect(names(chat)).toEqual(['web_fetch', 'web_search'])
+  expect(chat.requestTexts.join('\n')).not.toContain('Current working directory:')
 })

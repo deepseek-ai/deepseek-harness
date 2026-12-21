@@ -29,7 +29,7 @@
       "path": "../../credentials/credentials"
     },
     {
-      "path": "../../context/file-reference"
+      "path": "../../context/file-reference/tsconfig.client.json"
     },
     {
       "path": "../../context/session-reference"

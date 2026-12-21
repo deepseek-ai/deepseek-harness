@@ -59,7 +59,7 @@ describe('request classification helpers', () => {
     expect(requestedSessionId({})).toBeUndefined()
   })
 
-  it('reads an ordinary-session address only when the page addresses a Session', () => {
+  it('reads an ordinary-session address only when the stream addresses a Session', () => {
     expect(requestedAddressSession({ address: { kind: 'session', sessionId: 'session-1' } })).toBe('session-1')
     expect(requestedAddressSession({ address: { kind: 'other', sessionId: 'session-1' } })).toBeUndefined()
     expect(requestedAddressSession({ address: { kind: 'session', sessionId: '' } })).toBeUndefined()
@@ -149,7 +149,6 @@ function harness(): Harness {
     prepareColdChild: vi.fn(async () => ({ ok: true as const })),
     annotateSessionList: vi.fn((answer: unknown) => answer),
     lineageFor: vi.fn(() => undefined),
-    withLineageAnswer: vi.fn((answer: unknown) => answer),
     withLineageFrames: vi.fn(() => (async function* () {})()),
   }
   const dispatch = createViewerDispatch({
@@ -277,22 +276,6 @@ describe('ordinary viewer calls', () => {
     expect((h.handler.fetch.mock.calls[2]?.[0] as Request).url).toBe('http://liveshare.internal/session/list')
     expect(h.handler.fetch).toHaveBeenCalledTimes(3)
   })
-
-  it('adds branch facts to a page that names a Session', async () => {
-    const h = harness()
-    const lineage = { branch: true }
-    h.fork.lineageFor!.mockReturnValue(lineage)
-    h.fork.withLineageAnswer!.mockReturnValue({ status: 200, body: { annotated: true } })
-    await expect(h.dispatch.answer('share-1', call('/api/session/page', { address: { kind: 'session', sessionId: 'child-1' } }), viewer))
-      .resolves.toEqual({ status: 200, body: { annotated: true } })
-    expect(h.fork.lineageFor).toHaveBeenCalledWith('share-1', 'child-1', viewer)
-    expect(h.fork.withLineageAnswer)
-      .toHaveBeenCalledWith(expect.objectContaining({ status: 200 }), lineage)
-
-    h.fork.lineageFor!.mockReturnValue(undefined)
-    await h.dispatch.answer('share-1', call('/api/session/page', {}), viewer)
-    expect(h.fork.lineageFor).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe('source Session writes', () => {
@@ -388,6 +371,7 @@ describe('source Session writes', () => {
 
   it('rejects a write whose layer disappears while the owner answers', async () => {
     const h = harness()
+    h.deps.sourceRefusal!.mockReturnValue('layer-absent')
     h.lifecycle.accessRefusal!
       .mockReturnValueOnce(unavailable) // before
       .mockReturnValueOnce(undefined) // after preparation
@@ -396,8 +380,28 @@ describe('source Session writes', () => {
       .resolves.toMatchObject({
         status: 403,
         // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
-        body: { error: 'source-write-unavailable', message: expect.stringContaining('stopped being confined') },
+        body: { error: 'source-write-unavailable', message: expect.stringContaining('stopped being confined'), reason: 'layer-absent' },
       })
+  })
+
+  it('omits the post-dispatch reason when the host recorded none', async () => {
+    const h = harness()
+    h.deps.sourceRefusal!.mockReturnValue(undefined)
+    h.lifecycle.accessRefusal!
+      .mockReturnValueOnce(unavailable) // before
+      .mockReturnValueOnce(undefined) // after preparation
+      .mockReturnValueOnce(unavailable) // after dispatch
+    const answer = await h.dispatch.answer('share-1', call('/api/session/prompt', envelope('session-1')), viewer)
+    expect(answer).toMatchObject({
+      status: 403,
+      // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
+      body: expect.objectContaining({
+        error: 'source-write-unavailable',
+        // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
+        message: expect.stringContaining('stopped being confined'),
+      }),
+    })
+    expect(answer.body).not.toHaveProperty('reason')
   })
 
   it('uses the post-dispatch refusal when the share stopped while the owner answered', async () => {

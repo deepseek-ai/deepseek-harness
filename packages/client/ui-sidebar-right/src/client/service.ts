@@ -1,37 +1,8 @@
 /**
- * `ctx.sidebarRight`: what other plugins may ask of this column.
- *
- * The surface is per session and its state lives in that session's store
- * instance, which the slot runtime mints per session and a root service cannot
- * reach on its own. The plugin adopts each session's store instance as the
- * runtime mints it, so the controller reaches any session's store by id and
- * syncs the Tab domain from that store's commits, on screen or not.
- *
- * The plugin also names the Session on screen — the selected Session while the
- * Conversation fills the main column — from the selection and the main panel,
- * before React renders either change, and publishes it as `mounted`. Every
- * command on the public face acts on that Session through its adopted store; a
- * command with no Session on screen, or with one whose store the runtime has not
- * minted, has nothing to act on and fails loudly rather than writing into a
- * surface nobody is drawing. The seats never publish which Session they draw:
- * they report only what they render with, the room their docking kit measured
- * and the automatic fullscreen rule of their frame width.
- *
- * A tab's own actions (`tabActions`) aim at the session the tab is in, not at
- * the on-screen one: they run through that session's adopted store, so a callback
- * fired after the user switched sessions still lands where its tab is, and they
- * do nothing for a session whose store was never minted.
- *
- * `openResource` and `openTab` are the navigation controller, and every way
- * into the column is a call to one of them: the conversation's file links, a
- * tool row's line reference, the strip's add control, a guide entry box, a file
- * tree's rows. A resource is claimed through the registry by address; a page is
- * named by kind and recorded at the address this package composes for it. Both
- * hand the store one settled intent and record the navigation in the Tab
- * domain. Placement is the caller's option, never a type's property.
- *
- * The registration adopts Session stores, names the on-screen Session, and
- * forwards the seats' reports; callers use the service's navigation methods.
+ * Routes public commands to the visible Session's store and rejects them when it is unavailable. A tab's
+ * callbacks stay bound to their original Session after selection changes and do nothing if that store is
+ * absent. Off-screen commits still update the Tab domain.
+ * @see [State](../../README.md#state)
  */
 import { sidebarTargetFromElement, type SidebarRightTarget } from './focus.ts'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -43,6 +14,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidebarRightNavigationParams, SidebarRightResourceParams, SidebarRightTabParamsFor, SidebarRightTabParamsMap } from './contract/params.ts'
 import { contentPrefix, pageAddress } from './contract/seed.ts'
 import type { SidebarRightDestination } from './contract/slots.ts'
+import { readSidebarLayout } from './persistence.ts'
 import type { SidebarRightTabClaim, SidebarRightTabRegistry } from './tab-registry.ts'
 import { canCloseTab, findHostContentTab, type SidebarRightState, type SurfaceState } from './stores.ts'
 import type { createSidebarRightStore } from './stores.ts'
@@ -88,14 +60,17 @@ interface SidebarRightSessions {
  * @param tabs - registered tab types.
  * @param pin - resource retention for an occurrence's lifetime.
  * @param host - the viewport rule and focus continuity the commands use.
- * @returns the controller; store adoption and scope removal; naming the on-screen Session; and recording a seat's room rule.
+ * @returns the controller; store adoption and scope removal; naming the on-screen Session, which answers whether the
+ *   name changed; recording a seat's room rule; and reading the layout a Session's seat renders, from its adopted
+ *   store's surface or, while that store has none, from the saved layout.
  */
 export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin: PinResource, host: SidebarRightHost): {
   controller: SidebarRightController
   adopt: (sessionId: SessionId, store: SidebarRightSurfaceStore) => () => void
   forget: (sessionId: SessionId) => void
-  show: (sessionId: SessionId | undefined) => void
+  show: (sessionId: SessionId | undefined) => boolean
   measure: (sessionId: SessionId, canSplitPane: RoomRule) => void
+  recorded: (sessionId: SessionId) => LayoutState | undefined
 } {
   const adopted = new Map<SessionId, Adoption>()
   const rooms = new Map<SessionId, RoomRule>()
@@ -110,8 +85,14 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
       rooms.delete(sessionId)
       flashes.delete(sessionId)
     },
-    show: (sessionId) => { if (onScreen.getSnapshot() !== sessionId) onScreen.set(sessionId) },
+    show: (sessionId) => {
+      if (onScreen.getSnapshot() === sessionId) return false
+      onScreen.set(sessionId)
+      return true
+    },
     measure: (sessionId, canSplitPane) => { rooms.set(sessionId, canSplitPane) },
+    recorded: sessionId =>
+      (adopted.get(sessionId)?.store.getSnapshot().bySession[sessionId] ?? readSidebarLayout(sessionId))?.layout,
     adopt(sessionId, store) {
       adopted.get(sessionId)?.unsubscribe()
       const sync = (): void => {
@@ -134,7 +115,7 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
 export interface SidebarRightHost {
   /**
    * Whether the viewport is narrow enough that an expanded panel is presented fullscreen.
-   * @returns the rule's verdict for the frame width the seats last rendered at.
+   * @returns the rule's verdict for the frame width the right column last rendered at.
    */
   readonly autoFullscreen: () => boolean
   /**

@@ -12,7 +12,6 @@ import {
   installSourceSessionAccess,
   preflightForkChild,
 } from '../src/host/fork-enforcement.ts'
-import type { ForkEnforcementFailure } from '../src/host/fork-enforcement.ts'
 import { denial, outsideDenial } from './fork-denial.ts'
 import type { ForkToolDenial } from '../src/host/fork-errors.ts'
 
@@ -37,7 +36,7 @@ function harness(options: { readonly read?: RegisteredTool; readonly write?: Reg
   if (options.write !== undefined) registered.set(options.write.name, options.write)
   let guardFunction: ((execution: Record<string, unknown>) => ForkToolDenial | undefined) | undefined
   const tools = {
-    get: vi.fn((name: string) => registered.get(name)),
+    getRegistration: vi.fn((name: string) => registered.get(name)),
     register: vi.fn((definition: RegisteredTool) => {
       if (options.registerThrows === definition.name) throw new Error(`duplicate ${definition.name}`)
       registered.set(definition.name, definition)
@@ -81,7 +80,6 @@ function harness(options: { readonly read?: RegisteredTool; readonly write?: Reg
     releaseEnforcement: vi.fn(),
   }
   const describe = vi.fn(() => ({ paths: ['inside.ts'], noFileEffect: false }))
-  const failure: ForkEnforcementFailure = {}
   const target = {
     childSessionId: 'child-1',
     childContext,
@@ -90,14 +88,13 @@ function harness(options: { readonly read?: RegisteredTool; readonly write?: Reg
     cwd: '/granted',
     resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: '/granted', sessionId: 'child-1' }),
     fs,
-    tools: { get: (name: string) => registered.get(name) },
     forks,
     describe,
     authorized: undefined as ((tool: string) => boolean) | undefined,
     refreshAuthorized: undefined as (() => Promise<void>) | undefined,
   }
   return {
-    target, childContext, tools, registered, fs, forks, describe, failure, listeners,
+    target, childContext, tools, registered, fs, forks, describe, listeners,
     guard: () => guardFunction,
   }
 }
@@ -105,14 +102,14 @@ function harness(options: { readonly read?: RegisteredTool; readonly write?: Reg
 describe('confined fork tools', () => {
   it('installs nothing when the deployment ships no tool to shadow', () => {
     const h = harness()
-    expect(installForkEnforcement(h.target as never, h.failure)).toBeTypeOf('function')
+    expect(installForkEnforcement(h.target as never)).toBeTypeOf('function')
     expect(h.tools.guard).toHaveBeenCalled()
   })
 
   it('refuses a fork read with no named file, outside its grant, or after release', async () => {
     const read = deploymentTool('read')
     const h = harness({ read })
-    installForkEnforcement(h.target as never, h.failure)
+    installForkEnforcement(h.target as never)
     const confined = h.registered.get('read')!
     await expect(confined.execute({}, { signal: undefined })).rejects.toMatchObject({ name: 'ToolArgsError', code: 'INVALID_ARGS', message: expect.stringContaining('may only use read with the paths') as string })
     await expect(confined.execute('not a record', { signal: undefined })).rejects.toMatchObject({ name: 'ToolArgsError', code: 'INVALID_ARGS', message: expect.stringContaining('may only use read with the paths') as string })
@@ -131,28 +128,34 @@ describe('confined fork tools', () => {
   it('registers replacements that run only on the local host', () => {
     const read = { ...deploymentTool('read'), host: 'bound' as const }
     const h = harness({ read })
-    installForkEnforcement(h.target as never, h.failure)
+    installForkEnforcement(h.target as never)
     const confined = h.registered.get('read')!
     expect(confined).not.toBe(read)
     expect(confined).not.toHaveProperty('host')
   })
 
-  it('refuses a read it could not register and keeps the registration error', () => {
+  it('keeps the guard installed when the read replacement could not register', () => {
     const read = deploymentTool('read')
     const h = harness({ read, registerThrows: 'read' })
-    expect(installForkEnforcement(h.target as never, h.failure)).toBeUndefined()
-    // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
-    expect(h.failure.registration).toMatchObject({ tool: 'read', error: expect.any(Error) })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(installForkEnforcement(h.target as never)).toBeTypeOf('function')
+      expect(warning.mock.calls.flat().join('\n')).toContain('fork child-1 tool read not confined error=duplicate read')
+    } finally {
+      warning.mockRestore()
+    }
+    const guard = h.guard() as (execution: Record<string, unknown>) => ForkToolDenial | undefined
+    h.forks.enforcedCeiling.mockReturnValue(READ_ONLY_FORK_CEILING)
+    expect(guard({ name: 'read', arguments: { file_path: 'inside.ts' }, agent: { id: 'child-1' } }))
+      .toEqual(denial('which this host did not install', 'FORK_TOOL_NOT_PERMITTED'))
   })
 
-  it('unwinds later replacements when the read replacement could not register', () => {
+  it('keeps later replacements after the read replacement could not register', () => {
     const read = deploymentTool('read')
     const h = harness({ read, registerThrows: 'read' })
-    // The view surface installs in table order, so glob is registered after the read failure and must be
-    // released again when the installation is refused as a whole.
     h.registered.set('glob', deploymentTool('glob'))
-    expect(installForkEnforcement(h.target as never, h.failure)).toBeUndefined()
-    expect(h.registered.has('glob')).toBe(false)
+    expect(installForkEnforcement(h.target as never)).toBeTypeOf('function')
+    expect(h.registered.has('glob')).toBe(true)
   })
 
   it('bounds a fork edit to the granted root under the current policy', async () => {
@@ -160,7 +163,7 @@ describe('confined fork tools', () => {
     const write = deploymentTool('write')
     const h = harness({ read, write })
     h.registered.set('edit', deploymentTool('edit'))
-    expect(installForkEnforcement({ ...h.target, write: true } as never, h.failure)).toBeDefined()
+    expect(installForkEnforcement({ ...h.target, write: true } as never)).toBeDefined()
     const edit = h.registered.get('edit')!
 
     // The body runs the deployment's own argument checks itself, because it replaces its execution.
@@ -196,27 +199,41 @@ describe('confined fork tools', () => {
       .rejects.toMatchObject({ name: 'LiveshareForkDeniedError', code: 'FORK_TOOL_NOT_PERMITTED', message: expect.stringContaining('no longer holds permission') as string })
   })
 
-  it('refuses a write-capable child when the deployment ships no write to replace', () => {
+  it('keeps a write-capable child usable when the deployment ships no write to replace', () => {
     const read = deploymentTool('read')
     const h = harness({ read })
-    expect(installForkEnforcement({ ...h.target, write: true } as never, h.failure)).toBeUndefined()
-    // The read replacement it registered first is released again.
-    expect(h.registered.has('read')).toBe(false)
+    expect(installForkEnforcement({ ...h.target, write: true } as never)).toBeTypeOf('function')
+    expect(h.registered.has('read')).toBe(true)
+    const guard = h.guard() as (execution: Record<string, unknown>) => ForkToolDenial | undefined
+    h.forks.enforcedCeiling.mockReturnValue(READ_ONLY_FORK_CEILING)
+    expect(guard({ name: 'write', arguments: {}, agent: { id: 'child-1' } }))
+      .toEqual(denial('may not use write', 'FORK_TOOL_NOT_PERMITTED'))
   })
 
-  it('refuses a write-capable child whose write replacement could not register', () => {
+  it('keeps a write-capable child usable when its write replacement could not register', () => {
     const read = deploymentTool('read')
     const write = deploymentTool('write')
     const h = harness({ read, write, registerThrows: 'write' })
-    expect(installForkEnforcement({ ...h.target, write: true } as never, h.failure)).toBeUndefined()
-    expect(h.failure.registration).toMatchObject({ tool: 'write' })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(installForkEnforcement({ ...h.target, write: true } as never)).toBeTypeOf('function')
+      expect(warning.mock.calls.flat().join('\n')).toContain('fork child-1 tool write not confined error=duplicate write')
+    } finally {
+      warning.mockRestore()
+    }
+    expect(h.registered.get('write')).toBe(write)
+    expect(h.registered.has('read')).toBe(true)
+    const guard = h.guard() as (execution: Record<string, unknown>) => ForkToolDenial | undefined
+    h.forks.enforcedCeiling.mockReturnValue(READ_ONLY_FORK_CEILING)
+    expect(guard({ name: 'write', arguments: {}, agent: { id: 'child-1' } }))
+      .toEqual(denial('may not use write', 'FORK_TOOL_NOT_PERMITTED'))
   })
 
   it('confines a fork write to the granted root and writes under the current policy', async () => {
     const read = deploymentTool('read')
     const write = deploymentTool('write')
     const h = harness({ read, write })
-    expect(installForkEnforcement({ ...h.target, write: true } as never, h.failure)).toBeDefined()
+    expect(installForkEnforcement({ ...h.target, write: true } as never)).toBeDefined()
     const confined = h.registered.get('write')!
 
     await expect(confined.execute({ file_path: 'inside.ts' }, { signal: undefined }))
@@ -239,7 +256,7 @@ describe('confined fork tools', () => {
   it('refuses an execution it cannot attribute, a forbidden tool, and one it cannot verify', async () => {
     const read = deploymentTool('read')
     const h = harness({ read })
-    installForkEnforcement(h.target as never, h.failure)
+    installForkEnforcement(h.target as never)
     h.forks.enforcedCeiling.mockReturnValue(READ_ONLY_FORK_CEILING)
     const guard = h.guard() as (execution: Record<string, unknown>) => ForkToolDenial | undefined
     expect(guard).toBeDefined()
@@ -256,7 +273,7 @@ describe('confined fork tools', () => {
 
     // A definition visible from both registries is trusted even though this host did not install it.
     const visible = harness({ read })
-    installForkEnforcement(visible.target as never, visible.failure)
+    installForkEnforcement(visible.target as never)
     visible.forks.enforcedCeiling.mockReturnValue(READ_ONLY_FORK_CEILING)
     const visibleGuard = visible.guard()
     expect(visibleGuard?.({ name: 'read', arguments: { file_path: 'inside.ts' }, agent: { id: 'child-1' } }))
@@ -267,7 +284,7 @@ describe('confined fork tools', () => {
     // A tool the ceiling allows but this host did not install is trusted only when both registries
     // hand back the same definition.
     const visibleTool = harness()
-    installForkEnforcement(visibleTool.target as never, visibleTool.failure)
+    installForkEnforcement(visibleTool.target as never)
     visibleTool.registered.set('grep', deploymentTool('grep'))
     visibleTool.forks.enforcedCeiling.mockReturnValue({ ...READ_ONLY_FORK_CEILING, allowedTools: ['grep', 'ghost'] })
     const visibleToolGuard = visibleTool.guard()
@@ -289,7 +306,7 @@ describe('confined fork tools', () => {
 
   it('admits the PTC transport for a fork child while nested calls stay separately judged', () => {
     const h = harness()
-    expect(installForkEnforcement(h.target as never, h.failure)).toBeDefined()
+    expect(installForkEnforcement(h.target as never)).toBeDefined()
     h.forks.enforcedCeiling.mockReturnValue(READ_ONLY_FORK_CEILING)
     h.describe.mockReturnValue({ paths: [], noFileEffect: true })
     const guard = h.guard() as (execution: Record<string, unknown>) => ForkToolDenial | undefined
@@ -305,7 +322,7 @@ describe('confined fork tools', () => {
     const read = deploymentTool('read')
     const h = harness({ read })
     h.registered.set('todo_write', deploymentTool('todo_write'))
-    expect(installForkEnforcement(h.target as never, h.failure)).toBeDefined()
+    expect(installForkEnforcement(h.target as never)).toBeDefined()
     h.forks.enforcedCeiling.mockReturnValue(READ_ONLY_FORK_CEILING)
     h.describe.mockReturnValue({ paths: [], noFileEffect: true })
     const guard = h.guard() as (execution: Record<string, unknown>) => ForkToolDenial | undefined
@@ -321,7 +338,7 @@ describe('confined fork tools', () => {
   it('records no verdicts for an execution that names no path', async () => {
     const read = deploymentTool('read')
     const h = harness({ read })
-    installForkEnforcement(h.target as never, h.failure)
+    installForkEnforcement(h.target as never)
     h.describe.mockReturnValueOnce({ paths: ['inside.ts'], noFileEffect: false }).mockReturnValue({ paths: undefined, noFileEffect: false } as never)
     const preExecute = h.listeners.get('tools/pre-execute') as
       ((value: Record<string, unknown>, next: () => unknown) => Promise<unknown>) | undefined
@@ -333,13 +350,13 @@ describe('confined fork tools', () => {
     const read = deploymentTool('read')
     const h = harness({ read })
     h.tools.guard.mockReturnValue(undefined as never)
-    expect(installForkEnforcement(h.target as never, h.failure)).toBeUndefined()
+    expect(installForkEnforcement(h.target as never)).toBeUndefined()
   })
 
   it('records verdicts only for executions that name a path and can be resolved', async () => {
     const read = deploymentTool('read')
     const h = harness({ read })
-    installForkEnforcement(h.target as never, h.failure)
+    installForkEnforcement(h.target as never)
     const preExecute = h.listeners.get('tools/pre-execute') as
       ((value: Record<string, unknown>, next: () => unknown) => Promise<unknown>) | undefined
     expect(preExecute).toBeDefined()
@@ -374,10 +391,35 @@ describe('host installation guards', () => {
     await expect(installHostForkEnforcement(missingScope, 'child-1', {} as never)).resolves.toBeUndefined()
   })
 
+  it('returns undefined when the child context refuses its guard', async () => {
+    const base = new Context()
+    const tools = {
+      getRegistration: vi.fn(() => deploymentTool('read')),
+      register: vi.fn(() => () => {}),
+      guard: vi.fn(() => undefined),
+    }
+    base.provide('fs', { resolve: vi.fn(async () => '/granted') } as never)
+    base.provide('sandboxPolicy', { resolve: () => ({ workspaceRoot: '/granted' }) } as never)
+    base.provide('tools', tools as never)
+    const scope = createScope(base, { session: { id: 'child-1' } })
+    base.provide('agents', { get: () => ({ ctx: scope.ctx, session: { id: 'child-1', header: { cwd: '/granted' } } }) } as never)
+
+    await expect(installHostForkEnforcement(base, 'child-1', {
+      forks: {
+        enforcementInstalled: () => false,
+        enforcedCeiling: () => undefined,
+        installEnforcement: vi.fn(() => true),
+        releaseEnforcement: () => {},
+      },
+      describe: () => ({ paths: ['inside.ts'], noFileEffect: false }),
+    } as never)).resolves.toBeUndefined()
+    expect(tools.register).toHaveBeenCalled()
+  })
+
   it('installs a child limit through its own scoped context and policy', async () => {
     const base = new Context()
     const tools = {
-      get: vi.fn((name: string) => name === 'write' ? deploymentTool('write') : undefined),
+      getRegistration: vi.fn((name: string) => name === 'write' ? deploymentTool('write') : undefined),
       register: vi.fn((definition: RegisteredTool) => {
         registered.set(definition.name, definition)
         return () => { registered.delete(definition.name) }
@@ -422,7 +464,7 @@ describe('host installation guards', () => {
     const base = new Context()
     base.provide('fs', { resolve: vi.fn(async () => '/granted') } as never)
     base.provide('sandboxPolicy', { resolve: () => ({ workspaceRoot: '/granted' }) } as never)
-    base.provide('tools', { get: vi.fn(), register: vi.fn(), guard: vi.fn(() => () => {}) } as never)
+    base.provide('tools', { getRegistration: vi.fn(), register: vi.fn(), guard: vi.fn(() => () => {}) } as never)
     const scope = createScope(base, { session: { id: 'child-1' } })
     base.provide('agents', { get: () => ({ ctx: scope.ctx, session: { id: 'child-1', header: {} } }) } as never)
     await expect(installHostForkEnforcement(base, 'child-1', {} as never)).resolves.toBeUndefined()
@@ -479,7 +521,7 @@ describe('source-session sandbox', () => {
     })
     const context = {
       tools: {
-        get: vi.fn((name: string) => registered.get(name)),
+        getRegistration: vi.fn((name: string) => registered.get(name)),
         register: vi.fn((definition: RegisteredTool) => {
           if (options.registerThrows === definition.name) throw new Error(`duplicate ${definition.name}`)
           installed.set(definition.name, definition)
@@ -509,7 +551,6 @@ describe('source-session sandbox', () => {
       grantedRoot: '/granted',
       cwd: '/granted',
       fs,
-      tools: { get: (name: string) => registered.get(name) },
       resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: '/granted', sessionId: 'session-1' }),
       describe: () => ({ paths: ['inside.ts'], noFileEffect: false }),
       ...(options.writeGate === undefined ? {} : { write: options.writeGate }),
@@ -526,23 +567,29 @@ describe('source-session sandbox', () => {
     }
   }
 
-  it('reports the deployment read it cannot replace and the guard it installs', () => {
+  it('installs the guard when the deployment has no read tool and refuses a replacement that failed', () => {
     const missing = sourceHarness({ tools: [] })
     const unavailable = installSourceSessionAccess(missing.target as never)
-    expect(unavailable).toMatchObject({ refusal: 'tool-unavailable' })
+    expect(unavailable).toMatchObject({ tier: 'view' })
+    expect(missing.installed.size).toBe(0)
     expect(missing.guard).toHaveBeenCalled()
+    expect((missing.guardFunction() as (execution: { readonly name: string }) => ForkToolDenial | undefined)({ name: 'read' }))
+      .toEqual(denial('may not use', 'FORK_TOOL_NOT_PERMITTED'))
 
     const refused = sourceHarness({ tools: ['read'], registerThrows: 'read' })
     expect(installSourceSessionAccess(refused.target as never)).toMatchObject({
-      refusal: 'register-refused', registrationFailure: { tool: 'read' },
+      tier: 'view', registrationFailure: { tool: 'read' },
     })
+    expect(refused.installed.size).toBe(0)
     expect(refused.guard).toHaveBeenCalled()
+    expect((refused.guardFunction() as (execution: { readonly name: string }) => ForkToolDenial | undefined)({ name: 'read' }))
+      .toEqual(denial('may not use', 'FORK_TOOL_NOT_PERMITTED'))
   })
 
   it('installs one replacement per admitted tool and refuses every other name', () => {
     const h = sourceHarness({ tools: [...sharedToolNames('view'), 'write', 'edit'] })
     const installed = installSourceSessionAccess(h.target as never)
-    expect(installed).toMatchObject({ readConfined: true, writeConfined: false })
+    expect(installed).toMatchObject({ tier: 'view' })
     // Path-bearing tools get a replacement; no-effect tools keep the deployment's own definition.
     expect([...h.installed.keys()].sort()).toEqual(
       SHARED_TOOL_PROFILES.filter(profile => profile.tier === 'view' && !profile.noFileEffect)
@@ -560,7 +607,7 @@ describe('source-session sandbox', () => {
   it('admits the PTC transport at both tiers and still refuses every unlisted name', () => {
     const h = sourceHarness({ tools: sharedToolNames('view'), writeGate: { mayWrite: () => true } })
     const installed = installSourceSessionAccess(h.target as never)
-    expect(installed.readConfined).toBe(true)
+    expect(installed).toMatchObject({ tier: 'write' })
     const guard = h.guardFunction() as (execution: { readonly name: string; readonly arguments?: unknown }) => ForkToolDenial | undefined
     // The program itself declares no path; each nested call re-enters this pipeline as its own execution.
     expect(guard({ name: 'run_code', arguments: { code: 'return 1', description: 'run' } })).toBeUndefined()
@@ -645,8 +692,9 @@ describe('source-session sandbox', () => {
     const refresh = vi.fn(async () => {})
     const h = sourceHarness({ refresh })
     const installed = installSourceSessionAccess(h.target as never)
-    expect(installed).toMatchObject({ readConfined: true })
+    expect(installed).toMatchObject({ tier: 'view' })
     const confined = h.installed.get('read')!
+    expect(confined).not.toBe(h.registered.get('read'))
 
     // There is no owner bypass: the sandbox belongs to the Session, so every turn reads through it.
     await expect(confined.execute({ file_path: 'x' }, { signal: undefined })).resolves.toBe('ran')
@@ -672,7 +720,7 @@ describe('source-session sandbox', () => {
   it('keeps a view tool it could not register refused by the guard', () => {
     const h = sourceHarness({ tools: sharedToolNames('view'), registerThrows: 'glob' })
     const installed = installSourceSessionAccess(h.target as never)
-    expect(installed).toMatchObject({ readConfined: true, registrationFailure: { tool: 'glob' } })
+    expect(installed).toMatchObject({ tier: 'view', registrationFailure: { tool: 'glob' } })
     expect(h.installed.has('glob')).toBe(false)
     const guard = h.guardFunction() as (execution: { readonly name: string }) => ForkToolDenial | undefined
     expect(guard({ name: 'glob' })).toEqual(denial('may not use', 'FORK_TOOL_NOT_PERMITTED'))
@@ -691,7 +739,7 @@ describe('source-session sandbox', () => {
 
   it('confines a source write under its share gate and policy', async () => {
     const h = sourceHarness({ tools: ['read', 'write'], writeGate: { mayWrite: () => true } })
-    expect(installSourceSessionAccess(h.target as never)).toMatchObject({ readConfined: true, writeConfined: true })
+    expect(installSourceSessionAccess(h.target as never)).toMatchObject({ tier: 'write' })
     const confined = h.installed.get('write')!
 
     await expect(confined.execute({ file_path: 'inside.ts' }, { signal: undefined })).rejects.toMatchObject({ name: 'ToolArgsError', code: 'INVALID_ARGS', message: expect.stringContaining('named file with text content') as string })
@@ -699,7 +747,7 @@ describe('source-session sandbox', () => {
     await expect(confined.execute({ file_path: '../outside', content: 'x' }, { signal: undefined }))
       .rejects.toMatchObject({ name: 'FsError', code: 'FS_SANDBOX_DENIED', message: expect.stringContaining('inside the workspace') as string })
     const narrowing = sourceHarness({ tools: ['read', 'write'], writeGate: { mayWrite: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) } })
-    expect(installSourceSessionAccess(narrowing.target as never).writeConfined).toBe(true)
+    expect(installSourceSessionAccess(narrowing.target as never).tier).toBe('write')
     await expect(narrowing.installed.get('write')!.execute({ file_path: 'inside.ts', content: 'x' }, { signal: undefined }))
       .rejects.toMatchObject({ name: 'LiveshareForkDeniedError', code: 'FORK_TOOL_NOT_PERMITTED', message: expect.stringContaining('does not allow writing') as string })
 
@@ -719,7 +767,7 @@ describe('source-session sandbox', () => {
       tools: ['read', 'write', 'edit'],
       writeGate: { mayWrite: vi.fn().mockReturnValue(true) },
     })
-    expect(installSourceSessionAccess(h.target as never)).toMatchObject({ readConfined: true, writeConfined: true })
+    expect(installSourceSessionAccess(h.target as never)).toMatchObject({ tier: 'write' })
     const edit = h.installed.get('edit')!
 
     await expect(edit.execute({ file_path: 'inside.ts', old_string: '', new_string: 'b' }, { signal: undefined }))
@@ -768,11 +816,13 @@ describe('source-session sandbox', () => {
     expect(narrowing.fs.editText).not.toHaveBeenCalled()
   })
 
-  it('refuses a write it could not register without losing the read', () => {
+  it('keeps a write layer usable when its write replacement could not register', () => {
     const h = sourceHarness({ tools: ['read', 'write'], writeGate: { mayWrite: () => true }, registerThrows: 'write' })
     expect(installSourceSessionAccess(h.target as never)).toMatchObject({
-      readConfined: true, writeConfined: false, registrationFailure: { tool: 'write' },
+      tier: 'write', registrationFailure: { tool: 'write' },
     })
+    expect(h.installed.has('read')).toBe(true)
+    expect(h.installed.has('write')).toBe(false)
   })
 
   it('keeps a write share’s edit refused when only the edit replacement failed', () => {
@@ -782,7 +832,7 @@ describe('source-session sandbox', () => {
       registerThrows: 'edit',
     })
     const installed = installSourceSessionAccess(h.target as never)
-    expect(installed).toMatchObject({ readConfined: true, writeConfined: true, registrationFailure: { tool: 'edit' } })
+    expect(installed).toMatchObject({ tier: 'write', registrationFailure: { tool: 'edit' } })
     const guard = h.guardFunction() as (execution: { readonly name: string }) => ForkToolDenial | undefined
     expect(guard({ name: 'edit' })).toEqual(denial('may not use', 'FORK_TOOL_NOT_PERMITTED'))
     expect(guard({ name: 'write' })).toBeUndefined()

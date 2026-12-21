@@ -1,20 +1,7 @@
 /**
- * The preview's asynchronous half: reading pages into the store.
- *
- * The component never awaits anything. It asks for a page and this face performs
- * the read and writes the outcome through the store's own actions — the
- * Slot-standard `inject` form, so the write set stays the store's. The session
- * the read runs under comes from the file's address, not from the slot's
- * session: the address is the read's whole authority.
- *
- * A tab's pages are one file version walked from the first line. Dropping them
- * — a reload, or a page of a newer version arriving past the first line, which
- * restarts the walk — retires every read still in flight for the tab: a
- * settlement from before the drop writes nothing. Cleanup rides the owner's
- * `signal`, armed once per tab by its first read: the abort forgets the tab's
- * bucket and this bookkeeping, a request is not made for a record that already
- * ended, and a settlement arriving after the record is gone has nothing left to
- * write to. A tab that never read has no bucket to forget.
+ * Reads pages under the file address's Session. Restart from page one on version changes. Reloads and tab
+ * disposal invalidate pending results so stale reads cannot refill a cleared tab.
+ * @see [How it reads](../../README.md#how-it-reads)
  */
 import type { BoundActions } from '@deepseek-ai/dsh-client-store'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'

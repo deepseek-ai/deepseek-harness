@@ -6,7 +6,7 @@
  * a reply needs, and the never-empty rule, without touching the network.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import type { Session } from '@deepseek-ai/cordis-plugin-im-core'
+import { createThreadChat, type Session } from '@deepseek-ai/cordis-plugin-im-core'
 import { toText, type Element, type Tag } from '@deepseek-ai/satori-element'
 import {
   Lark,
@@ -90,10 +90,10 @@ describe('text and its mentions', () => {
     expect(sessions[0]!.event.id).toBe('om_text_mentions')
   })
 
-  it('carries the reply and thread context a reply needs', async () => {
+  it('decodes a thread reply into a child Thread Chat with strict 1-message = 1-chat', async () => {
     const { message } = await decode('text-thread')
-    expect(message.chat).toEqual({ id: 'oc_topic', type: 'group' })
-    expect(message.thread).toEqual({ id: 'omt_thread', root: 'om_root' })
+    expect(message.chat).toEqual(createThreadChat({ id: 'oc_topic', type: 'group' }, 'om_root'))
+    expect('thread' in message).toBe(false)
     expect(message.quote).toEqual({ id: 'om_root' })
     expect(referrerOf(message.referrer)).toEqual({
       event_id: 'ev_text_thread',
@@ -101,8 +101,61 @@ describe('text and its mentions', () => {
       chatType: 'group',
       chatId: 'oc_topic',
       messageId: 'om_text_thread',
-      threadId: 'omt_thread',
-      rootId: 'om_root',
+    })
+  })
+
+  it('keeps a regular group main-timeline quoted reply in the parent group when thread_id is absent', async () => {
+    const { bot } = await mount()
+    const raw = fixture<LarkRawEvent>('text-mentions')
+    raw.event = {
+      sender: { sender_id: { open_id: 'ou_user' }, sender_type: 'user' },
+      message: {
+        message_id: 'om_quote_reply',
+        chat_id: 'oc_chat',
+        chat_type: 'group',
+        message_type: 'text',
+        create_time: '1700000005000',
+        root_id: 'om_root',
+        parent_id: 'om_parent',
+        content: '{"text":"主时间线引用回复"}',
+      },
+    }
+    const message = messageOf(await decodeEvent(bot, raw, NOW))
+    expect(message.chat).toEqual({ id: 'oc_chat', type: 'group' })
+    expect(message.quote).toEqual({ id: 'om_parent' })
+    expect(referrerOf(message.referrer)).toEqual({
+      event_id: raw.header.event_id,
+      receivedAt: NOW,
+      chatType: 'group',
+      chatId: 'oc_chat',
+      messageId: 'om_quote_reply',
+    })
+  })
+
+  it('decodes a live topic-mode new post (thread_id without root_id) as a Thread Chat under a topic parent', async () => {
+    const { bot } = await mount()
+    const raw = fixture<LarkRawEvent>('text-thread')
+    raw.event = {
+      sender: { sender_id: { open_id: 'ou_user' }, sender_type: 'user' },
+      message: {
+        message_id: 'om_topic_post',
+        chat_id: 'oc_topic',
+        chat_type: 'group',
+        message_type: 'text',
+        create_time: '1700000005000',
+        thread_id: 'omt_new_topic',
+        content: '{"text":"新话题"}',
+      },
+    }
+    const message = messageOf(await decodeEvent(bot, raw, NOW))
+    expect(message.chat).toEqual(createThreadChat({ id: 'oc_topic', type: 'topic' }, 'om_topic_post'))
+    expect(message.quote).toBeUndefined()
+    expect(referrerOf(message.referrer)).toEqual({
+      event_id: raw.header.event_id,
+      receivedAt: NOW,
+      chatType: 'topic',
+      chatId: 'oc_topic',
+      messageId: 'om_topic_post',
     })
   })
 })
@@ -424,14 +477,96 @@ describe('a message read back', () => {
     expect(toText(raw)).toBe('[消息已撤回]')
   })
 
-  it('keeps the thread and the quoted parent of a read message', async () => {
+  it('decodes a read thread reply into a child Thread Chat and keeps its quote', async () => {
     const { bot } = await mount()
-    const message = await bot.decodeMessage(
+    const message = await decodeMessage(
+      bot,
       read({ root_id: 'om_root', parent_id: 'om_root', thread_id: 'omt_1' }),
       CHAT,
+      NOW,
     )
-    expect(message.thread).toEqual({ id: 'omt_1', root: 'om_root' })
+    expect(message.chat).toEqual(createThreadChat(CHAT, 'om_root'))
+    expect('thread' in message).toBe(false)
     expect(message.quote).toEqual({ id: 'om_root' })
+    expect(referrerOf(message.referrer)).toEqual({
+      receivedAt: NOW,
+      chatType: 'group',
+      chatId: 'oc_chat',
+      messageId: 'om_read',
+    })
+  })
+
+  it('keeps a regular group root that retroactively acquired thread_id in its parent group even under a thread chat', async () => {
+    const { bot } = await mount()
+    const rootRaw = read({ message_id: 'om_root', thread_id: 'omt_1' })
+    // Reading under the parent regular group keeps the root in the parent group.
+    const inGroup = await decodeMessage(bot, rootRaw, CHAT, NOW)
+    expect(inGroup.chat).toEqual(CHAT)
+    expect(referrerOf(inGroup.referrer)).toEqual({
+      receivedAt: NOW,
+      chatType: 'group',
+      chatId: 'oc_chat',
+      messageId: 'om_root',
+    })
+
+    // Reading under a child ThreadChatRef STILL decodes to the parent group (strict 1-message = 1-chat).
+    const threadChat = createThreadChat(CHAT, 'om_root')
+    const inThread = await decodeMessage(bot, rootRaw, threadChat, NOW)
+    expect(inThread.chat).toEqual(CHAT)
+    expect(referrerOf(inThread.referrer)).toEqual({
+      receivedAt: NOW,
+      chatType: 'group',
+      chatId: 'oc_chat',
+      messageId: 'om_root',
+    })
+
+    // Same when root_id explicitly equals message_id.
+    const selfRoot = await decodeMessage(
+      bot,
+      read({ message_id: 'om_root', root_id: 'om_root', thread_id: 'omt_1' }),
+      threadChat,
+      NOW,
+    )
+    expect(selfRoot.chat).toEqual(CHAT)
+  })
+
+  it('decodes a read topic-mode root post into a child Thread Chat under the topic parent', async () => {
+    const { bot } = await mount({}, {
+      '/open-apis/im/v1/chats/oc_topic': () => Response.json({ code: 0, data: { chat_mode: 'topic' } }),
+    })
+    const topicParent = { id: 'oc_topic', type: 'topic' as const }
+    const topicThread = createThreadChat(topicParent, 'om_topic_root')
+    const topicRoot = read({ message_id: 'om_topic_root', chat_id: 'oc_topic', thread_id: 'omt_topic' })
+    const probed = await decodeMessage(bot, topicRoot, undefined, NOW)
+    expect(probed.chat).toEqual(topicThread)
+    expect(referrerOf(probed.referrer)).toEqual({
+      receivedAt: NOW,
+      chatType: 'topic',
+      chatId: 'oc_topic',
+      messageId: 'om_topic_root',
+    })
+
+    // Reading under either the topic parent or its child ThreadChatRef also resolves to the child Thread Chat.
+    expect((await decodeMessage(bot, topicRoot, topicParent, NOW)).chat).toEqual(topicThread)
+    expect((await decodeMessage(bot, topicRoot, topicThread, NOW)).chat).toEqual(topicThread)
+    expect((await decodeMessage(
+      bot,
+      read({ message_id: 'om_topic_root', root_id: 'om_topic_root', chat_id: 'oc_topic', thread_id: 'omt_topic' }),
+      topicThread,
+      NOW,
+    )).chat).toEqual(topicThread)
+  })
+
+  it('keeps a read main-timeline quoted reply (root_id without thread_id) in the parent group', async () => {
+    const { bot } = await mount()
+    const message = await decodeMessage(
+      bot,
+      read({ root_id: 'om_root', parent_id: 'om_parent' }),
+      CHAT,
+      NOW,
+    )
+    expect(message.chat).toEqual(CHAT)
+    expect(message.quote).toEqual({ id: 'om_parent' })
   })
 
   it('fills a merged forward with the entries the same read carried', async () => {
@@ -510,6 +645,9 @@ describe('a message read back', () => {
     const { bot } = await mount()
     await expect(bot.decodeMessage({ chat_id: 'oc_chat' } as Lark.Message, CHAT)).rejects.toThrow(/message ID/)
     await expect(bot.decodeMessage({ message_id: 'om_x' } as Lark.Message, undefined)).rejects.toThrow(/message chat/)
+    await expect(bot.decodeMessage({ message_id: 'om_x' } as Lark.Message, { id: '', type: 'group' })).rejects.toThrow(/message chat/)
+    await expect(bot.decodeMessage({ message_id: 'om_x' } as Lark.Message, { id: 'oc_chat#om_root', type: 'thread' }))
+      .rejects.toThrow(/thread chat without parent/)
   })
 })
 

@@ -6,8 +6,8 @@
   en: f39813648aeef5a0
   zh: eea25094e8bfc031
 /deepseek-ai-dsh-client-ui-model-selection:
-  en: 4cb6feb12e46f3a0
-  zh: eea39dd76fe1fa8b
+  en: f30370eed2fe64dd
+  zh: d1fa7809f0a202df
 /deepseek-ai-dsh-client-ui-model-selection/summary:
   en: 440872a618e59b3c
   zh: b5b15458f7258291
@@ -15,14 +15,17 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-model-selection/use-this-package:
-  en: 0e2230da6a2214a1
-  zh: 0452e7556c9175f2
+  en: 46b56814d8c36de4
+  zh: 0301a5a52337e5e9
 /deepseek-ai-dsh-client-ui-model-selection/use-this-package/model-and-effort:
-  en: becebc327902ff45
-  zh: 6b192c9cfc7c6ede
+  en: f613c597c0ff2bcc
+  zh: f10d7ea86b6b1176
 /deepseek-ai-dsh-client-ui-model-selection/use-this-package/model-label-extensions:
   en: 8da3af8ae98adbb3
   zh: b411b32d6b2b9e04
+/deepseek-ai-dsh-client-ui-model-selection/use-this-package/team-icon-extension:
+  en: b894a5def5d863e5
+  zh: 3b4f0605ca6c7afe
 /deepseek-ai-dsh-client-ui-model-selection/use-this-package/unroutable-sessions:
   en: 7f20428c747ff052
   zh: 975e6de728e02fa0

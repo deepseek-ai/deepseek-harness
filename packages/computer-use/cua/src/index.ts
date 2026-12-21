@@ -39,18 +39,26 @@ export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */
 export interface CuaConfig {
+  /** Count actions from every Agent using this provider as external input for other connections. Off by default. */
+  simulateUserInput: boolean
   /** Override the profile preference. Without either setting, explicit system input is blocked. */
   blockSystemInput?: boolean | undefined
   /** Ask once per live Session before explicitly requested system keyboard or mouse input. */
   requireSystemInputApproval: boolean
+  /**
+   * Timeout in milliseconds for application and system-input approval prompts and the first-use notice;
+   * `false` disables expiry and waits indefinitely. Only profiles that mount `ui-cua` apply it;
+   * other compositions wait indefinitely.
+   */
+  approvalTimeoutMs: number | false
   /**
    * Preset receiving raw cua; every other Agent, with or without a preset, receives cua_run_code while its
    * program services are available. False registers raw cua globally.
    */
   agentPreset: string | false
   /**
-   * While this provider runs and a skill registry is mounted, register the `computer-use` skill. Off by default. No
-   * settings form shows the field; a Cordis configuration file sets it, and a change reloads the provider.
+   * Register the `computer-use` skill by default while this provider runs and a skill registry is mounted.
+   * Set this field in Cordis configuration files. It is absent from settings forms and changes reload the provider.
    */
   offerSkill: boolean
   /** Dedicated persistent program limits, independent of the profile's PTC runtime. */
@@ -239,6 +247,12 @@ export interface CuaBackend {
   permissionParameters: (method: 'requestPermission' | 'openPermissionSettings', permission: CuaSystemPermission, locale: string) => Record<string, JsonValue>
 }
 
+function resolveApprovalTimeoutMs(ctx: Context, approvalTimeoutMs: number | false): number | undefined {
+  // Only the `ui-cua` Client shows the countdown and can hold it; elsewhere an approval would expire unseen.
+  if (approvalTimeoutMs === false || ctx.get('cuaInputPreference') === undefined) return undefined
+  return approvalTimeoutMs
+}
+
 /**
  * Install authorized CUA calls and Agent-owned native connections, and the `computer-use` skill while `offerSkill` is on.
  * @param ctx - Provider context with computer-use, subprocess, tools, prompt, and Agent services.
@@ -248,10 +262,16 @@ export interface CuaBackend {
  */
 export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend): NativeClientConfig {
   const { helperPath } = backend
+  if (config.simulateUserInput) {
+    ctx.logger.warn('CUA simulateUserInput is enabled for all sessions using this provider. '
+      + 'Other connections to the same helper treat their actions as external input.')
+  }
   const preference = ctx.get('cuaInputPreference')
   const blocked = () => config.blockSystemInput ?? preference?.blocked.get() ?? true
+  const approvalTimeoutMs = resolveApprovalTimeoutMs(ctx, config.approvalTimeoutMs)
   const native: NativeClientConfig = {
     helperPath, cwd: process.cwd(), timeoutMs: config.timeoutMs, axTimeoutMs: config.axTimeoutMs,
+    ...config.simulateUserInput && { simulateUserInput: true },
     connectTimeoutMs: config.connectTimeoutMs, screenshotTimeoutMs: config.screenshotTimeoutMs,
     maxRequestBytes: config.maxRequestBytes, maxResponseBytes: config.maxResponseBytes, graceMs: config.graceMs,
     textEventIntervalMs: config.textEventIntervalMs, maxClickHoldMs: config.maxClickHoldMs,
@@ -262,6 +282,8 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       : preference ? undefined : ctx.fiber.entry,
     native, createChannel: backend.createChannel,
     permissionParameters: backend.permissionParameters,
+    approvalTimeoutMs,
+    macos: backend.capabilities.platform === 'macos',
     store: new CuaPermissionStore(ctx, config.allowedApps.map(grant => ({ ...grant, id: grant.id as CuaApplicationId })), config.timeoutMs),
   })
   ctx.effect(function* () {
@@ -290,7 +312,9 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
 function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend, native: NativeClientConfig,
   access: ReturnType<typeof installCuaAccess>, systemInput: boolean): () => void | Promise<void> {
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
-  const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
+  const systemInputControl = systemInput
+    ? new SystemInputControl(ctx, config.requireSystemInputApproval, resolveApprovalTimeoutMs(ctx, config.approvalTimeoutMs))
+    : undefined
   const requestSchema = systemInput ? SystemInputRequest : Request
   const formatGuidance = (text: string): string => {
     const inputGuidance = heldInputs ? withHeldInputGuidance(text) : text
@@ -451,6 +475,11 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         return { ...screenshot, mimeType: image.mediaType, data: Buffer.from(image.data).toString('base64'),
           pixelWidth: image.width, pixelHeight: image.height, coordinateSpace: 'screenshot-pixels', attachment }
       }
+      let attended = false
+      if (method === 'getApp') {
+        attended = await access.confirmFirstUse(agent, signal)
+        signal.throwIfAborted()
+      }
       const result = method === 'paste'
         ? await withFileLock(join(tmpdir(), 'dsh-cua-system-clipboard'), requestNative, { waitMs: config.timeoutMs, signal })
         : await requestNative()
@@ -461,7 +490,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           authorization: ApplicationAuthorizationResult.extend({ persistable: z.boolean().optional() }),
           applicationIcon: ApplicationIcon.optional(),
         }).parse(result)
-        await access.select(agent, client, prepared.appHandle, identity, signal, applicationIcon, legacyPersistable)
+        await access.select(agent, client, prepared.appHandle, identity, signal, applicationIcon, legacyPersistable, attended)
         signal.throwIfAborted()
         const selected = prepared.running
           ? prepared
@@ -542,8 +571,27 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             signal.throwIfAborted()
             return result
           }
-          const result = 'appHandle' in request.params
-            ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
+          const targetAppHandle = 'appHandle' in request.params ? request.params.appHandle : undefined
+          const result = targetAppHandle !== undefined
+            ? access.run(nativeClient, targetAppHandle as CuaAppHandle, signal, async (authorized) => {
+              if (route?.prepare && backend.capabilities.methods.includes('activate')) {
+                coordinates.parameters(request)
+                try {
+                  await nativeClient.request('activate', { appHandle: targetAppHandle }, authorized)
+                } catch (error) {
+                  if (!authorized.aborted && error instanceof NativeError) {
+                    throw new NativeError(
+                      'SYSTEM_INPUT_APPROVED',
+                      `The user approved system input for this session, so you may now use useSystemInput: true. No input was sent for this call because reactivating the target application failed (${error.message}). Check the failure and window state before retrying.`,
+                      { cause: error },
+                    )
+                  }
+                  throw error
+                }
+                authorized.throwIfAborted()
+              }
+              return dispatch(authorized)
+            }, route?.prepare)
             : dispatch(signal)
           return result.finally(() => {
             if (nativeClient.cleanupSettled) retire(agent, nativeClient)
@@ -612,7 +660,7 @@ export interface Config {
 }
 /** Expose the switches through the standard profile configuration form. */
 export const Config = Schema.object({
-  enabled: Schema.boolean().default(false).volatile(),
+  enabled: Schema.boolean().default(true).volatile(),
   blockSystemInput: Schema.boolean().default(true).volatile(),
   blockPreview: Schema.boolean().default(false).volatile(),
   blockAnimations: Schema.boolean().default(false).volatile(),

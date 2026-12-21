@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/computer-use-skill/guide.md
+/:
+  en: 82a92ba5e51baa0e
+  zh: 9d54075d730d9381
+/computer-use-offers-the-computer-use-skill-by-default:
+  en: a9192f2b943bdb71
+  zh: b25c2ae15d950e7f
+/computer-use-offers-the-computer-use-skill-by-default/change:
+  en: b68fbc482e88538d
+  zh: 9734419e4459a6e5
+/computer-use-offers-the-computer-use-skill-by-default/migration:
+  en: 83bb3138a3e20086
+  zh: 13d74d83b2e8dc9c

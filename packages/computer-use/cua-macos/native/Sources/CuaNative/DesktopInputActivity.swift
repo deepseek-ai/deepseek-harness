@@ -14,6 +14,21 @@ final class SystemInputEvents: @unchecked Sendable {
     }
     private let lock = NSLock()
     private var posts: [CGEventType: Post] = [:]
+    // Each probe excludes just one connection, so the two most recent distinct senders suffice.
+    private struct SimulatedTimes {
+        var latest: (owner: UUID, time: Double)?
+        var previous: Double?
+
+        mutating func record(_ owner: UUID, at time: Double) {
+            if latest?.owner != owner { previous = latest?.time }
+            latest = (owner, time)
+        }
+
+        func last(excluding owner: UUID?) -> Double? {
+            latest?.owner == owner ? previous : latest?.time
+        }
+    }
+    private var simulated: [Scope: SimulatedTimes] = [:]
     private let now: () -> Double
     private let idleSeconds: (CGEventSourceStateID, CGEventType) -> Double
     private let deliver: (CGEvent) -> Void
@@ -50,12 +65,29 @@ final class SystemInputEvents: @unchecked Sendable {
         return occurredAt
     }
 
-    func idleTime(_ scope: Scope) -> Double? {
+    func postPointerModifier(_ event: CGEvent, simulator: UUID?) {
+        post(event)
+        if let simulator { recordSimulatedInput(owner: simulator, keyboard: true) }
+    }
+
+    /// The input worker records posts synchronously, including partial typing before cancellation.
+    func recordSimulatedInput(owner: UUID, keyboard: Bool) {
         lock.withLock {
-            let last: Double?
+            let time = now()
+            simulated[.all, default: SimulatedTimes()].record(owner, at: time)
+            if keyboard { simulated[.keyboard, default: SimulatedTimes()].record(owner, at: time) }
+        }
+    }
+
+    func idleTime(_ scope: Scope, excluding owner: UUID? = nil) -> Double? {
+        lock.withLock {
+            var last: Double?
             switch scope {
             case .all: last = userInputTime(Self.anyInput)
             case .keyboard: last = Self.keyboardTypes.compactMap(userInputTime).max()
+            }
+            if let time = simulated[scope]?.last(excluding: owner) {
+                last = max(last ?? time, time)
             }
             guard let time = last else { return nil }
             return now() - time

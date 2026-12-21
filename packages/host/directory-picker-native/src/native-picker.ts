@@ -18,19 +18,9 @@ export interface DirectoryPickerInternals {
 const DIALOG_TITLE = 'Select Workspace Directory'
 
 /**
- * macOS panel source, run by the system JXA host (`osascript -l JavaScript`).
- *
- * A native panel resolves ⌘C/⌘V/⌘A/⌘X as main-menu key equivalents rather than
- * as focused-field behavior, so the script installs that menu before opening
- * `NSOpenPanel`; AppleScript's `choose folder` runs in a helper that has no
- * menu, which leaves every text field of its panel (Go to Folder, Search,
- * Tags) un-pastable. Menu items stay untargeted, so AppKit enables them
- * against the responder chain that owns the panel's field editor. The prompt
- * arrives as argv, never as executable source, and a cancel prints an empty
- * line instead of failing. A cancelled panel still reports its highlighted or
- * current directory in `URLs`, so only an OK response reads the selection.
- * Activation is queued for the modal event loop; requesting it before that
- * loop starts can leave the panel inactive.
+ * Install an untargeted Edit menu so AppKit routes keyboard shortcuts to the panel's field editor.
+ * Activate inside the modal loop. Pass prompts as arguments and read URLs only on OK because
+ * cancellation can still return a selection.
  */
 const MAC_PANEL = `
 ObjC.import('AppKit');

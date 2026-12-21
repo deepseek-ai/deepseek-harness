@@ -15,12 +15,12 @@ import type { ParameterSchemaSpec, ValueSchemaSpec } from '@deepseek-ai/dsh-tool
 export interface ImReadInput {
   /** Message key (`bot|id`) or per-chat sequence number. */
   message: string
-  /** Chat to read from; defaults to the caller's home chat. */
+  /** Chat to read from; defaults to the session's default chat. */
   chat?: string
 }
 /** `im_history` arguments. */
 export interface ImHistoryInput {
-  /** Chat to read; defaults to the caller's home chat. */
+  /** Chat to read; defaults to the session's default chat. */
   chat?: string
   /** Return messages with `seq` below this cursor. */
   before?: number
@@ -31,50 +31,46 @@ export interface ImHistoryInput {
 }
 /** `im_members` arguments. */
 export interface ImMembersInput {
-  /** Chat to list; defaults to the caller's home chat. */
+  /** Chat to list; defaults to the session's default chat. */
   chat?: string
   /** Keep only members whose name carries this text (case-insensitive). */
   query?: string
 }
 /** `im_send` arguments. */
 export interface ImSendInput {
-  /** Chat to publish into; defaults to the caller's home chat. */
+  /** Chat to publish into; defaults to the session's default chat. */
   chat?: string
   /** Markdown published as one message. */
   text: string
-  /** Thread id to publish into; omit to answer in the thread this session answered last, or the chat itself when none. */
-  thread?: string
 }
 /** `im_reply` arguments. */
 export interface ImReplyInput {
-  /** Chat holding the message; defaults to the caller's home chat. */
+  /** Chat holding the message; defaults to the session's default chat. */
   chat?: string
   /** Message to answer, by key or seq. */
   message: string
   /** Markdown reply body. */
   text: string
-  /** Answer inside the message's thread as well as replying to it. */
-  thread?: boolean
 }
 /** `im_send_file` arguments. */
 export interface ImSendFileInput {
-  /** Chat to publish into; defaults to the caller's home chat. */
+  /** Chat to publish into; defaults to the session's default chat. */
   chat?: string
   /** Local file to publish; its extension picks the platform message kind. */
   path: string
-  /** Message to answer, by key or seq; omit to publish in the thread this session answered last, or the chat itself when none. */
+  /** Message to answer, by key or seq; omit to publish without quoting. */
   quote?: string
 }
 /** `im_read_image` arguments. */
 export interface ImReadImageInput {
-  /** Chat the id was shown in; defaults to the caller's home chat. */
+  /** Chat the id was shown in; defaults to the session's default chat. */
   chat?: string
   /** Stable media id such as `12.1` from `[图片 #12.1]`. */
   id: string
 }
 /** `im_read_file` arguments. */
 export interface ImReadFileInput {
-  /** Chat the id was shown in; defaults to the caller's home chat. */
+  /** Chat the id was shown in; defaults to the session's default chat. */
   chat?: string
   /** Stable media id such as `12.2` from `[文件 #12.2 report.pdf]`. */
   id: string
@@ -82,7 +78,7 @@ export interface ImReadFileInput {
 
 const chatParameter = {
   type: 'string',
-  description: 'Chat key (bot|chatId) or bare chat id; omit to use your home chat.',
+  description: 'Chat key (bot|chatId) or bare chat id; omit to use your default chat.',
 } as const
 
 /** `im_read` parameters. */
@@ -115,10 +111,6 @@ export const imMembersParameters = {
 export const imSendParameters = {
   ...{ chat: chatParameter },
   text: { type: 'string', required: true, description: 'Complete markdown to publish as one message.' },
-  thread: {
-    type: 'string',
-    description: 'Thread id to publish into; omit to answer in the thread this session answered last, or the chat itself when none.',
-  },
 } as const satisfies ParameterSchemaSpec
 
 /** `im_reply` parameters. */
@@ -129,7 +121,6 @@ export const imReplyParameters = {
     description: 'Message to answer, by key (bot|id) or seq.',
   },
   text: { type: 'string', required: true, description: 'Complete markdown reply.' },
-  thread: { type: 'boolean', description: 'Also answer inside that message thread.' },
 } as const satisfies ParameterSchemaSpec
 
 /** `im_send_file` parameters. */
@@ -138,7 +129,7 @@ export const imSendFileParameters = {
   path: { type: 'string', required: true, description: 'Local path of the file to publish.' },
   quote: {
     type: 'string',
-    description: 'Message to answer, by key or seq; omit to publish in the thread this session answered last, or the chat itself when none.',
+    description: 'Message to answer, by key or seq; omit to publish without quoting.',
   },
 } as const satisfies ParameterSchemaSpec
 
@@ -205,7 +196,6 @@ export const messageValue = {
       description: 'People this message mentions; a mention of the bot itself is not listed.',
     },
     quote: { type: 'string', description: 'Quoted message key.' },
-    thread: { type: 'string', description: 'Thread the message belongs to.' },
     media: {
       type: 'array', items: { type: 'string' }, required: true,
       description: 'Media labels of the message, e.g. [图片 #12.1].',

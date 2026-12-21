@@ -7,6 +7,13 @@ internal static class HeldInputChecks
 {
     internal static void Run(Action<bool, string> check, Action<Action, string> refuses)
     {
+        static Task OnDesktop(Action action, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            action();
+            return Task.CompletedTask;
+        }
+
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
         var target = new HeldInputs.Target("app", 72);
@@ -20,6 +27,32 @@ internal static class HeldInputChecks
             var up = isKey ? (input.Data.Keyboard.Flags & 2) != 0 : input.Data.Mouse.Flags == 4;
             events.Add($"{control}:{(up ? "up" : "down")}");
         }
+        foreach (var disconnect in new[] { false, true })
+        {
+            long time = 0;
+            var history = new WindowActivity(() => time);
+            history.Connect(a, 0, null, simulateUserInput: true);
+            history.Connect(b, 30_000, null);
+            var cleanup = new HeldInputs(_ => { }, (actor, held, keyboard) => history.Posted(actor, held.Window, 9, keyboard));
+            using var slot = new SemaphoreSlim(1, 1);
+            try
+            {
+                foreach (var keyboard in new[] { false, true })
+                {
+                    history.Dispatch(b, "editor", 72, 9);
+                    var input = new Win32.Input { Type = keyboard ? 1u : 0u };
+                    cleanup.Down(a, target, 1, "test", input, input, default);
+                    time += 5000;
+                    if (disconnect) cleanup.ReleaseOnDisconnect(a, slot, 1000, OnDesktop).GetAwaiter().GetResult();
+                    else cleanup.Release(a, default);
+                    check(history.IdleTime(b, InputEvents.All, null) == 0 && (history.IdleTime(b, InputEvents.Keyboard, null) == 0) == keyboard,
+                        "A cleanup release refreshes the corresponding input gap");
+                    check(history.Take(b).Single().Source == "external-input", "A simulated cleanup release reaches the watched window");
+                }
+            }
+            finally { history.Disconnect(a); history.Disconnect(b); }
+        }
+
         var inputs = new HeldInputs(Receive);
 
         bool Key(Guid connection, ushort key, string name, CancellationToken cancellation = default)
@@ -95,6 +128,42 @@ internal static class HeldInputChecks
         check(inputs.Release(a, default).Length == 3
             && events.TakeLast(3).SequenceEqual(["16:up", "87:up", "1:up"]), "Release in mixed reverse order, including repress");
         check(inputs.Release(a, default).Length == 0, "Duplicate connection cleanup sends no up");
+
+        var child = target with { Recipient = 11 };
+        bool Post(string message, bool posted = true) { events.Add(message); return posted; }
+        Key(a, 65, "a");
+        inputs.RecordWindowEvent(a, child, 66, "b", keyboard: true, down: true, () => Post("window:b:up"));
+        Key(a, 67, "c");
+        described = JsonSerializer.SerializeToElement(inputs.Get(a), WireJson.Options);
+        check(described.GetArrayLength() == 3 && described[1].GetProperty("mode").GetString() == "window"
+            && described[1].GetProperty("key").GetString() == "b", "The reminder includes the window key between A and C");
+        var start = events.Count;
+        inputs.Release(a, default);
+        check(events.Skip(start).SequenceEqual(["67:up", "window:b:up", "65:up"]) && inputs.Get(a).Length == 0,
+            "Dispatch the releases in reverse order across system and window input");
+
+        inputs.RecordWindowEvent(a, child, 1, "left", keyboard: false, down: true, () => throw new Exception("Duplicate mouse up"));
+        inputs.RecordWindowEvent(a, child, 1, "left", keyboard: false, down: false, () => false);
+        Key(a, 65, "a");
+        inputs.RecordWindowEvent(a, child, 2, "right", keyboard: false, down: true, () => Post("window:right:up"));
+        inputs.RecordWindowEvent(a, child, 66, "b", keyboard: true, down: true, () => throw new NativeFailure("WINDOW_CHANGED", "Window closed"));
+        start = events.Count;
+        inputs.Release(a, default);
+        check(inputs.Get(a).Length == 0 && events.Skip(start).SequenceEqual(["window:right:up", "65:up"]),
+            "A lost key recipient does not block cleanup or repeat an explicit mouse up");
+
+        inputs.RecordWindowEvent(a, target, 66, "b", keyboard: true, down: true, () => true);
+        check(inputs.Get(a).Length == 0, "A rejected key down has no recipient and creates no hold");
+        Key(a, 65, "a");
+        inputs.RecordWindowEvent(a, child, 66, "b", keyboard: true, down: true, () => Post("11:b:up", false));
+        var next = target with { Recipient = 22 };
+        for (var i = 0; i < 2; i++)
+            inputs.RecordWindowEvent(a, next, 66, "b", keyboard: true, down: true, () => Post("22:b:up"));
+        start = events.Count;
+        check(inputs.Release(a, default).Length == 2 && inputs.Get(a).Length == 0
+            && events.Skip(start).SequenceEqual(["22:b:up", "11:b:up", "65:up"]),
+            "Release once per recipient, omit rejected posts and continue with the earlier system key");
+
         Key(a, 87, "w");
         Key(b, 68, "d");
         var beforeRelease = events.Count;
@@ -121,7 +190,7 @@ internal static class HeldInputChecks
             "The reminder still reports only the helper's W down");
         var count = events.Count;
         using var desktopQueue = new SemaphoreSlim(1, 1);
-        inputs.ReleaseOnDisconnect(a, desktopQueue, 1000).GetAwaiter().GetResult();
+        inputs.ReleaseOnDisconnect(a, desktopQueue, 1000, OnDesktop).GetAwaiter().GetResult();
         check(inputs.Get(a).Length == 0 && events.Skip(count).SequenceEqual(["87:up"]),
             "Disconnect retries the helper's W release and leaves D alone");
 
@@ -131,7 +200,7 @@ internal static class HeldInputChecks
             Key(a, 87, "w");
             if (occupied) desktopQueue.Wait();
             blocked = !occupied;
-            inputs.ReleaseOnDisconnect(a, desktopQueue, occupied ? 0 : 1000).GetAwaiter().GetResult();
+            inputs.ReleaseOnDisconnect(a, desktopQueue, occupied ? 0 : 1000, OnDesktop).GetAwaiter().GetResult();
             blocked = false;
             check(inputs.Get(a).Length == 0 && inputs.Get(b).Length == 1,
                 "Refused or expired disconnect cleanup drops only the disconnected owner's records");

@@ -190,6 +190,45 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(rowDeclarations('.sessionRow:hover .title')?.get('text-overflow')).toBe('clip')
   })
 
+  it('sizes the registered header actions by their count and leaves the header\'s own cluster as it is', () => {
+    // The view-options and add buttons: two 28px buttons and their 4px gap.
+    expect(declarations('.headerActions')?.get('max-width')).toBe('60px')
+    expect(declarations('.headerActions')?.get('gap')).toBe('4px')
+    expect(declarations('.sectionHeader')?.get('gap')).toBe('4px')
+    // One 28px button for each registered action, 4px apart; the header's own gap separates them from the add button.
+    expect(declarations('.headerActionList')?.get('max-width')).toBe('calc(var(--workspace-header-action-count) * 32px - 4px)')
+    // The expanded search collapses both clusters, so its rule follows the one that sizes the list.
+    expect(declarations('.headerActionsHidden')?.get('max-width')).toBe('0')
+    expect(css.indexOf('.headerActionsHidden {')).toBeGreaterThan(css.indexOf('.headerActionList {'))
+  })
+
+  it('gives the action list a box, and the label\'s room to the actions, only while an entry renders content', () => {
+    const shown = '[data-slot-item]:not(:empty)'
+    // The list joins the header's row once an entry renders something; until then it takes no gap of the row.
+    expect(declarations('.headerActionList')?.get('display')).toBe('none')
+    expect(declarations(`.headerActionList:has(${shown})`)?.get('display')).toBe('flex')
+    expect(css.indexOf('.headerActionList {')).toBeGreaterThan(css.indexOf('.headerActions {'))
+    // Without a shown action the label keeps its width and the search seat is the one that gives way.
+    expect(declarations('.sectionLabel')?.get('flex')).toBe('none')
+    expect(declarations('.sectionLabel')?.get('text-overflow')).toBeUndefined()
+    expect(declarations('.searchSlot')?.get('min-width')).toBe('0')
+    // With one, the label gives way to an ellipsis and the search control keeps its 28px.
+    const label = declarations(`.sectionLabel:has(~ .headerActionList ${shown})`)
+    expect(label?.get('flex-shrink')).toBe('1')
+    expect(label?.get('text-overflow')).toBe('ellipsis')
+    expect(declarations(`.searchSlot:has(~ .headerActionList ${shown})`)?.get('min-width')).toBe('28px')
+  })
+
+  it('gives a button of the action list the form of the header\'s own buttons', () => {
+    const own = declarations('.iconButton')
+    expect(own?.get('width')).toBe('28px')
+    // The same rules name the header's buttons and any button of the list, so the two cannot differ.
+    expect(declarations('.headerActionList button')).toEqual(own)
+    expect(declarations('.headerActionList button:focus-visible')).toEqual(declarations('.iconButton:focus-visible'))
+    expect(declarations('.headerActionList button:focus-visible')?.get('outline-offset')).toBe('-2px')
+    expect(declarations('.headerActionList button:hover:not(:disabled)')?.get('background')).toBe('var(--dsw-alias-interactive-bg-hover)')
+  })
+
   it('pins both rail controls to the shared left anchor during the column slide', () => {
     expect(declarations('.rail .sectionHeader')?.get('justify-content')).toBe('flex-start')
     expect(declarations('.rail .iconButton')?.get('width')).toBe('36px')

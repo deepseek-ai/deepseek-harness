@@ -11,10 +11,9 @@ import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-test
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import * as fork from '../src/index.ts'
-import { STRUCTURED_OUTPUT_TOOL } from '@deepseek-ai/dsh-subagent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 type Script = ConstructorParameters<typeof MockAdapter>[0]
@@ -146,25 +145,6 @@ describe('dsh-subagent-fork-in-process', () => {
     await run.dispose()
   })
 
-  it('captures structured output through the shipped plugin (seeded child, driver runtime)', async () => {
-    const { ctx, parent } = await setup([
-      textResponse('parent turn'),
-      toolCallResponse('c1', STRUCTURED_OUTPUT_TOOL, { answer: 9 }),
-    ])
-    parent.followup(createUserMessage({ content: [{ type: 'text', text: 'warm up' }], source: { kind: 'user' } }))
-    await parent.whenIdle()
-    const run = await start(ctx, 'fork', {
-      prompt: [{ type: 'text', text: 'report structured' }],
-      parent,
-      outputSchema: { type: 'object', properties: { answer: { type: 'number' } }, required: ['answer'] },
-    })
-    const result = await run.result
-    expect(result.stopReason).toBe('completed')
-    expect(result.structured).toEqual({ answer: 9 })
-    expect(ctx.tools.get(STRUCTURED_OUTPUT_TOOL)).toBeUndefined()
-    await run.dispose()
-  })
-
   it('does NOT return the seeded parent output when the child produces no message of its own', async () => {
     // `readResult` must scan only child-owned events after the seed. The child emits no assistant
     // message, so scanning the whole log would incorrectly return the parent's distinctive text.
@@ -186,7 +166,6 @@ describe('dsh-subagent-fork-in-process', () => {
     expect(ctx.subagents.getProvider('fork')!.capabilities).toEqual({
       agentOptions: true,
       agentPreset: false,
-      outputSchema: true,
       depthLimit: true,
     })
   })

@@ -360,7 +360,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('GitHub webhook through the real 
     await mkdir(workspacePath)
     const canonicalWorkspacePath = await realpath(workspacePath)
     const profile = join(root, '.dsh/profiles/web')
-    initProfile(profile, PROFILE_TEMPLATES.web!.bundles)
+    initProfile(profile, PROFILE_TEMPLATES.web.bundles)
     const manifestPath = join(profile, 'package.json')
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { dependencies: Record<string, string> }
     for (const name of ['@deepseek-ai/dsh-webhook', '@deepseek-ai/dsh-webhook-github']) {
