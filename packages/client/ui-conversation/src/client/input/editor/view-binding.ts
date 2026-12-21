@@ -27,6 +27,20 @@ export function installDraftKeyboardDismissal(editor: LexicalEditor, destination
   })
 }
 
+/**
+ * Notify the view once a submitted draft update has emptied the editor.
+ * @param editor - the Session-owned editor.
+ * @param onCleared - drops view state owned only by the now-cleared draft.
+ * @returns the update-listener cleanup.
+ */
+export function installDraftSubmittedCollapse(editor: LexicalEditor, onCleared: () => void): () => void {
+  return editor.registerUpdateListener(({ editorState, tags }) => {
+    if (!tags.has(DRAFT_SUBMITTED_TAG)) return
+    if (!editorState.read(() => $getRoot().getTextContentSize() === 0)) return
+    onCleared()
+  })
+}
+
 interface DraftViewGate {
   locked: boolean
   machineBusy: boolean

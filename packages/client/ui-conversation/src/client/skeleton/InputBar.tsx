@@ -25,8 +25,8 @@ import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ComposerBarProps, inputBarChildren } from '../contract/slots.ts'
 import { DraftEditor } from '../input/editor/DraftEditor.tsx'
 import {
-  focusDraftEditor, installDraftFilePicker, installDraftKeyboardDismissal, installDraftKeymap, installDraftWheel,
-  keepDraftFocus, observeDraftHeight, revealDraftSelection,
+  focusDraftEditor, installDraftFilePicker, installDraftKeyboardDismissal, installDraftKeymap, installDraftSubmittedCollapse,
+  installDraftWheel, keepDraftFocus, observeDraftHeight, revealDraftSelection,
 } from '../input/editor/view-binding.ts'
 import { resolveSubmitMode } from '../input/submission-policy.ts'
 import { attachmentErrorText, imageSizeText } from '../image-labels.ts'
@@ -163,11 +163,6 @@ export const InputBar = memo(function InputBar({
   const canExpand = !locked && sessionId !== undefined
   const expanded = canExpand && expandedSession === sessionId
   const expandLabel = t(expanded ? 'input.collapseComposer' : 'input.expandComposer')
-  const sendingSeen = useRef(false)
-  useEffect(() => {
-    if (sendingSeen.current && !sending && empty) setExpandedSession(undefined)
-    sendingSeen.current = sending
-  }, [sending, empty])
   const steeringAvailable = subagent === null || subagent.address.mode === 'continuable'
   const canSteerQueue = !locked && !machineBusy && !commandMenuOpen && empty && running && steeringAvailable
     && input.queue.length > 0
@@ -310,6 +305,11 @@ export const InputBar = memo(function InputBar({
     return installDraftKeyboardDismissal(editor, cardRef)
   }, [editor])
 
+  useEffect(() => {
+    if (editor === null) return
+    return installDraftSubmittedCollapse(editor, () => { setExpandedSession(undefined) })
+  }, [editor])
+
   // A document paste outside an editable control addresses at most one
   // mounted composer; the shared route elects it from focus and the main
   // occurrence.
@@ -335,7 +335,18 @@ export const InputBar = memo(function InputBar({
     if (!e.currentTarget.contains(target)) return
     // Only an element outside the composer overlays moves the caret; a text target has no `closest` and keeps the browser default.
     if ((target as Partial<Element>).closest?.('[data-composer-overlay]') !== null) return
-    if (scrollRef.current?.contains(target)) return
+    if (editor.getRootElement()?.contains(target) === true) return
+    const scroll = scrollRef.current
+    if (scroll !== null && target === scroll) {
+      // Keep the native drag gesture on the scrollbar outside the draft-focus path.
+      const scrollbarWidth = scroll.offsetWidth - scroll.clientWidth
+      if (scrollbarWidth > 0) {
+        const rect = scroll.getBoundingClientRect()
+        const contentLeft = rect.left + scroll.clientLeft
+        const contentRight = contentLeft + scroll.clientWidth
+        if (e.clientX < contentLeft || e.clientX > contentRight) return
+      }
+    }
     const control = target.closest('button, a, input, select, textarea, [role="button"], [contenteditable], [tabindex]')
     if (control !== null && control !== e.currentTarget && e.currentTarget.contains(control)) return
     e.preventDefault()

@@ -192,9 +192,6 @@
   .scroll {
     transition: none;
   }
-  .resizeButton {
-    transition: none;
-  }
 }
 
 .resizeButton {
@@ -512,6 +509,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .resizeButton {
+    transition: none;
+  }
   .sendingSpinner {
     animation-duration: 2400ms;
   }

@@ -428,6 +428,33 @@ describe('web e2e: composer draft scrolling', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('keeps the editor focused when blank space below a short expanded draft is pressed', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded-blank'))
+    await typeDraft(page, ['short line'])
+    await page.getByRole('button', { name: 'Expand composer' }).click()
+    const scroll = page.locator('[data-input-scroll]').first()
+    await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeGreaterThan(100)
+    const box = await scroll.boundingBox()
+    if (box === null) throw new Error('the expanded draft scrollport has no box')
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 24)
+    await expect.poll(() => surface(page).evaluate(el => document.activeElement === el)).toBe(true)
+    await page.keyboard.insertText('!')
+    await expect.poll(() => draftText(page)).toBe('short line!')
+    await page.getByRole('button', { name: 'Collapse composer' }).click()
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('removes the resize button opacity transition under reduced motion', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    try {
+      const button = page.getByRole('button', { name: 'Expand composer' })
+      await expect.poll(() => button.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s')
+    } finally {
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+    }
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
   it('Home and End move the caret to its line ends without scrolling a long conversation', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-draft-scroll-home-end'))
     // macOS key bindings map Home and End to scrolling the document, which in

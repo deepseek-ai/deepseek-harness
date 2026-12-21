@@ -29,6 +29,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { SubmitOutcome } from '../src/client/contract/input.ts'
 import { SessionInputShell } from '../src/client/input/facade.ts'
+import { DRAFT_SUBMITTED_TAG } from '../src/client/input/editor/runtime.ts'
 import { $replaceDetectSpanWithText, $selectDetectSpan } from '../src/client/input/editor/span-map.ts'
 import type {
   ComposerAttachment, ComposerAttachmentsOwnerProps, ComposerFileIntake, DraftFileUploads, InputActivityOwnerProps,
@@ -486,6 +487,40 @@ describe('composer expansion', () => {
     expect(accelerated.sink).toHaveBeenCalledWith('send me', [], 'queue', expect.any(AbortSignal), expect.any(Function))
   })
 
+  it('collapses after an accepted send clears the draft', async () => {
+    const b = bench({ draft: 'send me', t: makeTranslate(en) })
+    await act(async () => { fireEvent.click(b.view.getByRole('button', { name: 'Expand composer' })) })
+    expect(b.view.getByRole('button', { name: 'Collapse composer', expanded: true })).toBeTruthy()
+
+    fireEvent.click(b.view.getByRole('button', { name: 'Send message' }))
+    await vi.waitFor(() => { expect(b.sink).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(b.shell.snapshot.draft).toBe('') })
+    await vi.waitFor(() => { expect(b.view.getByRole('button', { name: 'Expand composer', expanded: false })).toBeTruthy() })
+  })
+
+  it('collapses after an accepted command clears the draft', async () => {
+    const b = bench({ draft: '/goal ', t: makeTranslate(en) })
+    await act(async () => { fireEvent.click(b.view.getByRole('button', { name: 'Expand composer' })) })
+    act(() => {
+      b.shell.beginCommand(
+        { name: 'goal', token: '/goal ', submit: () => Promise.resolve({ kind: 'success' as const }) },
+        { start: 0, end: 6, draftRev: b.shell.snapshot.draftRev },
+      )
+    })
+    b.shell.submit()
+    await vi.waitFor(() => { expect(b.shell.snapshot.draft).toBe('') })
+    await vi.waitFor(() => { expect(b.view.getByRole('button', { name: 'Expand composer', expanded: false })).toBeTruthy() })
+  })
+
+  it('keeps expansion when a submitted update leaves newer draft text', async () => {
+    const b = bench({ draft: 'newer text', t: makeTranslate(en) })
+    await act(async () => { fireEvent.click(b.view.getByRole('button', { name: 'Expand composer' })) })
+    await act(async () => {
+      b.shell.editor.update(() => { $getRoot().markDirty() }, { tag: [DRAFT_SUBMITTED_TAG], discrete: true })
+    })
+    expect(b.view.getByRole('button', { name: 'Collapse composer', expanded: true })).toBeTruthy()
+  })
+
   it('focuses the editor after activating the expand control from elsewhere', async () => {
     const { view, textarea } = bench({ draft: 'focus me', t: makeTranslate(en) })
     const outside = document.createElement('button')
@@ -516,21 +551,54 @@ describe('composer focus handoff', () => {
     expect(lexicalFocus).toHaveBeenCalled()
   })
 
-  it('leaves editor selection, scrollport gestures, controls and canceled presses to their owners', () => {
+  it('leaves editor selection, controls and canceled presses to their owners', () => {
     const { view, shell, textarea } = bench({
       modelEntry: <button><span>Model</span></button>,
       leftItems: <span onMouseDown={(event) => { event.preventDefault() }}>Canceled</span>,
     })
     const lexicalFocus = vi.spyOn(shell.editor, 'focus')
-    const scrollport = view.container.querySelector('[data-input-scroll]')!
     const card = view.container.querySelector('[data-composer-card]')!
 
     expect(fireEvent.mouseDown(textarea, { button: 0 })).toBe(true)
-    expect(fireEvent.mouseDown(scrollport, { button: 0 })).toBe(true)
     expect(fireEvent.mouseDown(view.getByText('Model'), { button: 0 })).toBe(true)
     expect(fireEvent.mouseDown(view.getByText('Canceled'), { button: 0 })).toBe(false)
     expect(fireEvent.mouseDown(card, { button: 2 })).toBe(true)
     expect(lexicalFocus).not.toHaveBeenCalled()
+  })
+
+  it('focuses the expanded editor when the blank draft scrollport area is pressed', () => {
+    const { view, shell, textarea } = bench({ t: makeTranslate(en) })
+    fireEvent.click(view.getByRole('button', { name: 'Expand composer' }))
+    textarea.blur()
+    const lexicalFocus = vi.spyOn(shell.editor, 'focus')
+    const scrollport = view.container.querySelector('[data-input-scroll]')!
+
+    expect(fireEvent.mouseDown(scrollport, { button: 0 })).toBe(false)
+    expect(document.activeElement).toBe(textarea)
+    expect(lexicalFocus).toHaveBeenCalled()
+  })
+
+  it('leaves a draft scrollport scrollbar drag and its content focus path to their owners', () => {
+    const { view, shell, textarea } = bench({ t: makeTranslate(en) })
+    fireEvent.click(view.getByRole('button', { name: 'Expand composer' }))
+    textarea.blur()
+    const scrollport = view.container.querySelector<HTMLElement>('[data-input-scroll]')!
+    Object.defineProperties(scrollport, {
+      offsetWidth: { configurable: true, value: 200 },
+      clientWidth: { configurable: true, value: 184 },
+    })
+    scrollport.getBoundingClientRect = () => ({
+      x: 10, y: 0, width: 200, height: 100, top: 0, left: 10, right: 210, bottom: 100, toJSON: () => ({}),
+    })
+    const lexicalFocus = vi.spyOn(shell.editor, 'focus')
+
+    expect(fireEvent.mouseDown(scrollport, { button: 0, clientX: 5 })).toBe(true)
+    expect(fireEvent.mouseDown(scrollport, { button: 0, clientX: 200 })).toBe(true)
+    expect(document.activeElement).not.toBe(textarea)
+    expect(lexicalFocus).not.toHaveBeenCalled()
+    expect(fireEvent.mouseDown(scrollport, { button: 0, clientX: 100 })).toBe(false)
+    expect(document.activeElement).toBe(textarea)
+    expect(lexicalFocus).toHaveBeenCalledOnce()
   })
 
   it('leaves embedded overlay options, status text and scrollbars with the focused search field', () => {
