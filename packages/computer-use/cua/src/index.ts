@@ -37,11 +37,13 @@ export { CuaAccess } from './access.ts'
 export type { CuaCompanionLauncher, CuaOperationInput, CuaOperationPrepareEvent, CuaOperationSubmitEvent, CuaStartupCapabilities } from './types.ts'
 export type { CuaPrograms } from './tool-registration.ts'
 
+const DEFAULT_BLOCK_SYSTEM_INPUT = false
+
 /** Native executable and per-operation resource bounds. */
 export interface CuaConfig {
   /** Count actions from every Agent using this provider as external input for other connections. Off by default. */
   simulateUserInput: boolean
-  /** Override the profile preference. Without either setting, explicit system input is blocked. */
+  /** Override the profile preference. By default, the agent can request system input. */
   blockSystemInput?: boolean | undefined
   /** Ask once per live Session before explicitly requested system keyboard or mouse input. */
   requireSystemInputApproval: boolean
@@ -267,7 +269,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       + 'Other connections to the same helper treat their actions as external input.')
   }
   const preference = ctx.get('cuaInputPreference')
-  const blocked = () => config.blockSystemInput ?? preference?.blocked.get() ?? true
+  const blocked = () => config.blockSystemInput ?? preference?.blocked.get() ?? DEFAULT_BLOCK_SYSTEM_INPUT
   const approvalTimeoutMs = resolveApprovalTimeoutMs(ctx, config.approvalTimeoutMs)
   const native: NativeClientConfig = {
     helperPath, cwd: process.cwd(), timeoutMs: config.timeoutMs, axTimeoutMs: config.axTimeoutMs,
@@ -661,7 +663,7 @@ export interface Config {
 /** Expose the switches through the standard profile configuration form. */
 export const Config = Schema.object({
   enabled: Schema.boolean().default(true).volatile(),
-  blockSystemInput: Schema.boolean().default(true).volatile(),
+  blockSystemInput: Schema.boolean().default(DEFAULT_BLOCK_SYSTEM_INPUT).volatile(),
   blockPreview: Schema.boolean().default(false).volatile(),
   blockAnimations: Schema.boolean().default(false).volatile(),
 })

@@ -3,7 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { UserQuestionError, type AskUserQuestionAnswer, type AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions'
 import type { ElicitResult } from '@modelcontextprotocol/server'
 
-/** Who decides application and pointer consent for the connection's Agent. */
+/** Who approves access to applications and the system mouse and keyboard for this connection. */
 export type ConsentMode = 'allow' | 'elicit'
 
 /** Every consent mode, in the order the configuration documents them. */
@@ -11,8 +11,8 @@ export const CONSENT_MODES: readonly ConsentMode[] = ['allow', 'elicit']
 
 /** The MCP client side of an elicitation round trip. */
 export interface ElicitationClient {
-  /** Whether the connected client declared the `elicitation` capability. */
-  supportsElicitation(): boolean
+  /** Whether the connected client accepts approval forms. */
+  supportsFormElicitation(): boolean
   /**
    * Ask the client to collect one decision from its user.
    * @param message - Question and detail for the user.
@@ -50,15 +50,18 @@ export function approveAll(questions: readonly AskUserQuestionItem[]): AskUserQu
  * @param question - The question to present.
  * @param signal - Cancels the pending request.
  * @returns The chosen label as a user-questions answer.
- * @throws UserQuestionError with code `ASK_CANCELLED` when the user cancels.
- * @throws Error when the client lacks elicitation or returns no offered label.
+ * @throws UserQuestionError with code `ELICITATION_UNSUPPORTED` if the client cannot ask or `ASK_CANCELLED` if the user cancels.
+ * @throws Error when the client returns no offered label.
  */
 export async function elicitAnswer(
   client: ElicitationClient, question: AskUserQuestionItem, signal: AbortSignal | undefined,
 ): Promise<AskUserQuestionAnswer['answers'][number]> {
-  if (!client.supportsElicitation()) {
-    throw new Error('The connected MCP client does not support elicitation, so nobody can grant this request; '
-      + 'start the server with DSH_CUA_CONSENT=allow to grant application and pointer access without a human')
+  if (!client.supportsFormElicitation()) {
+    throw new UserQuestionError(
+      'The connected MCP client does not support form elicitation. Use a client that can display approval forms. '
+      + 'DSH_CUA_CONSENT=allow automatically approves both application access and system mouse and keyboard control.',
+      'ELICITATION_UNSUPPORTED',
+    )
   }
   const labels = labelsOf(question)
   const message = question.detail === undefined ? question.question : `${question.question}\n\n${question.detail}`
