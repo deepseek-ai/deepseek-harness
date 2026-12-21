@@ -127,7 +127,7 @@ export class LlmError extends HarnessError {
     }
     if (options?.traceId !== undefined
       && (typeof options.traceId !== 'string' || options.traceId.length === 0)) {
-      throw new Error('LlmError traceId must be a non-empty string')
+      throw /* plain-error: LlmError construction invariant check. */ new Error('LlmError traceId must be a non-empty string')
     }
     super(message, code, options)
     this.name = 'LlmError'
