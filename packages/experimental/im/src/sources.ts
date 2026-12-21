@@ -1,16 +1,7 @@
 /**
- * Admission rules of the host (`ctx.im.sources`): the rules plugins provide at run time.
- *
- * Contract:
- * - **Order.** {@link ImSourceRegistry.list} returns the rules in the order they were provided; the first matching rule
- *   admits a chat.
- * - **Identity.** Ids are unique; providing a duplicate throws.
- * - **Resolution.** A provided rule is resolved with the schema {@link SourceConfig}, which fills its defaults. Its
- *   dispatcher is validated by the `validate` callback before the rule becomes visible.
- * - **Start-up wait.** {@link ImSourceRegistry.waiting} is true from construction until `sourceWaitMs` after
- *   {@link ImSourceRegistry.start}; the intake keeps a message of an unknown source pending while it is true.
- * - **Change.** `changed` runs after every provide and withdrawal, so pending messages of the rule are dispatched; the
- *   host judges them after the current turn, so withdrawing and providing a rule of the same id in one turn replaces it.
+ * Admits chats by the first matching source in registration order. Validate before publication and
+ * reconsider pending messages after the turn so a same-turn replacement has taken effect.
+ * @see [Sources and admission](../README.md#sources-and-admission)
  */
 import type { ImConfig, ImSourceConfig, ImSourceInput, ImSources } from './api.ts'
 import { SourceConfig } from './config.ts'

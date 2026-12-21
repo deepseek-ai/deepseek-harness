@@ -1,14 +1,7 @@
 /**
- * The search preferences of every workspace, kept in browser storage and
- * shared by every Session and pane whose workspace root is the same.
- *
- * The storage value maps a normalized workspace root to the fields the reader
- * changed there. A field equal to its default is left out of the entry, a root
- * the reader never changed has no entry, and a change back to the defaults
- * removes its entry, so the defaults of a later build reach every field the
- * reader left alone. Storage
- * holds whatever an earlier build or the reader wrote: each entry is read
- * through {@link readSearchPreferences} rather than trusted.
+ * Shares validated search preferences by normalized workspace root. Omit unchanged fields and remove empty
+ * entries so future defaults reach untouched settings.
+ * @see [Search](../../README.md#search)
  */
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'

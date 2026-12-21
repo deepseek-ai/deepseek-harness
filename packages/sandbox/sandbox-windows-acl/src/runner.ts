@@ -1,46 +1,9 @@
 /**
- * The windows-acl confinement runner: the argv-prefix wrapper the sandbox
- * seam spawns in place of the caller's command. It creates the
- * WRITE_RESTRICTED token with the workspace write-SID allowlist, spawns the
- * wrapped argv under it with the CALLER'S stdio inherited (bytes flow
- * straight through), mirrors the child's exit code, and revokes its temp
- * grant on exit (workspace ACEs stay standing as the reuse cache).
- *
- * Stable argv contract (the seam builds it; a native-exe replacement would
- * keep the same contract):
- *   [node, runner.js, '--workspace', <dir>, '--temp', <dir>,
- *    '--mode', <read-only|workspace-write>,
- *    ['--write-sid', <S-1-4-…>,
- *     '--temp-write-sid', <S-1-4-…>], '--', <argv...>]
- *
- * Modes:
- *  - workspace-write: the workspace and temp directories carry distinct
- *    capability-SID Write grants; other ACL-addressable writes are denied
- *    except for the documented Everyone and hard-link boundaries.
- *  - read-only: no capability-SID grants; the restricting list carries no
- *    capability SID, so a standing grant ACE from an earlier
- *    workspace-write period stays inert. BOTH modes drop Authenticated Users
- *    (CIM unavailable — documented in README) and INTERACTIVE/LOCAL (the
- *    Public tree writes are denied); the two lists share the keep-alive group
- *    (logon SID, EVERYONE) and differ only by the capabilities.
- *
- * `--write-sid` + `--temp-write-sid`: the seam's grant contract — the
- * CALLER has already materialized distinct workspace and private-temp ACEs
- * and owns their revocation, so the runner neither grants nor revokes
- * (`manageDacls: false`). Both values are checked against their owning paths.
- * Without the pair (standalone/agentless use), workspace-write treats
- * `--temp` as a ROOT, creates a random private child directory, derives its
- * own temp SID, and removes that directory after the child exits. In both
- * flows the runner rewrites TMP/TEMP in its OWN environment to the private
- * directory before spawning; the child inherits that block (`lpEnvironment`
- * NULL; an explicit block through koffi trips ERROR_INVALID_PARAMETER in
- * CreateProcessAsUserW, verified empirically). Read-only leaves the ambient
- * temp entries untouched (writes there are denied anyway).
- *
- * Failure contract: every runner-side failure (bad args, missing
- * directories, token/grant/spawn errors) prints `windows-acl-run: <detail>`
- * to stderr and exits 127 — the seam's RUNNER_FAILURE_RULES matches that
- * signature. The child is NEVER spawned unrestricted.
+ * Runs the command with a restricted token and inherited stdio. A supplied SID pair leaves grant
+ * management to the caller. Otherwise workspace-write owns a private child of the temp root. Set TMP and
+ * TEMP before spawning because an explicit environment block fails through koffi. Mirror the child exit
+ * code or report runner failures with the windows-acl-run prefix and exit 127.
+ * @see [The confinement runner](../README.md#the-confinement-runner)
  * @module @deepseek-ai/dsh-sandbox-windows-acl/runner
  */
 
@@ -209,15 +172,8 @@ async function main(): Promise<number> {
 
 main().then(
   (exitCode) => {
-    // Exit-code mirroring is full-width on Windows, verified empirically on
-    // this machine (Windows 11 build 26200, Node 24): a child that exits
-    // with the NTSTATUS 0xC0000005 (STATUS_ACCESS_VIOLATION) is read back
-    // by GetExitCodeProcess as the uint32 3221225477, and after
-    // process.exitCode = 3221225477 the parent observes exactly
-    // 3221225477 (spawnSync status). PowerShell's $LASTEXITCODE and cmd
-    // print the signed view (-1073741819), but no truncation or masking
-    // happens anywhere in the chain — the mirror contract holds for the
-    // full 32-bit range, so no re-mapping is needed.
+    // Preserve all 32 bits of the Windows exit code. Shells may display NTSTATUS values as signed
+    // integers even when the parent observes the original unsigned value.
     process.exitCode = exitCode
   },
   (error: unknown) => {

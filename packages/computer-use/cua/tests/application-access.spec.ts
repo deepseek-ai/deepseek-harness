@@ -9,7 +9,8 @@ import * as Domains from '@deepseek-ai/dsh-storage-domain'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
-import UserQuestions, { UserQuestionError, type AskUserQuestionAnswer, type AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
+import UserQuestions, { UserQuestionError, type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
+import type { AskUserQuestionRequestEvent } from '@deepseek-ai/dsh-user-questions/types'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import { ApplicationAuthorizationResult, ApplicationAccess } from '../src/application-access.ts'
@@ -51,7 +52,10 @@ const alias = (letter: string, attributes: Record<string, string[]>) => Applicat
   ...identity, id: letter.repeat(64), attributes,
 })
 
-async function setup(choice = 'Allow for this session', options: { writable?: boolean; questions?: boolean; initial?: readonly CuaApplicationGrant[] } = {}) {
+async function setup(
+  choice = 'Allow for this session',
+  options: { writable?: boolean; questions?: boolean; initial?: readonly CuaApplicationGrant[]; approvalTimeoutMs?: number } = {},
+) {
   native.instances.length = 0
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
@@ -60,10 +64,13 @@ async function setup(choice = 'Allow for this session', options: { writable?: bo
   await ctx.plugin(SubagentRuntime)
   if (options.questions !== false) await ctx.plugin(UserQuestions)
   const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-access-test') })
-  const answer = vi.fn<(request: AskUserQuestionRequest) => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
+  const answer = vi.fn<(request: AskUserQuestionRequestEvent) => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
   ctx.on('user-questions/request', answer)
   const permissions = permissionFixture(ctx, options.initial, options.writable)
-  const access = new ApplicationAccess(ctx, { store: permissions.store })
+  const access = new ApplicationAccess(ctx, {
+    store: permissions.store,
+    ...(options.approvalTimeoutMs === undefined ? {} : { approvalTimeoutMs: options.approvalTimeoutMs }),
+  })
   const client = new NativeClient(ctx, nativeConfig, unusedConnector)
   return { ctx, owner, agent: owner.agent, answer, access, client, ...permissions }
 }
@@ -1146,4 +1153,32 @@ it('contains throwing onHandlesChanged listeners so subsequent listeners and for
   expect(warn).toHaveBeenCalledTimes(2)
   offThrowing()
   offSecond()
+})
+
+it('auto-rejects with APP_ACCESS_TIMED_OUT without persisting denial when approvalTimeoutMs expires', async () => {
+  vi.useFakeTimers()
+  try {
+    const f = await setup('Allow for this session', { approvalTimeoutMs: 30_000 })
+    f.answer.mockImplementationOnce(request => new Promise((_resolve, reject) => {
+      request.signal?.addEventListener('abort', () => { reject(new Error('cancelled')) }, { once: true })
+    }))
+
+    const pending = f.access.select(f.agent, f.client, handle, identity, signal)
+    const rejection = expect(pending).rejects.toMatchObject({
+      name: 'NativeError',
+      code: 'APP_ACCESS_TIMED_OUT',
+    })
+    await vi.advanceTimersByTimeAsync(30_000)
+    await rejection
+
+    await expect(pending).rejects.toThrow('timed out without a user response')
+    await expect(pending).rejects.not.toThrow('Do not use another tool to bypass')
+    expect(f.save).not.toHaveBeenCalled()
+    expect((await f.access.status()).blockedApps).toEqual([])
+
+    await f.access.select(f.agent, f.client, handle, identity, signal)
+    expect(f.answer).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -1,7 +1,7 @@
 /** Message store: per-chat seq, redelivery idempotency, retention, and history queries. */
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { h } from '@deepseek-ai/cordis-plugin-im-core'
+import { createThreadChat, h } from '@deepseek-ai/cordis-plugin-im-core'
 import Storage from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
@@ -82,6 +82,8 @@ describe('ImStore history', () => {
     expect(store.after(CHAT.key, 1, 10).map(message => message.seq)).toEqual([2])
     expect(store.after(CHAT.key, 2, 10)).toEqual([])
     expect(store.before(CHAT.key, 3, 10).map(message => message.seq)).toEqual([1, 2])
+    expect(store.before(CHAT.key, 3, 10, message => message.text === 'm1').map(message => message.seq)).toEqual([1])
+    expect(store.before(CHAT.key, 3, 1, message => message.seq >= 1).map(message => message.seq)).toEqual([2])
     expect(store.before(CHAT.key, 2, 10).map(message => message.seq)).toEqual([1])
     expect(store.before(CHAT.key, 3, 1).map(message => message.seq)).toEqual([2])
     expect(store.before(CHAT.key, 1, 10)).toEqual([])
@@ -138,6 +140,37 @@ describe('ImStore history', () => {
     expect(second.store.get(ImMessageKey('fake:bot', 'm1'))?.referrer).toEqual(referrer)
     // A message without a referrer stays without one (no `referrer: undefined` key leaks into a record).
     expect('referrer' in (second.store.get(ImMessageKey('fake:bot', 'm2')) ?? {})).toBe(false)
+  })
+
+  it('persists thread chat hierarchy and exposes allChats() across a restart', async () => {
+    const pool = new MemoryMediaPool()
+    const first = await boot(pool)
+    const threadRef = createThreadChat(CHAT.ref, 'om_root', 'Topic A')
+    const threadChat: ImChat = {
+      key: ImChatKey('fake:bot', threadRef.id),
+      bot: 'fake:bot',
+      ref: threadRef,
+      parent: CHAT.key,
+      rootMessage: ImMessageKey('fake:bot', 'om_root'),
+      source: ImSourceId('team'),
+    }
+    await first.store.touchChat(CHAT)
+    await first.store.touchChat(threadChat)
+    expect(first.store.chat(threadChat.key)).toEqual(threadChat)
+    expect(first.store.allChats().map(c => c.key).sort()).toEqual([CHAT.key, threadChat.key].sort())
+
+    // Refresh detects parent/rootMessage/ref.parent changes without losing seq.
+    const renamedRef = createThreadChat({ ...CHAT.ref, name: 'Main' }, 'om_root', 'Topic B')
+    await first.store.touchChat({ ...threadChat, ref: renamedRef })
+    expect(first.store.chat(threadChat.key)?.ref).toEqual(renamedRef)
+    // Changing between a chat ref with and without `parent` is detected as a change too.
+    await first.store.touchChat({ ...CHAT, ref: { ...CHAT.ref, parent: { id: 'p', type: 'group' } } })
+    await first.store.touchChat(CHAT)
+    await first.store.dispose()
+
+    const second = await boot(pool)
+    expect(second.store.chat(threadChat.key)).toEqual({ ...threadChat, ref: renamedRef })
+    expect(second.store.allChats().map(c => c.key).sort()).toEqual([CHAT.key, threadChat.key].sort())
   })
 })
 
@@ -266,14 +299,20 @@ describe('ImStore stored-record validation', () => {
     const first = await boot(pool)
     const bare = await first.store.put(draft('m1'), 'pending')
     const reasoned = await first.store.put(draft('m2', CHAT, 'two'), 'pending')
+    const handledBare = await first.store.put(draft('m3', CHAT, 'three'), 'pending')
+    const handledSessions = await first.store.put(draft('m4', CHAT, 'four'), 'pending')
     await first.store.settle(bare.key, { kind: 'ignored' })
     await first.store.settle(reasoned.key, { kind: 'ignored', reason: 'no listener claimed it' })
+    await first.store.settle(handledBare.key, { kind: 'handled', by: 'strategy' })
+    await first.store.settle(handledSessions.key, { kind: 'handled', by: 'strategy', sessions: ['im-s1' as never] })
     await first.store.dispose()
 
     // The reopened store validates every stored row through the domain schema, outcomes included.
     const second = await boot(pool)
     expect(second.store.state(bare.key)?.outcome).toEqual({ kind: 'ignored' })
     expect(second.store.state(reasoned.key)?.outcome).toEqual({ kind: 'ignored', reason: 'no listener claimed it' })
+    expect(second.store.state(handledBare.key)?.outcome).toEqual({ kind: 'handled', by: 'strategy' })
+    expect(second.store.state(handledSessions.key)?.outcome).toEqual({ kind: 'handled', by: 'strategy', sessions: ['im-s1'] })
   })
 
   it('indexes message aliases across reopen and removes them on sweep', async () => {

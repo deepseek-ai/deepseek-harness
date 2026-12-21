@@ -1,5 +1,6 @@
 /** Client-safe question, answer, and event types. @module @deepseek-ai/dsh-user-questions/types */
 
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { Agent } from '@deepseek-ai/dsh-agent/types'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
@@ -142,25 +143,29 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
   }
 }
 
+/** Host-issued identity of a live blocking question deadline. */
+export type QuestionTimeoutId = Branded<'QuestionTimeoutId'>
+
+/** Initial time left on the Host or confirmation that expiry was permanently disabled. */
+export type QuestionTimeoutEvent = { remainingMs: number } | { held: true }
+
 /** Client-safe payload declared for the user-question answerer waterfall. */
-export interface AskUserQuestionRequestEvent {
+export type AskUserQuestionRequestEvent = {
   /** Questions to display. */
   questions: AskUserQuestionItem[]
   /** Agent identity projected to the corresponding Client Context in transit. */
   agent?: Agent
   /** Cancellation lifetime of the pending request. */
   signal?: AbortSignal
-  /**
-   * Tool call the Client card is keyed by. Timed answerers attach to the
-   * business wait stream before starting their local countdown.
-   */
-  wait?: {
-    /** Tool call the Client card is keyed by. */
-    callId: ToolCallId
-    /** True for a foreground wait that requires a Client claim; absent for indefinite waits. */
-    timed?: boolean
-  }
-}
+} & ({
+  /** Tool-call card identity. A timed Client claims the foreground wait through `attachWait`. */
+  wait?: { callId: ToolCallId; timed?: boolean }
+  timeout?: never
+} | {
+  wait?: never
+  /** Blocking deadline observed through `watchTimeout`. */
+  timeout: { readonly id: QuestionTimeoutId }
+})
 
 declare module '@deepseek-ai/cordis' {
   interface Events {

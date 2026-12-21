@@ -1,0 +1,9 @@
+version: 1
+scenario: creator-bundle-delivery
+profile: web
+composition: web-creation-recommendations
+recording: authored
+header:
+  class: web-creation-recommendations
+workspace:
+  final: true

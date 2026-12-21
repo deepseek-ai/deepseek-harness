@@ -37,7 +37,7 @@ kind: "package-reference"
 
 ### 搭配提供方
 
-本地文件系统请挂载 `@deepseek-ai/dsh-file-reference-local`；其他命名空间（远程或虚拟文件系统）需要发现能力与生效工具一致的提供方。当指定 agent 可以调用 `read` 时，提供方可以安装稳定的 `FILE_REFERENCE_PROMPT` 指引，告诉模型先读取被引用文件、再声称检查过它。
+挂载 `@deepseek-ai/dsh-file-reference-local` 后，提供方从本机工作区列出候选。Session 选定远端执行主机时，提供方通过 `ctx.execHosts` 从该主机的工作区列出候选。虚拟文件系统或其他自定义文件命名空间需要单独的提供方，其候选路径须与实际使用的工具可访问的路径一致。当指定 agent 可以调用 `read` 时，提供方可以安装稳定的 `FILE_REFERENCE_PROMPT` 指引，告诉模型先读取被引用文件、再声称检查过它。
 
 如果 Host 组合通过 API Gateway 提供 `fileReferences/list`，请将 `@deepseek-ai/dsh-file-reference` 声明为组合依赖，并列入 `typert-loader` 条目的 `config.packages`。Web 和 SDK 组合都包含这两项配置。
 
@@ -76,7 +76,7 @@ UI 通过 `activeAtToken` 识别活动 `@` token，用查询文本调用 `list`�
 
 包级约定不够用时阅读以下页面。它们从随附提供方进入共享引用表面，以及候选所指向的工具。
 
-- [本地文件引用提供方](../file-reference-local/README.zh.md)——本 seam 的随附本地工作区实现。
+- [文件引用提供方](../file-reference-local/README.zh.md)——从本机工作区或通过 `ctx.execHosts` 从 Session 选定的执行主机列出候选。
 - [会话引用子系统](../../../docs/subsystems/session-reference.zh.md)——宿主 UI 背后的共享文件引用与会话引用约定。
 - [上下文组地图](../README.zh.md)——相邻的请求上下文包。
 - [文件系统工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-fs)——被引用路径所对应的 `read` 工具。

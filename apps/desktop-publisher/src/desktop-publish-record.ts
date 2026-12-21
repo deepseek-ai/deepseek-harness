@@ -71,7 +71,7 @@ export async function createDesktopPublicationRecord(
  * Find durable evidence that this immutable attempt finished updating its feeds.
  * @param root Persistent publication journal root.
  * @param expected Exact source and destination for the current retained package.
- * @returns True permits tag-only recovery; false requires normal remote reconciliation.
+ * @returns True skips already published feeds, including historical releases with a pending tag.
  */
 export async function wasDesktopAttemptPublished(root: string, expected: {
   repository: string

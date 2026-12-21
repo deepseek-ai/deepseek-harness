@@ -1,13 +1,7 @@
 /**
- * SlotRegistry: the renderer-owned Cordis service over the pure
- * SlotCore (ui-slots owns registration semantics, the declaration ledger,
- * the load-time validations, and the unload cascade). This layer owns what
- * needs a live application: the 'slots/changed' event bridge, register and
- * declaration injection through the caller's ctx.effect (fiber unload
- * collects both), the renderer installation contract (install()/renderSlot('root') +
- * the SlotRendererHost face), and the store INSTANCE axis — handle x scope
- * key -> create/cache, dropped with the last holding entry, and in-memory
- * session instances released without clearing persisted state on scope death.
+ * Binds SlotCore registrations to the calling plugin's effects. Release in-memory stores with their scope
+ * without erasing persisted state.
+ * @see [Slot bindings](../../README.md#slot-bindings)
  */
 /* oxlint-disable typescript/no-redundant-type-constituents --
  * `keyof SlotMap & string` is the declare-merge key pattern: SlotMap only

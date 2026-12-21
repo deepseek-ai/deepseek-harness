@@ -24,6 +24,8 @@ Use `ctx.userQuestions` when a tool or permission flow needs a structured answer
 <a id="service-userquestionservice-ctx-key-userquestions"></a>
 ## Ask a question
 
+For a blocking `ask({ timeoutMs })`, the Host enforces a positive integer duration in milliseconds. Invalid timer durations fail with `BAD_TIMEOUT`. A missing answerer still fails immediately with `NO_PROVIDER`. Only the owner can observe the countdown through `watchTimeout` or permanently cancel expiry through `holdTimeout`. Expiry rejects with `ASK_TIMED_OUT` even if the answerer ignores cancellation. The question closes without entering the Session projection.
+
 Call `ask()` when work cannot continue without the answer. Call `askTimed()` when the agent may continue independent work after a foreground wait. An answer UI claims that wait through `attachWait`, receives the Host-computed remaining duration, and counts down on its own clock. Without a claim, including after the last Client disconnects, the service releases the model at the original deadline. The `userQuestions` projection derives durable questions from the tool call, its result, and the eventual reply; Client claims are not persisted.
 
 For a single-select question, `custom` overrides the selected choice and `selected` is empty. For a multi-select question, `custom` may supplement the labels in `selected`. A UI may preserve a skipped item as `{ id, selected: [] }`, keeping the existing answer shape while retaining other answers in the batch. The `ask_user_question` tool tells the model that an item with empty `selected` and no `custom` is a user skip, so an answerer must not use that form for any other answer.

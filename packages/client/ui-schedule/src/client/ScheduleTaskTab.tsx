@@ -1,18 +1,8 @@
 /**
- * The task tab's body: one retained task's detail in the right Sidebar.
- *
- * The tab's layout record stores nothing durable. It selects its task from the
- * shared Host catalog by the navigation parameters it was opened with and
- * renders the same `TaskDetail` component the Tasks page renders, so both views
- * offer identical fields, Host edits and runs, saved deliveries, confirmed
- * deletion, and the linked Session entry. A record restored by a reload carries
- * no parameters, so the body falls back to the provider-owned binding that the
- * navigation wrote; a task that an unsaved draft or a confirmed deletion retained
- * keeps the detail on screen after the catalog row disappears, and an applied
- * deletion closes this tab once the catalog refresh after it settles; without a
- * retained task, the body reports that the task is gone.
- *
- * The catalog read and deletion name only the task id, so neither activates a Session.
+ * Restores task identity from the tab binding when navigation parameters are absent. Retain unsaved
+ * details through catalog changes and close after confirmed deletion and refresh. Reading or deleting by
+ * task ID never activates a Session.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -68,15 +58,8 @@ export function ScheduleTaskTab(props: ScheduleTaskTabProps): ReactNode {
   const catalog = useCatalog(snapshot => snapshot)
   const detail = useTaskDetail(props, catalog, params?.id)
   const { task, record: catalogRecord } = detail
-  // A restored tab can appear with a task whose creation the last successful read
-  // has not seen yet, so the retained records state that this tab's task is gone
-  // only from a read requested after the baseline for its current navigation - the
-  // rule the created-task card applies to a missing record. The baseline is the
-  // request ordinal this tab observed when it started showing that navigation: the
-  // Sidebar navigates a tab again without remounting its component, so the
-  // navigation's revision moves the baseline, while a restored tab whose binding is
-  // forgotten keeps the baseline it appeared with. A row the records already hold is
-  // shown from whatever read published it.
+  // Only a read issued after the current navigation can establish that a restored task is gone. Reset
+  // the request baseline on navigation changes because the tab can be reused without a remount.
   const navigationRevision = navigated ? tab.navigation.revision : undefined
   const [baseline, setBaseline] = useState(() => (
     { revision: navigationRevision, request: catalog.readRequest }

@@ -9,18 +9,16 @@ import { fileURLToPath } from 'node:url'
 import { finished } from 'node:stream/promises'
 import { expect, it, onTestFinished } from 'vitest'
 
-it.each([
-  { event: 'disconnect', phase: 'credentials', fail: false },
-  { event: 'shutdown', phase: 'credentials', fail: false },
-  { event: 'invalid-credential', phase: 'credentials', fail: true },
-  { event: 'disconnect', phase: 'startup', fail: false },
-  { event: 'disconnect', phase: 'startup', fail: true },
-  { event: 'shutdown', phase: 'startup', fail: false },
-  { event: 'shutdown', phase: 'startup', fail: true },
-] as const)('settles $event while waiting for $phase (failure: $fail)', async ({ event, phase, fail }) => {
-  const root = mkdtempSync(join(tmpdir(), 'desktop-disconnect-'))
+const hostDirectory = fileURLToPath(new URL('../../desktop-host/', import.meta.url))
+
+/**
+ * Lay out the built Host entry in `root` beside its real dependencies, with profile loading and startup replaced.
+ * @param root - Empty directory that becomes the Host's package.
+ * @param profileBoot - Source of the module standing in for `@deepseek-ai/dsh/profile-boot`.
+ * @returns Path of the Host entry to fork.
+ */
+function installHost(root: string, profileBoot: string): string {
   const modules = join(root, 'node_modules', '@deepseek-ai')
-  const hostDirectory = fileURLToPath(new URL('../../desktop-host/', import.meta.url))
   const manifest = JSON.parse(readFileSync(join(hostDirectory, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }
   const stubbed = new Set(['@deepseek-ai/dsh-app-boot', '@deepseek-ai/dsh'])
   for (const name of Object.keys(manifest.dependencies)) {
@@ -42,7 +40,23 @@ it.each([
     export const loadLayeredEnv = () => ({});
   `)
   writeFileSync(join(modules, 'dsh', 'package.json'), '{"type":"module","exports":{"./profile-boot":"./profile-boot.js"}}')
-  writeFileSync(join(modules, 'dsh', 'profile-boot.js'), `
+  writeFileSync(join(modules, 'dsh', 'profile-boot.js'), profileBoot)
+  const entry = join(root, 'index.js')
+  copyFileSync(join(hostDirectory, 'lib', 'index.js'), entry)
+  return entry
+}
+
+it.each([
+  { event: 'disconnect', phase: 'credentials', fail: false },
+  { event: 'shutdown', phase: 'credentials', fail: false },
+  { event: 'invalid-credential', phase: 'credentials', fail: true },
+  { event: 'disconnect', phase: 'startup', fail: false },
+  { event: 'disconnect', phase: 'startup', fail: true },
+  { event: 'shutdown', phase: 'startup', fail: false },
+  { event: 'shutdown', phase: 'startup', fail: true },
+] as const)('settles $event while waiting for $phase (failure: $fail)', async ({ event, phase, fail }) => {
+  const root = mkdtempSync(join(tmpdir(), 'desktop-disconnect-'))
+  const entry = installHost(root, `
     import { writeFileSync } from 'node:fs';
     export function runProfile(options) {
       process.send({ type: 'booting', packageManager: options.packageManager });
@@ -61,8 +75,6 @@ it.each([
       });
     }
   `)
-  const entry = join(root, 'index.js')
-  copyFileSync(join(hostDirectory, 'lib', 'index.js'), entry)
   const pnpm = join(root, 'bundled-pnpm.mjs')
   const nodeBin = join(root, 'bin')
   const child = fork(entry, [root, root, root, pnpm, nodeBin], { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
@@ -134,4 +146,50 @@ it.each([
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
     await Promise.all([exited, drained])
   }
+})
+
+it('names the rejected credentials document in the fatal event of a failed startup', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'desktop-credentials-'))
+  const document = join(root, '.credentials.yaml')
+  // Startup fails the way the required-entry audit fails it: the provider's own bundle rejects the document and the
+  // rejection is a cause of the startup error. The Host identifies it through another module of the provider package.
+  const entry = installHost(root, `
+    import { parseCredentialsDocument } from '@deepseek-ai/dsh-credentials-local';
+    export async function runProfile() {
+      try {
+        parseCredentialsDocument('version: 1\\nrefs:\\n  1key: sk-fixture-value\\n', ${JSON.stringify(document)});
+      } catch (error) {
+        throw new Error('dsh: startup failed: 1 required plugin did not activate', {
+          cause: new AggregateError([new Error('another entry failed'), error], 'Plugin activation failures'),
+        });
+      }
+    }
+  `)
+  const child = fork(entry, [root, root, root, join(root, 'bundled-pnpm.mjs'), join(root, 'bin')], { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
+  let stderr = ''
+  child.stderr!.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk })
+  const exited = new Promise<number | null>(resolve => child.once('exit', resolve))
+  const drained = finished(child.stderr!, { cleanup: true })
+  const messages: unknown[] = []
+  child.on('message', (message) => {
+    messages.push(message)
+    if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'starting') {
+      child.send({ type: 'desktop-auth', secret: randomBytes(32).toString('base64url') })
+    }
+  })
+  onTestFinished(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    await Promise.all([exited, drained])
+    rmSync(root, { recursive: true, force: true })
+  })
+  expect(await exited, stderr).toBe(1)
+  await drained
+  expect(messages).toContainEqual(expect.objectContaining({
+    type: 'fatal',
+    credentialsDocument: { path: document, issue: { kind: 'entry', section: 'refs', line: 3, column: 3 } },
+    // The report keeps the provider's own text, which ends with the recovery advice.
+    diagnostic: expect.stringContaining('Fix the file, or rename it to start with no saved credentials') as string,
+  }))
+  expect(messages).not.toContainEqual(expect.objectContaining({ type: 'ready' }))
+  expect(`${JSON.stringify(messages)}${stderr}`).not.toContain('sk-fixture-value')
 })

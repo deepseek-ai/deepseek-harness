@@ -11,8 +11,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
 import type { OpenInAppController } from './controller.ts'
-import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
-import { fileAddressFor, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import { fileAddressFor, listedWorkingDirectory, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { OpenInAppPathController } from './open-path.ts'
 import type { OpenInAppKey } from './locales.ts'
 import type { OpenInAppToastSource } from './open-toast.tsx'
@@ -94,7 +93,7 @@ export function registerContextMenus(
     id: 'open-in-app.directory', target: 'directory', order: 100,
     resolve: async ({ sessionId, path }, signal) => {
       await paths.load()
-      const cwd = selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId)
+      const cwd = listedWorkingDirectory(ctx.sessions.list.getSnapshot(), sessionId)
       const absolutePath = resolveWorkspacePath(cwd, path)
       signal.throwIfAborted()
       return [
@@ -116,7 +115,7 @@ export function registerContextMenus(
         : apps === undefined ? () => open(absolutePath, 'open') : undefined
     // The menu names a host, not the pane it was raised in: a floating pane is never a docked landing place.
     const openIn = (destination: 'sidebar' | 'float') => () => {
-      const cwd = selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId)
+      const cwd = listedWorkingDirectory(ctx.sessions.list.getSnapshot(), sessionId)
       ctx.sidebarRight.openResourceIn(sessionId, fileAddressFor(sessionId, cwd, path), {
         destination, ...(line === undefined ? {} : { params: { line } }),
       })
@@ -130,7 +129,7 @@ export function registerContextMenus(
         icon: { key: 'open-in-app.application', ...application?.icon ? { src: application.icon } : {} },
         disabled: openApplication === undefined, ...openApplication === undefined ? {} : { run: openApplication } },
       { id: 'copyPath', icon: { key: 'open-in-app.copy' }, label: t('menu.copyPath'),
-        run: () => copy(absolutePath ?? resolveWorkspacePath(selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId), path)) },
+        run: () => copy(absolutePath ?? resolveWorkspacePath(listedWorkingDirectory(ctx.sessions.list.getSnapshot(), sessionId), path)) },
     ]
   }
   // The Host path from each file target's latest successful stat and the answer its menu showed, shared by menus open

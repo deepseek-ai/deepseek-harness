@@ -1,17 +1,7 @@
 /**
- * `node:child_process` over the worker's own shell.
- *
- * A browser worker cannot fork, so this module IS the machine's process layer:
- * `spawn` starts the argv as a shell process (`src/shell/process/`) — its own
- * Web Worker, off this thread — and reports it through the `ChildProcess`
- * surface the subprocess service consumes: pipes, `exit`/`close`, pid, and
- * signals, with `SIGKILL` terminating the worker for real. Worker-owned
- * executable wrappers resolve before the shell's command table; anything in
- * neither set fails with `ENOENT`, exactly as a missing binary does on a real
- * host.
- *
- * What stays impossible is what needs a real process: synchronous execution
- * (`execSync`, and `spawnSync` for a known program) and `fork`.
+ * Runs shell commands in dedicated workers so SIGKILL can terminate them. Resolve executable wrappers
+ * before built-ins. Missing commands report ENOENT. Synchronous execution and fork are unavailable.
+ * @see [Use this package](../../../../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-runtime/src/node/builtin_modules/implemented/child_process
  */
 

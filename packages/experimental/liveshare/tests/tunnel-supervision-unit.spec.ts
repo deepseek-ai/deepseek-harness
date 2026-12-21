@@ -753,6 +753,19 @@ describe('relay probes and claims', () => {
     expect(closeViewer).toHaveBeenCalled()
   })
 
+  it('waits for an async viewer close before disposal completes', async () => {
+    const h = harness()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let done = false
+    const disposing = h.supervision.dispose(() => gate).then(() => { done = true })
+    await Promise.resolve()
+    expect(done).toBe(false)
+    release()
+    await disposing
+    expect(done).toBe(true)
+  })
+
   it('disposes requests, timers, and the worker', async () => {
     vi.useFakeTimers()
     try {

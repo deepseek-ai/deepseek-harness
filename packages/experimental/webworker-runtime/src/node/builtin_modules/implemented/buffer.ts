@@ -1,14 +1,7 @@
 /**
- * `node:buffer` for the worker, backed by the `buffer` npm package (feross), and
- * the matching `globalThis.Buffer` install. Node code treats Buffer as ambient,
- * so the global must exist before any host module evaluates.
- *
- * Loading this module replaces `Buffer.from`, `Buffer.prototype.toString`, and
- * `toLocaleString` on the package's class, so every Buffer user in the Worker,
- * including bundled third-party code, gets the same conversions. Whole-buffer
- * UTF-8 conversions use `TextEncoder` and `TextDecoder` with Node's U+FFFD
- * replacement and BOM retention; other encodings and ranged `toString` calls
- * keep the package's implementation.
+ * Install the shared Buffer globally before Host modules evaluate. Only whole-buffer UTF-8 conversions use
+ * native text codecs. Preserve Node's BOM and replacement behavior for all consumers.
+ * @see [Use this package](../../../../README.md#use-this-package)
  */
 import { Buffer, kMaxLength } from 'buffer'
 

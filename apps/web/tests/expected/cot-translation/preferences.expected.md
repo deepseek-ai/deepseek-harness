@@ -1,44 +1,46 @@
-- button "返回 实验性插件": 实验性插件
-- button "卸载 思考过程机器翻译" [disabled]: 卸载
-- status
-- switch "启用 思考过程机器翻译" [checked]
 - heading "思考过程机器翻译" [level=3]
 - text: v{{version}} 实验性
-- paragraph:
-  - code: "@deepseek-ai/dsh-experimental-cot-translation-bundle"
 - paragraph: 智能体输出时，把展开的“思考”行翻译成你选择的语言，点击“查看原文”可切换回原文。
-- region "详细介绍":
-  - paragraph:
-    - img "展开的思考行从英文翻译成中文，并显示“查看原文”按钮"
-- paragraph: 展开的思考内容会发送给所选翻译服务，可能包含私有代码或对话细节。
-- paragraph: Bing 和 Google 翻译无需额外登录或 API key，但匿名接口可能拒绝或限制请求
-- text: 翻译服务
-- combobox "翻译服务":
-  - option "Bing" [selected]
-  - option "Google"
-- text: 目标语言
-- textbox "目标语言":
-  - /placeholder: ""
-  - text: auto
-- paragraph: auto 使用界面语言；也可填写语言代码，例如 zh、en、ja
-- button "保存" [disabled]
-- heading "包含的组件" [level=4]
-- text: 共 2 个 · 2 运行中
-- list:
-  - listitem:
-    - text: 翻译服务 提供机器翻译，并复用会话中已保存的翻译结果。
-    - code: translator
-    - code: "@deepseek-ai/dsh-experimental-translator"
-    - text: 运行中
-    - switch "启用组件 翻译服务" [checked]
-  - listitem:
-    - text: 思考过程机器翻译 将展开的思考内容机器翻译为其他语言。
-    - code: cot-translation
-    - code: "@deepseek-ai/dsh-experimental-client-ui-cot-translation"
-    - text: 运行中
-    - switch "启用组件 思考过程机器翻译" [checked]
-- heading "来源信息" [level=4]
-- term: 代码来源
-- definition: 内置
-- term: 当前版本
-- definition: {{version}}
+- status
+- switch "启用 思考过程机器翻译" [checked]: 停用插件
+- button "卸载 思考过程机器翻译" [disabled]: 卸载
+- img "展开的思考行从英文翻译成中文，并显示“查看原文”按钮"
+- tablist "思考过程机器翻译":
+  - tab "设置" [selected]
+- tabpanel "设置":
+  - paragraph: 展开的思考内容会发送给所选翻译服务，可能包含私有代码或对话细节。
+  - paragraph: Bing 和 Google 翻译无需额外登录或 API key，但匿名接口可能拒绝或限制请求
+  - text: 翻译服务
+  - combobox "翻译服务":
+    - option "Bing" [selected]
+    - option "Google"
+  - text: 目标语言
+  - textbox "目标语言":
+    - /placeholder: ""
+    - text: auto
+  - paragraph: auto 使用界面语言；也可填写语言代码，例如 zh、en、ja
+  - button "保存" [disabled]
+  - heading "包含的组件" [level=4]
+  - text: 共 2 个
+  - list:
+    - listitem:
+      - text: 翻译服务 提供机器翻译，并复用会话中已保存的翻译结果。
+      - code: translator
+      - code: "@deepseek-ai/dsh-experimental-translator"
+      - text: 运行中
+      - switch "启用组件 翻译服务" [checked]
+    - listitem:
+      - text: 思考过程机器翻译 将展开的思考内容机器翻译为其他语言。
+      - code: cot-translation
+      - code: "@deepseek-ai/dsh-experimental-client-ui-cot-translation"
+      - text: 运行中
+      - switch "启用组件 思考过程机器翻译" [checked]
+- complementary:
+  - heading "版本信息" [level=4]
+  - term: 当前版本
+  - definition: {{version}}
+  - term: 代码来源
+  - definition: 内置
+  - term: 包名
+  - definition:
+    - code: "@deepseek-ai/dsh-experimental-cot-translation-bundle"

@@ -59,9 +59,26 @@ describe('QQ chat addressing', () => {
     expect(parseChatId('user:DD8246C6')).toEqual({ kind: 'user', id: 'DD8246C6' })
   })
 
-  it('rejects ids that are not group:/user:', () => {
-    for (const value of ['FBB1D912', 'chat:abc', 'group:', ':abc', 'guild:123']) {
-      expect(() => parseChatId(value)).toThrow(/group:<group_openid>/)
+  it('rejects ids that are not group:/user: and thread-derived ids with PlatformError(invalid, published: no)', () => {
+    for (const value of [
+      'FBB1D912',
+      'chat:abc',
+      'group:',
+      ':abc',
+      'guild:123',
+      'group:FBB1D912#ROBOT1.0_root',
+      'user:DD8246C6#ROBOT1.0_root',
+      'group:FBB1D912#',
+    ]) {
+      let thrown: unknown
+      try {
+        parseChatId(value)
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toBeInstanceOf(PlatformError)
+      expect(thrown).toMatchObject({ kind: 'invalid', published: 'no' })
+      expect((thrown as Error).message).toMatch(/group:<group_openid>/)
     }
   })
 
@@ -133,6 +150,83 @@ describe('QqApi', () => {
     const { api } = createApi(() => ({ body: {} }))
     await expect(api.uploadFile({ kind: 'group', id: 'FBB1' }, { file_type: 4, file_data: 'AA==', srv_send_msg: false }))
       .rejects.toThrow(/without file_info/)
+  })
+
+  it('runs the 3-step /v2/media-images prepare, unsigned binary PUT, complete, list and delete routes', async () => {
+    const { api, calls, token } = createApi((call) => {
+      if (call.url.endsWith('/v2/media-images/prepare')) {
+        return { body: { upload_id: 'up-1', presigned_url: 'https://cos.example.com/put?sig=1', expires_in: 600 } }
+      }
+      if (call.url.startsWith('https://cos.example.com/')) {
+        return { status: 200, body: undefined }
+      }
+      if (call.url.endsWith('/v2/media-images/complete')) {
+        return { body: { image_id: 'img-1', url: 'qqbot-media://image/v1/tok', ttl: 7200 } }
+      }
+      if (call.url.endsWith('/v2/media-images') && call.method === 'GET') {
+        return { body: { data: { total: 1, images: [{ image_id: 'img-1', create_time: 1700000000 }] } } }
+      }
+      if (call.url.endsWith('/v2/media-images/img-1/delete') && call.method === 'DELETE') {
+        return { status: 200, body: undefined }
+      }
+      return { status: 404 }
+    })
+
+    const prepared = await api.prepareMediaImage({
+      file_name: 'img_abc.png',
+      file_size: 4,
+      content_type: 'image/png',
+      md5: 'md5hex',
+      sha1: 'sha1hex',
+    })
+    expect(prepared).toEqual({ upload_id: 'up-1', presigned_url: 'https://cos.example.com/put?sig=1', expires_in: 600 })
+
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+    await api.putMediaImage(prepared.presigned_url, bytes, 'image/png')
+    // COS presigned PUT must carry only Content-Type, never QQ authorization headers, and must not request a token.
+    expect(calls[1]).toMatchObject({
+      url: 'https://cos.example.com/put?sig=1',
+      method: 'PUT',
+      data: bytes,
+      headers: { 'Content-Type': 'image/png' },
+    })
+    expect(calls[1]!.headers?.Authorization).toBeUndefined()
+    expect(token).toHaveBeenCalledTimes(1)
+
+    const completed = await api.completeMediaImage({ upload_id: 'up-1', md5: 'md5hex' })
+    expect(completed).toEqual({ image_id: 'img-1', url: 'qqbot-media://image/v1/tok', ttl: 7200 })
+
+    const listed = await api.listMediaImages()
+    expect(listed).toEqual({ total: 1, images: [{ image_id: 'img-1', create_time: 1700000000 }] })
+
+    await api.deleteMediaImage('img-1')
+    expect(calls[4]).toMatchObject({
+      url: 'https://api.sgroup.qq.com/v2/media-images/img-1/delete',
+      method: 'DELETE',
+    })
+  })
+
+  it('rejects incomplete /v2/media-images answers and COS PUT failures with published: no', async () => {
+    const missingPrepare = createApi(() => ({ body: { upload_id: 'up-1' } }))
+    const prepareErr = await missingPrepare.api.prepareMediaImage({
+      file_name: 'a.png', file_size: 1, content_type: 'image/png', md5: 'm', sha1: 's',
+    }).catch(error => error)
+    expect(prepareErr).toBeInstanceOf(QqApiError)
+    expect(classify(prepareErr).published).toBe('no')
+
+    const failedPut = createApi(() => ({ status: 403, text: 'SignatureDoesNotMatch' }))
+    const putErr = await failedPut.api.putMediaImage('https://cos.example.com/put', new Uint8Array([1]), 'image/png')
+      .catch(error => error)
+    expect(putErr).toBeInstanceOf(QqApiError)
+    expect(putErr.status).toBe(403)
+    expect(putErr.message).toMatch(/SignatureDoesNotMatch/)
+    expect(classify(putErr).published).toBe('no')
+
+    const missingComplete = createApi(() => ({ body: { image_id: 'img-1' } }))
+    const completeErr = await missingComplete.api.completeMediaImage({ upload_id: 'up-1' }).catch(error => error)
+    expect(completeErr).toBeInstanceOf(QqApiError)
+    expect(completeErr.message).toMatch(/without url/)
+    expect(classify(completeErr).published).toBe('no')
   })
 
   it('acknowledges an interaction with code 0', async () => {

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add six experimental global terminal tools to every Agent, plus two read-only tools for the person's own terminals. The bundle owns an isolated terminal registry whose backend opens each terminal as a sidebar tab the person can watch and take over. It ships switched off in Web and Desktop and appears under Plugins → More, immediately after Timeline.
+Register six experimental terminal tools globally, plus two read-only tools for the user’s own terminals. The bundle owns an isolated terminal registry whose backend opens each terminal as a sidebar tab the person can watch and take over. It ships switched off in Web and Desktop and appears under Plugins → More, immediately after Timeline.
 
 ## Table of Contents
 
@@ -27,7 +27,7 @@ Add six experimental global terminal tools to every Agent, plus two read-only to
 
 Open **Plugins → More** and switch on **Persistent terminals** below **Timeline**. The bundle also appears on the main Plugins list while enabled; switching it off keeps it in More. The [minimal preset](../../bundle/web-app/presets/minimal.patch.yml) loads its own persistent shell independently of this bundle.
 
-The selected layer adds its global tools to every Agent in the Host, in every preset including minimal.
+The built-in `chat` preset excludes all eight tools. The other built-in presets, including `minimal`, can use them when the bundle is enabled.
 
 -----
 
@@ -58,7 +58,7 @@ Indirectly, through the [terminal tools](../tool-terminal/README.md) and the [si
 
 #### KV Cache effect
 
-The layer adds no request content directly; the capability implementation owns cache effects from tools, prompts, and results. Toggling the bundle changes the tool list of live Sessions, which invalidates their cached request prefix once.
+The layer adds no request content directly; the capability implementation owns cache effects from tools, prompts, and results. If toggling the bundle changes a live Session’s tool list, it invalidates that Session’s cached request prefix once.
 
 ## Known Limitations and Deferred Work
 

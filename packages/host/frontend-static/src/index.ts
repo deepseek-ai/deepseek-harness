@@ -1,18 +1,7 @@
 /**
- * @deepseek-ai/dsh-host-frontend-static — SPA dist server over the webserver
- * fallback seat: a webserver resource serving the built frontend directory
- * with explicit index entry points. A readable index renders at the dist root
- * and configured index path; missing paths return 404, traversal outside the
- * dist root is 403, unknown extensions ship as octet-stream, and non-GET/HEAD
- * is 405. An HTTP index request first passes Connection's browser
- * authentication and renders for its admitted Peer; an in-process read renders
- * for the Peer its caller admitted. Both renders go through the webserver's
- * index render (structured injection rows, then raw taps). Non-index assets
- * stay public; every file other than the index carries a weak ETag with
- * `cache-control: no-cache` and answers a matching `If-None-Match` with 304,
- * while the index carries no cache headers. The dist location is workspace
- * knowledge of the composing application, so `distIndex` is typically
- * supplied through a `!!js` expression, never hardcoded by a deployment.
+ * Serves public assets with conditional caching. Render the index for the admitted Peer without caching
+ * it. HTTP requests require browser authentication and in-process callers supply the Peer.
+ * @see [What the server enforces](../README.md#what-the-server-enforces)
  * @module @deepseek-ai/dsh-host-frontend-static
  */
 

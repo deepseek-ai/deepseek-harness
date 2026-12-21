@@ -57,7 +57,7 @@ it('preserves seeded history and SQLite storage across provider replacement', as
   const createChild = async () => {
     const writer = await storage.create({ ...header('child'), isSeeded: true }, { inheritedEventCount: request.endSeq,
       parentSource: { sessionId: request.sourceId, endSeq: request.endSeq,
-        events: [event(0), { type: 'session/end-seed', seq: SessionSeq(1), time: 0, data: { inherited: true } }] } })
+        continuation: [{ type: 'session/end-seed', seq: SessionSeq(1), time: 0, data: { inherited: true } }] } })
     await writer.close()
   }
   await createChild()
@@ -360,7 +360,7 @@ it('refuses a fork when another creator commits the child after its initial meta
   })
   const options = { inheritedEventCount: SessionLogOffset(2), parentSource: {
     sessionId: parent.id, endSeq: SessionLogOffset(2),
-    events: [event(0), event(1), { type: 'session/end-seed', seq: SessionSeq(2), time: 0, data: { inherited: true } } satisfies SessionEvent],
+    continuation: [{ type: 'session/end-seed', seq: SessionSeq(2), time: 0, data: { inherited: true } } satisfies SessionEvent],
   } }
   const creation = logs.create({ ...header('child'), isSeeded: true }, options)
   const settled = creation.then(() => undefined, (error: unknown) => error)

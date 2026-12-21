@@ -16,7 +16,7 @@ import {
   PACKAGE_ASSET_FILES_ENTRY,
   packageAssetMediaType,
 } from '../packages/client/modules/src/assets.ts'
-import { stripClientSuffix } from '../packages/client/modules/src/client/manifest.ts'
+import { stripClientSuffix } from '../packages/client/modules/src/protocol.ts'
 import { TypeScriptProject } from './ts-project.ts'
 
 export {

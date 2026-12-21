@@ -199,6 +199,6 @@ export async function forkSession(logs: SqliteStore, source: SessionId, target: 
   const endSeq = SessionLogOffset(prefix.length)
   const marker: SessionEvent<'session/end-seed'> = { type: 'session/end-seed', seq: SessionSeq(endSeq), time: 0, data: { inherited: true } }
   const writer = await logs.create({ version: SESSION_FORMAT_VERSION, id: target, createdAt: 0, isSeeded: true },
-    { inheritedEventCount: endSeq, parentSource: { sessionId: source, endSeq, events: [...prefix, marker] } })
+    { inheritedEventCount: endSeq, parentSource: { sessionId: source, endSeq, continuation: [marker] } })
   await writer.close()
 }

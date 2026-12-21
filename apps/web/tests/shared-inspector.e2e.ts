@@ -122,14 +122,14 @@ it('toggles bottom DevTools from the page and iframe without a selected Session'
 
 it.each([
   {
-    locale: 'zh-CN', file: 'zh', plugins: '插件', open: '查看 开发者工具', bundle: '开发者工具',
+    locale: 'zh-CN', file: 'zh', plugins: '插件', open: '开发者工具', bundle: '开发者工具',
     description: experimentalBundleDescription('inspector-profile', 'zh'),
     inspector: 'NodeJS 诊断', inspectorDescription: '按 Ctrl/Cmd+Shift+. 在底部面板打开 Chrome DevTools 进行开发调试',
     session: '会话数据诊断', sessionDescription: '在会话侧边栏启用当前会话的原始数据和聊天分组数据分析功能',
     openSidebar: '打开右侧边栏', sidebarDescription: '在侧边栏分析当前会话原始日志和聊天分组数据',
   },
   {
-    locale: 'en-US', file: 'en', plugins: 'Plugins', open: 'View Developer tools', bundle: 'Developer tools',
+    locale: 'en-US', file: 'en', plugins: 'Plugins', open: 'Developer tools', bundle: 'Developer tools',
     description: experimentalBundleDescription('inspector-profile', 'en'),
     inspector: 'NodeJS inspector', inspectorDescription: 'Press Ctrl/Cmd+Shift+. to open Chrome DevTools in the bottom panel for development and debugging.',
     session: 'Session log', sessionDescription: "Enable analysis of the current session's raw data and grouped chat messages in the session sidebar.",
@@ -155,13 +155,13 @@ it.each([
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await page.getByRole('button', { name: copy.plugins, exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
-  const card = panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-inspector-profile"]')
-  await card.getByText(copy.description, { exact: true }).waitFor()
+  await panel.getByRole('button', { name: copy.open, exact: true }).click()
+  const detail = panel.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-inspector-profile"]')
+  await detail.getByText(copy.description, { exact: true }).waitFor()
   const snapshot = [
-    `- bundle: ${await card.getByText(copy.bundle, { exact: true }).innerText()}`,
-    `  description: ${await card.getByText(copy.description, { exact: true }).innerText()}`,
+    `- bundle: ${await detail.getByRole('heading', { name: copy.bundle, level: 3, exact: true }).innerText()}`,
+    `  description: ${await detail.getByText(copy.description, { exact: true }).innerText()}`,
   ]
-  await card.getByRole('button', { name: copy.open, exact: true }).click()
   for (const [id, title, description] of [
     ['experimental-inspector', copy.inspector, copy.inspectorDescription],
     ['session-inspector', copy.session, copy.sessionDescription],

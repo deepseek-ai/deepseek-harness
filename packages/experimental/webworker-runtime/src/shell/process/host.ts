@@ -1,16 +1,7 @@
 /**
- * Starting and supervising shell processes from the host worker.
- *
- * A process is a Web Worker started from this same bundle, told by its first
- * frame to be a shell process rather than a host. That is what buys real
- * process semantics in a browser: the command runs off the host's thread, and
- * `terminate()` stops it even mid-loop — the one thing a cooperative in-thread
- * interpreter can never do.
- *
- * Where no `Worker` constructor exists (a Node test host), the same command
- * runs inline on this thread. Everything except preemption behaves the same,
- * and the difference is named rather than hidden: {@link RunningProcess.destroy}
- * can only ask an inline command to stop.
+ * Runs commands in dedicated workers so termination can preempt a busy command. Inline execution on a test
+ * host without Worker supports only cooperative cancellation.
+ * @see [Use this package](../../../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-runtime/src/shell/process/host
  */
 

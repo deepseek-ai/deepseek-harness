@@ -1,0 +1,19 @@
+# A second execution host, the Build box, from the shipped local provider over the workspace's `build` directory, and
+# the host tools that let the parent select it. Keep late settlement notices from adding platform-dependent parent turns.
+- insert:
+    - id: exec-host
+      name: '@deepseek-ai/dsh-exec-host'
+    - id: snapshot-build-environment
+      name: './build-environment.ts'
+      config:
+        handle: build
+        displayName: Build box
+        cwd: !!js process.cwd() + '/build'
+    - id: exec-host-policy
+      name: '@deepseek-ai/dsh-exec-host-policy'
+      config:
+        style: switch
+    - id: snapshot-allow-hosts
+      name: './allow-hosts.ts'
+    - id: await-subagents
+      name: '../../../packages/test-support/session-snapshot/tests/fixtures/subagent-settlement-barrier.ts'

@@ -1,0 +1,10 @@
+version: 1
+scenario: subagent-execution-host
+profile: headless
+composition: default
+recording: authored
+header:
+  class: exec-host-child
+  pin: true
+  systemPromptSource: text-turn
+  toolSchemasSource: list-host

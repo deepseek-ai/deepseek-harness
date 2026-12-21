@@ -439,11 +439,12 @@ export class JsonlBackendTracker {
   }
 
   /**
-   * Drop a write claim: roll a failed write open back, or end a deletion reservation.
+   * Drop a write claim: roll a failed write open, unmaterialized creation, or deletion reservation back.
    * @param id - the session whose claim is dropped.
    */
   releaseClaim(id: SessionId): void {
     this.writers.delete(id)
+    this.pending.delete(id)
   }
 
   /**
@@ -488,6 +489,32 @@ export class JsonlBackendTracker {
    */
   closeCompletion(id: SessionId): Promise<void> | undefined {
     return this.writers.get(id)?.closeCompletion
+  }
+
+  /**
+   * Store everything an open writer of one Session has accepted: join its
+   * close when one has started, otherwise drain its routed live buffer and
+   * flush. Does nothing when this process holds no writer for the Session.
+   * @param id - Session whose stored log a fork is about to read.
+   * @returns settlement of the writer's drain; rejects when the drain or flush fails.
+   */
+  async settleWriter(id: SessionId): Promise<void> {
+    const writer = this.writers.get(id)
+    if (writer === null || writer === undefined) return
+    const closing = writer.closeCompletion
+    if (closing !== undefined) return closing
+    await writer.drainLive()
+    try {
+      await writer.flush()
+    } catch (error: unknown) {
+      // A close that started during drainLive() or while flush() waited on the
+      // chain refuses flush(), while close itself finishes the durable drain.
+      if (error instanceof SessionHandleClosedError) {
+        await writer.closeCompletion
+        return
+      }
+      throw error
+    }
   }
 
   /**

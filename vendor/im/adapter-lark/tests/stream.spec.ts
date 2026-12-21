@@ -15,7 +15,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Http from '@deepseek-ai/cordis-plugin-http'
-import { Satori, type Target } from '@deepseek-ai/cordis-plugin-im-core'
+import { createThreadChat, Satori, type Target } from '@deepseek-ai/cordis-plugin-im-core'
 import { streamingScripts } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import LarkBot, { Config, type LarkConfig } from '@deepseek-ai/cordis-plugin-im-adapter-lark'
 import * as Markdown from '@deepseek-ai/cordis-plugin-im-markdown'
@@ -80,6 +80,9 @@ function route(call: Call): Response {
   const ok = () => Response.json({ code: 0, data: {} })
   if (call.method === 'POST' && call.path === '/open-apis/im/v1/messages') {
     return Response.json({ code: 0, data: { message_id: 'om_1', chat_id: CHAT } })
+  }
+  if (call.method === 'POST' && call.path === '/open-apis/im/v1/messages/om_root/reply') {
+    return Response.json({ code: 0, data: { message_id: 'om_1', chat_id: CHAT, root_id: 'om_root', thread_id: 'omt_1' } })
   }
   if (call.path === '/open-apis/im/v1/messages/om_1') {
     return call.method === 'PUT' || call.method === 'PATCH' || call.method === 'DELETE' ? ok() : unexpected(call)
@@ -232,5 +235,30 @@ describe('through the scheduler', () => {
     // The recall landed before the resend: no window shows both messages.
     expect(calls.findIndex(call => call.method === 'DELETE'))
       .toBeLessThan(calls.findIndex(call => call === sends[1]))
+  })
+
+  it('streams a card into a Thread Chat by replying in thread and patching in place with zero extra lookups', async () => {
+    const { bot, calls } = await mount()
+    const threadTarget: Target = { chat: createThreadChat({ id: CHAT, type: 'group' }, 'om_root') }
+    const stream = bot.stream(threadTarget)
+    expect(stream.strategy).toBe('edit')
+
+    const result = await run(stream, script('growing-text').states)
+
+    expect(calls[0]).toMatchObject({ method: 'POST', path: '/open-apis/im/v1/messages/om_root/reply' })
+    expect(bodyOf(calls[0])).toMatchObject({ msg_type: 'interactive', reply_in_thread: true })
+    const edits = calls.slice(1)
+    expect(edits.length).toBeGreaterThan(0)
+    for (const call of edits) {
+      expect(call).toMatchObject({ method: 'PATCH', path: '/open-apis/im/v1/messages/om_1' })
+    }
+    expect(calls.some(call => call.method === 'GET')).toBe(false)
+    expect(result.handle.target).toEqual(threadTarget)
+    expect(result.handle.parts[0]).toMatchObject({
+      id: 'om_1',
+      kind: 'card-inline',
+      referrer: { chatType: 'group', chatId: CHAT, messageId: 'om_1' },
+    })
+    expect('thread' in result.handle.parts[0]!).toBe(false)
   })
 })

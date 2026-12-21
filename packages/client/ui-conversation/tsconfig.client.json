@@ -109,7 +109,7 @@
       "path": "../../settings/settings"
     },
     {
-      "path": "../../context/file-reference"
+      "path": "../../context/file-reference/tsconfig.client.json"
     },
     {
       "path": "../shortcuts/tsconfig.client.json"

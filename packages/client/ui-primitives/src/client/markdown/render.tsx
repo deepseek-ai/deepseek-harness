@@ -1,19 +1,7 @@
 /**
- * Direct mdast→React markdown renderer. Replaces the react-markdown /
- * remark-rehype pipeline with one switch over parsed nodes so streaming can
- * cache frozen blocks as React elements; the rendered DOM is pinned
- * byte-for-byte by `tests/fixtures/markdown-dom` and must not drift.
- *
- * External links reject executable and embedded-document protocols; settled
- * local file links use an explicit owner callback. Images additionally require
- * absolute HTTP(S), raw HTML renders as literal text (no HTML enters the
- * DOM), and KaTeX runs without trusted commands. Fragment-only URLs are not
- * absolute, so footnote references and back-references render as plain
- * text rather than in-page links.
- *
- * Merge-extensible node unions fall through the documented default (render
- * nothing) rather than ending in assertNever: grammars registered elsewhere
- * may add node types this renderer has no mapping for.
+ * Renders parsed Markdown directly so streaming can reuse settled blocks. Keep raw HTML literal, disable
+ * trusted KaTeX commands and require absolute HTTP(S) images. Unknown extension nodes render nothing.
+ * @see [Rendering agent output](../../../README.md#rendering-agent-output)
  */
 
 import type { HTMLAttributes } from 'react'

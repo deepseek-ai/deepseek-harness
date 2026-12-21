@@ -1,15 +1,7 @@
 /**
- * Global theme DOM applier: projects the resolved ThemeSnapshot onto the
- * document — `html { color-scheme }` for native UA chrome (scrollbars, form
- * controls), `body[data-ds-dark-theme]` for the token palette, the active
- * theme's alias-token overrides as inline CSS variables on body, the content
- * font-size axis (`--dsh-content-font-size`), the code and terminal sizes
- * (`--dsh-code-font-size`, `--dsh-terminal-font-size`), the user font lists
- * (`--dsh-font-family-<role>`), `html[data-ds-theme-source]`
- * for native-chrome mirroring, and one presenter-owned
- * `meta[name="theme-color"]` for surrounding browser UI. Pure DOM writes, no
- * React involvement; the presenter only ever retracts what it wrote itself,
- * so foreign attributes, metadata, and inline styles survive.
+ * Applies resolved theme, typography and native chrome preferences to the document. Remove only
+ * attributes, styles and metadata installed by this presenter.
+ * @see [Theme presentation](../../README.md#theme-presentation)
  */
 import type { FontRole, ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 

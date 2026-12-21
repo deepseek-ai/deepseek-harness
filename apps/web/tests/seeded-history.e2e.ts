@@ -29,7 +29,7 @@ import {
   launchWebScaffold, parseSeedFixture, realizeSeedFixture, recordFixture, renderSeedFixture, seedSession, watchConsole,
   webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { expandOwningTurnProcess, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME } from './support.ts'
+import { expandOwningTurnProcess, isOlderSessionEventsRequest, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -369,7 +369,7 @@ describe('web e2e: seeded history renders through cold resume', () => {
     expect(openingWindow).toMatchObject({ maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } })
     expect(await page.getByText(PROMPT, { exact: true }).count()).toBe(0)
     const [paging] = await Promise.all([
-      page.waitForRequest('**/api/session/page'),
+      page.waitForRequest(isOlderSessionEventsRequest),
       page.getByRole('button', { name: 'Load earlier', exact: true }).click(),
     ])
     expect(paging.postDataJSON()).toMatchObject({

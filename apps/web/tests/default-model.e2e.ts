@@ -31,6 +31,19 @@ const START_MODEL = 'origin-large'
 const ROUTE = 'acme-gateway'
 const MODEL = 'acme-large'
 
+const START_PROVIDER = {
+  displayName: 'Origin Gateway',
+  api: 'openai-completions',
+  baseURL: 'https://gateway.origin.example/v1',
+  models: [{ id: START_MODEL, name: 'Origin Large' }],
+}
+const ACME_PROVIDER = {
+  displayName: 'Acme Gateway',
+  api: 'openai-completions',
+  baseURL: 'https://gateway.acme.example/v1',
+  models: [{ id: MODEL, name: 'Acme Large' }, { id: 'acme-small', name: 'Acme Small' }],
+}
+
 describe('web e2e: the composer model switch is the default for later sessions', () => {
   let scaffold: WebScaffold
   let browser: Browser
@@ -63,20 +76,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
     // scenario is about the composer, and the declaring flow is covered by
     // models-settings.e2e.
     await scaffold.ctx.settings.update('llm-pi-ai', {
-      providers: {
-        [START_ROUTE]: {
-          displayName: 'Origin Gateway',
-          api: 'openai-completions',
-          baseURL: 'https://gateway.origin.example/v1',
-          models: [{ id: START_MODEL, name: 'Origin Large' }],
-        },
-        [ROUTE]: {
-          displayName: 'Acme Gateway',
-          api: 'openai-completions',
-          baseURL: 'https://gateway.acme.example/v1',
-          models: [{ id: MODEL, name: 'Acme Large' }, { id: 'acme-small', name: 'Acme Small' }],
-        },
-      },
+      providers: { [START_ROUTE]: START_PROVIDER, [ROUTE]: ACME_PROVIDER },
     })
     browser = await chromium.launch()
     page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
@@ -642,24 +642,36 @@ describe('web e2e: the composer model switch is the default for later sessions',
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('retains the saved route and editable composer when its provider is removed', async () => {
+  it('retains the saved route, Team label and editable composer when its provider is removed', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-default-model-blocked'))
     const box = page.locator('[data-composer-input]').first()
     await expect.poll(async () => box.isEnabled(), { timeout: 10_000 }).toBe(true)
+    const trigger = page.getByRole('button', { name: /^选择模型/ })
+    // Enable teamwork so the fallback also proves that Team survives the missing selection.
+    await trigger.click()
+    await page.getByRole('menuitem', { name: /^智能体团队协作 / }).click()
+    await page.getByRole('switch', { name: '开启智能体团队协作' }).click()
+    await expect.poll(() => trigger.getAttribute('aria-label')).toMatch(/^选择模型，当前 .+ · Team$/u)
+    const selectedWithTeam = await trigger.getAttribute('aria-label')
+    await trigger.click()
+    await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('false')
 
     // Removing the selected provider preserves the other route and the saved
     // selection. A merge update would retain the removed profile.
-    await scaffold.ctx.settings.replace('llm-pi-ai', { providers: {
-      [START_ROUTE]: { displayName: 'Origin Gateway', api: 'openai-completions',
-        baseURL: 'https://gateway.origin.example/v1', models: [{ id: START_MODEL, name: 'Origin Large' }] },
-    } })
+    await scaffold.ctx.settings.replace('llm-pi-ai', { providers: { [START_ROUTE]: START_PROVIDER } })
 
-    const seat = page.getByRole('button', { name: '请选择模型', exact: true })
+    const seat = page.getByRole('button', { name: '请选择模型 · Team', exact: true })
     await seat.waitFor()
     expect(await box.isEnabled()).toBe(true)
     expect(scaffold.ctx.agentDefaultModel.currentSelection()).toMatchObject({ provider: ROUTE, model: MODEL })
     const aria = await captureStableAria(page, '[data-composer-card]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(fileURLToPath(new URL('./expected/default-model/unselected.expected.md', import.meta.url)), aria, webSnapshotMode())
+
+    // Restoring the provider brings the selected model back with Team still shown.
+    await scaffold.ctx.settings.replace('llm-pi-ai', { providers: { [START_ROUTE]: START_PROVIDER, [ROUTE]: ACME_PROVIDER } })
+    await expect.poll(() => trigger.getAttribute('aria-label')).toBe(selectedWithTeam)
+    await scaffold.ctx.settings.replace('llm-pi-ai', { providers: { [START_ROUTE]: START_PROVIDER } })
+    await seat.waitFor()
     await seat.click()
     await page.getByRole('menuitemradio').first().click()
     await expect.poll(async () => box.isEnabled(), { timeout: 15_000 }).toBe(true)

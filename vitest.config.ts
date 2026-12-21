@@ -47,7 +47,7 @@ const windowsUnsupportedPackages = process.platform === 'win32'
       'packages/experimental/exec-host-ssh-config',
       'packages/experimental/exec-host-ssh',
       // Composition tests start execution host daemons through the POSIX-tested execution host providers.
-      'packages/experimental/tool-exec-host',
+      'packages/experimental/exec-host-policy',
     ]
   : []
 
@@ -211,7 +211,6 @@ const processBoundTests = [
   'packages/context/time-context/tests/time-context.spec.ts',
   'packages/llm/llm-pi-ai/tests/adapter.spec.ts',
   'packages/boot/app-boot/tests/app-boot.spec.ts',
-  'packages/workflow/workflow-ptc/tests/workflow-ptc.spec.ts',
   'packages/ptc-runtime/ptc-runtime-node/tests/imports.spec.ts',
 ]
 
@@ -424,8 +423,8 @@ export default defineConfig({
         // whose remaining branches need real-composition/process harnesses.
         // TODO(gui): cover and remove with the client test lane above.
         'packages/client/modules/src/index.ts',
+        'packages/client/modules/src/protocol.ts',
         'packages/client/modules/src/client/index.ts',
-        'packages/client/modules/src/client/manifest.ts',
         'packages/client/hmr/src/index.ts',
         'packages/client/connection/src/index.ts',
         'packages/client/connection/src/http-bridge.ts',

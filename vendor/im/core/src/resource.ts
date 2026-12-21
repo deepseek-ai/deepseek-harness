@@ -23,6 +23,8 @@ export interface ResourceMeta {
   duration?: number
   width?: number
   height?: number
+  /** Whether the resource is embedded inline inside a rich/markdown message rather than sent as a standalone media attachment. */
+  inline?: boolean
 }
 
 export class ResourceRef<K extends ResourceKind = ResourceKind> {
@@ -32,6 +34,8 @@ export class ResourceRef<K extends ResourceKind = ResourceKind> {
 export interface ResolvedResource {
   key: string
   expiresAt?: number
+  /** Set `false` to skip storing this resolved entry in the cross-publication `ResourceCache` (within-call dedupe still applies). */
+  cacheable?: boolean
   extra?: unknown
 }
 
@@ -68,7 +72,7 @@ export interface ResourceCache {
  * @param scope - upload scope returned by `resourceScope`.
  * @param kind - resource kind (`image`, `audio`, `video`, `file`).
  * @param src - resource source URL or path.
- * @param meta - optional upload metadata (`name`, `mime`, `duration`, `width`, `height`).
+ * @param meta - optional upload metadata (`name`, `mime`, `duration`, `width`, `height`, `inline`).
  * @returns deterministic cache key for `(adapterId, scope, kind, src, meta)`.
  */
 export function resourceCacheKey(
@@ -80,7 +84,7 @@ export function resourceCacheKey(
 ): string {
   const hash = createHash('sha256').update(src)
   const hasMeta = meta.name !== undefined || meta.mime !== undefined || meta.duration !== undefined
-    || meta.width !== undefined || meta.height !== undefined
+    || meta.width !== undefined || meta.height !== undefined || meta.inline !== undefined
   if (hasMeta) {
     hash.update('\0').update(JSON.stringify([
       meta.name ?? null,
@@ -88,6 +92,7 @@ export function resourceCacheKey(
       meta.duration ?? null,
       meta.width ?? null,
       meta.height ?? null,
+      meta.inline ?? null,
     ]))
   }
   return `${adapterId}|${scope}|${kind}|${hash.digest('hex')}`
@@ -151,6 +156,31 @@ export class MemoryResourceCache implements ResourceCache {
       if (oldest.done) break
       this.entries.delete(oldest.value)
     }
+  }
+
+  /**
+   * Remove one cached entry by key.
+   * @param key - cache key to remove.
+   * @returns true when an entry was present and removed.
+   */
+  delete(key: string): boolean {
+    return this.entries.delete(key)
+  }
+
+  /**
+   * Remove every cached entry matching `predicate` (for example, when upstream media quota recycling deletes a key).
+   * @param predicate - matches entries to evict.
+   * @returns number of evicted entries.
+   */
+  deleteWhere(predicate: (value: ResolvedResource, key: string) => boolean): number {
+    let removed = 0
+    for (const [key, value] of this.entries) {
+      if (predicate(value, key)) {
+        this.entries.delete(key)
+        removed++
+      }
+    }
+    return removed
   }
 }
 
@@ -277,7 +307,7 @@ export async function prepare<D>(drafts: readonly D[], options: PrepareOptions):
       // src collapse onto one cache key, so `inflight` guarantees a single upload per key within this call.
       const tasks: UploadTask[] = []
       for (const ref of unseen) {
-        const scope = adapter.resourceScope(target, ref.kind)
+        const scope = adapter.resourceScope(target, ref.kind, ref)
         const key = resourceCacheKey(adapter.id, scope, ref.kind, ref.src, ref.meta)
         // A `file:` src names bytes this host can change between two publications, and a platform key usually has no
         // expiry: caching it would publish the old content for the new path forever. It is still deduplicated within
@@ -303,7 +333,7 @@ export async function prepare<D>(drafts: readonly D[], options: PrepareOptions):
           if (!value || typeof value.key !== 'string') {
             throw new TypeError(`adapter ${adapter.id} resolved no key for ${task.ref.kind} "${task.ref.src}"`)
           }
-          if (!isMutableSource(task.ref.src)) cache.set(task.key, value)
+          if (!isMutableSource(task.ref.src) && value.cacheable !== false) cache.set(task.key, value)
           return value
         })()
         inflight.set(task.key, pending)

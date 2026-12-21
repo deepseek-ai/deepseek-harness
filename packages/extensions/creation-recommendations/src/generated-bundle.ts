@@ -4,16 +4,26 @@ import { dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { parseDocument } from 'yaml'
 import { resolve as resolvePackageEntry } from 'resolve.exports'
+import { HarnessError } from '@deepseek-ai/dsh-llm'
+
+/** Invalid generated output never changes the profile. */
+export class CreationRecommendationError extends HarnessError {}
 
 const RUNTIME_EXTENSIONS = ['.js', '.mjs', '.cjs']
 
 /** Validate model-written files before profile installation.
- * @param directory - Host-reserved output directory.
+ * @param directory - Package root. A symbolic link cannot serve as the root.
  * @param name - Host-reserved package name.
  * @returns after package identity, insert-only rows, built entries, the built `./client` entry of a package declaring
  * `dsh.client`, and portable links have been checked; does not execute code.
  */
 export async function validateGeneratedBundle(directory: string, name: string): Promise<void> {
+  const root = await lstat(directory).catch((cause: unknown) => {
+    throw new CreationRecommendationError('Cannot access the generated plugin directory.', 'CREATION_INCOMPLETE', { cause })
+  })
+  if (!root.isDirectory()) {
+    throw new CreationRecommendationError('The generated plugin requires a real directory at its root.', 'CREATION_INCOMPLETE')
+  }
   const manifestPath = await containedFile(directory, 'package.json')
   const manifest = z.looseObject({
     name: z.literal(name), version: z.string().min(1),

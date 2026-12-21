@@ -1,12 +1,7 @@
 /**
- * The file tree's view state, one record per right-Sidebar pane: which
- * directories are expanded, what each loaded level contains, how the
- * navigator is shown, and the pane's search. A Slot-standard exclusive store
- * (one instance per Session) keyed by pane, so every file tab of a pane draws
- * the same tree; the face decides when a pane's record is forgotten
- * (`FilesInjected.attach`). Beside it live pure reads shared by the face and
- * the drawings: path keys, where a tab's file sits in the listed tree, and the
- * navigator's geometry.
+ * Shares one navigator per pane across the Session's file tabs. The injected face owns the lifetime of
+ * each pane's listings, expansion, geometry and search state.
+ * @see [The navigator](../../README.md#the-navigator)
  */
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'

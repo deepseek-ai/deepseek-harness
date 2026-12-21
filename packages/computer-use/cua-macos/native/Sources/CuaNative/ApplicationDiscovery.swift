@@ -70,7 +70,8 @@ struct InstalledApplication: Sendable, Equatable {
         return apps.values.sorted { $0.path < $1.path }
     }
 
-    static func launch(_ app: InstalledApplication, newInstance: Bool, cancellation: CancellationLatch) async throws -> Int32 {
+    static func launch(_ app: InstalledApplication, newInstance: Bool, cancellation: CancellationLatch,
+                       opened: () -> Void) async throws -> Int32 {
         try cancellation.check()
         try NativePlatform.requireUnlocked(NativePlatform.sessionLocked())
         let configuration = NSWorkspace.OpenConfiguration()
@@ -81,6 +82,7 @@ struct InstalledApplication: Sendable, Equatable {
         configuration.createsNewApplicationInstance = newInstance
         let running = try await NSWorkspace.shared.openApplication(
             at: URL(fileURLWithPath: app.path), configuration: configuration)
+        opened()
         while !running.isFinishedLaunching {
             try cancellation.check()
             guard !running.isTerminated else {

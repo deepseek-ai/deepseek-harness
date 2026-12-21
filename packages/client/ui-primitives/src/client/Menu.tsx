@@ -508,14 +508,8 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
         walkIndex.current = 0
         return
       }
-      // Arrows walk the list whether or not the menu focused its first item on
-      // open, so `autoFocus` chooses only that entry behavior. A keyboard still
-      // on the anchor enters at the end the step comes from — unless it already
-      // walked, in which case the walk resumes where it left off. The walk resumes
-      // from where it last put focus, not from `document.activeElement`: a row
-      // that refused focus (a hidden portal frame, a detached node) would
-      // otherwise re-enter at the near end on every press and the walk would
-      // alternate between two rows.
+      // Resume keyboard navigation from the last attempted row. An unfocusable row can leave
+      // activeElement unchanged and trap the next arrow key in a loop.
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
       if (inSearch && (e.key === 'Home' || e.key === 'End')) return
       const list = submenuEvents.current.activeList(focused)

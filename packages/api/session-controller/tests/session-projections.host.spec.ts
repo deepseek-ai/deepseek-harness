@@ -61,7 +61,7 @@ function page(
   remote: TestSessionRemote,
   request: { sessionId: SessionId; throughSeq: number; beforeSeq?: number; maxMessages?: number },
 ) {
-  return remote.page({
+  return remote.events({
     address: { kind: 'session', sessionId: request.sessionId },
     throughSeq: request.throughSeq,
     ...(request.beforeSeq === undefined ? {} : { beforeSeq: request.beforeSeq }),

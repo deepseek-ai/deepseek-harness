@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂载注册表和发现提供方。[执行主机 bundle](../client-ui-exec-host/README.zh.md) 会挂载这两者，并以默认设置读取 `~/.ssh/config`；profile patch 可在其 `exec-host-ssh-config` 行上修改这些设置。每个选中的目标都需要 SSH 服务端和受支持的登录 shell。[单 SSH 提供方](../exec-host-ssh/README.zh.md#node-runtime)默认会为可识别的目标平台安装 Node。要使用目标机器 `PATH` 上已有的 Node，请将 `ssh.node` 设为 `node`。各远程用户的默认守护进程路径是 `~/.cache/dsh/daemon/daemon-<协议 major>.js`，协议 major 为 1 时对应 `daemon-1.js`。可通过 `ssh.daemonPath` 将其覆盖为共用绝对路径；校验和替换规则由单 SSH 提供方负责。
+挂载注册表和发现提供方。[执行主机 bundle](../client-ui-exec-host/README.zh.md) 会挂载这两者，并以默认设置读取 `~/.ssh/config`；profile patch 可在其 `exec-host-ssh-config` 行上修改这些设置。每个选中的目标都需要 SSH 服务端和受支持的登录 shell。[单 SSH 提供方](../exec-host-ssh/README.zh.md#node-runtime)使用目标机器 `PATH` 上兼容的 Node，没有时则为可识别的目标平台安装 Node。请用 `ssh.node` 指定目标机器上的其他 Node 可执行文件。各远程用户的默认守护进程路径是 `~/.cache/dsh/daemon/daemon-<协议 major>.js`，协议 major 为 1 时对应 `daemon-1.js`。可通过 `ssh.daemonPath` 将其覆盖为共用绝对路径；校验和替换规则由单 SSH 提供方负责。
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'

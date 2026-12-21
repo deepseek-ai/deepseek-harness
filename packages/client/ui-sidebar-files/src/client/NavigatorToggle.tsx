@@ -5,7 +5,7 @@
  * the pane reads, and registers itself with the face, which hands it the
  * keyboard when Escape closes the navigator.
  */
-import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
+import { resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
 import { useCallback } from 'react'
 import type { ReactNode } from 'react'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -40,10 +40,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
  * @returns the toggle, or nothing without a workspace.
  */
 export function NavigatorToggle(
-  { useTabInfo, sessionId, useSessions, useStore, actions, toggleDrawn, t }: FactoryComponentPropsOf<'sidebar.files.navigator.toggle'>,
+  { useTabInfo, useSession, useProjection, useStore, actions, toggleDrawn, t }: FactoryComponentPropsOf<'sidebar.files.navigator.toggle'>,
 ): ReactNode {
   const { panel } = useTabInfo()
-  const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
+  const cwd = resolveWorkingDirectory(useProjection('workingDirectory'), useSession(s => s.cwd))
   const open = useStore(store => store.byPane[panel.id]?.open) === true
   // Stable, so the control registers once per drawing rather than on every render.
   const toggleRef = useCallback((button: HTMLElement | null) => { toggleDrawn(panel.id, button) }, [toggleDrawn, panel.id])

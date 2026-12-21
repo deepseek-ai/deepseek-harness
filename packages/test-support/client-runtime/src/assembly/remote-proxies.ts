@@ -1,15 +1,7 @@
 /**
- * `remote.<ns>` services for the whole-client tier, without the generated
- * Remote clients. Cordis resolves `ctx.remote.<ns>` to whichever service is
- * registered under `remote.<ns>` (vendor cordis `utils.ts`, traceable get), so
- * the carrier provides one Proxy per namespace: `remote.<ns>.<method>(...args)`
- * calls the endpoint `<ns>/<method>` over the roster's own Connection with the
- * positional `args`, as a stream when the mock registered a stream script for
- * it and as a unary call otherwise. A unary answer is returned unchanged and a
- * unary rejection is folded the way the generated client folds a carrier
- * throw (`gateway/internal`, or `gateway/cancelled` once the caller's signal
- * aborted), so product code that never awaits a rejection sees none; stream
- * items and failures pass through as the stream yields them.
+ * Maps whole-client test calls to scripted Connection endpoints. Match generated clients by converting
+ * unary rejections to Gateway failures and passing stream failures through unchanged.
+ * @see [Scripting Remote answers and failures](../../README.md#scripting-remote-answers-and-failures)
  * @module @deepseek-ai/dsh-client-test-runtime/src/assembly/remote-proxies
  */
 import type { Context } from '@deepseek-ai/cordis'

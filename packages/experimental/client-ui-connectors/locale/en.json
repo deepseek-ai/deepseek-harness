@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Connectors",
-    "description": "Adds a Connectors tab to Plugins for viewing, installing, and opening the official connectors.",
+    "description": "Install and open official connectors from the Connectors group in Plugins, or add custom MCP servers.",
     "detail": "docs/DETAIL.md"
   }
 }

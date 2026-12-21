@@ -44,7 +44,7 @@ describe('viewer reason copy', () => {
     // re-checks both after the dispatch — a refusal here is not a rollback.
     expect(viewerReasonText(t, 'share-not-writable')).toBe('分享者已不允许写入此会话')
     expect(viewerReasonText(t, 'source-write-unavailable'))
-      .toBe('此 Host 未能限制共享会话的执行，因此无法驱动它')
+      .toBe('此 Host 尚未完成共享会话的执行限制，因此暂时无法驱动它；请稍后重试，若持续失败请联系分享者')
   })
 
   it('states the reason it knows with the stable code, and never the Host\u2019s own words', () => {
@@ -58,7 +58,7 @@ describe('viewer reason copy', () => {
     expect(viewerRefusalText(t, 'share-not-writable'))
       .toBe('分享者已不允许写入此会话 (share-not-writable)')
     expect(viewerRefusalText(t, 'source-write-unavailable'))
-      .toBe('此 Host 未能限制共享会话的执行，因此无法驱动它 (source-write-unavailable)')
+      .toBe('此 Host 尚未完成共享会话的执行限制，因此暂时无法驱动它；请稍后重试，若持续失败请联系分享者 (source-write-unavailable)')
   })
 
   it('states no refusal for a code it does not know', () => {

@@ -8,7 +8,7 @@ import { MODULES_PACKAGE } from '../src/assembly/modules.ts'
 import { WEB_PROFILE_BUNDLES, bundleRoster, webApp } from '../src/assembly/bundle-roster.ts'
 
 function profileScope(name: string) {
-  const services: Record<string, object | undefined> = { profileContext: { name } }
+  const services: Record<string, object | undefined> = { profileContext: { name, runtimeVersion: 'test' } }
   return { get: (key: string) => services[key] }
 }
 

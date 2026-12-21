@@ -16,7 +16,7 @@ import SandboxedFileSystem from '@deepseek-ai/dsh-fs-sandbox'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { type ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import * as ToolStrReplaceEditor from '@deepseek-ai/dsh-tool-str-replace-editor'
 import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -589,6 +589,27 @@ describe('tool-str-replace-editor', () => {
       file_text: 'blocked',
     })
     expect(ownerless.error).toMatchObject({ info: { code: 'FS_SANDBOX_DENIED' } })
+  })
+
+  it('inherits escalated sandbox mode from an enclosing parent execution token', async () => {
+    const { ctx, root, owner } = await setup({}, { sandboxMode: 'read-only' })
+    const parentToken = Symbol('run_code') as ToolExecutionToken
+    const release = ctx.sandboxPolicy.registerExecutionMode(parentToken, 'workspace-write')
+    try {
+      const path = join(root, 'inherited.txt')
+      const result = await executeToolFixture(ctx, {
+        signal: new AbortController().signal,
+        callId: brandString<ToolCallId>(`str-replace-editor-${++callNumber}`),
+        name: 'str_replace_editor',
+        arguments: { command: 'create', path, file_text: 'ok' },
+        agent: owner,
+        parent: { token: parentToken, host: undefined },
+      })
+      expect(result.isError).toBe(false)
+      expect(await readFile(path, 'utf8')).toBe('ok')
+    } finally {
+      release()
+    }
   })
 
   it('preserves tabs outside the edited region', async () => {

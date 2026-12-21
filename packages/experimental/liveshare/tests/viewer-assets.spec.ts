@@ -155,10 +155,10 @@ describe('viewer page resources', () => {
     stopped = true
     expect((await read.answer('share', { op: 'asset', path: '' }, alice)).status).toBe(403)
     expect(asked).toEqual(['assets/a.js'])
-    read.close()
+    void read.close()
     const pageless = createViewerReadService({ sharedSessionIds: () => ['source'] })
     expect((await pageless.answer('share', { op: 'asset', path: '' }, alice)).status).toBe(503)
-    pageless.close()
+    void pageless.close()
   })
 })
 
@@ -184,7 +184,7 @@ function recordingService() {
 describe('viewer page top-level files', () => {
   it('answers the three exact top-level files the Relay forwards, with their query intact', async () => {
     const { read, asked } = recordingService()
-    onTestFinished(() => { read.close() })
+    onTestFinished(() => { void read.close() })
 
     for (const path of ['manifest.webmanifest', 'favicon.svg', 'favicon-dark.svg', 'manifest.webmanifest?rev=3']) {
       expect((await read.answer('share', { op: 'asset', path }, alice)).status).toBe(200)
@@ -195,7 +195,7 @@ describe('viewer page top-level files', () => {
 
   it('keeps every other top-level name refused, including a sibling of an admitted one', async () => {
     const { read, asked } = recordingService()
-    onTestFinished(() => { read.close() })
+    onTestFinished(() => { void read.close() })
 
     for (const path of [
       'robots.txt', 'manifest.json', 'favicon.svg.map', 'favicon.svg/extra', 'assets', '/assets', 'plugins',
@@ -231,7 +231,7 @@ describe('viewer page top-level files', () => {
         allowsFork: false, viewerAdmitted: true, stopped: false }),
       readAsset: (path, peer) => readViewerAsset(ctx, path, peer),
     })
-    onTestFinished(() => { read.close() })
+    onTestFinished(() => { void read.close() })
 
     const served = await read.answer('share', { op: 'asset', path: '' }, alice)
     expect(served.status).toBe(200)
@@ -245,7 +245,7 @@ describe('viewer page top-level files', () => {
 
   it('refuses every source map while the resources it belongs to stay served', async () => {
     const { read, asked } = recordingService()
-    onTestFinished(() => { read.close() })
+    onTestFinished(() => { void read.close() })
 
     for (const path of ['assets/client.js', 'assets/index-abc.js', 'assets/client.css', 'plugins/??a,b/client.js']) {
       expect((await read.answer('share', { op: 'asset', path }, alice)).status).toBe(200)
@@ -266,7 +266,7 @@ describe('viewer page top-level files', () => {
     // page-resource read and a raw forwarded read as this same `asset` op, so this gate is the authority:
     // a percent-encoded `.map` names the file the same readers resolve.
     const { read, asked } = recordingService()
-    onTestFinished(() => { read.close() })
+    onTestFinished(() => { void read.close() })
 
     for (const path of ['assets/index-x.js.map', 'plugins/??a,b/x.js.map&rev=1',
       'assets/index-x.js%2Emap', 'assets/index-x.js%2emap?v=1', 'plugins/??a,b/x.js%2Emap&rev=1']) {
@@ -315,7 +315,7 @@ describe('viewer page resource diagnostics', () => {
     const logged = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { lines.push(args) })
     onTestFinished(() => { logged.mockRestore() })
     const read = service(true)
-    onTestFinished(() => { read.close() })
+    onTestFinished(() => { void read.close() })
 
     expect((await read.answer('share', { op: 'asset', path: 'assets/a.js' }, alice)).status).toBe(200)
 
@@ -327,7 +327,7 @@ describe('viewer page resource diagnostics', () => {
     const logged = vi.spyOn(console, 'log').mockImplementation(() => {})
     onTestFinished(() => { logged.mockRestore() })
     const read = service(undefined)
-    onTestFinished(() => { read.close() })
+    onTestFinished(() => { void read.close() })
 
     expect((await read.answer('share', { op: 'asset', path: 'assets/a.js' }, alice)).status).toBe(200)
 

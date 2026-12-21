@@ -1,0 +1,126 @@
+/* Non-interactive skeleton placeholders mirror the unified package detail proportions during initial load. */
+.skeleton {
+  container: skeleton-detail / inline-size;
+}
+
+.icon::after {
+  border: 0;
+}
+
+.title {
+  display: block;
+  width: min(220px, 75%);
+  height: 24px;
+  margin-block: 4px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.description {
+  display: grid;
+  gap: 8px;
+  padding-block: 4px;
+}
+
+.line {
+  display: block;
+  width: 100%;
+  height: 14px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.short {
+  width: 68%;
+}
+
+.action {
+  width: 40px;
+  height: var(--plugin-action-height);
+  border-radius: var(--dsw-radius-md);
+}
+
+.primaryAction {
+  width: 120px;
+}
+
+.tabs {
+  align-items: center;
+  padding-bottom: 10px;
+  box-sizing: border-box;
+}
+
+.tab {
+  width: 48px;
+  height: 14px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.informationTab {
+  display: none;
+  width: 72px;
+}
+
+.sectionTitle {
+  display: block;
+  width: min(144px, 65%);
+  height: 18px;
+  margin-bottom: 14px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.paragraph {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 32px;
+}
+
+.paragraph .line:last-child {
+  width: 70%;
+}
+
+.metadata {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.metadataTitle {
+  display: block;
+  width: min(144px, 65%);
+  height: 12px;
+  margin-block: 4px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.factLabel {
+  width: 72px;
+  height: 12px;
+  margin-block: 4px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.factValue {
+  width: 120px;
+  height: 12px;
+  margin-block: 4px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+@container skeleton-detail (max-width: 740px) {
+  .skeleton .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .skeleton .rail {
+    display: none;
+  }
+
+  .skeleton .informationTab {
+    display: block;
+  }
+}

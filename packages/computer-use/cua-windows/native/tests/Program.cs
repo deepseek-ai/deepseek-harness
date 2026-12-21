@@ -77,6 +77,12 @@ Check(ReadConfig().RecentActivityWindowMs == 1, "Per-connection history reaches 
 handshakeConfig["recentActivityWindowMs"] = 0;
 Refuses(() => ReadConfig(), "INVALID_CONFIG");
 handshakeConfig["recentActivityWindowMs"] = 60_000;
+Check(!ReadConfig().SimulateUserInput, "An ordinary connection dispatches as an agent");
+handshakeConfig["simulateUserInput"] = true;
+Check(ReadConfig().SimulateUserInput, "User simulation belongs to the configured connection");
+handshakeConfig["simulateUserInput"] = "true";
+Refuses(() => ReadConfig(), "INVALID_CONFIG");
+handshakeConfig.Remove("simulateUserInput");
 var ownerReadKey = Guid.NewGuid();
 handshakeConfig["activityReadKey"] = ownerReadKey.ToString("D");
 Check(ReadConfig().ActivityReadKey == ownerReadKey, "The private read key belongs to the connection handshake");

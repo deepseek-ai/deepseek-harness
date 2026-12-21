@@ -232,7 +232,8 @@
     - id: session-telemetry-otel
       name: '@deepseek-ai/dsh-session-telemetry-otel'
       config:
-        mode: !!js process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'
+        # The launcher applies DSH_TELEMETRY_MODE after overlays.
+        mode: FEEDBACK_ONLY
         shutdownTimeoutMillis: 3000
         maxRequestBytes: 4000000
         exporter:
@@ -426,14 +427,6 @@
 
     - id: ptc-runtime
       name: '@deepseek-ai/dsh-ptc-runtime-node'
-
-    - id: workflow-ptc
-      name: '@deepseek-ai/dsh-workflow-ptc'
-      config:
-        provider: spawn
-
-    - id: tool-workflow
-      name: '@deepseek-ai/dsh-tool-workflow'
 
     - id: timeout-policy
       name: '@deepseek-ai/dsh-tool-call-timeout-policy'

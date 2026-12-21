@@ -1,15 +1,7 @@
 /**
- * The registration boundary between a sandboxed host half and the real runtime: ParameterSchemaSpec
- * normalization + validation with teaching errors, the marker-guarded `harness.defineTool` /
- * `harness.registerTool` pair, the `harness.handle` invoke-handler normalizer, the SANDBOX CONTEXT
- * FAÇADE a running plugin's `apply` receives in place of the real `ctx`, and the plugin-shape
- * helpers the run lifecycle narrows sandbox return values with. The façade is a whitelist of
- * lifecycle-safe verbs and declared services; framework internals and context-valued service
- * returns are denied.
- *
- * VM-realm schemas and canonical values are rebuilt as host objects, while rendered content and
- * presentation metadata are shape-checked before entering the registry. Common JSON-Schema spellings are normalized when they
- * have one meaning; invalid vocabulary fails during registration with a teaching error.
+ * Limits Host plugin access to allowed operations and declared services. Reject context-valued returns,
+ * rebuild VM values in the Host realm and validate schemas and presentation data before registration.
+ * @see [Trust stance](../README.md#trust-stance)
  * @module @deepseek-ai/dsh-cordis-host-runner/guard
  */
 

@@ -72,7 +72,7 @@ describe('source access lifetime', () => {
       return () => { routes.delete(route.path) }
     } } } as never)
     const tools = {
-      get: () => ({ execute: () => Promise.resolve({ path: root }), parameters: {} }),
+      getRegistration: () => ({ execute: () => Promise.resolve({ path: root }), parameters: {} }),
       register: () => { registrations += 1; return () => {} },
       guard: () => () => {},
     }

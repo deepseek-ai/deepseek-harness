@@ -1,16 +1,7 @@
 /**
- * Capture coordinator for the telemetry capability. Live capture subscribes to
- * the session firehose plus the one live-bus relay (`agent/error`). Both
- * capture paths build one logical record per canonical Session event and run
- * each through the
- * `session-telemetry/record` waterfall (deployment-mounted redaction rules;
- * pass-through when none), then hands the result to the backend. Live capture
- * follows the session firehose; on-demand capture replays the canonical log
- * only when requested. Every synchronous handler is self-contained so a
- * failing backend can never starve other subscribers (cordis `emit` is
- * stop-on-throw) or touch the agent loop. Composed by a backend in its
- * constructor.
- *
+ * Routes live and replayed records through the same redaction waterfall. Contain synchronous backend
+ * failures because a thrown Cordis listener would skip later subscribers.
+ * @see [What gets captured](../README.md#what-gets-captured)
  * @module @deepseek-ai/dsh-session-telemetry/coordinator
  */
 
@@ -46,15 +37,8 @@ interface PendingRecord {
 }
 
 /**
- * The handoff cursor: per session, the highest `seq` handed to a backend.
- * Deliberately MODULE-scope ambient state — a narrow, documented exception
- * to the registrations-are-effects discipline: cordis has no HMR
- * state-handover API, and keying by the `Session` object (which belongs to
- * the session store and outlives any telemetry fiber) is the only in-process
- * lifetime that lets a re-adopting fiber resume instead of re-handing
- * history. Entries die with their sessions; a missing entry safely means
- * "re-hand everything". Advanced only at emit time — the cursor marks
- * handed-off, not delivered.
+ * Track handoff by Session across hot reloads. A handoff does not guarantee delivery.
+ * @see [The handoff cursor](../README.md#the-handoff-cursor)
  */
 const handoffCursor = new WeakMap<Session, SessionSeqCursor>()
 

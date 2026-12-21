@@ -1,15 +1,7 @@
 /**
- * Official popupSelect shell: renders one session's PopupSelectController
- * store into the conversation.input.overlay anchor. Unlike the slash menu
- * (combobox — textarea keeps focus), this shell focuses its search input on
- * desktop; phones and tablets require explicit search focus. Typing filters
- * the loaded options locally, Enter and Tab accept the filtered highlight,
- * ↑↓ walk it (wrapping,
- * scrolled into view), and Escape and Shift+Tab dismiss back to the composer.
- * ←→ keep the search input's native caret. Any pointer interaction outside the
- * box dismisses (the click's own target takes focus). Closed state renders
- * null; the overlay slot stays mounted. The card height clamps to the space
- * above the composer.
+ * Presents a Session's popupSelect options. Focus search automatically only on desktop. Keyboard dismissal
+ * returns focus to the composer while outside clicks keep their target's focus.
+ * @see [Kinds and decorations](../../README.md#kinds-and-decorations)
  */
 import { MenuGroup, MenuSurface, observeStickyMenuGroups } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react'

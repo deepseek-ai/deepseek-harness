@@ -55,7 +55,7 @@ export function startPreparedActivation(
   const unregister = ctx.get('subagents')!.registerProvider({
     name: provider,
     capabilities: {
-      agentOptions: true, agentPreset: !inheritsParentContext, outputSchema: true, depthLimit: true,
+      agentOptions: true, agentPreset: !inheritsParentContext, depthLimit: true,
     },
     inheritsParentContext,
     continuable: true,

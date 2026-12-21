@@ -8,7 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Element, Fragment } from '@deepseek-ai/satori-element'
-import type { MessageHandle, SendOptions, SendResult, SentPart } from '../src/bot.ts'
+import type { Bot, MessageHandle, SendOptions, SendResult, SentPart } from '../src/bot.ts'
 import { type LimitViolation, PlatformError, StreamLimitError } from '../src/errors.ts'
 import type { RenderReport } from '../src/fallback.ts'
 import type { Mode } from '../src/mode.ts'
@@ -129,7 +129,7 @@ interface FakeHost extends StreamHost<FakeTypes> {
 
 function fakeHost(driver: StreamDriver<FakeTypes> | undefined, mode = fakeMode()): FakeHost {
   const host: FakeHost = {
-    bot: undefined as never,
+    bot: { id: 'b' } as Bot,
     target,
     mode,
     driver,
@@ -1030,5 +1030,257 @@ describe('abort', () => {
     const stream2 = createMessageStream(host2, { signal: controller2.signal })
     await expect(closeAll(stream2, 'x')).rejects.toThrow('bad')
     expect(removeSpy2).toHaveBeenCalledWith('abort', expect.any(Function))
+  })
+
+  it('calls onOpen once on first send and resumes an existing edit handle without calling open', async () => {
+    const sent: unknown[] = []
+    const edits: { id: string; payload: unknown }[] = []
+    const opened: MessageHandle[] = []
+    const adapter: EditDriverAdapter = {
+      id: 'b',
+      sendPayload: async (payload) => {
+        sent.push(payload)
+        return { id: 'm-orig', kind: 'card', time: 1 }
+      },
+      editPayload: async (part, payload) => {
+        edits.push({ id: part.id, payload })
+      },
+    }
+    const host1 = fakeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 }))
+    const stream1 = createMessageStream(host1, {
+      firstDelayMs: 0,
+      intervalMs: 100,
+      onOpen: (handle) => { opened.push(handle) },
+    })
+    stream1.update('first')
+    await flush()
+    expect(sent).toEqual([{ text: 'first' }])
+    expect(opened).toHaveLength(1)
+    expect(opened[0]!.parts[0]!.id).toBe('m-orig')
+
+    // Simulate process restart: resume with the persisted handle on a new stream.
+    const host2 = fakeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 }))
+    const stream2 = createMessageStream(host2, {
+      intervalMs: 100,
+      resumeHandle: { ...opened[0]!, content: element('') },
+    })
+    expect(stream2.handle?.parts[0]?.id).toBe('m-orig')
+    stream2.update('resumed progress')
+    await flush()
+    // Should NOT call sendPayload again; edits m-orig immediately (firstDelay defaults to 0 on resume).
+    expect(sent).toHaveLength(1)
+    expect(edits).toEqual([{ id: 'm-orig', payload: { text: 'resumed progress' } }])
+
+    await closeAll(stream2, 'final answer')
+    expect(edits).toEqual([
+      { id: 'm-orig', payload: { text: 'resumed progress' } },
+      { id: 'm-orig', payload: { text: 'final answer' } },
+    ])
+  })
+
+  it('refuses resumeHandle with PlatformError(invalid) on bot, chat, mode, strategy, or part mismatch', async () => {
+    const sent: unknown[] = []
+    const edits: { id: string; payload: unknown }[] = []
+    const adapter: EditDriverAdapter = {
+      id: 'b',
+      sendPayload: async (payload) => {
+        sent.push(payload)
+        return { id: `m-new-${sent.length}`, kind: 'card', time: 1 }
+      },
+      editPayload: async (part, payload) => {
+        edits.push({ id: part.id, payload })
+      },
+    }
+    const baseHandle: MessageHandle = {
+      bot: 'b',
+      target: { chat: { id: 'c1', type: 'group' } },
+      mode: 'fake',
+      parts: [{ id: 'm-orig', kind: 'card', time: 1 }],
+      createdAt: 1,
+      edits: 0,
+      content: element(''),
+    }
+    const mismatches: [MessageHandle, RegExp][] = [
+      [{ ...baseHandle, bot: 'other-bot' }, /handle bot/],
+      [{ ...baseHandle, target: { chat: { id: 'c2', type: 'group' } } }, /target chat/],
+      [{ ...baseHandle, target: { chat: { id: 'c1', type: 'direct' } } }, /target chat/],
+      [{ ...baseHandle, target: { chat: { id: 'c1#th-1', type: 'thread', parent: { id: 'c1', type: 'group' }, rootMessageId: 'th-1' } } }, /target chat/],
+      [{ ...baseHandle, mode: 'other-mode' }, /handle mode/],
+      [{ ...baseHandle, parts: [] }, /exactly one part/],
+      [{ ...baseHandle, parts: [{ id: '', kind: 'card', time: 1 }] }, /exactly one part/],
+      [{ ...baseHandle, parts: [{ id: 'p1', kind: 'card', time: 1 }, { id: 'p2', kind: 'card', time: 2 }] }, /exactly one part/],
+    ]
+    for (const [bad, pattern] of mismatches) {
+      const host = fakeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 }))
+      expect(() => createMessageStream(host, { firstDelayMs: 0, resumeHandle: bad })).toThrowError(PlatformError)
+      try {
+        createMessageStream(host, { firstDelayMs: 0, resumeHandle: bad })
+      } catch (error) {
+        expect(error).toMatchObject({ kind: 'invalid', published: 'no' })
+        expect((error as Error).message).toMatch(pattern)
+      }
+    }
+    // Non-edit strategies (patch, append, final) also refuse resumeHandle explicitly.
+    for (const driver of [fakeDriver('patch'), fakeDriver('append'), undefined]) {
+      const host = fakeHost(driver)
+      try {
+        createMessageStream(host, { firstDelayMs: 0, resumeHandle: baseHandle })
+        expect.unreachable('expected non-edit strategy to refuse resumeHandle')
+      } catch (error) {
+        expect(error).toBeInstanceOf(PlatformError)
+        expect(error).toMatchObject({ kind: 'invalid', published: 'no' })
+        expect((error as Error).message).toMatch(/strategy '.*' does not support in-place resume/)
+      }
+    }
+    expect(sent).toHaveLength(0)
+    expect(edits).toHaveLength(0)
+  })
+
+  it('refuses resumeHandle owned by a live stream or settled by an earlier stream on the same bot', async () => {
+    const sharedBot = { id: 'b' } as Bot
+    const makeHost = (driver: StreamDriver<FakeTypes> | undefined): FakeHost => ({ ...fakeHost(driver), bot: sharedBot })
+    let seq = 0
+    const adapter: EditDriverAdapter = {
+      id: 'b',
+      sendPayload: async () => ({ id: `m-${++seq}`, kind: 'card', time: 1 }),
+      editPayload: async () => {},
+    }
+
+    // 1. Handle currently owned by a live opened stream is refused on the same bot.
+    const opened: MessageHandle[] = []
+    const live = createMessageStream(makeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 })), {
+      firstDelayMs: 0,
+      intervalMs: 100,
+      onOpen: (handle) => { opened.push(handle) },
+    })
+    live.update('in-progress')
+    await flush()
+    expect(opened).toHaveLength(1)
+    expect(() => createMessageStream(makeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 })), {
+      resumeHandle: { ...opened[0]!, content: element('') },
+    })).toThrow(/already owned by a live stream/)
+
+    // 2. Once that stream closes, its handle is settled and still refused on the same bot.
+    await closeAll(live, 'finished')
+    expect(() => createMessageStream(makeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 })), {
+      resumeHandle: { ...opened[0]!, content: element('') },
+    })).toThrow(/already settled/)
+
+    // 3. After an abort (recall or non-recall) on the same bot, the handle is settled and refused.
+    const abortedStream = createMessageStream(makeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 })), {
+      firstDelayMs: 0,
+    })
+    abortedStream.update('temp')
+    await flush()
+    const abortedHandle = abortedStream.handle!
+    await abortedStream.abort({ recall: true })
+    expect(() => createMessageStream(makeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 })), {
+      resumeHandle: { ...abortedHandle, content: element('') },
+    })).toThrow(/already settled/)
+
+    // 4. After a stream failure on the same bot, its handle is settled and refused.
+    const failingAdapter: EditDriverAdapter = {
+      id: 'b',
+      sendPayload: async () => ({ id: 'm-fail', kind: 'card', time: 1 }),
+      editPayload: async () => { throw new PlatformError('fatal', 'edit rejected', { published: 'no' }) },
+    }
+    const failingStream = createMessageStream(makeHost(createEditDriver<FakeTypes>(failingAdapter, { limit: 10 })), {
+      firstDelayMs: 0,
+    })
+    failingStream.update('open-ok')
+    await flush()
+    const failedHandle = failingStream.handle!
+    await expect(closeAll(failingStream, 'close-fails')).rejects.toThrow('edit rejected')
+    expect(() => createMessageStream(makeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 })), {
+      resumeHandle: { ...failedHandle, content: element('') },
+    })).toThrow(/already settled/)
+
+    // 5. On a fresh Bot instance (process restart), a persisted handle is accepted once, claimed while live,
+    //    refused to a concurrent second stream, and marked settled once closed.
+    const restartedBot = { id: 'b' } as Bot
+    const makeRestartedHost = () => ({ ...fakeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 })), bot: restartedBot })
+    const persisted = { ...opened[0]!, content: element('') }
+    const resumed = createMessageStream(makeRestartedHost(), { resumeHandle: persisted })
+    expect(() => createMessageStream(makeRestartedHost(), { resumeHandle: persisted }))
+      .toThrow(/already owned by a live stream/)
+    await closeAll(resumed, 'resumed-done')
+    expect(() => createMessageStream(makeRestartedHost(), { resumeHandle: persisted }))
+      .toThrow(/already settled/)
+  })
+
+  it('contains both synchronous throws and async rejections from onOpen', async () => {
+    const sent: unknown[] = []
+    const adapter: EditDriverAdapter = {
+      id: 'b',
+      sendPayload: async (payload) => {
+        sent.push(payload)
+        return { id: `m-${sent.length}`, kind: 'card', time: 1 }
+      },
+      editPayload: async () => {},
+    }
+    const host1 = fakeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 }))
+    const stream1 = createMessageStream(host1, {
+      firstDelayMs: 0,
+      onOpen: () => { throw new Error('sync persist error') },
+    })
+    stream1.update('one')
+    await flush()
+    await expect(closeAll(stream1, 'done-1')).resolves.toMatchObject({ handle: { parts: [{ id: 'm-1' }] } })
+
+    const host2 = fakeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 }))
+    const stream2 = createMessageStream(host2, {
+      firstDelayMs: 0,
+      onOpen: async () => { throw new Error('async persist error') },
+    })
+    stream2.update('two')
+    await flush()
+    await expect(closeAll(stream2, 'done-2')).resolves.toMatchObject({ handle: { parts: [{ id: 'm-2' }] } })
+  })
+
+  it('falls back to opening or sending a fresh message when the initial edit of a resumed handle fails', async () => {
+    const sent: unknown[] = []
+    const opened: MessageHandle[] = []
+    const adapter: EditDriverAdapter = {
+      id: 'b',
+      sendPayload: async (payload) => {
+        sent.push(payload)
+        return { id: `m-fresh-${sent.length}`, kind: 'card', time: 1 }
+      },
+      editPayload: async (part) => {
+        if (part.id === 'm-deleted') throw new PlatformError('invalid', 'message deleted', { published: 'no' })
+      },
+    }
+    const deletedHandle: MessageHandle = {
+      bot: 'b',
+      target: { chat: { id: 'c1', type: 'group' } },
+      mode: 'fake',
+      parts: [{ id: 'm-deleted', kind: 'card', time: 1 }],
+      createdAt: 1,
+      edits: 0,
+      content: element(''),
+    }
+
+    // Failure on first tick drops the stale handle; the next update opens a fresh message and invokes onOpen.
+    const host1 = fakeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 }))
+    const stream1 = createMessageStream(host1, {
+      intervalMs: 100,
+      resumeHandle: deletedHandle,
+      onOpen: (handle) => { opened.push(handle) },
+    })
+    stream1.update('tick-1')
+    await flush()
+    expect(stream1.handle).toBeUndefined()
+    stream1.update('tick-2')
+    await flush()
+    expect(opened).toHaveLength(1)
+    expect(opened[0]!.parts[0]!.id).toBe('m-fresh-1')
+    await expect(closeAll(stream1, 'final-1')).resolves.toMatchObject({ handle: { parts: [{ id: 'm-fresh-1' }] } })
+
+    // Failure directly on close without any prior tick falls back to host.send so the final answer is published.
+    const host2 = fakeHost(createEditDriver<FakeTypes>(adapter, { limit: 10 }))
+    const stream2 = createMessageStream(host2, { intervalMs: 100, resumeHandle: deletedHandle })
+    const result = await closeAll(stream2, 'final-2')
+    expect(host2.sends).toEqual([{ text: 'final-2', options: expect.any(Object) }])
+    expect(result.handle.parts[0]!.id).toBe('s1')
   })
 })

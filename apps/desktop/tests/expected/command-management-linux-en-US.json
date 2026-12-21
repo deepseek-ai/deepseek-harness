@@ -1,0 +1,67 @@
+{
+  "dialogs": [
+    {
+      "type": "info",
+      "title": "Manage dsh Command",
+      "message": "Add the dsh command to your terminal.",
+      "detail": "Install location: /home/user/.local/bin/dsh\n\nAppImage: /home/测试/Downloads/$& beta.AppImage\n\nIf you move or rename the AppImage, launch it once from its new location.",
+      "buttons": [
+        "Install",
+        "Cancel"
+      ],
+      "defaultId": 0,
+      "cancelId": 1
+    },
+    {
+      "type": "info",
+      "title": "Manage dsh Command",
+      "message": "The dsh command is installed.",
+      "detail": "Install location: /home/user/.local/bin/dsh\n\nAppImage: /home/测试/Downloads/$& beta.AppImage\n\nIf you move or rename the AppImage, launch it once from its new location.\n\nCurrent dsh command: /home/user/.local/bin/dsh",
+      "buttons": [
+        "Close",
+        "Repair",
+        "Remove"
+      ],
+      "defaultId": 0,
+      "cancelId": 0
+    },
+    {
+      "type": "info",
+      "title": "Manage dsh Command",
+      "message": "The dsh command needs repair.",
+      "detail": "Install location: /home/user/.local/bin/dsh\n\nAppImage: /home/测试/Downloads/$& beta.AppImage\n\nIf you move or rename the AppImage, launch it once from its new location.",
+      "buttons": [
+        "Close",
+        "Repair",
+        "Remove"
+      ],
+      "defaultId": 0,
+      "cancelId": 0
+    },
+    {
+      "type": "warning",
+      "title": "Manage dsh Command",
+      "message": "The dsh command is installed.",
+      "detail": "Install location: /home/user/.local/bin/dsh\n\nAppImage: /home/测试/Downloads/$& beta.AppImage\n\nIf you move or rename the AppImage, launch it once from its new location.\n\nCurrent dsh command: /opt/homebrew/bin/dsh\n\nAnother dsh takes precedence. Adjust your PATH or use the full installation path shown above.",
+      "buttons": [
+        "Close",
+        "Repair",
+        "Remove"
+      ],
+      "defaultId": 0,
+      "cancelId": 0
+    },
+    {
+      "type": "info",
+      "title": "Manage dsh Command",
+      "message": "Add the dsh command to your terminal.",
+      "detail": "Install location: /home/user/.local/bin/dsh\n\nAppImage: /home/测试/Downloads/$& beta.AppImage\n\nIf you move or rename the AppImage, launch it once from its new location.\n\nYour shell command could not be verified. An alias or another dsh installation may take precedence.",
+      "buttons": [
+        "Install",
+        "Cancel"
+      ],
+      "defaultId": 0,
+      "cancelId": 1
+    }
+  ]
+}

@@ -16,7 +16,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const capabilities: SubagentCapabilities = {
-  agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false,
+  agentOptions: false, agentPreset: false, depthLimit: false,
 }
 
 async function setup(start: (request: SubagentStartRequest) => Promise<SubagentRun>) {
@@ -51,7 +51,6 @@ function execution() {
 
 const completed: SubagentResult = {
   output: [{ type: 'text', text: 'Reviewed three files.' }],
-  structured: { files: 3 },
   stopReason: 'completed',
 }
 
@@ -303,7 +302,6 @@ describe('external subagent activations', () => {
       })
       const text = notice.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
       expect(text).toContain('Reviewed three files.')
-      expect(text).toContain('Structured result: {"files":3}')
       expect(text).toContain('External transport failed.')
       expect(text).not.toContain('follow-up')
     }
@@ -340,7 +338,6 @@ describe('external subagent activations', () => {
       const text = notice.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
       expect(text).toContain('finished')
       expect(text).toContain('Reviewed three files.')
-      expect(text).toContain('Structured result: {"files":3}')
       expect(text).not.toContain('failed before it finished')
       expect(text).not.toContain('SECRET_TOKEN')
       expect(text).not.toContain('/private/path')

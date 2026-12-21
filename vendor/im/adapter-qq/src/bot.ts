@@ -14,7 +14,7 @@
  * @module @deepseek-ai/cordis-plugin-im-adapter-qq/bot
  */
 
-import { Adapter, Inject, type MessageHandle, type Mode, type PlatformError, type PrepareContext, type ResolvedResource, type ResourceKind, type ResourceRef, type SendContext, type SentPart, type Session, type StreamDriver, type Target } from '@deepseek-ai/cordis-plugin-im-core'
+import { Adapter, Inject, type MessageHandle, type Mode, PlatformError, type PrepareContext, type ResolvedResource, type ResourceKind, type ResourceRef, type SendContext, type SentPart, type Session, type StreamDriver, type Target } from '@deepseek-ai/cordis-plugin-im-core'
 import { type Context } from '@deepseek-ai/cordis'
 import { type Http } from '@deepseek-ai/cordis-plugin-http'
 import { type QqAddress, QqApi, parseChatId } from './api.ts'
@@ -22,8 +22,9 @@ import { Config, type QQConfig, resolveBaseUrl } from './config.ts'
 import { decodeDispatch as decodeFrame } from './decode.ts'
 import { classify } from './errors.ts'
 import { createQQModes } from './modes/index.ts'
+import { MEDIA_IMAGES_SCOPE, MediaImageUploader } from './media-images.ts'
 import { PassiveManager, referrerOf } from './passive.ts'
-import { uploadResource } from './prepare.ts'
+import { type QqUploadExtra, uploadResource } from './prepare.ts'
 import { deleteSentPart, sendMessagePayload } from './send.ts'
 import { createStreamDriver } from './stream.ts'
 import { AccessToken } from './token.ts'
@@ -85,6 +86,9 @@ export class QQBot extends Adapter<QQConfig, QQModes> {
   /** Typed REST client of the QQ routes. */
   readonly api: QqApi
 
+  /** Per-bot `/v2/media-images` uploader, SHA-1 cache and 100-image quota recycler for inline Markdown images. */
+  readonly mediaImages: MediaImageUploader
+
   /** Passive-reply windows, budgets and `msg_seq` bookkeeping (`passive.ts`). */
   readonly passive = new PassiveManager({ config: this.config.passive })
 
@@ -123,6 +127,14 @@ export class QQBot extends Adapter<QQConfig, QQModes> {
       appId: config.appId,
       baseUrl: resolveBaseUrl(config),
       token: signal => this.tokens.get(signal),
+    })
+    this.mediaImages = new MediaImageUploader({
+      api: this.api,
+      logger: { warn: (message, ...args) => this.ctx.logger.warn(message, ...args) },
+      now: () => this.now(),
+      onEvict: (imageId) => {
+        this.resourceCache.deleteWhere(value => (value.extra as QqUploadExtra | undefined)?.imageId === imageId)
+      },
     })
  // `transport: 'none'` runs REST only, so it never creates a socket. The client assigns `bot.adapter` in its constructor.
     if (config.transport !== 'none') ctx.plugin(WsClient, this)
@@ -234,8 +246,17 @@ export class QQBot extends Adapter<QQConfig, QQModes> {
     return this.config.keyboard && this.config.markdown
   }
 
-  /** The resource scope is the self-describing chat id, independent of the resource kind. */
-  override resourceScope(target: Target, _kind: ResourceKind): string {
+  /**
+   * Bot-scoped `'media-images'` for inline Markdown images (`/v2/media-images`), and the self-describing chat id
+   * (`group:<id>` / `user:<id>`) for chat-scoped `/files` uploads.
+   *
+   * @param target - target chat.
+   * @param kind - resource kind.
+   * @param ref - optional resource reference whose `meta.inline` distinguishes inline Markdown images.
+   * @returns cache and upload scope key.
+   */
+  override resourceScope(target: Target, kind: ResourceKind, ref?: ResourceRef): string {
+    if (kind === 'image' && ref?.meta.inline === true) return MEDIA_IMAGES_SCOPE
     return target.chat.id
   }
 
@@ -248,12 +269,16 @@ export class QQBot extends Adapter<QQConfig, QQModes> {
  // Helpers
 
   /**
- * Parsed address of a target.
- *
- * @param target - target chat.
- * @returns `group:<id>` / `user:<id>` parsed into kind and openid.
- */
+   * Parsed address of a target.
+   *
+   * @param target - target chat.
+   * @returns `group:<id>` / `user:<id>` parsed into kind and openid.
+   * @throws PlatformError `invalid` (`published: 'no'`) for unsupported thread chats or malformed chat ids.
+   */
   address(target: Target): QqAddress {
+    if (target.chat.type === 'thread') {
+      throw new PlatformError('invalid', `${this.id}: QQ official bot does not support thread chats`, { published: 'no' })
+    }
     return parseChatId(target.chat.id)
   }
 

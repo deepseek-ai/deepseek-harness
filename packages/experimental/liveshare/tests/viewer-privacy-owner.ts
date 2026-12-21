@@ -77,7 +77,7 @@ export function createPrivacyOwnerReader(dispatch: (request: Request) => Promise
   return {
     answer: (request, signal) => reader.answer('share-1', request, actor, signal),
     close: () => {
-      reader.close()
+      void reader.close()
       void readers.dispose()
       void owner.fiber.dispose()
     },

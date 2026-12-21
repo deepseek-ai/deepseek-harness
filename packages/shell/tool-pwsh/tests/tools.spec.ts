@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, type ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -613,6 +613,24 @@ describe('per-call sandbox policy resolution', () => {
     const plain = await setup()
     await call(plain.ctx, 'pwsh', { command: 'Write-Output hi', description: 'say hi' })
     expect(plain.bash.requests[0]).not.toHaveProperty('sandboxPolicy')
+  })
+
+  it('widens resolved policy from an enclosing parent execution token', async () => {
+    const { ctx, bash } = await setupSandboxed()
+    const parentToken = Symbol('run_code') as ToolExecutionToken
+    const release = ctx.sandboxPolicy.registerExecutionMode(parentToken, 'danger-full-access')
+    try {
+      await executeToolFixture(ctx, {
+        callId: brandString<ToolCallId>('child-pwsh'),
+        name: 'pwsh',
+        arguments: { command: 'Write-Output hi', description: 'say hi' },
+        signal: testToolSignal,
+        parent: { token: parentToken, host: undefined },
+      })
+      expect(bash.requests[0]?.sandboxPolicy?.mode).toBe('danger-full-access')
+    } finally {
+      release()
+    }
   })
 
   it('fails load when a confining executor has no shared sandbox-policy resolver', async () => {

@@ -3,6 +3,28 @@ import Foundation
 import Testing
 @testable import CuaAnimator
 
+@Test func screenshotSelectionSkipsTheFeedbackPanel() {
+    let exclusion = ScreenshotSelectionExclusion { connection, window, key, value in
+        #expect(connection == 17)
+        #expect(window == 42)
+        #expect(key as String == "IgnoreForScreencaptureWindowSelection")
+        #expect(value === kCFBooleanTrue)
+        return 0
+    }
+    #expect(exclusion.apply(to: 42, connection: 17) == nil)
+}
+
+@Test func screenshotSelectionReportsUnavailableOrRejectedProperties() {
+    let unavailable = ScreenshotSelectionExclusion(setProperty: nil)
+    #expect(unavailable.apply(to: 42, connection: 17)?.contains("unavailable") == true)
+    let rejected = ScreenshotSelectionExclusion { _, _, _, _ in -50 }
+    #expect(rejected.apply(to: 42, connection: nil)?.contains("unavailable") == true)
+    #expect(rejected.apply(to: 42, connection: 17)?.contains("status=-50") == true)
+    for panel in [-1, 0, Int.max] {
+        #expect(rejected.apply(to: panel, connection: 17)?.contains("unnumbered") == true)
+    }
+}
+
 @Test func feedbackRequiresBothWindowDimensionsToReachEightyPoints() {
     #expect(!WindowFeedback.canDraw(in: CGSize(width: 66, height: 20)))
     #expect(!WindowFeedback.canDraw(in: CGSize(width: 79, height: 120)))
@@ -45,4 +67,62 @@ import Testing
     animator.accept(#"{"id":10,"method":"configure","reducedMotion":"yes"}"#)
     #expect(answers.map { $0["id"] as? Int } == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     #expect(answers.map { $0["error"] != nil } == [true, true, true, true, false, false, false, false, true, true])
+}
+
+private func motion(_ sequence: Int) -> CursorCue {
+    CursorCue(sequence: sequence, from: .zero, point: .zero, end: .zero, travelMs: 0, dragMs: 0,
+              clicks: 0, holdMs: 0, reducedMotion: false)
+}
+
+@MainActor @Test func cursorWatchesPublishChangesOnlyForTheMatchingOwnerAndWindow() {
+    let sharing = CursorSharing()
+    var updates: [String] = []
+    sharing.publish = { key, panel in updates.append("\(key):\(panel?.cue.sequence ?? 0)") }
+    sharing.watch(1, owner: "a", target: 42, document: nil)
+    sharing.watch(2, owner: "b", target: 42, document: nil)
+    #expect(sharing.requested(42, by: "a"))
+    #expect(!sharing.requested(24, by: "a"))
+    #expect(!sharing.requested(42, by: nil))
+    let first = motion(7)
+    for _ in 0..<2 { sharing.update { _, owner, _ in owner == "a" ? CursorPanel(first, frame: .zero, document: nil) : nil } }
+    sharing.update { _, owner, _ in owner == "b" ? CursorPanel(motion(9), frame: .zero, document: nil) : nil }
+    sharing.unwatch(2)
+    sharing.update { _, _, _ in nil }
+    #expect(updates.sorted() == ["1:0", "1:7", "2:9"])
+    #expect(!sharing.requested(42, by: "b"))
+}
+
+@MainActor @Test func transientFollowsBothWindowsAndReportsOnlyRelativeChanges() {
+    let sharing = CursorSharing()
+    var updates: [CGRect] = []
+    sharing.publish = { _, panel in if let rect = panel?.rect { updates.append(rect) } }
+    sharing.watch(7, owner: "a", target: 42, document: 21)
+    #expect(sharing.trackedWindows([42]) == [42, 21])
+    var frame = CGRect(x: 60, y: 140, width: 140, height: 100)
+    var document = CGRect(x: 20, y: 40, width: 640, height: 400)
+    let cue = motion(9)
+    func refresh() {
+        sharing.update { target, _, parent in
+            #expect(target == 42 && parent == 21)
+            return CursorPanel(cue, frame: frame, document: document)
+        }
+    }
+    refresh()
+    frame.origin.x += 100
+    refresh()
+    document.origin.y -= 30
+    refresh()
+    frame.size.height += 50
+    refresh()
+    frame.origin.x -= 50
+    document.origin.x -= 50
+    refresh()
+    #expect(updates == [
+        CGRect(x: 40, y: 200, width: 140, height: 100),
+        CGRect(x: 140, y: 200, width: 140, height: 100),
+        CGRect(x: 140, y: 170, width: 140, height: 100),
+        CGRect(x: 140, y: 120, width: 140, height: 150),
+    ])
+    sharing.unwatch(7)
+    #expect(sharing.trackedWindows([42]) == [42])
 }

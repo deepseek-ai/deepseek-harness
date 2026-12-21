@@ -4,9 +4,9 @@
  * boundaries, chunks, tool pairs, and assembled messages; compositions
  * without the registry are unaffected; unmounting the plugin removes the key
  * (HMR safety). The two counting regressions pinned here are the reasons the
- * fold counts step boundaries instead of assistant messages: a cancelled step
- * never assembles a message but still counts, and a max-tokens usage-host
- * message (empty content) adds no extra step. Wall-time math runs against the
+ * fold counts step boundaries instead of assistant messages. Cancellation
+ * can close a step without a message. A max-tokens usage message with
+ * empty content adds no extra step. Wall-time math runs against the
  * exported definition directly, where event times are controlled.
  */
 
@@ -214,7 +214,7 @@ describe('sessionStats wall-time fold (controlled timestamps)', () => {
     }))
   })
 
-  it('keeps the first attempt token boundary across an in-step retry (window resetForRetry parity)', () => {
+  it('keeps the first attempt token boundary across an in-step retry', () => {
     expect(fold([
       at(1_000, 'step/start', { turn: 1, step: 1 }),
       attemptAt(1_100, [{
@@ -232,6 +232,32 @@ describe('sessionStats wall-time fold (controlled timestamps)', () => {
       }]),
       at(5_100, 'step/end', { turn: 1, step: 1 }),
     ])).toEqual(totals({ turns: 1, steps: 1, llmMs: 4_000, ttftMs: 200, ttftSteps: 1 }))
+  })
+
+  it('resumes a version 1 checkpoint between attempts with the same totals as full replay', () => {
+    const unit = sessionStatsProjectionDefinition
+    expect(unit.stateVersion).toBe(1)
+    const checkpoint = unit.stateSchema.parse({
+      ...totals(),
+      lastTurn: null,
+      openStep: { turn: 1, step: 1, startTime: 1_000, firstTokenTime: 1_200 },
+      pendingCalls: {},
+    })
+    const prefix = [
+      at(1_000, 'step/start', { turn: 1, step: 1 }),
+      attemptAt(1_400, [{ time: 1_200, chunk: { type: 'text-delta', index: 0, text: 'partial' } }]),
+    ]
+    const suffix = [
+      at(1_500, 'llm/retry', { turn: 1, step: 1 }),
+      messageAt(3_200, [{ time: 2_000, chunk: { type: 'text-delta', index: 0, text: 'answer' } }],
+        { inputTokens: 10, outputTokens: 40 }),
+      at(3_300, 'step/end', { turn: 1, step: 1 }),
+    ]
+    const resumed = unit.wire.view(suffix.reduce(unit.apply, checkpoint))
+    expect(resumed).toEqual(fold([...prefix, ...suffix]))
+    expect(resumed).toEqual(totals({
+      turns: 1, steps: 1, llmMs: 2_200, ttftMs: 200, ttftSteps: 1, decodeMs: 2_000, decodeTokens: 40,
+    }))
   })
 
   it('ignores empty deltas, non-token chunks, and chunks outside the open step', () => {
@@ -276,7 +302,18 @@ describe('sessionStats wall-time fold (controlled timestamps)', () => {
     ])).toEqual(totals({ turns: 1, steps: 1, llmMs: 1_000, ttftMs: 300, ttftSteps: 1 }))
   })
 
-  it('leaves a cancelled step untimed: counted by step/end, no assembled message to accrue from', () => {
+  it('counts cancellation with an interrupted message and keeps its recorded model timing', () => {
+    expect(fold([
+      at(1_000, 'step/start', { turn: 1, step: 1 }),
+      at(1_800, 'assistant/message', {
+        turn: 1, step: 1, message, interrupted: true,
+        stream: [{ type: 'chunk', time: 1_100, chunk: { type: 'text-delta', index: 0, text: 'answer' } }],
+      }),
+      at(2_000, 'step/end', { turn: 1, step: 1 }),
+    ])).toEqual(totals({ turns: 1, steps: 1, llmMs: 800, ttftMs: 100, ttftSteps: 1 }))
+  })
+
+  it('counts cancellation without a message and excludes the attempt from model timing', () => {
     expect(fold([
       at(1_000, 'step/start', { turn: 1, step: 1 }),
       attemptAt(1_500, [{
@@ -335,7 +372,6 @@ describe('sessionStats wall-time fold (controlled timestamps)', () => {
   it('skips decode for an invalid usage report and ignores a duplicate assembled message', () => {
     const events = [
       at(1_000, 'step/start', { turn: 1, step: 1 }),
-      // A malformed provider report: guarded like the window fold guards node usage.
       messageAt(2_000, [{
         time: 1_400, chunk: { type: 'text-delta', index: 0, text: 'a' },
       }], { inputTokens: 1, outputTokens: -5 }),

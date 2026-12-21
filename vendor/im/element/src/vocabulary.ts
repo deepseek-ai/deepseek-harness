@@ -116,6 +116,15 @@ export type ButtonVariant =
   | 'laser'
 
 /**
+ * Who may click a button on platforms that enforce per-button permissions (QQ keyboard `action.permission`):
+ * `0` specified users (`specifyUserIds`), `1` chat administrators, `2` everyone.
+ */
+export type ButtonPermission =
+  | { type: 0; specifyUserIds: readonly string[] }
+  | { type: 1 }
+  | { type: 2 }
+
+/**
  * Optional presentation of a button, shared by every `button` type; a platform ignores what it cannot show. A type
  * alias rather than an interface, so attribute records stay assignable to `Record<string, unknown>`.
  */
@@ -134,6 +143,10 @@ export type ButtonStyle = {
   /** Hover text while `disabled`. */
   disabledTip?: string
   variant?: ButtonVariant
+  /** Label shown after the button is clicked on platforms that support one (QQ `render_data.visited_label`). */
+  visitedLabel?: string
+  /** Who may click the button on platforms that enforce button permissions (QQ `action.permission`). */
+  permission?: ButtonPermission
 }
 
 /** Merge-extensible: adapters augment it only for namespaced pure-content tags (none in v1). */

@@ -11,6 +11,7 @@ private final class CastJob {
     let cancellation = CancellationFlag()
     var task: Task<Void, Never>?
     var session: CaptureSession?
+    var windowID: CGWindowID?
     var started = false
     var pendingEnd: (String, String?)?
     var ended = false
@@ -50,7 +51,10 @@ private final class HelperController {
                           let minSize = request.minWindowSize, minSize > 0 else {
                         throw HelperFailure(code: "invalid-request", message: "resolveWindow requires a numeric windowId, positive lookup and AX timeouts, and a positive minimum window size.")
                     }
-                    let lookup = Task.detached { try presentationWindow(id, timeoutMs: timeout, axTimeoutMs: axTimeout, minSize: minSize) }
+                    let live = Set(casts.values.compactMap { $0.windowID })
+                    let lookup = Task.detached {
+                        try presentationWindow(id, live: live, timeoutMs: timeout, axTimeoutMs: axTimeout, minSize: minSize)
+                    }
                     lookups[operationId] = lookup
                     defer { lookups.removeValue(forKey: operationId) }
                     if shuttingDown { lookup.cancel() }
@@ -100,6 +104,7 @@ private final class HelperController {
                 guard selected.available else {
                     throw HelperFailure(code: "window-not-found", message: "The selected window closed.")
                 }
+                job.windowID = selected.window.windowID
                 job.started = true
                 let size = selected.window.frame.size
                 output.result(request.id, ["title": bounded(selected.window.title), "width": size.width, "height": size.height])
@@ -115,6 +120,7 @@ private final class HelperController {
 
     private func stop(_ cast: String) async {
         guard let job = casts[cast] else { return }
+        job.windowID = nil
         job.cancellation.cancel()
         await job.task?.value
         if let session = job.session { await session.stop() }

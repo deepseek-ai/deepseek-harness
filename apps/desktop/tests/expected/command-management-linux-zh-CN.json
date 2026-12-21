@@ -1,0 +1,67 @@
+{
+  "dialogs": [
+    {
+      "type": "info",
+      "title": "管理 dsh 命令",
+      "message": "将 dsh 命令添加到终端。",
+      "detail": "安装位置：/home/user/.local/bin/dsh\n\nAppImage：/home/测试/Downloads/$& beta.AppImage\n\n移动或重命名 AppImage 后，请从新位置启动一次应用。",
+      "buttons": [
+        "安装",
+        "取消"
+      ],
+      "defaultId": 0,
+      "cancelId": 1
+    },
+    {
+      "type": "info",
+      "title": "管理 dsh 命令",
+      "message": "dsh 命令已安装。",
+      "detail": "安装位置：/home/user/.local/bin/dsh\n\nAppImage：/home/测试/Downloads/$& beta.AppImage\n\n移动或重命名 AppImage 后，请从新位置启动一次应用。\n\n当前 dsh 命令：/home/user/.local/bin/dsh",
+      "buttons": [
+        "关闭",
+        "修复",
+        "移除"
+      ],
+      "defaultId": 0,
+      "cancelId": 0
+    },
+    {
+      "type": "info",
+      "title": "管理 dsh 命令",
+      "message": "dsh 命令需要修复。",
+      "detail": "安装位置：/home/user/.local/bin/dsh\n\nAppImage：/home/测试/Downloads/$& beta.AppImage\n\n移动或重命名 AppImage 后，请从新位置启动一次应用。",
+      "buttons": [
+        "关闭",
+        "修复",
+        "移除"
+      ],
+      "defaultId": 0,
+      "cancelId": 0
+    },
+    {
+      "type": "warning",
+      "title": "管理 dsh 命令",
+      "message": "dsh 命令已安装。",
+      "detail": "安装位置：/home/user/.local/bin/dsh\n\nAppImage：/home/测试/Downloads/$& beta.AppImage\n\n移动或重命名 AppImage 后，请从新位置启动一次应用。\n\n当前 dsh 命令：/opt/homebrew/bin/dsh\n\n另一个 dsh 的优先级更高。请调整 PATH 顺序，或使用上方安装位置的完整路径运行。",
+      "buttons": [
+        "关闭",
+        "修复",
+        "移除"
+      ],
+      "defaultId": 0,
+      "cancelId": 0
+    },
+    {
+      "type": "info",
+      "title": "管理 dsh 命令",
+      "message": "将 dsh 命令添加到终端。",
+      "detail": "安装位置：/home/user/.local/bin/dsh\n\nAppImage：/home/测试/Downloads/$& beta.AppImage\n\n移动或重命名 AppImage 后，请从新位置启动一次应用。\n\n无法确认 shell 中的命令。别名或另一个 dsh 安装可能具有更高优先级。",
+      "buttons": [
+        "安装",
+        "取消"
+      ],
+      "defaultId": 0,
+      "cancelId": 1
+    }
+  ]
+}

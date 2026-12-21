@@ -81,14 +81,14 @@ minimumReleaseAgeExclude:
   - '@deepseek-ai/libreoffice-kit-win32-x64@0.2.4'
   # Fresh pi-ai releases carry the model catalog updates that are the whole
   # point of bumping it; waiting out the release age would defeat that.
-  - '@earendil-works/pi-ai@1.9.0'
-  - '@earendil-works/pi-agent-core@1.9.0'
-  - '@earendil-works/pi-coding-agent@1.9.0'
-  - '@earendil-works/pi-codemode@1.9.0'
-  - '@earendil-works/pi-mcp@1.9.0'
-  - '@earendil-works/pi-tui@1.9.0'
-  - '@earendil-works/pi-schema@1.9.0'
-  - '@earendil-works/pi-telemetry@1.9.0'
+  - '@earendil-works/pi-ai@1.10.0'
+  - '@earendil-works/pi-agent-core@1.10.0'
+  - '@earendil-works/pi-coding-agent@1.10.0'
+  - '@earendil-works/pi-codemode@1.10.0'
+  - '@earendil-works/pi-mcp@1.10.0'
+  - '@earendil-works/pi-tui@1.10.0'
+  - '@earendil-works/pi-schema@1.10.0'
+  - '@earendil-works/pi-telemetry@1.10.0'
   # This addon release recognizes the Electron 44.11.5 Node/V8 fingerprint used by Desktop.
   - node-addon-native-custom-loader@0.1.10
   - node-addon-require-builtin-darwin-arm64@0.1.10
@@ -132,7 +132,7 @@ minimumReleaseAgeExclude:
   - '@browserbasehq/stagehand@4.4.0'
 patchedDependencies:
   '@botiverse/oar@0.67.0': patches/@botiverse__oar@0.67.0.patch
-  '@earendil-works/pi-ai@1.9.0': patches/@earendil-works__pi-ai@1.9.0.patch
+  '@earendil-works/pi-ai@1.10.0': patches/@earendil-works__pi-ai@1.10.0.patch
   '@electron/osx-sign@1.3.3': patches/@electron__osx-sign@1.3.3.patch
   '@fortune-sheet/core@1.0.4': patches/@fortune-sheet__core@1.0.4.patch
   '@fortune-sheet/react@1.0.4': patches/@fortune-sheet__react@1.0.4.patch

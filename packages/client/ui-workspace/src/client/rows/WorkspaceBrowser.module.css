@@ -25,7 +25,9 @@
   height: 100cqh;
 }
 
-.iconButton {
+/* An entry of the header's action list renders a plain button, which takes the form of the header's own. */
+.iconButton,
+.headerActionList button {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -43,6 +45,7 @@
 /* The action cluster animates its width and the search pill rounds its corners,
  * so both clip an outer ring; these controls keep theirs inside instead. */
 .iconButton:focus-visible,
+.headerActionList button:focus-visible,
 .searchButton:focus-visible,
 .clearButton:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
@@ -50,7 +53,8 @@
 }
 
 @media (hover: hover) {
-  .iconButton:hover {
+  .iconButton:hover,
+  .headerActionList button:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
@@ -151,6 +155,29 @@
     opacity 120ms var(--ds-ease-in-out),
     transform 180ms var(--ds-ease-in-out),
     visibility 0s linear;
+}
+
+/* The registered header actions: 28px buttons, 4px apart. While no entry renders content the list has no box, so
+   it takes no gap of the header and the header's own controls stay where they are. */
+.headerActionList {
+  display: none;
+  max-width: calc(var(--workspace-header-action-count) * 32px - 4px);
+}
+
+.headerActionList:has([data-slot-item]:not(:empty)) {
+  display: flex;
+}
+
+/* While an action shows, a header short of room takes it from the section's label, which shortens to an ellipsis,
+   and the search control keeps its width. Without an action the label keeps its width and the search seat gives
+   way, as it does without the list. */
+.sectionLabel:has(~ .headerActionList [data-slot-item]:not(:empty)) {
+  flex-shrink: 1;
+  text-overflow: ellipsis;
+}
+
+.searchSlot:has(~ .headerActionList [data-slot-item]:not(:empty)) {
+  min-width: 28px;
 }
 
 .headerActionsHidden {

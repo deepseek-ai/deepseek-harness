@@ -1,25 +1,11 @@
 /**
- * The slots the Plugins page declares for other plugins. Three carry a
- * plugin's own configuration: the official plugins listed beside the official
- * bundles, one bundle's configuration on its page, and one row's configuration
- * opened from that row. Three more take contributions to any detail page —
- * its head actions, the badges beside its title, and the sections under its
- * own content — from a plugin that has something to say about bundles, rows,
- * or official plugins it does not own. A registrant merges this contract with
- * `import type` and registers through `ctx.slots`; it never imports this
- * package at runtime.
- *
- * A contributed tab, such as Discover, installs and updates through the page's own dialogs, and opens a page of its
- * own under a crumb the Plugins page draws in place of its header and tabs.
- *
- * Entries accept `page` for the form with its own save control and `summary`
- * for an official card's one-liner or a row's missing-description fallback.
- * Bundle configuration renders only `page`. A detail contribution is rendered
- * with the subject of the open page and decides from it whether to render at
- * all. The page draws the title, icon, and crumb itself.
+ * Plugins contribute configuration forms, detail content and tabs through ctx.slots with type-only
+ * imports. The page owns navigation and install dialogs. Contributions decide whether they apply to the
+ * open subject.
+ * @see [Configuration slots](../../README.md#configuration-slots)
  */
 
-import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 
@@ -141,10 +127,163 @@ export interface PluginAddActionsProps {
   readonly onDismiss: () => void
 }
 
+/** Header action rendered on the right of a contributed Installed workspace section. */
+export type PluginSectionAction =
+  | {
+    /** Stable identifier of the action within its section. */
+    readonly id: string
+    /** Localized accessible label and tooltip text. */
+    readonly label: string
+    /** Section entry selected by a direct action. */
+    readonly entryId: string
+    readonly items?: undefined
+  }
+  | {
+    /** Stable identifier of the action within its section. */
+    readonly id: string
+    /** Localized accessible label and tooltip text. */
+    readonly label: string
+    /** Menu choices; opening this menu keeps the current section entry selected. */
+    readonly items: readonly {
+      readonly id: string
+      readonly label: string
+      readonly onSelect: () => void
+    }[]
+  }
+
+/** Quick switch rendered on a contributed workspace entry row. */
+export interface PluginSectionToggle {
+  readonly checked: boolean
+  readonly disabled?: boolean
+  readonly label: string
+  readonly onChange: (enabled: boolean) => void
+}
+
+/** One sidebar entry in a contributed Installed workspace section. */
+export interface PluginSectionEntry {
+  /** Entry identifier unique within its section. */
+  readonly id: string
+  /** Localized display label shown in the sidebar and matched by sidebar search. */
+  readonly label: string
+  /** Optional npm package name; when installed, selecting opens the bundle page and uses the bundle's switch. */
+  readonly packageName?: string
+  /** Visual enablement state; false dims the row label. */
+  readonly enabled?: boolean
+  /** Optional icon asset URL. */
+  readonly iconSrc?: string
+  /** Optional quick switch for entries not backed by an installed bundle. */
+  readonly toggle?: PluginSectionToggle
+}
+
+/** Snapshot published by a contributed Installed workspace section. */
+export interface PluginSectionSnapshot {
+  /** Localized section heading. */
+  readonly label: string
+  /** Sidebar entries in display order. */
+  readonly entries: readonly PluginSectionEntry[]
+  /** Optional `+` header action on the right of the section heading. */
+  readonly action?: PluginSectionAction
+  /** Package names claimed by this section and omitted from the top Installed group while registered. */
+  readonly ownedPackages?: readonly string[]
+  /** Maximum rows shown while collapsed; enabled and selected entries stay visible. */
+  readonly initiallyVisibleCount?: number
+}
+
+/** Registration submitted to `ctx.pluginSections`. */
+export interface PluginSectionRegistration {
+  /** Unique section identifier, matching its `plugins.section.detail` slot key. */
+  readonly id: string
+  /** Display order among contributed sections (ascending, default `0`). */
+  readonly order?: number
+  /** Reactive section snapshot; subscribed only while the Plugins page is mounted. */
+  readonly source: HostObservable<PluginSectionSnapshot>
+}
+
+/** One primary action button rendered in a `plugins.detail.shell` hero. */
+export interface PluginDetailShellAction {
+  /** Localized button label. */
+  readonly label: string
+  /** Optional accessible label when it adds context beyond `label`. */
+  readonly ariaLabel?: string
+  /** Optional leading icon kind. */
+  readonly icon?: 'install'
+  /** Invoked when the user activates the action. */
+  readonly onClick: () => void
+}
+
+/** One fact entry rendered in a `plugins.detail.shell` information block. */
+export interface PluginDetailShellFact {
+  /** Localized fact label (`<dt>`). */
+  readonly label: string
+  /** Fact value (`<dd>`). */
+  readonly value: string
+  /** Render the value in monospace `<code>`. */
+  readonly mono?: boolean
+  /** Mark the value with `data-plugin-name` for package-name selectors. */
+  readonly packageName?: boolean
+}
+
+/** Pure data-and-callbacks input for the `plugins.detail.shell` Factory. */
+export interface PluginDetailShellProps {
+  /** Optional icon asset URL; falls back to the default plugin artwork when omitted or unreadable. */
+  readonly iconSrc?: string | undefined
+  /** Localized heading title. */
+  readonly title: string
+  /** Optional status tag rendered beside the heading title. */
+  readonly statusTag?: string | undefined
+  /** Optional localized description paragraph. */
+  readonly description?: string | undefined
+  /** Optional inline alert banner rendered above the hero. */
+  readonly notice?: {
+    readonly message: string
+    readonly actionLabel?: string | undefined
+    readonly onAction?: (() => void) | undefined
+  } | undefined
+  /** Optional primary action rendered in the hero's action row. */
+  readonly primaryAction?: PluginDetailShellAction | undefined
+  /** Optional 16:9 feature preview shown beside the hero identity. */
+  readonly preview?: {
+    readonly src: string
+    readonly alt?: string | undefined
+  } | undefined
+  /** Optional right-aligned facts block rendered below the hero divider. */
+  readonly facts?: {
+    readonly title: string
+    readonly items: readonly PluginDetailShellFact[]
+  } | undefined
+}
+
+/** Owner props of a contributed workspace section's detail renderer (`plugins.section.detail`). */
+export interface PluginSectionDetailProps {
+  /** Active entry id within this section (an entry's `id` or the header action's `entryId`). */
+  readonly entryId: string
+  /** Install an exact version through the Plugins page's install dialog. */
+  readonly install: (target: PluginTabInstall) => void
+  /** Open an installed bundle's detail page. */
+  readonly openPackage: (packageName: string) => void
+  /** Select another entry within this section. */
+  readonly selectEntry: (entryId: string) => void
+  /** Clear the current detail selection to the workspace empty state. */
+  readonly clearSelection: () => void
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotFactoryMap {
+    /**
+     * Reusable unified detail shell (hero identity, optional 16:9 feature preview, and optional facts block)
+     * shared by plugin detail views contributed through `plugins.section.detail`.
+     */
+    'plugins.detail.shell': { scope: 'root'; locale: 'pluginManager'; props: PluginDetailShellProps }
+  }
   interface SlotMap {
     /** Additional MenuItemButton rows after installation: 72px high, with a title and a description capped at two lines. */
     'plugins.add.actions': { kind: 'list'; scope: 'root'; owner: PluginAddActionsProps }
+    /**
+     * Detail view for an entry of a workspace section registered via `ctx.pluginSections`, keyed by the section id.
+     * Rendered in the Installed workspace's detail pane when an entry without an installed bundle (or the section's
+     * header action) is active.
+     */
+    'plugins.section.detail': { kind: 'keyed'; scope: 'root'; owner: PluginSectionDetailProps }
     /**
      * Tabs after the page's own Installed tab, such as Discover: `label` names the tab and `order` places it. The
      * page renders the selected entry under its header and tabs; the entry draws its own content and installs and

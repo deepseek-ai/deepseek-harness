@@ -1,12 +1,7 @@
 /**
- * Client mirror of the Host settings document: the one `settings.describe`
- * reader in the browser. Every settings consumer derives from this store —
- * shared entry forms through `ConfigForms.get`, cross-namespace
- * surfaces through the provider's shared describe face — so startup cost and
- * freshness are properties of this class, not of how many features own a
- * preference. The Host stays the fact source: the mirror re-reads on the
- * invalidations its owning plugin subscribes to and folds write answers in
- * through {@link SettingsDescribeMirror.acceptView}.
+ * Shares a single settings.describe reader across Client consumers. Refresh on Host invalidation and
+ * incorporate confirmed write responses through {@link SettingsDescribeMirror.acceptView}.
+ * @see [The describe mirror](../../README.md#the-describe-mirror)
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'

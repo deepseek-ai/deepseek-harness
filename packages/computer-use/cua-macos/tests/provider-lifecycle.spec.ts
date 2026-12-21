@@ -14,10 +14,15 @@ import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { initProfile, mountRootInclude, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import ConfigEditor from '@deepseek-ai/dsh-config-editor'
 import Settings from '@deepseek-ai/dsh-settings'
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import Hmr from '@deepseek-ai/dsh-hmr'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import SubagentRuntime from '@deepseek-ai/dsh-subagent'
+import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
+import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
@@ -105,8 +110,8 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 const config = {
   permissionPollIntervalMs: 1000, recentActivityWindowMs: 30_000,
   inputGap: NativeProvider.Config({}).inputGap,
-  blockSystemInput: false, requireSystemInputApproval: true,
-  agentPreset: false, offerSkill: false,
+  blockSystemInput: false, requireSystemInputApproval: true, approvalTimeoutMs: 30_000,
+  agentPreset: false, offerSkill: false, simulateUserInput: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
   graceMs: 10, textEventIntervalMs: 8, maxClickHoldMs: 7000, maxElements: 64, maxDepth: 8, dragDurationMs: 200, dragSteps: 10,
@@ -241,25 +246,120 @@ async function setup(
   return { ctx, provider, handle, execute, ptc, bindings }
 }
 
+class WaitingModel extends LlmAdapter {
+  constructor(private readonly entered: () => void) { super() }
+  async * stream(options: import('@deepseek-ai/dsh-llm').GenerateOptions): AsyncIterable<StreamChunk> {
+    this.entered()
+    await new Promise<void>((resolve) => {
+      if (options.signal?.aborted) resolve()
+      else options.signal?.addEventListener('abort', () => { resolve() }, { once: true })
+    })
+    yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'Fixture cancelled' } } }
+  }
+}
+
 async function thinkingTurn(f: Awaited<ReturnType<typeof setup>>) {
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
-  class WaitingModel extends LlmAdapter {
-    async * stream(options: import('@deepseek-ai/dsh-llm').GenerateOptions): AsyncIterable<StreamChunk> {
-      entered.resolve()
-      await new Promise<void>((resolve) => {
-        if (options.signal?.aborted) resolve()
-        else options.signal?.addEventListener('abort', () => { resolve() }, { once: true })
-      })
-      yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'Fixture cancelled' } } }
-    }
-  }
   const provider = `thinking-${randomUUID()}`
-  f.ctx.llm.registerAdapter([provider], new WaitingModel())
+  f.ctx.llm.registerAdapter([provider], new WaitingModel(entered.resolve))
   Object.assign(f.handle.agent.options, { provider, model: 'fixture' })
   f.handle.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Wait for input' }], source: { kind: 'user' } }))
   onTestFinished(async () => { f.handle.agent.cancel({ kind: 'user' }); await f.handle.agent.whenIdle() })
   await entered.promise
 }
+
+const panelApp = { id: brandString<CuaApplicationId>('a'.repeat(64)), name: 'Fixture', executablePath: '/fixture/app' }
+const panelIconPath = '/fixture/selected-icon'
+const panelIcon = 'data:image/png;base64,cG5n'
+
+async function setupDelegatedPanel() {
+  const { ctx, handle } = await setup({ provider: 'panel', model: 'fixture' }, undefined, { allowedApps: [panelApp] })
+  await ctx.plugin(FileSystem)
+  await ctx.plugin(WorkingDirectory)
+  await ctx.plugin(SubagentRuntime)
+  await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
+  let entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  ctx.llm.registerAdapter(['panel'], new WaitingModel(() => { entered.resolve() }))
+  native.request.mockImplementation(async (method) => {
+    if (method === 'getApp') return { appHandle: 'fixture-handle', name: panelApp.name, running: true, authorization: panelApp }
+    if (method === 'getState') return { appHandle: 'fixture-handle', windowId: '7', snapshotId: 'snapshot', tree: '', windows: [], truncated: false }
+    if (method === 'applicationIcons') return { [panelIconPath]: panelIcon }
+    return []
+  })
+  const signal = new AbortController().signal
+  const start = async (parent: Agent) => {
+    entered = Promise.withResolvers()
+    const activation = await ctx.subagents.startActivation({ parent, provider: 'spawn', label: 'Fixture',
+      prompt: [{ type: 'text', text: 'Fixture' }], signal, delivery: 'caller' })
+    await entered.promise
+    return { agent: ctx.agents.get(activation.childId)!, activation }
+  }
+  const tool = async (agent: Agent, method: string, params: Record<string, unknown>) => {
+    const result = await executeToolFixture(ctx, { agent, name: 'cua', arguments: { method, params },
+      signal, callId: brandString<ToolCallId>(randomUUID()) })
+    expect(result.isError, JSON.stringify(result)).toBe(false)
+  }
+  const rows = async (agent: Agent) => {
+    for await (const apps of ctx.cuaAccess.sessionApps(agent.id, signal)) return apps
+    throw new Error('Missing initial CUA panel snapshot')
+  }
+  return { ctx, root: handle.agent, start, rows,
+    icon: (agent: Agent) => ctx.cuaAccess.sessionAppIcon(agent.id, panelApp.id),
+    select: (agent: Agent) => tool(agent, 'getApp', { selector: panelApp.name }),
+    readWindow: (agent: Agent) => tool(agent, 'getState', { appHandle: 'fixture-handle', windowId: '7' }) }
+}
+
+it('shows a grandchild operation on the root panel after its direct creator is disposed', async () => {
+  const f = await setupDelegatedPanel()
+  const creator = await f.start(f.root)
+  const leaf = await f.start(creator.agent)
+  await creator.activation.dispose()
+  await f.select(leaf.agent)
+  await f.readWindow(leaf.agent)
+  const active = await f.rows(leaf.agent)
+  expect(active).toMatchObject([{ appId: panelApp.id, status: 'running' }])
+  expect(await f.rows(f.root)).toEqual(active)
+  expect(await f.rows(creator.agent)).toEqual([])
+})
+
+it('keeps the root row idle while a sibling holds the app without operating a window', async () => {
+  const f = await setupDelegatedPanel()
+  const first = await f.start(f.root)
+  const second = await f.start(f.root)
+  await f.select(first.agent)
+  await f.readWindow(first.agent)
+  const active = await f.rows(f.root)
+  expect(active).toMatchObject([{ status: 'running' }])
+  await f.select(second.agent)
+  expect(await f.rows(second.agent)).toEqual([])
+  await first.activation.dispose()
+  expect(await f.rows(f.root)).toEqual([{ ...active[0], status: 'done' }])
+  const side = await f.ctx.agents.create({ sessionId: brandString<SessionId>('panel-side'),
+    meta: { origin: 'side', parentSession: f.root.id } })
+  await f.select(side.agent)
+  await second.activation.dispose()
+  expect(await f.rows(f.root)).toEqual([{ ...active[0], status: 'inactive' }])
+})
+
+it('keeps the selected icon on root and child rows when a child uses an older root grant', async () => {
+  const f = await setupDelegatedPanel()
+  await f.select(f.root)
+  expect(await f.icon(f.root)).toBeNull()
+  const creator = await f.start(f.root)
+  const child = await f.start(creator.agent)
+  const sibling = await f.start(f.root)
+  native.request.mockResolvedValueOnce({ appHandle: 'fixture-handle', name: panelApp.name, running: true,
+    authorization: { ...panelApp, iconPath: panelIconPath } })
+  await f.select(child.agent)
+  await f.readWindow(child.agent)
+  expect(await f.icon(f.root)).toBe(panelIcon)
+  expect(await f.icon(child.agent)).toBe(panelIcon)
+  expect(await f.icon(creator.agent)).toBeNull()
+  expect(await f.icon(sibling.agent)).toBeNull()
+  await child.activation.dispose()
+  expect(await f.icon(f.root)).toBe(panelIcon)
+  expect(await f.icon(child.agent)).toBeNull()
+})
 
 async function executeProgram(
   f: Awaited<ReturnType<typeof setup>>, name: 'run_code' | 'cua_run_code',
@@ -1552,6 +1652,24 @@ async function hoverFixture(requireApproval = true) {
   return { ...f, ask, approved, call, select, questions }
 }
 
+it('disables both approval deadlines when approvalTimeoutMs is false', async () => {
+  const f = await setup(undefined, undefined, { approvalTimeoutMs: false })
+  await thinkingTurn(f)
+  await f.ctx.plugin(UserQuestions)
+  const asked: string[] = []
+  f.ctx.on('user-questions/request', async ({ questions, timeout }) => {
+    expect(timeout).toBeUndefined()
+    const id = questions[0]!.id
+    asked.push(id)
+    return { answers: [{ id, selected: ['Allow for this session'] }] }
+  })
+  native.request.mockResolvedValueOnce({ appHandle: 'app-one', name: 'Fixture', running: true,
+    authorization: { id: 'a'.repeat(64), name: 'Fixture' } })
+  expect((await f.execute('getApp', { selector: 'Fixture' })).isError).toBe(false)
+  expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+  expect(asked).toEqual(['cua-app-access', 'cua-system-input'])
+})
+
 it('requires an explicit system-pointer request on every move and asks only once per session', async () => {
   const f = await hoverFixture()
   native.request.mockRejectedValueOnce(new Error('HOVER_UNAVAILABLE'))
@@ -1573,7 +1691,9 @@ it('requires an explicit system-pointer request on every move and asks only once
     expect((await f.execute('mouseMove', params)).isError).toBe(false)
     expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: physical }, expect.any(AbortSignal), expect.any(String), undefined)
   }
-  expect(native.request.mock.calls[1]?.[1]).toEqual(physicalHover)
+  expect(native.request.mock.calls[1]?.[0]).toBe('activate')
+  expect(native.request.mock.calls[1]?.[1]).toEqual({ appHandle: 'app-one' })
+  expect(native.request.mock.calls[2]?.[1]).toEqual(physicalHover)
   expect(f.ask).toHaveBeenCalledTimes(1)
 })
 
@@ -1603,7 +1723,8 @@ it.each([true, false])('shares the system input decision for a system button wit
   if (allow) {
     expect(results.every(result => !result.isError)).toBe(true)
     expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
-      .toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
+      .toEqual([['activate', undefined], ['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
+    expect(native.request.mock.calls[0]?.[1]).toEqual({ appHandle: 'app-one' })
     expect(routes).toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
     f.handle.agent.cancel({ kind: 'user' })
     await f.handle.agent.whenIdle()
@@ -1631,7 +1752,9 @@ it.each([true, false])('asks before a system drag and shares the session decisio
   if (allow) {
     expect(drag.isError).toBe(false)
     expect(hover.isError).toBe(false)
-    expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput])).toEqual([['drag', true], ['mouseMove', true]])
+    expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
+      .toEqual([['activate', undefined], ['drag', true], ['mouseMove', true]])
+    expect(native.request.mock.calls[0]?.[1]).toEqual({ appHandle: 'app-one' })
   } else {
     for (const result of [drag, hover]) expect(JSON.stringify(result.content)).toContain('SYSTEM_INPUT_DENIED')
     expect(native.request).not.toHaveBeenCalled()
@@ -1728,6 +1851,79 @@ it('drops dismissal, aborted answers and missing human answerers without allowin
   await f.select()
   await f.questions.dispose()
   expect(JSON.stringify((await f.execute('mouseMove', physicalHover)).content)).toContain('SYSTEM_INPUT_APPROVAL_UNAVAILABLE')
+})
+
+it('implicitly activates the target application after system-input approval and reuses the session grant without reactivating', async () => {
+  const f = await hoverFixture()
+  const order: string[] = []
+  native.request.mockImplementation(async (method) => {
+    order.push(`native:${method}`)
+    return { dispatched: true }
+  })
+  f.ask.mockImplementationOnce(async () => {
+    order.push('ask')
+    return f.approved
+  })
+  const target = { appHandle: 'app-one', windowId: '7', mouseButton: 'left', direction: 'down', useSystemInput: true }
+  expect((await f.execute('toggleMouse', target)).isError).toBe(false)
+  expect(order).toEqual(['ask', 'native:activate', 'native:toggleMouse'])
+  expect(native.request).toHaveBeenNthCalledWith(1, 'activate', { appHandle: 'app-one' }, expect.any(AbortSignal))
+  // A second system-input call reuses the session grant without activating the target again.
+  order.length = 0
+  expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+  expect(order).toEqual(['native:mouseMove'])
+})
+
+it.each(['AMBIGUOUS_WINDOW', 'FOREGROUND_DENIED', 'NATIVE_CLOSED', 'NATIVE_ERROR', 'SESSION_LOCKED', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(
+  'falls back to SYSTEM_INPUT_APPROVED with the activation error detail when post-approval activation fails with %s',
+  async (code) => {
+    const f = await hoverFixture()
+    const submitted: string[] = []
+    f.ctx.on('cua/operation-submit', ({ method }) => { submitted.push(method) })
+    native.request.mockRejectedValueOnce(new NativeError(code, 'activation failed'))
+    const first = await f.execute('mouseMove', physicalHover)
+    expect(first.isError).toBe(true)
+    const text = JSON.stringify(first.content)
+    expect(text).toContain('SYSTEM_INPUT_APPROVED')
+    expect(text).toContain(`${code}: activation failed`)
+    expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate'])
+    expect(submitted).toEqual([])
+    // The approval is retained, so the next system-input call dispatches directly without asking again.
+    expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+    expect(f.ask).toHaveBeenCalledTimes(1)
+    expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate', 'mouseMove'])
+    expect(submitted).toEqual(['mouseMove'])
+  },
+)
+
+it('propagates aborted and non-native activation errors and all post-activation dispatch errors unchanged', async () => {
+  const unexpectedFixture = await hoverFixture()
+  native.request.mockRejectedValueOnce(new Error('unexpected transport bug'))
+  const unexpected = await unexpectedFixture.execute('mouseMove', physicalHover)
+  expect(unexpected.isError).toBe(true)
+  expect(JSON.stringify(unexpected.content)).toContain('unexpected transport bug')
+  expect(JSON.stringify(unexpected.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+
+  const abortedFixture = await hoverFixture()
+  const controller = new AbortController()
+  native.request.mockImplementationOnce(async () => {
+    controller.abort(new Error('cancelled during activate'))
+    throw new NativeError('FOREGROUND_DENIED', 'aborted')
+  })
+  const aborted = await abortedFixture.execute('mouseMove', physicalHover, controller.signal)
+  expect(aborted.isError).toBe(true)
+  expect(JSON.stringify(aborted.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+
+  for (const code of ['FOREGROUND_REQUIRED', 'WINDOW_OBSCURED'] as const) {
+    const dispatchFixture = await hoverFixture()
+    native.request
+      .mockResolvedValueOnce({ dispatched: true })
+      .mockRejectedValueOnce(new NativeError(code, 'dispatch refused'))
+    const result = await dispatchFixture.execute('mouseMove', physicalHover)
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain(code)
+    expect(JSON.stringify(result.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+  }
 })
 
 it('allows only the explicitly requested physical move when approval is disabled', async () => {

@@ -1,6 +1,5 @@
 /** File references contributed to the shared file menu. */
 import type { Context } from '@deepseek-ai/cordis'
-import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { ContextMenuTargetMap } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -23,7 +22,7 @@ export function registerReferenceMenu(ctx: Context, t: (key: ReferenceKey) => st
     const input = ctx.conversation.input.for(binding.ctx)
     // A released or replaced binding must not receive the reference captured for its predecessor.
     const editable = (): boolean => ctx.sessions.binding(sessionId) === binding && input.canInsertReferences()
-    return { input, editable }
+    return { input, editable, session: binding.session }
   }
   ctx.effect(() => ctx.contextMenus.register({
     id: 'reference.file', target: 'file', order: 300,
@@ -31,7 +30,7 @@ export function registerReferenceMenu(ctx: Context, t: (key: ReferenceKey) => st
     observe: () => [ctx.locale],
     resolve: (target) => {
       const current = targetInput(target)
-      const path = resolveWorkspacePath(sessionDirectory(ctx.sessions, target.sessionId), target.path)
+      const path = resolveWorkspacePath(current?.session.workingDirectory(), target.path)
       const mention = formatFileMention({ path, kind: 'file' }, false)
       return [{
         id: 'addToChat', label: t('menu.addToChat'), icon: { key: 'reference.addToChat' }, separatorBefore: true,

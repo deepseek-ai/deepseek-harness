@@ -11,6 +11,7 @@ import type {
   SessionSnapshot, SessionSummary, SessionTarget, SubmissionHandle,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { scopeIdentityOf } from '@deepseek-ai/dsh-api-session-controller/src/client/scope.ts'
+import { executionDirectory, sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/directories.ts'
 import {
   EMPTY_RETAIN_INFO,
   heldFacets,
@@ -86,6 +87,14 @@ export class FixtureSession implements SessionFace {
       },
     }
     Object.assign(this, overrides)
+  }
+
+  workingDirectory(): string | undefined {
+    return sessionDirectory(this)
+  }
+
+  executionWorkingDirectory(): string | undefined {
+    return executionDirectory(this)
   }
 
   /** @returns the fixture Session Controller snapshot (useSession read side). */
@@ -366,26 +375,24 @@ export class TestSessions implements ISessions {
     }
     const snapshot = createSnapshotStore<SessionFixtureSnapshot>({
       ...sessionSnapshot(id),
+      ...(summary.cwd === undefined ? {} : { cwd: summary.cwd }),
       ...fixture.snapshot,
     })
     const session = new FixtureSession(id, snapshot, fixture.session ?? {})
     if (fixture.events !== undefined || fixture.hasMore === true) {
       session.eventSource.replace(fixture.events ?? [], fixture.hasMore ?? false)
     }
-    this.records.set(id, {
+    const record: SessionRecord = {
       summary,
       snapshot,
       session,
       overrides: fixture.session ?? {},
-      projections: new Map(),
+      projections: new Map(Object.entries(summary.projectionValues ?? {})),
       initialOpen: fixture.initialOpen,
-    })
-    await this.stabilize(() => {
-      this.list.update((draft) => {
-        draft.ids.push(id)
-        draft.byId[id] = summary
-      })
-    })
+    }
+    for (const [key, value] of record.projections) session.projections.set(key, value)
+    this.records.set(id, record)
+    await this.stabilize(() => { this.publishRow(record, true) })
     return id
   }
 
@@ -413,10 +420,31 @@ export class TestSessions implements ISessions {
    */
   async setProjection(id: string, key: string, value: unknown): Promise<void> {
     const record = this.require(id)
-    record.projections.set(key, value)
     await this.stabilize(() => {
-      record.session.projections.set(key, value)
-      this.generations.get(id as SessionId)?.session.projections.set(key, value)
+      this.setValue(record, key, value)
+      this.publishRow(record, false)
+    })
+  }
+
+  private setValue(record: SessionRecord, key: string, value: unknown): void {
+    record.projections.set(key, value)
+    record.session.projections.set(key, value)
+    this.generations.get(record.summary.id)?.session.projections.set(key, value)
+  }
+
+  private publishRow(record: SessionRecord, added: boolean): void {
+    const state = this.list.getSnapshot()
+    const { id } = record.summary
+    const projectionsBySession = { ...state.projectionsBySession }
+    if (record.projections.size > 0) {
+      // The production row and the shared projection entry expose one values object.
+      const values = Object.fromEntries(record.projections)
+      record.summary = { ...record.summary, projectionValues: values }
+      projectionsBySession[id] = { values, state: 'ready', error: null }
+    }
+    this.list.set({
+      ...state, ids: added ? [...state.ids, id] : state.ids,
+      byId: { ...state.byId, [id]: record.summary }, projectionsBySession,
     })
   }
 
@@ -480,7 +508,12 @@ export class TestSessions implements ISessions {
       retainedBy: this.retentionSnapshot(id as SessionId).retainedBy,
     }
     await this.stabilize(() => {
-      this.list.update((draft) => { draft.byId[id as SessionId] = record.summary })
+      for (const [key, value] of Object.entries(patch.projectionValues ?? {})) this.setValue(record, key, value)
+      if (patch.cwd !== undefined) {
+        record.snapshot.set({ ...record.snapshot.getSnapshot(), cwd: patch.cwd })
+        this.generations.get(record.summary.id)?.snapshot.set(record.snapshot.getSnapshot())
+      }
+      this.publishRow(record, false)
     })
   }
 
@@ -492,11 +525,10 @@ export class TestSessions implements ISessions {
     this.require(id)
     this.records.delete(id as SessionId)
     await this.stabilize(() => {
-      this.list.update((draft) => {
-        draft.ids = draft.ids.filter(existing => existing !== id)
-        const { [id as SessionId]: _dead, ...rest } = draft.byId
-        draft.byId = rest
-      })
+      const state = this.list.getSnapshot()
+      const { [id as SessionId]: _row, ...byId } = state.byId
+      const { [id as SessionId]: _projection, ...projectionsBySession } = state.projectionsBySession
+      this.list.set({ ...state, ids: state.ids.filter(existing => existing !== id), byId, projectionsBySession })
       this.generations.get(id as SessionId)?.snapshot.update((draft) => { draft.removed = true })
     })
   }

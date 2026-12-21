@@ -366,14 +366,9 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * Dispatch the registered body with the original caller signal fused back
-   * into any around-wrapper replacement. Cancellation never abandons the body:
-   * a started promise reaches quiescence before its outcome becomes `ABORTED`.
-   * After cancellation, a thrown signal reason or an `Error` named
-   * `AbortError` without `HarnessError` identity keeps its message, or the
-   * canonical abort message for a messageless reason object, and gains the
-   * `ABORTED` identity, whichever operation inside the body aborted; a
-   * thrown `HarnessError` and any other failure stay unchanged.
+   * Preserve caller cancellation across signal replacements and drain started bodies. Normalize signal
+   * reasons and unbranded AbortError failures after cancellation. Preserve HarnessError identity and
+   * unrelated failures.
    */
   private async dispatchToolBody(exec: MutableToolRunContext): Promise<ToolExecutionResult> {
     const state = this.cancellationStates.get(exec)
@@ -554,16 +549,9 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * Resolve an `ask` decision to allow/deny through the approval seam. The
-   * seam is consumed opportunistically with `ctx.get('approval')` — a
-   * deployment that composes no ApprovalService keeps the historical degrade
-   * to deny, and an unmount mid-session degrades the same way on the next ask.
-   * An agent-less execution also degrades: without an agent there is no
-   * session to audit to and no UI to route to. Otherwise the outcome maps
-   * one-to-one — `allowed-once` proceeds; the three non-grants deny with
-   * distinct reasons so the model can tell a human "no" from an absent
-   * approval channel. Every denial carries `ApprovalError` with
-   * `APPROVAL_REJECTED`, `APPROVAL_CANCELLED`, or `APPROVAL_UNAVAILABLE`.
+   * Deny when the agent or approval service is missing, including after unload. Preserve distinct
+   * refusal, cancellation and unavailable codes so the caller can distinguish a human decision from
+   * missing approval.
    */
   private async serviceAsk(
     exec: ToolExecution,
@@ -609,15 +597,9 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * Run the `tools/post-execute` waterfall over a dispatched `result` and apply
-   * its {@link PostToolDecision}: `accept` keeps the call successful (replacing
-   * `content` when given), `block` turns it into an `isError` whose content is
-   * the corrective `feedback`. Either decision may attach `additionalContexts`,
-   * which are ferried on the returned result for the loop's active-batch FIFO.
-   * Context deferred by the tool body survives an accepted result but is
-   * discarded when the outer call is blocked; a block exposes only context the
-   * blocking decision explicitly supplied.
-   * Runs inside `execute`'s outer try/catch (a throwing listener → isError).
+   * Preserve deferred tool context only on acceptance. Blocking replaces the result with corrective
+   * feedback and exposes only the blocking decision's explicit contexts. Listener failures become tool
+   * errors.
    */
   private async postExecute(exec: ToolExecution, result: ToolExecutionResult): Promise<ToolExecutionResult> {
     const decision = await this.ctx.waterfall(

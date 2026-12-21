@@ -92,7 +92,7 @@ async function host(options: HostOptions = {}) {
   } })
   let registrations = 0
   const tools = {
-    get: () => ({ execute: () => Promise.resolve({ path: root }), parameters: {} }),
+    getRegistration: () => ({ execute: () => Promise.resolve({ path: root }), parameters: {} }),
     register: () => { registrations += 1; return () => {} },
     guard: () => () => {},
   }

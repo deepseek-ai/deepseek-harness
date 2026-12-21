@@ -10,7 +10,7 @@ import FsLocal from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
 import * as PtcPlugin from '@deepseek-ai/dsh-tool-registry-ptc'
-import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
+import * as NativePlugin from '@deepseek-ai/dsh-tool-registry-native'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { expect, it, onTestFinished } from 'vitest'
@@ -20,8 +20,8 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { agentOn, declare, harness } from './harness.ts'
 
 /** Native root with one entry of its own, `root_label`, which answers with the root's label. */
-function labeledRoot(label: string): NativeToolRegistry {
-  const root = new NativeToolRegistry()
+function labeledRoot(label: string): NativePlugin.NativeToolRegistry {
+  const root = new NativePlugin.NativeToolRegistry()
   root.register(defineTool({
     name: 'root_label', description: 'Name the root that runs this call.', parameters: {},
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
@@ -115,7 +115,7 @@ it('keeps one root per preset scope and leaves an unloaded root selected as unav
   const custom = await agentOn(ctx, 'custom-root', 'custom')
   const plain = await agentOn(ctx, 'plain-root', 'standard')
   const owner = state.owners[0]!
-  expect(() => owner.tools.setRoot(new NativeToolRegistry())).toThrow('Only one root tool registry may be installed in each scope')
+  expect(() => owner.tools.setRoot(new NativePlugin.NativeToolRegistry())).toThrow('Only one root tool registry may be installed in each scope')
   expect(await echo(ctx, custom)).toMatchObject({ value: 'shared', isError: false })
   expect(await rootLabel(ctx, custom)).toBe('root-1')
 
@@ -124,6 +124,37 @@ it('keeps one root per preset scope and leaves an unloaded root selected as unav
   expect((await ctx.systemPrompt.assemble({ scope: plain })).tools.map(tool => tool.name)).toEqual(['echo'])
   expect(await echo(ctx, plain)).toMatchObject({ value: 'shared', isError: false })
   expect(await rootLabel(ctx, plain)).toBeUndefined()
+})
+
+it('offers no tools with an empty native allow list and rejects empty tool names', async () => {
+  expect(() => NativePlugin.Config({ allow: [''] })).toThrow()
+  const { ctx } = await labeledRoots()
+  ctx.loader.builtins.native = NativePlugin
+  await declare(ctx, { id: 'empty', plugins: [{ name: 'cordis:native', config: { allow: [] } }] })
+  const agent = await agentOn(ctx, 'empty-root', 'empty')
+  expect(ctx.tools.getAll(agent)).toEqual([])
+  expect(await echo(ctx, agent)).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } })
+})
+
+it('limits native declarations and calls across Host and Agent registrations until the preset changes', async () => {
+  const { ctx } = await labeledRoots()
+  ctx.loader.builtins.native = NativePlugin
+  await declare(ctx, { id: 'limited', plugins: [{ name: 'cordis:native', config: { allow: ['late'] } }] })
+  const agent = await agentOn(ctx, 'limited-root', 'limited')
+  agent.ctx.tools.include(labeledRoot('agent'))
+  expect(ctx.tools.getAll(agent)).toEqual([])
+  for (const name of ['echo', 'root_label']) {
+    expect(ctx.tools.get(name, agent)).toBeUndefined()
+    expect(await call(ctx, agent, name)).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } })
+  }
+  const remove = ctx.tools.register({ ...ctx.tools.get('echo')!, name: 'late' })
+  expect(ctx.tools.getAll(agent).map(tool => tool.name)).toEqual(['late'])
+  expect(await call(ctx, agent, 'late')).toMatchObject({ isError: false })
+  remove()
+  expect(ctx.tools.get('late', agent)).toBeUndefined()
+  await ctx.agentPresets.select(agent, 'standard')
+  expect(await echo(ctx, agent)).toMatchObject({ value: 'shared' })
+  expect(await rootLabel(ctx, agent)).toBe('agent')
 })
 
 it('selects the new preset root when a blank Agent switches presets', async () => {

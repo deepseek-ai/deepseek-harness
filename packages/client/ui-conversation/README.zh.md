@@ -7,7 +7,7 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-桌面端产品事件使用可选的[产品埋点服务](../product-analytics/README.zh.md)，不包含普通 Web 交互。
+桌面端和 Web 交互遵循[产品采集策略](../product-analytics/README.zh.md)。
 
 ## 概述
 
@@ -77,6 +77,8 @@ Queue 预览启用空白折叠和文档边缘 trim，保留 emoji，并使用 CS
 root 作用域的 hoc Slot `conversation.hero.frame` 在所有阶段都包裹滚动区，因此首页结束时各层不会让输入框重新挂载。它的所有者 props 提供 `hero`，仅在独立 Conversation 的空白首页时为 true。各层需让滚动区仍是 body 的直接 flex 子项，例如使用 `display: contents`。首页阶段，绘制背景的 Conversation 根元素隔离层叠上下文：层中负 `z-index` 的装饰画在该背景之上、所有 Conversation 内容之下，包括输入区的接管面板。其他阶段根元素不参与层叠隔离，未经 portal 的 Conversation 浮层仍能盖住悬浮在中栏上方的 AppFrame 元素。各层自行处理输入。没有占用者时，body 保持原样。
 
 root 作用域的 hoc Slot `conversation.hero.headline` 包裹独立 Conversation 空白首页的默认标题文字。省略 `children` 的层会替换这段文字；它渲染的内容成为标题组的子项，继承标题的字体样式，其后仍是预览版徽标。所有者提供的 `headline` 和嵌入式实例在该 Slot 之外渲染。没有层时，标题保持原样。
+
+输入框上方的新会话行包含工作区控件、模式控件和 `conversation.hero.options` 列表。Session 作用域的 `conversation.hero.workspace.mark` 列表渲染在工作区控件内部、其文件夹图标之前：标记把插件对这个 Session 所知的信息加到工作区的名称上，例如其工具调用所在的机器。只有在注册了条目、控件显示的是这个 Session 的工作区、并且没有已选中的工作区在等待其 Session 时，控件才渲染该列表；没有条目时，控件的 DOM 结构和无障碍名称与没有该列表时相同。这个列表让实验包能够标出关于 Session 的某项信息，而本包无需了解那是什么；它不构成随附某个标记的承诺，也没有任何正式包注册条目。控件仍然是一个按钮，因此标记只包含短语内容（phrasing content），不包含自己的控件，各标记的文字位于按钮无障碍名称的开头。标记的根元素是控件的一个 flex 子项：它应当带有较大的 `flex-shrink`，并为要保留的内容设置 `min-width`，这样它先于标题让出空间。没有标记的控件最宽 360px。显示标记的控件可以更宽：它的标题保留没有标记时最宽控件中的 308px，标记再加上自身的宽度，因此只要该行有空间，标记就不会挤短标题。在空间不足的行中，显示标记的控件先于模式控件和各选项让出空间：先是标记，然后是标题。不显示标记的控件按没有该列表时的方式布局：它保持标题的宽度，最宽 360px，不足的空间由模式控件承担。标记不是第二个控件：它不包含可聚焦或可点击的元素，停在它上面的指针、对它的按下以及键盘焦点都属于控件。
 
 宽度小于 768px 时，Web 的 View 标签与页头的 20px 左内边距对齐。桌面客户端和较宽的 Web 窗口保留标签额外的 8px 左内边距。
 

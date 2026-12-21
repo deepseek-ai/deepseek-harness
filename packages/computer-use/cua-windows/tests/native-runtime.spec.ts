@@ -153,8 +153,8 @@ async function fixture(options: FixtureOptions = {}) {
     screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1_048_576, maxResponseBytes: 1_048_576,
     graceMs: 3000, textEventIntervalMs: 0, maxClickHoldMs: 10_000,
   } satisfies NativeClientConfig & { inputGap: ReturnType<typeof InputGapConfig> }
-  const client = (maxDiffNotifications?: number) => {
-    const value = new NativeClient(owner, config,
+  const client = (maxDiffNotifications?: number, overrides: Partial<NativeClientConfig> = {}) => {
+    const value = new NativeClient(owner, { ...config, ...overrides },
       (_owner, native) => activeRuntime.connect({ ...native, inputGap: config.inputGap, maxDiffNotifications }))
     clients.push(value)
     return value
@@ -164,13 +164,15 @@ async function fixture(options: FixtureOptions = {}) {
 
 it('shares one Host helper while closing only the selected Agent connection', async () => {
   const f = await fixture({ split: true })
-  const a = f.client(7), signal = new AbortController().signal
+  const a = f.client(7, { simulateUserInput: true }), signal = new AbortController().signal
   expect(await a.request('one', {}, signal)).toMatchObject({ connection: 1, pid: 100 })
-  const b = f.client()
+  const b = f.client(undefined, { simulateUserInput: false })
   expect(await b.request('two', {}, signal)).toMatchObject({ connection: 2, pid: 100 })
   expect(f.spawn).toHaveBeenCalledOnce()
   expect(f.generations[0]!.received[0]?.config?.pollIntervalMs).toBe(25)
   const hellos = f.generations[0]!.received.filter(frame => frame.type === 'hello')
+  expect(hellos[0]?.config?.simulateUserInput).toBe(true)
+  expect(hellos[1]?.config).not.toHaveProperty('simulateUserInput')
   expect(hellos[0]?.config?.maxDiffNotifications).toBe(7)
   expect(hellos[0]?.config?.inputGap).toEqual(InputGapConfig({}))
   expect(hellos[1]?.config).not.toHaveProperty('maxDiffNotifications')

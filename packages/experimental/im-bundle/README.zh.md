@@ -47,7 +47,7 @@ kind: "package-bundle"
 <details>
 <summary>实现细节——点击展开</summary>
 
-[组合包补丁](cordis.patch.yml)依次插入 HTTP（`im-http`）、Satori 核心（`im-core`）、渲染每条回答所用 `<markdown>` 元素的插件（`im-markdown`）、IM 宿主（`im`）、斜杠命令（`im-session-commands`）、IM 接入（`im-connector`）、其机器人页面（`im-connector-ui`）及其平台（`im-connector-lark`、`im-connector-qq`）。`im-http`、各 IM 条目、IM 接入及其平台都以 `isolate: { http: im }` 隔离 `http`，因此组合包的传输层不会与 profile 上的其他 `http` 服务冲突，平台启动的每个适配器也使用它。它不声明应用入口，也不覆盖 profile 的任何条目。某个平台在有机器人之前不运行任何适配器；IM 接入在平台条目之下为每个已启用的机器人运行一个适配器。由于 `dsh-im` 在全局注册 `im_*` 工具，分派会话的预设无需额外的插件条目。
+[组合包补丁](cordis.patch.yml)依次插入 HTTP（`im-http`）、Satori 核心（`im-core`）、用于兜底的 `<markdown>` 元素插件（`im-markdown`）、IM 宿主（`im`）、斜杠命令（`im-session-commands`）、IM 接入（`im-connector`）、其机器人页面（`im-connector-ui`）及其平台（`im-connector-lark`、`im-connector-qq`）。通过 `@deepseek-ai/dsh-im` 发布的回答在进入 `im/publish` 之前已由 `dsh-im`（`ctx.im.markdown`）展开 `<markdown>`；`im-markdown` 留在组合包中仅作为在 `dsh-im` 之外直接通过 Satori 核心发布 `<markdown>` 的调用方兜底，因此仅通过 `dsh-im` 发布消息的自定义 profile 不再需要 `im-markdown` 条目。`im-http`、各 IM 条目、IM 接入及其平台都以 `isolate: { http: im }` 隔离 `http`，因此组合包的传输层不会与 profile 上的其他 `http` 服务冲突，平台启动的每个适配器也使用它。它不声明应用入口，也不覆盖 profile 的任何条目。某个平台在有机器人之前不运行任何适配器；IM 接入在平台条目之下为每个已启用的机器人运行一个适配器。由于 `dsh-im` 在全局注册 `im_*` 工具，分派会话的预设无需额外的插件条目。
 
 </details>
 

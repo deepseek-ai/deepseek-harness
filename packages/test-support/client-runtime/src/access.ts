@@ -1,13 +1,7 @@
 /**
- * Static access for client specs. Production pages receive the
- * `remoteAccess` Client service and the global-resource `useRemoteAccess` Hook
- * from the remote-access Client plugin, and the Session and Workspace access
- * Hooks (Session-scope `useAccess`, `useSessionAccess`, `useWorkspaceAccess`)
- * from ui-session and ui-workspace over that service. The test runtimes
- * install an allow-all service and `useRemoteAccess` Hook instead, and
- * hand-built component props spread {@link allowAllAccess}; a spec of a
- * refused path overrides one Hook or provides a {@link StaticRemoteAccess}
- * that refuses the action.
+ * Client test runtimes allow all actions by default. To exercise refusal paths, override the relevant
+ * access hook or install a restrictive {@link StaticRemoteAccess}.
+ * @see [Setting up a feature spec](../README.md#setting-up-a-feature-spec)
  * @module @deepseek-ai/dsh-client-test-runtime/src/access
  */
 

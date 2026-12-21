@@ -67,9 +67,6 @@ export async function desktopPublicationSummary(
   }
   const runUrl = `https://github.com/${source.repository}/actions/runs/${source.runId}/attempts/${source.attempt}`
   const automatic = environment === 'desktop-production-nightly'
-  const tag = plans.length > 0 && environmentName === 'production'
-    ? code(`desktop-v${version}`)
-    : environmentName === 'test' ? '不创建（test 环境）' : '不创建（仅发布官网安装包）'
   return [
     '', '## 发布前确认', '',
     automatic ? `通过校验后由 ${code(environment)} 自动发布。`
@@ -90,12 +87,11 @@ export async function desktopPublicationSummary(
     target === 'linux-x64' ? row('AppImage 完整性', '大小与 SHA-512 校验通过') : row('签名与公证', signingResult),
     ...(uploadWebsite && environmentName === 'production' ? [row('官网固定安装包',
       `${link(desktopWebsiteInstallerUrl(target))}<br>替换为版本 ${code(version)}；已有安装包会被替换，无防降级保护；官网上传与刷新在后续 job 中执行，可能需另行审批。`)] : []),
-    row('Git tag', tag), '', automatic ? '### 自动发布步骤' : '### 批准后将执行', '',
+    '', automatic ? '### 自动发布步骤' : '### 批准后将执行', '',
     ...(plans.length > 0 ? [
       '1. 重新校验产物与发布目标；若与审批摘要不一致则停止。',
       '2. 逐个所选渠道独立加锁，上传缺少的文件并跳过内容一致的已有文件；发现内容冲突则停止。',
       '3. 更新上述升级 YAML，并按单渠道保存独立发布记录。',
-      ...(environmentName === 'production' ? ['4. 为实际打包提交创建上述 Git tag；若 tag 创建失败，记录“已发布，待补 tag”。'] : []),
     ] : [
       '1. 跳过自动更新渠道发布，由后续官网 job 校验生产安装包 SHA-512 后替换官网固定下载包并刷新缓存。',
     ]), '',

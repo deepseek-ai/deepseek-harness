@@ -1,12 +1,7 @@
 /**
- * Experimental bridge for Claude Code mods. A mod is a DSH plugin built with
- * {@link defineMod} around the mod's `register(on, options)`; this service
- * keeps the loaded mods and raises their events from harness extension
- * points — `session.start` on `agent/created`, `prompt.submit` and
- * `turn.start` on `agent/pre-step`, `tool.call` around `tools/execute`,
- * `turn.complete` on `turn/end`, `session.end` on `agent/disposed`, and
- * `command.run` from the commands a mod registers. The `$` a hook receives is
- * served by {@link createHostOps} over the composed harness services.
+ * Adapts mod registrations to Harness events and commands. Hooks access the composed Host services through
+ * {@link createHostOps}.
+ * @see [Which events your mod receives](../README.md#which-events-your-mod-receives)
  * @module @deepseek-ai/dsh-experimental-claude-code-mods
  */
 

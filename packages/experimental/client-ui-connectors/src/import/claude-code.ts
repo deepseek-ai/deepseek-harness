@@ -1,5 +1,5 @@
 /** The import adapter of Claude Code: locates its `.claude.json` and reads the MCP servers the file holds. */
-import { blockedServer, Fields, fileIn, isTable, type FoundServer, type ImportAdapter, type Table } from './adapter.ts'
+import { blockedServer, Fields, fileIn, isTable, tableAt, type FoundServer, type ImportAdapter } from './adapter.ts'
 
 // The `type` values Claude Code reads as a streamable HTTP server.
 const REMOTE_TYPES = new Set(['http', 'streamable-http'])
@@ -10,13 +10,6 @@ interface Scope {
   readonly project?: string | undefined
   /** Whether the project has the entry switched off. */
   readonly disabled: boolean
-}
-
-/** The table a field holds, empty when the field is absent or null. */
-function tableAt(owner: Table, key: string): Table {
-  const value = owner[key] ?? {}
-  if (!isTable(value)) throw /* plain-error: read() fails as its parser does; the caller reports an unparseable file. */ new TypeError(`${key} is not an object`)
-  return value
 }
 
 function server(name: string, entry: unknown, { project, disabled }: Scope): FoundServer {

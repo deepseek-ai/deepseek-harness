@@ -70,7 +70,7 @@ const entry = session.readonlyView().getState('turnCount')
 
 ### fork 子数据
 
-`fork(childId, { at, meta? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。子日志继承事件 `[0..at]`，标记继承切点，并用 fork 结果关闭在 `at` 处仍未关闭的一轮；后端在创建时收到完整的子日志。子 header 默认继承源 `cwd`，由 `meta.cwd` 覆盖；其他 header 字段只来自 `meta`。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`。把子数据交给 `ctx.agents.createFromData(child, { mode: 'create', ... })`。
+`fork(childId, { at, meta? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。子日志继承事件 `[0..at]`，标记继承切点，并用 fork 结果关闭在 `at` 处仍未关闭的一轮；后端在创建时提交完整的子日志。子 header 默认继承源 `cwd`，由 `meta.cwd` 覆盖；其他 header 字段只来自 `meta`。共享的父前缀止于 `at + 1`，即子数据的 `inheritedEventCount`；位于或超过 `persistedEventCount` 的切点未被存储，以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝。把子数据交给 `ctx.agents.createFromData(child, { mode: 'create', ... })`。
 
 ### 错误
 

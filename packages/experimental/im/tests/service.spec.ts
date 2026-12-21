@@ -5,7 +5,7 @@
  */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { PlatformError, Satori, h } from '@deepseek-ai/cordis-plugin-im-core'
+import { createThreadChat, PlatformError, Satori, h } from '@deepseek-ai/cordis-plugin-im-core'
 import type { InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -112,6 +112,8 @@ afterAll(cleanRoots)
 describe('ImService sources', () => {
   it('refuses a source with a blank id or bot, or an id another source carries', async () => {
     const { service } = await mount()
+    expect(() => { service.sources.check({ id: 'probe', bot: 'fake:bot' }) }).not.toThrow()
+    expect(() => { service.sources.check({ id: ' ', bot: 'fake:bot' }) }).toThrow(ImError)
     expect(() => service.sources.provide({ id: '   ', bot: 'fake:bot' })).toThrow(ImError)
     expect(() => service.sources.provide({ id: 'other', bot: ' ' })).toThrow(ImError)
     expect(() => service.sources.provide({ id: 'team', bot: 'fake:other' })).toThrow(ImError)
@@ -287,16 +289,20 @@ describe('ImService facade', () => {
     })
   })
 
-  it('publishes and streams through the send funnel of its sender', async () => {
+  it('publishes, sends markdown, expands markdown, and streams through its facade', async () => {
     const { service, bot } = await mount()
     await deliver(bot, inbound('m1'))
     await vi.waitFor(() => { expect(service.chat(CHAT)).toBeDefined() })
 
+    expect(service.markdown.parse('**hi**').elements[0]?.type).toBe('p')
+    expect(service.markdown.expand(h.markdown('hi')).content.children[0]?.type).toBe('p')
+
     await expect(service.send(CHAT, h('message', h.text('published')))).resolves.toBeDefined()
+    await expect(service.sendMarkdown(CHAT, '**markdown published**')).resolves.toMatchObject({ status: 'confirmed' })
     const stream = await service.stream(CHAT)
     stream.update(h('message', h.text('streamed')))
     await stream.close()
-    expect(bot.sentPayloads().length).toBeGreaterThanOrEqual(2)
+    expect(bot.sentPayloads().length).toBeGreaterThanOrEqual(3)
   })
 
   it('keeps the send listener active during teardown so in-flight sends still store their own message', async () => {
@@ -360,9 +366,12 @@ describe('ImService facade', () => {
       return { kind: 'handled', by: 'facade-spec' }
     })
 
-    // A plain message replies into the chat; a thread message carries its thread onto the reply options.
+    // A plain message replies into the chat; a thread message replies into its own thread chat.
+    // Because the thread chat is its own distinct chat, wait for `m1` before delivering `m2` so the order is fixed.
     await deliver(bot, inbound('m1'))
-    await deliver(bot, inbound('m2', { thread: { id: 'th-1' } }))
+    await vi.waitFor(() => { expect(bot.sentPayloads()).toHaveLength(2) })
+    const threadRef = createThreadChat({ id: 'chat', type: 'group' }, 'm1')
+    await deliver(bot, inbound('m2', { chat: threadRef }))
     // Both dispatches reach the bot, and each one publishes twice: the reply rides a `<quote>` envelope — which a
     // `<message>` root keeps, the quote sitting among its children — and then the direct send.
     await vi.waitFor(() => { expect(bot.sentPayloads()).toHaveLength(4) })
@@ -370,6 +379,12 @@ describe('ImService facade', () => {
     const sent = bot.sentPayloads().map(payload => bot.payloadText(payload))
     expect(sent).toEqual([
       `reply ${handled[0]}`, `direct ${handled[0]}`, `reply ${handled[1]}`, `direct ${handled[1]}`,
+    ])
+    expect(bot.operations.filter(op => op.op === 'send').map(op => op.target?.chat)).toEqual([
+      { id: 'chat', type: 'group' },
+      { id: 'chat', type: 'group' },
+      threadRef,
+      threadRef,
     ])
   })
 
@@ -396,7 +411,7 @@ describe('ImService facade', () => {
       key: `conv:${CHAT}`,
       owner: 'conversation',
       composition: COMPOSITION,
-      bindings: [{ chat: CHAT, writable: true, home: true }],
+      chat: CHAT,
     })
     const changes: string[] = []
     base.ctx.on('im/activity', (_activity, change) => { changes.push(change) })
@@ -512,7 +527,7 @@ describe('ImService facade', () => {
           sessionId,
           generation: 0,
           composition: COMPOSITION,
-          bindings: [{ chat: CHAT, writable: true, home: true }],
+          chat: CHAT,
           createdAt: 1000,
           lastActiveAt: 1000,
         })
@@ -657,7 +672,7 @@ describe('ImService facade', () => {
           sessionId,
           generation: 0,
           composition: COMPOSITION,
-          bindings: [{ chat: CHAT, writable: true, home: true }],
+          chat: CHAT,
           createdAt: 1000,
           lastActiveAt: 1000,
         })
@@ -740,7 +755,7 @@ describe('ImService facade', () => {
       key: 'drain-test',
       owner: 'test',
       composition: COMPOSITION,
-      bindings: [{ chat: CHAT, writable: true }],
+      chat: CHAT,
     })
 
     let enteredCreate!: () => void
@@ -840,5 +855,215 @@ describe('ImService facade', () => {
     await Promise.all([directSend, disposing])
 
     expect(base.pool.media.get('im_messages')?.tables.get('messages')?.size).toBe(2)
+  })
+})
+
+describe('ImService.threadChat', () => {
+  it('constructs and persists a child thread chat on supported group chats and rejects invalid roots', async () => {
+    const { service, bot } = await mount()
+    await deliver(bot, inbound('m1'))
+    await deliver(bot, inbound('m-other', { chat: { id: 'other', type: 'group' } }))
+    await deliver(bot, inbound('m-dm', { chat: { id: 'dm', type: 'direct' } }))
+    await vi.waitFor(() => {
+      expect(service.chat(CHAT)).toBeDefined()
+      expect(service.chat(ImChatKey('fake:bot', 'other'))).toBeDefined()
+      expect(service.chat(ImChatKey('fake:bot', 'dm'))).toBeDefined()
+    })
+
+    // By full ImMessageKey and by bare platform id.
+    const child = await service.threadChat(CHAT, ImMessageKey('fake:bot', 'm1'))
+    expect(child).toBeDefined()
+    expect(child?.parent).toBe(CHAT)
+    expect(child?.rootMessage).toBe(ImMessageKey('fake:bot', 'm1'))
+    expect(child?.ref.type).toBe('thread')
+    expect(child?.ref.parent).toEqual({ id: 'chat', type: 'group' })
+    expect(child?.ref.rootMessageId).toBe('m1')
+    expect(service.chat(child!.key)).toEqual(child)
+
+    const byBare = await service.threadChat(CHAT, 'm1')
+    expect(byBare).toEqual(child)
+
+    // Unstored root message id still creates a thread chat when the parent chat is admitted.
+    const unstoredChild = await service.threadChat(CHAT, 'om_remote_root')
+    expect(unstoredChild?.rootMessage).toBe(ImMessageKey('fake:bot', 'om_remote_root'))
+
+    // Platform fetch of an unstored parent rootMessage through the thread chat succeeds, while another chat/id fails.
+    bot.getMessage = async (_ref, id) => {
+      if (id === 'om_remote_root') {
+        return inbound('om_remote_root', { chat: { id: 'chat', type: 'group' }, content: h('message', h.text('remote root')) })
+      }
+      if (id === 'om_wrong_id') {
+        return inbound('om_other_id', { chat: { id: 'chat', type: 'group' } })
+      }
+      return inbound(id, { chat: { id: 'elsewhere', type: 'group' } })
+    }
+    await expect(service.readMessage(unstoredChild!.key, 'om_remote_root'))
+      .resolves.toMatchObject({ key: ImMessageKey('fake:bot', 'om_remote_root'), text: 'remote root' })
+    await expect(service.readMessage(unstoredChild!.key, 'om_wrong_id')).rejects.toMatchObject({ code: 'access' })
+    await expect(service.readMessage(unstoredChild!.key, 'om_elsewhere')).rejects.toMatchObject({ code: 'access' })
+    delete bot.getMessage
+
+    // Direct chat returns undefined (FakeAdapter only threads group/topic chats).
+    expect(await service.threadChat(ImChatKey('fake:bot', 'dm'), 'm-dm')).toBeUndefined()
+
+    // Reading parent rootMessage from the Thread Chat succeeds, while non-root parent messages are denied.
+    await deliver(bot, inbound('m2'))
+    await vi.waitFor(() => { expect(service.history.get(ImMessageKey('fake:bot', 'm2'))).toBeDefined() })
+    await expect(service.readMessage(child!.key, 'm1')).resolves.toMatchObject({ key: ImMessageKey('fake:bot', 'm1') })
+    await expect(service.readMessage(child!.key, 'm2')).rejects.toMatchObject({ code: 'access' })
+
+    // Invalid parents and roots throw ImError('access').
+    await expect(service.threadChat(ImChatKey('fake:bot', 'unknown'), 'm1')).rejects.toMatchObject({ code: 'access' })
+    await expect(service.threadChat(child!.key, 'm1')).rejects.toMatchObject({ code: 'access' })
+    await expect(service.threadChat(CHAT, ImMessageKey('other:bot', 'm1'))).rejects.toMatchObject({ code: 'access' })
+    await expect(service.threadChat(CHAT, ImMessageKey('fake:bot', 'm-other'))).rejects.toMatchObject({ code: 'access' })
+    await expect(service.threadChat(CHAT, '   ')).rejects.toMatchObject({ code: 'access' })
+
+    // Threadless bot (no `threadChat` capability) returns undefined.
+    bot.threadChat = undefined as never
+    expect(await service.threadChat(CHAT, 'm1')).toBeUndefined()
+  })
+
+  it('rejects threadChat when the parent chat is no longer admitted by any active source', async () => {
+    const base = await boot({ withoutStart: true })
+    const ctx = base.ctx
+    await ctx.plugin(Satori)
+    await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
+    ctx.provide('attachments', { saveImages: async () => [] } as never)
+    await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000 }))
+    const withdraw = ctx.im.sources.provide(SOURCE)
+    const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
+    booted.push({ base, service: ctx.im, bot })
+
+    await deliver(bot, inbound('m1'))
+    await vi.waitFor(() => { expect(ctx.im.chat(CHAT)).toBeDefined() })
+    withdraw()
+    await expect(ctx.im.threadChat(CHAT, 'm1')).rejects.toMatchObject({ code: 'access' })
+  })
+})
+
+describe('ImService.resolveChat', () => {
+  it('enforces the default boundary (own chat + child thread chats) and supports plugin relax, tighten, and redirect', async () => {
+    const { base, service, bot } = await mount()
+    const OTHER = ImChatKey('fake:bot', 'other')
+    await deliver(bot, inbound('m1'))
+    await deliver(bot, inbound('m-other', { chat: { id: 'other', type: 'group' } }))
+    await vi.waitFor(() => {
+      expect(service.chat(CHAT)).toBeDefined()
+      expect(service.chat(OTHER)).toBeDefined()
+    })
+    const thread = (await service.threadChat(CHAT, 'm1'))!
+
+    const groupSession = await service.sessions.ensure({
+      key: `conv:${CHAT}`, owner: 'conversation', composition: COMPOSITION, chat: CHAT,
+    })
+    const workerSession = await service.sessions.ensure({
+      key: `worker:${thread.key}`, owner: 'worker', composition: COMPOSITION, chat: thread.key,
+    })
+    const bareSession = await service.sessions.ensure({
+      key: 'bare', owner: 'test', composition: COMPOSITION,
+    })
+
+    // Default boundary: omitted resolves `session.chat`; own chat and child thread allowed; sibling & bare denied.
+    await expect(service.resolveChat({ session: groupSession, kind: 'read', purpose: 'im_history' }))
+      .resolves.toMatchObject({ key: CHAT })
+    await expect(service.resolveChat({ session: groupSession, kind: 'write', purpose: 'im_send', requested: 'chat' }))
+      .resolves.toMatchObject({ key: CHAT })
+    await expect(service.resolveChat({ session: groupSession, kind: 'write', purpose: 'im_send', requested: thread.key }))
+      .resolves.toMatchObject({ key: thread.key })
+    await expect(service.resolveChat({ session: groupSession, kind: 'read', purpose: 'im_history', requested: OTHER }))
+      .rejects.toMatchObject({ code: 'access' })
+    await expect(service.resolveChat({ session: groupSession, kind: 'read', purpose: 'im_history', requested: '   ' }))
+      .rejects.toMatchObject({ code: 'access' })
+    await expect(service.resolveChat({ session: groupSession, kind: 'read', purpose: 'im_history', requested: 'fake:bot|nope' }))
+      .rejects.toMatchObject({ code: 'access' })
+    await expect(service.resolveChat({ session: workerSession, kind: 'read', purpose: 'im_history', requested: CHAT }))
+      .rejects.toMatchObject({ code: 'access' })
+    await expect(service.resolveChat({ session: bareSession, kind: 'read', purpose: 'im_history' }))
+      .rejects.toMatchObject({ code: 'access' })
+    await expect(service.resolveChat({ session: bareSession, kind: 'read', purpose: 'im_history', requested: 'chat' }))
+      .rejects.toMatchObject({ code: 'access' })
+    // Session with an unstored default chat rejects cleanly; bare id across two bots resolves ambiguously to undefined.
+    const orphanSession = await service.sessions.ensure({
+      key: 'orphan', owner: 'test', composition: COMPOSITION, chat: ImChatKey('fake:bot', 'not-stored'),
+    })
+    await expect(service.resolveChat({ session: orphanSession, kind: 'read', purpose: 'im_history' }))
+      .rejects.toMatchObject({ code: 'access' })
+    await service.store.touchChat({
+      key: ImChatKey('other:bot', 'chat'), bot: 'other:bot', ref: { id: 'chat', type: 'group' }, source: ImSourceId('team'),
+    })
+    await expect(service.resolveChat({ session: bareSession, kind: 'read', purpose: 'im_history', requested: 'chat' }))
+      .rejects.toThrow(/Unknown chat chat/)
+    // A bare id missing from preferredBot still falls back to an unambiguous match on another bot.
+    await service.store.touchChat({
+      key: ImChatKey('other:bot', 'solo'), bot: 'other:bot', ref: { id: 'solo', type: 'group' }, source: ImSourceId('team'),
+    })
+    await expect(service.resolveChat({ session: groupSession, kind: 'read', purpose: 'im_history', requested: 'solo' }))
+      .rejects.toThrow(/may not access chat other:bot\|solo/)
+
+    // Plugin relaxing: allow worker in a thread chat to read its parent group chat.
+    const unrelax = base.ctx.on('im/resolve-chat', async (req, next) => {
+      if (req.session.owner === 'worker' && req.kind === 'read' && req.requested === CHAT) {
+        const home = req.session.chat ? service.chat(req.session.chat) : undefined
+        if (home?.parent === CHAT) return service.chat(CHAT)!
+      }
+      return next()
+    })
+    await expect(service.resolveChat({ session: workerSession, kind: 'read', purpose: 'im_history', requested: CHAT }))
+      .resolves.toMatchObject({ key: CHAT })
+    // Writes to parent remain denied because the plugin only relaxed reads.
+    await expect(service.resolveChat({ session: workerSession, kind: 'write', purpose: 'im_send', requested: CHAT }))
+      .rejects.toMatchObject({ code: 'access' })
+    unrelax()
+
+    // Plugin tightening: deny even a session's own default chat.
+    const untighten = base.ctx.on('im/resolve-chat', async (req, next) => {
+      if (req.session.key === groupSession.key) throw new ImError('access', 'blocked by isolation policy')
+      return next()
+    })
+    await expect(service.resolveChat({ session: groupSession, kind: 'read', purpose: 'im_history' }))
+      .rejects.toThrow(/blocked by isolation policy/)
+    untighten()
+
+    // Plugin redirecting: redirect omitted requested chat to OTHER.
+    const unredirect = base.ctx.on('im/resolve-chat', async (req, next) => {
+      if (req.session.key === bareSession.key && req.requested === undefined) return service.chat(OTHER)!
+      return next()
+    })
+    await expect(service.resolveChat({ session: bareSession, kind: 'write', purpose: 'im_send' }))
+      .resolves.toMatchObject({ key: OTHER })
+    unredirect()
+  })
+
+  it('post-checks active source admission and source.writable even when a plugin returned a chat', async () => {
+    const base = await boot({ withoutStart: true })
+    const ctx = base.ctx
+    await ctx.plugin(Satori)
+    await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
+    ctx.provide('attachments', { saveImages: async () => [] } as never)
+    await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000 }))
+    const withdraw = ctx.im.sources.provide({ id: 'ro-team', bot: 'fake:bot', writable: false })
+    const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
+    booted.push({ base, service: ctx.im, bot })
+
+    await deliver(bot, inbound('m1'))
+    await vi.waitFor(() => { expect(ctx.im.chat(CHAT)).toBeDefined() })
+    const session = await ctx.im.sessions.ensure({
+      key: `conv:${CHAT}`, owner: 'conversation', composition: COMPOSITION, chat: CHAT,
+    })
+
+    // Even a permissive plugin cannot bypass `source.writable === false` for writes/outputs...
+    ctx.on('im/resolve-chat', async () => ctx.im.chat(CHAT)!)
+    await expect(ctx.im.resolveChat({ session, kind: 'read', purpose: 'im_history' }))
+      .resolves.toMatchObject({ key: CHAT })
+    await expect(ctx.im.resolveChat({ session, kind: 'write', purpose: 'im_send' }))
+      .rejects.toThrow(/read-only/)
+    await expect(ctx.im.resolveChat({ session, kind: 'output', purpose: 'output' }))
+      .rejects.toThrow(/read-only/)
+
+    // ...and once the source is withdrawn, even reads are rejected by the post-check.
+    withdraw()
+    await expect(ctx.im.resolveChat({ session, kind: 'read', purpose: 'im_history' }))
+      .rejects.toMatchObject({ code: 'access' })
   })
 })

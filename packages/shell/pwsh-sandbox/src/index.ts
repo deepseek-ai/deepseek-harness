@@ -1,14 +1,7 @@
 /**
- * Sandbox-consuming PowerShell executor — the pwsh twin of
- * `@deepseek-ai/dsh-bash-sandbox`. It wraps the exact local pwsh argv through
- * `ctx.sandbox` (which on Windows resolves to the ACL restricted-token runner
- * chain), inherits local process mechanics, and reports the selected mode,
- * enforcement, and denial facts. Positive runner-executable evidence
- * identifies a broken confinement runner: foreground calls throw
- * `SANDBOX_UNAVAILABLE`, while background processes carry `runnerFailed`;
- * other provider rejections retain stage-neutral local-executor semantics. The
- * tool layer owns the escalation approval flow through `ctx.approval`; this
- * executor reports the sandbox facts the tool renders.
+ * Wraps local PowerShell commands with sandbox enforcement. Only positive evidence of runner failure
+ * warrants SANDBOX_UNAVAILABLE or runnerFailed. The tool owns escalation.
+ * @see [Failures and recovery](../README.md#failures-and-recovery)
  * @module @deepseek-ai/dsh-pwsh-sandbox
  */
 

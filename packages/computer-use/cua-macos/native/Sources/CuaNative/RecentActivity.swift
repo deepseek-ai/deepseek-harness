@@ -26,6 +26,7 @@ struct ActivityTarget: Hashable, Sendable {
     private struct Client {
         let duration: UInt64
         let readKey: UUID?
+        let simulation: SystemInputEvents?
         var pending: [(handle: String, window: UInt32, source: String)] = []
         // A pending read shares a window with the last successful watch until the read settles.
         var windows: [ActivityTarget: [Token]] = [:]
@@ -42,9 +43,36 @@ struct ActivityTarget: Hashable, Sendable {
         self.uptime = uptime
         self.monitoring = monitoring
     }
-    func connect(_ owner: UUID, durationMs: Int, readKey: UUID? = nil) {
-        clients[owner] = Client(duration: UInt64(durationMs) * 1_000_000, readKey: readKey)
+    func connect(_ owner: UUID, durationMs: Int, readKey: UUID? = nil, simulation: SystemInputEvents? = nil) {
+        clients[owner] = Client(duration: UInt64(durationMs) * 1_000_000, readKey: readKey, simulation: simulation)
     }
+    private func source(_ owner: UUID) -> String {
+        clients[owner]?.simulation == nil ? "agent" : "external-input"
+    }
+    func simulatedAction(owner: UUID, target: ActivityTarget? = nil) {
+        guard let events = clients[owner]?.simulation else { return }
+        events.recordSimulatedInput(owner: owner, keyboard: false)
+        if let target { claim(target, except: owner, at: now())("external-input") }
+    }
+
+    @discardableResult
+    func release(_ held: HeldInputs, owner: UUID) throws -> [JSONValue] {
+        guard clients[owner]?.simulation != nil else { return try held.release(connection: owner) }
+        return try held.release(connection: owner) { recipient, mode in
+            switch mode {
+            case .systemPointer(_, let id), .windowPointer(_, let id):
+                self.simulatedAction(owner: owner, target: ActivityTarget(process: recipient, windowID: id))
+            case .keyboard(_, _, _, let system):
+                // KeyboardInput already times the actual up. Only attribute the notice if focus is identifiable.
+                guard self.hasInterests, let pid = system ? NativePlatform.frontPID() : recipient.pid,
+                      let process = try? NativePlatform.identity(pid), system || process == recipient,
+                      self.isTracked(process), let id = try? AXAccess.forInputObservation().focusedWindowID(pid),
+                      ExternalInputMonitor.windowOwner(id) == pid else { return }
+                self.dispatched(ActivityTarget(process: process, windowID: id), handle: nil, owner: owner)
+            }
+        }
+    }
+
     /// A private read connection can drain only the live owner that supplied its read key.
     func take(owner: UUID, readKey: UUID? = nil) -> [JSONValue] {
         let id: UUID
@@ -69,7 +97,7 @@ struct ActivityTarget: Hashable, Sendable {
     private func updateMonitor() { monitoring(hasInterests) }
 
     private func install(_ target: ActivityTarget, handle: String, owner: UUID, confirmed: Bool, typing: TextWindowUse? = nil, start: UInt64? = nil) -> Token? {
-        guard let duration = clients[owner]?.duration else { return nil }
+        guard let duration = clients[owner]?.duration, duration > 0 else { return nil }
         let token = Token(handle, start: start ?? now(), confirmed: confirmed, typing: typing)
         clients[owner]?.windows[target, default: []].append(token)
         token.expiry = Task { [weak self, weak token] in
@@ -129,12 +157,14 @@ struct ActivityTarget: Hashable, Sendable {
     func beginAction(_ target: ActivityTarget, owner: UUID) -> @MainActor () -> Void {
         let notify = claim(target, except: owner, at: now())
         return {
-            notify("agent")
-            self.claim(target, except: owner, at: self.now())("agent")
+            self.clients[owner]?.simulation?.recordSimulatedInput(owner: owner, keyboard: false)
+            let source = self.source(owner)
+            notify(source)
+            self.claim(target, except: owner, at: self.now())(source)
         }
     }
     func dispatched(_ target: ActivityTarget, handle: String?, owner: UUID, typing: TextWindowUse? = nil) {
-        claim(target, except: owner, at: typing?.start ?? now())("agent")
+        claim(target, except: owner, at: typing?.start ?? now())(source(owner))
         if let handle { arm(target, handle: handle, owner: owner, typing: typing) }
     }
     private func claim(_ target: ActivityTarget, except owner: UUID?, at time: UInt64) -> @MainActor (String) -> Void {

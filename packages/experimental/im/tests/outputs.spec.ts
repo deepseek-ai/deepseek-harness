@@ -1,17 +1,19 @@
 /** Output renderer registry: begin/update/end lifecycle, eligibility, io attribution and button routing. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { createThreadChat } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, mountFakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import Storage from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import {
-  ImChatKey, ImMessageKey,
-  type ImActivity, type ImActivityChange, type ImOutputIO, type ImOutputRenderer, type ImTurnOutput,
+  ImChatKey, ImMessageKey, ImSourceId,
+  type ImActivity, type ImActivityChange, type ImChat, type ImOutputIO, type ImOutputRenderer, type ImTurnOutput,
 } from '../src/api.ts'
 import { Config, SourceConfig } from '../src/config.ts'
 import { ImError } from '../src/error.ts'
+import { admitsChat } from '../src/intake.ts'
 import { ImOutputRegistry, NO_OUTPUT, type ImOutputDeps } from '../src/outputs.ts'
 import { ImSender } from '../src/send.ts'
 import { ImStore } from '../src/store.ts'
@@ -69,7 +71,7 @@ describe('ImOutputRegistry lifecycle', () => {
     const probe = new Probe()
     harness.registry.register(probe)
     const hosted = harness.host({ output: 'probe' })
-    const trigger = inbound('thread-1')
+    const trigger = inbound()
 
     harness.messages.set(trigger.key, trigger)
     harness.ctx.emit('im/activity', activity(hosted, { trigger }), 'start')
@@ -83,21 +85,74 @@ describe('ImOutputRegistry lifecycle', () => {
     await flush()
     expect(probe.calls).toEqual(['begin:1', 'update:delta', 'end:done'])
 
-    // The per-turn io sends into the home chat, quoting the turn's trigger and attributing the session.
+    // The per-turn io sends into the resolved chat, quoting the turn's trigger, defaulting fitLimit: true, and attributing the session.
     const io = probe.ios[0]!
-    expect(io.chat).toBe(hosted.bindings[0]!.chat)
+    expect(io.chat).toBe(hosted.chat)
     await io.send('hello')
+    await io.send('override', { fitLimit: false })
     await io.stream({ intervalMs: 100 })
-    expect(harness.sender.sends).toEqual([{
-      chat: hosted.bindings[0]!.chat, content: 'hello', options: { session: hosted.sessionId, quote: trigger.key, thread: 'thread-1' },
-    }])
-    expect(harness.sender.streams).toEqual([{
-      chat: hosted.bindings[0]!.chat,
-      options: { session: hosted.sessionId, quote: trigger.key, thread: 'thread-1', intervalMs: 100 },
-    }])
+    await io.stream({ intervalMs: 100, fitLimit: false })
+    expect(harness.sender.sends).toEqual([
+      { chat: hosted.chat, content: 'hello', options: { session: hosted.sessionId, fitLimit: true, quote: trigger.key } },
+      { chat: hosted.chat, content: 'override', options: { session: hosted.sessionId, fitLimit: false, quote: trigger.key } },
+    ])
+    expect(harness.sender.streams).toEqual([
+      { chat: hosted.chat, options: { session: hosted.sessionId, fitLimit: true, quote: trigger.key, intervalMs: 100 } },
+      { chat: hosted.chat, options: { session: hosted.sessionId, fitLimit: false, quote: trigger.key, intervalMs: 100 } },
+    ])
   })
 
-  it('omits the thread of a thread-less trigger and every quote of a trigger-less turn', async () => {
+  it('renders a worker thread chat and quotes its parent rootMessage trigger, while omitting unrelated triggers', async () => {
+    const harness = booted()
+    const probe = new Probe()
+    harness.registry.register(probe)
+    const group = chatOf('chat', 'group')
+    const threadRef = createThreadChat(group.ref, 'om_root')
+    const threadChat: ImChat = {
+      key: ImChatKey(BOT.id, threadRef.id),
+      bot: BOT.id,
+      ref: threadRef,
+      parent: group.key,
+      rootMessage: ImMessageKey(BOT.id, 'om_root'),
+      source: ImSourceId('team'),
+    }
+    harness.chats.set(group.key, group)
+    harness.chats.set(threadChat.key, threadChat)
+    const worker = harness.host({
+      key: `worker:${threadChat.key}`,
+      sessionId: SessionId('im-worker'),
+      chat: threadChat.key,
+      output: 'probe',
+    })
+    const rootMsg = inbound(group, 'om_root')
+    const otherGroupMsg = inbound(group, 'om_other')
+    harness.messages.set(rootMsg.key, rootMsg)
+    harness.messages.set(otherGroupMsg.key, otherGroupMsg)
+
+    // Turn triggered by the parent group's root message renders into Thread Chat and quotes `om_root`.
+    harness.ctx.emit('im/activity', activity(worker, { turn: 1, trigger: rootMsg }), 'start')
+    await flush()
+    expect(probe.ios[0]?.chat).toBe(threadChat.key)
+    await probe.ios[0]!.send('working on it')
+    expect(harness.sender.sends[0]).toEqual({
+      chat: threadChat.key,
+      content: 'working on it',
+      options: { session: worker.sessionId, fitLimit: true, quote: rootMsg.key },
+    })
+
+    // Turn triggered by an unrelated message in the parent group renders into Thread Chat WITHOUT quoting it.
+    harness.ctx.emit('im/activity', activity(worker, { turn: 2, trigger: otherGroupMsg }), 'start')
+    await flush()
+    expect(probe.ios[1]?.chat).toBe(threadChat.key)
+    await probe.ios[1]!.send('unrelated trigger')
+    expect(harness.sender.sends[1]).toEqual({
+      chat: threadChat.key,
+      content: 'unrelated trigger',
+      options: { session: worker.sessionId, fitLimit: true },
+    })
+  })
+
+  it('omits quote for a trigger-less turn and when the trigger is evicted from history', async () => {
     const harness = booted()
     const probe = new Probe()
     harness.registry.register(probe)
@@ -106,23 +161,22 @@ describe('ImOutputRegistry lifecycle', () => {
     await flush()
 
     await probe.ios[0]!.send('hi')
-    expect(harness.sender.sends[0]?.options).toEqual({ session: hosted.sessionId })
+    expect(harness.sender.sends[0]?.options).toEqual({ session: hosted.sessionId, fitLimit: true })
 
-    // A trigger outside a thread is quoted without a thread of its own.
     const top = inbound()
     harness.messages.set(top.key, top)
     harness.ctx.emit('im/activity', activity(hosted, { turn: 2, trigger: top }), 'start')
     await flush()
     await probe.ios[1]!.send('hello')
-    expect(harness.sender.sends[1]?.options).toEqual({ session: hosted.sessionId, quote: top.key })
+    expect(harness.sender.sends[1]?.options).toEqual({ session: hosted.sessionId, fitLimit: true, quote: top.key })
 
     // If the trigger is evicted from history before or during the turn, `quote` is omitted rather than failing with access.
     harness.messages.delete(top.key)
     await probe.ios[1]!.send('after-eviction')
-    expect(harness.sender.sends[2]?.options).toEqual({ session: hosted.sessionId })
+    expect(harness.sender.sends[2]?.options).toEqual({ session: hosted.sessionId, fitLimit: true })
   })
 
-  it('renders nothing for `none`, an unknown renderer or no writable home binding', async () => {
+  it('renders nothing for `none`, an unknown renderer, no default chat, or a read-only source', async () => {
     const harness = booted()
     const probe = new Probe()
     harness.registry.register(probe)
@@ -130,15 +184,22 @@ describe('ImOutputRegistry lifecycle', () => {
     const plain = harness.host({ sessionId: SessionId('im-no-output') })
     const off = harness.host({ sessionId: SessionId('im-off'), key: 'conv:off', output: NO_OUTPUT })
     const unknown = harness.host({ sessionId: SessionId('im-unknown'), key: 'conv:unknown', output: 'missing' })
-    const noHome = harness.host({
-      sessionId: SessionId('im-no-home'), key: 'conv:no-home', output: 'probe',
-      bindings: [{ chat: chatOf().key, writable: true }],
+    const noChat = harness.host({
+      sessionId: SessionId('im-no-chat'), key: 'conv:no-chat', output: 'probe', chat: undefined,
     })
 
-    for (const hosted of [plain, off, unknown, noHome]) {
+    for (const hosted of [plain, off, unknown, noChat]) {
       harness.ctx.emit('im/activity', activity(hosted), 'start')
       harness.ctx.emit('im/activity', activity(hosted, { status: 'done' }), 'end')
     }
+    await flush()
+    expect(probe.calls).toEqual([])
+
+    // A read-only source causes `resolveChat({ kind: 'output' })` to throw `ImError('access')`, which skips rendering.
+    harness.sources.set('team', { id: 'team', bot: BOT.id, writable: false, store: 'all' })
+    const readOnly = harness.host({ sessionId: SessionId('im-ro'), key: 'conv:ro', output: 'probe' })
+    harness.ctx.emit('im/activity', activity(readOnly), 'start')
+    harness.ctx.emit('im/activity', activity(readOnly, { status: 'done' }), 'end')
     await flush()
     expect(probe.calls).toEqual([])
   })
@@ -215,7 +276,7 @@ describe('ImOutputRegistry lifecycle', () => {
     expect(probe.calls).toEqual(['begin:1', 'end:running', 'begin:2'])
   })
 
-  it('ends every open turn on dispose', async () => {
+  it('ends every open turn on dispose with disposed: true', async () => {
     const harness = booted()
     const probe = new Probe()
     harness.registry.register(probe)
@@ -225,49 +286,59 @@ describe('ImOutputRegistry lifecycle', () => {
 
     await harness.registry.dispose()
     expect(probe.calls).toEqual(['begin:1', 'end:running'])
+    expect(probe.seen.at(-1)).toMatchObject({ status: 'running', disposed: true })
   })
 
-  it('renders into the chat of the trigger when the session may write there, and nowhere otherwise', async () => {
+  it('renders into the chat resolved by im/resolve-chat, and skips turns rejected by access control', async () => {
     const harness = booted()
     const probe = new Probe()
     harness.registry.register(probe)
     const home = chatOf()
     const other = chatOf('other')
     const quiet = chatOf('quiet')
-    const hosted = harness.host({
-      output: 'probe',
-      bindings: [
-        { chat: home.key, writable: true, home: true },
-        { chat: other.key, writable: true, thread: 'topic-9' },
-        { chat: quiet.key, writable: false },
-      ],
+    harness.chats.set(other.key, other)
+    harness.chats.set(quiet.key, quiet)
+    harness.sources.set('team', { id: 'team', bot: BOT.id, chats: ['chat', 'other'], writable: true, store: 'all' })
+    harness.sources.set('quiet-ro', { id: 'quiet-ro', bot: BOT.id, chats: ['quiet'], writable: false, store: 'all' })
+    const hosted = harness.host({ output: 'probe', chat: home.key })
+
+    // A plugin (like a dispatcher) can route `kind: 'output'` to the trigger's chat through `im/resolve-chat`.
+    harness.ctx.on('im/resolve-chat', async (request, next) => {
+      if (request.kind === 'output' && request.trigger !== undefined) return request.trigger.chat
+      return next()
     })
 
-    // A writable binding of the trigger's chat wins: the trigger is quoted inside that binding's thread.
-    const elsewhere = { ...inbound(), key: ImMessageKey(BOT.id, 'm-other'), chat: other }
+    const elsewhere = inbound(other, 'm-other')
     harness.messages.set(elsewhere.key, elsewhere)
     harness.ctx.emit('im/activity', activity(hosted, { trigger: elsewhere }), 'start')
     await flush()
     expect(probe.ios[0]?.chat).toBe(other.key)
     await probe.ios[0]!.send('there')
     expect(harness.sender.sends[0]).toEqual({
-      chat: other.key, content: 'there', options: { session: hosted.sessionId, quote: elsewhere.key, thread: 'topic-9' },
+      chat: other.key, content: 'there', options: { session: hosted.sessionId, fitLimit: true, quote: elsewhere.key },
     })
 
-    // A trigger chat the session cannot write to renders nothing: another chat's turn is not published into the home
-    // chat, whose readers never asked for it and cannot attribute it.
-    const readOnly = { ...inbound(), key: ImMessageKey(BOT.id, 'm-quiet'), chat: quiet }
+    // Post-check rejects a read-only target chat with `ImError('access')`, so nothing renders.
+    const readOnly = inbound(quiet, 'm-quiet')
     harness.ctx.emit('im/activity', activity(hosted, { turn: 2, trigger: readOnly }), 'start')
     await flush()
     expect(probe.ios).toHaveLength(1)
     expect(harness.sender.sends).toHaveLength(1)
 
-    // A turn without a trigger renders into the home binding.
+    // A turn without a trigger falls through to the session's default chat.
     harness.ctx.emit('im/activity', activity(hosted, { turn: 3 }), 'start')
     await flush()
     expect(probe.ios[1]?.chat).toBe(home.key)
     await probe.ios[1]!.send('home')
-    expect(harness.sender.sends[1]).toEqual({ chat: home.key, content: 'home', options: { session: hosted.sessionId } })
+    expect(harness.sender.sends[1]).toEqual({ chat: home.key, content: 'home', options: { session: hosted.sessionId, fitLimit: true } })
+
+    // Unexpected non-access errors from `im/resolve-chat` are logged and skip rendering without crashing.
+    const warn = vi.spyOn(harness.ctx.logger, 'warn').mockImplementation(() => {})
+    harness.ctx.on('im/resolve-chat', async () => { throw new Error('resolver exploded') }, { prepend: true })
+    harness.ctx.emit('im/activity', activity(hosted, { turn: 4 }), 'start')
+    await flush()
+    expect(warn.mock.calls.some(([fmt]) => String(fmt).includes('failed to resolve chat'))).toBe(true)
+    warn.mockRestore()
   })
 
   it('registers each renderer id once and unregisters it through the disposer', () => {
@@ -385,11 +456,70 @@ describe('ImOutputRegistry buttons', () => {
     expect(harness.buttons).toHaveLength(1)
   })
 
+  it('attributes a click on an unstored live or resumed stream message only inside its own chat', async () => {
+    const harness = booted()
+    const hosted = harness.host({ output: 'probe' })
+    const key = ImMessageKey(BOT.id, 'm-resumed')
+    // Not in `im_messages` (e.g. host crashed after `onOpen` before `close()`), but attributed to `chat` by `ImSender`.
+    harness.sender.owners.set(key, hosted.sessionId)
+    harness.sender.ownerChats.set(key, chatOf().key)
+
+    harness.registry.button(click('dsh:stop', { message: 'm-resumed' }))
+    expect(harness.buttons).toHaveLength(1)
+    expect(harness.buttons[0]?.message).toBeUndefined()
+    expect(harness.buttons[0]?.session).toBe(hosted.sessionId)
+
+    // An unstored live/resumed stream message in a child Thread Chat clicked via parent open_chat_id resolves to the
+    // exact Thread Chat and owning session.
+    const group = chatOf('chat', 'group')
+    const threadRef = createThreadChat(group.ref, 'om_live_root')
+    const threadChat: ImChat = {
+      key: ImChatKey(BOT.id, threadRef.id),
+      bot: BOT.id,
+      ref: threadRef,
+      parent: group.key,
+      rootMessage: ImMessageKey(BOT.id, 'om_live_root'),
+      source: ImSourceId('team'),
+    }
+    harness.chats.set(threadChat.key, threadChat)
+    const threadKey = ImMessageKey(BOT.id, 'm-live-thread')
+    harness.sender.owners.set(threadKey, hosted.sessionId)
+    harness.sender.ownerChats.set(threadKey, threadChat.key)
+    harness.registry.button(click('dsh:stop', { message: 'm-live-thread', chat: group.ref.id }))
+    expect(harness.buttons).toHaveLength(2)
+    expect(harness.buttons[1]?.chat.key).toBe(threadChat.key)
+    expect(harness.buttons[1]?.message).toBeUndefined()
+    expect(harness.buttons[1]?.session).toBe(hosted.sessionId)
+
+    // The same message id attributed to another admitted chat or an unknown chat does not cross-attribute.
+    const otherChat = chatOf('other')
+    harness.chats.set(otherChat.key, otherChat)
+    const otherKey = ImMessageKey(BOT.id, 'm-other-chat')
+    harness.sender.owners.set(otherKey, hosted.sessionId)
+    harness.sender.ownerChats.set(otherKey, otherChat.key)
+    harness.registry.button(click('dsh:stop', { message: 'm-other-chat' }))
+    expect(harness.buttons).toHaveLength(3)
+    expect(harness.buttons[2]?.session).toBeUndefined()
+
+    const unknownChatKey = ImMessageKey(BOT.id, 'm-unknown-chat')
+    harness.sender.owners.set(unknownChatKey, hosted.sessionId)
+    harness.sender.ownerChats.set(unknownChatKey, ImChatKey(BOT.id, 'missing'))
+    harness.registry.button(click('dsh:stop', { message: 'm-unknown-chat' }))
+    expect(harness.buttons).toHaveLength(4)
+    expect(harness.buttons[3]?.session).toBeUndefined()
+
+    // An unstored message id with no sender attribution resolves to the interaction chat without a session owner.
+    harness.registry.button(click('dsh:stop', { message: 'm-unattributed' }))
+    expect(harness.buttons).toHaveLength(5)
+    expect(harness.buttons[4]?.message).toBeUndefined()
+    expect(harness.buttons[4]?.session).toBeUndefined()
+  })
+
   it('ignores a stored message belonging to another chat when attributing an interaction', async () => {
     const harness = booted()
     harness.host({ output: 'probe' })
-    const foreign = harness.host({ key: 'foreign', output: 'probe', bindings: [{ chat: ImChatKey('fake:bot', 'elsewhere'), writable: true, home: true }] })
-    const foreignMsg = { ...inbound(), key: ImMessageKey('fake:bot', 'm-foreign'), chat: chatOf('elsewhere') }
+    const foreign = harness.host({ key: 'foreign', output: 'probe', chat: ImChatKey('fake:bot', 'elsewhere') })
+    const foreignMsg = inbound(chatOf('elsewhere'), 'm-foreign')
     // Simulate an alias collision where history.get(aliasKey) returns a message from another chat.
     harness.messages.set(ImMessageKey('fake:bot', 'REFIDX_shared'), foreignMsg)
     harness.sender.owners.set(foreignMsg.key, foreign.sessionId)
@@ -400,6 +530,55 @@ describe('ImOutputRegistry buttons', () => {
     expect(harness.buttons[0]?.session).toBeUndefined()
   })
 
+  it('resolves exact Thread Chat from stored message on card callbacks carrying only parent open_chat_id', async () => {
+    const harness = booted()
+    const group = chatOf('chat', 'group')
+    const threadRef = createThreadChat(group.ref, 'om_root')
+    const threadChat: ImChat = {
+      key: ImChatKey(BOT.id, threadRef.id),
+      bot: BOT.id,
+      ref: threadRef,
+      parent: group.key,
+      rootMessage: ImMessageKey(BOT.id, 'om_root'),
+      source: ImSourceId('old-team'),
+    }
+    harness.chats.set(group.key, group)
+    harness.chats.set(threadChat.key, threadChat)
+    // Simulate source ID migration: `old-team` is gone, replaced by `im-connector:bot-1` admitting parent chat `chat`.
+    harness.sources.delete('team')
+    harness.sources.set('im-connector:bot-1', {
+      id: 'im-connector:bot-1', bot: BOT.id, chats: ['chat'], users: ['user-1'], writable: true, store: 'all',
+    })
+    const worker = harness.host({
+      key: `worker:${threadChat.key}`,
+      sessionId: SessionId('im-worker'),
+      chat: threadChat.key,
+      output: 'probe',
+    })
+    const cardMsg = inbound(threadChat, 'om_card')
+    harness.messages.set(cardMsg.key, cardMsg)
+    harness.sender.owners.set(cardMsg.key, worker.sessionId)
+
+    // Lark `card.action.trigger` reports only the parent `open_chat_id` (`chat`), not the synthetic thread id.
+    harness.registry.button(click('dsh:approve', { message: 'om_card', chat: 'chat' }))
+    expect(harness.buttons).toHaveLength(1)
+    expect(harness.buttons[0]).toMatchObject({
+      id: 'dsh:approve',
+      chat: threadChat,
+      message: cardMsg,
+      session: worker.sessionId,
+    })
+
+    // Select, check, and reaction also resolve the exact Thread Chat and survive source ID migration.
+    harness.registry.select(pick('sel-1', ['a'], { message: 'om_card', chat: 'chat' }))
+    expect(harness.selects[0]).toMatchObject({ chat: threadChat, message: cardMsg, session: worker.sessionId })
+
+    harness.registry.check(toggle('chk-1', true, { message: 'om_card', chat: 'chat' }))
+    expect(harness.checks[0]).toMatchObject({ chat: threadChat, message: cardMsg, session: worker.sessionId })
+
+    harness.registry.reaction(react('om_card', 'THUMBSUP', { chat: 'chat' }), 'added')
+    expect(harness.reactions[0]).toMatchObject({ chat: threadChat, message: cardMsg, session: worker.sessionId })
+  })
 })
 
 describe('ImOutputRegistry selects', () => {
@@ -637,21 +816,19 @@ describe('ImOutputRegistry referrers', () => {
     const chat = chatOf()
     await store.touchChat(chat)
     const hosted = record({ output: 'probe' })
-    const sessions = {
-      of: (id: SessionId) => (id === hosted.sessionId ? hosted : undefined),
-      get: (keyOrId: string) => (keyOrId === hosted.sessionId || keyOrId === hosted.key ? hosted : undefined),
-      stop: async () => true,
-      trigger: () => undefined,
-    }
     const rule = SourceConfig({ id: chat.source, bot: chat.bot, writable: true })
-    const sender = new ImSender(ctx, config, { store, sessions, source: id => (id === rule.id ? rule : undefined) })
+    const sender = new ImSender(ctx, config, {
+      store,
+      admittingSource: (botId, ref) => (admitsChat(rule, botId, ref) ? rule : undefined),
+    })
     await sender.start()
     worlds.push({ ctx, store, sender })
     const registry = new ImOutputRegistry(ctx, {
       im: {
         chat: (key: ImChatKey) => (key === chat.key ? chat : undefined),
-        source: () => undefined,
+        sources: { list: () => [rule] },
         history: store,
+        resolveChat: async () => chat,
       } satisfies ImOutputDeps['im'],
       sender,
     })

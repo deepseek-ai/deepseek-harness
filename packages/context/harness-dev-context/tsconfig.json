@@ -30,7 +30,7 @@
       "path": "../../bundle/web-app"
     },
     {
-      "path": "../../experimental/tool-exec-host"
+      "path": "../../experimental/exec-host-policy"
     },
     {
       "path": "../../session/working-directory"

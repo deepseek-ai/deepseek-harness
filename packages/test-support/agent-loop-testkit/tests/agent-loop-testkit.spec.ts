@@ -3,16 +3,24 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
 import FsLocal from '@deepseek-ai/dsh-fs-local'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import SystemPrompt, { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import {
   checkpointRowsOf,
   createInboxStub,
+  createLiveSession,
+  MemorySessionDataService,
   mountAgentLoopTestDependencies,
   mountAgentLoopTestHarness,
+  registerScopedAgent,
   unsupportedInbox,
   unsupportedModel,
 } from '../src/index.ts'
@@ -103,6 +111,37 @@ describe('dsh-agent-loop-testkit', () => {
       await ctx.fiber.dispose()
       await rm(root, { recursive: true, force: true })
     }
+  })
+
+  it('registers an Agent whose context is its own scope, and whose runtime methods do nothing', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt, { personaPrefix: '' })
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(NativeToolRegistry)
+    await ctx.plugin(AgentRegistry)
+    const first = await registerScopedAgent(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('scoped-first') }))
+    const second = await registerScopedAgent(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('scoped-second') }), { model: 'fixture' })
+    expect(ctx.agents.get(first.id)).toBe(first)
+    expect(second.options).toEqual({ model: 'fixture' })
+    // Each Agent has a scope of its own, which a tool restriction requires.
+    expect(first.ctx).not.toBe(second.ctx)
+    const lift = first.ctx.tools.restrict({ deny: ['probe'] })
+    expect(() => ctx.tools.restrict({ deny: ['probe'] })).toThrow('requires a scoped context')
+    lift()
+
+    first.followup(message('followup'))
+    first.steer(message('steer'))
+    first.inject(message('inject'))
+    first.send(message('send'), 'next-step', false)
+    first.cancel({ kind: 'user' })
+    await expect(first.runMaintenance(signal => Promise.resolve(signal.aborted))).resolves.toBe(false)
+    await expect(first.whenIdle()).resolves.toBeUndefined()
+    expect(first.session.snapshotEvents()).toEqual([])
+
+    await ctx.fiber.dispose()
   })
 
   it('provides a mutable in-memory Inbox stub for structural Agent tests', () => {

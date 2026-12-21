@@ -187,8 +187,25 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* The mark list has no box: each mark's root is a flex item of the control, before the folder. */
+.workspaceMarks {
+  display: contents;
+}
+
+/* A control that shows a mark takes a shortage of the row before the row's other controls do: the mark gives way
+   first, by its own shrink factor, then the label, which the zero minimum lets shrink. The mark adds to the
+   control's width: the label keeps the 308px it has in the widest control without a mark, so a mark never
+   shortens a title the row has room for. A control that shows no mark has none of these rules. */
+.workspace:has(.workspaceMarks [data-slot-item]:not(:empty)) {
+  flex-shrink: 1000000;
+  min-width: 0;
+  max-width: 100%;
+  --dsh-hero-workspace-label-max-width: 308px;
+}
+
 .workspaceLabel {
   min-width: 0;
+  max-width: var(--dsh-hero-workspace-label-max-width, none);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

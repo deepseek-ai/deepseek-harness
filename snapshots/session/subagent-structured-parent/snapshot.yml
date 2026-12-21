@@ -1,11 +1,10 @@
 version: 1
 scenario: subagent-structured-parent
 profile: headless
-composition: subagent-structured-parent
+composition: default
 recording: authored
+sessionFormat:
+  version: 4
+  coverage: [retired-tools]
 header:
-  class: subagent-structured-parent
-  pin: true
-  systemPromptSource: text-turn
-  childSystemPrompts: [1]
-  childToolSchemas: [1]
+  class: default

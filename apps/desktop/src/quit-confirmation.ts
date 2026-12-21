@@ -25,12 +25,12 @@ export interface DesktopQuitConfirmationOptions {
   readonly locale: () => DesktopLocale
   /** Start one Host inspection; undefined while no Host is ready, when nothing can be running and the quit proceeds. */
   readonly inspect: () => Promise<DesktopQuitInspection> | undefined
-  /** Native message box without an owner window: hidden windows stay hidden and the box comes to the front. */
+  /** Show the native confirmation without revealing a hidden window. */
   readonly show: (options: MessageBoxOptions) => Promise<MessageBoxReturnValue>
   /** Bring the open confirmation to the front when quit is requested again while it is open. */
   readonly focus: () => void
   readonly platform?: NodeJS.Platform
-  /** Application icon for the Windows task dialog; macOS composes the app icon onto its warning icon itself. */
+  /** Application icon for Windows and Linux; macOS composes the app icon onto its warning icon itself. */
   readonly icon?: NativeImage
 }
 
@@ -75,13 +75,14 @@ export class DesktopQuitConfirmation {
     if (this.disposed) return false
     if (prompt === undefined) return true
     const { messages } = this.options.locale()
-    const windows = (this.options.platform ?? process.platform) === 'win32'
+    const platform = this.options.platform ?? process.platform
+    const branded = platform === 'win32' || platform === 'linux'
     // Button order follows each platform: macOS lays buttons out right-to-left from index 0, so
     // "Quit" sits right of "Cancel"; the Windows task dialog keeps array order, "Quit" left of "Cancel".
     const result = await this.options.show({
-      type: windows ? 'none' : 'warning',
-      ...(windows && this.options.icon !== undefined ? { icon: this.options.icon } : {}),
-      title: messages.aboutProduct,
+      type: branded ? 'none' : 'warning',
+      ...(branded && this.options.icon !== undefined ? { icon: this.options.icon } : {}),
+      title: platform === 'linux' ? '' : messages.aboutProduct,
       message: messages.quitTitle,
       detail: messages[prompt],
       buttons: [messages.quit, messages.cancel],

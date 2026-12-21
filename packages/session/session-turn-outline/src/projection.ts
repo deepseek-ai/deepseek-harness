@@ -1,21 +1,7 @@
 /**
- * The `turnOutline` projection unit: a pure fold of `turn/start` boundaries,
- * first human prompts, and final assistant responses into the whole-log turn
- * outline the chat rail renders for turns outside a client's paged event
- * window.
- *
- * `turn/start` — not the prompt `user/message` — anchors each entry because
- * its seq is the load-through target for a jump: the loop logs `turn/start`
- * before the turn's prompt and steps, so a window paged back through that seq
- * contains the whole turn. Previews mirror the rail's loaded-turn previews
- * (space-joined text blocks, collapsed whitespace, an ellipsis when clipped)
- * with budgets sized to the rail card's clamps — one prompt line, up to three
- * response lines — so a turn shows the same words before and after its events
- * load. The response commits at `turn/end` from a draft of the newest
- * text-bearing assistant message; draft-only applies keep the `turns` array's
- * identity, so the identity-gated change feed pushes at most three times per
- * turn (boundary, prompt, response).
- *
+ * Anchor jumps at turn/start so the loaded window includes the whole turn. Preserve array identity during
+ * response drafts and publish the last text-bearing assistant response at turn/end.
+ * @see [Fold rules](../README.md#fold-rules)
  * @module @deepseek-ai/dsh-session-turn-outline/projection
  */
 

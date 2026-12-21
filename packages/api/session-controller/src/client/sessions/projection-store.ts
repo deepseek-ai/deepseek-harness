@@ -1,39 +1,19 @@
 /**
- * Generic per-session projection value store (push model; see the
- * session-projection subsystem page, docs/subsystems/session-projection.md):
- * the host is the only computation site; the client holds finished whole
- * values per key in one of two row kinds. A `sequenced` row
- * (`{ value, seq }`) comes from the connected Host — a follow opening
- * baseline, a Session Controller `projection` frame, a list block the Host
- * computed for an attached Session — and merges under **higher seq wins**
- * against other sequenced rows. A `cached` row (`{ value }`) comes from
- * a Host view of the persisted checkpoint, carries no comparable
- * seq, and yields to every sequenced write. No client-side domain folding
- * exists: a domain ships projection support with zero client code. Per-key
- * bare observable faces feed `useProjection` (ui-renderer binds them).
+ * Stores whole projection values from the Host for useProjection. Sequenced values outrank cached values,
+ * and the highest sequence wins per key.
+ * @see [Session projection](../../../../../../docs/subsystems/session-projection.md)
  */
 import type { SessionProjectionMap } from '@deepseek-ai/dsh-session-projection/types'
 import type { SessionSeqCursor } from '@deepseek-ai/dsh-session/types'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { Notifier } from './notifier.ts'
 
-// The single projection type table, typed end to end (host unit, wire block,
-// client store, React hook) — the Service Definition package's pure-type outlet
-// (`/types`, zero imports), never the package root: the root's dsh-agent →
-// dsh-session chain would drag the host `Context.sessions` merge into the
-// client program (one program must not hold both sides). No second
-// client-side "views" table (rejected in the Alternatives of
-// .agents/notes/implemented/architecture/2026-07-27-session-projection-and-command-log.md).
+// The package root imports Host Context declarations that conflict with the Client program.
 export type { SessionProjectionMap } from '@deepseek-ai/dsh-session-projection/types'
 
 /**
- * The fifth framework hook seat (see the session-projection subsystem page,
- * docs/subsystems/session-projection.md): key-addressed
- * projection reader delivered through the standard kit. `undefined` uniformly
- * means capability absent — host unit unmounted, or no baseline/frame has
- * carried the key yet. The selector overload mirrors useSession (per-key uSES
- * binding; reference stability holds because a key's value reference changes
- * only when a frame or baseline lands).
+ * Subscribes to one projection key. Its value is undefined until the Host provides a value or
+ * while the capability is absent. Unchanged values retain their identity across reads.
  */
 export type UseProjection = {
   <K extends Extract<keyof SessionProjectionMap, string>>(key: K): SessionProjectionMap[K] | undefined
@@ -44,11 +24,7 @@ export type UseProjection = {
   ): S
 }
 
-/**
- * Follow-opening projection baseline, restated here so the
- * React-free store depends only on the type table, not the wire package's
- * response vocabulary.
- */
+/** Whole values and their shared sequence at the opening of a follow stream. */
 export interface ProjectionsBaseline {
   /** The consistent-cut seq (equals the window tail seq by construction). */
   asOfSeq: SessionSeqCursor
@@ -56,15 +32,7 @@ export interface ProjectionsBaseline {
   values: Readonly<Record<string, unknown>>
 }
 
-/**
- * One key's row. A `sequenced` row was computed by the Host for this Session
- * within the current connection generation and carries the seq it is
- * consistent with; seqs of sequenced rows are comparable with each other. A
- * `cached` row was viewed from the persisted projection checkpoint by a
- * header-only listing without a Session: its origin cannot vouch that its
- * stored seq is comparable with the log the client later opens, so it carries
- * none and yields to every sequenced write.
- */
+/** Only Host values from the same connection have comparable sequences. */
 type Row =
   | { kind: 'cached'; value: unknown }
   | { kind: 'sequenced'; value: unknown; seq: SessionSeqCursor }
@@ -76,18 +44,9 @@ interface Channel {
 }
 
 /**
- * One session's projection values. Framework semantics, uniform across every
- * key. Sequenced writes (a baseline seeds rows at its cut, a push frame
- * updates one row) compare seqs among themselves: a lower-or-equal seq within
- * the Host generation loses, so a replayed frame cannot regress a value and a
- * stale baseline cannot overwrite a newer frame. Cached writes (the session
- * list's zero-I/O block) only fill keys no sequenced row holds, and a baseline
- * discards every cached row before it seeds, regardless of seq: the connected
- * Session is the truth and a cached value never outranks it. A key the store
- * has never seen reads `undefined` (capability absent). Faces are identity-stable
- * per key (create-on-demand, cached) so the React side binds each exactly
- * once; the store-level channel (`subscribeAny`) serves coarse consumers (the
- * manager's list projection reads the `title` key).
+ * Keeps a stable observable per key, including absent keys. Within one connection, ignore stale
+ * or repeated frames. A baseline removes all cached values but preserves newer Host updates.
+ * Use subscribeAny for consumers that rebuild the Session list.
  */
 export class ProjectionValueStore {
   private readonly rows = new Map<string, Row>()

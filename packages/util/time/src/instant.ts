@@ -1,15 +1,7 @@
 /**
- * Strict instant and local-calendar vocabulary for the boundaries that accept a
- * wall-clock selector.
- *
- * Every entry that reads untrusted text answers a discriminated result instead
- * of throwing: the library carries no failure vocabulary, and each caller maps
- * a reason onto its own domain code and diagnostic. `formatFourDigitYearInstant`
- * and `isFourDigitYearInstant` never throw, while `resolveLocalInstant` raises a
- * `RangeError` when a caller violates its precondition — an unknown zone, or
- * calendar fields naming a value the calendar does not have. Local wall-clock
- * resolution uses the maintained `Temporal` implementation, so no caller owns
- * offset sampling or DST rules.
+ * Parses untrusted time text into results. Callers must validate zones and calendar fields before
+ * resolveLocalInstant, which throws RangeError on invalid inputs. Temporal handles offset transitions.
+ * @see [Entry point](../README.md#entry-point)
  * @module @deepseek-ai/dsh-util-time
  */
 

@@ -1,5 +1,5 @@
 ---
-description: "配置桌面端产品埋点、身份字段和事件时机，不采集 Web 使用情况。"
+description: "配置桌面与 Web 产品埋点及其公共字段。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-桌面端默认通过现有 OTel 产品导出器上报指定交互，不提供用户操作入口。普通 Web 客户端不会提交这些事件，缺失的登录身份字段会省略。
+桌面端与 Web 默认上报交互事件和会话压缩事件，无需登录 DeepSeek 账号。两端均携带可用的 Host 身份与环境字段。桌面端还会产生原生事件。
 
 ## 目录
 
@@ -21,16 +21,24 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-桌面端同时装配 Analytics 与必需的 Telemetry 导出器。`product-analytics` settings 命名空间持有动态 `enabled` 字段，默认 `true`，通过现有 Cordis Config / settings 机制配置，暂不提供用户操作入口。普通 Web 不装配这两个服务。关闭后不启动环境查询、不读取埋点身份、不接收新事件；导出器仍保持挂载，已入队事件可以继续导出。会话反馈遥测采用独立策略。
+桌面端和 Web 同时装配 Analytics 与必需的 Telemetry 导出器。`product-analytics` settings 命名空间持有动态 `enabled` 字段，默认 `true`，通过现有 Cordis Config / settings 机制配置，暂不提供用户操作入口。两端启动时，若 `DSH_TELEMETRY_DISABLED` 非空，就不装配这两个产品埋点服务。否则，只有 `DSH_TELEMETRY_MODE` 包含 `PRODUCT` 才装配。未设置或为空时默认为 `FEEDBACK,PRODUCT`。单独设置 `PRODUCT` 只上报产品事件，`FEEDBACK` 或其别名 `FEEDBACK_ONLY` 只允许主动反馈时上传会话，`DISABLED` 关闭两者。运行时关闭采集后不启动环境查询、不读取埋点身份、不接收新事件；导出器仍保持挂载，已入队事件可以继续导出。会话反馈遥测采用独立策略。
 
 渲染端和 Electron 通过现有认证流订阅 Host 策略变化及重连后的值；Electron 在原生启动上报前还会读取初始策略。欢迎窗口通过 IPC 获取当前策略。Host 在接收事件及读取环境和身份后都检查当前 volatile 配置。`DSH_PRODUCT_ANALYTICS_OTLP_URL` 可覆盖导出目的地，用于隔离的接收端。[导出器](../../host/product-telemetry-otel/README.zh.md)负责批量发送、重试和退出时的交付。
 
-每条产品事件携带可用的 `device_id`、`user_id` 和 `app_version`，以及来自共享 [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.zh.md) 包的一份静态主机快照。该快照提供 `os_name`、`os_version`、`os_version_full`、`os_build`、`os_arch`、`app_arch`、`cpu_model`、`cpu_logical_count`、`cpu_physical_core_count`、`memory_total_bytes`，以及在来源失败时按字段名排序的 `missing_fields` 标量；字段来源、取值范围和失败原因由该包负责。身份复用现有登录记录，不创建设备标识；每条事件通过 `deepseekAccount.getDeviceIdentity()` 读取身份。静态环境采集独立于身份读取。不发送单独的环境事件；排除 API key、账户令牌、提示词、模型回复、主机名和机器 UUID。
+Host 按运行中的 profile 为每条产品事件写入公共属性 `attributes.client_type`，取值为 `web` 或 `desktop`。导出结果缺少 OTel 资源属性时，可用这个字段按端分组。
+
+Web 使用 `deepseek-harness-web` 和 dsh 运行版本标识资源。共享交互包括发送消息、切换模型和模式、分支会话、导航和插件管理。各事件保留已有业务字段，如会话或消息 ID、模型名和插件名。Web 的 `app_version` 取 dsh 运行版本。环境和设备记录来自运行 dsh 的主机，远程访问时可能与浏览器所在设备不同。没有启动器版本号的 Web Worker 预览环境不挂载埋点及其导出器。
+
+### 公共字段
+
+每条事件携带可用的 `device_id`、`user_id` 和 `app_version`，以及来自共享 [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.zh.md) 包的一份静态主机快照。该快照提供 `os_name`、`os_version`、`os_version_full`、`os_build`、`os_arch`、`app_arch`、`cpu_model`、`cpu_logical_count`、`cpu_physical_core_count`、`memory_total_bytes`，以及在来源失败时按字段名排序的 `missing_fields` 标量；字段来源、取值范围和失败原因由该包负责。身份复用现有登录记录，不创建设备标识；每条事件通过 `deepseekAccount.getDeviceIdentity()` 读取身份。静态环境采集独立于身份读取。不发送单独的环境事件；排除 API key、账户令牌、提示词、模型回复、主机名和机器 UUID。
 
 
 首次启用状态下的事件接收采集这一份快照；并发和后续事件复用成功字段及失败状态，直到插件重新挂载或 Host 重启。事件接收等待采样，调用方异步提交；启动不等待采集。后续事件仍能反映身份变化。每条元数据命令具有可配置的 `environmentQueryTimeoutMillis` 期限（5,000 毫秒）和每路输出的 `environmentQueryMaxOutputBytes` 上限（16,384 bytes）。卸载取消命令并等待子进程关闭；禁用或卸载后的事件接收不会发送迟到结果。
 
 Electron 将构建内联的 `DSH_CLIENT_VERSION` 传给 Host；埋点与导出器复用这一客户端版本，导出器要求该值存在。[桌面组合](../../bundle/web-app/README.zh.md)负责批量发送与超时配置，包括达到关闭期限时的取消行为。
+
+### 交互事件
 
 认证事件仅覆盖原生欢迎页；通过 API Key 进入工作区后再登录的场景不在采集范围内。[事件类型](src/events.ts)定义名称和允许的字段。页面曝光按实际进入可见页面计数，包括重新显示的原生欢迎窗口；onboarding 短暂进入加载状态不会重复计算同一页面曝光，关闭 onboarding 弹窗上报 `button_name=close`。有余额时的继续按钮使用 `continue`。消息提交保留最初发生时间，并在异步命令裁决前采集 `msg_type=default|queue|steer`、模型、显式思考强度和 `run_mode`；仅普通消息路径在引用序列化之前上报，已处理或认领的命令不计入。后续序列化、附件处理或发送失败不撤销此次计数，排队后的执行也不重复计数；纯附件提交遵循相同规则。计划模式优先于活跃目标。采集和上报异常不会中断提交。消息提交以及模型或思考强度切换在空白会话中均省略 `session_id`。模型与插件切换仅在变更被接受后上报。分叉事件携带已创建的子会话 ID 和来源 ID，在可选的子会话标题更新前上报；创建失败不产生事件。
 
@@ -50,7 +58,7 @@ Electron 将构建内联的 `DSH_CLIENT_VERSION` 传给 Host；埋点与导出�
 <details>
 <summary>实现细节——点击展开</summary>
 
-展示组件接收回调。共享 Client 服务读取可选的桌面埋点发送器，后者要求同时存在原生 preload 标识和 同步的 Host 采集策略。发送器在被其他插件调用时保留自身的 RPC 上下文。原生操作使用已认证的 Host API，其生成的 Typert 校验器只接受类型中声明的事件字段。Host 在入队前附加缓存的静态环境和当前身份信息，并监听实时压缩事件，不重放会话历史。
+客户端订阅 Host 策略。两端接收相同的[产品事件](src/events.ts)。会话开始压缩时，Host 上报 `context_compression`，携带会话 ID 和手动或自动触发方式。Host 在查询身份与环境后再次检查采集开关。
 
 </details>
 

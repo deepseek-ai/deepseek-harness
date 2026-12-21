@@ -25,7 +25,7 @@ export function AgentLoopCard(props: AgentLoopCardProps) {
   const resetMaxParallel = useCallback(() => { resetField('maxParallelToolCalls') }, [resetField])
   if (props.view === 'summary') return t('description')
   return (
-    <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
+    <SettingsForm flushStart labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
       <SettingsValueField
         id="plugin-config-agent-loop-parallel"
         label={t('maxParallel')}

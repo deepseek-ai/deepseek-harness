@@ -140,7 +140,7 @@ async function host(options: HostOptions = {}) {
   }
   const hooks: ToolHooks = {}
   const tools = {
-    get: (name: string) => definition(name),
+    getRegistration: (name: string) => definition(name),
     register: (registered: { readonly name: string }) => {
       if (options.registerThrows === true) throw new Error('that child scope refused the registration')
       registrations += 1
@@ -276,14 +276,15 @@ describe('share-host fork wiring', () => {
     expect(fixture.registrations()).toBe(before + WRITE_SURFACE)
   })
 
-  it('refuses a cold child whose limit its scope will not take', async () => {
+  it('keeps a cold child promptable when its scope refuses every replacement', async () => {
     const fixture = await host({ child: 'child-1', registerThrows: true })
+    const before = fixture.registrations()
 
     const answer = await fixture.ask(promptRequest('child-1'))
 
-    expect(answer.status).toBe(403)
-    expect(answer.body).toMatchObject({ error: 'fork-prepare-failed' })
-    expect(String((answer.body as { message?: unknown }).message)).toContain('refused the registration')
+    // The installed guard still refuses each unregistered name, so the prompt itself is admitted.
+    expect(answer.status).toBe(200)
+    expect(fixture.registrations()).toBe(before)
   })
 
   it('installs a recorded child limit when its agent is announced', async () => {

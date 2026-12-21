@@ -2552,6 +2552,19 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   expect(await plus('L1').isVisible()).toBe(true)
   expect(await plus('R3').isVisible()).toBe(false)
 
+  // One plus serves every row and moves outside them, so crossing rows changes no row's boxes and runs no layout.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find(metric => metric.name === 'LayoutCount')!.value
+  await code(2).hover()
+  const laidOut = await layouts()
+  for (const line of [3, 4, 5, 6, 7, 8]) {
+    await code(line).hover()
+    expect(await plus(`R${line}`).isVisible()).toBe(true)
+  }
+  expect(await layouts() - laidOut).toBe(0)
+  await cdp.detach()
+
   // Playwright refuses a click on a covered point, so these prove the hovered number and first character stay reachable.
   await number('R3').hover()
   await number('R3').click()
@@ -2579,8 +2592,12 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   // The open editor leaves the hover plus for the next comment.
   await code(3).hover()
   expect(await plus('R3').isVisible()).toBe(true)
+  // The plus hides at the lines' origin: left below the editor, its box would keep the lines scrollable once the editor closes.
+  await code(9).hover()
+  expect(await plus('R9').isVisible()).toBe(true)
   await file.getByRole('button', { name: '取消', exact: true }).click()
   await file.getByRole('textbox').waitFor({ state: 'detached' })
+  expect(await file.locator('[data-review]').evaluate(lines => lines.scrollHeight - lines.clientHeight)).toBe(0)
 
   // The single-column layout keeps the same gesture on the line's own side.
   await view.getByRole('button', { name: '左右对比', exact: true }).click()

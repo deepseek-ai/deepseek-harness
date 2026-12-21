@@ -159,7 +159,7 @@ export function inbound(text: string): ImMessage {
 
 /**
  * Boot one sessions host with the activity tracker attached.
- * @param options.spec - overrides of the hosted session spec (`output`, extra bindings …).
+ * @param options.spec - overrides of the hosted session spec (`output`, `chat`, …).
  * @returns the harness, its tracker and every recorded emission.
  */
 export async function bootActivity(options: { spec?: Partial<ImSessionSpec> } = {}): Promise<ActivityHarness> {
@@ -175,7 +175,7 @@ export async function bootActivity(options: { spec?: Partial<ImSessionSpec> } = 
     key: `conv:${CHAT.key}`,
     owner: 'conversation',
     composition: COMPOSITION,
-    bindings: [{ chat: CHAT.key, writable: true, home: true }],
+    chat: CHAT.key,
     ...options.spec,
   })
   const trigger = inbound('please look into it')
@@ -203,7 +203,7 @@ export function hostedRecord(patch: Partial<ImSessionRecord> = {}): ImSessionRec
     key: `conv:${CHAT.key}`,
     owner: 'conversation',
     composition: COMPOSITION,
-    bindings: [{ chat: CHAT.key, writable: true, home: true }],
+    chat: CHAT.key,
     sessionId: sessionIdOf(`conv:${CHAT.key}`, 0),
     generation: 0,
     createdAt: 1,

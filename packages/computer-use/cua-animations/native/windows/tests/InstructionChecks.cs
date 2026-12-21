@@ -24,12 +24,21 @@ internal static class InstructionChecks
         check(Instruction.Parse("""{"id":11,"method":"configure","reducedMotion":false}""", out _)
             == new Instruction(11, "configure", ReducedMotion: false), "A configure instruction clears reducedMotion");
 
+        check(Instruction.Parse("""{"id":12,"method":"watch","watch":7,"owner":"a","window":"44"}""", out _)
+            == new Instruction(12, "watch", "a", 44, Watch: 7), "A watch follows its Session and target window");
+        check(Instruction.Parse("""{"id":14,"method":"watch","watch":7,"owner":"a","window":"44","document":"21"}""", out _)
+            == new Instruction(14, "watch", "a", 44, Watch: 7, Document: 21), "A transient names its document");
+        check(Instruction.Parse("""{"id":13,"method":"unwatch","watch":7}""", out _)
+            == new Instruction(13, "unwatch", Watch: 7), "An unwatch removes only the specified subscription");
+
         const string reordered = """{"pointer":{"gesture":{"count":"unused","kind":"move"},"y":0,"x":0},"window":"1","timeoutMs":1,"owner":"a","id":0,"method":"point"}""";
         check(Instruction.Parse(reordered, out _) == new Instruction(0, "point", "a", 1, new Cue(0, 0), 1),
             "Methods and gesture kinds can follow their fields; a move ignores click-only fields");
 
         foreach (var refused in new[]
         {
+            """{"id":3,"method":"watch","watch":1,"owner":"a","window":"44","document":"invalid"}""",
+            """{"id":3,"method":"watch","watch":0,"owner":"a","window":"44"}""", """{"id":3,"method":"unwatch"}""",
             """{"id":3,"method":"blink","owner":"a"}""", """{"id":3,"method":"clear"}""", """{"id":3,"method":"clear","owner":1}""",
             """{"id":3,"method":"configure"}""", """{"id":3,"method":"configure","reducedMotion":"true"}""",
             """{"id":3,"method":"settle","owner":"a"}""", """{"id":3,"method":"settle","owner":"a","window":66052}""",

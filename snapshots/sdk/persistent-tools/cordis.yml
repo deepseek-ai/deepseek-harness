@@ -96,10 +96,6 @@
   name: '@deepseek-ai/dsh-tool-subagent'
   disabled: true
 
-- id: tool-workflow
-  name: '@deepseek-ai/dsh-tool-workflow'
-  disabled: true
-
 - id: tool-todo
   name: '@deepseek-ai/dsh-tool-todo'
   disabled: true
@@ -114,6 +110,9 @@
 
 - id: plan-mode
   name: '@deepseek-ai/dsh-plan-mode'
+  disabled: true
+
+- id: progress-updates
   disabled: true
 
 - id: system-prompt

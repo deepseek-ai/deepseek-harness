@@ -748,7 +748,7 @@ describe('Session history raw journal', () => {
       meta: { persisted: true, count: 3 },
     }, { surfaceOp: 'append' })
 
-    const response = await remote.page({
+    const response = await remote.events({
       address: { kind: 'session', sessionId: session.id },
       throughSeq: session.seq - 1,
     })
@@ -791,7 +791,7 @@ describe('Session history raw journal', () => {
       session.append('turn/end', { turn, reason: { kind: 'completed' } })
     }
     const beforeSeq = beforeMessage === undefined ? session.seq : messages.at(-1)![beforeMessage]!.seq
-    const response = await remote.page({
+    const response = await remote.events({
       address: { kind: 'session', sessionId: session.id },
       throughSeq: session.seq - 1,
       beforeSeq,
@@ -862,7 +862,7 @@ describe('Session history raw journal', () => {
       sourceEventSeqs: [...shadowed, summary.seq],
     })
 
-    const response = await remote.page({
+    const response = await remote.events({
       address: { kind: 'session', sessionId: session.id },
       throughSeq: session.seq - 1,
       maxMessages: 2,
@@ -907,7 +907,7 @@ describe('Session history raw journal', () => {
       return scalarMin(...values)
     })
     try {
-      const response = await remote.page({
+      const response = await remote.events({
         address: { kind: 'session', sessionId: session.id },
         throughSeq: message.seq,
         maxMessages: 1,
@@ -931,7 +931,7 @@ describe('Session history raw journal', () => {
       content: [{ type: 'text', text: 'with source' }], source: { kind: 'user' },
     }), { sourceEventSeqs: [source.seq, laterSource.seq], surfaceOp: 'append' })
 
-    const response = await remote.page({
+    const response = await remote.events({
       address: { kind: 'session', sessionId: session.id },
       throughSeq: message.seq,
       maxMessages: 1,
@@ -956,7 +956,7 @@ describe('Session history raw journal', () => {
       ],
     })
 
-    const response = await remote.page({
+    const response = await remote.events({
       address: { kind: 'session', sessionId: session.id },
       throughSeq: session.seq - 1,
     })

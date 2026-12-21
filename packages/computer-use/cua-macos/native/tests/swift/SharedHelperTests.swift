@@ -20,6 +20,9 @@ private func hello(overrides: [String: JSONValue] = [:]) throws -> Data {
 
 @Test func admitsPerConnectionConfiguration() throws {
     let configuration = try HelperConfiguration(hello: hello(), runtimeKey: runtimeKey)
+    #expect(!configuration.simulateUserInput)
+    let simulation = try hello(overrides: ["simulateUserInput": .bool(true), "recentActivityWindowMs": .string("off")])
+    #expect(try HelperConfiguration(hello: simulation, runtimeKey: runtimeKey).simulateUserInput)
     let overrides: JSONValue = .object([
         "show": .object(["events": .string("all")]),
         "activate": .object(["maxWaitMs": .number(900)]),
@@ -69,7 +72,7 @@ private func hello(overrides: [String: JSONValue] = [:]) throws -> Data {
     ("axTimeoutMs", .number(0)), ("textEventIntervalMs", .number(-1)),
     ("screenshotTimeoutMs", .number(0)), ("timeoutMs", .string("8000")), ("graceMs", .number(-1)),
     ("recentActivityWindowMs", .number(0)), ("recentActivityWindowMs", .bool(false)), ("recentActivityWindowMs", .string("disabled")),
-    ("inputGap", .null), ("inputGap", .object(["other": .object([:])])),
+    ("simulateUserInput", .string("true")), ("inputGap", .null), ("inputGap", .object(["other": .object([:])])),
     ("inputGap", .object(["show": .null])), ("inputGap", .object(["show": .object(["other": .number(1)])])),
     ("inputGap", .object(["show": .object(["quietForMs": .number(0)])])),
     ("inputGap", .object(["activate": .object(["maxWaitMs": .number(2147483648)])])),

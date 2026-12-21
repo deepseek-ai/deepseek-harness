@@ -136,7 +136,7 @@ export class ToolsService extends Service implements ToolRegistry {
   private readonly guidanceTools = new Map<string, ToolDefinition[]>()
   /** The registrations each scope sees, which every selected root includes. */
   private readonly registrations: ToolSource = {
-    get: (name, scope) => this.registered(name, scope),
+    get: (name, scope) => this.getRegistration(name, scope),
     getAll: scope => listToolCandidates(this.visible(scope)),
   }
 
@@ -206,7 +206,7 @@ export class ToolsService extends Service implements ToolRegistry {
    * @throws ToolCompositionError when the deciding scope offers several definitions under one of the names.
    */
   private guidanceText(tools: readonly ToolDefinition[], guidance: ToolGuidance, context: AssembleContext): string {
-    const available = new Set(tools.filter(tool => this.registered(tool.name, context.scope) === tool).map(tool => tool.name))
+    const available = new Set(tools.filter(tool => this.getRegistration(tool.name, context.scope) === tool).map(tool => tool.name))
     if (available.size === 0) return ''
     return typeof guidance.text === 'string' ? guidance.text : guidance.text([...available].sort())
   }
@@ -337,14 +337,17 @@ export class ToolsService extends Service implements ToolRegistry {
   }
 
   /**
-   * Resolve one registration as a scope sees it: nearer contributions shadow
-   * farther ones, and a restricted inherited tool reads as absent.
-   * @param name - the tool name as registered or included.
-   * @param scope - the viewing scope (the agent); omitted selects the unscoped view.
+   * Resolve one visible registration as a scope sees it, without going through
+   * the selected root. Nearer contributions shadow farther ones, and a
+   * restricted inherited tool reads as absent. A tool that confines another
+   * reads the definition it will shadow here: a PTC root binds registrations
+   * in programs without offering them as root entries.
+   * @param name - the registered or included tool name.
+   * @param scope - the viewing Agent or preset; omitted selects the unscoped view.
    * @returns the registration the scope resolves, or undefined when none is visible.
-   * @throws ToolCompositionError when the deciding scope offers several definitions.
+   * @throws ToolCompositionError when the deciding scope offers several definitions for the name.
    */
-  private registered(name: string, scope: ScopeKey | undefined): ToolDefinition | undefined {
+  getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined {
     return resolveToolCandidate(name, this.read(() => {
       const layers = this.layers.chainLayers(scope)
       const own = this.layers.peek(scope)
@@ -563,7 +566,7 @@ export class ToolsService extends Service implements ToolRegistry {
       reject: (exec) => {
         // Only a registered tool the root does not offer directly, such as a program binding, is refused.
         if (this.callRoot(() => root.get(exec.name, exec.agent)) !== undefined) return undefined
-        if (this.registered(exec.name, exec.agent) === undefined) return undefined
+        if (this.getRegistration(exec.name, exec.agent) === undefined) return undefined
         // A step's declarations count only while the batch's root still offers them,
         // so a root replaced during the step cannot name the refused tool.
         const callable = exec.toolStep === undefined

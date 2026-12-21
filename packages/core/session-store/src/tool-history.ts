@@ -1,16 +1,7 @@
 /**
- * Capability-independent tool history for request projection: the tool
- * declarations in force for a Session and the developer-message updates that
- * record historical additions. `Session.toolHistory()` reads the `toolHistory`
- * state the Store registers on `sessionData` ({@link toolHistoryStateDefinition})
- * and asks {@link snapshotToolHistory} for the snapshot.
- *
- * States are plain data that survives `JSON.stringify` and `JSON.parse`
- * unchanged. Each distinct tool definition is kept once in `pool`; every other
- * field refers to a definition by its index in that array. `advanceToolHistory`
- * forks a plain copy of a state and `transitions.apply` updates that copy in
- * place; freezing the snapshot belongs to the reader.
- *
+ * Tracks historical tool declarations independently of loaded capabilities. Transitions mutate a private
+ * copy with definitions pooled by index. Readers freeze the resulting snapshot.
+ * @see [Append and derive](../README.md#append-and-derive)
  * @module @deepseek-ai/dsh-session-store/tool-history
  */
 

@@ -158,7 +158,7 @@ function writeReleaseRecord(
     environment: update.environment,
     channel: update.channel,
     publicUrl: update.publicUrl,
-    // Upload reads this to tag the commit a production release was packaged from.
+    // Production publication verifies that the package came from a clean commit.
     ...packaged === undefined ? {} : { commit: packaged.commit, dirty: packaged.dirty },
   }, null, 2)}\n`)
   renameSync(temporaryPath, recordPath)

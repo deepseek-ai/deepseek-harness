@@ -9,40 +9,18 @@
 
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { RemoteStreamCarrierError, type ClientRemote } from '@deepseek-ai/dsh-api-gateway/client'
+// Merges the generated `job` namespace into the Remote face.
+import type {} from '@deepseek-ai/dsh-api-job-controller/remote'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest, JobListFrame, JobListRequest } from '../types.ts'
+import type { JobKillValue, JobFollowFrame, JobListFrame } from '../types.ts'
 import type { ClientJobsModel, JobsSource } from './model.ts'
 
-/** The generated `job` namespace face the stream runners drive. */
-export interface JobRemote {
-  /**
-   * Open one roster generation.
-   * @param request - the session whose visible set to mirror.
-   * @param signal - generation cancellation.
-   * @returns the whole-set frame sequence of one generation.
-   */
-  list(request: JobListRequest, signal?: AbortSignal): AsyncIterable<JobListFrame>
-  /**
-   * Open one observation generation.
-   * @param request - target job, owning session, and optional resume offset.
-   * @param signal - generation cancellation.
-   * @returns the frame sequence of one generation.
-   */
-  follow(request: JobFollowRequest, signal?: AbortSignal): AsyncIterable<JobFollowFrame>
-  /**
-   * Kill one job on the human's behalf.
-   * @param request - the session whose list carries the job, and the job id.
-   * @returns the registry's admission, or the business/transport failure.
-   */
-  kill(request: JobKillRequest): Promise<RemoteResult<JobKillValue>>
-}
-
-/** Remote faces the runners drive: the Gateway stream factory and the `job` namespace. */
+/** Remote faces the runners drive: the Gateway stream factory and the generated `job` namespace. */
 export interface JobsRemote {
   readonly $stream: ClientRemote['$stream']
-  readonly job: JobRemote
+  readonly job: ClientRemote['job']
 }
 
 /** The client jobs service face. */

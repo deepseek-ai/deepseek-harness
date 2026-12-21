@@ -6,41 +6,43 @@ IM stores every message accepted by an admission rule and dispatches it on the `
 
 ## References and results
 
-The public [contracts](../../packages/experimental/im/src/api.ts) define platform identities across intake, history reads, session deliveries, and outbound publications. The [session host](../../packages/experimental/im/src/sessions.ts) manages hosted sessions and durable delivery intents, the [message store](../../packages/experimental/im/src/store.ts) assigns per-chat sequence numbers for history lookups, and the [sender](../../packages/experimental/im/src/send.ts) verifies write grants and records publication receipts.
+The public [contracts](../../packages/experimental/im/src/api.ts) define platform identities across intake, history reads, session deliveries, and outbound publications. The [session host](../../packages/experimental/im/src/sessions.ts) manages hosted sessions and durable delivery intents, the [message store](../../packages/experimental/im/src/store.ts) assigns per-chat sequence numbers for history lookups, and the [sender](../../packages/experimental/im/src/send.ts) re-verifies active source admission and records publication receipts.
 
 | Type | Meaning |
 |---|---|
 | `ImSourceId` | Id of an admission rule provided through `ImSources`; stored on the chat and message as `source` |
 | `ImChatKey` | Global chat identity, `${bot}\|${chat.id}` |
 | `ImMessageKey` | Global message identity, `${bot}\|${message.id}` |
-| `ImChat` | An admitted chat: its key, the bot that serves it, the adapter's `ChatRef`, and the rule that admitted it |
-| `ImMessage` | A stored message: key, per-chat `seq` assigned at store time, chat, thread, sender with `self` flag, content, plain text, quote, mentions, `addressed`, optional parsed `command`, timestamp, `via` (`platform` or `self`), optional `aliases` (platform-local alternate message ids for alias lookup), and adapter referrer |
+| `ImChat` | An admitted chat: its key, the bot that serves it, the adapter's `ChatRef`, optional `parent` and `rootMessage` keys for child thread chats, and the rule that admitted it |
+| `ImMessage` | A stored message: key, per-chat `seq` assigned at store time, chat, sender with `self` flag, content, plain text, quote, mentions, `addressed`, optional parsed `command`, timestamp, `via` (`platform` or `self`), optional `aliases` (platform-local alternate message ids for alias lookup), and adapter referrer |
 | `ImCommand` | A slash command parsed from a message after stripping leading self-mentions: command name and raw input |
 | `ImOutcome` | Waterfall result: `handled` by a named plugin (with optional target session ids), or `ignored` (with optional reason) |
 | `ImMessageEvent` | Waterfall argument: the stored message, its source configuration, the bot, plus chat-bound `reply`, `send`, and idempotent `deliver` helpers |
 | `ImButtonEvent` | A button click in an admitted chat: button id, data, chat, user, bot, the stored message carrying the button, the session that published it, and the raw interaction |
 | `ImReactionEvent` | A reaction added to or removed from a stored message in an admitted chat: action, platform emoji identity, chat, user, bot, the stored message, the session that published it when known, timestamp, and optional platform event id |
+| `ImResolveChatRequest` | Input of `ctx.im.resolveChat` and the `im/resolve-chat` waterfall: the session record, access kind (`read`, `write`, or `output`), caller purpose, optional requested chat id, and optional turn trigger message |
 | `ImComposition` | Agent configuration for a hosted session: agent preset, working directory, provider, model, and optional tool restriction |
-| `ImBinding` | Access grant for one chat: whether the session may publish there, whether it is the default (`home`) chat, and an optional thread restriction |
-| `ImSessionSpec` | Session request from an owner plugin: stable key, owner name, composition, bindings, output renderer, optional parent session, `ephemeral` flag, and owner metadata |
+| `ImSessionSpec` | Session request from an owner plugin: stable key, owner name, composition, optional default `chat`, output renderer, optional parent session, `ephemeral` flag, and owner metadata |
 | `ImSessionRecord` | Stored session record: its spec plus the derived session id, generation counter, and timestamps |
 | `ImDelivery` | Durable delivery intent: idempotency id, delivery mode, content or stored messages to format, trigger message, optional media download flag, and optional header |
 | `ImDeliveryMode` | Delivery mode: `steer` joins a running turn or starts one, `followup` queues a turn, `inject` adds context without waking an idle agent |
-| `ImSessions` | Hosted session manager: `ensure`, `get`, `list`, `forChat`, `deliver`, `deliveredTo`, `reset`, `bind`, `agent`, `of`, `stop`, and `trigger` |
+| `ImSessions` | Hosted session manager: `ensure`, `get`, `list`, `forChat`, `deliver`, `deliveredTo`, `reset`, `setChat`, `agent`, `of`, `stop`, and `trigger` |
 | `ImResetOptions` | Session reset options: durable receipt `operationId` and optimistic `expectedGeneration` guard |
-| `ImSendOptions` | Outbound publication options: receipt `operationId`, same-chat stored quoted message key (`ImError('access')` otherwise), target thread, and the session used for grant checks and attribution |
-| `ImSendResult` | Publication outcome (`confirmed`, `failed`, `uncertain`, or `partial`), with the platform handle, render report, stored own message, and error message |
-| `ImOutgoing` | Mutable draft that the `im/before-send` waterfall passes along: target chat, caller options, the caller's original content, the content to publish, and an optional `drop` reason |
+| `ImSendOptions` | Outbound publication options: receipt `operationId`, quoted message key stored in the target chat or the parent chat's root message for a thread chat (`ImError('access')` otherwise), explicit adapter `referrer`, optional `fitLimit`, and `session` for attribution only |
+| `ImSendResult` | Publication outcome (`confirmed`, `failed`, `uncertain`, or `partial`), with the platform handle, render report, stored own message, dropped flag, and error message |
+| `ImSendMarkdownContext` | Pre-parse waterfall context for `im/send-markdown`: target chat, original and mutable raw Markdown text, and send options |
+| `ImPublishContext` | Unified element-tree waterfall context for `im/publish` covering single sends and every stream frame (`update` and `close`), with standard `<markdown>`-free Satori content, directives, and optional stream metadata |
+| `ImMarkdownApi` | Unified Markdown parser on `ctx.im.markdown`: `parse` (with `append` settled-prefix and streaming unclosed-fence detection) and defensive `expand` |
 | `ImHistory` | Per-chat history queries by `seq`: `after`, `before`, `get`, and `latest` |
 | `ImFormatOptions` | Message formatting options: `xml` or `line` style, media attachment flag, optional header, and abort signal |
-| `ImApi` | Service interface on `ctx.im`: `sources`, `sessions`, `history`, `outputs`, `send`, `stream`, `readMessage`, `format`, `bot`, `chat`, and `status` |
+| `ImApi` | Service interface on `ctx.im`: `sources`, `sessions`, `history`, `outputs`, `markdown`, `resolveChat`, `threadChat`, `send`, `sendMarkdown`, `stream`, `readMessage`, `members`, `format`, `bot`, `chat`, and `status` |
 | `ImSources` | Admission rules on `ctx.im.sources`: `provide` adds a rule until its disposer runs, `check` validates one without adding it, and `get` and `list` read the provided rules |
 | `ImStatus` | Diagnostic snapshot: mounted bots, provided sources, hosted sessions, pending deliveries, pending messages, and recent outcomes |
 | `ImSegment` | One segment of a turn: accumulated assistant text, accumulated reasoning, or a tool call with bounded argument and result previews and status |
 | `ImActivity` | Turn activity snapshot of a hosted session: session record, turn number, status, segments, trigger message, error message, and timestamps |
 | `ImActivityChange` | Activity event kind: `start`, `delta`, `tool`, or `end` |
 | `ImOutputRenderer` | Turn output renderer registered under an id, with `begin(activity, io)` called at turn start |
-| `ImOutputIO` | Per-turn publication interface passed to a renderer: the target chat and session-attributed `stream` and `send` |
+| `ImOutputIO` | Per-turn publication interface passed to a renderer: the target chat resolved through `im/resolve-chat`, and session-attributed `stream` and `send` |
 | `ImTurnOutput` | Per-turn renderer handle: `update` during the turn and `end` when the turn settles |
 
 A `confirmed` result has a durable platform receipt. `failed` means the platform rejected the request before publishing anything. `partial` means only some parts of a multi-part message were published. A transport error, timeout, or cancellation after dispatch, or a stored operation with no recorded outcome, returns `uncertain`; callers must inspect the chat before sending the same content again. Replaying an `operationId` returns the recorded receipt without resending, while reusing an `operationId` with different content throws a `conflict` error. The service never resends an uncertain operation automatically.
@@ -59,7 +61,7 @@ Reads are governed by the deployment rather than by IM: the filesystem sandbox f
 
 IM packages persist state in five storage domains alongside the Session logs:
 - `im_messages` ([`state.ts`](../../packages/experimental/im/src/state.ts)): deduplicated platform event digests, stored messages with their dispatch state and outcome, and per-chat metadata and sequence counters.
-- `im_sessions` ([`sessions.ts`](../../packages/experimental/im/src/sessions.ts)): hosted session records (owner, composition, bindings, output renderer, generation), pending delivery intents, and idempotent reset receipts.
+- `im_sessions` ([`sessions.ts`](../../packages/experimental/im/src/sessions.ts)): hosted session records (owner, composition, default `chat`, output renderer, generation), pending delivery intents, and idempotent reset receipts.
 - `im_receipts` ([`send.ts`](../../packages/experimental/im/src/send.ts)): outbound publication receipts keyed by `operationId`.
 - `im_session_commands` ([`commands.ts`](../../packages/experimental/im-session-commands/src/commands.ts)): handled slash-command reply and target-session receipts keyed by message key.
 - `im_telegram` ([`im-telegram-store`](../../packages/experimental/im-telegram-store/README.md)): per-account Telegram MTProto update cursors, peer cache, and long-callback records behind the `telegram-store` service (authorization keys live in `ctx.credentials` under scope `im-telegram-store`).
@@ -93,19 +95,29 @@ source(id: string): ImSourceConfig | undefined
 /**
  * Publish content into one admitted chat, recording a durable receipt when `operationId` is provided.
  * @param chat - the target chat key.
- * @param content - the message content, normalized by the adapter's mode.
- * @param options - quote, thread, operation id and delivery overrides.
+ * @param content - the message content, expanded to zero `<markdown>` nodes before `im/publish`.
+ * @param options - quote, operation id, `fitLimit` and delivery overrides.
  * @returns the published handle and the render report of every part.
  */
 send(chat: ImChatKey, content: Fragment, options?: ImSendOptions): Promise<ImSendResult>
 
 /**
+ * Publish GFM markdown into one admitted chat through the `im/send-markdown` pre-parse waterfall, markdown parsing,
+ * and the `im/publish` element-tree waterfall.
+ * @param chat - the target chat key.
+ * @param text - the GFM markdown text.
+ * @param options - quote, operation id, `fitLimit` and delivery overrides.
+ * @returns the durable outcome, published handle, render report, and stored own message.
+ */
+sendMarkdown(chat: ImChatKey, text: string, options?: ImSendOptions): Promise<ImSendResult>
+
+/**
  * Open a streaming publication into one admitted chat.
  * @param chat - the target chat key.
- * @param options - quote, thread and the stream strategy options.
+ * @param options - quote, `fitLimit` and the stream strategy options.
  * @returns the message stream the caller drives with updates.
  */
-stream(chat: ImChatKey, options?: ImSendOptions & StreamOptions): Promise<MessageStream>
+stream(chat: ImChatKey, options?: ImSendOptions & StreamOptions): Promise<ImMessageStream>
 
 /**
  * Format stored messages as model-facing user-message content.
@@ -128,6 +140,23 @@ bot(chat: ImChatKey): Bot
  * @returns the chat record, or undefined when the chat was never admitted.
  */
 chat(key: ImChatKey): ImChat | undefined
+
+/**
+ * Derive and persist a child thread chat anchored on `rootMessage` inside `parent`, when the owning bot supports
+ * threads for `parent`.
+ * @param parent - admitted non-thread parent chat key.
+ * @param rootMessage - full `ImMessageKey` or bare platform message id anchoring the thread.
+ * @returns the persisted child thread `ImChat`, or `undefined` when threads are unsupported for `parent`.
+ */
+async threadChat(parent: ImChatKey, rootMessage: ImMessageKey | string): Promise<ImChat | undefined>
+
+/**
+ * Resolve and authorize the target chat for a session's tool call or turn output via the `im/resolve-chat`
+ * waterfall, followed by active source admission and write-permission enforcement.
+ * @param request - session, access kind/purpose, optional requested chat id, and optional trigger message.
+ * @returns the authorized `ImChat`.
+ */
+async resolveChat(request: ImResolveChatRequest): Promise<ImChat>
 
 /**
  * One message of one chat: the stored message when this deployment received it, and a platform read otherwise, so a
@@ -383,25 +412,6 @@ A hosted session's turn activity changed; output renderers subscribe to redraw t
 
 Source: [`packages/experimental/im/src/api.ts`](../../packages/experimental/im/src/api.ts)
 
-<a id="imbefore-send--waterfall"></a>
-
-#### `im/before-send` — waterfall
-
-One `ctx.im.send` publication is about to be dispatched (grants already checked): listeners may replace `outgoing.content` or set `outgoing.drop`, then call `next()`. Not run for streams or for replayed operations.
-
-```ts cordis-catalog
-/**
- * One `ctx.im.send` publication is about to be dispatched (grants already checked): listeners may replace
- * `outgoing.content` or set `outgoing.drop`, then call `next()`. Not run for streams or for replayed operations.
- * @param outgoing - the mutable draft: chat, caller options, the caller's original content and the current content.
- * @param next - the rest of the waterfall.
- * @mode waterfall
- */
-'im/before-send'(outgoing: ImOutgoing, next: () => Promise<void>): Promise<void>
-```
-
-Source: [`packages/experimental/im/src/api.ts`](../../packages/experimental/im/src/api.ts)
-
 <a id="imbutton--emit"></a>
 
 #### `im/button` — emit
@@ -454,6 +464,27 @@ An admitted inbound message; listeners call `next()` to pass it on and the defau
 
 Source: [`packages/experimental/im/src/api.ts`](../../packages/experimental/im/src/api.ts)
 
+<a id="impublish--waterfall"></a>
+
+#### `im/publish` — waterfall
+
+Unified outbound element-tree around-waterfall for `ctx.im.send`, `ctx.im.sendMarkdown`, and `ctx.im.stream` (`update` and `close`): listeners see a normalized `<message>` with zero `<markdown>` nodes, may mutate `context.content` or `context.directives`, may intercept/drop without calling `next()`, or inspect the real publication result after `await next()`.
+
+```ts cordis-catalog
+/**
+ * Unified outbound element-tree around-waterfall for `ctx.im.send`, `ctx.im.sendMarkdown`, and `ctx.im.stream`
+ * (`update` and `close`): listeners see a normalized `<message>` with zero `<markdown>` nodes, may mutate
+ * `context.content` or `context.directives`, may intercept/drop without calling `next()`, or inspect the real
+ * publication result after `await next()`.
+ * @param context - target chat, chat metadata, options, normalized content, directives, finality, and stream handle.
+ * @param next - publishes (or queues, for intermediate stream frames) the content to the platform.
+ * @mode waterfall
+ */
+'im/publish'( context: ImPublishContext, next: () => Promise<ImPublishResult>, ): Promise<ImPublishResult>
+```
+
+Source: [`packages/experimental/im/src/api.ts`](../../packages/experimental/im/src/api.ts)
+
 <a id="imreaction--emit"></a>
 
 #### `im/reaction` — emit
@@ -471,6 +502,25 @@ A reaction was added to or removed from a stored message in an admitted chat.
 
 Source: [`packages/experimental/im/src/api.ts`](../../packages/experimental/im/src/api.ts)
 
+<a id="imresolve-chat--waterfall"></a>
+
+#### `im/resolve-chat` — waterfall
+
+Resolve the target chat of a session's tool call or output turn: listeners may relax, tighten, deny (throwing `ImError('access')`), or redirect the target chat, or call `next()` to fall back to the default boundary.
+
+```ts cordis-catalog
+/**
+ * Resolve the target chat of a session's tool call or output turn: listeners may relax, tighten, deny (throwing
+ * `ImError('access')`), or redirect the target chat, or call `next()` to fall back to the default boundary.
+ * @param request - the session, access kind, purpose, optional requested chat and turn trigger.
+ * @param next - the rest of the waterfall.
+ * @mode waterfall
+ */
+'im/resolve-chat'(request: ImResolveChatRequest, next: () => Promise<ImChat>): Promise<ImChat>
+```
+
+Source: [`packages/experimental/im/src/api.ts`](../../packages/experimental/im/src/api.ts)
+
 <a id="imselect--emit"></a>
 
 #### `im/select` — emit
@@ -484,6 +534,26 @@ A `<select>` of a published message was used, with the chat, sender, picked valu
  * @mode emit
  */
 'im/select'(event: ImSelectEvent): void
+```
+
+Source: [`packages/experimental/im/src/api.ts`](../../packages/experimental/im/src/api.ts)
+
+<a id="imsend-markdown--waterfall"></a>
+
+#### `im/send-markdown` — waterfall
+
+Pre-parse markdown publication around-waterfall (`ctx.im.sendMarkdown`): listeners may inspect or rewrite `context.text` before markdown parsing, intercept/drop by returning an `ImSendResult` without calling `next()`, or observe the settled `ImSendResult` after `await next()`. Not run for replayed `operationId`s.
+
+```ts cordis-catalog
+/**
+ * Pre-parse markdown publication around-waterfall (`ctx.im.sendMarkdown`): listeners may inspect or rewrite
+ * `context.text` before markdown parsing, intercept/drop by returning an `ImSendResult` without calling `next()`,
+ * or observe the settled `ImSendResult` after `await next()`. Not run for replayed `operationId`s.
+ * @param context - target chat, chat metadata, original and mutable markdown text, and caller options.
+ * @param next - parses `context.text` and dispatches the resulting element tree through `im/publish`.
+ * @mode waterfall
+ */
+'im/send-markdown'( context: ImSendMarkdownContext, next: () => Promise<ImSendResult>, ): Promise<ImSendResult>
 ```
 
 Source: [`packages/experimental/im/src/api.ts`](../../packages/experimental/im/src/api.ts)

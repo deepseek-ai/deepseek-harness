@@ -1,14 +1,7 @@
 /**
- * QQ bot binding: the scan flow that creates a QQ bot, or binds one of the human's bots, and hands its credentials to
- * the caller.
- *
- * The caller generates a random 32-byte key and creates a bind task with `POST https://q.qq.com/lite/create_bind_task
- * { key }`, which answers `{ retcode, msg, data: { task_id } }`. The human scans or opens
- * `https://q.qq.com/qqbot/openclaw/connect.html?task_id=…&source=…&_wv=2` with mobile QQ. Polling
- * `POST /lite/poll_bind_result { task_id }` every 2 seconds answers `data.status`: 1 while pending, 2 once bound with
- * `bot_appid`, `bot_encrypt_secret` and the scanning user's `user_openid`, 3 once the task expired. The secret is
- * AES-256-GCM ciphertext under the caller's key: base64 of IV (12 bytes), ciphertext and tag (16 bytes). An expired
- * task is replaced by a new one with a new page, until the caller aborts.
+ * Binds a QQ bot with a caller-generated key. Decrypt the returned AES-256-GCM secret using its 12-byte IV
+ * and 16-byte tag. Replace expired tasks with a new page until cancellation.
+ * @see [Bind a bot by scanning](../README.md#bind-a-bot-by-scanning)
  */
 import { createDecipheriv, randomBytes } from 'node:crypto'
 import { z } from 'zod'

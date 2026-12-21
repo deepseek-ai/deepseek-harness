@@ -7,7 +7,7 @@ kind: "package-reference"
 
 English | [中文](README.zh.md)
 
-Desktop product events use the optional [product analytics service](../product-analytics/README.md); ordinary Web interactions are excluded.
+Desktop and Web interactions follow the [product analytics policy](../product-analytics/README.md).
 
 ## Summary
 
@@ -77,6 +77,8 @@ The existing semantic `DraftSnapshot` retains quote text and clipboard-coordinat
 The root-scoped `conversation.hero.frame` hoc Slot wraps the scroll body in every phase, so its layers never remount the composer when the home ends. Its owner props carry `hero`, true only for the blank home of a standalone Conversation. Layers keep the scroll body a direct flex item of the body, for example with `display: contents`. On the home, the Conversation root, which paints the background, isolates stacking: a layer decoration at negative `z-index` paints above that background and below all Conversation content, including composer takeovers. Other phases leave the root out of the stacking order, so unportaled Conversation popovers can still rise above AppFrame chrome that floats over the column. Layers own their own input handling. With no occupant, the body is unchanged.
 
 The root-scoped `conversation.hero.headline` hoc Slot wraps the default headline text of the standalone blank home. A layer that omits its `children` replaces that text; what it renders becomes an item of the title group, inherits the headline type, and is followed by the preview badge. An owner `headline` and embedded occurrences render outside this Slot. With no layer, the headline is unchanged.
+
+The New Session row above the composer holds the workspace control, the mode control, and the `conversation.hero.options` list. The session-scoped `conversation.hero.workspace.mark` list renders inside the workspace control, before its folder icon: a mark adds to the workspace's name what a plugin knows about this Session, such as the machine its tool calls run on. The control renders the list only while an entry is registered, the control names this Session's workspace, and no picked workspace waits for its Session; with no entry the control's markup and accessible name are the ones it has without the list. The list lets an experimental package name something about a Session without this package learning what it is; it is no promise of a shipped mark, and no package of the release registers an entry. The control stays one button, so a mark holds phrasing content and no control of its own, and the text of the marks starts the button's accessible name. A mark's root is a flex item of the control: it should carry a large `flex-shrink` and a `min-width` for what it keeps, so it gives way before the title. A control without a mark is at most 360px wide. A control that shows a mark may be wider: its title keeps the 308px it has in the widest control without one and the mark adds its own width, so a mark does not shorten a title the row has room for. In a row short of room a control that shows a mark gives way before the mode control and the options: the mark first, then the title. A control that shows no mark is laid out as it is without the list: it keeps the width of its title, up to 360px, and the mode control takes the shortage. A mark is not a second control: it holds no focusable or clickable element, and a pointer over it, a press on it, and the keyboard's focus belong to the control.
 
 Below 768px, Web view tabs align with the header's 20px left inset. Desktop and wider Web windows retain the additional 8px tab inset.
 

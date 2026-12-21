@@ -1,26 +1,8 @@
 /**
- * The worker's module transform: one acorn parse turns an ES module into a
- * CommonJS body **and** routes every suspension point through the ambient-store
- * protocol.
- *
- * Both jobs live in one pass because they are two edits over one syntax tree;
- * running a lexer first and a parser second meant two scanners, two sets of
- * blind spots, and a second pass reading the first pass's output. Editing is
- * interval-based — the original text is sliced and spliced, never reprinted —
- * so **line numbers survive**: a stack frame in a transformed module points at
- * the same line as the built artifact it came from.
- *
- * Named and default imports stay live: every reference reads the required
- * module object when it runs (`__dsh$m1["x"]`), never a copy taken at the
- * import statement, so a module in an import cycle sees a binding once the
- * exporting module has initialized it, as ES modules do. Scope analysis tells
- * those references apart from same-named locals that shadow them; it runs only
- * for a module that declares or assigns an import's name somewhere, because
- * elsewhere every read of the name is the import.
- *
- * The image packer is this transform's only caller: it lowers every JavaScript
- * entry it packs and records `LOWERING_VERSION` in the image manifest, so the
- * worker wraps those bodies without carrying a compiler of its own.
+ * The image packer lowers ESM and rewrites suspension points in one parse. Preserve source line numbers
+ * and read imported bindings live across cycles, respecting local shadowing. The image records
+ * LOWERING_VERSION because the worker consumes those bodies without recompiling.
+ * @see [Use this package](../../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-runtime/src/compile/transform
  */
 import { parse, type Identifier, type Literal, type Program } from 'acorn'

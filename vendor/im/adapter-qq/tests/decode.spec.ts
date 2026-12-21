@@ -16,6 +16,7 @@ import {
   parseSceneExt,
   passiveKey,
   readQQReferrer,
+  resolveButtonIdentity,
   type QQReferrer,
 } from '@deepseek-ai/cordis-plugin-im-adapter-qq/src/decode.ts'
 
@@ -437,7 +438,50 @@ describe('QQ interactions', () => {
     const button = buttonOf(await bot.decodeDispatch(frame))
 
     expect(button.id).toBe('allow-once')
-    expect(button.data).toBe('allow-once:confirm')
+    // `keyboardButton` encodes `id:data` into `button_data`, so decoding strips the `${id}:` prefix back to `data`.
+    expect(button.data).toBe('confirm')
+  })
+
+  it('resolves canonical button id and data for deduplicated, numeric, synthetic and bare-id callbacks', async () => {
+    const { bot } = await mount()
+    const click = async (resolved: Record<string, string>) => buttonOf(await bot.decodeDispatch({
+      op: 0,
+      t: 'INTERACTION_CREATE',
+      id: 'INTERACTION_CREATE:canonical',
+      d: {
+        id: 'canonical-click',
+        type: 11,
+        scene: 'group',
+        chat_type: 1,
+        group_openid: 'B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5',
+        group_member_openid: GROUP_MEMBER,
+        data: { type: 11, resolved },
+        timestamp: '2026-07-20T21:53:54+08:00',
+        version: 1,
+      },
+    }))
+
+    // Deduplicated `#N` wire id with payload (including colons inside the payload).
+    const deduped = await click({ button_id: 'uh.hw.solve#2', button_data: 'uh.hw.solve:42:extra' })
+    expect(deduped.id).toBe('uh.hw.solve')
+    expect(deduped.data).toBe('42:extra')
+
+    // Deduplicated `#N` wire id without payload must never leak the bare button id into `button.data`.
+    const bareDeduped = await click({ button_id: 'uh.dash#2', button_data: 'uh.dash' })
+    expect(bareDeduped.id).toBe('uh.dash')
+    expect(bareDeduped.data).toBeUndefined()
+
+    // Plain round-trip of a button without `attrs.data` (`button_id === button_data`).
+    const barePlain = await click({ button_id: 'btn-stop', button_data: 'btn-stop' })
+    expect(barePlain.id).toBe('btn-stop')
+    expect(barePlain.data).toBeUndefined()
+
+    // Numeric and synthetic wire ids fall back cleanly to `button_data`.
+    expect(resolveButtonIdentity('1', 'uh.hw.solve:99')).toEqual({ id: 'uh.hw.solve', data: '99' })
+    expect(resolveButtonIdentity('1', 'uh.dash')).toEqual({ id: 'uh.dash' })
+    expect(resolveButtonIdentity('btn_2', 'uh.hw.solve:7')).toEqual({ id: 'uh.hw.solve', data: '7' })
+    expect(resolveButtonIdentity(undefined, 'uh.dash')).toEqual({ id: 'uh.dash' })
+    expect(resolveButtonIdentity('stop#3', undefined)).toEqual({ id: 'stop' })
   })
 
   it('exposes the message that carried the button when the platform reports it', async () => {

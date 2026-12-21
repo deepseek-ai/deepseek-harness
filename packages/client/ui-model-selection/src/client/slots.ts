@@ -5,6 +5,12 @@ import type { ModelCatalogModel, ModelProviderGroup } from '@deepseek-ai/dsh-api
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ModelDirectoryState } from './directory.ts'
 
+/** Square size the model seat reserves for the Team icon. */
+export interface ModelTeamIconOwner {
+  /** Icon edge length in CSS pixels. */
+  size: number
+}
+
 /** Catalog data for a model name inside the composer's existing controls. */
 export interface ModelLabelOwner {
   /** Provider identity and localized display name; contains no connection configuration. */
@@ -86,6 +92,19 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       scope: 'session'
       inline: true
       owner: ModelLabelOwner
+    }
+    /**
+     * Inline Team indicator shown before the trigger's effort caption, and as
+     * the compact trigger icon when the composer collapses the text. The
+     * model seat decides visibility and color; contributions render only the
+     * icon. Without a contribution the expanded trigger omits the icon and
+     * the compact trigger shows the Models icon.
+     */
+    'conversation.input.model.teamIcon': {
+      kind: 'single'
+      scope: 'session'
+      inline: true
+      owner: ModelTeamIconOwner
     }
   }
 }

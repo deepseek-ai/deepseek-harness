@@ -27,6 +27,7 @@ export function createNativeFixture(selectorPid) {
     let lastNumberedCount
     let blocked
     let heldCallId
+    let preparedClick
     function dispatch(method, params) {
       if (method === 'getHeldInputs') return held.filter(press => press.connection === connection).map(press => press.kind === 'key'
         ? { kind: 'key', key: press.key, appHandle: press.appHandle, ...press.windowId === undefined
@@ -96,8 +97,12 @@ export function createNativeFixture(selectorPid) {
     }
     const stdin = new Writable({ write(chunk, _encoding, callback) {
       try {
-        const { type, id, method, params } = JSON.parse(chunk.toString())
-        if (type === 'cancel' && blocked?.id === id) {
+        const { type, id, method, params, prepare } = JSON.parse(chunk.toString())
+        if (type === 'dispatch' && preparedClick?.id === id) {
+          const result = dispatch('click', preparedClick.params)
+          preparedClick = undefined
+          stdout.write(JSON.stringify({ id, result }) + '\n')
+        } else if (type === 'cancel' && blocked?.id === id) {
           events.push('native-cancelled')
           blocked.control.cancelled.resolve()
           if (!blocked.control.waitForCancellation) blocked.finish({ code: 'NATIVE_CANCELLED', message: 'Fixture input cancelled.' })
@@ -128,6 +133,10 @@ export function createNativeFixture(selectorPid) {
             const started = nextHeldClick
             nextHeldClick = undefined
             started.resolve()
+          } else if (prepare && method === 'click') {
+            preparedClick = { id, params }
+            const pointer = { x: 160, y: 100, gesture: { kind: 'click', count: 1, holdMs: 0 } }
+            stdout.write(JSON.stringify({ type: 'prepare', requestId: id, wait: true, pointer }) + '\n')
           } else {
             const result = dispatch(method, params)
             stdout.write(JSON.stringify({ id, result }) + '\n')

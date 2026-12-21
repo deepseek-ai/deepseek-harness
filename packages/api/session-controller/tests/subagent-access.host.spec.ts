@@ -48,7 +48,7 @@ async function harness() {
   await ctx.plugin(SubagentRuntime)
   ctx.subagents.registerProvider({
     name: 'test', inheritsParentContext: false,
-    capabilities: { agentOptions: true, agentPreset: false, outputSchema: false, depthLimit: false },
+    capabilities: { agentOptions: true, agentPreset: false, depthLimit: false },
     continuable: true,
   })
   const adapter = new MockAdapter(['hang'])

@@ -100,13 +100,16 @@ actor AXWorker {
     private lazy var keyFocus = AXAccess.forInputObservation(cancellation: cancellation)
     private let connectionID: UUID
     private let heldInputs: HeldInputs
+    private let simulatedActivity: RecentActivity?
+    private var simulation: SystemInputEvents? { simulatedActivity == nil ? nil : heldInputs.systemEvents }
     private var keyboard: KeyboardInput?
     private var pointer: WindowPointerInput?
     private var hovers: [String: AXHover] = [:]
     private var closed = false
 
     init(cancellation: CancellationLatch, axTimeout: Float, textEventInterval: Double, maxClickHoldMs: Int, heldInputs: HeldInputs = HeldInputs(), connectionID: UUID = UUID(),
-         sessionState: @escaping @Sendable () -> Bool? = NativePlatform.sessionLocked) {
+         simulatedActivity: RecentActivity? = nil, sessionState: @escaping @Sendable () -> Bool? = NativePlatform.sessionLocked) {
+        self.simulatedActivity = simulatedActivity
         self.heldInputs = heldInputs
         self.connectionID = connectionID
         self.cancellation = cancellation
@@ -139,12 +142,21 @@ actor AXWorker {
             return .result(Self.mouseMoveResult(route: "accessibility", pointerMoved: false))
         }
     }
+    /// A restore can be cancelled during settlement after the application has accepted it.
+    func showDispatched(_ process: ProcessIdentity, window: UInt32? = nil) async {
+        guard let simulatedActivity else { return }
+        let target = window.map { ActivityTarget(process: process, windowID: $0) }
+        await simulatedActivity.simulatedAction(owner: connectionID, target: target)
+    }
+
     private func inputs() -> (KeyboardInput, WindowPointerInput) {
         if let keyboard, let pointer { return (keyboard, pointer) }
         let poster = PIDEventPoster()
         let latch = cancellation
-        let key = KeyboardInput(post: poster.post, textEventInterval: textEventInterval, held: heldInputs, connection: connectionID, checkCancellation: { try latch.check() })
-        let mouse = WindowPointerInput(poster: poster, held: heldInputs, checkCancellation: { try latch.check() })
+        let key = KeyboardInput(post: poster.post, textEventInterval: textEventInterval, held: heldInputs, connection: connectionID,
+                                simulation: simulation, checkCancellation: { try latch.check() })
+        let mouse = WindowPointerInput(poster: poster, held: heldInputs, simulator: simulation == nil ? nil : connectionID,
+                                       checkCancellation: { try latch.check() })
         keyboard = key; pointer = mouse
         return (key, mouse)
     }
@@ -172,14 +184,14 @@ actor AXWorker {
         try runningSelection(handle).identity
     }
     /// Advisory lookup leaves target validation and error ordering to the requested operation.
-    func activityTarget(_ params: RequestParameters) -> ActivityTarget? {
+    func activityTarget(_ params: RequestParameters, reportedWindow: UInt32? = nil) -> ActivityTarget? {
         guard !closed, let handle = params.values["appHandle"]?.string,
               case .running(let identity, _)? = targets[handle] else { return nil }
         let window = params.values["windowId"]?.string.flatMap(UInt32.init)
         let scope = snapshots.values.first {
             $0.scope.appHandle == handle && $0.id == params.values["snapshotId"]?.string
         }
-        guard let id = window ?? scope?.scope.windowID else { return nil }
+        guard let id = window ?? scope?.scope.windowID ?? reportedWindow else { return nil }
         return ActivityTarget(process: identity, windowID: id)
     }
     func acquire(_ identity: ProcessIdentity, authorization: JSONValue, pendingHandle: String? = nil) throws -> String {
@@ -717,7 +729,8 @@ actor AXWorker {
                 let point = try params.point()
                 try WindowPointerInput.validateScroll(in: route, at: point, deltaLinesX: Int32(dx), deltaLinesY: Int32(dy))
                 return ResolvedOperation(pointer: .point(route, point, .move), route: route) {
-                    try pointer.scroll(in: route, at: point, deltaLinesX: Int32(dx), deltaLinesY: Int32(dy))
+                    try pointer.scroll(in: route, at: point, deltaLinesX: Int32(dx), deltaLinesY: Int32(dy),
+                                       posted: self.simulation == nil ? nil : pointerDown)
                     return .result(Self.actionResult)
                 }
             }
@@ -753,6 +766,7 @@ actor AXWorker {
         try NativePlatform.requireUnlocked(observeSession())
         let target = observeWindow ? keyboardTarget(identity) : nil
         try ax().perform(plan.command.element, "AXPress")
+        simulation?.recordSimulatedInput(owner: connectionID, keyboard: true)
         return target
     }
 

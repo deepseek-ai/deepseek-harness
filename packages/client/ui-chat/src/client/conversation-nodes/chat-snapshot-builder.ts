@@ -1,15 +1,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { notifySubscribers, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
-  ConversationLocation, ConversationNode, ConversationTimelineSnapshot, ConversationViewBuilder,
-  ConversationViewDefinition, ConversationGroupInput, GroupNodePosition, NodeChange, NodeKey, PartialAssistant, RunningToolCall,
+  ConversationLocation, ConversationTimelineSnapshot, ConversationViewBuilder,
+  ConversationViewDefinition, ConversationGroupInput, GroupNodePosition, NodeChange, NodeKey,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ChatConversationViewNode, ChatNode, ChatNodeDataMap, ChatNodeKind } from '../contract/chat-nodes.ts'
-import { isRunningTool } from '../contract/chat-nodes.ts'
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
 import type {
   ChatLocationNodeIndex, ChatNodeProcessSource, ChatNodeSource, ChatNodeStore, ChatSnapshot,
-  ChatTurnNavigationIndex, ChatTurnProcessPresentation, LegacyConversationSlice, TurnNavigationItem,
+  ChatTurnNavigationIndex, ChatTurnProcessPresentation, TurnNavigationItem,
 } from '../contract/snapshot.ts'
 import { isAtOrOutside } from '../contract/group-tree.ts'
 import { locationCoordinates } from './common.ts'
@@ -835,257 +834,11 @@ export class SkillNameProjector {
   }
 }
 
-interface LegacyContribution {
-  readonly anchorSeq: number
-  readonly nodes: readonly ConversationNode[]
-  readonly partial: PartialAssistant | null
-  readonly running: RunningToolCall | null
-}
-
-const EMPTY_CONTRIBUTION: LegacyContribution = {
-  anchorSeq: 0,
-  nodes: EMPTY_LIST,
-  partial: null,
-  running: null,
-}
-
-function legacyContribution(raw: ChatConversationViewNode): LegacyContribution {
-  const node = raw as ChatNode
-  // Content-free settled Assistants remain in the finalized compatibility
-  // stream so the composer stats pills keep their pre-assembly step counts;
-  // hidden running attempts have no final Node to contribute.
-  if (raw.visibility !== 'visible' && node.kind !== 'assistant-step') return EMPTY_CONTRIBUTION
-  switch (node.kind) {
-    case 'user':
-    case 'steering':
-    case 'context':
-    case 'command':
-    case 'turn-error':
-    case 'turn-max-tokens':
-    case 'unknown':
-      return { anchorSeq: node.anchorSeq, nodes: [node.data], partial: null, running: null }
-    case 'compaction':
-      return node.data.kind === 'compaction-progress' ? EMPTY_CONTRIBUTION
-        : { anchorSeq: node.anchorSeq, nodes: [node.data], partial: null, running: null }
-    case 'assistant-step': {
-      const data = node.data
-      if (data.status === 'running') {
-        if (raw.visibility !== 'visible') return EMPTY_CONTRIBUTION
-        return {
-          anchorSeq: node.anchorSeq,
-          nodes: EMPTY_LIST,
-          partial: { turn: data.turn, step: data.step, blocks: data.blocks },
-          running: null,
-        }
-      }
-      return {
-        anchorSeq: node.anchorSeq,
-        nodes: data.finalNode === undefined ? EMPTY_LIST : [data.finalNode],
-        partial: null,
-        running: null,
-      }
-    }
-    case 'tool-call': {
-      const root = node.data.root
-      return isRunningTool(root)
-        ? { anchorSeq: node.anchorSeq, nodes: EMPTY_LIST, partial: null, running: root }
-        : { anchorSeq: node.anchorSeq, nodes: [root], partial: null, running: null }
-    }
-    case 'manual-compaction': {
-      const data = node.data
-      return {
-        anchorSeq: node.anchorSeq,
-        nodes: data.compaction === null ? [data.command] : [data.command, data.compaction],
-        partial: null,
-        running: null,
-      }
-    }
-    case 'model-retry':
-      return {
-        anchorSeq: node.anchorSeq,
-        nodes: node.data.attempts,
-        partial: null,
-        running: null,
-      }
-    case 'turn-tail':
-    case 'system-prompt':
-      // These known Chat rows intentionally make no legacy timeline contribution.
-      return EMPTY_CONTRIBUTION
-    default:
-      return EMPTY_CONTRIBUTION
-  }
-}
-
-function sameContribution(left: LegacyContribution | undefined, right: LegacyContribution): boolean {
-  return left !== undefined
-    && left.anchorSeq === right.anchorSeq
-    && left.partial?.blocks === right.partial?.blocks
-    && left.partial?.turn === right.partial?.turn
-    && left.partial?.step === right.partial?.step
-    && left.running === right.running
-    && sameReferences(left.nodes, right.nodes)
-}
-
-/** Incremental compatibility projection for the composer stats pills and legacy top-level snapshot fields. */
-class LegacySliceBuilder {
-  private readonly contributions = new Map<string, LegacyContribution>()
-  private readonly finalizedContributions = new Map<string, LegacyContribution>()
-  private readonly runningContributions = new Map<string, LegacyContribution>()
-  private readonly partialContributions = new Map<string, LegacyContribution>()
-  private finalized: readonly ConversationNode[] = EMPTY_LIST
-  private runningCalls: readonly RunningToolCall[] = EMPTY_LIST
-  private partial: PartialAssistant | null = null
-  private timeline: ConversationTimelineSnapshot | undefined
-  private turnTimings: LegacyConversationSlice['turnTimings'] = new Map()
-  private turnEnds: LegacyConversationSlice['turnEnds'] = new Map()
-
-  replace(
-    nodes: readonly ChatConversationViewNode[],
-    timeline: ConversationTimelineSnapshot,
-  ): LegacyConversationSlice {
-    this.contributions.clear()
-    this.finalizedContributions.clear()
-    this.runningContributions.clear()
-    this.partialContributions.clear()
-    for (const node of nodes) {
-      const contribution = legacyContribution(node)
-      this.contributions.set(node.key, contribution)
-      this.indexContribution(node.key, contribution)
-    }
-    this.rebuildFinalized()
-    this.rebuildRunning()
-    this.rebuildPartial()
-    this.updateTimeline(timeline)
-    return this.snapshot()
-  }
-
-  apply(
-    upserts: readonly ChatConversationViewNode[],
-    timeline: ConversationTimelineSnapshot,
-  ): LegacyConversationSlice {
-    let finalizedChanged = false
-    let runningChanged = false
-    let partialChanged = false
-    for (const node of upserts) {
-      const contribution = legacyContribution(node)
-      const previous = this.contributions.get(node.key)
-      if (sameContribution(previous, contribution)) continue
-      finalizedChanged ||= finalizedContributionChanged(previous, contribution)
-      runningChanged ||= runningContributionChanged(previous, contribution)
-      partialChanged ||= partialContributionChanged(previous, contribution)
-      this.contributions.set(node.key, contribution)
-      this.indexContribution(node.key, contribution)
-    }
-    if (finalizedChanged) this.rebuildFinalized()
-    if (runningChanged) this.rebuildRunning()
-    if (partialChanged) this.rebuildPartial()
-    this.updateTimeline(timeline)
-    return this.snapshot()
-  }
-
-  private indexContribution(key: string, contribution: LegacyContribution): void {
-    updateContributionIndex(this.finalizedContributions, key, contribution, contribution.nodes.length > 0)
-    updateContributionIndex(this.runningContributions, key, contribution, contribution.running !== null)
-    updateContributionIndex(this.partialContributions, key, contribution, contribution.partial !== null)
-  }
-
-  private rebuildFinalized(): void {
-    const finalized = [...this.finalizedContributions.values()]
-      .flatMap(value => value.nodes)
-      .sort((left, right) => left.seq - right.seq)
-    if (!sameReferences(this.finalized, finalized)) this.finalized = finalized
-  }
-
-  private rebuildRunning(): void {
-    const runningCalls = [...this.runningContributions.values()]
-      .sort((left, right) => left.anchorSeq - right.anchorSeq)
-      .flatMap(value => value.running === null ? [] : [value.running])
-    if (!sameReferences(this.runningCalls, runningCalls)) this.runningCalls = runningCalls
-  }
-
-  private rebuildPartial(): void {
-    const partial = [...this.partialContributions.values()]
-      .sort((left, right) => left.anchorSeq - right.anchorSeq)
-      .findLast(value => value.partial !== null)?.partial ?? null
-    if (this.partial?.blocks !== partial?.blocks
-      || this.partial?.turn !== partial?.turn
-      || this.partial?.step !== partial?.step) this.partial = partial
-  }
-
-  private updateTimeline(timeline: ConversationTimelineSnapshot): void {
-    if (this.timeline === timeline) return
-    this.timeline = timeline
-    const turnTimings = new Map<number, { startTime: number; endTime?: number }>()
-    const turnEnds = new Map<number, number>()
-    for (const turn of timeline.turns.values()) {
-      if (turn.start !== undefined) {
-        turnTimings.set(turn.turn, {
-          startTime: turn.start.time,
-          ...turn.end === undefined ? {} : { endTime: turn.end.time },
-        })
-      }
-      if (turn.end !== undefined) turnEnds.set(turn.turn, turn.end.seq)
-    }
-    this.turnTimings = turnTimings
-    this.turnEnds = turnEnds
-  }
-
-  private snapshot(): LegacyConversationSlice {
-    return {
-      nodes: this.finalized,
-      turnTimings: this.turnTimings,
-      turnEnds: this.turnEnds,
-      partial: this.partial,
-      runningCalls: this.runningCalls,
-    }
-  }
-}
-
-function updateContributionIndex(
-  index: Map<string, LegacyContribution>,
-  key: string,
-  contribution: LegacyContribution,
-  present: boolean,
-): void {
-  if (present) index.set(key, contribution)
-  else index.delete(key)
-}
-
-function finalizedContributionChanged(
-  previous: LegacyContribution | undefined,
-  next: LegacyContribution,
-): boolean {
-  const previousNodes = previous?.nodes ?? EMPTY_LIST
-  return !sameReferences(previousNodes, next.nodes)
-    || ((previousNodes.length > 0 || next.nodes.length > 0) && previous?.anchorSeq !== next.anchorSeq)
-}
-
-function runningContributionChanged(
-  previous: LegacyContribution | undefined,
-  next: LegacyContribution,
-): boolean {
-  return previous?.running !== next.running
-    || ((previous.running !== null || next.running !== null)
-      && previous.anchorSeq !== next.anchorSeq)
-}
-
-function partialContributionChanged(
-  previous: LegacyContribution | undefined,
-  next: LegacyContribution,
-): boolean {
-  return previous?.partial?.blocks !== next.partial?.blocks
-    || previous?.partial?.turn !== next.partial?.turn
-    || previous?.partial?.step !== next.partial?.step
-    || (((previous?.partial ?? null) !== null || next.partial !== null)
-      && previous?.anchorSeq !== next.anchorSeq)
-}
-
 /** Incremental keyed Chat builder registered under the `chat` target. */
 export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversationViewNode, ChatSnapshot> {
   private readonly store = new MutableChatNodeStore()
   private readonly locations = new MutableChatLocationIndex()
   private readonly navigation = new MutableTurnNavigationIndex()
-  private readonly legacy = new LegacySliceBuilder()
   private readonly referenceLabels = new ReferenceLabelProjector()
   private readonly skillNames = new SkillNameProjector()
   private order: readonly string[] = EMPTY_KEYS
@@ -1129,8 +882,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
       readPosition: this.readGroupPosition,
       timeline: input.timeline,
     }
-    const snapshot = this.snapshot(input.timeline, this.legacy.replace(nodes, input.timeline))
-    return snapshot
+    return this.snapshot(input.timeline)
   }
 
   apply(input: {
@@ -1188,8 +940,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
       changedTurns: input.changedTurns ?? EMPTY_TURNS,
       changedTurnOrders,
     }
-    const snapshot = this.snapshot(input.timeline, this.legacy.apply(upserts, input.timeline))
-    return snapshot
+    return this.snapshot(input.timeline)
   }
 
   groupInput(): ConversationGroupInput<ChatConversationViewNode> {
@@ -1200,17 +951,13 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
     this.store.publish()
   }
 
-  private snapshot(
-    timeline: ConversationTimelineSnapshot,
-    legacy = this.legacy.replace(EMPTY_LIST, timeline),
-  ): ChatSnapshot {
+  private snapshot(timeline: ConversationTimelineSnapshot): ChatSnapshot {
     return {
       order: this.order,
       nodes: this.store,
       locations: this.locations,
       navigation: this.navigation,
       timeline,
-      legacy,
     }
   }
 }

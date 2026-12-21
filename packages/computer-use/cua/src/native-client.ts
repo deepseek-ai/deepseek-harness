@@ -75,6 +75,8 @@ function combineFailures(original: unknown, cleanup: unknown): unknown {
 
 /** Resolved helper executable and bounded process/response configuration. */
 export interface NativeClientConfig {
+  /** Count this connection's dispatches as user input in the shared helper. */
+  simulateUserInput?: boolean
   helperPath: string
   cwd: string
   timeoutMs: number

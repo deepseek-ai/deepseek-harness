@@ -49,13 +49,13 @@ Relay compatibility uses declared versions, capabilities, and explicit refusals,
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-`tunnel-protocol.ts` defines the frames and nothing else: `sendFrame` takes any socket exposing `readyState` and `send`, so the package needs no socket dependency and both the owner gateway and the Relay pass their own `ws` instance. `identity/` holds the provider contract, the canonical ACL key codec, and the loopback `mock` provider. Neither half imports owner code, so the Relay can depend on this package without depending on the owner bundle.
+`tunnel-protocol.ts` defines the frames and nothing else: `sendFrame` takes any socket exposing `readyState` and `send`, so the package needs no socket dependency and both the owner gateway and the Relay pass their own `ws` instance. `identity/` holds the provider contract, the canonical ACL key codec, and the loopback `mock` provider. Neither half imports owner code, so the Relay can depend on this package without depending on the owner bundle. The viewer carrier installs `__DSH_FILE_UPLOAD__`, whose `fetch` opens one composer upload through `liveshareViewer/uploadOpen`, sends ordered base64 chunks at consecutive byte offsets through `liveshareViewer/uploadChunk`, completes it through `liveshareViewer/uploadComplete`, and discards it through `liveshareViewer/uploadAbort` on the Relay read channel; the owner's viewer reader answers these calls itself because the raw upload route is owner-only.
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Both faces re-exported for callers that want one import |
 | [`src/tunnel-protocol.ts`](src/tunnel-protocol.ts) | Owner/worker IPC frames, gateway frames, and their codecs |
-| [`src/viewer-carrier.ts`](src/viewer-carrier.ts) | Viewer-page carrier script and the owner page routes it forwards; reachable through the root entry |
+| [`src/viewer-carrier.ts`](src/viewer-carrier.ts) | Viewer-page carrier script, the owner page routes it forwards, and the `__DSH_FILE_UPLOAD__` chunked upload carrier; reachable through the root entry |
 | [`src/viewer-states.ts`](src/viewer-states.ts) | Viewer state vocabulary and its answers, re-exported by the root entry |
 | [`src/identity/types.ts`](src/identity/types.ts) | Provider-neutral identity triple and `IdentityProvider` contract |
 | [`src/identity/keys.ts`](src/identity/keys.ts) | Canonical ACL key codec and the tenant normalization adapters apply before storing an identity |

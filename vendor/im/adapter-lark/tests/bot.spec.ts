@@ -14,9 +14,11 @@ import {
   Satori,
   Status,
   createResourceFetcher,
+  createThreadChat,
   normalize,
   ResourceTimeoutError,
   ResourceTooLargeError,
+  type ChatRef,
   type InboundMessage,
   type Target,
 } from '@deepseek-ai/cordis-plugin-im-core'
@@ -196,6 +198,45 @@ describe('LarkBot shell', () => {
     expect(calls.filter(call => call.path.endsWith('/members'))).toHaveLength(1)
   })
 
+  it('queries the parent chat when reading members of a thread chat', async () => {
+    const { bot, calls } = await mount({}, {
+      '/open-apis/im/v1/chats/oc_probe/members': () => Response.json({
+        code: 0,
+        data: {
+          items: [{ member_id: 'ou_a', name: '张三', member_id_type: 'open_id' }],
+          has_more: false,
+        },
+      }),
+    })
+    const thread = bot.threadChat({ id: 'oc_probe', type: 'group' }, 'om_root')!
+    const page = await bot.members(thread)
+    expect(page).toEqual({ data: [{ id: 'ou_a', name: '张三' }] })
+    expect(calls.filter(call => call.path === '/open-apis/im/v1/chats/oc_probe/members')).toHaveLength(1)
+  })
+
+  it('derives thread chats only for group/topic chat_id parents with a non-empty root message id', async () => {
+    const { bot } = await mount()
+    const groupParent: ChatRef = { id: 'oc_group', type: 'group', name: 'Dev' }
+    const topicParent: ChatRef = { id: 'oc_topic', type: 'topic' }
+
+    expect(bot.threadChat(groupParent, 'om_root', 'Bug #1')).toEqual(
+      createThreadChat(groupParent, 'om_root', 'Bug #1'),
+    )
+    expect(bot.threadChat(topicParent, ' om_topic_root ')).toEqual(
+      createThreadChat(topicParent, 'om_topic_root'),
+    )
+
+    // Unsupported parents or empty roots return undefined.
+    expect(bot.threadChat({ id: 'oc_p2p', type: 'direct' }, 'om_root')).toBeUndefined()
+    expect(bot.threadChat({ id: 'ou_user', type: 'direct' }, 'om_root')).toBeUndefined()
+    expect(bot.threadChat({ id: 'ou_user', type: 'group' }, 'om_root')).toBeUndefined()
+    expect(bot.threadChat({ id: 'on_union', type: 'group' }, 'om_root')).toBeUndefined()
+    expect(bot.threadChat(createThreadChat(groupParent, 'om_a'), 'om_b')).toBeUndefined()
+    expect(bot.threadChat(groupParent, '')).toBeUndefined()
+    expect(bot.threadChat(groupParent, '   ')).toBeUndefined()
+    expect(bot.threadChat({ id: '   ', type: 'group' }, 'om_root')).toBeUndefined()
+  })
+
   it('scopes uploads to the application, not the chat', async () => {
     const { bot } = await mount()
     expect(bot.resourceScope(group, 'image')).toBe('cli_lark')
@@ -248,8 +289,10 @@ describe('LarkBot shell', () => {
 
   it('narrows a referrer', async () => {
     const { bot } = await mount()
-    const referrer = { event_id: 'ev_1', receivedAt: 5, chatType: 'group', chatId: 'oc_chat', messageId: 'om_1', threadId: 'omt_1' }
+    const referrer = { event_id: 'ev_1', receivedAt: 5, chatType: 'group', chatId: 'oc_chat', messageId: 'om_1' }
     expect(bot.referrerOf({ chat: { id: 'oc_chat', type: 'group' }, referrer })).toEqual(referrer)
+    // Legacy threadId/rootId fields are ignored when narrowing.
+    expect(readLarkReferrer({ ...referrer, threadId: 'omt_1', rootId: 'om_root' })).toEqual(referrer)
     expect(readLarkReferrer({ chatType: 'group' })).toBeUndefined()
     expect(bot.referrerOf(group)).toBeUndefined()
   })
@@ -321,10 +364,264 @@ describe('LarkBot reads', () => {
 
   it('omits the cursor when the page is the last one', async () => {
     const { bot } = await mount({}, {
-      '/open-apis/im/v1/messages': () => Response.json({ code: 0, data: { items: [], has_more: false } }),
+      '/open-apis/im/v1/messages': () => Response.json({ code: 0, data: { has_more: false } }),
     })
     vi.spyOn(bot, 'decodeMessage').mockResolvedValue(inbound('om_1'))
     expect(await bot.getMessageList(group.chat)).toEqual({ data: [] })
+  })
+
+  it('keeps 1-message = 1-chat when reading thread replies, regular group roots, and topic main posts via getMessage', async () => {
+    const { bot } = await mount({}, {
+      '/open-apis/im/v1/messages/om_reply': () => Response.json({
+        code: 0,
+        data: {
+          items: [{
+            message_id: 'om_reply',
+            chat_id: 'oc_chat',
+            thread_id: 'omt_1',
+            root_id: 'om_root',
+            parent_id: 'om_root',
+            msg_type: 'text',
+            create_time: '1700000000000',
+            sender: { id: 'ou_user', sender_type: 'user' },
+            body: { content: '{"text":"in thread"}' },
+          }],
+        },
+      }),
+      '/open-apis/im/v1/messages/om_root': () => Response.json({
+        code: 0,
+        data: {
+          items: [{
+            message_id: 'om_root',
+            chat_id: 'oc_chat',
+            thread_id: 'omt_1',
+            msg_type: 'text',
+            create_time: '1700000000000',
+            sender: { id: 'ou_user', sender_type: 'user' },
+            body: { content: '{"text":"root"}' },
+          }],
+        },
+      }),
+      '/open-apis/im/v1/messages/om_topic_root': () => Response.json({
+        code: 0,
+        data: {
+          items: [{
+            message_id: 'om_topic_root',
+            chat_id: 'oc_topic',
+            thread_id: 'omt_topic',
+            msg_type: 'text',
+            create_time: '1700000000000',
+            sender: { id: 'ou_user', sender_type: 'user' },
+            body: { content: '{"text":"topic post"}' },
+          }],
+        },
+      }),
+      '/open-apis/im/v1/messages/om_other': () => Response.json({
+        code: 0,
+        data: { items: [{ message_id: 'om_other', chat_id: 'oc_other', msg_type: 'text' }] },
+      }),
+    })
+    const thread = bot.threadChat(group.chat, 'om_root')!
+    const topicParent: ChatRef = { id: 'oc_topic', type: 'topic' }
+    const topicThread = bot.threadChat(topicParent, 'om_topic_root')!
+
+    const reply = await bot.getMessage(thread, 'om_reply')
+    expect(reply.chat).toEqual(thread)
+    expect(reply.quote).toEqual({ id: 'om_root' })
+
+    // A regular group's root message always stays in its parent group even when read under its child thread chat.
+    const root = await bot.getMessage(thread, 'om_root')
+    expect(root.chat).toEqual(group.chat)
+
+    // A topic-group main post belongs to its child thread chat.
+    const topicRoot = await bot.getMessage(topicThread, 'om_topic_root')
+    expect(topicRoot.chat).toEqual(topicThread)
+
+    await expect(bot.getMessage(thread, 'om_other')).rejects.toThrow(/belongs to another chat/)
+  })
+
+  it('lists a regular-group thread via container_id_type=thread, excludes root/foreign items, and preserves next cursor', async () => {
+    const { bot, calls } = await mount({}, {
+      '/open-apis/im/v1/messages/om_root': () => Response.json({
+        code: 0,
+        data: {
+          items: [
+            { message_id: 'om_noise', chat_id: 'oc_chat', thread_id: 'omt_wrong' },
+            {
+              message_id: 'om_root',
+              chat_id: 'oc_chat',
+              thread_id: 'omt_1',
+              msg_type: 'text',
+              create_time: '1700000000000',
+              sender: { id: 'ou_user', sender_type: 'user' },
+              body: { content: '{"text":"root"}' },
+            },
+          ],
+        },
+      }),
+      '/open-apis/im/v1/messages': () => Response.json({
+        code: 0,
+        data: {
+          items: [
+            {
+              message_id: 'om_root',
+              chat_id: 'oc_chat',
+              thread_id: 'omt_1',
+              msg_type: 'text',
+              create_time: '1700000000000',
+              sender: { id: 'ou_user', sender_type: 'user' },
+              body: { content: '{"text":"root"}' },
+            },
+            {
+              message_id: 'om_reply_1',
+              chat_id: 'oc_chat',
+              thread_id: 'omt_1',
+              root_id: 'om_root',
+              parent_id: 'om_root',
+              msg_type: 'text',
+              create_time: '1700000001000',
+              sender: { id: 'ou_user', sender_type: 'user' },
+              body: { content: '{"text":"reply 1"}' },
+            },
+            {
+              message_id: 'om_foreign',
+              chat_id: 'oc_chat',
+              thread_id: 'omt_other',
+              root_id: 'om_other_root',
+              msg_type: 'text',
+              create_time: '1700000001500',
+              sender: { id: 'ou_user', sender_type: 'user' },
+              body: { content: '{"text":"other thread"}' },
+            },
+            {
+              message_id: 'om_reply_2',
+              chat_id: 'oc_chat',
+              thread_id: 'omt_1',
+              root_id: 'om_root',
+              parent_id: 'om_reply_1',
+              msg_type: 'text',
+              create_time: '1700000002000',
+              sender: { id: 'ou_user', sender_type: 'user' },
+              body: { content: '{"text":"reply 2"}' },
+            },
+          ],
+          has_more: true,
+          page_token: 'next-thread-page',
+        },
+      }),
+    })
+    const thread = bot.threadChat(group.chat, 'om_root')!
+
+    const page = await bot.getMessageList(thread, 'cursor-t0', 10)
+    const rootCall = calls.find(entry => entry.path === '/open-apis/im/v1/messages/om_root')!
+    expect(rootCall.search).toContain('card_msg_content_type=user_card_content')
+
+    const listCall = calls.find(entry => entry.path === '/open-apis/im/v1/messages')!
+    expect(listCall.search).toContain('container_id_type=thread')
+    expect(listCall.search).toContain('container_id=omt_1')
+    expect(listCall.search).toContain('sort_type=ByCreateTimeAsc')
+    expect(listCall.search).toContain('page_size=10')
+    expect(listCall.search).toContain('page_token=cursor-t0')
+    expect(listCall.search).toContain('card_msg_content_type=user_card_content')
+
+    expect(page.data.map(item => item.id)).toEqual(['om_reply_1', 'om_reply_2'])
+    expect(page.data.map(item => item.chat)).toEqual([thread, thread])
+    expect(page.next).toBe('next-thread-page')
+  })
+
+  it('includes the topic main post and replies when listing a topic-group thread chat', async () => {
+    const { bot, calls } = await mount({}, {
+      '/open-apis/im/v1/messages/om_topic_root': () => Response.json({
+        code: 0,
+        data: {
+          items: [{
+            message_id: 'om_topic_root',
+            chat_id: 'oc_topic',
+            thread_id: 'omt_topic',
+            msg_type: 'text',
+            create_time: '1700000000000',
+            sender: { id: 'ou_user', sender_type: 'user' },
+            body: { content: '{"text":"topic main"}' },
+          }],
+        },
+      }),
+      '/open-apis/im/v1/messages': () => Response.json({
+        code: 0,
+        data: {
+          items: [
+            {
+              message_id: 'om_topic_root',
+              chat_id: 'oc_topic',
+              thread_id: 'omt_topic',
+              msg_type: 'text',
+              create_time: '1700000000000',
+              sender: { id: 'ou_user', sender_type: 'user' },
+              body: { content: '{"text":"topic main"}' },
+            },
+            {
+              message_id: 'om_topic_reply',
+              chat_id: 'oc_topic',
+              thread_id: 'omt_topic',
+              root_id: 'om_topic_root',
+              parent_id: 'om_topic_root',
+              msg_type: 'text',
+              create_time: '1700000001000',
+              sender: { id: 'ou_user', sender_type: 'user' },
+              body: { content: '{"text":"topic reply"}' },
+            },
+            {
+              message_id: 'om_other_topic',
+              chat_id: 'oc_topic',
+              thread_id: 'omt_other',
+              root_id: 'om_other_root',
+              msg_type: 'text',
+              create_time: '1700000002000',
+              sender: { id: 'ou_user', sender_type: 'user' },
+              body: { content: '{"text":"other topic"}' },
+            },
+          ],
+          has_more: false,
+        },
+      }),
+    })
+    const topicThread = bot.threadChat({ id: 'oc_topic', type: 'topic' }, 'om_topic_root')!
+
+    const page = await bot.getMessageList(topicThread)
+    const listCall = calls.find(entry => entry.path === '/open-apis/im/v1/messages')!
+    expect(listCall.search).toContain('container_id_type=thread')
+    expect(listCall.search).toContain('container_id=omt_topic')
+    expect(page.data.map(item => item.id)).toEqual(['om_topic_root', 'om_topic_reply'])
+    expect(page.data.map(item => item.chat)).toEqual([topicThread, topicThread])
+    expect(page.next).toBeUndefined()
+  })
+
+  it('returns an empty list for a thread chat when its root message has no thread_id, is absent, or belongs to another chat', async () => {
+    const { bot, calls } = await mount({}, {
+      '/open-apis/im/v1/messages/om_no_thread': () => Response.json({
+        code: 0,
+        data: { items: [{ message_id: 'om_no_thread', chat_id: 'oc_chat', msg_type: 'text' }] },
+      }),
+      '/open-apis/im/v1/messages/om_absent': () => Response.json({
+        code: 0,
+        data: { items: [] },
+      }),
+      '/open-apis/im/v1/messages/om_foreign_root': () => Response.json({
+        code: 0,
+        data: { items: [{ message_id: 'om_foreign_root', chat_id: 'oc_other', thread_id: 'omt_other', msg_type: 'text' }] },
+      }),
+    })
+
+    await expect(bot.getMessageList(bot.threadChat(group.chat, 'om_no_thread')!)).resolves.toEqual({ data: [] })
+    await expect(bot.getMessageList(bot.threadChat(group.chat, 'om_absent')!)).resolves.toEqual({ data: [] })
+    await expect(bot.getMessageList(bot.threadChat(group.chat, 'om_foreign_root')!)).resolves.toEqual({ data: [] })
+    expect(calls.filter(entry => entry.path === '/open-apis/im/v1/messages')).toHaveLength(0)
+  })
+
+  it('returns an empty list for a thread chat missing rootMessageId without calling the API', async () => {
+    const { bot, calls } = await mount()
+    const malformed: ChatRef = { id: 'oc_chat#', type: 'thread', parent: group.chat }
+    await expect(bot.getMessageList(malformed)).resolves.toEqual({ data: [] })
+    expect(calls.filter(entry => entry.path.startsWith('/open-apis/im/v1/messages'))).toHaveLength(0)
   })
 
   it('returns the bytes of one message resource through the internal route', async () => {

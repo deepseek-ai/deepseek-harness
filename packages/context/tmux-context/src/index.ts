@@ -1,20 +1,7 @@
 /**
- * Opt-in request-preparation tmux-location context. Eligible step attempts
- * append durable, source-attributed context naming the tmux session, window,
- * and pane this agent process runs in, plus the window's pane-tree layout.
- *
- * The plugin pulls state once per turn, for the first request (`step === 1`), by
- * running one `tmux display-message` through the `ctx.shell` executor service. It
- * confirms this process genuinely runs inside the pane `$TMUX_PANE` names by
- * matching the pane's `#{pane_tty}` against this process's controlling terminal,
- * so a terminal that merely inherited `$TMUX`/`$TMUX_PANE` from a tmux ancestor
- * (e.g. a VS Code integrated terminal) reads as "not in tmux". It re-injects
- * only when the rendered tmux state changes since the last injection (a moved,
- * renamed, or re-laid-out pane), with an optional `refreshIntervalMs` floor
- * between injections. Absent tmux environment, an inherited-only environment,
- * absent `ctx.shell`, or a failed query is a no-op, never an error: an executor
- * rejection is contained and logged as a warning so the turn continues.
- *
+ * Inject changed tmux context on the first step only after matching the pane TTY to the controlling
+ * terminal. Inherited variables alone prove nothing. Query failures must leave the turn running.
+ * @see [When the location is known](../README.md#when-the-location-is-known)
  * @module @deepseek-ai/dsh-tmux-context
  */
 
@@ -93,24 +80,8 @@ const READING_PREFIX = 'tmux location (turn '
 const FIELD_SEP = '\\t'
 
 /**
- * Read this process's tmux location through the bash seam, or `undefined` when
- * this process is not genuinely running inside a tmux pane or the query fails.
- *
- * `$TMUX_PANE` alone is insufficient: a terminal launched from a tmux shell
- * (e.g. VS Code's integrated terminal, a desktop launcher) inherits `$TMUX` and
- * `$TMUX_PANE` from that ancestor, so the variables are present even though this
- * process does not live in that pane. The command therefore also compares the
- * pane's `#{pane_tty}` against this process's own controlling terminal
- * (`ps -o tty=` for {@link processId}); a genuine pane owns this process's tty,
- * an inherited environment names some other pane's tty. Fields are emitted only
- * on a match, so an inherited environment reads as "not in tmux" and injects
- * nothing.
- *
- * The location is optional context, so an executor rejection is a failed query,
- * not a turn failure: `resolve()` may reject the command on policy grounds and
- * `run()` only promises to resolve for nonzero exits, timeouts, and aborts, so
- * both are contained and reported as a warning.
- *
+ * Inherited tmux variables can name an ancestor's pane. Match the controlling terminal before
+ * reporting a location and contain executor failures so optional context cannot interrupt a turn.
  * @param bash - The executor service used to run the read-only tmux/ps commands.
  * @param logger - receives a warning when the executor rejects the query.
  * @param processId - this agent process's pid, whose controlling tty must match the pane.

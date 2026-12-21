@@ -16,6 +16,7 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import './retired-events.ts'
 
 export * from './surface.ts'
 

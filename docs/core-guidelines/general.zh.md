@@ -444,3 +444,96 @@ export type Upload =
 ### 检查方式
 
 审查：标记允许无效组合的类型、返回类型无法表达校验结果的解析函数，以及允许从非法阶段发起的转换。
+
+<a id="g9"></a>
+## G.9：变更输入后，按旧值的效果分级处理
+
+### 原因
+
+- 写入方改不到。某个已发布版本接受过这个值，所以它留在本次变更无法修改的地方：用户的 profile、产品旧版本自己写下的文件、旧版客户端发来的请求，或脚本。
+- 对这个写入方来说，失败就是一次行为变化，而且通常是影响最大的一种。例如，一个字段被拒绝，读取它的插件就停止；必需插件停止，启动就失败。如果这个值原本没有效果，失败就是这次升级给该写入方带来的唯一变化。
+- 只检查字段是否出现，会对后果不同的值给出同一个结论。全部拒绝，会让没有任何损失的写入方失败。全部忽略，会让另一些写入方依赖的效果静默消失。
+
+### 反例
+
+```ts
+import z from '@deepseek-ai/schemastery'
+
+export interface Config {
+  target: string
+  /** @deprecated Removed. */
+  notify?: never
+  /** @deprecated Removed. */
+  dryRun?: never
+}
+
+export const Config = z.object({
+  target: z.string().required(),
+  notify: z.never(),
+  dryRun: z.never(),
+})
+```
+
+这个插件的旧版本在每次同步结束后向 `notify` 中的每个地址发送一条消息，并在 `dryRun` 为 `true` 时不写入任何内容。一个由旧版本保存的 profile 带有 `notify: []` 和 `dryRun: false`。这两个取值都没有要求任何行为，插件却加载失败。如果它是必需插件，应用就无法启动。
+
+### 示例
+
+```ts
+import z from '@deepseek-ai/schemastery'
+
+export interface Config {
+  target: string
+  /** @deprecated Removed. A nonempty list has lost its effect. */
+  notify?: string[]
+  /** @deprecated Removed. `true` is rejected because a sync would write to `target`. */
+  dryRun?: false
+}
+
+export const Config = z.object({
+  target: z.string().required(),
+  notify: z.array(z.string()),
+  dryRun: z.const(false),
+})
+
+/** Names of the removed fields whose effect this configuration has lost. */
+export function lostEffects(config: Config): string[] {
+  const lost: string[] = []
+  if (config.notify !== undefined && config.notify.length > 0) lost.push('notify')
+  return lost
+}
+```
+
+`notify: []` 和 `dryRun: false` 没有效果，插件的加载结果与旧版本相同。非空的 `notify` 属于效果丢失：插件照常加载，`lostEffects` 给出字段名，插件可以据此告知 profile 的作者。`dryRun: true` 属于不可忽略，因为每次同步都会写入 `target`；schema 只拒绝这一个取值，插件加载失败。作者选择停掉整个插件，是因为同步就是它的全部工作。请求参数、CLI flag 或持久化字段按同样的方式分级。
+
+### 替代方案
+
+- 检查字段是否出现，例如 `z.never()` schema 条目或 `'notify' in input`：只检查有过效果的那些值，并按各自所属的档处理。
+- 替代字段或 API 能够表达的旧值：在读取处把它转换过去。效果得以保留，因此无需告知写入方。
+
+### 例外
+
+- 没有任何已发布版本接受过的值不是旧值，例如缺失的引用对象、错误的类型或超出范围的数字。它按配置错误失败（[AGENTS.md](../../AGENTS.md)）。
+- Session 日志及其他已发布的 Session 数据遵循[版本与状态规则](../session-format-status.zh.md)。
+- 输出不在本规则范围内。停止产出已发布读取方仍在使用的值属于破坏性变更。把它记录到[升级指南](../../.agents/skills/dsh-create-upgrade-guide/SKILL.md)中。
+
+### 注解
+
+输入指代码从分开升级的写入方读取的值：插件 `Config` 字段，`@Remote`、SDK 或公共服务方法的参数，CLI（命令行界面）flag，环境变量，工具调用参数，持久化记录，manifest（元数据清单）字段，或代码收到的响应或事件载荷。
+
+旧值指某个已发布版本接受过、本次变更不再兑现、且其写入方不在本次变更可修改范围内的值。本仓库内的消费方不属于这类写入方：同一变更会更新它们。
+
+比较已发布版本拿到该值时的行为，与新版本忽略该值时的结果。每个旧值落入一档，每一档规定一个结果：
+
+- 无效果：忽略该值不改变任何行为，因为已发布版本拿到该值与没有该字段时行为相同。例如空列表和显式写出的默认值。新版本的行为与已发布版本相同。它不失败，也不报告任何信息。
+- 效果丢失：忽略该值会改变已发布版本的行为，但程序仍正确运行，且该值阻止的操作不会发生。例如要求多做一件事的值和选择语言的值。新版本不失败，且写入方能够得知该值已失去效果。
+- 不可忽略：该值阻止了某个操作，例如关闭某项功能、禁止某个动作或设定上限，忽略它该操作就会发生；或者缺少该值程序无法正确运行。新版本不把该值当作不存在而继续运行，且写入方能够得知原因和替代方式。
+
+按效果分级，不按取值的形式分级。如果已发布版本对 `false`、`0` 和空字符串的处理不同于字段缺失，它们就有效果。
+
+每一档规定的是结果，不是手段。写入方以什么方式得知效果丢失或不可忽略的值，以及处理不可忽略的值时停到哪一级（单次调用、单个条目、单个插件或整个启动），由作者选择。变更说明写出每类旧值所属的档和所选的手段。如果处理停掉的范围超出受影响的调用或条目，变更说明还要写出范围更小的处理为什么不够。
+
+效果丢失或不可忽略的值属于外部可感知的破坏性变更。把它记录到[升级指南](../../.agents/skills/dsh-create-upgrade-guide/SKILL.md)中。
+
+### 检查方式
+
+审查：如果变更移除了字段、参数、CLI flag 或变体，收窄了可接受的取值，把可选输入改为必填，或开始拒绝未知字段，标记没有说明所属档的旧值。标记导致失败或被报告的无效果值；把已移除的 `Config` 字段声明为 `z.never()` 会拒绝一切取值。标记导致失败的效果丢失值，以及变更没有说明写入方如何得知的效果丢失值。对不可忽略的值，标记没有说明手段的处理，以及停掉的范围超出受影响的调用或条目却没有说明理由的处理。一个值是否有过效果需要判断，因此没有门禁检查这条规则（[G.3](#g3)）。

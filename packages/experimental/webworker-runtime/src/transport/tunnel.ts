@@ -1,20 +1,8 @@
 /**
- * Worker end of the postMessage tunnel. It owns the dispatch lanes and the queue
- * that holds requests until the host tree is serving:
- *
- * - `GET /__boot__` answers from tunnel glue, never from the host API surface,
- *   because the page needs the boot payload before its Cordis tree exists.
- *   `GET /__assets__` answers the same way with every package asset of the
- *   image, which the page maps before any Client bundle runs.
- * - Privileged `/api` methods take that same direct entry. The method set is not
- *   restated here: a 401 or 403 from the route lane is retried on the direct
- *   lane because the page owns the worker and needs no network authentication.
- * - Everything else is fed into the real webserver route table through the
- *   request listener the app's fake `node:http` captured, keeping the trust
- *   fences, byte limits, and status semantics intact.
- *
- * A boot failure rejects the whole queue with 503 rather than leaving the page
- * waiting.
+ * Queues requests until the worker Host is ready and returns 503 on boot failure. Boot data and assets
+ * bypass the route table. Only the owning page's private worker may retry refused API calls through direct
+ * dispatch.
+ * @see [Use this package](../../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-runtime/src/transport/tunnel
  */
 import {

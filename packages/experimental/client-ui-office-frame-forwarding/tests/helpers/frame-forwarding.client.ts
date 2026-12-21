@@ -3,6 +3,8 @@ import { vi, type Mock } from 'vitest'
 import { brandNumber } from '@deepseek-ai/dsh-brand'
 import type { SharedTextureClientExport, SharedTextureLease } from '@deepseek-ai/dsh-shared-texture/client'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+// Declares the generated `frameForwarding` namespace that `FrameForwardingRemote` derives from.
+import type {} from '@deepseek-ai/dsh-frame-forwarding/remote'
 import { FrameDiscardedError } from '@deepseek-ai/dsh-frame-forwarding/src/client/errors.ts'
 import { FrameRx } from '@deepseek-ai/dsh-frame-forwarding/src/client/rx.ts'
 import { adaptFrameForwardingBridge, type FrameForwardingRemote } from '@deepseek-ai/dsh-frame-forwarding/src/client/wire.ts'

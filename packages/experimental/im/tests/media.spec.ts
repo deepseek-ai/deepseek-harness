@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import { h, normalize, type Element, type UserRef } from '@deepseek-ai/cordis-plugin-im-core'
+import { createThreadChat, h, normalize, type Element, type UserRef } from '@deepseek-ai/cordis-plugin-im-core'
 import { ImChatKey, ImMessageKey, ImSourceId, type ImChat, type ImConfig, type ImMessage } from '../src/api.ts'
 import { ImError } from '../src/error.ts'
 import type { HostResolver } from '../src/media-source.ts'
@@ -165,11 +165,17 @@ describe('mediaLabel', () => {
   const ref = (kind: ImMediaRef['kind'], name?: string, seq = 12, index = 1): ImMediaRef =>
     ({ message: 'b|m' as never, chat: 'b|c' as never, seq, index, kind, src: 's', ...name ? { name } : {} })
 
-  it('labels every kind by its stable id', () => {
+  it('labels every kind by its stable id and supports qualified message-id labels', () => {
     expect(mediaLabel(ref('image'))).toBe('[图片 #12.1]')
     expect(mediaLabel(ref('file', 'report.pdf', 12, 2))).toBe('[文件 #12.2 report.pdf]')
     expect(mediaLabel(ref('audio', '语音.opus'))).toBe('[语音 #12.1 语音.opus]')
     expect(mediaLabel(ref('video', 'clip.mp4', 7, 3))).toBe('[视频 #7.3 clip.mp4]')
+    expect(mediaLabel({ ...ref('image'), message: ImMessageKey('lark:cli_a', 'om_root') }, true))
+      .toBe('[图片 #lark:cli_a|om_root.1]')
+    expect(mediaLabel({ ...ref('file', 'report.pdf', 12, 2), message: ImMessageKey('lark:cli_a', 'om_root') }, true))
+      .toBe('[文件 #lark:cli_a|om_root.2 report.pdf]')
+    expect(mediaLabel({ ...ref('image'), message: ImMessageKey('telegram:bot', '42') }, true))
+      .toBe('[图片 #telegram:bot|42.1]')
   })
 
   it('collapses whitespace and bounds a long name', () => {
@@ -442,17 +448,31 @@ const fileMessage = (seq: number): ImMessage =>
 /** A store over one fixed history, with the doubles a read scenario needs. */
 function storeWith(
   messages: readonly ImMessage[],
-  options: { http?: FakeHttp; attachments?: FakeStore; media?: Partial<ImConfig['media']> } = {},
+  options: {
+    http?: FakeHttp
+    attachments?: FakeStore
+    media?: Partial<ImConfig['media']>
+    chats?: readonly ImChat[]
+    readMessage?: (chat: ImChatKey, id: string, signal?: AbortSignal) => Promise<ImMessage>
+  } = {},
 ): ImMediaStore {
+  const chatMap = new Map<ImChatKey, ImChat>([[CHAT.key, CHAT]])
+  for (const entry of messages) chatMap.set(entry.chat.key, entry.chat)
+  for (const entry of options.chats ?? []) chatMap.set(entry.key, entry)
   const history = {
     after: (chat: string, seq: number, limit: number) =>
       messages.filter(message => message.chat.key === chat && message.seq > seq).slice(0, limit),
     before: () => [],
-    get: () => undefined,
+    get: (key: ImMessageKey) => messages.find(message => message.key === key),
     latest: () => undefined,
   }
+  const im = {
+    history,
+    chat: (key: ImChatKey) => chatMap.get(key),
+    ...options.readMessage === undefined ? {} : { readMessage: options.readMessage },
+  }
   return mediaStore(
-    fakeContext({ http: httpServing(PNG_BYTES), attachments: attachmentsSaving(), im: { history }, ...options }),
+    fakeContext({ http: httpServing(PNG_BYTES), attachments: attachmentsSaving(), im, ...options }),
     config(options.media),
   )
 }
@@ -635,9 +655,149 @@ describe('ImMediaStore.readFile', () => {
     expect(attachments.files).toEqual([])
   })
 
-  it('refuses media whose owning message fails the caller allow predicate', async () => {
-    const store = storeWith([fileMessage(12)], { http: http(), attachments: attachmentsSaving() })
-    await expect(store.read(CHAT.key, '12.1', undefined, () => false)).rejects.toMatchObject({ code: 'access' })
-    await expect(store.readFile(CHAT.key, '12.1', undefined, () => false)).rejects.toMatchObject({ code: 'access' })
+  it('reads parent-root media from a child thread chat via qualified ids and numeric fallback while rejecting non-root parent messages', async () => {
+    const threadRef = createThreadChat(CHAT.ref, 'om_root')
+    const threadChat: ImChat = {
+      key: ImChatKey(CHAT.bot, threadRef.id),
+      bot: CHAT.bot,
+      ref: threadRef,
+      parent: CHAT.key,
+      rootMessage: ImMessageKey(CHAT.bot, 'om_root'),
+      source: CHAT.source,
+    }
+    const rootMsg: ImMessage = {
+      ...message(media(
+        h('p', h('img', { src: 'https://cdn/root.png', alt: '根图' }), h('file', { src: 'https://cdn/root.pdf', name: 'root.pdf' })),
+      ), 1, CHAT),
+      key: ImMessageKey(CHAT.bot, 'om_root'),
+    }
+    const otherParentMsg: ImMessage = {
+      ...message(media(h('p', h('img', { src: 'https://cdn/other.png' }))), 2, CHAT),
+      key: ImMessageKey(CHAT.bot, 'om_other'),
+    }
+    // Child chat ALSO has a seq=1 message to prove `#om_root.1` never collides with child `#1.1`.
+    const childSeq1: ImMessage = {
+      ...message(media(h('p', h('img', { src: 'https://cdn/child.png', alt: '子图' }))), 1, threadChat),
+      key: ImMessageKey(CHAT.bot, 'om_child_1'),
+    }
+    const store = storeWith([rootMsg, otherParentMsg, childSeq1], {
+      http: httpServing(PNG_BYTES),
+      attachments: attachmentsSaving(),
+      chats: [CHAT, threadChat],
+    })
+
+    // Child chat's own `#1.1` resolves to the child message; qualified `#om_root.1` resolves to the parent root.
+    expect((await store.read(threadChat.key, '#1.1')).ref).toMatchObject({
+      chat: threadChat.key, message: childSeq1.key, src: 'https://cdn/child.png',
+    })
+    expect((await store.read(threadChat.key, '#om_root.1')).ref).toMatchObject({
+      chat: CHAT.key, message: rootMsg.key, src: 'https://cdn/root.png',
+    })
+    expect((await store.read(threadChat.key, 'om_root.1')).ref).toMatchObject({
+      chat: CHAT.key, message: rootMsg.key, src: 'https://cdn/root.png',
+    })
+    expect((await store.read(threadChat.key, `${CHAT.bot}|om_root.1`)).ref).toMatchObject({
+      chat: CHAT.key, message: rootMsg.key, src: 'https://cdn/root.png',
+    })
+    expect((await store.read(threadChat.key, '#om_root')).ref).toMatchObject({
+      chat: CHAT.key, message: rootMsg.key, index: 1, src: 'https://cdn/root.png',
+    })
+    expect((await store.readFile(threadChat.key, '#om_root.2')).ref).toMatchObject({
+      chat: CHAT.key, message: rootMsg.key, index: 2, src: 'https://cdn/root.pdf',
+    })
+
+    // Reject non-root parent messages (both numeric and qualified), wrong bot, malformed ids, and missing element.
+    await expect(store.read(threadChat.key, '#2.1')).rejects.toThrow('no stored message #2')
+    await expect(store.read(threadChat.key, '#om_other.1')).rejects.toMatchObject({ code: 'access' })
+    await expect(store.read(threadChat.key, 'other:bot|om_root.1')).rejects.toMatchObject({ code: 'access' })
+    await expect(store.read(threadChat.key, '#om_root.0')).rejects.toMatchObject({ code: 'access' })
+    await expect(store.read(threadChat.key, '#')).rejects.toMatchObject({ code: 'access' })
+    await expect(store.read(threadChat.key, '')).rejects.toMatchObject({ code: 'access' })
+    await expect(store.read(threadChat.key, '#om_root.9')).rejects.toThrow('no media element #9')
+    // Non-thread chat rejects qualified message ids outright.
+    await expect(store.read(CHAT.key, '#om_root.1')).rejects.toMatchObject({ code: 'access' })
+
+    // Numeric `#rootSeq.1` falls back to parent root when child chat has no message at that seq, expanding via `root.chat.key`.
+    const bareForwardRoot: ImMessage = {
+      ...message(media(h('forward', { id: 'om_root' })), 5, CHAT),
+      key: ImMessageKey(CHAT.bot, 'om_root'),
+    }
+    const expandedRoot: ImMessage = {
+      ...bareForwardRoot,
+      content: media(h('forward', { id: 'om_root' }, h('img', { src: 'https://cdn/fwd-root.png' }))),
+    }
+    const readChats: ImChatKey[] = []
+    const fallbackStore = storeWith([bareForwardRoot, childSeq1], {
+      chats: [CHAT, threadChat],
+      readMessage: async (readChat) => {
+        readChats.push(readChat)
+        return expandedRoot
+      },
+    })
+    expect((await fallbackStore.read(threadChat.key, '#5.1')).ref).toMatchObject({
+      chat: CHAT.key, message: bareForwardRoot.key, src: 'https://cdn/fwd-root.png',
+    })
+    expect(readChats).toEqual([CHAT.key])
+
+    // When the thread chat's root message is absent from history, both qualified and numeric lookups fail cleanly.
+    const evictedStore = storeWith([childSeq1], { chats: [CHAT, threadChat] })
+    await expect(evictedStore.read(threadChat.key, '#om_root.1')).rejects.toThrow('no stored root message')
+    await expect(evictedStore.read(threadChat.key, '#99.1')).rejects.toThrow('no stored message #99')
+
+    // Numeric platform root ids (e.g. Telegram message id `42`, parent seq `5`) use full `bot|id` labels so they
+    // never collide with child seq `42`, and root lookups verify that the stored root actually belongs to `parent`.
+    const tgParent: ImChat = {
+      key: ImChatKey('telegram:bot', '-100123'),
+      bot: 'telegram:bot',
+      ref: { id: '-100123', type: 'group' },
+      source: ImSourceId('team'),
+    }
+    const tgThreadRef = createThreadChat(tgParent.ref, '42')
+    const tgThreadChat: ImChat = {
+      key: ImChatKey('telegram:bot', tgThreadRef.id),
+      bot: 'telegram:bot',
+      ref: tgThreadRef,
+      parent: tgParent.key,
+      rootMessage: ImMessageKey('telegram:bot', '42'),
+      source: ImSourceId('team'),
+    }
+    const tgRoot: ImMessage = {
+      ...message(media(h('img', { src: 'https://cdn/tg-root.png', alt: 'tg root' })), 5, tgParent),
+      key: ImMessageKey('telegram:bot', '42'),
+    }
+    const tgChild42: ImMessage = {
+      ...message(media(h('img', { src: 'https://cdn/tg-child42.png', alt: 'tg child 42' })), 42, tgThreadChat),
+      key: ImMessageKey('telegram:bot', '999'),
+    }
+    const tgStore = storeWith([tgRoot, tgChild42], {
+      http: httpServing(PNG_BYTES),
+      attachments: attachmentsSaving(),
+      chats: [tgParent, tgThreadChat],
+    })
+    expect((await tgStore.read(tgThreadChat.key, '#42.1')).ref).toMatchObject({
+      chat: tgThreadChat.key, message: tgChild42.key, src: 'https://cdn/tg-child42.png',
+    })
+    expect((await tgStore.read(tgThreadChat.key, '#telegram:bot|42.1')).ref).toMatchObject({
+      chat: tgParent.key, message: tgRoot.key, src: 'https://cdn/tg-root.png',
+    })
+
+    // A stored message whose key matches `threadChat.rootMessage` but lives in an unrelated chat must be rejected.
+    const foreignChat: ImChat = {
+      key: ImChatKey('telegram:bot', '-100999'),
+      bot: 'telegram:bot',
+      ref: { id: '-100999', type: 'group' },
+      source: ImSourceId('team'),
+    }
+    const foreignRoot: ImMessage = {
+      ...message(media(h('img', { src: 'https://cdn/foreign.png' })), 5, foreignChat),
+      key: ImMessageKey('telegram:bot', '42'),
+    }
+    const foreignStore = storeWith([foreignRoot], {
+      http: httpServing(PNG_BYTES),
+      attachments: attachmentsSaving(),
+      chats: [tgParent, tgThreadChat, foreignChat],
+    })
+    await expect(foreignStore.read(tgThreadChat.key, '#5.1')).rejects.toThrow('no stored message #5')
+    await expect(foreignStore.read(tgThreadChat.key, '#telegram:bot|42.1')).rejects.toThrow('no stored root message')
   })
 })

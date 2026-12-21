@@ -73,7 +73,7 @@ describe('Official bundle catalog generation', () => {
 
   it.each(['private', 'not-bundle', 'missing', 'duplicate'])('rejects %s catalog membership', (kind) => {
     const root = fixture()
-    const name = ON_DEMAND_BUNDLES[0]!
+    const name = ON_DEMAND_BUNDLES[0]
     if (kind === 'private') updateManifest(root, name, { private: true })
     if (kind === 'not-bundle') updateManifest(root, name, { dsh: {} })
     if (kind === 'missing') rmSync(join(root, directory(name)), { recursive: true })
@@ -83,7 +83,7 @@ describe('Official bundle catalog generation', () => {
 
   it('embeds the package platform declaration and detects changes before providers are installed', () => {
     const root = fixture()
-    const name = ON_DEMAND_BUNDLES[0]!
+    const name = ON_DEMAND_BUNDLES[0]
     updateManifest(root, name, { dsh: { bundle: { patch: './cordis.patch.yml', platforms: ['darwin'] } } })
     expect(generateOfficialBundleCatalog(root)[0]?.platforms).toEqual(['darwin'])
     syncOfficialBundleCatalog(root, false)
@@ -94,13 +94,13 @@ describe('Official bundle catalog generation', () => {
 
   it.each([[], ['macos'], 'darwin'].map(platforms => ({ platforms })))('rejects invalid package platform metadata $platforms', ({ platforms }) => {
     const root = fixture()
-    updateManifest(root, ON_DEMAND_BUNDLES[0]!, { dsh: { bundle: { patch: './cordis.patch.yml', platforms } } })
+    updateManifest(root, ON_DEMAND_BUNDLES[0], { dsh: { bundle: { patch: './cordis.patch.yml', platforms } } })
     expect(() => generateOfficialBundleCatalog(root)).toThrow('dsh.bundle.platforms')
   })
 
   it.each([false, true])('rejects an on-demand provider in the installed dependency closure (indirect=%s)', (indirect) => {
     const root = fixture()
-    const name = ON_DEMAND_BUNDLES[0]!
+    const name = ON_DEMAND_BUNDLES[0]
     write(root, 'apps/cli/package.json', { name: '@deepseek-ai/dsh', dependencies: { [indirect ? '@deepseek-ai/dsh-layer' : name]: '*' } })
     if (indirect) write(root, 'packages/bundle/layer/package.json', { name: '@deepseek-ai/dsh-layer', dependencies: { [name]: '*' } })
     expect(() => generateOfficialBundleCatalog(root)).toThrow('must not be installed by the DSH distribution')
@@ -109,23 +109,23 @@ describe('Official bundle catalog generation', () => {
   it('requires distinct nonempty catalog admission', () => {
     const root = fixture()
     expect(() => generateOfficialBundleCatalog(root, [])).toThrow('distinct package names')
-    expect(() => generateOfficialBundleCatalog(root, [ON_DEMAND_BUNDLES[0]!, ON_DEMAND_BUNDLES[0]!])).toThrow('distinct package names')
+    expect(() => generateOfficialBundleCatalog(root, [ON_DEMAND_BUNDLES[0], ON_DEMAND_BUNDLES[0]])).toThrow('distinct package names')
   })
 
   it.each(['icon', ...SHIPPED_LOCALE_IDS])('rejects missing %s metadata', (resource) => {
     const root = fixture()
-    const dir = directory(ON_DEMAND_BUNDLES[0]!)
+    const dir = directory(ON_DEMAND_BUNDLES[0])
     rmSync(join(root, dir, resource === 'icon' ? 'icon.svg' : `locale/${resource}.json`))
     expect(() => generateOfficialBundleCatalog(root)).toThrow()
   })
 
   it.each(SHIPPED_LOCALE_IDS)('requires explicit %s fields instead of metadata fallback text', (language) => {
     const root = fixture()
-    write(root, `${directory(ON_DEMAND_BUNDLES[0]!)}/locale/${language}.json`, { meta: { description: 'Only a description.' } })
+    write(root, `${directory(ON_DEMAND_BUNDLES[0])}/locale/${language}.json`, { meta: { description: 'Only a description.' } })
     expect(() => generateOfficialBundleCatalog(root)).toThrow(`explicit ${language} title and description`)
   })
 
-  it.each([ON_DEMAND_BUNDLES[0]!, CONNECTOR_BUNDLES[0]!])('rejects stale output when the display text of %s changes', (name) => {
+  it.each([ON_DEMAND_BUNDLES[0], CONNECTOR_BUNDLES[0]])('rejects stale output when the display text of %s changes', (name) => {
     const root = fixture()
     rmSync(join(root, output))
     syncOfficialBundleCatalog(root, false)

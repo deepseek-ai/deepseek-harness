@@ -65,7 +65,7 @@ function serve() {
         connected = true
         hadClient = true
         clearTimeout(startupDeadline)
-        scopedRecord('connect')
+        scopedRecord('connect', { simulateUserInput: request.config.simulateUserInput })
         socket.write(JSON.stringify({ type: 'ready', protocol: 1, runtimeKey, pid: process.pid, instanceId }) + '\n')
         return
       }

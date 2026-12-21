@@ -293,7 +293,7 @@ export interface TunnelSupervision {
    * Stop the worker and release every timer and pending registration this module holds.
    * @param closeViewer - Releases the viewer reader at its point in the shutdown order.
    */
-  dispose(closeViewer: () => void): Promise<void>
+  dispose(closeViewer: () => void | Promise<void>): Promise<void>
 }
 
 function nonEmpty(value: string | undefined): string | undefined {
@@ -763,16 +763,8 @@ export function createTunnelSupervision(deps: TunnelSupervisionDeps): TunnelSupe
   }
 
   /**
-   * Credential a registration for one share this host already holds presents.
-   *
-   * The Relay renews the login behind a credential, so its signed expiry is a floor and only the
-   * Relay can say whether it still authorizes; this host's own read through
-   * {@link ownerCredentialState} states what it can see, not what the Relay still accepts. A share in
-   * this host's own state therefore registers with the credential stored for that address whatever
-   * that read says. Withholding it made a Relay that no longer holds the row judge the restore an
-   * anonymous first publish and refuse it, which left a link the owner never stopped sharing offline
-   * until a restart. Creating a share keeps {@link credentialForRelay}, so an expired login still
-   * blocks exactly the new shares it is the owner's to authorize.
+   * Send the stored credential when restoring an existing share even after its local expiry. Only the
+   * Relay knows whether the login was renewed. New shares still require a current login.
    */
   const registrableCredentialForRelay = (
     relay: string,
@@ -1017,10 +1009,12 @@ export function createTunnelSupervision(deps: TunnelSupervisionDeps): TunnelSupe
     }
   }
 
-  const dispose = async (closeViewer: () => void): Promise<void> => {
+  const dispose = async (closeViewer: () => void | Promise<void>): Promise<void> => {
     for (const controller of forwardedRequests.values()) controller.abort(new Error('Host disposed'))
     if (pendingRemovalTimer !== undefined) clearTimeout(pendingRemovalTimer)
-    closeViewer()
+    // Start the viewer close at the same point, but do not leave its sink wait holding up the
+    // supervisor's timer and worker cleanup.
+    const viewerClosed = Promise.resolve().then(closeViewer)
     for (const armed of expiryTimers.values()) clearTimeout(armed)
     expiryTimers.clear()
     for (const entry of pending.values()) {
@@ -1030,6 +1024,7 @@ export function createTunnelSupervision(deps: TunnelSupervisionDeps): TunnelSupe
     pending.clear()
     await worker?.stop()
     await Promise.all(forwardedTasks)
+    await viewerClosed
     forwardedRequests.clear()
     worker = undefined
   }

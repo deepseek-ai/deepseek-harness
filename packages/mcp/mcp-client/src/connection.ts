@@ -1,18 +1,7 @@
 /**
- * Connection supervisor: owns the MCP client/transport generations for one
- * plugin instance, keeps the harness tool registry in sync with the live
- * generation, and — when the connection drops or the server no longer knows
- * its Streamable HTTP session — restarts the configured server with bounded
- * exponential backoff.
- *
- * One outage shares one attempt budget (`maxAttempts` consecutive failed
- * attempts, delays doubling from `initialDelayMs` up to `maxDelayMs`). A
- * connection that stays up past the stability window closes the outage, so
- * the next disconnect starts a fresh budget while a crash-looping server —
- * even one whose connects briefly succeed — still exhausts the cap instead of
- * restarting forever. Exhaustion unregisters the server's tools and stops;
- * a changed credential binding or a fresh instance resets that budget.
- *
+ * Keeps tools synchronized with the active MCP connection. Brief reconnects share the outage budget until
+ * the stability window passes. Exhaustion withdraws tools until credentials change or the plugin restarts.
+ * @see [Startup, updates, and reconnection](../README.md#startup-updates-and-reconnection)
  * @module
  */
 
