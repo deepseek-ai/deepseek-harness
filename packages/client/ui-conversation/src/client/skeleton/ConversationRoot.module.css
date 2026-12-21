@@ -438,6 +438,15 @@
   gap: var(--dsh-composer-stack-gap);
 }
 
+.composerStack:has([data-composer-expanded]) {
+  box-sizing: border-box;
+  max-height: var(--dsh-conversation-viewport-height, 100dvh);
+  /* HeroShell fills the resting hero; let the expanded card own the height. */
+  --dsh-composer-hero-shell-height: auto;
+  --dsh-composer-hero-shell-flex: none;
+  --dsh-composer-hero-row-flex: none;
+}
+
 /* Common seat for the composer chain (fallback + elected overlay siblings). */
 .composerSeat {
   display: flex;
@@ -761,6 +770,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  flex: var(--dsh-composer-hero-row-flex, 0 1 auto);
   min-width: 0;
   margin-top: 4px;
   /* figma drew px 8; left nudged +12 so the chip's folder glyph lines up

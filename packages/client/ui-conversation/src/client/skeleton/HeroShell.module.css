@@ -6,7 +6,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100%;
+  flex: var(--dsh-composer-hero-shell-flex, 0 1 auto);
+  height: var(--dsh-composer-hero-shell-height, 100%);
   min-width: 0;
   padding: 0 24px;
 }

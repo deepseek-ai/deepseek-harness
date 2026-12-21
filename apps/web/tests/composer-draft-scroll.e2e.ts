@@ -455,10 +455,16 @@ describe('web e2e: composer draft scrolling', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('never shrinks a capped draft when expanded inside a short Conversation viewport', async () => {
+  it('grows a capped draft inside a short Conversation viewport without overflowing', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded-short'))
     const viewport = page.viewportSize()
     if (viewport === null) throw new Error('the Composer test needs a fixed viewport')
+    await page.getByRole('button', { name: 'Search sessions' }).click()
+    await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(HISTORY.markers.user(1))
+    const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
+    await expect.poll(() => result.count(), { timeout: 60_000 }).toBe(1)
+    await result.click()
+    await page.getByText(HISTORY.markers.assistant(HISTORY.turns), { exact: false }).last().waitFor()
     await page.setViewportSize({ width: 900, height: 300 })
     try {
       await typeDraft(page, DRAFT_ROWS)
@@ -467,18 +473,27 @@ describe('web e2e: composer draft scrolling', () => {
       const collapsed = await scroll.evaluate(el => el.clientHeight)
       await page.getByRole('button', { name: 'Expand composer' }).click()
       await expect.poll(() => page.getByRole('button', { name: 'Collapse composer' }).getAttribute('aria-expanded')).toBe('true')
-      await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(collapsed)
+      await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeGreaterThan(collapsed)
       const metrics = await page.evaluate(() => {
         const content = document.querySelector('[data-conversation-content]')
         const scroller = content?.querySelector('[data-conversation-scroll]')
+        const card = content?.querySelector('[data-composer-card]')
+        const scrollerBox = scroller?.getBoundingClientRect()
+        const cardBox = card?.getBoundingClientRect()
         return {
           scrollerHeight: scroller instanceof HTMLElement ? scroller.clientHeight : 0,
           scrollHeight: document.querySelector<HTMLElement>('[data-input-scroll]')?.clientHeight ?? 0,
+          cardTop: cardBox?.top ?? 0,
+          cardBottom: cardBox?.bottom ?? 0,
+          scrollerTop: scrollerBox?.top ?? 0,
+          scrollerBottom: scrollerBox?.bottom ?? 0,
         }
       })
       expect(metrics.scrollerHeight).toBeLessThan(400)
       expect(metrics.scrollHeight).toBeLessThan(metrics.scrollerHeight)
-      expect(metrics.scrollHeight).toBeGreaterThanOrEqual(collapsed)
+      expect(metrics.scrollHeight).toBeGreaterThan(collapsed)
+      expect(metrics.cardTop).toBeGreaterThanOrEqual(metrics.scrollerTop)
+      expect(metrics.cardBottom).toBeLessThanOrEqual(metrics.scrollerBottom)
       await page.getByRole('button', { name: 'Collapse composer' }).click()
     } finally {
       await page.setViewportSize(viewport)

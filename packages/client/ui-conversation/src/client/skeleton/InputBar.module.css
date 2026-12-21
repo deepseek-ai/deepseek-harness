@@ -150,6 +150,15 @@
   padding: 10px 12px 0;
 }
 
+.attachments {
+  flex: none;
+  min-width: 0;
+}
+
+.attachments:empty {
+  display: none;
+}
+
 /* The resize control positions against the draft rather than the card so the
    accessory and attachment rows keep the top-right corner to themselves. */
 .draft {
@@ -171,7 +180,7 @@
   /* Reserve the toolbar, card gaps and dock inside the Conversation viewport;
      an embedded float is shorter than the window. */
   --composer-rest-height: max(36px, min(230px, 50dvh, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
-  --composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
+  --composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px));
   min-height: 0;
   height: min(var(--composer-content-height), var(--composer-rest-height));
   max-height: var(--composer-rest-height);
@@ -185,14 +194,48 @@
 }
 
 .card[data-composer-expanded] > .draft > .scroll {
-  /* Keep the toolbar and part of the conversation outside the draft. */
+  /* Keep the toolbar and part of the conversation outside the draft. The
+     card's flex chain below shrinks this height around its actual notice,
+     accessory, attachment, and dock rows when the Conversation is shorter. */
+  flex: 1 1 auto;
+  min-height: 36px;
   height: var(--composer-expanded-height);
   max-height: var(--composer-expanded-height);
 }
 
+.root[data-composer-expanded] {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-height: 0;
+  max-height: var(--dsh-conversation-viewport-height, 100dvh);
+}
+
+.root[data-composer-expanded] > .notice,
+.root[data-composer-expanded] > .dock {
+  flex: none;
+}
+
+.card[data-composer-expanded] {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.card[data-composer-expanded] > .accessory,
+.card[data-composer-expanded] > .attachments,
+.card[data-composer-expanded] > .row {
+  flex: none;
+}
+
+.card[data-composer-expanded] > .draft {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
 @media (pointer: coarse) {
   .scroll {
-    --composer-expanded-height: max(var(--composer-rest-height), min(55dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
+    --composer-expanded-height: max(var(--composer-rest-height), min(55dvh, 720px));
   }
 }
 
