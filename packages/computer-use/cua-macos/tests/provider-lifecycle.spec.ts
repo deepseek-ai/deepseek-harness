@@ -672,7 +672,7 @@ it('reports declared methods outside a turn while merging runtime native fields'
   native.request.mockResolvedValueOnce(runtime)
   const result = await f.execute('getCapabilities')
   expect(result.isError).toBe(false)
-  expect(result.value).toEqual({ ...runtime, platform: 'macos', systemInput: true, moveBy: true, appLevelAccessibility: true, keyboard: ['app'], browser: false,
+  expect(result.value).toEqual({ ...runtime, platform: 'macos', systemInput: true, appLevelAccessibility: true, keyboard: ['app'], browser: false,
     coordinateSpace: 'screenshot-pixels', methods: [
       'activate', 'click', 'drag', 'findApps', 'getActionSchema', 'getApp', 'getCapabilities', 'getState', 'invoke', 'launchApp',
       'listActions', 'listApps', 'listWindows', 'mouseMove', 'paste', 'performAction', 'pressKey', 'screenshot', 'scroll',
@@ -1674,11 +1674,14 @@ it('disables both approval deadlines when approvalTimeoutMs is false', async () 
 it('checks approval before dispatching unscaled mouse motion without a screenshot', async () => {
   const f = await hoverFixture()
   const motion = { appHandle: 'app-one', windowId: '7', x: -40, y: 3, moveBy: true, useSystemInput: true }
-  for (const invalid of [{ normalized: true }, { useSystemInput: false }]) {
+  for (const invalid of [{ normalized: true }, { useSystemInput: 'true' }]) {
     expect((await f.execute('mouseMove', { ...motion, ...invalid })).isError).toBe(true)
   }
+  const directed = { ...motion, useSystemInput: false }
+  expect((await f.execute('mouseMove', directed)).isError).toBe(false)
   expect(f.ask).not.toHaveBeenCalled()
-  expect(native.request).not.toHaveBeenCalled()
+  expect(native.request.mock.calls.map(([method, params]) => [method, params])).toEqual([['mouseMove', directed]])
+  native.request.mockClear()
   expect((await f.execute('mouseMove', motion)).isError).toBe(false)
   expect(f.ask).toHaveBeenCalledOnce()
   expect(native.request.mock.calls.map(([method, params]) => [method, params])).toEqual([
@@ -1986,7 +1989,7 @@ it.each([true, false])('uses the declared systemInput capability for a non-macOS
   expect((await f.execute('getCapabilities')).value).toMatchObject({ platform: 'fixture', systemInput })
   const sections = (await f.ctx.systemPrompt.assemble({ scope: f.handle.agent })).sections
   const guidance = sections.find(section => section.name === 'computer-use:dsh-cua')!.text
-  expect(guidance.includes('normalized?: boolean, useSystemInput?: boolean')).toBe(systemInput)
+  expect(guidance.includes('moveBy?: boolean, useSystemInput?: boolean')).toBe(systemInput)
   expect(guidance.includes('When approval is enabled, the first explicit system input requests permission;')).toBe(systemInput)
   expect(JSON.stringify(f.ctx.tools.get('cua', f.handle.agent)!.parameters).includes('useSystemInput')).toBe(systemInput)
   await selectApplication(f)
@@ -2001,10 +2004,11 @@ it.each([true, false])('uses the declared systemInput capability for a non-macOS
     expect(native.request).not.toHaveBeenCalled()
     expect(answer).not.toHaveBeenCalled()
   }
-  const motion = { appHandle: 'app-one', windowId: '7', x: 1, y: 2, moveBy: true, useSystemInput: true }
-  expect((await f.execute('mouseMove', motion)).isError).toBe(true)
+  const motion = { appHandle: 'app-one', windowId: '7', x: 1, y: -2, moveBy: true }
+  expect((await f.execute('mouseMove', motion)).isError).toBe(false)
   expect(answer).not.toHaveBeenCalled()
-  expect(native.request).not.toHaveBeenCalled()
+  expect(native.request.mock.lastCall?.[1]).toEqual(systemInput ? { ...motion, useSystemInput: false } : motion)
+  native.request.mockClear()
   const physical = await f.execute('mouseMove', physicalHover)
   expect(physical.isError).toBe(!systemInput)
   expect(answer).toHaveBeenCalledTimes(systemInput ? 1 : 0)

@@ -147,6 +147,24 @@ final class WindowPointerInput {
         })
     }
 
+    /// AppKit requires a location even when the application consumes only the deltas.
+    func moveBy(_ delta: MouseDelta, owner: HeldInputs.Owner, in route: WindowRoute) throws {
+        try Self.validateWindow(route)
+        let source = try CGEventSource.agentInput()
+        try held.moveWindow(owner: owner, route: route) { drag in
+            let bounds = route.bounds
+            let screen = drag?.point ?? CGPoint(x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2)
+            let point = WindowPoint(x: screen.x - bounds.x, y: screen.y - bounds.y)
+            let button = drag?.button ?? .left
+            let event = try mouseEvent(source: source, route: route, screen: screen, local: point,
+                                       type: drag == nil ? .mouseMoved : Self.dragged(button), button: button,
+                                       clickState: drag == nil ? 0 : 1, subtype: 0, group: drag?.number ?? 0)
+            delta.apply(to: event)
+            try checkCancellation()
+            postPointer(event, to: route.owner.pid, system: false)
+        }
+    }
+
     /// Refuses a click or drag that cannot start, before anything is posted: its first point, its button and
     /// modifiers, input that another operation holds, and for system input the window that would receive it.
     func validatePress(in route: WindowRoute, at point: WindowPoint, button: String, modifiers: [String],

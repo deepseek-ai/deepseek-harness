@@ -136,9 +136,24 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
         clicks: down.clicks + (mouseButton === 'left' ? 1 : 0) })
     }
 
+    const motion = { ...systemTarget, moveBy: true, x: 6, y: 0 }
+    for (const held of [false, true, false]) {
+      await fixture.command('pointer', FixtureState)
+      if (held) await toggle('left', 'down')
+      try {
+        expect(await native.request('mouseMove', motion, signal)).toMatchObject({ dispatched: true, hoverRoute: 'system-pointer' })
+        await expect.poll(async () => (await inspect()).cursor.x).toBeGreaterThan(cursor.x)
+        expect((await inspect()).buttons).toBe(held ? 'Left' : 'None')
+      } finally { if (held) await toggle('left', 'up') }
+    }
+
     const sibling = await fixture.command('sibling', FixtureState)
     expect(sibling.foreground).toBe(sibling.window)
     const background = await inspect()
+    await expect(native.request('mouseMove', motion, signal)).rejects.toMatchObject({ code: 'FOREGROUND_REQUIRED' })
+    expect(await native.request('mouseMove', { ...motion, useSystemInput: false }, signal))
+      .toEqual({ dispatched: true, hoverRoute: 'window-message', systemPointerMoved: false })
+    expect(await inspect()).toMatchObject({ cursor: background.cursor, foreground: sibling.window })
     await expect(toggle('left', 'down')).rejects.toMatchObject({ code: 'FOREGROUND_REQUIRED' })
     expect(await inspect()).toMatchObject({ buttons: 'None', downs: background.downs })
     const restored = await fixture.command('focus', FixtureState)
@@ -271,6 +286,16 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect(await peer.request('mouseMove', { ...button, useSystemInput: false }, signal))
       .toEqual({ dispatched: true, hoverRoute: 'window-message', systemPointerMoved: false })
     expect((await fixture.command('pointer-outside', FixtureState)).cursor).not.toEqual(cursor)
+    const heldButton = { ...peerTarget, mouseButton: 'left' }
+    await peer.request('toggleMouse', { ...heldButton, direction: 'down' }, signal)
+    try {
+      expect(await peer.request('mouseMove', { ...peerTarget, moveBy: true, x: -5, y: 2 }, signal))
+        .toEqual({ dispatched: true, hoverRoute: 'window-message', systemPointerMoved: false })
+      await expect.poll(async () => (await fixture.command('inspect', FixtureState)).buttons).toBe('Left')
+    } finally {
+      await peer.request('toggleMouse', { ...heldButton, direction: 'up' }, signal)
+    }
+    await expect.poll(async () => (await fixture.command('inspect', FixtureState)).buttons).toBe('None')
     expect(await peer.request('mouseMove', button, signal))
       .toEqual({ dispatched: true, hoverRoute: 'system-pointer', systemPointerMoved: true })
     const center = (await fixture.command('inspect', FixtureState)).cursor

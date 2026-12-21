@@ -1,7 +1,7 @@
 /** Pixel mappings follow the delivered screenshot and invalidate independently of element ids. */
 import { expect, it } from 'vitest'
 import { CuaCoordinates } from '../src/coordinates.ts'
-import { MouseMotionRequest, Request } from '../src/protocol.ts'
+import { Request } from '../src/protocol.ts'
 import type { CuaAppHandle, CuaWindowInfo } from '../src/types.ts'
 
 const handle = 'app' as CuaAppHandle
@@ -12,8 +12,8 @@ const call = (method: string, params: object) => Request.parse({ method, params:
 
 it('passes movement unchanged with or without a previous scaled screenshot', () => {
   const coordinates = new CuaCoordinates()
-  const params = { appHandle: handle, windowId: '7', x: -154, y: 2048, moveBy: true, useSystemInput: true }
-  const request = MouseMotionRequest.parse({ method: 'mouseMove', params })
+  const params = { appHandle: handle, windowId: '7', x: -154, y: 2048, moveBy: true }
+  const request = Request.parse({ method: 'mouseMove', params })
   expect(coordinates.parameters(request)).toEqual(params)
   coordinates.screenshot(handle, '7', window().bounds, { width: 1280, height: 960 })
   expect(coordinates.parameters(request)).toEqual(params)

@@ -696,6 +696,46 @@
                 "y"
               ],
               "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "appHandle": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "windowId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "x": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": -2147483648,
+                  "maximum": 2147483647
+                },
+                "moveBy": {
+                  "type": "boolean",
+                  "const": true,
+                  "description": "Signed mouse movement in native units. Positive x moves right and positive y moves down."
+                },
+                "useSystemInput": {
+                  "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "appHandle",
+                "windowId",
+                "x",
+                "y",
+                "moveBy"
+              ],
+              "additionalProperties": false
             }
           ]
         },

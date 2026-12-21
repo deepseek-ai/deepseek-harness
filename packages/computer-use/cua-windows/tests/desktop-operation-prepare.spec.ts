@@ -84,6 +84,13 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect(await request('mouseMove', { appHandle, windowId, x: 30, y: 60 })).toMatchObject({ dispatched: true })
     expect(prepared.map(({ prepare }) => prepare)).toEqual([{ pointer: { x: 30, y: 60, gesture: { kind: 'move' } } }])
 
+    prepared.length = 0
+    const motion = { appHandle, windowId, moveBy: true, x: -4, y: 6 }
+    await request('mouseMove', motion)
+    await request('mouseMove', { ...motion, useSystemInput: false })
+    expect(prepared.map(({ prepare }) => prepare.pointer)).toMatchObject([{ x: 26, y: 66 }, { x: 22, y: 72 }])
+    await expect(request('mouseMove', { ...motion, x: 2147483647 })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
+
     // An edit control has no default action, so its invoke has no pointer input. A refused request sends no prepare frame.
     prepared.length = 0
     expect(await request('invoke', target.editor)).toEqual({ dispatched: false })

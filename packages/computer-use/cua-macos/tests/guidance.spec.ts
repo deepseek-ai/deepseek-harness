@@ -81,7 +81,7 @@ it('states the macOS accessibility, keyboard, and mouse levels', () => {
   expect(pressKey).toContain(COMMON_GUIDANCE.split('\n').find(line => line.startsWith('- pressKey(')))
   expect(GUIDANCE).toContain('W down, D down, D up, W up')
   const hover = GUIDANCE.split('\n').find(line => line.startsWith('- mouseMove('))
-  expect(hover).toContain('By default macOS uses accessibility hover and returns HOVER_UNAVAILABLE without moving the pointer if hover is not supported at the target.')
+  expect(hover).toContain('For positions and elements, macOS defaults to accessibility hover and returns HOVER_UNAVAILABLE if unavailable. By default moveBy sends deltas to the window without moving the system pointer. Background apps may ignore them.')
   for (const internal of ['AXShowAlternateUI', 'AXShowDefaultUI']) expect(hover).not.toContain(internal)
   const click = GUIDANCE.split('\n').find(line => line.startsWith('- click('))
   expect(click).toContain('The window can be in the background.')
@@ -151,7 +151,7 @@ it('inlines capability, window, restoration, and mouse-move return records', () 
   for (const name of ['cua.getCapabilities', 'cua.getState', 'app.getWindows', 'app.show', 'window.show', 'mouseMove']) {
     expect(lines.find(line => line.startsWith(`- ${name}(`))).toMatch(/ -> \(?\{ /)
   }
-  expect(COMMON_GUIDANCE).toContain("{ platform: string, permissions: { accessibility: boolean, screenRecording: boolean }, appLevelAccessibility: boolean, systemInput: boolean, moveBy: boolean, keyboard: ('app' | 'window')[], sessionLocked: boolean | null, methods: string[], coordinateSpace: 'screenshot-pixels', browser: false }")
+  expect(COMMON_GUIDANCE).toContain("{ platform: string, permissions: { accessibility: boolean, screenRecording: boolean }, appLevelAccessibility: boolean, systemInput: boolean, keyboard: ('app' | 'window')[], sessionLocked: boolean | null, methods: string[], coordinateSpace: 'screenshot-pixels', browser: false }")
   expect(COMMON_GUIDANCE).toContain('getScreenshot() -> Image')
   expect(COMMON_GUIDANCE).toContain('bounds: { x: number, y: number, width: number, height: number }, isOnScreen: boolean, onCurrentSpace: boolean | null')
 })

@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import CuaNative
 
-@Test func mouseMotionRequiresSignedComponentsAndExplicitSystemInput() throws {
+@Test func mouseMotionRequiresSignedComponentsOnEitherRoute() throws {
     let args: [String: JSONValue] = ["appHandle": .string("app"), "windowId": .string("7"), "moveBy": .bool(true),
                                     "useSystemInput": .bool(true), "x": .number(-20), "y": .number(15)]
     func decode(_ fields: [String: JSONValue]) throws -> MouseDelta? {
@@ -15,11 +15,12 @@ import Testing
     let delta = try #require(try decode(args))
     #expect(delta.x == -20 && delta.y == 15)
     #expect(try decode(args.filter { $0.key != "moveBy" }) == nil)
-    for field in ["useSystemInput", "x", "y"] {
+    #expect(try decode(args.filter { $0.key != "useSystemInput" })?.x == -20)
+    for field in ["x", "y"] {
         #expect(throws: NativeFailure.self) { try decode(args.filter { $0.key != field }) }
     }
     let conflicts: [String: JSONValue] = ["elementId": .string("1"), "snapshotId": .string("s"), "normalized": .bool(true),
-        "useSystemInput": .bool(false), "x": .number(0.5), "y": .number(2147483648), "moveBy": .string("yes")]
+        "x": .number(0.5), "y": .number(2147483648), "moveBy": .string("yes")]
     for (key, value) in conflicts {
         var invalid = args
         invalid[key] = value

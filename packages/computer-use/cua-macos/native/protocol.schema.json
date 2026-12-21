@@ -721,11 +721,11 @@
                 "moveBy": {
                   "type": "boolean",
                   "const": true,
-                  "description": "Send signed mouse movement at the current pointer. Positive x moves right and positive y moves down."
+                  "description": "Signed mouse movement in native units. Positive x moves right and positive y moves down."
                 },
                 "useSystemInput": {
-                  "type": "boolean",
-                  "const": true
+                  "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -733,8 +733,7 @@
                 "windowId",
                 "x",
                 "y",
-                "moveBy",
-                "useSystemInput"
+                "moveBy"
               ],
               "additionalProperties": false
             }

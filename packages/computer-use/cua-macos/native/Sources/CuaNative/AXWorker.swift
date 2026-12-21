@@ -649,15 +649,22 @@ actor AXWorker {
             return ResolvedOperation(pointer: .element(selected, identity, .click(count: 1, holdMs: 0)),
                                      perform: changing(.perform(selected, action: action)))
         case "click", "mouseMove":
+            let useSystemInput = try params.optionalBoolean("useSystemInput") ?? false
             if let delta = try params.mouseDelta() {
                 let id = try params.windowID()
                 let window = try ax().coordinateWindow(identity, id, budget: &recovery).window
                 let route = WindowRoute(owner: identity, windowID: id, bounds: window.bounds)
-                try await SystemPointerInput.validateMove(held: heldInputs, owner: .init(connection: connectionID, app: handle),
-                                                          in: route, movement: .by(delta))
-                return ResolvedOperation { .mouseMove(route, .by(delta)) }
+                let owner = HeldInputs.Owner(connection: connectionID, app: handle)
+                if useSystemInput {
+                    try await SystemPointerInput.validateMove(held: heldInputs, owner: owner, in: route, movement: .by(delta))
+                    return ResolvedOperation { .mouseMove(route, .by(delta)) }
+                }
+                let pointer = inputs().1
+                return ResolvedOperation {
+                    try pointer.moveBy(delta, owner: owner, in: route)
+                    return .result(Self.mouseMoveResult(route: "window-message", pointerMoved: false))
+                }
             }
-            let useSystemInput = try params.optionalBoolean("useSystemInput") ?? false
             let holdMs = params.contains("holdMs") ? try params.integer("holdMs", in: 0...maxClickHoldMs) : nil
             let button = try params.optionalString("mouseButton") ?? "left"
             let count = params.contains("clickCount") ? try params.integer("clickCount", in: 1...2) : 1

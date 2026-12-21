@@ -461,8 +461,7 @@ internal static class Input
         var geometry = window.Geometry(app, context);
         if (window.MousePosition is not { } position)
         {
-            if (!Win32.GetCursorPos(out var cursor))
-                throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+            var cursor = CursorPosition();
             position = new Win32.Point { X = cursor.X - geometry.Pixels.Left, Y = cursor.Y - geometry.Pixels.Top };
         }
         var screen = WindowState.Point(geometry, position.X, position.Y);
@@ -501,9 +500,9 @@ internal static class Input
         WindowMousePoint(window, recipient, screen);
         return () =>
         {
-            PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, capture?.Buttons ?? 0, screen, 0, context);
-            window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
-            return new HoverResult(true, HoverRoute.WindowMessage, false);
+            var posted = PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, capture?.Buttons ?? 0, screen, 0, context);
+            if (posted) window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
+            return new HoverResult(posted, HoverRoute.WindowMessage, false);
         };
     }
 
@@ -615,30 +614,36 @@ internal static class Input
     // System input reaches whichever window is in front, so each posting step checks the foreground and the window
     // under the point again when it runs.
     internal static Func<HoverResult> ResolveMouseMove(AppState app, WindowState window, WindowGeometry geometry, double x, double y,
-        RequestContext context)
+        bool moveBy, RequestContext context)
     {
-        var point = WindowState.Point(geometry, x, y);
+        var point = moveBy ? CursorPosition() : WindowState.Point(geometry, x, y);
         Hit(app, window, point, context);
-        var move = Move(point);
+        var move = moveBy ? Mouse(0x0001, (int)x, (int)y) : Move(point);
         return () =>
         {
-            Hit(app, window, point, context);
-            if (!Win32.GetCursorPos(out var before)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+            var before = CursorPosition();
+            Hit(app, window, moveBy ? before : point, context);
             context.Check();
             Send(context, window, move);
-            return new HoverResult(true, HoverRoute.SystemPointer, before.X != point.X || before.Y != point.Y);
+            var moved = moveBy
+                ? Win32.GetCursorPos(out var after) && (before.X != after.X || before.Y != after.Y)
+                : before.X != point.X || before.Y != point.Y;
+            return new HoverResult(true, HoverRoute.SystemPointer, moved);
         };
     }
+
+    private static Win32.Point CursorPosition() => Win32.GetCursorPos(out var point)
+        ? point : throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
 
     internal static Func<bool> ResolveButtonDown(Guid connection, AppState app, WindowState window, string button, RequestContext context)
     {
         var flags = Button(button);
-        if (!Win32.GetCursorPos(out var point)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+        var point = CursorPosition();
         Hit(app, window, point, context);
         context.HeldInputs.RequireDownAvailable(connection, new(app.Handle, window.Id), flags.Control, button);
         return () =>
         {
-            if (!Win32.GetCursorPos(out var current)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+            var current = CursorPosition();
             Hit(app, window, current, context);
             context.Check();
             return context.HeldInputs.Down(connection, new(app.Handle, window.Id),

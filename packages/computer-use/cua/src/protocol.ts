@@ -40,9 +40,12 @@ const imageBase64 = z.string().min(1).refine(value => Buffer.from(value, 'base64
   message: 'Expected canonical base64 image data',
 })
 
-/** Shared hover target variants. Providers may add options without replacing a target or its coordinate mode. */
+/** Element, window position or signed movement accepted by mouseMove. */
 export const MouseMoveTargets = [
   z.object(snapshot).strict(), z.object(absoluteCoordinate).strict(), z.object(normalizedCoordinate).strict(),
+  z.object({ ...window, x: z.int32(), y: z.int32(),
+    moveBy: z.literal(true).describe('Signed mouse movement in native units. Positive x moves right and positive y moves down.'),
+  }).strict(),
 ] as const
 
 const dragTargets = [
@@ -58,14 +61,7 @@ const systemInputOption = {
 
 const toggle = z.object({ ...window, mouseButton: pointer.mouseButton.unwrap(), direction: z.enum(['down', 'up']) }).strict()
 
-const motion = z.object({
-  ...window, x: z.int32(), y: z.int32(),
-  moveBy: z.literal(true).describe('Send signed mouse movement at the current pointer. Positive x moves right and positive y moves down.'),
-  useSystemInput: z.literal(true),
-}).strict()
-
-function requestSchema<I extends z.ZodRawShape, M extends (typeof motion)[]>(input: I, ...motions: M) {
-  const targets = MouseMoveTargets.map(target => target.extend(input))
+function requestSchema<I extends z.ZodRawShape>(input: I) {
   return z.discriminatedUnion('method', [
     operation('getCapabilities', {}), operation('listApps', {}),
     operation('findApps', { query: z.string().nullable() }),
@@ -86,7 +82,7 @@ function requestSchema<I extends z.ZodRawShape, M extends (typeof motion)[]>(inp
     operation('performAction', { ...snapshot, action: z.string().min(1), argument: jsonValue.optional() }),
     operation('invoke', snapshot),
     z.object({ method: z.literal('toggleMouse'), params: toggle.extend(input) }).strict(),
-    z.object({ method: z.literal('mouseMove'), params: z.union([...targets, ...motions]) }).strict(),
+    z.object({ method: z.literal('mouseMove'), params: z.union(MouseMoveTargets.map(target => target.extend(input))) }).strict(),
     z.object({ method: z.literal('click'), params: z.union([
       z.object({ ...snapshot, ...click, ...input }).strict(),
       z.object({ ...absoluteCoordinate, ...click, ...input }).strict(),
@@ -115,9 +111,6 @@ export const Request = requestSchema({})
 
 /** Operations for providers supporting explicit system mouse input and keyboard modifiers. */
 export const SystemInputRequest = requestSchema(systemInputOption)
-
-/** System input including signed mouse motion for providers that accept it. */
-export const MouseMotionRequest = requestSchema(systemInputOption, motion)
 
 /** Native resource fields supplied or completed by the Host before dispatch. */
 export const NativeResourceParameters = {
@@ -198,8 +191,6 @@ export const CapabilitiesResult = z.object({
   appLevelAccessibility: z.boolean(),
   /** Whether mouseMove, toggleMouse, click, drag, pressKey, and sendKeyEvent accept explicit system input. */
   systemInput: z.boolean().default(false),
-  /** True when mouseMove accepts signed motion with explicit system input. */
-  moveBy: z.boolean().default(false),
   /** Scopes that support keyboard input. */
   keyboard: z.array(z.enum(['app', 'window'])),
   sessionLocked: z.boolean().nullable(),

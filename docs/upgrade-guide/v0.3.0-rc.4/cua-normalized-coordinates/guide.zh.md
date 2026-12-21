@@ -14,4 +14,4 @@ description: "Computer Use 将窗口坐标选项 relative 更名为 normalized�
 ## 迁移
 
 1. 将 CUA 程序、工具参数和已保存示例中的 `relative` 改为 `normalized`，保留原值。例如，用 `win.mouseMove([500, 500], { normalized: true })` 指向窗口中心。
-2. 观察窗口后运行修改过的调用，确认目标位置与原来一致。仅在 macOS 上发送带方向的鼠标位移时使用 `moveBy`。
+2. 观察窗口后运行修改过的调用，确认目标位置与原来一致。仅在发送鼠标位移时使用 `moveBy`。

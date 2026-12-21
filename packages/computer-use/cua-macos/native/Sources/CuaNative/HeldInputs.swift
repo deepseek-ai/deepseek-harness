@@ -229,6 +229,18 @@ final class HeldInputs: @unchecked Sendable {
         }
     }
 
+    /// Keep a drag with its original window and button until the post completes.
+    func moveWindow(owner: Owner, route: WindowRoute,
+                    post: ((button: CGMouseButton, point: CGPoint, number: Int64)?) throws -> Void) throws {
+        try lock.withLock {
+            guard let press = pressed.first(where: { $0.mode.window == route.windowID && $0.recipient == route.owner }) else {
+                return try post(nil)
+            }
+            guard press.owner == owner, case .windowPointer(let button, _) = press.mode else { throw Self.pointerBusy }
+            try post((button, press.up.location, press.up.getIntegerValueField(.mouseEventNumber)))
+        }
+    }
+
     /// Create and post movement under the same lock as ownership and the saved release point.
     func moveSystem(owner: Owner, route: WindowRoute, screen: CGPoint, delta: MouseDelta?, checkCancellation: () throws -> Void) throws {
         try lock.withLock {
@@ -241,8 +253,7 @@ final class HeldInputs: @unchecked Sendable {
                 event = try SystemPointerInput.event(.mouseMoved, source: nil, at: screen, button: .left, group: 0)
             }
             if let delta {
-                event.setIntegerValueField(.mouseEventDeltaX, value: delta.x)
-                event.setIntegerValueField(.mouseEventDeltaY, value: delta.y)
+                delta.apply(to: event)
             } else if let dragging {
                 let previous = CGEvent(source: nil)?.location ?? dragging.press.up.location
                 event.setIntegerValueField(.mouseEventDeltaX, value: Int64(screen.x.rounded() - previous.x.rounded()))

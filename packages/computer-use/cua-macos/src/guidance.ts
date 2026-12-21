@@ -20,13 +20,13 @@ function operationGuidance(treeAdvice: string, systemInput: boolean): string {
     ['cua.findApps', 'Each row represents an installation.'],
     ['sendKeyEvent', "For example W down, D down, D up, W up. A repeated 'down' for an ordinary held key sends one repeat without adding another hold."],
     ['getAccessibilityTree', `Pass showDiff: true for a numbered tree, then apply edits in order: ~ updates a row, + inserts one, > moves its subtree. The position suffix ^P means first child of P (^root for the first root); >S means after sibling S. Unanchored + rows continue an insertion by indentation (first child or next sibling). Remove the listed IDs last. Use current actionable IDs for input. Omit showDiff or pass false for a full tree. macOS accepts maxElements up to 100000 and maxDepth up to 512. If the tree is truncated, select a narrower window or raise the reported limit on the next read. ${treeAdvice} Use element ids from the file only while that observation is current.`],
-    ['mouseMove', 'By default macOS uses accessibility hover and returns HOVER_UNAVAILABLE without moving the pointer if hover is not supported at the target.'],
+    ['mouseMove', 'For positions and elements, macOS defaults to accessibility hover and returns HOVER_UNAVAILABLE if unavailable. By default moveBy sends deltas to the window without moving the system pointer. Background apps may ignore them.'],
     ['toggleMouse', 'Press over the selected foreground window. By default the window receives the events, even a release outside it, and the system button stays up.'],
     ['click', 'By default, win.click(target) sends mouse events to the selected window without moving the system pointer. The window can be in the background. Some apps ignore background clicks. win.click(id) targets the center of the element’s full bounds. If that point falls outside the window, use win.click([x, y]) on a visible part of the control.'],
   ])
   const systemDetails = systemInput ? new Map([
     ['sendKeyEvent', 'System down requires the selected foreground app; use the same useSystemInput value for explicit key up.'],
-    ['mouseMove', 'Physical movement requires an unobscured foreground target. Explain any necessary activation and observe the target again. For signed motion, call win.mouseMove([dx, dy], { moveBy: true, useSystemInput: true }) with the pointer over the foreground window. Use signed 32-bit integers, positive right and down. This sends movement at the current pointer without repositioning it or requiring a screenshot. Omit normalized. A held system button turns the motion into a drag.'],
+    ['mouseMove', 'System input requires an unobscured foreground target. With moveBy it sends deltas at the current pointer over that window.'],
     ['toggleMouse', 'Pass useSystemInput: true on each down to hold multiple system buttons in the same window. Up uses the route and window saved for that button. Physical moves can then drag, including your own mouse movements.'],
     ['pressKey', 'System input requires the selected foreground application and sends modifiers and the main key through the system keyboard queue, then releases them in reverse order.'],
     ['drag', 'Omitting useSystemInput or passing false directs the drag to the window without asking for mouse control. System input requires an unobscured foreground target, presses the requested keyboard modifiers, and releases the mouse button before those modifiers, including on cancellation.'],
@@ -36,9 +36,7 @@ function operationGuidance(treeAdvice: string, systemInput: boolean): string {
 
 ${catalog.replace(/^- ([\w.]+)\(.*$/gm, (entry, method: string) => {
   const detail = methodDetails.get(method)
-  const signature = method === 'mouseMove' && systemInput
-    ? entry.replace('normalized?: boolean', 'normalized?: boolean, moveBy?: boolean') : entry
-  return [signature, detail, systemDetails?.get(method)].filter(Boolean).join(' ')
+  return [entry, detail, systemDetails?.get(method)].filter(Boolean).join(' ')
 })}`
 }
 

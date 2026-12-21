@@ -1,7 +1,7 @@
 /** Object facade over logged native operations; its caller owns evaluator persistence. */
 import { z } from 'zod'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { ActionNamesResult, ActionResult, ActionSchemaResult, AppResult, AppsResult, CapabilitiesResult, HoverResult, MouseMotionRequest, MouseMoveTargets, NativeAppsResult, Request, ShowResult, StateResult, WindowsResult } from './protocol.ts'
+import { ActionNamesResult, ActionResult, ActionSchemaResult, AppResult, AppsResult, CapabilitiesResult, HoverResult, MouseMoveTargets, NativeAppsResult, Request, ShowResult, StateResult, WindowsResult } from './protocol.ts'
 import type { CuaApi, CuaApp, CuaAppHandle, CuaCapabilities, CuaCoordinateOptions, CuaDispatch, CuaOperation, CuaProgramImage, CuaSurface, CuaWindow } from './types.ts'
 export type * from './types.ts'
 
@@ -37,13 +37,12 @@ function coordinateOptions(options?: CuaCoordinateOptions, allowMotion = false) 
 
 function validatedCall(dispatch: CuaDispatch) {
   return (method: CuaOperation['method'], params: Record<string, JsonValue>, options?: object) => {
-    const schema = 'moveBy' in params ? MouseMotionRequest : Request
-    const request = schema.safeParse({ method, params })
+    const request = Request.safeParse({ method, params })
     if (!request.success) throw new Error(`${method} ${requestIssueMessage(request.error.issues)}`)
     if (options) {
       // The facade owns the target and coordinates. The Host validates additional options against its provider schema.
       const extra = Object.entries(options).filter(([key, value]) =>
-        value !== undefined && key !== 'moveBy' && !MouseMoveTargets.some(target => Object.hasOwn(target.shape, key)))
+        value !== undefined && !MouseMoveTargets.some(target => Object.hasOwn(target.shape, key)))
       Object.assign(request.data.params, Object.fromEntries(extra))
     }
     return dispatch(request.data)
@@ -211,10 +210,9 @@ function createCuaObjects(call: ReturnType<typeof validatedCall>): {
         base.systemInputOptions('mouseMove', options?.useSystemInput)
         const normalized = coordinateOptions(options, true)
         if (options?.moveBy) {
-          if (!capabilities.moveBy) throw pointerIssue('moveBy', 'mouseMove moveBy is not supported by this provider')
           if (typeof targetPoint === 'string') throw pointerIssue('target', 'mouseMove moveBy requires a [dx, dy] pair')
           const [x, y] = targetPoint
-          return HoverResult.parse(await base.call('mouseMove', { x, y, ...normalized, moveBy: options.moveBy, useSystemInput: options.useSystemInput }, options))
+          return HoverResult.parse(await base.call('mouseMove', { x, y, ...normalized, moveBy: true }, options))
         }
         if (typeof targetPoint === 'string') {
           return HoverResult.parse(await base.call('mouseMove', { ...base.elementParams(), elementId: targetPoint, ...normalized }, options))

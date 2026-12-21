@@ -91,7 +91,7 @@ inputGap:
 要测试智能体受到打扰时的反应，请在 Windows 提供方[设置 `simulateUserInput: true`](../cua/README.zh.md#simulate-user-input)。
 
 1. 选择操作前先检查 `cua.getCapabilities()`。Windows 的辅助功能和键盘输入仅支持窗口作用域；截图和指针操作也必须使用 Window 对象。
-2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`normalized: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。 Windows 的 `getCapabilities()` 返回 `moveBy: false`，不支持按位移量移动鼠标。
+2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`normalized: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。传入 `moveBy: true` 时，窗口消息从上次记录的窗口内鼠标位置累加位移，没有记录时从窗口中心开始。落点必须在窗口内。显式传入 `useSystemInput: true` 时，指针必须位于前台目标窗口上，Windows 通过 `SendInput` 接收相对位移，系统加速设置可能影响实际距离。
 3. `pressKey`、`click` 和 `drag` 都接受 `ctrl`（别名 `control`）、`alt` 和 `shift`。只有 `click` 和 `drag` 接受 `win`。使用 `useSystemInput: true` 时，键盘和指针输入要求目标窗口位于前台；解释必要的焦点切换，显式激活应用或让用户聚焦目标窗口，再重新观察。省略或传 false 则通过窗口消息投递，不改变前台。不要假定选择 App 或 Window 会改变焦点。
 4. `dispatched` 只表示分派情况，不证明预期效果已经发生。继续操作前先观察结果。窗口变化、快照过期、超时或取消后，不要盲目重放输入，也不要自动切换目标窗口。
 5. 用户拒绝或撤销授权后，应停止访问该应用。重新连接后需要重新选择应用以取得新句柄。

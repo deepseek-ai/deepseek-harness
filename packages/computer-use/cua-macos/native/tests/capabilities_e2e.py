@@ -50,14 +50,8 @@ def check_motion(helper, owner, state_file, executable):
     call = helper.call
     pid = call("permissionStatus", {})["helper"]["pid"]
     state = json.loads(state_file.read_text())
-    window = {**owner, "windowId": state["windowId"], "useSystemInput": True}
+    window = {**owner, "windowId": state["windowId"]}
     motion = {**window, "moveBy": True, "x": 31, "y": -17}
-    button = {**window, "mouseButton": "left"}
-    call("mouseMove", motion, "FOREGROUND_REQUIRED")
-    call("activate", owner)
-    wait_for_state(state_file, lambda view: view["active"] and view["keyWindow"])
-    bounds = next(w["bounds"] for w in call("listWindows", owner) if w["windowId"] == window["windowId"])
-    point = [bounds["x"] + state["pad"][0] + 80, bounds["y"] + state["pad"][1] + 70]
 
     def cursor(*position):
         return json.loads(subprocess.check_output([executable, "--cursor", *map(str, position)], text=True))
@@ -65,29 +59,42 @@ def check_motion(helper, owner, state_file, executable):
     def received(view):
         return [event for event in view["events"] if event.get("sourcePid") == pid]
 
-    def expect_event(index, kind, pressed):
+    def expect_event(index, kind, pressed, position):
         view = wait_for_state(state_file, lambda value: len(received(value)) > index)
         event = received(view)[index]
         assert event["type"] == kind and bool(event["pressedButtons"] & 1) == pressed, event
         if kind in (5, 6):
             assert (event["deltaX"], event["deltaY"]) == (31, -17), event
-            assert cursor() == point
+            assert cursor() == position
+        return view
 
     original = cursor()
+    result = call("mouseMove", motion)
+    assert result == {"dispatched": True, "systemPointerMoved": False, "hoverRoute": "window-message"}, result
+    assert not expect_event(0, 5, False, original)["active"]
+    call("mouseMove", {**motion, "useSystemInput": True}, "FOREGROUND_REQUIRED")
+    call("activate", owner)
+    wait_for_state(state_file, lambda view: view["active"] and view["keyWindow"])
+    bounds = next(w["bounds"] for w in call("listWindows", owner) if w["windowId"] == window["windowId"])
+    point = [bounds["x"] + state["pad"][0] + 80, bounds["y"] + state["pad"][1] + 70]
     try:
         assert cursor(*point) == point
-        call("mouseMove", motion)
-        expect_event(0, 5, False)
-        call("toggleMouse", {**button, "direction": "down"})
-        try:
-            expect_event(1, 1, True)
-            call("mouseMove", motion)
-            expect_event(2, 6, True)
-        finally:
-            call("toggleMouse", {**button, "direction": "up"})
-        expect_event(3, 2, False)
-        call("mouseMove", motion)
-        expect_event(4, 5, False)
+        for system in (False, True):
+            move = {**motion, "useSystemInput": system}
+            button = {**window, "mouseButton": "left", "useSystemInput": system}
+            start = len(received(json.loads(state_file.read_text())))
+            call("mouseMove", move)
+            expect_event(start, 5, False, point)
+            call("toggleMouse", {**button, "direction": "down"})
+            try:
+                expect_event(start + 1, 1, system, point)
+                call("mouseMove", move)
+                expect_event(start + 2, 6, system, point)
+            finally:
+                call("toggleMouse", {**button, "direction": "up"})
+            expect_event(start + 3, 2, False, point)
+            call("mouseMove", move)
+            expect_event(start + 4, 5, False, point)
     finally:
         cursor(*original)
 

@@ -14,4 +14,4 @@ The `mouseMove`, `click`, `drag` and `scroll` methods and their raw `cua` reques
 ## Migration
 
 1. Replace `relative` with `normalized` in CUA programs, tool arguments and saved examples. Keep the existing values. For example, use `win.mouseMove([500, 500], { normalized: true })` for the window center.
-2. After observing the window, run the updated call and check that it targets the same point. Use `moveBy` only for signed mouse motion on macOS.
+2. After observing the window, run the updated call and check that it targets the same point. Use `moveBy` only for signed mouse motion.

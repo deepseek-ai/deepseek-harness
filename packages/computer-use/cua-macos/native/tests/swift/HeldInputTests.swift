@@ -192,6 +192,28 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     #expect(events == [.leftMouseDown, .rightMouseDown, .leftMouseUp, .rightMouseUp])
 }
 
+@Test func windowMotionTracksOnlyTheSelectedWindowsHold() throws {
+    let held = HeldInputs()
+    let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let route = WindowRoute(owner: try NativePlatform.identity(getpid()), windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
+    try held.moveWindow(owner: owner, route: route) { drag in #expect(drag == nil) }
+    let up = try pointer(.leftMouseUp)
+    up.location = CGPoint(x: 20, y: 32)
+    up.setIntegerValueField(.mouseEventNumber, value: 12)
+    try held.pointerDown(owner: owner, route: route, button: .left, system: false,
+                         down: pointer(.leftMouseDown), up: up, post: { _ in })
+    try held.moveWindow(owner: owner, route: route) { drag in
+        #expect(drag?.button == .left)
+        #expect(drag?.point == up.location)
+        #expect(drag?.number == 12)
+    }
+    #expect(throws: NativeFailure.self) {
+        try held.moveWindow(owner: .init(connection: UUID(), app: owner.app), route: route) { _ in Issue.record("Foreign drag") }
+    }
+    #expect(try held.pointerUp(owner: owner, window: 7, button: .left))
+    try held.moveWindow(owner: owner, route: route) { drag in #expect(drag == nil) }
+}
+
 @Test func signedMotionFollowsLeftButtonStateAtAFixedPointer() throws {
     var events: [CGEvent] = []
     let output = SystemInputEvents(deliver: { events.append($0) })

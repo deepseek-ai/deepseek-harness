@@ -83,9 +83,8 @@ struct RequestParameters: Sendable {
     }
     func mouseDelta() throws -> MouseDelta? {
         guard contains("moveBy") else { return nil }
-        guard try optionalBoolean("moveBy") == true, try optionalBoolean("useSystemInput") == true,
-              !contains("elementId"), !contains("snapshotId") else {
-            throw Self.invalid("moveBy requires system input and a signed [dx, dy] pair without an element or snapshot")
+        guard try optionalBoolean("moveBy") == true, !contains("elementId"), !contains("snapshotId") else {
+            throw Self.invalid("moveBy requires a signed [dx, dy] pair without an element or snapshot")
         }
         return try MouseDelta(x: Int64(integer("x")), y: Int64(integer("y")))
     }

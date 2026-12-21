@@ -8684,7 +8684,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CuaOperation',
-    declaration: 'export type CuaOperation = z.output<typeof MouseMotionRequest>;',
+    declaration: 'export type CuaOperation = z.output<typeof SystemInputRequest>;',
   },
   {
     name: 'CuaOperationInput',

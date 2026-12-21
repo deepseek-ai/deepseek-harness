@@ -13,7 +13,7 @@ const IMAGE = Object.freeze({ attachmentId: 'sha256:screenshot', path: '/images/
 const bounds = { x: -640, y: 100, width: 640, height: 480 }
 const selected = { appHandle: 'app-17', pid: 17, name: 'Editor', bundleId: 'test.editor', isRunning: true, running: true }
 const delivered = { dispatched: true }
-const capabilities: CuaCapabilities = { platform: 'macos', systemInput: true, moveBy: true, sessionLocked: false, permissions: { accessibility: true, screenRecording: false }, appLevelAccessibility: true, keyboard: ['app'], methods: ['getState', 'click'], coordinateSpace: 'screenshot-pixels', browser: false }
+const capabilities: CuaCapabilities = { platform: 'macos', systemInput: true, sessionLocked: false, permissions: { accessibility: true, screenRecording: false }, appLevelAccessibility: true, keyboard: ['app'], methods: ['getState', 'click'], coordinateSpace: 'screenshot-pixels', browser: false }
 
 function windowInfo(windowId: string) {
   return { windowId, appName: 'Editor', title: `Document ${windowId}`, bounds, isOnScreen: true, onCurrentSpace: null }
@@ -286,7 +286,7 @@ describe('mouseMove across observations', () => {
     })
     await expect(win.mouseMove([1.2, 3], options)).rejects.toThrow()
     const move = win.mouseMove.bind(win)
-    for (const invalid of [{ moveBy: true }, { moveBy: 0 }, { ...options, useSystemInput: false }, { ...options, normalized: true }]) {
+    for (const invalid of [{ moveBy: 0 }, { ...options, normalized: true }]) {
       await expect(Reflect.apply(move, win, [[1, 2], invalid])).rejects.toThrow()
     }
     await expect(win.click([1, 2], options)).rejects.toMatchObject({ issues: [{ path: ['moveBy'] }] })
@@ -294,15 +294,15 @@ describe('mouseMove across observations', () => {
     expect(f.dispatch).not.toHaveBeenCalled()
   })
 
-  it('reports unsupported movement on Windows without issuing a pointer request', async () => {
+  it.each(['macos', 'windows'])('sends %s motion without requesting system input', async (platform) => {
     const f = fixture()
-    f.setCapabilities({ ...capabilities, platform: 'windows', moveBy: false })
+    f.setCapabilities({ ...capabilities, platform, systemInput: false })
     const win = await (await f.api.getApp('Editor')).getWindow('23')
-    f.dispatch.mockClear()
-    await expect(win.mouseMove([5, 6], { moveBy: true, useSystemInput: true })).rejects.toMatchObject({
-      name: 'ZodError', issues: [{ path: ['moveBy'], message: 'mouseMove moveBy is not supported by this provider' }],
-    })
-    expect(f.dispatch).not.toHaveBeenCalled()
+    await win.mouseMove([5, -6], { moveBy: true })
+    expect(f.dispatch).toHaveBeenLastCalledWith({ method: 'mouseMove', params: {
+      appHandle: 'app-17', windowId: '23', x: 5, y: -6, moveBy: true,
+    } })
+    await expect(win.mouseMove([5, -6], { moveBy: true, useSystemInput: true })).rejects.toThrow('useSystemInput')
   })
 
   it('rejects old program options before treating a window ratio as pixels', async () => {

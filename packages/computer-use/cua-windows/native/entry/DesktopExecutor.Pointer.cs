@@ -6,7 +6,7 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed partial class DesktopExecutor
 {
-    // A pointer operation names an element, whose current center it uses, or a coordinate in an observed window.
+    // A position names an element center or a coordinate in an observed window.
     private async Task<(WindowState Window, WindowGeometry Geometry, double X, double Y)> ResolvePointerTargetAsync(
         AppState app, WindowState window, JsonElement parameters, RequestContext context)
     {
@@ -31,17 +31,29 @@ internal sealed partial class DesktopExecutor
     private async Task<ResolvedOperation> ResolveMouseMove(ClientState state, JsonElement parameters, RequestContext context)
     {
         var app = state.App(String(parameters, "appHandle"));
-        var pointer = await ResolvePointerTargetAsync(app, Selected(app, parameters, context), parameters, context);
-        var site = new PointerSite(app, pointer.Window, pointer.Geometry,
+        var window = Selected(app, parameters, context);
+        var system = Flag(parameters, "useSystemInput");
+        var moveBy = Flag(parameters, "moveBy");
+        var pointer = moveBy
+            ? (Window: window, Geometry: window.Geometry(app, context),
+                X: parameters.GetProperty("x").GetDouble(), Y: parameters.GetProperty("y").GetDouble())
+            : await ResolvePointerTargetAsync(app, window, parameters, context);
+        if (moveBy && !system)
+        {
+            // WM_MOUSEMOVE carries a position. Keep the sum in double until WindowState.Point checks the bounds.
+            pointer.X += window.MousePosition?.X ?? pointer.Geometry.Pixels.Width / 2;
+            pointer.Y += window.MousePosition?.Y ?? pointer.Geometry.Pixels.Height / 2;
+        }
+        var site = moveBy && system ? null : new PointerSite(app, pointer.Window, pointer.Geometry,
             new(pointer.Window.Id, pointer.X, pointer.Y, new PointerGesture.Move()));
         HoverResult Moved(HoverResult result)
         {
-            activity.Dispatch(state.Connection, app.Handle, pointer.Window.Id, pointer.Window.ProcessId);
+            if (result.Dispatched) activity.Dispatch(state.Connection, app.Handle, pointer.Window.Id, pointer.Window.ProcessId);
             return result;
         }
-        if (Flag(parameters, "useSystemInput"))
+        if (system)
         {
-            var move = Input.ResolveMouseMove(app, pointer.Window, pointer.Geometry, pointer.X, pointer.Y, context);
+            var move = Input.ResolveMouseMove(app, pointer.Window, pointer.Geometry, pointer.X, pointer.Y, moveBy, context);
             return new(() => Task.FromResult<object>(Moved(move())), site);
         }
         var post = await context.Sta.Invoke(_ => Input.ResolveMoveWindowMouse(pointer.Window, pointer.Geometry, pointer.X, pointer.Y, context),

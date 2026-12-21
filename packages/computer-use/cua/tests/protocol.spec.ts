@@ -1,7 +1,7 @@
 /** Model-authored operation JSON cannot supply host configuration or bypass retained identities. */
 import { expect, it } from 'vitest'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { CapabilitiesResult, NativeScreenshotResult, MouseMotionRequest, Request, ScreenshotResult, ShowResult, StateResult, SystemInputRequest, WindowsResult } from '../src/protocol.ts'
+import { CapabilitiesResult, NativeScreenshotResult, Request, ScreenshotResult, ShowResult, StateResult, SystemInputRequest, WindowsResult } from '../src/protocol.ts'
 
 it('preserves opaque window IDs in requests and results', () => {
   const windowId = 'window-main'
@@ -255,14 +255,20 @@ it('requires a setValue value and rejects unknown parameters', () => {
   ]) expect(Request.safeParse({ method: 'setValue', params: invalid }).success).toBe(false)
 })
 
-it('admits signed motion only with its explicit route and provider capability', () => {
-  const params = { appHandle: 'a', windowId: '1', moveBy: true, useSystemInput: true, x: -2147483648, y: 2147483647 }
+it('admits signed motion independently of system input', () => {
+  const params = { appHandle: 'a', windowId: '1', moveBy: true, x: -2147483648, y: 2147483647 }
   const request = { method: 'mouseMove', params }
-  expect(MouseMotionRequest.parse(request)).toEqual(request)
-  for (const schema of [Request, SystemInputRequest]) expect(schema.safeParse(request).success).toBe(false)
-  for (const extra of [{ normalized: true }, { relative: true }, { elementId: '0' }, { snapshotId: 's' },
-    { useSystemInput: false }, { useSystemInput: undefined }, { moveBy: 'yes' }, { x: -2147483649 }, { y: 2147483648 }, { x: 0.5 }]) {
-    expect(MouseMotionRequest.safeParse({ ...request, params: { ...params, ...extra } }).success).toBe(false)
+  for (const schema of [Request, SystemInputRequest]) {
+    expect(schema.parse(request)).toEqual(request)
+    for (const extra of [{ normalized: true }, { relative: true }, { elementId: '0' }, { snapshotId: 's' },
+      { moveBy: 'yes' }, { x: -2147483649 }, { y: 2147483648 }, { x: 0.5 }]) {
+      expect(schema.safeParse({ ...request, params: { ...params, ...extra } }).success).toBe(false)
+    }
+  }
+  for (const useSystemInput of [true, false]) {
+    const routed = { ...request, params: { ...params, useSystemInput } }
+    expect(Request.safeParse(routed).success).toBe(false)
+    expect(SystemInputRequest.parse(routed)).toEqual(routed)
   }
 })
 
@@ -285,7 +291,7 @@ it.each([true, false])('requires the reported application-level accessibility ca
     platform: 'macos', permissions: { accessibility: true, screenRecording: false }, appLevelAccessibility,
     keyboard: ['app'], sessionLocked: false, methods: [], coordinateSpace: 'screenshot-pixels', browser: false,
   }
-  expect(CapabilitiesResult.parse(capabilities)).toEqual({ ...capabilities, systemInput: false, moveBy: false })
+  expect(CapabilitiesResult.parse(capabilities)).toEqual({ ...capabilities, systemInput: false })
   const { appLevelAccessibility: _omitted, ...missing } = capabilities
   expect(CapabilitiesResult.safeParse(missing).success).toBe(false)
 })
@@ -301,7 +307,7 @@ it.each([
     platform: 'windows', permissions: { accessibility: true, screenRecording: true }, appLevelAccessibility: false,
     keyboard, sessionLocked: false, methods: [], coordinateSpace: 'screenshot-pixels', browser: false,
   }
-  expect(CapabilitiesResult.parse(capabilities)).toEqual({ ...capabilities, systemInput: false, moveBy: false })
+  expect(CapabilitiesResult.parse(capabilities)).toEqual({ ...capabilities, systemInput: false })
 })
 
 it.each([

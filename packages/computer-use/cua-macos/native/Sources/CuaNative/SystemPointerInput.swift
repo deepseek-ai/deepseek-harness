@@ -6,6 +6,11 @@ import Foundation
 struct MouseDelta: Sendable {
     let x: Int64
     let y: Int64
+
+    func apply(to event: CGEvent) {
+        event.setIntegerValueField(.mouseEventDeltaX, value: x)
+        event.setIntegerValueField(.mouseEventDeltaY, value: y)
+    }
 }
 
 enum SystemPointerMove: Sendable {

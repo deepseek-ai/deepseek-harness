@@ -21,7 +21,7 @@ import { CuaPermissionStore } from './permission-store.ts'
 import { ApplicationAuthorizationResult, installCuaAccess } from './access.ts'
 import type { CuaApplicationGrant, CuaApplicationId, CuaSystemPermission } from './access-types.ts'
 import type { CuaAppHandle, CuaCompanionLauncher, CuaOperation, CuaOperationInput, CuaOperationSubmitEvent, CuaStartupCapabilities } from './types.ts'
-import { ApplicationIcon, AppResult, NativeScreenshotResult, MouseMotionRequest, Request, SystemInputRequest, ScreenshotResult } from './protocol.ts'
+import { ApplicationIcon, AppResult, NativeScreenshotResult, Request, SystemInputRequest, ScreenshotResult } from './protocol.ts'
 import { CuaConfigFields, type CuaScreenshotTargetConfig, type CuaStandaloneRunCodeConfig } from './config.ts'
 import { fixedScreenshotTarget, installCuaTools } from './tool-registration.ts'
 import { CuaCoordinates } from './coordinates.ts'
@@ -317,9 +317,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
   const systemInputControl = systemInput
     ? new SystemInputControl(ctx, config.requireSystemInputApproval, resolveApprovalTimeoutMs(ctx, config.approvalTimeoutMs))
     : undefined
-  const moveBy = systemInput && backend.capabilities.moveBy === true
-  const systemSchema = moveBy ? MouseMotionRequest : SystemInputRequest
-  const requestSchema = systemInput ? systemSchema : Request
+  const requestSchema = systemInput ? SystemInputRequest : Request
   const formatGuidance = (text: string): string => {
     const inputGuidance = heldInputs ? withHeldInputGuidance(text) : text
     const instructions = systemInput ? withSystemInputGuidance(inputGuidance) : inputGuidance
@@ -512,7 +510,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         const capabilities = backend.capabilities
         return {
           ...runtime,
-          platform: capabilities.platform, systemInput, moveBy,
+          platform: capabilities.platform, systemInput,
           methods: [...capabilities.methods],
           appLevelAccessibility: capabilities.appLevelAccessibility,
           keyboard: [...capabilities.keyboard],
@@ -533,7 +531,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       parameters: { ...z.record(z.string(), z.json()).parse(z.toJSONSchema(requestSchema)), type: 'object' },
       output: { schema: {}, render: renderResult },
       async execute(args, execution) {
-        const request = parseRequest<CuaOperation>(requestSchema, args)
+        const request = parseRequest(requestSchema, args)
         const agent = executionAgent(execution)
         execution.signal.throwIfAborted()
         lifetime.signal.throwIfAborted()

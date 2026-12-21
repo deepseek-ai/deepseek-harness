@@ -1,7 +1,7 @@
 /** Build-time native admission metadata derived from the shared operation definitions. */
 import { z } from 'zod'
 import type { JSONSchema } from 'zod/v4/core'
-import { MouseMotionRequest, NativeOnlyOperations, NativeResourceParameters, SystemInputRequest } from './protocol.ts'
+import { NativeOnlyOperations, NativeResourceParameters, SystemInputRequest } from './protocol.ts'
 
 type Schema = JSONSchema.JSONSchema
 
@@ -15,13 +15,11 @@ function variants(schema: Schema): Schema[] { return schema.anyOf ?? schema.oneO
  * Derive native request schemas and admission fields from the shared operation definitions.
  * @param platformFields Additional native protocol fields accepted by the provider.
  * @param privateOperations Additional provider-only request schemas.
- * @param moveBy Whether the native helper handles signed mouse motion.
  * @returns Native field and enum tables and the complete wire schema.
  */
 export function nativeProtocol(
   platformFields: Partial<Record<z.infer<typeof SystemInputRequest>['method'] | 'requestPermission' | 'openPermissionSettings', z.ZodObject>> = {},
   privateOperations: readonly z.ZodObject[] = [],
-  moveBy = false,
 ): {
   fields: Map<string, Set<string>>
   enums: Map<string, Map<string, Set<string>>>
@@ -33,8 +31,7 @@ export function nativeProtocol(
     // Platform fields extend the Host resource fields for the same method instead of replacing them.
     resources.set(method, native === undefined ? fields : native.extend(fields.shape))
   }
-  const request = moveBy ? MouseMotionRequest : SystemInputRequest
-  const schemas = [...request.options, ...NativeOnlyOperations, ...privateOperations]
+  const schemas = [...SystemInputRequest.options, ...NativeOnlyOperations, ...privateOperations]
     .map(schema => z.toJSONSchema(schema))
   const fields = new Map<string, Set<string>>()
   const enums = new Map<string, Map<string, Set<string>>>()
