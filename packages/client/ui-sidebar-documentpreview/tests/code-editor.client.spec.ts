@@ -260,4 +260,146 @@ describe('PreviewEditor review regressions', () => {
     expect(Number(editor.view.dom.querySelector<HTMLElement>('.cm-selectionLayer')?.style.zIndex)).toBeLessThan(0)
   })
 
+  it('highlights each patch file section with separate old/new streams across paged appends without corrupting markers', async () => {
+    const onHighlightFailure = vi.fn()
+    const page1 = [
+      'diff --git a/mode.sh b/mode.sh',
+      'old mode 100644',
+      'new mode 100755',
+      'diff --git a/src/App.tsx b/src/App.tsx',
+      '--- a/src/App.tsx\t2026-12-21',
+      '+++ "b/src/App \\"v2\\".tsx"',
+      '@@ -1,4 +1,4 @@',
+      '-const broken = "unterminated',
+      '+export function App() { return <p className="ok">{250}</p> }',
+      ' /* header',
+    ].join('\n')
+    const page2 = [
+      ' still comment */',
+      '',
+      '--- /dev/null',
+      '+++ b/deploy.zsh',
+      '@@ -0,0 +1,2 @@',
+      '+# deploy shell',
+      '+echo "ready"',
+      '--- a/removed.py',
+      '+++ /dev/null',
+      '@@ -1 +0,0 @@',
+      '-def gone(): return 1',
+      '--- a/only-old.ts',
+      '@@ -1 +1 @@',
+      ' const keep = 7',
+      '+++ b/only-new.sql',
+      '+++ b/override.ts',
+      '@@ -0,0 +1 @@',
+      '+const tail = 9',
+      '--- ',
+      '+++ b/Dockerfile.env',
+      '@@ -0,0 +1 @@',
+      '+PLAIN=1',
+      '--- a/Dockerfile',
+      '+++ b/Dockerfile',
+      '@@ -0,0 +1 @@',
+      '+FROM scratch',
+    ].join('\n')
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const editor = new PreviewEditor(parent, {
+      text: page1, wrap: false, phrases: {}, label: 'Code', path: 'bundle.patch', onHighlightFailure,
+    })
+    editors.push(editor)
+    await waitFor(() => {
+      expect(editor.view.dom.querySelector('[data-diff-line="del"] .tok-keyword')?.textContent).toBe('const')
+    })
+    // Unrelated selection transactions keep cached section decorations intact.
+    editor.view.dispatch({ selection: { anchor: 0 } })
+    editor.update({ text: `${page1}\n${page2}`, wrap: false, phrases: {}, label: 'Code' })
+    await waitFor(() => {
+      expect([...editor.view.dom.querySelectorAll('.tok-comment')].map(node => node.textContent))
+        .toEqual(expect.arrayContaining(['/* header', 'still comment */', '# deploy shell']))
+    })
+    const addedTsx = [...editor.view.dom.querySelectorAll<HTMLElement>('[data-diff-line="add"]')]
+      .find(row => row.textContent?.includes('className'))!
+    expect(addedTsx.querySelector('[data-diff-marker]')?.textContent).toBe('+')
+    expect(addedTsx.querySelector('[data-diff-marker]')?.className).toBe('')
+    expect(addedTsx.querySelector('.tok-function')?.textContent).toBe('App')
+    expect(addedTsx.querySelector('.tok-propertyName')?.textContent).toBe('className')
+    expect(addedTsx.querySelector('.tok-string, .tok-string2')?.textContent).toBe('"ok"')
+    expect(addedTsx.querySelector('.tok-number')?.textContent).toBe('250')
+    expect([...editor.view.dom.querySelectorAll('[data-diff-line="del"] .tok-keyword')].map(node => node.textContent))
+      .toContain('def')
+    expect([...editor.view.dom.querySelectorAll('.tok-number')].map(node => node.textContent))
+      .toEqual(expect.arrayContaining(['250', '1', '7', '9']))
+    const plainRows = [...editor.view.dom.querySelectorAll<HTMLElement>('[data-diff-line="add"]')]
+      .filter(row => row.textContent === '+PLAIN=1' || row.textContent === '+FROM scratch')
+    expect(plainRows).toHaveLength(2)
+    expect(plainRows.every(row => row.querySelector('[class*="tok-"]') === null)).toBe(true)
+    expect(onHighlightFailure).not.toHaveBeenCalled()
+    editor.run('selectAll')
+    expect(editor.copiedText()).toBe(`${page1}\n${page2}`)
+    editor.update({ text: `${page1}\n${page2}\n+RUN true`, wrap: false, phrases: {}, label: 'Code' })
+    expect(editor.view.state.doc.toString()).toBe(`${page1}\n${page2}\n+RUN true`)
+  })
+
+  it('defers off-screen patch grammars, handles cross-language renames and load errors, and ignores late loads after destroy', async () => {
+    const json = LanguageDescription.matchLanguageName(languages, 'json')!
+    const python = LanguageDescription.matchLanguageName(languages, 'python')!
+    const rust = LanguageDescription.matchLanguageName(languages, 'rust')!
+    const jsonSupport = await json.load()
+    const pythonSupport = await python.load()
+    const pendingJson = Promise.withResolvers<typeof jsonSupport>()
+    vi.spyOn(json, 'load').mockReturnValueOnce(pendingJson.promise)
+    const rustLoad = vi.spyOn(rust, 'load')
+    const patch = [
+      '--- a/config.json',
+      '+++ b/config.py',
+      '@@ -1,2 +1,2 @@',
+      ' #',
+      '-{"port": 8080}',
+      '+port = 8080',
+      ...Array.from({ length: 1500 }, (_, index) => ` filler ${index}`),
+      '--- a/far.rs',
+      '+++ b/far.rs',
+      '@@ -0,0 +1 @@',
+      '+fn distant() {}',
+    ].join('\n')
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const onHighlightFailure = vi.fn()
+    const editor = new PreviewEditor(parent, {
+      text: patch, wrap: false, phrases: {}, label: 'Code', path: 'rename.diff', onHighlightFailure,
+    })
+    editors.push(editor)
+    await waitFor(() => {
+      expect(editor.view.dom.querySelector('[data-diff-line="add"] .tok-number')?.textContent).toBe('8080')
+    })
+    expect(rustLoad).not.toHaveBeenCalled()
+    pendingJson.resolve(jsonSupport)
+    await waitFor(() => {
+      expect(editor.view.dom.querySelector('[data-diff-line="del"] .tok-number')?.textContent).toBe('8080')
+    })
+
+    const failing = vi.fn()
+    const lateOk = Promise.withResolvers<typeof pythonSupport>()
+    const lateFail = Promise.withResolvers<typeof jsonSupport>()
+    vi.spyOn(python, 'load').mockReturnValueOnce(Promise.reject(new Error('offline'))).mockReturnValueOnce(lateOk.promise)
+    vi.spyOn(json, 'load').mockReturnValueOnce(lateFail.promise)
+    const failedEditor = new PreviewEditor(document.body.appendChild(document.createElement('div')), {
+      text: '--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-a = 1\n+a = 2',
+      wrap: true, phrases: {}, label: 'Code', path: 'fail.patch', onHighlightFailure: failing,
+    })
+    editors.push(failedEditor)
+    await waitFor(() => { expect(failing).toHaveBeenCalledTimes(1) })
+    expect(failedEditor.view.dom.querySelectorAll('[data-diff-line="add"]')).toHaveLength(1)
+
+    const unmounted = new PreviewEditor(document.body.appendChild(document.createElement('div')), {
+      text: '--- a/a.json\n+++ b/a.py\n@@ -1 +1 @@\n-{"a":1}\n+a = 2',
+      wrap: false, phrases: {}, label: 'Code', path: 'late.patch', onHighlightFailure: failing,
+    })
+    unmounted.destroy()
+    lateOk.resolve(pythonSupport)
+    lateFail.reject(new Error('unmounted'))
+    await Promise.allSettled([lateOk.promise, lateFail.promise])
+    expect(failing).toHaveBeenCalledTimes(1)
+  })
 })
