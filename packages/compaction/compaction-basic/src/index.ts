@@ -378,7 +378,7 @@ export class BasicCompactionEngine extends CompactionEngine {
   /**
    * Step-boundary pressure on the routed model. After `maxPressureFailures`
    * consecutive failures, or one failure because the summary request does not
-   * fit the context window, only the model-free pass runs, until a compaction
+   * fit the context window, no summary request is sent, until a compaction
    * commits or the route changes. A failed attempt counts even when its own
    * compaction committed.
    */
@@ -413,7 +413,7 @@ export class BasicCompactionEngine extends CompactionEngine {
 
   /**
    * Price the proposed header; switch checks require history below its
-   * threshold, and a paused step stops after the model-free pass.
+   * threshold, and a paused step sends no summary request.
    */
   private async compactPressure(
     agent: Agent,
@@ -426,7 +426,6 @@ export class BasicCompactionEngine extends CompactionEngine {
     const policy = resolveTargetPolicy(this.config, target)
     const meter = this.ctx.tokenMeter
     let measurement = meter.measure(agent.session, header)
-    const prune = this.ctx.get('toolResultPruner')
     const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal)
     assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
     const targetKey = `${target.provider}/${target.model}`
@@ -442,14 +441,6 @@ export class BasicCompactionEngine extends CompactionEngine {
       info.context.contextWindow,
       reservedCompletionTokens(header, info.defaultMaxTokens),
     )
-    if (measurement.totalTokens < spec.thresholdTokens) return null
-
-    // Once pressure qualifies, land the model-free pass before choosing a
-    // summary range, then remeasure through the singleton replay fold.
-    if (prune !== undefined) {
-      prune.pruneSession(agent.session)
-      measurement = meter.measure(agent.session, header)
-    }
     if (measurement.totalTokens < spec.thresholdTokens) return null
     if (summaryPaused) return null
 
