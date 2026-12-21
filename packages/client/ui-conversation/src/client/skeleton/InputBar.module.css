@@ -216,7 +216,7 @@
 @media (hover: hover) {
   .resizeButton { opacity: 0; pointer-events: none; }
   .card:hover > .resizeButton,
-  .card:has(.input:focus) > .resizeButton,
+  .card:focus-within > .resizeButton,
   .resizeButton:focus-visible {
     opacity: 1;
     pointer-events: auto;

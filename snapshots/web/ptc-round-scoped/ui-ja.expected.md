@@ -38,6 +38,7 @@
 - 'button "アクセスモード、現在: ワークスペース書き込み"': ワークスペース書き込み
 - button "モデルを選択、現在 DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "メッセージを送信" [disabled]
+- button "入力欄を拡大"
 - button "1ターン 2ステップ · {{throughput}} tok/s": 1ターン 2ステップ{{throughput}} tok/s
 - button "17.5K tok · キャッシュヒット 52%": 17.5K tokキャッシュヒット 52%
 - button "コンテキストの7%を使用中": 7%

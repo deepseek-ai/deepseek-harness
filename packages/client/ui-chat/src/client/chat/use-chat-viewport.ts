@@ -441,11 +441,12 @@ export class ChatViewport {
           else this.observation = { top: elements.scroller.scrollTop, landing: null }
           return
         }
-        // The estimate can differ from the committed layout, for example settled sibling spacing.
-        // Land on the actual content: never above the target, and at the real floor when content reaches past it.
+        // The estimate can differ from the committed layout, for example settled sibling spacing,
+        // content grown outside the batch, or the composer's height transition. A tail landing uses
+        // the actual content floor over its stale estimate, but still never above its base position.
         const content = elements.scroller.scrollHeight - this.spacerHeight()
         const clientHeight = elements.scroller.clientHeight
-        const top = Math.max(target, content - clientHeight, 0)
+        const top = Math.max(base, content - clientHeight, 0)
         this.setSpacer(top === 0 ? 0 : Math.max(0, top + clientHeight - content))
         elements.scroller.scrollTop = top
         const metrics = scrollMetrics(elements.scroller)

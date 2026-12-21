@@ -48,6 +48,7 @@
 - 'button "Session mode: Legacy mode"': Legacy mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
+- button "Expand composer"
 - button "2 turns 5 steps"
 
 ## Expanded
@@ -103,4 +104,5 @@
 - 'button "Session mode: Legacy mode"': Legacy mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
+- button "Expand composer"
 - button "2 turns 5 steps"

@@ -3,3 +3,4 @@
 - button "Cancel activity"
 - button "Insert result"
 - button "Send message"
+- button "Expand composer"

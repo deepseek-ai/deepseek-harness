@@ -3,3 +3,4 @@
 - button "访问模式，当前：工作区内修改": 工作区内修改
 - button "请选择模型 · Team": 请选择模型
 - button "发送消息" [disabled]
+- button "放大输入框"

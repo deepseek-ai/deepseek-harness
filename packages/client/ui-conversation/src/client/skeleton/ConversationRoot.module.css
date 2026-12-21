@@ -443,12 +443,11 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  /* Takeover panels' bodies top out at this height, so electing a takeover
-     never grows the footer past the card it replaces. The ordinary InputBar
-     draft keeps its own default cap in InputBar.module.css. Declared on
-     the seat because it is the chain's only shared ancestor — fallback and
-     elected overlay are siblings — and custom properties inherit down to
-     whichever entry is mounted. */
+  /* Takeover panels' bodies top out at this height. The ordinary InputBar
+     draft keeps its own resting cap and expansion height in InputBar.module.css.
+     Declared on the seat because it is the chain's only shared ancestor —
+     fallback and elected overlay are siblings — and custom properties inherit
+     down to whichever entry is mounted. */
   --dsh-composer-text-max-height: 336px;
   /* Nothing in the composer reads the scrollport's published heights or the
      end inset, so the seat stops their inheritance here: a seat that grows or

@@ -53,4 +53,5 @@
 - 'button "Access mode, current: Custom"': Custom
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Stop generating"
+- button "Expand composer"
 - button "1 turns 1 steps"

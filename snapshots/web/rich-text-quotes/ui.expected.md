@@ -133,6 +133,7 @@
 - 'button "Session mode: Legacy mode"': Legacy mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message"
+- button "Expand composer"
 - button "1 turns 1 steps"
 
 ## Literal quote body

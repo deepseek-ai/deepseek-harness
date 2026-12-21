@@ -300,6 +300,20 @@ async function nextPaint(page: Page): Promise<void> {
   })
 }
 
+/**
+ * Wait for the composer draft's height transition to finish before sampling
+ * layout geometry that assumes the composer box is stable.
+ * @param page - the scenario page.
+ */
+async function settleComposerHeight(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const inputs = [...document.querySelectorAll<HTMLElement>('[data-composer-input]')]
+    const scroll = inputs.at(-1)?.closest<HTMLElement>('[data-input-scroll]')
+    if (scroll === null || scroll === undefined) return
+    await Promise.all(scroll.getAnimations().map(animation => animation.finished.catch(() => undefined)))
+  })
+}
+
 function scrollGeometry(page: Page): Promise<ScrollGeometry> {
   return page.locator('[data-conversation-scroll]').evaluate(host => ({
     distanceFromBottom: host.scrollHeight - host.clientHeight - host.scrollTop,
@@ -755,6 +769,7 @@ describe('web e2e: long Chat scroll contract', () => {
         await nextPaint(page)
         await page.locator('[data-composer-input][contenteditable="true"]').last().fill(input)
         await nextPaint(page)
+        await settleComposerHeight(page)
         if (scenario.name === 'visible-steps') {
           const offset = 20
           await thoughts.last().getByRole('button').first().evaluate((button, offset) => {
@@ -2022,6 +2037,7 @@ describe('web e2e: long Chat scroll contract', () => {
       ).join('\n')
       await composer.fill(longDraft)
       await nextPaint(world.page)
+      await settleComposerHeight(world.page)
       await expectBottom(world.page)
       await expectMarkerAboveComposer(
         world.page,
@@ -2030,13 +2046,16 @@ describe('web e2e: long Chat scroll contract', () => {
 
       await composer.fill('short draft')
       await nextPaint(world.page)
+      await settleComposerHeight(world.page)
       await wheelTranscript(world.page, -900)
       const resizeAnchor = await visibleFlowAnchor(world.page)
       await composer.fill(longDraft)
       await nextPaint(world.page)
+      await settleComposerHeight(world.page)
       await expectSameFlowTop(world.page, resizeAnchor)
       await composer.fill('short draft')
       await nextPaint(world.page)
+      await settleComposerHeight(world.page)
       await expectSameFlowTop(world.page, resizeAnchor)
 
       const beforeChain = await scrollGeometry(world.page)

@@ -21,3 +21,4 @@
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - button "Select model"
 - button "Send message" [disabled]
+- button "Expand composer"

@@ -4,3 +4,4 @@
 - img "Recording…"
 - button "Stop and transcribe"
 - button "Send message"
+- button "Expand composer"

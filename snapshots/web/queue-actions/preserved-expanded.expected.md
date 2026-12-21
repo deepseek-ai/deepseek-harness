@@ -40,4 +40,5 @@
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Resume queue"
+- button "Expand composer"
 - button "1 turns 1 steps"

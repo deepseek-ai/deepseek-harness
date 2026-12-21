@@ -3,3 +3,4 @@
 - button "访问模式，当前：工作区内修改": 工作区内修改
 - button "选择模型，当前 Acme Large": Acme Large
 - button "发送消息" [disabled]
+- button "放大输入框"
