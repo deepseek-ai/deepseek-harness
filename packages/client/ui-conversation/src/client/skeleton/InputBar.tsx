@@ -623,7 +623,12 @@ export const InputBar = memo(function InputBar({
               onMouseDown={(event) => {
                 if (editor?.getRootElement() === event.currentTarget.ownerDocument.activeElement) event.preventDefault()
               }}
-              onClick={() => { setExpandedSession(expanded ? undefined : sessionId) }}
+              onClick={() => {
+                const root = editor?.getRootElement() ?? null
+                const wasFocused = root !== null && root.ownerDocument.activeElement === root
+                setExpandedSession(expanded ? undefined : sessionId)
+                if (!wasFocused && editor !== null) focusDraftEditor(editor, revealSelection)
+              }}
             >
               {expanded
                 ? <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">

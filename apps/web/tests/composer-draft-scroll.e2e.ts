@@ -248,9 +248,9 @@ describe('web e2e: composer draft scrolling', () => {
     await page.mouse.wheel(0, -2000)
     await expect.poll(async () => (await measureComposer(page)).scrollTop, { timeout: 10_000 }).toBe(0)
     const metrics = await measureComposer(page)
-    // The default cap is the shared seat cap minus 60px: 336px - 60px = 276px,
-    // or 11 whole 24px lines. The count survives a device-pixel-ratio change.
-    expect(metrics.visibleLines).toBe(11)
+    // The default cap is the shared seat cap minus 80px: 336px - 80px = 256px,
+    // or 10 whole 24px lines. The count survives a device-pixel-ratio change.
+    expect(metrics.visibleLines).toBe(10)
     // One scrolling box: the surface grows with the draft, so it holds no
     // second offset beside the scrollport's.
     expect(metrics.surfaceScrollable).toBe(0)
@@ -363,6 +363,7 @@ describe('web e2e: composer draft scrolling', () => {
       const editor = await surface(page).elementHandle()
       const text = await draftText(page)
       const collapsed = await measureComposer(page)
+      await surface(page).evaluate(el => el.blur())
       const scroll = page.locator('[data-input-scroll]').first()
       await scroll.evaluate((el) => {
         el.addEventListener('transitionrun', () => { el.setAttribute('data-observed-resize-transition', '') }, { once: true })

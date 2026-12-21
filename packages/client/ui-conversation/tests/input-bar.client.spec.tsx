@@ -485,6 +485,22 @@ describe('composer expansion', () => {
     fireEvent.keyDown(accelerated.textarea, { key: 'Enter', metaKey: true })
     expect(accelerated.sink).toHaveBeenCalledWith('send me', [], 'queue', expect.any(AbortSignal), expect.any(Function))
   })
+
+  it('focuses the editor after activating the expand control from elsewhere', async () => {
+    const { view, textarea } = bench({ draft: 'focus me', t: makeTranslate(en) })
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    try {
+      outside.focus()
+      expect(document.activeElement).toBe(outside)
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: 'Expand composer' }))
+      })
+      expect(document.activeElement).toBe(textarea)
+    } finally {
+      outside.remove()
+    }
+  })
 })
 
 describe('composer focus handoff', () => {
