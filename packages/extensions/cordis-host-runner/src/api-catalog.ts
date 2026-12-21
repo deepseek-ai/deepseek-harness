@@ -150,7 +150,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async create(id: SessionId, options: AgentOptions = {}, meta: Pick<SessionHeader, \'cwd\'> = {}): Promise<Agent>',
-        description: 'Create an agent and session under one caller-supplied identity, owned by the accessing fiber. Delegates to `ctx.agents.create()`. When a persistence backend is mounted, the session\'s durable identity and any seed are stored before publication.',
+        description: 'Create an agent and session under one caller-supplied identity, owned by the accessing fiber. Delegates to `ctx.agents.create()`. When a persistence backend is mounted, the session\'s durable identity is stored before publication.',
         parameters: [{ name: 'id', description: 'shared agent/session identity.' }, { name: 'options', description: 'concrete loop options.' }, { name: 'meta', description: 'optional fresh-session workspace metadata.' }],
         returns: 'the published running agent.',
       },
@@ -303,26 +303,28 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'setFactory(factory: AgentFactory): () => void',
         description: 'Register the agent-creation factory (the loop registers its factory during startup, effect-scoped). A traced Cordis service is canonicalized to its concrete target; plain factories are called as-is. Each create/resume call passes the caller\'s traced context as `ownerCtx`, so ownership follows the caller without stacking proxy layers. Throws if a factory is already registered. Returns the disposer; on dispose the factory slot is cleared.',
-        parameters: [{ name: 'factory', description: 'the loop-owned factory {@link create}/{@link resume} delegate to.' }],
+        parameters: [{ name: 'factory', description: 'the loop-owned factory for {@link create}, {@link createFromData} and {@link resume}.' }],
         returns: 'the disposer that clears the factory slot. The exact Cordis effect disposer (single-shot): composite (generator) effects may yield it directly — exact identity nests the teardown in order.',
       },
       {
-        signature: 'async create(options: CreateAgentOptions): Promise<AgentHandle>',
-        description: 'Create and publish a new agent through the registered factory. Rejects if no factory is registered or creation/setup fails. The resolved AgentHandle lets the owner tear down exactly this agent.',
-        parameters: [{ name: 'options', description: 'shared identity, session seed/metadata, and agent options.' }],
-        returns: 'the handle after setup, rollback-covered publication, and loop start complete.',
+        signature: 'async create(options: CreateAgentOptions = {}): Promise<AgentHandle>',
+        description: 'Start an empty Session and announce `startup`. The registry assigns an ID when omitted.',
+        parameters: [{ name: 'options', description: 'identity, metadata, Agent options, setup and cancellation.' }],
+        returns: 'the caller-owned Agent handle after publication.',
+        throws: ['`AGENT_INVALID_OPTIONS` for history inputs that require writable Session data.'],
       },
       {
         signature: 'async resume(options: ResumeAgentOptions): Promise<AgentHandle>',
-        description: 'Load a persisted session and resume an agent on it through the registered factory. Rejects if no factory is registered; the factory rejects if session persistence is not configured or persistence/setup fails.',
-        parameters: [{ name: 'options', description: 'persisted identity, configuration, and setup.' }],
-        returns: 'the handle after setup, rollback-covered publication, and loop start complete.',
+        description: 'Open a persisted Session for writing and announce `resume`.',
+        parameters: [{ name: 'options', description: 'persisted identity, Agent options, setup and cancellation.' }],
+        returns: 'the caller-owned Agent handle after publication.',
       },
       {
-        signature: 'async createFromData(data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>',
-        description: 'Create an agent on already acquired Session data through the registered factory. The registry owns `data` from the call on and closes it when no factory is registered.',
-        parameters: [{ name: 'data', description: 'writable Session data that no Session was constructed from.' }, { name: 'options', description: 'mode, configuration, setup, and cancellation.' }],
-        returns: 'the handle after setup, rollback-covered publication, and loop start complete.',
+        signature: 'async createFromData(data: SessionData, options: AgentStartOptions = {}): Promise<AgentHandle>',
+        description: 'Start an Agent on new, imported or forked data and announce `startup`. Ownership transfers on entry, even when startup fails or no factory is registered.',
+        parameters: [{ name: 'data', description: 'writable data that has not been used to construct a Session.' }, { name: 'options', description: 'Agent options, setup and cancellation.' }],
+        returns: 'the caller-owned Agent handle after publication.',
+        throws: ['`AGENT_INVALID_OPTIONS` for the former `restore` mode. Use {@link resume} for stored Sessions.'],
       },
       {
         signature: 'enter(agent: Agent): () => void',
@@ -4495,7 +4497,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'create(header: SessionHeader, options?: SessionDataCreateOptions): Promise<SessionData>',
-        description: 'Validate a new Session\'s header and seed and create its storage.',
+        description: 'Validate a new Session\'s header and seed and create its storage. Cancellation rejects with the signal\'s reason without waiting for storage. The service closes any late writer. Its ID may remain occupied until then.',
         parameters: [{ name: 'header', description: 'complete new header supplied by the caller.' }, { name: 'options', description: 'seed, inherited cut, fork parent, and cancellation.' }],
         returns: 'writable data owned by the caller, not yet used to construct a Session.',
         throws: ['`HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} once this service instance expired, before any storage access; when validation or storage creation fails, nothing is left open.'],
@@ -7734,7 +7736,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentFactory',
-    declaration: 'export interface AgentFactory {\n    createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle>;\n    resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle>;\n    createFromData(ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>;\n}',
+    declaration: 'export interface AgentFactory {\n    start(ownerCtx: Context, request: AgentStartRequest): Promise<AgentHandle>;\n}',
   },
   {
     name: 'AgentHandle',
@@ -7783,6 +7785,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AgentSetupCommit',
     declaration: 'export interface AgentSetupCommit {\n    commit(): void;\n}',
+  },
+  {
+    name: 'AgentStartOptions',
+    declaration: 'export interface AgentStartOptions {\n    readonly agentOptions?: AgentOptions;\n    readonly setup?: AgentSetup;\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'AgentStartRequest',
+    declaration: 'export type AgentStartRequest = (CreateAgentOptions & {\n    readonly kind: \'create\';\n    readonly sessionId: SessionId;\n    readonly data?: never;\n}) | (AgentStartOptions & {\n    readonly kind: \'data\';\n    readonly data: SessionData;\n    readonly sessionId?: never;\n}) | (AgentStartOptions & {\n    readonly kind: \'resume\';\n    readonly sessionId: SessionId;\n    readonly data?: never;\n});',
   },
   {
     name: 'AgentStatus',
@@ -8593,12 +8603,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CotTranslationSnapshot {\n    maxTextChars: number;\n    preferences: CotTranslationPreferences;\n    availableProviders: readonly TranslationProvider[];\n}',
   },
   {
-    name: 'CreateAgentFromDataOptions',
-    declaration: 'export interface CreateAgentFromDataOptions {\n    readonly mode: \'create\' | \'restore\';\n    readonly agentOptions?: AgentOptions;\n    readonly signal?: AbortSignal;\n    readonly setup?: AgentSetup;\n}',
-  },
-  {
     name: 'CreateAgentOptions',
-    declaration: 'export interface CreateAgentOptions {\n    readonly sessionId: SessionId;\n    readonly meta?: {\n        readonly cwd?: string;\n        readonly parentSession?: SessionId;\n        readonly isSeeded?: boolean;\n        readonly origin?: SessionOrigin;\n        readonly delegationDepth?: number;\n        readonly agentPreset?: string;\n    };\n    readonly inheritedEventCount?: SessionLogOffset;\n    readonly seed?: readonly SessionEvent[];\n    readonly parentSource?: {\n        readonly sessionId: SessionId;\n        readonly endSeq: SessionLogOffset;\n    };\n    readonly agentOptions?: AgentOptions;\n    readonly signal?: AbortSignal;\n    readonly setup?: AgentSetup;\n}',
+    declaration: 'export interface CreateAgentOptions extends AgentStartOptions {\n    readonly sessionId?: SessionId;\n    readonly meta?: Pick<SessionHeaderMeta, \'cwd\' | \'agentPreset\' | \'parentSession\' | \'origin\' | \'delegationDepth\'>;\n}',
   },
   {
     name: 'CreatedShare',
@@ -11846,7 +11852,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ResumeAgentOptions',
-    declaration: 'export interface ResumeAgentOptions {\n    readonly resumeSessionId: SessionId;\n    readonly agentOptions?: AgentOptions;\n    readonly signal?: AbortSignal;\n    readonly setup?: AgentSetup;\n}',
+    declaration: 'export interface ResumeAgentOptions extends AgentStartOptions {\n    readonly resumeSessionId: SessionId;\n}',
   },
   {
     name: 'RetryPolicyConfig',
@@ -12342,7 +12348,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionForkOptions',
-    declaration: 'export interface SessionForkOptions {\n    readonly at: SessionSeq;\n    readonly meta?: SessionForkMeta;\n}',
+    declaration: 'export interface SessionForkOptions {\n    readonly at: SessionSeq;\n    readonly meta?: SessionForkMeta;\n    readonly signal?: AbortSignal;\n}',
   },
   {
     name: 'SessionForkRequest',

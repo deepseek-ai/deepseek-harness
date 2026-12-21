@@ -29,11 +29,13 @@ Mount `dsh-agent` with `dsh-session-projection`: it provides `ctx.agents`, the `
 
 ### Create or resume an agent
 
-`ctx.agents.create()` builds a fresh agent and session under one identity; `ctx.agents.resume()` loads a persisted session and rebuilds the agent on it. Both delegate to the registered factory and return an `AgentHandle` — the only object that can tear that agent down. See [`AgentFactory`](src/index.ts) for publication and failure-cleanup timing. `get(id)` and `list()` find live agents. The [subagent service](../../subagent/subagent/README.md) owns delegated execution and runtime tree membership.
+`ctx.agents.create()` generates one ID for the new Agent and Session. Pass `sessionId` to choose the ID. To reopen a stored Session, call `ctx.agents.resume({ resumeSessionId })`. Each returns an `AgentHandle` whose `dispose()` tears down that exact Agent. `get(id)` and `list()` find live Agents. The [subagent service](../../subagent/subagent/README.md) owns delegated execution and runtime tree membership.
 
-`seed` carries the complete constructor history. A fork additionally passes `parentSource: { sessionId, endSeq }`: the parent whose stored events the first `endSeq` seed events reproduce, as a live log or a persistence read returned them. The [loop's creation lifecycle](../agent-loop/README.md#understand-the-implementation) owns seed validation, storage, and cancellation.
+For an import, await `ctx.sessionData.create(sessionId, meta, { seed, signal })`. For a fork, await `parent.session.readonlyView().fork(childId, { at, meta, signal })`. Pass the writable result to `ctx.agents.createFromData(data, { agentOptions, setup, signal })`. The second argument is optional.
 
-`ctx.agents.createFromData(data, { mode })` builds an agent on writable Session data that the caller acquired from `ctx.sessionData` and that no Session was constructed from. The registry owns `data` from the call on; the factory closes it on every failure and at agent teardown. `mode` decides three things. With `create`, for new data, the Session appends its construction markers, stores them with the seed immediately before publication, and the agent is announced as `startup`. With `restore`, for opened stored data, the Session appends the resume marker, stores it before initialization unless the caller's signal is already aborted, and the agent is announced as `resume`. With an already-aborted signal, the loop still constructs the Session and any required in-memory marker, skips flushing, and closes the data before rejecting cancellation.
+The registry sets `request.kind` to `'create'`, `'data'` or `'resume'` and calls [`AgentFactory.start`](src/index.ts). Shared `AgentStartOptions` carry `agentOptions`, `setup` and `signal`. Creation announces `startup` and reopening announces `resume`. See the [migration guide](../../../docs/upgrade-guide/v0.3.0-rc.4/agent-factory-start/guide.md) for arguments rejected with `AGENT_INVALID_OPTIONS`.
+
+You own the data until you call `createFromData`. If you skip that call, close the data yourself. After the call, the registry and factory handle cleanup even if the signal has already aborted or no factory is registered. [Cancellation while obtaining data](../session-data/README.md#use-this-package) uses the signal you pass to `create` or `fork`.
 
 ```text
 const handle = await ctx.agents.create({
@@ -115,7 +117,7 @@ The package is built on one separation: the public `Agent` surface and registry 
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `AgentRegistry`, factory slot, initiator scope, `CreateAgentOptions`/`ResumeAgentOptions` |
+| [`src/index.ts`](src/index.ts) | Plugin entry: `AgentRegistry`, factory slot, initiator scope, `AgentStartOptions` and `AgentStartRequest` |
 | [`src/runtime-types.ts`](src/runtime-types.ts) | `Agent`, structural `Inbox`, `AgentStatus`, and the `agent/*` event declarations |
 | [`src/types.ts`](src/types.ts) | `AgentOptions`, cancellation causes, and inbox projection vocabulary |
 | [`src/dispatch.ts`](src/dispatch.ts) | `agentEvents` fused dispatcher and `assembleContextFor(agent)` |

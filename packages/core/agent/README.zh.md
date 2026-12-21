@@ -29,11 +29,13 @@ kind: "package-reference"
 
 ### 创建或恢复 agent
 
-`ctx.agents.create()` 在一个身份下构建全新 agent 与会话；`ctx.agents.resume()` 加载持久化会话并在此基础上重建 agent。两者都委托给已注册工厂，并返回 `AgentHandle`——唯一能拆除该 agent 的对象。发布和失败清理的时序见 [`AgentFactory`](src/index.ts)。`get(id)` 与 `list()` 用于查找实时 agent。[subagent 服务](../../subagent/subagent/README.zh.md) 拥有委派执行和运行时树成员关系。
+`ctx.agents.create()` 为新 Agent 和 Session 生成共用的 ID。可传入 `sessionId` 指定 ID。要重新打开已存储的 Session，调用 `ctx.agents.resume({ resumeSessionId })`。两者均返回 `AgentHandle`，调用其 `dispose()` 可释放对应的 Agent。`get(id)` 和 `list()` 用于查询在线 Agent。[子代理服务](../../subagent/subagent/README.zh.md)负责委派执行和运行时树成员关系。
 
-`seed` 携带完整的构造历史。fork 另外传入 `parentSource: { sessionId, endSeq }`：前 `endSeq` 条 seed 事件所复现的父会话（按实时 log 或持久化读出的原样）。[循环的创建生命周期](../agent-loop/README.zh.md#understand-the-implementation)负责 seed 校验、存储与取消。
+导入历史时，等待 `ctx.sessionData.create(sessionId, meta, { seed, signal })` 返回。fork 会话时，等待 `parent.session.readonlyView().fork(childId, { at, meta, signal })` 返回。将取得的可写数据交给 `ctx.agents.createFromData(data, { agentOptions, setup, signal })`。第二个参数可省略。
 
-`ctx.agents.createFromData(data, { mode })` 在调用方已从 `ctx.sessionData` 取得、且尚未用于构造任何 Session 的可写 Session 数据上构建 agent。从调用起由注册表拥有 `data`；工厂在每次失败和 agent 拆除时关闭它。`mode` 决定三件事。`create` 用于新数据：Session 追加构造标记，在发布前紧邻的时刻将其与 seed 一同存储，agent 以 `startup` 宣告。`restore` 用于已打开的已存储数据：Session 追加恢复标记，除非调用方信号已经中止，否则在初始化前存储，agent 以 `resume` 宣告。信号已中止时，循环仍构造 Session 及所需的内存标记，跳过 flush，并在关闭数据后以取消错误拒绝。
+注册表将 `request.kind` 设为 `'create'`、`'data'` 或 `'resume'`，然后调用 [`AgentFactory.start`](src/index.ts)。共用的 `AgentStartOptions` 包含 `agentOptions`、`setup` 和 `signal`。创建成功时发出 `startup` 通知，恢复成功时发出 `resume` 通知。会触发 `AGENT_INVALID_OPTIONS` 的参数见[迁移指南](../../../docs/upgrade-guide/v0.3.0-rc.4/agent-factory-start/guide.zh.md)。
+
+调用 `createFromData` 之前，数据归你所有。若不再调用，请自行关闭数据。调用后，由注册表和工厂负责清理，即使信号已取消或没有注册工厂也一样。[获取数据期间的取消](../session-data/README.zh.md#use-this-package)由你传给 `create` 或 `fork` 的信号控制。
 
 ```text
 const handle = await ctx.agents.create({
@@ -115,7 +117,7 @@ await handle.agent.whenIdle()
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`AgentRegistry`、工厂槽位、发起方作用域、`CreateAgentOptions`/`ResumeAgentOptions` |
+| [`src/index.ts`](src/index.ts) | 插件入口：`AgentRegistry`、工厂槽位、发起方作用域、`AgentStartOptions` 和 `AgentStartRequest` |
 | [`src/runtime-types.ts`](src/runtime-types.ts) | `Agent`、结构化 `Inbox`、`AgentStatus` 与 `agent/*` 事件声明 |
 | [`src/types.ts`](src/types.ts) | `AgentOptions`、取消原因与收件箱投影词汇 |
 | [`src/dispatch.ts`](src/dispatch.ts) | `agentEvents` 融合分发器与 `assembleContextFor(agent)` |

@@ -266,8 +266,12 @@ describe('Office skill admission', () => {
     const resumed = (await next.ctx.agents.resume({ resumeSessionId: sessionId })).agent
     expect(await callable(next.ctx, resumed)).toEqual(ptc ? [] : NAMES)
     await turn(resumed)
-    const forked = await next.ctx.agents.create({ sessionId: brandString<SessionId>('office-fork'), seed,
-      inheritedEventCount: SessionLogOffset(seed.length), meta: { isSeeded: true, parentSession: sessionId } })
+    const data = await next.ctx.sessionData.create(
+      brandString<SessionId>('office-fork'),
+      { isSeeded: true, parentSession: sessionId },
+      { seed, inheritedEventCount: SessionLogOffset(seed.length) },
+    )
+    const forked = await next.ctx.agents.createFromData(data)
     expect(forked.agent.session.requestHeader()?.tools).toEqual(first.agent.session.requestHeader()?.tools)
     expect(await callable(next.ctx, forked.agent)).toEqual(ptc ? [] : NAMES)
     await turn(forked.agent)

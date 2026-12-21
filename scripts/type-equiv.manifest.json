@@ -577,6 +577,11 @@
     },
     {
       "doc": "docs/subsystems/session.md",
+      "symbol": "SessionForkOptions",
+      "source": "packages/core/session-data/src/data.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
       "symbol": "ReadonlySessionData",
       "source": "packages/core/session-data/src/data.ts"
     },
@@ -2197,6 +2202,16 @@
       "doc": "docs/subsystems/session-projection.md",
       "symbol": "ProjectionEventChangeListener",
       "source": "packages/session/session-projection/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/core.md",
+      "symbol": "AgentStartRequest",
+      "source": "packages/core/agent/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/core.md",
+      "symbol": "AgentFactory",
+      "source": "packages/core/agent/src/index.ts"
     },
     {
       "doc": "docs/subsystems/core.md",
