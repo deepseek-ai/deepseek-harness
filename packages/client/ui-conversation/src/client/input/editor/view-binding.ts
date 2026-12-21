@@ -101,6 +101,31 @@ export function installDraftWheel(scrollRef: RefObject<HTMLDivElement | null>): 
 }
 
 /**
+ * Feed the CSS height transition from the editor's intrinsic height. Observing
+ * the content rather than its scrollport keeps animation frames out of the observer.
+ * @param scrollRef - the draft scrollport, whose first child grows with the text.
+ * @returns cleanup for the observer and its CSS input.
+ */
+export function observeDraftHeight(scrollRef: RefObject<HTMLDivElement | null>): (() => void) | undefined {
+  const scroll = scrollRef.current
+  const content = scroll?.firstElementChild
+  if (scroll === null || content == null) return
+  const heightProperty = '--composer-content-height'
+  let previous: number | undefined
+  const observer = new ResizeObserver(([entry]) => {
+    const height = entry?.borderBoxSize[0]?.blockSize
+    if (height === undefined || height === previous) return
+    previous = height
+    scroll.style.setProperty(heightProperty, `${height}px`)
+  })
+  observer.observe(content, { box: 'border-box' })
+  return () => {
+    observer.disconnect()
+    scroll.style.removeProperty(heightProperty)
+  }
+}
+
+/**
  * Bind this view's file dialog through the existing keyboard face.
  * @param keyboard - the Session-owned composer operations.
  * @param gate - live intake availability retained by InputBar.

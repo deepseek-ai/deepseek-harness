@@ -86,6 +86,10 @@ The shared image slot props keep display choices separate from durable reference
 
 The composer uses a minimum 16px draft font on coarse-pointer devices to avoid focus-triggered browser zoom; larger font preferences still apply.
 
+The button in the top-right corner expands or collapses the composer. It appears when you hover over the composer, focus the input, or tab to the button. It stays visible on devices without hover.
+
+Expanding the composer keeps the draft, undo history, and send shortcuts intact. The composer returns to its normal height when you switch Sessions or when an accepted send clears the draft. Below the height cap, lines wrapping or unwrapping animate the draft's height. Height changes respect the system’s reduced-motion preference.
+
 The composer measures its expanded control groups after size, content, visibility, or font-loading changes. If they cannot share a line, the row sets `--dsh-composer-model-text-display: none` and `--dsh-composer-model-icon-display: block` only on the model wrapper; their defaults are `block` and `none`. The model seat is measured at its content width, capped at 360px, rather than at a share of the row, so a long name stays visible in the measurement. Wrapping remains available if even the icon cannot fit.
 
 The context meter follows the [statistics-control radius](../../../docs/ui-radius.md#radius-scale).

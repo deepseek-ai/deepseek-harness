@@ -85,6 +85,7 @@ interface BenchOptions {
   running?: boolean
   retryableFailure?: SessionSeq
   subagent?: Exclude<SessionSnapshot['subagent'], null>
+  withoutSession?: boolean
   disabled?: boolean
   inert?: boolean
   blocked?: { readonly reason: string }
@@ -202,11 +203,12 @@ function bench(over?: BenchOptions) {
     if (key === 'conversation.input.activity') return over?.activityEntry?.(owner as InputActivityOwnerProps) ?? null
     return options?.fallback ?? null
   }) as never
+  const hasSession = over?.withoutSession !== true
   const props: InputBarProps = {
     usePanelInfo: selector => selector({ activePanelId: null }),
-    sessionId: SID,
+    sessionId: hasSession ? SID : undefined,
     SessionProvider: ({ children }) => children,
-    useSession: bindSnapshotSelector(session),
+    useSession: hasSession ? bindSnapshotSelector(session) : () => undefined,
     useConversation: bindSnapshotSelector(createSnapshotStore(conversationFixture())),
     useSessionStatus: bindSnapshotSelector(createSnapshotStore(new Map())),
     useSessionRetainInfo: () => undefined,
@@ -236,9 +238,9 @@ function bench(over?: BenchOptions) {
       if (key === 'contextPressure') return selector(over?.contextPressure)
       return selector(undefined)
     },
-    useInput: bindSnapshotSelector(shell.state),
-    inputActions: shell.actions,
-    keyboard: shell,
+    useInput: hasSession ? bindSnapshotSelector(shell.state) : () => undefined,
+    inputActions: hasSession ? shell.actions : undefined,
+    keyboard: hasSession ? shell : undefined,
     addFiles: over?.addFiles ?? (() => null),
     useFileUploads: bindSnapshotSelector(createSnapshotStore<DraftFileUploads>(over?.fileUploads ?? {})),
     retryFileUpload: undefined,
@@ -412,6 +414,62 @@ function editableOf(input: HTMLElement): boolean {
 function writeDraft(shell: SessionInputShell, text: string): void {
   act(() => { shell.setDraft(text) })
 }
+
+describe('composer expansion', () => {
+  it.each<[string, BenchOptions]>([
+    ['main composer', { occurrence: 'main' }],
+    ['embedded composer', { occurrence: 'embedded' }],
+    ['live hero', { variant: 'hero' }],
+  ])('keeps the %s editor, draft and selection on expand and collapse', async (_name, options) => {
+    const draft = 'Keep this draft'
+    const selection = { start: 5, end: 9 }
+    const { view, textarea, shell, sink } = bench({ ...options, draft, t: makeTranslate(en) })
+    act(() => { shell.editor.update(() => { $selectDetectSpan(selection) }, { discrete: true }) })
+    expect(shell.caretSpan()).toEqual(selection)
+
+    const card = textarea.closest('[data-composer-card]')!
+    const expand = view.getByRole('button', { name: 'Expand composer', expanded: false })
+    expect(fireEvent.mouseDown(expand, { button: 0 })).toBe(false)
+    await act(async () => { fireEvent.click(expand) })
+    const collapse = view.getByRole('button', { name: 'Collapse composer', expanded: true })
+    expect(card.hasAttribute('data-composer-expanded')).toBe(true)
+    expect(view.getByRole('textbox')).toBe(textarea)
+    expect(textarea.textContent).toBe(draft)
+    expect(shell.caretSpan()).toEqual(selection)
+
+    expect(fireEvent.mouseDown(collapse, { button: 0 })).toBe(false)
+    await act(async () => { fireEvent.click(collapse) })
+    expect(view.getByRole('button', { name: 'Expand composer', expanded: false })).toBeTruthy()
+    expect(card.hasAttribute('data-composer-expanded')).toBe(false)
+    expect(view.getByRole('textbox')).toBe(textarea)
+    expect(textarea.textContent).toBe(draft)
+    expect(shell.caretSpan()).toEqual(selection)
+    expect(sink).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, BenchOptions]>([
+    ['removed Session', { disabled: true }],
+    ['inert composer', { inert: true }],
+    ['blocked composer', { blocked: { reason: 'Select a model' } }],
+  ])('does not offer expansion: %s', (_name, options) => {
+    const { view } = bench({ ...options, t: makeTranslate(en) })
+    expect(view.queryByRole('button', { name: /^(Expand|Collapse) composer$/ })).toBeNull()
+  })
+
+  it('does not offer expansion without a live Session', () => {
+    const { view } = bench({ variant: 'hero', withoutSession: true, t: makeTranslate(en) })
+    expect(view.queryByRole('button', { name: /^(Expand|Collapse) composer$/ })).toBeNull()
+  })
+
+  it('starts collapsed when the resident composer switches Sessions', () => {
+    const { view, props } = bench({ t: makeTranslate(en) })
+    fireEvent.click(view.getByRole('button', { name: 'Expand composer' }))
+    expect(view.getByRole('button', { name: 'Collapse composer', expanded: true })).toBeTruthy()
+
+    view.rerender(<InputBar {...props} sessionId={'s2' as SessionId} />)
+    expect(view.getByRole('button', { name: 'Expand composer', expanded: false })).toBeTruthy()
+  })
+})
 
 describe('composer focus handoff', () => {
   it.each(['hero', 'composer'] as const)('focuses the %s editor when its card background is pressed', (variant) => {

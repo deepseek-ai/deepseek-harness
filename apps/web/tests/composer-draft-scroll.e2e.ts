@@ -33,11 +33,7 @@ import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './suppor
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/composer-draft-scroll', import.meta.url))
 /**
- * Committed golden of the composer's scroll geometry. The change alters no
- * accessible name, so the aria goldens the other scenarios commit are
- * byte-identical with and without it; this records the relations instead,
- * which makes a shift in the cap or in the reveal behavior a reviewable diff
- * rather than an assertion someone has to reconstruct.
+ * Committed golden of the collapsed composer's cap and caret reveal geometry.
  */
 const GEOMETRY_EXPECTED = join(SNAPSHOT_DIR, 'geometry.expected.md')
 const MODE = webSnapshotMode()
@@ -350,8 +346,71 @@ describe('web e2e: composer draft scrolling', () => {
     }, `\n${DRAFT_ROWS.join('\n')}`)
     await expect.poll(async () => (await measureComposer(page)).overflows, { timeout: 10_000 }).toBe(true)
     await expect.poll(async () => (await measureComposer(page)).scrollTop, { timeout: 10_000 }).toBeGreaterThan(0)
+    await expect.poll(async () => (await measureComposer(page)).clientHeight).toBe(top.clientHeight)
     const pasted = await measureComposer(page)
     await compareOrRefreshGolden(GEOMETRY_EXPECTED, renderGeometry(top, bottom, trailingNewline, pasted), MODE)
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('expands the same long draft in a narrow window and keeps Send reachable', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded'))
+    const viewport = page.viewportSize()
+    if (viewport === null) throw new Error('the Composer test needs a fixed viewport')
+    try {
+      await page.setViewportSize({ width: 390, height: 680 })
+      await typeDraft(page, DRAFT_ROWS)
+      const editor = await surface(page).elementHandle()
+      const text = await draftText(page)
+      const collapsed = await measureComposer(page)
+      const scroll = page.locator('[data-input-scroll]').first()
+      await scroll.evaluate((el) => {
+        el.addEventListener('transitionrun', () => { el.setAttribute('data-observed-resize-transition', '') }, { once: true })
+      })
+      await page.getByRole('button', { name: 'Expand composer' }).click()
+      const collapse = page.getByRole('button', { name: 'Collapse composer' })
+      await expect.poll(() => collapse.getAttribute('aria-expanded')).toBe('true')
+      await expect.poll(() => scroll.getAttribute('data-observed-resize-transition')).toBe('')
+      await expect.poll(async () => (await measureComposer(page)).clientHeight).toBeGreaterThan(collapsed.clientHeight)
+      const send = await page.getByRole('button', { name: 'Send message', exact: true }).boundingBox()
+      expect(send).not.toBeNull()
+      expect(send!.y + send!.height).toBeLessThanOrEqual(680)
+      expect(await editor?.evaluate(el => el.isConnected && document.activeElement === el)).toBe(true)
+      expect(await draftText(page)).toBe(text)
+      await collapse.click()
+      await expect.poll(async () => (await measureComposer(page)).clientHeight).toBe(collapsed.clientHeight)
+      expect(await draftText(page)).toBe(text)
+    } finally {
+      await page.setViewportSize(viewport)
+    }
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('animates natural height when text wraps without an explicit expansion', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-wrap-transition'))
+    const viewport = page.viewportSize()
+    if (viewport === null) throw new Error('the Composer test needs a fixed viewport')
+    const scroll = page.locator('[data-input-scroll]').first()
+    try {
+      await page.setViewportSize({ width: 390, height: 680 })
+      await typeDraft(page, ['Starting line'])
+      const height = (): Promise<number> => scroll.evaluate(el => el.clientHeight)
+      await expect.poll(() => scroll.evaluate(el => el.clientHeight === el.firstElementChild?.clientHeight)).toBe(true)
+      const resting = await height()
+      await scroll.evaluate((el) => {
+        el.addEventListener('transitionrun', (event) => {
+          if ('propertyName' in event && event.propertyName === 'height') el.setAttribute('data-observed-wrap-transition', '')
+        }, { once: true })
+      })
+      await page.keyboard.insertText(' more text on the same line'.repeat(6))
+      await expect.poll(() => scroll.getAttribute('data-observed-wrap-transition')).toBe('')
+      await expect.poll(height).toBeGreaterThan(resting)
+      expect(await draftText(page)).not.toContain('\n')
+      expect(await page.getByRole('button', { name: 'Expand composer' }).getAttribute('aria-expanded')).toBe('false')
+      await typeDraft(page, ['Restored line'])
+      await expect.poll(height).toBe(resting)
+    } finally {
+      await page.setViewportSize(viewport)
+    }
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 

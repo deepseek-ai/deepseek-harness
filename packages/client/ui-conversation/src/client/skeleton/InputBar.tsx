@@ -8,7 +8,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
 import {
-  focusWithoutRing, IconPlusOutlineMedium, IconTriangleRightFillRegular, IconWarningOutlineRegular, Toast, Tooltip,
+  focusWithoutRing, IconFullscreenOutlineRegular, IconPlusOutlineMedium,
+  IconTriangleRightFillRegular, IconWarningOutlineRegular, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 // Type-only: the `useMobile` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
@@ -25,7 +26,7 @@ import type { ComposerBarProps, inputBarChildren } from '../contract/slots.ts'
 import { DraftEditor } from '../input/editor/DraftEditor.tsx'
 import {
   focusDraftEditor, installDraftFilePicker, installDraftKeyboardDismissal, installDraftKeymap, installDraftWheel,
-  keepDraftFocus, revealDraftSelection,
+  keepDraftFocus, observeDraftHeight, revealDraftSelection,
 } from '../input/editor/view-binding.ts'
 import { resolveSubmitMode } from '../input/submission-policy.ts'
 import { attachmentErrorText, imageSizeText } from '../image-labels.ts'
@@ -64,7 +65,11 @@ export const InputBar = memo(function InputBar({
   const commandMenuOpen = useMenuLauncher(source => source === 'command')
   const [activity, setActivity] = useState(false)
   const [resumingQueue, setResumingQueue] = useState(false)
-  useEffect(() => { setActivity(false) }, [sessionId])
+  const [expandedSession, setExpandedSession] = useState<typeof sessionId>()
+  useEffect(() => {
+    setActivity(false)
+    setExpandedSession(undefined)
+  }, [sessionId])
   const promptError = useSession(s => s.promptError) ?? null
   const running = useSession(s => s.running) ?? false
   const retryableFailure = useProjection('conversationContinuation') ?? undefined
@@ -155,6 +160,14 @@ export const InputBar = memo(function InputBar({
   const workspaceTrigger = inert && !removed && onRequestWorkspace !== undefined
   const editorDisabled = removed || (locked && !workspaceTrigger)
   const editable = live && !locked && !machineBusy
+  const canExpand = !locked && sessionId !== undefined
+  const expanded = canExpand && expandedSession === sessionId
+  const expandLabel = t(expanded ? 'input.collapseComposer' : 'input.expandComposer')
+  const sendingSeen = useRef(false)
+  useEffect(() => {
+    if (sendingSeen.current && !sending && empty) setExpandedSession(undefined)
+    sendingSeen.current = sending
+  }, [sending, empty])
   const steeringAvailable = subagent === null || subagent.address.mode === 'continuable'
   const canSteerQueue = !locked && !machineBusy && !commandMenuOpen && empty && running && steeringAvailable
     && input.queue.length > 0
@@ -212,7 +225,7 @@ export const InputBar = memo(function InputBar({
   useEffect(() => {
     if (locked || draft === '') return
     revealSelection()
-  }, [draft !== ''])
+  }, [draft !== '', expanded])
 
   // Wheel chaining on the draft scrollport, one lifetime (it is never
   // unmounted — the inert state renders the same element disabled). While the
@@ -223,6 +236,7 @@ export const InputBar = memo(function InputBar({
   useEffect(() => {
     return installDraftWheel(scrollRef)
   }, [])
+  useEffect(() => observeDraftHeight(scrollRef), [])
 
   // Intake pre-check: an addition that would break a projected image limit is
   // refused as a whole batch, announced immediately, and never enters the
@@ -457,6 +471,13 @@ export const InputBar = memo(function InputBar({
         className={clsx(css.card, workspaceTrigger && css.cardWorkspaceTrigger)}
         data-composer-card
         data-composer-session={sessionId}
+        data-composer-expanded={expanded ? '' : undefined}
+        data-composer-expandable={canExpand ? '' : undefined}
+        onTransitionEnd={(event) => {
+          const scroll = scrollRef.current
+          if (scroll === null || event.target !== scroll || event.propertyName !== 'height') return
+          if (scroll.contains(scroll.ownerDocument.getSelection()?.anchorNode ?? null)) revealSelection()
+        }}
         onClick={workspaceTrigger ? onRequestWorkspace : undefined}
         onPointerDown={workspaceTrigger ? (e) => { e.stopPropagation() } : undefined}
         onMouseDown={onCardMouseDown}
@@ -480,11 +501,6 @@ export const InputBar = memo(function InputBar({
             },
           })}
         </div>
-        {/* One scrollport, one text surface: the contenteditable grows with
-            its content and .scroll — capped at 14 lines in CSS — is the only
-            thing that scrolls. Chips are decorator portals inside the same
-            surface, so wrapping, caret geometry, and scrolling are the
-            browser's own. */}
         <DraftEditor
           classNames={css}
           editor={editor}
@@ -597,6 +613,26 @@ export const InputBar = memo(function InputBar({
             )}
           </div>
         </div>
+        {canExpand && (
+          <Tooltip label={expandLabel} side="top" delayMs={500} disabled={mobile} portal>
+            <button
+              type="button"
+              className={css.resizeButton}
+              aria-label={expandLabel}
+              aria-expanded={expanded}
+              onMouseDown={(event) => {
+                if (editor?.getRootElement() === event.currentTarget.ownerDocument.activeElement) event.preventDefault()
+              }}
+              onClick={() => { setExpandedSession(expanded ? undefined : sessionId) }}
+            >
+              {expanded
+                ? <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2 14l4.5-4.5M6.5 14V9.5H2M14 2l-4.5 4.5M9.5 2v4.5H14" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                </svg>
+                : <IconFullscreenOutlineRegular size={14} />}
+            </button>
+          </Tooltip>
+        )}
       </div>
       <div className={css.dock} data-composer-dock>
         {variant === 'composer' && input !== undefined && sessionId !== undefined

@@ -159,14 +159,65 @@
 }
 
 /* The draft's scrollport, and the ONLY scrolling box in the composer. The
-   contenteditable grows with its content inside; the 14-line cap lives here
-   because this is the box the cap describes. */
+   contenteditable grows with its content inside. Short windows lower the
+   resting cap so manual expansion still gives the draft more room. */
 .scroll {
-  max-height: var(--dsh-composer-text-max-height);
+  --composer-rest-height: min(var(--dsh-composer-text-max-height), 50dvh);
+  --composer-expanded-height: min(62dvh, 720px);
+  min-height: 0;
+  height: min(var(--composer-content-height), var(--composer-rest-height));
+  max-height: var(--composer-rest-height);
   overflow-y: auto;
+  transition-property: height, max-height;
+  transition-duration: 260ms;
+  transition-timing-function: cubic-bezier(0.2, 0.75, 0.3, 1);
   /* Keeps the bar off the card's right border; .input's right pad gives the
      4px back so the text column is unchanged. */
   margin-right: 4px;
+}
+
+.card[data-composer-expanded] > .scroll {
+  /* Keep the toolbar and part of the conversation outside the draft. */
+  height: var(--composer-expanded-height);
+  max-height: var(--composer-expanded-height);
+}
+
+@media (pointer: coarse) {
+  .scroll {
+    --composer-expanded-height: min(55dvh, 720px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll {
+    transition: none;
+  }
+}
+
+.resizeButton {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 0;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  inset: 8px 8px auto auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  corner-shape: round;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .resizeButton { opacity: 0; pointer-events: none; }
+  .card:hover > .resizeButton,
+  .card:has(.input:focus) > .resizeButton,
+  .resizeButton:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .resizeButton:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 
 /* The card's corner arc still overlaps the scrollport's top (8px top
@@ -261,6 +312,9 @@
   pointer-events: none;
   user-select: none;
 }
+
+.card[data-composer-expandable] .input { padding-inline-end: 44px; }
+.card[data-composer-expandable] .placeholder { inset-inline-end: 44px; }
 
 .inputDisabled {
   color: var(--dsw-alias-label-tertiary);
