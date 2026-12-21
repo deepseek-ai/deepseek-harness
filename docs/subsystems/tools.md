@@ -670,7 +670,7 @@ Post-policy may replace either content or value, never both. Content replacement
 
 ## The enforced raw JSON Schema subset
 
-Raw schemas from subagents, MCP, and dynamic registrations use the wire-level counterpart of the author DSL. `assertSupportedJsonSchema()` accepts any JSON root, `validateJsonSchemaValue()` enforces it, and `JsonSchemaError` reports every unsupported or malformed schema path. The empty annotation-only node means unconstrained lossless JSON. `oneOf` requires at least two branches and a value must match exactly one. Consumers that still require an object root call `assertObjectJsonSchema()` and carry `ObjectJsonSchema`; this is how caller-defined subagent output remains object-rooted without restricting the shared vocabulary.
+Raw schemas from MCP and dynamic registrations use the wire-level counterpart of the author DSL. `assertSupportedJsonSchema()` accepts any JSON root, `validateJsonSchemaValue()` enforces it, and `JsonSchemaError` reports every unsupported or malformed schema path. The empty annotation-only node means unconstrained lossless JSON. `oneOf` requires at least two branches and a value must match exactly one. Consumers that require an object root call `assertObjectJsonSchema()` and use `ObjectJsonSchema`.
 
 ```ts type-equiv
 /** Scalar JSON values supported by `enum` and `const`. */
@@ -924,6 +924,19 @@ include(registry: Pick<ToolRegistry, 'get' | 'getAll'>): () => void
  * @throws Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.
  */
 restrict(filter: ToolRestriction): () => void
+
+/**
+ * Resolve one visible registration as a scope sees it, without going through
+ * the selected root. Nearer contributions shadow farther ones, and a
+ * restricted inherited tool reads as absent. A tool that confines another
+ * reads the definition it will shadow here: a PTC root binds registrations
+ * in programs without offering them as root entries.
+ * @param name - the registered or included tool name.
+ * @param scope - the viewing Agent or preset; omitted selects the unscoped view.
+ * @returns the registration the scope resolves, or undefined when none is visible.
+ * @throws ToolCompositionError when the deciding scope offers several definitions for the name.
+ */
+getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined
 
 /**
  * Resolve one entry of the root a scope selects: a native root resolves the

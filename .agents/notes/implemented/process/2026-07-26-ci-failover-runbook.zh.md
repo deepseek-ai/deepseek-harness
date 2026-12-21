@@ -10,13 +10,13 @@ Status: implemented
 
 ## 决策
 
-主要 Linux 作业（`node-24`、`node-24-coverage` 分片矩阵的两个条目及合并它们的 `node-24-coverage-report`、`node-24-build`、在它之后开始的 `node-24-typecheck-cross-check`、恢复 `node-24-build` 产物的 `node-24-consumers`，以及 `node-24-web-snapshot` 分片矩阵的两个条目）、两个 `node-compat` 矩阵条目，以及 `all-checks-passed`、`windows-checks-passed`、`python-checks-passed` 三个判定作业通过 `DSH_CI_FAILOVER_LINUX` 解析；原生 Windows 作业通过 `DSH_CI_FAILOVER_WINDOWS` 解析。一个平台的开关不会重定向另一个平台。仓库写者将变量设为 `selfhosted` 时，适用的可信作业选择 `vm-backup` 或 `dsh-win-ci`；`blacksmith` 取值按 [Blacksmith 运行器选择规则](../../../../.github/workflows/ci.yml) 路由参与切换的作业；未设置或任何其它值保留工作流定义的托管回退。Node 兼容性作业要求同仓库且非 fork 的头部以及非 Dependabot 作者，使用隔离运行时设置，并在未设置与非特殊值下保留 `ubuntu-latest` 回退；blacksmith 分支不带上述任何条件。在 `selfhosted` 取值下，Linux 故障切换会限制快照并发，并跳过托管软件包缓存恢复。三个判定作业跟随 Linux 开关，避免继续在不可用的托管池排队。每个开关都是写者可管理的仓库状态而非一次合并，因此在检查失败时仍然有效。`serial / linux (self-hosted standby)` 与 `serial / windows (self-hosted standby)` 通道在 master 推送上重新验证完整的未分片聚合流程。
+主要 Linux 作业（`node-24`、`node-24-coverage` 分片矩阵的两个条目及合并它们的 `node-24-coverage-report`、`node-24-build`、在它之后开始的 `node-24-typecheck-cross-check`、恢复 `node-24-build` 产物的 `node-24-consumers`，以及 `node-24-web-snapshot` 分片矩阵的两个条目）、两个 `node-compat` 矩阵条目，以及 `all-checks-passed`、`windows-checks-passed`、`python-checks-passed` 三个判定作业通过 `DSH_CI_FAILOVER_LINUX` 解析；原生 Windows 作业通过 `DSH_CI_FAILOVER_WINDOWS` 解析。一个平台的开关不会重定向另一个平台。仓库写者将变量设为 `selfhosted` 时，适用的可信作业选择 `vm-backup` 或 `dsh-win-ci`；`blacksmith` 取值按 [Blacksmith 运行器选择规则](../../../../.github/workflows/ci.yml) 路由参与切换的作业；未设置或任何其它值保留工作流定义的托管回退。Node 兼容性作业接受 master 推送或来自同仓库、非 fork 且作者不是 Dependabot 的 PR，使用隔离运行时设置，并在未设置与非特殊值下保留 `ubuntu-latest` 回退；blacksmith 分支不带上述任何条件。在 `selfhosted` 取值下，Linux 故障切换会限制快照并发，并跳过托管软件包缓存恢复。三个判定作业跟随 Linux 开关，避免继续在不可用的托管池排队。每个开关都是写者可管理的仓库状态而非一次合并，因此在检查失败时仍然有效。
 
-[被取代 CI 的取消策略](../../../../.github/workflows/ci.yml) 管理同一工作流/引用组内的 master 推送和手动运行，包括热备演练。master 快速更新可能让演练因反复被取消而始终无法得出结论。判断就绪状态时，使用最近一次已完成的热备结论，并核对其时间和提交；已取消或仅被调度的运行不构成就绪证据。
+[CI standby](../../../../.github/workflows/ci-standby.yml) 每天在 UTC 07:00 和 19:00 对 master 运行演练，独立于 [CI master](../../../../.github/workflows/ci-master.yml)。演练只运行 `check:ci:linux-primary` 和 `check:ci:windows-complete` 两个未分片的聚合检查，不覆盖拉取请求的全部检查。每个池各用一个作业串行执行门禁，覆盖率检查内部并行运行四个分区。新演练不会中断正在执行的演练。切换前请核实最近一次已完成演练的提交、时间和结果。
 
 ### 发布演练共用 Linux 开关
 
-`DSH_CI_FAILOVER_LINUX=selfhosted` 还会将符合条件的同仓库 PR 和 master 推送中的无凭据依赖布局作业与 dsh/vendor 两个打包作业路由到 `vm-backup`。[发布演练说明](../../../../.github/workflows/release.yml) 负责更严格的事件准入规则及保留托管的手动触发。这种耦合是有意的：持续设置变量来节省发布分钟，也会让符合条件的主 CI Linux 作业持续使用自托管。清除变量会让两类负载的后续运行返回各自的托管目标；发布操作始终保留托管。
+对于符合条件的同仓库 PR 和 master 推送，`DSH_CI_FAILOVER_LINUX=selfhosted` 还会将不带凭据的依赖布局检查和 dsh/vendor 两个打包作业分配给 `vm-backup`。这些演练有意共用 Linux 开关：为了节省发布所用的托管运行器分钟数而保持开关开启时，符合条件的 Linux CI 作业也会继续使用自托管池。清除变量后，两类作业的后续运行都回到各自的托管池。手动演练和发布始终使用托管运行器。
 
 ### 自有池是什么
 
@@ -31,7 +31,7 @@ Status: implemented
 两个开关相互独立：只切换发生故障的那个平台。
 
 1. 仓库 **Settings → Secrets and variables → Actions → Variables → New repository variable**：名称 `DSH_CI_FAILOVER_LINUX`（Linux 池故障）或 `DSH_CI_FAILOVER_WINDOWS`（Windows 池故障），值 `selfhosted`。
-2. 重新触发必需作业，使其重新解析运行器池。已经为托管标签**排队**的作业不会重定向，也无法原地 re-run，因此对于本手册所述的无限排队故障，应取消卡住的运行并 re-run all jobs，或推送一个新提交；“Re-run failed jobs”只有在作业真正失败（而非仍在排队）时才有用。
+2. 重新触发必需作业，让它们选择新的运行器池。已经在托管池**排队**的作业不能原地切换运行器池。取消卡住的运行，再重新运行全部作业。推送新提交可以替换拉取请求的旧运行，但推送到 master 不会清除先前排队的运行。只有作业已经失败时，才使用「Re-run failed jobs」。
 3. 切换到此完成。在 `selfhosted` 的 Linux 故障切换取值下，工作流还会把 `DSH_SNAPSHOT_MAX_CONCURRENCY` 降为 12，以限制共享虚拟机上的争抢，并跳过托管路径的 pnpm 缓存恢复，因为虚拟机的持久 store 会直接提供热安装。自托管 Linux 覆盖率分两条分片车道，每条 4 个单 worker 插桩分区，第一片另用 2 个 worker 运行豁免套件；独占的托管运行器根据可用 CPU 计算默认 worker 数。Windows 开关选择原生 Windows 运行器池；Windows 覆盖率同样在两个独立运行器上运行两个文件分片并保留显式 worker 限制，再由覆盖率报表合并其 blob。
 
 **Dependabot 例外。**两个开关的 `selfhosted` 腿都刻意排除 `dependabot[bot]`：自托管故障切换期间，Dependabot 拉取请求继续在托管池排队，而不是把依赖项提供的代码放到持久化虚拟机上执行。故障期间 Dependabot PR 持续排队是预期行为而非切换失败；托管池恢复后它会自行完成。`blacksmith` 取值下的分支不带此类排除，因为 Blacksmith 运行器是临时的（见 [Blacksmith 运行器选择规则](../../../../.github/workflows/ci.yml)）。
@@ -40,7 +40,11 @@ Status: implemented
 
 ## 切换期间的容量
 
-Linux 开关启用期间，容量需覆盖 master 热备、主 CI 作业，以及每个符合条件的 PR 或 master 推送的三个发布演练作业。每个可信 PR 还会增加两个门禁并发度为一的 Node 兼容性作业，包括需要构建的 Node 24.22.3 条目和冷临时运行时下载。发布演练工作流依据[取消策略](../../../../.github/workflows/ci.yml)取消各工作流/引用组内被取代的运行；不同引用仍可能增加并发构建、打包和安装负载。延长自托管运行前，检查当前 CPU、内存、磁盘和队列压力；同一虚拟机上新增注册只增加调度槽位，不增加机器资源。不能只依据热备负载推断空闲容量。主机资源允许增加注册实例时，使用组织级注册 token（组织 Settings → Actions → Runners → New runner）。复制现有 runner 目录时**必须排除身份文件**——`rsync -a --exclude '.runner*' --exclude '.credentials*' --exclude '_diag' --exclude '_work' <src>/ <dst>/`（通配同时排除 `.runner_migrated`/`.credentials_migrated`——GitHub 会在迁移过的运行器上写入这些文件，它们同样会触发 already-configured 拒绝）——再跑 `config.sh`（原样拷贝 `.runner`/`.credentials` 会使其以 "already configured" 拒绝），然后**启动监听器**：`sudo ./svc.sh install ubuntu && sudo ./svc.sh start`。仅注册不会上线；启动服务增加的是调度槽位，而非 CPU 或内存。
+启用 `DSH_CI_FAILOVER_LINUX=selfhosted` 时，除定时演练外，还需为每个符合条件的 PR 或 master 推送预留主 CI 和三个发布演练作业的容量。估算时要计入两个 Node 兼容性作业。每个作业一次只运行一个门禁，并将运行时下载到临时目录；Node 24.22.3 作业还要构建工作区。
+
+连续推送到 master 时，各次推送触发的 [dsh](../../../../.github/workflows/release.yml) 和 [vendor](../../../../.github/workflows/release-vendor.yml) 发布演练可以并行构建、打包和安装。后续推送或手动运行不会替换排队中的推送检查，也不会取消正在执行的推送检查。更新 PR 会取消该 PR 的旧运行。延长自托管运行前，检查当前 CPU、内存、磁盘和队列压力。不能仅凭演练成功就推断还有空闲容量。
+
+主机资源允许增加注册实例时，使用组织级注册 token（组织 Settings → Actions → Runners → New runner）。复制现有 runner 目录时**必须排除身份文件**——`rsync -a --exclude '.runner*' --exclude '.credentials*' --exclude '_diag' --exclude '_work' <src>/ <dst>/`（通配同时排除 `.runner_migrated`/`.credentials_migrated`——GitHub 会在迁移过的运行器上写入这些文件，它们同样会触发 already-configured 拒绝）——再跑 `config.sh`（原样拷贝 `.runner`/`.credentials` 会使其以 "already configured" 拒绝），然后**启动监听器**：`sudo ./svc.sh install ubuntu && sudo ./svc.sh start`。仅注册不会上线；启动服务增加的是调度槽位，而非 CPU 或内存。
 
 
 ### 切回
@@ -59,4 +63,4 @@ Linux 开关启用期间，容量需覆盖 master 热备、主 CI 作业，以�
 
 ## 后果
 
-从托管池故障中恢复只需切换受影响平台的变量（任何写者可设）加一次重跑，关键路径上没有合并。代价是每个平台都要维护第二套运行器拓扑：master 推送会调度热备通道，但依据[取消策略](../../../../.github/workflows/ci.yml)，只有已完成的结论才能证明就绪状态；而 `ci.yml` 中的快照并发与缓存恢复分支带有一条 `selfhosted` 支路（仅 Linux），必须与托管支路保持同步。按平台拆分开关多了一个需要管理的变量，但把每个开关的影响范围限定在单个平台的作业上。
+从托管池故障中恢复只需切换受影响平台的变量（任何写者可设）加一次重跑，关键路径上没有合并。代价是每个平台都要维护第二套运行器拓扑：演练只验证各自的聚合检查；而 `ci.yml` 中的快照并发与缓存恢复分支带有一条 `selfhosted` 支路（仅 Linux），必须与托管支路保持同步。按平台拆分开关多了一个需要管理的变量，但把每个开关的影响范围限定在单个平台的作业上。

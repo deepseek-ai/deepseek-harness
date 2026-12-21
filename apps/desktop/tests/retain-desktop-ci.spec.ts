@@ -270,7 +270,6 @@ it.each([
       },
     },
     async record() {},
-    async tag() { expect(production).toBe(true) },
   }
   for (const options of [{}, { rollbackChannel: 'nightly' as const }]) {
     const { plan } = await prepareDesktopPublication(inputs, async () => {}, options)

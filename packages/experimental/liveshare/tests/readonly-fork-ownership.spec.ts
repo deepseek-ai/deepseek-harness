@@ -154,7 +154,7 @@ describe('read-only fork ownership in the viewer session list', () => {
     })
     // The shared Session is not this viewer's branch, so it states no branch facts.
     expect(items[0]).not.toHaveProperty('projections')
-    read.close()
+    void read.close()
   })
 
   it('drops the same provider and subject in another tenant', async () => {
@@ -165,14 +165,14 @@ describe('read-only fork ownership in the viewer session list', () => {
 
     expect(items.map(item => item.sessionId)).toEqual(['session-shared'])
     expect(JSON.stringify(items)).not.toContain('forkLineage')
-    read.close()
+    void read.close()
   })
 
   it('drops another viewer’s child', async () => {
     const { read } = await service({ ...creator, subjectId: 'ou_other' })
 
     expect((await listSessions(read, creator)).map(item => item.sessionId)).toEqual(['session-shared'])
-    read.close()
+    void read.close()
   })
 
   it('refuses a child prompt until the execution ceiling is installed, and another viewer’s child always', async () => {
@@ -196,7 +196,7 @@ describe('read-only fork ownership in the viewer session list', () => {
     // Another viewer's prompt never reaches the dispatch, whatever the ceiling state is.
     const stranger = await read.answer('share-1', prompt, { ...creator, subjectId: 'ou_other' })
     expect(stranger).toMatchObject({ status: 403, body: { error: 'fork-viewer-mismatch' } })
-    read.close()
+    void read.close()
   })
 
   it('lets the creator read its own child while refusing it to anyone else', async () => {
@@ -225,6 +225,6 @@ describe('read-only fork ownership in the viewer session list', () => {
     expect(unknown.body).toMatchObject({ result: { ok: false, error: {
       code: 'remote-access/denied', details: { action: 'session/events', reason: 'liveshare/read-only' },
     } } })
-    read.close()
+    void read.close()
   })
 })

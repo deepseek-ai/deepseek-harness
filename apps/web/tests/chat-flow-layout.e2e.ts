@@ -55,14 +55,8 @@ it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
         return { top, bottom }
       })
       const processBottom = await process.evaluate(element => element.getBoundingClientRect().bottom)
-      // Hidden process rows separate the folded control from the first visible reply, so it keeps the 12px reply gap.
-      const lead = scenario === 'present' ? answer : page.getByText('Reading the workspace now.', { exact: true })
-      const leadTop = await lead.evaluate((element) => {
-        const seat = element.closest('[data-chat-flow-kind="assistant-step"]')
-        if (seat === null) throw new Error('first visible reply has no Chat seat')
-        return seat.getBoundingClientRect().top
-      })
-      expect(leadTop).toBe(processBottom + 12)
+      // Hidden process rows separate the folded control from the answer, so it keeps the 12px reply gap.
+      expect(answerBounds.top).toBe(processBottom + 12)
       if (scenario === 'present') {
         const geometry = await page.locator('[data-presented-files-row]').evaluate((grid) => {
           const root = grid.parentElement
@@ -74,6 +68,18 @@ it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
         })
         expect(geometry.top - answerBounds.bottom).toBeCloseTo(16, 1)
         expect(geometry.actionsTop - geometry.bottom).toBeCloseTo(20, 1)
+      } else {
+        // All replies shows the narration in the rendered Turn, as the first visible reply with the same 12px gap.
+        await scaffold.ctx.settings.update('ui-chat', { foldedReplies: 'all' })
+        const lead = page.getByText('Reading the workspace now.', { exact: true })
+        await lead.waitFor()
+        const leadTop = await lead.evaluate((element) => {
+          const seat = element.closest('[data-chat-flow-kind="assistant-step"]')
+          if (seat === null) throw new Error('first visible reply has no Chat seat')
+          return seat.getBoundingClientRect().top
+        })
+        expect(leadTop).toBe(processBottom + 12)
+        expect(await process.getAttribute('aria-expanded')).toBe('false')
       }
     }
     expect(console.pageErrors).toEqual([])

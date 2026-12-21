@@ -96,7 +96,7 @@ Changing the configured aliases, tool name, or registration changes the tool sch
 
 The tool's choices and execution capabilities are fixed by its configured providers.
 
-- **One-shot providers only:** child context is independent, and the tool exposes no follow-up, resume, structured output, or per-call native permission override.
+- **One-shot providers only:** child context is independent, and the tool exposes no follow-up, resume, or per-call native permission override.
 - **Provider availability:** a selected provider that is absent or unloaded fails at call time; its configured alias remains in the schema until this tool's configuration changes.
 - **Provider-owned work:** runtime setup, startup cancellation, process cleanup, and answer selection follow the selected provider's documented behavior. Removing this tool does not revoke accepted activations.
 

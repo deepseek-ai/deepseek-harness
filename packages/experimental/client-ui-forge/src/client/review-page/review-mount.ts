@@ -204,7 +204,7 @@ export function registerReviewPage(ctx: Context, deps: ReviewPageDeps): void {
     },
     openInMain: (sessionId) => { ctx.uiWorkspace.openSession(sessionId) },
     requestWorktree: (sessionId) => {
-      void remote.requestWorktree(sessionId, null, null).then(result => settled(result, 'toast.worktreeFailed'))
+      void remote.requestWorktree(sessionId).then(result => settled(result, 'toast.worktreeFailed'))
     },
   }
   // The Plugins page provides its navigation only while the current Peer may use it.

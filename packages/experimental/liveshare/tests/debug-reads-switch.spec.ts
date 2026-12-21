@@ -82,7 +82,7 @@ describe('owner LIVESHARE_DEBUG_READS switch', () => {
       expect(observed).toHaveLength(gatedLines)
       if (gatedLines > 0) expect(observed).toEqual([...GATED_LINES])
     } finally {
-      read.close()
+      void read.close()
       if (previous === undefined) delete process.env.LIVESHARE_DEBUG_READS
       else process.env.LIVESHARE_DEBUG_READS = previous
     }

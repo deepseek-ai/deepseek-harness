@@ -24,7 +24,7 @@ A Turn shows an answer and lets the reader inspect the work behind it. Start wit
 <a id="reading-model"></a>
 ## How one Turn becomes a transcript
 
-Grouping, counts, display modes, and whole-Turn folding answer different questions. Grouping decides which process rows belong together. Counts summarize work inside an existing group. Display modes decide how much of each group to show. Without an intervening input, whole-Turn folding can hide the entire process across several groups while every reply stays visible.
+Grouping, counts, display modes, and whole-Turn folding answer different questions. Grouping decides which process rows belong together. Counts summarize work inside an existing group. Display modes decide how much of each group to show. Without an intervening input, whole-Turn folding can hide the entire process across several groups; by default it also hides intermediate replies and leaves the final answer visible.
 
 ### A complete example
 
@@ -35,11 +35,11 @@ Suppose the assistant thinks, reads a file, runs a command, posts a progress rep
 - Process content controlled by the whole-Turn control:
   - Group G1: reasoning, `read`, `bash`.
   - Group G2: reasoning, `run_code`.
-- Intermediate reply between G1 and G2, outside both groups and outside the process fold.
+- Intermediate reply between G1 and G2, outside both groups; by default it folds with the process.
 - Final response, outside the process fold.
 - Completed-turn footer.
 
-Every reply separates secondary groups and, with the default [All replies](#folded-replies), stays outside whole-Turn folding, whichever Step it belongs to. Reasoning attached to any reply remains process content.
+Every reply separates secondary groups. With the default [Final answer only](#folded-replies), whole-Turn folding hides intermediate replies with the process and keeps only the final answer visible; with All replies, every reply stays outside whole-Turn folding, whichever Step it belongs to. Reasoning attached to any reply remains process content.
 
 | Question | Deciding rule | Result in this example |
 |---|---|---|
@@ -47,15 +47,15 @@ Every reply separates secondary groups and, with the default [All replies](#fold
 | What did a group do? | Category counts | G1 has `read=1, commands=1`; G2 has `code=1`. Reasoning adds no tool count. |
 | What does its title say? | Group state and summary | Running groups use their latest running activity; closed groups use their highest-count categories. Counts never decide folding. |
 | How much detail is visible? | Display mode and manual group opening | Compact, Standard, and Detailed retain historical group headers; Detailed shows running bodies directly, while Verbose shows both running and historical bodies directly. |
-| Is the process visible at all? | Whole-Turn opening | Closing the Turn hides G1 and G2 together; the intermediate reply and final response stay visible. |
+| Is the process visible at all? | Whole-Turn opening | Closing the Turn hides G1, G2, and the intermediate reply together; the final response stays visible. |
 
 ### What the reader sees
 
-Assume the Turn above completed normally, with no inner disclosure manually opened:
+Assume the Turn above completed normally, with no inner disclosure manually opened and the default [Final answer only](#folded-replies):
 
 | Viewing state | Visible content |
 |---|---|
-| Whole Turn collapsed, Compact/Standard/Detailed | Input, whole-Turn control, intermediate reply, final response, and footer. No process headers or bodies. |
+| Whole Turn collapsed, Compact/Standard/Detailed | Input, whole-Turn control, final response, and footer. No process headers, bodies, or intermediate reply; All replies keeps the intermediate reply visible. |
 | Whole Turn open, Compact/Standard/Detailed | G1/G2 headers, the intermediate reply, and final response. Group bodies start collapsed. |
 | Whole Turn and G1 open, Standard or Detailed | G1's reasoning and tool rows with the settled reasoning preview; G2 remains a header. Full reasoning/tool bodies are still manual. |
 | Verbose | Whole-Turn duration/status header without a collapse action, all process rows, intermediate reply, and final response. No group headers; individual tool/reasoning bodies remain manual. |
@@ -90,12 +90,12 @@ Trigger titles and icons use the recorded `source.kind`: `schedule`, `tool-jobs`
 | Stopped or failed | Keep process content open; whole-Turn collapse is unavailable. |
 | Visible input after the first process evidence | Whole-Turn collapse is unavailable. Preserve process segments, intermediate replies, and input order; group disclosures remain available. Consecutive opening inputs do not qualify. |
 | Other closed Turn with loaded process content | Initially collapse the process; allow manual opening and closing. Neither the Turn start nor the rest of Session history must already be loaded. |
-| Closed Turn with no final answer | Collapse all process rows when otherwise eligible. |
+| Closed Turn with no final answer | Collapse all process rows when otherwise eligible. With Final answer only, they include every reply of the Turn. |
 | End is loaded but start is absent | Apply the closed-Turn rules above to loaded content. Show no elapsed duration; do not use the first loaded tool/message time as the start. |
 | Neither start nor end is loaded | Keep process rows visible and withhold the whole-Turn control. |
 | A Turn control exists, but there is no process content | Retain its title, without a collapse action. |
 
-With the default [All replies](#folded-replies), every Assistant reply remains outside whole-Turn folding; with Final answer only, only the final answer's reply does. Reasoning remains process content in both cases. The final answer is the latest Step's settled Assistant reply, provided it has visible reply content and no tool-call block. A Node whose [group-tree position](../contract/group-tree.ts) is `turn` or outer remains independent of whole-Turn folding. Turn inputs stand at `input` or `exchange`: user and steering messages and trigger notices; an input after the process start keeps the whole Turn open. Terminal errors, max-token notices, the completed-turn footer, and the Turn control stand at `turn`. A `process` Node, such as a model retry, separates secondary groups but whole-Turn folding still includes it.
+With the default [Final answer only](#folded-replies), only the final answer's reply remains outside whole-Turn folding; with All replies, every Assistant reply does. Reasoning remains process content in both cases. The final answer is the latest Step's settled Assistant reply, provided it has visible reply content and no tool-call block. A Node whose [group-tree position](../contract/group-tree.ts) is `turn` or outer remains independent of whole-Turn folding. Turn inputs stand at `input` or `exchange`: user and steering messages and trigger notices; an input after the process start keeps the whole Turn open. Terminal errors, max-token notices, the completed-turn footer, and the Turn control stand at `turn`. A `process` Node, such as a model retry, separates secondary groups but whole-Turn folding still includes it.
 
 Loading an older page preserves the reader's group-opening choices. Newly loaded process content follows the same Turn state while the final answer is unchanged and whole-Turn folding remains eligible. If the page reveals an intervening input, individual group disclosures replace whole-Turn hiding. When the real start arrives, the duration becomes available; loading all history is not an additional folding condition. When new content only extends an existing group at its beginning, that group and its old message rows retain their identities and opening choices. Replies, steering, and other real boundaries in the new page still separate groups; not every new row joins the old group.
 
@@ -149,7 +149,7 @@ Verbose retains its flat process rows under either timing. Failed, stopped, and 
 <a id="folded-replies"></a>
 ### Replies after collapse
 
-Settings → General → Replies after collapse appears directly below Collapse work details and chooses which Assistant replies stay visible when a Turn's process folds. All replies is the default: every reply stays visible and only reasoning, tool calls, and step groups fold; a Turn whose range holds only replies offers no collapse action. Final answer only folds intermediate replies with the process and keeps only the final answer visible. The choice is saved as `ui-chat.foldedReplies` through the same Host profile settings and applies immediately to already rendered Turns without remounting their rows. Verbose never folds a Turn, so the setting is hidden while Verbose is selected.
+Settings → General → Replies after collapse appears directly below Collapse work details and chooses which Assistant replies stay visible when a Turn's process folds. Final answer only is the default: intermediate replies fold with the process and only the final answer stays visible. The final answer is selected by position, so a reply that precedes later Steps of the same Turn folds even when it carries the result: for example, when the Assistant calls a tool after answering or replies to a notice that arrives after its answer. All replies keeps every reply visible and folds only reasoning, tool calls, and step groups; a Turn whose range holds only replies offers no collapse action. The choice is saved as `ui-chat.foldedReplies` through the same Host profile settings; profiles without a saved value use Final answer only without writing that default. A changed choice applies immediately to already rendered Turns without remounting their rows. Verbose never folds a Turn, so the setting is hidden while Verbose is selected.
 
 ### Group-title rules
 

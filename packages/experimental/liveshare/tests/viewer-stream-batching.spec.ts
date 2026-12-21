@@ -48,7 +48,7 @@ describe('Liveshare viewer stream batching', () => {
       batchSizes.push(values.length)
       for (const value of values) seen.push(value.seq)
     }
-    read.close()
+    void read.close()
 
     // Every value arrived exactly once, in the order the stream produced it.
     expect(seen).toEqual(Array.from({ length: BURST }, (_unused, seq) => seq))
@@ -84,6 +84,6 @@ describe('Liveshare viewer stream batching', () => {
     expect(first.body.values).toEqual([{ seq: 0 }])
     const second = await read.answer('share-1', { op: 'stream-next', id: 1 }, READER) as { body: { values?: readonly unknown[] } }
     expect(second.body.values).toEqual([{ seq: 1 }])
-    read.close()
+    void read.close()
   })
 })

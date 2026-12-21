@@ -29,7 +29,8 @@ describe('web e2e: delivery after the closing reply', () => {
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.locator('[role="treeitem"]').first().click()
     await page.locator('[role="treeitem"]').nth(1).click()
-    await page.getByText('REPORT_READY', { exact: true }).waitFor()
+    // The Turn ends in a Step without text, so it has no final answer and the closing reply folds by default.
+    await page.locator('[data-turn-tail] [data-presented-files-row]').waitFor()
   }, 120_000)
 
   afterAll(async () => {
@@ -37,7 +38,7 @@ describe('web e2e: delivery after the closing reply', () => {
     await scaffold?.close()
   })
 
-  it('shows the delivery card under the closing reply and previews the file', async () => {
+  it('shows the delivery card of the closing reply and previews the file', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-present-after-closing-reply'))
     const row = page.locator('[data-turn-tail] [data-presented-files-row]')
     await row.waitFor()

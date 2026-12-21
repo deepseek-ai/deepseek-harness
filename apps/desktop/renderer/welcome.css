@@ -14,6 +14,8 @@ body {
   --dsw-alias-border-l2: #0000001a;
   --dsw-alias-border-l4: #00000029;
   --dsw-alias-label-caption: #adb2b8;
+  /* The shared Toast rounds its corners with this token; the value is the Client theme's. */
+  --dsw-radius-lg: 16px;
   --welcome-tint: var(--dsw-desktop-window-tint);
   --ds-transition-duration: 0.2s;
   --ds-transition-duration-slow: 0.3s;

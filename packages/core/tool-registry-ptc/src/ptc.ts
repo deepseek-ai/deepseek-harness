@@ -78,11 +78,12 @@ const TYPESCRIPT_FUNCTION_FLAVOR = runCodeFlavor('TypeScript', TYPESCRIPT_OUTPUT
  * Read the active runtime, rejecting missing providers and unsupported languages.
  * @param ctx - registry context containing the runtime provider.
  * @returns the mounted TypeScript provider.
+ * @throws ToolContextUnavailableError if the provider is missing or uses another language.
  */
 export function requirePtcRuntime(ctx: Context): PtcRuntime {
   const runtime = ctx.get('ptcRuntime')
   if (runtime === undefined) {
-    throw new ToolContextUnavailableError('dsh-tools: mode "ptc" requires a PTC runtime — load a ctx.ptcRuntime implementation (e.g. @deepseek-ai/dsh-ptc-runtime-node) or load @deepseek-ai/dsh-tool-registry-native')
+    throw new ToolContextUnavailableError('This program requires a PTC runtime. Mount a TypeScript provider for ctx.ptcRuntime on the host.')
   }
   return requireRuntimeLanguage(runtime)
 }

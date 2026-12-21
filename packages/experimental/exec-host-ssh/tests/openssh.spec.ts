@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
-import { commandRunner, describeEnd, remoteCommand, shellQuote, sshOptionQuote } from '../src/openssh.ts'
+import { commandRunner, connectTimeoutOption, describeEnd, remoteCommand, shellQuote, sshOptionQuote } from '../src/openssh.ts'
 
 describe('OpenSSH quoting', () => {
   it('single-quotes shell words, including embedded single quotes', () => {
@@ -24,6 +24,14 @@ describe('OpenSSH quoting', () => {
     expect(remoteCommand({ ...remote, ripgrep: '/opt/rg here/rg' }).endsWith(
       ["/opt/it's here/daemon.js", 'serve', '--stdio', '--ripgrep', '/opt/rg here/rg'].map(shellQuote).join(' '),
     )).toBe(true)
+  })
+})
+
+describe('OpenSSH connection timeout', () => {
+  it('rounds milliseconds up to whole seconds for ConnectTimeout', () => {
+    expect(connectTimeoutOption(10_000)).toBe('ConnectTimeout=10')
+    expect(connectTimeoutOption(1500)).toBe('ConnectTimeout=2')
+    expect(connectTimeoutOption(1)).toBe('ConnectTimeout=1')
   })
 })
 

@@ -73,7 +73,7 @@ describe('the enforced raw JSON Schema subset', () => {
   it('retains an object-root guard only at consumers that need it', () => {
     expect(assertedObject({ type: 'object' }).type).toBe('object')
     for (const schema of [{}, { type: 'string' }, { type: 'array' }, { oneOf: [{ type: 'string' }, { type: 'null' }] }]) {
-      expect(violationsOf(schema, true)).toEqual(['schema.type must be "object" (structured output is object-rooted)'])
+      expect(violationsOf(schema, true)).toEqual(['schema.type must be "object"'])
     }
   })
 

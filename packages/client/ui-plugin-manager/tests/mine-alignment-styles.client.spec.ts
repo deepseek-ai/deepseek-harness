@@ -241,11 +241,16 @@ describe('My Plugins workspace styles', () => {
     expect(macHead).not.toContain('frame-top-clearance')
   })
 
-  it('links the sticky sidebar navigation offset cleanly to the collapsing page header', () => {
+  it('sizes navigation and empty details from the plugin page below the header and divider', () => {
     expect(page).toContain('--plugin-page-content-max: 960px')
-    expect(mine).toContain('--mine-top-offset: var(--plugin-header-compact-height, 64px)')
+    expect(page).toContain('container: plugin-page / size;')
+    expect(page).toContain('min-height: var(--plugin-header-compact-height);')
+    expect(mine).toContain('--mine-top-offset: calc(var(--plugin-header-compact-height) + 1px)')
+    expect(mine).toContain('--mine-available-height: max(0px, calc(100cqh - var(--mine-top-offset)))')
     expect(mine).toContain('top: var(--mine-top-offset)')
-    expect(mine).toContain('height: max(0px, calc(100dvh - var(--mine-top-offset)))')
+    expect(mine).toContain('  height: var(--mine-available-height);')
+    expect(mine).toContain('min-height: var(--mine-available-height);')
+    expect(mine).not.toContain('100dvh')
     expect(mine).toContain('overflow-y: auto')
   })
 
