@@ -37,7 +37,7 @@ export interface FindShortcut {
   readonly aria: string
 }
 
-/** Keyboard forwarding to mounted viewers and optional shortcut and color-scheme bindings. */
+/** Keyboard forwarding to mounted viewers and optional shortcut, color-scheme, and diff-limit bindings. */
 export interface CodeViewerInjected {
   /**
    * Receive forwarded actions for keys pressed inside one mounted editor until the returned disposer runs.
@@ -48,10 +48,12 @@ export interface CodeViewerInjected {
   registerEditor(root: Element, run: (action: CodeKeyAction) => void): () => void
   /** Observable hook sources bound by the slot renderer. */
   hooks: {
-    /** Active find shortcut keycaps, or `undefined` when the keyboard service is absent. */
+    /** Active find shortcut keycaps, or `undefined` when absent or yielded to a user-saved shortcut override. */
     findShortcut: ObservableSnapshot<FindShortcut | undefined>
     /** Active application color scheme, or `'light'` when the theme service is absent. */
     colorScheme: ObservableSnapshot<'light' | 'dark'>
+    /** Per-side character limit for synchronous diff-hunk syntax highlighting. */
+    maxDiffHighlightLength: ObservableSnapshot<number>
   }
 }
 
@@ -83,20 +85,22 @@ export type CodeViewerProps = CodeViewerInput & PropsLocale<'codeViewer'> & Inje
 export function CodeViewer(props: CodeViewerProps): ReactNode {
   const {
     code, path, wrap = false, partial = false,
-    scrollportRef, onLoadFailure, t, registerEditor, useFindShortcut, useColorScheme,
+    scrollportRef, onLoadFailure, t, registerEditor, useFindShortcut, useColorScheme, useMaxDiffHighlightLength,
   } = props
   const [runtime, setRuntime] = useState<EditorModule | 'failed' | undefined>(loadedEditor)
   const editor = useRef<PreviewEditor | null>(null)
   const releaseKeys = useRef<(() => void) | undefined>(undefined)
   const findShortcut = useFindShortcut(value => value)
   const dark = useColorScheme(scheme => scheme === 'dark')
+  const maxDiffHighlightLength = useMaxDiffHighlightLength(limit => limit)
+  const [searchOpen, setSearchOpen] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'copy' | 'copied' | 'copyFailed'>('copy')
   const pathKey = path ?? ''
   const previousPathKey = useRef(pathKey)
   const [highlightFailureKey, setHighlightFailureKey] = useState<string | undefined>(undefined)
   const highlightFailed = highlightFailureKey === pathKey
   const options = {
-    text: code, wrap, dark, path, label: t('editor'),
+    text: code, wrap, dark, maxDiffHighlightLength, path, label: t('editor'),
     phrases: {
       Find: t('find'), next: t('next'), previous: t('previous'),
       'match case': t('matchCase'), regexp: t('regexp'), 'by word': t('wholeWord'), close: t('close'),
@@ -105,6 +109,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
       'match count': t('matchCount', { current: '$1', total: '$2' }), 'no results': t('noResults'),
     },
     onHighlightFailure: () => { setHighlightFailureKey(pathKey) },
+    onSearchOpenChange: setSearchOpen,
   }
   const latest = useRef({ options, onLoadFailure })
   latest.current = { options, onLoadFailure }
@@ -161,7 +166,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
     previousPathKey.current = pathKey
     setHighlightFailureKey(undefined)
   }, [pathKey])
-  useEffect(() => { editor.current?.update(options) }, [code, wrap, dark, t, path])
+  useEffect(() => { editor.current?.update(options) }, [code, wrap, dark, maxDiffHighlightLength, t, path])
   useEffect(() => {
     if (copyStatus !== 'copied') return
     const timer = window.setTimeout(() => { setCopyStatus('copy') }, 1000)
@@ -183,7 +188,8 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
         <div className={css.actions}>
           <Tooltip label={t('search')} shortcutKeys={findShortcut?.keys} side="bottom" portal>
             <button type="button" className={css.action} aria-label={t('search')} aria-keyshortcuts={findShortcut?.aria}
-              onClick={() => { editor.current?.openSearch() }}>
+              data-active={searchOpen || undefined}
+              onClick={() => { editor.current?.toggleSearch() }}>
               <IconSearchOutlineRegular size={14} />
             </button>
           </Tooltip>

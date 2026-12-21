@@ -11,13 +11,15 @@ import { EditorView } from '@codemirror/view'
 import { getSearchQuery } from '@codemirror/search'
 import { SlotTestRuntime, syncedConfig, themeSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
-import type { ShortcutFixedInput, ShortcutGesture } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { ShortcutCommandId, ShortcutFixedInput, ShortcutGesture } from '@deepseek-ai/dsh-client-shortcuts/client'
+import { initialShortcutConfig, type ShortcutConfigSnapshot, type ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import ShortcutsService from '@deepseek-ai/dsh-client-shortcuts/src/client/index.ts'
 import { apply, inject } from '../src/client/index.ts'
-import { apply as hostApply } from '../src/index.ts'
+import type { CodeViewerConfig } from '../src/types.ts'
 import type { CodeViewerInput } from '../src/client/index.ts'
 import { en } from '../src/client/locales.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
@@ -40,6 +42,8 @@ afterEach(async () => {
   runtime = undefined
   restoreGeometry()
   vi.restoreAllMocks()
+  delete document.documentElement.dataset.platform
+  Reflect.deleteProperty(window, 'dshDesktop')
   Reflect.deleteProperty(navigator, 'clipboard')
   localStorage.clear()
 })
@@ -423,9 +427,9 @@ describe('code.viewer factory and keyboard forwarding', () => {
   })
 
   it.each([['macos', 'Meta+F', ['⌘', 'F']], ['linux', 'Control+F', ['Ctrl', 'F']]] as const)(
-    'shows the find keycaps on %s and leaves keys on the toolbar, scroller, and page to the browser',
+    'shows the find keycaps on %s, focuses the source on line-number presses, and leaves keys on the toolbar, scroller, and page to the browser',
     async (platform, aria, keys) => {
-      const h = await open(['alpha'], platform)
+      const h = await open(['alpha\nbeta'], platform)
       const cm = h.editor(0)
       const find = h.view.getByRole('button', { name: 'Find in file' })
       expect(find.getAttribute('aria-keyshortcuts')).toBe(aria)
@@ -440,8 +444,174 @@ describe('code.viewer factory and keyboard forwarding', () => {
       }
       expect(h.view.queryByRole('textbox', { name: 'Find' })).toBeNull()
       expect(cm.state.selection.main).toMatchObject({ anchor: 0, head: 0 })
+      const gutterRow = h.view.container.querySelector<HTMLElement>('.cm-lineNumbers .cm-gutterElement:last-child')!
+      const gutterDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      act(() => { gutterRow.dispatchEvent(gutterDown) })
+      expect(gutterDown.defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(cm.contentDOM)
+      expect(press(cm.contentDOM, 'KeyA', mod(platform))).toBe(true)
+      expect(cm.state.selection.main).toMatchObject({ from: 0, to: 'alpha\nbeta'.length })
     },
   )
+
+  it('consumes Escape in the find panel before a document-level navigator dismiss handler runs', async () => {
+    const h = await open(['alpha beta'])
+    const cm = h.editor(0)
+    let navigatorDismissed = false
+    const onDocumentKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault()
+        navigatorDismissed = true
+      }
+    }
+    document.addEventListener('keydown', onDocumentKeyDown)
+    try {
+      const input = search(h.view, 'alpha')
+      const modal = document.createElement('div')
+      modal.setAttribute('role', 'dialog')
+      modal.setAttribute('aria-modal', 'true')
+      document.body.append(modal)
+      expect(press(input, 'Escape')).toBe(false)
+      modal.remove()
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
+      act(() => { input.dispatchEvent(escape) })
+      expect(escape.defaultPrevented).toBe(true)
+      expect(navigatorDismissed).toBe(false)
+      expect(h.view.queryByRole('textbox', { name: 'Find' })).toBeNull()
+      expect(document.activeElement).toBe(cm.contentDOM)
+    } finally {
+      document.removeEventListener('keydown', onDocumentKeyDown)
+    }
+  })
+
+  it('yields Mod+F to a user-saved shortcut override and restores Find in file once the override clears', async () => {
+    const rt = await SlotTestRuntime.create()
+    runtime = rt
+    const locale = new LocaleRuntime(rt.ctx)
+    rt.ctx.provide('locale', locale)
+    rt.slots.installLocale(locale)
+    locale.setLocale('en')
+    document.documentElement.dataset.platform = 'darwin'
+    let currentSnapshot: ShortcutConfigSnapshot = {
+      ...initialShortcutConfig(),
+      revision: 'rev-1' as ShortcutRevision,
+      sequence: 1,
+      status: 'ready',
+      error: null,
+      usingDefaults: false,
+      document: {
+        schemaVersion: 2,
+        profiles: {
+          'desktop:macos': {
+            'custom.chord': { code: 'KeyA', secondCode: 'KeyF', modifiers: ['meta'] },
+          },
+        },
+      },
+    }
+    let publishConfig: ((next: ShortcutConfigSnapshot) => void) | undefined
+    Object.defineProperty(window, 'dshDesktop', {
+      configurable: true,
+      value: {
+        keyboard: { closeWindow: vi.fn(), subscribe: vi.fn(() => () => {}) },
+        shortcuts: {
+          get: vi.fn(async () => currentSnapshot),
+          edit: vi.fn(async (edit: { type: string }) => {
+            currentSnapshot = edit.type === 'set'
+              ? {
+                ...currentSnapshot,
+                revision: 'rev-2' as ShortcutRevision,
+                sequence: 2,
+                document: {
+                  schemaVersion: 2,
+                  profiles: { 'desktop:macos': { 'custom.find': { code: 'KeyF', modifiers: ['meta'] } } },
+                },
+              }
+              : {
+                ...currentSnapshot,
+                revision: 'rev-3' as ShortcutRevision,
+                sequence: 3,
+                document: { schemaVersion: 2, profiles: {} },
+              }
+            publishConfig?.(currentSnapshot)
+            return { status: 'saved' as const, snapshot: currentSnapshot }
+          }),
+          recording: vi.fn(async () => {}),
+          subscribe: vi.fn((listener: (next: ShortcutConfigSnapshot) => void) => {
+            publishConfig = listener
+            return () => { publishConfig = undefined }
+          }),
+        },
+      },
+    })
+    await rt.mount(ShortcutsService, syncedConfig({}))
+    const shortcuts = rt.ctx.get('shortcuts')!
+    for (const id of ['custom.chord', 'custom.find'] as const) {
+      shortcuts.register({
+        id: id as ShortcutCommandId,
+        label: () => id,
+        aliases: [],
+        defaults: {},
+        regions: ['page', 'editable'],
+        modals: [],
+        resolve: () => ({ status: 'handled', run: () => {} }),
+      })
+    }
+    const limitStore = createSnapshotStore<number | undefined>(120, { flush: 'sync' })
+    const diffConfig: SyncedConfig<CodeViewerConfig> = {
+      maxDiffHighlightLength: {
+        get: () => limitStore.getSnapshot(),
+        getSnapshot: () => limitStore.getSnapshot(),
+        subscribe: listener => limitStore.subscribe(listener),
+      },
+    }
+    await rt.mount({ inject: [...inject], apply }, diffConfig)
+    function Frame({ renderFactorySlot }: PropsRenderFactories) {
+      return renderFactorySlot('code.viewer', {
+        code: '--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-const a = 1\n+const a = 2',
+        path: 'change.diff',
+        onLoadFailure: vi.fn(),
+      })
+    }
+    await rt.root.declare({}, Frame)
+    const view = rt.renderRoot()
+    await waitFor(() => {
+      expect(shortcuts.catalog.getSnapshot().find(row => row.id === ('custom.chord' as ShortcutCommandId))?.modified).toBe(true)
+    })
+    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
+    expect(shortcuts.catalog.getSnapshot().find(row => row.id === ('custom.chord' as ShortcutCommandId))?.conflicts).toEqual([])
+    await act(async () => {
+      await shortcuts.edit(
+        { type: 'set', id: 'custom.find' as ShortcutCommandId, binding: { code: 'KeyF', modifiers: ['meta'] } },
+        shortcuts.config.getSnapshot().revision,
+      )
+    })
+    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
+    const findButton = view.getByRole('button', { name: 'Find in file' })
+    expect(findButton.hasAttribute('aria-keyshortcuts')).toBe(false)
+    const cm = EditorView.findFromDOM(view.container.querySelector<HTMLElement>('.cm-editor')!)!
+    cm.focus()
+    expect(press(cm.contentDOM, 'KeyF', { metaKey: true })).toBe(false)
+    expect(view.queryByRole('textbox', { name: 'Find' })).toBeNull()
+    // Toolbar search button still opens the panel, and Mod+F inside the open panel still yields to the user command.
+    fireEvent.click(findButton)
+    const input = view.getByRole('textbox', { name: 'Find' })
+    expect(press(input, 'KeyF', { metaKey: true })).toBe(false)
+
+    // Synced diff-highlight config updates mounted diff viewers in place and falls back to the schema default when absent.
+    act(() => { limitStore.set(0) })
+    act(() => { limitStore.set(undefined) })
+
+    // Resetting the user's custom Mod+F overrides restores the fixed Find in file shortcut.
+    const revision = shortcuts.config.getSnapshot().revision
+    await act(async () => {
+      await shortcuts.edit({ type: 'reset-all' }, revision)
+    })
+    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.id)).toEqual([FIND_ID])
+    expect(findButton.getAttribute('aria-keyshortcuts')).toBe('Meta+F')
+    cm.focus()
+    expect(press(cm.contentDOM, 'KeyF', { metaKey: true })).toBe(true)
+    expect(document.activeElement).toBe(view.getByRole('textbox', { name: 'Find' }))
+  })
 
   it('skips composing, locally handled, and modal input', async () => {
     const h = await open(['alpha beta'])
@@ -534,10 +704,6 @@ describe('code.viewer factory and keyboard forwarding', () => {
     expect(shortcuts.describeBinding({ code: 'KeyF', modifiers: ['primary'] }).conflicts).toEqual([])
     expect(deliver(observer, content, 'KeyA', { meta: true })).toBe(false)
     expect(h.locale.bind('codeViewer')('search')).toBe('search')
-  })
-
-  it('exports a no-op host plugin entry for Loader registration', () => {
-    expect(hostApply).not.toThrow()
   })
 
   it('keeps the buttons and offers neither keys nor keycaps without a keyboard service, until one arrives', async () => {

@@ -3,13 +3,14 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { EditorSelection } from '@codemirror/state'
+import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { LanguageDescription, highlightingFor } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { getSearchQuery } from '@codemirror/search'
 import { type Tag, tags } from '@lezer/highlight'
 import { fireEvent, waitFor } from '@testing-library/react'
+import { maxDiffHighlightLengthFacet } from '../src/client/diff.ts'
 import { PreviewEditor } from '../src/client/editor.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 
@@ -478,12 +479,12 @@ describe('PreviewEditor', () => {
     expect(failing).toHaveBeenCalledTimes(1)
   })
 
-  it('isolates hunks within a file, handles multiline tokens crossing empty rows, and skips hunk sides over 3,000 characters', async () => {
+  it('isolates hunks within a file, handles multiline tokens crossing empty rows, and resolves quoted tab-timestamped headers', async () => {
+    expect(EditorState.create().facet(maxDiffHighlightLengthFacet)).toBe(30_000)
     const patch = [
-      'diff --git a/src/comment.ts b/src/comment.ts',
       '--- a/src/comment.ts',
       '+++ b/src/comment.ts',
-      '@@ -1,6 +1,7 @@',
+      '@@ -1,6 +1,10 @@',
       ' /* multiline block comment',
       '',
       ' ',
@@ -495,57 +496,134 @@ describe('PreviewEditor', () => {
       '+const multilineTemplate = `head',
       '+',
       '+tail`',
-      'diff --git a/src/large.ts b/src/large.ts',
-      '--- a/src/large.ts',
-      '+++ b/src/large.ts',
-      '@@ -1,2 +1,2 @@',
-      `-const hugeOld = "${'x'.repeat(3050)}"`,
-      ' const sharedContext = 41',
-      '+const compactNew = 42',
-      '@@ -20,2 +20,2 @@',
+      '@@ -20,2 +20,1 @@',
       '-const smallOld = 77',
       '-const unclosedInPrevHunk = "unterminated',
-      `+const hugeNew = "${'y'.repeat(3050)}"`,
+      '+const unclosedNew = 88',
       '@@ -40,1 +40,1 @@',
-      '-const afterCapOld = 88',
+      '-const afterHunkOld = 91',
       '+export function afterCap() { return 99 }',
+      '--- /dev/null',
+      '+++ "b/src/dir\\\\quoted\\"name\\".ts"\t2026-12-21 10:00:00 +0000',
+      '@@ -0,0 +1,1 @@',
+      '+const fromQuotedHeader = 73',
     ].join('\n')
     const parent = document.createElement('div')
     document.body.append(parent)
     const editor = new PreviewEditor(parent, {
-      text: patch, wrap: false, dark: false, phrases: {}, label: 'Code', path: 'large.patch', onHighlightFailure: vi.fn(),
+      text: patch, wrap: false, dark: false,
+      phrases: {}, label: 'Code', path: 'hunks.patch', onHighlightFailure: vi.fn(),
     })
     editors.push(editor)
+
+    // Closed-panel find commands safely no-op, and generated EditorView.theme styles contain valid @media and @keyframes blocks.
+    editor.run('findNext')
+    editor.run('findPrevious')
+    const styleRules = [...document.head.querySelectorAll('style')].map(node => node.textContent ?? '').join('\n')
+    expect(styleRules).toContain('@keyframes cm-code-viewer-reveal')
+    expect(styleRules).toContain('@media (pointer: coarse)')
+    expect(styleRules).toContain('@media (hover: hover)')
+    expect(styleRules).not.toMatch(/@media\s*\([^)]+\)\./u)
+    expect(styleRules).not.toMatch(/\.cm-panels-top\s*\{[^}]*position:\s*absolute/u)
+
     const defVar = tokenSelector(editor, tags.definition(tags.variableName))
     const comment = tokenSelector(editor, tags.comment)
     const str = tokenSelector(editor, tags.special(tags.string))
     const num = tokenSelector(editor, tags.number)
     await waitFor(() => {
-      expect([...editor.view.dom.querySelectorAll(defVar)].map(node => node.textContent)).toContain('afterCap')
+      expect([...editor.view.dom.querySelectorAll(num)].map(node => node.textContent)).toContain('73')
     })
-    const rows = [...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')]
-    const rowContaining = (needle: string): HTMLElement => rows.find(row => row.textContent?.includes(needle))!
+    const rows = () => [...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')]
+    const rowContaining = (needle: string): HTMLElement => rows().find(row => row.textContent?.includes(needle))!
 
     expect(rowContaining('multiline block comment').querySelector(comment)?.textContent).toBe('/* multiline block comment')
     expect(rowContaining('still old comment').querySelector(comment)?.textContent).toBe('still old comment')
     expect(rowContaining('still new comment').querySelector(comment)?.textContent).toBe('still new comment')
     expect(rowContaining('tail`').querySelector(str)?.textContent).toBe('tail`')
-
-    const hugeOldRow = rowContaining('hugeOld')
-    expect(hugeOldRow.dataset.diffLine).toBe('del')
-    expect(hugeOldRow.querySelector('[data-diff-marker]')?.textContent).toBe('-')
-    expect(hugeOldRow.querySelector('span:not([data-diff-marker])')).toBeNull()
-
-    expect(rowContaining('sharedContext').querySelector(num)?.textContent).toBe('41')
-    expect(rowContaining('compactNew').querySelector(num)?.textContent).toBe('42')
     expect(rowContaining('smallOld').querySelector(num)?.textContent).toBe('77')
-
-    const hugeNewRow = rowContaining('hugeNew')
-    expect(hugeNewRow.dataset.diffLine).toBe('add')
-    expect(hugeNewRow.querySelector('[data-diff-marker]')?.textContent).toBe('+')
-    expect(hugeNewRow.querySelector('span:not([data-diff-marker])')).toBeNull()
-
-    expect(rowContaining('afterCapOld').querySelector(num)?.textContent).toBe('88')
+    expect(rowContaining('afterHunkOld').querySelector(num)?.textContent).toBe('91')
+    expect(rowContaining('afterCap()').querySelector(defVar)?.textContent).toBe('afterCap')
     expect(rowContaining('afterCap()').querySelector(num)?.textContent).toBe('99')
+    expect(rowContaining('fromQuotedHeader').querySelector(num)?.textContent).toBe('73')
+  })
+
+  it('enforces exact configurable diff highlight limits, single-pass context coloring, and dynamic reconfiguration', async () => {
+    const limit = 80
+    const contextLine = 'const sharedContext = 41'
+    const exactOldLine = `const exactOld = "${'a'.repeat(limit - 19)}"`
+    const overOldBodyLen = limit + 1 - (contextLine.length + 1) - 18
+    const overOldLine = `const overOld = "${'b'.repeat(overOldBodyLen)}"`
+    const exactNewBodyLen = limit - (contextLine.length + 1) - 19
+    const exactNewLine = `const exactNew = "${'c'.repeat(exactNewBodyLen)}"`
+    const overNewLine = `const overNew = "${'d'.repeat(exactNewBodyLen + 2)}"`
+    expect(exactOldLine.length).toBe(limit)
+    expect(overOldLine.length + 1 + contextLine.length).toBe(limit + 1)
+    expect(contextLine.length + 1 + exactNewLine.length).toBe(limit)
+    expect(contextLine.length + 1 + overNewLine.length).toBe(limit + 1)
+
+    const patch = [
+      '--- a/src/limits.ts',
+      '+++ b/src/limits.ts',
+      '@@ -1,1 +1,1 @@',
+      `-${exactOldLine}`,
+      '+const pairedWithExactOld = 11',
+      '@@ -5,2 +5,2 @@',
+      `-${overOldLine}`,
+      ` ${contextLine}`,
+      '+const compactNew = 42',
+      '@@ -10,1 +10,2 @@',
+      ` ${contextLine}`,
+      `+${exactNewLine}`,
+      '@@ -15,1 +15,2 @@',
+      ` ${contextLine}`,
+      `+${overNewLine}`,
+    ].join('\n')
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const editor = new PreviewEditor(parent, {
+      text: patch, wrap: false, dark: false, maxDiffHighlightLength: limit,
+      phrases: {}, label: 'Code', path: 'limits.patch', onHighlightFailure: vi.fn(),
+    })
+    editors.push(editor)
+
+    const kw = tokenSelector(editor, tags.keyword)
+    const plainStr = tokenSelector(editor, tags.string)
+    const num = tokenSelector(editor, tags.number)
+    await waitFor(() => {
+      expect(editor.view.dom.querySelector(plainStr)).not.toBeNull()
+    })
+    const rows = () => [...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')]
+    const rowContaining = (needle: string): HTMLElement => rows().find(row => row.textContent?.includes(needle))!
+
+    // Exact limit highlights; limit + 1 skips token highlighting while keeping diff row markers.
+    expect(rowContaining('exactOld =').querySelector(plainStr)).not.toBeNull()
+    const overOldRow = rowContaining('overOld =')
+    expect(overOldRow.dataset.diffLine).toBe('del')
+    expect(overOldRow.querySelector('[data-diff-marker]')?.textContent).toBe('-')
+    expect(overOldRow.querySelector('span:not([data-diff-marker])')).toBeNull()
+
+    expect(rowContaining('compactNew').querySelector(num)?.textContent).toBe('42')
+    expect(rowContaining('exactNew =').querySelector(plainStr)).not.toBeNull()
+    const overNewRow = rowContaining('overNew =')
+    expect(overNewRow.dataset.diffLine).toBe('add')
+    expect(overNewRow.querySelector('[data-diff-marker]')?.textContent).toBe('+')
+    expect(overNewRow.querySelector('span:not([data-diff-marker])')).toBeNull()
+
+    const contextRows = rows().filter(row => row.textContent?.includes('sharedContext'))
+    expect(contextRows).toHaveLength(3)
+    // Shared context is highlighted once per row, including when an insertion-only hunk's new side exceeds the limit.
+    for (const ctxRow of contextRows) {
+      expect(ctxRow.querySelectorAll(kw)).toHaveLength(1)
+      expect(ctxRow.querySelectorAll(num)).toHaveLength(1)
+    }
+
+    // Raising the limit by 1 character highlights both previously skipped limit+1 sides; setting 0 disables inner token marks.
+    editor.update({ text: patch, wrap: false, maxDiffHighlightLength: limit + 1, phrases: {}, label: 'Code' })
+    expect(rowContaining('overOld =').querySelector(plainStr)).not.toBeNull()
+    expect(rowContaining('overNew =').querySelector(plainStr)).not.toBeNull()
+
+    editor.update({ text: patch, wrap: false, maxDiffHighlightLength: 0, phrases: {}, label: 'Code' })
+    expect(rowContaining('compactNew').querySelector('span:not([data-diff-marker])')).toBeNull()
+    expect(rowContaining('compactNew').dataset.diffLine).toBe('add')
   })
 })

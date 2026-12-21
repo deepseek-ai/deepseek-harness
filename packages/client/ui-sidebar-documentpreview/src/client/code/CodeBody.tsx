@@ -2,7 +2,7 @@
  * Code body: delegates read-only code rendering to the `code.viewer` Component Factory, falling back to the plain-text
  * body when the factory is absent or reports a load or mount failure.
  */
-import { useCallback, useState } from 'react'
+import { useCallback, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-code-viewer/client'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -21,6 +21,10 @@ function CodeFile(props: CodeBodyProps & {
   const { content, wrap, scrollportRef, path, renderFactorySlot } = props
   const [failed, setFailed] = useState(false)
   const onLoadFailure = useCallback(() => { setFailed(true) }, [])
+  // Re-notify the tab scrollport after plain-text rows mount so a pending initial line navigation lands on them.
+  useLayoutEffect(() => {
+    if (failed) scrollportRef(null)
+  }, [failed, scrollportRef])
   if (failed) return <TextBody {...props} />
   return renderFactorySlot('code.viewer', {
     code: content.text,

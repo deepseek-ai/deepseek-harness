@@ -14,15 +14,15 @@ import type { Command, DecorationSet } from '@codemirror/view'
 import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import type { LanguageDescription } from '@codemirror/language'
 import {
-  closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, search, searchPanelOpen, selectNextOccurrence,
-  setSearchQuery,
+  closeSearchPanel, getSearchQuery, openSearchPanel, search, searchPanelOpen, selectNextOccurrence, setSearchQuery,
 } from '@codemirror/search'
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark'
 import { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { diffExtensions } from './diff.ts'
+import { DEFAULT_MAX_DIFF_HIGHLIGHT_LENGTH } from '../types.ts'
+import { diffExtensions, maxDiffHighlightLengthFacet } from './diff.ts'
 import { grammarFor } from './grammar.ts'
 import type { CodeKeyAction } from './keys.ts'
-import { findPanel } from './search-panel.ts'
+import { findPanel, findViewerNext, findViewerPrevious } from './search-panel.ts'
 
 /** Duration of the `cm-code-viewer-reveal` animation in {@link editorTheme}. */
 const MARK_FADE_MS = 2000
@@ -38,8 +38,8 @@ function highlightTheme(dark: boolean): Extension {
 
 /**
  * CodeMirror structural theme scoped to the viewer's `EditorView`, binding gutters, selection, diff row markers, the
- * floating single-row find panel, and line-reveal highlights to host design tokens while keeping `CodeViewer.module.css`
- * free of global `.cm-*` and `.tok-*` overrides.
+ * docked find bar, and line-reveal highlights to host design tokens while keeping `CodeViewer.module.css` free of
+ * global `.cm-*` and `.tok-*` overrides.
  */
 const editorTheme = EditorView.theme({
   '&.cm-editor': {
@@ -55,6 +55,8 @@ const editorTheme = EditorView.theme({
     borderLeftColor: 'var(--dsw-alias-label-primary)',
   },
   '&.cm-editor .cm-scroller': {
+    flex: '1 1 auto',
+    minHeight: '0',
     overflow: 'auto',
     font: 'inherit',
   },
@@ -109,26 +111,19 @@ const editorTheme = EditorView.theme({
     background: 'var(--dsw-alias-bg-document-selection)',
     outline: '1px solid var(--dsw-alias-state-business-primary)',
   },
-  // The find panel floats over the top right instead of taking a row.
-  '&.cm-editor .cm-panels-top': {
-    position: 'absolute',
-    top: '8px',
-    right: '16px',
-    left: 'auto',
-    width: 'min(440px, calc(100% - 32px))',
-    overflow: 'hidden',
+  // Docked above `.cm-scroller` so first-line matches stay uncovered at every scroll offset and pane width.
+  '&.cm-editor .cm-panels, &.cm-editor .cm-panels-top': {
     color: 'var(--dsw-alias-label-primary)',
     background: 'var(--dsw-alias-bg-layer-1)',
-    border: '0',
-    borderRadius: 'var(--dsw-radius-lg)',
-    boxShadow: 'var(--dsw-elevation-panel)',
+    borderTop: '0.5px solid var(--dsw-alias-border-l2)',
+    borderBottom: '0.5px solid var(--dsw-alias-border-l2)',
   },
   '&.cm-editor .cm-panel.cm-search': {
     display: 'flex',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: '4px',
-    padding: '6px 8px',
+    padding: '6px 16px',
     font: 'var(--dsw-font-markdown-small)',
   },
   '&.cm-editor .cm-panel.cm-search :is(input, button)': {
@@ -137,11 +132,13 @@ const editorTheme = EditorView.theme({
   },
   '&.cm-editor .cm-panel.cm-search [data-search-field]': {
     display: 'flex',
-    flex: '1 1 140px',
+    flex: '1 1 160px',
+    maxWidth: '360px',
     alignItems: 'center',
     gap: '2px',
     minWidth: '0',
     padding: '1px',
+    background: 'var(--dsw-alias-bg-base)',
     border: '0.5px solid var(--dsw-alias-border-l2)',
     borderRadius: 'var(--dsw-radius-sm)',
   },
@@ -177,6 +174,10 @@ const editorTheme = EditorView.theme({
     borderRadius: 'var(--dsw-radius-sm)',
     cursor: 'pointer',
   },
+  '&.cm-editor .cm-panel.cm-search button:disabled': {
+    opacity: '0.4',
+    cursor: 'default',
+  },
   "&.cm-editor .cm-panel.cm-search button[name='close']": {
     position: 'static',
   },
@@ -204,13 +205,14 @@ const editorTheme = EditorView.theme({
     '0%, 30%': { background: 'var(--dsw-alias-interactive-bg-hover-accent)' },
     to: { background: 'transparent' },
   },
+  // Omit `&` inside `@media` blocks: `style-mod` substitutes the outer `@media` key for `&` and scopes bare selectors to the editor root.
   '@media (pointer: coarse)': {
-    "&.cm-editor .cm-panel.cm-search input[name='search']": {
+    ".cm-panel.cm-search [data-search-field] input[name='search']": {
       fontSize: '16px',
     },
   },
   '@media (hover: hover)': {
-    "&.cm-editor .cm-panel.cm-search button:not([aria-pressed='true']):hover": {
+    ".cm-panel.cm-search button:not(:disabled):not([aria-pressed='true']):hover": {
       background: 'var(--dsw-alias-interactive-bg-hover)',
     },
   },
@@ -273,22 +275,25 @@ function focusSearchField(view: EditorView): boolean {
 /** CodeMirror command of each forwarded key action; copying writes the clipboard outside the editor. */
 const COMMANDS: Record<Exclude<CodeKeyAction, 'copy'>, Command> = {
   cursorCharLeft, selectCharLeft, cursorCharRight, selectCharRight, cursorLineUp, selectLineUp, cursorLineDown, selectLineDown,
-  cursorLineBoundaryBackward, selectLineBoundaryBackward, cursorLineBoundaryForward, selectLineBoundaryForward,
   cursorPageUp, selectPageUp, cursorPageDown, selectPageDown,
-  openSearchPanel, selectAll, selectNextOccurrence, focusSearchField, closeSearchPanel, findNext, findPrevious,
+  cursorLineBoundaryBackward, selectLineBoundaryBackward, cursorLineBoundaryForward, selectLineBoundaryForward,
+  openSearchPanel, selectAll, selectNextOccurrence, focusSearchField, closeSearchPanel,
+  findNext: findViewerNext, findPrevious: findViewerPrevious,
   // The document is read-only, so a paste changes nothing and never reads the clipboard.
   paste: () => true,
 }
 
-/** Initial source, localized chrome, color scheme, and the optional grammar's failure reporter. */
+/** Initial source, localized chrome, color scheme, diff limit, and optional state reporters. */
 interface PreviewEditorOptions {
   readonly text: string
   readonly wrap: boolean
   readonly dark: boolean
+  readonly maxDiffHighlightLength?: number | undefined
   readonly phrases: Record<string, string>
   readonly label: string
   readonly path?: string | undefined
   readonly onHighlightFailure: () => void
+  readonly onSearchOpenChange?: ((open: boolean) => void) | undefined
 }
 
 /** One mounted source document, including its selection, search query, and virtualized viewport. */
@@ -299,9 +304,11 @@ export class PreviewEditor {
   private readonly locale = new Compartment()
   private readonly language = new Compartment()
   private readonly highlighting = new Compartment()
+  private readonly diffLimit = new Compartment()
   private readonly onHighlightFailure: () => void
   private destroyed = false
   private dark: boolean
+  private maxDiffHighlightLength: number
   private text: string
   private wrap: boolean
   private phrases: Record<string, string>
@@ -319,8 +326,10 @@ export class PreviewEditor {
     this.text = initial
     this.wrap = options.wrap
     this.dark = options.dark
+    this.maxDiffHighlightLength = options.maxDiffHighlightLength ?? DEFAULT_MAX_DIFF_HIGHLIGHT_LENGTH
     this.phrases = options.phrases
     this.onHighlightFailure = options.onHighlightFailure
+    const onSearchOpenChange = options.onSearchOpenChange
     const path = options.path ?? ''
     const hint = hintForPath(options.path)
     this.path = path
@@ -333,10 +342,25 @@ export class PreviewEditor {
           EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.allowMultipleSelections.of(true),
           EditorState.lineSeparator.of('\n'),
           EditorState.changeFilter.of(transaction => !transaction.docChanged || transaction.annotation(previewDocumentChange) === true),
-          lineNumbers(), drawSelection(), lineMark,
+          // Focus `.cm-content` instead of letting the browser focus `.cm-scroller` on gutter clicks.
+          lineNumbers({
+            domEventHandlers: {
+              mousedown(view, _line, event) {
+                event.preventDefault()
+                view.contentDOM.focus()
+                return true
+              },
+            },
+          }),
+          drawSelection(), lineMark,
           editorTheme,
           this.highlighting.of(highlightTheme(options.dark)),
+          this.diffLimit.of(maxDiffHighlightLengthFacet.of(this.maxDiffHighlightLength)),
           search({ createPanel: findPanel }),
+          EditorView.updateListener.of((update) => {
+            const open = searchPanelOpen(update.state)
+            if (open !== searchPanelOpen(update.startState)) onSearchOpenChange?.(open)
+          }),
           this.wrapping.of(options.wrap ? EditorView.lineWrapping : []),
           this.locale.of(this.localized(options.phrases, options.label)),
           this.language.of(hint === 'diff' ? diffExtensions(options.onHighlightFailure) : []),
@@ -374,7 +398,7 @@ export class PreviewEditor {
    * @param options - current accumulated source, wrap and palette preferences, localized labels, and optional path.
    */
   update(options: Pick<PreviewEditorOptions, 'text' | 'wrap' | 'phrases' | 'label'>
-    & Partial<Pick<PreviewEditorOptions, 'dark' | 'path' | 'onHighlightFailure'>>): void {
+    & Partial<Pick<PreviewEditorOptions, 'dark' | 'maxDiffHighlightLength' | 'path' | 'onHighlightFailure'>>): void {
     const { state } = this.view
     const previous = this.text
     const effects: StateEffect<unknown>[] = []
@@ -385,6 +409,11 @@ export class PreviewEditor {
     if (nextDark !== this.dark) {
       this.dark = nextDark
       effects.push(this.highlighting.reconfigure(highlightTheme(nextDark)))
+    }
+    const nextMaxDiff = options.maxDiffHighlightLength ?? this.maxDiffHighlightLength
+    if (nextMaxDiff !== this.maxDiffHighlightLength) {
+      this.maxDiffHighlightLength = nextMaxDiff
+      effects.push(this.diffLimit.reconfigure(maxDiffHighlightLengthFacet.of(nextMaxDiff)))
     }
     const localeChanged = Object.entries(options.phrases).some(([key, value]) => this.phrases[key] !== value)
     const reopen = localeChanged && searchPanelOpen(state)
@@ -429,9 +458,10 @@ export class PreviewEditor {
     }
   }
 
-  /** Open the search panel and move focus to its query field. */
-  openSearch(): void {
-    openSearchPanel(this.view)
+  /** Toggle the search panel: close it when open, otherwise open it and move focus to its query field. */
+  toggleSearch(): void {
+    if (searchPanelOpen(this.view.state)) closeSearchPanel(this.view)
+    else openSearchPanel(this.view)
   }
 
   /**

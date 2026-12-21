@@ -1,12 +1,11 @@
 /**
- * Find panel of the code viewer: one row of icon controls over CodeMirror's search state and commands. The panel
- * handles no keys itself; the viewer plugin forwards its keys as `keys.ts` lists them.
+ * Find panel of the code viewer: one docked row of icon controls over CodeMirror's search state and non-empty,
+ * non-overlapping match navigation. The panel handles no keys itself; the viewer plugin forwards its keys as `keys.ts`
+ * lists them.
  */
-import type { EditorState } from '@codemirror/state'
-import type { EditorView, Panel, ViewUpdate } from '@codemirror/view'
-import {
-  SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery,
-} from '@codemirror/search'
+import { EditorSelection, type EditorState } from '@codemirror/state'
+import { EditorView, type Command, type Panel, type ViewUpdate } from '@codemirror/view'
+import { SearchQuery, closeSearchPanel, getSearchQuery, setSearchQuery } from '@codemirror/search'
 import type { IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Matches counted for the result label; a larger total shows as this limit followed by a plus sign. */
@@ -19,6 +18,13 @@ const OPTIONS = [
 ] as const
 
 type OptionName = typeof OPTIONS[number]['name']
+
+interface MatchRange {
+  readonly from: number
+  readonly to: number
+}
+
+const openPanels = new WeakMap<EditorView, FindPanel>()
 
 /** Reference a symbol of the document icon sprite, as the shared React icons do. */
 function icon(id: IconSymbolId): SVGSVGElement {
@@ -58,6 +64,8 @@ class FindPanel implements Panel {
   readonly top = true
   private readonly field = document.createElement('input')
   private readonly count = document.createElement('span')
+  private readonly prevButton: HTMLButtonElement
+  private readonly nextButton: HTMLButtonElement
   private readonly options: Record<OptionName, HTMLButtonElement>
   private query: SearchQuery
   /** {@link wordChars} of the query and selection that {@link FindPanel.matches} was collected for. */
@@ -67,11 +75,12 @@ class FindPanel implements Panel {
    * document, or {@link FindPanel.words} changes; any other selection change only looks up the main selection in this
    * list.
    */
-  private matches: { readonly from: number; readonly to: number }[] = []
+  private matches: MatchRange[] = []
   /** Whether the document holds a counted match beyond {@link FindPanel.matches}. */
   private more = false
 
   constructor(private readonly view: EditorView) {
+    openPanels.set(view, this)
     const phrase = (key: string): string => view.state.phrase(key)
     this.query = getSearchQuery(view.state)
     this.words = wordChars(this.query, view.state)
@@ -92,11 +101,13 @@ class FindPanel implements Panel {
     field.setAttribute('data-search-field', '')
     field.append(this.field, ...Object.values(this.options))
     this.count.setAttribute('data-search-count', '')
+    this.prevButton = button('prev', phrase('previous'), icon('dsw-icon-chevron-up-outline-regular'), () => { this.step(-1) })
+    this.nextButton = button('next', phrase('next'), icon('dsw-icon-chevron-down-outline-regular'), () => { this.step(1) })
     this.dom.className = 'cm-search'
     this.dom.append(
       field, this.count,
-      button('prev', phrase('previous'), icon('dsw-icon-chevron-up-outline-regular'), () => { findPrevious(view) }),
-      button('next', phrase('next'), icon('dsw-icon-chevron-down-outline-regular'), () => { findNext(view) }),
+      this.prevButton,
+      this.nextButton,
       button('close', phrase('close'), icon('dsw-icon-close-outline-regular'), () => { closeSearchPanel(view) }),
     )
     this.scan()
@@ -112,8 +123,7 @@ class FindPanel implements Panel {
   }
 
   /**
-   * Collect the non-empty, non-overlapping matches that highlighting and forward find navigation share. Empty matches
-   * are excluded so a find command that selects one does not count as a navigable match.
+   * Collect the non-empty, non-overlapping matches shared by highlighting, match numbering, and Next/Previous navigation.
    */
   private scan(): void {
     const { query, view: { state } } = this
@@ -134,7 +144,7 @@ class FindPanel implements Panel {
     }
   }
 
-  /** Show the query in the controls and the position of the main selection among the counted matches. */
+  /** Show the query in the controls, enable navigation only while matches exist, and number the active match. */
   private show(): void {
     const { query, matches, view: { state } } = this
     // Writing an unchanged value would still move the caret of a field the reader is typing in.
@@ -142,13 +152,86 @@ class FindPanel implements Panel {
     this.options.case.setAttribute('aria-pressed', String(query.caseSensitive))
     this.options.word.setAttribute('aria-pressed', String(query.wholeWord))
     this.options.re.setAttribute('aria-pressed', String(query.regexp))
-    if (matches.length === 0) {
+    const empty = matches.length === 0
+    this.prevButton.disabled = empty
+    this.nextButton.disabled = empty
+    if (empty) {
       this.count.textContent = state.phrase('no results')
       return
     }
     const { from, to } = state.selection.main
     const current = matches.findIndex(match => match.from === from && match.to === to) + 1
     this.count.textContent = state.phrase('match count', current === 0 ? '?' : current, this.more ? `${COUNT_LIMIT}+` : matches.length)
+  }
+
+  /**
+   * Move the main selection to the next or previous non-empty, non-overlapping match, wrapping around document ends.
+   * Empty or invalid queries return `false` without reopening the panel or overwriting the query field.
+   */
+  step(direction: 1 | -1): boolean {
+    const { matches, more, query, view } = this
+    const [first] = matches
+    if (!first) return false
+    const { state } = view
+    const { from, to } = state.selection.main
+    const target = direction === 1
+      ? this.nextMatch(state, query, matches, first, more, to)
+      : this.previousMatch(state, query, matches, first, more, from)
+    const selection = EditorSelection.single(target.from, target.to)
+    view.dispatch({
+      selection,
+      effects: EditorView.scrollIntoView(selection.main),
+      userEvent: 'select.search',
+    })
+    return true
+  }
+
+  private nextMatch(
+    state: EditorState,
+    query: SearchQuery,
+    matches: readonly MatchRange[],
+    first: MatchRange,
+    more: boolean,
+    after: number,
+  ): MatchRange {
+    const buffered = matches.find(match => match.from >= after)
+    if (buffered !== undefined) return buffered
+    if (more) {
+      const cursor = query.getCursor(state)
+      for (;;) {
+        const next = cursor.next()
+        if (next.done) break
+        const { from, to } = next.value
+        if (from < to && from >= after) return { from, to }
+      }
+    }
+    return first
+  }
+
+  private previousMatch(
+    state: EditorState,
+    query: SearchQuery,
+    matches: readonly MatchRange[],
+    first: MatchRange,
+    more: boolean,
+    before: number,
+  ): MatchRange {
+    let tail = first
+    let withinBuffer: MatchRange | undefined
+    for (const candidate of matches) {
+      tail = candidate
+      if (candidate.to <= before) withinBuffer = candidate
+    }
+    if (withinBuffer && (!more || before <= tail.to)) return withinBuffer
+    if (!more) return tail
+    const limit = before < first.to ? state.doc.length : before
+    let chosen = tail
+    const cursor = query.getCursor(state)
+    for (;;) {
+      const next = cursor.next()
+      if (next.done || next.value.to > limit) return chosen
+      if (next.value.from < next.value.to) chosen = { from: next.value.from, to: next.value.to }
+    }
   }
 
   update(update: ViewUpdate): void {
@@ -164,12 +247,30 @@ class FindPanel implements Panel {
   mount(): void {
     this.field.select()
   }
+
+  destroy(): void {
+    openPanels.delete(this.view)
+  }
 }
+
+/**
+ * Select the next counted non-empty match in an open viewer find panel, wrapping at EOF.
+ * @param view - editor whose open find panel owns the match list.
+ * @returns whether a match was selected.
+ */
+export const findViewerNext: Command = view => openPanels.get(view)?.step(1) ?? false
+
+/**
+ * Select the previous counted non-empty match in an open viewer find panel, wrapping at BOF.
+ * @param view - editor whose open find panel owns the match list.
+ * @returns whether a match was selected.
+ */
+export const findViewerPrevious: Command = view => openPanels.get(view)?.step(-1) ?? false
 
 /**
  * Build the find panel for CodeMirror's search extension.
  * @param view - editor whose search query, selection, and phrases the panel reads.
- * @returns the panel, shown above the source.
+ * @returns the panel, docked above the source scroller.
  */
 export function findPanel(view: EditorView): Panel {
   return new FindPanel(view)

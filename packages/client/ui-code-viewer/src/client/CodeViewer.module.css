@@ -65,13 +65,18 @@
   cursor: pointer;
 }
 
+.action[data-active] {
+  color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-interactive-bg-hover-accent);
+}
+
 .action:focus-visible {
   outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -1px;
 }
 
 @media (hover: hover) {
-  .action:hover {
+  .action:not([data-active]):hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }

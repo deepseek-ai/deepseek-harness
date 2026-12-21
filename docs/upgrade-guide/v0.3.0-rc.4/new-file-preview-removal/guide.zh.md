@@ -24,4 +24,6 @@ description: "`ui-sidebar-documentpreview` 的 `newFilePreview` 字段不再生�
    ```
 
    `config` 中没有其他字段时删除 `config`；条目只剩 `id` 时删除整个条目。
-2. 在这些文件中搜索 `newFilePreview`，确认已无匹配。重启 DSH，从右侧边栏打开一个源码文件，确认代码预览显示行号和**在文件中查找**按钮。
+2. 如果你维护自定义客户端插件名册而未直接使用 `@deepseek-ai/dsh-bundle-web-app`，请同时安装并挂载 `@deepseek-ai/dsh-client-ui-code-viewer`；未挂载该插件时，右侧边栏代码预览会回退为不含查看器控件的纯文本视图。
+3. **在文件中查找**默认占用 `Mod+F`（macOS 为 `Command+F`，其他平台为 `Ctrl+F`），但如果活动命令已保存了与 `Mod+F` 重叠的自定义快捷键（包括按住相同修饰键且含 `F` 的双键组合），DSH 会保留并优先执行你原有的自定义绑定；如需改用 `Mod+F` 触发**在文件中查找**，可在**设置 → 快捷键**中重置或改绑原命令。
+4. 在上述配置文件中搜索 `newFilePreview`，确认已无匹配。重启 DSH，从右侧边栏打开一个源码文件，确认代码预览显示行号和**在文件中查找**按钮。

@@ -510,6 +510,7 @@ describe('TextPreview — navigation and view', () => {
     navigation: { params?: unknown; revision: number },
     definitions: DocumentPreviewDefinition[],
     codeDrawsLines: boolean,
+    factory: typeof codeViewerFactory = codeViewerFactory,
   ): TextPreviewProps {
     const base = h.props(navigation)
     return {
@@ -517,7 +518,7 @@ describe('TextPreview — navigation and view', () => {
       useDocumentPreviews: selector => selector(definitions),
       renderSlot: documentSlots((_key, owner, opts) => {
         const documentOwner = owner as unknown as OwnerOf<'sidebar.right.tab.document'>
-        if (opts.entryKey === 'code' && codeDrawsLines) return <CodeBody {...base} {...documentOwner} renderFactorySlot={codeViewerFactory} />
+        if (opts.entryKey === 'code' && codeDrawsLines) return <CodeBody {...base} {...documentOwner} renderFactorySlot={factory} />
         if (opts.entryKey === PLAIN_BODY_ID) return <TextBody {...base} {...documentOwner} />
         return <div data-test-no-lines />
       }),
@@ -577,6 +578,26 @@ describe('TextPreview — navigation and view', () => {
     act(() => { h.instance.actions.selected(TAB_ID, PLAIN_BODY_ID) })
     await waitFor(() => { expect(h.instance.getSnapshot().byTab[TAB_ID]?.revision).toBe(1) })
     expect(body(view.container).scrollTop).toBe(2 * LINE_HEIGHT)
+  })
+
+  it('reveals and marks the requested line after a code viewer fails subsequent to paged reads completing', async () => {
+    const h = harness({ 1: page(1, ['a', 'b', 'c'], false), 4: page(4, ['d', 'e', 'f'], true) })
+    let failViewer: (() => void) | undefined
+    const delayedFailureFactory: typeof codeViewerFactory = (name, input) => {
+      if (name !== 'code.viewer') return codeViewerFactory(name, input)
+      failViewer = (input as { onLoadFailure: () => void }).onLoadFailure
+      return <span data-code-viewer-loading>Loading</span>
+    }
+    const props = rendererProps(h, { params: { line: 5 }, revision: 1 }, [CODE_DEFINITION, PLAIN_DEFINITION], true, delayedFailureFactory)
+    const view = render(<TextPreview {...props} />)
+    await settle()
+    await settle()
+    expect(h.read).toHaveBeenCalledTimes(2)
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.revision).toBeUndefined()
+    act(() => { failViewer?.() })
+    await waitFor(() => { expect(h.instance.getSnapshot().byTab[TAB_ID]?.revision).toBe(1) })
+    expect(body(view.container).scrollTop).toBe(4 * LINE_HEIGHT)
+    expect(marks(view.container)[0]?.dataset.textpreviewMark).toBe('5')
   })
 
   it('loads until the navigated line is held, then jumps to it once and marks it', async () => {

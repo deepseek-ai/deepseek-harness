@@ -164,9 +164,8 @@ Office Remote 通过 Connection 的 multipart 二进制传输返回原生 `Uint8
 - **本地 HTML 依赖集合有限。** 只打包直接引用的经典 `.js` 脚本和 `.css` 样式表。浏览器解析的资源仍受浏览器源与网络规则限制；iframe 不获得运行时文件读取桥接。
 - **滚动写入未节流。** 除布局夹紧外，每次滚动事件都把偏移记进 store；行块已 memo 化，于是由此引发的重渲染交还给 React 的是同一批元素。
 - **重载代码预览会重置其搜索。** 重载或自动刷新会丢弃已加载的页并重新挂载 `code.viewer` 实例；滚动位置会恢复，但搜索面板、查询和选区不会恢复。
-- **Escape 先到达打开的工作区导航栏。** 快捷键服务在 window 上的监听器转发按键，晚于 document 上的监听器执行；工作区导航栏在 document 上监听，在其所在内容行的任意位置按 Escape 都会关闭导航栏。导航栏在代码预览旁打开时，在查找面板内按 Escape 会关闭导航栏并把焦点移到导航栏开关，查找面板保持打开，直到点击其关闭按钮或在面板内再按一次 Escape。
 - **PDF chunk 加载失败后需要刷新页面。** React 会在页面生命周期内缓存被拒绝的 lazy import；已加载正文中的普通 PDF 打开或渲染失败仍可重试。
-- **代码查看器缺失或失败时回退到纯文本。** `code.viewer` Factory 未注册时，预览用纯文本查看器显示已加载的页面，不提供 CodeMirror 的查找和复制控件，但仍会滚动到请求的目标源码行并高亮该行，且在 Factory 稍后注册时自动切换到代码查看器。已注册的 `code.viewer` 报告加载或挂载失败时，预览切换到纯文本查看器，不再滚动到或高亮本次打开请求的目标行，并在当前文件地址下保持纯文本，直到切换文件、重新加载预览或重新打开标签页。CodeMirror 的语法打包、正则搜索与物理键位限制见 [`ui-code-viewer`](../ui-code-viewer/README.zh.md#known-limitations-and-deferred-work)。
+- **代码查看器缺失或失败时回退到纯文本。** `code.viewer` Factory 未注册时，预览用纯文本查看器显示已加载的页面，不提供 CodeMirror 的查找和复制控件，但仍会滚动到请求的目标源码行并高亮该行，且在 Factory 稍后注册时自动切换到代码查看器。已注册的 `code.viewer` 报告加载或挂载失败时，预览切换到纯文本查看器，仍会滚动到并高亮尚未完成的本次打开目标行，并在当前文件地址下保持纯文本，直到切换文件、重新加载预览或重新打开标签页。CodeMirror 的语法打包、正则搜索、语法配色与物理键位限制见 [`ui-code-viewer`](../ui-code-viewer/README.zh.md#known-limitations-and-deferred-work)。
 
 <a id="dev-note"></a>
 ### 开发备注

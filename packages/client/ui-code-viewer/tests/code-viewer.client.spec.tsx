@@ -26,10 +26,11 @@ function translate(dictionary: typeof en): CodeViewerProps['t'] {
   return (key, params) => dictionary[key as keyof typeof en].replace(/\{(\w+)\}/g, (_match, name: string) => String(params?.[name]))
 }
 
-const withoutKeyboard: Pick<CodeViewerProps, 'registerEditor' | 'useFindShortcut' | 'useColorScheme'> = {
+const withoutKeyboard: Pick<CodeViewerProps, 'registerEditor' | 'useFindShortcut' | 'useColorScheme' | 'useMaxDiffHighlightLength'> = {
   registerEditor: () => () => {},
   useFindShortcut: select => select(undefined),
   useColorScheme: select => select('light'),
+  useMaxDiffHighlightLength: select => select(30_000),
 }
 
 function props(code: string, overrides: Partial<CodeViewerProps> = {}): CodeViewerProps {
@@ -224,33 +225,51 @@ describe('CodeViewer', () => {
     expect(view.container.querySelector('h1')).toBeNull()
   })
 
-  it('keeps the selected match and source intact for missing or invalid queries', async () => {
+  it('keeps the selected match, query text, and source intact for missing or invalid queries', async () => {
     const view = await renderCode(props('alpha beta alpha'))
     const cm = editor(view.container)
     fireEvent.keyDown(cm.contentDOM, { key: 'x', keyCode: 88 })
-    const input = search(view, 'alpha')
+    const input = search(view, 'alpha') as HTMLInputElement
     expect(view.queryByRole('button', { name: 'Select all matches' })).toBeNull()
-    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    const next = view.getByRole('button', { name: 'Next' }) as HTMLButtonElement
+    const previous = view.getByRole('button', { name: 'Previous' }) as HTMLButtonElement
+    expect(next.disabled).toBe(false)
+    expect(previous.disabled).toBe(false)
+    fireEvent.click(next)
     expect(cm.state.selection.main).toMatchObject({ from: 0, to: 5 })
     fireEvent.input(input, { target: { value: 'absent' } })
-    fireEvent.click(view.getByRole('button', { name: 'Next' }))
-    fireEvent.click(view.getByRole('button', { name: 'Previous' }))
+    expect(next.disabled).toBe(true)
+    expect(previous.disabled).toBe(true)
+    fireEvent.click(next)
+    fireEvent.click(previous)
     expect(view.container.querySelector('.cm-searchMatch')).toBeNull()
     fireEvent.click(view.getByRole('button', { name: 'Regular expression' }))
     fireEvent.input(input, { target: { value: '[' } })
-    fireEvent.click(view.getByRole('button', { name: 'Next' }))
-    fireEvent.click(view.getByRole('button', { name: 'Previous' }))
+    expect(next.disabled).toBe(true)
+    expect(previous.disabled).toBe(true)
+    // Simulate a real browser pointer press leaving the input before triggering navigation.
+    input.blur()
+    fireEvent.click(next)
+    fireEvent.click(previous)
+    expect(input.value).toBe('[')
     expect(view.getByText('No results')).toBeTruthy()
     expect(cm.state.selection.main).toMatchObject({ from: 0, to: 5 })
     expect(cm.state.doc.toString()).toBe('alpha beta alpha')
   })
 
-  it('counts matches, names the current one, and narrows the count with each pressed option', async () => {
+  it('toggles the find bar from the toolbar button, counts matches, names the current one, and narrows the count with each pressed option', async () => {
     const view = await renderCode(props('Alpha alpha alphabet'))
     const cm = editor(view.container)
-    fireEvent.click(view.getByRole('button', { name: 'Find in file' }))
+    const toggle = view.getByRole('button', { name: 'Find in file' })
+    expect(toggle.hasAttribute('data-active')).toBe(false)
+    fireEvent.click(toggle)
+    expect(toggle.hasAttribute('data-active')).toBe(true)
     expect(view.getByText('No results')).toBeTruthy()
+    fireEvent.click(toggle)
+    expect(toggle.hasAttribute('data-active')).toBe(false)
+    expect(view.queryByRole('textbox', { name: 'Find' })).toBeNull()
     const input = search(view, 'alpha')
+    expect(toggle.hasAttribute('data-active')).toBe(true)
     expect(view.getByText('? of 3')).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: 'Next' }))
     expect(view.getByText('1 of 3')).toBeTruthy()
@@ -293,44 +312,90 @@ describe('CodeViewer', () => {
     expect(counted).not.toHaveBeenCalled()
   })
 
-  it('keeps navigating when the match count exceeds the display limit', async () => {
-    const view = await renderCode(props('x '.repeat(1001)))
+  it('keeps navigating in both directions when the match count exceeds the display limit', async () => {
+    const view = await renderCode(props('x '.repeat(1002)))
     const cm = editor(view.container)
-    search(view, 'x')
-    fireEvent.click(view.getByRole('button', { name: 'Next' }))
-    expect(cm.state.selection.main.to).toBe(1)
+    search(view, 'x*')
+    fireEvent.click(view.getByRole('button', { name: 'Regular expression' }))
+    const next = view.getByRole('button', { name: 'Next' })
+    const previous = view.getByRole('button', { name: 'Previous' })
+    fireEvent.click(next)
+    expect(cm.state.selection.main).toMatchObject({ from: 0, to: 1 })
     expect(view.getByText('1 of 1000+')).toBeTruthy()
-    fireEvent.click(view.getByRole('button', { name: 'Previous' }))
+    fireEvent.click(previous)
+    expect(cm.state.selection.main).toMatchObject({ from: 2002, to: 2003 })
+    expect(view.getByText('? of 1000+')).toBeTruthy()
+    fireEvent.click(previous)
     expect(cm.state.selection.main).toMatchObject({ from: 2000, to: 2001 })
     expect(view.getByText('? of 1000+')).toBeTruthy()
+    fireEvent.click(previous)
+    expect(cm.state.selection.main).toMatchObject({ from: 1998, to: 1999 })
+    expect(view.getByText('1000 of 1000+')).toBeTruthy()
+    fireEvent.click(previous)
+    expect(cm.state.selection.main).toMatchObject({ from: 1996, to: 1997 })
+    expect(view.getByText('999 of 1000+')).toBeTruthy()
+    fireEvent.click(next)
+    expect(cm.state.selection.main).toMatchObject({ from: 1998, to: 1999 })
+    fireEvent.click(next)
+    expect(cm.state.selection.main).toMatchObject({ from: 2000, to: 2001 })
+    fireEvent.click(next)
+    expect(cm.state.selection.main).toMatchObject({ from: 2002, to: 2003 })
+    fireEvent.click(next)
+    expect(cm.state.selection.main).toMatchObject({ from: 0, to: 1 })
+    expect(view.getByText('1 of 1000+')).toBeTruthy()
   })
 
-  it('counts only non-overlapping matches of a string query so Next visits every counted match', async () => {
+  it('counts and navigates only non-overlapping matches in both directions', async () => {
     const view = await renderCode(props('banana banana'))
     const cm = editor(view.container)
     search(view, 'ana')
     expect(view.getByText('? of 2')).toBeTruthy()
-    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    const next = view.getByRole('button', { name: 'Next' })
+    const previous = view.getByRole('button', { name: 'Previous' })
+    fireEvent.click(next)
     expect(cm.state.selection.main).toMatchObject({ from: 1, to: 4 })
     expect(view.getByText('1 of 2')).toBeTruthy()
-    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    fireEvent.click(next)
     expect(cm.state.selection.main).toMatchObject({ from: 8, to: 11 })
     expect(view.getByText('2 of 2')).toBeTruthy()
-    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    fireEvent.click(next)
+    expect(cm.state.selection.main).toMatchObject({ from: 1, to: 4 })
+    expect(view.getByText('1 of 2')).toBeTruthy()
+    fireEvent.click(previous)
+    expect(cm.state.selection.main).toMatchObject({ from: 8, to: 11 })
+    expect(view.getByText('2 of 2')).toBeTruthy()
+    fireEvent.click(previous)
     expect(cm.state.selection.main).toMatchObject({ from: 1, to: 4 })
     expect(view.getByText('1 of 2')).toBeTruthy()
   })
 
-  it.each([
-    ['a\nb\nc', '^', { anchor: 2 }, 'No results'],
-    ['abc', '(?:)', { anchor: 1 }, 'No results'],
-    ['baab', 'a*', { anchor: 1, head: 3 }, '1 of 1'],
-  ])('leaves empty matches out of the count for %j and /%s/', async (text, pattern, selection, label) => {
-    const view = await renderCode(props(text))
-    search(view, pattern)
+  it('skips zero-length regex matches in both count and Next/Previous navigation', async () => {
+    for (const [text, pattern, anchor] of [['a\nb\nc', '^', 2], ['abc', '(?:)', 1]] as const) {
+      const view = await renderCode(props(text))
+      const cm = editor(view.container)
+      cm.dispatch({ selection: { anchor } })
+      search(view, pattern)
+      fireEvent.click(view.getByRole('button', { name: 'Regular expression' }))
+      expect(view.getByText('No results')).toBeTruthy()
+      expect((view.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true)
+      expect((view.getByRole('button', { name: 'Previous' }) as HTMLButtonElement).disabled).toBe(true)
+      expect(cm.state.selection.main).toMatchObject({ from: anchor, to: anchor })
+      view.unmount()
+    }
+    const view = await renderCode(props('baab'))
+    const cm = editor(view.container)
+    search(view, 'a*')
     fireEvent.click(view.getByRole('button', { name: 'Regular expression' }))
-    editor(view.container).dispatch({ selection })
-    expect(view.getByText(label)).toBeTruthy()
+    expect(view.getByText('? of 1')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 1, to: 3 })
+    expect(view.getByText('1 of 1')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 1, to: 3 })
+    expect(view.getByText('1 of 1')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Previous' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 1, to: 3 })
+    expect(view.getByText('1 of 1')).toBeTruthy()
   })
 
   it('scans the document for matches when the query or the loaded text changes, not when only the selection moves', async () => {
@@ -459,8 +524,9 @@ describe('CodeViewer', () => {
     const root = createRoot(host)
     try {
       root.render(<CodeViewer {...props('const alpha = 1', { path: 'source.ts' })} />)
-      await new Promise((resolve) => { setTimeout(resolve, 30) })
-      expect(host.querySelector('[role="status"]')?.textContent).toBe(en.highlightFailed)
+      await waitFor(() => {
+        expect(host.querySelector('[role="status"]')?.textContent).toBe(en.highlightFailed)
+      })
     } finally {
       root.unmount()
       host.remove()

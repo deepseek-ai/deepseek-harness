@@ -1,18 +1,21 @@
 /**
  * Unified-diff row classification and per-hunk inner syntax highlighting for read-only `.diff` and `.patch` previews.
  * Each hunk tokenizes its old side (context and deletions) and new side (context and additions) separately up to the
- * `@codemirror/merge` deletion-highlighting character limit so an unclosed delimiter on one side cannot corrupt the
- * other, one file's grammar never leaks into the next, and oversized blocks never stall the main thread.
+ * configured per-side character limit so an unclosed delimiter on one side cannot corrupt the other, one file's grammar
+ * never leaks into the next, and oversized blocks never stall the main thread.
  */
-import { type EditorState, type Extension, type Range, StateEffect, StateField, type Text } from '@codemirror/state'
+import { type EditorState, type Extension, Facet, type Range, StateEffect, StateField, type Text } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 import { highlightingFor, type Language, type LanguageDescription } from '@codemirror/language'
 import { highlightTree } from '@lezer/highlight'
 import { languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { DEFAULT_MAX_DIFF_HIGHLIGHT_LENGTH } from '../types.ts'
 import { grammarFor } from './grammar.ts'
 
-/** Maximum character length of one hunk side passed to synchronous parsing, matching `@codemirror/merge`. */
-const MAX_HIGHLIGHT_LENGTH = 3000
+/** Per-side character ceiling for synchronous inner diff-hunk tokenization; `0` disables inner tokenization. */
+export const maxDiffHighlightLengthFacet = Facet.define<number, number>({
+  combine: values => values[0] ?? DEFAULT_MAX_DIFF_HIGHLIGHT_LENGTH,
+})
 const markCache = new Map<string, Decoration>()
 
 function markFor(style: string): Decoration {
@@ -244,6 +247,7 @@ function tokenizeHunk(
   state: EditorState,
   target: DiffHunk,
   loaded: ReadonlyMap<LanguageDescription, Language>,
+  maxLength: number,
 ): readonly Range<Decoration>[] {
   const oldLang = loaded.get(target.oldGrammar)
   const newLang = loaded.get(target.newGrammar)
@@ -252,11 +256,14 @@ function tokenizeHunk(
   const newRows = target.rows.filter(row => row.kind !== 'del')
   const hasDel = target.rows.some(row => row.kind === 'del')
   const hasAdd = target.rows.some(row => row.kind === 'add')
-  const runOld = oldLang !== undefined && (hasDel || !hasAdd) && streamLength(oldRows) <= MAX_HIGHLIGHT_LENGTH
+  const canRunOld = oldLang !== undefined && maxLength > 0 && streamLength(oldRows) <= maxLength
+  const canRunNew = newLang !== undefined && maxLength > 0 && streamLength(newRows) <= maxLength
+  // When the new side cannot run (oversized insertion or unloaded grammar), let the old side highlight shared context.
+  const runOld = canRunOld && (hasDel || !hasAdd || !canRunNew)
   if (runOld) {
     emitStream(state, oldLang, oldRows, () => true, marks)
   }
-  if (newLang !== undefined && (hasAdd || !runOld) && streamLength(newRows) <= MAX_HIGHLIGHT_LENGTH) {
+  if (canRunNew && (hasAdd || !runOld)) {
     emitStream(state, newLang, newRows, row => !runOld || row.kind === 'add', marks)
   }
   return marks
@@ -266,6 +273,7 @@ const diffGrammarLoaded = StateEffect.define<LanguageDescription>()
 
 interface CachedTokens {
   readonly dark: boolean
+  readonly maxLength: number
   readonly oldLang: Language | undefined
   readonly newLang: Language | undefined
   readonly marks: readonly Range<Decoration>[]
@@ -293,6 +301,7 @@ export function diffExtensions(onHighlightFailure: () => void): Extension {
     update(update: ViewUpdate): void {
       if (update.docChanged || update.viewportChanged
         || update.startState.facet(EditorView.darkTheme) !== update.state.facet(EditorView.darkTheme)
+        || update.startState.facet(maxDiffHighlightLengthFacet) !== update.state.facet(maxDiffHighlightLengthFacet)
         || update.transactions.some(tr => tr.effects.some(effect => effect.is(diffGrammarLoaded)))) {
         this.decorations = this.build(update.view)
       }
@@ -317,6 +326,7 @@ export function diffExtensions(onHighlightFailure: () => void): Extension {
     private build(view: EditorView): DecorationSet {
       const { hunks } = view.state.field(diffState)
       const dark = view.state.facet(EditorView.darkTheme)
+      const maxLength = view.state.facet(maxDiffHighlightLengthFacet)
       const marks: Range<Decoration>[] = []
       for (const target of hunks) {
         if (!view.visibleRanges.some(range => target.to >= range.from && target.from <= range.to)) continue
@@ -325,8 +335,9 @@ export function diffExtensions(onHighlightFailure: () => void): Extension {
         const oldLang = this.loaded.get(target.oldGrammar)
         const newLang = this.loaded.get(target.newGrammar)
         let cached = this.cache.get(target)
-        if (cached === undefined || cached.dark !== dark || cached.oldLang !== oldLang || cached.newLang !== newLang) {
-          cached = { dark, oldLang, newLang, marks: tokenizeHunk(view.state, target, this.loaded) }
+        if (cached === undefined || cached.dark !== dark || cached.maxLength !== maxLength
+          || cached.oldLang !== oldLang || cached.newLang !== newLang) {
+          cached = { dark, maxLength, oldLang, newLang, marks: tokenizeHunk(view.state, target, this.loaded, maxLength) }
           this.cache.set(target, cached)
         }
         for (const mark of cached.marks) marks.push(mark)

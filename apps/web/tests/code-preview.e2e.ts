@@ -125,9 +125,17 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       await find.waitFor()
       expect(await find.evaluate(node => node === document.activeElement)).toBe(true)
       expect(await code.locator('[data-search-field]').evaluate(node => getComputedStyle(node).outlineStyle)).toBe('solid')
-      await find.press('Escape')
+      await find.fill('SEARCH_')
+      const nextBtn = code.getByRole('button', { name: 'Next', exact: true })
+      await nextBtn.hover()
+      expect(await nextBtn.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+      // Clicking the toolbar search button while open hides the docked find bar.
+      await code.getByRole('button', { name: 'Find in file', exact: true }).click()
       await expect.poll(() => find.count()).toBe(0)
       expect(await editorOutline()).toBe('none')
+      // Clicking a visible line number focuses `.cm-content` so keyboard shortcuts still target the viewer.
+      await code.locator('.cm-lineNumbers .cm-gutterElement').last().click()
+      expect(await source.evaluate(node => node === document.activeElement)).toBe(true)
       await cursorToStart()
       await source.press('Shift+ArrowRight')
       await source.press('ControlOrMeta+c')
@@ -152,6 +160,13 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
 
       await page.setViewportSize({ width: 390, height: 844 })
       await code.getByRole('button', { name: 'Find in file', exact: true }).click()
+      await find.fill('Source line 1:')
+      await find.press('Enter')
+      await expect.poll(() => code.evaluate((node) => {
+        const panel = node.querySelector('.cm-panels-top')?.getBoundingClientRect()
+        const match = node.querySelector('.cm-searchMatch-selected')?.getBoundingClientRect()
+        return panel !== undefined && match !== undefined && match.height > 0 && match.top >= panel.bottom - 0.5
+      })).toBe(true)
       await find.fill('SEARCH_')
       await find.press('Enter')
       const colors: string[] = []
