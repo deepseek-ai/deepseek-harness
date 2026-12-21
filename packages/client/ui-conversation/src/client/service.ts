@@ -59,6 +59,12 @@ export interface IConversation {
    */
   updateQueue(itemId: MessageId, action: QueueAction): Promise<void>
   /**
+   * Wake an idle Agent to consume its already-pending queued messages in original
+   * order without inserting a new prompt.
+   * @returns completion; an already-drained queue resolves, while other failures reject.
+   */
+  resumeQueue(): Promise<void>
+  /**
    * Cancel the scoped session's in-flight turn while preserving its pending Queue.
    * @returns completion; failures reject as in send.
    */
@@ -547,6 +553,16 @@ export class ConversationController extends Service implements IConversation {
         && (result.error.code === 'session/steer-unavailable' || result.error.code === 'session/queue-item-not-found')
       ) return
       throw new Error(`conversation.updateQueue failed: ${result.error.code}: ${result.error.message}`)
+    }
+  }
+
+  /** Wake an idle Agent to consume already-pending queued messages in original order. */
+  async resumeQueue(): Promise<void> {
+    const session = this.scopedSession('resumeQueue')
+    const result = await session.resumeQueue()
+    if (!result.ok) {
+      if (result.error.code === 'session/queue-empty') return
+      throw new Error(`conversation.resumeQueue failed: ${result.error.code}: ${result.error.message}`)
     }
   }
 

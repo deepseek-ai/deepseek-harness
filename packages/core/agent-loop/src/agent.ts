@@ -186,6 +186,11 @@ export class ReactLoopAgent implements Agent {
     this.send(input, 'next-step', false)
   }
 
+  wake(): void {
+    if (!this.inbox.hasPending || this.lifetimeSignal.aborted) return
+    this.wakeDriver(this.phase.kind !== 'idle' && this.phase.abort.signal.aborted)
+  }
+
   cancel(cause: AgentCancelCause, options: CancelOptions = {}): void {
     try {
       if (!options.keepInbox) this.inbox.clear()

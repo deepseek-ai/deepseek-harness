@@ -719,6 +719,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   SessionMessageProjection: 'session.md',
   SessionUpdateQueueRequest: 'session.md',
   SessionUpdateQueueValue: 'session.md',
+  SessionResumeQueueRequest: 'session.md',
+  SessionResumeQueueValue: 'session.md',
   EncodedFileUploadRequest: 'attachment.md',
   AgentResolver: 'attachment.md',
   PromptFileBinding: 'attachment.md',

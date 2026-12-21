@@ -37,6 +37,7 @@ async function stubAgent(ctx: Context, id: string): Promise<{ agent: Agent; sess
     get status() { return status },
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject(input) { this.inbox.append('next-step', input) },
     cancel() { status = 'idle' },

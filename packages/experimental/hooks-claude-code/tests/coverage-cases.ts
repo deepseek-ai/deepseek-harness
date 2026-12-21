@@ -80,6 +80,7 @@ async function childAgentFixture(ctx: Context, id: SessionId, inject: Agent['inj
     ctx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => ({ outcome: Promise.resolve({ status: 'rejected' }) }),
     inject,
     cancel: () => {},

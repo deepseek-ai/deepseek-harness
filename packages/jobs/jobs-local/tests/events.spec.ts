@@ -29,6 +29,7 @@ async function agentIn(ctx: Context, rawId: string, presetScope?: ScopeKey): Pro
     ctx: agentCtx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => {},
     cancel: () => {},

@@ -49,6 +49,8 @@ import type {
   SessionPromptValue,
   SessionRenameRequest,
   SessionRenameValue,
+  SessionResumeQueueRequest,
+  SessionResumeQueueValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
   SessionUpdateQueueRequest,
@@ -502,16 +504,7 @@ export class SessionCommandController {
       }
       agent = found.agent
     }
-    if (hasApiSessionSubagentOwner(agent.session)) {
-      const snapshot = this.ctx.sessionProjections.getProjections(agent.session, ['subagent'])
-      // A stopped subagent unit fails the ownership check as its own fold did.
-      if ('error' in snapshot) throw snapshot.error
-      const identity = snapshot.values.subagent
-      if (identity?.mode !== 'continuable'
-        || !agent.session.isOwnSeq(identity.seq)) {
-        throw apiSessionSubagentOwnershipError(request.sessionId)
-      }
-    }
+    this.assertQueueMutable(agent, request.sessionId)
     const nextTurn = agent.inbox.nextTurn.find(message => message.id === request.itemId)
     const nextStep = agent.inbox.nextStep.find(message => message.id === request.itemId)
     const located = nextTurn === undefined
@@ -548,6 +541,41 @@ export class SessionCommandController {
         assertNever(request.action, 'queue action')
     }
     return { accepted: true }
+  }
+
+  /**
+   * Wake an idle Agent to consume its already-pending inbox in original order,
+   * restoring an ordinary cold Agent when needed.
+   * @param request - Session whose pending inbox should resume.
+   * @returns acknowledgement that queue resumption was admitted.
+   */
+  async resumeQueue(request: SessionResumeQueueRequest): Promise<SessionResumeQueueValue> {
+    let agent = this.ctx.agents.get(request.sessionId)
+    if (agent === undefined) {
+      const found = await this.agents.resolveAgent(request.sessionId)
+      if ('error' in found) throw found.error
+      agent = found.agent
+    }
+    this.assertQueueMutable(agent, request.sessionId)
+    const hasPending = agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0
+    if (!hasPending) {
+      if (agent.status === 'running') return { accepted: true }
+      throw new RemoteError('session/queue-empty', 'no queued messages are pending', { sessionId: request.sessionId })
+    }
+    agent.wake()
+    return { accepted: true }
+  }
+
+  /** Enforce the queue-mutation ownership fence (ordinary sessions and live own-suffix continuable children). */
+  private assertQueueMutable(agent: Agent, sessionId: SessionId): void {
+    if (!hasApiSessionSubagentOwner(agent.session)) return
+    const snapshot = this.ctx.sessionProjections.getProjections(agent.session, ['subagent'])
+    // A stopped subagent unit fails the ownership check as its own fold did.
+    if ('error' in snapshot) throw snapshot.error
+    const identity = snapshot.values.subagent
+    if (identity?.mode !== 'continuable' || !agent.session.isOwnSeq(identity.seq)) {
+      throw apiSessionSubagentOwnershipError(sessionId)
+    }
   }
 
   /**

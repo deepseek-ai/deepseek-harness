@@ -34,6 +34,7 @@ export async function registerAgent(ctx: Context, rawId: string): Promise<Agent 
     ctx: scopeFiber.ctx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => {},
     cancel: () => {},

@@ -130,6 +130,7 @@ function kitFor(snapshot: SessionSnapshot, injected: Partial<QueueDockInjected> 
     session: snapshot,
     input: INPUT_STATE,
     updateQueue: vi.fn(() => Promise.resolve()),
+    resumeQueue: vi.fn(() => Promise.resolve()),
     notify: vi.fn(),
     loadImage: vi.fn(() => Promise.resolve('blob:unused')),
     appendToDraft: vi.fn(() => true),
@@ -789,8 +790,71 @@ describe('QueueDock', () => {
     })
 
     act(() => { source.push({ ...running, running: false }) })
-    expect(rendered.getByLabelText('插话发送')).toHaveProperty('disabled', true)
-    expect(rendered.getByLabelText('插话发送').getAttribute('title')).toBe('仅运行中可插话发送')
+    expect(rendered.queryByLabelText('插话发送')).toBeNull()
+    const resumeButton = rendered.getByLabelText('继续发送队列')
+    expect(resumeButton).toHaveProperty('disabled', false)
+  })
+
+  it('resumes an idle single-item or multi-item queue in order and disables row steer while idle', async () => {
+    const single = { ...snapshotWith([row('i-1', 'first queued')]), running: false }
+    const source = liveSession(single)
+    let finishResume!: () => void
+    const resumeQueue = vi.fn(() => new Promise<void>((resolve) => { finishResume = resolve }))
+    const notify = vi.fn()
+    const view = render(
+      <QueueDock {...kitFor(single, { resumeQueue, notify })} useSession={source.useSession} useProjection={source.useProjection} />,
+    )
+
+    fireEvent.click(view.getByLabelText('继续发送队列'))
+    expect(resumeQueue).toHaveBeenCalledOnce()
+    expect((view.getByLabelText('继续发送队列') as HTMLButtonElement).disabled).toBe(true)
+    expect((view.getByLabelText('删除排队消息') as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => { finishResume() })
+    expect((view.getByLabelText('继续发送队列') as HTMLButtonElement).disabled).toBe(false)
+
+    // Multi-item dock shows the Resume button in the header even while collapsed, and keeps row steer disabled.
+    const multi = { ...snapshotWith([row('i-1', 'first queued'), row('i-2', 'second queued')]), running: false }
+    act(() => { source.push(multi) })
+    const headerResume = view.getByLabelText('继续发送队列') as HTMLButtonElement
+    expect(headerResume.disabled).toBe(false)
+    fireEvent.click(view.getByRole('button', { name: '2 条排队消息' }))
+    expect(view.getAllByLabelText('插话发送').every(el => (el as HTMLButtonElement).disabled)).toBe(true)
+    expect(view.getAllByLabelText('插话发送')[0]?.getAttribute('title')).toBe('仅运行中可插话发送')
+
+    // Editing disables the header Resume button until edit closes.
+    fireEvent.click(view.getAllByLabelText('编辑排队消息')[0]!)
+    expect((view.getByLabelText('继续发送队列') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(view.getByLabelText('取消编辑'))
+    expect((view.getByLabelText('继续发送队列') as HTMLButtonElement).disabled).toBe(false)
+
+    // Genuine failure surfaces a localized error notice and keeps rows visible.
+    resumeQueue.mockRejectedValueOnce(new Error('transport failed'))
+    fireEvent.click(view.getByLabelText('继续发送队列'))
+    await waitFor(() => {
+      expect(notify).toHaveBeenCalledWith('error', '继续发送失败，请重试')
+    })
+    expect(view.getByText('first queued')).toBeTruthy()
+
+    // Clicking the chevron icon beside Resume also toggles the list.
+    const chevronToggle = headerResume.nextElementSibling as HTMLButtonElement
+    fireEvent.click(chevronToggle)
+    expect(view.getByRole('button', { name: '2 条排队消息' }).getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(chevronToggle)
+    expect(view.getByRole('button', { name: '2 条排队消息' }).getAttribute('aria-expanded')).toBe('true')
+
+    // Withholding session/resumeQueue access hides the Resume control.
+    view.unmount()
+    const deniedSource = liveSession(single)
+    const denied = render(
+      <QueueDock
+        {...kitFor(single, { resumeQueue })}
+        useAccess={((endpoint: string) => endpoint !== 'session/resumeQueue') as never}
+        useSession={deniedSource.useSession}
+        useProjection={deniedSource.useProjection}
+      />,
+    )
+    expect(denied.queryByLabelText('继续发送队列')).toBeNull()
+    expect(denied.getByLabelText('插话发送')).toHaveProperty('disabled', true)
   })
 
   it('renders ordinary queue actions for a continuable child', () => {

@@ -6,8 +6,8 @@ import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconCloseOutlineRegular,
-  FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconQueueOutlineRegular, IconSendOutlineRegular,
-  IconTrashOutlineRegular, Tooltip,
+  FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconPlayOutlineRegular, IconQueueOutlineRegular,
+  IconSendOutlineRegular, IconTrashOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { QueueAction } from '@deepseek-ai/dsh-api-session-controller/types'
@@ -30,6 +30,7 @@ function textOf(content: InboxState['next-turn'][number]['content']): string | n
 /** Queue operations injected by the session-scoped registration. */
 export interface QueueDockInjected {
   updateQueue: (itemId: MessageId, action: QueueAction) => Promise<void>
+  resumeQueue: () => Promise<void>
   notify: (level: 'info' | 'error', text: string) => void
   /** Resolve one durable queued image into a session-scoped browser URL. */
   loadImage: (attachment: ImageAttachmentRef) => Promise<string>
@@ -109,7 +110,7 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * show sending status and disabled actions until their Host queue rows arrive.
  */
 export function QueueDock({
-  useSession, useProjection, updateQueue, notify, loadImage, appendToDraft, renderFactorySlot, t,
+  useSession, useProjection, useAccess, updateQueue, resumeQueue, notify, loadImage, appendToDraft, renderFactorySlot, t,
 }: QueueDockProps) {
   const inbox = useProjection('inbox') as unknown as InboxState | undefined
   const pendingSubmissions = useSession(s => s.pendingSubmissions)
@@ -131,8 +132,10 @@ export function QueueDock({
   const rowCount = queue.length + pendingQueue.length
   const running = useSession(s => s.running)
   const queueMutable = useSession(s => s.subagent === null || s.subagent.address.mode === 'continuable')
+  const resumeAllowed = useAccess('session/resumeQueue')
+  const canResume = queueMutable && !running && queue.length > 0 && resumeAllowed
   const [editing, setEditing] = useState<{ id: MessageId; text: string; original: string } | null>(null)
-  const [busy, setBusy] = useState<MessageId | null>(null)
+  const [busy, setBusy] = useState<MessageId | 'resume' | null>(null)
   const [collapsed, setCollapsed] = useState(true)
   const listId = useId()
   const cancelEdit = useCallback((): void => { setEditing(null) }, [])
@@ -181,6 +184,16 @@ export function QueueDock({
   }, [applyAction, cancelEdit, editing, t])
   // Control clicks discard the reply, so the click handler itself returns nothing.
   const commitEdit = useCallback((): void => { void saveEdit() }, [saveEdit])
+  const runResume = useCallback(async (): Promise<void> => {
+    setBusy('resume')
+    try {
+      await resumeQueue()
+    } catch {
+      notify('error', t('queue.resumeFailed'))
+    } finally {
+      setBusy(current => current === 'resume' ? null : current)
+    }
+  }, [notify, resumeQueue, t])
 
   if (rowCount === 0) return null
 
@@ -192,23 +205,54 @@ export function QueueDock({
     <div className={css.dock} data-queue-dock="">
       <div className={css.panel}>
         {rowCount > 1 && (
-          <button
-            type="button"
-            className={css.header}
-            aria-controls={listId}
-            aria-expanded={expanded}
-            disabled={interactionActive}
-            onClick={() => { setCollapsed(value => !value) }}
-          >
-            <span className={css.lead} aria-hidden><IconQueueOutlineRegular /></span>
-            <span className={css.count}>{t('queue.count', { n: rowCount })}</span>
-            {!listVisible && pendingQueue.length > 0 && (
-              <span className={css.status} role="status">{t('queue.sending')}</span>
+          <div className={css.headerRow}>
+            <button
+              type="button"
+              className={canResume ? `${css.header} ${css.headerSplit}` : css.header}
+              aria-controls={listId}
+              aria-expanded={expanded}
+              disabled={interactionActive}
+              onClick={() => { setCollapsed(value => !value) }}
+            >
+              <span className={css.lead} aria-hidden><IconQueueOutlineRegular /></span>
+              <span className={css.count}>{t('queue.count', { n: rowCount })}</span>
+              {!listVisible && pendingQueue.length > 0 && (
+                <span className={css.status} role="status">{t('queue.sending')}</span>
+              )}
+              {!canResume && (
+                <span className={css.chevron} aria-hidden>
+                  {expanded ? <IconChevronDownOutlineRegular /> : <IconChevronUpOutlineRegular />}
+                </span>
+              )}
+            </button>
+            {canResume && (
+              <div className={css.headerActions}>
+                <Tooltip portal label={t('queue.resume')} side="bottom" delayMs={500}>
+                  <button
+                    type="button"
+                    className={css.action}
+                    aria-label={t('queue.resume')}
+                    disabled={busy !== null || editing !== null}
+                    onClick={() => { void runResume() }}
+                  >
+                    <IconPlayOutlineRegular size={14} />
+                  </button>
+                </Tooltip>
+                <button
+                  type="button"
+                  className={css.action}
+                  aria-hidden="true"
+                  tabIndex={-1}
+                  disabled={interactionActive}
+                  onClick={() => { setCollapsed(value => !value) }}
+                >
+                  <span className={css.chevron}>
+                    {expanded ? <IconChevronDownOutlineRegular /> : <IconChevronUpOutlineRegular />}
+                  </span>
+                </button>
+              </div>
             )}
-            <span className={css.chevron} aria-hidden>
-              {expanded ? <IconChevronDownOutlineRegular /> : <IconChevronUpOutlineRegular />}
-            </span>
-          </button>
+          </div>
         )}
         <ul id={listId} className={css.list} hidden={!listVisible}>
           {listVisible && queue.map((row) => {
@@ -321,24 +365,40 @@ export function QueueDock({
                             <IconTrashOutlineRegular size={14} />
                           </button>
                         </Tooltip>
-                        <Tooltip portal label={t('queue.steer')} side="bottom" delayMs={500} disabled={!running}>
-                          <button
-                            type="button"
-                            className={css.action}
-                            aria-label={t('queue.steer')}
-                            title={steerHint}
-                            disabled={busy !== null || !running}
-                            onClick={() => {
-                              void applyAction(
-                                row.id,
-                                { kind: 'steer' },
-                                t('queue.steerFailed'),
-                              )
-                            }}
-                          >
-                            <IconSendOutlineRegular />
-                          </button>
-                        </Tooltip>
+                        {rowCount === 1 && canResume
+                          ? (
+                            <Tooltip portal label={t('queue.resume')} side="bottom" delayMs={500}>
+                              <button
+                                type="button"
+                                className={css.action}
+                                aria-label={t('queue.resume')}
+                                disabled={busy !== null}
+                                onClick={() => { void runResume() }}
+                              >
+                                <IconPlayOutlineRegular size={14} />
+                              </button>
+                            </Tooltip>
+                          )
+                          : (
+                            <Tooltip portal label={t('queue.steer')} side="bottom" delayMs={500} disabled={!running}>
+                              <button
+                                type="button"
+                                className={css.action}
+                                aria-label={t('queue.steer')}
+                                title={steerHint}
+                                disabled={busy !== null || !running}
+                                onClick={() => {
+                                  void applyAction(
+                                    row.id,
+                                    { kind: 'steer' },
+                                    t('queue.steerFailed'),
+                                  )
+                                }}
+                              >
+                                <IconSendOutlineRegular />
+                              </button>
+                            </Tooltip>
+                          )}
                       </>
                     )}
                 </div>}
@@ -430,6 +490,7 @@ export const queueDockEntry = {
         if (conversation === undefined) throw new Error('queue dock: conversation service unavailable')
         return {
           updateQueue: (itemId, action) => conversation.updateQueue(itemId, action),
+          resumeQueue: () => conversation.resumeQueue(),
           notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
           loadImage: attachment => ctx.uiConversation.imageUrl(sessionId, attachment),
           appendToDraft: (text) => {
