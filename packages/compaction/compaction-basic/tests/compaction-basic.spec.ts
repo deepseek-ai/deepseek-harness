@@ -2137,6 +2137,7 @@ describe('automatic listener and loader composition', () => {
         startTime: 0,
         endTime: 0,
         retryPolicy: undefined,
+        discardAttempt: () => {},
         signal,
       },
       next,

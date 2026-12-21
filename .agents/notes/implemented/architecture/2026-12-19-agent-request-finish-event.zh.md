@@ -12,11 +12,11 @@ agent loop 只在模型请求尝试失败时才把它交给插件：`agent/reque
 
 ## 决策
 
-loop 对每次结束的尝试派发一次 waterfall 事件 `agent/request-finish`，payload 带有该尝试的 `reason: FinishReason`。`agent/request-error` 和 `RequestErrorAction` 不再存在；动作类型为 `RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined`。契约见[核心子系统页面](../../../../docs/subsystems/core.zh.md#interception-decisions)。
+loop 对每次结束的尝试派发一次 waterfall 事件 `agent/request-finish`，payload 带有该尝试的 `reason: FinishReason`。`agent/request-error` 和 `RequestErrorAction` 不再存在；动作类型为 `RequestFinishAction = { kind: 'retry' } | undefined`。契约见[核心子系统页面](../../../../docs/subsystems/core.zh.md#interception-decisions)。
 
 - **失败的尝试在派发之前写入日志**，记为 `assistant/attempt`。默认动作让该步骤以这次失败结束。
 - **其他尝试在派发之后写入日志**：默认记为 `assistant/message`；监听器返回 `{ kind: 'retry' }` 时记为 `assistant/attempt`，随后 loop 重发该步骤的请求。
-- **重试可以带一段在尝试写入日志之后运行的工作。** 动作带 `beforeResend` 时，loop 先把被丢弃的尝试写入日志，等待该回调，再重发请求；回调 reject 则轮次失败。
+- **监听器可以在返回之前把尝试写入日志。** payload 中的 `discardAttempt()` 立即把该尝试记为 `assistant/attempt`，监听器随后为重发所做的 Session 变更（例如压缩）在日志中排在它之后。不论监听器返回什么，loop 都会重发请求，因为已写入日志的尝试不能再成为该步骤的助手消息。尝试已写入日志时该调用不做任何事，轮次取消后该调用抛出。
 - **监听器把自己不处理的情况委派下去。** `dsh-llm-retry`、`dsh-compaction-basic` 和 `dsh-compaction-image-offload` 只处理失败，对其他结束原因调用 `next()`。
 - **尚未写入日志的尝试仍然会被结算。** 监听器运行期间轮次被取消时，loop 把该尝试的文本与推理保留为一条中断的 `assistant/message`，与流式输出期间取消的处理相同。监听器抛出时，loop 把该尝试记为 `assistant/attempt`，轮次以该错误失败。
 - **payload 描述这次尝试。** 它带有请求的调用配置（`config`）、它在 `agent/assistant-stream` 帧中的 id（`attemptId`）、适配器报告的用量（`usage`），以及 loop 发出请求和读完其流的时刻（`startTime`、`endTime`）。Session 日志不记录发出时刻，被丢弃尝试的用量也只记录在该尝试的流中。

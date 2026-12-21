@@ -269,39 +269,57 @@ describe('agent/request-finish', () => {
     })
   })
 
-  it('runs beforeResend after the discarded reply is logged and before the request is sent again', async () => {
+  it('logs a reply once when a listener discards it, before the listener returns and the request is sent again', async () => {
     const adapter = new MockAdapter([maxTokensResponse('cut'), textResponse('whole')])
     const ctx = await harness(adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-before-resend'), { provider: 'mock', model: 'mock' })
-    const seen: { logged: string[]; requests: number }[] = []
-    ctx.on('agent/request-finish', async ({ agent: subject, reason }, next) => {
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-discard'), { provider: 'mock', model: 'mock' })
+    const seen: { before: string[]; logged: string[]; requests: number }[] = []
+    ctx.on('agent/request-finish', async ({ agent: subject, reason, discardAttempt }, next) => {
       if (reason.kind !== 'max-tokens') return next()
-      return {
-        kind: 'retry',
-        beforeResend: async () => {
-          seen.push({ logged: assistantEvents(subject.session.snapshotEvents()), requests: adapter.requests.length })
-        },
-      }
+      const before = assistantEvents(subject.session.snapshotEvents())
+      discardAttempt()
+      discardAttempt()
+      seen.push({ before, logged: assistantEvents(subject.session.snapshotEvents()), requests: adapter.requests.length })
+      return { kind: 'retry' }
     })
 
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
 
-    expect(seen).toEqual([{ logged: ['assistant/attempt'], requests: 1 }])
+    expect(seen).toEqual([{ before: [], logged: ['assistant/attempt'], requests: 1 }])
     expect(adapter.requests).toHaveLength(2)
     expect(assistantEvents(agent.session.snapshotEvents())).toEqual(['assistant/attempt', 'assistant/message'])
   })
 
-  it('fails the turn without resending when beforeResend rejects', async () => {
-    const adapter = new MockAdapter([maxTokensResponse('cut'), textResponse('unused')])
+  it('sends the request again after a listener discarded the reply, although the listeners return no action', async () => {
+    const adapter = new MockAdapter([maxTokensResponse('cut'), textResponse('whole')])
     const ctx = await harness(adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-before-resend-rejects'), { provider: 'mock', model: 'mock' })
-    ctx.on('agent/request-finish', async () => ({
-      kind: 'retry' as const,
-      beforeResend: async () => {
-        throw new Error('recovery failed')
-      },
-    }))
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-discard-no-action'), { provider: 'mock', model: 'mock' })
+    ctx.on('agent/request-finish', async ({ reason, discardAttempt }, next) => {
+      if (reason.kind === 'max-tokens') discardAttempt()
+      return next()
+    })
+
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await agent.whenIdle()
+
+    expect(adapter.requests).toHaveLength(2)
+    const events = agent.session.snapshotEvents()
+    expect(assistantEvents(events)).toEqual(['assistant/attempt', 'assistant/message'])
+    expect(events.find(event => event.type === 'turn/end')).toMatchObject({
+      type: 'turn/end',
+      data: { reason: { kind: 'completed' } },
+    })
+  })
+
+  it('leaves a failed attempt to the returned action when a listener discards it', async () => {
+    const adapter = new MockAdapter([fail('busy', 'RATE_LIMIT'), textResponse('unused')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-discard-failed'), { provider: 'mock', model: 'mock' })
+    ctx.on('agent/request-finish', async ({ discardAttempt }, next) => {
+      discardAttempt()
+      return next()
+    })
 
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
@@ -315,16 +333,36 @@ describe('agent/request-finish', () => {
     })
   })
 
-  it('does not resend when the turn is cancelled during beforeResend', async () => {
+  it('fails the turn without resending when a listener throws after discarding the reply', async () => {
     const adapter = new MockAdapter([maxTokensResponse('cut'), textResponse('unused')])
     const ctx = await harness(adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-before-resend-cancel'), { provider: 'mock', model: 'mock' })
-    ctx.on('agent/request-finish', async ({ agent: subject }) => ({
-      kind: 'retry' as const,
-      beforeResend: async () => {
-        subject.cancel({ kind: 'user' })
-      },
-    }))
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-discard-throws'), { provider: 'mock', model: 'mock' })
+    ctx.on('agent/request-finish', async ({ discardAttempt }) => {
+      discardAttempt()
+      throw new Error('recovery failed')
+    })
+
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await agent.whenIdle()
+
+    expect(adapter.requests).toHaveLength(1)
+    const events = agent.session.snapshotEvents()
+    expect(assistantEvents(events)).toEqual(['assistant/attempt'])
+    expect(events.find(event => event.type === 'turn/end')).toMatchObject({
+      type: 'turn/end',
+      data: { reason: { kind: 'error' } },
+    })
+  })
+
+  it('does not resend when the turn is cancelled after a listener discarded the reply', async () => {
+    const adapter = new MockAdapter([maxTokensResponse('cut'), textResponse('unused')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-discard-cancel'), { provider: 'mock', model: 'mock' })
+    ctx.on('agent/request-finish', async ({ agent: subject, discardAttempt }) => {
+      discardAttempt()
+      subject.cancel({ kind: 'user' })
+      return { kind: 'retry' as const }
+    })
 
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
@@ -338,7 +376,7 @@ describe('agent/request-finish', () => {
     })
   })
 
-  it('does not run beforeResend when the turn is cancelled while the discarded reply is logged', async () => {
+  it('stops the listener when the turn is cancelled while the discarded reply is logged', async () => {
     const adapter = new MockAdapter([maxTokensResponse('cut'), textResponse('unused')])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-cancel-at-attempt'), { provider: 'mock', model: 'mock' })
@@ -346,12 +384,11 @@ describe('agent/request-finish', () => {
     ctx.on('session/event', (_session, event) => {
       if (event.type === 'assistant/attempt') agent.cancel({ kind: 'user' })
     })
-    ctx.on('agent/request-finish', async () => ({
-      kind: 'retry' as const,
-      beforeResend: async () => {
-        ran = true
-      },
-    }))
+    ctx.on('agent/request-finish', async ({ discardAttempt }) => {
+      discardAttempt()
+      ran = true
+      return { kind: 'retry' as const }
+    })
 
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await agent.whenIdle()
@@ -364,6 +401,25 @@ describe('agent/request-finish', () => {
       type: 'turn/end',
       data: { reason: { kind: 'aborted', reason: { kind: 'user' } } },
     })
+  })
+
+  it('does not discard a reply once the turn is cancelled', async () => {
+    const adapter = new MockAdapter([textResponse('whole'), textResponse('unused')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-discard-after-cancel'), { provider: 'mock', model: 'mock' })
+    ctx.on('agent/request-finish', async ({ agent: subject, discardAttempt }) => {
+      subject.cancel({ kind: 'user' })
+      discardAttempt()
+      return { kind: 'retry' as const }
+    })
+
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await agent.whenIdle()
+
+    expect(adapter.requests).toHaveLength(1)
+    const events = agent.session.snapshotEvents()
+    expect(assistantEvents(events)).toEqual(['assistant/message'])
+    expect(events.find(event => event.type === 'assistant/message')).toMatchObject({ data: { interrupted: true } })
   })
 
   it('keeps the received text as an interrupted message when cancellation lands during a listener', async () => {
