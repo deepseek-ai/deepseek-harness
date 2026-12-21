@@ -71,7 +71,7 @@ export function apply(ctx: ClientContext, config?: SyncedConfig<CodeViewerConfig
   // Handle Escape inside `.cm-search` at the editor root so it runs before document-level dismiss listeners (such as
   // an open sidebar file navigator) while remaining inactive when no keyboard service is mounted.
   const handleSearchEscape = (event: KeyboardEvent): void => {
-    if (activePrimary === undefined || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+    if (activePrimary === undefined || event.defaultPrevented || event.isComposing) return
     if (!(event.target instanceof Element) || document.querySelector('[aria-modal="true"]') !== null) return
     const action = codeKeyAction({
       code: event.code, control: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey,
