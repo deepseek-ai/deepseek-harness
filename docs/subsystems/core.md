@@ -437,7 +437,8 @@ type PreStepDecision =
 /**
  * Action returned by a listener that decides what follows one finished model-request attempt.
  * With `beforeResend`, the loop logs the discarded attempt, awaits the callback, and then
- * sends the request again; a rejection fails the turn.
+ * sends the request again; a rejection fails the turn. The callback does not run once the
+ * turn is cancelled.
  */
 type RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined
 ```
