@@ -1,5 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -1241,6 +1243,73 @@ describe('WorkspaceAnalyzer', { timeout: 60_000 }, () => {
     ])
   })
 
+  it('scopes package exports to the project of each face in a shared split package', () => {
+    const root = copyFixture('typert-shared-split-')
+    const packageRoot = join(root, 'packages/shared')
+    mkdirSync(join(packageRoot, 'src'), { recursive: true })
+    writeFileSync(join(packageRoot, 'package.json'), JSON.stringify({
+      name: '@fixture/shared',
+      private: true,
+      type: 'module',
+      exports: {
+        '.': {
+          types: './lib/types/index.d.ts',
+          default: './lib/index.js',
+        },
+        './types': {
+          types: './lib/types/types.d.ts',
+          default: './lib/types.js',
+        },
+      },
+    }, null, 2))
+    writeFileSync(join(packageRoot, 'tsconfig.json'), JSON.stringify({
+      files: [],
+      references: [
+        { path: './tsconfig.host.json' },
+        { path: './tsconfig.client.json' },
+      ],
+    }, null, 2))
+    const project = {
+      extends: '../../tsconfig.base.json',
+      compilerOptions: { rootDir: 'src', outDir: 'lib/types' },
+    }
+    writeFileSync(join(packageRoot, 'tsconfig.host.json'), JSON.stringify({
+      ...project,
+      files: ['src/index.ts', 'src/types.ts'],
+    }, null, 2))
+    writeFileSync(join(packageRoot, 'tsconfig.client.json'), JSON.stringify({
+      ...project,
+      files: ['src/types.ts'],
+    }, null, 2))
+    writeFileSync(join(packageRoot, 'src/types.ts'), [
+      '/** Shared vocabulary. @typert object */',
+      'export interface SharedVocabulary { readonly value: string }',
+      '',
+    ].join('\n'))
+    writeFileSync(join(packageRoot, 'src/index.ts'), "export type { SharedVocabulary } from './types.ts'\n")
+
+    const hostAggregatePath = join(root, 'tsconfig.host.json')
+    const hostAggregate = JSON.parse(readFileSync(hostAggregatePath, 'utf8')) as {
+      references: { path: string }[]
+    }
+    hostAggregate.references.push({ path: './packages/shared/tsconfig.host.json' })
+    writeFileSync(hostAggregatePath, `${JSON.stringify(hostAggregate, null, 2)}\n`)
+    const clientAggregatePath = join(root, 'tsconfig.client.json')
+    const clientAggregate = JSON.parse(readFileSync(clientAggregatePath, 'utf8')) as {
+      references: { path: string }[]
+    }
+    clientAggregate.references.push({ path: './packages/shared/tsconfig.client.json' })
+    writeFileSync(clientAggregatePath, `${JSON.stringify(clientAggregate, null, 2)}\n`)
+
+    const model = new WorkspaceAnalyzer({ root }).analyze()
+    const subpaths = (face: 'host' | 'client'): string[] =>
+      model.faces.find(entry => entry.face === face)?.packages
+        .find(entry => entry.name === '@fixture/shared')?.exports
+        .map(exported => exported.subpath) ?? []
+    expect(subpaths('host')).toEqual(['.', './types'])
+    expect(subpaths('client')).toEqual(['./types'])
+  })
+
   it('accepts package export forms while skipping artifact-only rows and unexported packages', { timeout: 180_000 }, () => {
     const root = copyFixture('typert-export-forms-')
     const hostRoot = join(root, 'packages/host')
@@ -1734,9 +1803,17 @@ describe('FaceModelEmitter', { timeout: 60_000 }, () => {
     expect(artifact.js).toMatchSnapshot()
     expect(artifact.dts).toMatchSnapshot()
 
-    // The one case that runs generated code against the real zod package resolves it from beside this directory.
-    const root = mkdtempSync(join(import.meta.dirname, '.generated-model-'))
-    onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+    // Keep the temporary runtime/typecheck directory in tmpdir() with junctions to the real zod and @types/node packages.
+    const root = mkdtempSync(join(tmpdir(), 'dsh-typert-generated-model-'))
+    onTestFinished(() => { rmSync(root, { recursive: true, force: true, maxRetries: 3 }) })
+    const resolveFromTest = createRequire(import.meta.url)
+    mkdirSync(join(root, 'node_modules', '@types'), { recursive: true })
+    symlinkSync(dirname(resolveFromTest.resolve('zod/package.json')), join(root, 'node_modules', 'zod'), 'junction')
+    symlinkSync(
+      dirname(resolveFromTest.resolve('@types/node/package.json')),
+      join(root, 'node_modules', '@types', 'node'),
+      'junction',
+    )
     const modulePath = join(root, 'host.mjs')
     writeFileSync(modulePath, artifact.js)
     const generated = await import(`${pathToFileURL(modulePath).href}?test=${Date.now()}`) as {

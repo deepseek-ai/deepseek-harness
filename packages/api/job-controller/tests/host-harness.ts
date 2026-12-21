@@ -1,7 +1,7 @@
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { MemorySessionDataService, createUnpublishedSession, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JobAppendOptions, JobHandle, JobOutcome } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
@@ -41,7 +41,7 @@ export async function registerAgent(ctx: Context, rawId: string): Promise<Agent 
     whenIdle: () => Promise.resolve(),
     disposeScope: () => scopeFiber.dispose(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 

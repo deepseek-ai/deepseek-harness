@@ -8,17 +8,17 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
+import type { ExecHostPolicyService } from '@deepseek-ai/dsh-exec-host-policy'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as WorkingDirectoryContext from '@deepseek-ai/dsh-working-directory-context'
 
 const line = (directory: string): string => `Current working directory: ${JSON.stringify(directory)}.`
 
-async function fixture() {
+async function fixture(includeRuntimeContext = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-working-directory-context-')))
   const ctx = new Context()
   try {
-    await mountAgentLoopTestDependencies(ctx, { systemPrompt: { includeRuntimeContext: false } })
+    await mountAgentLoopTestDependencies(ctx, { systemPrompt: { includeRuntimeContext } })
     await ctx.plugin(LocalFileSystem, { cwd: root })
     await ctx.plugin(WorkingDirectory, {})
     const contextFiber = ctx.plugin(WorkingDirectoryContext)
@@ -41,6 +41,38 @@ async function fixture() {
 }
 
 describe('working-directory runtime context', () => {
+  it('still recovers a missing directory when the Host marks its context optional', async () => {
+    await using f = await fixture()
+    await f.contextFiber.dispose()
+    await f.ctx.plugin(WorkingDirectoryContext, { required: false })
+    const child = join(f.root, 'missing')
+    await mkdir(child)
+    await f.ctx.workingDirectory.set(f.agent, child)
+    await rm(child, { recursive: true })
+    expect((await f.assemble()).contexts).toEqual([])
+    expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(f.root)
+  })
+
+  it.each([false, true])('validates once with a scoped optional directory and includeRuntimeContext=%s', async (includeRuntimeContext) => {
+    await using f = await fixture(includeRuntimeContext)
+    let validations = 0
+    f.ctx.on('working-directory/access', async (_request, next) => {
+      validations++
+      return next()
+    })
+    const override = f.agent.ctx.plugin(WorkingDirectoryContext, { required: false })
+    await override
+    const assembly = await f.assemble()
+    const refreshed = f.ctx.systemPrompt.refreshContext(assembly, { scope: f.agent, agent: f.agent })
+    for (const view of [assembly, refreshed]) {
+      if (includeRuntimeContext) expect(renderContextSnapshot(view)).toContain(line(f.root))
+      else expect(view.contexts).toEqual([])
+    }
+    expect(validations).toBe(1)
+    await override.dispose()
+    expect(renderContextSnapshot(await f.assemble())).toContain(line(f.root))
+  })
+
   it('provides required user context instead of a system-prompt directory, including recovery during assembly', async () => {
     await using f = await fixture()
     const child = join(f.root, 'temporary')
@@ -93,11 +125,12 @@ describe('working-directory runtime context', () => {
       inject.mockRestore()
       warn.mockRestore()
     }
-    const restored = await f.ctx.agents.create({
-      sessionId: brandString<SessionId>('notice-failure-restored'),
-      seed: f.agent.session.snapshotEvents(),
-      meta: { cwd: f.root },
-    })
+    const data = await f.ctx.sessionData.create(
+      brandString<SessionId>('notice-failure-restored'),
+      { cwd: f.root },
+      { seed: f.agent.session.snapshotEvents() },
+    )
+    const restored = await f.ctx.agents.createFromData(data)
     try {
       expect(renderContextSnapshot(await f.ctx.systemPrompt.assemble({ agent: restored.agent, scope: restored.agent })))
         .toContain(line(child))
@@ -119,10 +152,10 @@ describe('working-directory runtime context', () => {
     ['the selected host\'s directory while the model cannot switch hosts', false, true, '/srv/app'],
     ['the Session\'s directory while the model can switch hosts', true, true, undefined],
     ['the Session\'s directory while this machine is selected', false, false, undefined],
-    ['the Session\'s directory without the tool-exec-host service', undefined, true, undefined],
-  ] as const)('names %s', async (_name, allowHostSwitch, select, hostDirectory) => {
+    ['the Session\'s directory without the exec-host-policy service', undefined, true, undefined],
+  ] as const)('names %s', async (_name, canSwitch, select, hostDirectory) => {
     await using f = await fixture()
-    if (allowHostSwitch !== undefined) f.ctx.provide('toolExecHosts', { allowHostSwitch } satisfies Pick<ToolExecHostService, 'allowHostSwitch'>)
+    if (canSwitch !== undefined) f.ctx.provide('execHostPolicy', { canSwitchHosts: () => canSwitch } satisfies Pick<ExecHostPolicyService, 'canSwitchHosts'>)
     if (select) f.agent.session.append('workspace-root/change', { cwd: f.root, host: { id: 'build', cwd: '/srv/app' } })
     // The entry restored after a transform that removes it names the same directory.
     f.ctx.on('system-prompt/assemble', async (_assembly, _context, next) => ({ ...await next(), contexts: [] }))

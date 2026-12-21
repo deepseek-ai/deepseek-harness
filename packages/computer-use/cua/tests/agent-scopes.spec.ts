@@ -97,6 +97,19 @@ it.each([
   expect(CuaConfig({ standaloneRunCode: { runtime: { timeoutMs: 1000 } } }).standaloneRunCode.runtime.timeoutMs).toBe(1000)
 })
 
+it.each([false, true])('warns at provider startup only when user simulation is enabled (%s)', async (simulateUserInput) => {
+  const { ctx } = await setup(false)
+  const warnings: string[] = []
+  await ctx.plugin({ ...provider, apply(owner: Context, config: CuaConfig) {
+    const warn = vi.spyOn(owner.logger, 'warn').mockImplementation((message) => { warnings.push(String(message)) })
+    try { provider.apply(owner, config) } finally { warn.mockRestore() }
+  } }, { simulateUserInput })
+  expect(warnings).toEqual(simulateUserInput ? [
+    'CUA simulateUserInput is enabled for all sessions using this provider. '
+    + 'Other connections to the same helper treat their actions as external input.',
+  ] : [])
+})
+
 it('gives every Agent off the configured preset a program tool without changing the shared runtime', async () => {
   const { ctx, create } = await setup(['standard', 'ptc', 'cordis', 'minimal', 'custom'])
   const shared = { programFormat: 'function-body', retainsState: false }
@@ -129,9 +142,12 @@ it('skips the standalone environment reminder when a fork uses raw CUA', async (
   await ctx.plugin(provider, {})
   const { agent: parent } = await create('cua-parent', 'standard')
   await commitPrompt(ctx, parent)
-  const { agent: child } = await ctx.agents.create({
-    sessionId: brandString<SessionId>('raw-cua-child'), seed: parent.session.snapshotEvents(),
-    inheritedEventCount: parent.session.seq, meta: { isSeeded: true },
+  const data = await ctx.sessionData.create(
+    brandString<SessionId>('raw-cua-child'),
+    { isSeeded: true },
+    { seed: parent.session.snapshotEvents(), inheritedEventCount: parent.session.seq },
+  )
+  const { agent: child } = await ctx.agents.createFromData(data, {
     setup: async (owner) => { await ctx.agentPresets.mount(owner, 'ptc') },
   })
   expect(child.session.firstLiveSeq).toBeGreaterThan(0)

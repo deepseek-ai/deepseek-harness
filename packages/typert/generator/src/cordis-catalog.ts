@@ -119,7 +119,7 @@ export interface InheritedEntry {
   name: string
   /** One-line description rendered into the catalog. */
   summary: string
-  /** Source pointer such as `vendor/…:line`. */
+  /** Repository-relative source path such as `vendor/…`. */
   source: string
 }
 
@@ -255,22 +255,9 @@ export class CordisCatalogProjector {
   }
 
   /**
-   * The services this projection describes, one per `ctx.<key>`: those whose
-   * Context merge sits one level under a package's `src` and whose declaration
-   * belongs to that same package.
-   *
-   * Interfaces qualify beside classes, because an interface-typed key
-   * (`lsp: LspService`) has its Service Definition — and, by repository
-   * convention, its member documentation — on the interface; requiring a class
-   * would drop a real injectable service from every catalog. The declaration may
-   * live in any file of the package (`types.ts` is the usual home), while a
-   * declaration from ANOTHER package is not this package's surface to document.
-   *
-   * One key can have both kinds of candidate across packages: `ctx.typert` is
-   * typed by a merge-extensible interface in `type-meta` and implemented by a
-   * class in `registry`. The CLASS wins — it carries the documentation and is the
-   * object a caller meets — and picking before validating is what keeps a
-   * discarded candidate's missing JSDoc from failing the gate.
+   * Select declarations owned by the package that merges the Context key. A class takes precedence
+   * over an interface for the same service. Validate JSDoc only after selection so discarded
+   * candidates cannot fail generation.
    */
   private renderableServices(): ServiceModel[] {
     const chosen = new Map<string, ServiceModel>()
@@ -382,15 +369,8 @@ export class CordisCatalogProjector {
   }
 
   /**
-   * Map each type name written at a Typert graph reference that the runtime
-   * signatures reach, directly or through reached declarations, to what its
-   * references resolve to. A reference to a graph declaration counts as that
-   * declaration. A reference that may denote an indexed declaration without
-   * the graph resolving it counts as `undefined`: a type query, an external
-   * reference into a package that owns a same-named indexed declaration, and a
-   * mention of a shared name in a signature without a graph root. References
-   * to declarations the catalog never indexes (other external packages, the
-   * standard library, the other face) do not count.
+   * Resolve names only within declarations reachable from runtime signatures. Record ambiguous
+   * references to indexed names as undefined and exclude references that cannot target the index.
    * @param methods - runtime service methods; policy-supplied methods have no graph member.
    * @param events - runtime events; events built without a Typert face have no graph signature type.
    * @param candidates - indexed declarations the catalog can show, by name.
@@ -1070,7 +1050,7 @@ function anchorFor(headingText: string): string[] {
   return [`<a id="${githubSlug(headingText)}"></a>`, '']
 }
 
-/** Render a subsystem `file:line` source pointer as a file-only link. */
+/** Render a source pointer as a file-only link relative to `docs/<subdir>/`. */
 function sourceLink(source: string): string {
   const file = source.split(':')[0]
   return `[\`${file}\`](../../${file})`
@@ -1169,7 +1149,7 @@ export function renderInheritedPage(policy: CordisCatalogPolicy): string {
     '',
   ]
   for (const s of policy.inheritedServices) {
-    lines.push(`- \`${s.name}\` — ${s.summary} ([\`${s.source}\`](../../${s.source.split(':')[0]}))`)
+    lines.push(`- \`${s.name}\` — ${s.summary} (${sourceLink(s.source)})`)
   }
   lines.push(
     '',
@@ -1177,7 +1157,7 @@ export function renderInheritedPage(policy: CordisCatalogPolicy): string {
     '',
   )
   for (const e of policy.inheritedEvents) {
-    lines.push(`- \`${e.name}\` — ${e.summary} ([\`${e.source}\`](../../${e.source.split(':')[0]}))`)
+    lines.push(`- \`${e.name}\` — ${e.summary} (${sourceLink(e.source)})`)
   }
   lines.push('')
   return lines.join('\n')

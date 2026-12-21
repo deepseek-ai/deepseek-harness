@@ -180,8 +180,8 @@ it.skipIf(MODE === 'record')('reuses saved native Account Flash translations acr
   await settings.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await settings.getByRole('button', { name: '插件', exact: true }).click()
   const panel = settings.locator('[data-plugin-panel]'), card = panel.locator(`[data-plugin-package="${BUNDLE_NAME}"]`)
-  await panel.getByRole('button', { name: '更多', exact: true }).click()
-  const toggle = card.getByRole('switch'); await toggle.waitFor()
+  await panel.locator('[data-mine-group="experimental"] button[aria-expanded]').click()
+  const toggle = card.getByRole('switch'); await card.waitFor(); await card.hover()
   expect(await toggle.getAttribute('aria-checked')).toBe('false')
   await toggle.click()
   await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
@@ -199,12 +199,11 @@ it.skipIf(MODE === 'record')('reuses saved native Account Flash translations acr
   expect(calls).toEqual([])
   await panel.getByText(`v${bundleVersion}`, { exact: true }).waitFor()
   await panel.getByText(bundleVersion, { exact: true }).waitFor()
-  // The bundle's detail document is shown between its components and its source.
-  await panel.locator('[data-detail-document]').getByRole('img', { name: '展开的思考行从英文翻译成中文，并显示“查看原文”按钮', exact: true }).waitFor()
   await compareOrRefreshGolden(join(EXPECTED, 'paid-choices.expected.md'),
-    await captureStableAria(settings, '[data-plugin-panel]', scaffold.workspaceCwd, {
+    await captureStableAria(settings, '[data-plugin-detail]', scaffold.workspaceCwd, {
       replacements: [[BUNDLE, '{{bundle}}'], [bundleVersion, '{{version}}']],
     }), MODE)
+  await panel.locator('[data-plugin-preview]').getByRole('img', { name: '展开的思考行从英文翻译成中文，并显示“查看原文”按钮', exact: true }).waitFor()
   await reasoning.locator('[data-disclosure-row]').first().click()
   const translated = reasoning.locator('[data-cot-translation]')
   await translated.getByText(TRANSLATED, { exact: true }).waitFor()

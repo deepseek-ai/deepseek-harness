@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-切换 Session 工作目录后，下一次请求前会重新加载适用的项目指令链；选择另一个执行宿主（例如用 `change_host`）同样如此，此时项目指令链来自该执行宿主中的检出目录。文件在新的检出目录中内容相同的指令原样留在上下文中，下一次请求只报告新增、改变或移除的文件。只有工作目录在其项目根目录下的深度不同时，才会随后发送一条完整替代基线。当[工具执行宿主插件](../../experimental/tool-exec-host/README.zh.md)的可选 `ctx.toolExecHosts` 服务报告模型可以切换宿主时，指令标题会标明其文件所在的宿主，例如 `Instructions from: AGENTS.md on host "build"`。当它报告模型无法切换宿主时，选中的执行宿主就是 agent 唯一的机器：没有标题标明宿主，用户全局指令链还会包含该宿主家目录中的 `.dsh/AGENTS.md` 与 `.agents/AGENTS.md`。
+切换 Session 工作目录后，下一次请求前会重新加载适用的项目指令链；选择另一个执行宿主（例如用 `change_host`）同样如此，此时项目指令链来自该执行宿主中的检出目录。文件在新的检出目录中内容相同的指令原样留在上下文中，下一次请求只报告新增、改变或移除的文件。只有工作目录在其项目根目录下的深度不同时，才会随后发送一条完整替代基线。当[工具执行宿主插件](../../experimental/exec-host-policy/README.zh.md)的可选 `ctx.execHostPolicy` 服务报告模型可以切换宿主时，指令标题会标明其文件所在的宿主，例如 `Instructions from: AGENTS.md on host "build"`。当它报告模型无法切换宿主时，选中的执行宿主就是 agent 唯一的机器：没有标题标明宿主，用户全局指令链还会包含该宿主家目录中的 `.dsh/AGENTS.md` 与 `.agents/AGENTS.md`。
 
 当 agent 需要依据工作区自身的指令文件工作时，挂载此插件。`dsh-base` 已包含它，并为每条指令链给予 65,536 字节预算，因此基于 base 的 profile 仅在需要其他 `maxBytes` 时替换该配置行；没有文件系统提供方的树加载不到任何内容，直到提供方出现。
 
@@ -39,7 +39,7 @@ kind: "package-reference"
 
 存放用户全局 `AGENTS.md` 的 harness home 属于进程策略，而不是配置行：该插件通过 `@deepseek-ai/dsh-home-paths` 解析 `$DSH_HOME` 或 `~/.dsh`，因此指令加载始终读取进程 home。共享 agents 根目录同样如此解析：`$DSH_AGENTS_HOME` 或 `~/.agents`。残留的 `dshHome` 与 `agentsHome` 配置行字段会被忽略。
 
-只有确认项目根标记不存在时，项目根发现才会继续上溯。权限或 I/O 失败会停止发现，并抛出宿主或文件系统提供方的原始错误，而不会选择祖先项目。[历史根标记元数据决策](../../../.agents/notes/archived/bug-fix/2026-09-03-root-marker-metadata-failures.md)说明发现为何必须失败，而不能替换为其他根目录。
+只有确认项目根标记不存在时，项目根发现才会继续上溯。权限或 I/O 失败会停止发现，并抛出宿主或文件系统提供方的原始错误，而不会选择祖先项目。
 
 ```yaml
 - name: '@deepseek-ai/dsh-agent-instructions'
@@ -73,7 +73,7 @@ export interface Config {
 
 渲染分别为用户全局指令链与项目指令链做预算，每条链各受 `maxBytes` 限制。在一条链内，渲染优先保留最具体的文件：先丢弃完整的较宽泛文件，再截断剩下的最后一个文件，然后依次退回到精简引言、带该文件空标题的预算通知，最后是仅含预算通知的文本。因此用户全局文件只有超出自身预算时才会被省略或截断，且 harness home 文件先于共享根目录文件被省略；下文的回退情形除外。可见的 `Workspace instruction budget ...` 通知会指名两条链中被省略与被截断的路径。超出预算的宽泛文件会被忽略；刷新期间它被视为暂时不可用，而非被移除。
 
-所有文件合起来能放进 `maxBytes` 时，消息包含全部文件且没有预算通知；只有一条链有文件时，该链单独在 `maxBytes` 内渲染。其他情况下，一个 `<system-reminder>` 框架包含合并后的预算通知（仅当有文件被省略或截断时）、一段引言（仅当某条链保留了框架时），以及按加载顺序排列的两条链渲染段落，因此基线中用户全局文件在前；这条消息可以超过 `maxBytes`，但至多为其两倍。若某条链在没有框架的情况下渲染，且合并后的框架会超过 `maxBytes` 的两倍，则所有文件改为作为一条链在一个 `maxBytes` 内渲染，这可能省略一个本可放进自身预算的用户全局文件；这只会在预算只有几百字节，或预算通知接近或超过 `maxBytes` 时发生。[按指令链分别预算的决策](../../../.agents/notes/implemented/architecture/2026-10-16-separate-instruction-chain-budgets.zh.md)记录了两条链分别预算的原因。
+所有文件合起来能放进 `maxBytes` 时，消息包含全部文件且没有预算通知；只有一条链有文件时，该链单独在 `maxBytes` 内渲染。其他情况下，一个 `<system-reminder>` 框架包含合并后的预算通知（仅当有文件被省略或截断时）、一段引言（仅当某条链保留了框架时），以及按加载顺序排列的两条链渲染段落，因此基线中用户全局文件在前；这条消息可以超过 `maxBytes`，但至多为其两倍。若某条链在没有框架的情况下渲染，且合并后的框架会超过 `maxBytes` 的两倍，则所有文件改为作为一条链在一个 `maxBytes` 内渲染，这可能省略一个本可放进自身预算的用户全局文件；这只会在预算只有几百字节，或预算通知接近或超过 `maxBytes` 时发生。
 
 -----
 
@@ -116,10 +116,9 @@ export interface Config {
 <a id="further-exploration"></a>
 ## 进一步探索
 
-包级约定不够用时阅读以下页面。它们从指令文件格式逐步进入设计决策与穷尽式配置。
+包级约定不够用时阅读以下页面。它们从指令文件格式逐步进入相邻上下文包与穷尽式配置。
 
 - [文档标准](../../../docs/AGENTS.md)——`AGENTS.md` 指令文件包含什么、如何维护。
-- [工作区上下文决策记录](../../../.agents/notes/archived/feature/2026-06-24-workspace-context.md)——按 agent／会话隔离与生命周期理由。
 - [上下文组地图](../README.zh.md)——相邻的请求上下文包。
 - [生成的配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-agent-instructions)——每个受支持配置字段及其源声明。
 
@@ -132,7 +131,7 @@ export interface Config {
 
 #### 模型看到的内容
 
-第一次请求的派生历史中包含一条持久 user 角色消息，其中按从宽泛到具体的顺序包含有界用户全局指令与项目指令链。可见基线兼容时，恢复会复用该消息；移动到另一个目录或执行宿主后，只要工作目录在其项目根目录下的深度相同，同样如此：该处的文件会与可见指令比较，只有差异会作为下文所述的上下文随后发送。当 `ctx.toolExecHosts` 报告模型可以切换宿主时，`Instructions from:`、`Additional instructions from:` 和 `Updated instructions from:` 之后的每个路径，以及预算通知中的每个路径，都以 `on host "<host>"` 结尾：用户全局文件使用本地宿主别名，项目文件使用检出目录所在宿主的名称。被移除的文件不标明宿主。切换宿主后仍留在上下文中的指令保留发送时所用的标题，该标题标明的是当时读取它的宿主。当 `ctx.toolExecHosts` 报告模型无法切换宿主且已选中执行宿主时，用户全局指令链在本机文件之后接上该宿主的家目录文件，每个文件的标题使用它在该宿主上的绝对路径，例如 `Instructions from: /home/u/.dsh/AGENTS.md`。
+第一次请求的派生历史中包含一条持久 user 角色消息，其中按从宽泛到具体的顺序包含有界用户全局指令与项目指令链。可见基线兼容时，恢复会复用该消息；移动到另一个目录或执行宿主后，只要工作目录在其项目根目录下的深度相同，同样如此：该处的文件会与可见指令比较，只有差异会作为下文所述的上下文随后发送。当 `ctx.execHostPolicy` 报告模型可以切换宿主时，`Instructions from:`、`Additional instructions from:` 和 `Updated instructions from:` 之后的每个路径，以及预算通知中的每个路径，都以 `on host "<host>"` 结尾：用户全局文件使用本地宿主别名，项目文件使用检出目录所在宿主的名称。被移除的文件不标明宿主。切换宿主后仍留在上下文中的指令保留发送时所用的标题，该标题标明的是当时读取它的宿主。当 `ctx.execHostPolicy` 报告模型无法切换宿主且已选中执行宿主时，用户全局指令链在本机文件之后接上该宿主的家目录文件，每个文件的标题使用它在该宿主上的绝对路径，例如 `Instructions from: /home/u/.dsh/AGENTS.md`。
 
 ##### 基线指令模板
 

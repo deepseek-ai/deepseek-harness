@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-07-27-session-projection-and-command-log.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-07-27-session-projection-and-command-log.md
+/agent-note-session-projections-and-command-lifecycle-logging:
+  en: d3e23d60b1b13e2c
+  zh: 8f41d3e1797e320e
+/agent-note-session-projections-and-command-lifecycle-logging/problem:
+  en: ca1cd69564225801
+  zh: 440c665ae0621e50
+/agent-note-session-projections-and-command-lifecycle-logging/decision:
+  en: 4eb5391e56fc7c30
+  zh: f0372f605049727f
+/agent-note-session-projections-and-command-lifecycle-logging/alternatives-considered:
+  en: f484a33da9a33fd6
+  zh: 5d1a259b43a57385
+/agent-note-session-projections-and-command-lifecycle-logging/consequences:
+  en: 5f07ee6160ca3d62
+  zh: ed3d496c15e5b47a

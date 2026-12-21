@@ -349,7 +349,7 @@ describe('viewer turn confinement', () => {
       editText: async () => ({ before: null, after: 'v1', version: 'v1' }),
     } as never)
     mounted.ctx.provide('tools', {
-      get: (name: string) => registered.get(name),
+      getRegistration: (name: string) => registered.get(name),
       register: (definition: ToolDefinition) => {
         registered.set(definition.name, definition)
         return () => { registered.delete(definition.name) }

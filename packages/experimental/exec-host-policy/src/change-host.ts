@@ -1,0 +1,125 @@
+/** The `change_host` tool. @module */
+import type { ExecHostContext, ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
+import { defineTool, RUN_CODE_NAME, ToolArgsError, ToolContextUnavailableError, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
+import { z } from 'zod'
+import type { ExecHostAliases } from './aliases.ts'
+import type { ExecHostSelection } from './selection.ts'
+
+/** Model-facing tool name. */
+export const CHANGE_HOST_NAME = 'change_host'
+
+/** Result of resolving a directory on an execution host: its canonical path, and whether it is a directory. */
+const directorySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('directory'), path: z.string() }),
+  z.object({ kind: z.literal('missing'), path: z.string() }),
+  z.object({ kind: z.literal('not-directory'), path: z.string() }),
+])
+
+/** Outcome of one remote directory check. */
+export type DirectoryResolution = z.infer<typeof directorySchema>
+
+/**
+ * Resolve the directory `change_host` selects. Runs on the execution host, so it references only its parameters.
+ * @param args - the host's last directory, or null for the daemon's directory, and the requested path, absolute or relative to it.
+ * @param env - the execution host's filesystem and paths.
+ * @returns the canonical directory, or why the path is not one.
+ * @internal
+ */
+export async function resolveDirectory(
+  args: { base: string | null; path: string | null },
+  env: Pick<ExecHostContext, 'fs' | 'path' | 'cwd'>,
+): Promise<DirectoryResolution> {
+  const { base, path } = args
+  const from = base ?? env.cwd
+  const target = path === null ? from : env.path.resolve(from, path)
+  let stats
+  try {
+    stats = await env.fs.stat(target)
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ENOENT') return { kind: 'missing', path: target }
+    throw error
+  }
+  if (!stats.isDirectory()) return { kind: 'not-directory', path: target }
+  return { kind: 'directory', path: await env.fs.realpath(target) }
+}
+
+/**
+ * Create the `change_host` tool, which selects the execution host of the calling Agent's following tool calls
+ * among the machines its Session may use. The tool records the selection through `workingDirectory.setHost()` after
+ * it checked the requested directory on the host, so the rejection of a `working-directory/access` listener fails
+ * the call at that point.
+ * @param execHosts - registry that runs the directory check on the selected execution host.
+ * @param aliases - names of the selectable execution hosts.
+ * @param selection - per-Session allowed hosts and the last directory of each execution host.
+ * @param workingDirectory - the service that records each selection and keeps the Session's local directory.
+ * @returns the definition; it declares `host: 'explicit'` and no concurrency safety, so it orders the calls around it.
+ */
+export function changeHostTool(
+  execHosts: ExecHostRegistry, aliases: ExecHostAliases, selection: ExecHostSelection,
+  workingDirectory: Pick<WorkingDirectoryService, 'setHost'>,
+): ToolDefinition {
+  const resolve = execHosts.define(resolveDirectory, { result: directorySchema })
+
+  return defineTool({
+    name: CHANGE_HOST_NAME,
+    host: 'explicit',
+    description: [
+      'Select the host that your following tool calls run on; tool names and parameters stay the same.',
+      'Tools that do not support the selected host fail; select a host that supports them.',
+      `Called from a ${RUN_CODE_NAME} program, the selection applies from the next ${RUN_CODE_NAME} call, and the program's tool calls stay on its current host.`,
+    ].join(' '),
+    parameters: {
+      host: { type: 'string', required: true, description: 'Host to run the following tool calls on. Use list_host to find host names.' },
+      cwd: {
+        type: 'string',
+        description: 'Directory on the host that relative paths resolve against; relative to the host\'s last directory. Defaults to the last directory used on that host, at first the one this session was given there. Not accepted for the local host.',
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          host: { type: 'string', required: true },
+          displayName: { type: 'string', required: true },
+          cwd: { oneOf: [{ type: 'string' }, { type: 'null' }], required: true },
+          deferred: { type: 'boolean', required: true },
+        },
+      },
+      render: (_args, value) => {
+        const where = `${JSON.stringify(value.host)} (${value.displayName}) in ${value.cwd === null ? 'the working directory' : JSON.stringify(value.cwd)}`
+        return [{
+          type: 'text',
+          text: value.deferred
+            ? `Tool calls run on ${where} from the next ${RUN_CODE_NAME} call; this program keeps running on its current host.`
+            : `Tool calls now run on ${where}.`,
+        }]
+      },
+    },
+    async execute(args, exec) {
+      const agent = exec.agent
+      if (agent === undefined) throw new ToolContextUnavailableError('change_host requires an owning agent session')
+      const { session } = agent
+      const target = aliases.resolve(args.host, selection.allowed(session))
+      // A program's calls keep the host of their run_code call; the selection binds later root calls.
+      const deferred = exec.parent !== undefined
+      if (target.host === undefined) {
+        if (args.cwd !== undefined) throw new ToolArgsError(['cwd is not accepted for the local host; it keeps the working directory'])
+        await workingDirectory.setHost(agent, null, exec.signal)
+        return { host: target.alias, displayName: target.displayName, cwd: null, deferred }
+      }
+      const handle = execHosts.handle(target.host)
+      /* v8 ignore next -- resolve() took the host from the Session's allowed hosts, each of which names a directory */
+      const base = selection.cwd(session, handle) ?? null
+      const directory = await resolve(handle, { base, path: args.cwd ?? null }, { signal: exec.signal })
+      if (directory.kind !== 'directory') {
+        throw new ToolArgsError([`${JSON.stringify(directory.path)} ${directory.kind === 'missing' ? 'does not exist' : 'is not a directory'} on host ${JSON.stringify(target.alias)}`])
+      }
+      exec.signal.throwIfAborted()
+      await workingDirectory.setHost(agent, { id: handle, cwd: directory.path }, exec.signal)
+      return { host: target.alias, displayName: target.displayName, cwd: directory.path, deferred }
+    },
+    presentCall: args => ({ card: 'generic', title: `Change host to ${args.host}`, kind: 'other', rawInput: args }),
+  })
+}

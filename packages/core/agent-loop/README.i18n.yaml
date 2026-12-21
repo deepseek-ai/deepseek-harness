@@ -15,11 +15,11 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-agent-loop/use-this-package:
-  en: 6bf5894d6f212b36
-  zh: ab299cd768da78ab
+  en: 8f9d9f9f06269178
+  zh: d125c4b52252aedf
 /deepseek-ai-dsh-agent-loop/use-this-package/create-or-resume-agents:
-  en: 1c60807faa31d531
-  zh: c6111cc486de9e36
+  en: 7b9ee885e4f9dc8d
+  zh: a9bee1c05f1212fa
 /deepseek-ai-dsh-agent-loop/use-this-package/what-a-step-does:
   en: 4e474a90c26b30a1
   zh: 8b3204189d95737e
@@ -27,20 +27,20 @@
   en: ce7e776e9d516bdb
   zh: 59d2751743db7795
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/design-concept:
-  en: 6e6fc214c114232c
-  zh: be1f5b17785481eb
+  en: 4f198f5c1574eff6
+  zh: 440aadca0d990930
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/request-headers-and-adapter-defaults:
   en: 21547fd3591f1ff7
   zh: 80b622e5a0827505
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/source-map:
-  en: 0be721916f34dc20
-  zh: 923d0f71bcbe77e5
+  en: 3a851a85389fca78
+  zh: 5aa8f9c1dd335604
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/creation-and-teardown:
-  en: 9529bb8451dbd62b
-  zh: adfd85bee8f149ee
+  en: 466445c5dc8700e3
+  zh: ee5f0c8279c21aca
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/persistence-integration:
-  en: d805944944d09cc5
-  zh: 2efb2a138c2c8cbf
+  en: 5c2874b31ed450a9
+  zh: b4715c6b3c32cfaf
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/turn-and-step-flow:
   en: 19076901aef1df5a
   zh: 1adfa1ae24767abe
@@ -57,8 +57,8 @@
   en: 5507d83eb979c737
   zh: 0ffde85d627b3933
 /deepseek-ai-dsh-agent-loop/model-experience/complete-conversation-request/what-the-model-sees:
-  en: 3cc4840c21bbde66
-  zh: 5af824c59b874d62
+  en: f70be3d16e1c71ac
+  zh: 6cf1a57ce4a6424b
 /deepseek-ai-dsh-agent-loop/model-experience/complete-conversation-request/token-effect:
   en: 217896e30a56d4e6
   zh: ec66befa356795dc
@@ -114,8 +114,8 @@
   en: 83531f2a13cc1f0e
   zh: 81a780d637dd8c5d
 /deepseek-ai-dsh-agent-loop/known-limitations-and-deferred-work:
-  en: a57822fab5e6fdfd
-  zh: 39f97b0c5040f7c8
+  en: 92a09f2615fbaf8f
+  zh: 86e25a88444ac6b1
 /deepseek-ai-dsh-agent-loop/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { FileAttachmentRef, ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
@@ -114,7 +114,6 @@ function harness(overrides: Partial<DeepseekChatImportDependencies> = {}) {
   let next = 0
   const deps: DeepseekChatImportDependencies = {
     sessionData: dataCtx.sessionData,
-    // Stands in for the Agent factory: records what it was handed and releases the data on dispose.
     agents: {
       createFromData: async (data) => {
         const record: Stored = { header: data.header, events: [...data.snapshotEvents()], disposed: false }
@@ -365,13 +364,29 @@ describe('importDeepseekChatExport', () => {
     expect(gone.stored).toEqual([])
   })
 
-  it('continues after the Agent factory rejects the data', async () => {
+  it('reports an import the Agent factory refuses', async () => {
     const { run } = harness({
-      agents: { createFromData: () => Promise.reject(new Error('flush failed')) },
-      warn: () => {},
+      agents: { async createFromData(data) {
+        await data.close()
+        throw new Error('factory closed')
+      } },
     })
     const result = await run(zip(exportEntries([chat('only', 1_000)])))
-    expect(result).toMatchObject({ sessionIds: [], skipped: [{ conversationId: 'only', title: 'title only', reason: 'flush failed' }] })
+    expect(result).toMatchObject({ sessionIds: [], skipped: [{ conversationId: 'only', title: 'title only', reason: 'factory closed' }] })
+  })
+
+  it('hands the stored data to the Agent registry and forwards the import signal to both services', async () => {
+    const create = vi.spyOn(dataCtx.sessionData, 'create')
+    onTestFinished(() => { create.mockRestore() })
+    const { run, deps } = harness()
+    const start = vi.spyOn(deps.agents, 'createFromData')
+    const signal = new AbortController().signal
+    const result = await run(zip(exportEntries([chat('only', 1_000)])), {}, signal)
+    expect(result.skipped).toEqual([])
+    const options = create.mock.calls[0]?.[1]
+    expect(options && 'signal' in options && options.signal).toBe(signal)
+    expect(start.mock.calls[0]?.[0]).toBe(await create.mock.results[0]?.value)
+    expect(start.mock.calls[0]?.[1].signal).toBe(signal)
   })
 
   it('normalizes titles', async () => {
@@ -419,7 +434,11 @@ describe('importDeepseekChatExport', () => {
     await expect(run(archive, {}, controller.signal, aborting)).rejects.toThrow('closed')
     expect(stored).toHaveLength(1)
     const restart = new AbortController()
-    const failing = harness({ agents: { createFromData: () => { restart.abort(new Error('aborted write')); return Promise.reject(new Error('write failed')) } } })
+    const failing = harness({ agents: { async createFromData(data) {
+      restart.abort(new Error('aborted write'))
+      await data.close()
+      throw new Error('write failed')
+    } } })
     await expect(failing.run(archive, {}, restart.signal)).rejects.toThrow('aborted write')
     expect(failing.attached).toEqual([])
     await expect(run(archive, {}, AbortSignal.abort(new Error('before start')))).rejects.toThrow('before start')

@@ -11,7 +11,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-commands'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable, type Domain } from '@deepseek-ai/dsh-storage-domain'
-import type { ImChatKey, ImMessage, ImMessageEvent, ImMessageKey, ImOutcome, ImSessionRecord } from '@deepseek-ai/dsh-im'
+import type { ImMessage, ImMessageEvent, ImMessageKey, ImOutcome, ImSessionRecord } from '@deepseek-ai/dsh-im'
 import type { SessionCommandsConfig } from './config.ts'
 import {
   describeAge, fill, stringsOf, type BuiltinCommandName, type SessionCommandStrings,
@@ -23,6 +23,9 @@ export const BUILTIN_ORDER: readonly BuiltinCommandName[] = ['stop', 'clear', 'n
 export const BY = 'session-commands'
 
 const BUILTINS: ReadonlySet<string> = new Set<string>(BUILTIN_ORDER)
+/** Owner and key prefix of a source's shared dispatcher session (`@deepseek-ai/dsh-im`). */
+const DISPATCHER_OWNER = 'dispatcher'
+const DISPATCHER_KEY_PREFIX = 'im:dispatcher:'
 
 /** Durable receipt of one handled command message, keyed by `event.message.key`. */
 export interface StoredCommandReceipt {
@@ -59,16 +62,6 @@ export const imSessionCommandsDomain = defineDomain({
 
 /** The `im_session_commands` domain type: durable command outcomes and replies keyed by message key. */
 export type ImSessionCommandsDomain = Domain<typeof imSessionCommandsDomain>
-
-/** Whether one record binds the chat as its home. */
-function homeOf(record: ImSessionRecord, chat: ImChatKey): boolean {
-  return record.bindings.some(binding => binding.chat === chat && binding.home === true)
-}
-
-/** Whether one record is bound to the thread of a message. */
-function inThread(record: ImSessionRecord, thread: string): boolean {
-  return record.bindings.some(binding => binding.thread === thread)
-}
 
 /**
  * Answers the commands the plugin owns (`/stop`, `/clear`, `/new`, `/status`, `/help`) and forwards configured names
@@ -212,25 +205,35 @@ export class SessionCommands {
     const chat = message.chat.key
     const records = this.ctx.im.sessions.forChat(chat)
     switch (name) {
-      case 'stop': return this.stop(message, records, persistPending)
+      case 'stop': return this.stop(this.stopTargets(event, records), persistPending)
       case 'clear':
-      case 'new': return this.reset(message, records, chat, name, persistPending)
-      case 'status': return this.status(message, records, chat)
-      case 'help': return this.help(message, records, chat)
-      default: return this.forward(message, records, chat, name, rawInput, persistPending)
+      case 'new': return this.reset(message, records, name, persistPending)
+      case 'status': return this.status(records)
+      case 'help': return this.help(records)
+      default: return this.forward(records, name, rawInput, persistPending)
     }
   }
 
-  /** `/stop`: cancel every running session bound to the chat, thread-bound ones only when they exist. */
+  /**
+   * Sessions `/stop` cancels: every session anchored on the message's chat plus the active source's shared dispatcher
+   * session (`im:dispatcher:<sourceId>`), deduplicated by session key.
+   */
+  private stopTargets(event: ImMessageEvent, records: ImSessionRecord[]): ImSessionRecord[] {
+    const dispatcher = this.ctx.im.sessions.get(`${DISPATCHER_KEY_PREFIX}${event.source.id}`)
+    if (dispatcher === undefined || dispatcher.owner !== DISPATCHER_OWNER || records.some(record => record.key === dispatcher.key)) {
+      return records
+    }
+    return [...records, dispatcher]
+  }
+
+  /** `/stop`: cancel every running session in `records`. */
   private async stop(
-    message: ImMessage,
     records: ImSessionRecord[],
     persistPending: (sessions: readonly SessionId[]) => Promise<void>,
   ): Promise<DecidedCommand> {
-    const targets = this.targets(records, message)
-    await persistPending(targets.map(record => record.sessionId))
+    await persistPending(records.map(record => record.sessionId))
     const stopped: SessionId[] = []
-    for (const record of targets) {
+    for (const record of records) {
       if (await this.ctx.im.sessions.stop(record.key)) stopped.push(record.sessionId)
     }
     return {
@@ -239,15 +242,14 @@ export class SessionCommands {
     }
   }
 
-  /** `/clear`, `/new`: reset the home sessions of this chat whose owner is resettable, idempotent per message key. */
+  /** `/clear`, `/new`: reset the sessions of this chat whose owner is resettable, idempotent per message key. */
   private async reset(
     message: ImMessage,
     records: ImSessionRecord[],
-    chat: ImChatKey,
     name: BuiltinCommandName,
     persistPending: (sessions: readonly SessionId[]) => Promise<void>,
   ): Promise<DecidedCommand> {
-    const targets = records.filter(record => this.resettable.has(record.owner) && homeOf(record, chat))
+    const targets = records.filter(record => this.resettable.has(record.owner))
     await persistPending(targets.map(record => record.sessionId))
     const replaced: SessionId[] = []
     const operationId = `${BY}:${message.key}`
@@ -265,70 +267,63 @@ export class SessionCommands {
   }
 
   /** `/status`: identity, model, run state, queued input and the age of the last activity. */
-  private status(message: ImMessage, records: ImSessionRecord[], chat: ImChatKey): DecidedCommand {
-    const home = this.findHome(records, message, chat)
-    if (home === undefined) return { reply: this.strings.noSession }
-    const agent = this.ctx.agents.get(home.sessionId)
+  private status(records: ImSessionRecord[]): DecidedCommand {
+    const primary = records[0]
+    if (primary === undefined) return { reply: this.strings.noSession }
+    const agent = this.ctx.agents.get(primary.sessionId)
     const labels = this.strings.status
     const queued = agent === undefined ? 0 : agent.inbox.nextTurn.length + agent.inbox.nextStep.length
     const state = agent?.status === 'running' ? labels.running : labels.idle
     const line = (label: string, value: string): string => `${label}${this.strings.colon}${value}`
     return {
       reply: [
-        line(labels.session, home.sessionId),
-        line(labels.model, home.composition.model),
+        line(labels.session, primary.sessionId),
+        line(labels.model, primary.composition.model),
         line(labels.state, state),
         line(labels.queued, String(queued)),
-        line(labels.activity, describeAge(Date.now() - home.lastActiveAt, this.strings)),
+        line(labels.activity, describeAge(Date.now() - primary.lastActiveAt, this.strings)),
       ].join('\n'),
-      sessions: [home.sessionId],
+      sessions: [primary.sessionId],
     }
   }
 
   /** `/help`: the built-in commands plus the registered passthrough commands. */
-  private async help(message: ImMessage, records: ImSessionRecord[], chat: ImChatKey): Promise<DecidedCommand> {
+  private async help(records: ImSessionRecord[]): Promise<DecidedCommand> {
     const lines = [this.strings.helpTitle]
     for (const name of BUILTIN_ORDER) lines.push(`/${name} — ${this.strings.describe[name]}`)
-    const home = this.findHome(records, message, chat)
-    if (home === undefined) {
+    const primary = records[0]
+    if (primary === undefined) {
       // Without a session the registry cannot be consulted, so advertise the configured names alone.
       for (const name of this.passthrough) if (!BUILTINS.has(name)) lines.push(`/${name}`)
       return { reply: lines.join('\n') }
     }
-    const agent = await this.ctx.im.sessions.agent(home.sessionId)
+    const agent = await this.ctx.im.sessions.agent(primary.sessionId)
     for (const descriptor of this.ctx.commands.list(agent)) {
       if (this.passthrough.has(descriptor.name)) lines.push(`/${descriptor.name} — ${descriptor.description}`)
     }
-    return { reply: lines.join('\n'), sessions: [home.sessionId] }
+    return { reply: lines.join('\n'), sessions: [primary.sessionId] }
   }
 
-  /** A passthrough name: run the registered dsh command against the chat's home session. */
+  /** A passthrough name: run the registered dsh command against the chat's primary session. */
   private async forward(
-    message: ImMessage,
     records: ImSessionRecord[],
-    chat: ImChatKey,
     name: string,
     rawInput: string,
     persistPending: (sessions: readonly SessionId[]) => Promise<void>,
   ): Promise<DecidedCommand | undefined> {
-    const home = this.findHome(records, message, chat)
-    if (home === undefined) return { reply: this.strings.noSession }
+    const primary = records[0]
+    if (primary === undefined) return { reply: this.strings.noSession }
     // `agent()` opens (or resumes) the live agent the registry executes against.
-    const agent: Agent = await this.ctx.im.sessions.agent(home.sessionId)
+    const agent: Agent = await this.ctx.im.sessions.agent(primary.sessionId)
     if (!this.ctx.commands.list(agent).some(descriptor => descriptor.name === name)) return undefined
-    await persistPending([home.sessionId])
+    await persistPending([primary.sessionId])
     // An unregistered name (or one that vanished between listing and execution) is not this plugin's command.
     const execution = await this.ctx.commands.execute(agent, `/${name}${rawInput}`, [], this.shutdown.signal)
     if (execution === undefined) return undefined
-    return { reply: execution.result.text ?? this.strings.done, sessions: [home.sessionId] }
+    return { reply: execution.result.text ?? this.strings.done, sessions: [primary.sessionId] }
   }
 
   // -------------------------------------------------------------------------------------------------------------
-
-  /** The chat's home session within the message's target scope, if any. */
-  private findHome(records: ImSessionRecord[], message: ImMessage, chat: ImChatKey): ImSessionRecord | undefined {
-    return this.targets(records, message).find(record => homeOf(record, chat))
-  }
 
   /** Publish a command reply deduplicated by the triggering message's key. */
   private async reply(event: ImMessageEvent, content: Fragment): Promise<void> {
@@ -354,14 +349,6 @@ export class SessionCommands {
     this.chains.set(key, tail)
     void tail.then(() => { if (this.chains.get(key) === tail) this.chains.delete(key) })
     return run
-  }
-
-  /** Sessions bound to the chat, thread-bound ones only when the message is in a thread they own. */
-  private targets(records: ImSessionRecord[], message: ImMessage): ImSessionRecord[] {
-    const thread = message.thread?.id
-    if (thread === undefined) return records
-    const inside = records.filter(record => inThread(record, thread))
-    return inside.length > 0 ? inside : records
   }
 
   /** Whether the sender may run a privileged command. */

@@ -62,7 +62,7 @@ interface TypeRef {
 interface Paste {
   /** Full source text: leading JSDoc (when present) through the closing token. */
   text: string
-  /** Source pointer `packages/…/file.ts:line` of the declaration. */
+  /** Repository-relative source file of the declaration. */
   source: string
 }
 
@@ -871,7 +871,7 @@ export function collectConfigCatalog(scanRoot: string = root): CatalogEntry[] {
         continue
       }
       pastedDeclByName.set(name, declKey)
-      pastes.push({ text: pasteText(resolved.ctx, resolved.decl), source: declKey })
+      pastes.push({ text: pasteText(resolved.ctx, resolved.decl), source: resolved.ctx.rel })
       checkMemberDocs(resolved.ctx, resolved.decl, violations)
       const names = new Set<string>()
       collectTypeNames(resolved.decl, names)
@@ -916,7 +916,7 @@ export function collectConfigCatalog(scanRoot: string = root): CatalogEntry[] {
     }
     const allKeys = foldComposed(entry)
     const mainPaste = entry.pastes?.[0]
-    const mainFile = mainPaste?.source.split(':')[0]
+    const mainFile = mainPaste?.source
     const mainCtx = mainFile !== undefined ? cache.get(resolve(scanRoot, mainFile)) : undefined
     const mainDecl = mainCtx && entry.configTypeName !== undefined ? findTypeDecl(mainCtx, entry.configTypeName) : null
     if (!mainCtx || !mainDecl) {
@@ -978,7 +978,7 @@ const TEXT: Record<Locale, {
     ],
     seam: [
       '## Seam packages (not directly loadable)',
-      'Abstract service classes — a deployment loads a concrete implementation package instead ([capability seams](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md)).',
+      'Abstract service classes — a deployment loads a concrete implementation package instead ([capability seams](glossary.md#capability-seam)).',
     ],
     library: [
       '## Library packages (no plugin entry)',
@@ -1003,7 +1003,7 @@ const TEXT: Record<Locale, {
     ],
     seam: [
       '## Seam 包（不可直接加载）',
-      '抽象服务类——部署时应改为加载具体的实现包（参见[能力 seam](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md)）。',
+      '抽象服务类——部署时应改为加载具体的实现包（参见[能力 seam](glossary.zh.md#capability-seam)）。',
     ],
     library: [
       '## 库包（无插件入口）',
@@ -1016,8 +1016,8 @@ function codeList(values: readonly string[]): string {
   return values.map(value => `\`${value}\``).join(' · ')
 }
 
-function sourceLink(source: string): string {
-  return `[\`${source}\`](../${source.split(':')[0]})`
+function sourceLink(file: string): string {
+  return `[\`${file}\`](../${file})`
 }
 
 /** Render one configurable plugin as a generated region shared by both languages. */

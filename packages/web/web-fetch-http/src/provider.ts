@@ -243,14 +243,9 @@ function resolveRedirect(location: string, base: URL): URL {
 }
 
 /**
- * Translate a thrown fetch/stream error into a `WebError`, classified by the
- * deadline signal rather than the thrown value (which differs by phase: the
- * request-phase `fetch` rejects with the abort reason, while the read-phase
- * reader surfaces a bare `AbortError`). `timeoutOf(signal, 'WEB_FETCH_TIMEOUT')`
- * recovering OUR reason means our timeout fired (`WEB_FETCH_TIMEOUT`); any other
- * abort — an upstream cancel, or a foreign/outer deadline's timeout under
- * nesting — is `WEB_ABORTED`; a throw with the signal NOT aborted is a
- * transport failure, classified by {@link classifyTransportFailure}.
+ * Classify cancellation by the deadline signal because stream reads may discard the original reason.
+ * Only this deadline yields WEB_FETCH_TIMEOUT. Other aborts yield WEB_ABORTED. Classify transport
+ * failures only while the signal is live.
  */
 function translateAbortOrNetwork(error: unknown, signal: AbortSignal): WebError {
   const timeout = timeoutOf(signal, 'WEB_FETCH_TIMEOUT')

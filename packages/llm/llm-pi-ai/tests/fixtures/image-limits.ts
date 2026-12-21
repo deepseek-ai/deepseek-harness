@@ -1,4 +1,4 @@
-/** Recorded-session probe of catalog and locally overridden request images. */
+/** Recorded-session probe of catalog, fallback, and overridden image limits. */
 
 import { readFile } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
@@ -11,17 +11,23 @@ export const inject = ['tools', 'llm', 'attachments']
 
 /**
  * Expose encoded request dimensions through the real attachment provider.
- * @param ctx - Loader context containing both configured pi routes.
+ * @param ctx - Loader context containing the configured pi routes.
  */
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.tools.register(defineContentToolFixture({
     name: 'snapshot_image_limits',
-    description: 'Report the source and request image sizes for the catalog and overridden routes.',
+    description: 'Report the source and encoded image sizes for each provider.',
     parameters: {},
     async execute() {
       const source = await ctx.attachments.saveImage({ data: await readFile('tall.png'), mediaType: 'image/png' })
       const results = []
-      for (const [provider, model] of [['anthropic', 'claude-sonnet-4-6'], ['image-override', 'vision']] as const) {
+      const routes = [
+        ['anthropic', 'claude-sonnet-4-6'],
+        ['openai', 'gpt-6.3-astra'],
+        ['image-default', 'vision'],
+        ['image-override', 'vision'],
+      ] as const
+      for (const [provider, model] of routes) {
         const target = ctx.llm.imageRequestTarget(provider, model, source)
         const encoded = await ctx.attachments.readImageRequest(source, target)
         const prices = ctx.llm.imageRequestPricing(provider, model)?.priceImages([

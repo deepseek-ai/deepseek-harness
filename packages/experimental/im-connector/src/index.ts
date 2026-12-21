@@ -1,24 +1,8 @@
 /**
- * `@deepseek-ai/dsh-im-connector` — IM bots created at run time. Platform plugins register how a bot of
- * their platform runs; the connector stores each bot's record and secret, runs every enabled bot as one adapter
- * instance in the context of its platform's plugin, and provides the bot's admission rule to `ctx.im.sources`.
- *
- * Contract:
- * - **Records and secrets.** A bot record lives in the `im_connector` storage domain; its secret is the credential
- *   record `im-connector/<bot id>` (`{ kind: 'grant', payload: { secret } }`). Creation writes the secret first and
- *   removes it again when the record cannot be written; removal deletes the record first.
- * - **Admission.** Every enabled bot provides one rule (`id: im-connector:<bot id>`, `bot: <satori id>`) from its
- *   `access`, whether or not its platform is registered, so messages it admitted before a restart find their rule.
- * - **Running.** A bot runs while it is enabled and its platform is registered. Its adapter instance belongs to the
- *   context of the plugin that registered the platform: withdrawing the registration stops every bot of the platform.
- *   Changing a bot's options or secret restarts its adapter; changing its label or access does not.
- * - **Conflicts.** A bot whose Satori id another plugin already mounts does not start and reports `conflict`.
- * - **Provisioning.** A platform with a `provision` hook creates the platform application through a conversation with
- *   the human; the connector then stores the bot as `create` does. Withdrawing the registration aborts its runs.
- * - **Ordering.** Mutations and adapter starts and stops run one at a time, in call order; a provisioning run waits
- *   for the human outside that order and enters it only to store its bot.
- * - **Observation.** `observe` listeners run after each settled operation, when a bot starts loading, and when the
- *   Satori login of a stored bot is added, updated or removed; they reread the state themselves.
+ * Serializes bot mutations and lifecycle changes. Provisioning waits for human input outside that queue.
+ * Write secrets before creating records and remove records before deleting secrets. Enabled bots retain
+ * admission rules even while their platform is unavailable.
+ * @see [Manage bots](../README.md#manage-bots)
  */
 import { randomBytes } from 'node:crypto'
 import { type Context, type Fiber, Service } from '@deepseek-ai/cordis'

@@ -22,7 +22,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import UserQuestionService from '@deepseek-ai/dsh-user-questions'
 import * as ToolTodo from '@deepseek-ai/dsh-tool-todo'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 interface Bench {
@@ -43,7 +43,7 @@ async function harness(withTodoTool: boolean): Promise<Bench> {
   await ctx.plugin(AgentRegistry)
   if (withTodoTool) await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('todo-projection-harness') })
-  await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+  await registerTestAgent(ctx, { id: session.id, session, status: 'idle', ctx } as Agent)
   return {
     ctx,
     session,

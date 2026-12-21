@@ -65,10 +65,6 @@
     "13c425741f019ff85f6d6ebe31e034c94f6d0b269a6edc9ee9e7b048e6f6d25e": 1,
     "2775d18dc22c7bf3a70bde76a26da0dfb1a4808b3db9cbcc71757183d24b5493": 1
   },
-  "apps/desktop/scripts/desktop-publication-summary.ts": {
-    "87b5fe8682ddfc53019b4103b910fcb16bd84758bd1d7590306952d0d8359be2": 1,
-    "909bc07426bf68b051cace39981a635e0dcb56257c787fd43bafb8238fb0d86e": 1
-  },
   "apps/desktop/scripts/desktop-upload-run.ts": {
     "07a70ea9273edfec8f662e28d0f04464bd5cf0bccc8d81f2bbfce55f8559db65": 1
   },
@@ -109,9 +105,7 @@
   },
   "apps/desktop/src/command-management.ts": {
     "16be4a6299c2a252db9a9db5a31a23f9f2c6720ad2daf0f925cc71c206cc9bc6": 1,
-    "399c7aa5f6fa7393e10a3b41315a66852c061f277fe1a5fcb365eb8d71b3beeb": 1,
     "8c75996fc469ce5efdb40371f168aa643ccba4ab13e80d7832c3fe65479b3c88": 1,
-    "cb8de7505b6e92da2ad4a73133b354852827a2edea64fb7ebd0966e98d401dad": 1,
     "f5bfc0eadd16dcfa5c3074015f34d60a28e9ad5fdecd914735605c2057c5a1ab": 1
   },
   "apps/desktop/src/command-manager-entry.ts": {
@@ -121,9 +115,7 @@
     "b7761b1a70ad472ee7b2d613567b60c24627271a2249172bfd77d90a5095f6f0": 1
   },
   "apps/desktop/src/main.ts": {
-    "050d8622ab5c6f9f7aeba7fb83144ee88057ce86fe5127f5c3cf1b1aab965b9b": 1,
     "5160b8a05a3b1e59059103c7ce432d733c8c347dcd05fd45582151454531d2d7": 1,
-    "5a18814a513ca15214608d704830c09b4b5ecdde7d75ac2342fe81ee546d31f9": 1,
     "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 1,
     "fde3406fa879b7b4e476354a3cb6e9b9382854736042794fae9145dc86ad36ff": 1
   },
@@ -145,9 +137,6 @@
   },
   "apps/desktop/tests/command-manager-flow.spec.ts": {
     "34263582b48ee29b72b0fe29d11aeebd0a2e86e0dbd4ff3539d8353369e96107": 1
-  },
-  "apps/desktop/tests/desktop-publish-tag.spec.ts": {
-    "6b8126bab751df74400abc720bda168d03c5f0b25b92977d2fa5513cceaaf43b": 1
   },
   "apps/desktop/tests/fixtures/artifact-update-server.mjs": {
     "6f8e5b70fc005bf3996c8ce7f6047d4a53fed8dd60ed6f2557d2e91645c25370": 1
@@ -299,9 +288,6 @@
   },
   "apps/web/tests/smoke-real.e2e.ts": {
     "3a3a0deaef172f512ed1315840bdc0126c326c2a13aa87b869aa2e3da7801e66": 1
-  },
-  "apps/web/tests/turn-tail-actions.e2e.ts": {
-    "b9b8b6265e66e1866261971793d3a9a1240b4c5a032d4fe6fbba138987138f57": 1
   },
   "benchmarks/agent-continuation/agent-continuation.bench.ts": {
     "92cb12ab458eadb935a1893a8e59525454ccb31fcc3f8cf0be7275eb410a637b": 1,
@@ -641,9 +627,6 @@
     "c00d3f112b7a19a2f7149ff025b1e0bac5dc612c440b7802622f554f1329a77f": 1,
     "e6ef48f7c1fbc38b3a4312bcff4e5fda86745beb1ecc43807fedae0c750030d2": 1,
     "f9d7815f47e8116b3e6946ef18d2f21a7b3b03489a0899b84f933aae5ba2dcf9": 1
-  },
-  "packages/client/ui-chat/src/client/conversation-nodes/assistant.ts": {
-    "0809042e3190d9605d38610cb0c5c98ce126033e4a1a204f3a9c58b26b9f1371": 1
   },
   "packages/client/ui-chat/src/client/conversation-nodes/compaction.ts": {
     "e2f97a59883533b749c32ed1c452d4afe42f58eef1863a83ccf1cfa36ddcae8d": 1
@@ -1244,7 +1227,6 @@
   },
   "packages/client/ui-settings-models/src/client/ModelReasoningEfforts.tsx": {
     "49f864c8c18489cc01ef21d81c69878902eaa7a69ee109b6aa9f88b3b6a8fb7e": 1,
-    "693dbe3356abea4050ee84854d37f8a00fbe64811d816f252e5cb60f89397667": 1,
     "6cce15e979cf2a9b1666a300b6a21512a037430d05946751161dfe1392bab5b8": 1,
     "cde4652b2a232005fa68afe54f251fa6cf74089735033fd9a71f9ce18acc89f9": 1
   },
@@ -1470,9 +1452,7 @@
     "d0829638ab2c5ba971d2e1a636a429b98982911dca4183f289cf98d3d90a1503": 1
   },
   "packages/client/ui-tool/src/client/tool/models/inspection-details-model.ts": {
-    "6f7d26285024fb1b36c4425fe08a43d84ccb808df61bb7a697136989d46e62cd": 1,
     "778fa2c83f2480bf3d529f8041168e45173a4f1d20c3277dc398a3515790cdd7": 1,
-    "cb7a708fd82bf11c565013d590c07cb11f285c05c27fa3b33f25006734291f22": 1,
     "f228e0e020ec8e0e31160132203a3356782ae32c4205bb75e50252ace5dda525": 1
   },
   "packages/client/ui-tool/src/client/tool/models/office-card-model.ts": {
@@ -1595,13 +1575,6 @@
     "02ecb385a4b28ad6ce4192f7ab97553eca315cc6756612fb8dc646b948899d51": 1,
     "10d6a8facea8c392787544efee4997acf050eb5cb490ecca4860534956a124fe": 1
   },
-  "packages/client/ui-workflow-run/src/client/workflow-definition.ts": {
-    "e9b232659f99f081f2e5f99fcdf883d75006ac338da039b54774d9abe2697a63": 2
-  },
-  "packages/client/ui-workflow-run/src/client/WorkflowRunPanel.tsx": {
-    "1e57d9de76a0c229ce1eb19f42e7c7cbfd8b93e527308c43b49d711887a82f63": 1,
-    "93cf54611f64d157fb8e8097a44ba923ff6530341afb7f93bfc9d7be38398a8f": 1
-  },
   "packages/client/ui-workspace/src/client/rows/Rows.tsx": {
     "fde78e769f964612eb4f5e91ff3ca300c529a4fcf3f436ce3881ace325a4274e": 1
   },
@@ -1626,6 +1599,62 @@
   },
   "packages/compaction/compaction-basic/src/region.ts": {
     "734f1f5017c37f543569b4e2dab2a96d18efbf836f76169b3a80cf27c1acc910": 1
+  },
+  "packages/computer-use/cua-macos/tests/held-inputs.desktop.e2e.ts": {
+    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1
+  },
+  "packages/computer-use/cua-macos/tests/provider-lifecycle.spec.ts": {
+    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
+    "f5c0f1fb24d4dcb21d82212f8df0345eae49e7a34837f88a3fad71314ca9eb04": 1
+  },
+  "packages/computer-use/cua-mcp/tests/composition.spec.ts": {
+    "e98958c0e223621f0260068f23ef33101f349bd8960afc961cb6cbd874a29177": 1
+  },
+  "packages/computer-use/cua-windows/tests/native-build.spec.ts": {
+    "1b9173cdf5813eaf6ca558eebd09e7748fa5b3ceae7fc275f891379da107ed30": 1
+  },
+  "packages/computer-use/cua-windows/tests/native-runtime.spec.ts": {
+    "3e7c820428c8a2a190c9ef1bc575d4a409e401a9e0814c89936902149fac5b28": 1,
+    "b27332d6eb9690e69cfe247b4eaaada76489c8ebc726fe5b814fcc685788e359": 1,
+    "d6e447298ab5e3083c86d19cf55b78c12efaed31791a223e13104f266a0626d8": 1
+  },
+  "packages/computer-use/cua/src/access.ts": {
+    "5c6cfb22f208127ebbfd1c259c670d4f62e1764e9fdbd7362071eb2f27e7d27e": 1
+  },
+  "packages/computer-use/cua/src/client/ApplicationApproval.tsx": {
+    "4508c465cb45e3c6f55efd2d486831f0913f170eeb5d995fbd989e1caa2dc929": 1
+  },
+  "packages/computer-use/cua/src/client/PermissionPanel.tsx": {
+    "8568312957c83e41587339218354239677c24e981c1c03a0b9a734d573667cc7": 1,
+    "c82c5fa37587905ebbf9f5dc2ebd2b6318ac25b9138b4cfd3524dba14b6833af": 1,
+    "ed1c5f8c4d6a6ee1c445d0c7ed9e3478a6e9f5fcfd6bb6adf46fcd1a747d7106": 1
+  },
+  "packages/computer-use/cua/src/held-inputs.ts": {
+    "6085214fc8cc176259f465ac34e8365812288f05cce3c6fdda69104bbf3de738": 1
+  },
+  "packages/computer-use/cua/src/index.ts": {
+    "0c0d33b53188ec7802d56af1889a57e0d3800a92037ab768581802d917f9cec3": 1,
+    "7c34ca5bd4e7e7835bfd9d1e90af5298d0cb9bca028a7016c3ee27131d8e8a67": 1,
+    "c0d2ad06a5d388faa1dd029183909874a21db3d3324769bfb49b94976fa91e44": 1,
+    "d9aacd614016fc6815f8e6e7dd366240ab63d53a9c5216afc3b8cd0d0e74df2d": 1
+  },
+  "packages/computer-use/cua/tests/access.spec.ts": {
+    "6b5d9a0c57cb3a562d1bd9b30ef0788dd307e08d77d95a54a9360d01d92d2808": 1
+  },
+  "packages/computer-use/cua/tests/mount.client.spec.ts": {
+    "4d709c5248e98168cae6c5f18b5324970f865338ca21de2bcf7bd6c0f5c500e8": 1,
+    "7a37c586382f0512ce6e299ebee950b8e7fe91431225ada2c15238cfdac5558a": 1,
+    "d0b1692e0f93fa0860daeff12f7d02a9172d4c8b416821c0a45a6da3e901c275": 1
+  },
+  "packages/computer-use/cua/tests/native-client.spec.ts": {
+    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
+    "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 1
+  },
+  "packages/computer-use/cua/tests/panel.client.spec.tsx": {
+    "1e41c92c88c7657277d1556a01995812d067305504add8ec3e6b6995c3930b45": 1
+  },
+  "packages/computer-use/cua/tests/run-code-composition.spec.ts": {
+    "081b4ec66eb7dcdbec649edbf9cd72f056012b2e603ae461eb3945ac043df549": 1
   },
   "packages/connector/cli-account/tests/service.spec.ts": {
     "e9b70a5d8cd8201cce955cc2b8759f77f705921c9d6b15d944fd555e9e609dbb": 1
@@ -1833,17 +1862,17 @@
   "packages/experimental/client-ui-forge/src/client/viewed-files.ts": {
     "1164fc8a4c7eb50b20db35275fd66d5b102b9013e503ac2f5e283f1f03321449": 1
   },
-  "packages/experimental/client-ui-forge/src/client/worktree-settings-form.ts": {
+  "packages/experimental/client-ui-worktree/src/client/worktree-settings-form.ts": {
     "d0444fe41fc2a6ac45f6a0c920f20a8ddf08770f9ffb92e89f5b3ea32e86f13b": 1
   },
-  "packages/experimental/client-ui-forge/src/client/WorktreeNameDialog.tsx": {
+  "packages/experimental/client-ui-worktree/src/client/WorktreeNameDialog.tsx": {
     "afda96c622b952b0333ded2406edab3ef9dcb0fdcdffc11277c9c9581c4adadf": 1
   },
-  "packages/experimental/client-ui-forge/src/client/WorktreeProgress.tsx": {
+  "packages/experimental/client-ui-worktree/src/client/WorktreeProgress.tsx": {
     "06f4966a7319b1f3ba120f439e67217118cc8f02940b07679139c98d616a2a99": 1,
     "971dde49aa5bcd720911e0571317e6ff1c39163f3d2db675007d5556eddf7c13": 1
   },
-  "packages/experimental/client-ui-forge/src/client/WorktreeToggle.tsx": {
+  "packages/experimental/client-ui-worktree/src/client/WorktreeToggle.tsx": {
     "1b894f71bb5d7552bc68d62aba4118cf0e00dcbe3ad2cca7e279546481396e6f": 1
   },
   "packages/experimental/client-ui-forge/src/diff.ts": {
@@ -1864,7 +1893,7 @@
     "be88f3b59581e1e94a030c93157b37560498332eb9c54b54d3c1b6c47203dd4a": 1,
     "c6d8c0afce84f729cb8f8bc1a6ce706f4fb170f9692bb7ed67fdd1ddbfcb15da": 1
   },
-  "packages/experimental/client-ui-forge/src/worktree.ts": {
+  "packages/experimental/worktree/src/session-worktree.ts": {
     "83fbad19bb7e6277a1559d933e6ce4b9ad5682055e34050a547a70ff70f8a900": 1
   },
   "packages/experimental/client-ui-forge/tests/changes-tab.client.spec.tsx": {
@@ -1974,62 +2003,6 @@
   "packages/experimental/client-ui-voice-input/tests/preparation.client.spec.tsx": {
     "a8383d7849abb6d8a105a105f5635087afaa27799fe8e2b62f60ccde0972523f": 1
   },
-  "packages/computer-use/cua-macos/tests/held-inputs.desktop.e2e.ts": {
-    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1
-  },
-  "packages/computer-use/cua-macos/tests/provider-lifecycle.spec.ts": {
-    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
-    "f5c0f1fb24d4dcb21d82212f8df0345eae49e7a34837f88a3fad71314ca9eb04": 1
-  },
-  "packages/computer-use/cua-mcp/tests/composition.spec.ts": {
-    "e98958c0e223621f0260068f23ef33101f349bd8960afc961cb6cbd874a29177": 1
-  },
-  "packages/computer-use/cua-windows/tests/native-build.spec.ts": {
-    "1b9173cdf5813eaf6ca558eebd09e7748fa5b3ceae7fc275f891379da107ed30": 1
-  },
-  "packages/computer-use/cua-windows/tests/native-runtime.spec.ts": {
-    "3e7c820428c8a2a190c9ef1bc575d4a409e401a9e0814c89936902149fac5b28": 1,
-    "b27332d6eb9690e69cfe247b4eaaada76489c8ebc726fe5b814fcc685788e359": 1,
-    "d6e447298ab5e3083c86d19cf55b78c12efaed31791a223e13104f266a0626d8": 1
-  },
-  "packages/computer-use/cua/src/access.ts": {
-    "5c6cfb22f208127ebbfd1c259c670d4f62e1764e9fdbd7362071eb2f27e7d27e": 1
-  },
-  "packages/computer-use/cua/src/client/ApplicationApproval.tsx": {
-    "4508c465cb45e3c6f55efd2d486831f0913f170eeb5d995fbd989e1caa2dc929": 1
-  },
-  "packages/computer-use/cua/src/client/PermissionPanel.tsx": {
-    "8568312957c83e41587339218354239677c24e981c1c03a0b9a734d573667cc7": 1,
-    "c82c5fa37587905ebbf9f5dc2ebd2b6318ac25b9138b4cfd3524dba14b6833af": 1,
-    "ed1c5f8c4d6a6ee1c445d0c7ed9e3478a6e9f5fcfd6bb6adf46fcd1a747d7106": 1
-  },
-  "packages/computer-use/cua/src/held-inputs.ts": {
-    "6085214fc8cc176259f465ac34e8365812288f05cce3c6fdda69104bbf3de738": 1
-  },
-  "packages/computer-use/cua/src/index.ts": {
-    "0c0d33b53188ec7802d56af1889a57e0d3800a92037ab768581802d917f9cec3": 1,
-    "7c34ca5bd4e7e7835bfd9d1e90af5298d0cb9bca028a7016c3ee27131d8e8a67": 1,
-    "c0d2ad06a5d388faa1dd029183909874a21db3d3324769bfb49b94976fa91e44": 1,
-    "d9aacd614016fc6815f8e6e7dd366240ab63d53a9c5216afc3b8cd0d0e74df2d": 1
-  },
-  "packages/computer-use/cua/tests/access.spec.ts": {
-    "6b5d9a0c57cb3a562d1bd9b30ef0788dd307e08d77d95a54a9360d01d92d2808": 1
-  },
-  "packages/computer-use/cua/tests/mount.client.spec.ts": {
-    "4d709c5248e98168cae6c5f18b5324970f865338ca21de2bcf7bd6c0f5c500e8": 1,
-    "7a37c586382f0512ce6e299ebee950b8e7fe91431225ada2c15238cfdac5558a": 1,
-    "d0b1692e0f93fa0860daeff12f7d02a9172d4c8b416821c0a45a6da3e901c275": 1
-  },
-  "packages/computer-use/cua/tests/native-client.spec.ts": {
-    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
-    "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 1
-  },
-  "packages/computer-use/cua/tests/panel.client.spec.tsx": {
-    "1e41c92c88c7657277d1556a01995812d067305504add8ec3e6b6995c3930b45": 1
-  },
-  "packages/computer-use/cua/tests/run-code-composition.spec.ts": {
-    "081b4ec66eb7dcdbec649edbf9cd72f056012b2e603ae461eb3945ac043df549": 1
-  },
   "packages/experimental/forge-github/src/graphql.ts": {
     "5d7d8ccb73ffa9951883182bb66e3565e579bba2a7e4c3feaf6c6ca757e43f33": 1,
     "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 1,
@@ -2091,12 +2064,6 @@
   "packages/experimental/forge-session/src/commands.ts": {
     "592721e6e652415452227d7456fc7a75edfbb8c0e2b7b4cb1cfce0425587a609": 1
   },
-  "packages/shared-texture/frame-forwarding/src/client/errors.ts": {
-    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1
-  },
-  "packages/shared-texture/frame-forwarding/src/index.ts": {
-    "383065ea1b29647f3664ab9f1021dc8b20247fded840333006858a3d20eed197": 1
-  },
   "packages/experimental/hooks-claude-code/src/config.ts": {
     "48df439b8a2ef987a1734e1d58b48348b4fafb2bb2109c6781247ca4163c6ba1": 1
   },
@@ -2115,15 +2082,10 @@
     "f83eb2845c2a425c0668c23cb4c9c18d032295016d21b3cb2b3d702729b3228f": 1
   },
   "packages/experimental/im/src/intake.ts": {
-    "9c66299db60ed763b785db307e7baf22a6e9c332955caba3f8e642f45538b184": 1,
-    "a67cf9d0c9622616e443a9bbebc0ac9db3db4575756efc6294d78b7fe34a6ecf": 1,
-    "e93ae231a5a806d3505d83e19d8ee43eaa90414be601cf99b83c83e57bc8ecc3": 1
+    "a67cf9d0c9622616e443a9bbebc0ac9db3db4575756efc6294d78b7fe34a6ecf": 1
   },
   "packages/experimental/im/src/sessions.ts": {
     "b04e131890d97af5ed1850815dec4b81dc5e27293c1968683874e6dc4b7cb409": 1
-  },
-  "packages/experimental/im/src/tools.ts": {
-    "074887beb4ebd41c72a6f45937cf243ccb56068292ce9f1ba0e4a329129dc905": 1
   },
   "packages/experimental/im/tests/media.spec.ts": {
     "52a305b05e2b599c30c1d39e75d8db4c10b7e37b99f40ba829a2ccbe2ab02165": 1
@@ -2785,6 +2747,12 @@
   "packages/session/session-persistence-sqlite/tests/schema.spec.ts": {
     "2d5d8be06eb66b8e5ccde3b8821e23ff2e4400eb78e0cf224832084e104ce455": 1
   },
+  "packages/shared-texture/frame-forwarding/src/client/errors.ts": {
+    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1
+  },
+  "packages/shared-texture/frame-forwarding/src/index.ts": {
+    "383065ea1b29647f3664ab9f1021dc8b20247fded840333006858a3d20eed197": 1
+  },
   "packages/shell/bash-local/src/index.ts": {
     "87c15f401fd0f5ca44a73e1fc866cba0c97e4012b2130bdbc50171c04d235831": 1
   },
@@ -3019,9 +2987,6 @@
   "packages/web/web-deepseek-api/tests/credential-resolution.spec.ts": {
     "b16f851942f31ee3b0e3a9bb014eccfdaf20eec4dd371d3595bda9919036ef03": 1
   },
-  "packages/workflow/workflow-ptc/src/host.ts": {
-    "1a2e4a1cdac549ab1cb0835396e94edbd2ecfbe95cfe83b14d4f08fe71633139": 1
-  },
   "python/sdk-runtime/runtime-bootstrap.mjs": {
     "a8383d7849abb6d8a105a105f5635087afaa27799fe8e2b62f60ccde0972523f": 1
   },
@@ -3132,16 +3097,11 @@
   "scripts/python-runtime-download.spec.ts": {
     "a8383d7849abb6d8a105a105f5635087afaa27799fe8e2b62f60ccde0972523f": 1
   },
-  "scripts/python-snapshot-workflow-order.spec.ts": {
-    "2ff802d6e844030073a48ccbbbde9e27e953decceee064a31711004e8879cb84": 1,
-    "480b3dc3ece56cdb30fc5d81672bde264dac468aefd83fdaa07cc0a5d59947b1": 1
-  },
   "scripts/render-persistence-schema.spec.ts": {
     "7299a6117f70d1893087a45c4b1f36f21c5e531255fc6ec7f8650ad22e611b8e": 1
   },
   "scripts/render-persistence-schema.ts": {
     "2fe9084f620fd844396c9d5a2d47b4baba1d5126e4bd041389b984fae0a5eb1c": 1,
-    "4627af5cc477a15a7ec7f599f734b05d11f15fabe8aa78718f142489f00c4b24": 1,
     "6c1b73e7707330e844c64dc04bc5c40b9c4b6aa9b5407d1a5d366a37ad03e151": 1,
     "c4971aa10b6e46198b07a78e8bf30418a12361173f3ceca1722dc2028cd10816": 1,
     "d03a55d218f0d4100aaf5891949011390d9438d314ad1209bb980d229a2becf8": 1,

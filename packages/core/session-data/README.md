@@ -37,6 +37,10 @@ import type { ReadonlySessionData, SessionData, SessionStateDefinition } from '@
 
 `ctx.sessionData.create(id, meta?, options?)` builds and validates a new Session's header and seed; `create(header, options?)` accepts a complete header instead and returns writable `SessionData` that no Session has been built from yet. `ctx.sessionData.open(id, { mode: 'write' })` returns writable data for a stored Session resumed for writing; `open(id, { mode: 'read' })` returns a `ReadonlySessionData` snapshot whose `persistedEventCount` counts only stored events.
 
+Pass `signal` to `create` or `fork` to cancel while waiting for writable data. The service forwards the signal to storage. If cancellation wins, the call rejects without waiting for storage. The service closes any writer that arrives later and logs a warning if closing fails. The ID may remain in use until the writer closes. Cancellation preserves any data already committed.
+
+After a successful call, close the data yourself or pass it to [`ctx.agents.createFromData(data, { signal })`](../agent/README.md#use-this-package). Calling this method transfers ownership immediately, even if Agent startup fails.
+
 ### Read-only and writable data
 
 `ReadonlySessionData` exposes `header`, `inheritedEventCount`, `seq`, `isEmpty`, the optional `persistedEventCount`, `readEvents(from?, to?)`, `eventAt(seq)`, `snapshotEvents(from?, to?)`, `getState(key)`, `getStates(keys?)`, and `fork(childId, options)`. `eventAt` and `snapshotEvents` are synchronous transitional reads; new code uses `readEvents`. `SessionData` adds `append(events)`, `flush()`, `close()`, and `readonlyView()`, and owns its write handle until `close()`; a read-only instance rejects `append` with `HarnessError` code `SESSION_DATA_READONLY`. A writable instance returns one cached forwarding read-only view from `readonlyView()`, a read-only instance returns itself, and views stay readable after the data closes; `Session.readonlyView()`, added by module augmentation, returns that same view.
@@ -70,7 +74,7 @@ const entry = session.readonlyView().getState('turnCount')
 
 ### Fork child data
 
-`fork(childId, { at, meta? })` creates writable child data through the `sessionData` service of the data's context. The child log inherits events `[0..at]`, marks the inherited cut, and closes a turn left open at `at` with forked results; the backend receives the complete child log at creation. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. For read-only data the shared parent prefix ends at `persistedEventCount` when that is smaller than `at + 1`. Hand the child to `ctx.agents.createFromData(child, { mode: 'create', ... })`.
+`fork(childId, { at, meta?, signal? })` creates writable child data through the `sessionData` service of the data's context. The child log inherits events `[0..at]`, marks the inherited cut, and closes a turn left open at `at` with forked results; the backend commits the complete child log at creation. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`; a cut at or beyond `persistedEventCount` is not stored and is rejected with `SessionForkError` code `INVALID_BOUNDARY`.
 
 ### Errors
 

@@ -505,19 +505,9 @@ function isUserGlobalInstruction(file: InstructionFile): boolean {
 }
 
 /**
- * Render the user-global chain and the project chain under one `maxBytes` each.
- *
- * A disabled budget, files from only one chain, or files that fit within
- * `maxBytes` together return the single-budget rendering unchanged. Otherwise
- * each chain renders alone (omit the broadest files, truncate the last file,
- * then fall back to the compact intro, to the marker with an empty heading,
- * and to the marker alone), and one frame holds the merged marker when a chain
- * omitted or truncated a file, one intro when a chain kept its frame, and the
- * sections of both chains as rendered, in their loaded order, which puts
- * user-global files first in a baseline. The single-budget rendering replaces a
- * merged frame longer than twice `maxBytes`. Files are told apart by display
- * path, because an absolute path can name one file on this machine and another
- * on an execution host.
+ * Give each instruction chain its own budget only when they overflow together. Merge in load order
+ * with one omission marker and fall back to a single budget if the result exceeds twice maxBytes.
+ * Display paths distinguish identical absolute paths on different hosts.
  */
 function renderInstructionChains(
   files: LoadedInstructionFile[],
@@ -558,7 +548,7 @@ function renderInstructionChains(
   const text = buildInstructionText(sections, maxBytes, omitted, truncated, { ...style, intro })
   // Each chain text fits maxBytes; the merged frame exceeds 2 * maxBytes only by the join beside a
   // frameless chain or by a chain marker cut to fit, and the single-budget rendering then replaces it
-  // (.agents/notes/implemented/architecture/2026-10-16-separate-instruction-chain-budgets.md).
+  // (.agents/notes/archived/architecture/2026-10-16-separate-instruction-chain-budgets.md).
   if (byteLength(text) > 2 * maxBytes) return whole
   return { text, omitted, truncated, represented, sections, intro }
 }

@@ -36,7 +36,7 @@ async function boot() {
       applications: vi.fn(async (_request: { path: string }, _signal?: AbortSignal): Promise<RemoteResult<Applications>> => ({
         ok: true, value: [{ id: 'preview', name: 'Preview', default: true, icon: 'data:image/png;base64,a' }],
       })),
-      open: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      open: vi.fn(async () => ({ ok: true as const, value: { opened: true as const } })),
     },
     workspaceFiles: {
       stat: vi.fn(async (_sessionId: SessionId, path: string) => ({ ok: true as const, value: { absolutePath: path.startsWith('/') ? path : `/workspace/${path}` } })),

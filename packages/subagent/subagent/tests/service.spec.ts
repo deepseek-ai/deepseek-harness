@@ -6,7 +6,7 @@ import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { AgentModel, modelSelectionProjectionDefinition, type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -34,11 +34,11 @@ function fakeParent(id = 'parent-1'): Agent {
 }
 
 const ALL_CAPS: SubagentCapabilities = {
-  agentOptions: true, agentPreset: true, outputSchema: true,
+  agentOptions: true, agentPreset: true,
   depthLimit: true,
 }
 const NO_CAPS: SubagentCapabilities = {
-  agentOptions: false, agentPreset: false, outputSchema: false,
+  agentOptions: false, agentPreset: false,
   depthLimit: false,
 }
 
@@ -309,8 +309,8 @@ describe('SubagentRuntime', () => {
     }
     const root = await idleAgent('no-llm-root')
     const child = await idleAgent('no-llm-child')
-    await ctx.agents.register(root)
-    await ctx.agents.register(child)
+    await registerTestAgent(ctx, root)
+    await registerTestAgent(ctx, child)
     bindSubagentActivation(ctx, child, root)
     try {
       expect(ctx.get('llm')).toBeUndefined()
@@ -340,7 +340,6 @@ describe('SubagentRuntime', () => {
 
   it.each([
     ['agentOptions', { agentOptions: { model: 'child-model' } }],
-    ['outputSchema', { outputSchema: { type: 'object', properties: {} } }],
     ['depthLimit', { maxDepth: 1 }],
   ] as const)('rejects unsupported %s before provider startup', async (_capability, override) => {
     const { subagents } = await service()
@@ -368,14 +367,12 @@ describe('SubagentRuntime', () => {
     expect(ctx.agents.get(brandString<SessionId>('reserved-child'))).toBeUndefined()
   })
 
-  it('validates depth and schema semantics before provider startup', async () => {
+  it('validates depth before provider startup', async () => {
     const { subagents } = await service()
     const provider = new StubProvider('strong')
     subagents.registerProvider(provider)
     await expect(start(subagents, 'strong', baseRequest({ maxDepth: -1 })))
       .rejects.toThrow('non-negative safe integer')
-    await expect(start(subagents, 'strong', baseRequest({ outputSchema: { type: 'string' } as never })))
-      .rejects.toThrow()
     expect(provider.startCount).toBe(0)
     expect(() => { assertSubagentMaxDepth(undefined) }).not.toThrow()
   })

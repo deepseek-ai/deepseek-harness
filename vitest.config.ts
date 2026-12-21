@@ -47,7 +47,7 @@ const windowsUnsupportedPackages = process.platform === 'win32'
       'packages/experimental/exec-host-ssh-config',
       'packages/experimental/exec-host-ssh',
       // Composition tests start execution host daemons through the POSIX-tested execution host providers.
-      'packages/experimental/tool-exec-host',
+      'packages/experimental/exec-host-policy',
     ]
   : []
 
@@ -211,7 +211,6 @@ const processBoundTests = [
   'packages/context/time-context/tests/time-context.spec.ts',
   'packages/llm/llm-pi-ai/tests/adapter.spec.ts',
   'packages/boot/app-boot/tests/app-boot.spec.ts',
-  'packages/workflow/workflow-ptc/tests/workflow-ptc.spec.ts',
   'packages/ptc-runtime/ptc-runtime-node/tests/imports.spec.ts',
 ]
 
@@ -234,6 +233,7 @@ const execHostRemoteBuild = fileURLToPath(new URL('./packages/experimental/clien
 const cuaRemoteBuild = fileURLToPath(new URL('./packages/computer-use/cua/lib/typert.remote-client.js', import.meta.url))
 const appCastRemoteBuild = fileURLToPath(new URL('./packages/computer-use/app-cast/lib/typert.remote-client.js', import.meta.url))
 const frameForwardingRemoteBuild = fileURLToPath(new URL('./packages/shared-texture/frame-forwarding/lib/typert.remote-client.js', import.meta.url))
+const worktreeUiRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-worktree/lib/typert.remote-client.js', import.meta.url))
 const generatedRemoteAliases = {
   ...existsSync(hmrRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-client-hmr/remote': fileURLToPath(new URL('./packages/client/hmr/tests/generated-remote-stub.ts', import.meta.url)),
@@ -264,6 +264,9 @@ const generatedRemoteAliases = {
   },
   ...existsSync(frameForwardingRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-frame-forwarding/remote': fileURLToPath(new URL('./packages/shared-texture/frame-forwarding/tests/generated-remote-stub.ts', import.meta.url)),
+  },
+  ...existsSync(worktreeUiRemoteBuild) ? {} : {
+    '@deepseek-ai/dsh-client-ui-worktree/remote': fileURLToPath(new URL('./packages/experimental/client-ui-worktree/tests/generated-remote-stub.ts', import.meta.url)),
   },
 }
 const testingAliases = { ...claudeCodeTestingAliases, ...generatedRemoteAliases }
@@ -424,8 +427,8 @@ export default defineConfig({
         // whose remaining branches need real-composition/process harnesses.
         // TODO(gui): cover and remove with the client test lane above.
         'packages/client/modules/src/index.ts',
+        'packages/client/modules/src/protocol.ts',
         'packages/client/modules/src/client/index.ts',
-        'packages/client/modules/src/client/manifest.ts',
         'packages/client/hmr/src/index.ts',
         'packages/client/connection/src/index.ts',
         'packages/client/connection/src/http-bridge.ts',
@@ -454,6 +457,9 @@ export default defineConfig({
         // The forge panel entry imports its generated Remote contribution, which exists only in lib;
         // forge-panel.e2e.ts exercises the built entry, while source tests cover mountForgePanel.
         'packages/experimental/client-ui-forge/src/client/index.ts',
+        // The worktree surfaces' entry imports its generated Remote contribution the same way;
+        // worktree-opt-in.e2e.ts exercises the built entry, while source tests cover mountWorktreeUi.
+        'packages/experimental/client-ui-worktree/src/client/index.ts',
         // The Office preview entry imports its generated Remote contribution, which exists only in lib;
         // the built Desktop Client loads it, while source tests cover mountOfficePreview.
         'packages/experimental/client-ui-office-frame-forwarding/src/client/index.ts',

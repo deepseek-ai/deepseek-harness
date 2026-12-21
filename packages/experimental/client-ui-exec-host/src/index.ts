@@ -1,38 +1,46 @@
 /**
- * Host half of the execution-host option: the `execHostOption` Remote that lists the registered execution
- * hosts, browses one host's directories, and records the host and directory a Session's tool calls
- * run on. It records no `workspace-root/change` itself: `ctx.toolExecHosts` owns that event, so the model's
- * `change_host` and this option commit the same record.
+ * Host half of remote workspaces: the `execHostOption` Remote that follows the registered execution hosts, opens one
+ * host's connection with its progress, browses that host's directories, and creates the local placeholder directory
+ * of a directory on a host, which the workspace registry adopts as a workspace. Each top-level Session of such a
+ * workspace may use that host alone and runs its tool calls in that directory: the plugin records both through
+ * `ctx.execHostPolicy` when the Session's Agent is created.
  * @module @deepseek-ai/dsh-client-ui-exec-host
  */
 
-import { posix, win32 } from 'node:path'
+import { posix, resolve, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent, SessionStartSource } from '@deepseek-ai/dsh-agent'
 import type { ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
-import type { Session } from '@deepseek-ai/dsh-session'
-import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
+import type { AllowedHost } from '@deepseek-ai/dsh-exec-host-policy'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import z from '@deepseek-ai/schemastery'
 import type {
-  ExecHostOptionDirectory, ExecHostOptionHost, ExecHostOptionListing, ExecHostOptionRefusedReason,
-  ExecHostOptionSelection, ExecHostOptionState, ExecHostOptionUnavailableReason,
+  ExecHostOptionConnectProgress, ExecHostOptionDirectory, ExecHostOptionHost, ExecHostOptionListing,
+  ExecHostOptionUnavailableReason, ExecHostOptionWorkspace,
 } from './types.ts'
+import { ensureRemoteWorkspace, ExecHostWorkspaceError, remoteWorkspaceOf } from './workspaces.ts'
 
 export type * from './types.ts'
+export { ExecHostWorkspaceError } from './workspaces.ts'
+export type { ExecHostWorkspaceErrorCode } from './workspaces.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** Host half of the execution-host option; present while this bundle is enabled. */
+    /** Host half of remote workspaces; present while this bundle is enabled. */
     execHostOption: ExecHostOptionService
   }
 }
 
-const SELECTION_REFUSALS: ReadonlyMap<string, ExecHostOptionRefusedReason> = new Map([
-  ['HOST_SWITCH_AFTER_WORKTREE', 'sessionLocked'],
-  ['TOOL_EXEC_HOST_SELECTION_INVALID', 'invalidSelection'],
-  ['EXEC_HOST_ALIAS_CONFLICT', 'aliasConflict'],
-])
+/** Loader configuration of the Host half. */
+export interface Config {
+  /**
+   * Directory that holds the local directory of each workspace of a folder on an execution host, and the record of
+   * the host and folder it stands for. The bundle sets it to a directory of the Harness home.
+   */
+  workspaces: string
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -52,7 +60,7 @@ const UNAVAILABLE_REASONS: ReadonlyMap<string, ExecHostOptionUnavailableReason> 
 ])
 
 /** Preserve a known setup failure across Remote calls, including when the filesystem adapter wraps it. */
-function unavailableFailure(host: string | null, error: unknown): RemoteError<'execHostOption/unavailable'> {
+function unavailableFailure(host: string, error: unknown): RemoteError<'execHostOption/unavailable'> {
   const seen = new Set<Error>()
   for (let cause = error; cause instanceof Error && !seen.has(cause); cause = cause.cause) {
     seen.add(cause)
@@ -65,13 +73,22 @@ function unavailableFailure(host: string | null, error: unknown): RemoteError<'e
 }
 
 /**
+ * The path syntax one absolute path of an execution host shows: a path holding a backslash is read as a Windows path
+ * and every other path as a POSIX one.
+ * @param path - absolute path on an execution host.
+ * @returns the matching `node:path` implementation.
+ */
+function syntaxOf(path: string): typeof posix {
+  return path.includes('\\') ? win32 : posix
+}
+
+/**
  * The ancestors of one path, from its root to the path itself, in the syntax the path shows.
  * @param path - canonical absolute path on an execution host.
  * @returns one crumb per level, the root carrying its own absolute path as its name.
  */
 function crumbsOf(path: string): { root: string; crumbs: ExecHostOptionDirectory[] } {
-  /* v8 ignore next -- the syntax follows the host platform, which one lane cannot stage both halves of. */
-  const syntax = path.includes('\\') ? win32 : posix
+  const syntax = syntaxOf(path)
   const crumbs: ExecHostOptionDirectory[] = []
   let rootPath = path
   let current = path
@@ -87,20 +104,18 @@ function crumbsOf(path: string): { root: string; crumbs: ExecHostOptionDirectory
 
 /**
  * The directory above one path, read in the syntax the path itself shows. A failed read has no canonical path to ask the
- * execution host about, so the menu needs the parent of the path it requested; a path holding a backslash is read as a
- * Windows path and every other path as a POSIX one.
+ * execution host about, so the directory dialog needs the parent of the path it requested.
  * @param path - the absolute path a read requested.
  * @returns the absolute parent, or null at the root of either syntax.
  */
 function parentPath(path: string): string | null {
-  const syntax = path.includes('\\') ? win32 : posix
-  const parent = syntax.dirname(path)
+  const parent = syntaxOf(path).dirname(path)
   /* v8 ignore next -- A volume root is not listable in the Windows lane, so that lane cannot reach the no-parent arm. */
   return parent === path ? null : parent
 }
 
 /**
- * The failure one directory read reports: a missing directory or a file the menu cannot descend into is
+ * The failure one directory read reports: a missing directory or a file the dialog cannot descend into is
  * `execHostOption/not-a-directory`, and any other failure, such as an unreachable daemon, is
  * `execHostOption/unavailable`.
  * @param host - execution host handle the read named.
@@ -117,75 +132,133 @@ function readFailure(host: string, path: string, error: unknown): RemoteError {
 }
 
 /**
- * The failure a refused selection reports: a refusal the tool-exec-host service raises names why the Session cannot
- * use the execution host, and every other failure, such as an execution host that answers no directory check, is unavailable.
- * @param host - execution host the selection named, or null for the local machine.
- * @param error - the failure the service raised.
- * @returns the coded failure to report.
- */
-function selectionFailure(host: string | null, error: unknown): RemoteError {
-  const reason = error instanceof HarnessError ? SELECTION_REFUSALS.get(error.code) : undefined
-  return reason !== undefined
-    ? new RemoteError('execHostOption/refused', messageOf(error), { host, reason }, { cause: error })
-    : unavailableFailure(host, error)
-}
-
-/**
- * Serves the New Session execution-host option. The execution hosts and the Session's selection come from
- * `ctx.toolExecHosts`, whose `set()` validates the host and its directory and appends the Session's
- * `workspace-root/change`; the directory menu reads the host through {@link ExecHostFiles}.
+ * Serves remote workspaces. The hosts it offers are the registered execution hosts. Adding a workspace checks its
+ * directory on the host through {@link ExecHostFiles} and creates the placeholder directory the workspace registry
+ * adopts. A top-level Session whose header names a placeholder directory may
+ * use that workspace's host alone, recorded through `ctx.execHostPolicy`, which contacts no host; a Session that
+ * cannot be placed fails to start instead of running on the local machine in an empty directory.
  */
 export class ExecHostOptionService extends TypertRemoteService {
+  static Config: z<Config> = z.object({
+    workspaces: z.string().required(),
+  })
+
   /** A service method's `this.ctx` is the caller's context, so the methods reach other services through this one. */
   private readonly host: Context
+  /** Absolute store directory of the remote workspaces. */
+  private readonly store: string
   private files: { readonly registry: ExecHostRegistry; readonly files: ExecHostFiles } | undefined
+  /** Wakes each open {@link watchHosts} stream. */
+  private readonly watchers = new Set<() => void>()
+  /** Ends every open stream when the plugin unloads. */
+  private readonly lifetime = new AbortController()
 
-  /** @param ctx - the Host plugin context. */
-  constructor(ctx: Context) {
+  /**
+   * @param ctx - the Host plugin context.
+   * @param config - the directory that holds the remote workspaces.
+   */
+  constructor(ctx: Context, config: Config) {
     super(ctx, 'execHostOption')
     this.host = ctx
+    this.store = resolve(config.workspaces)
+    ctx.effect(() => () => { this.lifetime.abort() }, 'execHostOption: host streams')
+    const wake = (): void => { for (const notify of this.watchers) notify() }
+    ctx.on('exec-hosts/change', wake)
+    // The list also depends on which of the two services the Host runs, and either can load after a stream opened.
+    ctx.on('internal/service', (name) => { if (name === 'execHostPolicy' || name === 'execHosts') wake() })
+    ctx.on('agent/created', async ({ agent, source, signal }) => {
+      await this.place(agent, source, signal)
+      return undefined
+    })
   }
 
   /**
-   * Read what the option shows for one Session: the execution hosts its tool calls can run on and its current
-   * selection. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.
-   * @param session - Session whose tool execution the option describes.
-   * @param signal - request cancellation.
-   * @returns the execution hosts and the selection.
+   * Follow the execution hosts a person can choose: the list now, then the list after each registration or removal
+   * of a host and after the exec-host-policy service or the execution-host registry loads or unloads. A Host without
+   * the exec-host-policy service lists none, because no Session could use one. The stream ends when this plugin
+   * unloads.
+   * @param signal - ends the stream.
+   * @returns a stream of the listed execution hosts, each list in registration order.
    */
-  @Remote
-  // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect
-  async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState> {
-    signal.throwIfAborted()
-    const service = this.host.get('toolExecHosts')
-    return {
-      hosts: service === undefined ? [] : this.listedHosts(service),
-      selection: service?.selectionOf(session) ?? null,
+  @Remote({ mode: 'stream' })
+  async* watchHosts(signal: AbortSignal): AsyncIterable<readonly ExecHostOptionHost[]> {
+    const ended = AbortSignal.any([signal, this.lifetime.signal])
+    let changed = Promise.withResolvers<void>()
+    const notify = (): void => { changed.resolve() }
+    this.watchers.add(notify)
+    ended.addEventListener('abort', notify, { once: true })
+    try {
+      while (!ended.aborted) {
+        yield this.hosts()
+        await changed.promise
+        changed = Promise.withResolvers<void>()
+      }
+    } finally {
+      this.watchers.delete(notify)
+      ended.removeEventListener('abort', notify)
     }
+  }
+
+  /**
+   * Open or reuse one execution host's connection, so the directory browser that follows it reads an already
+   * connected host. The stream ends once the connection is open, at once when it already is, and carries what the open
+   * reports from the moment this call joins it.
+   * @param handle - execution host handle from {@link watchHosts}.
+   * @param signal - abort while connecting.
+   * @returns the stages the open enters and the lines of its diagnostic log, in order.
+   * @throws RemoteError `execHostOption/unknown-host` when no listed execution host has the handle, or
+   *   `execHostOption/unavailable` when the host cannot be reached or the Host runs no exec-host-policy service or
+   *   execution-host registry.
+   */
+  @Remote({ mode: 'stream' })
+  async* connect(handle: string, signal: AbortSignal): AsyncIterable<ExecHostOptionConnectProgress> {
+    signal.throwIfAborted()
+    const { execHosts, execHostHandle } = this.listed(handle)
+    const reported: ExecHostOptionConnectProgress[] = []
+    const open = { settled: false }
+    let wake = (): void => {}
+    const report = (progress: ExecHostOptionConnectProgress): void => {
+      reported.push(progress)
+      wake()
+    }
+    const failure = execHosts.capabilities(execHostHandle, {
+      signal,
+      progress: {
+        stage: (stage) => { report({ kind: 'stage', stage }) },
+        log: (level, message) => { report({ kind: 'log', line: level === 'info' ? message : `${level}: ${message}` }) },
+      },
+    }).then(() => undefined, (error: unknown) => ({ error })).finally(() => {
+      open.settled = true
+      wake()
+    })
+    for (;;) {
+      const next = reported.shift()
+      if (next !== undefined) yield next
+      else if (open.settled) break
+      else await new Promise<void>((resolve) => { wake = resolve })
+    }
+    const failed = await failure
+    if (failed === undefined) return
+    if (signal.aborted) throw signal.reason
+    throw unavailableFailure(handle, failed.error)
   }
 
   /**
    * List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host's
    * home directory.
-   * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+   * @param handle - execution host handle from {@link watchHosts}.
    * @param path - absolute directory to list, or undefined for the execution host's home directory.
    * @param signal - aborts the read.
    * @returns the canonical directory, the execution host's home anchor, its breadcrumb ancestry, and its
    *   direct subdirectories in name order.
-   * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle,
+   * @throws RemoteError `execHostOption/unknown-host` when no listed execution host has the handle,
    *   `execHostOption/not-a-directory` when the path is missing or is not a directory, or
-   *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no execution-host registry.
+   *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no exec-host-policy
+   *   service or execution-host registry.
    */
   @Remote
   async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing> {
-    const execHosts = this.host.get('execHosts')
-    if (execHosts === undefined) {
-      throw new RemoteError('execHostOption/unavailable', 'this Host runs no execution-host registry', { host: handle })
-    }
-    if (!execHosts.list().some(info => info.handle === handle)) {
-      throw new RemoteError('execHostOption/unknown-host', `unknown host ${JSON.stringify(handle)}`, { handle })
-    }
-    const execHostHandle = execHosts.handle(handle)
+    const { execHosts, execHostHandle } = this.listed(handle)
     const files = this.filesOf(execHosts).files(execHostHandle)
     let requested = path
     try {
@@ -213,72 +286,138 @@ export class ExecHostOptionService extends TypertRemoteService {
   }
 
   /**
-   * Record the execution host and directory one Session's following tool calls run on. The Session's local
-   * directory does not move: relative tool paths resolve against `cwd` on that host instead.
-   * @param session - Session whose tool calls move.
-   * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+   * Create the workspace directory of one directory on an execution host, or find the one created before. The
+   * directory is checked on the host first, without listing it. The returned local directory is empty and stands for
+   * the remote one: a caller registers it with the workspace registry like any folder, and each new Session started
+   * in it runs its tool calls on that host. It carries the remote directory's name, so the workspace registry titles
+   * the workspace like one of a local folder; the root directory of a host, which has no name, carries the host's
+   * display name at the time of the first call.
+   * @param handle - execution host handle from {@link watchHosts}.
    * @param cwd - absolute directory on that execution host.
    * @param signal - request cancellation.
-   * @returns the committed selection, with the canonical directory the execution host reported.
-   * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle,
-   *   `execHostOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree
-   *   plugin, or `execHostOption/unavailable` when the execution host could not check the directory or the Host runs no
-   *   tool-exec-host service.
+   * @returns the local directory that stands for the canonical directory the execution host reported.
+   * @throws RemoteError `execHostOption/unknown-host` when no listed execution host has the handle,
+   *   `execHostOption/not-a-directory` when the path is missing or is not a directory on the host,
+   *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no exec-host-policy
+   *   service or execution-host registry, or `execHostOption/workspace-failed` when the local directory cannot be
+   *   created.
    */
   @Remote
-  async setSelection(session: Session, handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionSelection> {
+  async createWorkspace(handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionWorkspace> {
     signal.throwIfAborted()
-    const service = this.targeting(handle)
+    const { execHosts, host } = this.listed(handle)
+    const directory = await this.locate(execHosts, handle, cwd, signal)
+    const name = syntaxOf(directory).basename(directory)
     try {
-      const committed = await service.set(session, { host: handle, cwd })
-      /* v8 ignore next -- set() answers undefined only for the local target, which this call never names */
-      if (committed === undefined) throw new RemoteError('execHostOption/unavailable', `host ${JSON.stringify(handle)} recorded no selection`, { host: handle })
-      return { host: committed.host, cwd: committed.cwd }
+      return { path: await ensureRemoteWorkspace(this.store, handle, directory, name === '' ? host.displayName : name, signal) }
     } catch (error) {
       if (signal.aborted) throw signal.reason
-      throw selectionFailure(handle, error)
+      throw new RemoteError('execHostOption/workspace-failed', messageOf(error), { host: handle, cwd: directory }, { cause: error })
     }
   }
 
   /**
-   * Record that one Session's following tool calls run on the local machine, which keeps the Session's local directory.
-   * A Session already on the local machine records nothing.
-   * @param session - Session whose tool calls return to the local machine.
-   * @param signal - request cancellation.
-   * @throws RemoteError `execHostOption/refused` when the Host refuses the change, such as for a Session that has
-   *   used the worktree plugin, or `execHostOption/unavailable` when the Host runs no tool-exec-host service.
+   * Run a top-level Session of a remote workspace on that workspace's execution host: the host becomes the only
+   * machine the Session may use, and its tool calls run in the workspace's directory there. Every Session lifecycle
+   * that does not load a stored log is placed, whatever its start source. A resumed Session whose log selects an
+   * execution host is left alone while the Host runs the exec-host-policy service. A resumed Session whose log
+   * selects none is placed, or refused, like one that starts: a start that this method refused leaves such a log.
+   * A child Session and a fork are left alone, because their logs already hold their hosts.
+   * @param agent - Agent whose Session is placed.
+   * @param source - how the Session's lifecycle began.
+   * @param signal - cancellation of the Agent's creation, which the selection of the host observes.
+   * @throws ExecHostWorkspaceError when the Session's directory is inside the remote workspace store without being a
+   *   remote workspace, or when the Host runs no exec-host-policy service; or the rejection of `setCurrentHost`,
+   *   after the list was recorded.
    */
-  @Remote
-  async clearSelection(session: Session, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted()
-    const service = this.service(null)
+  private async place(agent: Agent, source: SessionStartSource, signal: AbortSignal | undefined): Promise<void> {
+    const { session } = agent
+    const { cwd, parentSession, isSeeded } = session.header
+    if (parentSession !== undefined || isSeeded || cwd === undefined) return
+    const service = this.host.get('execHostPolicy')
+    if (source === 'resume' && service?.currentHost(session).kind === 'exec-host') return
+    const workspace = await remoteWorkspaceOf(this.store, cwd)
+    if (workspace === undefined) return
+    if (service === undefined) {
+      throw new ExecHostWorkspaceError(
+        `this Host runs no exec-host-policy service, so a Session of the workspace on host ${JSON.stringify(workspace.host)} cannot start. `
+        + 'Enable the Execution Host bundle\'s exec-host-policy row and start the Session again.',
+        'EXEC_HOST_WORKSPACE_POLICY_UNAVAILABLE',
+      )
+    }
+    const host: AllowedHost = { kind: 'exec-host', id: workspace.host, cwd: workspace.cwd }
+    service.setAllowedHosts(session, [host])
+    await service.setCurrentHost(agent, host, signal)
+  }
+
+  /**
+   * Check one directory of an execution host without listing it, so a directory whose entries cannot be read, or are
+   * too many to report, can still be named.
+   * @param execHosts - registry that holds the execution host.
+   * @param handle - execution host handle.
+   * @param path - absolute directory to check.
+   * @param signal - aborts the check.
+   * @returns the canonical directory.
+   * @throws RemoteError `execHostOption/not-a-directory` when the path is missing or is not a directory, or
+   *   `execHostOption/unavailable` when the execution host cannot be reached; the abort reason once `signal` aborted.
+   */
+  private async locate(execHosts: ExecHostRegistry, handle: string, path: string, signal: AbortSignal): Promise<string> {
+    const files = this.filesOf(execHosts).files(execHosts.handle(handle))
+    let found: { readonly directory: string; readonly type: string | undefined }
     try {
-      await service.set(session, undefined)
+      const target = await files.resolve(path, { signal })
+      found = { directory: files.processPath(target), type: (await files.stat(target, signal))?.type }
     } catch (error) {
       if (signal.aborted) throw signal.reason
-      throw selectionFailure(null, error)
+      throw readFailure(handle, path, error)
     }
+    if (found.type !== 'directory') {
+      const message = `${JSON.stringify(path)} is not a directory on host ${JSON.stringify(handle)}`
+      throw new RemoteError('execHostOption/not-a-directory', message, { path, parent: parentPath(path) })
+    }
+    return found.directory
   }
 
-  /** The execution hosts a Session's tool calls can run on, without the local machine. */
-  private listedHosts(service: ToolExecHostService): ExecHostOptionHost[] {
-    return service.hosts().flatMap(host => host.local ? [] : [{ handle: host.handle, displayName: host.displayName }])
-  }
-
-  /** The tool-exec-host service, or the failure that the Host runs none. */
-  private service(host: string | null): ToolExecHostService {
-    const service = this.host.get('toolExecHosts')
-    if (service === undefined) throw new RemoteError('execHostOption/unavailable', 'this Host runs no tool-exec-host service', { host })
-    return service
-  }
-
-  /** The tool-exec-host service, once the handle names an execution host it lists. */
-  private targeting(handle: string): ToolExecHostService {
-    const service = this.service(handle)
-    if (!service.hosts().some(host => !host.local && host.handle === handle)) {
+  /**
+   * One execution host a person can choose, with the registry that holds it and the handle that registry brands.
+   * Every method that takes a handle from a browser checks it here, so one handle fails the same way in each.
+   * @throws RemoteError `execHostOption/unavailable` when the Host runs no execution-host registry or no
+   *   exec-host-policy service, or `execHostOption/unknown-host` when no listed execution host has the handle.
+   */
+  private listed(handle: string): {
+    readonly execHosts: ExecHostRegistry
+    readonly execHostHandle: ReturnType<ExecHostRegistry['handle']>
+    readonly host: ExecHostOptionHost
+  } {
+    const execHosts = this.registry(handle)
+    if (this.host.get('execHostPolicy') === undefined) {
+      throw new RemoteError('execHostOption/unavailable', 'this Host runs no exec-host-policy service', { host: handle })
+    }
+    const host = this.hosts().find(entry => entry.handle === handle)
+    if (host === undefined) {
       throw new RemoteError('execHostOption/unknown-host', `unknown host ${JSON.stringify(handle)}`, { handle })
     }
-    return service
+    return { execHosts, execHostHandle: execHosts.handle(handle), host }
+  }
+
+  /**
+   * The registered execution hosts a person can choose, without one that carries the local host's name; none while
+   * the Host runs no exec-host-policy service.
+   */
+  private hosts(): ExecHostOptionHost[] {
+    const service = this.host.get('execHostPolicy')
+    if (service === undefined) return []
+    const registered = this.host.get('execHosts')?.list() ?? []
+    return registered.flatMap(({ handle, displayName }) => handle === service.localAlias ? [] : [{ handle, displayName }])
+  }
+
+  /** The execution-host registry, or the failure that the Host runs none. */
+  private registry(host: string): ExecHostRegistry {
+    const execHosts = this.host.get('execHosts')
+    if (execHosts === undefined) {
+      throw new RemoteError('execHostOption/unavailable', 'this Host runs no execution-host registry', { host })
+    }
+    return execHosts
   }
 
   /** File operations of one registry, defined once for each registry instance. */

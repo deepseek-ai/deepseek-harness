@@ -150,7 +150,32 @@ describe('create', () => {
     expect(handle.close).toHaveBeenCalledOnce()
   })
 
-  it('stores the complete marked fork log at creation and forwards cancellation', async () => {
+  it('skips storage for already cancelled creation and write opens', async () => {
+    const create = vi.fn()
+    const open = vi.fn()
+    const { data } = await service({ create, open })
+    const signal = AbortSignal.abort('stopped')
+    const header = buildSessionHeader(id('cancelled'))
+    await expect(data.create(header, { signal })).rejects.toBe('stopped')
+    await expect(data.create(header.id, {}, { signal })).rejects.toBe('stopped')
+    await expect(data.open(header.id, { mode: 'write', signal })).rejects.toBe('stopped')
+    expect(create).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('closes a writer even if the provider cancels before returning its promise', async () => {
+    const header = buildSessionHeader(id('sync-cancel'))
+    const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
+    const caller = new AbortController()
+    const { data } = await service({ create: () => {
+      caller.abort('cancelled during create')
+      return Promise.resolve(handle)
+    } })
+    await expect(data.create(header, { signal: caller.signal })).rejects.toBe(caller.signal.reason)
+    await expect.poll(() => handle.close.mock.calls.length).toBe(1)
+  })
+
+  it('validates the complete marked fork log, hands storage the events after the parent prefix, and forwards cancellation', async () => {
     const header = buildSessionHeader(id('fork-create'), { isSeeded: true })
     const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
     const create = vi.fn(() => Promise.resolve(handle))
@@ -162,7 +187,7 @@ describe('create', () => {
     expect(created.snapshotEvents().map(event => event.type)).toEqual(['turn/start', 'turn/end', 'session/end-seed'])
     expect(create).toHaveBeenCalledExactlyOnceWith(created.header, {
       inheritedEventCount: 2,
-      parentSource: { sessionId: 'parent', endSeq: 2, events: created.snapshotEvents() },
+      parentSource: { sessionId: 'parent', endSeq: 2, continuation: created.snapshotEvents().slice(2) },
       signal,
     })
     await created.flush()
@@ -228,6 +253,27 @@ describe('open for writing', () => {
     await opened.close()
     await opened.close()
     expect(handle.close).toHaveBeenCalledOnce()
+  })
+
+  it('stops waiting for a cancelled write open and reports failure to close the late handle', async () => {
+    const header = buildSessionHeader(id('late-open'))
+    const handle = stubHandle(header, () => Promise.reject(new Error('unexpected read')))
+    handle.close.mockRejectedValueOnce(new Error('close failed'))
+    const opening = Promise.withResolvers<SessionHandle>()
+    const { ctx, data } = await service({ open: () => opening.promise })
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    const caller = new AbortController()
+    const pending = data.open(header.id, { mode: 'write', signal: caller.signal })
+    caller.abort(new Error('cancelled'))
+    try {
+      await expect(pending).rejects.toBe(caller.signal.reason)
+      expect(handle.close).not.toHaveBeenCalled()
+    } finally {
+      opening.resolve(handle)
+    }
+    await expect.poll(() => warn.mock.calls.flat().join(' ')).toMatch(/"late-open".*close failed/)
+    expect(handle.close).toHaveBeenCalledOnce()
+    expect(handle.read).not.toHaveBeenCalled()
   })
 
   it('releases the handle and keeps the open failure when reading fails', async () => {
@@ -573,15 +619,22 @@ describe('fork', () => {
     expect(source.seq).toBe(3)
   })
 
-  it('closes a turn left open at the fork point and bounds the shared prefix by the stored count', async () => {
+  it('closes a turn left open at a stored fork point with the shared prefix ending there', async () => {
     const { ctx, data: persistedService } = await service()
     const create = vi.spyOn(persistedService, 'create')
     const child = await persistedData('read-only', ctx, 'fork-cold', open, 3).fork(id('fork-open'), { at: SessionSeq(2) })
     expect(create.mock.calls[0]?.[1]).toMatchObject({ inheritedEventCount: 3, parentSource: { sessionId: 'fork-cold', endSeq: 3 } })
     expect(child.snapshotEvents().slice(3).map(event => event.type)).toContain('turn/end')
-    // The stored log ends before the fork point: in-memory closers are not part of the shared parent prefix.
-    await persistedData('read-only', ctx, 'fork-repaired', open, 2).fork(id('fork-repair-child'), { at: SessionSeq(2) })
-    expect(create.mock.calls[1]?.[1]).toMatchObject({ parentSource: { sessionId: 'fork-repaired', endSeq: 2 } })
+  })
+
+  it('rejects a fork point that read-only data holds only in memory before creating storage', async () => {
+    const { ctx, data: persistedService } = await service()
+    const create = vi.spyOn(persistedService, 'create')
+    // The stored log ends before the fork point: the event at seq 2 exists in memory only.
+    await expect(persistedData('read-only', ctx, 'fork-repaired', open, 2).fork(id('fork-repair-child'), { at: SessionSeq(2) })).rejects.toMatchObject({
+      name: 'SessionForkError', code: 'INVALID_BOUNDARY', message: 'fork boundary 2 is not stored in session "fork-repaired" (last stored seq: 1)',
+    })
+    expect(create).not.toHaveBeenCalled()
   })
 
   it.each(kinds)('rejects a fork point outside %s data before creating storage', async (kind) => {

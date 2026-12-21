@@ -41,7 +41,6 @@ kind: "package-group"
 | [`tool-session-query`](tool-session-query/README.zh.md) | 按工作区授权的模型会话搜索、追踪与事件读取 | — |
 | [`session-search`](session-search/README.zh.md) | 可选实验性全局会话搜索工具 | — |
 | [`session-auto-resume`](session-auto-resume/README.zh.md) | 可选继续被 Host 重启中断的会话，并提供 Web 恢复卡片 | `ctx.sessionAutoResume` |
-| [`ralph-bundle`](ralph-bundle/README.zh.md) | 带隔离 workflow 引擎的可选重复委派 | — |
 | [`terminal-bundle`](terminal-bundle/README.zh.md) | 可选全局持久终端工具 | — |
 | [`badge-skill-bundle`](badge-skill-bundle/README.zh.md) | 可选 powered-by-dsh 徽章技能 | — |
 | [`session-titles-bundle`](session-titles-bundle/README.zh.md) | 随对话中人类提示更新的可选标题 | — |
@@ -54,13 +53,13 @@ kind: "package-group"
 | [`llm-mock`](llm-mock/README.zh.md) | 返回固定回复、无需密钥的模拟模型路由 | — |
 | [`tool-terminal`](tool-terminal/README.zh.md) | 持久终端工具 | — |
 | [`terminal-panel`](terminal-panel/README.zh.md) | Web 侧栏中的 Agent 终端与只读的用户终端工具 | — |
-| [`tool-ralph`](tool-ralph/README.zh.md) | 有界重复委派任务 | — |
 | [`skill-badge`](skill-badge/README.zh.md) | powered-by-dsh 徽章技能 | — |
 | [`translator`](translator/README.zh.md) | 免登录 Google 与 Bing 文本翻译 | `ctx.translator` |
 | [`client-ui-cot-translation`](client-ui-cot-translation/README.zh.md) | 展开的思考内容翻译与原文控件 | `ctx.cotTranslation` |
 | [`cot-translation-bundle`](cot-translation-bundle/README.zh.md) | 默认禁用的思考内容翻译组合 | — |
 | [`speech-to-text`](speech-to-text/README.zh.md) | 具名语音识别 Provider | `ctx.speechToText` |
 | [`speech-to-text-sensevoice`](speech-to-text-sensevoice/README.zh.md) | 托管本地 SenseVoice 推理 | — |
+| [`speech-to-text-deepseek`](speech-to-text-deepseek/README.zh.md) | 通过 `/v1/tools/asr` 提供 DeepSeek 云端语音识别 | — |
 | [`api-speech-to-text`](api-speech-to-text/README.zh.md) | 带认证的临时转写 Remote | `ctx.speechController` |
 | [`client-ui-voice-input`](client-ui-voice-input/README.zh.md) | 麦克风录音与版本检查后的草稿插入 | — |
 | [`client-ui-connectors`](client-ui-connectors/README.zh.md) | 默认禁用的插件页“连接器”标签页：列出、安装和打开官方连接器，并管理自定义 MCP 服务器 | — |
@@ -102,12 +101,15 @@ kind: "package-group"
 | [`tool-worktree`](tool-worktree/README.zh.md) | 创建并进入工作树的可选 bundle 与模型工具 | `ctx.tools` |
 | [`webworker-packer`](webworker-packer/README.zh.md) | 构建浏览器 worker 预览所消费的 gzip 压缩虚拟文件系统（VFS）镜像 | 库与 CLI（命令行界面），不使用 ctx key |
 | [`webworker-runtime`](webworker-runtime/README.zh.md) | 在专用浏览器 worker 中运行 harness 插件树 | 库与 worker 入口，不使用 ctx key |
-| [`worktree`](worktree/README.zh.md) | 创建具名 Git 工作树并改变调用 Session 的当前目录 | `ctx.worktrees` |
+| [`worktree`](worktree/README.zh.md) | 为 Session 创建 Git 工作树，让新 Session 在所请求的工作树中开始，并恢复被删除的工作树 | `ctx.worktrees` |
+| [`client-ui-worktree`](client-ui-worktree/README.zh.md) | 新会话的工作树选项、创建卡片与工作树设置 | `ctx.worktreeUi` |
 | [`sandbox-policy-git`](sandbox-policy-git/README.zh.md) | 为链接工作树中的 Session 授予仓库 Git 目录的写权限 | — |
 | [`exec-host-local`](exec-host-local/README.zh.md) | 通过托管的 Node 进程提供本地执行宿主 | 注册到 `ctx.execHosts` |
 | [`exec-host-ssh-config`](exec-host-ssh-config/README.zh.md) | 根据 OpenSSH Host 别名提供执行宿主 | 注册到 `ctx.execHosts` |
 | [`exec-host`](exec-host/README.zh.md) | 在另一台机器上的守护进程中运行工具自有的函数，并支持回调 host 端处理函数 | `ctx.execHosts` |
 | [`exec-host-ssh`](exec-host-ssh/README.zh.md) | 通过 OpenSSH 到达执行宿主守护进程，并严格检查主机密钥 | 注册到 `ctx.execHosts` |
+| [`exec-host-policy`](exec-host-policy/README.zh.md) | 把 Session 的工具调用限制在为它添加的执行主机上，并让模型在这些主机之间切换 | `ctx.execHostPolicy` |
+| [`client-ui-exec-host`](client-ui-exec-host/README.zh.md) | 把执行主机上的文件夹添加为工作区的可选组合包，这些工作区的会话在那里运行工具调用 | `ctx.execHostOption` |
 | [`forge`](forge/README.zh.md) | 代码托管提供方注册表，共享变更请求轮询 | `ctx.forge` |
 | [`forge-github`](forge-github/README.zh.md) | 通过宿主 GitHub CLI 读取 pull request 的 GitHub 提供方 | 在 `ctx.forge` 上注册提供方 |
 | [`forge-gitlab`](forge-gitlab/README.zh.md) | 通过宿主 GitLab CLI 读写合并请求的 GitLab 提供方 | 在 `ctx.forge` 上注册提供方 |

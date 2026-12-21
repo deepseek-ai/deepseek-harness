@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-11-05-markdown-fence-hoc-slot.md
+2026-11-05-markdown-fence-hoc-slot.md: 85d1cf52488072ed61879d94c434d0ad4290bcb6
+2026-11-05-markdown-fence-hoc-slot.zh.md: 9dc8130cb18851fb4d292c8c3bf5ace3e81e3dba

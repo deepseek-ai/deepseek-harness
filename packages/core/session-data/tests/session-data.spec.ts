@@ -273,11 +273,14 @@ describe('buildForkCreation', () => {
 
   it('builds the seeded child header, the child log, the inherited cut, and the parent source', () => {
     const source = detached('fork-source', open)
+    const signal = new AbortController().signal
     const { header, options } = buildForkCreation(source, id('fork-child'), {
-      at: SessionSeq(1), meta: { cwd: '/child', agentPreset: 'minimal' },
+      at: SessionSeq(1), meta: { cwd: '/child', agentPreset: 'minimal' }, signal,
     })
     expect(header).toMatchObject({ id: 'fork-child', isSeeded: true, cwd: '/child', agentPreset: 'minimal' })
+    expect(options.signal).toBe(signal)
     expect(options).toEqual({
+      signal,
       seed: expect.any(Array) as SessionEvent[],
       inheritedEventCount: 2,
       parentSource: { sessionId: 'fork-source', endSeq: 2 },
@@ -317,15 +320,27 @@ describe('buildForkCreation', () => {
     expect(withoutSourceCwd.header.cwd).toBeUndefined()
   })
 
-  it('closes a turn left open at the fork point and bounds the shared prefix by the stored count', () => {
-    const log = (raw: string): CheckSessionLogResult => checkSessionLog(id(raw), undefined, open, undefined, 'snapshot')
-    const stored = buildForkCreation(new StoredReadonlyData(log('fork-cold'), SessionLogOffset(3)), id('fork-open'), { at: SessionSeq(2) })
+  it('closes a turn left open at a stored fork point with the shared prefix ending there', () => {
+    const log = checkSessionLog(id('fork-cold'), undefined, open, undefined, 'snapshot')
+    const stored = buildForkCreation(new StoredReadonlyData(log, SessionLogOffset(3)), id('fork-open'), { at: SessionSeq(2) })
     expect(stored.options.parentSource).toEqual({ sessionId: 'fork-cold', endSeq: 3 })
     expect(stored.options.inheritedEventCount).toBe(3)
     expect(stored.options.seed?.slice(3).map(event => event.type)).toContain('turn/end')
-    const repaired = buildForkCreation(new StoredReadonlyData(log('fork-repaired'), SessionLogOffset(2)), id('fork-repair-child'), { at: SessionSeq(2) })
-    expect(repaired.options.parentSource?.endSeq).toBe(2)
-    expect(repaired.options.inheritedEventCount).toBe(3)
+  })
+
+  it('rejects a fork point that data opened for reading holds only in memory', () => {
+    const log = (raw: string): CheckSessionLogResult => checkSessionLog(id(raw), undefined, open, undefined, 'snapshot')
+    expect(() => buildForkCreation(new StoredReadonlyData(log('fork-repaired'), SessionLogOffset(2)), id('at-count'), { at: SessionSeq(2) }))
+      .toThrow(expect.objectContaining({
+        name: 'SessionForkError', code: 'INVALID_BOUNDARY', message: 'fork boundary 2 is not stored in session "fork-repaired" (last stored seq: 1)',
+      }))
+    expect(() => buildForkCreation(new StoredReadonlyData(log('fork-unstored'), SessionLogOffset(0)), id('nothing-stored'), { at: SessionSeq(0) }))
+      .toThrow(expect.objectContaining({
+        name: 'SessionForkError', code: 'INVALID_BOUNDARY', message: 'fork boundary 0 is not stored in session "fork-unstored" (last stored seq: none)',
+      }))
+    // The last stored event is still a fork point.
+    const last = buildForkCreation(new StoredReadonlyData(log('fork-last-stored'), SessionLogOffset(2)), id('last-stored'), { at: SessionSeq(1) })
+    expect(last.options).toMatchObject({ inheritedEventCount: 2, parentSource: { sessionId: 'fork-last-stored', endSeq: 2 } })
   })
 
   it('rejects fork points outside the contiguous log', () => {

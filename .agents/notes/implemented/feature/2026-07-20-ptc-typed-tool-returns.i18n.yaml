@@ -9,26 +9,26 @@
   en: e2403bc358c4e14b
   zh: dd37923097a3b24c
 /agent-note-typed-tool-returns-in-ptc-mode/decision:
-  en: 216db3ff0e27393a
-  zh: 40de20a46da5370c
+  en: 551070979d428cad
+  zh: 49989479609ede54
 /agent-note-typed-tool-returns-in-ptc-mode/decision/generated-sdk:
-  en: 30583e9ac6715952
-  zh: 3a85c9482abf574c
+  en: abc7c95a3c3c9faa
+  zh: 3a63bc51825f5cfb
 /agent-note-typed-tool-returns-in-ptc-mode/decision/binding-values-and-failures:
-  en: 8b10f08e67ca9323
-  zh: e57adb520049f407
+  en: 54a130e3623890ed
+  zh: 4972fa1c66838b62
 /agent-note-typed-tool-returns-in-ptc-mode/decision/outer-result-and-output-ledger:
-  en: f6fb803d2dc061bb
-  zh: 05432104d5876f99
+  en: 65dded48e9a29962
+  zh: f031661b3affdf1f
 /agent-note-typed-tool-returns-in-ptc-mode/decision/typed-handles-and-lifetime:
   en: b2b9318c2812e3a4
   zh: 73cf34bfd487e2f1
 /agent-note-typed-tool-returns-in-ptc-mode/decision/persistence-metadata-and-spill:
-  en: c6c4c3162b4c5f8e
-  zh: fb6704409ba8b4a2
+  en: 7bbe97b4fb1a7273
+  zh: 79951800ad26ddfb
 /agent-note-typed-tool-returns-in-ptc-mode/testing:
-  en: 81a4355914c918cf
-  zh: 36aa414cd382ff9c
+  en: 531a4778a1ab5d56
+  zh: 3934e812bb76f45f
 /agent-note-typed-tool-returns-in-ptc-mode/alternatives-considered:
   en: 069a1e170c7d1dfb
   zh: 14ce5a56e602595c
@@ -36,5 +36,5 @@
   en: 16cb8d972867b62f
   zh: d253114975e96fe8
 /agent-note-typed-tool-returns-in-ptc-mode/known-limitations-and-deferred-work:
-  en: 19828c2e5796df2d
-  zh: 2ef63df81fca7a72
+  en: de9b2ab4bdd3844f
+  zh: ec7fb46035abf425

@@ -31,11 +31,15 @@ it('disables unsupported bundles, shows the Host restriction, and refuses direct
   // No CI runner is FreeBSD, so one golden covers every Host; the id has no localized label and renders verbatim.
   const reason = '此插件仅支持 freebsd'
   const card = page.locator(`[data-plugin-package="${name}"]`)
-  await card.getByText(reason, { exact: true }).waitFor()
+  await card.getByRole('button', { name, exact: true }).click()
+  const detail = page.locator(`[data-plugin-detail="${name}"]`)
+  await detail.locator('p[role="status"]').getByText(reason, { exact: false }).waitFor()
+  expect(await detail.getByRole('switch').isEnabled()).toBe(false)
+  expect(await detail.getByRole('switch').getAttribute('aria-checked')).toBe('false')
+  await card.hover()
   expect(await card.getByRole('switch').isEnabled()).toBe(false)
-  expect(await card.getByRole('switch').getAttribute('aria-checked')).toBe('false')
   await compareOrRefreshGolden(fileURLToPath(new URL('./expected/bundle-platform/unsupported-platform.expected.md', import.meta.url)),
-    await captureStableAria(page, `[data-plugin-package="${name}"] p[role="status"]`, scaffold.workspaceCwd), webSnapshotMode())
+    await captureStableAria(page, `[data-plugin-detail="${name}"] p[role="status"]`, scaffold.workspaceCwd), webSnapshotMode())
   const manifest = join(scaffold.harnessHome, 'profiles/scaffold/package.json')
   const before = await readFile(manifest, 'utf8')
   const runtimeId = () => [...scaffold.ctx.loader.entries()].find(entry => entry.options.id === 'ptc-runtime')?.fiber?.uid

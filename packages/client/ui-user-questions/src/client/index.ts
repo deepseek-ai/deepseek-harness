@@ -1,14 +1,7 @@
 /**
- * Web question plugin, browser half: QuestionComposer registered as a
- * selector-routed entry of the conversation-declared composer chain, plus the
- * `question` dictionaries. The selector narrows the owner's currency to the
- * question carrier (matched prop), and the whole behavior surface rides the
- * carrier (domain encoding in contract/slots.ts PendingQuestion); copy rides
- * the standard locale seat. Export discipline: packages/client/AGENTS.md.
- *
- * One entry, two presentations: the composer renders a request with a
- * `plan-review` intent as the plan decision card and every other request as
- * the generic question flow. Both use the same carrier and composer seat.
+ * Registers one composer for generic questions and plan decisions. Both presentations read the same
+ * pending request and use the same answer channel.
+ * @see [The plan-review card](../../README.md#the-plan-review-card)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { InboxWireState } from '@deepseek-ai/dsh-agent/types'
@@ -19,7 +12,7 @@ import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PendingInteractionPublisher } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { TypertClientEventListener } from '@deepseek-ai/dsh-typert-protocol'
-import type { AskUserQuestionItem, PendingUserQuestion, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
+import type { AskUserQuestionItem, PendingUserQuestion, QuestionTimeoutId, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { UserQuestionPanels, UserQuestionRecord } from '@deepseek-ai/dsh-client-ui-tool/client'
@@ -204,6 +197,60 @@ class QuestionCards {
   }
 }
 
+/** Observe a blocking deadline without claiming the wait or settling the answer locally. */
+async function watchTimeout(ctx: ClientContext, pending: PendingQuestion, id: QuestionTimeoutId, signal: AbortSignal): Promise<void> {
+  const { sessionId } = pending
+  let holding = false
+  const release = (): void => { holding = false }
+  // Set once the stream has failed and can no longer broadcast a hold.
+  let confirmHold: (() => void) | undefined
+  const hold = (): void => {
+    if (holding || signal.aborted) return
+    holding = true
+    // The stream confirms a hold while it lives. A failed RPC leaves the next gesture free to retry.
+    void ctx.remote.userQuestions.holdTimeout(sessionId, id).then((result) => {
+      release()
+      if (result.ok && result.value) confirmHold?.()
+    }, release)
+  }
+
+  const visible = (): boolean => (ctx.sessions.list.getSnapshot().byId[sessionId]?.retainedBy.mainView ?? 0) > 0
+  let wasVisible = visible()
+  const unsubscribe = ctx.sessions.list.subscribe(() => {
+    const active = visible()
+    if (active && !wasVisible) hold()
+    wasVisible = active
+  })
+
+  let timer: ReturnType<typeof setInterval> | undefined
+  try {
+    for await (const frame of ctx.remote.userQuestions.watchTimeout(sessionId, id, signal)) {
+      if ('held' in frame || signal.aborted) return
+      const deadline = Date.now() + frame.remainingMs
+      const tick = (): void => {
+        const remainingMs = Math.max(0, deadline - Date.now())
+        if (remainingMs === 0) clearInterval(timer)
+        pending.setAutoReject({ remainingMs, hold })
+      }
+      clearInterval(timer)
+      timer = setInterval(tick, 1000)
+      tick()
+    }
+  } catch (error) {
+    if (signal.aborted) return
+    ctx.logger.warn('question countdown stream failed: %s', error)
+    // An observed deadline never moves, so the countdown and its hold stay valid without the stream.
+    const ended = Promise.withResolvers<void>()
+    confirmHold = ended.resolve
+    signal.addEventListener('abort', () => { ended.resolve() }, { once: true })
+    await ended.promise
+  } finally {
+    clearInterval(timer)
+    unsubscribe()
+    pending.setAutoReject(undefined)
+  }
+}
+
 /** Present one forwarded request through its card until the waterfall settles. */
 async function answerQuestion(
   ctx: ClientContext,
@@ -233,6 +280,7 @@ async function answerQuestion(
       }
     }, 'ui-user-questions: foreground claim')
     : undefined
+  const observation = request.timeout === undefined ? undefined : watchTimeout(ctx, card.pending, request.timeout.id, claimSignal)
   const completed = Promise.withResolvers<void>()
   const finishRequest = card.trackRequest(completed.promise)
   try {
@@ -261,14 +309,17 @@ async function answerQuestion(
       return await (claimEnded === undefined ? waterfall.result : Promise.race([waterfall.result, claimEnded]))
     } catch (error) {
       if (waterfall.isDelegation(error)) {
+        if (observation !== undefined) claimLifetime.abort()
         await releaseClaim?.()
         return await next()
       }
       throw error
     }
   } finally {
-    if (releaseClaim === undefined) claimLifetime.abort()
-    else if (claimEnded === undefined) await releaseClaim()
+    if (releaseClaim === undefined) {
+      claimLifetime.abort()
+      if (observation !== undefined) await observation
+    } else if (claimEnded === undefined) await releaseClaim()
     else {
       // The Host closes the claim after accepting the waterfall outcome.
       // A local return precedes transmission and cannot release that claim.

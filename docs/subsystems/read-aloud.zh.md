@@ -32,10 +32,6 @@ Host 拥有文本和凭据。`ReadingTarget` 指明一个 Session 和一条消�
 
 某一段失败时，已收到的音频播完后朗读结束。Client 在弹出提示中显示失败类别。对于可能恢复的失败，再次点击同一条回复会从失败的那一段继续，所以已经听过的音频不会被再次合成。不再是该消息的段的区间，或 Provider 不再提供的音色（例如配置变化之后），会以 `readAloud/stale-plan` 被拒绝。
 
-## 设计依据
-
-[分段控速决策](../../.agents/notes/implemented/feature/2026-11-23-read-aloud-segment-pacing.zh.md)解释为什么按段控速、为什么由浏览器驱动，以及为什么由 Host 自己转换 Markdown。
-
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>

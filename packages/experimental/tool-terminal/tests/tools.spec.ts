@@ -2,7 +2,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
-import { createInboxStub, createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createInboxStub, createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
@@ -34,7 +34,7 @@ async function fakeAgent(ctx: Context, rawId: string): Promise<Agent> {
     runMaintenance: job => job(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 
@@ -240,71 +240,77 @@ describe('tool-terminal foreground API', () => {
       }
     })
     const sdk = renderToolsSdk(schemas)
-    const outputMapStart = sdk.indexOf('interface ToolOutputMap')
-    const outputMapEnd = sdk.indexOf('\n\ntype ToolName', outputMapStart)
+    const outputs = schemas
+      .map(schema => schema.name)
+      .sort()
+      .map((name) => {
+        const start = sdk.indexOf(`Available \`run_code\` tool \`${name}\`:\n`)
+        const arrow = sdk.indexOf('=> Promise<', start)
+        const end = sdk.indexOf('\n```', arrow)
+        return `${name}: ${sdk.slice(arrow + '=> Promise<'.length, end - 1)}`
+      })
+      .join('\n')
 
-    expect(sdk.slice(outputMapStart, outputMapEnd)).toMatchInlineSnapshot(`
-      "interface ToolOutputMap {
-        terminal_close: {
-          sessionId: string;
-          outcome: "closed" | "already-closing";
-        };
-        terminal_list: ({
-          sessionId: string;
-          name?: string;
-          type: string;
-          pid?: number;
-          status: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          control?: "agent" | "user";
-        })[];
-        terminal_open: {
-          sessionId: string;
-          name?: string;
-          type: string;
-          pid?: number;
-          status: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          control?: "agent" | "user";
-          motd: string;
-        };
-        terminal_read: {
-          text: string;
-          totalLines: number;
-          lineBegin: number;
-          lineEnd: number;
-          truncated: boolean;
-        };
-        terminal_send: {
-          kind: "background";
-          jobId: string;
+    expect(outputs).toMatchInlineSnapshot(`
+      "terminal_close: {
+        sessionId: string;
+        outcome: "closed" | "already-closing";
+      }
+      terminal_list: ({
+        sessionId: string;
+        name?: string;
+        type: string;
+        pid?: number;
+        status: {
+          kind: "running";
         } | {
-          kind: "foreground";
-          viewport: string;
-          waitReason: "stdin_read" | "inferred_idle" | "timeout" | "session_exit";
-          sessionStatus: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          truncated: boolean;
+          kind: "exited";
+          exitCode: number | null;
+          signal: string | null;
         };
-        terminal_signal: {
-          delivered: true;
-          targetPgid: number;
+        control?: "agent" | "user";
+      })[]
+      terminal_open: {
+        sessionId: string;
+        name?: string;
+        type: string;
+        pid?: number;
+        status: {
+          kind: "running";
+        } | {
+          kind: "exited";
+          exitCode: number | null;
+          signal: string | null;
         };
+        control?: "agent" | "user";
+        motd: string;
+      }
+      terminal_read: {
+        text: string;
+        totalLines: number;
+        lineBegin: number;
+        lineEnd: number;
+        truncated: boolean;
+      }
+      terminal_send: {
+        kind: "background";
+        jobId: string;
+      } | {
+        kind: "foreground";
+        viewport: string;
+        waitReason: "stdin_read" | "inferred_idle" | "timeout" | "session_exit";
+        sessionStatus: {
+          kind: "running";
+        } | {
+          kind: "exited";
+          exitCode: number | null;
+          signal: string | null;
+        };
+        truncated: boolean;
+      }
+      terminal_signal: {
+        delivered: true;
+        targetPgid: number;
       }"
     `)
   })

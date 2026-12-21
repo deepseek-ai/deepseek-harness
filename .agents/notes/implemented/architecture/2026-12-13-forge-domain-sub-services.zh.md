@@ -36,7 +36,7 @@ Status: implemented
 
 ## Consequences
 
-- 插件读取未在 `inject` 中列出的子服务时，在读取处抛错；[升级指南](../../../../docs/upgrade-guide/v0.3.0-rc.2/forge-service-domains/guide.zh.md)列出了第三方使用方和提供方要做的迁移。
+- 插件读取未在 `inject` 中列出的子服务时，在读取处抛错；[升级指南](../../../../docs/upgrade-guide/v0.3.0-rc.4/forge-service-domains/guide.zh.md)列出了第三方使用方和提供方要做的迁移。
 - 轮询、分批、失败分类、事件、Config 键、错误消息和 Session 数据都不变。`forgePanel` Remote 的方法名不变。
 - 只实现一组中一半成员的提供方不再能通过编译；此前注册表把它当作没有这一组。
 - [Forge 子系统](../../../../docs/subsystems/forge.zh.md)说明每个子服务和提供方分组。

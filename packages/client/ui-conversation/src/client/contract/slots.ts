@@ -298,8 +298,41 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.hero.frame': { kind: 'hoc'; scope: 'root'; owner: HeroFrameOwnerProps }
     /** Brand mark shown before the blank-session headline. */
     'conversation.hero.brand.mark': { kind: 'single'; scope: 'root'; owner: HeroBrandMarkOwnerProps }
+    /**
+     * Layers wrapping the default headline text of the standalone blank home; a layer that omits `children`
+     * replaces that text, and the preview badge still follows it. An owner `headline` and embedded occurrences
+     * render outside this slot.
+     */
+    'conversation.hero.headline': { kind: 'hoc'; scope: 'root'; inline: true }
     /** Agent-preset control staged for a New Session. */
     'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe'; owner: HeroAgentPresetOwnerProps }
+    /**
+     * Marks inside the New Session workspace control, before its folder icon: what a plugin adds to the workspace's
+     * name for this Session, such as the machine its tool calls run on. Rendered only for a Session whose workspace
+     * the control names, and only while a mark is registered. The root element of a mark is a flex item of the
+     * control: it gives way before the workspace title (a large `flex-shrink` and its own `min-width`), and it holds
+     * phrasing content without a control of its own, because the control is one button. The text of the marks comes
+     * first in the control's accessible name. A control that shows a mark gives way before the row's other controls
+     * and may exceed the 360px a control without one is limited to; a control that shows none is laid out as it is
+     * without this list. A mark is not a second control: it holds no focusable or clickable element, and a pointer
+     * over it, a press on it, and the keyboard's focus belong to the control.
+     * @example
+     * return {
+     *   inject: ['slots'],
+     *   apply(ctx) {
+     *     const label = 'Build machine' // Localize in the contributing package.
+     *     ctx.slots.inject('conversation.hero.workspace.mark', () => ctx.slots.register(
+     *       { name: 'conversation.hero.workspace.mark', id: 'runs-on', order: 100 },
+     *       () => React.createElement(
+     *         'span',
+     *         { style: { flex: '0 1000 auto', minWidth: 0, marginRight: 6, overflow: 'hidden', textOverflow: 'ellipsis' } },
+     *         label,
+     *       ),
+     *     ))
+     *   },
+     * }
+     */
+    'conversation.hero.workspace.mark': { kind: 'list'; scope: 'session'; inline: true }
     /** Compact options right-aligned in the New Session row after the workspace and preset controls; rendered only with a Session. */
     'conversation.hero.options': { kind: 'list'; scope: 'session' }
     /**
@@ -388,7 +421,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
         'conversation.input.dock': { kind: 'list'; scope: 'session' }
         'conversation.hero.frame': { kind: 'hoc'; scope: 'root' }
         'conversation.hero.brand.mark': { kind: 'single'; scope: 'root' }
+        'conversation.hero.headline': { kind: 'hoc'; scope: 'root'; inline: true }
         'conversation.hero.workspace': { kind: 'single'; scope: 'root' }
+        'conversation.hero.workspace.mark': { kind: 'list'; scope: 'session'; inline: true }
         'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe' }
         'conversation.hero.options': { kind: 'list'; scope: 'session' }
       }
@@ -508,8 +543,12 @@ export interface ConversationInjected {
    * with a submission in flight stays where it is.
    */
   moveDraft: WorkspaceSessionAdopter
-  /** Session-addressed composer block source, or the stable absent source. */
-  hooks: { composerBlock: ObservableSnapshot<ComposerBlock | undefined> }
+  hooks: {
+    /** Session-addressed composer block source, or the stable absent source. */
+    composerBlock: ObservableSnapshot<ComposerBlock | undefined>
+    /** True while a mark is registered for the New Session workspace control. */
+    workspaceMark: ObservableSnapshot<boolean>
+  }
 }
 
 /** Business callbacks injected into the strict Session body. */

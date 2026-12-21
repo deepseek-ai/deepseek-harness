@@ -27,20 +27,8 @@ export interface ImageCardModel {
 }
 
 /**
- * The persisted `presentationMeta` this card reads: the resolved display path only
- * (the value `read_image` persisted from its target's display path, not the
- * author-typed `file_path` argument).
- *
- * Root calls persist it; a nested call (a read_image dispatched from inside
- * run_code) settles without `meta`, so the card falls back to the call's own
- * `file_path` argument for the path.
- *
- * The attachment reference deliberately does NOT come from here. The settled
- * `content` already carries the image block with its complete reference, so
- * reading the reference from `meta` too would keep two copies of one fact — and a
- * `tools/post-execute` hook that legitimately replaces the result content would
- * leave the stale `meta` copy behind, showing an image the result no longer
- * returns. `path` is the one fact `content` does not carry.
+ * Only the resolved display path belongs in metadata. Nested calls can fall back to file_path. Read
+ * the image from settled content because post-execute hooks may have replaced it.
  */
 interface ImageMeta {
   path: string
@@ -73,15 +61,8 @@ function isImageMediaType(value: string): value is ImageMediaType {
 }
 
 /**
- * Narrow the persisted metadata, defensively. Every field arrives unvalidated on
- * replay (an obsolete or hand-edited log reaches here), so any mismatch declines
- * to the generic card rather than throwing. An absent `meta` (a nested call
- * persists none) leaves the path to the call's own `file_path` argument.
- *
- * The attachment id is checked for existence only: it is opaque and
- * provider-owned, and consumers must not parse that representation, so
- * pattern-matching the local content-address form would reject a legitimate id
- * minted by an alternative store.
+ * Reject malformed replay metadata without throwing. Nested calls can lack metadata and use the
+ * original file_path. Treat attachment IDs as opaque across providers.
  * @param meta - persisted presentation metadata of unknown shape.
  * @returns the narrowed path, or null when it does not match.
  */
@@ -93,18 +74,8 @@ function imageMeta(meta: unknown): ImageMeta | null {
 }
 
 /**
- * Narrow every attachment reference carried by the result's image blocks, in
- * order.
- *
- * The content is the single source of truth for the references: it is what the
- * tool actually returned and what a post-execute hook would replace together
- * with the rest of the content. Every field arrives unvalidated over the wire,
- * so any malformed image block declines to the generic card rather than
- * rendering a partial gallery.
- *
- * The attachment id is checked for existence only — it is opaque and
- * provider-owned, so pattern-matching the local content-address form would reject
- * a legitimate id minted by an alternative store.
+ * Read references from settled image blocks in order. A malformed block requires the generic fallback
+ * for the entire card. IDs are opaque across providers.
  * @param content - the settled result's content blocks.
  * @returns the narrowed references, or null when no valid image block is present.
  */

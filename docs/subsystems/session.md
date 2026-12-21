@@ -179,7 +179,7 @@ interface SessionEventMap {
 
 ### The request header event: `request/header`
 
-The request envelope — the `EpochHeader` (call config + markers for adapter-supplied defaults + assembled tool schemas) — is logged session state, so every conversation request is a pure function of the log (the reconstructability Agent Note). The rendered system prompt is not part of the header: it is derived history, the `system/message` event at surface node 0 and any later in-history system node ([decision](../../.agents/notes/implemented/architecture/2026-09-02-system-prompt-as-surface-node.md)), so ordinary prompt changes append system nodes and leave the header unchanged. A full `request/header` snapshot with reason `'initial'` or `'resume'` records each loop-instance boundary; a changed request appends a snapshot with reason `'change'`; and an unchanged envelope beginning an explicitly declared message series or following a surface replacement appends a snapshot with reason `'series'`. An `'initial'`, `'resume'`, or `'change'` snapshot carries `startsSeries: true` when that request also begins a series; reason `'series'` already records that fact. Ordinary append-only later Turns, further Steps, and retries in the same model-message series inherit the latest snapshot. `requestHeaderStateDefinition.apply` reconstructs the header by selecting the latest snapshot; `session.requestHeader()` returns that state. The event is not a `SurfaceEventType`: it produces no LLM message.
+The request envelope — the `EpochHeader` (call config + markers for adapter-supplied defaults + assembled tool schemas) — is logged session state, so every conversation request is a pure function of the log (the reconstructability Agent Note). The rendered system prompt is not part of the header: it is derived history, the `system/message` event at surface node 0 and any later in-history system node, so ordinary prompt changes append system nodes and leave the header unchanged. A full `request/header` snapshot with reason `'initial'` or `'resume'` records each loop-instance boundary; a changed request appends a snapshot with reason `'change'`; and an unchanged envelope beginning an explicitly declared message series or following a surface replacement appends a snapshot with reason `'series'`. An `'initial'`, `'resume'`, or `'change'` snapshot carries `startsSeries: true` when that request also begins a series; reason `'series'` already records that fact. Ordinary append-only later Turns, further Steps, and retries in the same model-message series inherit the latest snapshot. `requestHeaderStateDefinition.apply` reconstructs the header by selecting the latest snapshot; `session.requestHeader()` returns that state. The event is not a `SurfaceEventType`: it produces no LLM message.
 
 ```ts type-equiv
 /**
@@ -202,7 +202,7 @@ interface EpochHeader {
 }
 ```
 
-Current event acceptance requires canonical `request/header.header`: any `system` field is forbidden, and `tools: []` and `adapterDefaults: {}` must be omitted. Whitespace-only system-message content, `config.stop: []`, and nested extensions remain unchanged. Seed, append, and current persistence reads reject noncanonical headers rather than silently normalizing them; [the V3 envelope decision](../../.agents/notes/implemented/architecture/2026-09-06-v3-canonical-session-envelopes.md) owns historical conversion. Legacy v0 logs containing `request/header-delta` or its full-snapshot `fallback` reason are rejected rather than replayed incompletely.
+Current event acceptance requires canonical `request/header.header`: any `system` field is forbidden, and `tools: []` and `adapterDefaults: {}` must be omitted. Whitespace-only system-message content, `config.stop: []`, and nested extensions remain unchanged. Seed, append, and current persistence reads reject noncanonical headers rather than silently normalizing them; [the V2-to-V3 migrator](../../packages/session/session-format-v2-to-v3/README.md) owns historical conversion. Legacy v0 logs containing `request/header-delta` or its full-snapshot `fallback` reason are rejected rather than replayed incompletely.
 
 ### The route capacity event: `request/context`
 
@@ -296,7 +296,7 @@ Every surface event requires `surfaceOp`; known log-only events forbid both surf
 
 ## Surface types
 
-Message-producing types (`SurfaceEventType`: `system/message`, `developer/message`, `user/message`, `assistant/message`, `tool/result`) declare placement in the ordered derived surface. System messages contain section updates and full resets; the [system-prompt package](../../packages/core/system-prompt/README.md) owns their meaning. A system message at node 0 permits only a system replacement over exactly that node; later system nodes can be shadowed by compaction. See the [session surface Agent Note](../../.agents/notes/implemented/architecture/2026-06-18-session-surface.md).
+Message-producing types (`SurfaceEventType`: `system/message`, `developer/message`, `user/message`, `assistant/message`, `tool/result`) declare placement in the ordered derived surface. System messages contain section updates and full resets; the [system-prompt package](../../packages/core/system-prompt/README.md) owns their meaning. A system message at node 0 permits only a system replacement over exactly that node; later system nodes can be shadowed by compaction.
 
 ### `SurfaceEventType` — the message-producing subset of event types
 
@@ -810,11 +810,80 @@ Everything else (`turn/*`, `step/*`, `assistant/attempt`, plugin-owned `llm/retr
 
 ## Fork through Session data
 
-`data.fork(childId, { at, meta? })` creates writable child data through the `sessionData` service of the data's context. `at` is a required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. Read-only data bounds the copied prefix by `persistedEventCount` when it is smaller. `buildForkCreation` computes the child header, seed, inherited cut, and `parentSource` bounds used by the provider.
+`data.fork(childId, { at, meta?, signal? })` creates writable child data through the `sessionData` service of the data's context. `at` is a required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. A cut at or beyond `persistedEventCount` is not stored and is rejected, so the inherited cut and the prefix shared with the source are both `at + 1`. `buildForkCreation` computes the child header, seed, inherited cut, and `parentSource` bounds used by the provider.
 
-Publish the child through `ctx.agents.createFromData`, or run the low-level lifecycle with `ctx.sessions.prepare`, `await childData.flush()`, `enter`, and `announce`. A boundary outside the log throws `SessionForkError` with code `INVALID_BOUNDARY`; array data, which does not implement fork, rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
+Start the child with `ctx.agents.createFromData(childData, { signal })`, or run the low-level lifecycle with `ctx.sessions.prepare`, `await childData.flush()`, `enter`, and `announce`. A boundary outside the log throws `SessionForkError` with code `INVALID_BOUNDARY`; array data, which does not implement fork, rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
 
 `SessionHeader.isSeeded` reports fork history without exposing a positional integer. `Session.inheritedEventCount` keeps the exact checked cut; `ownEvents()` returns events at and after it, and `isOwnSeq(seq)` accepts only an existing child-owned position.
+
+<a id="host-fork"></a>
+
+## Host fork: `ctx.sessionController.forkSession`
+
+`session.fork` and `sidechat.fork` create their child through one Host operation, `ctx.sessionController.forkSession(sessionId, plan)`. It observes the source without resuming it, calls `plan` with that observation, resolves the returned cut over the source's stored events, stores the child with `data.fork`, publishes its Agent composed from the source's Agent preset, and attaches the child to the Workspace the source belongs to. The source is never changed. A caller refuses a source by throwing a `RemoteError` from `plan`; nothing is stored before `plan` returns.
+
+```ts type-equiv
+/**
+ * The cut a fork caller names. Every kind resolves over stored events only, so
+ * the interrupted-turn closers a cold read appends in memory are never selected.
+ */
+type ForkCut =
+  /** The named event. */
+  | { readonly kind: 'exact'; readonly seq: SessionSeq }
+  /** The last completed turn and the standalone events after it. */
+  | { readonly kind: 'latest-completed-turn' }
+  /** The last stored event of a Session that has started a turn, a running turn included. */
+  | { readonly kind: 'latest-started' }
+  /** Immediately before one `user/message` that a turn admitted. */
+  | { readonly kind: 'message-before'; readonly messageId: MessageId }
+```
+
+Each kind resolves to the inclusive event seq the child inherits through, or to no event, which `forkSession` reports as `session/fork-unavailable`:
+
+| Cut | Resolves to | No event when |
+|---|---|---|
+| `exact` | `seq` | `seq` is not a stored event |
+| `latest-completed-turn` | The last `turn/end`, extended over the following events up to the next `turn/start`, `step/start`, appended `user/message`, or `agent/inbox/spliced` | No `turn/end` is stored |
+| `latest-started` | The last stored event | No `turn/start` is stored |
+| `message-before` | See below | The message is not stored, or no rule below applies |
+
+`message-before` cuts immediately before one `user/message`, by its position:
+
+| Position of the message | Resolves to |
+|---|---|
+| First message of the first step of a turn | The previous turn's `turn/end` and its standalone tail, so the turn's own `turn/start` and `step/start` are not inherited; no event when no turn ended before it |
+| First message of a later step, such as a steering message | The previous step's `step/end` and its standalone tail, which keeps the turn's completed steps; `data.fork` closes the turn as `forked` |
+| Later message of the same step | The last event before it that is not a context snapshot, which keeps the step's earlier input; `data.fork` closes the step and the turn as `forked` |
+| After its turn ended, before any step of its turn, or outside every turn | No event |
+
+```ts type-equiv
+/** Work one fork caller runs on the unpublished child Agent during its setup. */
+type ForkSetupHook = (agentCtx: Context, agent: Agent) => void | Promise<void>
+```
+
+```ts type-equiv
+/** What one fork caller chooses for the source it inspected. */
+interface ForkPlan {
+  /** The cut, resolved over the source's stored events. */
+  readonly cut: ForkCut
+  /** Child header fields that classify the child and name its source; omitted for an ordinary fork. */
+  readonly meta?: Pick<SessionForkMeta, 'origin' | 'parentSession'>
+  /** Runs first in the child's setup, before model selection is installed and the Agent preset mounts. */
+  readonly beforePresetMount?: ForkSetupHook
+  /** Runs last in the child's setup, after the Agent preset mounts. */
+  readonly afterPresetMount?: ForkSetupHook
+}
+```
+
+```ts type-equiv
+/**
+ * Inspect the observed source and choose its fork. A refusal is thrown as the
+ * `RemoteError` the caller reports; nothing is stored before the plan returns.
+ */
+type ForkPlanner = (source: SessionObservation) => ForkPlan | Promise<ForkPlan>
+```
+
+Both hooks run inside the child's setup, before its Agent is published, and receive the child Agent, whose Session already holds the inherited prefix. `beforePresetMount` runs before model selection is installed and the Agent preset mounts; `afterPresetMount` runs after the preset has mounted its projection units. A hook that throws fails the fork: the child stays a complete stored Session and is not published.
 
 <a id="session-data"></a>
 
@@ -835,6 +904,18 @@ interface CheckSessionLogResult {
   readonly inheritedEventCount: SessionLogOffset
   /** Accepted seed events, contiguous from seq 0, in a new array owned by the caller. */
   readonly events: SessionEvent[]
+}
+```
+
+```ts type-equiv
+/** Inputs of {@link ReadonlySessionData.fork}. */
+interface SessionForkOptions {
+  /** Inclusive fork point: the child inherits events `[0..at]`. */
+  readonly at: SessionSeq
+  /** Child header fields; omitted `cwd` inherits the source header's cwd. */
+  readonly meta?: SessionForkMeta
+  /** Cancellation forwarded to child storage. */
+  readonly signal?: AbortSignal
 }
 ```
 
@@ -897,15 +978,19 @@ interface ReadonlySessionData {
    * inherited cut, and closes a turn left open at `at` with forked results.
    * Service-backed data creates the child through the `create` of the
    * `sessionData` service bound at its construction, with this Session as the
-   * parent source, so storage receives the complete child log at creation; the
+   * parent source, so storage commits the complete child log at creation; the
    * child binds that same service. The shared parent prefix ends at `at + 1`,
-   * or at {@link ReadonlySessionData.persistedEventCount} when that is smaller.
-   * The child inherits the source header's `cwd` unless `options.meta.cwd`
-   * overrides it; other header fields come only from `options.meta`.
+   * which is also the child's `inheritedEventCount`. The child inherits the
+   * source header's `cwd` unless `options.meta.cwd` overrides it; other header
+   * fields come only from `options.meta`. The service forwards `options.signal`
+   * to storage. Cancellation rejects with the signal's reason and the service
+   * closes any late writer. History already committed to storage remains.
    * @param childId - identity of the new child Session.
-   * @param options - fork point and child header fields.
-   * @returns writable child data owned by the caller until handed to `agents.createFromData`.
-   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not an event of this data.
+   * @param options - fork point, child header fields, and optional cancellation signal.
+   * @returns writable child data. Pass it to `agents.createFromData` or close it when finished.
+   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not a stored event of this data:
+   *   it lies beyond the log, or at or beyond {@link ReadonlySessionData.persistedEventCount}, where data
+   *   opened for reading holds interrupted-turn closers that storage does not.
    * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} from array data, which does not implement
    *   fork, and when the bound service has expired; nothing is stored then.
    */
@@ -947,11 +1032,11 @@ interface SessionDataCreateOptions {
   readonly seed?: readonly SessionEvent[]
   /** Exact fork-inherited prefix length; required when `header.isSeeded`. */
   readonly inheritedEventCount?: SessionLogOffset
-  /** Fork parent: storage receives the complete child log, including the inherited marker, at creation. */
+  /** Fork parent: storage commits the complete child log, including the inherited marker, at creation. */
   readonly parentSource?: {
     /** Parent Session identity. */
     readonly sessionId: SessionId
-    /** Exclusive parent prefix length within `seed`, excluding read-time repairs. */
+    /** Exclusive parent prefix length within `seed`. */
     readonly endSeq: SessionLogOffset
   }
   /** Cancellation forwarded to storage. */
@@ -988,7 +1073,7 @@ interface SessionStateDefinition<K extends string, S> {
 }
 ```
 
-`fork(childId, { at, meta })` creates writable child data through the `sessionData` service that created the data, with this data as the parent source and events `[0..at]` as the inherited prefix. For read-only data the shared parent prefix ends at `persistedEventCount` when that is smaller than `at + 1`, so in-memory closers are never shared. The fork rejects with `SessionForkError` code `INVALID_BOUNDARY` when `at` is not an event of the data, and with `SESSION_DATA_SERVICE_UNAVAILABLE` from array data, which does not implement fork, or when the bound service has expired with its plugin, before anything is stored. `ctx.agents.createFromData(data, { mode })` builds an agent on the child data.
+`fork(childId, { at, meta, signal })` creates writable child data through the `sessionData` service that created the data, with this data as the parent source and events `[0..at]` as the inherited prefix. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`. The fork rejects with `SessionForkError` code `INVALID_BOUNDARY` when `at` is not a stored event of the data, which includes a cut at or beyond `persistedEventCount`, where data opened for reading holds interrupted-turn closers that storage does not, and with `SESSION_DATA_SERVICE_UNAVAILABLE` from array data, which does not implement fork, or when the bound service has expired with its plugin, before anything is stored.
 
 <a id="why-a-turn-ended-turnendreasonmap"></a>
 
@@ -1043,7 +1128,7 @@ interface TurnEndReasonMap {
 
 A turn encloses one model-loop execution, not the whole session log. AgentLoop records injected `user/message` events only from entering pre-step batches inside a turn; plugin-owned log-only events may still appear between `turn/end` and the next `turn/start`, consuming event seqs without incrementing turn numbers. Persistence admits every contiguous accepted event into a bounded durable batch, while crash repair closes only a genuinely open trailing turn. A producer that needs an immediate durability barrier explicitly awaits `ctx.sessions.flush(session)`.
 
-Merge-extensible event relations belong to the plugin that declares them, so core does not reject an unknown event merely because no turn is open. See [the standalone-event decision](../../.agents/notes/implemented/simplification/2026-07-28-remove-synthetic-log-only-turns.md).
+Merge-extensible event relations belong to the plugin that declares them, so core does not reject an unknown event merely because no turn is open.
 
 ## The end-seed boundary: `session/end-seed`
 
@@ -1227,10 +1312,24 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
  * Fork one cold-readable exact event prefix into a new Session. An omitted
  * boundary selects the latest completed-turn prefix; an open cut receives
  * synthetic fork closers.
- * @param request - source Session, optional exact inclusive event boundary, migration preflight choice, and child origin.
+ * @param request - source Session, optional exact inclusive event boundary, and migration preflight choice.
  * @returns the new Session identity.
  */
 @Remote('fork') fork(request: SessionForkRequest): Promise<SessionForkValue>
+
+/**
+ * Fork one Session into a live child for another Host API domain: observe the
+ * source without resuming it, let `plan` choose the cut, child header fields,
+ * and setup hooks, store the child, publish its Agent composed from the
+ * source's Agent preset, and attach it to the source's Workspace.
+ * @param sessionId - source Session.
+ * @param plan - inspects the observed source and returns its fork; a refusal is thrown as a `RemoteError`.
+ * @returns the new Session identity.
+ * @throws {RemoteError} `session/not-found`, whatever `plan` throws, `session/fork-unavailable` when no stored
+ *   event satisfies the cut, the `agent-preset/*` refusal of the source's Agent preset, `gateway/internal`, or
+ *   `session/workspace-attach-failed` once the child is published.
+ */
+forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
 
 /**
  * Admit one prompt after explicitly resuming its Session.
@@ -1392,6 +1491,8 @@ getStatesFromCache( _header: SessionHeader, _keys?: SessionStateKeySelection, _o
 
 /**
  * Validate a new Session's header and seed and create its storage.
+ * Cancellation rejects with the signal's reason without waiting for storage.
+ * The service closes any late writer. Its ID may remain occupied until then.
  * @param header - complete new header supplied by the caller.
  * @param options - seed, inherited cut, fork parent, and cancellation.
  * @returns writable data owned by the caller, not yet used to construct a Session.

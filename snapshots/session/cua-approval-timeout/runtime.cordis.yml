@@ -1,0 +1,21 @@
+# Only a composition with ui-cua applies approvalTimeoutMs.
+- id: cua-native
+  inject: [cuaInputPreference]
+  config:
+    agentPreset: false
+    approvalTimeoutMs: 50
+    timeoutMs: 10000
+    helperPath: !!js process.cwd() + '/native-helper.mjs'
+    allowedApps:
+      - id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        name: Fixture
+        executablePath: /fixture/app
+
+- id: cua-permission-fixture
+  disabled: true
+
+- insert:
+    - id: ui-cua
+      name: '@deepseek-ai/dsh-cua'
+    - id: cua-unattended
+      name: './unattended.mjs'

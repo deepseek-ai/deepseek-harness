@@ -8,6 +8,7 @@ name: CI Windows
 # Python's "python checks passed".
 on:
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 
@@ -19,13 +20,15 @@ env:
   # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
-# Cancel a superseded pull-request run on a new push, as in ci.yml.
+# A reusable workflow inherits the caller’s name. Keep its group distinct
+# from the parent and the other platform, and supersede only PR runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-windows-${{ github.event_name == 'push' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   windows-publisher:
+    if: &validate github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-2vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
@@ -66,7 +69,7 @@ jobs:
   # build/observational workspace.
   windows-build:
     # Runs beside the publisher smoke; windows checks passed requires both.
-    if: github.event_name == 'pull_request'
+    if: *validate
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-16vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
@@ -164,7 +167,7 @@ jobs:
           $message | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
   windows-coverage:
-    if: github.event_name == 'pull_request'
+    if: *validate
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-16vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
@@ -243,7 +246,7 @@ jobs:
       - name: Upload coverage shard blobs
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: coverage-blobs-${{ matrix.shard }}
+          name: coverage-blobs-windows-${{ matrix.shard }}
           path: coverage/shard/
           # A re-run of this shard replaces the previous attempt's output.
           overwrite: true
@@ -258,7 +261,7 @@ jobs:
   # `windows checks passed`.
   windows-coverage-report:
     needs: windows-coverage
-    if: github.event_name == 'pull_request'
+    if: *validate
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-8vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
@@ -298,7 +301,7 @@ jobs:
       - name: Download coverage shard blobs
         uses: actions/download-artifact@v8.0.1
         with:
-          pattern: coverage-blobs-*
+          pattern: coverage-blobs-windows-*
           path: ${{ runner.temp }}/coverage-shards
       - name: Merge coverage shards and check thresholds
         shell: pwsh
@@ -315,7 +318,7 @@ jobs:
           key: coverage-times-Windows-${{ runner.environment }}-${{ vars.DSH_CI_FAILOVER_WINDOWS || 'enterprise' }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   windows-native-tests:
-    if: github.event_name == 'pull_request'
+    if: *validate
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-2vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
@@ -373,8 +376,6 @@ jobs:
           --testTimeout 90000
           packages/shell/tool-pwsh/tests/loader.spec.ts
           packages/computer-use/cua-windows/tests/loader-composition.spec.ts
-          packages/workflow/workflow-ptc/tests/workflow-ptc.spec.ts
-          packages/experimental/tool-ralph/tests/integration.spec.ts
           packages/subprocess/subprocess-local/tests/process-exit.spec.ts
 
   # Stable required check for the Windows lanes, with the same semantics as
@@ -389,7 +390,7 @@ jobs:
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
     needs: [windows-publisher, windows-build, windows-coverage, windows-coverage-report, windows-native-tests]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
     steps:
       - name: Fail if any needed job did not succeed
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')

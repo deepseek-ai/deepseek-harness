@@ -1,21 +1,8 @@
 /**
- * Which media sources a received message may make this host fetch.
- *
- * Inbound media is chosen by whoever wrote the message, not by the session that reads it, so the two sources that reach
- * something other than the platform are refused by default: `file:` names a path of this host, and an http(s) host that
- * is (or resolves to) a loopback, private, link-local or multicast address reaches this host's network. Both refusals
- * are switchable in the deployment configuration (`media.source.file`, `media.source.internal`). A `satori:` source is a
- * platform resource the adapter downloads with the application's own credentials, so it is admitted only under the
- * route of the bot that received the message.
- *
- * Limitations:
- * - The address rule classifies the addresses one lookup returns, and the fetch it guards follows no redirect (see
- *   `ImMediaStore.fetch`), but it does not pin the connection to those addresses: the fetch resolves the name again,
- *   so a name whose answer changes between the two lookups (DNS rebinding, a zero TTL) can still reach an address this
- *   rule would have refused. A name the resolver cannot answer for within `media.timeoutMs` is refused rather than
- *   left to the fetch.
- * - Inside the receiving bot's route, a `satori:` source names any message id and resource key the application can
- *   see, including those of a chat no source admits; reaching one requires knowing both ids.
+ * Treat inbound media as sender-controlled. Local files and internal addresses require explicit opt-in.
+ * DNS checks cannot prevent rebinding. A satori URL must use the receiving bot's route but can name
+ * resources in any chat visible to that application.
+ * @see [Media sources](../README.md#outbound-publication-formatting-and-history)
  */
 import { BlockList, isIP } from 'node:net'
 import { lookup } from 'node:dns/promises'

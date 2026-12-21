@@ -37,6 +37,10 @@ import type { ReadonlySessionData, SessionData, SessionStateDefinition } from '@
 
 `ctx.sessionData.create(id, meta?, options?)` 从 id 与 metadata 构建并校验新 Session 的头部与 seed；`create(header, options?)` 接受完整头部，返回尚未构建任何 Session 的可写 `SessionData`。`ctx.sessionData.open(id, { mode: 'write' })` 对以写入方式恢复的已存储 Session 返回可写数据；`open(id, { mode: 'read' })` 返回 `ReadonlySessionData` 快照，其 `persistedEventCount` 只统计已存储事件。
 
+给 `create` 或 `fork` 传入 `signal`，即可在等待可写数据时取消。服务将信号转交给存储层。若取消先发生，调用会立即失败，无需等待存储操作结束。服务会关闭之后才返回的写句柄，关闭失败时记录警告。句柄关闭之前，同一 ID 可能仍被占用。取消会保留已提交的数据。
+
+成功获取数据后，请自行关闭数据，或将它交给 [`ctx.agents.createFromData(data, { signal })`](../agent/README.zh.md#use-this-package)。调用这个方法时，数据所有权立即转移，即使 Agent 启动失败也一样。
+
 ### 只读数据与可写数据
 
 `ReadonlySessionData` 暴露 `header`、`inheritedEventCount`、`seq`、`isEmpty`、可选的 `persistedEventCount`、`readEvents(from?, to?)`、`eventAt(seq)`、`snapshotEvents(from?, to?)`、`getState(key)`、`getStates(keys?)` 与 `fork(childId, options)`。`eventAt` 与 `snapshotEvents` 是同步过渡读法，新代码使用 `readEvents`。`SessionData` 增加 `append(events)`、`flush()`、`close()` 与 `readonlyView()`，并持有写句柄直到 `close()`；只读实例以 `HarnessError` 错误码 `SESSION_DATA_READONLY` 拒绝 `append`。可写实例从 `readonlyView()` 返回一个缓存的转发只读视图，只读实例返回自身，数据关闭后视图仍可读取；经模块增强的 `Session.readonlyView()` 返回同一个视图。
@@ -70,7 +74,7 @@ const entry = session.readonlyView().getState('turnCount')
 
 ### fork 子数据
 
-`fork(childId, { at, meta? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。子日志继承事件 `[0..at]`，标记继承切点，并用 fork 结果关闭在 `at` 处仍未关闭的一轮；后端在创建时收到完整的子日志。子 header 默认继承源 `cwd`，由 `meta.cwd` 覆盖；其他 header 字段只来自 `meta`。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`。把子数据交给 `ctx.agents.createFromData(child, { mode: 'create', ... })`。
+`fork(childId, { at, meta?, signal? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。子日志继承事件 `[0..at]`，标记继承切点，并用 fork 结果关闭在 `at` 处仍未关闭的一轮；后端在创建时提交完整的子日志。子 header 默认继承源 `cwd`，由 `meta.cwd` 覆盖；其他 header 字段只来自 `meta`。共享的父前缀止于 `at + 1`，即子数据的 `inheritedEventCount`；位于或超过 `persistedEventCount` 的切点未被存储，以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝。
 
 ### 错误
 

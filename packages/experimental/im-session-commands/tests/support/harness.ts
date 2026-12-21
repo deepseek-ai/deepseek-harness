@@ -5,7 +5,7 @@
  * redelivery a no-op — and the dsh command registry the passthrough executes against.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { Satori, h } from '@deepseek-ai/cordis-plugin-im-core'
+import { Satori, createThreadChat, h, normalize } from '@deepseek-ai/cordis-plugin-im-core'
 import { FakeAdapter, createTextMode } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import type { ChatRef, Fragment, InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
@@ -48,8 +48,8 @@ export interface CommandsHarness {
 
 /** The chat every test delivers into. */
 export const CHAT: ChatRef = { id: 'chat', type: 'group' }
-/** A thread of {@link CHAT}. */
-export const THREAD = 'th-1'
+/** A thread chat under {@link CHAT}. */
+export const THREAD_CHAT: ChatRef = createThreadChat(CHAT, 'om_root')
 
 const harnesses: CommandsHarness[] = []
 
@@ -135,7 +135,7 @@ export function inbound(text: string, patch: Partial<InboundMessage> = {}): Inbo
     id: `m-${++sequence}`,
     chat: CHAT,
     sender: { id: 'user-1', name: 'User' },
-    content: h('message', h.text(text)),
+    content: normalize(h('message', h.text(text))),
     mentions: { self: true, all: false, users: [] },
     time: 1000,
     referrer: undefined,

@@ -67,7 +67,7 @@ This section explains the provider declarations and the activation lifecycle own
 
 ### Design concept
 
-This backend registers a continuable provider whose children start with a fresh session. `dsh-subagent` owns activation depth checks, child creation, preset composition, structured output, result collection, and disposal. The caller signal cancels unpublished creation; the published handle cancels and reaches quiescence through `dispose()`.
+This backend registers a continuable provider whose children start with a fresh session. `dsh-subagent` owns activation depth checks, child creation, preset composition, result collection, and disposal. The caller signal cancels unpublished creation; the published handle cancels and reaches quiescence through `dispose()`.
 
 ### Source map
 
@@ -77,7 +77,7 @@ This backend registers a continuable provider whose children start with a fresh 
 
 ### Run flow
 
-`startActivation()` resolves the provider, then creates and publishes a fresh child. Structured output is attached separately for each activation. Callers can await `result` and use `dispose()` to wait for the entire child subtree to reach quiescence.
+`startActivation()` resolves the provider, then creates and publishes a fresh child. Callers can await `result` and use `dispose()` to wait for the entire child subtree to reach quiescence.
 
 ### Ownership and scope
 

@@ -42,7 +42,7 @@ Disable the default JSONL provider in your profile patch or `--patch` overlay an
         root: !!js dshHomePath('sessions')
 ```
 
-Fork creation drains a local parent writer, then references the persisted parent prefix and writes the events after `endSeq` into a new Segment in one transaction. Read opens and fork creation wait for a local parent's in-progress close to drain; a drain or flush failure stops creation. Later parent writes remain in the parent history. A prefix beyond the parent's persisted event count rejects creation; a failed transaction rolls back the child and releases its write lease. If routing publication fails after commit, the error reports that history remains stored and the Session can be reopened.
+Fork creation drains a local parent writer, then references the persisted parent prefix and writes the continuation, the child's events from `endSeq`, into a new Segment in one transaction. Read opens and fork creation wait for a local parent's in-progress close to drain; a drain or flush failure stops creation. Later parent writes remain in the parent history. A prefix beyond the parent's persisted event count rejects creation; a failed transaction rolls back the child and releases its write lease. If routing publication fails after commit, the error reports that history remains stored and the Session can be reopened.
 
 The database lives at `<root>/.segments/sessions.sqlite`. Application callers continue to use `ctx.sessionPersistence` and its Session handles.
 
@@ -102,7 +102,7 @@ Back up the SQLite database and its archive directory together with all writers 
 
 Archiving frees pages inside `sessions.sqlite` for later writes to reuse without shrinking the file on disk. To return unused pages to the filesystem, stop every DSH process using the storage root and run `sqlite3 <root>/.segments/sessions.sqlite 'VACUUM;'` when the volume has room for a database rewrite; cold archives are untouched.
 
-The provider also carries an internal worker-backed `compactStorage()` method (`VACUUM` plus `PRAGMA wal_checkpoint(TRUNCATE)` while local writes wait) rather than exposing it on `ctx.sessionPersistence`; see the [cold-storage decision record](../../../.agents/notes/implemented/architecture/2026-11-26-sqlite-cold-sessions.md) for the rationale.
+The provider also carries an internal worker-backed `compactStorage()` method (`VACUUM` plus `PRAGMA wal_checkpoint(TRUNCATE)` while local writes wait) rather than exposing it on `ctx.sessionPersistence`.
 
 ### Durability and shutdown
 
@@ -188,14 +188,14 @@ These constraints apply when selecting this provider.
 - Processes of different builds must not write one database at the same time. An earlier build fails once a later one upgrades the schema. A derived table is caught up when a build that holds its derivation opens the database; if a process of a build without that derivation is still running then and appends afterwards, the rows of those events are missing until the table's version changes.
 - An open that meets another process's write lock, such as a running upgrade, blocks its process for the five-second busy timeout and then fails with `SESSION_STORAGE_LOCKED`, on every platform. SQLite releases its locks when a process exits, so a lock that outlives the timeout belongs to a live writer; replacing its file would leave that writer appending to bytes no Session reads. Close the other process and reopen.
 - Recovery moves a damaged database aside instead of deleting it, so a storage root keeps one full copy per recovery. Remove an `*.unreadable-*` file once its Sessions are no longer needed.
-- Sessions cannot be deleted, so storage shared between forks is never reclaimed.
+- Sessions cannot be deleted: forks share their parent's stored Segments, so one Session's rows cannot be removed alone. `capabilities()` reports `delete: false`, `reserveDeletion` rejects with `SESSION_DELETE_UNSUPPORTED`, and storage shared between forks is never reclaimed.
 - Restoring an archived Session commits all payloads in one transaction, so a partial restore cannot occur.
 - Full-text Session search needs a durable index `path`; with `:memory:` the index rebuilds at startup and reopens every indexed cold Session.
 - A new or rebuilt derived table cannot derive rows from archived payloads until those Sessions reopen.
 - Unreferenced archives left by an interrupted process are not removed automatically.
 - Online store compaction (`compactStorage()`) is internal to this provider rather than on `SessionPersistence`, because no other persistence backend requires `VACUUM`-style space reclamation and no external trigger invokes it.
 - Each event with a large `data` leaves part of its last page unused: 12.8% of the store at 4 KiB pages, which a 16 KiB page reduces to 12.2%.
-- The store is larger than the frame layout because each event is compressed on its own. Measured on a 242,523-event corpus, 294.3 MB stored against 186.7 MB for frames; recompressing the same events in groups of 64 gives 183.8 MB. Sharing a compression context therefore recovers the whole difference, but it makes a single-event read decode its whole group: 19× slower for the point reads a live Session makes. The row layout keeps those reads fast, and the [decision record](../../../.agents/notes/implemented/architecture/2026-11-25-sqlite-event-rows-and-derived-tables.md) holds the numbers.
+- The store is larger than the frame layout because each event is compressed on its own. Measured on a 242,523-event corpus, 294.3 MB stored against 186.7 MB for frames; recompressing the same events in groups of 64 gives 183.8 MB. Sharing a compression context therefore recovers the whole difference, but it makes a single-event read decode its whole group: 19× slower for the point reads a live Session makes. The row layout keeps those reads fast.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -15,17 +15,17 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-agent-instructions/use-this-package:
-  en: af78cfd52acceea4
-  zh: 48f4a55e17df44f6
+  en: 92ff91c2f4240485
+  zh: 3a3f8d132251ca62
 /deepseek-ai-dsh-agent-instructions/use-this-package/what-the-agent-gets:
   en: 9aebef9e6d0521ed
   zh: d1469a3e9eb817f1
 /deepseek-ai-dsh-agent-instructions/use-this-package/configuration:
-  en: 3feef2ec59ebd308
-  zh: 2f4c6346ce96f811
+  en: a655c2ed3ce080cf
+  zh: 3894293c3273cc73
 /deepseek-ai-dsh-agent-instructions/use-this-package/observing-the-budget:
-  en: e9e2b819a799517e
-  zh: 12bc2a2339eb5b4c
+  en: 56800ddb29bf4040
+  zh: 8d1ad01e71f14a41
 /deepseek-ai-dsh-agent-instructions/understand-the-implementation:
   en: 724df7ff6d1d9fea
   zh: 91fb1013eb9178ec
@@ -42,8 +42,8 @@
   en: 7f6e9b5356da91fd
   zh: 7b99f255d23d982e
 /deepseek-ai-dsh-agent-instructions/further-exploration:
-  en: b3e57c263575fa5f
-  zh: b67efbda908ac82c
+  en: 36a2a896b9bb6a12
+  zh: fa1859f066d2c20d
 /deepseek-ai-dsh-agent-instructions/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -51,8 +51,8 @@
   en: 41690f63ce8a7e6a
   zh: 6cff922d5afef38f
 /deepseek-ai-dsh-agent-instructions/model-experience/baseline-context/what-the-model-sees:
-  en: 62f9e22243c669c9
-  zh: 464a9835c650e5e3
+  en: fc63b09fce681913
+  zh: ce2f8cb0bb6e4fa7
 /deepseek-ai-dsh-agent-instructions/model-experience/baseline-context/what-the-model-sees/baseline-instruction-template:
   en: 0ced1c177da6d120
   zh: 6c61efb987e227fe

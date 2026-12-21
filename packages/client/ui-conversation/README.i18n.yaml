@@ -6,8 +6,8 @@
   en: 0ca51f37788dcbdb
   zh: 14d73c6bc8d4e17f
 /deepseek-ai-dsh-client-ui-conversation:
-  en: 77ecbd074ef3a3ce
-  zh: 2c0e2b720e3b201e
+  en: 384d8dbce2b8ff15
+  zh: fa63199c4966cc10
 /deepseek-ai-dsh-client-ui-conversation/summary:
   en: 8811c28013fdc6dc
   zh: 0a86edc422b38ba8
@@ -18,11 +18,11 @@
   en: d243dfea19dcc28a
   zh: c63257aa4f63137b
 /deepseek-ai-dsh-client-ui-conversation/sent-user-text:
-  en: 4a094cd97426ad18
-  zh: 5faadddb7e2b0a43
+  en: ff591930a2641a96
+  zh: dbbfe361392fe9be
 /deepseek-ai-dsh-client-ui-conversation/shell-and-standard-props:
-  en: a01c5de122888df1
-  zh: ae35eace8dc29aed
+  en: 277d42bbf30f8a17
+  zh: f01b2e17a8530fff
 /deepseek-ai-dsh-client-ui-conversation/shell-and-standard-props/control-geometry:
   en: 876be274c65b56d9
   zh: c3adbf5a16e0e38e
@@ -45,8 +45,8 @@
   en: f8621bbc481c26ae
   zh: 5be844989dc80803
 /deepseek-ai-dsh-client-ui-conversation/known-limitations-and-deferred-work:
-  en: 0db84c3de00194e4
-  zh: bf4c4115b90387fb
+  en: cac70d2f4926d2c0
+  zh: b487eb84e215667a
 /deepseek-ai-dsh-client-ui-conversation/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

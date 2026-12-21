@@ -1,0 +1,128 @@
+.motion,
+.travel,
+.slide,
+.trace {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* The negative start offset lets a late preview join every phase of the same gesture. */
+.motion {
+  --down: 75ms;
+  --contact: calc(var(--press) + var(--down));
+  --lift: calc(var(--contact) + var(--hold));
+  --release: var(--lift);
+  --lift-duration: 60ms;
+  --press-again: calc(var(--lift) + var(--lift-duration));
+  --second-down: 58.5ms;
+  --second: calc(var(--press-again) + var(--second-down));
+  --slide-start: calc(var(--contact) + 200ms);
+  --slide: max(60ms, var(--drag));
+}
+
+.travel {
+  transform: var(--at);
+  animation: approach var(--travel) cubic-bezier(0.2, 0, 0.2, 1) var(--begin) backwards;
+}
+
+@keyframes approach {
+  from { transform: var(--from); }
+}
+
+.slide {
+  --release: calc(var(--slide-start) + var(--slide));
+  transform: var(--delta);
+  animation: slide var(--slide) cubic-bezier(0.2, 0, 0.2, 1) var(--slide-start) backwards;
+}
+
+@keyframes slide {
+  from { transform: translate(0, 0); }
+}
+
+.tip {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  width: 21px;
+  height: 21px;
+  transform-origin: 2px 2px;
+  background: url('./assets/pointer.svg') center / contain no-repeat;
+  filter: drop-shadow(0 1px 2px var(--dsw-alias-border-l2));
+}
+
+.tip[data-pressed] {
+  animation: press var(--down) ease-out var(--press) forwards, release 170ms ease-out var(--release) forwards;
+}
+
+.tip[data-double] {
+  animation:
+    press var(--down) ease-out var(--press) forwards,
+    release var(--lift-duration) ease-out var(--lift) forwards,
+    press var(--second-down) ease-out var(--press-again) forwards,
+    release 170ms ease-out calc(var(--second) + var(--hold)) forwards;
+}
+
+@keyframes press {
+  to { transform: scale(0.86); }
+}
+
+@keyframes release {
+  from { transform: scale(0.86); }
+  to { transform: scale(1); }
+}
+
+.ripple {
+  position: absolute;
+  top: -21px;
+  left: -21px;
+  width: 42px;
+  height: 42px;
+  border: 2px solid var(--dsw-alias-trajectory-accent);
+  box-sizing: border-box;
+  border-radius: 50%;
+  corner-shape: round;
+  opacity: 0;
+  animation: ripple 680ms ease-out var(--contact);
+}
+
+.ripple + .ripple {
+  animation-delay: var(--second);
+}
+
+@keyframes ripple {
+  from { transform: scale(0.15); opacity: 0.8; }
+  to { transform: scale(1); opacity: 0; }
+}
+
+.trace {
+  stroke: var(--dsw-alias-trajectory-accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  opacity: 0;
+  animation: visible var(--slide) step-end var(--slide-start);
+}
+
+@keyframes visible {
+  from { opacity: 1; }
+}
+
+.motion[data-static] {
+  --slide-start: calc(var(--begin) + 200ms);
+  --slide: 0ms;
+}
+
+.motion[data-static] .travel {
+  animation: none;
+}
+
+.motion[data-static] .ripple,
+.motion[data-static] .tip[data-pressed] {
+  animation: visible 200ms step-end var(--begin);
+}
+
+.motion[data-static] .trace {
+  animation-duration: 260ms;
+}

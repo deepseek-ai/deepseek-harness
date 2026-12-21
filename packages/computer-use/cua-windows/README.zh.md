@@ -68,7 +68,7 @@ Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 help
 
 可选的 [Shell 解析器](native/entry/ApplicationResolver.cs)在 STA 线程查询所选可执行文件路径的注册快捷方式和所选应用的窗口。它使用未公开的 Windows 8+ 接口，接口可能不可用；查询失败不提供属性值，其他属性仍可使用。应用枚举和窗口归属不调用它。不维护产品特判名单。
 
-这些属性用于权限分组，不认证发布者。声明了已授权 AUMID 的应用可以共享该授权。没有共同属性时仍需分别授权。参见[权限匹配决策](../../../.agents/notes/implemented/architecture/2026-11-26-cua-permission-attributes.zh.md)和[升级指南](../../../docs/upgrade-guide/v0.2.3-alpha.2/windows-cua-identities/guide.zh.md)。
+这些属性用于权限分组，不认证发布者。声明了已授权 AUMID 的应用可以共享该授权。没有共同属性时仍需分别授权。参见[升级指南](../../../docs/upgrade-guide/v0.2.3-alpha.2/windows-cua-identities/guide.zh.md)。
 
 <a id="interaction-rules"></a>
 ## 交互规范
@@ -86,7 +86,9 @@ inputGap:
 
 `USER_ACTIVE` 表示最后一次检查仍有近期输入；`DESKTOP_QUEUE_TIMEOUT` 表示截止前未能取得桌面队列；`INPUT_GAP_TIMEOUT` 表示检查发生延迟，无法确认截止时已有空隙。三者均在本次动作的第一个桌面副作用前返回工具错误，依赖该动作的输入必须停止。后续动作重新检查，关闭窗口监视时也一样。
 
-读取授权窗口的辅助功能树或截图时，监视从采样开始，读取成功后生效。向窗口派发动作也会开启或续期监视，默认 30 秒。第一次命中该窗口的外部按键、鼠标按下、滚轮或其他 Agent 的派发会消耗本次监视。下一次模型请求前，Host 核对授权，把命中按来源合并成一条提醒，每种来源下的窗口按编号排序并去重。已命中的提醒可以跨回合保留到提取，断开连接会清除。`recentActivityWindowMs` 接受正整数毫秒或 `"off"`；关闭监视不影响输入让路。[Windows 输入决策](../../../.agents/notes/implemented/feature/2026-12-04-windows-cua-window-input-gaps.zh.md)说明了窗口归属的限制。
+读取授权窗口的辅助功能树或截图时，监视从采样开始，读取成功后生效。向窗口派发动作也会开启或续期监视，默认 30 秒。第一次命中该窗口的外部按键、鼠标按下、滚轮或其他 Agent 的派发会消耗本次监视。下一次模型请求前，Host 核对授权，把命中按来源合并成一条提醒，每种来源下的窗口按编号排序并去重。已命中的提醒可以跨回合保留到提取，断开连接会清除。`recentActivityWindowMs` 接受正整数毫秒或 `"off"`；关闭监视不影响输入让路。[WindowInputMonitor.cs](native/entry/WindowInputMonitor.cs) 负责外部按键、鼠标按下与滚轮输入的窗口归属。
+
+要测试智能体受到打扰时的反应，请在 Windows 提供方[设置 `simulateUserInput: true`](../cua/README.zh.md#simulate-user-input)。
 
 1. 选择操作前先检查 `cua.getCapabilities()`。Windows 的辅助功能和键盘输入仅支持窗口作用域；截图和指针操作也必须使用 Window 对象。
 2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`relative: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。
@@ -94,11 +96,11 @@ inputGap:
 4. `dispatched` 只表示分派情况，不证明预期效果已经发生。继续操作前先观察结果。窗口变化、快照过期、超时或取消后，不要盲目重放输入，也不要自动切换目标窗口。
 5. 用户拒绝或撤销授权后，应停止访问该应用。重新连接后需要重新选择应用以取得新句柄。
 
-自动电脑操作插件详情页的「允许请求使用系统鼠标和键盘」默认关闭，后台窗口消息仍可使用。开启后，模型可以按[当前 profile 的授权策略](../cua/README.zh.md#permission-controls)请求系统输入。
+自动电脑操作插件详情页的「允许请求使用系统鼠标和键盘」默认开启。模型可以按[当前 profile 的授权策略](../cua/README.zh.md#permission-controls)请求系统输入。关闭后仍可使用后台窗口消息。
 
-`useSystemInput` 为一次 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 或 `sendKeyEvent` 选择投递方式。省略或传 false 通过窗口消息投递给所选窗口，不改变前台。传 true 使用系统键盘和鼠标队列，要求目标窗口位于前台；系统指针操作还会检查目标窗口。
+`useSystemInput` 为一次 `mouseMove`、`toggleMouse`（`down`）、`click`、`drag`、`pressKey` 或 `sendKeyEvent` 选择投递方式。省略或传 false 通过窗口消息投递给所选窗口，不改变前台。传 true 使用系统键盘和鼠标队列，要求目标窗口位于前台；系统指针操作还会检查目标窗口。
 
-`win.toggleMouse(button, direction)` 在当前指针位置发送一次鼠标按键事件。使用 `useSystemInput: true` 时，按下要求所选窗口位于前台且指针命中该窗口，松开释放桌面按钮，不切换焦点也不移动指针。省略或传 false 通过窗口消息投递给所选窗口。请通过原 Window 对象松开。
+`win.toggleMouse(button, direction)` 在当前指针位置发送一次鼠标按键事件。`down` 选择投递方式：`useSystemInput: true` 要求所选窗口位于前台且指针命中该窗口，省略或传 false 则投递窗口消息。`up` 沿用按下时的投递方式，松开已按住的系统鼠标按键时不切换焦点也不移动指针，并通过原 Window 对象松开。
 
 <a id="npm-release"></a>
 ## npm 发布与失败恢复
@@ -116,7 +118,7 @@ npm 发布在上传部分包后失败时，只重跑 **Publish to npm**，复用
 
 #### 模型看到什么
 
-程序可以读取应用和窗口标识、观察结果及动作结果。仅执行选择操作不会提供辅助功能树。程序成功后，提醒会列出仍按住的键和鼠标按钮、所属窗口和桌面输入方式。一条连接持有按键或鼠标按钮时，其他连接仍可使用不同的键或按钮。程序异常、取消或重置时会请求按派发顺序的反序释放。断连时，helper 会在关闭时限内最后尝试一次。失败或超时后，它会静默丢弃这条连接的持有记录。
+程序可以读取应用和窗口标识、观察结果及动作结果。仅执行选择操作不会提供辅助功能树。程序成功后，提醒会列出仍按住的键和鼠标按钮、所属窗口和桌面输入方式。一条连接持有按键或鼠标按钮时，其他连接仍可使用不同的键或按钮。程序出错、取消或重置时，helper 按键盘和鼠标的按下顺序，从后往前尝试发送松开事件。应用实际处理事件的顺序可能不同。窗口按下消息入队后，helper 才记录按下状态。清理时，helper 向原控件发送松开消息。控件已销毁或消息未入队时，helper 会清除记录，提醒中不会列出这次松开。系统输入仍向桌面发送松开事件。断连时，helper 会在关闭时限内最后尝试一次。失败或超时后，它会静默丢弃这条连接的持有记录。
 
 ##### 窗口近期活动
 

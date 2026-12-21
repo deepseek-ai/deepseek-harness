@@ -1,4 +1,5 @@
 /** Client catalog projection, explicitly retained scopes, streams, and Host operations. */
+import { listedWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
@@ -15,7 +16,7 @@ import { scopeOf } from '../src/client/scope.ts'
 import type {
   SessionAssistantStreamBaseline, SessionFollowFrame, SessionFollowRequest, SessionHistoryRecord,
 } from '../src/types.ts'
-import { FOLLOW, err, followScript, sessionWorld } from './remote/session.client.ts'
+import { FOLLOW, err, followScript, followSnapshot, sessionWorld } from './remote/session.client.ts'
 
 const sid = (s: string): SessionId => s as SessionId
 /** ClientSessions uses the Gateway client for stream supervision and the native Remote mocks for responses. */
@@ -80,6 +81,125 @@ async function feedList(b: Bench, rows: FeedRow[]): Promise<void> {
 }
 
 describe('list store projection', () => {
+  it('reads a live directory before list publication and falls back to the original project on reset', async ({ bench }) => {
+    const b = bench()
+    const id = sid('s1')
+    await feedList(b, [{ id, cwd: '/project', projections: { workingDirectory: '/checkout' } }])
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBe('/checkout')
+    expect(b.svc.binding(id)).toBeUndefined()
+
+    using reference = b.svc.retain(id, { source: 'controllerOperation' })
+    await reference.ready
+    const before = b.svc.list.getSnapshot()
+    expect(listedWorkingDirectory(before, id)).toBe('/checkout')
+    b.svc.handleControlFrame({
+      type: 'projection', sessionId: id, changes: [{ key: 'workingDirectory', val: '/moved' }], seq: 2,
+    })
+    expect(reference.binding.session.workingDirectory()).toBe('/moved')
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBe('/checkout')
+    await Promise.resolve()
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBe('/moved')
+    expect(listedWorkingDirectory(before, id)).toBe('/checkout')
+
+    b.svc.handleControlFrame({
+      type: 'projection', sessionId: id, changes: [{ key: 'workingDirectory', val: null }], seq: 3,
+    })
+    await Promise.resolve()
+    expect(reference.binding.session.workingDirectory()).toBe('/project')
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBe('/project')
+  })
+
+  it('updates a retained Session when its header arrives and keeps the execution host separate', async ({ bench }) => {
+    const b = bench()
+    const id = sid('s1')
+    await feedList(b, [{ id }])
+    using reference = b.svc.retain(id, { source: 'controllerOperation' })
+    await reference.ready
+    const { session } = reference.binding
+    expect(session.workingDirectory()).toBeUndefined()
+    await feedList(b, [{ id, cwd: '/project' }])
+    expect(session.getSnapshot().cwd).toBe('/project')
+    expect(session.executionWorkingDirectory()).toBe('/project')
+    b.svc.handleControlFrame({
+      type: 'projection', sessionId: id, changes: [{ key: 'workingDirectoryHost', val: { id: 'build', cwd: '/remote' } }], seq: 1,
+    })
+    expect(session.executionWorkingDirectory()).toBe('/remote')
+    expect(session.workingDirectory()).toBe('/project')
+    await feedList(b, [{ id }])
+    expect(session.getSnapshot().cwd).toBe('/project')
+  })
+
+  it('takes the original project directory from the follow opening when the catalog row carries none', async ({ bench }) => {
+    const b = bench()
+    b.mock.stream(FOLLOW, async ([request], stream) => {
+      const opening = followSnapshot({ records: [], hasMore: false }, request as SessionFollowRequest)
+      stream.push({ ...opening, header: { ...opening.header, cwd: '/original' } })
+    })
+    await feedList(b, [{ id: 'root' }])
+    b.mock.remote.session.projections.mockResolvedValue(ok({
+      kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [{ id: sid('child'), createdAt: 1, mode: 'continuable', label: 'Child' }] },
+    }))
+    await b.svc.refreshProjections(sid('root'))
+    using reference = b.svc.retain(sid('child'), { source: 'controllerOperation' })
+    await reference.ready
+    const { session } = reference.binding
+    expect(b.svc.list.getSnapshot().byId[sid('child')]?.cwd).toBeUndefined()
+    expect(session.getSnapshot().cwd).toBe('/original')
+    expect(session.workingDirectory()).toBe('/original')
+  })
+
+  it('keeps a retained Session subscribed to its projections across removal and re-addition', async ({ bench }) => {
+    const b = bench()
+    const id = sid('s1')
+    const project = (key: string, val: string | { id: string; cwd: string }, seq: number): void => {
+      b.svc.handleControlFrame({ type: 'projection', sessionId: id, changes: [{ key, val }], seq })
+    }
+    await feedList(b, [{ id, cwd: '/project', projections: { workingDirectory: '/old' } }])
+    using reference = b.svc.retain(id, { source: 'controllerOperation' })
+    await reference.ready
+    const { session } = reference.binding
+    project('workingDirectoryHost', { id: 'build', cwd: '/remote-old' }, 1)
+    expect(session.executionWorkingDirectory()).toBe('/remote-old')
+    const notified = vi.fn()
+    const unsubscribe = session.projections.faceOf('workingDirectory').subscribe(notified)
+    b.svc.handleSessionRemoved(id)
+    await Promise.resolve()
+    expect(session.getSnapshot().removed).toBe(true)
+    expect(session.projections.faceOf('workingDirectory').getSnapshot()).toBeUndefined()
+    notified.mockClear()
+    b.svc.handleSessionAdded({
+      agentAvailable: true, sessionId: id, updatedAt: 2, running: false, blank: false, cwd: '/project',
+      projections: { kind: 'sequenced', asOfSeq: 5, values: { workingDirectory: '/new' } },
+    })
+    await Promise.resolve()
+    expect(session.getSnapshot().removed).toBe(false)
+    expect(notified).toHaveBeenCalled()
+    expect(session.workingDirectory()).toBe('/new')
+    expect(session.executionWorkingDirectory()).toBe('/new')
+    notified.mockClear()
+    project('workingDirectoryHost', { id: 'build', cwd: '/remote-new' }, 6)
+    project('workingDirectory', '/changed', 7)
+    await Promise.resolve()
+    expect(notified).toHaveBeenCalled()
+    expect(session.workingDirectory()).toBe('/changed')
+    expect(session.executionWorkingDirectory()).toBe('/remote-new')
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBe('/changed')
+    unsubscribe()
+  })
+
+  it('deletes the emptied projections of a removed Session when its last reference is released', async ({ bench }) => {
+    const b = bench()
+    const id = sid('s1')
+    await feedList(b, [{ id, projections: { workingDirectory: '/checkout' } }])
+    const reference = b.svc.retain(id, { source: 'controllerOperation' })
+    await reference.ready
+    b.svc.handleSessionRemoved(id)
+    await Promise.resolve()
+    expect(b.svc.list.getSnapshot().projectionsBySession[id]?.values).toEqual({})
+    reference.release()
+    expect(b.svc.list.getSnapshot().projectionsBySession[id]).toBeUndefined()
+  })
+
   it('publishes format-status changes and preserves a newer update over an in-flight list', async ({ bench }) => {
     const b = bench()
     const historical = {
@@ -954,20 +1074,11 @@ describe('fork', () => {
     )))
     const onCreated = vi.fn<(childId: SessionId) => void>()
 
-    const failure = await b.svc.fork({ sessionId: sid('source'), origin: 'side', onCreated }).catch((error: unknown) => error)
+    const failure = await b.svc.fork({ sessionId: sid('source'), onCreated }).catch((error: unknown) => error)
 
     expect(failure).toBeInstanceOf(SessionForkError)
     expect(onCreated).toHaveBeenCalledExactlyOnceWith(sid('child'))
-    expect(b.svc.list.getSnapshot().byId[sid('child')]).toMatchObject({ id: 'child', origin: 'side', parentId: 'source' })
-  })
-
-  it('forwards a side origin to the Remote request', async ({ bench }) => {
-    const b = bench()
-    b.mock.remote.session.fork.mockResolvedValueOnce(ok({ sessionId: sid('child') }))
-
-    await expect(b.svc.fork({ sessionId: sid('source'), origin: 'side' })).resolves.toBe(sid('child'))
-
-    expect(b.mock.remote.session.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: sid('source'), origin: 'side' })
+    expect(b.svc.list.getSnapshot().byId[sid('child')]).toMatchObject({ id: 'child' })
   })
 
   it('preserves the Host migration refusal without creating or opening a Session', async ({ bench }) => {

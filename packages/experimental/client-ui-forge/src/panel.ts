@@ -6,22 +6,15 @@ import type { ChangeRequestRef, ChangeRequestSnapshot, ForgeReadiness, ForgeRepo
 import type { SessionChangeRequest } from '@deepseek-ai/dsh-experimental-forge-session'
 import type {} from '@deepseek-ai/dsh-experimental-worktree'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
-import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
-import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { deadline } from '@deepseek-ai/dsh-timeout'
-import { gitIn, hasBranch, inspectCheckout } from './git.ts'
-import type { GitConfig, Inspection } from './git.ts'
+import { inspectCheckout } from './git.ts'
+import type { Inspection } from './git.ts'
 import { localChanges } from './local-diff.ts'
 import type { DiffConfig } from './local-diff.ts'
 import { remoteOrder, upstreamBranch } from './parse.ts'
-import type {
-  ForgeCheckoutState, ForgeLocalChanges, ForgeMissingWorktree, ForgePanelChangeRequest, ForgePanelState, ForgePanelWorktree,
-  ForgeWorktreeBlocker, ForgeWorktreeState,
-} from './types.ts'
+import type { ForgeCheckoutState, ForgeLocalChanges, ForgePanelChangeRequest, ForgePanelState, ForgePanelWorktree } from './types.ts'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { within, WORKTREE_RECORD } from './worktree.ts'
-import type { WorktreeCreations } from './worktree.ts'
 
 /** Git and diff limits plus the sign-in probe deadline. */
 export interface PanelConfig extends DiffConfig {
@@ -29,8 +22,6 @@ export interface PanelConfig extends DiffConfig {
   readonly readinessTimeoutMs: number
   /** Age in milliseconds past which the status of the Session's change requests is read at once when the panel starts. */
   readonly statusMaxAgeMs: number
-  /** Prefix of generated worktree branch names, which a name the user types starts from. */
-  readonly worktreePrefix: string
 }
 
 /** The checkout's upstream branch and the remote URL its change requests are looked up at. */
@@ -47,10 +38,6 @@ export interface KeptPanel {
   readonly state: ForgePanelState
   /** The latest snapshot of each change request, by URL. */
   readonly snapshots: ReadonlyMap<string, ChangeRequestSnapshot>
-  /** Why the last inspection found that no worktree can be created. */
-  readonly blocker: ForgeWorktreeBlocker | null
-  /** The unavailable worktree the last inspection found. */
-  readonly missing: ForgeMissingWorktree | null
   /** Remote URL and branch of the upstream that a branch lookup covered. */
   readonly discovered: string | null
 }
@@ -73,11 +60,11 @@ export interface KeptPanel {
  * recognizes, the open change requests of that branch are bound as discovered,
  * once per remote and branch until a refresh, or until a panel starts or is
  * revisited while the Session shows no change request. The
- * worktree facts follow the `forgeWorktree` projection, the live creation, and the last failed one;
- * each inspection also decides whether the Session's sandbox can write the
- * checkout and its shared Git directory, which a new worktree needs, whether
- * the worktree the Session created and works in is gone, and how many lines
- * the `branch` scope changes; a measurement that fails leaves that null.
+ * worktree facts are what an optional `ctx.worktrees` reports for the Session:
+ * each inspection asks it whether the worktree the Session started in and
+ * works in is gone, and a worktree checked out again is inspected at once.
+ * Each inspection also measures how many lines the `branch` scope changes; a
+ * measurement that fails leaves that null.
  */
 export class SessionPanel {
   private current: ForgePanelState
@@ -86,8 +73,6 @@ export class SessionPanel {
   private readonly tasks = new Set<Promise<void>>()
   private readonly stopWatching: () => void
   private readonly snapshots = new Map<string, ChangeRequestSnapshot>()
-  private blocker: ForgeWorktreeBlocker | null = null
-  private missing: ForgeMissingWorktree | null = null
   private inspection: Promise<void> | null = null
   private rerun: Promise<void> | null = null
   /** Remote URL and branch of the upstream that the last branch lookup covered, until the next lookup is due. */
@@ -99,11 +84,8 @@ export class SessionPanel {
 
   /**
    * @param ctx - service context that provides the forge, Session, directory, and process services.
-   * @param config - Git limits, the sign-in probe deadline, and the worktree branch name prefix.
+   * @param config - Git limits and the sign-in probe deadline.
    * @param session - Session the panel describes.
-   * @param worktreeStates - reads the `forgeWorktree` projection of the Session.
-   * @param creations - reads the running creation and restoration, the last failed creation, and what a message of the
-   * Session waits for.
    * @param reviewRevision - reads how many review changes were announced for a change request.
    * @param kept - what the previous panel of the Session kept, when there was one.
    * @param onIdle - called when the last follower leaves.
@@ -112,8 +94,6 @@ export class SessionPanel {
     private readonly ctx: Context,
     private readonly config: PanelConfig,
     readonly session: Session,
-    private readonly worktreeStates: ProjectionHandle<ForgeWorktreeState>,
-    private readonly creations: Pick<WorktreeCreations, 'of' | 'restorationOf' | 'failureOf' | 'waitingOf'>,
     private readonly reviewRevision: (ref: ChangeRequestRef) => number,
     kept: KeptPanel | undefined,
     private readonly onIdle: () => void,
@@ -122,8 +102,6 @@ export class SessionPanel {
     const start = kept?.state.directory === directory ? kept : undefined
     if (start !== undefined) {
       for (const [url, snapshot] of start.snapshots) this.snapshots.set(url, snapshot)
-      this.blocker = start.blocker
-      this.missing = start.missing
       this.unconfirmed = start.state.readiness?.state !== 'ready'
     }
     const changeRequests = this.entries(ctx.forgeSession.changeRequests(session))
@@ -143,7 +121,7 @@ export class SessionPanel {
    * @returns the last published state and what the inspections and status polls found.
    */
   keep(): KeptPanel {
-    return { state: this.current, snapshots: this.snapshots, blocker: this.blocker, missing: this.missing, discovered: this.discovered }
+    return { state: this.current, snapshots: this.snapshots, discovered: this.discovered }
   }
 
   /**
@@ -180,8 +158,7 @@ export class SessionPanel {
    * React to one committed event of the Session: a directory change moves the
    * panel and reinspects; a tool result reinspects, because the tool may have
    * changed the checkout; a sandbox mode change reinspects, because it decides
-   * whether a worktree can be created; the first turn, the first step, and
-   * worktree records update the worktree facts.
+   * what the Session's Git commands may read.
    * @param event - committed Session event.
    */
   observe(event: SessionEvent): void {
@@ -190,44 +167,25 @@ export class SessionPanel {
       void this.inspect()
     } else if (event.type === 'tool/result' || event.type === 'sandbox/mode') {
       void this.inspect()
-    } else if (event.type === 'turn/start' || event.type === 'step/start' || pluginRecordOf(event)?.type === WORKTREE_RECORD) {
-      this.updateWorktree()
     }
-  }
-
-  /** Republish the worktree facts when they changed, such as after a creation moved or a worktree service appeared or left. */
-  updateWorktree(): void {
-    const worktree = this.worktree()
-    if (!sameWorktree(worktree, this.current.worktree)) this.publish({ ...this.current, worktree })
-  }
-
-  /** Forget the missing worktree once it was checked out again; the next publication carries it, and a reinspection confirms it. */
-  restored(): void {
-    this.missing = null
-  }
-
-  /** Reinspect the checkout, such as after its directory was created again. */
-  reinspect(): void {
-    void this.inspect()
   }
 
   /**
-   * Check again whether the worktree the Session works in is gone, publishing a change.
-   * @param signal - cancellation of the check.
-   * @returns the unavailable worktree, or null for a valid checkout or a Session working elsewhere.
-   * @throws when the filesystem or Git cannot answer.
+   * Republish the worktree facts when they changed, such as after the worktree service announced a change or
+   * appeared or left. A worktree that is no longer gone is a checkout the last inspection could not read, so the
+   * panel inspects again.
    */
-  async checkMissing(signal: AbortSignal): Promise<ForgeMissingWorktree | null> {
-    const directory = this.current.directory
-    const state = this.worktreeStates.stateOf(this.session)
-    const missing = await missingWorktree(
-      this.ctx, this.config, this.session, state, directory, AbortSignal.any([signal, this.lifetime.signal]),
-    )
-    if (this.current.directory === directory) {
-      this.missing = missing
-      this.updateWorktree()
-    }
-    return missing
+  updateWorktree(): void {
+    const worktree = this.worktree()
+    if (sameWorktree(worktree, this.current.worktree)) return
+    const restored = this.current.worktree.missing !== null && worktree.missing === null
+    this.publish({ ...this.current, worktree })
+    if (restored) void this.inspect()
+  }
+
+  /** Inspect the checkout again after something outside the Session's events may have changed it. */
+  reinspect(): void {
+    void this.inspect()
   }
 
   /**
@@ -287,19 +245,8 @@ export class SessionPanel {
   }
 
   private worktree(): ForgePanelWorktree {
-    const state = this.worktreeStates.stateOf(this.session)
-    return {
-      editable: this.ctx.get('worktrees') !== undefined && !state.locked && state.created === null,
-      blocker: this.blocker,
-      namePrefix: this.config.worktreePrefix,
-      request: state.request,
-      created: state.created,
-      creation: this.creations.of(this.session),
-      failure: this.creations.failureOf(this.session),
-      missing: this.missing,
-      restoration: this.creations.restorationOf(this.session),
-      waiting: this.creations.waitingOf(this.session),
-    }
+    const state = this.ctx.get('worktrees')?.sessionState(this.session)
+    return { created: state?.created ?? null, missing: state?.missing ?? null, restoration: state?.restoration ?? null }
   }
 
   private publish(next: ForgePanelState): void {
@@ -338,34 +285,27 @@ export class SessionPanel {
     const directory = this.current.directory
     let checkout: ForgeCheckoutState
     let repository: ForgeRepository | null = null
-    let blocker: ForgeWorktreeBlocker | null = null
     let local: ForgeLocalChanges | null = null
     let upstream: Upstream | null = null
     try {
       const inspection = await inspectCheckout(this.ctx, this.config, this.session, directory, this.lifetime.signal)
       if (inspection === undefined) {
         checkout = { state: 'none' }
-        blocker = 'not-git'
       } else {
         checkout = { state: 'ready', checkout: inspection.checkout }
         repository = this.recognize(inspection)
         upstream = this.upstreamOf(inspection)
-        blocker = await this.blockerOf(inspection)
         local = await this.localOf(inspection)
       }
     } catch (error) {
       checkout = { state: 'failed', message: error instanceof Error ? error.message : String(error) }
     }
-    let missing: ForgeMissingWorktree | null = null
     try {
-      missing = await missingWorktree(
-        this.ctx, this.config, this.session, this.worktreeStates.stateOf(this.session), directory, this.lifetime.signal)
+      await this.ctx.get('worktrees')?.checkMissing(this.session, this.lifetime.signal)
     } catch (_worktreeUnreadable) {
-      // Without an answer from the filesystem or Git the panel offers no restoration.
+      // Without an answer from the filesystem or Git the worktree service reports no missing worktree, so the panel offers no restoration.
     }
     if (this.lifetime.signal.aborted || this.current.directory !== directory) return
-    this.blocker = blocker
-    this.missing = missing
     const sameHost = repository !== null && this.current.repository !== null && hostOf(repository) === hostOf(this.current.repository)
     const readiness = sameHost ? this.current.readiness : null
     this.publish({ ...this.current, checkout, repository, readiness, worktree: this.worktree(), local })
@@ -387,18 +327,6 @@ export class SessionPanel {
     if (this.discovered === key) return
     this.discovered = key
     void this.run(this.ctx.forgeSession.discoverBranch(this.session, upstream.remote, upstream.branch))
-  }
-
-  /** Decide whether the Session's sandbox lets the worktree service write the checkout and its shared Git directory. */
-  private async blockerOf(inspection: Inspection): Promise<ForgeWorktreeBlocker | null> {
-    const policy = this.ctx.sandboxPolicy.resolve({ session: this.session })
-    if (policy.mode === 'danger-full-access') return null
-    if (policy.mode === 'read-only') return 'read-only'
-    const root = this.ctx.fs.processPath(await this.ctx.fs.resolve(policy.workspaceRoot, { signal: this.lifetime.signal }))
-    // The Git directory of a linked checkout lies outside its root; a grant the policy carries for it counts.
-    const writable = [root, ...policy.additionalWritableRoots ?? []]
-    const granted = writable.some(directory => within(directory, inspection.commonDir))
-    return within(root, inspection.checkout.root) && granted ? null : 'outside-writable-root'
   }
 
   /** Measure the `branch` scope; a failed measurement only hides the local changes row. */
@@ -458,58 +386,8 @@ export class SessionPanel {
 }
 
 function sameWorktree(left: ForgePanelWorktree, right: ForgePanelWorktree): boolean {
-  return left.editable === right.editable && left.blocker === right.blocker && left.request === right.request
-    && left.created === right.created && left.creation === right.creation && left.failure === right.failure
-    && left.missing?.branchExists === right.missing?.branchExists && left.restoration === right.restoration
-    && left.waiting === right.waiting
-}
-
-/**
- * Decide whether a Session works inside the worktree it created while that
- * worktree's directory is gone, and whether its branch still exists.
- * @param ctx - context that provides `fs` and the process services.
- * @param config - Git limits.
- * @param session - Session to check.
- * @param state - recorded worktree and restoration completion.
- * @param directory - the Session's current directory.
- * @param signal - cancellation of the check.
- * @returns the unavailable worktree, or null for a valid checkout or a Session working elsewhere.
- * @throws when the filesystem or Git cannot answer.
- */
-export async function missingWorktree(
-  ctx: Context,
-  config: GitConfig,
-  session: Session,
-  state: ForgeWorktreeState,
-  directory: string,
-  signal: AbortSignal,
-): Promise<ForgeMissingWorktree | null> {
-  const created = state.created
-  if (created === null || !within(created.path, directory)) return null
-  if (!state.restoring && await ctx.fs.lstat(created.path, undefined, signal) !== undefined) {
-    const git = gitIn(ctx, config, session, created.path, signal)
-    const top = await git('rev-parse', ['rev-parse', '--show-toplevel'], [0, 128])
-    if (top.exitCode === 0) {
-      const target = await ctx.fs.resolve(created.path, { signal })
-      const root = await ctx.fs.resolve(top.stdout.replace(/\r?\n$/, ''), { cwd: created.path, signal })
-      if (root.targetKey === target.targetKey) {
-        const common = await git('common-dir', ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-        const source = await gitIn(ctx, config, session, created.repositoryRoot, signal, created.repositoryRoot)(
-          'common-dir', ['rev-parse', '--path-format=absolute', '--git-common-dir'],
-        )
-        const actual = await ctx.fs.resolve(common.stdout.replace(/\r?\n$/, ''), { cwd: created.path, signal })
-        const expected = await ctx.fs.resolve(source.stdout.replace(/\r?\n$/, ''), { cwd: created.repositoryRoot, signal })
-        if (actual.targetKey === expected.targetKey) return null
-      }
-    }
-  }
-  try {
-    return { branchExists: await hasBranch(ctx, config, session, created.repositoryRoot, created.branch, signal) }
-  } catch (error) {
-    signal.throwIfAborted()
-    if (!state.restoring) throw error
-    return { branchExists: null }
-  }
+  return left.created === right.created && left.missing?.branchExists === right.missing?.branchExists
+    && left.restoration === right.restoration
 }
 
 function hostOf(repository: ForgeRepository): string {

@@ -4,7 +4,7 @@
 
 事件日志的**持久性 seam**。[session.md](session.zh.md) 描述了内存中的 `Session`：仅追加的 `SessionEvent` 日志即为真源。本页描述如何使该日志持久化：抽象的 `SessionPersistence` 服务、它的提供方模型与随产品交付的 JSONL 后端、flush 检查点、崩溃恢复，以及随日志一同存储的元数据头。日志承载的事件词汇在生成的[持久化日志事件目录](../persistence-catalog.zh.md)中逐项列举。
 
-该 seam 是一个[能力 seam](../../.agents/notes/implemented/architecture/2026-06-13-capability-seams.zh.md)：一个抽象服务（[dsh-session-persistence](../../packages/session/session-persistence)，`ctx.sessionPersistence`）在现有 `SessionEvent` 上暴露 `create`/`open`/`stat`/`list`——**没有平行的持久化事件类型**——其中 `create` 与 `open` 返回逐会话的 `SessionHandle`（`read`/`append`/`flush`/`close`），它承载全部日志访问与单写者所有权。仓库随产品交付 [dsh-session-persistence-jsonl](../../packages/session/session-persistence-jsonl) 作为其 provider；仓库外 provider 可以实现同一服务约定。见[基于句柄的持久化 Agent Note](../../.agents/notes/implemented/architecture/2026-08-27-handle-based-session-persistence.zh.md)与 [session-persistence reference](../../packages/session/session-persistence/README.zh.md)。
+该 seam 是一个[能力 seam](../glossary.zh.md#capability-seam)：一个抽象服务（[dsh-session-persistence](../../packages/session/session-persistence)，`ctx.sessionPersistence`）在现有 `SessionEvent` 上暴露 `create`/`open`/`stat`/`list`——**没有平行的持久化事件类型**——其中 `create` 与 `open` 返回逐会话的 `SessionHandle`（`read`/`append`/`flush`/`close`），它承载全部日志访问与单写者所有权。仓库随产品交付 [dsh-session-persistence-jsonl](../../packages/session/session-persistence-jsonl) 作为其 provider；仓库外 provider 可以实现同一服务约定。见 [session-persistence reference](../../packages/session/session-persistence/README.zh.md)。
 
 ## `SessionHandle`——通向已存储会话的一条打开通道
 
@@ -223,7 +223,7 @@ interface SessionHeaderMeta {
 }
 ```
 
-直接回放使用 `ctx.agents.create({ sessionId, seed, meta })`。fork 则提供 `parentSource: { sessionId, endSeq, events }`、`inheritedEventCount` 和 `meta.isSeeded: true`：父来源指定父会话、不包含末端位置的前缀长度，以及从该长度继续的子会话事件。工厂在子会话存储之前加载并持久保存父前缀；`SessionPersistence.create()` 存储该前缀和子会话后缀后才返回写句柄。只有经 agent-loop 发布的 Session 才遵循实时持久化路径。将持久化 Session 恢复为实时 Agent 使用 `ctx.agents.resume({ resumeSessionId })`。
+直接回放时，等待 `ctx.sessionData.create(sessionId, meta, { seed, signal })` 返回。执行 fork 时，等待 `parent.session.readonlyView().fork(childId, { at, meta, signal })` 返回。将取得的数据交给 `ctx.agents.createFromData(data, { signal })`。fork 提供 `seed`、`parentSource: { sessionId, endSeq }`、`inheritedEventCount` 和 `meta.isSeeded: true`。`parentSource` 指定父会话和继承前缀的结束位置，不包含该位置的事件。`sessionData` provider 校验完整的子日志，并向 `SessionPersistence.create()` 传入 `{ sessionId, endSeq, continuation }` 形式的 `parentSource`，其中 `continuation` 是子会话从 `endSeq` 起的事件。后端等待打开的父写者存储其已接受的事件，以引用或复制的方式从父会话的已存储日志取得前 `endSeq` 个事件，并在存储该前缀和 continuation 后才返回写句柄。只有经 agent-loop 发布的 Session 才遵循实时持久化路径。将持久化 Session 恢复为实时 Agent 使用 `ctx.agents.resume({ resumeSessionId })`。
 
 ## 构造模式与准备所有权
 
@@ -318,6 +318,15 @@ interface SessionPersistenceSnapshot {
 
 可选的 `eventCount`/`sizeBytes` 字段仍是供明确需要它们的 consumer 使用的低成本 backend observation。Session 列表不借助这两个字段打开冷日志，只读取 header 与经过 identity 校验的 projection cache hint，因此 cache 或 Session format 升级不会把启动变成 body scan。
 
+<a id="session-deletion"></a>
+
+## 会话删除
+
+删除是可选的后端能力，由 `capabilities().delete` 报告。`reserveDeletion(id)` 不等待地获取并持有该会话的跨进程写锁，返回 `SessionDeletionReservation`。本进程或其他进程有写入者持有该会话时，它以 `SessionAlreadyOwnedError` 拒绝；后端不能删除时，以错误码为 `SESSION_DELETE_UNSUPPORTED` 的 `HarnessError` 拒绝。会话不存在时仍返回预留，它只持有发起进程内的写认领。
+- 持有预留期间，已存储会话在任何进程中的 `create` 与写模式打开都会被拒绝；尚无存储历史的会话只在持有预留的进程内被拒绝。`open(id, 'read')`、`stat` 与 `list` 照常工作，所以所有者在删除前仍能读取日志。`reservation.delete()` 删除已存储历史；之后 `stat` 返回 `undefined`，`list` 不再包含该会话，`open` 抛出 `SessionPersistenceNotFoundError`。`reservation.release()` 与释放（dispose）都会结束预留而不删除。预留只在持有它的进程存活期间有效。
+
+删除一个会话绝不改变其他已存储会话：以复制的 `parentSource` 前缀从它创建的 fork 保留各自的历史。JSONL 后端先把会话目录重命名为残留再删除；SQLite 后端因为 fork 共享已存储的 Segment 而报告 `delete: false`。
+
 ## 后端
 
 随产品交付的多个 provider 实现抽象 `SessionPersistence` 约定（`create`/`open`/`stat`/`list`，逐会话 `SessionHandle` 承载 `read`/`append`/`flush`/`close`，全程可选支持取消），并通过共享的持久化契约套件：
@@ -368,15 +377,19 @@ Freshness: once an `append` or `flush` resolves, reads started afterwards on thi
 ```ts cordis-catalog
 /**
  * Create a new stored session and take its write ownership.
- * With `parentSource`, store the complete fork history before resolving; a
- * backend may share the parent's stored prefix or copy it. A failed creation
- * releases acquired write ownership; already committed history remains stored.
+ * With `parentSource`, store the complete fork history before resolving:
+ * the parent's first `endSeq` stored events, shared or copied, then the
+ * continuation. A failed creation releases acquired write ownership; a
+ * failure before commit stores no child, while already committed history
+ * remains stored.
  * @param header - the immutable header (id, version, cwd, lineage) to store.
  * @param options - cancellation, inherited-prefix count, and optional fork source.
  * @returns a `write` handle owned by the caller; close it to release ownership.
  * @throws {SessionAlreadyExistsError} when the id already exists.
- * @throws {SessionPersistenceNotFoundError} when a sharing backend cannot find the fork parent.
- * @throws {HarnessError} with `SESSION_FORK_PREFIX_NOT_PERSISTED` when a sharing backend finds the parent prefix not durable.
+ * @throws {SessionPersistenceNotFoundError} when the fork parent does not exist.
+ * @throws {HarnessError} with `SESSION_FORK_PREFIX_NOT_PERSISTED` when the parent stores fewer than `endSeq` events.
+ * @throws {HarnessError} with `SESSION_FORK_INHERITED_COUNT_MISMATCH`, before the parent is read, when a seeded
+ *   header's inherited count differs from `endSeq`.
  */
 abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>
 
@@ -432,6 +445,26 @@ abstract stat(id: SessionId, options?: SessionPersistenceStatOptions): Promise<S
  * @returns one snapshot per stored session.
  */
 abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
+
+/**
+ * Report the optional operations this backend supports.
+ * @returns the backend's fixed capability set.
+ */
+abstract capabilities(): SessionPersistenceCapabilities
+
+/**
+ * Take and keep the session's cross-process write lock for deletion,
+ * without waiting. A session that does not exist still yields a
+ * reservation, which holds only this process's write claim.
+ * @param id - the session to reserve.
+ * @param options - optional cancellation.
+ * @returns the held reservation; the caller must delete or release it.
+ * @throws {SessionAlreadyOwnedError} when this process has an active writer
+ *   for the session or another process holds its write lock.
+ * @throws {HarnessError} with `SESSION_DELETE_UNSUPPORTED` when
+ *   {@link capabilities} reports `delete: false`.
+ */
+abstract reserveDeletion( id: SessionId, options?: SessionPersistenceReserveDeletionOptions, ): Promise<SessionDeletionReservation>
 ```
 
 Types: [SessionId](core.zh.md)

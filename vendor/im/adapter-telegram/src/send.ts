@@ -4,7 +4,8 @@
  * - Text, media and album payloads go through `messages.sendMessage` / `sendMedia` / `sendMultiMedia`, a rich payload
  *   through `messages.sendMessage` with a rich message. A part's id is the platform message id; an album part keeps
  *   every message id of the album in `SentPart.raw.ids`, and its first id is the part id.
- * - `SendContext.quote` becomes the reply target, `Target.thread` the forum topic (`true` follows the referrer's).
+ * - `SendContext.quote` becomes the reply target; a `thread` chat addresses its parent peer with `rootMessageId` as the
+ *   forum topic id.
  * - `SendOptions.idempotencyKey` derives the request's `random_id` per part, so a retried part is deduplicated by the
  *   platform (an album has no caller-chosen random id).
  * - Hashed callback keys are persisted before the request, so a click on a just-published button always resolves.
@@ -16,7 +17,7 @@
 
 import { createHash } from 'node:crypto'
 import {
-  type MessageHandle, PlatformError, type SendContext, type SentPart, type Target,
+  isThreadChat, type MessageHandle, parentChatOf, PlatformError, type SendContext, type SentPart, type Target,
 } from '@deepseek-ai/cordis-plugin-im-core'
 import { BotKeyboard, type InlineKeyboardMarkup, type InputMediaLike, Long, type Message, type tl } from '@mtcute/core'
 import type { TelegramBot } from './bot.ts'
@@ -37,38 +38,73 @@ export interface TelegramReferrer {
   chat: string
   /** The message the event is about. */
   message: number
-  /** Forum topic of that message. */
-  thread?: number
   /** Callback query of a button click. */
   callbackQuery?: string
 }
 
 /**
- * The marked chat id of a target as the number mtcute takes.
+ * Parse a Telegram marked peer id (`123`, `-123`, `-100123`) into a safe non-zero integer.
+ *
+ * @param raw - raw chat id string.
+ * @returns the marked peer id, or `undefined` when `raw` is not a valid Telegram chat id.
+ */
+export function parsePeerId(raw: string): number | undefined {
+  if (!/^-?[1-9]\d*$/.test(raw)) return undefined
+  const id = Number(raw)
+  return Number.isSafeInteger(id) && id !== 0 ? id : undefined
+}
+
+/**
+ * Parse a Telegram forum topic id into a positive safe integer (canonical decimal without leading zeros).
+ *
+ * @param raw - raw topic id string.
+ * @returns the topic id, or `undefined` when `raw` is not a valid canonical positive integer topic id.
+ */
+export function parseTopicId(raw: string): number | undefined {
+  if (!/^[1-9]\d*$/.test(raw)) return undefined
+  const id = Number(raw)
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined
+}
+
+/**
+ * The marked chat id of a target as the number mtcute takes. For a `thread` chat, resolves the enclosing parent peer.
  *
  * @param target - the target.
  * @returns the marked peer id.
- * @throws PlatformError `invalid` for a chat id that is not a marked Telegram id.
+ * @throws PlatformError `invalid` for a malformed thread chat or a chat id that is not a marked Telegram id.
  */
 export function peerOf(target: Pick<Target, 'chat'>): number {
-  const id = Number(target.chat.id)
-  if (!Number.isSafeInteger(id) || id === 0) {
-    throw new PlatformError('invalid', `telegram: "${target.chat.id}" is not a Telegram chat id`, { published: 'no' })
+  if (target.chat.type === 'thread' && !isThreadChat(target.chat)) {
+    throw new PlatformError('invalid', `telegram: thread chat "${target.chat.id}" is missing its parent chat or rootMessageId`, { published: 'no' })
+  }
+  const peer = parentChatOf(target.chat)
+  if (peer.type === 'thread') {
+    throw new PlatformError('invalid', `telegram: nested thread chat "${target.chat.id}" is not supported`, { published: 'no' })
+  }
+  const id = parsePeerId(peer.id)
+  if (id === undefined) {
+    throw new PlatformError('invalid', `telegram: "${peer.id}" is not a Telegram chat id`, { published: 'no' })
   }
   return id
 }
 
 /**
- * The forum topic of a target.
+ * The forum topic id of a target, extracted from a `thread` chat's `rootMessageId`.
  *
  * @param target - the target.
- * @returns the topic id, or `undefined` outside a topic.
+ * @returns the topic id, or `undefined` outside a thread chat.
+ * @throws PlatformError `invalid` for a malformed thread chat or non-numeric topic id.
  */
-export function threadOf(target: Target): number | undefined {
-  if (target.thread === true) return (target.referrer as TelegramReferrer | undefined)?.thread
-  if (target.thread === undefined) return undefined
-  const id = Number(target.thread)
-  return Number.isSafeInteger(id) && id > 0 ? id : undefined
+export function threadOf(target: Pick<Target, 'chat'>): number | undefined {
+  if (target.chat.type !== 'thread') return undefined
+  if (!isThreadChat(target.chat)) {
+    throw new PlatformError('invalid', `telegram: thread chat "${target.chat.id}" is missing its parent chat or rootMessageId`, { published: 'no' })
+  }
+  const id = parseTopicId(target.chat.rootMessageId)
+  if (id === undefined) {
+    throw new PlatformError('invalid', `telegram: "${target.chat.rootMessageId}" is not a Telegram forum topic id`, { published: 'no' })
+  }
+  return id
 }
 
 /** The `random_id` of one part, derived from the idempotency key. */

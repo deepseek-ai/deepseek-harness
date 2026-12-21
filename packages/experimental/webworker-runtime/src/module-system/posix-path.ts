@@ -1,16 +1,7 @@
 /**
- * POSIX path helpers for the worker VFS: one absolute root, no drive letters,
- * no symlinks.
- *
- * **Not a `node:path` substitute.** {@link dirname}, {@link basename}, and
- * {@link parse} normalize first, because every caller here hands the result to
- * the VFS, which keys files by normalized absolute path — `dirname('/a/b/..')`
- * answers `/`, the directory that actually holds the entry. Node's three are
- * purely lexical and answer `/a/b`. A `node:path` proxy owes callers Node's
- * literal answers, so it needs its own port of Node's implementation rather than
- * a facade over this module; measured over ~200 cases, the normalizing and
- * lexical forms diverge in 45, all in these three functions. The Node-facing
- * port is pinned separately by `../../tests/node/path-diff.spec.ts`.
+ * Normalizes paths before splitting them for VFS lookup. For example, dirname('/a/b/..') yields '/' here
+ * and '/a/b' in Node. Keep the lexical node:path implementation separate.
+ * @see [Use this package](../../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-runtime/src/module-system/posix-path
  */
 

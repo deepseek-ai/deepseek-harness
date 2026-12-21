@@ -1,19 +1,7 @@
 /**
- * Session-log snapshot support behind the keyless snapshot tier
- * (`pnpm run test:snapshot`). The current ACP adapter has four layers: the
- * shared subprocess/client launcher ({@link launchAcpTestAgent}), the scripted
- * scenario harness ({@link runScenario}), the pure expected-output normalizers
- * ({@link normalizeStdout} / {@link normalizeSessionLog} /
- * {@link scrubModelRequestBulk} / {@link scrubSystemPrompts}), and the suite
- * factory ({@link defineAcpSnapshotSuite}) that registers a scenario table as a
- * full describe/it tree. Transport-neutral normalizers and fixture invariants
- * remain reusable by other profile adapters. Ordinary ACP e2e tests can use the launcher directly;
- * the ACP corpus adapter supplies only its {@link AgentUnderTest} paths,
- * snapshots directory, and {@link Scenario} table.
- *
- * NOTE: ./suite.ts imports vitest, so this package is importable only inside a
- * vitest run — a support-tier constraint stated in the README.
- *
+ * Exposes the ACP launcher, scripted scenarios, normalizers and snapshot suite factory. Import only inside
+ * Vitest because the suite module loads the test runner.
+ * @see [Writing a snapshot suite](../README.md#writing-a-snapshot-suite)
  * @module @deepseek-ai/dsh-session-snapshot
  */
 
@@ -88,6 +76,7 @@ export {
   type SessionFixtureFile,
 } from './session-files.ts'
 export {
+  assertUniqueSnapshotContents,
   formatSystemPromptSnapshot,
   formatToolSchemasSnapshot,
   fixtureContext,
@@ -104,6 +93,7 @@ export {
   stabilizeFixtureMessageIds,
   stabilizeRefreshLog,
   systemPromptPrecedesRequests,
+  type NamedSnapshotContent,
   type Scenario,
   type SnapshotSuiteOptions,
 } from './suite.ts'

@@ -24,14 +24,14 @@
   en: ad5b204874494aeb
   zh: b8f589f76e6c00ec
 /configure-models/advanced-configuration/image-input:
-  en: ba16bcbc9cbeb53e
-  zh: 4d7e45b740d17a7b
+  en: d63be1ec041236b7
+  zh: 0bd6b6e72e932dc8
 /configure-models/advanced-configuration/deepseek-account-models:
   en: fc09d02a89b211a7
   zh: e0f23a8912a24178
 /configure-models/advanced-configuration/reasoning-effort:
-  en: 7b63c223a900e9b2
-  zh: d947e058f1c16876
+  en: 94d031658b759b07
+  zh: 5ca1a30b323c885b
 /configure-models/advanced-configuration/request-compatibility:
   en: cf531ba5fa83ecea
   zh: 131cd734cfc06091
@@ -39,5 +39,5 @@
   en: 0b73233f039e4818
   zh: d377cca36fdc812f
 /configure-models/troubleshooting:
-  en: bc2803e9b901127c
-  zh: d11fe7a1284045be
+  en: 41bc83a17e81cbdc
+  zh: 278f81e32550272c

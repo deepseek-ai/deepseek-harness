@@ -28,7 +28,7 @@ it('offers image actions on file targets, copies absolute paths, and keeps save 
   const remote = { desktopFiles: {
     canOpen: async () => ({ ok: true as const, value: true }),
     applications: async () => ({ ok: true as const, value: [] }),
-    open: async () => ({ ok: true as const, value: undefined }),
+    open: async () => ({ ok: true as const, value: { opened: true as const } }),
   }, workspaceFiles: {
     stat: async () => ({ ok: true as const, value: { absolutePath: '/workspace/original.svg' } }),
     readBytes: async () => ({ ok: true as const, value: { data: [...new TextEncoder().encode('<svg/>')] } }),

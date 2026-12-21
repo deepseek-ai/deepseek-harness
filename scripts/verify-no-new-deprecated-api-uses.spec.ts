@@ -202,13 +202,14 @@ describe('deprecated API reference inventory', () => {
     expect(readFileSync(join(root, baselinePath), 'utf8')).toBe(baseline)
   })
 
-  it('requires pruning retired references before shrinking the baseline', () => {
+  it('tolerates retired references during ordinary checks and prunes them on demand', () => {
     const root = fixture()
-    recordBaseline(root)
+    const baseline = recordBaseline(root)
     const path = join(root, 'packages/example/src/api.ts')
     const original = readFileSync(path, 'utf8')
     writeFixture(root, 'packages/example/src/api.ts', original.replace('  legacy.old()\n', ''))
-    expect(() => verifyDeprecatedApiUses(root)).toThrow(/remove retired baseline entries/u)
+    expect(verifyDeprecatedApiUses(root)).toBe(3)
+    expect(readFileSync(join(root, baselinePath), 'utf8')).toBe(baseline)
     expect(verifyDeprecatedApiUses(root, true)).toBe(3)
     expect(verifyDeprecatedApiUses(root)).toBe(3)
     expect(JSON.parse(readFileSync(join(root, baselinePath), 'utf8'))).toEqual(

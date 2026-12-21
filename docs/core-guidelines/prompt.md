@@ -54,7 +54,7 @@ export function apply(ctx: Context): void {
 
 Guidance about the relation between two or more tools belongs in a system prompt section, such as "read a file before you edit it" or "use `search` for ordinary navigation and `lsp` when textual matches are ambiguous". No single tool's description owns that guidance. Tools can also come from users, MCP servers, or third-party plugins, so a rule that involves them belongs in a section that a harness plugin registers, which is more trusted than those descriptions.
 
-A habit that applies across calls of one tool, such as checking the bash exit-code marker on every result, also stays in that tool's section, as the [tool guidance ownership decision](../../.agents/notes/implemented/architecture/2026-07-05-prompt-variables-and-tool-guidance-ownership.md) records.
+A habit that applies across calls of one tool, such as checking the bash exit-code marker on every result, also stays in that tool's section.
 
 ### Enforcement
 

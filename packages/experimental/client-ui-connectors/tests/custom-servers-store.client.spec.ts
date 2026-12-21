@@ -189,7 +189,7 @@ it('opens the stream again after a conflicting change, which shows the rows its 
   b.saveServer.mockResolvedValueOnce(refused('the server rows changed; read the servers again', 'connectors/conflict'))
   expect(await b.face.save(DRAFT)).toBe(false)
   expect(b.saveServer).toHaveBeenLastCalledWith(DRAFT, 'r1', undefined)
-  expect(b.state().failure).toEqual({ kind: 'conflict', message: 'the server rows changed; read the servers again' })
+  expect(b.state().failure).toMatchObject({ kind: 'conflict', message: 'the server rows changed; read the servers again' })
   await vi.waitFor(() => { expect(b.state()).toMatchObject({ status: 'ready', revision: 'r2', servers: [DOCS_ROW, WIKI_ROW] }) })
   expect(b.opened).toHaveLength(2)
   expect(b.opened[0]!.aborted).toBe(true)
@@ -210,10 +210,10 @@ it('removes and switches servers with the revision of the list it shows, reporti
   const reason = 'the profile patch does not add this server row; switch it off instead of removing it'
   b.removeServer.mockResolvedValueOnce(refused(reason))
   b.face.remove('mcp-server-docs')
-  await vi.waitFor(() => { expect(b.state().failure).toEqual({ kind: 'refused', message: reason }) })
+  await vi.waitFor(() => { expect(b.state().failure).toMatchObject({ kind: 'refused', message: reason }) })
   b.setServerEnabled.mockResolvedValueOnce(refused('stale', 'connectors/conflict'))
   b.face.setEnabled('mcp-server-docs', true)
-  await vi.waitFor(() => { expect(b.state().failure).toEqual({ kind: 'conflict', message: 'stale' }) })
+  await vi.waitFor(() => { expect(b.state().failure).toMatchObject({ kind: 'conflict', message: 'stale' }) })
   await vi.waitFor(() => { expect(b.opened).toHaveLength(2) })
 })
 
@@ -271,4 +271,33 @@ it('disposes a controller no section asked', async () => {
   await b.controller.dispose()
   expect(b.state().status).toBe('idle')
   expect(b.opened).toHaveLength(0)
+})
+
+it('defers enabling a stdio server until confirmed and toggles non-stdio or disabling immediately', async () => {
+  const stdioRow: CustomServerView = {
+    id: 'mcp-server-files', name: 'files', state: 'off', inherited: false,
+    raw: { serverName: 'files', transport: 'stdio', command: 'npx', args: [], env: {} },
+  }
+  const b = bench(listed('r1', [DOCS_ROW, stdioRow]))
+  await b.ready()
+
+  // Disabling or enabling non-stdio calls setServerEnabled immediately.
+  b.face.toggleServer(DOCS_ROW, false)
+  expect(b.setServerEnabled).toHaveBeenLastCalledWith('mcp-server-docs', false, 'r1')
+  expect(b.state().pendingEnable).toBeNull()
+
+  // Enabling stdio queues confirmation.
+  b.face.toggleServer(stdioRow, true)
+  expect(b.state().pendingEnable).toBe(stdioRow)
+  expect(b.setServerEnabled).toHaveBeenCalledTimes(1)
+
+  b.face.cancelEnable()
+  expect(b.state().pendingEnable).toBeNull()
+  b.face.confirmEnable()
+  expect(b.setServerEnabled).toHaveBeenCalledTimes(1)
+
+  b.face.toggleServer(stdioRow, true)
+  b.face.confirmEnable()
+  expect(b.state().pendingEnable).toBeNull()
+  expect(b.setServerEnabled).toHaveBeenLastCalledWith('mcp-server-files', true, 'r1')
 })

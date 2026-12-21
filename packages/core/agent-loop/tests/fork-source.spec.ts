@@ -30,10 +30,12 @@ it.each(['sqlite', 'jsonl'] as const)('stores a prepared open-prefix seed withou
   const stat = vi.spyOn(ctx.sessionPersistence, 'stat')
   const open = vi.spyOn(ctx.sessionPersistence, 'open')
   onTestFinished(() => { stat.mockRestore(); open.mockRestore() })
-  const child = await ctx.agents.create({
-    sessionId: SessionId('child'), inheritedEventCount: SessionLogOffset(1),
-    meta: { isSeeded: true }, seed, parentSource: { sessionId: parent.id, endSeq: SessionLogOffset(1) },
+  const data = await ctx.sessionData.create(SessionId('child'), { isSeeded: true }, {
+    inheritedEventCount: SessionLogOffset(1),
+    seed,
+    parentSource: { sessionId: parent.id, endSeq: SessionLogOffset(1) },
   })
+  const child = await ctx.agents.createFromData(data)
   expect(stat).not.toHaveBeenCalledWith(parent.id)
   expect(open).not.toHaveBeenCalledWith(parent.id, expect.anything(), expect.anything())
   expect(child.agent.session.snapshotEvents()).toEqual(seed)
@@ -52,10 +54,12 @@ it('continues a JSONL child from its creation history while the parent keeps wri
   parent.append('turn/start', { turn: 1 })
   parent.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   const seed = buildForkSeed(parent.snapshotEvents(), SessionSeq(1))
-  const child = await ctx.agents.create({
-    sessionId: SessionId('child'), inheritedEventCount: SessionLogOffset(2), meta: { isSeeded: true },
-    seed, parentSource: { sessionId: parent.id, endSeq: SessionLogOffset(2) },
+  const data = await ctx.sessionData.create(SessionId('child'), { isSeeded: true }, {
+    inheritedEventCount: SessionLogOffset(2),
+    seed,
+    parentSource: { sessionId: parent.id, endSeq: SessionLogOffset(2) },
   })
+  const child = await ctx.agents.createFromData(data)
   parent.append('turn/start', { turn: 2 })
   parent.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
   child.agent.session.append('turn/start', { turn: 2 })
@@ -89,7 +93,7 @@ it.each([0, 1, 2, 4])('flushes the selected prefix with initial durable count %s
   const seed = buildForkSeed(prefix, SessionSeq(1))
   const create = ctx.sessionPersistence.create.bind(ctx.sessionPersistence)
   const creating = vi.spyOn(ctx.sessionPersistence, 'create').mockImplementation(async (header, options) => {
-    expect(options?.parentSource).toMatchObject({ sessionId: parent.id, endSeq: prefix.length, events: seed })
+    expect(options?.parentSource).toEqual({ sessionId: parent.id, endSeq: prefix.length, continuation: seed.slice(prefix.length) })
     expect((await ctx.sessionPersistence.stat(parent.id))?.eventCount ?? 0).toBe(persistedCount)
     const childWriter = await create(header, options)
     // The sharing backend drained the parent writer before referencing its prefix.
@@ -101,8 +105,12 @@ it.each([0, 1, 2, 4])('flushes the selected prefix with initial durable count %s
     return childWriter
   })
   onTestFinished(() => { creating.mockRestore() })
-  const child = await ctx.agents.create({ sessionId: SessionId('child'), inheritedEventCount: SessionLogOffset(2),
-    meta: { isSeeded: true }, seed, parentSource: { sessionId: parent.id, endSeq: SessionLogOffset(2) } })
+  const data = await ctx.sessionData.create(SessionId('child'), { isSeeded: true }, {
+    inheritedEventCount: SessionLogOffset(2),
+    seed,
+    parentSource: { sessionId: parent.id, endSeq: SessionLogOffset(2) },
+  })
+  const child = await ctx.agents.createFromData(data)
   expect(child.agent.session.inheritedEventCount).toBe(2)
   expect(child.agent.session.snapshotEvents().slice(0, 2)).toEqual(prefix)
   await child.dispose()

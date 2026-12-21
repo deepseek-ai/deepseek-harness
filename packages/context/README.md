@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The context group provides plugins that add model-visible context to each request without defining any tool: workspace instruction files become guidance, `@file` mentions offer path completion, other sessions can be referenced as bounded snapshots, and the model can see its working directory, the current time, and the agent's tmux location. Only `agent-instructions` and `working-directory-context` (`dsh-base`) ship mounted by default; the rest are opt-in. Context is durable: injected instructions and references enter session history as user-role messages, so they persist, replay, and compact like other conversation content. This page maps the group; each package README owns the per-package contract.
+The context group provides plugins that add model-visible context to each request without defining tools. Workspace instruction files become guidance, `@file` mentions offer path completion, other sessions can be referenced as bounded snapshots, and the model can see its working directory, the current time, and the agent's tmux location. The `dsh-base` bundle mounts `agent-instructions` and `working-directory-context`. The Standard, PTC, and Creator presets and the default SDK profile render `progress-updates` to prompt brief progress reports. Workspace instructions and session references enter session history as user-role messages, so they persist, replay, and compact like other conversation content.
 
 ## Table of Contents
 
@@ -25,6 +25,7 @@ The context group provides plugins that add model-visible context to each reques
 | Package | Role | ctx key |
 |---|---|---|
 | [`agent-instructions/`](agent-instructions/README.md) | Loads `AGENTS.md`/`CLAUDE.md` workspace instructions into context and refreshes them after file edits | — |
+| [`progress-updates/`](progress-updates/README.md) | Adds a system prompt section asking the agent to report progress | — |
 | [`session-reference/`](session-reference/README.md) | References other sessions: mention one and its bounded read-only snapshot becomes context | `ctx.sessionReferenceResolver` |
 | [`file-reference/`](file-reference/README.md) | `@file` mention discovery and the shared mention grammar for host-backed UIs | `ctx.fileReferences` |
 | [`file-reference-local/`](file-reference-local/README.md) | Local-workspace completion provider for `@file` mentions | — |
@@ -32,7 +33,7 @@ The context group provides plugins that add model-visible context to each reques
 | [`latest-reminder/`](latest-reminder/README.md) | Date, weekday, platform, and language per turn, in the DeepSeek chat application's reminder format | — |
 | [`tmux-context/`](tmux-context/README.md) | The agent's tmux session, window, and pane location | — |
 | [`harness-dev-context/`](harness-dev-context/README.md) | The harness checkout and Web GUI URL as runtime context, keeping the system prompt stable across processes | — |
-| [`working-directory-context/`](working-directory-context/README.md) | The Session's working directory as required runtime context in every request | — |
+| [`working-directory-context/`](working-directory-context/README.md) | Validate the Session's directory and provide it as runtime context by default | — |
 
 -----
 

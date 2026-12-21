@@ -8,8 +8,7 @@ import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { trajectoryNode } from './trajectory-definition-common.ts'
 
 /* jscpd:ignore-start -- Target-owned Definitions intentionally keep their event
- * state machines independent; see ../../../../../.agents/notes/implemented/
- * architecture/2026-08-09-client-conversation-node-assembly.md. */
+ * state machines independent. See ../../../../../docs/subsystems/conversation.md. */
 const MAX_DEPTH = 256
 
 type ToolCallBlock = StartedToolCall | ToolResultNode
@@ -26,7 +25,7 @@ interface ToolState {
 
 /**
  * Root and nested dispatch calls, mutated in place
- * ([rationale](../../../../../.agents/notes/implemented/bug-fix/2026-11-27-ptc-dispatch-fold-quadratic.md)).
+ * ([rationale](../../../../../.agents/notes/archived/bug-fix/2026-11-27-ptc-dispatch-fold-quadratic.md)).
  * Published Tool call blocks carry their own arrays and never alias this tree.
  */
 interface DispatchTree {

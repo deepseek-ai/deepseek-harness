@@ -19,6 +19,8 @@ export type ProbeState =
 export interface CustomServersFailure {
   readonly kind: 'conflict' | 'refused'
   readonly message: string
+  /** Monotonic sequence so repeated failures with identical copy still remount the failure toast. */
+  readonly seq: number
 }
 
 /** Everything the section shows. */
@@ -29,6 +31,8 @@ export interface CustomServersState {
   readonly saving: boolean
   readonly failure: CustomServersFailure | undefined
   readonly probes: Readonly<Record<string, ProbeState>>
+  /** Local-command server awaiting risk confirmation before enabling from the sidebar switch. */
+  readonly pendingEnable: CustomServer | null
 }
 
 /** The face the section injects; every action runs without awaiting except `save`, which reports success. */
@@ -40,13 +44,19 @@ export interface CustomServersFace {
   save: (draft: ServerDraft, id?: string) => Promise<boolean>
   remove: (id: string) => void
   setEnabled: (id: string, enabled: boolean) => void
+  /** Toggle a server from the sidebar switch, asking for confirmation before enabling a stdio command. */
+  toggleServer: (server: CustomServer, enabled: boolean) => void
+  /** Confirm enabling the pending stdio server. */
+  confirmEnable: () => void
+  /** Dismiss the pending stdio enable confirmation. */
+  cancelEnable: () => void
   /** Probe the server registered under `name`. */
   probe: (name: string) => void
   dismissFailure: () => void
 }
 
 const INITIAL: CustomServersState = {
-  status: 'idle', revision: '', servers: [], saving: false, failure: undefined, probes: {},
+  status: 'idle', revision: '', servers: [], saving: false, failure: undefined, probes: {}, pendingEnable: null,
 }
 
 /**
@@ -61,6 +71,7 @@ export class CustomServersController {
   private stream: RemoteStream<CustomServersList> | undefined
   private following: Promise<void> | undefined
   private disposed = false
+  private failureSeq = 0
   private readonly probing = new Map<string, AbortController>()
 
   /** @param ctx - the browser context with the `connectors` and manager Remotes. */
@@ -91,6 +102,21 @@ export class CustomServersController {
       setEnabled: (id, enabled) => {
         void this.change(() => this.ctx.remote.connectors.setServerEnabled(id, enabled, this.state().revision))
       },
+      toggleServer: (server, enabled) => {
+        if (enabled && server.raw?.transport === 'stdio') {
+          this.patch({ pendingEnable: server })
+          return
+        }
+        void this.change(() => this.ctx.remote.connectors.setServerEnabled(server.id, enabled, this.state().revision))
+      },
+      confirmEnable: () => {
+        const target = this.state().pendingEnable
+        this.patch({ pendingEnable: null })
+        if (target !== null) {
+          void this.change(() => this.ctx.remote.connectors.setServerEnabled(target.id, true, this.state().revision))
+        }
+      },
+      cancelEnable: () => { this.patch({ pendingEnable: null }) },
       probe: (name) => { void this.probe(name) },
       dismissFailure: () => { this.patch({ failure: undefined }) },
     }
@@ -143,7 +169,7 @@ export class CustomServersController {
     if (this.disposed) return false
     if (answer.ok) return true
     const conflict = answer.error.code === 'connectors/conflict'
-    this.patch({ failure: { kind: conflict ? 'conflict' : 'refused', message: answer.error.message } })
+    this.patch({ failure: { kind: conflict ? 'conflict' : 'refused', message: answer.error.message, seq: ++this.failureSeq } })
     if (conflict) this.stream?.restart()
     return false
   }

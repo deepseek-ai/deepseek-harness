@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { jsonSchemaToTs, renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
+import { jsonSchemaToTs, omitSandboxParameters, renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
+import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
 import type { ToolSdkSchema } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
 import type { JsonSchemaNode } from '@deepseek-ai/dsh-tools/src/json-schema.ts'
 import { parameterSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
@@ -29,9 +30,9 @@ describe('jsonSchemaToTs', () => {
       [{
         type: 'object',
         additionalProperties: false,
-        properties: { id: { type: 'integer' }, label: { type: 'string' } },
+        properties: { id: { type: 'integer' }, label: { type: 'string' }, 'x-header': { type: 'boolean' } },
         required: ['id'],
-      }, ['{', '  id: number;', '  label?: string;', '}'].join('\n')],
+      }, ['{', '  id: number;', '  label?: string;', '  "x-header"?: boolean;', '}'].join('\n')],
       [{}, 'JsonValue'],
     ]
     for (const [schema, expected] of cases) {
@@ -56,8 +57,8 @@ describe('jsonSchemaToTs', () => {
       '  limit?: number;',
       '  opts?: {',
       '    deep: boolean;',
-      '  } & Record<string, JsonValue>;',
-      '} & Record<string, JsonValue>',
+      '  };',
+      '}',
     ].join('\n'))
   })
 
@@ -131,21 +132,14 @@ describe('renderToolsSdk', () => {
 
   it('declares every tool in lexicographic order with quoted keys for exotic names', () => {
     const text = renderToolsSdk([exotic, bash])
-    expect(text).toContain('interface ToolArgsMap {')
-    expect(text).toContain('interface ToolOutputMap {')
-    expect(text).toContain('type ToolName = keyof ToolOutputMap')
     expect(text).toContain('declare class ToolCallError extends Error')
-    expect(text).toContain('readonly toolName: ToolName;')
-    expect(text).toContain('declare const tools: {')
+    expect(text).toContain('readonly toolName: string;')
     expect(text).toContain('readonly attachmentId: string;')
     expect(text).toContain('type JsonValue = null | boolean | number | string')
-    expect(text.indexOf('bash: {')).toBeGreaterThan(0)
-    expect(text).toContain('"my-mcp.tool":')
-    expect(text.indexOf('bash:')).toBeLessThan(text.indexOf('"my-mcp.tool":'))
+    expect(text).toContain('Available `run_code` tool `bash`:\n\nRun a shell command.\n```ts\ntools.bash: (args: {')
+    expect(text).toContain('Available `run_code` tool `my-mcp.tool`:\n\nExotic name.\n```ts\ntools["my-mcp.tool"]: (args: Record<string, JsonValue>) => Promise<string[]>\n```')
+    expect(text.indexOf('Available `run_code` tool `bash`:\n')).toBeLessThan(text.indexOf('Available `run_code` tool `my-mcp.tool`:\n'))
     expect(text).toContain('exitCode: number;')
-    expect(text).toContain('"my-mcp.tool": string[];')
-    expect(text).toContain('[K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;')
-    expect(text).toContain('/** Run a shell command. */')
     // The fixed instruction lines the model relies on.
     expect(text).toContain('and `description`, a short summary of what the program does')
     expect(text).toContain('rejects with `ToolCallError`')
@@ -158,9 +152,8 @@ describe('renderToolsSdk', () => {
       name, description: 'Image-producing tool.', parameters: {}, output: { type: 'string' },
     }))
     const text = renderToolsSdk(tools)
-    const outputs = text.slice(text.indexOf('interface ToolOutputMap'), text.indexOf('type ToolName'))
-    expect(outputs).toContain('read_image: Image;')
-    expect(outputs).toContain('cua: Image | string;')
+    expect(text).toContain('tools.read_image: (args: JsonValue) => Promise<Image>')
+    expect(text).toContain('tools.cua: (args: JsonValue) => Promise<Image | string>')
   })
 
   it('lists the program before its description', () => {
@@ -248,9 +241,109 @@ describe('renderToolsSdk', () => {
     expect(renderToolsSdk([bash, bash])).toBe(renderToolsSdk([bash, bash]))
   })
 
-  it('renders an empty declaration for an empty tool set', () => {
+  it('renders only the shared preamble for an empty tool set', () => {
     const text = renderToolsSdk([])
-    expect(text).toContain('interface ToolArgsMap {}')
-    expect(text).toContain('interface ToolOutputMap {}')
+    expect(text).toContain('declare class ToolCallError extends Error')
+    expect(text).toContain('Program-only SDK bindings:')
+    expect(text).not.toContain('Available `run_code` tool')
+    expect(text.slice(text.indexOf('Program-only SDK bindings:'))).not.toContain('tools.')
+  })
+
+  it('neutralizes Markdown heading and code-fence sequences in tool names and descriptions', () => {
+    const tricky: ToolSdkSchema = {
+      name: 'line1\n### injected`tick',
+      description: '```ts\n# not a heading',
+      parameters: { type: 'object', properties: {} },
+      output: { type: 'string' },
+    }
+    const text = renderToolsSdk([tricky])
+    expect(text).toContain('Available `run_code` tool `line1 ### injected\\`tick`:\n\n\\```ts # not a heading\n```ts')
+    expect(text).not.toContain('\n### injected')
+  })
+
+  it('omits the description line when a tool description is empty or whitespace-only', () => {
+    const noDesc: ToolSdkSchema = {
+      name: 'ping',
+      description: '   \n\t ',
+      parameters: { type: 'object', properties: {} },
+      output: { type: 'boolean' },
+    }
+    const text = renderToolsSdk([noDesc])
+    expect(text).toContain('Available `run_code` tool `ping`:\n```ts\ntools.ping: (args: Record<string, JsonValue>) => Promise<boolean>\n```')
+  })
+})
+
+describe('omitSandboxParameters', () => {
+  it('strips canonical sandbox_permissions and justification from object properties and required', () => {
+    const input = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        command: { type: 'string' },
+        ...ESCALATION_SCHEMA_FIELDS.command,
+      },
+      required: ['command', 'sandbox_permissions', 'justification'],
+    }
+    expect(omitSandboxParameters(input)).toEqual({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        command: { type: 'string' },
+      },
+      required: ['command'],
+    })
+  })
+
+  it('removes required entirely when only canonical sandbox parameters were required and leaves non-matching schemas intact', () => {
+    const onlySandboxRequired = {
+      type: 'object',
+      properties: {
+        ...ESCALATION_SCHEMA_FIELDS.operation,
+      },
+      required: ['sandbox_permissions', 'justification'],
+    }
+    expect(omitSandboxParameters(onlySandboxRequired)).toEqual({
+      type: 'object',
+      properties: {},
+    })
+
+    const optionalOnly = {
+      type: 'object',
+      properties: {
+        ...ESCALATION_SCHEMA_FIELDS.command,
+      },
+    }
+    expect(omitSandboxParameters(optionalOnly)).toEqual({
+      type: 'object',
+      properties: {},
+    })
+
+    const externalSameName = {
+      type: 'object',
+      properties: {
+        sandbox_permissions: { type: 'string', description: 'Custom third-party field' },
+        justification: { type: 'string', description: 'Business justification' },
+      },
+      required: ['justification'],
+    }
+    expect(omitSandboxParameters(externalSameName)).toBe(externalSameName)
+
+    const untouched = {
+      type: 'object',
+      properties: { command: { type: 'string' } },
+      required: ['command'],
+    }
+    expect(omitSandboxParameters(untouched)).toBe(untouched)
+
+    const nonObject = { type: 'string' }
+    expect(omitSandboxParameters(nonObject)).toBe(nonObject)
+
+    const nullProperties = { type: 'object', properties: null }
+    expect(omitSandboxParameters(nullProperties)).toBe(nullProperties)
+
+    const arrayProperties = { type: 'object', properties: [] }
+    expect(omitSandboxParameters(arrayProperties)).toBe(arrayProperties)
+
+    expect(omitSandboxParameters(null as never)).toBeNull()
   })
 })

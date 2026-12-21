@@ -1,27 +1,8 @@
 /**
- * One running host's claim on a LiveShare owner state directory.
- *
- * Two hosts that start on the same DSH home restore the same persisted shares. A Relay registration
- * belongs to one host at a time, so the later host re-registering them makes the earlier host's
- * authority reads answer for a registration the Relay has moved: the earlier host then fences the
- * share and, with it, cancels the owner's running turn. This claim names the host that owns the
- * state: the holder restores, registers, and mutates the shares, and every other host reads them
- * without publishing anything.
- *
- * The rules follow the session write lease
- * ([Agent Note](../../../../../.agents/notes/implemented/feature/2026-08-31-cross-process-session-write-lease.md)):
- * ownership has no expiry, the arbiter outlives a holder's failure, and contention is a typed answer
- * rather than a crash. Two properties differ because this directory is not session data: the claim is
- * advisory and gates Relay registrations rather than file writes, and a record naming this process is
- * reclaimed, because every host in one process shares the same owner state. The
- * [owner state note](../../../../../.agents/notes/implemented/feature/2026-11-11-liveshare-owner-state-host-claim.md)
- * records why a recorded claim beats kernel arbitration.
- *
- * The claim is created exclusively (`wx`), so at most one creator wins on a local filesystem. A
- * holder is live while its recorded pid is; a record left by a process that is gone is reclaimed by
- * the next host, and so is one that names this process. The liveness check protects no share data and
- * no Session log, and pid reuse can at worst leave a live host without its shares until its next
- * start. There is deliberately no deadline that could expropriate a stalled holder.
+ * Only the Host holding this advisory claim may restore, register or mutate shares. Re-registering from
+ * another Host can cancel an active turn. Reclaim dead or same-process claims, never a stalled holder by
+ * timeout. PID reuse may delay recovery. This claim cannot protect file writes.
+ * @see [Known Limitations and Deferred Work](../../README.md#known-limitations-and-deferred-work)
  * @module @deepseek-ai/dsh-experimental-liveshare/src/host/owner-host-claim
  */
 

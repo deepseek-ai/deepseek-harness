@@ -23,7 +23,6 @@ interface Step {
 interface Workflow {
   on: Record<string, unknown>
   permissions: Record<string, string>
-  concurrency?: Record<string, unknown>
   jobs: Record<string, {
     name: string
     'runs-on': string
@@ -47,11 +46,10 @@ function workflow(file: string): Workflow {
 // Missing context properties use the Actions empty-string value.
 function evaluate(expression: string, context: Record<string, string | boolean>): unknown {
   const source = expression.trim().replace(/^\$\{\{|\}\}$/g, '')
-    .replace(/\b(?:github|vars|runner|inputs|needs|steps)(?:\.[a-zA-Z_][a-zA-Z_0-9-]*)+/g,
+    .replace(/\b(?:github|vars|runner|inputs|steps)(?:\.[a-zA-Z_][a-zA-Z_0-9-]*)+/g,
       key => JSON.stringify(context[key] ?? ''))
   return runInNewContext(source, {
     fromJSON: JSON.parse, startsWith: (value: string, prefix: string) => value.startsWith(prefix),
-    cancelled: () => context['cancelled'] ?? false,
   }, { timeout: 1000 })
 }
 
@@ -105,7 +103,6 @@ for (const [file, jobIds] of [['release.yml', ['dependencies', 'pack']], ['relea
       expect(Object.keys(release.jobs)).toEqual(jobIds)
       expect(release.on).toEqual({ pull_request: null, push: { branches: ['master'] }, workflow_dispatch: null })
       expect(release.permissions).toEqual({ contents: 'read' })
-      expect(release.concurrency).toEqual({ group: '${{ github.workflow }}-${{ github.ref }}', 'cancel-in-progress': true })
     })
     for (const jobId of jobIds) {
       describe(jobId, () => {
@@ -374,13 +371,15 @@ it.each([
   ['refs/heads/master', 'workflow_dispatch', true],
   ['refs/tags/dsh-v1.2.3', 'workflow_dispatch', true],
   ['refs/tags/dsh-v1.2.4', 'workflow_dispatch', false],
+  ['refs/heads/topic', 'workflow_dispatch', false],
   ['refs/heads/dsh-v1.2.3', 'workflow_dispatch', false],
   ['refs/heads/master', 'pull_request_target', false],
-] as const)('checks the Windows signing source %s on %s before using the EV runner', (ref, event, allowed) => {
-  const job = workflow('cua-helper-package-windows.yml').jobs['validate-signing-source']!
-  expect(job['runs-on']).toBe(hosted)
-  expect(job.if).toBe('inputs.sign')
-  checkHelperRef(job.steps.at(-1)!, { GITHUB_REF: ref, GITHUB_EVENT_NAME: event }, allowed, 'Windows npm signing requires')
+] as const)('checks the Windows signing source %s on %s immediately after checkout', (ref, event, allowed) => {
+  const steps = workflow('cua-helper-package-windows.yml').jobs['package']!.steps
+  const validation = steps[2]!
+  expect(validation).toMatchObject({ id: 'validate-signing-source', if: 'inputs.sign' })
+  expect(validation).not.toHaveProperty('continue-on-error')
+  checkHelperRef(validation, { GITHUB_REF: ref, GITHUB_EVENT_NAME: event }, allowed, 'Windows npm signing requires')
 })
 
 it('resets the persistent Windows signing checkout before Git can traverse pnpm junctions', () => {
@@ -392,11 +391,10 @@ it('resets the persistent Windows signing checkout before Git can traverse pnpm 
   expect(steps[1]?.uses).toMatch(/^actions\/checkout@/u)
 })
 
-it('retains Windows signing diagnostics even on failure, only after a successful signing-run checkout', () => {
+it('retains Windows signing diagnostics even on failure, only after source validation succeeds', () => {
   const job = workflow('cua-helper-package-windows.yml').jobs['package']!
-  expect(job.steps.find(step => step.uses?.startsWith('actions/checkout@'))).toMatchObject({ id: 'checkout' })
   expect(job.steps.at(-1)).toMatchObject({
-    if: "always() && inputs.sign && steps.checkout.outcome == 'success' && steps.retained.outputs.artifact-id == ''",
+    if: "always() && inputs.sign && steps.validate-signing-source.outcome == 'success' && steps.retained.outputs.artifact-id == ''",
     'continue-on-error': true,
     uses: 'actions/upload-artifact@v7.0.1',
     with: {
@@ -416,21 +414,18 @@ it('signs only npm builds and hashes the verified files before archiving', () =>
     inputs: { sign: { type: 'boolean', default: false }, cua_windows_run_id: { type: 'string', default: '' } },
   })
   expect(workflow('dsh-internal-release.yml').jobs['cua-helper-windows']!.with).toBeUndefined()
+  expect(Object.keys(helper.jobs)).toEqual(['package'])
   const job = helper.jobs['package']!
-  expect(job.needs).toBe('validate-signing-source')
-  // An explicit status check lets unsigned builds run when source validation is skipped.
-  expect(job.if).toContain('!cancelled()')
+  expect(job.needs).toBeUndefined()
+  expect(job.if).toBeUndefined()
   expect(job).toHaveProperty('concurrency', {
     group: "${{ inputs.sign && 'ci4web-package' || format('cua-windows-{0}-{1}', github.run_id, github.run_attempt) }}",
     queue: 'max', 'cancel-in-progress': false,
   })
   expect(job.steps.find(step => step.name === 'Install signing dependencies')?.run)
     .toBe('pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile')
-  for (const [sign, result, run] of [[true, 'success', true], [true, 'failure', false], [true, 'skipped', false], [false, 'skipped', true]] as const) {
-    const context = { 'inputs.sign': sign, 'needs.validate-signing-source.result': result }
-    expect(evaluate(job.if!, context)).toBe(run)
-    expect(evaluate(job['runs-on'], context)).toBe(sign ? 'dsh-win-package-trial' : 'windows-latest')
-  }
+  expect(evaluate(job['runs-on'], { 'inputs.sign': true })).toBe('dsh-win-package-trial')
+  expect(evaluate(job['runs-on'], { 'inputs.sign': false })).toBe('windows-latest')
   const signing = job.steps.find(step => step.run === 'node --import tsx/esm scripts/cua-helper/sign-windows.ts')!
   expect(signing).toMatchObject({ if: "inputs.sign && steps.retained.outputs.artifact-id == ''", id: 'signing' })
   const metadata = job.steps.find(step => step.name === 'Add helper metadata')!

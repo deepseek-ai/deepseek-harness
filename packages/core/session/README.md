@@ -133,7 +133,7 @@ Append, seed/restore, and event adoption/snapshot reject any `header.system` and
 
 ### Build a fork seed
 
-`buildForkSeed(events, boundary)` places an inherited marker after the copied events, adds missing error tool results only for the open step, and closes that step and turn with a `forked` reason. Closed steps and turns remain unchanged, including historical missing results. The function does not check `boundary`: the caller passes the sequence number of an existing event in a log that is contiguous from zero. The returned array holds the source event objects themselves, followed by the new marker and closers. `SessionData.fork(childId, { at, meta? })` builds the child through `buildForkCreation` and the mounted `sessionData` provider.
+`buildForkSeed(events, boundary)` places an inherited marker after the copied events, adds missing error tool results only for the open step, and closes that step and turn with a `forked` reason. Closed steps and turns remain unchanged, including historical missing results. The function does not check `boundary`: the caller passes the sequence number of an existing event in a log that is contiguous from zero. The returned array holds the source event objects themselves, followed by the new marker and closers. `SessionData.fork(childId, { at, meta?, signal? })` builds the child through `buildForkCreation` and the mounted `sessionData` provider, which forwards `signal` to storage.
 
 <a id="close-an-interrupted-turn"></a>
 
@@ -151,7 +151,7 @@ The error code is `TOOL_NOT_STARTED` when the log holds no `tool/call` for the r
 
 ### Known event types
 
-`KNOWN_SESSION_EVENT_TYPES` is the set of every `SessionEventMap` member declared in this repository. A reader refuses a log that contains an event type outside this set unless the event carries `ignorable: true`. `MESSAGE_PROJECTION_EVENT_TYPES` is the subset whose events change existing message content and therefore need a registered message projection. Both sets are generated into [`src/known-event-types.ts`](src/known-event-types.ts): `pnpm run gen-persistence-catalog` writes the file, and `pnpm run verify-persistence-catalog` rejects a stale one.
+`KNOWN_SESSION_EVENT_TYPES` is the set of every `SessionEventMap` member declared in this repository. A reader refuses a log that contains an event type outside this set unless the event carries `ignorable: true`. `MESSAGE_PROJECTION_EVENT_TYPES` is the subset whose events change existing message content and therefore need a registered message projection. Both sets are generated into [`src/known-event-types.ts`](src/known-event-types.ts): `pnpm run gen-persistence-catalog` writes the file, and `pnpm run verify-persistence-catalog` rejects a stale one. The reader recognizes the four released `tool-workflow/*` run and member events as log-only records.
 
 -----
 
@@ -171,7 +171,7 @@ Each model attempt that reaches settlement commits one event: `assistant/message
 
 ### Interfaces and classes
 
-`interface Session` and `interface SessionStore` are the types of every Session-typed parameter, every `session/*` event payload, and `ctx.sessions`. The Session Store declares the classes that implement them under the same names, and the member documentation is on the interfaces ([`src/session.ts`](src/session.ts), [`src/store.ts`](src/store.ts)). `Session.fromData(data, options)` is the retained static class constructor; `SessionStore.prepare` and `create` are contributed to the interface by the data package's module augmentation. [Interface and class names](../session-store/README.md#interface-and-class-names) covers a file that uses both, and the [Agent Note](../../../.agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.md) records why an interface types the service.
+`interface Session` and `interface SessionStore` are the types of every Session-typed parameter, every `session/*` event payload, and `ctx.sessions`. The Session Store declares the classes that implement them under the same names, and the member documentation is on the interfaces ([`src/session.ts`](src/session.ts), [`src/store.ts`](src/store.ts)). `Session.fromData(data, options)` is the retained static class constructor; `SessionStore.prepare` and `create` are contributed to the interface by the data package's module augmentation. [Interface and class names](../session-store/README.md#interface-and-class-names) covers a file that uses both.
 
 ### Request headers
 
@@ -183,6 +183,7 @@ Each model attempt that reaches settlement commits one event: `assistant/message
 |---|---|
 | [`src/index.ts`](src/index.ts) | Root entry: re-exports, the declarations of `Context.sessions`, the `session/*` events, and the Typert lookup, `adoptSessionEvent`, `snapshotSessionEvent` |
 | [`src/types.ts`](src/types.ts) | `SessionEventMap`, `SessionEvent`, `UserMessage`, `SessionHeader`, `TurnEndReasonMap`; the `/types` entry |
+| [`src/retired-events.ts`](src/retired-events.ts) | Event types for reading logs written by removed plugins |
 | [`src/session.ts`](src/session.ts), [`src/store.ts`](src/store.ts) | `interface Session` and `interface SessionStore` |
 | [`src/surface.ts`](src/surface.ts) | Type guards, `deriveEventMessage`, event-data and surface-metadata validators, surface types |
 | [`src/validation.ts`](src/validation.ts) | Header, event-envelope, sequence, and inherited-cut validation shared by Session construction and `validateSessionLog`; header construction |
@@ -208,7 +209,6 @@ The package-level contract is enough for most consumers; read these when you nee
 - [Session subsystem](../../../docs/subsystems/session.md) — the full event vocabulary, surface types, and generated service API.
 - [Generated persistence catalog](../../../docs/persistence-catalog.md) — every session event with its payload and declaration site.
 - [Core group map](../README.md) — how the core packages compose.
-- [Session definitions and the Session Store are separate packages](../../../.agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.md) — which export lives in which package, and why.
 
 -----
 
@@ -235,7 +235,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 These limits define when the Session definitions need special care. They are current package constraints, not a task backlog.
 
-- **`SESSION_FORMAT_VERSION` names the [current logical representation](../../../docs/session-format-status.md)** — the current reader rejects retired `header.system` and validates `system/message` payloads and protected-head rewrites. Historical headers and events belong to adjacent format packages; the [adjacent migration chain](../../session/session-format-catalog/README.md) converts supported history before constructing `Session`, and the write-open path publishes only the current-format successor. Equal-version unknown events require the envelope's explicit `ignorable` marker, which does not promise safe structural migration ([mechanism](../../../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md)). [Reader compatibility](../../../.agents/notes/implemented/process/2026-10-08-session-reader-compatibility-review.md) determines whether a change needs a version increase.
+- **`SESSION_FORMAT_VERSION` names the [current logical representation](../../../docs/session-format-status.md)** — the current reader rejects retired `header.system` and validates `system/message` payloads and protected-head rewrites. Historical headers and events belong to adjacent format packages; the [adjacent migration chain](../../session/session-format-catalog/README.md) converts supported history before constructing `Session`, and the write-open path publishes only the current-format successor. Equal-version unknown events require the envelope's explicit `ignorable` marker, which does not promise safe structural migration ([mechanism](../../../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md)). [Reader compatibility](../../../docs/persistence-changes/README.md#compatibility-rules) determines whether a change needs a version increase.
 - **`TurnEndReasonMap` omits the ACP-named `refusal` / `max_turn_requests` variants** — producer-gated: they land when an adapter or the loop first emits them.
 - **`/types` is the Client entry and not a types-only module** — Client code cannot import the root ([Entry points](#entry-points)), so `src/types.ts` re-exports the functions of `src/surface.ts`, and every module that `/types` loads must stay free of `node:` imports.
 

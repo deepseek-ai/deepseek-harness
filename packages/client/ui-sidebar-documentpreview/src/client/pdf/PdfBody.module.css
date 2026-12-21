@@ -1,64 +1,93 @@
+/* The viewer is as wide as the pane: narrower pages center in it and wider pages overflow it. */
 .body {
+  --scale-factor: 1;
   display: flex;
   flex-direction: column;
   gap: 12px;
   box-sizing: border-box;
-  width: 100%;
   min-height: 100%;
-  min-width: 100%;
-  padding: 12px;
-  overflow: visible;
+  padding-block: 12px;
   background: var(--dsw-alias-bg-document-preview);
   font-family: var(--dsw-font, sans-serif);
   white-space: normal;
 }
 
-:global([data-document-zoom-mode="fixed"]) .body {
-  width: max-content;
-}
-
-.page {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  overflow-x: visible;
-}
-
-/* An unrendered page holds its place as a quiet block; the block itself is
-   the loading feedback, so no spinner competes with the centred open wait. */
-.placeholder {
-  width: 100%;
-  aspect-ratio: 3 / 4;
-  background: var(--dsw-alias-bg-skeleton);
-}
-
-.canvas {
-  display: block;
-  width: 100%;
-  max-width: none;
-  height: auto;
-  margin-inline: auto;
-}
-
-.surface {
+/* PDF.js computes the page and text dimensions from these variables and the viewport. */
+.body :global(.page) {
+  --user-unit: 1;
+  --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
   position: relative;
-  max-width: none;
+  box-sizing: content-box;
+  flex: none;
+  /* The side insets are borders, so they scroll with a page that is wider than the pane. */
+  border-inline: 12px solid transparent;
   margin-inline: auto;
+  background-clip: content-box;
+  direction: ltr;
+}
+
+.body :global(.page):not([data-loaded]):not([data-pdf-page-failed]) {
+  background-color: var(--dsw-alias-bg-skeleton);
+}
+
+/* Corrupted pages stay inside the 12px border inset via pseudo-elements so PDFPageView.reset() cannot wipe them. */
+.body :global(.page)[data-pdf-page-failed]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-color: var(--dsw-alias-bg-layer-1);
   box-shadow: var(--dsw-elevation-prominent);
 }
 
-.surface[hidden] {
+.body :global(.page)[data-pdf-page-failed]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: min(28px, calc(100% - 8px));
+  height: min(28px, calc(100% - 8px));
+  margin: auto;
+  background-color: var(--dsw-alias-state-warn-label);
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%20fill='none'%20stroke='%23000'%20stroke-linecap='round'%20stroke-linejoin='round'%20stroke-width='1.2'%3E%3Cpath%20d='M6.87%202.6a1.33%201.33%200%200%201%202.26%200l5.34%209.33A1.33%201.33%200%200%201%2013.33%2014H2.67a1.33%201.33%200%200%201-1.14-2.07Z'/%3E%3Cpath%20d='M8%206v3m0%202.33h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.body :global(.page)[data-pdf-page-failed] :global(.canvasWrapper),
+.body :global(.page)[data-pdf-page-failed] :global(.textLayer) {
   display: none;
 }
 
-.text {
+.body :global(.canvasWrapper) {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.body :global(.canvasWrapper) canvas {
   position: absolute;
-  inset: 0;
-  overflow: clip;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  contain: content;
+}
+
+/* PDF.js sizes the bitmap for the visible area in device pixels. */
+.body :global(.canvasWrapper) canvas:global(.detailView) {
+  image-rendering: pixelated;
+}
+
+.body :global(.annotationLayer) {
+  display: none;
 }
 
 /* TextLayerBuilder selection styles follow pdfjs-dist/web/pdf_viewer.css. */
-.text :global(.textLayer) {
+.body :global(.textLayer) {
+  color-scheme: only light;
   position: absolute;
   inset: 0;
   text-align: initial;
@@ -71,23 +100,24 @@
   transform-origin: 0 0;
   caret-color: CanvasText;
   z-index: 0;
+  --min-font-size: 1;
   --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
   --min-font-size-inv: calc(1 / var(--min-font-size));
 }
 
-.text :global(.textLayer)[data-main-rotation="90"] {
+.body :global(.textLayer)[data-main-rotation="90"] {
   transform: rotate(90deg) translateY(-100%);
 }
 
-.text :global(.textLayer)[data-main-rotation="180"] {
+.body :global(.textLayer)[data-main-rotation="180"] {
   transform: rotate(180deg) translate(-100%, -100%);
 }
 
-.text :global(.textLayer)[data-main-rotation="270"] {
+.body :global(.textLayer)[data-main-rotation="270"] {
   transform: rotate(270deg) translateX(-100%);
 }
 
-.text :is(span, br) {
+.body :global(.textLayer) :is(span, br) {
   position: absolute;
   color: transparent;
   white-space: pre;
@@ -96,8 +126,7 @@
   user-select: text;
 }
 
-.text :global(.textLayer) > :not(:global(.markedContent)),
-.text :global(.markedContent) span:not(:global(.markedContent)) {
+.body :global(.textLayer) span:not(:global(.markedContent)) {
   z-index: 1;
   --font-height: 0;
   --scale-x: 1;
@@ -106,20 +135,20 @@
   transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
 }
 
-.text :global(.markedContent) {
+.body :global(.textLayer) :global(.markedContent) {
   display: contents;
 }
 
-.text ::selection {
+.body :global(.textLayer) ::selection {
   background: var(--dsw-alias-bg-document-selection);
   color: transparent;
 }
 
-.text br::selection {
+.body :global(.textLayer) br::selection {
   background: transparent;
 }
 
-.text :global(.textLayer) :global(.endOfContent) {
+.body :global(.textLayer) :global(.endOfContent) {
   display: block;
   position: absolute;
   inset: 100% 0 0;
@@ -128,7 +157,7 @@
   user-select: none;
 }
 
-.text :global(.selecting) :global(.endOfContent) {
+.body :global(.textLayer):global(.selecting) :global(.endOfContent) {
   top: 0;
 }
 
@@ -140,8 +169,4 @@
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
   line-height: 1.5;
-}
-
-.body .status {
-  color: var(--dsw-alias-label-document-preview);
 }

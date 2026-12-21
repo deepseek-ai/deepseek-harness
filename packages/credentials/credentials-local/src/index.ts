@@ -1,37 +1,8 @@
 /**
- * File-backed credentials provider over `$DSH_HOME/.credentials.yaml`, layered
- * over the environment in this precedence order:
- *
- * ```text
- * $DSH_HOME/.credentials.yaml        (provider-managed, written by set/unset)
- * > inherited process environment    (fallback; this provider never writes it)
- * > <invocation cwd>/.env            (fallback; this provider never writes it)
- * > $DSH_HOME/.env                   (fallback; this provider never writes it)
- * ```
- *
- * The managed store wins because a credential the user explicitly saved in
- * the product must take effect consistently for every provider. The launch
- * environment, CI secrets included, applies only while the file stores no
- * value for the reference. See
- * `.agents/notes/implemented/architecture/2026-10-09-stored-credential-precedence.md`.
- *
- * The invoking project may supply a key, because the product trusts the
- * project it is launched in. It ranks below the managed store, so a key stored
- * through the Models page is never displaced by one a checkout happens to carry.
- *
- * The file is the provider-managed writable source: every write re-reads the
- * document under a cross-process writer lock before patching only its own key
- * — comments and the formatting of every untouched entry survive — external
- * edits hot-publish through the seam, and each reload replaces the snapshot
- * wholesale so a deleted entry never lingers in memory.
- *
- * The document holds credentials, which is why `refs` is a strict
- * `CredentialRef`-to-string mapping rather than a dotenv file; a foreign
- * top-level key another tool wrote is kept but resolves nothing: a store the
- * Harness owns and never materializes into the environment cannot also serve
- * as the user's environment layer; a store that doubled as the environment
- * layer would shadow non-secret entries behind its precedence, making them
- * silently unreachable.
+ * Resolves credentials from the managed file before checking the environment and dotenv files. Only the
+ * managed file is writable. Re-read it under the writer lock before patching a key and replace the full
+ * snapshot on reload.
+ * @see [Where keys come from](../README.md#where-keys-come-from)
  * @module @deepseek-ai/dsh-credentials-local
  */
 
@@ -40,11 +11,14 @@ import z from '@deepseek-ai/schemastery'
 import { watch as chokidarWatch } from 'chokidar'
 import { mkdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { Document, isMap, isScalar, parseDocument, type YAMLError } from 'yaml'
+import { Document, isAlias, isMap, isNode, isScalar, LineCounter, parseDocument, type YAMLError } from 'yaml'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { canonicalizeWatchPath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
-import { CredentialProvider, credentialRef, parseCredentialKey } from '@deepseek-ai/dsh-credentials'
+import { errorMessage } from '@deepseek-ai/dsh-error'
+import {
+  CredentialProvider, credentialRef, isCredentialKeySegment, isCredentialRefName, parseCredentialKey,
+} from '@deepseek-ai/dsh-credentials'
 import type {
   ApiKeyRecord,
   CredentialInfo,
@@ -56,6 +30,7 @@ import type {
   ResolvedCredential,
 } from '@deepseek-ai/dsh-credentials'
 import type { LaunchEnvironmentEntry } from '@deepseek-ai/dsh-launch-environment'
+import { invalidCredentialsDocument, type CredentialsDocumentError } from './document-recovery.ts'
 
 /** Basename of the credentials document inside the harness home. */
 export const CREDENTIALS_FILENAME = '.credentials.yaml'
@@ -97,30 +72,16 @@ export function resolveSpec(config: Config): ResolvedSpec {
 const GROUP_OTHER_BITS = 0o077
 
 /**
- * How long a record write waits for the cross-process writer lock. A record
- * mutation runs its caller's decision while holding the lock, and for the
- * operation this half exists to serve — an owner refreshing an expired token —
- * that decision includes a network round trip. The file-work default would
- * fail every other writer of this document for its duration. A contender's
- * wait is sized by the longest holder it can meet, and refs and records share
- * one file and one lock, so every writer of this document — reference writes
- * and record deletes included — waits this long, not only the mutation that
- * holds it. Like the retry cadence in `dsh-atomic-write`, this is a
- * robustness bound of the write protocol rather than a deployment choice: it
- * is sized by what a provider request costs, which no deployment varies.
+ * All writers share the document lock. Allow for a token refresh over the network while another writer
+ * holds it, even for a local reference change or deletion.
+ * @see [Resolution and write paths](../README.md#resolution-and-write-paths)
  */
 const DOCUMENT_LOCK_WAIT_MS = 30_000
 
 /**
- * Reject a credentials document other OS users can read, before its contents
- * are read at all. The provider creates and replaces the file at `0600`, but a
- * hand-written or externally generated one carries whatever umask produced it,
- * and silently serving secrets out of a world-readable file would make the
- * mode the provider promises meaningless.
- *
- * POSIX only: Windows has no mode to inspect — its ACLs are not expressible
- * here — so the check is skipped rather than faked, and the file's protection
- * there is whatever the create and replace APIs express.
+ * Check POSIX permissions before reading credentials, including files created outside this provider.
+ * Windows ACLs cannot be checked through mode bits.
+ * @see [Who can read the file](../README.md#who-can-read-the-file)
  * @param filename - absolute path of the document.
  * @throws when the path hierarchy is invalid or the file exists with group or other permission bits set.
  */
@@ -176,6 +137,24 @@ export interface CredentialsDocument {
   ignoredKeys: string[]
 }
 
+/** Line and column of an entry's name in the document text. */
+interface KeyPosition {
+  line: number
+  column: number
+}
+
+/**
+ * Finds the name `name` among the keys of the mapping at `path`. The result is
+ * `undefined` when the tree has no such key to point at, as under a section
+ * written as an alias.
+ */
+type KeyLocator = (path: readonly string[], name: string) => KeyPosition | undefined
+
+/** Message fragment for a located name; empty when the name could not be located. */
+function at(position: KeyPosition | undefined): string {
+  return position === undefined ? '' : ` at line ${String(position.line)}, column ${String(position.column)}`
+}
+
 /**
  * Parse one credentials document. Inside `refs` and `records` everything is
  * rejected rather than skipped — a key that is not addressable, a wrong-typed
@@ -188,21 +167,45 @@ export interface CredentialsDocument {
  * @param text - the document's text.
  * @param filename - absolute path, quoted in errors.
  * @returns the parsed references, records, and ignored top-level keys.
+ * @throws {CredentialsDocumentError} `CREDENTIALS_DOCUMENT_INVALID` for every rejection;
+ *   `issue` classifies it. The message and `issue` repeat document text only when it is an admitted
+ *   reference name or record key; every other fault is described by its position.
  */
 export function parseCredentialsDocument(text: string, filename: string): CredentialsDocument {
   // `prettyErrors` is on only for `linePos`; `error.message` is never used,
   // because the parser quotes the offending source line and in this document
   // that line is a secret. Only the code and position leave this function, and
-  // the same rule governs every other diagnostic here — a key name is safe to
-  // print, a value is not.
-  const document = parseDocument(text, { prettyErrors: true, uniqueKeys: true })
+  // the same rule governs every other diagnostic here: text from the document
+  // is printed only after it passed the grammar that makes it a name. Anything
+  // else is described by its position, because an alias or a swapped key and
+  // value can put a secret where a name, a version, or a tag is expected.
+  const lineCounter = new LineCounter()
+  const document = parseDocument(text, { prettyErrors: true, uniqueKeys: true, lineCounter })
   if (document.errors.length > 0) {
-    throw new Error(`credentials-local: invalid document at ${filename}: ${
-      document.errors.map(describeYamlError).join('; ')}`)
+    const at = document.errors[0]?.linePos?.[0]
+    /* v8 ignore next -- `prettyErrors` populates linePos on every error; the guard answers its optional type */
+    const position = at === undefined ? {} : { line: at.line, column: at.col }
+    throw invalidCredentialsDocument(
+      filename,
+      { kind: 'syntax', ...position },
+      `credentials-local: invalid document at ${filename}: ${document.errors.map(describeYamlError).join('; ')}`,
+    )
   }
-  const root: unknown = document.toJS() ?? {}
+  let root: unknown
+  try {
+    root = document.toJS() ?? {}
+  } catch {
+    // The parser accepts an alias whose anchor is missing and fails only when the tree is read. Its
+    // message repeats the alias name, and a value that starts with `*`, written unquoted, is such an
+    // alias; neither the message nor the error is kept.
+    throw invalidCredentialsDocument(
+      filename,
+      { kind: 'content' },
+      `credentials-local: ${filename} holds YAML aliases that cannot be resolved`,
+    )
+  }
   if (typeof root !== 'object' || root === null || Array.isArray(root)) {
-    throw new TypeError(`credentials-local: ${filename} must be a mapping`)
+    throw invalidCredentialsDocument(filename, { kind: 'content' }, `credentials-local: ${filename} must be a mapping`)
   }
   const fields = root as Record<string, unknown>
   const keys = Object.keys(fields)
@@ -210,21 +213,41 @@ export function parseCredentialsDocument(text: string, filename: string): Creden
   // version: there is nothing in it a later layout could have meant.
   if (keys.length === 0) return { refs: new Map(), records: new Map(), ignoredKeys: [] }
   if (!('version' in fields)) {
-    throw new Error(
+    throw invalidCredentialsDocument(
+      filename,
+      { kind: 'content' },
       `credentials-local: ${filename} uses the pre-release flat layout. Add \`version: ${DOCUMENT_VERSION}\``
       + ` and nest the existing ${keys.length} ${keys.length === 1 ? 'entry' : 'entries'} under \`refs:\`.`
       + ' No values need to change.',
     )
   }
-  if (fields['version'] !== DOCUMENT_VERSION) {
-    throw new Error(
-      `credentials-local: ${filename} declares version ${JSON.stringify(fields['version'])};`
-      + ` this build reads version ${DOCUMENT_VERSION}`,
+  const declared = fields['version']
+  if (declared !== DOCUMENT_VERSION) {
+    // Only a small integer is a layout version; any other value may be a secret an alias points at.
+    const shown = typeof declared === 'number' && Number.isInteger(declared) && declared >= 0 && declared < 1000
+      ? `version ${String(declared)}`
+      : 'a version this build does not recognize'
+    throw invalidCredentialsDocument(
+      filename,
+      { kind: 'version' },
+      `credentials-local: ${filename} declares ${shown}; this build reads version ${DOCUMENT_VERSION}`,
     )
   }
+  const keyText = (key: unknown): string | undefined => {
+    const resolved = isAlias(key) ? key.resolve(document) : key
+    return isScalar(resolved) ? String(resolved.value) : undefined
+  }
+  const locate: KeyLocator = (path, name) => {
+    const node: unknown = document.getIn(path, true)
+    const key: unknown = isMap(node) ? node.items.find(item => keyText(item.key) === name)?.key : undefined
+    /* v8 ignore next -- a key the parser produced is a node with a source range; the guards answer their optional types */
+    if (!isNode(key) || key.range === null || key.range === undefined) return undefined
+    const { line, col } = lineCounter.linePos(key.range[0])
+    return { line, column: col }
+  }
   return {
-    refs: parseRefs(fields['refs'], filename),
-    records: parseRecords(fields['records'], filename),
+    refs: parseRefs(fields['refs'], filename, locate),
+    records: parseRecords(fields['records'], filename, locate),
     ignoredKeys: keys.filter(key => key !== 'version' && key !== 'refs' && key !== 'records'),
   }
 }
@@ -268,21 +291,70 @@ export function renderFlatLayoutMigration(text: string): string | undefined {
   return `version: ${DOCUMENT_VERSION}\nrefs:\n${body}${text.endsWith('\n') ? '' : '\n'}`
 }
 
+/**
+ * Reject one `refs` or `records` entry whose name passed its grammar.
+ * @param filename - absolute path of the document.
+ * @param section - the section holding the entry.
+ * @param key - the entry's name, already admitted as a reference name or a record key.
+ * @param description - what is wrong; repeats no text from the document other than admitted names.
+ * @param cause - the validation error another function raised, when its message repeats nothing from the document.
+ * @returns the rejection to throw.
+ */
+function invalidEntry(
+  filename: string,
+  section: 'refs' | 'records',
+  key: string,
+  description: string,
+  cause?: unknown,
+): CredentialsDocumentError {
+  return invalidCredentialsDocument(filename, { kind: 'entry', section, key }, description, cause)
+}
+
+/**
+ * Reject a `refs` or `records` entry whose name is outside its grammar. The
+ * name is located, never repeated: it may be a secret.
+ * @param filename - absolute path of the document.
+ * @param section - the section holding the entry.
+ * @param position - where the name is, when the tree has it.
+ * @param requirement - what a name in this section must be.
+ * @returns the rejection to throw.
+ */
+function invalidEntryName(
+  filename: string,
+  section: 'refs' | 'records',
+  position: KeyPosition | undefined,
+  requirement: string,
+): CredentialsDocumentError {
+  return invalidCredentialsDocument(
+    filename,
+    { kind: 'entry', section, ...position },
+    `credentials-local: an entry under "${section}" in ${filename}${at(position)} has a name that is not ${requirement}`,
+  )
+}
+
+/** Whether a stored string is a `<scope>/<id>` record key, without the throwing brand that repeats it. */
+function isRecordKey(value: string): boolean {
+  const segments = value.split('/')
+  return segments.length === 2 && segments.every(isCredentialKeySegment)
+}
+
 /** Admit a `refs` section: POSIX-identifier keys over non-empty string values. */
-function parseRefs(section: unknown, filename: string): Map<string, string> {
+function parseRefs(section: unknown, filename: string, locate: KeyLocator): Map<string, string> {
   const entries = new Map<string, string>()
   for (const [key, value] of Object.entries(asSection(section, 'refs', filename))) {
-    // credentialRef throws on anything that is not a POSIX identifier, which
-    // is exactly the constraint a stored reference must satisfy to be
-    // addressable through the seam.
-    credentialRef(key)
+    // A stored reference must be a POSIX identifier to be addressable through
+    // the seam.
+    if (!isCredentialRefName(key)) {
+      throw invalidEntryName(filename, 'refs', locate(['refs'], key),
+        'a credential reference (letters, digits, and underscores, not starting with a digit)')
+    }
     // The key name is quoted, never the value: a wrong-typed entry is still a
     // secret the user meant to store.
     if (typeof value !== 'string') {
-      throw new TypeError(`credentials-local: the value for "${key}" in ${filename} must be a string`)
+      throw invalidEntry(filename, 'refs', key, `credentials-local: the value for "${key}" in ${filename} must be a string`)
     }
     if (value.length === 0) {
-      throw new Error(`credentials-local: the value for "${key}" in ${filename} is empty; remove the key instead`)
+      throw invalidEntry(filename, 'refs', key, `credentials-local: the value for "${key}" in ${filename} is empty; remove the key instead`)
     }
     entries.set(key, value)
   }
@@ -290,11 +362,14 @@ function parseRefs(section: unknown, filename: string): Map<string, string> {
 }
 
 /** Admit a `records` section: `<scope>/<id>` keys over tagged record mappings. */
-function parseRecords(section: unknown, filename: string): Map<string, CredentialRecord> {
+function parseRecords(section: unknown, filename: string, locate: KeyLocator): Map<string, CredentialRecord> {
   const entries = new Map<string, CredentialRecord>()
   for (const [key, value] of Object.entries(asSection(section, 'records', filename))) {
-    parseCredentialKey(key)
-    entries.set(key, parseRecord(key, value, filename))
+    if (!isRecordKey(key)) {
+      throw invalidEntryName(filename, 'records', locate(['records'], key),
+        'of the form "<scope>/<id>" (lowercase letters, digits, and hyphens in each part)')
+    }
+    entries.set(key, parseRecord(key, value, filename, locate))
   }
   return entries
 }
@@ -323,25 +398,25 @@ function assertStorableApiKey(key: CredentialKey, record: ApiKeyRecord): void {
 function asSection(section: unknown, name: string, filename: string): Record<string, unknown> {
   if (section === undefined || section === null) return {}
   if (typeof section !== 'object' || Array.isArray(section)) {
-    throw new TypeError(`credentials-local: "${name}" in ${filename} must be a mapping`)
+    throw invalidCredentialsDocument(filename, { kind: 'content' }, `credentials-local: "${name}" in ${filename} must be a mapping`)
   }
   return section as Record<string, unknown>
 }
 
 /** Admit one record entry, rejecting an unknown tag or field rather than dropping it. */
-function parseRecord(key: string, value: unknown, filename: string): CredentialRecord {
+function parseRecord(key: string, value: unknown, filename: string, locate: KeyLocator): CredentialRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new TypeError(`credentials-local: record "${key}" in ${filename} must be a mapping`)
+    throw invalidEntry(filename, 'records', key, `credentials-local: record "${key}" in ${filename} must be a mapping`)
   }
   const fields = value as Record<string, unknown>
   const kind = fields['kind']
   if (kind === 'api-key') {
-    assertFields(key, fields, ['kind', 'key', 'env'], filename)
+    assertFields(key, fields, ['kind', 'key', 'env'], filename, locate)
     const apiKey = fields['key']
     if (apiKey !== undefined && (typeof apiKey !== 'string' || apiKey.length === 0)) {
-      throw new TypeError(`credentials-local: record "${key}" in ${filename} has a non-string or empty key`)
+      throw invalidEntry(filename, 'records', key, `credentials-local: record "${key}" in ${filename} has a non-string or empty key`)
     }
-    const env = parseRecordEnv(key, fields['env'], filename)
+    const env = parseRecordEnv(key, fields['env'], filename, locate)
     return {
       kind: 'api-key',
       ...apiKey === undefined ? {} : { key: apiKey },
@@ -349,37 +424,63 @@ function parseRecord(key: string, value: unknown, filename: string): CredentialR
     }
   }
   if (kind === 'grant') {
-    assertFields(key, fields, ['kind', 'payload'], filename)
+    assertFields(key, fields, ['kind', 'payload'], filename, locate)
     if (!('payload' in fields)) {
-      throw new Error(`credentials-local: record "${key}" in ${filename} has no payload`)
+      throw invalidEntry(filename, 'records', key, `credentials-local: record "${key}" in ${filename} has no payload`)
     }
-    assertJsonValue(`record "${key}" payload in ${filename}`, fields['payload'], new Set())
+    try {
+      assertJsonValue(`record "${key}" payload in ${filename}`, fields['payload'], new Set())
+    } catch (error) {
+      throw invalidEntry(filename, 'records', key, errorMessage(error), error)
+    }
     return { kind: 'grant', payload: fields['payload'] }
   }
-  if (kind === undefined) throw new Error(`credentials-local: record "${key}" in ${filename} has no kind`)
-  throw new Error(`credentials-local: record "${key}" in ${filename} has unknown kind ${JSON.stringify(kind)}`)
+  if (kind === undefined) {
+    throw invalidEntry(filename, 'records', key, `credentials-local: record "${key}" in ${filename} has no kind`)
+  }
+  throw invalidEntry(
+    filename, 'records', key,
+    `credentials-local: record "${key}" in ${filename} has an unknown kind; expected "api-key" or "grant"`,
+  )
 }
 
 /** Reject a field the tag does not define, so a typo is not silently dropped. */
-function assertFields(key: string, fields: Record<string, unknown>, allowed: string[], filename: string): void {
+function assertFields(
+  key: string,
+  fields: Record<string, unknown>,
+  allowed: string[],
+  filename: string,
+  locate: KeyLocator,
+): void {
   for (const field of Object.keys(fields)) {
     if (!allowed.includes(field)) {
-      throw new Error(`credentials-local: record "${key}" in ${filename} has unknown field "${field}"`)
+      throw invalidEntry(
+        filename, 'records', key,
+        `credentials-local: record "${key}" in ${filename} has an unknown field${at(locate(['records', key], field))};`
+        + ` allowed fields: ${allowed.join(', ')}`,
+      )
     }
   }
 }
 
 /** Admit an api-key record's provider environment: POSIX names over non-empty strings. */
-function parseRecordEnv(key: string, env: unknown, filename: string): Record<string, string> | undefined {
+function parseRecordEnv(key: string, env: unknown, filename: string, locate: KeyLocator): Record<string, string> | undefined {
   if (env === undefined) return undefined
   if (typeof env !== 'object' || env === null || Array.isArray(env)) {
-    throw new TypeError(`credentials-local: record "${key}" in ${filename} has a non-mapping env`)
+    throw invalidEntry(filename, 'records', key, `credentials-local: record "${key}" in ${filename} has a non-mapping env`)
   }
   const parsed: Record<string, string> = {}
   for (const [name, value] of Object.entries(env as Record<string, unknown>)) {
-    credentialRef(name)
+    if (!isCredentialRefName(name)) {
+      throw invalidEntry(
+        filename, 'records', key,
+        `credentials-local: record "${key}" in ${filename} has an env name${at(locate(['records', key, 'env'], name))}`
+        + ' that is not an environment variable name',
+      )
+    }
     if (typeof value !== 'string' || value.length === 0) {
-      throw new TypeError(
+      throw invalidEntry(
+        filename, 'records', key,
         `credentials-local: record "${key}" env "${name}" in ${filename} must be a non-empty string`,
       )
     }
@@ -893,12 +994,14 @@ export class LocalCredentialProvider extends CredentialProvider {
     for (const key of changedRecords) this.notifyRecordUpdated(key)
   }
 
-  /** Report top-level keys that resolve nothing; only key names are printed, never values. */
+  /** Report how many top-level keys resolve nothing. Their names are not printed: a key may be a misplaced value. */
   private warnIgnoredKeys(document: CredentialsDocument): void {
-    if (document.ignoredKeys.length === 0) return
+    const count = document.ignoredKeys.length
+    if (count === 0) return
     this.ctx.logger.warn(
-      'credentials-local: ignoring unknown top-level keys %s in %s; only `refs` and `records` entries resolve',
-      document.ignoredKeys.map(key => JSON.stringify(key)).join(', '),
+      'credentials-local: ignoring %d unknown top-level %s in %s; only `refs` and `records` entries resolve',
+      count,
+      count === 1 ? 'key' : 'keys',
       this.spec.filename,
     )
   }

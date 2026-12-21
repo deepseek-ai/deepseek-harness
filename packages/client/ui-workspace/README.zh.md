@@ -7,7 +7,7 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-桌面端产品事件使用可选的[产品埋点服务](../product-analytics/README.zh.md)，不包含普通 Web 交互。
+桌面端和 Web 交互遵循[产品采集策略](../product-analytics/README.zh.md)。
 
 ## 概述
 
@@ -123,11 +123,16 @@ Workspace 和 Session 的启动基线均就绪后，空安装环境调用 `works
 
 Session 行可通过 Tab 聚焦，使用不带修饰键的 Enter 或空格打开；Tab 也可移到行内操作按钮，组合键则继续交由全局快捷键处理。
 
-客户端调用方可以在 `uiWorkspace.startSession` 的第二参数中传入 `prompt`、`whenDraftExists` 与 `clearPreviousDraft`。提示词仅接受普通文字；结构化草稿由内部恢复和工作区携带流程处理。空稿直接采用提示词。目标已有文字或附件时，`whenDraftExists: 'keep'`（默认）保留原稿，`'replace'` 只用提示词替换目标 Session 的文字和内联引用、无提示词时清空，`'append'` 在原有文字之后另起段落追加提示词；附件在各种情况下都保留。只有未传 `whenDraftExists` 时，`clearPreviousDraft: true` 才等同 `'replace'`。在异步创建前捕获选项值，在导航提交前应用到准确保留的 binding。已被后续操作取代的导航不写内容；输入处于提交阻塞状态时拒绝准备并保留原选择。无论是否传入选项，都按上文所述选择并打开空白 Session，因此新会话会回到其未发送的草稿。[草稿初始化决策](../../../.agents/notes/implemented/architecture/2026-09-30-structured-draft-initialization.zh.md)说明输入 owner 的数据流。
+客户端调用方可以在 `uiWorkspace.startSession` 的第二参数中传入 `prompt`、`whenDraftExists` 与 `clearPreviousDraft`。提示词仅接受普通文字；结构化草稿由内部恢复和工作区携带流程处理。空稿直接采用提示词。目标已有文字或附件时，`whenDraftExists: 'keep'`（默认）保留原稿，`'replace'` 只用提示词替换目标 Session 的文字和内联引用、无提示词时清空，`'append'` 在原有文字之后另起段落追加提示词；附件在各种情况下都保留。只有未传 `whenDraftExists` 时，`clearPreviousDraft: true` 才等同 `'replace'`。在异步创建前捕获选项值，在导航提交前应用到准确保留的 binding。已被后续操作取代的导航不写内容；输入处于提交阻塞状态时拒绝准备并保留原选择。无论是否传入选项，都按上文所述选择并打开空白 Session，因此新会话会回到其未发送的草稿。[ui-conversation](../ui-conversation/README.zh.md) 说明输入 owner 的草稿持久化与恢复流程。
 
 ### 目录流子 slot
 
 每个注册各自声明一个**目录流子 slot**（`single` kind：`conversation.hero.workspace.directoryFlow`／`sidebar.workspaces.directoryFlow`），`workspace.picker` Factory 则声明 `workspace.picker.directoryFlow`；组合的选择器包 client half 向这三处填入其选取交互——`-native` 后端的无渲染 OS 选择器驱动，`-browse` 组合下则是应用内浏览对话框。平铺显示的**添加工作区…** 操作仅在当前界面的 slot 被占用时渲染；slot 为空意味着该组合没有目录选择能力。侧栏的添加工作区操作保留已有空白 Session 及其草稿。本包持有触发与接纳：占用方通过 slot 的属主交互约定（`open`/`busy`/`onPicked`/`onCancel`/`onError`）每次打开上报一个所选路径，owner 通过对象层接纳它，并等待 Workspace 列表投影刷新后才选中已提交的 Workspace。
+
+<a id="header-actions"></a>
+### 区头 action
+
+宽侧栏的区头紧接在**添加工作区**按钮之后渲染 root 作用域的 `sidebar.workspaces.header.action` 列表。这个列表的存在，只是为了让实验包能够提供自己添加工作区的方式，而本包无需了解它；它不构成随附某个控件的承诺，目前也没有任何正式包注册条目，因此区头与没有该列表时相同。它供以本机目录流之外的途径添加工作区的包使用，例如添加另一台机器上的文件夹。条目拥有自己的控件以及它打开的每个对话框。它在区头中只渲染一个按钮，别无其他：共享的 `Button`，内含一个 16px 的图标，带有 `aria-label`，并包在提示显示于其下方的共享 `Tooltip` 中。区头为该按钮提供与自身按钮相同的尺寸、颜色、悬停填充和焦点环。它的 owner props `WorkspaceHeaderActionOwnerProps` 包含 `busy` 和 `addWorkspace(path)`。区头的目录流打开期间，或某个目录正在被接纳期间，`busy` 为 true，条目在此期间禁用自己的按钮。`addWorkspace` 为本机上已存在的目录添加工作区，方式与区头处理所选目录时相同：创建 Workspace（该目录已是 Workspace 时则找到它），在其中打开一个新 Session，保留已有的空白 Session 及其草稿，并且在 Host 应答之前区头保持 busy。同一时间只有一个交互在添加工作区，因此在区头的目录流打开期间，或某个目录正在被接纳期间，调用会被拒绝。Workspace 已添加并且已请求其 Session 后，promise 解析为 true。它在两种情况下解析为 false：Host 拒绝了该目录，此时文件夹错误对话框显示这一失败，且不带**重新选择**；或者调用被拒绝且没有改变任何内容，原因是另一个交互正在进行，或侧栏的浏览区域没有渲染。它从不 reject。只有注册了条目时，区头才在一个单独的元素中渲染该列表，因此没有条目的组合保持区头的 DOM 结构不变；在没有条目渲染出内容期间，区头的布局与没有该列表时相同。展开的搜索会把这些 action 连同区头自己的按钮一起隐藏，折叠栏则不渲染它们。该列表不依赖目录流：在目录流是操作系统选择器的组合中，或在没有目录流的组合中，条目同样显示。
 
 ### 可复用的 Workspace 选择器
 
@@ -299,6 +304,8 @@ Workspace 与 Session 悬浮卡片会复制对应行被截断的值：激活 Wor
 - **待处理的用户交互不会聚合到折叠的分组上**：折叠分组内正在等待的行不会点亮分组头指示，只有展开该分组后才可见。
 - **树形列表键盘导航尚不完整**：Workspace 行和搜索结果行不接受 Tab 聚焦，浏览器树形列表也未实现方向键导航。
 - **原生文件夹选择依赖本地 Host 载体**：在 `-native` 组合下，进程内部署或远程浏览器部署无法打开本地操作系统对话框；可远程的选取是 `-browse` 组合的应用内流程。
+- **区头 action 没有折叠形态**：折叠的侧栏只显示**添加工作区**按钮，因此包为区头注册的 action 只能在宽侧栏中到达。
+- **侧栏区头只有容纳一个 action 的空间**：只有一个 action 时，区头标签保持它被限制到的区头宽度的 45%。此后每多一个 action 就从标签那里占去 32px，标签缩短为省略号：在最窄的侧栏（264px）中，两个 action 旁的标签保留 76px，三个时保留 44px，四个时保留 12px，第五个 action 在区头中放不下。
 
 <a id="dev-note"></a>
 ### 开发备注

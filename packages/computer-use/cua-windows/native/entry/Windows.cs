@@ -67,7 +67,7 @@ internal sealed class WindowState(ResolvedWindow window)
             : throw new NativeFailure("WINDOW_CHANGED", "The selected window geometry is unavailable; read fresh application state");
     }
 
-    private bool TryGeometry(out WindowGeometry geometry)
+    internal bool TryGeometry(out WindowGeometry geometry)
     {
         geometry = default;
         if (Win32.DwmGetWindowAttribute(Handle, 9, out Win32.Rect rectangle, Marshal.SizeOf<Win32.Rect>()) != 0

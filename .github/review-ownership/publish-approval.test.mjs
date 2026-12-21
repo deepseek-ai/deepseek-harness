@@ -52,7 +52,7 @@ const publisherReview = (state = 'APPROVED', id = 200, commit_id = HEAD_SHA) => 
 // writes. Each caller rejects every path owned by the other two.
 function pilotApis({
   reviews = [], comments = [], permissions = {}, currentHead = HEAD_SHA,
-  currentState = 'open', currentDraft = false,
+  currentState = 'open', currentDraft = false, currentTitle, currentBase, events = [],
   submittedReview = { id: 200, state: 'APPROVED', commit_id: HEAD_SHA, user: { ...PUBLISHER } },
   identity = { ...PUBLISHER },
   createdUser = { ...APPROVAL_BOT },
@@ -63,7 +63,8 @@ function pilotApis({
   const reviewCalls = []
   let nextCommentId = 500
   const pull = () => ({
-    ...pullRequestEvent().pull_request, state: currentState, draft: currentDraft, head: { sha: currentHead },
+    ...pullRequestEvent({ title: currentTitle, base: currentBase }).pull_request,
+    state: currentState, draft: currentDraft, head: { sha: currentHead },
   })
   const readApi = async (path, options = {}) => {
     const method = options.method ?? 'GET'
@@ -74,6 +75,7 @@ function pilotApis({
     const permission = /\/collaborators\/([^/]+)\/permission$/u.exec(path)
     if (permission) return { permission: permissions[decodeURIComponent(permission[1]).toLowerCase()] ?? 'write' }
     if (path.includes('/comments?')) return comments
+    if (path.includes('/events?')) return events
     if (path.endsWith('/pulls/42')) return pull()
     throw new Error(`unexpected read API path ${path}`)
   }
@@ -194,10 +196,48 @@ test('includes the review result in a pending status comment', async () => {
   const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
   assert.ok(typeof body === 'string')
   assert.match(body, /## Weighted approval:/u)
-  assert.match(body, /### Review coverage\n\nAsk dev-a to review/u)
+  assert.match(body, /## \(Optional\) Review coverage\n\nAsk dev-a to review/u)
   assert.doesNotMatch(body, /@dev-a/u)
   assert.match(body, /The review coverage is advisory; it does not block the weighted approval\./u)
   assert.match(body, /removed when the weighted policy holds and the review coverage is complete or unavailable/u)
+})
+
+test('labels headed and headingless review coverage as optional without duplicating its heading', async () => {
+  const content = 'Ask @dev-a to review\n\n### Source files\n\n- `packages/client/a/src/index.ts`'
+  for (const markdown of [content, `### Review coverage\n\n${content}`, `### Review coverage\r\n\r\n${content}`]) {
+    const { readApi, commentApi, comments } = pilotApis()
+    await runApprovalCheck({
+      event: pullRequestEvent(),
+      policySource,
+      getOwnership: noOwnership,
+      readApi,
+      commentApi,
+      reviewResult: reviewResult({ markdown }),
+      write: () => {},
+    })
+    assert.equal(comments[0].body, `${STATUS_MARKER}
+## Weighted approval: 0/2 points
+
+Counted approvals:
+- (none)
+
+Author credit: 0 points.
+
+2 more approval points are required.
+
+## (Optional) Review coverage
+
+Ask dev-a to review
+
+### Source files
+
+- \`packages/client/a/src/index.ts\`
+
+The review coverage is advisory; it does not block the weighted approval.
+
+This comment is updated on each evaluation and removed when the weighted policy holds and the review coverage is complete or unavailable.
+`)
+  }
 })
 
 test('marks review coverage unavailable when no result was published', async () => {
@@ -211,7 +251,7 @@ test('marks review coverage unavailable when no result was published', async () 
     write: () => {},
   })
   const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
-  assert.match(String(body), /### Review coverage\n\nUnavailable: this evaluation did not produce a review result\./u)
+  assert.match(String(body), /## \(Optional\) Review coverage\n\nUnavailable: this evaluation did not produce a review result\./u)
 })
 
 test('comments a write-capable change request while ignoring the author and read-only reviewers', async () => {
@@ -239,10 +279,45 @@ test('comments a write-capable change request while ignoring the author and read
   const created = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))
   assert.equal(created?.method, 'POST')
   assert.match(created.body.body, /2\/2 points/u)
-  assert.match(created.body.body, /Blocking change requests:\n- @blocker/u)
+  assert.match(created.body.body, /^## Blocking change requests\n\n- @blocker$/mu)
   assert.match(created.body.body, /Reviews without write access are not counted: @reader\./u)
   assert.equal(created.body.body.split('\n', 1)[0], STATUS_MARKER)
   assert.ok(readCalls.every(call => call.method === 'GET'))
+})
+
+test('keeps delegation and ignored-reviewer details in the weighted score section when reviews block approval', async () => {
+  const readApi = delegationApi({
+    comments: [comment('turtle1999', '/delegate @writer')],
+    reviews: [review('blocker', 'CHANGES_REQUESTED'), review('reader', 'CHANGES_REQUESTED')],
+    permissions: { reader: 'read' },
+  })
+  const { commentApi, comments } = pilotApis()
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    write: () => {},
+  })
+  assert.equal(result.state, 'pending')
+  assert.deepEqual(result.blockers, ['blocker'])
+  assert.equal(result.delegations[0].approved, false)
+  const sections = comments[0].body.split('\n## ')
+  assert.equal(sections.length, 4)
+  assert.equal(sections[1].trim(), `Weighted approval: 0/2 points
+
+Counted approvals:
+- (none)
+
+2 more approval points are required.
+
+Delegated reviews awaited:
+- @writer for @turtle1999
+
+Reviews without write access are not counted: @reader.`)
+  assert.equal(sections[2].trim(), 'Blocking change requests\n\n- @blocker')
+  assert.match(sections[3], /^\(Optional\) Review coverage\n/u)
 })
 
 test('submits the approving review and removes a stale status comment', async () => {
@@ -301,7 +376,7 @@ test('approves but keeps the comment while review coverage remains incomplete', 
   assert.ok(!commentCalls.some(call => call.method === 'DELETE'))
   const update = commentCalls.find(call => call.method === 'PATCH')
   assert.equal(update?.path, '/repos/deepseek-harness/deepseek-harness/issues/comments/90')
-  assert.match(update.body.body, /### Review coverage\n\nReview needed: dev-a/u)
+  assert.match(update.body.body, /## \(Optional\) Review coverage\n\nReview needed: dev-a/u)
   assert.match(update.body.body, /The weighted approval policy is satisfied\./u)
   assert.match(update.body.body, /This comment is updated on each evaluation and removed when the review coverage is complete or unavailable\./u)
   assert.equal(comments.length, 1)
@@ -631,6 +706,62 @@ test('rejects an approval response for another commit, state, or reviewer', asyn
       write: () => {},
     }), /evaluated head and machine user/u)
   }
+})
+
+test('checks the base and title keywords again before approving the same head', async () => {
+  for (const current of [{ currentBase: 'master' }, { currentTitle: 'Update the guide' }]) {
+    const apis = pilotApis({ reviews: [review('turtle1999', 'APPROVED')], currentTitle: '[no-product-changes] Update the guide', ...current })
+    await assert.rejects(runApprovalCheck({
+      event: pullRequestEvent({ title: '[no-product-changes] Update the guide' }), policySource,
+      productApprovalTeamSource: 'product-approvers', ...apis, write: () => {},
+    }), /changed base branch or title keywords/u)
+    assert.deepEqual(apis.reviewCalls, [])
+  }
+})
+
+test('reports both exemptions alongside outstanding points and in the final approval', async () => {
+  const title = '[no-product-changes][no-tech-changes] Update the guide'
+  const reviews = [review('writer', 'APPROVED')]
+  const apis = pilotApis({
+    reviews, currentBase: 'master', currentTitle: 'Updated wording [no-tech-change] [no-product-change]',
+    events: [
+      { event: 'review_requested', actor: { login: 'author' }, requested_team: { slug: 'tech-approvers' } },
+    ],
+  })
+  const run = () => runApprovalCheck({
+    event: pullRequestEvent({ base: 'master', title }), policySource,
+    productApprovalTeamSource: 'product-approvers', getOwnership: noOwnership, ...apis, write: () => {},
+  })
+  assert.equal((await run()).state, 'pending')
+  const status = apis.comments[0].body
+  assert.match(status, /1 more approval point is required/u)
+  reviews.push(review('another', 'APPROVED'))
+  assert.equal((await run()).state, 'success')
+  for (const body of [status, apis.reviewCalls.find(call => call.method === 'POST').body.body]) {
+    assert.match(body, /Product approval waived by `\[no-product-changes\]`/u)
+    assert.match(body, /Tech approval waived by `\[no-tech-changes\]`/u)
+    assert.doesNotMatch(body, /## (Tech|Product) approval required/u)
+  }
+})
+
+test('retracts a marked approval when a Tech Approver requests the waived Product team', async () => {
+  const title = '[no-product-changes] Refactor the parser'
+  const apis = pilotApis({
+    reviews: [review('turtle1999', 'APPROVED'), publisherReview()],
+    events: [
+      { event: 'renamed', rename: { from: 'Refactor the parser', to: title } },
+      { event: 'review_requested', actor: { login: 'turtle1999' }, requested_team: { slug: 'product-approvers' } },
+    ],
+  })
+  const result = await runApprovalCheck({
+    event: pullRequestEvent({ title, base: 'master' }), policySource, ...apis,
+    productApprovalTeamSource: 'product-approvers', write: () => {},
+    teamApi: async path => path.includes('/tech-approvers/') ? [accountUser('turtle1999')] : [accountUser('product-lead')],
+  })
+  assert.equal(result.state, 'pending')
+  assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
+  assert.match(apis.comments[0].body, /## Product approval required\n\n@turtle1999 requested a direct approval/u)
+  assert.doesNotMatch(apis.comments[0].body, /0 non-comment|waived by/u)
 })
 
 test('does not approve after the head changes, the PR closes, or it becomes a draft', async () => {
@@ -1253,4 +1384,122 @@ test('manual dispatch resolves only a canonical number to the live PR', async ()
       readApi: async () => assert.fail('invalid dispatch must not call the API'),
     }), /workflow dispatch/u)
   }
+})
+
+const productTeamApi = (...logins) => async path => {
+  assert.equal(path, '/orgs/deepseek-harness/teams/product-approvers/members?per_page=100&page=1')
+  return logins.map((login, index) => ({ id: 3000 + index, login }))
+}
+
+test('holds approval and renders matched files in status comment when Product Approval is missing at 2/2 points', async () => {
+  const files = Array.from({ length: 22 }, (_, i) => `packages/client/pkg-${String(i + 1).padStart(2, '0')}/src/index.ts`)
+  const { readApi, commentApi, reviewApi, commentCalls, reviewCalls } = pilotApis({
+    reviews: [review('imccyu', 'APPROVED'), publisherReview('APPROVED', 200)],
+  })
+  const output = []
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    productApprovalTeamSource: 'product-approvers',
+    teamApi: productTeamApi('product-reviewer'),
+    getOwnership: noOwnership,
+    getApprovalScope: async () => ({ productFiles: files }),
+    readApi,
+    commentApi,
+    reviewApi,
+    write: line => output.push(line),
+  })
+  assert.equal(result.state, 'pending')
+  assert.equal(result.points, 2)
+  assert.ok(reviewCalls.some(call => call.method === 'PUT' && call.path.endsWith('/reviews/200/dismissals')))
+  const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
+  assert.match(String(body), /## Weighted approval: 2\/2 points/u)
+  assert.doesNotMatch(String(body), /more approval point/u)
+  assert.match(String(body), /^## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team \(22 non-comment product files changed\):/mu)
+  assert.match(String(body), /- `packages\/client\/pkg-01\/src\/index\.ts`/u)
+  assert.match(String(body), /- `packages\/client\/pkg-20\/src\/index\.ts`/u)
+  assert.doesNotMatch(String(body), /pkg-21/u)
+  assert.match(String(body), /- …and 2 more files/u)
+  assert.ok(output.some(line => line.includes('Product approval (product-approvers) required for files:')))
+
+  // PR-controlled paths with backticks, mentions, or control chars are sanitized in the Markdown comment
+  const injected = 'packages/client/a/src/` [click](https://example.invalid) @team\n\r\u0007file.ts'
+  const sanitizedRun = pilotApis({ reviews: [review('imccyu', 'APPROVED')] })
+  await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    productApprovalTeamSource: 'product-approvers',
+    teamApi: productTeamApi('product-reviewer'),
+    getOwnership: noOwnership,
+    getApprovalScope: async () => ({ productFiles: [injected] }),
+    readApi: sanitizedRun.readApi,
+    commentApi: sanitizedRun.commentApi,
+    reviewApi: sanitizedRun.reviewApi,
+    write: () => {},
+  })
+  const sanitizedBody = sanitizedRun.commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
+  assert.match(String(sanitizedBody), /- `packages\/client\/a\/src\/ \[click\]\(https:\/\/example\.invalid\) teamfile\.ts`\n/u)
+  assert.doesNotMatch(String(sanitizedBody), /@team/u)
+})
+
+test('records direct Product Approver in the submitted approval review body', async () => {
+  const { readApi, commentApi, reviewApi, reviewCalls } = pilotApis({
+    reviews: [review('imccyu', 'APPROVED'), review('product-reviewer', 'APPROVED')],
+  })
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    productApprovalTeamSource: 'product-approvers',
+    teamApi: productTeamApi('product-reviewer'),
+    getOwnership: noOwnership,
+    getApprovalScope: async () => assert.fail('must skip diff lookup after direct Product Approver review'),
+    readApi,
+    commentApi,
+    reviewApi,
+    write: () => {},
+  })
+  assert.equal(result.state, 'success')
+  const post = reviewCalls.find(call => call.method === 'POST' && call.path.endsWith('/pulls/42/reviews'))
+  assert.match(String(post?.body.body), /Product approval: @product-reviewer\./u)
+})
+
+test('retracts a stale approval when product-scope inspection or team lookup fails', async () => {
+  const { readApi, commentApi, reviewApi, reviewCalls } = pilotApis({
+    reviews: [review('imccyu', 'APPROVED'), publisherReview('APPROVED', 200)],
+  })
+  await assert.rejects(
+    runApprovalCheck({
+      event: pullRequestEvent(),
+      policySource,
+      productApprovalTeamSource: 'product-approvers',
+      teamApi: productTeamApi('product-reviewer'),
+      getOwnership: noOwnership,
+      getApprovalScope: async () => { throw new Error('git fetch failed') },
+      readApi,
+      commentApi,
+      reviewApi,
+      write: () => {},
+    }),
+    /git fetch failed/u,
+  )
+  assert.ok(reviewCalls.some(call => call.method === 'PUT' && call.path.endsWith('/reviews/200/dismissals')))
+
+  const missingToken = pilotApis({
+    reviews: [review('imccyu', 'APPROVED'), publisherReview('APPROVED', 201)],
+  })
+  await assert.rejects(
+    runApprovalCheck({
+      event: pullRequestEvent(),
+      policySource,
+      productApprovalTeamSource: 'product-approvers',
+      getOwnership: noOwnership,
+      getApprovalScope: async () => ({ productFiles: [] }),
+      readApi: missingToken.readApi,
+      commentApi: missingToken.commentApi,
+      reviewApi: missingToken.reviewApi,
+      write: () => {},
+    }),
+    /TEAM_READ_TOKEN is not set/u,
+  )
+  assert.ok(missingToken.reviewCalls.some(call => call.method === 'PUT' && call.path.endsWith('/reviews/201/dismissals')))
 })

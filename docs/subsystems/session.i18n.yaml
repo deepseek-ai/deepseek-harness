@@ -9,8 +9,8 @@
   en: 541354f6468e117d
   zh: 2d7a665bad828a02
 /sessions/sessioneventmap-the-event-vocabulary/the-request-header-event-request-header:
-  en: 2bea33ab180118bd
-  zh: 46971bc570a8fbcb
+  en: 020b38db8e42a98b
+  zh: dd09b040f30a7577
 /sessions/sessioneventmap-the-event-vocabulary/the-route-capacity-event-request-context:
   en: bbeb6e38ea3bd022
   zh: d1067de6be0904ce
@@ -18,8 +18,8 @@
   en: 0d233f94371bf05b
   zh: fdc9ee663330f01e
 /sessions/surface-types:
-  en: ee5e9670f6abda49
-  zh: 2cc665c78bdeeff6
+  en: f7e66c22f0f8181a
+  zh: c0be084205c1e19f
 /sessions/surface-types/surfaceeventtype-the-message-producing-subset-of-event-types:
   en: 2f1b6a16a4ee7cc1
   zh: 7f16b568c4aa940f
@@ -48,17 +48,20 @@
   en: 45d1a9ee6d610ac5
   zh: 79c061252fde4ceb
 /sessions/fork-through-session-data:
-  en: e71ce85c171911e8
-  zh: ab640cc0afa128b8
+  en: 98b8fba01728b7c6
+  zh: 05fb3d024fd26dd8
+/sessions/host-fork-ctx-sessioncontroller-forksession:
+  en: 7fc1e435c7a1466f
+  zh: 875e9b2831e1e5cd
 /sessions/session-data:
-  en: 7f1f753a4e82387e
-  zh: d4dd86eaff07f5ab
+  en: ec2f1b545e9e4013
+  zh: 13c03fccedb6e424
 /sessions/why-a-turn-ended-turnendreasonmap:
   en: 966cc60273fb3911
   zh: de5123ea9dbb0df2
 /sessions/execution-enclosure-and-standalone-events:
-  en: 9091c5446e8cb9a2
-  zh: 04c8c4fd5d0eaefc
+  en: a6408723e2ae4e0d
+  zh: 9ed545941cfed474
 /sessions/the-end-seed-boundary-session-end-seed:
   en: 1a8d9d3869e15d73
   zh: 379c3f53f25d836b

@@ -115,14 +115,8 @@ export function createCatalogSource<Item extends { readonly id: ScheduleId } = S
   let batching = false
   let inFlight: Promise<void> | undefined
   let inFlightRequest = 0
-  // Every mount effect of one commit flushes in one task, so requests made in the
-  // same commit share one read: a conversation that renders several created-task
-  // cards still sends one `list()` for all of them, which is the "one read for any
-  // number of consumers" property this source owes its subscribers. The read is
-  // issued synchronously, so a caller observes the read it asked for; the marker
-  // clears in a microtask, and a request that has already seen the read in flight -
-  // a later commit of the same task, or a caller naming that ordinal - starts its
-  // own read and supersedes it, so a change published in between is not missed.
+  // Issue the read synchronously and coalesce requests from one commit until the next microtask. A
+  // caller that already observed this request can supersede it to include intervening changes.
   const refresh = (supersede = false, since = 0): Promise<void> => {
     const request = snapshot.readRequest + 1
     publish({ ...snapshot, status: 'loading', readRequest: request })

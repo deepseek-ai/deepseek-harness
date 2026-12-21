@@ -160,6 +160,9 @@ async function bootWeb(
     // The open-in-app host routes wait for the webserver and connection
     // rows disabled above (connection's trust fence guards every route).
     { id: 'open-in-app', disabled: true },
+    // This file asserts preset tool catalogs, and native computer use is on by
+    // default on macOS and Windows; pin the switch off to keep them equal here.
+    { id: 'ui-cua', config: { enabled: false } },
     // The always-on reload chain waits for the browser roster and bound port
     // disabled above.
     { id: 'client-hmr', disabled: true },
@@ -296,6 +299,12 @@ describe('the shipped Web composition', () => {
     expect(ctx.agentPresets.defaultId).toBe('standard')
   })
 
+  it('mounts progress updates only in Standard, PTC, and Creator', () => {
+    const presets = ctx.agentPresets.inspectCompositions()
+      .filter(({ modules }) => modules.some(row => row.moduleName === '@deepseek-ai/dsh-progress-updates'))
+    expect(presets.map(preset => preset.id).sort()).toEqual(['cordis', 'ptc', 'standard'])
+  })
+
   it.each(['standard', 'cordis', 'ptc'] as const)('keeps interruption disabled in %s with Team mode off or on', async (preset) => {
     const handle = await ctx.agents.create({
       sessionId: brandString<SessionId>(`preset-interrupt-${preset}`),
@@ -364,8 +373,10 @@ describe('the shipped Web composition', () => {
         'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view',
         'send_message', 'skill',
         'subagent', 'subagent_fork', 'todo_write', 'update_goal', 'wait_agent', 'web_fetch', 'web_search',
-        'workflow', 'write',
+        'write',
       ])
+      const { sections } = await ctx.systemPrompt.assemble({ scope: handle.agent })
+      expect(sections.some(section => section.name === 'behavior:progress-updates')).toBe(true)
       expect(ctx.commands.find(handle.agent, 'goal')).toBeDefined()
       for (const query of [undefined, { platform: 'host', provider: 'Config', method: 'listConfigs', input: { name: '@deepseek-ai/dsh-agent-loop' } }] as const) {
         const inspected = await executeToolFixture(ctx, {
@@ -710,6 +721,8 @@ describe('the shipped Web composition', () => {
       try {
         const persona = async (agent: Agent) => (await ctx.systemPrompt.assemble({ scope: agent })).sections
           .filter(section => section.name.startsWith('deployment:persona-'))
+        const { sections } = await ctx.systemPrompt.assemble({ scope: handle.agent })
+        expect(sections.some(section => section.name === 'behavior:progress-updates')).toBe(true)
         const cordisPersona = await persona(handle.agent)
         expect(cordisPersona.map(section => section.name)).toEqual(['deployment:persona-prefix', 'deployment:persona-suffix'])
         const standardPersona = await persona(standard.agent)
@@ -1318,15 +1331,16 @@ describe('a forked session', () => {
     })
     const projection = await ctx.sessionProjections.register(agentPresetProjectionDefinition)
     const inherited = projection.stateOf(parent.agent.session) ?? undefined
-    const child = await ctx.agents.create({
-      sessionId: brandString<SessionId>('preset-fork-child'),
-      seed: [],
-      inheritedEventCount: SessionLogOffset(0),
-      meta: {
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('preset-fork-child'),
+      {
         parentSession: brandString<SessionId>('preset-fork-parent'),
         isSeeded: true,
         ...inherited === undefined ? {} : { agentPreset: inherited },
       },
+      { seed: [], inheritedEventCount: SessionLogOffset(0) },
+    )
+    const child = await ctx.agents.createFromData(data, {
       setup: agentCtx => ctx.agentPresets.mount(agentCtx, inherited).then(() => undefined),
     })
     try {
@@ -1349,15 +1363,20 @@ describe('a delegated child', () => {
       meta: { agentPreset: 'standard' },
       setup: agentCtx => ctx.agentPresets.mount(agentCtx, 'standard').then(() => undefined),
     })
-    // Exactly what an in-process subagent driver's creation window does.
-    const child = await parent.agent.ctx.agents.create({
-      sessionId: brandString<SessionId>(`preset-child-${seeded}`),
-      meta: { ...childSessionMeta(parent.agent, 1), isSeeded: seeded },
-      ...(seeded ? { seed: [], inheritedEventCount: SessionLogOffset(0) } : {}),
-      setup: (agentCtx) => {
-        return applyChildComposition(agentCtx, parent.agent, {})
-      },
-    })
+    const sessionId = brandString<SessionId>(`preset-child-${seeded}`)
+    const meta = childSessionMeta(parent.agent, 1)
+    const setup = (agentCtx: Context) => applyChildComposition(agentCtx, parent.agent, {})
+    const { agents } = parent.agent.ctx
+    const child = seeded
+      ? await agents.createFromData(
+        await ctx.sessionData.create(
+          sessionId,
+          { ...meta, isSeeded: true },
+          { seed: [], inheritedEventCount: SessionLogOffset(0) },
+        ),
+        { setup },
+      )
+      : await agents.create({ sessionId, meta, setup })
     try {
       expect(await toolNames(ctx, child.agent)).toEqual(await toolNames(ctx, parent.agent))
       // The shipped `standard` preset is the whole coding agent; an empty

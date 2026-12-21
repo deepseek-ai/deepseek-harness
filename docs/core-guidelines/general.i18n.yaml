@@ -60,8 +60,8 @@
   en: b9b5449b4e5cc2bf
   zh: fa9be57f4cf4a267
 /g-general/g-3-add-a-gate-with-every-new-rule-that-a-script-can-check/note:
-  en: eb3f42b5e9b91cb5
-  zh: c8e994f5dfaba3d5
+  en: 35e3a237610eb4df
+  zh: b6192036113719cc
 /g-general/g-3-add-a-gate-with-every-new-rule-that-a-script-can-check/enforcement:
   en: c5cac5841b316c5d
   zh: 4007a45f7e1172ae
@@ -102,14 +102,14 @@
   en: d716bcca45e6a66e
   zh: 88604d5e0c972dd1
 /g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/alternative:
-  en: 350bcc90cf3fab6b
-  zh: 06c442e27628fef9
+  en: 1f7ebba4c916d55c
+  zh: 39d5b85ca6d4a96f
 /g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/exception:
-  en: 1aad3520b35c129e
-  zh: c9a597e8f3aa96be
+  en: 6fb59eb6eb31d05f
+  zh: 44890fca35cf010c
 /g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/note:
-  en: d28e269dc9e1b752
-  zh: 8f8d4200b7dbafdb
+  en: 3e728cd1b50b73d4
+  zh: 84f60070b1056083
 /g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/enforcement:
   en: 359f61e1caadb518
   zh: e0cac54c6f4619fc
@@ -171,5 +171,29 @@
   en: b6a4c4188de31a3e
   zh: 34cb9646d4b4edf0
 /g-general/g-8-make-invalid-states-unrepresentable/enforcement:
-  en: 69aa2ba917bcd898
-  zh: c08927e788428f68
+  en: 312f1181f1da6d3f
+  zh: 7253bb6a14c41d76
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect:
+  en: 36022d8d6769c821
+  zh: 9712418af558e7c3
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/reason:
+  en: 46dfc669e6ca45be
+  zh: b2d86f60809b6169
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/example-bad:
+  en: 2a955653784bc795
+  zh: 8dd50a2ee84617b0
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/example:
+  en: 28c4a96ab8fa5cd5
+  zh: 87b9a75c954ad087
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/alternative:
+  en: 2ce7630535734427
+  zh: 2cda9ce9974499d7
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/exception:
+  en: b2c608ecf67bde40
+  zh: a47f1b1924acfbe9
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/note:
+  en: e8acf8e663ae981d
+  zh: 9bbc692827ca6dfe
+/g-general/g-9-after-changing-an-input-classify-each-old-value-by-its-effect/enforcement:
+  en: 709feca60eeec475
+  zh: 8d3412683ccaf21b

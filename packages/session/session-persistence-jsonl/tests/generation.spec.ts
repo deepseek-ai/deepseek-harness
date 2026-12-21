@@ -1210,13 +1210,15 @@ describe('JSONL immutable generation publication', () => {
       const source = compression === 'zstd'
         ? await encodeZstd(0, [event0])
         : Buffer.from(line(header(0)) + line(event0))
-      const expected = compression === 'zstd'
-        ? await encodeZstd(SESSION_FORMAT_VERSION, [event0])
-        : Buffer.from(line(header(SESSION_FORMAT_VERSION)) + line(event0))
+      // The other migration writes the prefix: encodeZstd's one-shot event frame
+      // differs from the migration's streamed frame on Node 26.
+      const other = options(await tempRoot(), compression)
+      await writeFile(other.sourcePath, source)
+      const migrated = (await ensureJsonlGenerationCurrent(other)).snapshot.bytes
       const appended = compression === 'zstd'
         ? await compressZstdFrame(line(event1))
         : Buffer.from(line(event1))
-      const winner = Buffer.concat([expected, appended])
+      const winner = Buffer.concat([migrated, appended])
       await writeFile(request.sourcePath, source)
       await writeFile(request.currentPath, winner)
 
@@ -1225,6 +1227,8 @@ describe('JSONL immutable generation publication', () => {
       expect(result).toMatchObject({ status: 'migrated', path: request.currentPath })
       expect(result.snapshot.bytes).toEqual(winner)
       expect(await readFile(request.currentPath)).toEqual(winner)
+      expect(compression === 'zstd' ? await decodeZstdJsonl(request.currentPath) : await readFile(request.currentPath, 'utf8'))
+        .toBe(line(header(SESSION_FORMAT_VERSION)) + line(event0) + line(event1))
     },
   )
 

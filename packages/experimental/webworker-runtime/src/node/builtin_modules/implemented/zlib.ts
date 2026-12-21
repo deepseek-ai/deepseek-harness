@@ -1,14 +1,7 @@
 /**
- * `node:zlib` for the worker. The worker composition carries no compression
- * codec: the boot patch forces the JSONL session backend onto its plaintext
- * path (`compression: 'none'`), because the VFS is in-memory and compressing
- * it buys nothing. The Zstandard surface keeps its module-scope shape — the
- * backend reads `constants` and `promisify`s the callback forms while
- * loading — and every codec call fails loud, naming the missing capability.
- *
- * `createZstdDecompress` returns a handle-less object on purpose: the backend
- * probes for Node's private stream shape and falls back to its public one-shot
- * decoder when the probe declines.
+ * Supports loading the JSONL backend with compression disabled. Codec operations must fail explicitly. A
+ * handle-less Zstd stream makes the backend decline its private Node decoder path.
+ * @see [Known Limitations and Deferred Work](../../../../README.md#known-limitations-and-deferred-work)
  */
 import { notImplementedFail } from '../../notImplementedFail.ts'
 

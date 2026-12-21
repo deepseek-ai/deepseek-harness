@@ -26,7 +26,7 @@ AuthenticationProvider 同步返回已存在且存活的 Peer 或 `undefined`。
 | Desktop | Desktop Provider 验证通过父进程—Host IPC 交付的私有凭据 | 一个 Peer 属于该自有 Host 进程的 Provider |
 | Remote | 同一个 Provider 接口可接收产品自己的邀请或配对验证器 | 产品决定自己的 principal、凭据和 Peer 生命周期；Remote 产品本身尚未实现 |
 
-公共认证扩展能力已经完成，不取决于未来 Remote 产品的完成状态。[接入说明](2026-11-07-browser-authentication-development.zh.md)提供带类型的 Provider 示例及路由、事件用法。
+[Connection 包](../../../../packages/client/connection/README.zh.md#browser-authentication-and-request-trust)说明认证提供方如何参与请求准入。注册提供方不会授予资源访问权限。
 
 ### 身份、授权与生命周期相互独立
 

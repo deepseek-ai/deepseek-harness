@@ -152,7 +152,7 @@ In the same change as the rule:
 - Register the gate in `scripts/run-gates.ts`.
 - Name the gate in the rule's `Enforcement` section.
 
-The gate also fails when a list entry no longer matches any code. Reviewers reject changes that add entries to the list, so the list only shrinks.
+Ordinary checks tolerate stale list entries and report them with the `--prune` command; run `--prune` on demand to remove them. Reviewers reject changes that add entries to the list, so the list only shrinks.
 
 For a TypeScript or JavaScript syntax form, build the gate on `scripts/baseline-inventory.ts`. It records each violation by file and syntax fingerprint, and `--prune` removes entries that no longer match code.
 
@@ -294,20 +294,22 @@ Each test stands alone, and the last line is visibly the remaining case.
 
 - A sequence of tests: `if` statements that return or assign, or a `switch` on the discriminant.
 - One value per case: a lookup table typed over the discriminant, such as `Record<Status, string>`.
-- A branch that computes, calls or builds a value: an `if` statement that computes it inside the branch it takes, so only the taken branch runs.
+- A branch past the forms the Note allows: an `if` statement that computes the value inside the branch it takes, so only the taken branch runs.
 
 ### Exception
 
-Code that an operand contains runs when it is called or constructed rather than when the operand evaluates: a function body, a class property initializer, a static block. A conditional expression there is not another nesting level.
+- Code that an operand contains runs when it is called or constructed rather than when the operand evaluates: a function body, a class property initializer, a static block. A conditional expression there is not another nesting level.
+- A branch that holds a call, a `new`, an `await` or an operator, such as `host === undefined ? await resolveCwd(agent) : host.cwd`: a conditional expression evaluates only the branch its test selects (short-circuit evaluation), so the operation runs only when its branch is selected. Keep such a branch as simple as possible. This exception does not allow nesting.
 
 ### Note
 
 An allowed conditional expression reads `condition ? A : B`, such as `enabled ? 'on' : 'off'`.
 
-- `A` and `B` are literal-level: a literal, a reference such as `undefined`, `this` or `count`, or a property or element access over one, such as `entry.label`.
+- `A` and `B` are literal-level: a literal, a reference such as `undefined`, `this` or `count`, or a chain of property or element accesses over one, such as `entry.label` or `host.limits.maxBytes`.
 - `condition` is one of those expressions, or one operator over two of them, such as `a === b` or `x || y`, optionally behind one `!`.
+- A branch under the short-circuit exception is as simple as possible when it is one call or one `new`, each with a literal-level callee and arguments, or one operator over literal-level expressions, optionally behind `await` or one `!`, such as `await resolveCwd(agent)`, `!entry.isFile()` or `host.limits.maxBytes - reserved`.
 
-An operand past these forms is a judgment about reading: review decides whether it still counts as literal-level ([G.3](#g3)).
+An operand past these forms is a judgment about reading: review decides whether it still counts as literal-level or as simple ([G.3](#g3)).
 
 ### Enforcement
 
@@ -442,3 +444,96 @@ When input needs runtime validation, parse it into a type that expresses the che
 ### Enforcement
 
 Review: flag types that admit invalid combinations, parsers that return a type too broad to express what they checked, and transitions that accept an invalid source phase.
+
+<a id="g9"></a>
+## G.9: After changing an input, classify each old value by its effect
+
+### Reason
+
+- The writer is out of reach. A released version accepted the value, so copies exist where the change cannot update them: a user's profile, a file that an earlier release of the product wrote, a request from an older client, or a script.
+- Failing is a behavior change for that writer, and usually the largest one. For example, one rejected field stops the plugin that reads it, and a required plugin stops startup. When the value had no effect, the failure is the only thing the upgrade changes for that writer.
+- A check for the field's presence gives one answer for values with different consequences. Rejecting every value fails the writers who lose nothing. Ignoring every value silently drops an effect that other writers rely on.
+
+### Example, bad
+
+```ts
+import z from '@deepseek-ai/schemastery'
+
+export interface Config {
+  target: string
+  /** @deprecated Removed. */
+  notify?: never
+  /** @deprecated Removed. */
+  dryRun?: never
+}
+
+export const Config = z.object({
+  target: z.string().required(),
+  notify: z.never(),
+  dryRun: z.never(),
+})
+```
+
+An earlier release of this plugin sent a message to each `notify` address after a sync, and wrote nothing when `dryRun` was `true`. A profile that an earlier release saved holds `notify: []` and `dryRun: false`. Neither value asked for anything, yet the plugin fails to load. When the plugin is required, the application does not start.
+
+### Example
+
+```ts
+import z from '@deepseek-ai/schemastery'
+
+export interface Config {
+  target: string
+  /** @deprecated Removed. A nonempty list has lost its effect. */
+  notify?: string[]
+  /** @deprecated Removed. `true` is rejected because a sync would write to `target`. */
+  dryRun?: false
+}
+
+export const Config = z.object({
+  target: z.string().required(),
+  notify: z.array(z.string()),
+  dryRun: z.const(false),
+})
+
+/** Names of the removed fields whose effect this configuration has lost. */
+export function lostEffects(config: Config): string[] {
+  const lost: string[] = []
+  if (config.notify !== undefined && config.notify.length > 0) lost.push('notify')
+  return lost
+}
+```
+
+`notify: []` and `dryRun: false` have no effect, so the plugin loads as it did in the earlier release. A nonempty `notify` has a lost effect: the plugin loads, and `lostEffects` names the field so the plugin can tell the profile's author. `dryRun: true` must not be ignored, because every sync would write to `target`; the schema rejects that one value, and the plugin fails to load. The author stops the whole plugin because the sync is all of its work. A request parameter, a CLI flag, or a persisted field is classified the same way.
+
+### Alternative
+
+- A check for the field's presence, such as a `z.never()` schema entry or `'notify' in input`: a check for only the values that had an effect, each handled by its tier.
+- An old value that a replacement field or API can express: convert it where it is read. Its effect is kept, so nothing needs reporting.
+
+### Exception
+
+- A value that no released version accepted is not an old value, for example a missing referent, a wrong type, or a number out of range. It fails as misconfiguration ([AGENTS.md](../../AGENTS.md)).
+- Session logs and other released Session data follow the [version and status rules](../session-format-status.md).
+- Output is outside this rule. A change that stops producing a value that released readers still use is a breaking change. Record it in an [upgrade guide](../../.agents/skills/dsh-create-upgrade-guide/SKILL.md).
+
+### Note
+
+An input is a value that the code reads from a writer that is upgraded separately: a plugin `Config` field, a parameter of a `@Remote`, SDK, or public service method, a CLI flag, an environment variable, a tool-call argument, a persisted record, a manifest field, or a response or event payload that the code receives.
+
+An old value is a value that a released version accepted, that the change stops honoring, and whose writer the change cannot update. Consumers in this repository are not such writers: the same change updates them.
+
+Compare what the released version did with the value against what happens when the new version ignores it. Each old value falls into one tier, and each tier fixes an outcome:
+
+- No effect: ignoring the value changes nothing, because the released version behaved the same with the value as without the field. Examples are an empty list and an explicitly written default. The new version behaves as the released version did. It does not fail and reports nothing.
+- Lost effect: ignoring the value changes what the released version did, but the program runs correctly and no operation that the value prevented happens. Examples are a value that asked for additional work and a value that selected a language. The new version does not fail, and the writer can learn that the value has lost its effect.
+- Must not be ignored: the value prevented an operation, for example it switched something off, forbade an action, or set a limit, so ignoring it lets that operation happen; or the program cannot run correctly without the value. The new version does not run as if the value were absent, and the writer can learn the cause and the replacement.
+
+Classify by effect, not by form. `false`, `0`, and an empty string have an effect when the released version treated them differently from an absent field.
+
+A tier fixes the outcome, not the mechanism. The author chooses how the writer learns of a lost-effect value or a value that must not be ignored, and, for a value that must not be ignored, what the response stops: one call, one entry, one plugin, or startup. The change description states the tier of each kind of old value and the mechanism chosen. When a response stops more than the affected call or entry, the description also states why a narrower response is not enough.
+
+A lost-effect value, or a value that must not be ignored, is an externally perceptible breaking change. Record it in an [upgrade guide](../../.agents/skills/dsh-create-upgrade-guide/SKILL.md).
+
+### Enforcement
+
+Review: in a change that removes a field, parameter, CLI flag, or variant, narrows the accepted values, makes an optional input required, or starts rejecting unknown fields, flag an old value without a stated tier. Flag a no-effect value that fails or is reported; a removed `Config` field declared as `z.never()` rejects every value. Flag a lost-effect value that fails, or whose change does not state how the writer learns of it. For a value that must not be ignored, flag a response without a stated mechanism, or one that stops more than the affected call or entry without a stated reason. Whether a value had an effect takes judgment, so no gate checks this rule ([G.3](#g3)).

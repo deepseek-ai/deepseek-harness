@@ -10,6 +10,7 @@ import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from '../src/st
 import { StorageError } from '@deepseek-ai/dsh-storage'
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import { agentFor, gatedScheduleBackend, harness } from './harness.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const tests: Awaited<ReturnType<typeof harness>>[] = []
 beforeEach(() => {
@@ -71,7 +72,7 @@ it('removes ended tasks across Sessions with their saved deliveries and keeps ac
   })])
   const { ctx, service, resolve } = test
   const agents = [await agentFor(ctx, firstSession), await agentFor(ctx, secondSession)]
-  for (const agent of agents) await ctx.agents.register(agent)
+  for (const agent of agents) await registerTestAgent(ctx, agent)
   const changed = vi.fn()
   ctx.on('schedule/changed', changed)
 

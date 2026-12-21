@@ -1,4 +1,4 @@
-# Native Cordis inspection alongside the base spawn and workflow capabilities.
+# Native Cordis inspection alongside the base subagent provider.
 - id: agent-default-model
   name: '@deepseek-ai/dsh-agent-default-model'
   config:

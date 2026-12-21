@@ -4,7 +4,7 @@ Status: implemented
 
 English | [中文](2026-08-27-adjacent-agent-steer-messaging.zh.md)
 
-The adjacency, discovery, and parent-lifetime restrictions below are superseded by [tree-wide communication](2026-10-16-tree-wide-agent-communication.md); the remaining decisions stay active. The tool identity marker and initial-task communication guidance below are superseded by [tool-owned communication](2026-10-22-subagent-tool-owned-communication.md).
+The adjacency, discovery, and parent-lifetime restrictions below are superseded by [tree-wide communication](../../../../packages/subagent/subagent/README.md); the remaining decisions stay active. The tool identity marker and initial-task communication guidance below are superseded by [tool-owned communication](2026-10-22-subagent-tool-owned-communication.md).
 
 ## Problem
 
@@ -16,7 +16,7 @@ The child-only tool and system-prompt section also preceded every inherited fork
 
 ## Decision
 
-`SubagentRuntime.sendMessage(sender, targetId, content, { signal })` is the only public model-authored message operation. The continuation manager accepts only the exact live sender and a target in the same root tree; [tree-wide communication](2026-10-16-tree-wide-agent-communication.md) owns authorization and discovery.
+`SubagentRuntime.sendMessage(sender, targetId, content, { signal })` is the only public model-authored message operation. The continuation manager accepts only the exact live sender and a target in the same root tree; [tree-wide communication](../../../../packages/subagent/subagent/README.md) owns authorization and discovery.
 
 Self-targets, stale Agent objects, unknown targets, and external executions are not alternate routes. The operation has no caller-supplied source, delivery mode, offline root mailbox, or provider dispatch.
 

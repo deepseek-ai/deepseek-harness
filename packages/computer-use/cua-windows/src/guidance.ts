@@ -67,5 +67,5 @@ export function windowsGuidance(systemInput: boolean, inputGap: Config['inputGap
   return paragraphs.join('\n\n')
 }
 
-/** Windows instructions for the default profile. */
+/** Windows instructions with system input requests blocked. */
 export const GUIDANCE = windowsGuidance(false)

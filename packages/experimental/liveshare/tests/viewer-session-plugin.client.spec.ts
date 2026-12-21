@@ -259,7 +259,7 @@ describe('viewer session plugin', () => {
         try {
           listRows(page, { ownFork: false, shared: false })
           await vi.waitFor(() => {
-            expect(page.blocks.get(SHARED)?.reason).toBe(dictionary['viewer.writeUnavailableNote'])
+            expect(page.blocks.get(SHARED)?.reason).toBe(dictionary['viewer.driveUnavailableNote'])
           })
           const reason = page.blocks.get(SHARED)!.reason
           const editor = render(createElement(DraftEditor, {
@@ -269,10 +269,10 @@ describe('viewer session plugin', () => {
             workspaceTrigger: false, workspacePickerOpen: false, onWorkspaceKeyDown: () => {},
             hint: null, showPlaceholder: true,
           }))
-          expect(editor.getByRole('textbox', { name: dictionary['viewer.writeUnavailableNote'] }).getAttribute('contenteditable'))
+          expect(editor.getByRole('textbox', { name: dictionary['viewer.driveUnavailableNote'] }).getAttribute('contenteditable'))
             .toBe('false')
           expect(editor.container.querySelector('[data-composer-placeholder]')?.textContent)
-            .toBe(dictionary['viewer.writeUnavailableNote'])
+            .toBe(dictionary['viewer.driveUnavailableNote'])
           expect(page.openSession).toHaveBeenCalledWith(SHARED)
           expect(viewerStatus.getSnapshot()).toBe('ready')
           expect(document.getElementById('liveshare-viewer-status')?.style.display).toBe('none')
@@ -300,7 +300,7 @@ describe('viewer session plugin', () => {
       admitted = true
       window.dispatchEvent(new Event('focus'))
       await vi.waitFor(() => { expect(viewerStatus.getSnapshot()).toBe('ready') })
-      expect(page.blocks.get(SHARED)?.reason).toBe(zh['viewer.readonlyNote'])
+      expect(page.blocks.get(SHARED)?.reason).toBe(zh['viewer.driveUnavailableNote'])
       expect(document.getElementById('liveshare-viewer-status')?.style.display).toBe('none')
     } finally { await page.fiber.dispose() }
   })
@@ -414,8 +414,9 @@ describe('viewer session plugin', () => {
       expect(page.blocks.get(SHARED)?.reason).toBe('分享已停止')
       expect(page.blocks.get(CHILD)?.reason).toBe('分享已停止')
 
-      // Expiry reads the same way, and a deployment that cannot fork at all leaves the shared Session
-      // stating that it is read-only.
+      // Expiry reads the same way. A deployment that cannot fork at all does not make a blocked shared
+      // Session claim it is read-only; the missing prompt states sending is unavailable without naming
+      // a cause and asks the viewer to refresh.
       publishViewerCapabilities({
         capabilities: { sessionMode: 'view', sessionModeReason: 'share-expired' },
       })
@@ -423,7 +424,7 @@ describe('viewer session plugin', () => {
       publishViewerCapabilities({
         capabilities: { sessionMode: 'view', sessionModeReason: 'fork-not-implemented' },
       })
-      expect(page.blocks.get(SHARED)?.reason).toContain('仅可查看')
+      expect(page.blocks.get(SHARED)?.reason).toBe(zh['viewer.driveUnavailableNote'])
     } finally {
       await page.fiber.dispose()
     }

@@ -7,6 +7,7 @@ import type { ScheduleTask } from '../src/storage.ts'
 import type { ScheduleRecord, ScheduleId } from '../src/types.ts'
 import { agentFor, boundTask, harness, storedSession, seedTasks, taskTable } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const contexts: Context[] = []
 const childId = brandString<SessionId>('subagent-child')
@@ -34,7 +35,7 @@ function childTask(record: ScheduleRecord): ScheduleTask {
 it('refuses to create a reminder for a live subagent Session and stores nothing', async () => {
   const test = await setup()
   const child = await agentFor(test.ctx, childId, { origin: 'subagent', parentSession: parentId, delegationDepth: 1 })
-  await test.ctx.agents.register(child)
+  await registerTestAgent(test.ctx, child)
   const changed = vi.fn()
   test.ctx.on('schedule/changed', changed)
 
@@ -49,7 +50,7 @@ it('refuses to create a reminder for a live subagent Session and stores nothing'
 it('refuses to create for a live child with an explicit subagent origin', async () => {
   const test = await setup()
   const parent = await agentFor(test.ctx, parentId)
-  await test.ctx.agents.register(parent)
+  await registerTestAgent(test.ctx, parent)
   const child = await agentFor(test.ctx, childId, { origin: 'subagent', parentSession: parentId, delegationDepth: 1 })
   test.ctx.agents.enter(child)
 
@@ -64,7 +65,7 @@ it('refuses to update a stored reminder bound to a delegated child Session', asy
   const task = childTask(record)
   const test = await setup(task)
   const child = await agentFor(test.ctx, childId, { origin: 'subagent', delegationDepth: 1 })
-  await test.ctx.agents.register(child)
+  await registerTestAgent(test.ctx, child)
   const put = vi.spyOn(taskTable(test.ctx), 'put')
   const changed = vi.fn()
   test.ctx.on('schedule/changed', changed)
@@ -85,7 +86,7 @@ it('refuses a delegated child recorded only by its delegation depth', async () =
   // No `origin`/ownership link: the persisted header's delegation depth is the only
   // record, which is the accounting the delegation cap itself reads.
   const child = await agentFor(test.ctx, childId, { delegationDepth: 1 })
-  await test.ctx.agents.register(child)
+  await registerTestAgent(test.ctx, child)
 
   await expect(test.service.create({ prompt: 'Check', title: 'Check', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId: child.session.id } }, child.session.id))
     .rejects.toMatchObject({ code: 'subagent_session' })
@@ -96,7 +97,7 @@ it('refuses a delegated child recorded only by its delegation depth', async () =
 it('still creates a reminder for a top-level Agent', async () => {
   const test = await setup()
   const owner = await agentFor(test.ctx, parentId)
-  await test.ctx.agents.register(owner)
+  await registerTestAgent(test.ctx, owner)
 
   const record = await test.service.create({ prompt: 'Check', title: 'Check', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId: parentId } }, parentId)
 
@@ -108,7 +109,7 @@ it('still lists and deletes a stored reminder bound to a delegated child Session
   const record = createAfterScheduleRecord(brandString<ScheduleId>('legacy-subagent-task'), 'Exact prompt', 60, Date.now(), 'Legacy task')
   const test = await setup(childTask(record))
   const child = await agentFor(test.ctx, childId, { origin: 'subagent', delegationDepth: 1 })
-  await test.ctx.agents.register(child)
+  await registerTestAgent(test.ctx, child)
 
   expect((await test.service.list({ active: true })).items).toMatchObject([record])
   expect((await test.service.catalog()).map(entry => entry.id)).toEqual([record.id])
@@ -118,7 +119,7 @@ it('still lists and deletes a stored reminder bound to a delegated child Session
 
 it('refuses a task targeting a live subagent Session without reading its saved header', async () => {
   const test = await setup()
-  await test.ctx.agents.register(await agentFor(test.ctx, childId, { origin: 'subagent', delegationDepth: 1 }))
+  await registerTestAgent(test.ctx, await agentFor(test.ctx, childId, { origin: 'subagent', delegationDepth: 1 }))
   const changed = vi.fn()
   test.ctx.on('schedule/changed', changed)
 

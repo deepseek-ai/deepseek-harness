@@ -73,8 +73,8 @@ export function macosGuidance(kind: 'raw' | 'standalone', activityEnabled: boole
   return paragraphs.join('\n\n')
 }
 
-/** Native PTC operation instructions for the default configuration. */
+/** Native PTC operation instructions with system input requests blocked. */
 export const GUIDANCE = macosGuidance('raw', true)
 
-/** Standalone program instructions for the default configuration. */
+/** Standalone program instructions with system input requests blocked. */
 export const PROGRAM_GUIDANCE = macosGuidance('standalone', true)

@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### 最小配置
 
-`allowParallelInProgress` 是必填项、没有默认值：省略它的组合会在加载时失败，非布尔值也会被拒绝。可能并发运行工作的 agent（subagent、后台命令、工作流扇出）设为 `true`，需要单活跃项纪律的设为 `false`。
+`allowParallelInProgress` 是必填项、没有默认值：省略它的组合会在加载时失败，非布尔值也会被拒绝。可能并发运行工作的 agent（subagent 或后台命令）设为 `true`，需要单活跃项纪律的设为 `false`。
 
 `reminder` 为可选配置且默认关闭（`enabled: false`），因此 `dsh-base` 等组合在未显式启用前均保持关闭。当 `reminder.enabled` 为 `true` 时，`intervalSteps` 表示最新 Todo 写入或已交付提醒之后需要完成多少条 `assistant/message` 记录再注入提示（默认 `64`），`maxReminderChars` 按 JavaScript 字符串长度限制完整模型可见提醒（默认 `16384`）。Loader 会拒绝非整数或小于一的间隔，也会拒绝无法保留固定指引与截断提示的过小字符上限。
 
@@ -91,8 +91,6 @@ agent 每次更新都发送完整列表；新列表替换旧列表，因此没�
 - **部署策略，而非编码规则。** `allowParallelInProgress` 是必填组合选择，因为工具无法观测运行时并发；`reminder` 是保留在所属包内的可选策略。
 - **校验确保日志快照如实反映输入。** schema 层拒绝未知键、`execute` 层拒绝空或重复 content，使持久快照与模型自认为写入的内容一致。
 
-[todo_write 工具 Agent Note](../../../.agents/notes/archived/feature/2026-06-29-todo-write-tool.md) 记录原始设计与备选方案；[并行 in-progress Agent Note](../../../.agents/notes/archived/feature/2026-07-26-todo-parallel-in-progress.md) 记录并行策略决策；[Todo 更新提醒 Agent Note](../../../.agents/notes/implemented/feature/2026-08-27-todo-update-reminder.zh.md) 记录提醒调度与默认关闭依据。
-
 ### 源码地图
 
 | 文件 | 职责 |
@@ -121,15 +119,12 @@ agent 每次更新都发送完整列表；新列表替换旧列表，因此没�
 <a id="further-exploration"></a>
 ## 进一步探索
 
-当包级约定不够用时阅读以下页面。它们从会话子系统逐步进入生成的目录，以及工具背后的决策记录。
+当包级约定不够用时阅读以下页面。它们从会话子系统逐步进入组页面与生成的目录。
 
 - [Todo 子系统](../../../docs/subsystems/todo.zh.md)——`todo/write` 事件载荷、归属规则与 `TodoItem`。
 - [todo 组映射](../README.zh.md)——同级组页面及其包表格。
 - [生成的工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-todo)——模型接收的 `todo_write` schema。
 - [生成的配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-todo)——每个受支持配置字段及其源声明。
-- [todo_write 工具 Agent Note](../../../.agents/notes/archived/feature/2026-06-29-todo-write-tool.md)——原始设计、备选方案与未采纳的字段。
-- [并行 in-progress Agent Note](../../../.agents/notes/archived/feature/2026-07-26-todo-parallel-in-progress.md)——为何活跃计数上限成为部署策略。
-- [Todo 更新提醒 Agent Note](../../../.agents/notes/implemented/feature/2026-08-27-todo-update-reminder.zh.md)——提醒调度、默认关闭策略与包所有权依据。
 
 -----
 
@@ -206,7 +201,7 @@ Current todo list:
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-本开发备注是维护者的工作上下文：未决问题与尚未决定的方向。它明确不具权威性——已交付行为、限制与既定理由以上文、包代码和相关 Agent Note 为准。
+本开发备注是维护者的工作上下文：未决问题与尚未决定的方向。它明确不具权威性——已交付行为与限制以上文和包代码为准。
 
 #### 未来：跨 agent 与共享列表
 

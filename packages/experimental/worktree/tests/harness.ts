@@ -6,13 +6,13 @@ import { promisify } from 'node:util'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createDetachedSession, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SandboxProvider from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, SandboxMode, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
-import { type SessionHeader, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { type SessionEvent, type SessionHeader, type SessionId, SessionLogOffset, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
@@ -39,11 +39,22 @@ export class UnusedSandbox extends SandboxProvider {
   }
 }
 
-async function stubAgent(ctx: Context, cwd: string, name: string): Promise<Agent> {
+/**
+ * An Agent around a constructed Session.
+ * @param ctx - context with the session data service.
+ * @param cwd - directory the Session's header names.
+ * @param name - Session and Agent identity.
+ * @param inherited - events the Session inherits from the Session it forks; none for a Session that forks nothing.
+ * @returns the Agent, which no registry holds yet.
+ */
+async function stubAgent(ctx: Context, cwd: string, name: string, inherited: readonly SessionEvent[] = []): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>(name)
-  const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd }
-  const session = await createDetachedSession(ctx, { id, seed: [], header })
+  const isSeeded = inherited.length > 0
+  const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded, cwd }
+  const session = await createDetachedSession(ctx, {
+    id, seed: inherited, header, ...isSeeded ? { inheritedEventCount: SessionLogOffset(inherited.length) } : {},
+  })
   return {
     id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),
@@ -58,14 +69,44 @@ async function stubAgent(ctx: Context, cwd: string, name: string): Promise<Agent
  */
 export async function testAgent(ctx: Context, cwd: string, name = 'worktree-test'): Promise<Agent> {
   const agent = await stubAgent(ctx, cwd, name)
-  void ctx.agents.register(agent)
+  void registerTestAgent(ctx, agent)
   return agent
 }
 
 /** An Agent whose registration and creation listeners have finished, the linked-worktree grant's first read of `cwd` among them. */
 export async function announcedAgent(ctx: Context, cwd: string, name = 'worktree-test'): Promise<Agent> {
   const agent = await stubAgent(ctx, cwd, name)
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
+  return agent
+}
+
+/**
+ * An Agent over a fork of another Agent's Session: its log starts with the events that Session holds, as inherited
+ * events, so it works in the directory the source works in.
+ * @param ctx - context with the session data service.
+ * @param cwd - directory the fork's header names.
+ * @param source - Agent whose Session is forked; it must hold at least one event.
+ * @param name - Session and Agent identity of the fork.
+ * @returns the announced Agent of the fork.
+ */
+export async function forkedAgent(ctx: Context, cwd: string, source: Agent, name = 'worktree-fork'): Promise<Agent> {
+  const agent = await stubAgent(ctx, cwd, name, source.session.snapshotEvents())
+  await registerTestAgent(ctx, agent)
+  return agent
+}
+
+/**
+ * An Agent whose Session's tool calls run on `host`, as a selection records them.
+ * @param ctx - context with the session projections.
+ * @param cwd - the Session's local directory.
+ * @param host - execution host the tool calls run on.
+ * @param name - Session and Agent identity.
+ * @returns the announced Agent, once its selection is recorded.
+ */
+export async function hostedAgent(ctx: Context, cwd: string, host: { readonly id: string; readonly cwd: string }, name = 'worktree-test'): Promise<Agent> {
+  const agent = await stubAgent(ctx, cwd, name)
+  agent.session.append('workspace-root/change', { cwd, host })
+  await registerTestAgent(ctx, agent)
   return agent
 }
 

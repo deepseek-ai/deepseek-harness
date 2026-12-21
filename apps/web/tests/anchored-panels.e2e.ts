@@ -14,19 +14,34 @@ const PANELS = [
   { file: 'client/ui-approval/src/client/ApprovalPanel.module.css', classes: 'warningPopover', align: 'end' },
   { file: 'client/ui-conversation/src/client/skeleton/ContextMeter.module.css', classes: 'panel', align: 'start' },
   { file: 'client/ui-chat/src/client/chat/stat-dialog.module.css', classes: 'panel', align: 'start' },
-  { file: 'client/ui-sidebar-documentpreview/src/client/office/FontNotice.module.css', classes: 'panel', align: 'start' },
+  { file: 'client/ui-model-selection/src/client/ModelSelect.module.css', classes: 'menu', align: 'end' },
+  { file: 'client/ui-model-selection/src/client/ModelSelect.module.css', classes: 'menu settingsMenu', align: 'end' },
+  { file: 'client/ui-sidebar-documentpreview/src/client/WarningNotice.module.css', classes: 'panel', align: 'start' },
   { file: 'client/ui-plugin-manager/src/client/PluginManagerPage.module.css', classes: 'registry', align: 'end' },
   { file: 'experimental/session-inspector/src/client/views/inspector.module.css', classes: 'typeFilterPanel', align: 'start' },
 ] as const
 
-const COMPOSER_PANELS = PANELS.filter(panel => /(?:ContextMeter|stat-dialog)/.test(panel.file))
+const COMPOSER_PANELS = PANELS.filter(panel => /(?:ContextMeter|stat-dialog|ModelSelect)/.test(panel.file))
+
+/**
+ * Mount a panel as its owner does: the model menu and the context panel sit in a box-less document
+ * portal, and the model menu reads its anchor name from a custom property that its trigger also sets.
+ * @param panel - Panel styles and class names.
+ * @param attributes - Extra attributes for the panel element.
+ * @param content - Panel children.
+ * @returns Panel markup for the synthetic page.
+ */
+const mountPanel = (panel: (typeof PANELS)[number], attributes: string, content: string) => {
+  const card = `<div id="panel" class="${panel.classes}" ${attributes} style="${panel.file.includes('ModelSelect') ? '--dsh-model-anchor' : 'position-anchor'}: --probe">${content}</div>`
+  return /(?:ModelSelect|ContextMeter)/.test(panel.file) ? `<div data-document-portal style="display: contents">${card}</div>` : card
+}
 
 it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webkit }])(
   'keeps composer panels on a sticky trigger while the transcript grows ($name)', async ({ engine }) => {
     const browser = await engine.launch()
     onTestFinished(() => browser.close())
     const page = await browser.newPage({ viewport: { width: 1000, height: 600 } })
-    expect(COMPOSER_PANELS).toHaveLength(2)
+    expect(COMPOSER_PANELS).toHaveLength(4)
     for (const panel of COMPOSER_PANELS) {
       const css = await readFile(new URL(`../../../packages/${panel.file}`, import.meta.url), 'utf8')
       // The transcript and sticky seat are synthetic; the panel placement comes from its owner.
@@ -40,20 +55,21 @@ it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webki
       #content { height: 80px; width: 180px; }
       </style><div id="scroller"><div id="transcript">${'<p></p>'.repeat(30)}</div>
         <div id="seat"><button id="trigger">Trigger</button></div></div>
-      <div id="panel" class="${panel.classes}" style="position-anchor: --probe"><div id="content">Details</div></div>`)
+      ${mountPanel(panel, '', '<div id="content">Details</div>')}`)
       await page.locator('#scroller').evaluate((node) => { node.scrollTop = node.scrollHeight })
-      const gap = () => page.evaluate(() => {
+      const gap = () => page.evaluate((align) => {
         const trigger = document.querySelector('#trigger')!.getBoundingClientRect()
         const card = document.querySelector('#panel')!.getBoundingClientRect()
-        return { above: Math.round(trigger.top - card.bottom), left: Math.round(card.left - trigger.left) }
-      })
-      await expect.poll(gap, { message: `${engine.name()}: ${panel.file} opened` }).toEqual({ above: 8, left: 0 })
+        const side = align === 'end' ? card.right - trigger.right : card.left - trigger.left
+        return { above: Math.round(trigger.top - card.bottom), side: Math.round(side) }
+      }, panel.align)
+      await expect.poll(gap, { message: `${engine.name()}: ${panel.file} opened` }).toEqual({ above: 8, side: 0 })
       // Streaming output appends below the reader's scroll position while the seat stays stuck.
       for (let index = 0; index < 5; index++) {
         await page.locator('#transcript').evaluate((node) => { node.append(document.createElement('p')) })
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       }
-      await expect.poll(gap, { message: `${engine.name()}: ${panel.file} after output` }).toEqual({ above: 8, left: 0 })
+      await expect.poll(gap, { message: `${engine.name()}: ${panel.file} after output` }).toEqual({ above: 8, side: 0 })
     }
   })
 
@@ -71,9 +87,7 @@ it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webki
       #content { height: 2000px; width: 180px; flex: none; }
       #trigger { position: absolute; left: 700px; top: 286px; width: 100px; height: 28px; anchor-name: --probe; }
       </style><button id="trigger">Trigger</button>
-      <div id="panel" class="${panel.classes}" data-anchor-align="${panel.align}" style="position-anchor: --probe">
-        <div id="scroller"><div id="content">Long list</div></div>
-      </div>`)
+      ${mountPanel(panel, `data-anchor-align="${panel.align}"`, '<div id="scroller"><div id="content">Long list</div></div>')}`)
       const card = page.locator('#panel')
       const horizontalError = () => card.evaluate((node, align) => {
         const bounds = node.getBoundingClientRect()
@@ -95,7 +109,7 @@ it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webki
       const short = await card.boundingBox()
       expect(short!.y + short!.height <= 286 || short!.y >= 314).toBe(true)
 
-      const opensAbove = /(?:ApprovalPanel|ContextMeter|stat-dialog)/.test(panel.file)
+      const opensAbove = /(?:ApprovalPanel|ContextMeter|stat-dialog|ModelSelect)/.test(panel.file)
       await page.locator('#trigger').evaluate((node, top) => { node.style.top = `${top}px` }, opensAbove ? 24 : 548)
       await card.evaluate((node) => { node.replaceWith(node.cloneNode(true)) })
       await expect.poll(() => card.evaluate((node, above) => {

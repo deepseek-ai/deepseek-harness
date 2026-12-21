@@ -6,29 +6,22 @@ The **core** subsystem is [`packages/core`](../../packages/core/README.md) — t
 
 ## The spine, package by package
 
-A turn flows through the six packages in one loop: the driver in [`agent-loop`](../../packages/core/agent-loop) claims a queued prompt, opens a turn on the [session log](session.md) (`ctx.sessions`), assembles the request prefix through [system-prompt](system-prompt.md) (`ctx.systemPrompt`) and derives history from the log, streams the model response through the [LLM seam](llm-streaming.md), dispatches tool calls through the [tool registry](tools.md) (`ctx.tools`), and appends every model-visible fact back onto the log before the next step derives from it. The conversation vocabulary the loop moves — `Message`, `ContentBlock`, `StreamChunk`, the model request — is declared by [`packages/llm`](../../packages/llm/README.md) and documented on [llm-streaming.md](llm-streaming.md).
+A turn flows through the core packages in one loop: the driver in [`agent-loop`](../../packages/core/agent-loop) claims a queued prompt, opens a turn on the [session log](session.md) (`ctx.sessions`), assembles the request prefix through [system-prompt](system-prompt.md) (`ctx.systemPrompt`) and derives history from the log, streams the model response through the [LLM seam](llm-streaming.md), dispatches tool calls through the [tool registry](tools.md) (`ctx.tools`), and appends every model-visible fact back onto the log before the next step derives from it. The conversation vocabulary the loop moves — `Message`, `ContentBlock`, `StreamChunk`, the model request — is declared by [`packages/llm`](../../packages/llm/README.md) and documented on [llm-streaming.md](llm-streaming.md).
 
-| Package | Owns | Page |
-|---|---|---|
-| `session/` | The append-only `SessionEvent` log and in-memory store — the single source of truth (`ctx.sessions`) | [session.md](session.md) |
-| `system-prompt/` | Prompt-section and tool-schema assembly (`ctx.systemPrompt`) | [system-prompt.md](system-prompt.md) |
-| `tools/` | The scoped tool registry and guarded execution pipeline (`ctx.tools`) | [tools.md](tools.md) |
-| `agent/` | The `Agent` interface, live registry, initiator scope, and `agent/*` event vocabulary (`ctx.agents`) | this page |
-| `agent-loop/` | The concrete driver implementing the public `Agent` contract (`ctx.agentLoop`) | this page |
-| `scope/` | The scoped-registration primitive the registries and loop build per-agent scoping on | [scope.md](scope.md) |
+See [`packages/core/README.md`](../../packages/core/README.md) for the complete package list and [`docs/architecture.md#core-packages`](../architecture.md#core-packages) for the spine map and each package's subsystem page.
 
-`scope/` is the one non-service package: a dependency-free library (`createScope`/`scopeOf`/`scopeTarget`) that sits below `session/` and `system-prompt/` in the module graph precisely so they can consume it without a cycle. `agent-loop` is the one concrete implementation of the public `Agent` contract and lives here because it is the harness's default product loop; it runs each driver inside `ctx.agents.withInitiator()`. Extension plugins depend on `agent` — including when they need the initiating Agent — and never on `agent-loop` directly, so the loop stays swappable. [`dsh-base`](../../packages/bundle/base/README.md) is the default product composition, while [`dsh-sdk-minimal`](../../packages/bundle/sdk-minimal/README.md) declares a smaller standalone tree.
+`scope/` is a dependency-free library (`createScope`/`scopeOf`/`scopeTarget`) that sits below `session/` and `system-prompt/` in the module graph so they can consume it without a cycle. `agent-loop` is the one concrete implementation of the public `Agent` contract and lives here because it is the harness's default product loop; it runs each driver inside `ctx.agents.withInitiator()`. Extension plugins depend on `agent` — including when they need the initiating Agent — and never on `agent-loop` directly, so the loop stays swappable. [`dsh-base`](../../packages/bundle/base/README.md) is the default product composition, while [`dsh-sdk-minimal`](../../packages/bundle/sdk-minimal/README.md) declares a smaller standalone tree.
 
 ## Creation and ownership
 
-Consumers create agents through `ctx.agents` — `create()` builds a fresh session and agent under one caller-supplied `SessionId`, `resume()` loads a persisted session first. Creation returns the owner's handle:
+Use `ctx.agents.create()` for a fresh Session, `ctx.agents.createFromData(data)` to start an Agent on new, imported or forked data, and `ctx.agents.resume({ resumeSessionId })` to reopen a persisted Session. Each returns an owned handle.
 
 Source: [`packages/core/agent/src/index.ts`](../../packages/core/agent/src/index.ts)
 
 ```ts type-equiv
 /**
- * An owned agent plus its disposer, returned by {@link AgentRegistry.create} /
- * {@link AgentRegistry.resume}. The disposer is a CAPABILITY: among consumers,
+ * An owned agent plus its disposer, returned by {@link AgentRegistry.create},
+ * {@link AgentRegistry.createFromData} or {@link AgentRegistry.resume}. Among consumers,
  * only the holder can tear this agent down. The registered factory provider is
  * also a structural owner because the scoped agent depends on that provider's
  * service API; provider unload stops and drains every live handle it made.
@@ -45,9 +38,52 @@ interface AgentHandle {
 }
 ```
 
-`CreateAgentOptions` carries the shared identity and everything a fresh agent needs before publication: session metadata (`meta` — validated `cwd`, fork lineage, the `isSeeded` marker, origin classification, delegation depth, and `agentPreset`), the exact fork cut in sibling field `inheritedEventCount`, an optional `seed` history and, for a fork, the `parentSource` it shares the first `endSeq` seed events with, per-agent `AgentOptions`, a creation-only cancellation `signal`, and `setup`. `ResumeAgentOptions` is the persisted-identity counterpart: `resumeSessionId`, `agentOptions`, `signal`, and `setup`. The `setup` callback (`AgentSetup`) receives `(agentCtx, agent)` after Session store entry and completed `session/created`, before Agent registration: the context owns scoped registrations, while the explicit Agent supplies the exact child Session without a reverse property on the Context. Everything registered through `agentCtx` exists before `agent/created` and the first prompt assembly. Setup may return a synchronous commit invoked immediately before publication; a setup rejection, commit throw, or owner disposal unwinds the transaction, removes the Session, and preserves restored pending input and already stored events.
+All three methods share `AgentStartOptions`. Its fields `agentOptions`, `setup` and the startup-only `signal` are optional. `createFromData` uses these options directly. `ResumeAgentOptions` also requires `resumeSessionId`.
 
-`AgentFactory` is the creation interface behind the registry: the loop registers a plain factory via `ctx.agents.setFactory()` whose methods delegate to its private creation paths, so consumers use `ctx.agents` without depending on the concrete loop package. The registry passes creation options and the caller Context to the factory; the caller Context owns the returned handle's lifetime. The only creation method on `AgentLoop`'s public service API is `create(id, options, meta)`, a convenience that delegates to `ctx.agents.create()`. The exact `create`/`resume` signatures and rollback contracts are in the [generated section](#ctxagents--agentregistry) below.
+`CreateAgentOptions` adds optional `sessionId` and `meta` fields. The registry generates a shared Agent and Session ID when `sessionId` is omitted. All fields of `meta` are optional, including `cwd`, `agentPreset`, `parentSession`, `origin` and `delegationDepth`. `parentSession` identifies the direct creator of a subagent Session or the source of a side conversation or rewind child.
+
+`setup(agentCtx, agent)` runs after `session/created` and before Agent registration. Its scoped contributions are available during `agent/created` and the first prompt assembly. Setup can return a synchronous commit invoked immediately before publication. Setup rejection, commit failure or owner disposal unwinds the scope and removes the Session, preserving restored pending input and already stored events.
+
+The loop registers `AgentFactory.start(ownerCtx, request)` through `ctx.agents.setFactory()`. The registry sets `request.kind` and passes the ID in `request.sessionId` for both `create` and `resume`. For `data`, the factory takes ownership of `request.data` and reads the ID from its header. Both `create` and `data` announce `startup`. Only `resume` reopens a persisted Session and announces `resume`. See the [registry reference](#ctxagents--agentregistry) for the public methods.
+
+```ts type-equiv
+/** One resolved Session source and the caller's setup, Agent options and cancellation signal. */
+type AgentStartRequest =
+  | (CreateAgentOptions & {
+    readonly kind: 'create'
+    readonly sessionId: SessionId
+    readonly data?: never
+  })
+  | (AgentStartOptions & {
+    readonly kind: 'data'
+    readonly data: SessionData
+    readonly sessionId?: never
+  })
+  | (AgentStartOptions & {
+    readonly kind: 'resume'
+    readonly sessionId: SessionId
+    readonly data?: never
+  })
+```
+
+```ts type-equiv
+/** The driver registers its factory with {@link AgentRegistry.setFactory}. */
+interface AgentFactory {
+  /**
+   * Create an empty Session, accept writable data or reopen a persisted Session.
+   * Enter and announce the Session, await setup and commit, then publish the Agent
+   * and await serial `agent/created` listeners before driving queued work.
+   * On failure pair each started announcement with disposal and unwind the scope.
+   * For `data`, take ownership of the supplied writer on entry. For `create` and
+   * `resume`, pass caller, owner and factory cancellation to the data service.
+   * Close the writer on failure or teardown and report close failures.
+   * @param ownerCtx - caller context that owns setup and the live handle. Factory unload also drains its handles.
+   * @param request - exactly one Session source and the caller's initialization settings.
+   * @returns the owned handle after both announcements complete.
+   */
+  start(ownerCtx: Context, request: AgentStartRequest): Promise<AgentHandle>
+}
+```
 
 ## The agent handle
 
@@ -192,7 +228,7 @@ type AssistantStreamFrame =
   }
 ```
 
-`running` describes the driver-wide drain interval and may span consecutive queued turns; it does not prove a turn is still open. Disposal removes the agent from the registry and emits `agent/disposed`; it is not a terminal status value. `followup()` returns no handle: its `MessageId` identifies durable inbox insertion, claim, and discard facts, not a later assistant output or turn ending. `whenIdle()` observes the whole agent, so callers may call a receipt-to-idle interval a run only when they explicitly own that interval ([decision](../../.agents/notes/implemented/architecture/2026-07-30-followup-enqueue-and-owned-runs.md)).
+`running` describes the driver-wide drain interval and may span consecutive queued turns; it does not prove a turn is still open. Disposal removes the agent from the registry and emits `agent/disposed`; it is not a terminal status value. `followup()` returns no handle: its `MessageId` identifies durable inbox insertion, claim, and discard facts, not a later assistant output or turn ending. `whenIdle()` observes the whole agent, so callers may call a receipt-to-idle interval a run only when they explicitly own that interval.
 
 ```ts type-equiv
 /**
@@ -541,7 +577,7 @@ Concrete agent driver service that registers its creation factory on `ctx.agents
 /**
  * Create an agent and session under one caller-supplied identity, owned by
  * the accessing fiber. Delegates to `ctx.agents.create()`. When a persistence
- * backend is mounted, the session's durable identity and any seed are stored
+ * backend is mounted, the session's durable identity is stored
  * before publication.
  * @param id - shared agent/session identity.
  * @param options - concrete loop options.
@@ -745,7 +781,7 @@ withoutInitiator<T>(operation: () => T): T
  * passes the caller's traced context as `ownerCtx`, so ownership follows the
  * caller without stacking proxy layers. Throws if a factory is already
  * registered. Returns the disposer; on dispose the factory slot is cleared.
- * @param factory - the loop-owned factory {@link create}/{@link resume} delegate to.
+ * @param factory - the loop-owned factory for {@link create}, {@link createFromData} and {@link resume}.
  * @returns the disposer that clears the factory slot. The exact
  *   Cordis effect disposer (single-shot): composite (generator) effects may
  *   yield it directly — exact identity nests the teardown in order.
@@ -753,61 +789,37 @@ withoutInitiator<T>(operation: () => T): T
 setFactory(factory: AgentFactory): () => void
 
 /**
- * Create and publish a new agent through the registered factory.
- * Distinct from {@link register} (which records an already-constructed
- * agent): this constructs the agent and its session. Rejects if no factory is
- * registered or creation/setup fails. The resolved {@link AgentHandle} lets
- * the owner tear down exactly this agent.
- * @param options - shared identity, session seed/metadata, and agent options.
- * @returns the handle after setup, rollback-covered publication, and loop start complete.
+ * Start an empty Session and announce `startup`. The registry assigns an ID when omitted.
+ * @param options - identity, metadata, Agent options, setup and cancellation.
+ * @returns the caller-owned Agent handle after publication.
+ * @throws `AGENT_INVALID_OPTIONS` for history inputs that require writable Session data.
  */
-async create(options: CreateAgentOptions): Promise<AgentHandle>
+async create(options: CreateAgentOptions = {}): Promise<AgentHandle>
 
 /**
- * Load a persisted session and resume an agent on it through the registered
- * factory. Rejects if no factory is registered; the factory rejects if
- * session persistence is not configured or persistence/setup fails.
- * @param options - persisted identity, configuration, and setup.
- * @returns the handle after setup, rollback-covered publication, and loop start complete.
+ * Open a persisted Session for writing and announce `resume`.
+ * @param options - persisted identity, Agent options, setup and cancellation.
+ * @returns the caller-owned Agent handle after publication.
  */
 async resume(options: ResumeAgentOptions): Promise<AgentHandle>
 
 /**
- * Create an agent on already acquired Session data through the registered
- * factory. The registry owns `data` from the call on and closes it when no
- * factory is registered.
- * @param data - writable Session data that no Session was constructed from.
- * @param options - mode, configuration, setup, and cancellation.
- * @returns the handle after setup, rollback-covered publication, and loop start complete.
+ * Start an Agent on new, imported or forked data and announce `startup`.
+ * Ownership transfers on entry, even when startup fails or no factory is registered.
+ * @param data - writable data that has not been used to construct a Session.
+ * @param options - Agent options, setup and cancellation.
+ * @returns the caller-owned Agent handle after publication.
+ * @throws `AGENT_INVALID_OPTIONS` for the former `restore` mode. Use {@link resume} for stored Sessions.
  */
-async createFromData(data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>
-
-/**
- * Register a live agent with source `startup`. Rejects if the id is already registered or a
- * serial `agent/created` listener fails. Emits `agent/disposed`
- * when the calling fiber is disposed — both with the agent's scope carrier
- * (`scopeTarget(agent, agent)`): the subject is the agent in hand, so the
- * emits are scope-filtered regardless of which context invoked `register`
- * (calling through `agent.ctx` scopes EFFECTS; dispatch scoping always
- * requires passing the carrier). Await registration before using the agent.
- * @param agent - the already-constructed agent to record in the store.
- * @returns the awaitable Cordis effect disposer (single-shot; a repeat call
- *   returns undefined without awaiting an in-flight teardown). Exact
- *   identity is load-bearing: a composite (generator) effect that owns a
- *   teardown ORDER — the agent factory's lifecycle chain — must yield THIS
- *   function so Cordis nests the unregistration at that yield position;
- *   yielding a wrapper would leave it disposing as a concurrent sibling on
- *   owner unload, unregistering the agent (and emitting `agent/disposed`)
- *   while its final turn is still draining.
- */
-register(agent: Agent): ReturnType<Context['effect']>
+async createFromData(data: SessionData, options: AgentStartOptions = {}): Promise<AgentHandle>
 
 /**
  * Insert an already-constructed agent without announcing it. This is the
  * advanced ordered-lifecycle primitive used by the async agent factory: it
  * first completes setup while the agent is unpublished, then assigns the
  * returned detach closure into its pre-installed composite teardown before
- * calling {@link announce}. Ordinary callers use {@link register}.
+ * calling {@link announce}. Ordinary callers use {@link create},
+ * {@link resume}, or {@link createFromData}.
  * @param agent - the prepared, unpublished agent.
  * @returns an idempotent closure that removes this exact entry and emits
  *   `agent/disposed` with listener failures contained. When called from a

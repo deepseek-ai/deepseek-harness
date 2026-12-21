@@ -18,8 +18,8 @@
   en: e9211101131a5db2
   zh: 0d34955cfaadbbeb
 /deepseek-ai-dsh-session-persistence-sqlite/use-this-package/minimal-configuration:
-  en: cb0ae15df074c671
-  zh: 8de6440bd6125b3d
+  en: ba3e9beb0182a0c3
+  zh: a094ed7def7325d6
 /deepseek-ai-dsh-session-persistence-sqlite/use-this-package/query-the-database:
   en: 257f7dce19e36fa2
   zh: 3f88a6899aa3c5d0
@@ -30,8 +30,8 @@
   en: 1f97962dd63424c3
   zh: beb6cd34b242c700
 /deepseek-ai-dsh-session-persistence-sqlite/use-this-package/compact-the-store:
-  en: dd07f7be1dcd81bb
-  zh: 0d650139532ad4ef
+  en: b907467e8fb17ea6
+  zh: 1ddd845b3909d0a5
 /deepseek-ai-dsh-session-persistence-sqlite/use-this-package/durability-and-shutdown:
   en: c9adc0dab479e1a6
   zh: 53d323222a1535ea
@@ -57,8 +57,8 @@
   en: 3a849c807fae4040
   zh: cb3a122553040b79
 /deepseek-ai-dsh-session-persistence-sqlite/known-limitations-and-deferred-work:
-  en: 87cf53c9272f76f6
-  zh: c8575713c9f3c7ee
+  en: d03eb882b2c3972b
+  zh: cdba8348333c39cd
 /deepseek-ai-dsh-session-persistence-sqlite/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

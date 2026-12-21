@@ -29,7 +29,7 @@ const share: ForkShareState = {
 }
 
 function pageBody(sessionId: string) {
-  return { type: 'client-request', rpcId: 'page', method: 'session/page',
+  return { type: 'client-request', rpcId: 'page', method: 'session/events',
     payload: { args: { request: { address: { kind: 'session', sessionId }, throughSeq: 3 } } } }
 }
 
@@ -37,7 +37,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** The Session one `session/page` envelope addresses. */
+/** The Session one `session/events` envelope addresses. */
 function pagedSession(envelope: unknown): string | undefined {
   if (!isRecord(envelope) || !isRecord(envelope.payload) || !isRecord(envelope.payload.args)) return undefined
   const request = envelope.payload.args.request
@@ -56,7 +56,7 @@ function pagedSession(envelope: unknown): string | undefined {
  */
 function owner(access: RemoteAccessService) {
   const connection = readerConnection(async (request, peer) => {
-    const endpoint = new URL(request.url).pathname === '/api/session/list' ? 'session/list' : 'session/page'
+    const endpoint = new URL(request.url).pathname === '/api/session/list' ? 'session/list' : 'session/events'
     const envelope: unknown = await request.json()
     const decide = (sessionId: string) => access.decide({
       principal: peer.principal,
@@ -80,9 +80,7 @@ function owner(access: RemoteAccessService) {
         result: { ok: false, error: { code: 'remote-access/denied', message: 'denied', details: { action: endpoint, reason: decision.reason } } },
       })
     }
-    // Every session read the owner answers carries a projection block; the viewer's history page
-    // serves this value.
-    return Response.json({ result: { ok: true, value: { projections: { asOfSeq: 3, values: { title: 'Child' } } } } })
+    return Response.json({ result: { ok: true, value: { cursor: 3, records: [], hasMore: false } } })
   })
   onTestFinished(connection.dispose)
   return connection
@@ -156,44 +154,7 @@ describe('read-only fork ownership in the viewer session list', () => {
     })
     // The shared Session is not this viewer's branch, so it states no branch facts.
     expect(items[0]).not.toHaveProperty('projections')
-    read.close()
-  })
-
-  it('states the same branch facts on the branch’s own page, and none on the shared Session', async () => {
-    const { read } = await service()
-    // Opening the branch would otherwise replace the projection value the list published with the
-    // owner's own baseline, which carries no branch facts: the page states them too.
-    const child = await read.answer('share-1', {
-      op: 'call', path: '/api/session/page', body: pageBody('session-child'),
-    }, creator)
-    expect(child).toMatchObject({
-      status: 200,
-      body: {
-        result: {
-          value: {
-            projections: {
-              values: {
-                forkLineage: {
-                  origin: 'fork',
-                  sourceSessionId: 'session-shared',
-                  workspaceReadOnly: true,
-                  authoredByViewer: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    })
-    const shared = await read.answer('share-1', {
-      op: 'call', path: '/api/session/page', body: pageBody('session-shared'),
-    }, creator)
-    expect(shared).toMatchObject({
-      status: 200,
-      body: { result: { value: { projections: { values: { title: 'Child' } } } } },
-    })
-    expect(JSON.stringify(shared)).not.toContain('forkLineage')
-    read.close()
+    void read.close()
   })
 
   it('drops the same provider and subject in another tenant', async () => {
@@ -204,14 +165,14 @@ describe('read-only fork ownership in the viewer session list', () => {
 
     expect(items.map(item => item.sessionId)).toEqual(['session-shared'])
     expect(JSON.stringify(items)).not.toContain('forkLineage')
-    read.close()
+    void read.close()
   })
 
   it('drops another viewer’s child', async () => {
     const { read } = await service({ ...creator, subjectId: 'ou_other' })
 
     expect((await listSessions(read, creator)).map(item => item.sessionId)).toEqual(['session-shared'])
-    read.close()
+    void read.close()
   })
 
   it('refuses a child prompt until the execution ceiling is installed, and another viewer’s child always', async () => {
@@ -235,7 +196,7 @@ describe('read-only fork ownership in the viewer session list', () => {
     // Another viewer's prompt never reaches the dispatch, whatever the ceiling state is.
     const stranger = await read.answer('share-1', prompt, { ...creator, subjectId: 'ou_other' })
     expect(stranger).toMatchObject({ status: 403, body: { error: 'fork-viewer-mismatch' } })
-    read.close()
+    void read.close()
   })
 
   it('lets the creator read its own child while refusing it to anyone else', async () => {
@@ -244,24 +205,26 @@ describe('read-only fork ownership in the viewer session list', () => {
     // The creator's own child is readable; another viewer's read of it is not, and a session the
     // registry does not know stays refused exactly as before.
     const own = await read.answer('share-1', {
-      op: 'call', path: '/api/session/page', body: pageBody('session-child'),
+      op: 'call', path: '/api/session/events', body: pageBody('session-child'),
     }, creator)
-    expect(own).toMatchObject({ status: 200, body: { result: { ok: true } } })
+    expect(own).toEqual({
+      status: 200, body: { result: { ok: true, value: { cursor: 3, records: [], hasMore: false } } },
+    })
 
     const other = await read.answer('share-1', {
-      op: 'call', path: '/api/session/page', body: pageBody('session-child'),
+      op: 'call', path: '/api/session/events', body: pageBody('session-child'),
     }, { ...creator, tenantId: 'tenant-b' })
     expect(other.body).toMatchObject({ result: { ok: false, error: {
-      code: 'remote-access/denied', details: { action: 'session/page', reason: 'liveshare/read-only' },
+      code: 'remote-access/denied', details: { action: 'session/events', reason: 'liveshare/read-only' },
     } } })
     expect(JSON.stringify(other)).not.toContain('forkLineage')
 
     const unknown = await read.answer('share-1', {
-      op: 'call', path: '/api/session/page', body: pageBody('session-other'),
+      op: 'call', path: '/api/session/events', body: pageBody('session-other'),
     }, creator)
     expect(unknown.body).toMatchObject({ result: { ok: false, error: {
-      code: 'remote-access/denied', details: { action: 'session/page', reason: 'liveshare/read-only' },
+      code: 'remote-access/denied', details: { action: 'session/events', reason: 'liveshare/read-only' },
     } } })
-    read.close()
+    void read.close()
   })
 })

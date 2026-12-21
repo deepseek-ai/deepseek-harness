@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "连接器",
-    "description": "在“插件”页新增“连接器”标签，可查看、安装和打开官方连接器。",
+    "description": "在“插件”页的“连接器”分组中安装和打开官方连接器，也可添加自定义 MCP 服务器。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

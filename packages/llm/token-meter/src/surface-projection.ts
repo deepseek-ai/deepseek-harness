@@ -1,17 +1,7 @@
 /**
- * The context-pressure projection's O(1) surface-token fold.
- *
- * Its checkpoint keeps scalar totals rather than the retained surface used
- * by measurement. Replacements ride the compact
- * seam's shadow-price protocol: the metering event immediately before a
- * surface `replace` (`compaction/summary` or `compaction/prune`) states the
- * heuristic price of the exact replaced range, so the fold keeps a running
- * total plus at most one pending claim and never retains per-node prices.
- * The counts are exact by construction: producers derive them from the same
- * fixed estimator this module prices appends with. A replacement without an
- * armed claim folds with zero delta because bounded state cannot reconstruct
- * the replaced range; this preserves replay at the cost of possible drift.
- *
+ * Tracks a running token estimate and at most one pending replacement price. A replacement without a
+ * preceding claim contributes zero delta. This permits replay but can leave the estimate stale.
+ * @see [Projection semantics](../README.md#projection-semantics)
  * @module @deepseek-ai/dsh-token-meter/surface-projection
  */
 

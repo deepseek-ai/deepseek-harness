@@ -1,26 +1,7 @@
 /**
- * Plan mode is logged per-agent collaboration state: while active, a
- * deployment-owned guidance section is included in each model request, and
- * `exit_plan_mode` presents the completed plan for user review, while the
- * `/plan off` command lets a user leave directly. Sandbox mode and approval
- * policy enforce restrictions independently and do not read or write plan
- * state.
- *
- * The `plan` projection folds the session log, so resume and fork restore the
- * state. User selections remain pending until the next accepted in-turn
- * pre-step. The service includes the selected state in the proposed step
- * assembly, then appends `plan/mode` from `agent/pre-step` only when the step
- * is accepted. Same-step request retries reuse their assembly.
- *
- * The exit tool is disclosed progressively: the service adds it for an Agent
- * when that Agent's selected state first becomes active and keeps it for the
- * rest of the Session, so leaving plan mode changes only the guidance section.
- * Resume, fork, and a blank Session's preset change add it again from the
- * logged state. A step that has already captured its tools sees the change
- * from its next step.
- *
- * See packages/plan/plan-mode/README.md.
- *
+ * Commits plan selections only on accepted steps. Retries reuse the same assembly. Leaving plan mode keeps
+ * the exit tool available and never changes sandbox or approval policy.
+ * @see [Durable state and step-boundary appends](../README.md#durable-state-and-step-boundary-appends)
  * @module @deepseek-ai/dsh-plan-mode
  */
 

@@ -21,7 +21,7 @@
       "path": "../../client/connection/tsconfig.host.json"
     },
     {
-      "path": "../webserver"
+      "path": "../webserver/tsconfig.host.json"
     }
   ]
 }

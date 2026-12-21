@@ -1,7 +1,7 @@
 /** Worktree Sessions and the change request panel through the real optional bundle, a Git checkout, and a scripted GitHub CLI. */
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -882,7 +882,7 @@ function panelRowLayout(row: Locator) {
 function worktreeRecords(events: readonly SessionEvent[]): unknown[] {
   return events.flatMap((event) => {
     const record = pluginRecordOf(event)
-    if (record?.type === 'plugin:client-ui-forge/worktree') return [record.data]
+    if (record?.type === 'plugin:worktree/request') return [record.data]
     if (record?.type === 'plugin:worktree/created') return [{ created: record.data }]
     return []
   })
@@ -1669,9 +1669,8 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   scaffold.ctx.forgeSession.track(session, PULL)
   expect(await sessionPanelToggle(page).getAttribute('aria-expanded')).toBe('false')
 
-  // The Session row marks the worktree and its change request's state, and its hover card names both.
+  // The Session row marks only its change request's state; its hover card names the worktree and the change request.
   const row = page.locator(`[data-row-key="session:${sessionId}"]`)
-  await row.getByRole('img', { name: '在自己的工作树中', exact: true }).waitFor({ timeout: 20_000 })
   await row.getByRole('img', { name: '变更请求状态：需要处理 · 检查失败', exact: true }).waitFor({ timeout: 20_000 })
   // A fresh page cannot retain the previous browser source's status values.
   await page.goto('about:blank')
@@ -1681,10 +1680,20 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   await row.hover()
   const rowHover = page.locator('[data-forge-session-hover]')
   await rowHover.getByText('#7 Add the pull request panel', { exact: true }).waitFor({ timeout: 20_000 })
+  // The worktree surfaces and the forge panel each add their own lines to the card, the worktree's first.
+  await compareOrRefreshGolden(join(EXPECTED, 'session-row-hover-worktree.expected.md'),
+    await captureStableAria(page, '[data-forge-session-hover-worktree]', scaffold.workspaceCwd, { replacements: [[branch, 'dsh-{{worktree}}']] }),
+    MODE)
   await compareOrRefreshGolden(join(EXPECTED, 'session-row-hover.expected.md'),
-    await captureStableAria(page, '[data-forge-session-hover]', scaffold.workspaceCwd, { replacements: [[branch, 'dsh-{{worktree}}']] }), MODE)
+    await captureStableAria(page, '[data-forge-session-hover]', scaffold.workspaceCwd), MODE)
+  expect(await page.locator('[data-forge-session-hover-worktree], [data-forge-session-hover]').evaluateAll(sections =>
+    sections.map(section => section.hasAttribute('data-forge-session-hover-worktree') ? 'worktree' : 'change requests')))
+    .toEqual(['worktree', 'change requests'])
   await page.mouse.move(0, 0)
   await rowHover.waitFor({ state: 'detached' })
+  // The card showed the worktree lines, so the list holds the worktree summary while the row carries no mark for it.
+  expect(await row.getByRole('img').evaluateAll(marks => marks.map(mark => mark.getAttribute('aria-label'))))
+    .toEqual(['变更请求状态：需要处理 · 检查失败'])
   // The Host's sign-in probe has answered once the panel state names a readiness, so a later probe would come from showing the panel.
   for await (const state of scaffold.ctx.forgePanel.follow(session, AbortSignal.timeout(20_000))) if (state.readiness !== null) break
   const probes = (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(line => line.startsWith('["auth"')).length
@@ -1769,6 +1778,40 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   expect(tripwire.warnings).toEqual([])
 })
 
+it.skipIf(MODE === 'record')('sends the message that waited for a moved worktree once the worktree is back in place, without a restoration', async () => {
+  const { scaffold, page, tripwire } = await requestReleaseWorktree('web-e2e-forge-panel-returned', true)
+  const { settled } = await sendPrompt(page, scaffold)
+  const sessionId = await settled
+  await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+  const session = scaffold.ctx.sessions.get(sessionId)
+  if (session === undefined) throw new Error('The worktree Session must stay loaded')
+  const directory = scaffold.ctx.workingDirectory.get(session)
+  const turns = async (): Promise<number> => (await readPersistedEvents(scaffold, sessionId)).filter(event => event.type === 'turn/start').length
+
+  // Moved away outside the Session, as a rename in a file manager does, the worktree holds the next message.
+  await rename(directory, `${directory}-away`)
+  const composer = page.locator('[data-composer-input]').first()
+  await writeComposerDraft(page, composer, FOLLOW_UP)
+  await composer.press('Enter')
+  const missing = page.locator('[data-forge-missing]')
+  await missing.getByText('恢复工作树或在项目目录继续后，消息会接着发送', { exact: true }).waitFor()
+  expect(await turns()).toBe(1)
+
+  // Back in place, it needs no restoration: the next check of the shown panel lets the message go on. The panel
+  // revisits a Session at most once in ten seconds, so the window regains focus until a revisit has run.
+  await rename(`${directory}-away`, directory)
+  await showSessionPanel(page)
+  await expect.poll(async () => {
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
+    return await missing.count()
+  }, { timeout: 30_000, interval: 500 }).toBe(0)
+  await page.getByText(FOLLOW_UP_REPLY, { exact: true }).waitFor({ timeout: 20_000 })
+  expect(await turns()).toBe(2)
+  expect(scaffold.ctx.workingDirectory.get(session)).toBe(directory)
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
 it.skipIf(MODE === 'record')('creates the requested worktree for the first message, not for the notice an access mode change queues before it', async () => {
   const { scaffold, page, project, tripwire } = await requestReleaseWorktree('web-e2e-forge-panel-access-mode')
   await page.locator('button[aria-label^="访问模式"]').first().click()
@@ -1801,6 +1844,52 @@ it.skipIf(MODE === 'record')('creates the requested worktree for the first messa
   expect(queued('next-turn', 'user')).toBeGreaterThan(queued('next-step', 'user-approval'))
   expect(created).toBeGreaterThan(queued('next-turn', 'user'))
   expect(created).toBeLessThan(events.findIndex(event => event.type === 'turn/start'))
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
+it.skipIf(MODE === 'record')('starts the Session in a worktree when the first message is sent right after the option is checked', async () => {
+  const { scaffold, page, project, tripwire } = await launchPanel('web-e2e-forge-panel-check-then-send')
+  const option = page.locator('[data-forge-worktree]')
+  await option.waitFor({ timeout: 20_000 })
+  const [prompt] = fixtureUserPrompts(await readFile(FIXTURE, 'utf8'))
+  if (prompt === undefined) throw new Error('The borrowed scenario requires a user prompt')
+  const composer = page.locator('[data-composer-input]').first()
+  await writeComposerDraft(page, composer, prompt)
+  const settled = scaffold.whenTurnSettled()
+  // The Host's answer to the request stays away from the page until the Host has accepted the message, so the
+  // message is sent after the Host recorded the request and while the option still waits for that answer.
+  const recorded: PromiseWithResolvers<void> = Promise.withResolvers()
+  const accepted: PromiseWithResolvers<void> = Promise.withResolvers()
+  await page.route('**/api/worktreeUi/requestWorktree', async (route) => {
+    const response = await route.fetch()
+    recorded.resolve()
+    await accepted.promise
+    await route.fulfill({ response })
+  }, { times: 1 })
+
+  await option.getByRole('checkbox', { name: '新建工作树', exact: true }).check()
+  await recorded.promise
+  const prompted = page.waitForResponse('**/api/session/prompt')
+  await composer.press('Enter')
+  const envelope = await prompted
+    .then(response => response.json() as Promise<{ readonly result: unknown }>)
+    .finally(() => { accepted.resolve() })
+  expect(envelope.result).toMatchObject({ ok: true })
+
+  const sessionId = await settled
+  await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+  const session = scaffold.ctx.sessions.get(sessionId)
+  if (session === undefined) throw new Error('The worktree Session must stay loaded')
+  const directory = scaffold.ctx.workingDirectory.get(session)
+  const branch = basename(directory)
+  expect(directory).toBe(join(project, '.agents', 'worktrees', branch))
+  expect(await git(directory, 'rev-parse', 'HEAD')).toBe(await git(project, 'rev-parse', 'main'))
+  expect(worktreeRecords(await readPersistedEvents(scaffold, sessionId))).toEqual([
+    { action: 'request', from: 'refs/heads/main' },
+    { created: { path: directory, branch, baseCommit: await git(project, 'rev-parse', 'main'), repositoryRoot: project } },
+  ])
+  expect(await page.getByText('会话已开始，无法再改用工作树', { exact: true }).count()).toBe(0)
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })
@@ -2552,6 +2641,19 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   expect(await plus('L1').isVisible()).toBe(true)
   expect(await plus('R3').isVisible()).toBe(false)
 
+  // One plus serves every row and moves outside them, so crossing rows changes no row's boxes and runs no layout.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find(metric => metric.name === 'LayoutCount')!.value
+  await code(2).hover()
+  const laidOut = await layouts()
+  for (const line of [3, 4, 5, 6, 7, 8]) {
+    await code(line).hover()
+    expect(await plus(`R${line}`).isVisible()).toBe(true)
+  }
+  expect(await layouts() - laidOut).toBe(0)
+  await cdp.detach()
+
   // Playwright refuses a click on a covered point, so these prove the hovered number and first character stay reachable.
   await number('R3').hover()
   await number('R3').click()
@@ -2579,8 +2681,12 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   // The open editor leaves the hover plus for the next comment.
   await code(3).hover()
   expect(await plus('R3').isVisible()).toBe(true)
+  // The plus hides at the lines' origin: left below the editor, its box would keep the lines scrollable once the editor closes.
+  await code(9).hover()
+  expect(await plus('R9').isVisible()).toBe(true)
   await file.getByRole('button', { name: '取消', exact: true }).click()
   await file.getByRole('textbox').waitFor({ state: 'detached' })
+  expect(await file.locator('[data-review]').evaluate(lines => lines.scrollHeight - lines.clientHeight)).toBe(0)
 
   // The single-column layout keeps the same gesture on the line's own side.
   await view.getByRole('button', { name: '左右对比', exact: true }).click()

@@ -1,14 +1,7 @@
 /**
- * Client face: starts from the access snapshot the index injected, follows
- * the calling Peer's snapshot stream, provides the `remoteAccess` Client
- * service whose `source(kind, id, action)` answers for any declared-kind
- * resource and whose `whenAccess(action, callback)` keeps effects installed
- * while the global resource allows an action, and publishes
- * `useRemoteAccess(action)` on the global resource. Domain UI adapters
- * publish their own resource Hooks over `source()` and their own
- * `whenAccess` over `whenResourceAccess()`. Every
- * answer is a boolean: true for the owner, false without a snapshot or after
- * a non-owner stream fails; the Host enforces every call regardless.
+ * Follows the calling Peer's access snapshot. Missing or failed streams deny access for non-owners. Client
+ * decisions control presentation only and the Host checks each call.
+ * @see [Client face](../../README.md#client-face)
  * @module @deepseek-ai/dsh-api-remote-access/client
  */
 

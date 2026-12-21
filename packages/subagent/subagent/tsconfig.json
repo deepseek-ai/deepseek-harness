@@ -33,6 +33,9 @@
       "path": "../../core/scope"
     },
     {
+      "path": "../../core/session-data"
+    },
+    {
       "path": "../../core/system-prompt"
     },
     {
@@ -73,6 +76,9 @@
     },
     {
       "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../experimental/exec-host-policy"
     }
   ]
 }

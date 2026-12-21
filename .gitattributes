@@ -8,11 +8,28 @@
 
 *.pdf binary
 
-# The persistence catalog is the readable projection of these generated schemas.
+# Generated machine files, hash records, verbatim code/schema dumps, and
+# machine-generated Chinese catalog mirrors collapsed by default in GitHub
+# diffs. English Markdown docs, hand-translated Chinese files, hybrid files,
+# snapshots, lint baselines, and small runtime-safety or legal files stay visible.
+*.i18n.yaml linguist-generated=true
+.agents/notes/archived/manifest.json linguist-generated=true
 docs/persistence-schema.json linguist-generated=true
 docs/persistence-changes/*.schema.json linguist-generated=true
 docs/persistence-changes/releases/*.schema.json linguist-generated=true
 docs/persistence-changes/historical-formats/*.schema.json linguist-generated=true
+docs/persistence-catalog.zh.md linguist-generated=true
+docs/experimental-persistence-catalog.zh.md linguist-generated=true
+docs/config-catalog.zh.md linguist-generated=true
+packages/extensions/cordis-host-runner/src/api-catalog.ts linguist-generated=true
+packages/extensions/cordis-client-runner/src/client/api-catalog.ts linguist-generated=true
+packages/extensions/cordis-client-runner/src/client/slot-catalog.ts linguist-generated=true
+packages/bundle/sdk-preset/presets/*.patch.yml linguist-generated=true
+packages/computer-use/cua-macos/native/protocol.schema.json linguist-generated=true
+packages/computer-use/cua-windows/native/protocol.schema.json linguist-generated=true
+packages.lock.json linguist-generated=true
+packages/experimental/webworker-runtime/tests/fixtures/vfs-example/home/sessions/--dsh-workspace--/*/session.v4.jsonl linguist-generated=true
+packages/experimental/webworker-runtime/tests/fixtures/vfs-example/home/storages/*.json linguist-generated=true
 
 # Unified patch blank context lines require their leading space.
 patches/*.patch whitespace=-blank-at-eol

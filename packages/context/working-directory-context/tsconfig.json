@@ -12,13 +12,19 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../../vendor/schemastery"
+    },
+    {
       "path": "../../core/agent"
+    },
+    {
+      "path": "../../core/scope"
     },
     {
       "path": "../../core/system-prompt"
     },
     {
-      "path": "../../experimental/tool-exec-host"
+      "path": "../../experimental/exec-host-policy"
     },
     {
       "path": "../../session/working-directory"

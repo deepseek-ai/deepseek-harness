@@ -21,17 +21,10 @@ function sameStep(left: ConversationLocation, right: ConversationLocation): bool
 }
 
 /* jscpd:ignore-start -- Target-owned Definitions intentionally keep their event
- * state machines independent; see ../../../../../.agents/notes/implemented/
- * architecture/2026-08-09-client-conversation-node-assembly.md. */
+ * state machines independent. See ../../../../../docs/subsystems/conversation.md. */
 /**
- * Definition retaining each `system/message` surface node for the Trajectory
- * request-header Definition, which reads it through `reader.previous` and
- * presents the prompt through the request's `system` cell. A node that
- * lacks a loaded header contributes known text without request config or tools; an in-history
- * update contributes a request-header fact at its own position, since no
- * `request/header` follows a prompt change that keeps the cached history.
- * Surface replacements also contribute prompt changes when they remove the
- * effective node; earlier request facts remain historical.
+ * Retain prompt text even without a loaded request header. Record in-history changes where they occur
+ * because a new header need not follow. Replacement must preserve historical request facts.
  * @param inspect - Pure surface interpretation supplied by uiConversation.
  * @returns The Trajectory system-prompt Definition.
  */

@@ -9,7 +9,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,7 +54,15 @@ function buildMacOS(scratch) {
   run('/usr/bin/xcrun', ['swift', 'build', '--package-path', root, '--scratch-path', scratch, '--configuration', 'release',
     '--product', 'dsh-cua-animator', '--arch', arch === 'x64' ? 'x86_64' : 'arm64'])
   const output = resolve(bin, 'dsh-cua-animator')
-  copyFileSync(resolve(scratch, 'release/dsh-cua-animator'), output)
+  // Rewriting a previously launched Mach-O in place can leave macOS using its old code signature.
+  const staging = mkdtempSync(resolve(bin, '.animator-'))
+  try {
+    const next = resolve(staging, 'dsh-cua-animator')
+    copyFileSync(resolve(scratch, 'release/dsh-cua-animator'), next)
+    renameSync(next, output)
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
   const shader = resolve(root, 'window-border')
   const kernel = readFileSync(resolve(shader, 'Border.metal'), 'utf8')
   const color = readFileSync(resolve(shader, 'BorderColor.h'), 'utf8')

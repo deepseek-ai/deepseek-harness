@@ -1,24 +1,25 @@
 /**
- * `sidechat.fork`: a side conversation cuts at its source's latest stored
- * event once a turn has started, a running turn included; the inherited
- * pending input is canceled before the child's preset mounts, any inherited
- * todo list, goal, or plan mode is dropped once the preset's projections are
- * mounted, a cold read's repairs stay out of the inherited prefix, and a
- * subagent, a side conversation, or a source without a started turn is refused.
+ * `sidechat.fork` through the production Session Controller: a side
+ * conversation cuts at its source's latest stored event once a turn has
+ * started, a running turn included; the inherited pending input is canceled
+ * before the child's preset mounts, any inherited todo list, goal, or plan mode
+ * is dropped once the preset's projections are mounted, a cold read's repairs
+ * stay out of the inherited prefix, and a subagent, a side conversation, or a
+ * source without a started turn is refused.
  */
 import { Context, Service } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness, prepareStoredSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { GoalId, goalProjectionDefinition } from '@deepseek-ai/dsh-goal'
 import { type ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import PlanModeController, { planProjectionDefinition } from '@deepseek-ai/dsh-plan-mode'
-import { buildForkSeed, SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -31,6 +32,7 @@ import type { TodoItem } from '@deepseek-ai/dsh-tool-todo'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { createServiceBackedSession, createSessionTestController } from '../../../api/session-controller/tests/test-remote.ts'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SidechatController from '../src/index.ts'
 
@@ -66,13 +68,22 @@ class TestSessionQuery extends SessionQueryEngine {
 /** The Workspace fields the fork reads and calls. */
 type ForkWorkspace = Pick<Workspace, 'id' | 'sessionIds' | 'attachSession'>
 
-/** The Session, projection, query, model, and Workspace services the Host half injects, with a factory that creates Sessions in place. */
 /** Sessions whose Agent's inbox the fork cleared, in creation order. */
 const cleared = new WeakMap<Context, SessionId[]>()
 const archivedByCtx = new WeakMap<Context, SessionId[]>()
 
 const modelSetters = new WeakMap<Context, (next: { provider: string; model: string; reasoningEffort: string | undefined }) => void>()
 
+/** Called when the fixture's Agent clears its inbox, so a test can order the clear against the child's events. */
+const clearObservers = new WeakMap<Context, () => void>()
+
+/** Model options passed to the most recent side conversation. */
+const lastAgentOptions = new WeakMap<Context, AgentOptions | undefined>()
+
+/**
+ * The Session, projection, query, model, and Workspace services the Host half injects, the production Session
+ * Controller whose Host fork `sidechat.fork` calls, and a factory that publishes the forked data in place.
+ */
 async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Context> {
   const ctx = new Context()
   const clears: SessionId[] = []
@@ -80,7 +91,7 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
   await ctx.plugin(PersistedSessionDataService)
-  // Sources and the fake factory's children are stored through the JSONL backend on a root the context's disposal removes.
+  // Sources and forked children are stored through the JSONL backend on a root the context's disposal removes.
   const root = await mkdtemp(join(tmpdir(), 'dsh-sidechat-fork-'))
   ctx.effect(() => () => rm(root, { recursive: true, force: true }), 'fork.host.spec composed()')
   await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
@@ -96,30 +107,33 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   archivedByCtx.set(ctx, archivedSessionIds)
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds } as never)
   ctx.provide('agentDefaultModel', { currentSelection: () => currentModel } as never)
-  ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }) } as never)
+  ctx.provide('typertGateway', {} as never)
   ctx.agents.setFactory({
-    createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = await createLiveSession(ctx, {
-        id: options.sessionId,
-        ...options.seed === undefined ? {} : { seed: [...options.seed] },
-        ...options.meta === undefined ? {} : { meta: options.meta },
-        ...options.inheritedEventCount === undefined ? {} : { inheritedEventCount: options.inheritedEventCount },
-      })
+    async start(ownerCtx, request) {
+      if (request.kind !== 'data') throw new Error('side conversations start from forked data')
+      const { data } = request
+      lastAgentOptions.set(ctx, request.agentOptions)
+      const session = prepareStoredSession(ctx, data, { mode: 'create' })
+      ctx.effect(function* () {
+        yield ctx.sessions.enter(session)
+        ctx.sessions.announce(session)
+      }, 'fork.host.spec createFromData()')
       const agent = {} as Agent
       Object.assign(agent, {
         id: session.id,
         session,
         status: 'idle',
         ctx: ownerCtx,
-        inbox: { nextStep: [], clear: () => { clears.push(session.id) } },
+        inbox: { nextStep: [], clear: () => { clears.push(session.id); clearObservers.get(ctx)?.() } },
         inject: () => {},
       })
-      await options.setup?.(ownerCtx, agent)
-      await ctx.agents.register(agent)
-      return { agent, dispose: () => Promise.resolve() }
+      await request.setup?.(ownerCtx, agent)
+      await registerTestAgent(ctx, agent)
+      return { agent, dispose: () => data.close() }
     },
-    resume: () => Promise.reject(new Error('fork test sources are live')),
-    createFromData: () => Promise.reject(new Error('unexpected createFromData')),
+  })
+  await createSessionTestController(ctx, {
+    cwd: root, defaultModelSelection: () => ({ provider: currentModel.provider, model: currentModel.model }),
   })
   await ctx.plugin(SidechatController)
   return ctx
@@ -136,7 +150,7 @@ async function liveAgent(
   lineage: { parentSession?: SessionId; origin?: 'subagent' | 'side'; withPlanAndTodo?: 'active' | 'pending' } = {},
 ): Promise<Session> {
   const { withPlanAndTodo, ...meta } = lineage
-  const session = await createLiveSession(ctx, { id: sid(id), meta: { cwd: '/proj', ...meta } })
+  const session = await createServiceBackedSession(ctx, sid(id), { cwd: '/proj', ...meta })
   for (let turn = 1; turn <= turns; turn++) {
     session.append('turn/start', { turn })
     session.append('user/message', message(`prompt ${String(turn)}`), { surfaceOp: 'append' })
@@ -165,7 +179,7 @@ async function liveAgent(
     inbox: { nextStep: [] } as never,
     inject: () => {},
   }
-  await ctx.agents.register(stub as Agent)
+  await registerTestAgent(ctx, stub as Agent)
   return session
 }
 
@@ -262,22 +276,12 @@ describe('sidechat.fork', () => {
     await ctx.sessionProjections.register(agentPresetProjectionDefinition)
     const source = await liveAgent(ctx, 'session-preset', 1, 'none', { withPlanAndTodo: 'active' })
     source.append('agent-preset/selected', { agentPreset: 'reviewer' })
-    const create = vi.spyOn(ctx.agents, 'create').mockImplementation(async (options) => {
-      const childSession = await createLiveSession(ctx, { id: options.sessionId, seed: [...options.seed!] })
-      ctx.on('session/event', (session, event) => {
-        if (session === childSession) order.push(`${event.type} ${JSON.stringify(event.data)}`)
-      })
-      const stub: Partial<Agent> = {
-        inbox: { nextStep: [], clear: () => { order.push('clear') } } as never,
-        inject: () => {},
-        session: childSession,
-      }
-      const agent = stub as Agent
-      await options.setup?.(ctx, agent)
-      return { agent, dispose: () => Promise.resolve() }
+    clearObservers.set(ctx, () => { order.push('clear') })
+    ctx.on('session/event', (session, event) => {
+      if (session.header.origin === 'side') order.push(`${event.type} ${JSON.stringify(event.data)}`)
     })
-    await ctx.sidechat.fork({ sessionId: source.id })
-    expect(create.mock.calls[0]?.[0].meta).toMatchObject({ agentPreset: 'reviewer' })
+    const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
+    expect(ctx.sessions.get(sessionId)!.header).toMatchObject({ agentPreset: 'reviewer' })
     expect(order).toEqual([
       'clear',
       'session/title {"title":"Side conversation","messageSeqs":[],"source":{"kind":"user"}}',
@@ -285,14 +289,10 @@ describe('sidechat.fork', () => {
       'todo/write {"todos":[]}',
       'plan/mode {"active":false}',
     ])
-    // An observation without projections resolves the configured default preset.
-    const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
-    vi.spyOn(ctx.sessionQuery, 'observeSession').mockImplementationOnce(async (id) => {
-      const { projections: _projections, ...observation } = await observe(id)
-      return observation
-    })
-    await ctx.sidechat.fork({ sessionId: source.id })
-    expect(create.mock.calls[1]?.[0].meta).toMatchObject({ agentPreset: 'default-preset' })
+    // A source that records no preset selection resolves the configured default preset.
+    const plain = await liveAgent(ctx, 'session-no-preset', 1)
+    const second = await ctx.sidechat.fork({ sessionId: plain.id })
+    expect(ctx.sessions.get(second.sessionId)!.header).toMatchObject({ agentPreset: 'default-preset' })
   })
 
   it('attaches a side conversation of an unattached subagent-created source through the lineage, and reports a lineage read failure', async () => {
@@ -335,13 +335,34 @@ describe('sidechat.fork', () => {
     expect(readFailed?.message).toContain('log read failed')
   })
 
+  it('refuses an observation without projections, which Agent composition requires, before storing a child', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-unprojected-observation', 1)
+    const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
+    vi.spyOn(ctx.sessionQuery, 'observeSession').mockImplementationOnce(async (id) => {
+      const { projections: _projections, ...observation } = await observe(id)
+      return observation
+    })
+    const create = vi.spyOn(ctx.sessionPersistence, 'create')
+    // The default observation always carries projections, so this is a defect and keeps its own error.
+    // An exact message: a `gateway/internal` wrapper would prefix it with the fork failure.
+    const refusal = await ctx.sidechat.fork({ sessionId: source.id }).then(() => undefined, (error: unknown) => error)
+    expect(refusal).toHaveProperty('message', 'api-session: Agent activation requires a projected Session observation')
+    expect(refusal).not.toHaveProperty('code')
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('reports a creation the Agent factory refused', async () => {
     const ctx = await composed()
     const source = await liveAgent(ctx, 'session-refused', 1)
-    vi.spyOn(ctx.agents, 'create').mockRejectedValueOnce(new Error('factory closed'))
+    vi.spyOn(ctx.agents, 'createFromData').mockImplementationOnce(async (data) => {
+      await data.close()
+      throw new Error('factory closed')
+    })
     const refused = await failure(ctx.sidechat.fork({ sessionId: source.id }))
     expect(refused?.code).toBe('gateway/internal')
     expect(refused?.message).toContain('factory closed')
+    expect(ctx.sessions.list().map(session => session.id)).toEqual([source.id])
   })
 
   it('cuts a cold source at the last stored event, before the closers the read appended', async () => {
@@ -371,11 +392,11 @@ describe('sidechat.fork', () => {
     await writer.append(stored)
     await writer.flush()
     await writer.close()
-    const create = vi.spyOn(ctx.agents, 'create')
+    const create = vi.spyOn(ctx.sessionPersistence, 'create')
 
     const { sessionId } = await ctx.sidechat.fork({ sessionId: sourceId })
 
-    expect(create.mock.calls[0]?.[0]).toMatchObject({
+    expect(create.mock.calls.at(-1)?.[1]).toMatchObject({
       inheritedEventCount: stored.length, parentSource: { sessionId: sourceId, endSeq: stored.length },
     })
     const child = ctx.sessions.get(sessionId)!
@@ -405,7 +426,8 @@ describe('sidechat.fork', () => {
     await new TestSessionQuery(ctx).initialize()
     ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) } as never)
-    ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }) } as never)
+    ctx.provide('typertGateway', {} as never)
+    await createSessionTestController(ctx, { cwd: tmpdir(), defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }) })
     await ctx.plugin(SidechatController)
     const source = await harness.create(sid('source-queued'), { provider: 'mock', model: 'mock' })
     source.followup(message('A'))
@@ -465,20 +487,13 @@ describe('sidechat.fork', () => {
     expect(source.session.snapshotEvents().slice(original.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
 
     // An ordinary fork from the side conversation withdraws `sidechat:policy` on its first turn.
-    const sideEvents = child.session.snapshotEvents()
-    const sideCut = sideEvents.at(-1)!.seq
-    const branched = await ctx.agents.create({
-      sessionId: sid('branched-from-side'),
-      agentOptions: { provider: 'mock', model: 'mock' },
-      seed: buildForkSeed(sideEvents, sideCut),
-      inheritedEventCount: SessionLogOffset(sideCut + 1),
-      meta: { cwd: '/proj', isSeeded: true },
-    })
-    expect(branched.agent.session.header.origin).toBeUndefined()
-    expect(branched.agent.inbox.nextStep.map(item => item.source)).toMatchObject([{ kind: 'test' }])
-    branched.agent.followup(message('D'))
-    await branched.agent.whenIdle()
-    const branchedUserTexts = branched.agent.session.deriveMessages().flatMap(item => item.role === 'user'
+    const branchedId = (await ctx.sessionController.fork({ sessionId: child.id })).sessionId
+    const branched = ctx.agents.get(branchedId)!
+    expect(branched.session.header.origin).toBeUndefined()
+    expect(branched.inbox.nextStep.map(item => item.source)).toMatchObject([{ kind: 'test' }])
+    branched.followup(message('D'))
+    await branched.whenIdle()
+    const branchedUserTexts = branched.session.deriveMessages().flatMap(item => item.role === 'user'
       ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : [])
     expect(branchedUserTexts).toEqual(['A', 'preamble', 'C', 'preamble', 'D'])
     const branchedSystemTexts = adapter.requests.at(-1)?.messages.flatMap(item => item.role === 'system'
@@ -558,17 +573,11 @@ describe('sidechat.fork', () => {
     source.append('session/title', { title: 'Release checklist', messageSeqs: [], source: { kind: 'user' } })
 
     // Verify live agentOptions getters reflect dynamic default-model changes.
-    let capturedOptions: CreateAgentOptions['agentOptions'] | undefined
-    const realCreate = ctx.agents.create.bind(ctx.agents)
-    vi.spyOn(ctx.agents, 'create').mockImplementationOnce((options) => {
-      capturedOptions = options.agentOptions
-      return realCreate(options)
-    })
-
     const [first, second] = await Promise.all([
       ctx.sidechat.fork({ sessionId: source.id, titlePrefix: ' 侧边对话 ' }),
       ctx.sidechat.fork({ sessionId: source.id, titlePrefix: '侧边对话' }),
     ])
+    const capturedOptions = lastAgentOptions.get(ctx)
     expect(capturedOptions).toMatchObject({
       provider: 'default-provider', model: 'default-model', reasoningEffort: 'medium',
     })

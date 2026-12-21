@@ -39,7 +39,7 @@ import { executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-t
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import ApprovalService, { type ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
-import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
 import { withEscalationHint } from '../src/exec-host.ts'
 
@@ -300,7 +300,7 @@ async function callingAgent(context: Context): Promise<Agent> {
   const session = await createLiveSession(sessionHost, { id })
   session.append('turn/start', { turn: 1 })
   const agent = { id, ctx: context.plugin(() => {}).ctx, session } as Agent
-  if (context.get('agents') !== undefined) await context.agents.register(agent)
+  if (context.get('agents') !== undefined) await registerTestAgent(context, agent)
   return agent
 }
 

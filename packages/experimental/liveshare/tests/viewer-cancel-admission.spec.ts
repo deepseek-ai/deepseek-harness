@@ -190,7 +190,7 @@ async function readerHarness(creator: ShareRpcActor, target: 'fork' | 'source' =
     writeRefusal: (viewer, action, sessionId, concrete) => readerWriteRefusal(accessFacts, viewer, action, sessionId, concrete),
   })
   onTestFinished(async () => {
-    read.close()
+    void read.close()
     prepareRelease.resolve(undefined)
     for (const request of requests) request.release.resolve(undefined)
     await Promise.allSettled(pending)

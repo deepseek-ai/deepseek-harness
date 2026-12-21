@@ -109,6 +109,8 @@ const agent = {
 }
 ```
 
+With `AgentRegistry` mounted, `await registerTestAgent(ctx, agent)` publishes a fixture implementing the full runtime `Agent` interface with source `startup` and waits for its serial `agent/created` listeners. Calling the returned disposer or disposing the calling scope removes the Agent from the registry. `await registerScopedAgent(ctx, session)` builds and registers such a fixture over one Session, with a `ctx` that carries the Agent's own scope, so a registration through it, such as a tool restriction, applies to that Agent alone. `await scopedAgent(ctx, session)` builds the same fixture without registering it, for a caller that enters and announces the Agent itself.
+
 ### When to use it
 
 Use the dependency and loop helpers for tests whose subject is production loop or durable Inbox behavior. Use the structural stub for consumer-domain tests that only need queue editing. Mount dependencies directly when a test probes service injection failures or partial topologies, because the helper hides exactly the wiring those tests must control.
