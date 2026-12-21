@@ -171,7 +171,7 @@ export async function createCuaMcpServer(ctx: Context, options: CuaMcpServerOpti
     // Consent rides the 2025 server-to-client request model; the per-request envelope exists only on
     // 2026-07-28 connections, which the README excludes, and such a client receives the thrown error.
     // oxlint-disable-next-line typescript/no-deprecated -- 2025-era accessor, see above.
-    supportsElicitation: () => server.getClientCapabilities()?.elicitation !== undefined,
+    supportsFormElicitation: () => server.getClientCapabilities()?.elicitation?.form !== undefined,
     // oxlint-disable-next-line typescript/no-deprecated -- 2025-era request, see above.
     elicit: (message, labels, signal) => server.elicitInput({
       mode: 'form', message,

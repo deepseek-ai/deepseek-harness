@@ -11,8 +11,8 @@ export const CONSENT_MODES: readonly ConsentMode[] = ['allow', 'elicit']
 
 /** The MCP client side of an elicitation round trip. */
 export interface ElicitationClient {
-  /** Whether the connected client declared the `elicitation` capability. */
-  supportsElicitation(): boolean
+  /** Whether the connected client accepts approval forms. */
+  supportsFormElicitation(): boolean
   /**
    * Ask the client to collect one decision from its user.
    * @param message - Question and detail for the user.
@@ -56,9 +56,9 @@ export function approveAll(questions: readonly AskUserQuestionItem[]): AskUserQu
 export async function elicitAnswer(
   client: ElicitationClient, question: AskUserQuestionItem, signal: AbortSignal | undefined,
 ): Promise<AskUserQuestionAnswer['answers'][number]> {
-  if (!client.supportsElicitation()) {
+  if (!client.supportsFormElicitation()) {
     throw new UserQuestionError(
-      'The connected MCP client does not support elicitation. Use a client that can ask for approval. '
+      'The connected MCP client does not support form elicitation. Use a client that can display approval forms. '
       + 'DSH_CUA_CONSENT=allow automatically approves both application access and system mouse and keyboard control.',
       'ELICITATION_UNSUPPORTED',
     )

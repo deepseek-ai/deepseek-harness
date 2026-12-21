@@ -97,7 +97,7 @@ claude mcp add-json dsh_cua '{"type":"stdio","command":"/absolute/path/to/dsh","
 
 `cua_reset` 只丢弃程序环境。程序进程结束，因此其中的变量、导入以及应用和窗口对象都不复存在；仍在运行的 `cua_run_code` 程序被取消，reset 在该程序返回之后才返回。连接的 Agent 连同其本机连接和授权决定都保留：本会话已放行的应用不会再次询问，单次拒绝会在下次选择时重新询问，已保存的权限和 helper 的系统权限不受影响。下一个程序在新进程中启动，拥有新的 `cua` 对象，并通过 `cua.getApp` 重新选择应用；reset 期间到达的程序在它之后运行。进程清理失败的 reset 返回错误，此后程序会失败，直到后续的 `cua_reset` 成功。在环境不可用之后，或不希望保留的状态带入下一个任务时使用它。
 
-连接的 Agent 在 stdio 传输打开之前创建于工作区中，因此首次列表就带有它的注册项；客户端关闭 stdin 时销毁，进程随之退出。工作区是 `DSH_CUA_WORKSPACE`，变量未设置时为 Harness home 下的 `cua-mcp/workspace`；profile 会创建它，程序在其中启动，默认的 `workspace-write` 沙箱允许程序写入的也是这个目录，与客户端从哪个目录启动服务器无关。默认的 `elicit` 模式把 [CUA 授权请求](../cua/README.zh.md#permission-controls)作为表单转发给客户端。拒绝访问应用仅对本次请求生效。拒绝系统输入后，本次会话内的后续系统输入也会被拒绝。不支持 elicitation 的客户端会收到错误。
+连接的 Agent 在 stdio 传输打开之前创建于工作区中，因此首次列表就带有它的注册项；客户端关闭 stdin 时销毁，进程随之退出。工作区是 `DSH_CUA_WORKSPACE`，变量未设置时为 Harness home 下的 `cua-mcp/workspace`；profile 会创建它，程序在其中启动，默认的 `workspace-write` 沙箱允许程序写入的也是这个目录，与客户端从哪个目录启动服务器无关。默认的 `elicit` 模式把 [CUA 授权请求](../cua/README.zh.md#permission-controls)作为表单转发给客户端。拒绝访问应用仅对本次请求生效。拒绝系统输入后，本次会话内的后续系统输入也会被拒绝。如果客户端仅支持 URL 交互或不支持交互，服务端会在发送输入前返回错误。旧版的 `elicitation: {}` 声明仍可使用表单。
 
 -----
 

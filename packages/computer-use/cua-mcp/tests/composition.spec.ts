@@ -54,8 +54,8 @@ interface SetupOptions {
   cancellationAcknowledgementMs?: number
   /** How long the program runtime waits for a cancelled program to yield before it stops the process. */
   stopGraceMs?: number
-  /** Elicitation handler of the client; omission advertises no elicitation capability. */
-  elicit?: (request: ElicitationRequest) => Promise<{ action: 'accept' | 'decline' | 'cancel'; content?: Record<string, string> }>
+  /** A form handler advertises legacy form support. Omission advertises no elicitation capability. */
+  elicit?: 'url-only' | ((request: ElicitationRequest) => Promise<{ action: 'accept' | 'decline' | 'cancel'; content?: Record<string, string> }>)
 }
 
 function texts(result: CallToolResult): string[] {
@@ -208,9 +208,10 @@ async function setup(options: SetupOptions = {}) {
     },
   })
   const adapter = await created.promise
-  const client = new Client({ name: 'composition', version: '1' }, options.elicit === undefined ? {} : { capabilities: { elicitation: {} } })
+  const elicitation = options.elicit === 'url-only' ? { url: {} } : {}
+  const client = new Client({ name: 'composition', version: '1' }, options.elicit === undefined ? {} : { capabilities: { elicitation } })
   const elicitations: ElicitationRequest[] = []
-  if (options.elicit !== undefined) {
+  if (typeof options.elicit === 'function') {
     const answer = options.elicit
     client.setRequestHandler('elicitation/create', async (request) => {
       const params: ElicitationRequest = {
@@ -634,10 +635,20 @@ describe('Computer Use MCP composition', () => {
     expect(elicitations).toHaveLength(2)
   })
 
+  const systemClick = 'var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); '
+    + 'await win.getAccessibilityTree(); await win.click("0", { useSystemInput: true })'
+
+  it('explains the missing approval form to a URL-only client without sending system input', async () => {
+    const { run, native } = await setup({ consent: 'elicit', elicit: 'url-only' })
+    const result = await run(systemClick)
+    expect(result.isError).toBe(true)
+    expect(texts(result).join('')).toContain('Use a client that can display approval forms.')
+    expect(native.calls.map(call => call.method)).not.toContain('click')
+  })
+
   it.each(['elicit', 'allow'] as const)('handles explicit system input under %s with the default provider policy', async (consent) => {
     const { run, native, elicitations } = await setup({ consent, elicit: async () => ({ action: 'decline' }) })
-    const result = await run('var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); '
-      + 'await win.getAccessibilityTree(); await win.click("0", { useSystemInput: true })')
+    const result = await run(systemClick)
     const clicks = native.calls.filter(call => call.method === 'click')
     if (consent === 'elicit') {
       expect(elicitations).toHaveLength(1)

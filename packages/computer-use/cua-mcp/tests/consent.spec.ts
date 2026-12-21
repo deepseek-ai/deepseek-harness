@@ -16,7 +16,7 @@ const other = { id: 'other' } as Agent
 
 function client(result: Awaited<ReturnType<ElicitationClient['elicit']>>, supported = true) {
   const elicit = vi.fn<ElicitationClient['elicit']>(async () => result)
-  return { client: { supportsElicitation: () => supported, elicit } satisfies ElicitationClient, elicit }
+  return { client: { supportsFormElicitation: () => supported, elicit } satisfies ElicitationClient, elicit }
 }
 
 describe('allow mode', () => {
