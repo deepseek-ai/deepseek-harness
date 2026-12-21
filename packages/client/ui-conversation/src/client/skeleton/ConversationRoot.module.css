@@ -449,12 +449,12 @@
      fallback and elected overlay are siblings — and custom properties inherit
      down to whichever entry is mounted. */
   --dsh-composer-text-max-height: 336px;
-  /* Nothing in the composer reads the scrollport's published heights or the
-     end inset, so the seat stops their inheritance here: a seat that grows or
-     shrinks restyles the floating chrome that measures itself against it, and
-     a docking request restyles the elements that move, not the composer. */
+  /* The composer reads the inherited viewport height to bound its expanded
+     draft inside embedded Conversation panels. The composer height and end
+     inset stay stopped here: a seat that grows or shrinks restyles the
+     floating chrome that measures itself against it, and a docking request
+     restyles the elements that move, not the composer. */
   --dsh-composer-height: initial;
-  --dsh-conversation-viewport-height: initial;
   --dsh-chat-end-inset: initial;
 }
 

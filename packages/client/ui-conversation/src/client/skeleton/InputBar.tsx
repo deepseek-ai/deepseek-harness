@@ -512,24 +512,51 @@ export const InputBar = memo(function InputBar({
             },
           })}
         </div>
-        <DraftEditor
-          classNames={css}
-          editor={editor}
-          scrollRef={scrollRef}
-          editable={editable}
-          editorDisabled={editorDisabled}
-          phase={input?.phase ?? 'inert'}
-          placeholderText={placeholderText}
-          placeholderSessionId={editable && !canSteerQueue ? sessionId : undefined}
-          renderSlot={renderSlot}
-          renderSlotChain={renderSlotChain}
-          ariaLabel={workspaceTrigger ? t('hero.chooseWorkspace') : placeholderText}
-          workspaceTrigger={workspaceTrigger}
-          workspacePickerOpen={workspacePickerOpen}
-          onWorkspaceKeyDown={onWorkspaceKeyDown}
-          hint={hint}
-          showPlaceholder={draft === '' && attachments.length === 0 && !claimActive}
-        />
+        <div className={css.draft}>
+          <DraftEditor
+            classNames={css}
+            editor={editor}
+            scrollRef={scrollRef}
+            editable={editable}
+            editorDisabled={editorDisabled}
+            phase={input?.phase ?? 'inert'}
+            placeholderText={placeholderText}
+            placeholderSessionId={editable && !canSteerQueue ? sessionId : undefined}
+            renderSlot={renderSlot}
+            renderSlotChain={renderSlotChain}
+            ariaLabel={workspaceTrigger ? t('hero.chooseWorkspace') : placeholderText}
+            workspaceTrigger={workspaceTrigger}
+            workspacePickerOpen={workspacePickerOpen}
+            onWorkspaceKeyDown={onWorkspaceKeyDown}
+            hint={hint}
+            showPlaceholder={draft === '' && attachments.length === 0 && !claimActive}
+          />
+          {canExpand && (
+            <Tooltip label={expandLabel} side="top" delayMs={500} disabled={mobile} portal>
+              <button
+                type="button"
+                className={css.resizeButton}
+                aria-label={expandLabel}
+                aria-expanded={expanded}
+                onMouseDown={(event) => {
+                  if (editor?.getRootElement() === event.currentTarget.ownerDocument.activeElement) event.preventDefault()
+                }}
+                onClick={() => {
+                  const root = editor?.getRootElement() ?? null
+                  const wasFocused = root !== null && root.ownerDocument.activeElement === root
+                  setExpandedSession(expanded ? undefined : sessionId)
+                  if (!wasFocused && editor !== null) focusDraftEditor(editor, revealSelection)
+                }}
+              >
+                {expanded
+                  ? <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2 14l4.5-4.5M6.5 14V9.5H2M14 2l-4.5 4.5M9.5 2v4.5H14" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                  </svg>
+                  : <IconFullscreenOutlineRegular size={14} />}
+              </button>
+            </Tooltip>
+          )}
+        </div>
         <div ref={rowRef} className={css.row}>
           <div className={css.tools} hidden={activity}>
             <Tooltip label={t('input.commands')} side="top" delayMs={500} portal>
@@ -624,31 +651,6 @@ export const InputBar = memo(function InputBar({
             )}
           </div>
         </div>
-        {canExpand && (
-          <Tooltip label={expandLabel} side="top" delayMs={500} disabled={mobile} portal>
-            <button
-              type="button"
-              className={css.resizeButton}
-              aria-label={expandLabel}
-              aria-expanded={expanded}
-              onMouseDown={(event) => {
-                if (editor?.getRootElement() === event.currentTarget.ownerDocument.activeElement) event.preventDefault()
-              }}
-              onClick={() => {
-                const root = editor?.getRootElement() ?? null
-                const wasFocused = root !== null && root.ownerDocument.activeElement === root
-                setExpandedSession(expanded ? undefined : sessionId)
-                if (!wasFocused && editor !== null) focusDraftEditor(editor, revealSelection)
-              }}
-            >
-              {expanded
-                ? <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M2 14l4.5-4.5M6.5 14V9.5H2M14 2l-4.5 4.5M9.5 2v4.5H14" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-                </svg>
-                : <IconFullscreenOutlineRegular size={14} />}
-            </button>
-          </Tooltip>
-        )}
       </div>
       <div className={css.dock} data-composer-dock>
         {variant === 'composer' && input !== undefined && sessionId !== undefined

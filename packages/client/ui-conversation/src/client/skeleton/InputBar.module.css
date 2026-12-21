@@ -150,6 +150,12 @@
   padding: 10px 12px 0;
 }
 
+/* The resize control positions against the draft rather than the card so the
+   accessory and attachment rows keep the top-right corner to themselves. */
+.draft {
+  position: relative;
+}
+
 /* Floating overlay anchor (menu / popupSelect shell): entries position
    themselves against the card (bottom: 100% + gap); closed entries render null. */
 .overlayAnchor {
@@ -163,7 +169,9 @@
    resting cap so manual expansion still gives the draft more room. */
 .scroll {
   --composer-rest-height: min(230px, 50dvh);
-  --composer-expanded-height: min(62dvh, 720px);
+  /* Reserve the toolbar, card gaps and dock inside the Conversation viewport;
+     an embedded float is shorter than the window. */
+  --composer-expanded-height: min(62dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px));
   min-height: 0;
   height: min(var(--composer-content-height), var(--composer-rest-height));
   max-height: var(--composer-rest-height);
@@ -176,7 +184,7 @@
   margin-right: 4px;
 }
 
-.card[data-composer-expanded] > .scroll {
+.card[data-composer-expanded] > .draft > .scroll {
   /* Keep the toolbar and part of the conversation outside the draft. */
   height: var(--composer-expanded-height);
   max-height: var(--composer-expanded-height);
@@ -184,7 +192,7 @@
 
 @media (pointer: coarse) {
   .scroll {
-    --composer-expanded-height: min(55dvh, 720px);
+    --composer-expanded-height: min(55dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px));
   }
 }
 
@@ -201,7 +209,7 @@
   border: 0;
   color: var(--dsw-alias-label-secondary);
   background: transparent;
-  inset: 10px 10px auto auto;
+  inset: 2px 10px auto auto;
   width: 28px;
   height: 28px;
   border-radius: 999px;
@@ -212,8 +220,8 @@
 
 @media (hover: hover) {
   .resizeButton { opacity: 0; pointer-events: none; }
-  .card:hover > .resizeButton,
-  .card:focus-within > .resizeButton,
+  .card:hover .resizeButton,
+  .card:focus-within .resizeButton,
   .resizeButton:focus-visible {
     opacity: 1;
     pointer-events: auto;

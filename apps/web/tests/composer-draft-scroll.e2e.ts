@@ -455,6 +455,42 @@ describe('web e2e: composer draft scrolling', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('bounds the expanded draft inside a short Conversation viewport', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded-short'))
+    const viewport = page.viewportSize()
+    if (viewport === null) throw new Error('the Composer test needs a fixed viewport')
+    await page.setViewportSize({ width: 900, height: 300 })
+    try {
+      await typeDraft(page, ['short line'])
+      await page.getByRole('button', { name: 'Expand composer' }).click()
+      const scroll = page.locator('[data-input-scroll]').first()
+      await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeGreaterThan(36)
+      const metrics = await page.evaluate(() => {
+        const content = document.querySelector('[data-conversation-content]')
+        const scroller = content?.querySelector('[data-conversation-scroll]')
+        const card = content?.querySelector('[data-composer-card]')
+        const scrollerBox = scroller?.getBoundingClientRect()
+        const cardBox = card?.getBoundingClientRect()
+        return {
+          scrollerHeight: scroller instanceof HTMLElement ? scroller.clientHeight : 0,
+          scrollHeight: document.querySelector<HTMLElement>('[data-input-scroll]')?.clientHeight ?? 0,
+          cardTop: cardBox?.top ?? 0,
+          cardBottom: cardBox?.bottom ?? 0,
+          scrollerTop: scrollerBox?.top ?? 0,
+          scrollerBottom: scrollerBox?.bottom ?? 0,
+        }
+      })
+      expect(metrics.scrollerHeight).toBeLessThan(400)
+      expect(metrics.scrollHeight).toBeLessThan(metrics.scrollerHeight)
+      expect(metrics.cardTop).toBeGreaterThanOrEqual(metrics.scrollerTop)
+      expect(metrics.cardBottom).toBeLessThanOrEqual(metrics.scrollerBottom)
+      await page.getByRole('button', { name: 'Collapse composer' }).click()
+    } finally {
+      await page.setViewportSize(viewport)
+    }
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
   it('Home and End move the caret to its line ends without scrolling a long conversation', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-draft-scroll-home-end'))
     // macOS key bindings map Home and End to scrolling the document, which in

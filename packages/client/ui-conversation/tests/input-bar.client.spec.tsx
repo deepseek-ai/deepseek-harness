@@ -521,6 +521,14 @@ describe('composer expansion', () => {
     expect(b.view.getByRole('button', { name: 'Collapse composer', expanded: true })).toBeTruthy()
   })
 
+  it('positions the resize control inside the draft wrapper alongside the scrollport', () => {
+    const { view } = bench({ t: makeTranslate(en) })
+    const scrollport = view.container.querySelector('[data-input-scroll]')!
+    const button = view.getByRole('button', { name: 'Expand composer' })
+    expect(button.parentElement).toBe(scrollport.parentElement)
+    expect(button.parentElement).not.toBe(view.container.querySelector('[data-composer-card]'))
+  })
+
   it('focuses the editor after activating the expand control from elsewhere', async () => {
     const { view, textarea } = bench({ draft: 'focus me', t: makeTranslate(en) })
     const outside = document.createElement('button')
