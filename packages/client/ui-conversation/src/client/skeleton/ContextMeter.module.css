@@ -128,7 +128,7 @@
   flex: none;
   min-width: 2px;
   height: 100%;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
   background: var(--meter-tint, var(--dsw-alias-label-tertiary));
 }
 
@@ -137,7 +137,7 @@
   margin-right: 6px;
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
   background: var(--meter-tint);
   vertical-align: baseline;
 }

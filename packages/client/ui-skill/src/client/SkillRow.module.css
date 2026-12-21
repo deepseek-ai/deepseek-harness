@@ -9,7 +9,7 @@
   flex: none;
   width: 2px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
   margin: 0 8px;
   background: var(--dsw-alias-label-caption);
 }

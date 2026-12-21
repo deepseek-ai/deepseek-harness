@@ -56,7 +56,7 @@
 .loading i {
   width: 2px;
   height: 5px;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
   background: currentColor;
   opacity: 0.3;
   animation: read-aloud-loading 1s ease-in-out infinite;
@@ -72,7 +72,7 @@
 
 .playing i {
   width: 1.5px;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
   background: currentColor;
   animation: read-aloud-wave 0.9s ease-in-out infinite;
 }
@@ -142,7 +142,7 @@
 .voice select {
   min-width: 0;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: 6px;
+  border-radius: calc(4px * var(--dsw-corner-radius-scale, 1));
   padding: 6px 10px;
   background: transparent;
   color: inherit;

@@ -175,7 +175,7 @@
   right: 6px;
   left: 6px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
   background: var(--dsw-alias-state-business-primary);
   content: '';
   pointer-events: none;

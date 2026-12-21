@@ -269,7 +269,7 @@
   bottom: -1px;
   left: var(--dsh-tab-hit-inline);
   height: 2px;
-  border-radius: 2px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
   background: transparent;
 }
 
@@ -368,7 +368,7 @@
   top: 0;
   bottom: 0;
   width: 2px;
-  border-radius: 2px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
   background: linear-gradient(
     to bottom,
     transparent calc(var(--dsh-width-handle-pointer-y, 50%) - 36px),

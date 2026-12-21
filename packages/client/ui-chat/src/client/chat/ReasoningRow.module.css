@@ -34,7 +34,7 @@
   width: 2px;
   height: 2px;
   margin: 0 8px;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
   background: var(--dsw-alias-label-caption);
 }
 

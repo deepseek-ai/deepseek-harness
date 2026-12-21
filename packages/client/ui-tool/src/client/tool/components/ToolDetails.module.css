@@ -69,7 +69,7 @@
   width: 10px;
   height: 10px;
   border: 1px solid var(--dsw-alias-label-tertiary);
-  border-radius: 2px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
 }
 
 .heading[data-has-status] .text {

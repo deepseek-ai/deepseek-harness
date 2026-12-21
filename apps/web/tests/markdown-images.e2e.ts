@@ -299,14 +299,14 @@ describe('web e2e: Markdown image rendering', () => {
     expect(await image.evaluate((element) => {
       const computed = getComputedStyle(element)
       return {
-        borderRadius: computed.borderRadius,
+        borderRadius: (s => `${Math.round(parseFloat(s.borderRadius) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`)(computed),
         decoding: element.getAttribute('decoding'),
         loading: element.getAttribute('loading'),
         maxWidth: computed.maxWidth,
         referrerPolicy: element.getAttribute('referrerpolicy'),
       }
     })).toEqual({
-      borderRadius: '12px',
+      borderRadius: '9px',
       decoding: 'async',
       loading: 'lazy',
       maxWidth: 'min(100%, 640px)',

@@ -312,6 +312,7 @@ describe('ScheduleCreateCard', () => {
     expect(stylesheet).toMatch(/\.card:has\(\.cardOpen\):hover\s*\{[^}]*background:\s*var\(--card-hover\);/)
     expect(stylesheet).toMatch(/\.row\s*\{[^}]*min-height:\s*44px;/)
     expect(stylesheet).toMatch(/\.cardOpen\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/)
-    expect(stylesheet).toMatch(/\.leading\s*\{[^}]*width:\s*40px;[^}]*height:\s*40px;[^}]*border-radius:\s*10px;/)
+    const leadingRadius = String.raw`border-radius:\s*calc\(7px \* var\(--dsw-corner-radius-scale, 1\)\);`
+    expect(stylesheet).toMatch(new RegExp(String.raw`\.leading\s*\{[^}]*width:\s*40px;[^}]*height:\s*40px;[^}]*` + leadingRadius))
   })
 })

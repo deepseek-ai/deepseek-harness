@@ -58,7 +58,7 @@
   left: 8px;
   overflow: hidden;
   height: 2px;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
   background: var(--dsw-specific-file-upload-track);
   pointer-events: none;
 }
