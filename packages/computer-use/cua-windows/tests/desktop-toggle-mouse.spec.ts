@@ -142,7 +142,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
       if (held) await toggle('left', 'down')
       try {
         if (held) await expect(native.request('mouseMove', { ...motion, useSystemInput: false }, signal))
-          .rejects.toMatchObject({ code: 'INPUT_BUSY', message: expect.stringContaining('useSystemInput') })
+          .rejects.toMatchObject({ code: 'INPUT_BUSY', message: 'For moveBy, match useSystemInput to the held mouse button. No movement was sent.' })
         expect(await native.request('mouseMove', motion, signal))
           .toEqual({ dispatched: true, hoverRoute: 'system-pointer', systemPointerMoved: true })
         await expect.poll(async () => (await inspect()).cursor.x).toBeGreaterThan(cursor.x)
@@ -296,7 +296,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await peer.request('toggleMouse', { ...heldButton, direction: 'down' }, signal)
     try {
       await expect(peer.request('mouseMove', { ...peerTarget, moveBy: true, x: -5, y: 2, useSystemInput: true }, signal))
-        .rejects.toMatchObject({ code: 'INPUT_BUSY', message: expect.stringContaining('useSystemInput') })
+        .rejects.toMatchObject({ code: 'INPUT_BUSY', message: 'For moveBy, match useSystemInput to the held mouse button. No movement was sent.' })
       expect(await peer.request('mouseMove', { ...peerTarget, moveBy: true, x: -5, y: 2 }, signal))
         .toEqual({ dispatched: true, hoverRoute: 'window-message', systemPointerMoved: false })
       await expect.poll(async () => (await fixture.command('inspect', FixtureState)).buttons).toBe('Left')

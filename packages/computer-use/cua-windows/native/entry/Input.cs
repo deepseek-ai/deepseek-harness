@@ -345,14 +345,16 @@ internal static class Input
 
     private static (ushort Control, uint Down, uint Up) Button(string button) => button switch
     {
-        "left" => (1, 0x0002, 0x0004), "right" => (2, 0x0008, 0x0010), "middle" => (4, 0x0020, 0x0040),
+        "left" => (1, Win32.MOUSEEVENTF_LEFTDOWN, Win32.MOUSEEVENTF_LEFTUP),
+        "right" => (2, Win32.MOUSEEVENTF_RIGHTDOWN, Win32.MOUSEEVENTF_RIGHTUP),
+        "middle" => (4, Win32.MOUSEEVENTF_MIDDLEDOWN, Win32.MOUSEEVENTF_MIDDLEUP),
         _ => throw new NativeFailure("INVALID_ARGUMENT", "Unknown mouse button"),
     };
 
     private static void Hit(AppState app, WindowState window, Win32.Point point, RequestContext context)
     {
         Windows.RequireForeground(app, window, context);
-        if (Win32.GetAncestor(Win32.WindowFromPoint(point), 2) != window.Handle)
+        if (Win32.GetAncestor(Win32.WindowFromPoint(point), Win32.GA_ROOT) != window.Handle)
             throw new NativeFailure("WINDOW_OBSCURED", "Another window covers the target coordinate; restore or raise the selected window and observe again");
     }
 
@@ -646,7 +648,7 @@ internal static class Input
         void CheckReceiver()
         {
             var point = MotionPoint(Windows.RequireForeground(app, window, context));
-            if (Win32.GetAncestor(Win32.WindowFromPoint(point), 2) != window.Handle)
+            if (Win32.GetAncestor(Win32.WindowFromPoint(point), Win32.GA_ROOT) != window.Handle)
                 throw new NativeFailure("WINDOW_OBSCURED", "The selected window is obscured at the current pointer. " + MotionAdvice);
         }
         CheckReceiver();
@@ -762,8 +764,8 @@ internal static class Input
             || deltaX != 0 && (!Win32.SystemParametersInfo(0x006C, 0, out columns, 0) || columns == 0))
             throw new NativeFailure("UNSUPPORTED", "Windows wheel scrolling does not currently use line/character units");
         var events = new List<Win32.Input> { Move(point) };
-        if (deltaY != 0) events.Add(Mouse(0x0800, data: unchecked((uint)(int)Math.Round(deltaY * 120d / lines))));
-        if (deltaX != 0) events.Add(Mouse(0x1000, data: unchecked((uint)(int)Math.Round(-deltaX * 120d / columns))));
+        if (deltaY != 0) events.Add(Mouse(Win32.MOUSEEVENTF_WHEEL, data: unchecked((uint)(int)Math.Round(deltaY * 120d / lines))));
+        if (deltaX != 0) events.Add(Mouse(Win32.MOUSEEVENTF_HWHEEL, data: unchecked((uint)(int)Math.Round(-deltaX * 120d / columns))));
         return () =>
         {
             Hit(app, window, point, context);
