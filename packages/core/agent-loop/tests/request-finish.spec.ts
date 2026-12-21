@@ -79,11 +79,11 @@ describe('agent/request-finish', () => {
       if (subject === agent) statuses.push(status)
     })
     const kinds: string[] = []
-    ctx.on('agent/request-finish', async ({ agent: subject, turn, step, finish, retryPolicy }, next) => {
+    ctx.on('agent/request-finish', async ({ agent: subject, turn, step, reason, retryPolicy }, next) => {
       expect(subject).toBe(agent)
-      kinds.push(finish.kind)
-      if (finish.kind !== 'error' && finish.kind !== 'aborted') return next()
-      seen.push({ turn, step, failure: finish.failure, retryPolicy })
+      kinds.push(reason.kind)
+      if (reason.kind !== 'error' && reason.kind !== 'aborted') return next()
+      seen.push({ turn, step, failure: reason.failure, retryPolicy })
       return { kind: 'retry' }
     })
 
@@ -163,9 +163,9 @@ describe('agent/request-finish', () => {
     const adapter = new MockAdapter([textResponse('done'), maxTokensResponse('cut')])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-kinds'), { provider: 'mock', model: 'mock' })
-    const seen: { finish: FinishReason; logged: string[] }[] = []
-    ctx.on('agent/request-finish', ({ agent: subject, finish }, next) => {
-      seen.push({ finish, logged: assistantEvents(subject.session.snapshotEvents()) })
+    const seen: { reason: FinishReason; logged: string[] }[] = []
+    ctx.on('agent/request-finish', ({ agent: subject, reason }, next) => {
+      seen.push({ reason, logged: assistantEvents(subject.session.snapshotEvents()) })
       return next()
     })
 
@@ -176,8 +176,8 @@ describe('agent/request-finish', () => {
 
     // A reply that is not a failure is logged only after the listeners return.
     expect(seen).toEqual([
-      { finish: { kind: 'stop' }, logged: [] },
-      { finish: { kind: 'max-tokens' }, logged: ['assistant/message'] },
+      { reason: { kind: 'stop' }, logged: [] },
+      { reason: { kind: 'max-tokens' }, logged: ['assistant/message'] },
     ])
     expect(assistantEvents(agent.session.snapshotEvents())).toEqual(['assistant/message', 'assistant/message'])
     expect(agent.session.snapshotEvents().flatMap(event =>
@@ -208,8 +208,8 @@ describe('agent/request-finish', () => {
     ctx.on('agent/assistant-stream', ({ frame }) => {
       if (frame.type === 'end') ends.push(frame.outcome)
     })
-    ctx.on('agent/request-finish', async ({ finish }, next) => {
-      return finish.kind === 'max-tokens' ? { kind: 'retry' } : next()
+    ctx.on('agent/request-finish', async ({ reason }, next) => {
+      return reason.kind === 'max-tokens' ? { kind: 'retry' } : next()
     })
 
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
@@ -234,8 +234,8 @@ describe('agent/request-finish', () => {
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-before-resend'), { provider: 'mock', model: 'mock' })
     const seen: { logged: string[]; requests: number }[] = []
-    ctx.on('agent/request-finish', async ({ agent: subject, finish }, next) => {
-      if (finish.kind !== 'max-tokens') return next()
+    ctx.on('agent/request-finish', async ({ agent: subject, reason }, next) => {
+      if (reason.kind !== 'max-tokens') return next()
       return {
         kind: 'retry',
         beforeResend: async () => {

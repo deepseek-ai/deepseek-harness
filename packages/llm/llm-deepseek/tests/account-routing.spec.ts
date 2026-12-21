@@ -121,8 +121,8 @@ it.each(['tool', 'retry'])('keeps the active provider until a later step binds a
   const selectOfficial = (agent: Agent) => {
     agent.model.select({ provider: 'deepseek-official', model: 'deepseek-v4-flash' })
   }
-  ctx.on('agent/request-finish', async ({ agent, finish }, next) => {
-    if (finish.kind !== 'error') return next()
+  ctx.on('agent/request-finish', async ({ agent, reason }, next) => {
+    if (reason.kind !== 'error') return next()
     await next()
     selectOfficial(agent)
     return { kind: 'retry' }

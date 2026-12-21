@@ -550,8 +550,8 @@ describe('request stability across the loop', () => {
       provider: 'mock',
       model: 'mock',
     })
-    ctx.on('agent/request-finish', async ({ agent: subject, finish }, next) => {
-      if (finish.kind !== 'error') return next()
+    ctx.on('agent/request-finish', async ({ agent: subject, reason }, next) => {
+      if (reason.kind !== 'error') return next()
       const first = subject.session.surface.nodes[1]
       if (first === undefined) throw new Error('request has no surface message to compact')
       subject.session.append('user/message', createUserMessage({

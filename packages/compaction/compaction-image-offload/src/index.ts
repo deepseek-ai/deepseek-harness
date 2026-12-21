@@ -24,9 +24,9 @@ export const inject = ['agents', 'sessions']
  */
 export function apply(ctx: Context): void {
   ctx.sessions.registerMessageProjection(imageOffloadProjection)
-  ctx.on('agent/request-finish', ({ agent, finish, signal }, next): Promise<RequestFinishAction> => {
-    if (finish.kind !== 'error' && finish.kind !== 'aborted') return next()
-    const { failure } = finish
+  ctx.on('agent/request-finish', ({ agent, reason, signal }, next): Promise<RequestFinishAction> => {
+    if (reason.kind !== 'error' && reason.kind !== 'aborted') return next()
+    const { failure } = reason
     if (failure.code !== IMAGE_OFFLOAD_REQUIRED_CODE || failure.offloadImages === undefined || signal.aborted) return next()
     // A durable surface repair, not a provider retry: it spends no retry budget and logs no retry event.
     if (!offloadOldestImages(agent.session, agent.session.surface.nodes, failure.offloadImages)) return next()

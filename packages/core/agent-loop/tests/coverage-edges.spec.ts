@@ -310,8 +310,8 @@ describe('stream failure edges', () => {
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('stream-no-facts'), { provider: 'mock', model: 'mock' })
     let recoveries = 0
-    ctx.on('agent/request-finish', async ({ finish }, next) => {
-      if (finish.kind === 'error') recoveries += 1
+    ctx.on('agent/request-finish', async ({ reason }, next) => {
+      if (reason.kind === 'error') recoveries += 1
       return next()
     })
     // A pre-commit durable-settlement veto is not an adapter-boundary failure,

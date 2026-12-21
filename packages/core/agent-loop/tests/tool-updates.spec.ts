@@ -177,8 +177,8 @@ describe('step tool capture', () => {
     offers.register(conditional('Retry-dependent availability.'))
     ctx.on('agent/pre-step', (_input, next) => { admissions++; return next() })
     agent.model.select({ provider: 'mock', model: 'first' })
-    ctx.on('agent/request-finish', async ({ finish }, next) => {
-      if (finish.kind !== 'error') return next()
+    ctx.on('agent/request-finish', async ({ reason }, next) => {
+      if (reason.kind !== 'error') return next()
       await next()
       // Changes made while the step retries take effect in the next step.
       offers.set(agent, ['conditional'])

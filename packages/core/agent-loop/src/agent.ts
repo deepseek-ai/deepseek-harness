@@ -491,7 +491,7 @@ export class ReactLoopAgent implements Agent {
             turn,
             step,
             provider: request.provider,
-            finish,
+            reason: finish,
             retryPolicy: preparedCall?.retryPolicy,
             signal,
           },

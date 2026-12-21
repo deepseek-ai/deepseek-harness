@@ -766,7 +766,7 @@ describe('provider-routed retry policy', () => {
       textResponse('specialized recovery won'),
     ])
     ;({ ctx: context } = await harness(adapter, { mock: alwaysConfig() }))
-    context.on('agent/request-finish', async ({ finish }, next) => finish.kind === 'error' ? { kind: 'retry' } : next())
+    context.on('agent/request-finish', async ({ reason }, next) => reason.kind === 'error' ? { kind: 'retry' } : next())
     const agent = await context.agentLoop.create(brandString<SessionId>('retry-always-composition'), {
       provider: 'mock',
       model: 'mock',
@@ -793,7 +793,7 @@ describe('provider-routed retry policy', () => {
       initialDelayMs: 1,
       maxDelayMs: 1,
     }) }))
-    context.on('agent/request-finish', ({ finish }, next) => finish.kind === 'error' ? failDownstream() : next())
+    context.on('agent/request-finish', ({ reason }, next) => reason.kind === 'error' ? failDownstream() : next())
     const agent = await context.agentLoop.create(brandString<SessionId>('retry-always-downstream-error'), {
       provider: 'mock',
       model: 'mock',

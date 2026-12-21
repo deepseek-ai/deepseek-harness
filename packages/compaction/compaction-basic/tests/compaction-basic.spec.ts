@@ -2128,7 +2128,7 @@ describe('automatic listener and loader composition', () => {
     const turn = owner.session.snapshotEvents().findLast(event => event.type === 'turn/start')?.data.turn ?? 1
     return agentEvents(ctx, owner).waterfall(
       'agent/request-finish',
-      { turn, step: 1, provider: 'test', finish: { kind: 'error', failure }, retryPolicy: undefined, signal },
+      { turn, step: 1, provider: 'test', reason: { kind: 'error', failure }, retryPolicy: undefined, signal },
       next,
     ).then(action => action?.kind === 'retry')
   }

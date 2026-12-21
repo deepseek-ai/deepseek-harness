@@ -12,7 +12,7 @@ A plugin that must discard such an attempt had no loop event for it. Context com
 
 ## Decision
 
-The loop dispatches one waterfall, `agent/request-finish`, once per finished attempt, with the attempt's `finish: FinishReason` in the payload. `agent/request-error` and `RequestErrorAction` no longer exist; the action type is `RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined`. The [core subsystem page](../../../../docs/subsystems/core.md#interception-decisions) states the contract.
+The loop dispatches one waterfall, `agent/request-finish`, once per finished attempt, with the attempt's `reason: FinishReason` in the payload. `agent/request-error` and `RequestErrorAction` no longer exist; the action type is `RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined`. The [core subsystem page](../../../../docs/subsystems/core.md#interception-decisions) states the contract.
 
 - **A failed attempt is logged before the dispatch**, as `assistant/attempt`. The default action ends the step with the failure.
 - **Any other attempt is logged after the dispatch**: as `assistant/message` by default, or as `assistant/attempt` when a listener returns `{ kind: 'retry' }`, after which the loop sends the step's request again.
@@ -22,7 +22,7 @@ The loop dispatches one waterfall, `agent/request-finish`, once per finished att
 
 ## Alternatives considered
 
-**Keep `agent/request-error` and add a second event for the other finish reasons.** The two events would share the action type and every payload field except one. A failure is a finish reason, and `finish.kind` already distinguishes it, so a second event name repeats that distinction, and a plugin that treats a cut reply and a context overflow alike would register twice.
+**Keep `agent/request-error` and add a second event for the other finish reasons.** The two events would share the action type and every payload field except one. A failure is a finish reason, and `reason.kind` already distinguishes it, so a second event name repeats that distinction, and a plugin that treats a cut reply and a context overflow alike would register twice.
 
 **Wrap `llm/stream` and replace the finish chunk with a failure.** The plugin then sees every chunk of every request, the Session log records a failure that the provider did not report, and `LlmFailure` needs a field that marks the replaced finish.
 
@@ -34,7 +34,7 @@ The loop dispatches one waterfall, `agent/request-finish`, once per finished att
 
 ## Consequences
 
-- Every listener checks `finish.kind` before it acts. A listener that returns `{ kind: 'retry' }` unconditionally resends successful requests without end; the [upgrade guide](../../../../docs/upgrade-guide/v0.3.0-rc.4/agent-request-finish-event/guide.md) gives the migration.
+- Every listener checks `reason.kind` before it acts. A listener that returns `{ kind: 'retry' }` unconditionally resends successful requests without end; the [upgrade guide](../../../../docs/upgrade-guide/v0.3.0-rc.4/agent-request-finish-event/guide.md) gives the migration.
 - A listener's work for an attempt that did not fail runs before that attempt is logged, while clients still show its live stream. A retry ends the stream with an `assistant/attempt` settlement, on which clients drop the attempt's live rows.
 - Every model request passes one more waterfall dispatch.
 - A plugin can discard and resend any finished attempt without wrapping `llm/stream`.

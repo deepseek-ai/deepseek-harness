@@ -238,11 +238,11 @@ export class BasicCompactionEngine extends CompactionEngine {
     })
 
     ctx.on('agent/request-finish', async (
-      { agent, finish, signal },
+      { agent, reason, signal },
       next,
     ) => {
-      if (finish.kind !== 'error' && finish.kind !== 'aborted') return next()
-      const { failure } = finish
+      if (reason.kind !== 'error' && reason.kind !== 'aborted') return next()
+      const { failure } = reason
       if (failure.code !== CONTEXT_WINDOW_EXCEEDED_CODE || signal.aborted) return next()
       this.overflowAgents.set(agent.session, agent)
       const target = routedTarget(agent.session)

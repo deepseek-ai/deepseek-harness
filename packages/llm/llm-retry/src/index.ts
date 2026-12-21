@@ -189,11 +189,11 @@ export async function apply(ctx: Context, config: Config = {}, internals: RetryI
   }
 
   async function recover(
-    { agent, turn, step, provider, finish, retryPolicy: policy, signal }: Parameters<Events['agent/request-finish']>[0],
+    { agent, turn, step, provider, reason, retryPolicy: policy, signal }: Parameters<Events['agent/request-finish']>[0],
     next: () => Promise<RequestFinishAction>,
   ): Promise<RequestFinishAction> {
-    if (finish.kind !== 'error' && finish.kind !== 'aborted') return next()
-    const { failure } = finish
+    if (reason.kind !== 'error' && reason.kind !== 'aborted') return next()
+    const { failure } = reason
     if (policy === undefined) return next()
     const llmRetryProjectionHandle = await projectionReady
     if (signal.aborted || ctx.fiber.uid === null || lifetime.signal.aborted) return

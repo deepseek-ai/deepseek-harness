@@ -760,7 +760,7 @@ describe('Agent.cancel()', () => {
     ])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('retry-discards-content'), { provider: 'mock', model: 'mock' })
-    ctx.on('agent/request-finish', async ({ finish }, next) => finish.kind === 'error' ? { kind: 'retry' as const } : next())
+    ctx.on('agent/request-finish', async ({ reason }, next) => reason.kind === 'error' ? { kind: 'retry' as const } : next())
 
     send(agent, 'go')
     await waitForIdle(ctx, agent)

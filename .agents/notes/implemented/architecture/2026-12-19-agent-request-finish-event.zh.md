@@ -12,7 +12,7 @@ agent loop 只在模型请求尝试失败时才把它交给插件：`agent/reque
 
 ## 决策
 
-loop 对每次结束的尝试派发一次 waterfall 事件 `agent/request-finish`，payload 带有该尝试的 `finish: FinishReason`。`agent/request-error` 和 `RequestErrorAction` 不再存在；动作类型为 `RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined`。契约见[核心子系统页面](../../../../docs/subsystems/core.zh.md#interception-decisions)。
+loop 对每次结束的尝试派发一次 waterfall 事件 `agent/request-finish`，payload 带有该尝试的 `reason: FinishReason`。`agent/request-error` 和 `RequestErrorAction` 不再存在；动作类型为 `RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined`。契约见[核心子系统页面](../../../../docs/subsystems/core.zh.md#interception-decisions)。
 
 - **失败的尝试在派发之前写入日志**，记为 `assistant/attempt`。默认动作让该步骤以这次失败结束。
 - **其他尝试在派发之后写入日志**：默认记为 `assistant/message`；监听器返回 `{ kind: 'retry' }` 时记为 `assistant/attempt`，随后 loop 重发该步骤的请求。
@@ -22,7 +22,7 @@ loop 对每次结束的尝试派发一次 waterfall 事件 `agent/request-finish
 
 ## 考虑过的替代方案
 
-**保留 `agent/request-error`，再为其他结束原因增加一个事件。** 两个事件的动作类型相同，payload 只有一个字段不同。失败本身就是一种结束原因，`finish.kind` 已经能区分它，第二个事件名只是重复这一区分；对截断回复和上下文溢出做同样处理的插件还要注册两次。
+**保留 `agent/request-error`，再为其他结束原因增加一个事件。** 两个事件的动作类型相同，payload 只有一个字段不同。失败本身就是一种结束原因，`reason.kind` 已经能区分它，第二个事件名只是重复这一区分；对截断回复和上下文溢出做同样处理的插件还要注册两次。
 
 **包装 `llm/stream`，把结束分片替换成失败。** 这样插件会看到每个请求的每个分片，Session 日志会记下一次提供方并未报告的失败，`LlmFailure` 还需要一个字段来标记被替换的结束。
 
@@ -34,7 +34,7 @@ loop 对每次结束的尝试派发一次 waterfall 事件 `agent/request-finish
 
 ## 影响
 
-- 每个监听器在处理前都要检查 `finish.kind`。无条件返回 `{ kind: 'retry' }` 的监听器会不停地重发成功的请求；迁移方法见[升级指南](../../../../docs/upgrade-guide/v0.3.0-rc.4/agent-request-finish-event/guide.zh.md)。
+- 每个监听器在处理前都要检查 `reason.kind`。无条件返回 `{ kind: 'retry' }` 的监听器会不停地重发成功的请求；迁移方法见[升级指南](../../../../docs/upgrade-guide/v0.3.0-rc.4/agent-request-finish-event/guide.zh.md)。
 - 监听器对未失败尝试所做的工作发生在该尝试写入日志之前，此时客户端仍在显示它的实时流。重试会以 `assistant/attempt` 结算结束这条流，客户端据此移除该尝试的实时行。
 - 每次模型请求多经过一次 waterfall 派发。
 - 插件无需包装 `llm/stream` 就能丢弃并重发任何一次已结束的尝试。

@@ -1086,13 +1086,13 @@ Decide what follows one finished model-request attempt, whatever its finish reas
  * @param payload.turn - the turn containing the request.
  * @param payload.step - the step containing the finished attempt.
  * @param payload.provider - the provider selected for the request.
- * @param payload.finish - the finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary.
+ * @param payload.reason - the finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary.
  * @param payload.retryPolicy - the policy of the adapter registration that served the request.
  * @param payload.signal - the turn abort signal.
  * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
  * @mode waterfall
  */
-'agent/request-finish'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; finish: FinishReason; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
+'agent/request-finish'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; reason: FinishReason; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
 ```
 
 Types: [FinishReason](llm-streaming.md) · [ResolvedRetryPolicy](llm-streaming.md) · [Scoped](scope.md)

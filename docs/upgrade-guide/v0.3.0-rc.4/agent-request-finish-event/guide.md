@@ -11,21 +11,21 @@ English | [中文](guide.zh.md)
 
 The agent loop dispatches one waterfall, `agent/request-finish`, after every model-request attempt, whatever its finish reason. `agent/request-error`, which ran only for failed attempts, is removed together with the `RequestErrorAction` type of `@deepseek-ai/dsh-agent`. Plugins and runtime extensions that listen to `agent/request-error` are affected: their listener is no longer called.
 
-The payload field `failure` becomes `finish: FinishReason`. A failed attempt has `finish.kind` `error` or `aborted` and carries `finish.failure`. The action type is `RequestFinishAction`: `{ kind: 'retry' }` and `undefined` keep their meaning, and a `retry` action can carry an optional `beforeResend` callback. Returning `{ kind: 'retry' }` discards and resends any attempt, including one that did not fail.
+The payload field `failure` becomes `reason: FinishReason`. A failed attempt has `reason.kind` `error` or `aborted` and carries `reason.failure`. The action type is `RequestFinishAction`: `{ kind: 'retry' }` and `undefined` keep their meaning, and a `retry` action can carry an optional `beforeResend` callback. Returning `{ kind: 'retry' }` discards and resends any attempt, including one that did not fail.
 
 ## Migration
 
 1. Rename the event to `agent/request-finish` and the type to `RequestFinishAction`.
-2. Return `next()` for every finish reason the listener does not handle, then read the failure from `finish.failure`:
+2. Return `next()` for every finish reason the listener does not handle, then read the failure from `reason.failure`:
 
    ```ts
    import type { Context } from '@deepseek-ai/cordis'
    import type {} from '@deepseek-ai/dsh-agent'
 
    export function apply(ctx: Context): void {
-     ctx.on('agent/request-finish', async ({ finish }, next) => {
-       if (finish.kind !== 'error' && finish.kind !== 'aborted') return next()
-       if (finish.failure.code !== 'RATE_LIMIT') return next()
+     ctx.on('agent/request-finish', async ({ reason }, next) => {
+       if (reason.kind !== 'error' && reason.kind !== 'aborted') return next()
+       if (reason.failure.code !== 'RATE_LIMIT') return next()
        return { kind: 'retry' }
      })
    }
