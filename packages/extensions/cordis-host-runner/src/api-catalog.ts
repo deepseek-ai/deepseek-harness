@@ -229,6 +229,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Its preset id, or null when no preset composes it.',
       },
       {
+        signature: '@Remote(\'label\') remoteLabel(agent: Agent): PresetDisplaySource | null',
+        description: 'Read the display metadata for the preset a Session records.',
+        parameters: [{ name: 'agent', description: 'Target Agent.' }],
+        returns: 'The recorded preset\'s display source, or null when none is recorded or its definition is unavailable.',
+      },
+      {
         signature: 'serviceFor<K extends string & keyof Context>(agent: { ctx: Context }, name: K): Context[K] | undefined',
         description: 'Read a service supplied inside an Agent\'s isolated preset group.',
         parameters: [{ name: 'agent', description: 'Agent whose composition is queried.' }, { name: 'name', description: 'Cordis service name.' }],
@@ -11389,6 +11395,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PresetDefinition',
     declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
+  },
+  {
+    name: 'PresetDisplaySource',
+    declaration: 'export interface PresetDisplaySource {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n}',
   },
   {
     name: 'PresetOption',

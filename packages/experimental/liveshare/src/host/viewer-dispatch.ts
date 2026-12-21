@@ -102,6 +102,11 @@ export function requestedAddressSession(envelope: unknown): string | undefined {
   return typeof address.sessionId === 'string' && address.sessionId !== '' ? address.sessionId : undefined
 }
 
+/** Read the absolute Connection channel prefix from one viewer request path. */
+function rpcChannelOf(path: string): string | undefined {
+  return /^(\/[^/?#]+)/u.exec(path)?.[1]
+}
+
 /** Host services one dispatched viewer request reads. */
 export interface ViewerDispatchDeps {
   /** Host services the reader was built with. */
@@ -202,10 +207,13 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     }
     if (payload !== undefined) return { status: response.status, body: payload }
     if (response.status === 403 || response.status === 404) {
+      const channel = rpcChannelOf(path)
+      const plugin = channel === undefined ? undefined : deps.pluginNameOfChannel?.(channel)
       return {
         status: response.status,
         body: {
           error: 'owner-route-not-shared',
+          ...(plugin === undefined ? {} : { plugin }),
           hint: 'The owner route is available to the owner only. Register the method as a Typert Remote so LiveShare can authorize the viewer call.',
         },
       }

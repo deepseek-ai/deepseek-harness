@@ -28,6 +28,7 @@ import {
   type ViewerReadService,
 } from './viewer-read.ts'
 import { createViewerAccessPolicy, readerWriteRefusal, type ViewerAccessFacts } from './viewer-access-policy.ts'
+import { channelPluginLookup } from './rpc-channel-plugin.ts'
 import { bundleTitlesOf, type BundleTitleEntry, type BundleTitleSource } from './bundle-titles.ts'
 import { createRelayTransport, processRelayEnvironment } from './relay-fetch.ts'
 import {
@@ -422,6 +423,7 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
   const viewerRead: ViewerReadService = createViewerReadService({
     connection,
     ...(gateway === undefined ? {} : { gateway }),
+    pluginNameOfChannel: channelPluginLookup(ctx),
     sharedSessionIds: shareId => ownerShares.get(shareId)?.sessionIds,
     forks,
     // The Relay admitted this viewer before the request reached this host, so admission is a fact
