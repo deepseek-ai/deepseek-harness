@@ -3,7 +3,7 @@ import { registerPlainText } from '@lexical/plain-text'
 import {
   $addUpdateTag, $createLineBreakNode, $createParagraphNode, $createRangeSelection, $createTextNode, $getRoot,
   $getSelection, $isRangeSelection, $setCompositionKey, $setSelection, COMPOSITION_START_TAG,
-  CONTROLLED_TEXT_INSERTION_COMMAND, createEditor, DecoratorNode, ElementNode, type LexicalEditor, type NodeKey,
+  CONTROLLED_TEXT_INSERTION_COMMAND, createEditor, DecoratorNode, ElementNode, type LexicalEditor, type LexicalNode, type NodeKey,
   type PointType, type TextNode, UNDO_COMMAND,
 } from 'lexical'
 import { createEmptyHistoryState, registerHistory } from '@lexical/history'
@@ -138,6 +138,12 @@ function mirrorSelection(editor: LexicalEditor): void {
 
 type Piece = string | { chip: string } | null
 
+function $createPiece(piece: Piece): LexicalNode {
+  if (piece === null) return $createLineBreakNode()
+  if (typeof piece === 'string') return $createTextNode(piece)
+  return new ChipNode(piece.chip)
+}
+
 interface Flow {
   name: string
   pieces: Piece[]
@@ -171,7 +177,7 @@ it.each(flows.flatMap(flow => (['cached', 'caret'] as const).map(path => ({ ...f
     editor.setRootElement(root)
     editor.update(() => {
       const paragraph = $createParagraphNode()
-      const nodes = pieces.map(piece => piece === null ? $createLineBreakNode() : typeof piece === 'string' ? $createTextNode(piece) : new ChipNode(piece.chip))
+      const nodes = pieces.map($createPiece)
       $getRoot().append(paragraph.append(...nodes))
       const range = $createRangeSelection()
       for (const [point, [piece, offset]] of [[range.anchor, anchor], [range.focus, focus]] as const) {
