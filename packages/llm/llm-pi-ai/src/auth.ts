@@ -38,14 +38,8 @@ export function recordKeyFor(providerId: string): CredentialKey {
 }
 
 /**
- * The JSON image of one grant payload: plain objects lose their
- * explicitly-undefined members and array entries JSON cannot hold become
- * null, exactly as `JSON.stringify` would render them. pi-ai credentials
- * idiomatically carry optional members as explicit `undefined` (a github.com
- * Copilot grant holds `enterpriseUrl: undefined`), which the credential
- * store's strict validator refuses as unrepresentable. Everything else —
- * non-finite numbers and foreign prototypes included — passes through
- * untouched, so a genuinely unstorable value still fails loud at the store.
+ * Apply JSON omission and array-null rules to optional grant fields. Preserve non-finite numbers and
+ * foreign prototypes for the store to reject.
  * @param value - the value to render.
  * @returns the value's JSON image.
  */

@@ -63,6 +63,38 @@ describe('quote selection', () => {
     expect(readSelection(root, selection)).toBeNull()
   })
 
+  it.each([
+    { kind: 'plain text', content: 'last', text: 'last' },
+    { kind: 'a soft break', content: 'hello\nworld', text: 'hello world' },
+    { kind: 'a hard break', content: <>first<br />second</>, text: 'first\nsecond' },
+    { kind: 'hidden text', content: <>start<span hidden>hidden</span>end</>, text: 'startend' },
+  ])('accepts $kind before folded tools but rejects visible text from another reply', ({ content, text }) => {
+    const view = render(
+      <div>
+        <div data-text-interaction-source=""><p>first</p><p>{content}</p></div>
+        <div hidden>tool output</div>
+        <div data-text-interaction-source="">next</div>
+      </div>,
+    )
+    const range = document.createRange()
+    range.setStart(view.container.querySelector('p:last-child')!.firstChild!, 0)
+    range.setEnd(view.getByText('next').firstChild!, 0)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    // jsdom includes hidden DOM text. Chromium reports the rendered selection and paragraph breaks.
+    const visible = vi.spyOn(selection, 'toString').mockReturnValue(`${text}\n\n`)
+    try {
+      expect(readSelection(view.container, selection)).toEqual({ text })
+      expect(range.endContainer).toBe(view.getByText('next').firstChild)
+      range.setEnd(view.getByText('next').firstChild!, 1)
+      visible.mockReturnValue(`${text}\n\nn`)
+      expect(readSelection(view.container, selection)).toBeNull()
+    } finally {
+      visible.mockRestore()
+    }
+  })
+
   it('ends a selection at its source only when no text follows the source end', () => {
     const view = render(
       <div data-chat-flow="">

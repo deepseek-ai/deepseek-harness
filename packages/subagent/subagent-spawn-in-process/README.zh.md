@@ -67,7 +67,7 @@ kind: "package-reference"
 
 ### 设计理念
 
-本后端注册一个可继续的提供方，其子级以全新会话启动。`dsh-subagent` 拥有 activation 的深度检查、子 agent 创建、preset 组装、结构化输出、结果收集及资源释放；发布前的调用方信号取消创建，发布后的句柄通过 `dispose()` 取消并等待完全停稳。
+本后端注册一个可继续的提供方，其子级以全新会话启动。`dsh-subagent` 拥有 activation 的深度检查、子 agent 创建、preset 组装、结果收集及资源释放；发布前的调用方信号取消创建，发布后的句柄通过 `dispose()` 取消并等待完全停稳。
 
 ### 源码地图
 
@@ -77,7 +77,7 @@ kind: "package-reference"
 
 ### 运行流程
 
-`startActivation()` 解析提供方，随后创建并发布全新的子 agent。每次 activation 单独安装结构化输出。调用方可以等待 `result`，并通过 `dispose()` 等待整个子树完全停稳。
+`startActivation()` 解析提供方，随后创建并发布全新的子 agent。调用方可以等待 `result`，并通过 `dispose()` 等待整个子树完全停稳。
 
 ### 所有权与作用域
 

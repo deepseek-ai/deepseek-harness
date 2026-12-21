@@ -385,14 +385,8 @@ function useLocaleRevision(face: LocaleFace | undefined): number {
 }
 
 /**
- * Entry-identity React keys for entry boundaries. An outlet renders one
- * winner per position (single/keyed/list/hoc cell head, chain election) through
- * an error boundary; without a key, a boundary that failed on entry A would
- * survive a winner change (re-election, shadowing fallback after an
- * abdication, HMR re-registration) and keep a healthy entry B blacked out.
- * Keying by entry identity remounts the boundary fresh whenever the winner
- * changes (entries are identity-stable per registration, so the key is
- * stable while the same entry stays the winner).
+ * Key the error boundary by registration identity. A new winner must not inherit the previous winner's
+ * crash state, even when both occupy the same outlet.
  */
 let nextEntryKey = 0
 const entryKeys = new WeakMap<StoredEntry, number>()
@@ -452,16 +446,8 @@ class HocOutletBoundary extends Component<{ children: ReactNode }> {
 }
 
 /**
- * Per-entry isolation: one registrant crashing (component render or inject
- * factory) must not take down siblings. Assembly errors (missing providers)
- * rethrow — a miswired shell must fail loud, not degrade into fallbacks.
- * Every catch reports through `onEntryError` (the ledger's supervision
- * seam); for shadowing kinds the report abdicates the entry, the outlet
- * re-renders onto the cell's next survivor, and this boundary's crash face
- * only shows until that re-render lands (permanently once the cell is dry —
- * the outlet then owns the crash face). A hoc layer supplies `crashed`, its
- * inner content, which replaces the crash face for the rest of this mount;
- * hoc reports do not abdicate.
+ * Contain a failing entry without hiding assembly errors. Report each crash. Shadowing entries yield
+ * to a surviving registration, while a failed wrapper keeps its inner content for this mount.
  */
 class SlotErrorBoundary extends Component<
   {
@@ -599,16 +585,8 @@ function scopeAreaProvider(adapter: SlotScopeAdapter): SessionProviderComponent 
 }
 
 /**
- * Standard-kit synthesis shared by both scope branches: the global
- * useSessions/useWorkspaces hooks, the per-session provide bundle (every
- * `hooks` source becomes a `use<Name>` selector hook — useSession is the
- * runtime's own 'session' contribution, no special case — and `props` spread
- * verbatim), the store pair when declared, the renderSlot binding when
- * children are declared, and the SessionProvider seat when the children
- * declare a session-scope slot. Hosts hand out BARE observable sources
- * (hooks never cross the host contract); every hook is bound HERE, cached
- * per source (observableHook), so spreading a fresh kit object per render
- * never churns child subscriptions.
+ * Bind observable hooks once per source for both scopes. Rebuilding the props object must leave
+ * subscriptions stable. Hosts provide raw observables and the renderer owns React hooks.
  */
 function standardKit(
   host: SlotRendererHost,
@@ -761,17 +739,9 @@ function SessionMaybeEntryBody({
 }
 
 /**
- * Session-maybe identity: adoption — the ONLY behavior (there is no
- * hold-identity-forever mode). An incarnation born session-less ADOPTS the
- * first session that arrives: identity holds across that one transition
- * (undefined → first id), so a blank shell's DOM survives the moment a
- * session appears. From then on the entry behaves exactly like a strict
- * session entry: switching to a DIFFERENT session remounts (component-local
- * state must not leak between sessions), and dropping back to no-session
- * remounts into a fresh blank incarnation, which will adopt again.
- * Component-local per-session state therefore clears by construction; state
- * that must SURVIVE a switch belongs in session-bound sources (machine,
- * store, hooks) — the existing layering rule, now load-bearing.
+ * Preserve the blank shell when it adopts its first Session. Remount on a switch or return to blank to
+ * prevent state leaks. State that must survive belongs in Session-bound stores or hooks.
+ * @see [Component inputs](../../../../../docs/subsystems/slots.md#component-inputs)
  */
 function SessionMaybeEntry({ entry, ownerProps, slotKey, slotInjected, hookContext, hasHookContext, children }: EntryProps) {
   const binding = useScopeBinding()
@@ -1412,14 +1382,8 @@ function SlotOutlet({ slotKey, ownerProps, opts, declaredInline, moduleName }: {
   useLocaleRevision(host.locale)
   const scopeBinding = useScopeBinding()
   const spec = host.specOf(slotKey)
-  // Retained elements keep their declaration's anchor after unload, but never
-  // use that declaration to dispatch entries while the live spec is absent.
-  // Anchor contract: every slot render site exposes a stable
-  // `[data-slot="<key>"]` wrapper — the addressable seam dynamic styles
-  // target — and `display:contents` keeps it layout-neutral. The wrapper
-  // rides the outlet, not the dispatch outcome: fallback, crash-face, and
-  // undeclared-empty states all render inside it, so the anchor's presence
-  // never flickers with registration churn.
+  // Keep the layout-neutral data-slot wrapper across fallback, failure and unload so dynamic styles
+  // retain their target. Only a live declaration can dispatch entries.
   if (spec === undefined) {
     const Anchor = declaredInline ? 'span' : 'div'
     return <Anchor data-slot={slotKey} style={ANCHOR_STYLE} />

@@ -25,7 +25,7 @@ function reader(deps: Omit<ViewerReadDeps, 'connection'>) {
   const readers = readerConnection()
   const read = createViewerReadService({ ...deps, connection: readers.connection })
   onTestFinished(async () => {
-    read.close()
+    void read.close()
     await readers.dispose()
   })
   return read

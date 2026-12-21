@@ -1,16 +1,7 @@
 /**
- * Local filesystem skill provider.
- *
- * This package is one implementation of the `ctx.skills` provider registry. It
- * discovers directory-bundle and flat Markdown skills from project, custom, and
- * user roots, parses YAML frontmatter, and loads bodies through `ctx.fs` when a
- * filesystem service is present. A lookup that names a non-local execution host
- * reads the project roots in that execution host through the optional
- * `ctx.execHosts` service; the other roots stay on the local host, unless the
- * optional `ctx.toolExecHosts` service reports that the model cannot switch
- * hosts: that execution host is then the agent's only machine, and its home
- * roots replace every root of the local host.
- *
+ * Discovers filesystem skills and reads their bodies on demand. Project roots follow the execution host.
+ * When it is the agent's only machine, its home roots replace all local roots.
+ * @see [Roots and priority](../README.md#roots-and-priority)
  * @module @deepseek-ai/dsh-skill-filesystem
  */
 
@@ -22,7 +13,6 @@ import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 
 import type { Context } from '@deepseek-ai/cordis'
 import type { ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-host'
 import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
-import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import { fileOperation, fileOperationError, fileOperations } from '@deepseek-ai/dsh-util-file-operations'
 import chokidar from 'chokidar'
 import z from '@deepseek-ai/schemastery'
@@ -225,13 +215,13 @@ export class FileSystemSkillProvider implements SkillProvider {
    * @returns candidates from readable roots with stable ranks. Failed roots are
    *   logged and omitted; root or watcher failures make the observation incomplete.
    *   Roots in a non-local execution host are not watched, and an execution host without a
-   *   loaded `execHosts` service fails its roots. While the model cannot switch hosts, `host` is the
-   *   agent's only machine: its home roots replace the custom, user, and bundled roots of the local host.
+   *   loaded `execHosts` service fails its roots. With `hostIsOnlyMachine`, the home roots of `host` replace
+   *   the custom, user, and bundled roots of the local host.
    */
   async list(options: SkillLookupOptions): Promise<SkillCandidate[] | SkillProviderObservation> {
     const host = options.host
     const execHostProject = host !== undefined && this.includeDefaultRoots && options.cwd !== undefined
-    const onlyMachine = host !== undefined && this.ctx.get('toolExecHosts')?.allowHostSwitch === false
+    const onlyMachine = host !== undefined && options.hostIsOnlyMachine === true
     let hostRoots: SkillRoot[] = []
     if (!onlyMachine) hostRoots = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
     let complete = true

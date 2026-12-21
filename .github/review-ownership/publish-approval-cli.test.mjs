@@ -325,7 +325,7 @@ test('publishes the pending comment with the approval App token on every event r
     assert.equal(created.body.split('\n', 1)[0], MARKER, route)
     assert.match(created.body, /0\.2\/2 points/u, route)
     assert.match(created.body, /1\.8 more approval points are required/u, route)
-    assert.match(created.body, /### Review coverage\n\nAll review areas are covered\./u, route)
+    assert.match(created.body, /## \(Optional\) Review coverage\n\nAll review areas are covered\./u, route)
     assert.deepEqual(stub.requestsFor('review'), [], route)
     assert.ok(!stub.requests.some(request => request.path === '/user'), route)
     assert.ok(stub.requestsFor('read').every(request => request.method === 'GET'
@@ -356,7 +356,7 @@ test('keeps the machine PAT for review writes and the approval App token for the
   stub.state.reviews.push({ ...humanReview('CHANGES_REQUESTED'), id: 11, user: { id: 12, login: 'blocker' } })
   await runCli(stub, eventPath)
   assert.equal(stub.state.comments.length, 1)
-  assert.match(stub.state.comments[0].body, /Blocking change requests:\n- @blocker/u)
+  assert.match(stub.state.comments[0].body, /^## Blocking change requests\n\n- @blocker$/mu)
   assert.deepEqual(stub.requestsFor('comment').map(request => `${request.method} ${request.path}`), [
     'PATCH /issues/comments/1000',
   ])
@@ -439,7 +439,7 @@ test('keeps the status comment after approval while review coverage is incomplet
   })
   assert.equal(stub.state.reviews.find(entry => entry.user.id === MACHINE.id)?.state, 'APPROVED')
   assert.equal(stub.state.comments.length, 1)
-  assert.match(stub.state.comments[0].body, /### Review coverage\n\nReview needed: reviewer/u)
+  assert.match(stub.state.comments[0].body, /## \(Optional\) Review coverage\n\nReview needed: reviewer/u)
   assert.match(stub.state.comments[0].body, /The weighted approval policy is satisfied\./u)
   assert.ok(!stub.requestsFor('comment').some(request => request.method === 'DELETE'))
 })
@@ -451,7 +451,7 @@ test('ignores a review result computed for another head', async t => {
   await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
   await runCli(stub, eventPath, { REVIEW_RESULT_HEAD_SHA: '2'.repeat(40) })
   assert.equal(stub.state.comments.length, 1)
-  assert.match(stub.state.comments[0].body, /### Review coverage\n\nUnavailable: this evaluation did not produce a review result\./u)
+  assert.match(stub.state.comments[0].body, /## \(Optional\) Review coverage\n\nUnavailable: this evaluation did not produce a review result\./u)
   assert.doesNotMatch(stub.state.comments[0].body, /All review areas are covered/u)
 })
 
@@ -817,7 +817,7 @@ test('dynamically fetches Product Approver team members and exempts comment-only
   })
   assert.equal(codeStub.state.reviews.find(entry => entry.user.id === MACHINE.id), undefined)
   assert.equal(codeStub.state.comments.length, 1)
-  assert.match(codeStub.state.comments[0].body, /Product approval is required from a member of the `product-approvers` team \(1 non-comment product file changed\):/u)
+  assert.match(codeStub.state.comments[0].body, /## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team \(1 non-comment product file changed\):/u)
   assert.match(codeStub.state.comments[0].body, /- `packages\/client\/modules\/src\/index\.ts`/u)
 
   codeStub.state.reviews.push({

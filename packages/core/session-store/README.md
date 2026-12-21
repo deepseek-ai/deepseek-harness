@@ -148,7 +148,7 @@ The [experimental persistence catalog](../../../docs/experimental-persistence-ca
 
 ### Fork a session
 
-`data.fork(childId, { at, meta? })` on writable or read-only Session data creates writable child data through that data context's `sessionData` service. `at` is the required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. Read-only data bounds the shared parent prefix by `persistedEventCount` when that is smaller.
+`data.fork(childId, { at, meta? })` on writable or read-only Session data creates writable child data through that data context's `sessionData` service. `at` is the required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`; on read-only data a cut at or beyond `persistedEventCount` is not stored and is rejected with `SessionForkError` code `INVALID_BOUNDARY`.
 
 Hand the child to `ctx.agents.createFromData(child, options)` or publish it through `ctx.sessions.prepare(child, { mode: 'create' })`, `await child.flush()`, `enter`, and `announce`; the caller owns the data and closes it after teardown. A rejected boundary throws `SessionForkError` with code `INVALID_BOUNDARY` from `@deepseek-ai/dsh-session`; array data, which does not implement fork, rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
 

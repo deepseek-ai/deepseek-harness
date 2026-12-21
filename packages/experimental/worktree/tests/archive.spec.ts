@@ -649,6 +649,17 @@ describe('deletion-triggered worktree cleanup', () => {
     await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
+  it('starts no checkout removal after the deletion stops waiting', async () => {
+    const f = await fixture()
+    const signal = new AbortController()
+    signal.abort()
+    await f.ctx.parallel('workspace/session-deleting', {
+      sessionIds: [f.session.id],
+      signal: signal.signal,
+    })
+    await access(f.worktree.path)
+  })
+
   it('retains every checkout while retainOnArchive is set', async () => {
     const f = await fixture({ retainOnArchive: true })
     await deleting(f, f.session)

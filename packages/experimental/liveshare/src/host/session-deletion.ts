@@ -21,11 +21,17 @@ export interface SessionDeletionDeps {
  * its forks; a share that keeps another source Session drops only the deleted ones. Fork records and served
  * operations of deleted children are removed. Shares are changed one at a time, and every step runs even when an
  * earlier one fails.
+ * Once `signal` is aborted the clean-up starts no new step.
  * @param deps - Share state, owner operations, and the fork registry.
  * @param sessionIds - Sessions being deleted.
+ * @param signal - Aborted when the registry stops waiting for `workspace/session-deleting` listeners.
  * @returns A promise that rejects with an `AggregateError` of every failed step.
  */
-export async function forgetDeletedSessions(deps: SessionDeletionDeps, sessionIds: readonly string[]): Promise<void> {
+export async function forgetDeletedSessions(
+  deps: SessionDeletionDeps,
+  sessionIds: readonly string[],
+  signal: AbortSignal,
+): Promise<void> {
   const deleted = new Set(sessionIds)
   const failures: unknown[] = []
   const attempt = async (step: () => Promise<unknown>): Promise<void> => {
@@ -36,13 +42,14 @@ export async function forgetDeletedSessions(deps: SessionDeletionDeps, sessionId
     }
   }
   for (const share of [...deps.ownerShares.values()]) {
+    if (signal.aborted) break
     const served = share.sessionIds.filter(sessionId => deleted.has(sessionId))
     if (served.length === 0) continue
     await attempt(served.length === share.sessionIds.length
       ? () => deps.operations.stop({ shareId: share.shareId })
       : () => deps.operations.removeSessions({ shareId: share.shareId, sessionIds: served }))
   }
-  await attempt(() => deps.forks.forget(sessionIds))
+  if (!signal.aborted) await attempt(() => deps.forks.forget(sessionIds))
   if (failures.length > 0) {
     throw /* plain-error: Groups independent clean-up failures; the Workspace registry only logs them. */ new AggregateError(
       failures, 'liveshare: deleted Session clean-up failed',

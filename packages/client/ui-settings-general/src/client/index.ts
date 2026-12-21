@@ -1,12 +1,7 @@
 /**
- * Settings shell and ownerless-copy plugin, browser half: renders the
- * `sidebar.settings` occupant — panel chrome, section navigation, and the
- * onboarding stage — and registers everything on the Settings pages that
- * belongs to no single feature: the trigger/header chrome content,
- * local-document action, General section, `settings` dictionaries, and the
- * Host release change confirmation.
- * Feature-owned rows and sections stay with their features.
- * Export discipline: packages/client/AGENTS.md.
+ * Owns Settings navigation, onboarding, shared actions and General settings. Feature plugins supply their
+ * own rows and sections.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the remoteAccess service merge (ctx.remoteAccess).

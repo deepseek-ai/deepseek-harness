@@ -11,22 +11,15 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import type { CompactionResult } from './types.ts'
-import type { CompactionCheckpointSource } from './checkpoint.ts'
 
 export type { CompactionResult } from './types.ts'
 export { CompactionId } from './brand.ts'
 export { toolPairingBalancedAfter, toolPairingBalancedBefore } from './tool-pairing.ts'
-// The checkpoint source constructor and predicate are declared on the cordis-free
-// `./checkpoint` leaf so client and wire programs can name them without this
-// root's Context merge; the root stays the host-side entry point for both.
+// The checkpoint source constructor and predicate live on the cordis-free
+// `./checkpoint` leaf; client programs name the checkpoint type and message
+// source vocabulary through the type-only `./types` leaf.
 export { compactCheckpointSource, isCompactCheckpointSource } from './checkpoint.ts'
-export type { CompactionCheckpointSource } from './checkpoint.ts'
-
-declare module '@deepseek-ai/dsh-llm' {
-  interface MessageSourceMap {
-    'compact-checkpoint': CompactionCheckpointSource
-  }
-}
+export type { CompactionCheckpointSource } from './types.ts'
 
 /** Why automatic policy is asking a backend to consider compaction. */
 export type CompactionTrigger = 'pressure' | 'context-overflow'

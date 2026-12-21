@@ -13,7 +13,9 @@ import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, KNOWN_SESSION_EVENT_TYPES, SessionLogOffset, SessionId as sessionIdentity } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
-import { assertContiguous, materializeAppendBatch, validateStoredEvents, SessionAlreadyExistsError,
+import {
+  SESSION_FORK_INHERITED_COUNT_MISMATCH, assertContiguous, checkForkSource, materializeAppendBatch, validateStoredEvents,
+  SessionAlreadyExistsError,
   SessionAlreadyOwnedError, SessionFormatUnsupportedError, SessionHandleClosedError, SessionPersistenceCorruptionError,
   SessionPersistenceNotFoundError, SessionPersistenceRevision, SessionReadOnlyError,
   sessionFormatVersionRefusal } from '@deepseek-ai/dsh-session-persistence'
@@ -222,8 +224,6 @@ export class SqliteStore {
   private readonly chains = new Map<SessionId, { head: number; nodes: Map<number, Segment> }>()
   private readonly handles = new Set<SqliteSessionHandle>()
   private readonly writers = new Map<SessionId, SqliteSessionHandle>()
-  /** In-flight write-lock probes, one per Session, so concurrent probes agree. */
-  private readonly writeProbes = new Map<SessionId, Promise<boolean>>()
   /** Appended batches awaiting the next group commit, in arrival order. */
   private readonly commitQueue: PendingAppend[] = []
   private commitDrain: Promise<void> | undefined
@@ -868,6 +868,20 @@ export class SqliteStore {
 
     const meta = materializeHeader(header, options?.inheritedEventCount)
     const inheritedCount = options?.inheritedEventCount ?? 0
+    const forkSource = options?.parentSource === undefined
+      ? undefined
+      : {
+        source: options.parentSource,
+        events: materializeAppendBatch(options.parentSource.continuation),
+        signal: options.signal,
+      }
+    if (forkSource !== undefined) {
+      const mismatch = checkForkSource(meta.id, meta, inheritedCount, {
+        endSeq: forkSource.source.endSeq,
+        continuation: forkSource.events,
+      })
+      if (mismatch !== undefined) throw new HarnessError(mismatch, SESSION_FORK_INHERITED_COUNT_MISMATCH)
+    }
     if (this.creating.has(meta.id) || this.pendingCreates.has(meta.id) || this.writers.has(meta.id)) {
       throw new SessionAlreadyExistsError(meta.id)
     }
@@ -877,8 +891,8 @@ export class SqliteStore {
       await this.assertRoutingDatabase()
       this.check()
       options?.signal?.throwIfAborted()
-      if (options?.parentSource !== undefined) {
-        return await this.createFork(meta, inheritedCount, options.parentSource, options.signal)
+      if (forkSource !== undefined) {
+        return await this.createFork(meta, inheritedCount, forkSource.source, forkSource.events, forkSource.signal)
       }
       this.pendingCreates.set(meta.id, {
         header: meta,
@@ -896,13 +910,12 @@ export class SqliteStore {
 
   /** Share the parent's persisted prefix and commit the child's remaining events under one creation lease. */
   private async createFork(header: SessionHeader, inheritedCount: number,
-    source: NonNullable<SessionPersistenceCreateOptions['parentSource']>, signal?: AbortSignal): Promise<SqliteSessionHandle> {
+    source: NonNullable<SessionPersistenceCreateOptions['parentSource']>, events: readonly SessionEvent[],
+    signal?: AbortSignal): Promise<SqliteSessionHandle> {
     // A live parent writer drains its admitted events first so the shared prefix is durable.
     const writer = this.writers.get(source.sessionId)
     if (writer !== undefined) await (writer.closeCompletion ?? writer.flush())
     signal?.throwIfAborted()
-    const events = materializeAppendBatch(source.events.slice(source.endSeq))
-    assertContiguous(header.id, events, source.endSeq)
     const encoded = await this.encodeBatch(events)
     const db = await this.database()
     const handle = await this.admit(header, 'write', inheritedCount, false,
@@ -996,41 +1009,6 @@ export class SqliteStore {
         throw error
       }
     }
-  }
-
-  /**
-   * Check whether another process holds a stored Session's write ownership by
-   * taking it without waiting and releasing it at once. Ownership held by this
-   * store answers `false`.
-   * @param header - stored metadata identifying the artifact lock.
-   * @returns whether another process holds the ownership.
-   */
-  async isWriteHeldElsewhere(header: SessionHeader): Promise<boolean> {
-    this.check()
-    const running = this.writeProbes.get(header.id)
-    if (running !== undefined) return running
-    const started = this.probeWriteHeld(header)
-    this.writeProbes.set(header.id, started)
-    void started.finally(() => {
-      this.writeProbes.delete(header.id)
-    }).catch(() => {
-      // The waiting callers observe the probe's rejection.
-    })
-    return started
-  }
-
-  /** Take the artifact lock without waiting, release it, and report the outcome. */
-  private async probeWriteHeld(header: SessionHeader): Promise<boolean> {
-    if (this.writers.has(header.id) || this.creating.has(header.id) || this.pendingCreates.has(header.id)) return false
-    let lease: { release(): Promise<void> }
-    try {
-      lease = await this.acquireWriteLease(header, false)
-    } catch (error: unknown) {
-      if (error instanceof SessionAlreadyOwnedError) return true
-      throw error
-    }
-    await lease.release()
-    return false
   }
 
   /**

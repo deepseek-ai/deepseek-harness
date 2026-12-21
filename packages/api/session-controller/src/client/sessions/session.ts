@@ -29,6 +29,7 @@ import { MutableSessionEventSource } from '../contract/events.ts'
 import type {
   SessionEventLike, SessionEventLikeEntry, SessionLiveEventEntry,
 } from '../contract/events.ts'
+import { executionDirectory, sessionDirectory } from './directories.ts'
 import { Notifier } from './notifier.ts'
 import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -88,11 +89,7 @@ export interface SessionOptions {
    * establish that a turn started or reached durable history.
    */
   onEngaged?(session: Session): void
-  /**
-   * Manager-owned projection value store to adopt (frames route through the
-   * manager and values outlive instantiation); omitted, the Session owns a
-   * private store (bare object-layer construction).
-   */
+  /** Supply the manager's store to retain values across Session replacement. Omit for a private store. */
   projections?: ProjectionValueStore
 }
 
@@ -165,22 +162,14 @@ export class Session implements SessionFace {
   private events: SessionEventStream | undefined
 
   /**
-   * Per-session projection value store (push model; see the session-projection
-   * subsystem page, docs/subsystems/session-projection.md): finished whole
-   * values computed on the Host, seeded by the tail page's
-   * projections block and updated by Session Controller control frames;
-   * Host-sequenced writes merge under higher-seq-wins and cached list blocks
-   * yield to them (projection-store.ts). Keys are read via `projections.faceOf(key)`
-   * (the useProjection resolution face); the conversation snapshot never
-   * carries projection values, and no client-side domain folding exists.
-   * Manager-owned when constructed through SessionManager (frames route and
-   * the store outlives instantiation, the title-snapshot precedent); a bare
-   * construction gets a private store.
+   * Host projections for this Session ID. Managed values survive replacement of the Session object.
+   * @see [Session projections](../../../../../../docs/subsystems/session-projection.md)
    */
   readonly projections: ProjectionValueStore
 
   /** Contiguous history and live tail consumed by Conversation assembly. */
   readonly eventSource = new MutableSessionEventSource()
+  private cwd: string | undefined
   private snapshotCache: SessionSnapshot
   private readonly notifier: Notifier
   /**
@@ -598,6 +587,14 @@ export class Session implements SessionFace {
     await this.open()
   }
 
+  workingDirectory(): string | undefined {
+    return sessionDirectory(this)
+  }
+
+  executionWorkingDirectory(): string | undefined {
+    return executionDirectory(this)
+  }
+
   // ---- Subscription API (useSyncExternalStore direct wiring) ----
 
   /**
@@ -619,6 +616,17 @@ export class Session implements SessionFace {
   }
 
   // ---- Manager-only entry points (@internal; never called by the UI) ----
+
+  /**
+   * Record the header directory that a catalog row or the follow opening supplies.
+   * Both carry the same header field, so the latest known value replaces the earlier one.
+   * @param cwd - Original project directory; undefined keeps the recorded value.
+   */
+  handleDirectory(cwd: string | undefined): void {
+    if (cwd === undefined || this.cwd === cwd) return
+    this.cwd = cwd
+    this.notifier.markDirty()
+  }
 
   /**
    * Running-bit relay from the host stream (list entry and snapshot stay consistent).
@@ -783,6 +791,7 @@ export class Session implements SessionFace {
   private acceptEventChange(change: SessionJournalChange): void {
     switch (change.type) {
       case 'replace':
+        this.handleDirectory(change.page.header?.cwd)
         this.installWindow(
           change.entries,
           change.hasMore,
@@ -1049,6 +1058,7 @@ export class Session implements SessionFace {
     const identity = this.projections.values().subagent
     return {
       sessionId: this.sessionId,
+      ...(this.cwd === undefined ? {} : { cwd: this.cwd }),
       pendingSubmissions: this.acceptedSubmissions,
       running: this.running,
       subagent: this.address === undefined

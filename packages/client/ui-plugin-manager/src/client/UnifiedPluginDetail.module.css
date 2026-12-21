@@ -1,0 +1,462 @@
+/* Unified detail layout: hero header, segmented Settings/Overview tabs, and responsive version/source rail. */
+.detail {
+  width: 100%;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  container: plugin-detail / inline-size;
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.6fr);
+  align-items: start;
+  gap: 32px 64px;
+}
+
+.hero[data-has-preview='false'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.identity {
+  min-width: 0;
+}
+
+.icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 14px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.icon > img,
+.icon > svg {
+  display: block;
+}
+
+.icon > img {
+  border-radius: var(--dsw-radius-sm);
+}
+
+.category {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.headingRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.headingRow h3 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.description {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.actions {
+  --plugin-action-height: 36px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.actions > button,
+.actions .secondaryActions button,
+.actions .slotActions button {
+  box-sizing: border-box;
+  height: var(--plugin-action-height);
+  min-height: var(--plugin-action-height);
+}
+
+.actionControl {
+  padding: 0 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+@media (pointer: coarse) {
+  .actions {
+    --plugin-action-height: 44px;
+  }
+}
+
+.secondaryActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.slotActions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.slotActions:empty {
+  display: none;
+}
+
+.iconAction {
+  width: 40px;
+  min-width: 40px;
+  padding: 0;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+
+.badges:empty {
+  display: none;
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin: 16px 0 0;
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent);
+  border-radius: var(--dsw-radius-lg);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-state-warn-tertiary);
+}
+
+.sectionNavigation {
+  margin-top: 56px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.tabs {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  height: 38px;
+  gap: 24px;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.tabs > span[aria-hidden='true'] {
+  display: none;
+}
+
+.tabs button {
+  flex: none;
+  align-self: stretch;
+  height: 100%;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 0 0 10px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: color 180ms ease, border-bottom-color 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabs button {
+    transition: none;
+  }
+}
+
+.tabs button:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.tabs button[aria-selected='true'] {
+  border-bottom-color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+@media (hover: hover) {
+  .tabs button:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  align-items: start;
+  gap: 32px 64px;
+  margin-top: 32px;
+}
+
+.main {
+  min-width: 0;
+}
+
+.columns[data-compact='true'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.columns[data-compact='true'] .rail {
+  position: static;
+}
+
+.main[hidden],
+.rail[hidden],
+.panel[hidden] {
+  display: none;
+}
+
+.panel {
+  min-width: 0;
+}
+
+.section {
+  margin-bottom: 32px;
+}
+
+/* The item page owns the gap before its settings form. */
+.detail[data-plugin-item-detail] .description {
+  margin-bottom: 0;
+}
+
+.detail[data-plugin-item-detail] .actions:has(button, a, [role='button'], [role='switch']) {
+  margin-top: 16px;
+}
+
+.noSettings {
+  margin: 0 0 24px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.components {
+  margin-top: 32px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+  padding-top: 32px;
+}
+
+.components:first-child {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* The rail scrolls with the page: a long expanded version list is never trapped below the
+   viewport, and the reader keeps one scroll position for the whole detail. */
+.rail {
+  position: static;
+  min-width: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.railSection {
+  min-width: 0;
+}
+
+.rail h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.document {
+  min-width: 0;
+}
+
+.document [data-detail-document] [role='region'] {
+  max-height: none;
+  overflow: visible;
+  border: 0;
+  padding: 0;
+  scrollbar-gutter: auto;
+}
+
+.preview {
+  width: 100%;
+  min-width: 0;
+}
+
+.previewStage {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.previewStage {
+  padding: 0;
+  font: inherit;
+}
+
+.previewStage > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-position: center;
+  object-fit: contain;
+}
+
+.previewStage[data-preview-loading] > img {
+  visibility: hidden;
+}
+
+.previewSkeleton {
+  position: absolute;
+  inset: 0;
+}
+
+.previewMissing {
+  padding: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.shellNotice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.shellFactsArea {
+  margin-top: 56px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+  padding-top: 32px;
+}
+
+.shellFacts {
+  display: flex;
+  flex-direction: column;
+  width: 260px;
+  max-width: 100%;
+  margin-inline-start: auto;
+  gap: 20px;
+}
+
+.shellFacts h4 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.shellFactsList {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin: 0;
+}
+
+.shellFactsList div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.shellFactsList dt {
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.shellFactsList dd {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.shellFactsList code {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: inherit;
+}
+
+@container plugin-detail (max-width: 740px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .shellFacts {
+    width: 100%;
+  }
+}
+
+@media (max-width: 767px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .headingRow h3 {
+    font-size: 20px;
+  }
+
+}

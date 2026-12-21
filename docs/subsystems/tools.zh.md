@@ -367,7 +367,10 @@ interface ToolBatchResult {
 `ctx.tools.execute()` 与 PTC 注册表的程序调用把解析后的 `ToolExecutionInput` 交给共享 `ToolExecutionPipeline`。流水线负责参数快照、执行身份、策略瀑布、工具分发和最终结果通知，每次返回一个 `ToolExecutionResult`。公开的 `ToolRegistry` 不负责执行批次：`ctx.tools.execute()` 通过选中的根注册表的条目运行模型直接调用的批次，PTC 注册表则通过自己的流水线运行其程序中的调用。
 
 ```ts type-equiv
-/** Opaque call identity that permits correlation without exposing mutable execution state. */
+/**
+ * Opaque call identity that correlates an execution tree and carries transient
+ * execution-scoped grants such as parent sandbox escalation.
+ */
 type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
 ```
 
@@ -380,7 +383,10 @@ type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
  * machine, so the nested call stays here.
  */
 interface ToolCallParent {
-  /** Opaque identity of the enclosing execution, for correlation only. */
+  /**
+   * Opaque identity of the enclosing execution; correlates nested calls and
+   * forwards registered parent sandbox escalation within the same execution tree.
+   */
   readonly token: ToolExecutionToken
   /** Target the enclosing execution was prepared with; undefined for the local host. */
   readonly host: ToolHostTarget | undefined
@@ -401,7 +407,11 @@ interface ToolExecutionInput {
    */
   readonly rootCallId?: ToolCallId
   readonly name: string
-  /** Binding-time tool schema for a PTC inner call; frozen by its producer and never logged. */
+  /**
+   * Binding-time tool schema projection for a PTC inner call; frozen by its producer and never logged.
+   * Under a confined PTC runtime, canonical escalation fields may be omitted here even though
+   * `definition.parameters` still includes and validates them.
+   */
   readonly schema?: ToolSchema
   /** Losslessly JSON-serializable parsed arguments (tools validate their own schema). */
   readonly arguments: unknown
@@ -509,7 +519,7 @@ interface PtcDispatchLog {
 interface ToolExecution extends ToolExecutionInput {
   /** Root model-requested call, resolved for every root and nested execution. */
   readonly rootCallId: ToolCallId
-  /** Executor-assigned identity shared with nested calls only as their opaque `parent` token. */
+  /** Executor-assigned identity shared with nested calls as their opaque `parent` token within the same execution tree. */
   readonly token: ToolExecutionToken
   /**
    * The definition the registry resolved for this call, captured before policy
@@ -540,7 +550,7 @@ interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'> {
 }
 ```
 
-`ToolExecutionToken` 是不透明的运行时 `Symbol`，仅用于身份比较。策略执行前，`execute()` 会物化并冻结参数、拒绝非 JSON 输入并分配 token。身份字段、调用方必需的 signal 和可选的父链接均保持 readonly。`ToolDispatchExecution` 包装层可以替换 signal 但不能移除；注册表会在调用工具函数体前重新融合调用方的 signal。最终观察者接收冻结的执行身份。
+`ToolExecutionToken` 是不透明的运行时 `Symbol`，用于关联执行树并携带为该 token 登记的临时执行期授权（例如父级沙箱提权）。策略执行前，`execute()` 会物化并冻结参数、拒绝非 JSON 输入并分配 token。身份字段、调用方必需的 signal 和可选的父链接均保持 readonly。`ToolDispatchExecution` 包装层可以替换 signal 但不能移除；注册表会在调用工具函数体前重新融合调用方的 signal。最终观察者接收冻结的执行身份。
 
 `ToolGuard` 是感知作用域的最终预分派策略。其返回类型有意不包含 allow 结果：`undefined` 保留 waterfall 的决策，而返回的 reason 或 `ToolGuardDenial` 只能缩减权限，因此后续监听器无法撤销它。拒绝中可选的 `info` 会成为失败结果的结构化错误身份。
 
@@ -662,7 +672,7 @@ type PostToolDecision =
 
 ## 已强制执行的原始 JSON Schema 子集
 
-subagent、工作流、MCP 和动态注册提供的原始 schema 使用作者侧 DSL 在协议层的对应表示。`assertSupportedJsonSchema()` 接受任意 JSON 根，`validateJsonSchemaValue()` 强制执行该 schema，`JsonSchemaError` 则报告每条不受支持或格式错误的 schema 路径。仅含注解的空节点表示不受约束的无损 JSON。`oneOf` 至少要求两个分支，且一个值必须恰好匹配其中一个。仍要求对象根的消费方调用 `assertObjectJsonSchema()` 并携带 `ObjectJsonSchema`；这样，subagent/工作流中由调用方定义的结构化输出可以继续以对象为根，而不会限制共享词汇。
+MCP 和动态注册提供的原始 schema 使用作者侧 DSL 在协议层的对应表示。`assertSupportedJsonSchema()` 接受任意 JSON 根，`validateJsonSchemaValue()` 强制执行该 schema，`JsonSchemaError` 则报告每条不受支持或格式错误的 schema 路径。仅含注解的空节点表示不受约束的无损 JSON。`oneOf` 至少要求两个分支，且一个值必须恰好匹配其中一个。要求根节点为对象的消费方调用 `assertObjectJsonSchema()` 并使用 `ObjectJsonSchema`。
 
 ```ts type-equiv
 /** Scalar JSON values supported by `enum` and `const`. */
@@ -736,101 +746,140 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.execHostOption` — `ExecHostOptionService`
 
-Serves the New Session execution-host option. The execution hosts and the Session's selection come from `ctx.toolExecHosts`, whose `set()` validates the host and its directory and appends the Session's `workspace-root/change`; the directory menu reads the host through ExecHostFiles.
+Serves remote workspaces. The hosts it offers are the registered execution hosts. Adding a workspace checks its directory on the host through ExecHostFiles and creates the placeholder directory the workspace registry adopts. A top-level Session whose header names a placeholder directory may use that workspace's host alone, recorded through `ctx.execHostPolicy`, which contacts no host; a Session that cannot be placed fails to start instead of running on the local machine in an empty directory.
 
 ```ts cordis-catalog
 /**
- * Read what the option shows for one Session: the execution hosts its tool calls can run on and its current
- * selection. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.
- * @param session - Session whose tool execution the option describes.
- * @param signal - request cancellation.
- * @returns the execution hosts and the selection.
+ * Follow the execution hosts a person can choose: the list now, then the list after each registration or removal
+ * of a host and after the exec-host-policy service or the execution-host registry loads or unloads. A Host without
+ * the exec-host-policy service lists none, because no Session could use one. The stream ends when this plugin
+ * unloads.
+ * @param signal - ends the stream.
+ * @returns a stream of the listed execution hosts, each list in registration order.
  */
-@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>
+@Remote({ mode: 'stream' }) async* watchHosts(signal: AbortSignal): AsyncIterable<readonly ExecHostOptionHost[]>
+
+/**
+ * Open or reuse one execution host's connection, so the directory browser that follows it reads an already
+ * connected host. The stream ends once the connection is open, at once when it already is, and carries what the open
+ * reports from the moment this call joins it.
+ * @param handle - execution host handle from {@link watchHosts}.
+ * @param signal - abort while connecting.
+ * @returns the stages the open enters and the lines of its diagnostic log, in order.
+ * @throws RemoteError `execHostOption/unknown-host` when no listed execution host has the handle, or
+ *   `execHostOption/unavailable` when the host cannot be reached or the Host runs no exec-host-policy service or
+ *   execution-host registry.
+ */
+@Remote({ mode: 'stream' }) async* connect(handle: string, signal: AbortSignal): AsyncIterable<ExecHostOptionConnectProgress>
 
 /**
  * List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host's
  * home directory.
- * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+ * @param handle - execution host handle from {@link watchHosts}.
  * @param path - absolute directory to list, or undefined for the execution host's home directory.
  * @param signal - aborts the read.
  * @returns the canonical directory, the execution host's home anchor, its breadcrumb ancestry, and its
  *   direct subdirectories in name order.
- * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle,
+ * @throws RemoteError `execHostOption/unknown-host` when no listed execution host has the handle,
  *   `execHostOption/not-a-directory` when the path is missing or is not a directory, or
- *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no execution-host registry.
+ *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no exec-host-policy
+ *   service or execution-host registry.
  */
 @Remote async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing>
 
 /**
- * Record the execution host and directory one Session's following tool calls run on. The Session's local
- * directory does not move: relative tool paths resolve against `cwd` on that host instead.
- * @param session - Session whose tool calls move.
- * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+ * Create the workspace directory of one directory on an execution host, or find the one created before. The
+ * directory is checked on the host first, without listing it. The returned local directory is empty and stands for
+ * the remote one: a caller registers it with the workspace registry like any folder, and each new Session started
+ * in it runs its tool calls on that host. It carries the remote directory's name, so the workspace registry titles
+ * the workspace like one of a local folder; the root directory of a host, which has no name, carries the host's
+ * display name at the time of the first call.
+ * @param handle - execution host handle from {@link watchHosts}.
  * @param cwd - absolute directory on that execution host.
  * @param signal - request cancellation.
- * @returns the committed selection, with the canonical directory the execution host reported.
- * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle,
- *   `execHostOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree
- *   plugin, or `execHostOption/unavailable` when the execution host could not check the directory or the Host runs no
- *   tool-exec-host service.
+ * @returns the local directory that stands for the canonical directory the execution host reported.
+ * @throws RemoteError `execHostOption/unknown-host` when no listed execution host has the handle,
+ *   `execHostOption/not-a-directory` when the path is missing or is not a directory on the host,
+ *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no exec-host-policy
+ *   service or execution-host registry, or `execHostOption/workspace-failed` when the local directory cannot be
+ *   created.
  */
-@Remote async setSelection(session: Session, handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionSelection>
-
-/**
- * Record that one Session's following tool calls run on the local machine, which keeps the Session's local directory.
- * A Session already on the local machine records nothing.
- * @param session - Session whose tool calls return to the local machine.
- * @param signal - request cancellation.
- * @throws RemoteError `execHostOption/refused` when the Host refuses the change, such as for a Session that has
- *   used the worktree plugin, or `execHostOption/unavailable` when the Host runs no tool-exec-host service.
- */
-@Remote async clearSelection(session: Session, signal: AbortSignal): Promise<void>
+@Remote async createWorkspace(handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionWorkspace>
 ```
-
-Types: [Session](session.zh.md)
 
 Source: [`packages/experimental/client-ui-exec-host/src/index.ts`](../../packages/experimental/client-ui-exec-host/src/index.ts)
 
-<a id="ctxtoolexechosts--toolexechostservice"></a>
+<a id="ctxexechostpolicy--exechostpolicyservice"></a>
 
-### `ctx.toolExecHosts` — `ToolExecHostService`
+### `ctx.execHostPolicy` — `ExecHostPolicyService`
 
-Reads and records the host a Session's tool calls run on, and reports whether the model can switch hosts.
+Reads and records the hosts a Session's tool calls may run on and the one they run on, and reports whether its model can reach more than one of them. No operation contacts a host.
 
 ```ts cordis-catalog
 /**
- * List the hosts a Session's tool calls can run on, as configured right now.
- * @returns the local host first, then the registered execution hosts in registration order.
- * @throws ExecHostAliasConflictError when a registered execution host handle equals the local alias.
+ * Read whether the model of one Session can run tool calls on more than one machine: with `change_host` in the
+ * switch style, the host argument in the parameter style, or prefixed tools in the prefix style. Plugins that
+ * build model context read it: when the model can, they name the host of each path; when it cannot, a selected
+ * execution host is the Agent's only machine. The answer is the length of the Session's allowed hosts alone, not
+ * the machine its calls run on. With one listed machine the switch style offers neither host tool, so while the
+ * selection is outside the list, the calls that follow it are refused until a Host operation selects the listed
+ * machine; the parameter and prefix styles decide each call by its host argument or prefixed name.
+ * @param session - Session whose allowed hosts decide.
+ * @returns whether the Session's allowed hosts hold more than one machine.
  */
-hosts(): readonly ToolExecHost[]
+canSwitchHosts(session: Session): boolean
 
 /**
- * Read the host one Session's following tool calls run on.
+ * Read the machines one Session's tool calls may run on.
+ * @param session - Session whose list is read.
+ * @returns the list {@link setAllowedHosts} last recorded; the local machine alone before any.
+ */
+allowedHosts(session: Session): readonly AllowedHost[]
+
+/**
+ * Replace the machines one Session's tool calls may run on. The call records the list and nothing else: it
+ * contacts no host, checks neither that an execution host is registered nor that its directory exists, and leaves
+ * the host the Session's calls run on unchanged, so calls on a machine the new list lacks are refused until
+ * {@link setCurrentHost} or the model selects a listed one. A caller that takes a host or a directory from outside this
+ * process checks it before this call. A list equal to the recorded one, with the same machines and directories in
+ * the same order, records nothing.
+ * @param session - Session whose list changes.
+ * @param hosts - the complete list. Each machine appears once: the local machine, or an execution host by `id`,
+ *   which is at least one character, with the directory relative paths resolve against there.
+ * @throws ExecHostSelectionError when the list is empty, names the local machine or one execution host more than
+ *   once, or carries an execution host with an empty `id`; nothing is recorded.
+ */
+setAllowedHosts(session: Session, hosts: readonly AllowedHost[]): void
+
+/**
+ * Read the machine one Session's tool calls run on.
  * @param session - Session whose selection is read.
- * @returns the selected host and directory, or undefined while the local host is selected.
+ * @returns the local machine, or the selected execution host with its directory, as
+ *   `ctx.workingDirectory.host(session)` reports it.
  */
-selectionOf(session: Session): ToolExecHostSelection | undefined
+currentHost(session: Session): AllowedHost
 
 /**
- * Record the host one Session's following tool calls run on. The switch style reads it for every call prepared
- * afterwards, so a Host plugin can select a host for a new Session; the Session's local working directory is kept.
- * @param session - Session whose selection changes.
- * @param target - host and absolute directory in it, or undefined to select the local host.
- * @returns the committed selection, or undefined for the local host.
- * @throws WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local directories.
- * @throws ToolExecHostSelectionError when the host is the local one, the directory is not absolute, or the
- *   host reports no such directory.
- * @throws ExecHostAliasConflictError when a registered execution host handle equals the local alias.
- * @throws the caller's abort reason.
+ * Run one Session's following tool calls on one of the machines it may use. The call contacts no host and checks
+ * no directory. It records the selection through `ctx.workingDirectory.setHost()`, which keeps the Session's local
+ * working directory and orders the call with the Session's directory moves. A Session whose calls already run on
+ * that listed machine, in that directory for an execution host, records nothing. The machine must be in the
+ * Session's allowed hosts: the call changes the selection and never the list.
+ * @param agent - Agent of the Session whose selection changes.
+ * @param host - the local machine, or an execution host the Session's allowed hosts hold, with the absolute
+ *   directory relative paths resolve against there. The directory is recorded as given and may differ from the
+ *   one the list names.
+ * @param signal - cancellation before the selection is recorded.
+ * @throws ExecHostSelectionError when the Session's allowed hosts do not hold the machine; nothing is recorded.
+ * @throws the rejection of a `working-directory/access` listener, for example the worktree plugin's
+ *   `WORKTREE_HOST_UNSUPPORTED` while the Session's directory is in a worktree; nothing is recorded.
  */
-async set(session: Session, target: ToolExecHostSelection | undefined): Promise<ToolExecHostSelection | undefined>
+async setCurrentHost(agent: Agent, host: AllowedHost, signal?: AbortSignal): Promise<void>
 ```
 
-Types: [Session](session.zh.md)
+Types: [Agent](core.zh.md) · [Session](session.zh.md)
 
-Source: [`packages/experimental/tool-exec-host/src/service.ts`](../../packages/experimental/tool-exec-host/src/service.ts)
+Source: [`packages/experimental/exec-host-policy/src/service.ts`](../../packages/experimental/exec-host-policy/src/service.ts)
 
 <a id="ctxtools--toolsservice"></a>
 
@@ -877,6 +926,19 @@ include(registry: Pick<ToolRegistry, 'get' | 'getAll'>): () => void
  * @throws Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.
  */
 restrict(filter: ToolRestriction): () => void
+
+/**
+ * Resolve one visible registration as a scope sees it, without going through
+ * the selected root. Nearer contributions shadow farther ones, and a
+ * restricted inherited tool reads as absent. A tool that confines another
+ * reads the definition it will shadow here: a PTC root binds registrations
+ * in programs without offering them as root entries.
+ * @param name - the registered or included tool name.
+ * @param scope - the viewing Agent or preset; omitted selects the unscoped view.
+ * @returns the registration the scope resolves, or undefined when none is visible.
+ * @throws ToolCompositionError when the deciding scope offers several definitions for the name.
+ */
+getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined
 
 /**
  * Resolve one entry of the root a scope selects: a native root resolves the

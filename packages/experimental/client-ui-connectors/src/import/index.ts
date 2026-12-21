@@ -4,8 +4,11 @@
  */
 import { readFile, stat } from 'node:fs/promises'
 import type { FoundEntry, FoundServer, ImportAdapter } from './adapter.ts'
+import { antigravityAdapter } from './antigravity.ts'
 import { claudeCodeAdapter } from './claude-code.ts'
 import { codexAdapter } from './codex.ts'
+import { kimiCodeAdapter } from './kimi-code.ts'
+import { zcodeAdapter } from './zcode.ts'
 import { emptyDraft, validateDraft } from '../server-form.ts'
 import type { ImportBlock, ImportSourceKind, ServerDraft } from '../types.ts'
 
@@ -38,6 +41,9 @@ export interface SourceReading {
 const ADAPTERS: { readonly [Kind in ImportSourceKind]: ImportAdapter<Kind> } = {
   'codex': codexAdapter,
   'claude-code': claudeCodeAdapter,
+  'kimi-code': kimiCodeAdapter,
+  'zcode': zcodeAdapter,
+  'antigravity': antigravityAdapter,
 }
 
 const EXPRESSION = /\$\{[^}]*\}/

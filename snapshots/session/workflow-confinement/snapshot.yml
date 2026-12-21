@@ -1,15 +1,13 @@
 version: 1
 scenario: workflow-confinement
 profile: headless
-composition: workflow-confinement
+composition: default
 recording: authored
+sessionFormat:
+  version: 4
+  coverage: [retired-tools]
 header:
-  class: workflow-confinement
-  pin: true
-  systemPromptSource: text-turn
-  toolSchemasSource: text-turn
-platform: posix
+  class: default
 permission: read-only
 workspace:
   final: true
-  parent: outside-temp

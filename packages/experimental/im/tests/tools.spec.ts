@@ -1,13 +1,13 @@
 /**
  * `im_*` tools: registration (incl. `readOnly`), the prompt section, read/history/media behaviour, the publishing
- * tools' inputs (operation id, quote, thread), declared `ImError` results and the bounded render text.
+ * tools' inputs (operation id, quote), unified `im/resolve-chat` access, declared `ImError` results and bounded render text.
  */
 import { existsSync, realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { createRenderReport, h, type Fragment, type MembersPage } from '@deepseek-ai/cordis-plugin-im-core'
+import { createRenderReport, createThreadChat, h, type Fragment, type MembersPage } from '@deepseek-ai/cordis-plugin-im-core'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import { SandboxedFileSystem } from '@deepseek-ai/dsh-fs-sandbox'
@@ -24,8 +24,8 @@ import ToolRuntime, { projectToolSchema, type ToolExecutionMode, type ToolExecut
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { outsideTempWorkspaceParent } from '../../../../scripts/snapshot-workspace-parent.ts'
 import {
-  ImChatKey, ImMessageKey, ImSourceId, type ImBinding, type ImChat, type ImConfig, type ImHistory, type ImMessage,
-  type ImOutputRenderer, type ImSendOptions, type ImSendResult, type ImSessionRecord,
+  ImChatKey, ImMessageKey, ImSourceId, type ImChat, type ImConfig, type ImHistory, type ImMessage,
+  type ImOutputRenderer, type ImResolveChatRequest, type ImSendOptions, type ImSendResult, type ImSessionRecord,
 } from '../src/api.ts'
 import { Config } from '../src/config.ts'
 import { ImError } from '../src/error.ts'
@@ -65,25 +65,48 @@ function message(seq: number, patch: Partial<ImMessage> = {}): ImMessage {
   }
 }
 
-/** The two members of `ImSessionHost` the grants check reads. */
+/** The session lookups the tools read. */
 class FakeSessions {
   private readonly records = new Map<string, ImSessionRecord>()
+  private readonly subagents = new Map<string, string>()
+  private readonly triggers = new Map<string, ImMessage>()
 
-  add(session: string, bindings: ImBinding[], parent?: string): ImSessionRecord {
+  add(session: string, chat?: ImChatKey, parent?: string): ImSessionRecord {
     const record: ImSessionRecord = {
-      key: session, owner: 'test', composition: COMPOSITION, bindings, sessionId: SessionId(session), generation: 0,
-      createdAt: 0, lastActiveAt: 0, ...parent === undefined ? {} : { parent: SessionId(parent) },
+      key: session,
+      owner: 'test',
+      composition: COMPOSITION,
+      ...chat === undefined ? {} : { chat },
+      sessionId: SessionId(session),
+      generation: 0,
+      createdAt: 0,
+      lastActiveAt: 0,
+      ...parent === undefined ? {} : { parent: SessionId(parent) },
     }
     this.records.set(session, record)
     return record
   }
 
+  /** Map an unmanaged subagent session id back to its creator hosted session (mirroring `ImSessionHost.of`). */
+  aliasSubagent(subagentId: string, hostedKey: string): void {
+    this.subagents.set(subagentId, hostedKey)
+  }
+
   of(sessionId: SessionId): ImSessionRecord | undefined {
-    return this.records.get(sessionId)
+    const alias = this.subagents.get(sessionId)
+    return this.records.get(alias ?? sessionId)
   }
 
   get(keyOrId: string): ImSessionRecord | undefined {
     return this.records.get(keyOrId)
+  }
+
+  trigger(sessionId: SessionId): ImMessage | undefined {
+    return this.triggers.get(sessionId)
+  }
+
+  setTrigger(sessionId: SessionId, message: ImMessage): void {
+    this.triggers.set(sessionId, message)
   }
 }
 
@@ -112,35 +135,20 @@ class FakeHistory implements ImHistory {
   }
 }
 
-/** Media admission double: one canned item per id, or the failure a scenario needs. */
+/** Media admission double: one canned item per id (optionally scoped by chat), or the failure a scenario needs. */
 class FakeMedia {
   readonly items = new Map<string, ImMediaFileItem>()
   failure: Error | undefined
-  constructor(private readonly history?: FakeHistory) {}
 
-  async read(
-    chat: ImChatKey,
-    id: string,
-    _signal?: AbortSignal,
-    allow?: (message: ImMessage) => boolean,
-  ): Promise<ImMediaItem> {
+  async read(chat: ImChatKey, id: string): Promise<ImMediaItem> {
     if (this.failure !== undefined) throw this.failure
-    const item = this.items.get(id)
+    const item = this.items.get(`${chat}|${id}`) ?? this.items.get(id)
     if (item === undefined) throw new ImError('access', `no media ${id}`)
-    const owner = this.history?.messages.find(msg => msg.chat.key === chat && msg.seq === item.ref.seq)
-    if (allow !== undefined && owner !== undefined && !allow(owner)) {
-      throw new ImError('access', `Message #${item.ref.seq} is outside the threads granted to this session.`)
-    }
     return item
   }
 
-  async readFile(
-    chat: ImChatKey,
-    id: string,
-    signal?: AbortSignal,
-    allow?: (message: ImMessage) => boolean,
-  ): Promise<ImMediaFileItem> {
-    return await this.read(chat, id, signal, allow)
+  async readFile(chat: ImChatKey, id: string): Promise<ImMediaFileItem> {
+    return await this.read(chat, id)
   }
 }
 
@@ -148,7 +156,10 @@ class FakeMedia {
 class FakeIm {
   readonly sessions = new FakeSessions()
   readonly history = new FakeHistory([message(1), message(2), message(3)])
-  readonly media = new FakeMedia(this.history)
+  readonly media = new FakeMedia()
+  readonly chats = new Map<ImChatKey, ImChat>([[CHAT, chatOf(CHAT)], [OTHER, chatOf(OTHER)]])
+  readonly readOnlyChats = new Set<ImChatKey>()
+  readonly resolveCalls: ImResolveChatRequest[] = []
   /** Output renderer ids this host has registered; a session naming one renders its turn text into the chat. */
   readonly renderers = new Set<string>()
   readonly outputs = {
@@ -160,8 +171,38 @@ class FakeIm {
   /** What the host read answers for a message the platform fills in (a merged forward's entries), by platform id. */
   readonly expansions = new Map<string, ImMessage>()
   readonly sends: { chat: ImChatKey; content: Fragment; options: ImSendOptions }[] = []
+  readonly markdownSends: { chat: ImChatKey; text: string; options: ImSendOptions }[] = []
   botSelfId: string | undefined = 'fake:bot'
   answer: () => Promise<ImSendResult> = async () => ({ status: 'confirmed' })
+
+  constructor(private readonly ctx: Context) {}
+
+  chat(key: ImChatKey): ImChat | undefined {
+    return this.chats.get(key)
+  }
+
+  async resolveChat(request: ImResolveChatRequest): Promise<ImChat> {
+    this.resolveCalls.push(request)
+    const resolved = await this.ctx.waterfall('im/resolve-chat', request, async () => {
+      if (request.requested === undefined) {
+        if (request.session.chat === undefined) throw new ImError('access', 'This session has no default chat.')
+        const known = this.chats.get(request.session.chat)
+        if (known === undefined) throw new ImError('access', `Chat ${request.session.chat} is not available.`)
+        return known
+      }
+      const candidate = this.chats.get(request.requested as ImChatKey)
+        ?? [...this.chats.values()].find(item => item.ref.id === request.requested)
+      if (candidate === undefined) throw new ImError('access', `Chat ${request.requested} is not available.`)
+      if (candidate.key !== request.session.chat && candidate.parent !== request.session.chat) {
+        throw new ImError('access', `Chat ${candidate.key} is not available for this session.`)
+      }
+      return candidate
+    })
+    if ((request.kind === 'write' || request.kind === 'output') && this.readOnlyChats.has(resolved.key)) {
+      throw new ImError('access', `Chat ${resolved.key} is read-only.`)
+    }
+    return resolved
+  }
 
   bot(chat: ImChatKey): { selfId: string } {
     if (this.botSelfId === undefined) throw new ImError('unavailable', `No bot for ${chat}`)
@@ -173,10 +214,25 @@ class FakeIm {
     return this.answer()
   }
 
-  /** The store's read: a message it never received comes from the platform stand-in, or stays unreadable. */
+  sendMarkdown(chat: ImChatKey, text: string, options: ImSendOptions = {}): Promise<ImSendResult> {
+    this.markdownSends.push({ chat, text, options })
+    return this.answer()
+  }
+
+  /** The store's read: mirrors ImService.readMessage (same chat or parent root message of a thread chat). */
   async readMessage(chat: ImChatKey, id: string): Promise<ImMessage> {
     const stored = this.history.get(ImMessageKey('fake:bot', id))
-    if (stored !== undefined) return this.expansions.get(id) ?? stored
+    if (stored !== undefined) {
+      const chatRecord = this.chats.get(chat)
+      const isParentRoot = chatRecord?.ref.type === 'thread'
+        && chatRecord.parent !== undefined
+        && stored.chat.key === chatRecord.parent
+        && stored.key === chatRecord.rootMessage
+      if (stored.chat.key !== chat && !isParentRoot) {
+        throw new ImError('access', `Message ${id} belongs to chat ${stored.chat.key}, not ${chat}.`)
+      }
+      return this.expansions.get(id) ?? stored
+    }
     const fetched = this.platform.get(id)
     if (fetched === undefined) throw new ImError('access', `Chat ${chat} holds no message ${id}.`)
     return fetched
@@ -261,12 +317,12 @@ async function mount(options: { config?: Partial<ImConfig>; fs?: ReturnType<type
   const fs = options.fs ?? fakeFs()
   ctx.provide('fs', fs as never)
   ctx.provide('workingDirectory', { get: () => '/work', ensure: async () => '/work' } as never)
-  const im = new FakeIm()
+  const im = new FakeIm(ctx)
   const config = Config({ ...options.config })
   applyTools(ctx, im, config)
   // `ctx.inject` registers the file tool on the next tick, once its two services are visible.
   await new Promise((resolve) => { setTimeout(resolve, 5) })
-  const session = im.sessions.add('im-session', [{ chat: CHAT, writable: true, home: true }, { chat: OTHER, writable: true }])
+  const session = im.sessions.add('im-session', CHAT)
   let calls = 0
   return {
     ctx,
@@ -330,25 +386,34 @@ describe('im tool registration', () => {
     expect(mounted.mode('im_send', { text: 'hi' })).toEqual({ kind: 'exclusive' })
   })
 
-  it('tells a session whose chats are all read-only that it cannot publish', async () => {
-    const mounted = await mount()
-    mounted.im.sessions.add('reader', [{ chat: CHAT, writable: false, home: true }])
-    expect(await mounted.prompt(fakeAgent(SessionId('reader')))).toContain('Publishing chats: none (read-only)')
-  })
-
-  it('guides the model about its chats and the publication outcomes', async () => {
+  it('guides the model about its default chat (including thread parent) and publication outcomes', async () => {
     const mounted = await mount()
     const text = await mounted.prompt(fakeAgent(SessionId('im-session')))
-    expect(text).toContain(`Your chats: ${CHAT}, ${OTHER}`)
-    expect(text).toContain(`Publishing chats: ${CHAT}`)
+    expect(text).toContain(`Default chat: ${CHAT}.`)
+    expect(text).not.toContain('Your chats:')
+    expect(text).not.toContain('Publishing chats:')
     expect(text).toContain('Only im_send, im_reply and im_send_file reach the chat')
     expect(text).not.toContain('Answer in your own reply text')
     expect(text).toContain('[图片 #12.1]')
+
+    const threadRef = createThreadChat(chatOf(CHAT).ref, 'm1')
+    const threadChat: ImChat = {
+      key: ImChatKey('fake:bot', threadRef.id),
+      bot: 'fake:bot',
+      ref: threadRef,
+      parent: CHAT,
+      rootMessage: ImMessageKey('fake:bot', 'm1'),
+      source: ImSourceId('team'),
+    }
+    mounted.im.chats.set(threadChat.key, threadChat)
+    mounted.im.sessions.add('worker', threadChat.key)
+    expect(await mounted.prompt(fakeAgent(SessionId('worker'))))
+      .toContain(`Default chat: ${threadChat.key} (thread in ${CHAT}).`)
   })
 
   it('tells a session with a registered renderer to answer in its reply text', async () => {
     const mounted = await mount()
-    const rendered = mounted.im.sessions.add('rendered', [{ chat: CHAT, writable: true, home: true }])
+    const rendered = mounted.im.sessions.add('rendered', CHAT)
     rendered.output = 'probe'
     mounted.im.renderers.add('probe')
     const text = await mounted.prompt(fakeAgent(SessionId('rendered')))
@@ -361,7 +426,7 @@ describe('im tool registration', () => {
       .toContain('Only im_send, im_reply and im_send_file reach the chat')
   })
 
-  it('guides a read-only session and a session without chats', async () => {
+  it('guides a read-only session and a session without a default chat', async () => {
     const mounted = await mount({
       config: {
         tools: {
@@ -371,9 +436,9 @@ describe('im tool registration', () => {
     })
     expect(await mounted.prompt(fakeAgent(SessionId('im-session')))).toContain('this preset publishes nothing')
     const bareMounted = await mount()
-    bareMounted.im.sessions.add('bare', [])
+    bareMounted.im.sessions.add('bare')
     const bare = await bareMounted.prompt(fakeAgent(SessionId('bare')))
-    expect(bare).not.toContain('Your chats:')
+    expect(bare).toContain('This session has no default chat')
     expect(bare).toContain('Only im_send, im_reply and im_send_file reach the chat')
   })
 
@@ -407,16 +472,16 @@ describe('im_read and im_history', () => {
     expect((read.message as { text: string }).text).toBe('user-1: 原文')
   })
 
-  it('shows thread, quote and media labels of a read message', async () => {
+  it('shows quote and media labels of a read message', async () => {
     const mounted = await mount()
     mounted.im.history.messages.push(message(4, {
-      thread: { id: 't-1' },
       quote: { key: ImMessageKey('fake:bot', 'm1'), text: 'hello 1' },
       content: h('message', h.text('look'), h('img', { src: 'https://example.com/a.png', alt: '猫' })),
       text: 'look',
     }))
     const read = value(await mounted.call('im_read', { message: '4' }))
-    expect(read.message).toMatchObject({ thread: 't-1', quote: 'fake:bot|m1', media: ['[图片 #4.1 猫]'] })
+    expect(read.message).toMatchObject({ quote: 'fake:bot|m1', media: ['[图片 #4.1 猫]'] })
+    expect('thread' in (read.message as Record<string, unknown>)).toBe(false)
   })
 
   it('reports the people a read message mentioned, without the bot itself', async () => {
@@ -576,57 +641,77 @@ describe('im_read and im_history', () => {
     expect(textOf(await mounted.call('im_history', {}))).toContain('truncated')
   })
 
-  it('follows the grants of a hosted ancestor', async () => {
+  it('does not inherit chat access from a hosted parent session (parent is lineage-only)', async () => {
     const mounted = await mount()
-    mounted.im.sessions.add('parent', [{ chat: OTHER, writable: true, home: true }])
-    const child = mounted.im.sessions.add('child', [], 'parent')
+    mounted.im.sessions.add('parent', OTHER)
+    const child = mounted.im.sessions.add('child', undefined, 'parent')
     const result = await mounted.call('im_history', {}, { agent: fakeAgent(child.sessionId) })
-    expect(value(result)).toMatchObject({ chat: OTHER })
+    expect(value(result)).toMatchObject({ status: 'error', code: 'access' })
   })
 
-  it('refuses a session bound to no chat at all', async () => {
+  it('refuses a session with no default chat when chat is omitted', async () => {
     const mounted = await mount()
-    mounted.im.sessions.add('bare', [])
+    mounted.im.sessions.add('bare')
     const result = await mounted.call('im_read', { message: '1' }, { agent: fakeAgent(SessionId('bare')) })
     expect(value(result)).toMatchObject({ status: 'error', code: 'access' })
   })
 })
 
 describe('im_send, im_reply and im_send_file', () => {
-  it('publishes markdown with a receipt operation id and reports the render summary', async () => {
+  it('publishes markdown via sendMarkdown with a receipt operation id and reports the render summary', async () => {
     const mounted = await mount()
     const report = createRenderReport()
     report.degraded.push({ tag: 'table', via: 'fallback', path: 'message/table[0]' })
     mounted.im.answer = async () => ({ status: 'confirmed', message: message(7), report })
     const result = await mounted.call('im_send', { text: '**hi**' })
-    const [call] = mounted.im.sends
+    const [call] = mounted.im.markdownSends
+    expect(mounted.im.sends).toHaveLength(0)
     expect(call?.chat).toBe(CHAT)
     expect(call?.options.operationId).toBe(operationId(SessionId('im-session'), 'im_send-1'))
     expect(call?.options.session).toBe(SessionId('im-session'))
-    expect(call?.options.thread).toBeUndefined()
-    expect(call?.content).toMatchObject({ type: 'markdown', attrs: { content: '**hi**' } })
+    expect(call?.text).toBe('**hi**')
     expect(value(result)).toEqual({
       status: 'confirmed', message: 'fake:bot|m7', seq: 7, report: report.summary(),
     })
   })
 
-  it('publishes into a named chat and a thread', async () => {
+  it('publishes into a child thread chat by default and into another chat only when im/resolve-chat permits it', async () => {
     const mounted = await mount()
-    await mounted.call('im_send', { text: 'hi', chat: 'fake:bot|other', thread: 't-1' })
-    expect(mounted.im.sends[0]?.chat).toBe(OTHER)
-    expect(mounted.im.sends[0]?.options.thread).toBe('t-1')
+    const threadRef = createThreadChat(chatOf(CHAT).ref, 'm1')
+    const threadChat: ImChat = {
+      key: ImChatKey('fake:bot', threadRef.id),
+      bot: 'fake:bot',
+      ref: threadRef,
+      parent: CHAT,
+      rootMessage: ImMessageKey('fake:bot', 'm1'),
+      source: ImSourceId('team'),
+    }
+    mounted.im.chats.set(threadChat.key, threadChat)
+
+    // Child thread chat is permitted by default; sibling OTHER is denied without an `im/resolve-chat` relaxation.
+    await mounted.call('im_send', { text: 'in thread', chat: threadChat.key })
+    expect(mounted.im.markdownSends[0]?.chat).toBe(threadChat.key)
+    expect(value(await mounted.call('im_send', { text: 'sibling', chat: OTHER })))
+      .toMatchObject({ status: 'error', code: 'access' })
+
+    // A plugin relaxing `im/resolve-chat` permits addressing `OTHER` by full key or bare id.
+    mounted.ctx.on('im/resolve-chat', async (req, next) => {
+      if (req.requested === OTHER || req.requested === 'other') return chatOf(OTHER)
+      return next()
+    })
+    await mounted.call('im_send', { text: 'hi', chat: OTHER })
+    expect(mounted.im.markdownSends[1]?.chat).toBe(OTHER)
     await mounted.call('im_send', { text: 'hi', chat: 'other' })
-    expect(mounted.im.sends[1]?.chat).toBe(OTHER)
+    expect(mounted.im.markdownSends[2]?.chat).toBe(OTHER)
   })
 
-  it('replies to a message, optionally inside its thread', async () => {
+  it('replies to a message in its chat via sendMarkdown', async () => {
     const mounted = await mount()
     await mounted.call('im_reply', { message: '2', text: 'answer' })
-    expect(mounted.im.sends[0]?.options.quote).toBe(ImMessageKey('fake:bot', 'm2'))
-    expect(mounted.im.sends[0]?.options.thread).toBeUndefined()
-    await mounted.call('im_reply', { message: 'm3', text: 'answer', thread: true, chat: 'fake:bot|chat' })
-    expect(mounted.im.sends[1]?.options.quote).toBe(ImMessageKey('fake:bot', 'm3'))
-    expect(mounted.im.sends[1]?.options.thread).toBe(true)
+    expect(mounted.im.markdownSends[0]?.options.quote).toBe(ImMessageKey('fake:bot', 'm2'))
+    expect(mounted.im.markdownSends[0]?.text).toBe('answer')
+    await mounted.call('im_reply', { message: 'm3', text: 'answer', chat: 'fake:bot|chat' })
+    expect(mounted.im.markdownSends[1]?.options.quote).toBe(ImMessageKey('fake:bot', 'm3'))
   })
 
   it('reports the reason of a failed or uncertain publication', async () => {
@@ -779,13 +864,59 @@ describe('im_read_file', () => {
 
   it('stages the same media label of two chats into separate files', async () => {
     const mounted = await mount()
-    mounted.im.media.items.set('1.2', {
+    mounted.ctx.on('im/resolve-chat', async (req, next) => (req.requested === OTHER ? chatOf(OTHER) : next()))
+    mounted.im.media.items.set(`${CHAT}|1.2`, {
       ref, file: { type: 'file', attachment: attachment as never }, mime: 'application/pdf', bytes: 3, data,
+    })
+    mounted.im.media.items.set(`${OTHER}|1.2`, {
+      ref: { ...ref, chat: OTHER }, file: { type: 'file', attachment: attachment as never }, mime: 'application/pdf', bytes: 3, data,
     })
     const first = value(await mounted.call('im_read_file', { id: '1.2', chat: CHAT }))
     const second = value(await mounted.call('im_read_file', { id: '1.2', chat: OTHER }))
     expect(first.path).not.toBe(second.path)
+    expect(first.chat).toBe(CHAT)
+    expect(second.chat).toBe(OTHER)
     expect(mounted.fs.writes).toHaveLength(2)
+  })
+
+  it('stages parent-root media and child-thread media into separate chat directories', async () => {
+    const mounted = await mount()
+    const threadRef = createThreadChat(chatOf(CHAT).ref, 'm1')
+    const threadChat: ImChat = {
+      key: ImChatKey('fake:bot', threadRef.id),
+      bot: 'fake:bot',
+      ref: threadRef,
+      parent: CHAT,
+      rootMessage: ImMessageKey('fake:bot', 'm1'),
+      source: ImSourceId('team'),
+    }
+    mounted.im.chats.set(threadChat.key, threadChat)
+    const worker = mounted.im.sessions.add('worker', threadChat.key)
+    const parentData = new Uint8Array([1, 2, 3])
+    const childData = new Uint8Array([4, 5, 6])
+    mounted.im.media.items.set(`${threadChat.key}|#m1.2`, {
+      ref,
+      file: { type: 'file', attachment: attachment as never },
+      mime: 'application/pdf',
+      bytes: 3,
+      data: parentData,
+    })
+    mounted.im.media.items.set(`${threadChat.key}|1.2`, {
+      ref: { ...ref, message: ImMessageKey('fake:bot', 'm-child'), chat: threadChat.key },
+      file: { type: 'file', attachment: attachment as never },
+      mime: 'application/pdf',
+      bytes: 3,
+      data: childData,
+    })
+    const parentRes = value(await mounted.call('im_read_file', { id: '#m1.2' }, { agent: fakeAgent(worker.sessionId) }))
+    const childRes = value(await mounted.call('im_read_file', { id: '1.2' }, { agent: fakeAgent(worker.sessionId) }))
+    expect(parentRes.chat).toBe(CHAT)
+    expect(childRes.chat).toBe(threadChat.key)
+    expect(parentRes.path).not.toBe(childRes.path)
+    expect(mounted.fs.writes).toEqual([
+      { key: parentRes.path, data: parentData },
+      { key: childRes.path, data: childData },
+    ])
   })
 
   it('reports a stored file whose bytes the store did not hand back', async () => {
@@ -841,12 +972,12 @@ describe('im_read_file', () => {
       await ctx.plugin(ToolRuntime)
       await ctx.plugin(NativeToolRegistry)
       ctx.provide('workingDirectory', { get: () => workspace, ensure: async () => workspace } as never)
-      const im = new FakeIm()
+      const im = new FakeIm(ctx)
       const config = Config({})
       applyTools(ctx, im, config)
       await new Promise((resolve) => { setTimeout(resolve, 5) })
 
-      im.sessions.add('im-session', [{ chat: CHAT, writable: true, home: true }])
+      im.sessions.add('im-session', CHAT)
       im.media.items.set('1.2', {
         ref, file: { type: 'file', attachment: attachment as never }, mime: 'application/pdf', bytes: 3, data,
       })
@@ -888,12 +1019,12 @@ describe('im_read_file', () => {
       await ctx.plugin(ToolRuntime)
       await ctx.plugin(NativeToolRegistry)
       ctx.provide('workingDirectory', { get: () => sessionDir, ensure: async () => sessionDir } as never)
-      const im = new FakeIm()
+      const im = new FakeIm(ctx)
       const config = Config({})
       applyTools(ctx, im, config)
       await new Promise((resolve) => { setTimeout(resolve, 5) })
 
-      im.sessions.add('im-session', [{ chat: CHAT, writable: true, home: true }])
+      im.sessions.add('im-session', CHAT)
       im.media.items.set('1.2', {
         ref, file: { type: 'file', attachment: attachment as never }, mime: 'application/pdf', bytes: 3, data,
       })
@@ -939,7 +1070,7 @@ describe('im_read_file', () => {
     await ctx.plugin(NativeToolRegistry)
     ctx.provide('fs', { ...fakeFs(), sandboxMode: 'workspace-write' } as never)
     ctx.provide('workingDirectory', { get: () => '/work', ensure: async () => '/work' } as never)
-    const im = new FakeIm()
+    const im = new FakeIm(ctx)
     const config = Config({})
     applyTools(ctx, im, config)
     await new Promise((resolve) => { setTimeout(resolve, 5) })
@@ -963,7 +1094,7 @@ describe('model-visible surface', () => {
     const writable = await mounted.prompt(fakeAgent(SessionId('im-session')))
 
     // A session whose `output` names a registered renderer has its turn text rendered into the chat.
-    const rendered = mounted.im.sessions.add('rendered-pin', [{ chat: CHAT, writable: true, home: true }])
+    const rendered = mounted.im.sessions.add('rendered-pin', CHAT)
     rendered.output = 'probe'
     mounted.im.renderers.add('probe')
     const withRenderer = await mounted.prompt(fakeAgent(SessionId('rendered-pin')))
@@ -978,66 +1109,124 @@ describe('model-visible surface', () => {
     const readOnly = await readOnlyMount.prompt(fakeAgent(SessionId('im-session')))
 
     const bareMount = await mount()
-    bareMount.im.sessions.add('bare-pin', [])
+    bareMount.im.sessions.add('bare-pin')
     const bare = await bareMount.prompt(fakeAgent(SessionId('bare-pin')))
 
     expect({ writable, withRenderer, readOnly, bare }).toMatchSnapshot()
   })
 })
 
-describe('thread confinement, subagent idempotency, and tiny maxReadBytes', () => {
-  it('enforces binding.thread on im_read, im_history, and im_reply', async () => {
+describe('thread chat root access, resolve-chat routing, subagent idempotency, and tiny maxReadBytes', () => {
+  it('routes every tool through im.resolveChat and lets a thread chat read/reply its parent rootMessage only', async () => {
     const mounted = await mount()
-    const confined = mounted.im.sessions.add('confined', [{ chat: CHAT, writable: true, home: true, thread: 't1' }])
-    mounted.im.history.messages.push(
-      message(4, { key: ImMessageKey('fake:bot', 'm-t1'), thread: { id: 't1' }, text: 'in t1' }),
-      message(5, { key: ImMessageKey('fake:bot', 'm-t2'), thread: { id: 't2' }, text: 'in t2' }),
-    )
-
-    const hist = value(await mounted.call('im_history', {}, { agent: fakeAgent(confined.sessionId) })) as { messages: Array<{ key: string }> }
-    expect(hist.messages.map(m => m.key)).toEqual(['fake:bot|m-t1'])
-
-    const deniedRead = value(await mounted.call('im_read', { message: 'm-t2' }, { agent: fakeAgent(confined.sessionId) }))
-    expect(deniedRead).toMatchObject({ status: 'error', code: 'access' })
-
-    const deniedReply = value(await mounted.call('im_reply', { message: 'm-t2', text: 'hi' }, { agent: fakeAgent(confined.sessionId) }))
-    expect(deniedReply).toMatchObject({ status: 'error', code: 'access' })
-
-    const okRead = value(await mounted.call('im_read', { message: 'm-t1' }, { agent: fakeAgent(confined.sessionId) })) as { message: { key: string } }
-    expect(okRead.message.key).toBe('fake:bot|m-t1')
-    expect(await mounted.prompt(fakeAgent(confined.sessionId))).toContain('Thread-confined publishing chats')
-
-    const mixed = mounted.im.sessions.add('mixed', [
-      { chat: CHAT, writable: true, home: true, thread: 't1' },
-      { chat: CHAT, writable: true },
-    ])
-    expect(await mounted.prompt(fakeAgent(mixed.sessionId))).not.toContain('Thread-confined publishing chats')
-
-    const refT2 = { message: ImMessageKey('fake:bot', 'm-t2'), chat: CHAT, seq: 5, index: 1, kind: 'image' as const, src: 'x' }
-    mounted.im.media.items.set('5.1', {
-      ref: refT2,
-      image: { type: 'image', attachment: { attachmentId: 'att-t2', mediaType: 'image/png', bytes: 4, width: 1, height: 1 } as never },
-      file: { type: 'file', attachment: { attachmentId: 'att-t2', name: 'secret.png', bytes: 4 } as never },
-      data: new Uint8Array([1, 2, 3, 4]),
+    const threadRef = createThreadChat(chatOf(CHAT).ref, 'm1')
+    const threadChat: ImChat = {
+      key: ImChatKey('fake:bot', threadRef.id),
+      bot: 'fake:bot',
+      ref: threadRef,
+      parent: CHAT,
+      rootMessage: ImMessageKey('fake:bot', 'm1'),
+      source: ImSourceId('team'),
+    }
+    mounted.im.chats.set(threadChat.key, threadChat)
+    const worker = mounted.im.sessions.add('worker', threadChat.key)
+    const mThread = message(1, {
+      key: ImMessageKey('fake:bot', 'm-t1'),
+      chat: threadChat,
+      content: h('message', h.text('inside thread'), h('img', { src: 'https://example.com/t.png', alt: '线内' })),
+      text: 'inside thread',
     })
-    expect(value(await mounted.call('im_read_image', { id: '5.1' }, { agent: fakeAgent(confined.sessionId) })))
+    mounted.im.history.messages[0] = message(1, {
+      content: h('message', h.text('hello 1'), h('img', { src: 'https://example.com/root.png', alt: '根图' })),
+      text: 'hello 1',
+    })
+    mounted.im.history.messages.push(mThread)
+
+    // `im_history` returns only messages of the thread chat (1 message = 1 chat) and forwards session trigger.
+    mounted.im.sessions.setTrigger(worker.sessionId, mThread)
+    const hist = value(await mounted.call('im_history', {}, { agent: fakeAgent(worker.sessionId) })) as {
+      messages: Array<{ key: string; media: string[] }>
+    }
+    expect(hist.messages.map(m => m.key)).toEqual(['fake:bot|m-t1'])
+    expect(hist.messages[0]?.media).toEqual(['[图片 #1.1 线内]'])
+    expect(mounted.im.resolveCalls[0]?.trigger).toBe(mThread)
+
+    // `im_read` and `im_reply` allow the thread chat's parent rootMessage (`m1`, by key or bare id), qualifying
+    // media labels with the full `bot|id` message key so they never collide with the thread chat's own `#seq.n` numbers.
+    const rootByBare = value(await mounted.call('im_read', { message: 'm1' }, { agent: fakeAgent(worker.sessionId) }))
+    expect(rootByBare.message).toMatchObject({ key: 'fake:bot|m1', text: 'hello 1', media: ['[图片 #fake:bot|m1.1 根图]'] })
+    const rootByKey = value(await mounted.call('im_read', { message: 'fake:bot|m1' }, { agent: fakeAgent(worker.sessionId) }))
+    expect(rootByKey.message).toMatchObject({ key: 'fake:bot|m1', media: ['[图片 #fake:bot|m1.1 根图]'] })
+    const replyRoot = await mounted.call('im_reply', { message: 'm1', text: 'ack root' }, { agent: fakeAgent(worker.sessionId) })
+    expect(replyRoot.isError).toBe(false)
+    expect(mounted.im.markdownSends.at(-1)).toMatchObject({
+      chat: threadChat.key,
+      text: 'ack root',
+      options: { quote: ImMessageKey('fake:bot', 'm1') },
+    })
+
+    // In a topic group, the main post lives in the child thread chat itself; reading it by bare id or full key must
+    // call `readMessage(topicThreadChat, ...)` directly instead of redirecting to `resolved.parent`.
+    const topicParent: ImChat = {
+      key: ImChatKey('fake:bot', 'oc_topic'),
+      bot: 'fake:bot',
+      ref: { id: 'oc_topic', type: 'topic' },
+      source: ImSourceId('team'),
+    }
+    const topicThreadRef = createThreadChat(topicParent.ref, 'om_topic_post')
+    const topicThreadChat: ImChat = {
+      key: ImChatKey('fake:bot', topicThreadRef.id),
+      bot: 'fake:bot',
+      ref: topicThreadRef,
+      parent: topicParent.key,
+      rootMessage: ImMessageKey('fake:bot', 'om_topic_post'),
+      source: ImSourceId('team'),
+    }
+    mounted.im.chats.set(topicParent.key, topicParent)
+    mounted.im.chats.set(topicThreadChat.key, topicThreadChat)
+    const topicWorker = mounted.im.sessions.add('topic-worker', topicThreadChat.key)
+    mounted.im.history.messages.push(message(1, {
+      key: ImMessageKey('fake:bot', 'om_topic_post'),
+      chat: topicThreadChat,
+      content: h('message', h.text('topic main post'), h('img', { src: 'https://example.com/topic.png', alt: '主题图' })),
+      text: 'topic main post',
+    }))
+    const topicByBare = value(await mounted.call('im_read', { message: 'om_topic_post' }, { agent: fakeAgent(topicWorker.sessionId) }))
+    expect(topicByBare.message).toMatchObject({
+      key: 'fake:bot|om_topic_post',
+      chat: topicThreadChat.key,
+      text: 'topic main post',
+      media: ['[图片 #1.1 主题图]'],
+    })
+    const topicByKey = value(await mounted.call('im_read', { message: 'fake:bot|om_topic_post' }, { agent: fakeAgent(topicWorker.sessionId) }))
+    expect(topicByKey.message).toMatchObject({ key: 'fake:bot|om_topic_post', chat: topicThreadChat.key })
+
+    // ...and reject non-root messages in the parent chat (`m2`) and cross-bot keys.
+    expect(value(await mounted.call('im_read', { message: 'm2' }, { agent: fakeAgent(worker.sessionId) })))
       .toMatchObject({ status: 'error', code: 'access' })
-    expect(value(await mounted.call('im_read_file', { id: '5.1' }, { agent: fakeAgent(confined.sessionId) })))
+    expect(value(await mounted.call('im_reply', { message: 'm2', text: 'nope' }, { agent: fakeAgent(worker.sessionId) })))
+      .toMatchObject({ status: 'error', code: 'access' })
+    expect(value(await mounted.call('im_read', { message: 'other:bot|m1' }, { agent: fakeAgent(worker.sessionId) })))
       .toMatchObject({ status: 'error', code: 'access' })
 
-    const rootConfined = mounted.im.sessions.add('root-confined', [{ chat: CHAT, writable: true, home: true, thread: 'om_root' }])
-    mounted.im.history.messages.push(
-      message(6, { key: ImMessageKey('fake:bot', 'om_root'), text: 'root' }),
-      message(7, { key: ImMessageKey('fake:bot', 'm-in-root'), thread: { id: 'omt_x', root: 'om_root' }, text: 'in root' }),
-    )
-    const rootHist = value(await mounted.call('im_history', {}, { agent: fakeAgent(rootConfined.sessionId) })) as { messages: Array<{ key: string }> }
-    expect(rootHist.messages.map(m => m.key)).toEqual(['fake:bot|om_root', 'fake:bot|m-in-root'])
+    // Verify `resolveChat` received exact `{ kind, purpose }` pairs.
+    expect(mounted.im.resolveCalls.map(c => `${c.kind}:${c.purpose}`)).toEqual([
+      'read:im_history',
+      'read:im_read',
+      'read:im_read',
+      'write:im_reply',
+      'read:im_read',
+      'read:im_read',
+      'read:im_read',
+      'write:im_reply',
+      'read:im_read',
+    ])
   })
 
   it('derives distinct operationIds for sibling subagents sharing one hosted ancestor', async () => {
     const mounted = await mount()
-    mounted.im.sessions.add('sub-a', [], 'im-session')
-    mounted.im.sessions.add('sub-b', [], 'im-session')
+    mounted.im.sessions.aliasSubagent('sub-a', 'im-session')
+    mounted.im.sessions.aliasSubagent('sub-b', 'im-session')
     const subA = { ...fakeAgent(SessionId('sub-a')), parentSession: SessionId('im-session') }
     const subB = { ...fakeAgent(SessionId('sub-b')), parentSession: SessionId('im-session') }
     await executeToolFixture(mounted.ctx, {
@@ -1054,8 +1243,8 @@ describe('thread confinement, subagent idempotency, and tiny maxReadBytes', () =
       signal: new AbortController().signal,
       agent: subB,
     })
-    expect(mounted.im.sends).toHaveLength(2)
-    expect(mounted.im.sends[0]!.options.operationId).not.toBe(mounted.im.sends[1]!.options.operationId)
+    expect(mounted.im.markdownSends).toHaveLength(2)
+    expect(mounted.im.markdownSends[0]!.options.operationId).not.toBe(mounted.im.markdownSends[1]!.options.operationId)
   })
 
   it('never exceeds tiny maxReadBytes even when smaller than the truncation notice', async () => {

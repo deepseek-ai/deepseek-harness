@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createThreadChat, PlatformError } from '@deepseek-ai/cordis-plugin-im-core'
 import { MemoryTelegramStore } from '@deepseek-ai/cordis-plugin-im-adapter-telegram'
 import { Long, tl } from '@mtcute/core'
-import { direct, message, mountTelegram, until } from './fixtures/fake.ts'
+import { direct, group, message, mountTelegram, until } from './fixtures/fake.ts'
 
 /** A duck-typed callback query. */
 function query(data: string, id = 77) {
@@ -268,5 +269,68 @@ describe('downloads', () => {
     expect(read.content.toString()).toBe('<message><p>hello</p></message>')
     bot.fake.messages = [null as never]
     await expect(bot.getMessage!({ id: '5192080494', type: 'direct' }, '4')).rejects.toMatchObject({ kind: 'not-found' })
+  })
+
+  it('reads a message in a forum topic thread chat using the parent peer', async () => {
+    const { bot } = await mountTelegram()
+    const topic = bot.threadChat({ id: '-5308013400', type: 'group', name: 'Forum' }, '4')!
+    bot.fake.messages = [message({
+      id: 8,
+      text: 'topic hello',
+      chat: { type: 'chat', id: -5308013400, displayName: 'Forum' },
+      topic: true,
+      reply: { id: 4, threadId: 4 },
+    })]
+    const read = await bot.getMessage(topic, '8')
+    expect(bot.fake.of('getMessages')[0]!.args).toEqual([-5308013400, 8])
+    expect(read.chat).toEqual({
+      id: '-5308013400#4',
+      type: 'thread',
+      parent: { id: '-5308013400', type: 'group', name: 'Forum' },
+      rootMessageId: '4',
+    })
+    await expect(bot.getMessage({ id: '-5308013400#4', type: 'thread' }, '8')).rejects.toSatisfy((error: unknown) =>
+      PlatformError.is(error) && error.kind === 'invalid' && error.published === 'no')
+  })
+})
+
+describe('threadChat', () => {
+  it('derives a child thread chat for a valid group and positive numeric topic id', async () => {
+    const { bot } = await mountTelegram()
+    const parent = { id: '-5308013400', type: 'group' as const, name: 'Forum' }
+    expect(bot.threadChat(parent, '42')).toEqual({
+      id: '-5308013400#42',
+      type: 'thread',
+      parent,
+      rootMessageId: '42',
+    })
+    expect(bot.threadChat(parent, '42', 'General')).toEqual({
+      id: '-5308013400#42',
+      type: 'thread',
+      name: 'General',
+      parent,
+      rootMessageId: '42',
+    })
+  })
+
+  it('returns undefined for non-group parents, invalid peer ids, or invalid topic ids', async () => {
+    const { bot } = await mountTelegram()
+    expect(bot.threadChat(direct.chat, '42')).toBeUndefined()
+    expect(bot.threadChat({ id: '-5308013400', type: 'topic' }, '42')).toBeUndefined()
+    expect(bot.threadChat(createThreadChat(group.chat, '4'), '42')).toBeUndefined()
+    expect(bot.threadChat({ id: 'group:abc', type: 'group' }, '42')).toBeUndefined()
+    expect(bot.threadChat({ id: '0', type: 'group' }, '42')).toBeUndefined()
+    expect(bot.threadChat({ id: '00123', type: 'group' }, '42')).toBeUndefined()
+    expect(bot.threadChat({ id: '-00123', type: 'group' }, '42')).toBeUndefined()
+    expect(bot.threadChat({ id: '', type: 'group' }, '42')).toBeUndefined()
+    expect(bot.threadChat({ id: '9007199254740992', type: 'group' }, '42')).toBeUndefined()
+    expect(bot.threadChat(group.chat, '')).toBeUndefined()
+    expect(bot.threadChat(group.chat, '0')).toBeUndefined()
+    expect(bot.threadChat(group.chat, '004')).toBeUndefined()
+    expect(bot.threadChat(group.chat, '-4')).toBeUndefined()
+    expect(bot.threadChat(group.chat, 'abc')).toBeUndefined()
+    expect(bot.threadChat(group.chat, '4.5')).toBeUndefined()
+    expect(bot.threadChat(group.chat, ' 42 ')).toBeUndefined()
+    expect(bot.threadChat(group.chat, '9007199254740992')).toBeUndefined()
   })
 })

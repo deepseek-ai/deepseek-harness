@@ -6,12 +6,13 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed record NativeConfig(int MaxRequestBytes, int MaxResponseBytes, int AxTimeoutMs,
     double TextEventIntervalMs, int ScreenshotTimeoutMs, int TimeoutMs, int GraceMs, int PollIntervalMs,
-    int MaxClickHoldMs, int MaxDiffNotifications, InputGapConfig InputGap, int RecentActivityWindowMs = 30_000, Guid? ActivityReadKey = null)
+    int MaxClickHoldMs, int MaxDiffNotifications, InputGapConfig InputGap, int RecentActivityWindowMs = 30_000, Guid? ActivityReadKey = null,
+    bool SimulateUserInput = false)
 {
     internal static NativeConfig Parse(JsonElement value)
     {
         string[] required = ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "pollIntervalMs", "maxClickHoldMs", "inputGap"];
-        if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Any(item => item.Name is not ("recentActivityWindowMs" or "maxDiffNotifications" or "activityReadKey") && !required.Contains(item.Name))
+        if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Any(item => item.Name is not ("recentActivityWindowMs" or "maxDiffNotifications" or "activityReadKey" or "simulateUserInput") && !required.Contains(item.Name))
             || required.Any(field => !value.TryGetProperty(field, out _))) throw new NativeFailure("INVALID_CONFIG", "Expected explicit native resource limits");
         int Positive(string field)
         {
@@ -22,6 +23,8 @@ internal sealed record NativeConfig(int MaxRequestBytes, int MaxResponseBytes, i
         }
         var interval = value.GetProperty("textEventIntervalMs").GetDouble();
         if (!double.IsFinite(interval) || interval < 0 || interval > 1000) throw new NativeFailure("INVALID_CONFIG", "Invalid text event interval");
+        if (value.TryGetProperty("simulateUserInput", out var simulation) && simulation.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new NativeFailure("INVALID_CONFIG", "simulateUserInput must be a boolean");
         Guid? readKey = null;
         if (value.TryGetProperty("activityReadKey", out var key))
         {
@@ -33,6 +36,7 @@ internal sealed record NativeConfig(int MaxRequestBytes, int MaxResponseBytes, i
             Positive("screenshotTimeoutMs"), Positive("timeoutMs"), Positive("graceMs"), Positive("pollIntervalMs"),
             Positive("maxClickHoldMs"), value.TryGetProperty("maxDiffNotifications", out _) ? Positive("maxDiffNotifications") : 50,
             InputGapConfig.Parse(value.GetProperty("inputGap")), !value.TryGetProperty("recentActivityWindowMs", out var history) ? 30_000
-                : history.ValueKind == JsonValueKind.String && history.GetString() == "off" ? 0 : Positive("recentActivityWindowMs"), readKey);
+                : history.ValueKind == JsonValueKind.String && history.GetString() == "off" ? 0 : Positive("recentActivityWindowMs"), readKey,
+            simulation.ValueKind == JsonValueKind.True);
     }
 }

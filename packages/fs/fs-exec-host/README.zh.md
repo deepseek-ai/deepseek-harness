@@ -80,7 +80,7 @@ await files.writeText(target, `${text}\n`, undefined, signal, { mode: 'workspace
 - [文件系统子系统](../../../docs/subsystems/filesystem.zh.md)——`ctx.fs` 约定、提供方规则与错误分类体系。
 - [util-file-operations](../../util/file-operations/README.zh.md)——本包运行的 `fileOperation`，本地提供方 [fs-local](../fs-local/README.zh.md) 也运行它。
 - [exec-host](../../experimental/exec-host/README.zh.md)——注册表、它的运行器，以及为它们提供服务的守护进程。
-- [tool-exec-host](../../experimental/tool-exec-host/README.zh.md)——会话如何选择执行主机。
+- [exec-host-policy](../../experimental/exec-host-policy/README.zh.md)——会话如何选择执行主机。
 
 -----
 

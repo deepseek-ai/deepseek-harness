@@ -101,6 +101,7 @@ struct HelperConfiguration: Sendable {
     var inputGap = InputGaps()
     var recentActivityWindowMs: Int? = 30_000
     var activityReadKey: UUID?
+    var simulateUserInput = false
     var timeoutSeconds: Double = 30
     var screenshotTimeoutSeconds: Double = 5
 
@@ -153,7 +154,7 @@ struct HelperConfiguration: Sendable {
         guard let fields = decoded.object, Set(fields.keys) == ["type", "protocol", "runtimeKey", "config"],
               fields["type"] == .string("hello"), fields["protocol"] == .number(1),
               fields["runtimeKey"] == .string(runtimeKey), let config = fields["config"]?.object,
-              Set(config.keys).subtracting(["inputGap", "activityReadKey"]) == ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "maxClickHoldMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "recentActivityWindowMs"] else {
+              Set(config.keys).subtracting(["inputGap", "activityReadKey", "simulateUserInput"]) == ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "maxClickHoldMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "recentActivityWindowMs"] else {
             throw NativeFailure(code: "NATIVE_PROTOCOL", message: "Expected shared helper protocol 1 hello for this runtime")
         }
         func number(_ name: String) throws -> String {
@@ -173,6 +174,10 @@ struct HelperConfiguration: Sendable {
         ]
         try self.init(arguments: args)
         if let value = config["inputGap"] { inputGap = try InputGaps(value) }
+        if let value = config["simulateUserInput"] {
+            guard case .bool(let enabled) = value else { throw RequestParameters.invalid("simulateUserInput must be a boolean") }
+            simulateUserInput = enabled
+        }
         if let value = config["activityReadKey"] {
             guard let text = value.string, let key = UUID(uuidString: text) else { throw RequestParameters.invalid("Invalid window activity read key") }
             activityReadKey = key

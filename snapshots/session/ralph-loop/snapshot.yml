@@ -1,12 +1,10 @@
 version: 1
 scenario: ralph-loop
 profile: headless
-composition: ralph
+composition: default
 recording: authored
+sessionFormat:
+  version: 4
+  coverage: [retired-tools]
 header:
-  class: ralph
-  pin: true
-  childSystemPrompts: [1, 2]
-  childToolSchemas: [1, 2]
-replay:
-  override: true
+  class: default

@@ -1,17 +1,7 @@
 /**
- * Per-package browser lifecycle: evaluate the closure, wrap `apply` in the guard
- * facade, seat a ready-made factory in the module table, and create a loader
- * entry — so dynamic packages ride the exact machinery static plugins do
- * (activation gating on inject, fiber-effect cleanup, status projection). Unload
- * = loader entry removal (fiber disposal cascades slot entries and facade
- * effects) + factory invalidation + style removal.
- *
- * The engine answers its caller: `load` resolves with what this page ended up
- * with, which is what the run orchestration reports back to the host. Loads
- * converge by Plugin Run ID against live state, not history: loading the exact
- * activation this page already runs is a no-op that still answers, another run
- * replaces it, and the same Package after a retract loads afresh. Per-Plugin
- * serialization keeps a second request from interleaving with one in flight.
+ * Serializes browser activation per plugin. A repeated live run ID reuses its instance. Replacement and
+ * retraction must release the Loader entry, module factory and styles before another load.
+ * @see [Lifecycle boundaries](../../README.md#lifecycle-boundaries)
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -182,22 +172,8 @@ export class DynamicCordisPackageRunner {
   /** Page-local shadowing rank. A later registration receives a lower priority. */
   private nextPriority = 0
   /**
-   * Which package seated which component, and for whom. Component identity is the
-   * only attribution key that holds:
-   * - the registry stores the component verbatim, so a crashed entry carries its
-   *   own way back — no parallel entry ledger to keep in step;
-   * - `entry.registrant` is `options.registrant ?? fiber.name` and the facade does
-   *   not strip a package-supplied one, so a package could name itself something
-   *   else — attributing by it would let a package impersonate another;
-   * - the assigned shadowing priority is unique but absent on chain entries (their
-   *   election is deliberately left alone), so it would miss chain crashes;
-   * - a package torn down between the crash and the report is still attributable,
-   *   because this index does not depend on the live record.
-   *
-   * Two packages cannot collide here: each browser half is evaluated in its own
-   * closure, so no component object reaches two of them. A collision is only
-   * possible inside ONE package (the same component seated twice), where both
-   * entries map to the same id and the value is identical.
+   * Attribute crashes by component identity, which survives teardown and is private to the package
+   * closure. Registrants can supply misleading names and chain entries have no shadowing priority.
    */
   private readonly owners = new WeakMap<object, {
     pluginId: CordisDynamicPluginId

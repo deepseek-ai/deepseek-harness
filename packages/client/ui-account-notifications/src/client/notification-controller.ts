@@ -1,20 +1,7 @@
 /**
- * Lifecycle of account notifications: one foreground card in a stack, one read result in
- * force at a time, and independent display, action-click, and dismissal reports. Account activation
- * and Settings entry replace the polling cycle with an immediate read. Each read
- * settles before the next delay begins; the server owns unconsumed notifications.
- *
- * A displayed event is sent once the foreground card reports a presented frame: the card has
- * a position, the document is visible, and it painted one frame. The card measures
- * no cover, so a card painted under the open Settings overlay reports like any
- * other. Business-action clicks report without waiting or closing the card.
- * Explicit dismissal sends only a dismissed event.
- * Expiry and account cleanup do not report dismissal.
- *
- * One lifecycle covers one signed-in session. Login-progress updates retain the
- * card and active poll. Credential and connection changes end
- * that lifecycle before another begins. Signing out and unloading also clear
- * the cards; a later sign-in shows whatever the server offers.
+ * Serializes notification polls per signed-in account. A visible frame counts even under an overlay. Only
+ * explicit dismissal reports dismissal. Credential and connection changes end the current lifecycle.
+ * @see [Use this package](../../README.md#use-this-package)
  * @module @deepseek-ai/dsh-client-ui-account-notifications/src/client/notification-controller
  */
 import type {

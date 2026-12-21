@@ -1048,10 +1048,13 @@ const FIBER_DISPOSED = 4 as FiberState.DISPOSED
  *
  * The list is global rather than profile metadata. Missing or disabled ids do
  * not affect startup; an enabled listed entry must activate. The list covers
- * shared Agent execution, application endpoints, and Web bootstrap/transport.
+ * shared Agent execution, application endpoints, Web bootstrap/transport, and
+ * the credential store: sign-in, token authentication, and every model route
+ * wait for it, so an application without it serves nothing a person can use.
  */
 const requiredStartupEntryIds = new Set<string>([
   'agent-loop',
+  'credentials',
   'tool-registry-native',
   'tool-registry-ptc',
   'webserver',

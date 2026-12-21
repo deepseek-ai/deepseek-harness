@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Hôte",
-    "description": "Ajoute une option à la nouvelle session qui exécute les appels d’outils sur un hôte d’exécution enregistré, dans le dossier choisi.",
+    "description": "Ajoute comme espace de travail un dossier d’un hôte enregistré, afin que ses sessions y exécutent leurs appels d’outils.",
     "detail": "docs/DETAIL.md"
   }
 }

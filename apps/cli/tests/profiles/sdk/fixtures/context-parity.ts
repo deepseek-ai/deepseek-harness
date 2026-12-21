@@ -31,7 +31,12 @@ type Observation = z.infer<typeof inventorySchema>
  * One side's model context: the assembly observation, with whether the composition runs live reload (`hmr`), and the
  * injected messages of its first model request.
  */
-export type Inventory = Observation & { skills: ReadonlyMap<string, string>; messages: ReadonlyMap<string, string> }
+export type Inventory = Observation & {
+  skills: ReadonlyMap<string, string>
+  messages: ReadonlyMap<string, string>
+  /** The request includes runtime context after the prompt registry applies scoped suppression. */
+  requestTexts: readonly string[]
+}
 /** The layers {@link contextDifferences} compares. */
 export const runtimeLayers = ['tool', 'schema', 'section', 'skill', 'message', 'order'] as const
 /** Both sides run in UTC, and the Desktop user message reports it as the browser time zone, as the GUI client does. */
@@ -223,7 +228,7 @@ export async function contextFixture(test: TestContext) {
     const presented = requests[before]!.tools.map(tool => tool.name).sort()
     expect(presented).toEqual(inventory.tools.map(tool => tool.name))
     const { messages } = requests[before]!
-    return { ...inventory, skills: skillCatalog(messages), messages: injectedMessages(messages) }
+    return { ...inventory, skills: skillCatalog(messages), messages: injectedMessages(messages), requestTexts: texts(messages) }
   }
   return collect
 }

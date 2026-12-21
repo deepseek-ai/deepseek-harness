@@ -334,10 +334,9 @@ function blockReason(
   // share that carried it. The page states that fork verdict — with the code the share named when it
   // named one — rather than the read-only note, which would claim a reach this Session no longer has.
   if (!isSource && isOwnFork) return viewerReasonText(t, reason ?? 'fork-not-permitted')
-  // The share grants writing this Session, and nothing above explains the blocked composer: the missing
-  // permission is not the reason, so the page states the narrower fact instead of claiming the share is
-  // read-only. The owner's own code for it — `source-write-unavailable` — is not published with the share
-  // answer, so this build names the state without it rather than inventing one.
-  if (isSource && page.mode === 'write') return t('viewer.writeUnavailableNote')
+  // A source Session whose composer is blocked has no prompt permission here. The access snapshot
+  // carries no per-Session refusal code, so state that sending is unavailable and ask for a reload
+  // rather than guessing whether the Host is still preparing or the page lost its access stream.
+  if (isSource) return t('viewer.driveUnavailableNote')
   return t('viewer.readonlyNote')
 }

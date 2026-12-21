@@ -248,6 +248,7 @@ describe('referrerOf', () => {
     expect(referrerOf({ ...target, referrer })).toEqual(referrer)
     // A passive id is scoped to the chat it was received in: answering another chat with it cannot work.
     expect(referrerOf({ ...target, referrer: { ...referrer, chatId: DIRECT } })).toBeUndefined()
+    expect(referrerOf({ chat: { id: GROUP, type: 'thread', parent: target.chat, rootMessageId: 'r1' }, referrer })).toBeUndefined()
     expect(referrerOf(target)).toBeUndefined()
     expect(referrerOf({ ...target, referrer: 'nope' })).toBeUndefined()
   })

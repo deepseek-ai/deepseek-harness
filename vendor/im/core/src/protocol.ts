@@ -52,19 +52,75 @@ export interface Meta {
 // ---------------------------------------------------------------------------------------------------------------
 // Addressing
 
-export type ChatType = 'direct' | 'group' | 'topic'
+export type ChatType = 'direct' | 'group' | 'topic' | 'thread'
 
 export interface ChatRef {
   id: string
   type: ChatType
   name?: string
+  /** Parent chat when `type === 'thread'`. */
+  parent?: ChatRef
+  /** Platform id of the root message in the parent chat that anchors this thread, when `type === 'thread'`. */
+  rootMessageId?: string
+}
+
+/** A thread chat reference guaranteed to carry its parent chat and root message id. */
+export interface ThreadChatRef extends ChatRef {
+  readonly type: 'thread'
+  readonly parent: ChatRef
+  readonly rootMessageId: string
+}
+
+/**
+ * Derive a child thread `ChatRef` from its parent chat and the root message id that anchors the thread.
+ *
+ * The derived id (`<parent.id>#<rootMessageId>`) is deterministic and stable before the platform assigns any
+ * server-side thread identifier. Nested threads are rejected: threads are always one level under their parent chat.
+ *
+ * @param parent - the non-thread parent chat (e.g. a group or topic-mode chat).
+ * @param rootMessageId - platform message id of the root message anchoring the thread.
+ * @param name - optional display name for the thread.
+ * @returns a first-class child `ThreadChatRef`.
+ * @throws TypeError when `parent` is itself a thread or `rootMessageId` is empty.
+ */
+export function createThreadChat(parent: ChatRef, rootMessageId: string, name?: string): ThreadChatRef {
+  if (parent.type === 'thread') {
+    throw new TypeError(`Cannot derive a child thread chat under thread "${parent.id}"`)
+  }
+  const root = rootMessageId.trim()
+  if (!root) {
+    throw new TypeError('Thread rootMessageId must not be empty')
+  }
+  const cleanParent: ChatRef = {
+    id: parent.id,
+    type: parent.type,
+    ...parent.name !== undefined ? { name: parent.name } : {},
+  }
+  return {
+    id: `${cleanParent.id}#${root}`,
+    type: 'thread',
+    ...name !== undefined ? { name } : {},
+    parent: cleanParent,
+    rootMessageId: root,
+  }
+}
+
+/** Narrow a `ChatRef` to a valid child `ThreadChatRef`. */
+export function isThreadChat(chat: ChatRef): chat is ThreadChatRef {
+  return chat.type === 'thread'
+    && chat.parent !== undefined
+    && typeof chat.rootMessageId === 'string'
+    && chat.rootMessageId.length > 0
+}
+
+/** Return the enclosing parent chat for a thread chat, or the chat itself otherwise. */
+export function parentChatOf(chat: ChatRef): ChatRef {
+  return chat.type === 'thread' && chat.parent !== undefined ? chat.parent : chat
 }
 
 export interface Target {
   chat: ChatRef
-  /** Thread id, or `true` = "follow the referrer's thread". */
-  thread?: string | true
-  /** Inbound context enabling passive replies / thread inference (adapter-defined). */
+  /** Inbound context enabling passive replies (adapter-defined). */
   referrer?: unknown
 }
 
@@ -95,14 +151,13 @@ export interface InboundMessage {
   /** Platform-local alternative ids for the same message (e.g. QQ `msg_idx` alongside `msg_id`). */
   aliases?: string[]
   chat: ChatRef
-  thread?: { id: string; root?: string }
   sender: UserRef
   /** Element vocabulary (+ inbound-only `forward` / `raw`), never flattened, never empty. */
   content: Element<'message'>
   quote?: { id: string; sender?: UserRef; content?: Element<'message'> }
   mentions: { self: boolean; all: boolean; users: UserRef[] }
   time: number
-  /** Passed back as `Target.referrer` for passive replies / thread inference. */
+  /** Passed back as `Target.referrer` for passive replies. */
   referrer: unknown
   raw?: unknown
 }

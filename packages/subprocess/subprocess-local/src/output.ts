@@ -29,15 +29,8 @@ let spillCounter = 0
 let defaultSpillDir: string | undefined
 
 /**
- * The default spill location: a private (0700) per-process directory under
- * the OS tmpdir, created lazily. Predictable world-readable paths would let
- * other local users read command output or pre-create symlinks. The directory
- * is created once per process and never recreated: when an external
- * temporary-file cleaner removes it while empty, the next spill open fails and
- * the collector degrades to its in-memory tail. At a JavaScript-observable
- * process exit the directory is removed only when it holds no completed spill
- * file (spill files are retained as full-output recovery artifacts until an
- * external cleanup).
+ * Create a private process directory lazily and never recreate it after external removal. A later
+ * spill failure leaves the in-memory tail available. Keep completed output for recovery after exit.
  */
 function privateSpillDir(): string {
   defaultSpillDir ??= mkdtempSync(join(tmpdir(), 'dsh-subprocess-'))

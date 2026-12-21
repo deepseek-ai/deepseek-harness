@@ -10,12 +10,13 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { FsTargetKey, FsVersion, FsEditOutcome, FsTarget, FsWriteOutcome } from '@deepseek-ai/dsh-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import ToolRuntime, { type PreToolDecision, type ToolDefinition, type ToolRegistry } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { RUN_CODE_NAME, type PreToolDecision, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -26,9 +27,7 @@ import {
   installHostForkEnforcement,
   installSourceSessionAccess,
   preflightForkChild,
-  type ForkEnforcementFailure,
   type ForkEnforcementFs,
-  type ForkToolRegistry,
 } from '../src/host/fork-enforcement.ts'
 import { ForkRegistry } from '../src/host/fork-registry.ts'
 import { SHARED_TOOL_PROFILES } from '../src/host/shared-tools.ts'
@@ -71,7 +70,7 @@ function childContext() {
         captured.guard = guard
         return () => { delete captured.guard }
       },
-      get: (): ToolDefinition | undefined => readDefinition,
+      getRegistration: (): ToolDefinition | undefined => readDefinition,
       register: (definition: ToolDefinition) => {
         captured.definitions.set(definition.name, definition)
         return () => { captured.definitions.delete(definition.name) }
@@ -138,9 +137,6 @@ const fs: ForkEnforcementFs = {
     after: 'new',
   }),
 }
-
-/** The tool registry half: one definition per name, shared by the host and an unshadowed child view. */
-const trusted: ForkToolRegistry = { get: (_name: string): ToolDefinition | undefined => readDefinition }
 
 describe('fork resume preflight', () => {
   /** A host context whose session query answers one stored child and whose filesystem is the caller's. */
@@ -239,7 +235,7 @@ describe('fork enforcement wiring', () => {
       writeText: () => Promise.reject(new Error('unused')),
     })
     ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: '/workspace' }) })
-    ctx.provide('tools', { get: () => undefined })
+    ctx.provide('tools', { getRegistration: () => undefined })
 
     // A scoped child context, as the prepublish setup hands in: the installer must get past its own
     // checks and fail on the workspace itself.
@@ -268,7 +264,7 @@ describe('fork enforcement wiring', () => {
       ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: grantedRoot }) })
       const registered: string[] = []
       ctx.provide('tools', {
-        get: (tool: string): ToolDefinition | undefined => ({ ...readDefinition, name: tool }),
+        getRegistration: (tool: string): ToolDefinition | undefined => ({ ...readDefinition, name: tool }),
         guard: () => () => {},
         register: (definition: ToolDefinition) => {
           registered.push(definition.name)
@@ -314,7 +310,6 @@ describe('fork enforcement wiring', () => {
       cwd: grantedRoot,
       resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: grantedRoot, sessionId: brandString<SessionId>(child) }),
       fs,
-      tools: trusted,
       forks,
       describe: describeTool,
     })
@@ -350,12 +345,12 @@ describe('fork enforcement wiring', () => {
     expect(captured.guard?.(outside)).toEqual(outsideDenial(/workspace/u))
   })
 
-  it('refuses a child whose scope cannot register the confined read, and keeps the prompt gate closed', async () => {
+  it('keeps a child limit installed when its scope cannot register the confined read', async () => {
     const ctx = new Context()
     ctx.provide('fs', fs)
     ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: grantedRoot }) })
     ctx.provide('tools', {
-      get: () => readDefinition,
+      getRegistration: () => readDefinition,
       guard: () => () => {},
       register: () => { throw new Error('the scope already holds this name') },
     })
@@ -370,21 +365,21 @@ describe('fork enforcement wiring', () => {
       { forks, describe: describeTool },
     )
 
-    // The deployment's unconfined read is never vouched for, and the child it was refused for stays
-    // unpromptable: the registry's own gate names that consequence.
-    expect(dispose).toBeUndefined()
-    expect(forks.enforcementInstalled(child)).toBe(false)
-    expect(forks.allowsPrompt(child, viewer)).toMatchObject({ ok: false, code: 'fork-ceiling-uninstalled' })
+    // The guard is the enforcement limit; the refused replacement stays unavailable behind it.
+    expect(dispose).toBeTypeOf('function')
+    expect(forks.enforcementInstalled(child)).toBe(true)
+    expect(forks.allowsPrompt(child, viewer)).toMatchObject({ ok: true })
+    dispose?.()
     await ctx.fiber.dispose()
   })
 
-  it('keeps the error a refused write registration raised for the caller to state', async () => {
+  it('keeps a write-capable child usable when its write replacement cannot register', async () => {
     const ctx = new Context()
     ctx.provide('fs', fs)
     ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: grantedRoot }) })
     const registered: string[] = []
     ctx.provide('tools', {
-      get: (tool: string): ToolDefinition | undefined => ({ ...readDefinition, name: tool }),
+      getRegistration: (tool: string): ToolDefinition | undefined => ({ ...readDefinition, name: tool }),
       guard: () => () => {},
       register: (definition: ToolDefinition) => {
         if (definition.name === 'write') throw new Error('the child scope already holds write')
@@ -394,44 +389,46 @@ describe('fork enforcement wiring', () => {
     })
     const forks = await registry()
     const scope = createScope(ctx, { id: child })
-    const failure: ForkEnforcementFailure = {}
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    const dispose = await installForkEnforcementForAgent(
-      ctx,
-      child,
-      scope.ctx,
-      { header: { cwd: grantedRoot } } as never,
-      { forks, describe: describeTool, write: true },
-      failure,
-    )
+    try {
+      const dispose = await installForkEnforcementForAgent(
+        ctx,
+        child,
+        scope.ctx,
+        { header: { cwd: grantedRoot } } as never,
+        { forks, describe: describeTool, write: true },
+      )
 
-    // The write-capable installation is refused as a whole, and the scope's own error survives for the
-    // caller that reports `fork execution limits are unavailable: <message>`.
-    expect(dispose).toBeUndefined()
-    expect(registered).toEqual(SHARED_TOOL_PROFILES.filter(profile => profile.tier === 'view' && !profile.noFileEffect).map(profile => profile.name))
-    expect(failure.registration).toMatchObject({ tool: 'write' })
-    expect((failure.registration?.error as Error).message).toBe('the child scope already holds write')
-    expect(forks.enforcementInstalled(child)).toBe(false)
+      // The guard still refuses write; the scope's error is logged instead of kept on an unused record.
+      expect(dispose).toBeTypeOf('function')
+      expect(registered).toEqual([
+        ...SHARED_TOOL_PROFILES.filter(profile => profile.tier === 'view' && !profile.noFileEffect).map(profile => profile.name),
+        'edit',
+      ])
+      expect(warning.mock.calls.flat().join('\n')).toContain('fork child-1 tool write not confined error=the child scope already holds write')
+      expect(forks.enforcementInstalled(child)).toBe(true)
+      dispose?.()
+    } finally {
+      warning.mockRestore()
+    }
     await ctx.fiber.dispose()
   })
 
-  it('refuses a shared session as tool-unavailable when its root offers only a program entry', async () => {
+  it('installs source confinement when a real PTC root offers only its program entry', async () => {
     const ctx = new Context()
     await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     ctx.tools.register(readDefinition)
-    const program: ToolDefinition = { ...readDefinition, name: 'program' }
-    const root: ToolRegistry = {
-      register: () => () => {},
-      include: () => () => {},
-      get: name => name === program.name ? program : undefined,
-      getAll: () => [program],
-    }
+    const root = new PtcToolRegistry(ctx, { name: RUN_CODE_NAME })
     ctx.tools.setRoot(root)
     let scoped!: Context
     await ctx.plugin(Object.assign((inner: Context) => { scoped = createScope(inner, childScope).ctx }, { inject: ['tools'] }))
+    expect(ctx.tools.get('read', childScope)).toBeUndefined()
+    expect(ctx.tools.get(RUN_CODE_NAME, childScope)).toBe(root.get(RUN_CODE_NAME))
+    expect(ctx.tools.getRegistration('read', childScope)).toBe(readDefinition)
     const installation = installSourceSessionAccess({
       sessionId: 'session-program-root',
       context: scoped,
@@ -440,18 +437,20 @@ describe('fork enforcement wiring', () => {
       cwd: grantedRoot,
       resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: grantedRoot, sessionId: brandString<SessionId>('session-program-root') }),
       fs,
-      tools: ctx.tools,
       describe: describeTool,
     })
-    // The root view answers with the program entry only, so the deployment read is not found.
-    expect(installation.refusal).toBe('tool-unavailable')
+    // The root view still answers with the program entry only; source confinement reads the visible
+    // registration and replaces the definition the root builds its program bindings from.
+    expect(installation).toMatchObject({ tier: 'view' })
+    expect(ctx.tools.get('read', childScope)).toBeUndefined()
+    expect(root.bindings(childScope).find(definition => definition.name === 'read')).not.toBe(readDefinition)
     installation.dispose()
     await ctx.fiber.dispose()
   })
 
-  it('installs the guard alone, and says so, when the deployment has no read tool for a shared session', () => {
+  it('installs the guard and keeps the Session drivable when the deployment has no read tool', () => {
     const { ctx, captured } = childContext()
-    ctx.tools.get = () => undefined
+    ctx.tools.getRegistration = () => undefined
     const installation = installSourceSessionAccess({
       sessionId: 'session-shared',
       context: ctx,
@@ -460,14 +459,12 @@ describe('fork enforcement wiring', () => {
       cwd: grantedRoot,
       resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: grantedRoot, sessionId: brandString<SessionId>('session-shared') }),
       fs,
-      tools: { get: () => undefined },
       describe: describeTool,
       write: { mayWrite: () => true },
     })
 
-    // Nothing usable was installed, and the caller is told which tool is missing.
-    expect(installation.readConfined).toBe(false)
-    expect(installation.refusal).toBe('tool-unavailable')
+    // Nothing was replaced, but the guard still confines the Session and the layer is drivable.
+    expect(installation).toMatchObject({ tier: 'write' })
     expect(captured.definitions.size).toBe(0)
     // The guard still refuses every tool of the Session, so it never falls back to the owner's own
     // definitions...
@@ -491,14 +488,11 @@ describe('fork enforcement wiring', () => {
       cwd: grantedRoot,
       resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: grantedRoot, sessionId: brandString<SessionId>('session-shared') }),
       fs,
-      tools: { get: () => readDefinition },
       describe: describeTool,
     })
 
     // The layer still refuses the Session's tools, and the error the scope raised is not lost.
-    expect(installation.readConfined).toBe(false)
-    expect(installation.refusal).toBe('register-refused')
-    expect(installation.registrationFailure).toMatchObject({ tool: 'read' })
+    expect(installation).toMatchObject({ tier: 'view', registrationFailure: { tool: 'read' } })
     expect((installation.registrationFailure?.error as Error).message).toBe('the source scope already holds read')
     installation.dispose()
   })
@@ -513,7 +507,6 @@ describe('fork enforcement wiring', () => {
       cwd: grantedRoot,
       resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: grantedRoot, sessionId: brandString<SessionId>(child) }),
       fs,
-      tools: trusted,
       forks: await registry(),
       describe: describeTool,
     })
@@ -573,7 +566,6 @@ describe('fork enforcement wiring', () => {
       cwd: grantedRoot,
       resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: grantedRoot, sessionId: brandString<SessionId>(child) }),
       fs,
-      tools: trusted,
       forks,
       describe: describeTool,
     })

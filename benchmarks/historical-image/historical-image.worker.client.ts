@@ -91,6 +91,7 @@ function positiveInteger(value: string | undefined, name: string): number {
 
 assertBuiltBenchmarkRuntime(import.meta.url, {
   '@deepseek-ai/dsh-util-crypto': import.meta.resolve('@deepseek-ai/dsh-util-crypto'),
+  '@deepseek-ai/dsh-util-workspace-path': import.meta.resolve('@deepseek-ai/dsh-util-workspace-path'),
 })
 const [bytesArgument, samplesArgument] = process.argv.slice(2)
 const bytes = positiveInteger(bytesArgument, 'bytes')

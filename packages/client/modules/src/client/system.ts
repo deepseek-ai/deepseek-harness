@@ -346,19 +346,9 @@ export class ClientModuleSystem implements ClientModuleLoader {
   }
 
   /**
-   * Load one graph row's entry script so its factory is registered (idempotent
-   * per in-flight arrival). A batch script is one classic script that registers every
-   * package in sequence, and {@link register} rejects a second registration,
-   * so the two failure kinds differ: a transport failure (`error` event, nothing
-   * executed) is retried once on the same URL; a script that loaded without
-   * registering this row (a parse error registered nothing, or a runtime throw
-   * stopped it after registering others) is never re-executed, because a replay
-   * would stop again at the first duplicate registration; that holds even when
-   * the row that first imports from the batch is one it did register, because
-   * every executed batch URL is remembered. Either way the row then falls back
-   * to its own one-resource URL, which the Host serves for every package, so one
-   * failed batch costs at most three requests per missing row and never fails
-   * the rows that were registered.
+   * Retry transport errors once. Never rerun an executed batch, even when it registered only some
+   * factories, because duplicate registration throws. Fetch missing rows individually and reuse
+   * successful registrations.
    */
   private async arriveScript(row: BootModuleRow): Promise<void> {
     const { id } = row

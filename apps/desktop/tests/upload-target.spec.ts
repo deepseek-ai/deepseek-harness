@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DesktopPurgeError, purgeDesktopInstaller } from '../scripts/desktop-edgeone.ts'
 import { createDesktopUploadPlan, type DesktopUploadPlan } from '../scripts/desktop-upload-plan.ts'
 import { loadDesktopPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
-import { tagDesktopRelease } from '../scripts/desktop-release-tag.ts'
 import { uploadDesktopRelease } from '../scripts/desktop-upload-run.ts'
 import { runDesktopUploadCommand, uploadDesktopTarget } from '../scripts/upload-target.ts'
 
@@ -15,10 +14,6 @@ vi.mock('../scripts/desktop-package-environment.mjs', () => ({ loadDesktopPackag
 vi.mock('../scripts/desktop-upload-plan.ts', () => ({ createDesktopUploadPlan: vi.fn() }))
 vi.mock('@deepseek-ai/dsh-desktop-publisher/desktop-cos.ts', () => ({ createDesktopCos: vi.fn() }))
 vi.mock('../scripts/desktop-upload-run.ts', () => ({ uploadDesktopRelease: vi.fn() }))
-vi.mock('../scripts/desktop-release-tag.ts', async importOriginal => ({
-  ...await importOriginal<typeof import('../scripts/desktop-release-tag.ts')>(),
-  tagDesktopRelease: vi.fn(),
-}))
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -27,11 +22,11 @@ afterEach(() => {
 
 describe('desktop upload command', () => {
   it.each([
-    { environment: 'production', latest: true, tagged: false },
-    { environment: 'production', latest: false, tagged: true },
-    { environment: 'test', latest: true, tagged: false },
-    { environment: 'test', latest: false, tagged: false },
-  ] as const)('uploads $environment latest=$latest with tagged=$tagged', async ({ environment, latest, tagged }) => {
+    { environment: 'production', latest: true },
+    { environment: 'production', latest: false },
+    { environment: 'test', latest: true },
+    { environment: 'test', latest: false },
+  ] as const)('uploads $environment latest=$latest', async ({ environment, latest }) => {
     vi.spyOn(process.stdout, 'write').mockReturnValue(true)
     const credentials = { ...productionEnvironment, DSH_DESKTOP_AUTO_UPDATE_ENV: environment, DOWNLOAD_TEST_COS_SECRET_ID: 'fixture-id', DOWNLOAD_TEST_COS_SECRET_KEY: 'fixture-key' }
     const plan: DesktopUploadPlan = {
@@ -43,7 +38,6 @@ describe('desktop upload command', () => {
     vi.mocked(loadDesktopPackageEnvironment).mockReturnValue(credentials)
     vi.mocked(createDesktopUploadPlan).mockResolvedValue(plan)
     vi.mocked(uploadDesktopRelease).mockResolvedValue('fixture-records')
-    vi.mocked(tagDesktopRelease).mockReturnValue({ status: 'created', tag: 'desktop-v1.2.3-alpha.4' })
 
     await uploadDesktopTarget(['win-x64', ...latest ? ['--latest'] : []])
 
@@ -58,14 +52,6 @@ describe('desktop upload command', () => {
         .toBeGreaterThan(vi.mocked(uploadDesktopRelease).mock.invocationCallOrder[0]!)
     } else {
       expect(purgeDesktopInstaller).not.toHaveBeenCalled()
-    }
-    if (tagged) {
-      expect(tagDesktopRelease).toHaveBeenCalledWith(expect.objectContaining({ version: plan.version, commit: plan.commit }))
-      expect(vi.mocked(tagDesktopRelease).mock.invocationCallOrder[0])
-        .toBeGreaterThan(vi.mocked(uploadDesktopRelease).mock.invocationCallOrder[0]!)
-    }
-    else {
-      expect(tagDesktopRelease).not.toHaveBeenCalled()
     }
   })
 })
@@ -84,7 +70,6 @@ describe('cache-only submission command', () => {
     await uploadDesktopTarget(['--latest', '--purge-only', 'mac-arm64'])
     expect(createDesktopUploadPlan).not.toHaveBeenCalled()
     expect(uploadDesktopRelease).not.toHaveBeenCalled()
-    expect(tagDesktopRelease).not.toHaveBeenCalled()
     expect(purgeDesktopInstaller).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       publicUrl: 'https://download.deepseek.com/desktop/dsh-latest-macos-arm64.dmg',
     }))
@@ -96,7 +81,7 @@ describe('cache-only submission command', () => {
     expect(purgeDesktopInstaller).not.toHaveBeenCalled()
   })
 
-  it('reports a completed upload when refresh fails, without tagging or repeating the upload', async () => {
+  it('reports a completed upload when refresh fails, without repeating the upload', async () => {
     const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
     vi.mocked(createDesktopUploadPlan).mockResolvedValue({
       environment: 'production', target: 'mac-arm64', version: '1.2.3', publicUrl: 'https://example.com/new-prefix/installer.dmg',
@@ -107,7 +92,6 @@ describe('cache-only submission command', () => {
     expect(output).toHaveBeenCalledWith('desktop upload: installer uploaded; submitting cache purge.\n')
     expect(uploadDesktopRelease).toHaveBeenCalledOnce()
     expect(purgeDesktopInstaller).toHaveBeenCalledOnce()
-    expect(tagDesktopRelease).not.toHaveBeenCalled()
   })
 
   it.each([false, true])('reports safe purge diagnostics to the launcher-visible stream: launcher=%s', async (launcher) => {

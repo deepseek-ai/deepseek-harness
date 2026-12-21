@@ -7,7 +7,7 @@
   config:
     models:
       - id: deepseek-v4-flash
-        contextWindow: 8792
+        contextWindow: 7850
         maxTokens: 1000
 
 - id: compaction-basic

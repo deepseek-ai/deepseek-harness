@@ -47,7 +47,17 @@ function mount(overrides: Partial<DiffFileProps> = {}) {
     act(() => { document.getSelection()!.setBaseAndExtent(start, 0, end, end.childNodes.length) })
     fireEvent.pointerUp(window, { pointerId: 1 })
   }
-  return { ...view, props, line, code, select, addToInput, records }
+  /** The hover plus once the pointer is over a line's number, or null when that side of the row offers none. */
+  const hover = (name: string): HTMLElement | null => {
+    fireEvent.pointerOver(line(name), { buttons: 0 })
+    return view.container.querySelector<HTMLElement>('[data-review-add]')
+  }
+  const plus = (name: string): HTMLElement => {
+    const element = hover(name)
+    if (element?.getAttribute('data-review-add') !== name) throw new Error(`missing hover plus ${name}`)
+    return element
+  }
+  return { ...view, props, line, code, select, hover, plus, addToInput, records }
 }
 
 it('selects a native range on one side, copies that side, and clears the range when its editor closes', () => {
@@ -144,43 +154,110 @@ it('keeps shift text selection and allows ordinary text selection when review ac
   m.rerender(<DiffFile {...withoutReview} />)
   m.select('R', 3, 4)
   expect(m.queryByRole('button', { name: 'Add comment' })).toBeNull()
+  fireEvent.pointerOver(m.code('R', 3))
   expect(m.container.querySelector('[data-review-add]')).toBeNull()
 })
 
-it('opens the editor from a hover plus in one press, extending the range on its side while dragging', () => {
+it('opens the editor from the hover plus in one press, extending the range on its side while dragging', () => {
   const m = mount()
-  const plus = (name: string): HTMLElement => {
-    const element = m.container.querySelector<HTMLElement>(`[data-review-add="${name}"]`)
-    if (element === null) throw new Error(`missing hover plus ${name}`)
-    return element
-  }
-  expect(plus('L3').getAttribute('aria-hidden')).toBe('true')
-  fireEvent.pointerDown(plus('R3'), { button: 2 })
+  expect(m.container.querySelector('[data-review-add]')).toBeNull()
+  const plus = m.plus('L3')
+  expect(plus.getAttribute('aria-hidden')).toBe('true')
+  // One plus serves every line: it leaves a side for the one the pointer enters.
+  expect(m.plus('R3')).toBe(plus)
+  expect(m.container.querySelectorAll('[data-review-add]')).toHaveLength(1)
+  // The pointer over the plus itself keeps it at its line.
+  fireEvent.pointerOver(plus, { buttons: 0 })
+  expect(plus.getAttribute('data-review-add')).toBe('R3')
+  // Away from the lines it names none, and a press on it selects nothing.
+  fireEvent.pointerLeave(m.container.querySelector('[data-review]')!)
+  expect(plus.hasAttribute('data-review-add')).toBe(false)
+  fireEvent.pointerDown(plus, { button: 0 })
   expect(m.line('R3').getAttribute('aria-pressed')).toBe('false')
-  fireEvent.pointerDown(plus('R3'), { button: 0 })
+  fireEvent.pointerDown(m.plus('R3'), { button: 2 })
+  expect(m.line('R3').getAttribute('aria-pressed')).toBe('false')
+  fireEvent.pointerDown(plus, { button: 0 })
   // Crossing a row extends on the starting side, even over the other column.
   fireEvent.pointerOver(m.line('L4'), { buttons: 1 })
   expect(m.line('L4').getAttribute('aria-pressed')).toBe('false')
   expect(m.line('R4').getAttribute('aria-pressed')).toBe('true')
-  fireEvent.pointerOver(plus('R4'), { buttons: 0 })
-  fireEvent.pointerOver(plus('R5'), { buttons: 1 })
+  fireEvent.pointerOver(m.line('R4'), { buttons: 0 })
+  fireEvent.pointerOver(m.line('R5'), { buttons: 1 })
   expect(m.line('R5').getAttribute('aria-pressed')).toBe('true')
-  fireEvent.pointerOver(plus('R4'), { buttons: 1 })
+  fireEvent.pointerOver(m.line('R4'), { buttons: 1 })
   expect(m.line('R5').getAttribute('aria-pressed')).toBe('false')
   fireEvent.pointerUp(window)
   expect(m.getByRole('region', { name: 'Comment on R3–4' })).toBeTruthy()
-  // The open editor leaves every hover plus for the next comment, and the range it froze keeps the highlight.
-  expect(m.container.querySelectorAll('[data-review-add]').length).toBeGreaterThan(0)
+  // The open editor leaves the hover plus for the next comment, and the range it froze keeps the highlight.
+  expect(plus.getAttribute('data-review-add')).toBe('R4')
   expect(m.line('R3').getAttribute('aria-pressed')).toBe('false')
   expect(m.code('R', 3).closest('[data-diff-side]')!.className).toContain('selected')
   fireEvent.click(m.getByRole('button', { name: 'Cancel' }))
-  fireEvent.pointerDown(plus('L2'), { button: 0 })
+  fireEvent.pointerDown(m.plus('L2'), { button: 0 })
   fireEvent.pointerCancel(window)
   expect(m.queryByRole('textbox')).toBeNull()
   expect(m.line('L2').getAttribute('aria-pressed')).toBe('true')
-  expect(m.container.querySelector('[data-review-add="L2"]')).toBeNull()
+  // The side that now shows the labeled plus offers no hover plus.
+  expect(m.hover('L2')).toBeNull()
   fireEvent.click(m.getByRole('button', { name: 'Add comment' }))
   expect(m.getByRole('region', { name: 'Comment on L2' })).toBeTruthy()
+})
+
+it('stands the hover plus beside the hovered number, past both numbers of a unified row', () => {
+  // jsdom lays nothing out: each element reports a 40px by 22px box placed by its index in its parent and its row's index.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute('data-review')) return new DOMRect(10, 100, 400, 200)
+    const row = this.closest('[data-diff-line], [data-diff-pair]')!
+    const rows = Array.from(row.parentElement!.querySelectorAll('[data-diff-line], [data-diff-pair]'))
+    return new DOMRect(10 + 40 * Array.from(this.parentElement!.children).indexOf(this), 100 + 22 * rows.indexOf(row), 40, 22)
+  })
+  const m = mount({ split: false })
+  // A context row's plus follows its new number; a deleted row's passes the empty new number after its old one.
+  expect(m.plus('R2').style.translate).toBe('76px 11px')
+  expect(m.plus('L3').style.translate).toBe('76px 33px')
+  // The lines' own scroll offset moves the plus with them.
+  Object.defineProperties(m.container.querySelector('[data-review]')!, { scrollLeft: { value: 30 }, scrollTop: { value: 5 } })
+  expect(m.plus('R3').style.translate).toBe('106px 82px')
+  m.rerender(<DiffFile {...m.props} split />)
+  // Side by side, each cell's plus follows its own number; the lines keep their scroll offset.
+  const plus = m.plus('L3')
+  expect(plus.style.translate).toBe('66px 38px')
+  // Hidden, the plus returns to the lines' origin, where its box adds nothing to their scroll range.
+  fireEvent.pointerLeave(m.container.querySelector('[data-review]')!)
+  expect(plus.style.translate).toBe('')
+})
+
+it('names the hover plus by the number its line shows now, after a refresh renumbers or removes the line or draws the plus again', () => {
+  const m = mount()
+  const hunk = file.hunks[0]!
+  const number = m.line('R3').parentElement
+  m.plus('R3')
+  // A refresh that moves the hunk down keeps each row's number element and renumbers it.
+  m.rerender(<DiffFile {...m.props} file={{ ...file, hunks: [{ ...hunk, oldStart: 3, newStart: 3 }] }} />)
+  expect(m.line('R4').parentElement).toBe(number)
+  expect(m.plus('R4').getAttribute('data-review-add')).toBe('R4')
+  // A press on the plus while the pointer rests comments on the line the number shows after the next refresh.
+  m.rerender(<DiffFile {...m.props} />)
+  const plus = m.container.querySelector<HTMLElement>('[data-review-add]')!
+  fireEvent.pointerDown(plus, { button: 0 })
+  expect(m.line('R3').getAttribute('aria-pressed')).toBe('true')
+  expect(m.line('R4').getAttribute('aria-pressed')).toBe('false')
+  fireEvent.pointerUp(window)
+  fireEvent.click(within(m.getByRole('region', { name: 'Comment on R3' })).getByRole('button', { name: 'Cancel' }))
+  // A refresh that removes the line leaves the resting plus nothing to comment on.
+  m.plus('R5')
+  m.rerender(<DiffFile {...m.props} file={{ ...file, hunks: [{ ...hunk, newLines: 3, lines: hunk.lines.slice(0, -1) }] }} />)
+  fireEvent.pointerDown(plus, { button: 0 })
+  expect(m.container.querySelector('[aria-pressed="true"]')).toBeNull()
+  // The plus drawn again with the review names the line the pointer is still over.
+  m.rerender(<DiffFile {...m.props} />)
+  const still = m.line('R3').parentElement
+  m.plus('R3')
+  const { review, ...withoutReview } = m.props
+  m.rerender(<DiffFile {...withoutReview} />)
+  m.rerender(<DiffFile {...m.props} review={review} />)
+  expect(m.line('R3').parentElement).toBe(still)
+  expect(m.plus('R3')).not.toBe(plus)
 })
 
 it('extends a unified hover-plus drag through rows with a line on its side and keeps one plus per row', () => {
@@ -188,7 +265,7 @@ it('extends a unified hover-plus drag through rows with a line on its side and k
   const mixed: ForgeDiffFile = { ...file, additions: 1, deletions: 1,
     hunks: [{ oldStart: 1, oldLines: 4, newStart: 1, newLines: 4, lines: [' keep 1', '-drop 2', ' keep 3', '+added', ' keep 4'] }] }
   const m = mount({ split: false, file: mixed })
-  fireEvent.pointerDown(m.container.querySelector('[data-review-add="L2"]')!, { button: 0 })
+  fireEvent.pointerDown(m.plus('L2'), { button: 0 })
   // Over the context row the pointer meets its new number, yet the drag extends on the old side.
   fireEvent.pointerOver(m.line('R2'), { buttons: 1 })
   expect(m.line('L3').getAttribute('aria-pressed')).toBe('true')
@@ -207,11 +284,11 @@ it('extends a unified hover-plus drag through rows with a line on its side and k
   // The row that shows the labeled plus offers no second hover plus at the same place.
   fireEvent.click(m.line('L3'))
   expect(m.getByRole('button', { name: 'Add comment' })).toBeTruthy()
-  expect(m.container.querySelector('[data-review-add="R2"]')).toBeNull()
-  expect(m.container.querySelector('[data-review-add="R4"]')).not.toBeNull()
+  expect(m.hover('R2')).toBeNull()
+  expect(m.plus('R4').getAttribute('data-review-add')).toBe('R4')
   // Side by side, the deleted line's row has no new line, so a drag on the new side passes over it.
   m.rerender(<DiffFile {...m.props} split />)
-  fireEvent.pointerDown(m.container.querySelector('[data-review-add="R1"]')!, { button: 0 })
+  fireEvent.pointerDown(m.plus('R1'), { button: 0 })
   fireEvent.pointerOver(m.line('L2'), { buttons: 1 })
   fireEvent.pointerUp(window)
   expect(m.getByRole('region', { name: 'Comment on R1' })).toBeTruthy()
@@ -219,9 +296,11 @@ it('extends a unified hover-plus drag through rows with a line on its side and k
 
 it('offers one hover plus per unified row, on the side its line belongs to', () => {
   const m = mount({ split: false })
-  expect(Array.from(m.container.querySelectorAll('[data-review-add]'), element => element.getAttribute('data-review-add')))
-    .toEqual(['R2', 'L3', 'L4', 'R3', 'R4', 'R5'])
-  fireEvent.pointerDown(m.container.querySelector('[data-review-add="L3"]')!, { button: 0 })
+  expect(Array.from(m.container.querySelectorAll('[data-diff-line]'), (row) => {
+    fireEvent.pointerOver(row)
+    return m.container.querySelector('[data-review-add]')?.getAttribute('data-review-add')
+  })).toEqual(['R2', 'L3', 'L4', 'R3', 'R4', 'R5'])
+  fireEvent.pointerDown(m.plus('L3'), { button: 0 })
   fireEvent.pointerUp(window)
   expect(m.getByRole('region', { name: 'Comment on L3' })).toBeTruthy()
 })
@@ -236,7 +315,7 @@ it('refuses native, gutter, and hover-plus ranges spanning collapsed context bet
   expect(m.line('R4').getAttribute('aria-pressed')).toBe('true')
   expect(m.line('R10').getAttribute('aria-pressed')).toBe('false')
   // A refused press keeps the previous selection, and its release opens no editor for it.
-  fireEvent.pointerDown(m.container.querySelector('[data-review-add="R10"]')!, { button: 0, shiftKey: true })
+  fireEvent.pointerDown(m.plus('R10'), { button: 0, shiftKey: true })
   fireEvent.pointerUp(window)
   expect(m.queryByRole('textbox')).toBeNull()
   expect(m.line('R4').getAttribute('aria-pressed')).toBe('true')
@@ -345,8 +424,8 @@ it('labels the plus on the unified row that ends a right-side range', () => {
   const m = mount({ split: false })
   fireEvent.click(m.line('R4'))
   expect(m.getByRole('button', { name: 'Add comment' })).toBeTruthy()
-  expect(m.container.querySelector('[data-review-add="R4"]')).toBeNull()
-  expect(m.container.querySelector('[data-review-add="R3"]')).not.toBeNull()
+  expect(m.hover('R4')).toBeNull()
+  expect(m.plus('R3').getAttribute('data-review-add')).toBe('R3')
 })
 
 /** A plugin annotation on a range of one side, the whole file, or a change it was written on. */

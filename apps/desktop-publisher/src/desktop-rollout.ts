@@ -9,7 +9,7 @@ import { z } from 'zod'
 import { desktopUpdateMetadataFilename, resolveDesktopUploadConfig } from './desktop-auto-update-environment.mjs'
 import type { DesktopRetainedManifest } from './desktop-release-store.ts'
 import type { DesktopSingleUploadPlan } from './desktop-upload-types.ts'
-import { desktopArtifactDigest, type DesktopPublishOperations, type DesktopRemoteObject } from './desktop-publish.ts'
+import { confirmDesktopFeed, desktopArtifactDigest, type DesktopPublishOperations, type DesktopRemoteObject } from './desktop-publish.ts'
 
 const percentage = z.number().int().min(0).max(100)
 const metadataSchema = z.object({
@@ -42,8 +42,8 @@ export interface DesktopRolloutPlan {
 export async function prepareDesktopRollout(directory: string, manifest: DesktopRetainedManifest,
   environment: NodeJS.ProcessEnv, targetChannel: 'nightly' | 'stable' | 'develop'): Promise<DesktopRolloutPlan> {
   const source = manifest.source
-  if (source.target === 'linux-x64' && (source.preset !== 'test' || source.channel !== 'nightly' || targetChannel !== 'nightly' || source.qualification !== 'appimage')) {
-    throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error('desktop rollout: Linux supports only the test nightly feed')
+  if (source.target === 'linux-x64' && source.qualification !== 'appimage') {
+    throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error('desktop rollout: Linux requires an AppImage')
   }
   const platform = ({ 'mac-arm64': 'darwin', 'mac-x64': 'darwin', 'win-x64': 'win32', 'linux-x64': 'linux' } as const)[source.target]
   const update = resolveDesktopUploadConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: targetChannel },
@@ -125,8 +125,7 @@ export async function rolloutDesktopRelease(plan: DesktopRolloutPlan, target: nu
   if (confirmed?.contents !== before.contents) throw new Error('desktop rollout: feed changed before write; inspect and retry')
   await operations.record({ type: 'put-intent', key: artifact.key, before: before.contents, after: updated.contents })
   await operations.transport.put(updated, digest, false)
-  const actual = await operations.transport.read(artifact.key, true)
-  if (actual?.size !== digest.size || actual.sha512 !== digest.sha512) {
+  if (!await confirmDesktopFeed(operations.transport, artifact.key, digest)) {
     throw new Error('desktop rollout: written feed is unconfirmed; inspect before retrying')
   }
   await operations.record({ type: 'put-verified', key: artifact.key })

@@ -75,7 +75,7 @@ export function WebSearchCard(props: WebSearchCardProps) {
   // Automatic Search selection names no provider, so the page states which provider the Host runs.
   const searchAuto = search.auto && search.selected === AUTO_ID
   return (
-    <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
+    <SettingsForm flushStart labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
       <section className={styles.section} aria-labelledby="plugin-config-web-search-section">
         <h4 id="plugin-config-web-search-section" className={styles.sectionTitle}>{t('searchSection')}</h4>
         <ProviderSelect id="plugin-config-web-search-provider" labelledBy="plugin-config-web-search-section" t={t}

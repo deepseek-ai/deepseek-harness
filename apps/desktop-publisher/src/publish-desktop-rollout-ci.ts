@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { appendFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { desktopPublishTargetSchema, desktopReleaseQualification } from './desktop-publish-targets.ts'
+import { desktopInstallerFilename, desktopPublishTargetSchema, desktopReleaseQualification } from './desktop-publish-targets.ts'
 import { z } from 'zod'
 import { readDesktopPublishConfig, readDesktopUploadCredentials, requireDesktopEdgeOneZoneId } from './desktop-publish-config.ts'
 import { desktopReleasesRoot } from './desktop-releases-root.ts'
@@ -66,9 +66,6 @@ export async function prepareDesktopRolloutCi(env: NodeJS.ProcessEnv) {
   const target = input === '' ? undefined : Number(input)
   const website = booleanEnv(env, 'DESKTOP_UPLOAD_WEBSITE')
   const channels = selectedRolloutChannels(env, target, website)
-  if (route.target === 'linux-x64' && (route.preset !== 'test' || route.channel !== 'nightly' || website || channels.some(channel => channel !== 'nightly'))) {
-    throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error('desktop publish: Linux supports only the test nightly feed')
-  }
   if (website && route.preset !== 'production') {
     throw new Error('desktop rollout: website publication requires production')
   }
@@ -86,7 +83,7 @@ export async function prepareDesktopRolloutCi(env: NodeJS.ProcessEnv) {
   const config = await readDesktopPublishConfig(z.string().parse(env.DSH_PACKAGING_CONFIG_DIR), source.preset)
   const zoneId = website ? requireDesktopEdgeOneZoneId(config) : undefined
   if (website) {
-    const installerFilename = `deepseek-harness-${source.version}-${source.target}.${source.target === 'win-x64' ? 'exe' : 'dmg'}`
+    const installerFilename = desktopInstallerFilename(source.version, source.target)
     if (!manifest.files.some(file => file.name === installerFilename)) {
       throw new Error('desktop rollout: selected installer is absent from build manifest')
     }

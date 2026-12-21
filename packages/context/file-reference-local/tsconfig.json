@@ -21,10 +21,16 @@
       "path": "../../core/system-prompt"
     },
     {
-      "path": "../file-reference"
+      "path": "../file-reference/tsconfig.host.json"
     },
     {
       "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../util/error"
+    },
+    {
+      "path": "../../experimental/exec-host"
     }
   ]
 }

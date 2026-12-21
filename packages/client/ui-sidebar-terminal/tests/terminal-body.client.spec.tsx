@@ -32,6 +32,7 @@ class FakeTerminal {
     return { dispose: this.disposeRender }
   })
   readonly resize = vi.fn()
+  readonly selectAll = vi.fn()
   readonly reset = vi.fn()
   readonly focus = vi.fn()
   readonly dispose = vi.fn()
@@ -163,6 +164,10 @@ it('keeps one emulator across rename and locale updates, applies snapshots and o
   const snapshot: TerminalViewState = { ...idle, info, phase: 'connected', writable: true, render: { revision: 1, frame: { type: 'snapshot', writable: true, sequence: 0, info, screen: 'restored' } } }
   const h = mount(snapshot)
   const terminal = fake.terminals[0]!
+  expect(terminal.textarea!.hasAttribute('data-terminal-input')).toBe(true)
+  terminal.textarea!.dispatchEvent(new Event('dsh-terminal-select-all'))
+  expect(terminal.selectAll).toHaveBeenCalledOnce()
+  expect(h.model.write).not.toHaveBeenCalled()
   expect(terminal.reset).toHaveBeenCalledOnce()
   expect(terminal.write).toHaveBeenCalledWith('restored', expect.any(Function))
   expect(h.model.acknowledge).toHaveBeenCalledWith(1)

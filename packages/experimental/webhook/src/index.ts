@@ -2,6 +2,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
+import { releaseAgentHandles } from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { errorChain } from '@deepseek-ai/dsh-llm'
@@ -117,22 +118,12 @@ export class WebhookRuntime extends Service {
     const settled = await Promise.allSettled(held)
     for (const id of sessionIds) this.created.delete(id)
     const targets = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
-    if (targets.length === 0) return
-    const failures: unknown[] = []
-    try {
-      const subagents = this.selfCtx.get('subagents') as SubagentLifecycle | undefined
-      await subagents?.drainDescendants(targets.map(handle => handle.agent))
-    } catch (error: unknown) {
-      failures.push(error)
-    }
-    for (const result of await Promise.allSettled(targets.map(handle => handle.dispose()))) {
-      if (result.status === 'rejected') failures.push(result.reason)
-    }
-    if (failures.length > 0) {
-      throw /* plain-error: Groups independent release failures; the Workspace registry only logs them. */ new AggregateError(
-        failures, `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
-      )
-    }
+    const subagents = this.selfCtx.get('subagents') as SubagentLifecycle | undefined
+    await releaseAgentHandles(
+      targets,
+      subagents === undefined ? undefined : agents => subagents.drainDescendants(agents),
+      `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
+    )
   }
 
   /**

@@ -33,7 +33,7 @@
       "path": "../../client/ui-connector-account/tsconfig.host.json"
     },
     {
-      "path": "../../experimental/tool-exec-host"
+      "path": "../../experimental/exec-host-policy"
     },
     {
       "path": "../../session/working-directory"

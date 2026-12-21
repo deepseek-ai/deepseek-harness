@@ -1,45 +1,33 @@
 // @vitest-environment jsdom
-/** The browser half: the New Session option's slot entry, its Session state, and the Remote that carries it. */
+/**
+ * The browser half: the sidebar header action it holds while the Host lists a host, the mark of the workspace
+ * control and the Session panel row over the same host list, and the Remote that carries them.
+ */
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import { RemoteError, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import type { ExecHostFace, ExecHostSnapshot } from '../src/client/controller.ts'
-import { ExecHostController } from '../src/client/controller.ts'
 import { inject, mountExecHost } from '../src/client/mount.ts'
-import { ExecHostOption } from '../src/client/ExecHostOption.tsx'
+import { AddRemoteWorkspace, type AddRemoteWorkspaceFace } from '../src/client/AddRemoteWorkspace.tsx'
+import { ExecHostMark } from '../src/client/ExecHostMark.tsx'
 import { ExecHostRow } from '../src/client/ExecHostRow.tsx'
-import type { ExecHostOptionState } from '../src/types.ts'
+import type { ExecHostListFace } from '../src/client/hosts.ts'
+import type { ExecHostOptionConnectProgress, ExecHostOptionHost } from '../src/types.ts'
+import { hostStream } from './fixtures/host-stream.client.ts'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-exec-host', descriptors: [] }
-const STATE: ExecHostOptionState = {
-  hosts: [{ handle: 'build', displayName: 'Build host' }], selection: null,
-}
+const BUILD: ExecHostOptionHost = { handle: 'build', displayName: 'Build host' }
 const SESSION = 'session-one' as SessionId
 const OTHER = 'session-two' as SessionId
-
-/** Narrow one entry's untyped inject result to the option's face. */
-function isOptionFace(value: Record<string, unknown>): value is Record<string, unknown> & ExecHostFace {
-  return typeof value.ensure === 'function' && typeof value.listDirectories === 'function'
-    && typeof value.select === 'function' && typeof value.clear === 'function'
-    && typeof value.hooks === 'object' && value.hooks !== null && 'execHost' in value.hooks
-}
-
-/**
- * Read the face the option's slot entry injects for one Session.
- * @param slots - registry holding the option's entry.
- * @param sessionId - Session the row shows.
- * @returns the entry's face, narrowed from its untyped inject result.
- */
-function faceOf(slots: SlotRegistry, sessionId: SessionId): ExecHostFace {
-  const [entry] = slots.entries('conversation.hero.options')
-  const injected = entry?.inject?.(sessionId as never)
-  if (injected === undefined || !isOptionFace(injected)) throw new Error('the option entry injected no face')
-  return injected
-}
+/** The sidebar header's action list, which the plugin joins. */
+const ACTIONS = 'sidebar.workspaces.header.action'
+/** The directory-flow holes of the add-workspace surfaces, which the plugin leaves to the page's own picker. */
+const HOLES = [
+  'conversation.hero.workspace.directoryFlow', 'sidebar.workspaces.directoryFlow', 'workspace.picker.directoryFlow',
+] as const
 
 /** The Remote double, accepting the generated `execHostOption` contribution as the Client Remote service would. */
 class MountingRemote extends TestRemote {
@@ -52,167 +40,197 @@ class MountingRemote extends TestRemote {
   }
 }
 
-/** The generated namespace face, scripted to commit what it is asked for. */
-function namespace() {
+/** The generated namespace face over a scripted host list. */
+function namespace(hosts: readonly ExecHostOptionHost[] = [BUILD]) {
+  const stream = hostStream(hosts)
   return {
-    state: vi.fn(async (_sessionId: SessionId) => ({ ok: true as const, value: STATE })),
-    setSelection: vi.fn(async (_sessionId: SessionId, handle: string, cwd: string) => (
-      { ok: true as const, value: { host: handle, cwd } }
-    )),
-    clearSelection: vi.fn(async (_sessionId: SessionId) => ({ ok: true as const, value: undefined })),
-    listDirectories: vi.fn(async (_handle: string, path: string | undefined) => ({
-      ok: true as const, value: { path: path ?? '/home/build', root: '/', home: '/home/build', crumbs: [], directories: [], truncated: false },
-    })),
+    stream,
+    face: {
+      watchHosts: stream.watchHosts,
+      connect: vi.fn(async function* (_handle: string, _signal?: AbortSignal): AsyncGenerator<ExecHostOptionConnectProgress> {}),
+      createWorkspace: vi.fn(async (handle: string, cwd: string) => ({ ok: true as const, value: { path: `/store/${handle}${cwd}` } })),
+      listDirectories: vi.fn(async (_handle: string, path: string | undefined, _signal?: AbortSignal) => ({
+        ok: true as const, value: { path: path ?? '/home/build', root: '/', home: '/home/build', crumbs: [], directories: [], truncated: false },
+      })),
+    },
   }
 }
 
-/** The browser services the plugin needs, with the option's slot declared and no plugin mounted yet. */
-async function base(face = namespace()) {
+/** The browser services the plugin needs, with the slots it registers into declared and no plugin mounted yet. */
+async function base(remoteFace = namespace()) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
-  const remote = new MountingRemote(ctx, { execHostOption: face })
+  const remote = new MountingRemote(ctx, { execHostOption: remoteFace.face })
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({
     name: 'root',
     children: {
-      'conversation.hero.options': { kind: 'list', scope: 'session' },
       'conversation.session.panel.environment.row': { kind: 'list', scope: 'session' },
+      'conversation.hero.workspace.mark': { kind: 'list', scope: 'session', inline: true },
+      'conversation.hero.options': { kind: 'list', scope: 'session' },
+      ...Object.fromEntries(HOLES.map(hole => [hole, { kind: 'single', scope: 'root' }])),
+      [ACTIONS]: { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
-  return { ctx, locale, remote, slots, face }
+  return { ctx, locale, remote, slots, ...remoteFace }
 }
 
-async function bench(face = namespace()) {
-  const services = await base(face)
+async function bench(remoteFace = namespace()) {
+  const services = await base(remoteFace)
   const fiber = services.ctx.plugin({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
   await fiber.await()
   return { ...services, fiber }
 }
 
-it('contributes the option, reads each Session\'s state once, and withdraws the option before the Remote', async () => {
-  const { locale, remote, slots, fiber, face } = await bench()
-  const [entry] = slots.entries('conversation.hero.options')
-  expect(entry).toMatchObject({ locale: 'execHost', component: ExecHostOption })
-  expect(entry?.options.id).toBe('remote-exec-host')
-  const alone = faceOf(slots, SESSION)
-  alone.ensure()
-  alone.ensure()
-  await vi.waitFor(() => { expect(alone.hooks.execHost.getSnapshot()).toEqual({ status: 'ready', state: STATE }) })
-  expect(face.state).toHaveBeenCalledOnce()
-  expect(face.state).toHaveBeenCalledWith(SESSION)
+/** The plugin's entry in the header's action list. */
+function actionEntry(slots: SlotRegistry) {
+  return slots.entries(ACTIONS).find(entry => entry.component === AddRemoteWorkspace)
+}
 
-  // The same Session keeps one controller, so a second face publishes beside the first.
-  const same = faceOf(slots, SESSION)
-  expect(same.hooks.execHost).toBe(alone.hooks.execHost)
-  const second = faceOf(slots, OTHER)
-  expect(second.hooks.execHost).not.toBe(alone.hooks.execHost)
-  second.ensure()
-  await vi.waitFor(() => { expect(second.hooks.execHost.getSnapshot()).toEqual({ status: 'ready', state: STATE }) })
-  expect(face.state).toHaveBeenCalledTimes(2)
+/** Narrow one entry's untyped inject result to the action's face. */
+function isActionFace(value: Record<string, unknown>): value is Record<string, unknown> & AddRemoteWorkspaceFace {
+  return typeof value.connect === 'function' && typeof value.listDirectories === 'function'
+    && typeof value.createWorkspace === 'function'
+    && typeof value.hooks === 'object' && value.hooks !== null && 'execHosts' in value.hooks
+}
 
-  // The panel row shares the Session's controller with the option, so it reads the same state and never a second time.
+/** The face the plugin's header action injects. */
+function actionFace(slots: SlotRegistry): AddRemoteWorkspaceFace {
+  const injected = actionEntry(slots)?.inject?.(undefined as never)
+  if (injected === undefined || !isActionFace(injected)) throw new Error('the plugin injects no action face')
+  return injected
+}
+
+it('registers the header action only while the Host lists a host', async () => {
+  const { slots, stream, fiber } = await bench(namespace([]))
+  // Nothing is registered before the Host answers, nor while it lists no host: the header is the one it is without
+  // this plugin.
+  expect(slots.entries(ACTIONS)).toEqual([])
+  await vi.waitFor(() => { expect(stream.opened).toHaveLength(1) })
+  expect(slots.entries(ACTIONS)).toEqual([])
+
+  stream.publish([BUILD])
+  await vi.waitFor(() => { expect(actionEntry(slots)).toBeDefined() })
+  expect(actionEntry(slots)).toMatchObject({ locale: 'execHost', component: AddRemoteWorkspace })
+  expect(actionEntry(slots)?.options.id).toBe('exec-host.add')
+  expect(slots.entries(ACTIONS)).toHaveLength(1)
+  // A second host changes the list, not the registration.
+  const first = actionEntry(slots)
+  stream.publish([BUILD, { handle: 'ci', displayName: 'CI host' }])
+  await vi.waitFor(() => { expect(actionFace(slots).hooks.execHosts.getSnapshot()).toHaveLength(2) })
+  expect(actionEntry(slots)).toBe(first)
+
+  stream.publish([])
+  await vi.waitFor(() => { expect(slots.entries(ACTIONS)).toEqual([]) })
+  stream.publish([BUILD])
+  await vi.waitFor(() => { expect(actionEntry(slots)).toBeDefined() })
+
+  await fiber.dispose()
+  expect(slots.entries(ACTIONS)).toEqual([])
+  expect(stream.opened[0]?.aborted).toBe(true)
+})
+
+it('leaves every surface\'s own directory flow alone, and carries the action\'s calls to the Host', async () => {
+  const services = await base()
+  const { ctx, slots, face: remoteFace } = services
+  const Picker = () => null
+  ctx.slots.register({ name: HOLES[1] }, Picker)
+  const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
+  await fiber.await()
+  await vi.waitFor(() => { expect(actionEntry(slots)).toBeDefined() })
+  // The page's picker is the only entry of its hole, and a hole without one stays empty.
+  expect(slots.entries(HOLES[1]).map(entry => entry.component)).toEqual([Picker])
+  expect(slots.entries(HOLES[0])).toEqual([])
+  expect(slots.entries(HOLES[2])).toEqual([])
+
+  const face = actionFace(slots)
+  const signal = new AbortController().signal
+  await expect(face.listDirectories('build', '/srv', signal)).resolves.toMatchObject({ ok: true, value: { path: '/srv' } })
+  expect(remoteFace.listDirectories).toHaveBeenCalledWith('build', '/srv', signal)
+  await expect(face.createWorkspace('build', '/srv/app')).resolves.toEqual({ ok: true, value: { path: '/store/build/srv/app' } })
+  expect(remoteFace.createWorkspace).toHaveBeenCalledWith('build', '/srv/app')
+
+  await fiber.dispose()
+  expect(slots.entries(HOLES[1]).map(entry => entry.component)).toEqual([Picker])
+})
+
+it('passes the progress of a connection on in order and answers how its stream ended', async () => {
+  const { slots, face: remoteFace } = await bench()
+  await vi.waitFor(() => { expect(actionEntry(slots)).toBeDefined() })
+  const { connect } = actionFace(slots)
+  const signal = new AbortController().signal
+  const reported: ExecHostOptionConnectProgress[] = []
+  const onProgress = (progress: ExecHostOptionConnectProgress): void => { reported.push(progress) }
+
+  remoteFace.connect.mockImplementationOnce(async function* () {
+    yield { kind: 'stage', stage: 'node' }
+    yield { kind: 'log', line: 'warn: slow mirror' }
+  })
+  await expect(connect('build', signal, onProgress)).resolves.toEqual({ ok: true, value: undefined })
+  expect(remoteFace.connect).toHaveBeenCalledWith('build', signal)
+  expect(reported).toEqual([{ kind: 'stage', stage: 'node' }, { kind: 'log', line: 'warn: slow mirror' }])
+
+  // A failure the Host coded arrives as it was thrown, after the progress before it.
+  const failure = new RemoteError('execHostOption/unavailable', 'no Node', { host: 'build', reason: 'nodeBootstrapFailed' })
+  remoteFace.connect.mockImplementationOnce(async function* () {
+    yield { kind: 'log', line: 'error: no Node' }
+    throw failure
+  })
+  await expect(connect('build', signal, onProgress)).resolves.toEqual({ ok: false, error: failure })
+  expect(reported.at(-1)).toEqual({ kind: 'log', line: 'error: no Node' })
+
+  // A stream that ends any other way, such as a lost carrier, is an internal failure.
+  remoteFace.connect.mockImplementationOnce(async function* () { throw new Error('carrier lost') })
+  await expect(connect('build', signal, onProgress)).resolves.toMatchObject({
+    ok: false, error: { code: 'gateway/internal', message: 'Error: carrier lost' },
+  })
+})
+
+it('contributes the workspace control\'s mark and the Session panel row over the page\'s host list, and withdraws them before the Remote', async () => {
+  const { locale, remote, slots, fiber } = await bench()
   const [row] = slots.entries('conversation.session.panel.environment.row')
   expect(row).toMatchObject({ locale: 'execHost', component: ExecHostRow })
   expect(row?.options).toMatchObject({ id: 'exec-host.execution', order: 10 })
-  const rowFace = row?.inject?.(SESSION as never) as Pick<ExecHostFace, 'hooks' | 'ensure'> | undefined
-  expect(rowFace?.hooks.execHost).toBe(alone.hooks.execHost)
-  rowFace?.ensure()
-  expect(face.state).toHaveBeenCalledTimes(2)
+  const [mark] = slots.entries('conversation.hero.workspace.mark')
+  expect(mark).toMatchObject({ locale: 'execHost', component: ExecHostMark })
+  expect(mark?.options).toMatchObject({ id: 'exec-host.host' })
+  // Nothing of the plugin is left beside the workspace and preset controls.
+  expect(slots.entries('conversation.hero.options')).toEqual([])
+  // The mark and the row read the hosts the page already follows for the header action, for every Session alike,
+  // so neither asks the Host anything.
+  const marked = mark?.inject?.(SESSION as never) as ExecHostListFace | undefined
+  await vi.waitFor(() => { expect(actionEntry(slots)).toBeDefined() })
+  expect(marked?.hooks.execHosts).toBe(actionFace(slots).hooks.execHosts)
+  expect(marked?.hooks.execHosts.getSnapshot()).toEqual([BUILD])
+  // With the list comes the fact that the Host answered, which the mark waits for before it names a host.
+  expect(marked?.hooks.execHostsStatus.getSnapshot()).toBe('listed')
+  expect(mark?.inject?.(OTHER as never)).toBe(marked)
+  expect(row?.inject?.(SESSION as never)).toBe(marked)
+  expect(row?.inject?.(OTHER as never)).toBe(marked)
 
   expect(remote.mounted).toHaveBeenCalledWith(contribution)
-  expect(locale.bind('execHost')('localFailed')).toBe('Couldn’t return to the local machine. Try again.')
+  expect(locale.bind('execHost')('flowTitle')).toBe('Add a folder on another machine')
   await fiber.dispose()
-  expect(slots.entries('conversation.hero.options')).toEqual([])
   expect(slots.entries('conversation.session.panel.environment.row')).toEqual([])
+  expect(slots.entries('conversation.hero.workspace.mark')).toEqual([])
   expect(remote.unmounted).toHaveBeenCalledOnce()
 })
 
-it('withdraws the Remote when the option cannot register', async () => {
-  const { ctx, remote } = await base()
+it('withdraws the Remote when the row cannot register', async () => {
+  const { ctx, remote, stream } = await base()
   const original = ctx.slots.inject.bind(ctx.slots)
   vi.spyOn(ctx.slots, 'inject').mockImplementation((name, ...rest) => {
-    if (name === 'conversation.hero.options') throw new Error('slot failed')
+    if (name === 'conversation.session.panel.environment.row') throw new Error('slot failed')
     return original(name, ...rest)
   })
   const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
   await expect(fiber).rejects.toThrow('slot failed')
   expect(remote.unmounted).toHaveBeenCalledOnce()
-})
-
-it('reports that the Host cannot describe the Session', async () => {
-  const ctx = new Context()
-  onTestFinished(async () => { await ctx.fiber.dispose() })
-  new TestRemote(ctx, {
-    execHostOption: {
-      state: async () => ({ ok: false, error: { code: 'execHostOption/unavailable', message: 'no', details: { host: null } } }),
-    },
-  })
-  const face = new ExecHostController(ctx, SESSION).face()
-  face.ensure()
-  await vi.waitFor(() => { expect(face.hooks.execHost.getSnapshot()).toEqual({ status: 'unavailable' }) })
-})
-
-it('reads the state through the Client Remote service', async () => {
-  const ctx = new Context()
-  onTestFinished(async () => { await ctx.fiber.dispose() })
-  const face = namespace()
-  const remote = new TestRemote(ctx, { execHostOption: face })
-  expect(remote).toBeDefined()
-  const controller = new ExecHostController(ctx, SESSION)
-  const snapshot = controller.face()
-  snapshot.ensure()
-  await vi.waitFor(() => { expect(snapshot.hooks.execHost.getSnapshot()).toEqual({ status: 'ready', state: STATE }) })
-  await expect(snapshot.select('build', '/srv/app')).resolves.toEqual({ ok: true, value: { host: 'build', cwd: '/srv/app' } })
-  expect(snapshot.hooks.execHost.getSnapshot()).toEqual({
-    status: 'ready', state: { ...STATE, selection: { host: 'build', cwd: '/srv/app' } },
-  })
-  await expect(snapshot.clear()).resolves.toEqual({ ok: true, value: undefined })
-  expect(snapshot.hooks.execHost.getSnapshot()).toEqual({ status: 'ready', state: STATE })
-  await expect(snapshot.listDirectories('build', '/srv/app', new AbortController().signal)).resolves.toMatchObject({
-    ok: true, value: { path: '/srv/app' },
-  })
-})
-
-it('publishes nothing a refused selection, a refused return, or a disposed controller reports', async () => {
-  const ctx = new Context()
-  onTestFinished(async () => { await ctx.fiber.dispose() })
-  new TestRemote(ctx, {
-    execHostOption: {
-      state: async (): Promise<{ ok: true; value: ExecHostOptionState }> => ({ ok: true, value: STATE }),
-      setSelection: async () => ({
-        ok: false, error: { code: 'execHostOption/refused', message: 'no', details: { host: 'build', reason: 'sessionLocked' } },
-      }),
-      clearSelection: async () => ({
-        ok: false, error: { code: 'execHostOption/refused', message: 'no', details: { host: null, reason: 'sessionLocked' } },
-      }),
-      listDirectories: async () => ({
-        ok: false, error: { code: 'execHostOption/unavailable', message: 'no', details: { host: 'build' } },
-      }),
-    },
-  })
-  const controller = new ExecHostController(ctx, SESSION)
-  const face = controller.face()
-  // A selection committed before the first read settles publishes nothing beside it.
-  await expect(face.select('build', '/srv/app')).resolves.toMatchObject({ ok: false })
-  face.ensure()
-  await vi.waitFor(() => { expect(face.hooks.execHost.getSnapshot()).toEqual({ status: 'ready', state: STATE }) })
-  await expect(face.select('build', '/srv/app')).resolves.toMatchObject({ ok: false })
-  await expect(face.clear()).resolves.toMatchObject({ ok: false })
-  expect(face.hooks.execHost.getSnapshot()).toEqual({ status: 'ready', state: STATE })
-
-  // A settlement that arrives after the plugin withdrew is dropped.
-  const late = namespace()
-  const delayed = new Context()
-  onTestFinished(async () => { await delayed.fiber.dispose() })
-  new TestRemote(delayed, { execHostOption: late })
-  const closing = new ExecHostController(delayed, OTHER)
-  const closed = closing.face()
-  closing.dispose()
-  closed.ensure()
-  await vi.waitFor(() => { expect(closed.hooks.execHost.getSnapshot()).toEqual({ status: 'reading' }) })
+  // The host list the failed mount opened is closed with it.
+  await vi.waitFor(() => { expect(stream.opened.every(signal => signal.aborted)).toBe(true) })
 })
 
 it('loads the browser entry through its generated Remote contribution', async () => {
@@ -224,35 +242,10 @@ it('loads the browser entry through its generated Remote contribution', async ()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(SlotRegistry)
   ctx.provide('locale', new LocaleRuntime(ctx))
-  const remote = new MountingRemote(ctx, { execHostOption: namespace() })
+  const remote = new MountingRemote(ctx, { execHostOption: namespace().face })
   const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
   await fiber.await()
   expect(remote.mounted).toHaveBeenCalledWith(contribution)
   await fiber.dispose()
   expect(remote.unmounted).toHaveBeenCalledOnce()
-})
-
-it('publishes a committed selection only beside a ready read', async () => {
-  const ctx = new Context()
-  onTestFinished(async () => { await ctx.fiber.dispose() })
-  let release: (value: { ok: true; value: ExecHostOptionState }) => void = () => {}
-  new TestRemote(ctx, {
-    execHostOption: {
-      state: async () => await new Promise<{ ok: true; value: ExecHostOptionState }>((resolve) => { release = resolve }),
-      setSelection: async (_sessionId: SessionId, handle: string, cwd: string) => ({ ok: true, value: { host: handle, cwd } }),
-      clearSelection: async () => ({ ok: true, value: undefined }),
-      listDirectories: async () => ({
-        ok: false, error: { code: 'execHostOption/unavailable', message: 'no', details: { host: 'build' } },
-      }),
-    },
-  })
-  const controller = new ExecHostController(ctx, SESSION)
-  const face = controller.face()
-  face.ensure()
-  const committed = await face.select('build', '/srv/app')
-  expect(committed).toEqual({ ok: true, value: { host: 'build', cwd: '/srv/app' } })
-  release({ ok: true, value: STATE })
-  await vi.waitFor(() => { expect(face.hooks.execHost.getSnapshot()).toEqual({ status: 'ready', state: STATE }) })
-  await face.clear()
-  expect((face.hooks.execHost.getSnapshot() as Extract<ExecHostSnapshot, { status: 'ready' }>).state.selection).toBeNull()
 })

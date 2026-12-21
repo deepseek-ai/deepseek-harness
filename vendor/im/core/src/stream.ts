@@ -58,6 +58,19 @@ export interface StreamOptions extends SendOptions {
   firstDelayMs?: number
   /** Attempts per tick for `retryable` / `rate-limit` errors; default 3. */
   attempts?: number
+  /**
+   * Existing single-part message handle to resume streaming into in place. Only valid for `edit` streams whose `bot`,
+   * `target.chat` (`id`, `type`, and thread parent/root), and `mode` all match, and whose handle is neither currently
+   * owned by a live stream nor settled by an earlier stream on this bot; otherwise throws
+   * `PlatformError('invalid', ..., { published: 'no' })`. Skips `driver.open` and updates the existing platform
+   * message on the first tick or close, falling back to a fresh message if that initial platform edit fails.
+   */
+  resumeHandle?: MessageHandle
+  /**
+   * Called once right after `driver.open` creates a new platform message handle. Both synchronous throws and rejected
+   * promises are caught and logged without breaking the stream.
+   */
+  onOpen?: (handle: MessageHandle) => void | Promise<void>
 }
 
 export interface MessageStream {
@@ -270,6 +283,34 @@ class Interrupted extends Error {}
 /** Rejected intermediate ticks, in a row, after which intermediate publication stops (close still publishes). */
 const TICK_FAILURES_BEFORE_PAUSE = 3
 
+/** Maximum settled handle keys retained per bot for rejecting reuse of already-completed streams. */
+const MAX_SETTLED_HANDLES = 1024
+
+interface StreamHandleRegistry {
+  readonly live: Set<string>
+  readonly settled: Set<string>
+}
+
+const botStreamHandles = new WeakMap<Bot, StreamHandleRegistry>()
+
+function streamHandlesOf(bot: Bot): StreamHandleRegistry {
+  let registry = botStreamHandles.get(bot)
+  if (registry === undefined) {
+    registry = { live: new Set(), settled: new Set() }
+    botStreamHandles.set(bot, registry)
+  }
+  return registry
+}
+
+function handleKey(handle: MessageHandle): string | undefined {
+  const id = handle.parts[0]?.id
+  return id ? `${handle.bot}\0${id}` : undefined
+}
+
+function refuseResume(reason: string): never {
+  throw new PlatformError('invalid', `cannot resume stream: ${reason}`, { published: 'no' })
+}
+
 /** Stable identity of a serialized payload (no-op detection); `undefined` when not serializable. */
 function payloadKey(payload: unknown): string | undefined {
   try {
@@ -291,6 +332,8 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
   private aborted = false
 
   private readonly driver: StreamDriver<T> | undefined
+  private readonly handles: StreamHandleRegistry
+  private ownedHandleKey: string | undefined
   private readonly interval: number
   private readonly firstDelay: number
   private readonly attempts: number
@@ -306,6 +349,8 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
 
   /** What the platform message shows (last successful publication). */
   private applied: Applied<T> | undefined
+  /** Whether `_handle` was seeded from `resumeHandle` and has not yet been confirmed editable in this stream. */
+  private resumed = false
   /** The last publication attempt failed: the platform state is unknown, so the next tick publishes the whole state. */
   private uncertain = false
   /** Intermediate publication stopped (budget, shape, limit, non-retryable error); close still publishes. */
@@ -317,7 +362,7 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
 
   private timer: ReturnType<typeof setTimeout> | undefined
   private inflight: Promise<void> | undefined
-  private lastFinish = 0
+  private lastFinish: number | undefined
   private closing: Promise<void> | undefined
   private readonly sleepers = new Set<{ wake: () => void; interruptible: boolean }>()
   private readonly registered = new Map<string, InteractionAction['callback']>()
@@ -327,12 +372,41 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
   constructor(private readonly host: StreamHost<T>, private readonly options: StreamOptions) {
     this.driver = host.driver
     this.strategy = host.driver?.strategy ?? 'final'
+    this.handles = streamHandlesOf(host.bot)
     const platformInterval = host.mode.limits?.['limit.stream.interval'] ?? 0
     this.interval = Math.max(options.intervalMs ?? STREAM_INTERVAL_MS, platformInterval)
-    this.firstDelay = options.firstDelayMs ?? (this.strategy === 'edit' ? STREAM_EDIT_FIRST_DELAY_MS : 0)
+    const resume = options.resumeHandle
+    if (resume !== undefined) {
+      if (resume.bot !== host.bot.id) refuseResume(`handle bot '${resume.bot}' does not match '${host.bot.id}'`)
+      if (
+        resume.target.chat.id !== host.target.chat.id
+        || resume.target.chat.type !== host.target.chat.type
+        || resume.target.chat.parent?.id !== host.target.chat.parent?.id
+        || resume.target.chat.rootMessageId !== host.target.chat.rootMessageId
+      ) {
+        refuseResume('handle target chat does not match stream target')
+      }
+      if (resume.mode !== host.mode.id) refuseResume(`handle mode '${resume.mode}' does not match '${host.mode.id}'`)
+      if (this.strategy !== 'edit') refuseResume(`strategy '${this.strategy}' does not support in-place resume`)
+      const part = resume.parts[0]
+      if (resume.parts.length !== 1 || !part?.id) {
+        refuseResume(`handle must have exactly one part with an id, got ${resume.parts.length}`)
+      }
+      const key = handleKey(resume)!
+      if (this.handles.live.has(key)) refuseResume(`handle '${part.id}' is already owned by a live stream`)
+      if (this.handles.settled.has(key)) refuseResume(`handle '${part.id}' belongs to a stream that has already settled`)
+      this._handle = { ...resume, parts: [...resume.parts] }
+      this.handles.live.add(key)
+      this.ownedHandleKey = key
+      this.resumed = true
+      this.uncertain = true
+    }
+    this.firstDelay = options.firstDelayMs ?? (!this.resumed && this.strategy === 'edit' ? STREAM_EDIT_FIRST_DELAY_MS : 0)
     this.attempts = Math.max(1, options.attempts ?? STREAM_ATTEMPTS)
     this.startedAt = host.now()
-    const { intervalMs: _i, maxDurationMs: _m, firstDelayMs: _f, attempts: _a, signal, ...send } = options
+    const {
+      intervalMs: _i, maxDurationMs: _m, firstDelayMs: _f, attempts: _a, resumeHandle: _r, onOpen: _o, signal, ...send
+    } = options
     this.sendOptions = { ...send, signal: this.controller.signal }
     this.done = new Promise<SendResult>((resolve, reject) => {
       this.resolveDone = resolve
@@ -389,6 +463,7 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
       result => {
         if (!result || this.aborted || this.settled) return
         this.settled = true
+        this.releaseHandle(result.handle)
         this.unlisten()
         this._state = 'closed'
         this.resolveDone(result)
@@ -420,6 +495,7 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
       }
     }
     this.settled = true
+    this.releaseHandle(handle)
     this._state = 'closed'
     this.rejectDone(new StreamAbortError(options.reason, recalled))
     return recalled
@@ -439,7 +515,9 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
     if (this.version === this.rendered) return
     const now = this.host.now()
     if (!this.publishable(now)) return
-    const at = this._handle ? this.lastFinish + this.currentInterval(now) : this.firstUpdateAt + this.firstDelay
+    const at = this._handle && this.lastFinish !== undefined
+      ? this.lastFinish + this.currentInterval(now)
+      : this.firstUpdateAt + this.firstDelay
     this.timer = setTimeout(() => {
       this.timer = undefined
       this.run()
@@ -546,7 +624,9 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
         throw error // open failure fails the stream
       }
       this._handle = handle
+      this.claimHandle(handle)
       this.published(frame)
+      this.notifyOpen(handle)
       return
     }
 
@@ -568,9 +648,22 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
         this.stop(this.limitOf(error))
         return
       }
+      if (error instanceof Interrupted) {
+        this.uncertain = true
+        return
+      }
+      if (this.resumed && this.applied === undefined) {
+        this.warn('resumed handle could not be updated (%s); falling back to a fresh message',
+          error instanceof Error ? error.message : String(error))
+        this.releaseHandle(this._handle)
+        this._handle = undefined
+        this.resumed = false
+        this.uncertain = false
+        this.failedTicks = 0
+        return
+      }
       // The platform may have applied part of the rejected tick, so the next one republishes the whole state.
       this.uncertain = true
-      if (error instanceof Interrupted) return
       const kind = this.classify(error).kind
       // One rejected intermediate state must not freeze the card for the rest of the turn: the next tick publishes the
       // whole document (`uncertain`), which also repairs a partially applied one. Only a run of failures means the
@@ -617,11 +710,28 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
     const handle = this._handle!
     const payload = frame.payloads[0]
     this.applied = { draft: frame.prepared[0]!, payload, key: payloadKey(payload) }
+    this.resumed = false
     this.uncertain = false
     this.lastQuote = frame.result.quote
     this.lastReport = frame.result.report
     handle.content = frame.content
     this.register(frame.result.actions)
+  }
+
+  /** Notify `options.onOpen`, containing both synchronous throws and async rejections. */
+  private notifyOpen(handle: MessageHandle): void {
+    const onOpen = this.options.onOpen
+    if (!onOpen) return
+    try {
+      const result = onOpen(handle)
+      if (result !== undefined && typeof (result as PromiseLike<void>).then === 'function') {
+        void Promise.resolve(result).catch((error: unknown) => {
+          this.warn('onOpen callback failed: %s', error instanceof Error ? error.message : String(error))
+        })
+      }
+    } catch (error) {
+      this.warn('onOpen callback failed: %s', error instanceof Error ? error.message : String(error))
+    }
   }
 
   private lastQuote: string | undefined
@@ -720,6 +830,14 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
         const violation = this.limitOf(error)
         return violation.kind === 'size' ? this.limitFail(violation, true, frame.result.report) : this.resend(frame, violation)
       }
+      if (this.resumed && this.applied === undefined) {
+        this.warn('resumed handle could not be closed (%s); sending a fresh message',
+          error instanceof Error ? error.message : String(error))
+        this.releaseHandle(this._handle)
+        this._handle = undefined
+        this.resumed = false
+        return this.send(content)
+      }
       if (windowClosed) return this.resend(frame, { kind: 'budget', message: 'the streaming window has closed' })
       throw error
     }
@@ -781,10 +899,43 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
   private async recall(handle: MessageHandle): Promise<boolean> {
     try {
       const recalled = await this.host.recall(handle)
-      if (recalled && this._handle === handle) this._handle = undefined
+      if (recalled && this._handle === handle) {
+        this._handle = undefined
+        this.releaseHandle(handle)
+      }
       return recalled
     } catch {
       return false
+    }
+  }
+
+  private claimHandle(handle: MessageHandle): void {
+    const key = handleKey(handle)
+    if (key === undefined) return
+    this.handles.settled.delete(key)
+    this.handles.live.add(key)
+    this.ownedHandleKey = key
+  }
+
+  private markSettled(key: string): void {
+    this.handles.live.delete(key)
+    this.handles.settled.delete(key)
+    this.handles.settled.add(key)
+    if (this.handles.settled.size > MAX_SETTLED_HANDLES) {
+      const oldest = this.handles.settled.values().next().value
+      if (oldest !== undefined) this.handles.settled.delete(oldest)
+    }
+  }
+
+  private releaseHandle(extra?: MessageHandle): void {
+    if (this.ownedHandleKey !== undefined) {
+      const key = this.ownedHandleKey
+      this.ownedHandleKey = undefined
+      this.markSettled(key)
+    }
+    if (extra !== undefined) {
+      const extraKey = handleKey(extra)
+      if (extraKey !== undefined && !this.handles.live.has(extraKey)) this.markSettled(extraKey)
     }
   }
 
@@ -804,6 +955,7 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
   private fail(error: unknown) {
     if (this.settled || this.aborted) return
     this.settled = true
+    this.releaseHandle(this._handle)
     this.unlisten()
     this._state = 'failed'
     this.clearTimer()

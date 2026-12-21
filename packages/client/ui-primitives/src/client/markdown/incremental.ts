@@ -1,31 +1,8 @@
 /**
- * Incremental block-level markdown parsing for an append-only text stream.
- *
- * Re-parsing the whole accumulated document on every streaming chunk is
- * quadratic in the final reply length. CommonMark block parsing is line-based
- * and appended text can only reshape the parse frontier — the last top-level
- * block (a paragraph becoming a setext heading or a table, or a list
- * continuing after a blank line) — so earlier blocks are final. This parser
- * therefore freezes all but the trailing {@link UNSTABLE_TAIL_BLOCKS} blocks
- * and re-parses only the source tail behind them. A final unclosed top-level
- * fence cannot freeze as a block, so its completed content lines use a second
- * frontier: only the last completed line and current partial line return
- * through the caller's grammar. Each source region is therefore parsed a
- * bounded number of times over the stream instead of once per chunk.
- *
- * The block freeze boundary comes from the parser's own `position` offsets.
- * The cut sits at the *end offset* of the last frozen block (not the next
- * block's start): a following block's start offset excludes up to three spaces
- * of insignificant leading indentation, which is harmless to drop, but
- * cutting at the previous end also keeps the inter-block blank lines in the
- * tail so the sliced source stays verbatim. Fence scanning only recognizes a
- * parser-confirmed code node and closing delimiter; ambiguous input returns to
- * the normal tail parse.
- *
- * Known deviation, shared with any prefix-freeze scheme: micromark resolves
- * reference-style links and footnotes document-wide at parse time, so a
- * reference whose definition lands on the other side of the freeze boundary
- * renders literally until the settled full parse self-heals it.
+ * Reparse only the unstable tail of an append-only Markdown stream. Cut at the last frozen block's end to
+ * preserve whitespace. Only split parser-confirmed fences. References spanning the cut can render
+ * literally until the final full parse.
+ * @see [Streaming markdown](../../../README.md#streaming-markdown)
  */
 
 import type { Code, Root, RootContent } from 'mdast'

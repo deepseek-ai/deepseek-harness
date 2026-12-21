@@ -37,7 +37,7 @@ const infoString = (lang: string) => lang.replace(/[^\w+#.-]/g, '')
  */
 function image(el: Element<'img'>, ctx: RenderContext<QqTypes>): QqNode[] {
   const attrs = el.attrs as { src: string; alt?: string; width?: number; height?: number }
-  const meta: { name?: string; width?: number; height?: number } = {}
+  const meta: { name?: string; width?: number; height?: number; inline: true } = { inline: true }
   if (attrs.alt !== undefined) meta.name = attrs.alt
   if (attrs.width !== undefined) meta.width = attrs.width
   if (attrs.height !== undefined) meta.height = attrs.height

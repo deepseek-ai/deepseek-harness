@@ -585,7 +585,8 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
   })
 
   it('never restores a claim inherited from a crashed parent, at the fork or on the fork\'s own resume', async () => {
-    // The parent crashed after claiming a prompt; a cold read closes its turn as interrupted inside the inherited prefix.
+    // The parent crashed after claiming a prompt, and a later write open stored the interrupted closers,
+    // so the fork inherits a stored turn/end that leaves the claim as interrupted.
     const parentId = brandString<SessionId>('crashed-parent')
     const { ctx: ctx1, root } = await persistentHarness(new MockAdapter([]))
     const claimed = createUserMessage({ content: [{ type: 'text', text: 'claimed by the parent' }], source: { kind: 'user' } })
@@ -595,9 +596,9 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       { type: 'turn/start', seq: SessionSeq(1), time: 2, data: { turn: 1 } },
       { type: 'agent/inbox/spliced', seq: SessionSeq(2), time: 3, data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] } },
     ]
-    await seedStoredSession(ctx1, parentId, stored)
     const repaired = [...stored, ...interruptedTurnClosers(stored)]
     expect(repaired.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'interrupted' } } })
+    await seedStoredSession(ctx1, parentId, repaired)
     const seed = buildForkSeed(repaired, SessionSeq(repaired.length - 1))
     const inheritedEventCount = SessionLogOffset(repaired.length)
 

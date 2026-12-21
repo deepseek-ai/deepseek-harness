@@ -194,8 +194,8 @@ export class WorkspaceController extends TypertRemoteService {
    * conversations; ordinary forks stay. The Session is hidden through the
    * follow stream's `deleting` frame while the deletion runs. Refusals and
    * failures use `session/not-found`, `gateway/bad-request` (a subagent),
-   * `session/in-use`, `session/delete-unsupported`, and
-   * `workspace/session-delete-failed`.
+   * `session/delete-unsupported`, and `workspace/session-delete-failed`; a
+   * Session another process holds refuses without a stable code.
    * @param request - Session identity to delete.
    * @returns the deleted Session ids, the requested Session first.
    */

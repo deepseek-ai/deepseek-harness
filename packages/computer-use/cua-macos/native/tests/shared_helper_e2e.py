@@ -154,7 +154,7 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
         second = next(row["windowId"] for row in windows if row["title"] == "DSH CUA secondary fixture")
 
         writer, writer_app = connect(socket_path, textEventIntervalMs=4)
-        tester, tester_app = connect(socket_path, recentActivityWindowMs="off")
+        tester, tester_app = connect(socket_path, recentActivityWindowMs="off", simulateUserInput=True)
         focus("switch-after:100", primary)
         text = "P" * 100 + "Q" * 100
         writer.call("typeText", {"appHandle": writer_app, "text": text})
@@ -170,7 +170,7 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
         for name, window_id in [("primary", primary), ("secondary", second)]:
             focus(name, window_id)
             tester.call("pressKey", {"appHandle": tester_app, "key": "Right"})
-            writer.expect_activity(writer_app, window_id, "agent")
+            writer.expect_activity(writer_app, window_id, "external-input")
         assert not writer.call("takeWindowActivity", {})
         print("PASS: one 200-scalar typeText watched both editors that received text")
 

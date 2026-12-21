@@ -1,6 +1,9 @@
+import { lstatSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { addPreviewLink, catalogFiles, groupDiffs, readableUnits, renderSnapshotDiffPage, sideBySide } from './snapshot-diff-page.ts'
+import { addPreviewLink, CATALOGS, catalogFiles, groupDiffs, readableUnits, renderSnapshotDiffPage, sideBySide } from './snapshot-diff-page.ts'
 
+const root = resolve(import.meta.dirname, '..')
 const limits = { context: 1, rows: 100, wordDiffChars: 100, timeoutMs: 5000 }
 const text = (...lines: string[]) => [lines.map(line => `${line}\n`).join('')]
 
@@ -101,6 +104,13 @@ describe('snapshot diff page', () => {
       systemPrompt: 'snapshots/web/other/system-prompt.expected.md',
       toolSchemas: 'snapshots/web/fresh-round-trip/tool-schemas.expected.json',
     })
+  })
+
+  it.each(CATALOGS)('finds both sidecars of the $title as regular files in the corpus', ({ scenario }) => {
+    const files = catalogFiles(scenario, readFileSync(resolve(root, 'snapshots', scenario, 'snapshot.yml'), 'utf8'))
+    for (const path of [files.systemPrompt, files.toolSchemas]) {
+      expect(lstatSync(resolve(root, path), { throwIfNoEntry: false })?.isFile(), path).toBe(true)
+    }
   })
 
   it.each([

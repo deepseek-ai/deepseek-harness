@@ -1,14 +1,8 @@
 /**
- * @deepseek-ai/dsh-host-webserver — node:http route registration — node:https
- * when `tls` names a certificate and key — with optional gzip, index injection
- * for the Peer a page speaks for, and one fallback seat. It serves no files;
- * the composing application owns dist serving. Electron uses file:// plus IPC
- * instead, and this package never prints the URL.
- * Route handlers retain direct response ownership; a route or the fallback may
- * instead give a resource, which maps a Fetch `Request` to a `Response` and
- * also answers in-process reads.
- * WebServer events use the instance as their subject: ordinary listeners follow
- * its webServer isolation, while explicitly global listeners receive every instance.
+ * Owns HTTP and HTTPS routes, Peer-specific index rendering and one fallback. Handlers own their
+ * responses. Only Fetch resources support in-process reads. Events follow instance isolation unless
+ * explicitly global.
+ * @see [Registering routes](../README.md#registering-routes)
  */
 
 import { readFile } from 'node:fs/promises'
@@ -24,10 +18,11 @@ import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import compressionMiddleware from 'compression'
 import ipaddr from 'ipaddr.js'
 import Negotiator from 'negotiator'
-import { renderIndexInjections, type IndexInjection } from './injections.ts'
+import { renderIndexInjections } from './injections.ts'
+import type { IndexInjection } from './types.ts'
 
 export { renderIndexInjections } from './injections.ts'
-export type { IndexInjection, IndexInjectionPlacement } from './injections.ts'
+export type { IndexInjection, IndexInjectionPlacement } from './types.ts'
 
 /** One application entry URL contributed for startup printing or browser handoff. */
 export interface WebEntryUrl {

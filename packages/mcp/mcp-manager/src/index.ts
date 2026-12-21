@@ -1,23 +1,7 @@
 /**
- * MCP server manager (`ctx.mcpManager`): one fleet of `dsh-mcp-client`
- * instances built from two sources. Volatile `Config.servers` holds configured
- * entries, which Settings exposes under the owning Loader entry id with profile
- * inheritance and revision checks; plugins contribute registered entries for
- * their own lifetime through `register()`, among them a
- * `@deepseek-ai/dsh-mcp-manager/server` row, which registers the server its
- * config declares. Every change to either source
- * reconciles the live instance set: new entries mount, removed or disabled
- * entries unmount, and a changed entry is rebuilt. Connection handling stays
- * entirely in mcp-client, which the manager reaches only through the
- * `McpClientHost` it creates: the host validates entries' client fields and
- * mounts, probes, and authorizes servers. The manager owns entry validation of
- * its own fields, instance lifecycle, the aggregated status registry, and the
- * `restart`, `probe`, and `watch` operations a management surface calls through Remote.
- *
- * Service package (default-exports the service class). All child instances
- * mount under the manager's fiber, so disposing the manager unwinds every
- * instance and its registered tools.
- *
+ * Reconciles configured servers and plugin registrations as child clients of the manager. Changed entries
+ * restart and disposal unmounts every client and its tools. The client owns connection handling.
+ * @see [Understand the implementation](../README.md#understand-the-implementation)
  * @module @deepseek-ai/dsh-mcp-manager
  */
 

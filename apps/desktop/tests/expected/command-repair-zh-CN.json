@@ -1,6 +1,6 @@
 [
   {
-    "message": "Desktop 命令已安装。",
+    "message": "dsh 命令已安装。",
     "buttons": [
       "关闭",
       "修复",
@@ -8,7 +8,7 @@
     ]
   },
   {
-    "message": "Desktop 命令已安装。",
+    "message": "dsh 命令已安装。",
     "buttons": [
       "关闭"
     ]

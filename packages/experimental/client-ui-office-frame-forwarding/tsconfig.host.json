@@ -29,7 +29,7 @@
       "path": "../../sandbox/sandbox-policy"
     },
     {
-      "path": "../../host/webserver"
+      "path": "../../host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../util/brand"

@@ -27,6 +27,21 @@ export interface AppCastMedia {
   readonly rx: FrameRxId
 }
 
+/** A snapshot for a registered overlay. Replacing it does not replace the captured video. */
+export interface AppCastOverlayData {
+  /** Provider-owned scalar values. The matching Client component validates its own fields. */
+  readonly data: Readonly<Record<string, string | number | boolean>>
+  /** Bounds from the document's top left in window units. Omit for a full-document overlay. */
+  readonly rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+}
+
+/** The Client routes each snapshot to its matching keyed overlay slot. */
+export interface AppCastOverlay extends AppCastOverlayData {
+  readonly key: string
+  /** Preview cadence in frames per second, including while the document is static. */
+  readonly frameRate: number
+}
+
 /** Failure categories shown in a preview. */
 export type AppCastFailureCode =
   | 'screen-recording-required'
@@ -47,6 +62,8 @@ export interface AppCastState {
   readonly status: 'starting' | 'streaming' | 'failed'
   readonly window?: AppCastWindow
   readonly media?: AppCastMedia
+  /** Live overlays in back-to-front order, omitted when no source is visible. */
+  readonly overlays?: readonly AppCastOverlay[]
   readonly failure?: AppCastFailure
 }
 

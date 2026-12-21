@@ -64,7 +64,7 @@ Preserve searchable mechanism names and meaningful modal, temporal, or negative 
 
 1. Confirm the scope, mode, current branch or PR base, and applicable `AGENTS.md` files. Do not inspect unrelated branches.
 2. Read [the documentation standard](../../../docs/AGENTS.md) and the owning code or document before judging a passage. For calibration or unfamiliar cases, read [the distilled examples](references/examples.md).
-3. Inspect the requested scope, not only the largest files. Use searches and word counts to find candidates, then judge passages semantically.
+3. Inspect the requested scope, not only the largest files. For a package and app TypeScript source audit, [`pnpm exec tsx scripts/scan-long-comments.ts --min-lines 8`](../../../scripts/scan-long-comments.ts) ranks comments by nonempty body lines excluding tag lines. Use `--linked-only` for existing Markdown references or `--json` for full text. Length alone never justifies a cut.
 4. Classify each candidate as keep, add, trim, restore, restructure, or defer. Apply clear changes only when the task authorizes edits; do not manufacture edits to satisfy a deletion target.
 5. Update the owner before derivative artifacts. Re-check analogous passages after learning a new rule.
 6. Run the narrow relevant checks, documentation gates, `git diff --check`, and behavior tests for visible strings. Verify the final diff contains no `vendor/` path and report any accidental vendor match rather than claiming a clean exclusion history.

@@ -147,7 +147,8 @@ The host contributes structured index rows that inject, into `<head>`: the `wind
 | [`src/config-projection.ts`](src/config-projection.ts) | Host projection of volatile Config fields with secrets removed |
 | [`src/config-sync.ts`](src/config-sync.ts) | Host publication of each graph row's synced values and their `loader/volatile-update` watches |
 | [`src/client/entry-lifecycle.ts`](src/client/entry-lifecycle.ts) | Loader fiber teardown through the registry |
-| [`src/client/manifest.ts`](src/client/manifest.ts) | Wire types, boot-manifest parsing, and the `dsh.client` declaration parser |
+| [`src/protocol.ts`](src/protocol.ts) | Wire types, boot-manifest parsing, and the `dsh.client` declaration parser, compiled by both the Host and Client projects |
+| [`src/client/manifest.ts`](src/client/manifest.ts) | Client-only module-system types and the `ctx.modules` declaration |
 
 </details>
 

@@ -529,7 +529,7 @@ describe('ClientWorkspaceModel', () => {
     const before = model.getSnapshot()
     await expect(model.deleteSession(sid('doomed'))).resolves.toEqual({ ok: true, value: { deletedSessionIds: ['doomed'] } })
     expect(remote.calls).toContainEqual({ method: 'deleteSession', request: { sessionId: 'doomed' } })
-    const failure = new RemoteError('session/in-use', 'held', { sessionId: sid('doomed'), sessionIds: [sid('doomed')] })
+    const failure = new RemoteError('session/delete-unsupported', 'closed backend', { sessionId: sid('doomed') })
     remote.onDeleteSession = () => Promise.resolve(workspaceError(failure))
     await expect(model.deleteSession(sid('doomed'))).resolves.toEqual({ ok: false, error: failure })
     expect(model.getSnapshot()).toBe(before)

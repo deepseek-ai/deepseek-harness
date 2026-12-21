@@ -1,14 +1,7 @@
 /**
- * Dedicated Web Worker entry. The Node-compatibility layer this app owns is
- * handed to the host assembly as the module table plus the captured request
- * listener; the assembly owns everything else (process global, VFS image,
- * Cordis tree, tunnel server).
- *
- * The assembly needs the base image and selected overlays before it can exist;
- * they arrive in the tunnel's opening `init` frame. This bundle reads nothing
- * from its own URL, so the deployment decides where every archive lives.
- * Messages before `init` queue here; requests during boot queue inside the
- * host, which attaches its handler before its first await.
+ * Accept image and overlay locations from the opening init frame. Queue messages here until initialization
+ * hands control to the Host, which queues requests during boot.
+ * @see [Use this package](../README.md#use-this-package)
  */
 // Straight to the assembly, not through the package barrel: the barrel also
 // publishes the pack-time transform, whose acorn dependency would then be bundled

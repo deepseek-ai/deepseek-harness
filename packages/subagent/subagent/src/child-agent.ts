@@ -25,6 +25,12 @@ import type {} from '@deepseek-ai/dsh-permission-presets'
 // keeps its model-facing rows on the host plane, where the child already sees
 // them through the tool registry's global layer.
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+// Type-only: make `ctx.get('execHostPolicy')` resolve to the execution-host selection when composed — a child
+// inherits the machines its parent may use opportunistically (the documented `ctx.get` pattern), never as a
+// hard dep. The values a delegation carries have their own structural type, so the published declarations name no
+// package this one only dev-depends on.
+import type {} from '@deepseek-ai/dsh-exec-host-policy'
+import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory'
 import { delegationDepthOf } from './depth.ts'
 import { SubagentError } from './error.ts'
 
@@ -213,6 +219,11 @@ function applyChildOverrides(childCtx: Context, composition: ChildComposition): 
   if (composition.toolFilter !== undefined) childCtx.tools.restrict(composition.toolFilter)
 }
 
+/** One machine of a parent's list, as a delegation carries it: the local machine, or an execution host with its directory. */
+type DelegatedHost =
+  | { readonly kind: 'local' }
+  | { readonly kind: 'exec-host'; readonly id: string; readonly cwd: string }
+
 /** Policy seeded onto a child session's log at the delegation boundary. */
 export interface DelegatedPolicyOverrides {
   /**
@@ -228,6 +239,14 @@ export interface DelegatedPolicyOverrides {
    * delegation, so its asks are rejected deterministically.
    */
   readonly approvalPolicy: 'never' | undefined
+  /**
+   * The machines the parent's tool calls may run on, and in `host` the execution host they run on now, `null`
+   * for the local machine; `undefined` without the exec-host-policy service. The child starts with both.
+   */
+  readonly execHosts: {
+    readonly hosts: readonly DelegatedHost[]
+    readonly host: WorkingDirectoryHost | null
+  } | undefined
 }
 
 /**
@@ -237,17 +256,45 @@ export interface DelegatedPolicyOverrides {
  * inherited only through the in-process DSH path so either can replace a stale
  * same-bundle fork value. Only the parent session's explicit sandbox override
  * is captured — never deployment defaults or one-shot grants — and the approval
- * policy is pinned to `'never'` regardless of the parent's own policy.
+ * policy is pinned to `'never'` regardless of the parent's own policy. The parent's
+ * allowed execution hosts and current host are captured as they are at this call.
  * @param parent - the delegating parent agent.
- * @returns the sandbox override (or `undefined` without one) and the approval pin.
+ * @returns the sandbox override (or `undefined` without one), the approval pin, and the execution hosts.
  */
 export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyOverrides {
   const preset = parent.ctx.get('permissionPresets')?.current(parent.session)
+  const execHostPolicy = parent.ctx.get('execHostPolicy')
+  let execHosts: DelegatedPolicyOverrides['execHosts']
+  if (execHostPolicy !== undefined) {
+    const current = execHostPolicy.currentHost(parent.session)
+    execHosts = {
+      hosts: execHostPolicy.allowedHosts(parent.session),
+      host: current.kind === 'local' ? null : { id: current.id, cwd: current.cwd },
+    }
+  }
   return {
     permissionPreset: preset === 'auto' || preset === 'danger-full-access' ? preset : undefined,
     sandboxMode: parent.ctx.get('sandboxPolicy')?.overrideOf(parent.session),
     approvalPolicy: parent.ctx.get('approval') === undefined ? undefined : 'never',
+    execHosts,
   }
+}
+
+/**
+ * Refuse a delegation whose captured hosts name an execution host when the child's context has no
+ * exec-host-policy service, because the child's calls would run on the local machine instead. A caller checks
+ * before the child's first append, so a refused child leaves no event of its own.
+ * @param childCtx - the child's context, whose realm supplies the exec-host-policy service.
+ * @param overrides - the policy captured at delegation.
+ * @throws SubagentError `EXEC_HOSTS_UNAVAILABLE` when the captured list or current host names an execution
+ *   host and the service is absent.
+ */
+export function assertExecHostsInheritable(childCtx: Context, overrides: DelegatedPolicyOverrides): void {
+  const { execHosts } = overrides
+  if (execHosts === undefined || childCtx.get('execHostPolicy') !== undefined) return
+  // Without the service every call runs on the local machine, which is what a local-only delegation asks for.
+  if (execHosts.host === null && execHosts.hosts.every(host => host.kind === 'local')) return
+  throw new SubagentError('the child cannot inherit its parent\'s execution hosts: its tool calls can run only on the local machine', 'EXEC_HOSTS_UNAVAILABLE')
 }
 
 /**
@@ -256,13 +303,22 @@ export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyO
  * child's effective policy is reconstructable from its log alone. Appends land
  * after any fork seed, so fresh policy wins stale seed state; later child
  * switches still win over these events.
+ *
+ * The captured allowed hosts are recorded through the child's exec-host-policy service, which
+ * records nothing when the child's log already holds that list. The captured `host` is not recorded
+ * here: the caller passes it to `ctx.workingDirectory.set()` with the child's starting directory.
+ * @param childCtx - the child's context, whose realm supplies the exec-host-policy service.
  * @param childSession - the child's announced, writable Session.
  * @param overrides - the policy captured at delegation.
+ * @throws SubagentError `EXEC_HOSTS_UNAVAILABLE`, before anything is appended, as
+ *   {@link assertExecHostsInheritable} refuses the delegation.
  */
 export function appendDelegatedPolicyOverrides(
+  childCtx: Context,
   childSession: Session,
   overrides: DelegatedPolicyOverrides,
 ): void {
+  assertExecHostsInheritable(childCtx, overrides)
   if (overrides.sandboxMode !== undefined) {
     childSession.append('sandbox/mode', { mode: overrides.sandboxMode, source: 'delegation' })
   }
@@ -272,4 +328,5 @@ export function appendDelegatedPolicyOverrides(
   if (overrides.permissionPreset !== undefined) {
     childSession.append('permission/preset', { preset: overrides.permissionPreset })
   }
+  if (overrides.execHosts !== undefined) childCtx.get('execHostPolicy')?.setAllowedHosts(childSession, overrides.execHosts.hosts)
 }

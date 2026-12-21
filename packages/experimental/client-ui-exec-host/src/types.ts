@@ -1,24 +1,16 @@
 /**
- * Values the execution-host option exchanges with the Host, and the failures its Remote reports. The Host half
- * writes the selection of one Session; the browser half reads the execution hosts, browses their directories, and asks for
- * one.
+ * Values the `execHostOption` Remote exchanges with the browser, and the failures it reports. The browser half follows
+ * the execution hosts, opens one with its progress, browses its directories, and asks for the workspace of one
+ * directory.
  * @module
  */
 
-/** One execution host a Session's tool calls can run on; the local machine is never listed. */
+/** One execution host a workspace can name; the local machine is never listed. */
 export interface ExecHostOptionHost {
-  /** Execution host handle the option passes back to select the host. */
+  /** Execution host handle the browser passes back to name the host. */
   readonly handle: string
   /** User-facing execution host name. */
   readonly displayName: string
-}
-
-/** The execution host and directory one Session's tool calls run on. */
-export interface ExecHostOptionSelection {
-  /** Handle of {@link ExecHostOptionHost}. */
-  readonly host: string
-  /** Absolute directory on that execution host, which relative tool paths resolve against. */
-  readonly cwd: string
 }
 
 /** One direct subdirectory of a listed directory, or one crumb of its ancestry. */
@@ -47,20 +39,24 @@ export interface ExecHostOptionListing {
   readonly truncated: boolean
 }
 
-/** What the option shows for one Session. */
-export interface ExecHostOptionState {
-  /** Execution hosts the Session's tool calls can run on, in registration order. */
-  readonly hosts: readonly ExecHostOptionHost[]
-  /** The Session's selection, or null while its tool calls run on the local machine. */
-  readonly selection: ExecHostOptionSelection | null
+/** The workspace of one directory on an execution host. */
+export interface ExecHostOptionWorkspace {
+  /** Absolute local directory that stands for the remote one; the workspace registry adopts it like any folder. */
+  readonly path: string
 }
 
-/** Setup and connection failures for which the option can offer specific recovery instructions. */
+/** A stage an opening connection enters, as the execution-host registry names it. */
+export type ExecHostOptionConnectStage = 'connect' | 'platform' | 'node' | 'daemon' | 'ripgrep' | 'start'
+
+/** One progress item of an opening connection: a stage it entered, or one line of its diagnostic log. */
+export type ExecHostOptionConnectProgress =
+  | { readonly kind: 'stage'; readonly stage: ExecHostOptionConnectStage }
+  /** A warning or error line starts with its level. */
+  | { readonly kind: 'log'; readonly line: string }
+
+/** Setup and connection failures for which the browser can offer specific recovery instructions. */
 export type ExecHostOptionUnavailableReason = 'unreachable' | 'nodeNotFound' | 'nodeUnsupported' | 'nodeBootstrapFailed' | 'sshDependencyMissing'
   | 'sshHostKeyUntrusted' | 'daemonIncompatible' | 'bootstrapFailed'
-
-/** Reasons the tool-exec-host service refuses a selection, each with its own recovery instructions. */
-export type ExecHostOptionRefusedReason = 'sessionLocked' | 'invalidSelection' | 'aliasConflict'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
@@ -68,18 +64,15 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'execHostOption/unknown-host': { readonly handle: string }
     /**
      * The path is missing or is not a directory on the named execution host. `parent` is the directory above it in that
-     * host's own path syntax, which the menu offers as its way up, or null at the host's root.
+     * host's own path syntax, which the directory dialog offers as its way up, or null at the host's root.
      */
     'execHostOption/not-a-directory': { readonly path: string; readonly parent: string | null }
     /**
-     * The execution host or a required Host service is unavailable. `host` is null when no execution host is named.
-     * `reason` identifies a known connection or setup failure so the Client can localize its recovery instructions.
+     * The execution host `host` or a required Host service is unavailable. `reason` identifies a known connection or
+     * setup failure so the Client can localize its recovery instructions.
      */
-    'execHostOption/unavailable': { readonly host: string | null; readonly reason?: ExecHostOptionUnavailableReason }
-    /**
-     * The Host refused the selection. `host` is null for a return to the local machine. `reason` identifies the refusal
-     * so the Client can localize its recovery instructions.
-     */
-    'execHostOption/refused': { readonly host: string | null; readonly reason: ExecHostOptionRefusedReason }
+    'execHostOption/unavailable': { readonly host: string; readonly reason?: ExecHostOptionUnavailableReason }
+    /** The Host could not create the local directory that stands for `cwd` on the execution host `host`. */
+    'execHostOption/workspace-failed': { readonly host: string; readonly cwd: string }
   }
 }

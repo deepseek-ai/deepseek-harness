@@ -1,20 +1,7 @@
 /**
- * The action row every provider card ends with: dismiss on the left, commit on
- * the right.
- *
- * The two cards commit different things — one creates a route, one edits an
- * existing profile — but the row itself carries no such knowledge. It renders
- * what it is handed, so the cards keep sole ownership of when a commit is
- * allowed and what the in-flight wording is.
- *
- * Cancel refuses input only while a commit is in flight, never because the card
- * is disabled: a card the deployment cannot write to must still be dismissable.
- *
- * The card's notes — what blocks the commit, or what the last one was refused
- * for — render inside the row, before the actions. A sticky row stays at the
- * scroll edge of the page while its card is taller than the page, so the notes
- * and the actions are read together wherever the card is scrolled to.
- *
+ * Keeps provider validation notes beside the sticky action row. The card controls submission. Only a
+ * pending write may disable cancellation, even for a read-only card.
+ * @see [Editing a provider](../../README.md#editing-a-provider)
  * @module dsh-client-ui-settings-models/client/EditorFooter
  */
 

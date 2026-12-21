@@ -13,10 +13,13 @@ final class KeyboardInput {
     private let held: HeldInputs
     private let postProcess: (CGEvent, Int32) -> Void
     private let system: SystemKeyboardInput
+    private let simulation: SystemInputEvents?
     private let textEventInterval: Double
     private let checkCancellation: @Sendable () throws -> Void
 
-    init(post: @escaping (CGEvent, Int32) -> Void, textEventInterval: Double, held: HeldInputs = HeldInputs(), connection: UUID = UUID(), system: SystemKeyboardInput? = nil, checkCancellation: @escaping @Sendable () throws -> Void = {}) {
+    init(post: @escaping (CGEvent, Int32) -> Void, textEventInterval: Double, held: HeldInputs = HeldInputs(), connection: UUID = UUID(), system: SystemKeyboardInput? = nil,
+         simulation: SystemInputEvents? = nil, checkCancellation: @escaping @Sendable () throws -> Void = {}) {
+        self.simulation = simulation
         self.connection = connection
         self.held = held
         self.postProcess = post
@@ -28,6 +31,7 @@ final class KeyboardInput {
     private func post(_ event: CGEvent, _ pid: Int32, _ useSystemInput: Bool = false) {
         if useSystemInput { system.post(event) }
         else { postProcess(event, pid) }
+        simulation?.recordSimulatedInput(owner: connection, keyboard: true)
     }
 
     /// Refuses a key down that cannot be sent, before anything is sent, and returns the process that a first press
@@ -74,8 +78,9 @@ final class KeyboardInput {
         if useSystemInput { try system.requireReleased([code]) }
         try held.keyDown(owner: owner, recipient: target, name: name, code: code, flag: Self.namedModifier(name)?.flag ?? [],
                          down: down, up: up, system: useSystemInput, report: report, checkCancellation: checkCancellation,
-                         post: { [postProcess, system] event in
+                         post: { [postProcess, system, simulation, connection] event in
                              if useSystemInput { system.post(event) } else { postProcess(event, target.pid) }
+                             simulation?.recordSimulatedInput(owner: connection, keyboard: true)
                          })
     }
 

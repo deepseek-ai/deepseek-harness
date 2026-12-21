@@ -96,7 +96,7 @@ Read these pages when the package-level contract is not enough; they move from t
 
 #### What the model sees
 
-The `deployment:persona-prefix` section at order `0` carries this row’s `prefix`; `deployment:persona-suffix` at order `10200` carries its `suffix`, after first-party guidance. Both replace their deployment defaults and resolve prompt variables. Complete mode selects only the rendered prefix for admission; changing into or out of it appends a notice superseding earlier instructions. Earlier system messages retain their positions until compaction. Runtime context remains enabled by default. With `includeRuntimeContext: false`, required context such as the current working directory and subagent identity remains; optional context is omitted.
+The `deployment:persona-prefix` section at order `0` carries this row’s `prefix`; `deployment:persona-suffix` at order `10200` carries its `suffix`, after first-party guidance. Both replace their deployment defaults and resolve prompt variables. Complete mode selects only the rendered prefix for admission; changing into or out of it appends a notice superseding earlier instructions. Earlier system messages retain their positions until compaction. Runtime context remains enabled by default. With `includeRuntimeContext: false`, only context marked as required in this scope remains. The [working directory](../../context/working-directory-context/README.md#use-this-package) is required by default.
 
 #### Token effect
 

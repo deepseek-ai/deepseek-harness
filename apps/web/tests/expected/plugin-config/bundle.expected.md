@@ -1,26 +1,30 @@
-- button "返回插件": 插件
-- button "夹具操作"
-- button "卸载 @fixture/live-client": 卸载
-- status
-- switch "启用 @fixture/live-client" [checked]
 - heading "@fixture/live-client" [level=3]
 - text: v0.0.1 夹具标签
-- paragraph:
-  - code: "@fixture/live-client"
-- heading "包含的组件" [level=4]
-- text: 共 1 个 · 1 运行中
-- list:
-  - listitem:
-    - button "配置 @fixture/live-client": "@fixture/live-client"
-    - code: fixture-live-client
-    - text: 运行中
-    - switch "启用组件 @fixture/live-client" [checked]
-- heading "来源信息" [level=4]
-- term: 代码来源
-- definition:
-  - code: file:{{fixtures}}/fixture-live-client
-- term: 当前版本
-- definition: 0.0.1
+- status
+- switch "启用 @fixture/live-client" [checked]: 停用插件
+- button "卸载 @fixture/live-client": 卸载
+- button "夹具操作"
+- tablist "@fixture/live-client":
+  - tab "设置" [selected]
+- tabpanel "设置":
+  - heading "包含的组件" [level=4]
+  - text: 共 1 个
+  - list:
+    - listitem:
+      - button "配置 @fixture/live-client": "@fixture/live-client"
+      - code: fixture-live-client
+      - text: 运行中
+      - switch "启用组件 @fixture/live-client" [checked]
+- complementary:
+  - heading "版本信息" [level=4]
+  - term: 当前版本
+  - definition: 0.0.1
+  - term: 代码来源
+  - definition:
+    - code: file:{{fixtures}}/fixture-live-client
+  - term: 包名
+  - definition:
+    - code: "@fixture/live-client"
 - region "夹具区块":
   - heading "夹具区块" [level=4]
   - paragraph: 来自夹具的区块内容

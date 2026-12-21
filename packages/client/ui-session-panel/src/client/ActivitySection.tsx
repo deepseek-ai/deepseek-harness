@@ -1,15 +1,7 @@
 /**
- * Standard Session panel renderer for `sessionPanelActivities` sections: displays
- * active work (`attention` → `running` → `waiting`) followed by settled work
- * (`done`, `failed`, `canceled`, `inactive`) in one unified list. When folding
- * is active and hiding rows past up to four active items hides at least two
- * rows (preserving the `> 5` active threshold while avoiding one-row folds),
- * shows up to four active rows and holds the rest behind a compact fold toggle.
- * Computes elapsed/relative times automatically from numeric `time` timestamps
- * (or renders literal string labels directly), owns
- * the hover-revealed two-press stop confirmation, and dispatches custom status
- * overrides, hover-card bodies, expanded drawers, and row-end controls through
- * keyed slots.
+ * Orders active work ahead of settled rows. Fold only when at least two rows would be hidden. The panel
+ * owns stop confirmation while keyed slots provide activity-specific details and actions.
+ * @see [Session activities and the Session island](../../README.md#session-activities-and-the-session-island)
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import {

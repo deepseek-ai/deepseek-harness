@@ -12,7 +12,7 @@ internal sealed partial class DesktopExecutor
         var admitted = false;
         async Task Admit()
         {
-            await AdmitAsync(request.Method, policy, token);
+            await AdmitAsync(state, request.Method, policy, token);
             admitted = true;
         }
         await Admit();
@@ -33,7 +33,7 @@ internal sealed partial class DesktopExecutor
     }
 
     // Returns holding the desktop slot, once the input gap that the policy asks for is confirmed.
-    private async Task AdmitAsync(string method, InputGapPolicy? policy, CancellationToken token)
+    private async Task AdmitAsync(ClientState state, string method, InputGapPolicy? policy, CancellationToken token)
     {
         long? deadline = policy is null ? null : InputClock() + policy.MaxWaitMs;
         bool finalProbe = false;
@@ -44,7 +44,7 @@ internal sealed partial class DesktopExecutor
             try
             {
                 token.ThrowIfCancellationRequested();
-                ready = policy is null || GapReady(policy, deadline!.Value, finalProbe);
+                ready = policy is null || GapReady(state, policy, deadline!.Value, finalProbe);
             }
             finally { if (!ready) queue.Release(); }
             if (policy is null || ready) return;
@@ -61,12 +61,12 @@ internal sealed partial class DesktopExecutor
         }
     }
 
-    private bool GapReady(InputGapPolicy policy, long deadline, bool finalProbe)
+    private bool GapReady(ClientState state, InputGapPolicy policy, long deadline, bool finalProbe)
     {
         long late = InputClock() - deadline;
         if (late > 0 && !finalProbe) throw GapTimeout();
         // Lateness is measured on entry. IdleTime reads the input clock at sampling time.
-        if (IdleTime(policy.Events) is not long age) return true;
+        if (IdleTime(state, policy.Events) is not long age) return true;
         if (age < policy.QuietForMs) return false;
         if (late > 0 && age - policy.QuietForMs < late) throw GapTimeout();
         return true;

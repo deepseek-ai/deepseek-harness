@@ -97,13 +97,14 @@ export interface CreateAgentOptions {
   readonly seed?: readonly SessionEvent[]
   /**
    * The parent a seeded fork shares its prefix with. The persistence backend
-   * stores the first `endSeq` seed events by reference or copy and rejects a
-   * parent whose stored history is shorter than `endSeq`.
+   * takes the first `endSeq` events from the parent's stored log, by reference
+   * or copy, and rejects a parent whose stored history is shorter than `endSeq`,
+   * so the first `endSeq` seed events must equal that stored prefix.
    */
   readonly parentSource?: {
     /** Parent Session identity. */
     readonly sessionId: SessionId
-    /** Exclusive parent prefix length within `seed`, excluding read-time repairs. */
+    /** Exclusive parent prefix length within `seed`. */
     readonly endSeq: SessionLogOffset
   }
   /** Route fallback and output controls; see {@link AgentOptions} for live accessor semantics. */
@@ -193,6 +194,38 @@ export interface CreateAgentFromDataOptions {
 export interface AgentHandle {
   agent: Agent
   dispose(): Promise<void>
+}
+
+/**
+ * Drain subagent descendants and dispose a set of owned {@link AgentHandle}s,
+ * collecting every drain and disposal failure so that one failure never leaves
+ * another Agent disposed only partially.
+ * @param handles - owned handles to release; the caller forgets its references to them.
+ * @param drainDescendants - optional subagent drain that runs once over every Agent while the Agents are still live.
+ * @param failureMessage - message of the thrown aggregate error.
+ * @returns resolution once every handle is disposed, or immediately for an empty list.
+ * @throws {AggregateError} grouping the drain and disposal failures; every handle is still disposed.
+ */
+export async function releaseAgentHandles(
+  handles: readonly AgentHandle[],
+  drainDescendants?: (agents: readonly Agent[]) => Promise<void>,
+  failureMessage = 'releasing Agents failed',
+): Promise<void> {
+  if (handles.length === 0) return
+  const failures: unknown[] = []
+  if (drainDescendants !== undefined) {
+    try {
+      await drainDescendants(handles.map(handle => handle.agent))
+    } catch (error: unknown) {
+      failures.push(error)
+    }
+  }
+  for (const result of await Promise.allSettled(handles.map(handle => handle.dispose()))) {
+    if (result.status === 'rejected') failures.push(result.reason)
+  }
+  if (failures.length > 0) {
+    throw /* plain-error: Groups independent release failures; callers log them. */ new AggregateError(failures, failureMessage)
+  }
 }
 
 /**

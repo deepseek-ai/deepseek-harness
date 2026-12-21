@@ -54,7 +54,7 @@ function harness(options: Options = {}) {
   }]])
   const scoped = new Map<string, unknown>()
   const tools = {
-    get: vi.fn((name: string) => scoped.get(name) ?? registered.get(name)),
+    getRegistration: vi.fn((name: string) => scoped.get(name) ?? registered.get(name)),
     register: vi.fn((definition: { name: string }) => {
       scoped.set(definition.name, definition)
       return () => { scoped.delete(definition.name) }
@@ -158,7 +158,8 @@ describe('source layer installation refusals', () => {
     const h = harness()
     h.ownerShares.set('share-1', share())
     const installed = await h.access.apply(share() as never, 'session-1')
-    expect(installed).toMatchObject({ kind: 'installed', installation: { readConfined: true } })
+    expect(installed).toMatchObject({ kind: 'installed', installation: { tier: 'view' } })
+    expect(h.scoped.has('read')).toBe(true)
     expect(h.access.confined('share-1', 'session-1')).toBe(true)
     expect(h.access.confinementRefusal('share-1', 'session-1')).toBeUndefined()
 
@@ -170,17 +171,17 @@ describe('source layer installation refusals', () => {
     expect(h.access.confinementRefusal('share-1', 'session-1')).toBe('share-mode-unknown')
   })
 
-  it('reports the refusal recorded on an installation that confined no read', async () => {
+  it('keeps a layer usable when the deployment has no tools to replace', async () => {
     const h = harness()
     h.ownerShares.set('share-1', share())
     h.registered.clear()
-    h.tools.get.mockReturnValue(undefined)
+    h.tools.getRegistration.mockReturnValue(undefined)
     const outcome = await h.access.apply(share() as never, 'session-1')
-    expect(outcome).toMatchObject({ kind: 'installed', installation: { readConfined: false, refusal: 'tool-unavailable' } })
-    expect(h.access.confined('share-1', 'session-1')).toBe(false)
-    expect(h.access.refusalOf('share-1', 'session-1')).toBe('tool-unavailable')
-    expect(h.access.confinementRefusal('share-1', 'session-1')).toBe('layer-read-unconfined')
-    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('source session not confined'))
+    expect(outcome).toMatchObject({ kind: 'installed', installation: { tier: 'view' } })
+    expect(h.scoped.size).toBe(0)
+    expect(h.access.confined('share-1', 'session-1')).toBe(true)
+    expect(h.access.confinementRefusal('share-1', 'session-1')).toBeUndefined()
+    expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('source session not confined'))
   })
 
   it('states a write layer whose replacement could not register, and logs debug outcomes', async () => {
@@ -194,7 +195,11 @@ describe('source layer installation refusals', () => {
       return () => { h.registered.delete(definition.name) }
     })
     const outcome = await h.access.apply(share({ sessionMode: 'write' }) as never, 'session-1')
-    expect(outcome).toMatchObject({ kind: 'installed', installation: { readConfined: true, writeConfined: false } })
+    expect(outcome).toMatchObject({
+      kind: 'installed',
+      installation: { tier: 'write', registrationFailure: { tool: 'write' } },
+    })
+    expect(h.access.confined('share-1', 'session-1')).toBe(true)
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('write not confined'))
 
     const clean = harness({ mode: 'write' })
@@ -204,14 +209,18 @@ describe('source layer installation refusals', () => {
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('source access installed'))
   })
 
-  it('logs an unconfined read with its registration error and a non-Error cause', async () => {
+  it('logs a refused replacement with a non-Error cause and keeps the rest of the layer', async () => {
     const h = harness()
     h.ownerShares.set('share-1', share())
     h.tools.register.mockImplementation((definition: { name: string }) => {
       throw definition.name === 'read' ? 'plain read failure' : new Error('unexpected')
     })
     const outcome = await h.access.apply(share() as never, 'session-1')
-    expect(outcome).toMatchObject({ kind: 'installed', installation: { readConfined: false, registrationFailure: { tool: 'read' } } })
+    expect(outcome).toMatchObject({
+      kind: 'installed',
+      installation: { tier: 'view', registrationFailure: { tool: 'read' } },
+    })
+    expect(h.access.confined('share-1', 'session-1')).toBe(true)
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('plain read failure'))
   })
 
@@ -230,8 +239,9 @@ describe('source layer installation refusals', () => {
 
   it('reports the refusal code a share with no recorded layer carries', () => {
     const h = harness()
-    expect(h.access.refusalOf('absent', 'session-1')).toBeUndefined()
     expect(h.access.confinementRefusal('absent', 'session-1')).toBe('share-unknown')
+    h.ownerShares.set('share-1', share())
+    expect(h.access.confinementRefusal('share-1', 'session-1')).toBe('layer-absent')
   })
 
   it('names the refused guard in debug mode', async () => {
@@ -271,14 +281,18 @@ describe('source layer installation refusals', () => {
     expect(await slow).toMatchObject({ kind: 'kept' })
   })
 
-  it('reinstalls a write tier whose recorded layer confined no write', async () => {
+  it('keeps a write layer usable when the deployment has no write tool', async () => {
     const h = harness({ mode: 'write' })
     h.ownerShares.set('share-1', share({ sessionMode: 'write' }))
     h.registered.delete('write')
-    await h.access.apply(share({ sessionMode: 'write' }) as never, 'session-1')
-    expect(h.access.confinementRefusal('share-1', 'session-1')).toBe('layer-write-unconfined')
-    h.registered.set('write', { name: 'write', description: 'write', parameters: {}, output: { schema: {}, render: () => [] } })
-    expect(await h.access.apply(share({ sessionMode: 'write' }) as never, 'session-1')).toMatchObject({ kind: 'installed' })
+    const outcome = await h.access.apply(share({ sessionMode: 'write' }) as never, 'session-1')
+    expect(outcome).toMatchObject({
+      kind: 'installed',
+      installation: { tier: 'write' },
+    })
+    expect(h.scoped.has('read')).toBe(true)
+    expect(h.access.confined('share-1', 'session-1')).toBe(true)
+    expect(await h.access.apply(share({ sessionMode: 'write' }) as never, 'session-1')).toMatchObject({ kind: 'kept' })
   })
 })
 
@@ -338,7 +352,7 @@ describe('turn and tool helpers', () => {
     const writable = share({ sessionMode: 'write' })
     h.ownerShares.set('share-1', writable)
     h.registered.set('write', { name: 'write', description: 'write', parameters: {}, output: { schema: {}, render: () => [] } })
-    expect(await h.access.apply(writable as never, 'session-1')).toMatchObject({ kind: 'installed', installation: { writeConfined: true } })
+    expect(await h.access.apply(writable as never, 'session-1')).toMatchObject({ kind: 'installed', installation: { tier: 'write' } })
 
     h.relay.drivableModeOf.mockReturnValue('view')
     h.ownerShares.set('share-1', share({ sessionMode: 'view' }))

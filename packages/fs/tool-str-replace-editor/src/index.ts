@@ -75,9 +75,10 @@ class MutationPolicy {
   }
 
   resolve(exec: ToolRunContext): SandboxExecutionPolicy | undefined {
-    return this.policy?.resolve({
-      ...exec.agent === undefined ? {} : { session: exec.agent.session },
-    })
+    const request: Parameters<SandboxPolicyService['resolve']>[0] = {}
+    if (exec.agent !== undefined) request.session = exec.agent.session
+    if (exec.parent !== undefined) request.parent = exec.parent.token
+    return this.policy?.resolve(request)
   }
 
   mapError(error: unknown, policy: SandboxExecutionPolicy | undefined): unknown {

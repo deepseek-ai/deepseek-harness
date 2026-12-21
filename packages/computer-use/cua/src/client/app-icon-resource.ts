@@ -10,8 +10,7 @@ import type { CuaApplicationId } from '../access-types.ts'
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface ResourceProtocolMap {
     /**
-     * Native PNG data URL of one application a Session selected with Computer Use, or null when the Host has
-     * no icon for it. Addresses come from {@link appIconAddress}.
+     * Native PNG data URL for a Session's Computer Use application, or null when unavailable. Use {@link appIconAddress} for its address.
      */
     'cua-app-icon': string | null
   }
@@ -20,8 +19,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 const PREFIX = 'dsh-resource://cua-app-icon/'
 
 /**
- * Address of one application's icon as one Session's saved decision names it.
- * @param sessionId - Session that selected the application.
+ * Address of an application icon in a Computer Use panel or saved Session decision.
+ * @param sessionId - Session displaying the application.
  * @param id - the application's identity.
  * @returns the `cua-app-icon` resource address.
  */

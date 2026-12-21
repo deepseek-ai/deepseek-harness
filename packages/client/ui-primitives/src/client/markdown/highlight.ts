@@ -1,21 +1,8 @@
 /**
- * The client's ONE syntax highlighter: a synchronous fine-grained shiki core
- * (JavaScript regex engine — no oniguruma WASM, bundle-friendly) with an
- * explicit grammar allowlist and a CSS-variables theme. Colors live in the
- * theme package's token sheets as `--shiki-*` custom properties (light and
- * dark blocks), never here — the repo's tokens-only styling rule.
- *
- * Only the three markdown-fence and `run_code` grammars (TypeScript, shell,
- * JSON) load into the singleton at boot — the set every session renders. Every
- * other language in the shared extension table
- * (`@deepseek-ai/dsh-util-code-language`: python, rust, yaml, markup, …) is
- * imported lazily and registered the first time such a language is requested,
- * so a session that never opens a code surface in one of those languages pays
- * neither the grammar modules nor their synchronous init. The first render of a
- * lazy language falls back to plain text while its grammar loads, then
- * {@link onGrammarLoaded} notifies subscribers to re-render with highlighting.
- * An unknown or absent language falls back to plain text (no highlighting, still
- * monospace) — never an error.
+ * Shares a Shiki highlighter with theme colors from CSS variables. Only TypeScript, shell and JSON load at
+ * boot. Render plain text for unknown or pending grammars and subscribe to {@link onGrammarLoaded} for
+ * lazy updates.
+ * @see [Rendering agent output](../../../README.md#rendering-agent-output)
  */
 
 import { createHighlighterCoreSync, createCssVariablesTheme } from 'shiki/core'
@@ -185,16 +172,8 @@ const LAZY_GRAMMARS = new Map<string, () => Promise<LangModule>>([
 ])
 
 /**
- * Language ids (and aliases) the highlighter accepts; everything else renders
- * plain. A Map, not an object: fence info strings are assistant-authored, so
- * a label like `constructor` or `__proto__` must miss instead of resolving an
- * inherited property and crashing the renderer inside shiki. Keys cover both
- * the markdown-fence aliases `CodeBlock` uses, the file-extension language ids
- * `@deepseek-ai/dsh-util-code-language` resolves, and the short ids
- * `readLangHintForPath` persists, so every caller resolves the same grammars.
- * A new short name in the shared table must be aliased here too. The JS family maps to the TypeScript grammar (see {@link LANGS} for
- * the JSX/TSX approximation). A value not in {@link LANGS} names a
- * {@link LAZY_GRAMMARS} entry loaded on first use.
+ * Use a Map so assistant-supplied names cannot resolve inherited properties. Keep aliases aligned with
+ * filename hints and persisted short IDs. Unknown languages render as plain text.
  */
 const LANG_ALIASES = new Map<string, string>([
   ['typescript', 'typescript'],
@@ -447,14 +426,8 @@ function ensureGrammar(resolved: string): boolean {
   return false
 }
 
-// Engine + grammar construction costs a long task (~70-175ms); building it
-// during the first finalized fence's render would jank exactly when a stream
-// completes, and a task queued at module load (= plugin boot) runs ahead of the
-// plugin scripts that follow. Warm the singleton in the first idle period
-// instead; the lazy path above stays as the correctness fallback for a fence
-// that renders earlier. Where idle callbacks are missing, a deferred task
-// warms it; `unref` (Node-only) keeps a non-browser import from pinning the
-// event loop.
+// Warm grammars at idle to avoid blocking plugin startup or the first settled fence. Earlier renders
+// initialize on demand. An unreferenced fallback timer lets Node imports exit.
 if (typeof requestIdleCallback === 'function') {
   requestIdleCallback(() => { highlighter() })
 } else {
@@ -516,17 +489,8 @@ function spanStyle(token: ThemedToken): CSSProperties {
 }
 
 /**
- * Narrow one tokenized line to the runs a `<span style>` renders, folding a
- * whitespace-only run into the token that follows it — shiki's default
- * `mergeWhitespaces` HTML behavior — with each run styled through
- * {@link spanStyle}, so the streaming spans and the settled `codeToHtml`
- * swap render one identical span tree. shiki exempts underlined/struck
- * whitespace from the fold; under the css-variables theme that case cannot
- * occur — its only underline rule styles inline-link scopes, whose spaced
- * text tokenizes as one run, and it injects no strikethrough rule — so the
- * unconditional fold here stays equivalent (the markdown arm-parity test
- * pins it). A line-trailing whitespace-only run has no follower and keeps
- * its own span, as in shiki.
+ * Match Shiki's settled spans by folding whitespace into the next token except at line end. This
+ * assumes the theme cannot emit independently underlined or struck whitespace.
  */
 function lineSpans(line: ThemedToken[]): HighlightSpan[] {
   const spans: HighlightSpan[] = []

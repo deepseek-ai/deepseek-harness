@@ -88,6 +88,8 @@ inputGap:
 
 A window accessibility read or screenshot starts a watch at sampling and confirms it on success. Dispatch to a window also starts or renews its watch, for 30 seconds by default. The first external key event, button press, wheel event or peer Agent dispatch on that window consumes the watch. Before the next model request, the Host verifies grants and combines hits into one reminder, sorting and deduplicating window IDs within each source. Pending hits survive turn boundaries until collected or disconnected. Set `recentActivityWindowMs` to a positive duration in milliseconds or `"off"` to disable watches independently of input admission. [WindowInputMonitor.cs](native/entry/WindowInputMonitor.cs) handles window attribution for external keyboard, button, and wheel input.
 
+To test interruptions, [set `simulateUserInput: true`](../cua/README.md#simulate-user-input) on the Windows provider.
+
 1. Check `cua.getCapabilities()` before choosing an operation. Accessibility and keyboard input are window-scoped on Windows; screenshots and pointer actions also require a Window object.
 2. Read an accessibility tree before using element IDs. Absolute pointer coordinates use pixels in the latest returned screenshot, relative to that window. `relative: true` uses integer thousandths from 0 to 999 after an appropriate AX observation or screenshot. Capture again after a resize.
 3. `pressKey`, `click`, and `drag` accept `ctrl` (or `control`), `alt`, and `shift`. Only `click` and `drag` accept `win`. With `useSystemInput: true`, keyboard and pointer input require the intended foreground window; explain any necessary focus change, explicitly activate the application or ask the user to focus the target, and observe again. Omitted or false posts window messages without changing foreground. Do not assume that selecting an App or Window changes focus.
@@ -96,9 +98,9 @@ A window accessibility read or screenshot starts a watch at sampling and confirm
 
 In the Computer Use plugin details, **Allow requests to use the system mouse and keyboard** is off by default. Background window messages remain available. Turning it on allows explicit requests under the [profile’s system input policy](../cua/README.md#permission-controls).
 
-`useSystemInput` selects the route for one `mouseMove`, `toggleMouse`, `click`, `drag`, `pressKey`, or `sendKeyEvent`. Omitted or false posts window messages to the selected window without changing foreground. True uses the system keyboard and mouse queue and requires the intended foreground window; system pointer actions also check the target window.
+`useSystemInput` selects the route for one `mouseMove`, `toggleMouse` (`down`), `click`, `drag`, `pressKey`, or `sendKeyEvent`. Omitted or false posts window messages to the selected window without changing foreground. True uses the system keyboard and mouse queue and requires the intended foreground window; system pointer actions also check the target window.
 
-`win.toggleMouse(button, direction)` sends one mouse button event at the current pointer. With `useSystemInput: true`, a down requires the selected window to be in the foreground and under the pointer, and an up releases the desktop button without switching focus or moving the pointer. Omitted or false posts window messages to the selected window. Release through the original Window object.
+`win.toggleMouse(button, direction)` sends one mouse button event at the current pointer. `down` selects the route: `useSystemInput: true` requires the foreground window under the pointer, while omitted or false posts window messages. `up` follows the press route, releasing a held system button without switching focus or moving the pointer, through the original Window object.
 
 <a id="npm-release"></a>
 ## npm release and recovery
@@ -116,7 +118,7 @@ After a partial npm publication, rerun only **Publish to npm** with the original
 
 #### What the model sees
 
-The program receives application and window identifiers, observations, and action results. Selection alone does not provide an accessibility tree. After a successful program, a reminder lists any held keys and buttons with their window and desktop input mode. While one connection holds a key or button, another connection can use different keys or buttons. Program failure, cancellation and reset request release in reverse dispatch order. At disconnect, the helper makes a final bounded release attempt. If it fails or times out, the helper silently discards that connection’s records.
+The program receives application and window identifiers, observations, and action results. Selection alone does not provide an accessibility tree. After a successful program, a reminder lists any held keys and buttons with their window and desktop input mode. While one connection holds a key or button, another connection can use different keys or buttons. On program failure, cancellation or reset, the helper attempts to send system and window releases in reverse press order. Applications may process them in a different order. It tracks a window press only when Windows queues the message. Cleanup targets the original control and drops the record even if the control is gone or the post fails. Only queued window releases appear in the reminder. System releases still go to the desktop. At disconnect, the helper makes a final bounded release attempt. If it fails or times out, the helper silently discards that connection’s records.
 
 ##### Recent window activity
 

@@ -18,6 +18,25 @@ import Testing
     #expect(events.map { $0.flags.contains(.maskShift) } == [false, true, false, false])
 }
 
+@Test func cancelledSimulatedPointerModifiersResetThePeerKeyboardGap() throws {
+    var time = 10.0
+    let owner = UUID(), peer = UUID()
+    var sent = 0
+    let shared = SystemInputEvents(now: { time }, idleSeconds: { _, _ in time }, deliver: { _ in
+        time += 0.25
+        sent += 1
+    })
+    let input = SystemKeyboardInput(post: { shared.postPointerModifier($0, simulator: owner) },
+                                    keyState: { _ in false }, currentFlags: { [] })
+    #expect(throws: CancellationError.self) {
+        _ = try input.pressModifiers(["shift", "command"], check: { if sent == 1 { throw CancellationError() } })
+    }
+    #expect(sent == 2)
+    #expect(shared.idleTime(.keyboard, excluding: peer) == 0)
+    #expect(shared.idleTime(.all, excluding: peer) == 0)
+    #expect(shared.idleTime(.keyboard, excluding: owner) == 10.5)
+}
+
 @Test func cancelledSystemModifierPressReleasesOnlyItsKeys() throws {
     var events: [CGEvent] = []
     let input = SystemKeyboardInput(post: { events.append($0) }, keyState: { _ in false }, currentFlags: { [] })

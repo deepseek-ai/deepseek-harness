@@ -11,12 +11,13 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed, SessionLogOffset, type Session, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionAlreadyOwnedError } from '@deepseek-ai/dsh-session-persistence'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine, { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
-import { WorkspaceSessionInUseError, WorkspaceUnknownSessionError } from '@deepseek-ai/dsh-workspace'
+import { WorkspaceUnknownSessionError } from '@deepseek-ai/dsh-workspace'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import SidechatController from '../src/index.ts'
 
@@ -251,7 +252,7 @@ describe('SidechatController.deleteUnused', () => {
       (err: unknown) => remoteErrorOf(err)?.code === 'gateway/internal',
     )
     h.waiting.run = () => {}
-    h.deleteSession.mockRejectedValueOnce(new WorkspaceSessionInUseError(child.id, [child.id]))
+    h.deleteSession.mockRejectedValueOnce(new SessionAlreadyOwnedError(child.id))
     await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
 
     h.deleteSession.mockRejectedValueOnce(new WorkspaceUnknownSessionError(child.id, 'delete'))

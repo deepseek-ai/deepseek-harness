@@ -56,7 +56,7 @@ profile 继承 base 系统提示词，包括 `You are an AI agent powered by Dee
 
 #### Token 影响
 
-此 profile 添加一句 coding persona、所挂载的工具定义与说明，以及记录在日志中的运行时上下文和时间消息。 即使操作无法获批，`plugin_manager` 的描述和参数 schema 仍增加输入 token；不使用插件管理的嵌入方可禁用该条目。`cordis_inspect` 的 schema 增加一个工具定义；查询结果仅在模型调用它时进入转录。`dsh-doc` 目录项使首个请求增加约 125 个启发式估算 token；其指令和参考资料仅在模型加载该 skill 时进入上下文。每个受管 MCP 服务器会添加自己的工具定义与说明。
+SDK profile 挂载 [progress-updates](../../context/progress-updates/README.zh.md)，要求 agent 在开始工作前和取得阶段性进展时简短汇报。此 profile 添加编码助手身份说明、进度汇报指引、所挂载的工具定义与说明，以及记录在日志中的运行时上下文和时间消息。即使操作无法获批，`plugin_manager` 的描述和参数 schema 仍增加输入 token；不使用插件管理的嵌入方可禁用该条目。`cordis_inspect` 的 schema 增加一个工具定义；查询结果仅在模型调用它时进入转录。`dsh-doc` 目录项使首个请求增加约 125 个启发式估算 token；其指令和参考资料仅在模型加载该 skill 时进入上下文。每个受管 MCP 服务器会添加自己的工具定义与说明。
 
 #### KV Cache 影响
 

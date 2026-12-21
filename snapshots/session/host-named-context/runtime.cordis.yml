@@ -1,8 +1,9 @@
 - insert:
     - id: exec-host
       name: '@deepseek-ai/dsh-exec-host'
-    - id: tool-exec-host
-      name: '@deepseek-ai/dsh-tool-exec-host'
+    - id: exec-host-policy
+      name: '@deepseek-ai/dsh-exec-host-policy'
       config:
         style: switch
-        allowHostSwitch: true
+    - id: snapshot-allow-hosts
+      name: '../list-host/allow-hosts.ts'

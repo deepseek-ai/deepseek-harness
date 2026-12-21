@@ -232,6 +232,26 @@ describe('terminalCardModel', () => {
     expect(terminalCardModel(settled({ ...done, isError: true }))).toBeNull()
   })
 
+  it('recognizes a one-shot Bash result without a description by its recorded cwd', () => {
+    const argsRaw = JSON.stringify({ command: 'exit 3' })
+    const block = settled({
+      call: { name: 'bash', argsRaw }, meta: { cwd: '/work' },
+      content: [{ type: 'text', text: 'failed\n[exit code: 3]' }],
+    })
+    expect(terminalCardModel(block)?.card).toMatchObject({ cwd: '/work', output: 'failed', exitCode: 3 })
+    expect(terminalCardModel({ ...block, parentCallId: 'parent' })?.card.exitCode).toBe(3)
+    expect(terminalCardModel({ ...block, meta: { cwd: 'relative' } })).toBeNull()
+  })
+
+  it('shows a background Bash result without a description as a job acknowledgement', () => {
+    const argsRaw = JSON.stringify({ command: 'pwd', run_in_background: true })
+    const block = settled({
+      call: { name: 'bash', argsRaw }, meta: { cwd: '/work' },
+      content: [{ type: 'text', text: 'started background job bash-1' }],
+    })
+    expect(terminalCardModel(block)?.card).toEqual({ cwd: '/work', running: false, background: true })
+  })
+
   it('preserves persistent-shell running cards and settled generic output', () => {
     const persistent = JSON.stringify({ command: 'pwd' })
     expect(terminalCardModel(running({ argsRaw: persistent }))).toMatchObject({
@@ -372,6 +392,8 @@ describe('terminalCardModel', () => {
   })
 
   it.each([
+    ['description type', { description: null }],
+    ['blank description', { description: ' ' }],
     ['timeout type', { timeoutMs: '1000' }],
     ['timeout value', { timeoutMs: 0 }],
     ['workdir type', { workdir: 7 }],
@@ -582,14 +604,18 @@ describe('BashRow terminal card', () => {
     expect(runStateOf(settledView.container)).toBe('done')
   })
 
-  it('a failing exit status surfaces as the collapsed row\'s error state', () => {
+  it.each([
+    [ARGS, 'List files'],
+    [JSON.stringify({ command: 'ls -la' }), 'ls -la'],
+  ])('shows a failing exit status next to the summary for %s', (argsRaw, summary) => {
     const view = render(<BashRow {...rowProps(settled({
+      call: { name: 'bash', argsRaw }, meta: { cwd: '/work' },
       content: [{ type: 'text', text: 'boom\n[exit code: 2]' }],
     }))} />)
     expect(view.container.querySelector('[data-variant="bash"]')?.getAttribute('data-state')).toBe('error')
     expect(view.container.querySelector('[class*="_errorSummary_"]')).toBeNull()
     expect(view.getByText('退出码 2')).toBeTruthy()
-    expect(view.getByText('List files')).toBeTruthy()
+    expect(view.getByText(summary)).toBeTruthy()
     fireEvent.keyDown(view.getByRole('button'), { key: 'Enter' })
     expect(view.getAllByText('退出码 2')).toHaveLength(2)
     expect(view.getByText('boom', RAW)).toBeTruthy()

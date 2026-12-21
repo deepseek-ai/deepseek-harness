@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
+import { contextMenuHook, responsiveHooks, themeSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import { createDocumentPortal } from '@deepseek-ai/dsh-client-ui-renderer/src/client/document-portal.tsx'
 import type { ConfigPageForm } from '../src/client/slot-contract.ts'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -14,6 +14,7 @@ import type { ClientEntryState } from '@deepseek-ai/dsh-client-modules/client'
 import { MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { StrictMode, type ReactNode } from 'react'
 import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
+import { BundleDetailSection } from '../src/client/BundleDetailSection.tsx'
 import { bundleDetailKey, type BundleDetailsState } from '../src/client/detail-store.ts'
 import { createNavigationStore } from '../src/client/navigation-store.ts'
 import { PluginManagerPage } from '../src/client/PluginManagerPage.tsx'
@@ -21,6 +22,7 @@ import { PluginRefreshToast } from '../src/client/PluginRefreshToast.tsx'
 import type { PluginManagerPageProps } from '../src/client/index.ts'
 import type { PluginTab } from '../src/client/tab-ledger.ts'
 import type { ConfigLedger } from '../src/client/config-ledger.ts'
+import type { ContributedSection } from '../src/client/section-ledger.ts'
 import { rowKey, type InstallState, type PackageRow, type PackageView, type PluginManagerState, type UpdateState, type VersionCheck } from '../src/client/manager-store.ts'
 import { INSTALL_GIT_EXAMPLE, INSTALL_PATH_EXAMPLE, en, zh, type PluginManagerLocaleKey } from '../src/client/locales.ts'
 import type { PluginActivationOwnerProps, PluginAddActionsProps, PluginDetailProps, PluginTabProps, PluginsSubject } from '../src/client/slot-contract.ts'
@@ -105,11 +107,12 @@ function subjectOf(owner: unknown): PluginsSubject | undefined {
   return typeof owner === 'object' && owner !== null && 'subject' in owner ? (owner as PluginDetailProps).subject : undefined
 }
 
-const NO_CONFIG: ConfigLedger = { items: [], bundles: new Set(), rows: new Set(), sections: [] }
+const NO_CONFIG: ConfigLedger = { items: [], itemControls: new Set(), bundles: new Set(), rows: new Set(), sections: [] }
 
 function renderTab(
   state: Partial<PluginManagerState> = {}, config: Partial<ConfigLedger> = {},
   bodies: SlotBodies = {}, forms: Record<string, ConfigPageForm> = {}, tabs: readonly PluginTab[] = [],
+  sections: readonly ContributedSection[] = [],
 ) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
@@ -117,10 +120,20 @@ function renderTab(
   locale.setLocale('en')
   const resolveText: PluginManagerPageProps['resolveText'] = text => locale.resolveText(text)
   const store = createSnapshotStore<PluginManagerState>({ ...READY, ...state })
-  const ledger = createSnapshotStore<ConfigLedger>({ ...NO_CONFIG, ...config })
+  const inferredItemControls = new Set(Object.keys(bodies)
+    .filter(key => key.startsWith('plugins.item.control:'))
+    .map(key => key.slice('plugins.item.control:'.length)))
+  const ledger = createSnapshotStore<ConfigLedger>({
+    ...NO_CONFIG,
+    ...(inferredItemControls.size > 0 ? { itemControls: inferredItemControls } : {}),
+    ...config,
+  })
   const tabLedger = createSnapshotStore<readonly PluginTab[]>(tabs)
+  const sectionLedger = createSnapshotStore<readonly ContributedSection[]>(sections)
   const bundleDetails = createSnapshotStore<BundleDetailsState>({})
   const clientSync = createSnapshotStore<ClientEntryState>({ syncing: false, failures: [] })
+  const mineCompact = createSnapshotStore(false)
+  const theme = createSnapshotStore(themeSnapshot())
   const retryClient = vi.fn()
   const actions = {
     ensure: vi.fn(),
@@ -157,10 +170,11 @@ function renderTab(
     toggleUpdateOutput: vi.fn(),
     loadDetail: vi.fn(),
     retryDetail: vi.fn(),
-    detailImage: vi.fn((name: string, document: string, destination: string, _fromNpm: boolean) =>
+    detailImage: vi.fn((name: string, document: string, destination: string, _fromNpm: boolean): string | undefined =>
       `https://dsh.example/api/plugin-manager/detail-file?bundle=${name}&document=${document}&path=${destination}`),
   }
   const unusedStandardHook = (): never => { throw new Error('Plugin manager fixture does not provide global state') }
+  const useMineCompact = bindSnapshotSelector(mineCompact)
   const standard = {
     usePanelInfo: unusedStandardHook,
     useWorkspaces: unusedStandardHook,
@@ -170,11 +184,15 @@ function renderTab(
     useResource: unusedStandardHook,
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
-    ...responsiveHooks({ portal: Portal }), ...themeHooks(),
+    ...responsiveHooks({ portal: Portal }),
+    useMediaQuery: (query: string) => {
+      const compact = useMineCompact(value => value)
+      return query === '(max-width: 767px)' ? compact : false
+    },
+    useTheme: bindSnapshotSelector(theme),
   }
   const navigation = createNavigationStore().create()
   const props: PluginManagerPageProps = {
-    createHeaderRef: vi.fn(() => vi.fn()),
     useStore: bindSnapshotSelector(navigation), actions: navigation.actions,
     ...standard,
     t,
@@ -185,6 +203,7 @@ function renderTab(
     usePluginManager: bindSnapshotSelector(store),
     useConfigLedger: bindSnapshotSelector(ledger),
     usePluginTabs: bindSnapshotSelector(tabLedger),
+    useSections: bindSnapshotSelector(sectionLedger),
     useBundleDetails: bindSnapshotSelector(bundleDetails),
     useLocale: bindSnapshotSelector(createSnapshotStore<LocaleSnapshot>({ active: 'en', locales: [], revision: 0 })),
     useConfigurations: bindSnapshotSelector(createSnapshotStore<SettingsMirrorSnapshot>({
@@ -208,6 +227,7 @@ function renderTab(
       if (name === 'plugins.bundle.activation' || name === 'plugins.item.control') return body('activation', owner)
       if (name === 'plugins.add.actions') return body('add', owner)
       if (name === 'plugins.tab') return body('tab', owner)
+      if (name === 'plugins.section.detail') return body('detail', owner)
       if (name.startsWith('plugins.detail.')) return body('detail', owner)
       if (!('view' in owner) || (owner.view !== 'summary' && owner.view !== 'page')) {
         throw new Error('Plugin configuration fixture requires a summary or page view')
@@ -227,6 +247,7 @@ function renderTab(
   return {
     navigation,
     setTabs: (next: readonly PluginTab[]) => { act(() => { tabLedger.set(next) }) },
+    setSections: (next: readonly ContributedSection[]) => { act(() => { sectionLedger.set(next) }) },
     hidePage: () => { showPage = false; rerender(contents()) },
     showPage: () => { showPage = true; rerender(contents()) },
     props,
@@ -235,6 +256,8 @@ function renderTab(
     actions,
     set: (next: Partial<PluginManagerState>) => { act(() => { store.set({ ...store.getSnapshot(), ...next }) }) },
     setDetails: (next: BundleDetailsState) => { act(() => { bundleDetails.set(next) }) },
+    setMineCompact: (next: boolean) => { act(() => { mineCompact.set(next) }) },
+    setColorScheme: (colorScheme: 'light' | 'dark') => { act(() => { theme.set(themeSnapshot({ colorScheme })) }) },
     setClientSync: (next: ClientEntryState) => { act(() => { clientSync.set(next) }) },
     retryClient,
     setLanguage: (dict: typeof en) => {
@@ -246,12 +269,10 @@ function renderTab(
 }
 
 describe('PluginManagerPage', () => {
-  it('reports this page\'s client plugin synchronization on every view and retries it', () => {
+  it('reports this page\'s client plugin synchronization failures on every view and retries them', () => {
     const { setClientSync, retryClient } = renderTab({ status: 'unavailable', packages: [] })
     expect(document.querySelector('[data-client-sync-failure]')).toBeNull()
-    expect(screen.queryByText(en.clientSyncing)).toBeNull()
     setClientSync({ syncing: true, failures: [{ id: '@fixture/live', message: 'download failed' }] })
-    expect(screen.getByText(en.clientSyncing).getAttribute('role')).toBe('status')
     const notice = document.querySelector('[data-client-sync-failure]') as HTMLElement
     expect(within(notice).getByRole('alert').textContent).toBe(en.clientSyncFailed)
     expect(notice.querySelector('[data-icon="dsw-icon-warning-outline-regular"]')).not.toBeNull()
@@ -261,7 +282,6 @@ describe('PluginManagerPage', () => {
     setClientSync({ syncing: false, failures: [{ id: '@fixture/live', message: 'download failed' }] })
     fireEvent.click(retry)
     expect(retryClient).toHaveBeenCalledOnce()
-    expect(screen.queryByText(en.clientSyncing)).toBeNull()
   })
 
   it('shows no tabs without contributions, and switches between Installed and a contributed tab', () => {
@@ -277,34 +297,42 @@ describe('PluginManagerPage', () => {
         )
       },
     })
-    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.queryByRole('tablist', { name: en.tabsLabel })).toBeNull()
     setTabs([{ id: 'discover', label: 'Discover' }])
     expect(screen.getByRole('tab', { name: en.installedTab }).getAttribute('aria-selected')).toBe('true')
     // The tabs stay in the pinned page head with the title; the tab panel scrolls in the page body.
-    expect(screen.getByRole('tablist').closest('header')?.closest('[data-plugin-bar]')).not.toBeNull()
-    expect(document.querySelector('[data-plugin-group="bundles"]')).not.toBeNull()
+    expect(screen.getByRole('tablist', { name: en.tabsLabel }).closest('header')?.closest('[data-plugin-bar]')).not.toBeNull()
+    expect(document.querySelector('[data-mine-group="installed"]')).not.toBeNull()
     fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
     expect(navigation.getSnapshot().tab).toBe('discover')
-    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(screen.getByRole('tab', { name: 'Discover' }).id)
-    expect(screen.getByRole('tabpanel').closest('[data-plugin-body]')).not.toBeNull()
-    expect(document.querySelector('[data-plugin-group="bundles"]')).toBeNull()
+    expect(screen.getByRole('tabpanel', { name: 'Discover' }).getAttribute('aria-labelledby')).toBe(screen.getByRole('tab', { name: 'Discover' }).id)
+    expect(screen.getByRole('tabpanel', { name: 'Discover' }).closest('[data-plugin-body]')).not.toBeNull()
+    expect(document.querySelector('[data-mine-group="installed"]')).toBeNull()
     expect(screen.queryByRole('button', { name: en.refresh })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Discover install' }))
     expect(actions.installFrom).toHaveBeenCalledWith({ spec: 'dsh-a@1.0.0', registry: 'https://r.example/', title: 'Alpha', version: '1.0.0' })
     fireEvent.click(screen.getByRole('button', { name: 'Discover update' }))
     expect(actions.openGitUpdate).toHaveBeenCalledWith({ packageName: 'dsh-a', version: '1.1.0', spec: 'git+https://git.example/o/a.git#bbbbbbb' })
     fireEvent.click(screen.getByRole('button', { name: 'Discover open' }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-better-sidebar', returnTab: 'discover' } })
+    expect(navigation.getSnapshot()).toEqual({
+      tab: 'installed',
+      view: { kind: 'package', name: 'dsh-better-sidebar', returnTab: 'discover' },
+      detailTabs: { 'dsh-better-sidebar': 'settings' },
+      expandedGroups: [],
+      navScrollTop: 0,
+      detailScrollTop: 0,
+      sidebarWidth: null,
+    })
     expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
-    // A detail page hides the tabs; its back button returns to the tab that opened it.
-    expect(screen.queryByRole('tablist')).toBeNull()
+    // The return breadcrumb in detail returns directly to the tab that opened the package.
+    expect(screen.getByRole('tablist', { name: en.tabsLabel })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'discover', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'discover', view: { kind: 'list' } })
     expect(screen.getByRole('tab', { name: 'Discover' }).getAttribute('aria-selected')).toBe('true')
     // A contributed tab that leaves the ledger falls back to Installed.
     act(() => { navigation.actions.setView({ kind: 'list' }); navigation.actions.setTab('discover') })
     setTabs([])
-    expect(document.querySelector('[data-plugin-group="bundles"]')).not.toBeNull()
+    expect(document.querySelector('[data-mine-group="installed"]')).not.toBeNull()
     expect(navigation.getSnapshot().tab).toBe('installed')
     // A contributed tab that returns can be selected again.
     setTabs([{ id: 'discover', label: 'Discover' }])
@@ -323,22 +351,21 @@ describe('PluginManagerPage', () => {
   })
 
   it('keeps the header controls in the scrolling page without remounting them', () => {
-    const { setTabs, props, hidePage } = renderTab({ packages: [pkg()] })
+    const { setTabs, hidePage } = renderTab({ packages: [pkg()] })
     const bar = document.querySelector('[data-plugin-bar]')
     const body = document.querySelector('[data-plugin-body]')!
     const refresh = screen.getByRole('button', { name: en.refresh })
     expect(bar?.parentElement).toBe(body)
-    expect(props.createHeaderRef).toHaveBeenCalledTimes(1)
     setTabs([{ id: 'discover', label: 'Discover' }])
-    expect(screen.getByRole('tablist').closest('header')?.closest('[data-plugin-bar]')).toBe(bar)
+    expect(screen.getByRole('tablist', { name: en.tabsLabel }).closest('header')?.closest('[data-plugin-bar]')).toBe(bar)
     act(() => { body.scrollTop = 160; fireEvent.scroll(body) })
     expect(screen.getByRole('button', { name: en.refresh })).toBe(refresh)
-    expect(props.createHeaderRef).toHaveBeenCalledTimes(1)
     hidePage()
     expect(document.querySelector('[data-plugin-bar]')).toBeNull()
   })
 
-  it('keeps the Installed tab panel through loading and the More list out of the tabs, and returns a More plugin opened from Discover to Discover', () => {
+  it('keeps the Installed tab panel through loading and folded extensions inside the workspace, and returns a bundle opened from Discover to Discover', () => {
+    const pinned = '@deepseek-ai/dsh-experimental-voice-input-bundle'
     const inspector = '@deepseek-ai/dsh-experimental-inspector-profile'
     const { navigation, set } = renderTab({ status: 'loading', packages: [] }, {}, {
       'plugins.tab:discover': (_view, owner) => (
@@ -349,22 +376,21 @@ describe('PluginManagerPage', () => {
     expect(document.getElementById(installed.getAttribute('aria-controls') as string)?.getAttribute('role')).toBe('tabpanel')
     set({ status: 'ready', packages: [] })
     expect(screen.getByRole('tabpanel', { name: en.installedTab }).textContent).toBe(en.empty)
-    set({ packages: [pkg({ name: inspector, official: true, optional: true, installed: false, enabled: false })] })
-    act(() => { navigation.actions.setView({ kind: 'more' }) })
-    expect(screen.queryByRole('tablist')).toBeNull()
-    expect(screen.queryByRole('tabpanel')).toBeNull()
-    act(() => { navigation.actions.setView({ kind: 'list' }) })
+    set({
+      packages: [
+        pkg({ name: pinned, official: true, optional: true, installed: false, enabled: false }),
+        pkg({ name: inspector, official: true, optional: true, installed: false, enabled: false }),
+      ],
+    })
+    const experimental = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+    expect(within(experimental).queryByRole('button', { name: inspector })).toBeNull()
+    fireEvent.click(within(experimental).getByRole('button', { name: en.mineExpandMore.replace('{count}', '1') }))
+    expect(within(experimental).getByRole('button', { name: inspector })).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
     fireEvent.click(screen.getByRole('button', { name: 'Discover open' }))
     expect(document.querySelector(`[data-plugin-detail="${inspector}"]`)).not.toBeNull()
-    // An official plugin of the More list opened from Discover returns to Discover, not to the More list.
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'discover', view: { kind: 'list' } })
-    fireEvent.click(screen.getByRole('tab', { name: en.installedTab }))
-    act(() => { navigation.actions.setView({ kind: 'more' }) })
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', inspector) }))
-    fireEvent.click(screen.getByRole('button', { name: en.backToPackage.replace('{name}', en.moreTitle) }))
-    expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'discover', view: { kind: 'list' } })
   })
 
   it('keeps the opening tab through a row page opened from a bundle page', () => {
@@ -381,13 +407,13 @@ describe('PluginManagerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: en.backToPackage.replace('{name}', 'dsh-better-sidebar') }))
     expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: 'dsh-better-sidebar', returnTab: 'discover' })
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'discover', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'discover', view: { kind: 'list' } })
     // A calling tab that left the ledger while the page was open falls back to Installed.
     fireEvent.click(screen.getByRole('button', { name: 'Discover open' }))
     setTabs([])
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
     expect(navigation.getSnapshot().tab).toBe('installed')
-    expect(document.querySelector('[data-plugin-group="bundles"]')).not.toBeNull()
+    expect(document.querySelector('[data-mine-group="installed"]')).not.toBeNull()
   })
 
   it('shows a contributed tab\'s own page under a crumb that names the tab, in place of the header and tabs', () => {
@@ -402,7 +428,7 @@ describe('PluginManagerPage', () => {
     }, {}, [{ id: 'connectors', label: 'Connectors' }, { id: 'discover', label: 'Discover' }])
     fireEvent.click(screen.getByRole('tab', { name: 'Connectors' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'tabPage', tab: 'connectors', page: 'new' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'connectors', view: { kind: 'tabPage', tab: 'connectors', page: 'new' } })
     // The entry stays and receives its key; the page's title, toolbar, and tabs give way to the crumb.
     expect(screen.getByRole('button', { name: 'Save new' })).toBeTruthy()
     expect(document.querySelector('[data-plugin-bar]')).toBeNull()
@@ -414,14 +440,14 @@ describe('PluginManagerPage', () => {
     expect(crumb.parentElement?.hasAttribute('data-window-drag')).toBe(true)
     expect(crumb.parentElement?.children).toHaveLength(1)
     fireEvent.click(crumb)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'connectors', view: { kind: 'list' } })
     expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'Connectors' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('tabpanel', { name: 'Connectors' })).toBeTruthy()
     // The entry closes its page itself, as after a save.
     fireEvent.click(screen.getByRole('button', { name: 'Add server' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save new' }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'connectors', view: { kind: 'list' } })
     expect(screen.getByRole('tabpanel', { name: 'Connectors' })).toBeTruthy()
     // A page shows only on the tab that opened it.
     act(() => { navigation.actions.setView({ kind: 'tabPage', tab: 'connectors', page: 'new' }); navigation.actions.setTab('discover') })
@@ -433,7 +459,7 @@ describe('PluginManagerPage', () => {
     setTabs([{ id: 'discover', label: 'Discover' }])
     expect(navigation.getSnapshot().tab).toBe('installed')
     expect(screen.getByRole('tabpanel', { name: en.installedTab })).toBeTruthy()
-    expect(document.querySelector('[data-plugin-group="bundles"]')).not.toBeNull()
+    expect(document.querySelector('[data-mine-group="installed"]')).not.toBeNull()
   })
 
   it('closes a contributed tab\'s own page when the tab opens a bundle\'s page, whose back button returns to the tab\'s main content', () => {
@@ -450,7 +476,7 @@ describe('PluginManagerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open bundle' }))
     expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'connectors', view: { kind: 'list' } })
     expect(screen.getByRole('button', { name: 'Add server' })).toBeTruthy()
   })
 
@@ -602,17 +628,21 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector('[data-plugin-package="dsh-better-sidebar"]')).not.toBeNull()
   })
 
-  it('shows a bundle\'s detail document first among its sections, and its failures with a retry', () => {
+  it('shows a bundle\'s detail document in the overview tab and its failures with a retry', () => {
     const b = renderTab({ packages: [pkg()] })
     act(() => { b.navigation.actions.setView({ kind: 'package', name: 'dsh-better-sidebar' }) })
     expect(b.actions.loadDetail).toHaveBeenCalledWith('dsh-better-sidebar', '0.16.0', 'en', false)
-    expect(screen.getByRole('status', { name: en.detailLoading })).toBeTruthy()
+    // Before an Overview document arrives, Settings is already shown without waiting for Overview.
+    expect(screen.getByRole('tab', { name: en.unifiedSettings }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.queryByRole('tab', { name: en.unifiedOverview })).toBeNull()
     const key = bundleDetailKey('dsh-better-sidebar', '0.16.0', 'en')
     b.setDetails({ [key]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'guide/DETAIL.md', markdown: '# Sidebar\n\n![shot](img/a.png)' } } })
+    expect(screen.getByRole('tab', { name: en.unifiedSettings }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('tab', { name: en.unifiedOverview }))
     const sections = [...document.querySelectorAll('[data-plugin-detail="dsh-better-sidebar"] section')]
-    const order = sections.map(section => section.hasAttribute('data-detail-document') ? 'detail' : section.hasAttribute('data-plugin-source') ? 'source' : 'other')
-    expect(order[0]).toBe('detail')
-    expect(order).toContain('source')
+    const order = sections.map(section => section.hasAttribute('data-detail-document') ? 'detail' : section.hasAttribute('data-plugin-versions') ? 'version-information' : 'other')
+    expect(order).toContain('detail')
+    expect(order).toContain('version-information')
     expect(screen.getByRole('heading', { name: 'Sidebar' })).toBeTruthy()
     expect(screen.getByRole('img', { name: 'shot' }).getAttribute('src'))
       .toBe('https://dsh.example/api/plugin-manager/detail-file?bundle=dsh-better-sidebar&document=guide/DETAIL.md&path=img/a.png')
@@ -624,10 +654,306 @@ describe('PluginManagerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: en.retry }))
     expect(b.actions.retryDetail).toHaveBeenCalledWith('dsh-better-sidebar', '0.16.0', 'en', false)
     b.setDetails({ [key]: { status: 'ready', detail: { status: 'none' } } })
+    expect(screen.queryByRole('tab', { name: en.unifiedOverview })).toBeNull()
     expect(document.querySelector('[data-detail-document]')).toBeNull()
     // A read the controller forgot, after a profile change, starts again.
     b.setDetails({})
     expect(b.actions.loadDetail).toHaveBeenLastCalledWith('dsh-better-sidebar', '0.16.0', 'en', false)
+  })
+
+  it('renders official convention hero previews synchronously without an enlargement modal and never lifts third-party images into the hero', () => {
+    vi.stubGlobal('__DSH_OFFICIAL_PREVIEWS__', {
+      '@deepseek-ai/dsh-experimental-forge-bundle': { default: true, zh: true },
+    })
+    try {
+      const official = pkg({ name: '@deepseek-ai/dsh-experimental-forge-bundle', official: true, installed: false })
+      const thirdParty = pkg({ name: 'dsh-third-party', official: false, installed: true })
+      const b = renderTab({ packages: [thirdParty, official] })
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-third-party' }))
+
+      // Third-party package never gets a hero preview, even when DETAIL.md is a single relative image; it stays in Overview.
+      const thirdPartyKey = bundleDetailKey('dsh-third-party', '0.16.0', 'en')
+      b.setDetails({ [thirdPartyKey]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'DETAIL.md', markdown: '![Third party shot](preview.svg)' } } })
+      const thirdDetail = document.querySelector('[data-plugin-detail="dsh-third-party"]') as HTMLElement
+      expect(thirdDetail.querySelector('[data-plugin-preview]')).toBeNull()
+      expect(within(thirdDetail).getByRole('tab', { name: en.unifiedOverview })).toBeTruthy()
+
+      // Official package renders its convention hero preview synchronously on first paint before DETAIL.md loads.
+      fireEvent.click(screen.getByRole('button', { name: '@deepseek-ai/dsh-experimental-forge-bundle' }))
+      const officialDetail = document.querySelector('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]') as HTMLElement
+      const stage = officialDetail.querySelector('[data-plugin-preview] > [aria-busy]') as HTMLElement
+      const initialImg = within(stage).getByRole('img', { name: en.unifiedPreviewFor.replace('{name}', '@deepseek-ai/dsh-experimental-forge-bundle') })
+      expect(initialImg.getAttribute('src'))
+        .toBe('https://dsh.example/api/plugin-manager/detail-file?bundle=@deepseek-ai/dsh-experimental-forge-bundle&document=docs/DETAIL.md&path=preview.svg')
+
+      // When single-image DETAIL.md arrives for an official bundle, it supplies localized alt and hides the duplicate Overview tab.
+      const officialKey = bundleDetailKey('@deepseek-ai/dsh-experimental-forge-bundle', '0.16.0', 'en')
+      b.setDetails({ [officialKey]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'docs/DETAIL.md', markdown: '![Forge preview](preview.svg)' } } })
+      expect(within(officialDetail).queryByRole('tab', { name: en.unifiedOverview })).toBeNull()
+      const img = within(stage).getByRole('img', { name: 'Forge preview' })
+      fireEvent.load(img)
+      fireEvent.click(stage)
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.queryByRole('dialog')).toBeNull()
+
+      // Image failure falls back to unavailable copy in the inline stage.
+      fireEvent.error(img)
+      expect(within(stage).getByRole('status').textContent).toBe(en.unifiedPreviewMissing)
+      fireEvent.click(stage)
+      expect(screen.queryByRole('dialog')).toBeNull()
+
+      // Blank markdown keeps Overview hidden; when detailImage declines the URL, no hero preview renders.
+      b.setDetails({ [officialKey]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'docs/DETAIL.md', markdown: '   ' } } })
+      expect(within(officialDetail).queryByRole('tab', { name: en.unifiedOverview })).toBeNull()
+      b.actions.detailImage.mockReturnValue(undefined)
+      b.setDetails({ [officialKey]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'docs/DETAIL.md', markdown: '![ext](https://example.com/a.png)' } } })
+      expect(officialDetail.querySelector('[data-plugin-preview]')).toBeNull()
+      expect(within(officialDetail).getByRole('tab', { name: en.unifiedOverview })).toBeTruthy()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  describe('installed connector hero previews', () => {
+    it.each([
+      ['@deepseek-ai/dsh-feishu', 'Feishu'],
+      ['@deepseek-ai/dsh-wecom', 'WeCom'],
+      ['@deepseek-ai/dsh-dingtalk', 'DingTalk'],
+      ['@deepseek-ai/dsh-tencent-meeting', 'Tencent Meeting'],
+      ['@deepseek-ai/dsh-notion', 'Notion'],
+      ['@deepseek-ai/dsh-tencent-docs', 'Tencent Docs'],
+      ['@deepseek-ai/dsh-linear', 'Linear'],
+    ] as const)('shows %s above settings without reclassifying its installed identity', (name, title) => {
+      vi.stubGlobal('__DSH_OFFICIAL_PREVIEWS__', { [name]: { default: true, zh: true } })
+      try {
+        const icon = 'data:image/svg+xml;base64,PHN2Zy8+'
+        const connector = pkg({ name, official: false, installed: true, meta: { title, icon } })
+        const fixture = renderTab({ packages: [connector] })
+        fireEvent.click(screen.getByRole('button', { name: title }))
+        const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+        const header = detail.querySelector('[data-has-preview="true"]') as HTMLElement
+        expect(header).not.toBeNull()
+        expect(within(header).getByRole('heading', { level: 3, name: title })).toBeTruthy()
+        expect(within(header).queryByText(name)).toBeNull()
+        expect(detail.querySelector('[data-plugin-source] [data-plugin-name]')?.textContent).toBe(name)
+        expect(within(header).queryByText(en.statusBeta)).toBeNull()
+        const stage = header.querySelector('[data-plugin-preview] > [aria-busy]') as HTMLElement
+        const image = within(stage).getByRole('img', { name: en.unifiedPreviewFor.replace('{name}', title) })
+        expect(image.getAttribute('src'))
+          .toBe(`https://dsh.example/api/plugin-manager/detail-file?bundle=${name}&document=docs/DETAIL.md&path=preview.svg`)
+        expect(stage.getAttribute('aria-busy')).toBe('true')
+        expect(stage.tagName).toBe('DIV')
+        const skeleton = stage.querySelector('[data-plugin-preview-skeleton]') as HTMLElement
+        expect(skeleton).not.toBeNull()
+        expect(skeleton.closest('[aria-hidden="true"]')).not.toBeNull()
+        expect(header.querySelector('img[alt=""]')?.getAttribute('src')).toBe(icon)
+        const sidebarRow = document.querySelector(`[data-mine-group] [data-plugin-package="${name}"]`) as HTMLElement
+        expect(sidebarRow.closest('[data-mine-group]')?.getAttribute('data-mine-group')).toBe('installed')
+        expect(sidebarRow.querySelector('img')?.getAttribute('src')).toBe(icon)
+        const toggle = within(header).getByRole('switch', { name: en.enableToggle.replace('{name}', title) })
+        expect(toggle.getAttribute('aria-checked')).toBe('true')
+        expect(within(header).getByText(en.unifiedDisablePlugin)).toBeTruthy()
+        fireEvent.click(toggle)
+        expect(fixture.actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
+        fixture.set({ packages: [{ ...connector, enabled: false }] })
+        expect(within(header).getByRole('switch', { name: en.enableToggle.replace('{name}', title) }).getAttribute('aria-checked')).toBe('false')
+        expect(within(header).getByText(en.unifiedEnablePlugin)).toBeTruthy()
+        expect(fixture.store.getSnapshot().packages[0]?.official).toBe(false)
+        expect(fixture.actions.loadDetail).toHaveBeenCalledWith(name, '0.16.0', 'en', false)
+
+        const key = bundleDetailKey(name, '0.16.0', 'en')
+        fixture.setDetails({ [key]: { status: 'loading' } })
+        expect(within(detail).queryByRole('tab', { name: en.unifiedOverview })).toBeNull()
+        fixture.setDetails({ [key]: { status: 'ready', detail: {
+          status: 'found', origin: 'locale', path: 'docs/DETAIL.md', markdown: `![${title} preview](preview.svg)`,
+        } } })
+        expect(within(detail).queryByRole('tab', { name: en.unifiedOverview })).toBeNull()
+        expect(detail.querySelector('[data-detail-document]')).toBeNull()
+        expect(detail.querySelectorAll('[data-plugin-preview]')).toHaveLength(1)
+        expect(within(stage).getAllByRole('img', { name: `${title} preview` })).toHaveLength(1)
+        fireEvent.load(within(stage).getByRole('img', { name: `${title} preview` }))
+        expect(stage.querySelector('[data-plugin-preview-skeleton]')).toBeNull()
+        expect(stage.hasAttribute('disabled')).toBe(false)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it.each([
+      '# Connector guide\n\nConnect your workspace.',
+      '# Connector guide\n\n![Connector preview](preview.svg)',
+      '![First preview](preview.svg)\n\n![Second preview](another.svg)',
+    ])('keeps connector document content in Overview: %s', (markdown) => {
+      const name = '@deepseek-ai/dsh-feishu'
+      vi.stubGlobal('__DSH_OFFICIAL_PREVIEWS__', { [name]: { default: true } })
+      try {
+        const fixture = renderTab({ packages: [pkg({ name, official: false, installed: true })] })
+        fireEvent.click(screen.getByRole('button', { name }))
+        const key = bundleDetailKey(name, '0.16.0', 'en')
+        fixture.setDetails({ [key]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'docs/DETAIL.md', markdown } } })
+        const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+        expect(detail.querySelector('[data-plugin-preview]')).not.toBeNull()
+        fireEvent.click(within(detail).getByRole('tab', { name: en.unifiedOverview }))
+        expect(within(detail).getByRole('tab', { name: en.unifiedOverview }).getAttribute('aria-selected')).toBe('true')
+        expect(detail.querySelector('[data-detail-document]')).not.toBeNull()
+        if (markdown.startsWith('#')) expect(within(detail).getByRole('heading', { name: 'Connector guide' })).toBeTruthy()
+        else expect(within(detail).getByRole('img', { name: 'Second preview' })).toBeTruthy()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it.each(['missing artwork', 'unresolved hero URL'] as const)('keeps an image-only connector document in Overview with %s', (missing) => {
+      const name = '@deepseek-ai/dsh-feishu'
+      vi.stubGlobal('__DSH_OFFICIAL_PREVIEWS__', missing === 'missing artwork' ? {} : { [name]: { default: true } })
+      try {
+        const fixture = renderTab({ packages: [pkg({ name, official: false, installed: true })] })
+        if (missing === 'unresolved hero URL') {
+          fixture.actions.detailImage.mockImplementation((bundle, document, destination) => document === 'docs/DETAIL.md'
+            ? undefined
+            : `https://dsh.example/api/plugin-manager/detail-file?bundle=${bundle}&document=${document}&path=${destination}`)
+        }
+        fireEvent.click(screen.getByRole('button', { name }))
+        const key = bundleDetailKey(name, '0.16.0', 'en')
+        fixture.setDetails({ [key]: { status: 'ready', detail: {
+          status: 'found', origin: 'locale', path: 'guide/DETAIL.md', markdown: '![Connector document preview](preview.svg)',
+        } } })
+        const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+        expect(detail.querySelector('[data-plugin-preview]')).toBeNull()
+        fireEvent.click(within(detail).getByRole('tab', { name: en.unifiedOverview }))
+        expect(within(detail).getByRole('img', { name: 'Connector document preview' }).getAttribute('src'))
+          .toBe(`https://dsh.example/api/plugin-manager/detail-file?bundle=${name}&document=guide/DETAIL.md&path=preview.svg`)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+  })
+
+  describe('hero preview loading', () => {
+    const name = '@deepseek-ai/dsh-experimental-forge-bundle'
+    const key = bundleDetailKey(name, '0.16.0', 'en')
+    const openPreview = () => {
+      vi.stubGlobal('__DSH_OFFICIAL_PREVIEWS__', { [name]: { default: true, zh: true } })
+      const fixture = renderTab({ packages: [pkg({ name, official: true, installed: false })] })
+      fireEvent.click(screen.getByRole('button', { name }))
+      return fixture
+    }
+    const stage = () => document.querySelector('[data-plugin-preview] > [aria-busy]') as HTMLElement
+    const image = () => within(stage()).getByRole('img')
+    const skeleton = () => stage().querySelector('[data-plugin-preview-skeleton]')
+
+    it('keeps the pending preview decorative and non-interactive without hiding the package detail', () => {
+      try {
+        const fixture = openPreview()
+        const pendingStage = stage()
+        const pendingImage = image()
+        expect(skeleton()?.tagName).toBe('SPAN')
+        expect(skeleton()?.closest('[aria-hidden="true"]')).not.toBeNull()
+        expect(pendingStage.getAttribute('data-preview-loading')).toBe('true')
+        expect(pendingStage.getAttribute('aria-busy')).toBe('true')
+        expect(pendingStage.tagName).toBe('DIV')
+        expect(pendingImage.getAttribute('src')).toContain('path=preview.svg')
+        expect(screen.getByRole('heading', { name })).toBeTruthy()
+        expect(screen.getByRole('tabpanel')).toBeTruthy()
+        expect(document.querySelector(`[data-plugin-detail="${name}"]`)?.hasAttribute('hidden')).toBe(false)
+        expect(fixture.actions.loadDetail).toHaveBeenCalledWith(name, '0.16.0', 'en', false)
+        fireEvent.click(pendingStage)
+        expect(screen.queryByRole('dialog')).toBeNull()
+
+        fireEvent.load(pendingImage)
+        expect(stage()).toBe(pendingStage)
+        expect(skeleton()).toBeNull()
+        expect(stage().getAttribute('data-preview-loading')).not.toBe('true')
+        expect(stage().getAttribute('aria-busy')).not.toBe('true')
+        expect(stage().hasAttribute('disabled')).toBe(false)
+        fireEvent.click(stage())
+        expect(screen.queryByRole('dialog')).toBeNull()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it.each(['load', 'error'] as const)('resets preview loading on source changes and ignores the old image late %s event', (lateEvent) => {
+      try {
+        const fixture = openPreview()
+        const firstImage = image()
+        fireEvent.load(firstImage)
+        expect(skeleton()).toBeNull()
+        fixture.actions.detailImage.mockReturnValue('/second-preview.svg')
+        fixture.setDetails({ [key]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'docs/DETAIL.md', markdown: '![Second preview](preview.svg)' } } })
+        const secondImage = image()
+        expect(secondImage.getAttribute('src')).toBe('/second-preview.svg')
+        expect(stage().getAttribute('data-preview-loading')).toBe('true')
+        expect(stage().tagName).toBe('DIV')
+        expect(skeleton()).not.toBeNull()
+        fireEvent[lateEvent](firstImage)
+        expect(image()).toBe(secondImage)
+        expect(skeleton()).not.toBeNull()
+        fireEvent.error(secondImage)
+        expect(skeleton()).toBeNull()
+        expect(stage().getAttribute('aria-busy')).not.toBe('true')
+        expect(stage().hasAttribute('disabled')).toBe(false)
+        expect(within(stage()).getByRole('status').textContent).toBe(en.unifiedPreviewMissing)
+        fireEvent.click(stage())
+        expect(screen.queryByRole('dialog')).toBeNull()
+
+        fixture.actions.detailImage.mockReturnValue('/third-preview.svg')
+        fixture.setDetails({ [key]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'docs/DETAIL.md', markdown: '![Third preview](preview.svg)' } } })
+        const thirdImage = image()
+        expect(thirdImage.getAttribute('src')).toBe('/third-preview.svg')
+        expect(skeleton()).not.toBeNull()
+        fireEvent[lateEvent](secondImage)
+        expect(image()).toBe(thirdImage)
+        expect(skeleton()).not.toBeNull()
+        fireEvent.load(thirdImage)
+        expect(skeleton()).toBeNull()
+        expect(stage().hasAttribute('disabled')).toBe(false)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it.each([22, 0])('settles complete cached preview images synchronously with naturalWidth=%s', (naturalWidth) => {
+      try {
+        vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
+        vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(naturalWidth)
+        openPreview()
+        expect(skeleton()).toBeNull()
+        expect(stage().getAttribute('data-preview-loading')).not.toBe('true')
+        expect(stage().getAttribute('aria-busy')).not.toBe('true')
+        expect(stage().hasAttribute('disabled')).toBe(false)
+        if (naturalWidth > 0) {
+          expect(image()).toBeTruthy()
+          fireEvent.click(stage())
+          expect(screen.queryByRole('dialog')).toBeNull()
+        } else {
+          expect(within(stage()).queryByRole('img')).toBeNull()
+          expect(within(stage()).getByRole('status').textContent).toBe(en.unifiedPreviewMissing)
+        }
+      } finally {
+        vi.restoreAllMocks()
+        vi.unstubAllGlobals()
+      }
+    })
+  })
+
+  it('renders loading and empty states when BundleDetailSection is mounted directly', () => {
+    const load = vi.fn()
+    const retry = vi.fn()
+    const image = vi.fn(() => undefined)
+    const key = bundleDetailKey('dsh-direct', '1.0.0', 'en')
+    const { rerender, container } = render(
+      <BundleDetailSection name="dsh-direct" version="1.0.0" fromNpm={false} language="en" details={{}} t={translate(en)} load={load} retry={retry} image={image} />,
+    )
+    expect(screen.getByRole('status', { name: en.detailLoading })).toBeTruthy()
+    rerender(
+      <BundleDetailSection
+        name="dsh-direct" version="1.0.0" fromNpm={false} language="en"
+        details={{ [key]: { status: 'ready', detail: { status: 'none' } } }}
+        t={translate(en)} load={load} retry={retry} image={image}
+      />,
+    )
+    expect(container.querySelector('[data-detail-document]')).toBeNull()
   })
 
   it('says where a bundle comes from: the spec that installs it, or built in, with its version', () => {
@@ -639,17 +965,36 @@ describe('PluginManagerPage', () => {
     ] })
     const facts = (): string[] => [...document.querySelectorAll('[data-plugin-source] dt, [data-plugin-source] dd')].map(node => node.textContent)
     act(() => { b.navigation.actions.setView({ kind: 'package', name: 'dsh-better-sidebar' }) })
-    expect(within(document.querySelector('[data-plugin-source]') as HTMLElement).getByRole('heading').textContent).toBe(en.sourceTitle)
-    expect(facts()).toEqual([en.sourceSpec, 'github:someone/dsh-better-sidebar', en.sourceVersion, '0.16.0'])
+    expect(within(document.querySelector('[data-plugin-versions]') as HTMLElement).getByRole('heading').textContent).toBe(en.versionsTitle)
+    expect(facts()).toEqual([en.sourceVersion, '0.16.0', en.sourceSpec, 'github:someone/dsh-better-sidebar', en.sourcePackageName, 'dsh-better-sidebar'])
+    expect(document.querySelector('[data-plugin-name]')?.closest('[data-plugin-source]')).not.toBeNull()
+    expect(document.querySelector('[data-plugin-detail] [class*="hero"] [data-plugin-name]')).toBeNull()
     act(() => { b.navigation.actions.setView({ kind: 'package', name: 'dsh-official' }) })
-    expect(facts()).toEqual([en.sourceSpec, en.sourceBuiltIn])
+    expect(facts()).toEqual([en.sourceSpec, en.sourceBuiltIn, en.sourcePackageName, 'dsh-official'])
     // A profile dependency the installation also supplies loads the installation's copy.
     act(() => { b.navigation.actions.setView({ kind: 'package', name: 'dsh-shadowed' }) })
-    expect(facts()).toEqual([en.sourceSpec, en.sourceBuiltIn])
+    expect(facts()).toEqual([en.sourceSpec, en.sourceBuiltIn, en.sourcePackageName, 'dsh-shadowed'])
     act(() => { b.navigation.actions.setView({ kind: 'package', name: 'dsh-missing' }) })
-    expect(facts()).toEqual([en.sourceSpec, en.sourceNotInstalled])
+    expect(facts()).toEqual([en.sourceSpec, en.sourceNotInstalled, en.sourcePackageName, 'dsh-missing'])
     // A bundle whose files are not installed is read from the npm file CDNs.
     expect(b.actions.loadDetail).toHaveBeenLastCalledWith('dsh-missing', undefined, 'en', true)
+  })
+
+  it.each([en, zh])('keeps the package identity in source information for an installation-provided bundle', (dictionary) => {
+    const name = '@acme/long-package-name-for-the-reader-bundle'
+    const b = renderTab({ packages: [pkg({
+      name, installed: false, availability: 'installation', optional: true, removable: false,
+      meta: { title: { en: 'Reader', zh: '朗读' } },
+    })] })
+    b.setLanguage(dictionary)
+    act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
+    const source = document.querySelector('[data-plugin-source]') as HTMLElement
+    expect(within(source).getByText(dictionary.sourcePackageName)).toBeTruthy()
+    expect(within(source).getByText(name)).toBeTruthy()
+    expect([...source.querySelectorAll('dt, dd')].map(node => node.textContent)).toEqual([
+      dictionary.sourceVersion, '0.16.0', dictionary.sourceSpec, dictionary.sourceBuiltIn, dictionary.sourcePackageName, name,
+    ])
+    expect(document.querySelector('[data-plugin-detail] [class*="hero"] [data-plugin-name]')).toBeNull()
   })
 
   it('preserves the requested bundle through StrictMode effect replay and page remounts', () => {
@@ -664,15 +1009,22 @@ describe('PluginManagerPage', () => {
   })
 
   it('asks the store once mounted and renders the loading, unavailable, error, and empty states', () => {
-    const { actions, set } = renderTab({ status: 'loading' })
+    const { actions, set, navigation } = renderTab({ status: 'loading' })
     expect(actions.ensure).toHaveBeenCalledTimes(1)
     const loading = screen.getByRole('status', { name: en.loading })
-    expect(loading.querySelectorAll('li')).toHaveLength(4)
-    expect(loading.querySelector('ul')?.getAttribute('aria-hidden')).toBe('true')
+    expect(screen.getByRole('navigation').contains(loading)).toBe(true)
+    expect(document.querySelector('[data-plugin-loading]')).toBeNull()
+    expect(screen.getByRole('heading', { name: en.mineSelectTitle })).toBeTruthy()
+    expect(screen.getByText(en.mineSelectHint)).toBeTruthy()
     expect(loading.querySelector('button, input, [data-state="ongoing"]')).toBeNull()
     expect(document.querySelector('[data-plugin-panel]')?.getAttribute('aria-busy')).toBe('true')
     expect(screen.getByRole('button', { name: en.addPlugin })).toHaveProperty('disabled', true)
     expect(screen.getByRole('button', { name: en.chooseAddMethod })).toHaveProperty('disabled', true)
+    act(() => { navigation.actions.setView({ kind: 'package', name: 'dsh-pending' }) })
+    set({ status: 'idle' })
+    expect(document.querySelector('[data-plugin-loading]')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    act(() => { navigation.actions.setView({ kind: 'list' }) })
     set({ status: 'unavailable' })
     expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
     expect(screen.getByRole('status').querySelector('[data-state="idle"]')).not.toBeNull()
@@ -688,6 +1040,74 @@ describe('PluginManagerPage', () => {
     expect(actions.openInstall).toHaveBeenCalledTimes(1)
   })
 
+  describe('default workspace landing during inventory loading', () => {
+    it.each(['idle', 'loading'] as const)('shows the welcome artwork for unselected %s list and empty views', (status) => {
+      const fixture = renderTab({ status })
+      const welcome = () => {
+        expect(document.querySelector('[data-plugin-loading]')).toBeNull()
+        const heading = screen.getByRole('heading', { name: en.mineSelectTitle })
+        expect(screen.getByText(en.mineSelectHint)).toBeTruthy()
+        const artwork = document.querySelector('[data-plugin-empty-artwork]')
+        expect(artwork).not.toBeNull()
+        expect(artwork?.getAttribute('aria-hidden')).toBe('true')
+        expect(artwork?.closest('[data-empty="true"]')?.contains(heading)).toBe(true)
+        const announcements = screen.queryAllByRole('status', { name: en.loading })
+        expect(announcements).toHaveLength(status === 'loading' ? 1 : 0)
+        if (status === 'loading') expect(screen.getByRole('navigation').contains(announcements[0] ?? null)).toBe(true)
+      }
+      welcome()
+      act(() => { fixture.navigation.actions.setView({ kind: 'empty' }) })
+      welcome()
+      act(() => { fixture.navigation.actions.setView({ kind: 'list' }) })
+      welcome()
+    })
+
+    it.each([
+      { kind: 'package', name: 'dsh-better-sidebar' },
+      { kind: 'item', id: 'subagent' },
+      { kind: 'row', name: 'dsh-better-sidebar', rowId: 'sidebar' },
+      { kind: 'section', sectionId: 'settings', entryId: 'settings-entry' },
+    ] as const)('keeps the detail skeleton only for an explicit loading $kind target', (target) => {
+      const fixture = renderTab({ status: 'loading' })
+      expect(document.querySelector('[data-plugin-loading]')).toBeNull()
+      act(() => { fixture.navigation.actions.setView(target) })
+      const detailSkeleton = document.querySelector('[data-plugin-loading]')
+      expect(detailSkeleton).not.toBeNull()
+      expect(screen.getByRole('status', { name: en.loading })).toBe(detailSkeleton)
+      expect(screen.queryByRole('heading', { name: en.mineSelectTitle })).toBeNull()
+      act(() => { fixture.navigation.actions.setView({ kind: 'list' }) })
+      expect(document.querySelector('[data-plugin-loading]')).toBeNull()
+      expect(screen.getByRole('heading', { name: en.mineSelectTitle })).toBeTruthy()
+      expect(screen.getByRole('navigation').contains(screen.getByRole('status', { name: en.loading }))).toBe(true)
+    })
+
+    it('preserves an explicitly selected loading package when inventory becomes ready', () => {
+      const fixture = renderTab({ status: 'loading' })
+      act(() => { fixture.navigation.actions.setView({ kind: 'package', name: 'dsh-better-sidebar' }) })
+      expect(document.querySelector('[data-plugin-loading]')).not.toBeNull()
+      fixture.set({ status: 'ready', packages: [pkg()] })
+      expect(document.querySelector('[data-plugin-loading]')).toBeNull()
+      expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
+      expect(screen.getByRole('button', { name: 'dsh-better-sidebar' }).getAttribute('aria-current')).toBe('page')
+    })
+
+    it('keeps the compact default loading view on the list and preserves unavailable copy', () => {
+      const fixture = renderTab({ status: 'loading' })
+      fixture.setMineCompact(true)
+      expect(screen.getByRole('navigation')).toBeTruthy()
+      expect(screen.queryByRole('heading', { name: en.mineSelectTitle })).toBeNull()
+      expect(document.querySelector('[data-plugin-empty-artwork]')).not.toBeNull()
+      expect(document.querySelector('[data-plugin-loading]')).toBeNull()
+      expect(screen.getByRole('navigation').contains(screen.getByRole('status', { name: en.loading }))).toBe(true)
+      fixture.setMineCompact(false)
+      fixture.set({ status: 'unavailable' })
+      expect(screen.getByRole('status').textContent).toContain(en.unavailable)
+      expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
+      expect(screen.queryByRole('heading', { name: en.mineSelectTitle })).toBeNull()
+      expect(document.querySelector('[data-plugin-loading]')).toBeNull()
+    })
+  })
+
   it('shows skeletons only while loading and keeps ready cards during refresh and switching', () => {
     const { actions, set } = renderTab({ status: 'idle' })
     expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
@@ -700,15 +1120,16 @@ describe('PluginManagerPage', () => {
     expect(actions.refresh).toHaveBeenCalledTimes(1)
     set({ busy: ['dsh-better-sidebar'] })
     expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
-    expect(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') })).toBeTruthy()
-    expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'dsh-better-sidebar' })).toBeTruthy()
+    for (const toggle of screen.getAllByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })) {
+      expect(toggle).toHaveProperty('disabled', true)
+    }
   })
 
   it('shows refresh progress on the disabled button while preserving cards, then restores it without a toast', () => {
     const { actions, set } = renderTab({ packages: [pkg()] })
     const refresh = screen.getByRole('button', { name: en.refresh })
-    const detailName = en.openDetail.replace('{name}', 'dsh-better-sidebar')
-    const card = screen.getByRole('button', { name: detailName })
+    const card = screen.getByRole('button', { name: 'dsh-better-sidebar' })
     expect(refresh).toHaveProperty('disabled', false)
     expect(refresh.getAttribute('title')).toBeNull()
     fireEvent.click(refresh)
@@ -717,7 +1138,7 @@ describe('PluginManagerPage', () => {
     expect(refresh).toHaveProperty('disabled', true)
     expect(refresh.getAttribute('aria-busy')).toBe('true')
     expect(refresh.querySelector('[data-state="ongoing"]')).not.toBeNull()
-    expect(screen.getByRole('button', { name: detailName })).toBe(card)
+    expect(screen.getByRole('button', { name: 'dsh-better-sidebar' })).toBe(card)
     expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.click(refresh)
@@ -726,14 +1147,14 @@ describe('PluginManagerPage', () => {
     expect(refresh).toHaveProperty('disabled', false)
     expect(refresh.getAttribute('aria-busy')).toBe('false')
     expect(refresh.querySelector('[data-state="ongoing"]')).toBeNull()
-    expect(screen.getByRole('button', { name: detailName })).toBe(card)
+    expect(screen.getByRole('button', { name: 'dsh-better-sidebar' })).toBe(card)
     expect(screen.queryByRole('alert')).toBeNull()
     expect(actions.dismissNotice).not.toHaveBeenCalled()
   })
 
   it.each(['list', 'detail'] as const)('keeps cached %s content with one localized refresh toast and no inline retry', (view) => {
     const { set, setLanguage } = renderTab({ packages: [pkg()] })
-    if (view === 'detail') fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+    if (view === 'detail') fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
     const content = document.querySelector(view === 'detail' ? '[data-plugin-detail]' : '[data-plugin-package]')
     for (const dict of [en, zh]) {
       setLanguage(dict)
@@ -758,7 +1179,7 @@ describe('PluginManagerPage', () => {
       { status: 'error', refreshStatus: 'failed' },
       { items: [{ id: 'bash', label: 'Shell' }] },
     )
-    if (view === 'configuration detail') fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Shell') }))
+    if (view === 'configuration detail') fireEvent.click(screen.getByRole('button', { name: 'Shell' }))
     for (const dict of [en, zh]) {
       setLanguage(dict)
       set({ status: 'error', refreshStatus: 'failed' })
@@ -818,7 +1239,7 @@ describe('PluginManagerPage', () => {
 
   it('keeps the read failure and its retry visible while a detail page is open', () => {
     const { actions, set } = renderTab({ packages: [pkg()] })
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
     expect(screen.queryByRole('alert')).toBeNull()
     set({ status: 'error' })
     expect(screen.getByRole('alert').textContent).toBe(en.error)
@@ -828,7 +1249,7 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector('[data-plugin-detail]')).not.toBeNull()
   })
 
-  it('lists the installed bundles as cards, the installation\'s offered ones as official, and tags a problem the Host reports', () => {
+  it('lists installed and official bundles in sidebar groups, dims disabled entries, and shows detail states', () => {
     const { actions } = renderTab({
       packages: [
         pkg({ meta: { description: { en: 'A sidebar.' } } }),
@@ -842,28 +1263,49 @@ describe('PluginManagerPage', () => {
       ],
       busy: ['dsh-protected'],
     })
-    const cards = screen.getAllByRole('listitem')
-    // Offered extensions precede installed bundles.
-    expect(cards.map(card => card.getAttribute('data-plugin-package'))).toEqual([
-      '@deepseek-ai/dsh-experimental-voice-input-bundle', 'dsh-better-sidebar', 'dsh-broken', 'dsh-protected', '@acme/dsh-tool', 'dsh-selected',
+    const installedGroup = document.querySelector('[data-mine-group="installed"]') as HTMLElement
+    const experimentalGroup = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+    const installedRows = [...installedGroup.querySelectorAll('[data-plugin-package]')]
+    const experimentalRows = [...experimentalGroup.querySelectorAll('[data-plugin-package]')]
+    expect(installedRows.map(row => row.getAttribute('data-plugin-package'))).toEqual([
+      'dsh-better-sidebar', 'dsh-broken', 'dsh-protected', '@acme/dsh-tool', 'dsh-selected',
     ])
-    expect(cards.map(card => card.getAttribute('data-plugin-status'))).toEqual(['disabled', 'running', 'problem', 'running', 'disabled', 'not-running'])
-    // Group titles have no counts; the official bundle retains its experimental marker.
-    expect(screen.getByRole('heading', { name: en.bundlesTitle })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: en.extensionsTitle })).toBeTruthy()
+    expect(installedRows.map(row => row.getAttribute('data-enabled'))).toEqual(['true', 'false', 'true', 'false', 'true'])
+    expect(experimentalRows.map(row => row.getAttribute('data-plugin-package'))).toEqual([
+      '@deepseek-ai/dsh-experimental-voice-input-bundle',
+    ])
+    expect(experimentalRows.map(row => row.getAttribute('data-enabled'))).toEqual(['false'])
+    expect(within(installedGroup).getByRole('heading', { name: en.bundlesTitle })).toBeTruthy()
+    expect(within(experimentalGroup).getByRole('heading', { name: en.extensionsTitle })).toBeTruthy()
     expect(document.querySelector('[data-plugin-count]')).toBeNull()
-    expect(screen.getAllByText(en.statusBeta)).toHaveLength(1)
-    expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', '@acme/dsh-tool') })).toHaveProperty('disabled', false)
-    expect(screen.getByText('A sidebar.')).toBeTruthy()
-    expect(screen.getAllByText(en.statusProblem)).toHaveLength(1)
-    expect(screen.getAllByText(en.statusNotRunning)).toHaveLength(1)
-    // The switch acts on the bundle; a bundle the Host cannot read stays off, a protected one stays as it is.
-    fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') }))
+
+    expect(document.querySelector('[data-plugin-detail]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
+    const detail = (): HTMLElement => document.querySelector('[data-plugin-detail]') as HTMLElement
+    expect(detail().getAttribute('data-plugin-detail')).toBe('dsh-better-sidebar')
+    expect(within(detail()).getByText('A sidebar.')).toBeTruthy()
+    fireEvent.click(within(detail()).getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') }))
     expect(actions.setEnabled).toHaveBeenCalledWith('dsh-better-sidebar', false)
-    expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-broken') })).toHaveProperty('disabled', true)
-    const locked = screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-protected') })
+
+    // Unselected rows also support sidebar quick toggle.
+    const acmeRow = document.querySelector('[data-plugin-package="@acme/dsh-tool"]') as HTMLElement
+    expect(within(acmeRow).getByRole('switch', { name: en.enableToggle.replace('{name}', '@acme/dsh-tool') })).toHaveProperty('disabled', false)
+
+    // Select broken, protected, selected, and experimental entries to inspect detail states.
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-broken' }))
+    expect(within(detail()).getByText(en.statusProblem)).toBeTruthy()
+    expect(within(detail()).getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-broken') })).toHaveProperty('disabled', true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-protected' }))
+    const locked = within(detail()).getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-protected') })
     expect(locked).toHaveProperty('disabled', true)
     expect(locked.getAttribute('title')).toBe(en.reasonManagementRequired)
+
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-selected' }))
+    expect(within(detail()).getByText(en.statusNotRunning)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '@deepseek-ai/dsh-experimental-voice-input-bundle' }))
+    expect(within(detail()).getByText(en.statusBeta)).toBeTruthy()
   })
 
   it('omits hidden bundles while retaining other optional and third-party bundles', () => {
@@ -885,8 +1327,8 @@ describe('PluginManagerPage', () => {
         pkg({ name: '@deepseek-ai/dsh-experimental-voice-input-bundle', installed: false, optional: true, removable: false }),
       ],
     })
-    expect(screen.getAllByRole('listitem').map(card => card.getAttribute('data-plugin-package'))).toEqual([
-      '@deepseek-ai/dsh-experimental-voice-input-bundle', '@acme/dsh-base', 'dsh-better-sidebar',
+    expect([...document.querySelectorAll('[data-mine-group] [data-plugin-package]')].map(card => card.getAttribute('data-plugin-package'))).toEqual([
+      '@acme/dsh-base', 'dsh-better-sidebar', '@deepseek-ai/dsh-experimental-voice-input-bundle',
     ])
     expect(document.querySelector('[data-plugin-count]')).toBeNull()
   })
@@ -903,7 +1345,7 @@ describe('PluginManagerPage', () => {
     ] })
     const card = `[data-plugin-package="${name}"]`
     expect(document.querySelector(card) !== null).toBe(desktop)
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
+    fireEvent.click(screen.getByRole('button', { name: en.mineExpandMore.replace('{count}', '1') }))
     expect(document.querySelector(card) !== null).toBe(desktop)
     act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
     expect(document.querySelector(`[data-plugin-detail="${name}"]`) !== null).toBe(desktop)
@@ -916,16 +1358,15 @@ describe('PluginManagerPage', () => {
       pkg({ name: '@deepseek-ai/dsh-timeline', optional: true, installed: false, removable: false, enabled: false }),
       pkg({ name: '@deepseek-ai/dsh-experimental-voice-input-bundle', official: true }),
     ] })
-    expect(document.querySelector(`[data-plugin-package="${name}"]`) !== null).toBe(enabled)
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-    expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
-    expect(Array.from(document.querySelectorAll('[data-plugin-package]'), card => card.getAttribute('data-plugin-package'))).toEqual([
+    const experimental = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+    expect(experimental.querySelectorAll(`[data-plugin-package="${name}"]`).length > 0).toBe(enabled)
+    fireEvent.click(within(experimental).getByRole('button', { name: en.mineExpandMore.replace('{count}', enabled ? '1' : '2') }))
+    expect(Array.from(experimental.querySelectorAll('[data-plugin-package]'), card => card.getAttribute('data-plugin-package'))).toEqual([
       '@deepseek-ai/dsh-experimental-voice-input-bundle', '@deepseek-ai/dsh-timeline', name,
     ])
-    const card = document.querySelector(`[data-plugin-package="${name}"]`) as HTMLElement
-    expect(within(card).getByText(en.statusBeta)).toBeTruthy()
+    const card = experimental.querySelector(`[data-plugin-package="${name}"]`) as HTMLElement
     expect(within(card).getByRole('switch').getAttribute('aria-checked')).toBe(String(enabled))
-    fireEvent.click(within(card).getByRole('button', { name: en.openDetail.replace('{name}', name) }))
+    fireEvent.click(within(card).getByRole('button', { name }))
     const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
     expect(within(detail).getByText(en.statusBeta)).toBeTruthy()
     fireEvent.click(within(detail).getByRole('switch', { name: en.enableToggle.replace('{name}', name) }))
@@ -938,7 +1379,7 @@ describe('PluginManagerPage', () => {
     expect(b.actions.uninstall).not.toHaveBeenCalled()
   })
 
-  it('keeps a shipped bundle out of both lists until one of its declared rows runs', () => {
+  it('keeps a shipped bundle out of both collapsed and expanded lists until one of its declared rows runs', () => {
     const hidden = '@deepseek-ai/dsh-experimental-liveshare'
     const shown = '@deepseek-ai/dsh-experimental-voice-input-bundle'
     const offer = (rows: readonly PackageRow[]): PackageView => pkg({
@@ -946,15 +1387,10 @@ describe('PluginManagerPage', () => {
     })
     const other = pkg({ name: shown, installed: false, optional: true, removable: false, enabled: false })
     const b = renderTab({ packages: [offer([]), other] })
-    // The default installation carries the package but composes none of its rows: neither the main
-    // list nor the More list offers a card for it.
+    // The default installation carries the package but composes none of its rows.
     expect(document.querySelector(`[data-plugin-package="${hidden}"]`)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-    expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
-    expect(document.querySelector(`[data-plugin-package="${hidden}"]`)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: en.backToList }))
 
-    // A row inserted through cordis.patch.yml runs while the profile selects no such bundle: the card
+    // A row inserted through cordis.patch.yml runs while the profile selects no such bundle: the entry
     // is listed as experimental exactly like a bundle the profile selected.
     b.set({
       packages: [
@@ -962,11 +1398,11 @@ describe('PluginManagerPage', () => {
         other,
       ],
     })
-    const extensions = document.querySelector('[data-plugin-group="extensions"]') as HTMLElement
-    expect(within(extensions).getAllByRole('listitem').map(card => card.getAttribute('data-plugin-package')))
+    const experimental = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+    expect([...experimental.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))
       .toEqual([shown, hidden])
 
-    // Disabling that row takes the card away again, as removing it would.
+    // Disabling that row takes the entry away again, as removing it would.
     b.set({
       packages: [
         offer([row({
@@ -999,7 +1435,7 @@ describe('PluginManagerPage', () => {
       })),
     })
     expect(screen.getByText(en.empty)).toBeTruthy()
-    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+    expect(document.querySelectorAll('[data-plugin-package]')).toHaveLength(0)
     expect(document.querySelectorAll('[data-plugin-count]')).toHaveLength(0)
   })
 
@@ -1007,7 +1443,7 @@ describe('PluginManagerPage', () => {
     const { actions } = renderTab({
       packages: [pkg({ name: 'dsh-retired', installed: false, removable: true, error: { code: 'operation-error', diagnostic: 'cannot resolve' } })],
     })
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-retired') }))
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-retired' }))
     const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
     fireEvent.click(within(detail).getByRole('button', { name: en.uninstallLabel.replace('{name}', 'dsh-retired') }))
     expect(actions.uninstall).toHaveBeenCalledExactlyOnceWith('dsh-retired')
@@ -1018,7 +1454,7 @@ describe('PluginManagerPage', () => {
     const { actions } = renderTab({
       packages: [pkg({ name: '@deepseek-ai/dsh-experimental-voice-input-bundle', meta: { title }, installed: false, optional: true, removable: false, enabled: false })],
     })
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', title) }))
+    fireEvent.click(screen.getByRole('button', { name: title }))
     const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
     expect(within(detail).getByText(en.statusBeta)).toBeTruthy()
     expect(within(detail).queryByRole('button', { name: en.uninstallLabel.replace('{name}', title) })).toBeNull()
@@ -1028,23 +1464,24 @@ describe('PluginManagerPage', () => {
 
   it('keeps the persisted selection while marking a failed component as a problem', () => {
     renderTab({ packages: [pkg({ name: 'cua', enabled: true, rows: [row({ phase: 'failed', diagnostic: 'native preparation unavailable' })] })] })
-    expect(document.querySelector('[data-plugin-package="cua"]')?.getAttribute('data-plugin-status')).toBe('problem')
-    expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'cua') }).getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'cua') }))
-    expect(screen.getByText(`${en.reasonLabel}: native preparation unavailable`)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'cua' }))
+    const detail = document.querySelector('[data-plugin-detail="cua"]') as HTMLElement
+    expect(within(detail).getAllByText(en.statusProblem).length).toBeGreaterThanOrEqual(1)
+    expect(within(detail).getByRole('switch', { name: en.enableToggle.replace('{name}', 'cua') }).getAttribute('aria-checked')).toBe('true')
+    expect(within(detail).getByText(`${en.reasonLabel}: native preparation unavailable`)).toBeTruthy()
   })
 
   it.each([en, zh])('marks a selected bundle the Host skipped as not running with its reason, keeping its switch on', (dict) => {
     const name = 'dsh-late'
     const { actions, setLanguage } = renderTab({ packages: [pkg({ name, error: { code: 'incompatible-version', incompatible: [INCOMPATIBLE] } })] })
     setLanguage(dict)
+    fireEvent.click(screen.getByRole('button', { name }))
     const card = document.querySelector(`[data-plugin-package="${name}"]`) as HTMLElement
-    expect(card.getAttribute('data-plugin-status')).toBe('not-running')
-    expect(within(card).getByText(dict.statusNotRunning)).toBeTruthy()
-    expect(within(card).queryByText(dict.statusProblem)).toBeNull()
-    // The card names the incompatibility without the requirement list the page carries.
-    expect(within(card).getByText(`${dict.reasonIncompatibleVersionUnnamed}${dict.sentenceSeparator}${dict.reasonIncompatibleInstalled}`)).toBeTruthy()
-    const toggle = within(card).getByRole('switch', { name: dict.enableToggle.replace('{name}', name) })
+    const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+    expect(card.getAttribute('data-enabled')).toBe('true')
+    expect(within(detail).getByText(dict.statusNotRunning)).toBeTruthy()
+    expect(within(detail).queryByText(dict.statusProblem)).toBeNull()
+    const toggle = within(detail).getByRole('switch', { name: dict.enableToggle.replace('{name}', name) })
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(toggle)
     expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
@@ -1052,28 +1489,27 @@ describe('PluginManagerPage', () => {
 
   it('keeps a selected bundle whose rows run as a problem when the Host reports an error beside them', () => {
     renderTab({ packages: [pkg({ error: { code: 'unsupported-platform' }, rows: [row()] })] })
-    const card = document.querySelector('[data-plugin-package="dsh-better-sidebar"]') as HTMLElement
-    expect(card.getAttribute('data-plugin-status')).toBe('problem')
-    expect(within(card).getByText(en.statusProblem)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
+    const detail = document.querySelector('[data-plugin-detail="dsh-better-sidebar"]') as HTMLElement
+    expect(within(detail).getByText(en.statusProblem)).toBeTruthy()
   })
 
   it('keeps a selected bundle running when only its metadata carries a diagnostic', () => {
     const name = 'dsh-better-sidebar'
     const error = 'dsh.bundle.listedByDefault must be a boolean'
     renderTab({ packages: [pkg({ meta: { error }, rows: [row()] })] })
-    const card = document.querySelector(`[data-plugin-package="${name}"]`) as HTMLElement
-    expect(card.getAttribute('data-plugin-status')).toBe('running')
-    expect(within(card).queryByText(en.statusNotRunning)).toBeNull()
-    expect(within(card).getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', name) }))
+    fireEvent.click(screen.getByRole('button', { name }))
     const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+    expect(within(detail).queryByText(en.statusNotRunning)).toBeNull()
+    expect(within(detail).queryByText(en.statusProblem)).toBeNull()
+    expect(within(detail).getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
     expect(detail.querySelector('[data-plugin-rows]')).not.toBeNull()
   })
 
   it('lists the rows of a skipped layer whose patch the Host read, none of them live', () => {
     const name = 'dsh-late'
     renderTab({ packages: [pkg({ name, error: { code: 'unsupported-platform' }, rows: [{ rowId: 'late', moduleName: name, enabled: false, phase: null }] })] })
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', name) }))
+    fireEvent.click(screen.getByRole('button', { name }))
     const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
     expect(within(detail).getByText(en.statusNotRunning)).toBeTruthy()
     expect(within(detail).getAllByRole('listitem').filter(item => item.hasAttribute('data-plugin-row'))).toHaveLength(1)
@@ -1085,7 +1521,7 @@ describe('PluginManagerPage', () => {
     ['@deepseek-ai/dsh-experimental-auto-review', true],
     ['@deepseek-ai/dsh-experimental-fixture-input', false],
     ['@acme/dsh-local-tools', false],
-  ] as const)('localizes Host metadata for %s across cards, details, switches, and uninstall confirmation', (name, experimental) => {
+  ] as const)('localizes Host metadata for %s across sidebar rows, details, switches, and uninstall confirmation', (name, experimental) => {
     const meta = {
       title: { en: 'Installed tools', zh: '已安装工具' },
       description: { en: 'Tools on this host.', zh: '本机工具。' },
@@ -1093,31 +1529,28 @@ describe('PluginManagerPage', () => {
     const title = (dict: typeof en): string => dict === zh ? meta.title.zh : meta.title.en
     const description = (dict: typeof en): string => dict === zh ? meta.description.zh : meta.description.en
     const { actions, set, setLanguage } = renderTab({ packages: [pkg({ name, meta, description: 'Original metadata.' })] })
-    const assertCard = (dict: typeof en) => {
-      const card = screen.getByRole('button', { name: dict.openDetail.replace('{name}', title(dict)) })
-      expect(card.textContent).toBe(title(dict))
-      expect(screen.getByText(description(dict))).toBeTruthy()
-      expect(document.getElementById(card.getAttribute('aria-describedby')!)?.textContent).toBe(description(dict))
-      expect(screen.getByRole('switch', { name: dict.enableToggle.replace('{name}', title(dict)) })).toBeTruthy()
-      expect(screen.queryByText('Original metadata.')).toBeNull()
-      expect(screen.queryByText(dict.statusBeta) !== null).toBe(experimental)
-    }
-    assertCard(en)
-    setLanguage(zh)
-    assertCard(zh)
-    fireEvent.click(screen.getByRole('switch', { name: zh.enableToggle.replace('{name}', title(zh)) }))
-    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
-    fireEvent.click(screen.getByRole('button', { name: zh.openDetail.replace('{name}', title(zh)) }))
-    for (const dict of [zh, en]) {
+    fireEvent.click(screen.getByRole('button', { name: title(en) }))
+    const sidebarRow = () => document.querySelector(`[data-mine-group] [data-plugin-package="${name}"]`) as HTMLElement
+    const detail = () => document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+    const assertLocalized = (dict: typeof en) => {
       setLanguage(dict)
-      expect(screen.getByRole('heading', { level: 3 }).textContent).toBe(title(dict))
-      expect(screen.getByText(description(dict))).toBeTruthy()
+      const entry = within(sidebarRow()).getByRole('button', { name: title(dict) })
+      expect(entry.textContent).toBe(title(dict))
+      expect(within(sidebarRow()).getByRole('switch', { name: dict.enableToggle.replace('{name}', title(dict)) })).toBeTruthy()
+      expect(within(detail()).getByRole('heading', { level: 3 }).textContent).toBe(title(dict))
+      expect(within(detail()).getByText(description(dict))).toBeTruthy()
       expect(document.querySelector('[data-plugin-name]')?.textContent).toBe(name)
-      expect(screen.queryByText(dict.statusBeta) !== null).toBe(experimental)
-      expect(screen.getByRole('switch', { name: dict.enableToggle.replace('{name}', title(dict)) })).toBeTruthy()
-      expect(screen.getByRole('button', { name: dict.uninstallLabel.replace('{name}', title(dict)) })).toBeTruthy()
+      expect(within(detail()).queryByText('Original metadata.')).toBeNull()
+      expect(within(detail()).queryByText(dict.statusBeta) !== null).toBe(experimental)
+      expect(within(detail()).getByRole('switch', { name: dict.enableToggle.replace('{name}', title(dict)) })).toBeTruthy()
+      expect(within(detail()).getByRole('button', { name: dict.uninstallLabel.replace('{name}', title(dict)) })).toBeTruthy()
     }
-    fireEvent.click(screen.getByRole('button', { name: en.uninstallLabel.replace('{name}', title(en)) }))
+    assertLocalized(en)
+    assertLocalized(zh)
+    fireEvent.click(within(detail()).getByRole('switch', { name: zh.enableToggle.replace('{name}', title(zh)) }))
+    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
+    setLanguage(en)
+    fireEvent.click(within(detail()).getByRole('button', { name: en.uninstallLabel.replace('{name}', title(en)) }))
     expect(actions.uninstall).toHaveBeenCalledExactlyOnceWith(name)
     set({ confirm: { action: 'uninstall', packageName: name } })
     for (const dict of [en, zh]) {
@@ -1131,19 +1564,24 @@ describe('PluginManagerPage', () => {
     const updatedIcon = 'data:image/png;base64,cG5n'
     const bundle = pkg({ meta: { icon }, rows: [row({ meta: { icon } }), row({ entryId: 'plain' as PluginEntryId, rowId: 'plain', moduleName: 'plain' })] })
     const { set } = renderTab({ packages: [bundle] }, { rows: new Set(['dsh-better-sidebar#sidebar']) })
-    const image = () => document.querySelector<HTMLImageElement>('[data-plugin-package] img, [data-plugin-detail] img')!
-    expect(image().getAttribute('src')).toBe(icon)
-    expect(image().getAttribute('alt')).toBe('')
-    expect(image().width).toBe(36)
-    fireEvent.error(image())
-    expect(document.querySelector('[data-plugin-package] img')).toBeNull()
-    expect(document.querySelector('[data-plugin-package] svg')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
+    const sidebarImage = () => document.querySelector<HTMLImageElement>('[data-mine-group] [data-plugin-package] img')!
+    const detailImage = () => document.querySelector<HTMLImageElement>('[data-plugin-detail] img')!
+    expect(sidebarImage().getAttribute('src')).toBe(icon)
+    expect(sidebarImage().getAttribute('alt')).toBe('')
+    expect(sidebarImage().width).toBe(22)
+    expect(detailImage().getAttribute('src')).toBe(icon)
+    expect(detailImage().width).toBe(36)
+    fireEvent.error(sidebarImage())
+    expect(document.querySelector('[data-mine-group] [data-plugin-package] img')).toBeNull()
+    expect(document.querySelector('[data-mine-group] [data-plugin-package] svg')).not.toBeNull()
+    fireEvent.error(detailImage())
+    expect(document.querySelector('[data-plugin-detail] > div:first-child img')).toBeNull()
     set({ packages: [{ ...bundle, meta: { icon: updatedIcon } }] })
-    expect(image().getAttribute('src')).toBe(updatedIcon)
+    expect(sidebarImage().getAttribute('src')).toBe(updatedIcon)
+    expect(detailImage().getAttribute('src')).toBe(updatedIcon)
     set({ packages: [bundle] })
-    expect(image().getAttribute('src')).toBe(icon)
-    fireEvent.click(screen.getByRole('button', { name: 'View dsh-better-sidebar' }))
-    expect(image().getAttribute('src')).toBe(icon)
+    expect(detailImage().getAttribute('src')).toBe(icon)
     const rowImage = document.querySelector<HTMLImageElement>('[data-plugin-row] img')!
     expect(rowImage.getAttribute('src')).toBe(icon)
     expect(rowImage.width).toBe(30)
@@ -1153,9 +1591,9 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector('[data-plugin-row] img')).toBeNull()
     expect(document.querySelector('[data-plugin-row] svg')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Configure dsh-better-sidebar' }))
-    const detailImage = document.querySelector<HTMLImageElement>('[data-plugin-row-detail] img')!
-    expect(detailImage.getAttribute('src')).toBe(icon)
-    expect(detailImage.width).toBe(36)
+    const rowDetailImage = document.querySelector<HTMLImageElement>('[data-plugin-row-detail] img')!
+    expect(rowDetailImage.getAttribute('src')).toBe(icon)
+    expect(rowDetailImage.width).toBe(36)
   })
 
   it('shows metadata diagnostics without blocking management or displaying legacy descriptions', () => {
@@ -1163,24 +1601,24 @@ describe('PluginManagerPage', () => {
     const { actions, set, setLanguage } = renderTab({
       packages: [pkg({ enabled: false, description: 'Legacy description.', meta: { error } })],
     })
-    expect(screen.getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
+    const detail = () => document.querySelector('[data-plugin-detail]') as HTMLElement
+    expect(within(detail()).getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
     expect(screen.queryByText('Legacy description.')).toBeNull()
-    const enable = screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })
+    const enable = within(detail()).getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })
     expect(enable).toHaveProperty('disabled', false)
     fireEvent.click(enable)
     expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith('dsh-better-sidebar', true)
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
-    expect(screen.getByText(en.metadataError.replace('{error}', error))).toBeTruthy()
-    const uninstall = screen.getByRole('button', { name: en.uninstallLabel.replace('{name}', 'dsh-better-sidebar') })
+    const uninstall = within(detail()).getByRole('button', { name: en.uninstallLabel.replace('{name}', 'dsh-better-sidebar') })
     expect(uninstall).toHaveProperty('disabled', false)
     fireEvent.click(uninstall)
     expect(actions.uninstall).toHaveBeenCalledExactlyOnceWith('dsh-better-sidebar')
 
     setLanguage(zh)
-    expect(screen.getByText(zh.metadataError.replace('{error}', error))).toBeTruthy()
+    expect(within(detail()).getByText(zh.metadataError.replace('{error}', error))).toBeTruthy()
     set({ packages: [pkg({ meta: { title: 'Literal title', description: { en: 'English fallback.' } } })] })
-    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Literal title')
-    expect(screen.getByText('English fallback.')).toBeTruthy()
+    expect(within(detail()).getByRole('heading', { level: 3 }).textContent).toBe('Literal title')
+    expect(within(detail()).getByText('English fallback.')).toBeTruthy()
     expect(document.querySelector('[data-package-meta-error]')).toBeNull()
   })
 
@@ -1203,34 +1641,25 @@ describe('PluginManagerPage', () => {
       meta: { title: { en: 'English title' }, description: { en: '', zh: '中文套件说明。' } },
       englishTitle: 'English title', chineseTitle: 'English title', chineseDescription: '中文套件说明。',
     },
-  ])('resolves bundle $field independently and hides empty descriptions on cards and details', ({ meta, englishTitle, chineseTitle, englishDescription, chineseDescription }) => {
+  ])('resolves bundle $field independently and hides empty descriptions on sidebar rows and details', ({ meta, englishTitle, chineseTitle, englishDescription, chineseDescription }) => {
     const { setLanguage } = renderTab({ packages: [pkg({ name: '@acme/dsh-sidebar', meta })] })
+    fireEvent.click(screen.getByRole('button', { name: englishTitle }))
     const languages = [
       { dict: en, title: englishTitle, description: englishDescription },
       { dict: zh, title: chineseTitle, description: chineseDescription },
       { dict: en, title: englishTitle, description: englishDescription },
     ]
+    const detail = () => document.querySelector('[data-plugin-detail="@acme/dsh-sidebar"]') as HTMLElement
     for (const { dict, title, description } of languages) {
       setLanguage(dict)
-      const card = screen.getByRole('button', { name: dict.openDetail.replace('{name}', title) })
-      expect(card.textContent).toBe(title)
-      if (description === undefined) {
-        expect(card.getAttribute('aria-describedby')).toBeNull()
-        expect(screen.queryByText(chineseDescription)).toBeNull()
-      } else {
-        expect(screen.getByText(description)).toBeTruthy()
-        expect(document.getElementById(card.getAttribute('aria-describedby')!)?.textContent).toBe(description)
-      }
-    }
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', englishTitle) }))
-    for (const { dict, title, description } of languages) {
-      setLanguage(dict)
-      expect(screen.getByRole('heading', { level: 3 }).textContent).toBe(title)
+      const row = within(document.querySelector('[data-mine-group="installed"]') as HTMLElement).getByRole('button', { name: title })
+      expect(row.textContent).toBe(title)
+      expect(within(detail()).getByRole('heading', { level: 3 }).textContent).toBe(title)
       if (description === undefined) {
         expect(screen.queryByText(chineseDescription)).toBeNull()
         expect(screen.queryByText(dict === zh ? '暂无描述。' : 'No description.')).toBeNull()
       } else {
-        expect(screen.getByText(description)).toBeTruthy()
+        expect(within(detail()).getByText(description)).toBeTruthy()
       }
     }
   })
@@ -1248,7 +1677,7 @@ describe('PluginManagerPage', () => {
       { rows: new Set(['dsh-better-sidebar#theme']) },
       { 'plugins.row.config:dsh-better-sidebar#theme': view => view === 'page' ? <form aria-label="theme settings" /> : null },
     )
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Bundle title') }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bundle title' }))
     expect(screen.getByRole('switch', { name: en.partToggle.replace('{name}', '@acme/dsh-sidebar/navigation') })).toBeTruthy()
     expect(screen.getByRole('switch', { name: en.partToggle.replace('{name}', '@acme/dsh-theme') })).toBeTruthy()
     expect(screen.queryByText('中文主题说明。')).toBeNull()
@@ -1279,7 +1708,7 @@ describe('PluginManagerPage', () => {
       { rows: new Set(['dsh-better-sidebar#sidebar']) },
       { 'plugins.row.config:dsh-better-sidebar#sidebar': view => view === 'page' ? <form aria-label="sidebar settings" /> : null },
     )
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
     const listed = document.querySelector('[data-plugin-row="include:sidebar"]') as HTMLElement
     expect(within(listed).getByText('Sidebar component')).toBeTruthy()
     expect(within(listed).getByText('sidebar', { selector: 'code' })).toBeTruthy()
@@ -1319,7 +1748,7 @@ describe('PluginManagerPage', () => {
       { rows: new Set(['dsh-better-sidebar#sidebar']) },
       { 'plugins.row.config:dsh-better-sidebar#sidebar': view => view === 'summary' ? 'Config summary' : <form aria-label="row settings" /> },
     )
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Personal tools') }))
+    fireEvent.click(screen.getByRole('button', { name: 'Personal tools' }))
     setLanguage(zh)
     const search = screen.getByRole('searchbox', { name: zh.partsFilter })
     for (const query of ['导航组件', '侧边导航', 'sidebar', '@acme/dsh-sidebar-widget']) {
@@ -1380,7 +1809,7 @@ describe('PluginManagerPage', () => {
           <button type="button" onClick={(owner as SettingsSectionOwnerProps).close}>Leave settings</button>
         ) },
       )
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
       expect(screen.queryByRole('button', { name: en.configureRow.replace('{name}', 'dsh-other') })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'dsh-better-sidebar') }))
       const detail = document.querySelector('[data-plugin-row-detail="dsh-better-sidebar#sidebar"]') as HTMLElement
@@ -1406,7 +1835,7 @@ describe('PluginManagerPage', () => {
         },
       )
       expect(screen.queryByText('Loose settings')).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
       fireEvent.click(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'dsh-better-sidebar') }))
       expect(screen.getByRole('form', { name: 'own form' })).toBeTruthy()
       expect(screen.queryByRole('form', { name: 'mirrored form' })).toBeNull()
@@ -1421,10 +1850,10 @@ describe('PluginManagerPage', () => {
           <button type="button" onClick={(owner as SettingsSectionOwnerProps).close}>Leave bundle settings</button>
         ) },
       )
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
       expect(screen.queryByRole('button', { name: en.configureRow.replace('{name}', 'dsh-other') })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Leave bundle settings' }))
-      expect(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'dsh-better-sidebar' })).toBeTruthy()
     })
 
     it('keeps a bundle\'s own configuration instead of the settings page its package registered', () => {
@@ -1436,7 +1865,7 @@ describe('PluginManagerPage', () => {
           'settings.section:bundle-settings': () => <form aria-label="mirrored bundle form" />,
         },
       )
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
       expect(screen.getByRole('form', { name: 'bundle form' })).toBeTruthy()
       expect(screen.queryByRole('form', { name: 'mirrored bundle form' })).toBeNull()
     })
@@ -1462,14 +1891,14 @@ describe('PluginManagerPage', () => {
       expect(card.querySelector('img')?.getAttribute('src')).toBe(icon)
       const shell = document.querySelector('[data-plugin-item="bash"]') as HTMLElement
       expect(shell.querySelector('img')).toBeNull()
-      fireEvent.click(within(card).getByRole('button', { name: en.openDetail.replace('{name}', 'Computer use') }))
+      fireEvent.click(within(card).getByRole('button', { name: 'Computer use' }))
       const detail = document.querySelector('[data-plugin-item-detail="ui-cua"]') as HTMLElement
       expect(within(detail).getByRole('button', { name: 'Toggle Computer use' })).toBeTruthy()
       expect(detail.querySelector('img')?.getAttribute('src')).toBe(icon)
       expect(within(detail).getByRole('form', { name: 'cua form' })).toBeTruthy()
     })
 
-    it('keeps configuration and installed plugins on the main list and shows eligible official plugins on the secondary page', () => {
+    it('groups installed bundles, built-in settings, and expandable official extensions in place', () => {
       const team = '@deepseek-ai/dsh-experimental-voice-input-bundle'
       renderTab(
         { packages: [
@@ -1479,169 +1908,141 @@ describe('PluginManagerPage', () => {
           pkg({ name: '@deepseek-ai/dsh-subagent-codex', official: true, enabled: false }),
           pkg({ name: '@deepseek-ai/dsh-experimental-tool-worktree', official: true, enabled: false }),
           pkg({ name: '@deepseek-ai/dsh-experimental-session-search', installed: false, optional: true, enabled: false, listedByDefault: false }),
-          pkg({ name: '@deepseek-ai/dsh-experimental-ralph-bundle', installed: false, optional: true, enabled: false, listedByDefault: false }),
           pkg({ name: '@acme/new-official', official: true }),
           pkg(),
         ] },
         { items: [{ id: 'bash', label: 'Shell' }] },
         bodies,
       )
-      const basic = document.querySelector('[data-plugin-group="basic"]') as HTMLElement
-      const extensions = document.querySelector('[data-plugin-group="extensions"]') as HTMLElement
-      expect(document.querySelector('[data-plugin-group="more"]')).toBeNull()
-      expect([...document.querySelectorAll('[data-plugin-group]')].map(group => group.getAttribute('data-plugin-group')))
-        .toEqual(['basic', 'extensions', 'bundles'])
-      expect(within(basic).getAllByRole('listitem').map(card => card.getAttribute('data-plugin-item'))).toEqual(['bash'])
-      expect(within(extensions).getByRole('heading', { name: en.extensionsTitle })).toBeTruthy()
-      expect(within(extensions).getByRole('button', { name: en.moreAction }).textContent).toBe(en.moreAction)
-      expect(within(extensions).getAllByRole('listitem').map(card => card.getAttribute('data-plugin-package')))
+      const installed = document.querySelector('[data-mine-group="installed"]') as HTMLElement
+      const builtin = document.querySelector('[data-mine-group="builtin"]') as HTMLElement
+      const experimental = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+      expect([...document.querySelectorAll('[data-mine-group]')].map(group => group.getAttribute('data-mine-group')))
+        .toEqual(['installed', 'builtin', 'experimental'])
+      expect([...installed.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))
+        .toEqual(['dsh-better-sidebar'])
+      expect([...builtin.querySelectorAll('[data-plugin-item]')].map(card => card.getAttribute('data-plugin-item')))
+        .toEqual(['bash'])
+      expect(within(builtin).queryByRole('switch', { name: en.enableToggle.replace('{name}', 'Shell') })).toBeNull()
+      expect(within(experimental).getByRole('heading', { name: en.extensionsTitle })).toBeTruthy()
+      expect([...experimental.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))
         .toEqual(['@deepseek-ai/dsh-experimental-voice-input-bundle', '@acme/new-official'])
       expect(document.querySelector('[data-plugin-count]')).toBeNull()
-      expect(within(basic).getByText('Limits every command.')).toBeTruthy()
-      expect(within(basic).queryByRole('switch', { name: en.enableToggle.replace('{name}', 'Shell') })).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', team) }))
-      fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-      expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-      expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
-      expect(screen.queryByRole('heading', { name: en.moreTitle, level: 3 })).toBeNull()
-      expect([...document.querySelectorAll('[data-plugin-group]')].map(group => group.getAttribute('data-plugin-group')))
-        .toEqual(['more'])
-      const more = document.querySelector('[data-plugin-group="more"]') as HTMLElement
-      expect(within(more).getAllByRole('listitem').map(card => card.getAttribute('data-plugin-package')))
+
+      fireEvent.click(within(experimental).getByRole('button', { name: en.mineExpandMore.replace('{count}', '3') }))
+      expect([...experimental.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))
         .toEqual([team, '@acme/new-official', '@deepseek-ai/dsh-experimental-badge-skill-bundle', '@deepseek-ai/dsh-subagent-codex', '@deepseek-ai/dsh-subagent-claude-code'])
-      expect(document.querySelector('[data-plugin-package="dsh-better-sidebar"]')).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', team) }))
-      fireEvent.click(screen.getByRole('button', { name: en.backToPackage.replace('{name}', en.moreTitle) }))
-      expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-      expect(document.querySelector('[data-plugin-group="more"]')).toBeNull()
-      expect(document.querySelector('[data-plugin-package="dsh-better-sidebar"]')).not.toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Shell') }))
-      const detail = document.querySelector('[data-plugin-item-detail="bash"]') as HTMLElement
-      expect(within(detail).getByRole('heading', { level: 3 }).textContent).toBe('Shell')
-      expect(within(detail).getByText('Limits every command.')).toBeTruthy()
-      expect(within(detail).getByRole('form', { name: 'bash form' })).toBeTruthy()
-      fireEvent.click(within(detail).getByRole('button', { name: en.backToList }))
-      expect(document.querySelector('[data-plugin-item-detail]')).toBeNull()
-      expect(screen.getByRole('heading', { name: en.basicTitle })).toBeTruthy()
+      fireEvent.click(within(experimental).getByRole('button', { name: en.mineCollapse }))
+      expect([...experimental.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))
+        .toEqual([team, '@acme/new-official'])
+
+      fireEvent.click(within(builtin).getByRole('button', { name: 'Shell' }))
+      const itemDetail = document.querySelector('[data-plugin-item-detail="bash"]') as HTMLElement
+      expect(within(itemDetail).getByRole('heading', { level: 3 }).textContent).toBe('Shell')
+      expect(within(itemDetail).getByText('Limits every command.')).toBeTruthy()
+      expect(within(itemDetail).getByRole('form', { name: 'bash form' })).toBeTruthy()
     })
 
-    it.each([false, true])('shows one forge card and hides the standalone worktree card when enabled is %s', (enabled) => {
+    it.each([false, true])('shows one forge entry and hides the standalone worktree entry when enabled is %s', (enabled) => {
       const forge = '@deepseek-ai/dsh-experimental-forge-bundle'
       const worktree = '@deepseek-ai/dsh-experimental-tool-worktree'
       renderTab({ packages: [
+        pkg({ name: '@deepseek-ai/dsh-experimental-voice-input-bundle', official: true }),
         pkg({ name: forge, official: true, enabled }),
         pkg({ name: worktree, official: true, enabled }),
       ] })
-      expect(document.querySelectorAll(`[data-plugin-package="${forge}"]`)).toHaveLength(1)
-      expect(document.querySelector(`[data-plugin-package="${worktree}"]`)).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
       expect(document.querySelectorAll(`[data-plugin-package="${forge}"]`)).toHaveLength(1)
       expect(document.querySelector(`[data-plugin-package="${worktree}"]`)).toBeNull()
     })
 
     it.each([
       '@deepseek-ai/dsh-experimental-session-search',
-      '@deepseek-ai/dsh-experimental-ralph-bundle',
       '@acme/shipped-exploration',
     ])('omits %s from default lists while retaining explicit profile selections and installations', (name) => {
       const entry = pkg({ name, installed: false, optional: true, removable: false, enabled: false, listedByDefault: false })
-      const other = pkg({ name: '@deepseek-ai/dsh-experimental-session-titles-bundle', installed: false, optional: true, enabled: false })
-      const { actions, navigation, set, setLanguage } = renderTab({ packages: [other, entry] })
-      const card = () => document.querySelector(`[data-plugin-package="${name}"]`)
+      const other = pkg({ name: '@deepseek-ai/dsh-experimental-voice-input-bundle', installed: false, optional: true, enabled: false })
+      const { actions, set, setLanguage } = renderTab({ packages: [other, entry] })
+      const row = () => document.querySelector(`[data-plugin-package="${name}"]`)
       for (const dict of [en, zh]) {
         setLanguage(dict)
-        expect(card()).toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: dict.moreAction }))
-        expect(card()).toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: dict.backToList }))
+        expect(row()).toBeNull()
       }
       setLanguage(en)
       set({ packages: [other, { ...entry, enabled: true }] })
-      expect(card()).not.toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', name) }))
-      fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', name) }))
+      expect(row()).not.toBeNull()
+      fireEvent.click(screen.getByRole('button', { name }))
+      const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+      fireEvent.click(within(detail).getByRole('switch', { name: en.enableToggle.replace('{name}', name) }))
       expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
       set({ packages: [other, entry] })
-      expect(card()).toBeNull()
+      expect(row()).toBeNull()
       expect(document.querySelector('[data-plugin-detail]')).toBeNull()
-      expect(document.querySelector('[data-plugin-group="more"]')).toBeNull()
-      act(() => { navigation.actions.setView({ kind: 'more' }) })
       set({ packages: [other, { ...entry, installed: true, availability: 'profile' }] })
-      expect(card()).not.toBeNull()
+      expect(row()).not.toBeNull()
     })
-
 
 
     it.each([
       '@deepseek-ai/dsh-experimental-session-titles-bundle',
-    ])('returns %s details to the secondary page and retains it across React remounts', (name) => {
-      const b = renderTab({ packages: [pkg({ name, official: true, enabled: false })] })
-      fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-      expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', name) }))
-      fireEvent.click(screen.getByRole('button', { name: en.backToPackage.replace('{name}', en.moreTitle) }))
-      expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
+    ])('pins selected %s in its sidebar group and retains selection across React remounts', (name) => {
+      const voice = '@deepseek-ai/dsh-experimental-voice-input-bundle'
+      const b = renderTab({ packages: [pkg({ name: voice, official: true }), pkg({ name, official: true, enabled: false })] })
+      const experimental = () => document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+      expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
+      fireEvent.click(within(experimental()).getByRole('button', { name: en.mineExpandMore.replace('{count}', '1') }))
+      fireEvent.click(within(experimental()).getByRole('button', { name }))
+      expect(document.querySelector(`[data-plugin-detail="${name}"]`)).not.toBeNull()
       b.hidePage()
       b.showPage()
-      expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
+      expect(document.querySelector(`[data-plugin-detail="${name}"]`)).not.toBeNull()
       expect(document.querySelector(`[data-plugin-package="${name}"]`)).not.toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-      expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
     })
 
     it.each([
       '@deepseek-ai/dsh-experimental-inspector-profile',
-    ])('pins enabled %s onto the main list and removes it when disabled', (first) => {
+    ])('pins enabled %s onto the collapsed experimental group and folds it back when disabled', (first) => {
       const team = '@deepseek-ai/dsh-experimental-voice-input-bundle'
       const second = '@deepseek-ai/dsh-experimental-cot-translation-bundle'
+      const third = '@deepseek-ai/dsh-subagent-codex'
       const entry = (name: string, enabled: boolean): PackageView => pkg({ name, official: true, enabled })
-      const b = renderTab({ packages: [entry(second, true), entry(team, true), entry(first, false)] })
-      const cards = (group: 'extensions' | 'more'): (string | null)[] => {
-        const list = document.querySelector(`[data-plugin-group="${group}"]`) as HTMLElement
-        return within(list).getAllByRole('listitem').map(card => card.getAttribute('data-plugin-package'))
+      const b = renderTab({ packages: [entry(second, true), entry(team, true), entry(first, false), entry(third, false)] })
+      const rows = (): (string | null)[] => {
+        const list = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+        return [...list.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package'))
       }
-      expect(cards('extensions')).toEqual([team, second])
-      fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-      expect(cards('more')).toEqual([team, first, second])
-      fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', first) }))
+      expect(rows()).toEqual([team, second])
+      fireEvent.click(within(document.querySelector('[data-mine-group="experimental"]') as HTMLElement)
+        .getByRole('button', { name: en.mineExpandMore.replace('{count}', '2') }))
+      expect(rows()).toEqual([team, first, second, third])
+      fireEvent.click(within(document.querySelector(`[data-plugin-package="${first}"]`) as HTMLElement)
+        .getByRole('switch', { name: en.enableToggle.replace('{name}', first) }))
       expect(b.actions.setEnabled).toHaveBeenCalledWith(first, true)
-      b.set({ packages: [entry(second, true), entry(team, true), entry(first, true)] })
-      expect(cards('more')).toEqual([team, first, second])
-      fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-      expect(cards('extensions')).toEqual([team, first, second])
-      fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', first) }))
-      expect(b.actions.setEnabled).toHaveBeenCalledWith(first, false)
-      b.set({ packages: [entry(second, true), entry(team, true), entry(first, false)] })
-      expect(cards('extensions')).toEqual([team, second])
-      fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-      expect(cards('more')).toEqual([team, first, second])
+      b.set({ packages: [entry(second, true), entry(team, true), entry(first, true), entry(third, false)] })
+      expect(rows()).toEqual([team, first, second, third])
+      fireEvent.click(within(document.querySelector('[data-mine-group="experimental"]') as HTMLElement)
+        .getByRole('button', { name: en.mineCollapse }))
+      expect(rows()).toEqual([team, first, second])
+      fireEvent.click(screen.getByRole('button', { name: team }))
+      b.set({ packages: [entry(second, true), entry(team, true), entry(first, false), entry(third, false)] })
+      expect(rows()).toEqual([team, second])
     })
 
-    it('returns a held-back bundle opened outside the lists to the list that shows it', () => {
-      const name = '@deepseek-ai/dsh-experimental-session-titles-bundle'
-      const b = renderTab({ packages: [pkg({ name, official: true, enabled: false })] })
-      act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
-      expect(document.querySelector(`[data-plugin-detail="${name}"]`)).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: en.backToPackage.replace('{name}', en.moreTitle) }))
-      expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
-      b.set({ packages: [pkg({ name, official: true, enabled: true })] })
-      act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
-      fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-      expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
-    })
-
-    it('starts on the main list when the navigation store is recreated', () => {
+    it('starts on the default list view with empty detail tabs when the navigation store is recreated', () => {
       const first = createNavigationStore().create()
-      first.actions.setView({ kind: 'more' })
-      expect(createNavigationStore().create().getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+      first.actions.setDetailTab('dsh-better-sidebar', 'overview')
+      expect(createNavigationStore().create().getSnapshot()).toEqual({
+        tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
+      })
     })
 
     it('counts an official plugin as content: the empty line waits for a page with nothing at all', () => {
       renderTab({ packages: [] }, { items: [{ id: 'bash', label: 'Shell' }] }, bodies)
       expect(screen.queryByText(en.empty)).toBeNull()
-      expect(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Shell') })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Shell' })).toBeTruthy()
+      expect(document.querySelector('[data-plugin-item-detail="bash"]')).toBeNull()
+      expect(screen.getByText(en.mineSelectTitle)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Shell' }))
+      expect(document.querySelector('[data-plugin-item-detail="bash"]')).not.toBeNull()
     })
 
     it('gives an official plugin without artwork of its own the default artwork', () => {
@@ -1653,17 +2054,16 @@ describe('PluginManagerPage', () => {
 
     it('renders a bundle\'s own configuration on its page, and no configure control on a row without one', () => {
       renderTab({ packages: [pkg({ rows: [row()] })] }, { bundles: new Set(['dsh-better-sidebar']) }, bodies)
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
       const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
       expect(within(detail).getByRole('form', { name: 'sidebar form' })).toBeTruthy()
       expect(within(detail).queryByRole('button', { name: en.configureRow.replace('{name}', 'dsh-better-sidebar') })).toBeNull()
     })
 
-    it.each([false, true])('opens row configuration and returns to the bundle and originating list, from secondary page: %s', (fromMore) => {
+    it.each([false, true])('opens row configuration and returns to the bundle page (official: %s)', (official) => {
       const theme = row({ rowId: 'theme', moduleName: 'dsh-better-sidebar/theme', entryId: 'include:theme' as PluginEntryId })
-      renderTab({ packages: [pkg({ official: fromMore, rows: [row(), theme] })] }, { rows: new Set(['dsh-better-sidebar#sidebar']) }, bodies)
-      if (fromMore) fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      renderTab({ packages: [pkg({ official, rows: [row(), theme] })] }, { rows: new Set(['dsh-better-sidebar#sidebar']) }, bodies)
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
       expect(screen.queryByRole('button', { name: en.configureRow.replace('{name}', 'dsh-better-sidebar/theme') })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: en.configureRow.replace('{name}', 'dsh-better-sidebar') }))
       const page = document.querySelector('[data-plugin-row-detail="dsh-better-sidebar#sidebar"]') as HTMLElement
@@ -1675,8 +2075,6 @@ describe('PluginManagerPage', () => {
       fireEvent.click(within(page).getByRole('button', { name: en.backToPackage.replace('{name}', 'dsh-better-sidebar') }))
       expect(document.querySelector('[data-plugin-row-detail]')).toBeNull()
       expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: fromMore ? en.backToPackage.replace('{name}', en.moreTitle) : en.backToList }))
-      expect(screen.getByRole('heading', { name: fromMore ? en.moreTitle : en.title, level: 1 })).toBeTruthy()
     })
   })
 
@@ -1704,17 +2102,17 @@ describe('PluginManagerPage', () => {
         { items: [{ id: 'bash', label: 'Shell' }], rows: new Set(['dsh-better-sidebar#sidebar']) },
         bodies,
       )
-      // The cards carry none of it.
-      expect(screen.queryByRole('button', { name: /^act / })).toBeNull()
+      // Sidebar rows themselves omit detail slot contributions.
+      expect(within(document.querySelector('[data-mine-group="installed"]') as HTMLElement).queryByRole('button', { name: /^act / })).toBeNull()
 
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
       const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
       const act = within(detail).getByRole('button', { name: 'act bundle dsh-better-sidebar' })
       expect(within(detail).getByText('badge bundle dsh-better-sidebar')).toBeTruthy()
       const section = within(detail).getByRole('region', { name: 'section bundle dsh-better-sidebar' })
-      // The contributed actions come before the page's own switch; the sections after the rows.
+      // The contributed actions sit at the end of the actions row (after the page's own switch); sections after rows.
       const toggle = within(detail).getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })
-      expect(act.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(toggle.compareDocumentPosition(act) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       const rows = detail.querySelector('[data-plugin-rows]') as HTMLElement
       expect(rows.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       // A contribution sees the bundle's facts, not the page's own state.
@@ -1730,9 +2128,8 @@ describe('PluginManagerPage', () => {
       expect(within(page).getByRole('region', { name: 'section row dsh-better-sidebar#sidebar' })).toBeTruthy()
       expect(subjects.at(-1)).toMatchObject({ kind: 'row', row: { rowId: 'sidebar', moduleName: 'dsh-better-sidebar', enabled: true } })
       fireEvent.click(within(page).getByRole('button', { name: en.backToPackage.replace('{name}', 'dsh-better-sidebar') }))
-      fireEvent.click(screen.getByRole('button', { name: en.backToList }))
 
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'Shell') }))
+      fireEvent.click(screen.getByRole('button', { name: 'Shell' }))
       const item = document.querySelector('[data-plugin-item-detail="bash"]') as HTMLElement
       expect(within(item).getByRole('button', { name: 'act item bash' })).toBeTruthy()
       expect(within(item).getByText('badge item bash')).toBeTruthy()
@@ -1743,7 +2140,7 @@ describe('PluginManagerPage', () => {
     it('leaves the version out of a bundle the Host reports none for', () => {
       const unversioned: PackageView = { name: 'dsh-better-sidebar', installed: true, official: false, availability: 'profile', optional: false, removable: true, enabled: true, rows: [] }
       renderTab({ packages: [unversioned] }, {}, bodies)
-      fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
       expect(subjects.at(-1)).toEqual({ kind: 'bundle', pkg: { name: 'dsh-better-sidebar', installed: true, official: false, availability: 'profile', enabled: true, rows: [] } })
     })
   })
@@ -1752,7 +2149,7 @@ describe('PluginManagerPage', () => {
     const name = '@acme/dsh-experimental-agent-team-profile'
     const { setLanguage } = renderTab({ packages: [pkg({ name, meta: { description: { en: 'Third-party description.' } } })] })
     setLanguage(zh)
-    fireEvent.click(screen.getByRole('button', { name: zh.openDetail.replace('{name}', name) }))
+    fireEvent.click(screen.getByRole('button', { name }))
     expect(screen.getByRole('heading', { level: 3 }).textContent).toBe(name)
     expect(screen.getByText('Third-party description.')).toBeTruthy()
     expect(document.querySelector('[data-plugin-name]')?.textContent).toBe(name)
@@ -1811,13 +2208,12 @@ describe('PluginManagerPage', () => {
         rows: [row(), row({ rowId: 'theme', moduleName: 'dsh-better-sidebar/theme', entryId: 'include:theme' as PluginEntryId, enabled: false, phase: null })],
       })],
     })
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
     const detail = document.querySelector('[data-plugin-detail="dsh-better-sidebar"]') as HTMLElement
     expect(within(detail).getByRole('heading', { level: 3 }).textContent).toBe('dsh-better-sidebar')
-    // The version sits beside the name as a tag; the crumb only leads back.
+    // The version sits beside the name as a tag.
     expect(within(detail).getByText('v0.16.0')).toBeTruthy()
     expect(document.querySelector('[data-plugin-name]')?.textContent).toBe('dsh-better-sidebar')
-    expect(within(detail).getByRole('button', { name: en.backToList }).textContent).toBe(en.crumbRoot)
     expect(within(detail).getByText('A sidebar.')).toBeTruthy()
     // The rows, in order, with their state and their module.
     const rows = within(detail).getAllByRole('listitem').filter(item => item.hasAttribute('data-plugin-row'))
@@ -1834,7 +2230,7 @@ describe('PluginManagerPage', () => {
     // A bundle without rows says so.
     set({ packages: [pkg()] })
     expect(within(detail).getByText(en.partsEmpty)).toBeTruthy()
-    // A problem and a protection the Host reports read on the page in the dictionary's words; the page leaves with the crumb.
+    // A problem and a protection the Host reports read on the page in the dictionary's words.
     set({ packages: [pkg({ error: { code: 'operation-error', diagnostic: 'unreadable' }, readOnlyReason: 'management-required' })] })
     expect(within(detail).getByText(`${en.reasonLabel}: unreadable`)).toBeTruthy()
     expect(within(detail).getByText(en.reasonManagementRequired)).toBeTruthy()
@@ -1852,25 +2248,23 @@ describe('PluginManagerPage', () => {
     expect(within(detail).getByText(`${en.reasonLabel}: ${incompatibleText()} ${incompatibleText('other')} ${en.reasonIncompatibleInstalled}`)).toBeTruthy()
     set({ packages: [pkg({ error: { code: 'incompatible-version' } })] })
     expect(within(detail).getByText(`${en.reasonLabel}: ${en.reasonIncompatibleVersionUnnamed} ${en.reasonIncompatibleInstalled}`)).toBeTruthy()
-    fireEvent.click(within(detail).getByRole('button', { name: en.backToList }))
-    expect(document.querySelector('[data-plugin-detail]')).toBeNull()
     set({ packages: [pkg({ enabled: false, error: { code: 'unsupported-platform' } })] })
-    expect(screen.getByText(en.reasonUnsupportedPlatform)).toBeTruthy()
-    expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })).toHaveProperty('disabled', true)
+    expect(within(detail).getByText(`${en.reasonLabel}: ${en.reasonUnsupportedPlatform}`)).toBeTruthy()
+    expect(within(detail).getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })).toHaveProperty('disabled', true)
     set({ packages: [pkg({ enabled: true, error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] } })] })
-    expect(screen.getByText('This plugin only supports macOS and Windows.')).toBeTruthy()
-    expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })).toHaveProperty('disabled', false)
+    expect(within(detail).getByText(`${en.reasonLabel}: This plugin only supports macOS and Windows.`)).toBeTruthy()
+    expect(within(detail).getByRole('switch', { name: en.enableToggle.replace('{name}', 'dsh-better-sidebar') })).toHaveProperty('disabled', false)
     set({ packages: [pkg({ enabled: false, error: { code: 'unsupported-platform', platforms: ['freebsd'] } })] })
-    expect(screen.getByText('This plugin only supports freebsd.')).toBeTruthy()
+    expect(within(detail).getByText(`${en.reasonLabel}: This plugin only supports freebsd.`)).toBeTruthy()
     set({ notice: { kind: 'failed', action: 'enable', error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, reason: '', packageName: 'dsh-better-sidebar', seq: 1 } })
     expect(screen.getByRole('alert').textContent).toContain('This plugin only supports macOS and Windows.')
     set({ notice: null, install: { ...IDLE_INSTALL, open: true, spec: 'dsh-cua', phase: 'failed', failure: { error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, reason: '' } } })
     expect(screen.getByText('This plugin only supports macOS and Windows.')).toBeTruthy()
     set({ install: IDLE_INSTALL })
-    // A bundle that leaves the list drops back to the cards.
+    // A bundle that leaves the list drops back cleanly.
     const { version: _version, ...unversioned } = pkg()
     set({ packages: [unversioned] })
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
     expect(screen.queryByText('No description.')).toBeNull()
     expect(screen.queryByText(en.versionTag.replace('{version}', '0.16.0'))).toBeNull()
     set({ packages: [] })
@@ -1893,11 +2287,14 @@ describe('PluginManagerPage', () => {
       return { ...unmounted, enabled: false, phase: null }
     })
     const { actions, set } = renderTab({ packages: [pkg({ rows })], busy: [rowKey('include:row-5')] })
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', 'dsh-better-sidebar') }))
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
     const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
     const toggle = (id: string): HTMLElement => within(detail.querySelector<HTMLElement>(`[data-plugin-row="${id}"]`)!)
       .getByRole('switch', { name: en.partToggle.replace('{name}', 'dsh-better-sidebar') })
-    expect(within(detail).getByText(`${en.partsCountTotal.replace('{count}', '12')} · ${en.partsCountRunning.replace('{count}', '8')} · ${en.partsCountOff.replace('{count}', '1')} · ${en.partsCountFailed.replace('{count}', '1')}`)).toBeTruthy()
+    expect(within(detail).getByText(en.partsCountTotal.replace('{count}', '12'), { exact: true })).toBeTruthy()
+    expect(within(detail).queryByText(en.partsCountRunning.replace('{count}', '8'))).toBeNull()
+    expect(within(detail).queryByText(en.partsCountOff.replace('{count}', '1'))).toBeNull()
+    expect(within(detail).queryByText(en.partsCountFailed.replace('{count}', '1'))).toBeNull()
     fireEvent.click(toggle('include:row-0'))
     expect(actions.setRowEnabled).toHaveBeenCalledWith('include:row-0', false)
     // A protected row, a row without a live entry, and a row with a write in flight cannot be switched.
@@ -2180,6 +2577,33 @@ describe('PluginManagerPage', () => {
     expect(screen.queryByRole('button', { name: en.installEnableNow })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en.installClose }))
     expect(actions.closeInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    '@deepseek-ai/dsh-subagent-codex',
+    '@deepseek-ai/dsh-subagent-claude-code',
+  ])('offers explicit enablement after installing a disabled catalog bundle: %s', (name) => {
+    const spec = `link:/plugins/${name.split('/').at(-1)}`
+    const { actions } = renderTab({ install: {
+      ...IDLE_INSTALL, open: true, spec, phase: 'done', installed: name, installedVersion: '0.2.3-alpha.2',
+      subject: { status: 'accepted', spec, name, kind: 'path', registry: null, bundle: true, selection: false },
+    } })
+    expect(actions.enableInstalled).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: en.installClose })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.installEnableNow }))
+    expect(actions.enableInstalled).toHaveBeenCalledExactlyOnceWith()
+  })
+
+  it('closes a completed catalog installation that already selected enablement', () => {
+    const name = '@acme/catalog-bundle'
+    const { actions } = renderTab({ install: {
+      ...IDLE_INSTALL, open: true, spec: name, phase: 'done', installed: name,
+      subject: { status: 'accepted', spec: name, name, kind: 'registry', registry: null, bundle: true, selection: true },
+    } })
+    expect(screen.queryByRole('button', { name: en.installEnableNow })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.installClose }))
+    expect(actions.closeInstall).toHaveBeenCalledTimes(1)
+    expect(actions.enableInstalled).not.toHaveBeenCalled()
   })
 
   it.each([en, zh])('offers an existing bundled plugin without claiming a download or installation', (dict) => {
@@ -2626,26 +3050,39 @@ describe('PluginManagerPage', () => {
     expect(screen.queryByRole('button', { name: en.installChangeRegistry })).toBeNull()
   })
 
-  it('scrolls to and marks the package an install enabled, then lets the mark go', () => {
+  it('scrolls only the sidebar rail for a highlighted package without disturbing detail scroll, then lets the mark go', () => {
     vi.useFakeTimers()
     const scrollIntoView = vi.fn()
+    const scrollTo = vi.fn()
     const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
     Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
     try {
       const { actions, set } = renderTab({ packages: [pkg(), pkg({ name: '@deepseek-ai/dsh-experimental-session-titles-bundle', official: true })] })
+      const rail = screen.getByRole('navigation', { name: en.mineNavigation })
+      const body = document.querySelector('[data-plugin-body]') as HTMLDivElement
+      body.scrollTop = 700
+      rail.scrollTop = 100
+      Object.defineProperty(rail, 'clientHeight', { value: 200, configurable: true })
+      Object.defineProperty(rail, 'scrollTo', { value: scrollTo, configurable: true })
+      vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({ top: 50, height: 200 } as DOMRect)
       // A package the list does not show has nothing to scroll to; the mark still times out.
       set({ highlight: 'missing' })
+      expect(scrollTo).not.toHaveBeenCalled()
       expect(scrollIntoView).not.toHaveBeenCalled()
       act(() => { vi.advanceTimersByTime(2_400) })
       expect(actions.clearHighlight).toHaveBeenCalledTimes(1)
+      const entry = document.querySelector('[data-plugin-package="dsh-better-sidebar"]') as HTMLElement
+      vi.spyOn(entry, 'getBoundingClientRect').mockReturnValue({ top: 310, height: 40 } as DOMRect)
       set({ highlight: 'dsh-better-sidebar' })
       expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
-      expect(document.querySelector('[data-plugin-package="dsh-better-sidebar"]')?.hasAttribute('data-plugin-highlight')).toBe(true)
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+      expect(entry.hasAttribute('data-plugin-highlight')).toBe(true)
+      expect(scrollTo).toHaveBeenCalledWith({ top: 280, behavior: 'smooth' })
+      expect(scrollIntoView).not.toHaveBeenCalled()
+      expect(body.scrollTop).toBe(700)
       act(() => { vi.advanceTimersByTime(2_400) })
       expect(actions.clearHighlight).toHaveBeenCalledTimes(2)
       set({ highlight: null })
-      expect(document.querySelector('[data-plugin-package="dsh-better-sidebar"]')?.hasAttribute('data-plugin-highlight')).toBe(false)
+      expect(entry.hasAttribute('data-plugin-highlight')).toBe(false)
     } finally {
       if (descriptor === undefined) delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
       else Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor)
@@ -2656,37 +3093,36 @@ describe('PluginManagerPage', () => {
   it('highlights only the visible list and does not extend the mark when navigating or refreshing', () => {
     vi.useFakeTimers()
     const name = '@deepseek-ai/dsh-experimental-session-titles-bundle'
-    const scrollIntoView = vi.fn()
-    const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
-    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
+    const voice = '@deepseek-ai/dsh-experimental-voice-input-bundle'
+    const scrollTo = vi.fn()
     try {
       const { actions, set } = renderTab({ packages: [
+        pkg({ name: voice, official: true }),
         pkg({ name, official: true, enabled: false }),
         pkg({ name: '@deepseek-ai/dsh-subagent-codex', official: true, enabled: false }),
       ] })
+      const rail = screen.getByRole('navigation', { name: en.mineNavigation })
+      Object.defineProperty(rail, 'scrollTo', { value: scrollTo, configurable: true })
       expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
       set({ highlight: name })
       expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
-      expect(scrollIntoView).not.toHaveBeenCalled()
+      expect(scrollTo).not.toHaveBeenCalled()
       set({ highlight: null })
-      fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
+      const experimental = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
+      fireEvent.click(within(experimental).getByRole('button', { name: en.mineExpandMore.replace('{count}', '2') }))
       set({ highlight: name })
-      expect(screen.getByRole('heading', { name: en.moreTitle, level: 1 })).toBeTruthy()
       expect(document.querySelector(`[data-plugin-package="${name}"]`)?.hasAttribute('data-plugin-highlight')).toBe(true)
-      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'center', behavior: 'smooth' })
+      expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'smooth' })
       act(() => { vi.advanceTimersByTime(1_600) })
-      fireEvent.click(screen.getByRole('button', { name: en.backToList }))
-      expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
+      fireEvent.click(within(experimental).getByRole('button', { name: en.mineCollapse }))
       expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
-      expect(scrollIntoView).toHaveBeenCalledTimes(1)
-      set({ packages: [pkg({ name, official: true, enabled: false })] })
+      expect(scrollTo).toHaveBeenCalledTimes(1)
+      set({ packages: [pkg({ name: voice, official: true }), pkg({ name, official: true, enabled: false })] })
       act(() => { vi.advanceTimersByTime(799) })
       expect(actions.clearHighlight).not.toHaveBeenCalled()
       act(() => { vi.advanceTimersByTime(1) })
       expect(actions.clearHighlight).toHaveBeenCalledTimes(1)
     } finally {
-      if (descriptor === undefined) delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
-      else Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor)
       vi.useRealTimers()
     }
   })
@@ -2708,16 +3144,54 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
   })
 
-  it('marks a card without a scrollIntoView to call', () => {
+  it('handles desktop scrollTop fallback, mobile list/detail highlight scrolling, and non-installed tabs cleanly', () => {
     vi.useFakeTimers()
+    const scrollIntoView = vi.fn()
     const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
-    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
     try {
-      const { set } = renderTab({ packages: [pkg()] })
-      set({ highlight: 'dsh-better-sidebar' })
-      expect(document.querySelector('[data-plugin-package="dsh-better-sidebar"]')?.hasAttribute('data-plugin-highlight')).toBe(true)
+      const b = renderTab(
+        { packages: [pkg()] },
+        {},
+        { 'plugins.tab:discover': () => <div>Discover body</div> },
+        {},
+        [{ id: 'discover', label: 'Discover' }],
+      )
+      // Desktop without scrollTo assigns rail.scrollTop directly.
+      const rail = screen.getByRole('navigation', { name: en.mineNavigation })
+      Object.defineProperty(rail, 'scrollTo', { value: undefined, configurable: true })
+      Object.defineProperty(rail, 'clientHeight', { value: 100, configurable: true })
+      vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({ top: 0, height: 100 } as DOMRect)
+      const entry = document.querySelector('[data-plugin-package="dsh-better-sidebar"]') as HTMLElement
+      vi.spyOn(entry, 'getBoundingClientRect').mockReturnValue({ top: 200, height: 40 } as DOMRect)
+      b.set({ highlight: 'dsh-better-sidebar' })
+      expect(rail.scrollTop).toBe(170)
+
+      // Compact mobile list scrolls via scrollIntoView when available and tolerates its absence.
+      b.set({ highlight: null })
+      b.setMineCompact(true)
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
+      b.set({ highlight: 'dsh-better-sidebar' })
+      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'center', behavior: 'smooth' })
+      b.set({ highlight: null })
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      b.set({ highlight: 'dsh-better-sidebar' })
+      expect(entry.hasAttribute('data-plugin-highlight')).toBe(true)
+
+      // Compact mobile detail hides the rail so highlight does not scroll it.
+      b.set({ highlight: null })
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
+      b.set({ highlight: 'dsh-better-sidebar' })
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+
+      // Contributed tabs have no My Plugins rail; highlighting is a no-op that still clears on timer.
+      b.set({ highlight: null })
+      fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+      b.set({ highlight: 'dsh-better-sidebar' })
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
     } finally {
-      if (descriptor !== undefined) Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor)
+      if (descriptor === undefined) delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      else Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor)
       vi.useRealTimers()
     }
   })
@@ -2824,7 +3298,10 @@ describe('PluginManagerPage', () => {
 it.each([false, true])('shows progress only for the changing bundle and clears it when settled (enabled=%s)', (enabled) => {
   const name = 'dsh-better-sidebar'
   const { set, setLanguage, actions } = renderTab({ packages: [pkg({ enabled }), pkg({ name: 'dsh-other' })] })
-  const toggle = screen.getByRole('switch', { name: `Enable ${name}` })
+  fireEvent.click(screen.getByRole('button', { name }))
+  const detail = document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+  const otherRow = document.querySelector('[data-plugin-package="dsh-other"]') as HTMLElement
+  const toggle = within(detail).getByRole('switch', { name: `Enable ${name}` })
   const status = within(toggle.parentElement!).getByRole('status')
   expect(status.textContent).toBe('')
   fireEvent.click(toggle)
@@ -2838,36 +3315,39 @@ it.each([false, true])('shows progress only for the changing bundle and clears i
   expect(toggle).toHaveProperty('disabled', true)
   fireEvent.click(toggle)
   expect(actions.setEnabled).toHaveBeenCalledOnce()
-  expect(screen.getByRole('switch', { name: '启用 dsh-other' })).toHaveProperty('disabled', false)
+  expect(within(otherRow).getByRole('switch', { name: '启用 dsh-other' })).toHaveProperty('disabled', false)
   set({ busy: [] })
   expect(within(toggle.parentElement!).getByRole('status')).toBe(status)
   expect(status.textContent).toBe('')
   expect(toggle).toHaveProperty('disabled', false)
 })
 
-it.each([false, true])('opens activation guidance details and returns to the originating list (experimental: %s)', (fromMore) => {
-  const name = fromMore ? '@deepseek-ai/dsh-experimental-session-titles-bundle' : 'dsh-better-sidebar'
-  const bundle = pkg({ name, official: fromMore })
-  const { set, actions } = renderTab({ packages: [{ ...bundle, enabled: false }] }, { bundles: new Set([name]) }, {
+it.each([false, true])('opens activation guidance details in the settings tab (experimental: %s)', (experimental) => {
+  const name = experimental ? '@deepseek-ai/dsh-experimental-session-titles-bundle' : 'dsh-better-sidebar'
+  const bundle = pkg({ name, official: experimental })
+  const { set, setDetails, actions } = renderTab({ packages: [{ ...bundle, enabled: false }] }, { bundles: new Set([name]) }, {
     [`plugins.bundle.activation:${name}`]: (_view, owner) => <button onClick={(owner as PluginActivationOwnerProps).onOpenDetails}>Go to setup</button>,
     [`plugins.bundle.config:${name}`]: () => <div>Bundle setup</div>,
   })
-  if (fromMore) fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
+  setDetails({ [bundleDetailKey(name, bundle.version, 'en')]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'README.md', markdown: '# Guide' } } })
+  if (experimental) fireEvent.click(screen.getByRole('button', { name: en.mineExpandMore.replace('{count}', '1') }))
+  fireEvent.click(screen.getByRole('button', { name }))
+  const detail = () => document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
   expect(screen.queryByText('Go to setup')).toBeNull()
   set({ packages: [bundle] })
   expect(screen.queryByText('Go to setup')).toBeNull()
   set({ packages: [{ ...bundle, enabled: false }] })
-  fireEvent.click(screen.getByRole('switch'))
+  fireEvent.click(within(detail()).getByRole('switch'))
   expect(actions.setEnabled).toHaveBeenCalledWith(name, true)
   expect(screen.queryByText('Go to setup')).toBeNull()
   set({ packages: [bundle], busy: [name] })
   expect(screen.queryByText('Go to setup')).toBeNull()
   set({ busy: [] })
+  fireEvent.click(within(detail()).getByRole('tab', { name: en.unifiedOverview }))
   fireEvent.click(screen.getByText('Go to setup'))
+  expect(within(detail()).getByRole('tab', { name: en.unifiedSettings }).getAttribute('aria-selected')).toBe('true')
   expect(screen.getByText('Bundle setup')).toBeTruthy()
   expect(screen.queryByText('Go to setup')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: fromMore ? en.backToPackage.replace('{name}', en.moreTitle) : en.backToList }))
-  expect(screen.getByRole('heading', { name: fromMore ? en.moreTitle : en.title, level: 1 })).toBeTruthy()
 })
 
 it('dismisses activation guidance until the user enables the bundle again', () => {
@@ -2875,14 +3355,16 @@ it('dismisses activation guidance until the user enables the bundle again', () =
   const { set } = renderTab({ packages: [pkg({ enabled: false })] }, {}, {
     [`plugins.bundle.activation:${name}`]: (_view, owner) => <button onClick={(owner as PluginActivationOwnerProps).onDismiss}>Later</button>,
   })
-  fireEvent.click(screen.getByRole('switch'))
+  fireEvent.click(screen.getByRole('button', { name }))
+  const detailSwitch = () => within(document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement).getByRole('switch')
+  fireEvent.click(detailSwitch())
   set({ packages: [pkg()] })
   fireEvent.click(screen.getByText('Later'))
   set({ packages: [pkg()] })
   expect(screen.queryByText('Later')).toBeNull()
-  fireEvent.click(screen.getByRole('switch'))
+  fireEvent.click(detailSwitch())
   set({ packages: [pkg({ enabled: false })] })
-  fireEvent.click(screen.getByRole('switch'))
+  fireEvent.click(detailSwitch())
   set({ packages: [pkg()] })
   expect(screen.getByText('Later')).toBeTruthy()
 })
@@ -2914,7 +3396,7 @@ it('supplies the accepted entry values and atomic mutation action to a custom pl
     'plugins.item:custom': (view, _owner, supplied) => view === 'summary' ? 'Custom summary'
       : <button onClick={() => { void supplied!.mutate([{ op: 'set', path: ['count'], value: 3 }], supplied!.state.revision) }}>Save custom</button>,
   }, { custom: form })
-  fireEvent.click(screen.getByText('Custom'))
+  fireEvent.click(screen.getByRole('button', { name: 'Custom' }))
   fireEvent.click(screen.getByText('Save custom'))
   expect(mutate).toHaveBeenCalledWith([{ op: 'set', path: ['count'], value: 3 }], 7)
 })
@@ -2922,59 +3404,66 @@ it('supplies the accepted entry values and atomic mutation action to a custom pl
 describe('on-demand Official bundles', () => {
   const name = '@deepseek-ai/dsh-subagent-codex'
   const title = 'Codex subagent'
+  const openCatalog = () => {
+    if (screen.queryByRole('button', { name: title }) === null) {
+      fireEvent.click(screen.getByRole('button', { name: en.mineExpandMore.replace('{count}', '1') }))
+    }
+    fireEvent.click(screen.getByRole('button', { name: title }))
+  }
   const catalog = (): PackageView => ({ name, meta: { title }, official: true, availability: 'missing', installed: false,
     optional: false, removable: false, enabled: false, rows: [],
     installTarget: { spec: `${name}@2.0.0`, version: '2.0.0' },
   })
 
-  it('keeps one card on the secondary page before installation, after installation, and after removal', () => {
+  it('keeps one entry in the experimental group before installation, after installation, and after removal', () => {
     const entry = catalog()
     const { actions, set } = renderTab({ packages: [entry] })
-    expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
     const assertOfficial = () => {
       expect(document.querySelectorAll(`[data-plugin-package="${name}"]`)).toHaveLength(1)
-      expect(document.querySelector('[data-plugin-group="more"]')?.contains(document.querySelector(`[data-plugin-package="${name}"]`))).toBe(true)
-      expect(document.querySelector('[data-plugin-group="bundles"]')).toBeNull()
+      expect(document.querySelector('[data-mine-group="experimental"]')?.contains(document.querySelector(`[data-plugin-package="${name}"]`))).toBe(true)
+      expect(document.querySelector('[data-mine-group="installed"]')).toBeNull()
     }
+    openCatalog()
     assertOfficial()
-    expect(screen.getByText(en.statusNotInstalled)).toBeTruthy()
-    fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', title) }))
-    expect(actions.setEnabled).toHaveBeenCalledWith(name, true)
+    const detail = () => document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+    expect(within(detail()).getAllByText(en.statusNotInstalled).length).toBeGreaterThanOrEqual(1)
+    const install = within(detail()).getByRole('button', { name: en.installActionLabel.replace('{name}', title) })
+    expect(within(detail()).queryByRole('switch', { name: en.enableToggle.replace('{name}', title) })).toBeNull()
+    fireEvent.click(install)
+    expect(actions.update).toHaveBeenCalledWith(name)
+    expect(actions.setEnabled).not.toHaveBeenCalled()
     set({ packages: [{ ...entry, installed: true, availability: 'profile', enabled: true, removable: true, version: '2.0.0' }] })
     assertOfficial()
     set({ packages: [entry] })
     assertOfficial()
   })
 
-  it.each(['checking', 'starting'] as const)('keeps the catalog switch busy while its installation is %s', (phase) => {
+  it.each(['checking', 'starting'] as const)('keeps the catalog install button busy while its installation is %s', (phase) => {
     const entry = catalog()
     renderTab({ packages: [entry], install: { ...IDLE_INSTALL, phase, subject: {
       status: 'accepted', kind: 'registry', name, version: '2.0.0', spec: `${name}@2.0.0`, registry: null,
       bundle: true, selection: true, saveExact: true,
     } } })
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-    expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', title) }).hasAttribute('disabled')).toBe(true)
+    openCatalog()
+    const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
+    expect(within(detail).getByRole('button', { name: en.installActionLabel.replace('{name}', title) }).hasAttribute('disabled')).toBe(true)
   })
 
-  it('offers an explicit update and displays installed and target versions', () => {
+  it('offers an explicit update while displaying the installed version', () => {
     const entry = { ...catalog(), installed: true, availability: 'profile' as const, removable: true, version: '1.0.0' }
     const { actions } = renderTab({ packages: [entry] })
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-    expect(screen.getByText(en.statusUpdateAvailable)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', title) }))
+    openCatalog()
     const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
+    expect(within(detail).queryByText(en.statusUpdateAvailable)).toBeNull()
     expect(within(detail).getByText('1.0.0')).toBeTruthy()
-    expect(within(detail).getByText('2.0.0')).toBeTruthy()
+    expect(within(detail).queryByText(en.sourceTargetVersion)).toBeNull()
     fireEvent.click(within(detail).getByRole('button', { name: en.updateLabel.replace('{name}', title) }))
     expect(actions.update).toHaveBeenCalledWith(name)
   })
 
   it.each([undefined, `${name}@1.0.0`])('retains dependency source=%s beside unavailable status and the update action', (source) => {
     renderTab({ packages: [{ ...catalog(), ...source === undefined ? {} : { source }, installed: true, removable: true, error: { code: 'operation-error', diagnostic: 'Unreadable package files' } }] })
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-    expect(screen.getByText(en.statusMissingFiles)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', title) }))
+    openCatalog()
     const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
     expect(within(detail).queryByText(en.statusNotInstalled)).toBeNull()
     if (source !== undefined) expect(within(detail).getByText(source).tagName).toBe('CODE')
@@ -2993,32 +3482,70 @@ describe('on-demand Official bundles', () => {
     const entry: PackageView = { ...catalog(), installed: true, availability: 'profile', removable: true, version: '2.0.0',
       installTarget: { spec, version: '2.0.0' }, ...source === undefined ? {} : { source } }
     renderTab({ packages: [entry] })
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-    expect(screen.queryByText(en.statusUpdateAvailable) !== null).toBe(expected)
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', title) }))
+    openCatalog()
     const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
-    expect(within(detail).getByText(en.sourceTargetSpec)).toBeTruthy()
-    expect(within(detail).getAllByText(spec).every(element => element.tagName === 'CODE')).toBe(true)
+    expect(within(detail).queryByText(en.statusUpdateAvailable)).toBeNull()
+    expect(within(detail).queryByText(en.sourceTargetSpec)).toBeNull()
+    expect(within(detail).queryByText(en.sourceTargetVersion)).toBeNull()
+    if (source !== undefined) expect(within(detail).getByText(source).tagName).toBe('CODE')
     expect(within(detail).queryByRole('button', { name: en.updateLabel.replace('{name}', title) }) !== null).toBe(expected)
+  })
+
+  it.each([
+    '@deepseek-ai/dsh-subagent-codex',
+    '@deepseek-ai/dsh-subagent-claude-code',
+  ])('omits DSH target facts for %s regardless of target equality or installation state', (packageName) => {
+    const source = `link:/plugins/${packageName.split('/').at(-1)}`
+    const entry: PackageView = {
+      ...catalog(), name: packageName, meta: { title: packageName }, installed: true, availability: 'profile',
+      source, version: '2.0.0', installTarget: { spec: source, version: '2.0.0' },
+    }
+    const { navigation, set } = renderTab({ packages: [entry] })
+    act(() => { navigation.actions.setView({ kind: 'package', name: packageName }) })
+    const facts = () => document.querySelector('[data-plugin-source]') as HTMLElement
+    const assertTargetsAbsent = () => {
+      expect(within(facts()).queryByText(en.sourceTargetSpec)).toBeNull()
+      expect(within(facts()).queryByText(en.sourceTargetVersion)).toBeNull()
+      expect(within(facts()).getByText(en.sourcePackageName)).toBeTruthy()
+    }
+    assertTargetsAbsent()
+    expect(within(facts()).getByText(source)).toBeTruthy()
+    expect(within(facts()).getByText('2.0.0')).toBeTruthy()
+    set({ packages: [{ ...entry, installTarget: { spec: `${packageName}@3.0.0`, version: '3.0.0' } }] })
+    assertTargetsAbsent()
+    expect(within(facts()).getByText(source)).toBeTruthy()
+    set({ packages: [{ ...catalog(), name: packageName, meta: { title: packageName } }] })
+    assertTargetsAbsent()
+    expect(within(facts()).getByText(en.sourceNotInstalled)).toBeTruthy()
+  })
+
+  it('retains DSH target facts for other packages even when their values repeat current facts', () => {
+    const entry = pkg({ source: 'dsh-better-sidebar@1.0.0', version: '1.0.0',
+      installTarget: { spec: 'dsh-better-sidebar@1.0.0', version: '1.0.0' } })
+    const { navigation } = renderTab({ packages: [entry] })
+    act(() => { navigation.actions.setView({ kind: 'package', name: entry.name }) })
+    const facts = within(document.querySelector('[data-plugin-source]') as HTMLElement)
+    expect(facts.getByText(en.sourceTargetSpec)).toBeTruthy()
+    expect(facts.getByText(en.sourceTargetVersion)).toBeTruthy()
   })
 
   it('allows Off while an enabled source bundle has no usable installation target', () => {
     const { installTarget: _target, ...entry } = catalog()
     const { actions, set } = renderTab({ packages: [{ ...entry, enabled: true,
       error: { code: 'operation-error', diagnostic: 'Source package is not built' } }] })
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-    const toggle = screen.getByRole('switch', { name: en.enableToggle.replace('{name}', title) })
+    openCatalog()
+    const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
+    const toggle = within(detail).getByRole('switch', { name: en.enableToggle.replace('{name}', title) })
     expect(toggle.hasAttribute('disabled')).toBe(false)
     fireEvent.click(toggle)
     expect(actions.setEnabled).toHaveBeenCalledWith(name, false)
     set({ packages: [{ ...entry, error: { code: 'operation-error', diagnostic: 'Source package is not built' } }] })
-    expect(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', title) }).hasAttribute('disabled')).toBe(true)
+    expect(within(detail).getByRole('button', { name: en.installActionLabel.replace('{name}', title) }).hasAttribute('disabled')).toBe(true)
   })
 
   it('does not present an absent catalog package as built in or as an empty loaded component list', () => {
     renderTab({ packages: [catalog()] })
-    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', title) }))
+    openCatalog()
     const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
     expect(within(detail).queryByText(en.sourceBuiltIn)).toBeNull()
     expect(within(detail).queryByRole('button', { name: en.uninstallLabel.replace('{name}', title) })).toBeNull()
@@ -3032,9 +3559,10 @@ it('uses the same activation guidance from a package detail switch', () => {
     [`plugins.bundle.activation:${name}`]: (_view, owner) => <button onClick={(owner as PluginActivationOwnerProps).onDismiss}>Finish setup</button>,
     [`plugins.bundle.config:${name}`]: () => <div>Bundle setup</div>,
   })
-  fireEvent.click(screen.getByRole('button', { name: `View ${name}` }))
+  fireEvent.click(screen.getByRole('button', { name }))
   expect(screen.getByText('Bundle setup')).toBeTruthy()
-  fireEvent.click(screen.getByRole('switch'))
+  const detail = () => document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
+  fireEvent.click(within(detail()).getByRole('switch'))
   expect(actions.setEnabled).toHaveBeenCalledWith(name, true)
   set({ packages: [pkg()], busy: [name] })
   expect(screen.queryByText('Finish setup')).toBeNull()
@@ -3042,18 +3570,17 @@ it('uses the same activation guidance from a package detail switch', () => {
   fireEvent.click(screen.getByText('Finish setup'))
   expect(screen.queryByText('Finish setup')).toBeNull()
   expect(screen.getByText('Bundle setup')).toBeTruthy()
-  fireEvent.click(screen.getByRole('switch'))
+  fireEvent.click(within(detail()).getByRole('switch'))
   set({ packages: [pkg({ enabled: false })] })
   expect(screen.queryByText('Finish setup')).toBeNull()
 })
-
 
 it('keeps bundle configuration mounted while its operation is pending', () => {
   const name = 'dsh-better-sidebar'
   const { set } = renderTab({ packages: [pkg()] }, { bundles: new Set([name]) }, {
     [`plugins.bundle.config:${name}`]: () => <div data-testid="bundle-config">Configuration</div>,
   })
-  fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', name) }))
+  fireEvent.click(screen.getByRole('button', { name }))
   const panel = screen.getByTestId('bundle-config')
   expect(panel.textContent).toBe('Configuration')
   set({ busy: [name] })
@@ -3061,6 +3588,235 @@ it('keeps bundle configuration mounted while its operation is pending', () => {
   expect(panel.textContent).toBe('Configuration')
   set({ busy: [] })
   expect(panel.textContent).toBe('Configuration')
+})
+
+describe('My Plugins workspace layout, tabs, mobile navigation, and batch update trigger', () => {
+  it.each(['package', 'official package', 'item', 'section'] as const)('keeps the first %s unselected until explicitly opened', (kind) => {
+    const b = renderTab(
+      { packages: kind === 'package' || kind === 'official package' ? [pkg({ official: kind === 'official package' })] : [] },
+      { items: kind === 'item' ? [{ id: 'custom-tool', label: 'Custom tool' }] : [] },
+      {
+        'plugins.item:custom-tool': view => view === 'page' ? <div data-test-item-detail /> : null,
+        'plugins.section.detail:custom': () => <div data-test-section-detail />,
+      },
+      {},
+      [],
+      kind === 'section' ? [{ id: 'custom', snapshot: { label: 'Custom section', entries: [{ id: 'entry', label: 'Custom entry' }] } }] : [],
+    )
+    const labelByKind = {
+      item: 'Custom tool',
+      section: 'Custom entry',
+      package: 'dsh-better-sidebar',
+      'official package': 'dsh-better-sidebar',
+    } as const
+    const detailSelectorByKind = {
+      item: '[data-plugin-item-detail]',
+      section: '[data-test-section-detail]',
+      package: '[data-plugin-detail]',
+      'official package': '[data-plugin-detail]',
+    } as const
+    const label = labelByKind[kind]
+    const detailSelector = detailSelectorByKind[kind]
+    expect(b.navigation.getSnapshot().view).toEqual({ kind: 'list' })
+    expect(document.querySelector(detailSelector)).toBeNull()
+    expect(screen.getByRole('button', { name: label }).hasAttribute('aria-current')).toBe(false)
+    expect(screen.getByText('Manage and configure your plugins')).toBeTruthy()
+    expect(screen.getByText('Configure official plugins; install and manage other plugins here.')).toBeTruthy()
+    const artwork = document.querySelector('span[data-plugin-empty-artwork]')
+    expect(artwork?.getAttribute('aria-hidden')).toBe('true')
+    expect(artwork?.getAttribute('data-color-scheme')).toBe('light')
+    b.setColorScheme('dark')
+    expect(artwork?.getAttribute('data-color-scheme')).toBe('dark')
+    b.setLanguage(zh)
+    expect(screen.getByText('管理和配置你的插件')).toBeTruthy()
+    expect(screen.getByText('在这里配置官方插件，安装和管理其他插件')).toBeTruthy()
+    b.setLanguage(en)
+    b.hidePage()
+    b.showPage()
+    expect(document.querySelector(detailSelector)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    expect(document.querySelector(detailSelector)).not.toBeNull()
+    const selected = b.navigation.getSnapshot().view
+    b.hidePage()
+    b.showPage()
+    expect(b.navigation.getSnapshot().view).toEqual(selected)
+    expect(document.querySelector(detailSelector)).not.toBeNull()
+    act(() => { b.navigation.actions.setView({ kind: 'list' }) })
+    expect(document.querySelector(detailSelector)).toBeNull()
+    expect(screen.getByText(en.mineSelectTitle)).toBeTruthy()
+    act(() => { b.navigation.actions.setView(selected) })
+    expect(document.querySelector(detailSelector)).not.toBeNull()
+  })
+
+  it('keeps populated lists unselected after an error while preserving retry and explicit details', () => {
+    const b = renderTab({ status: 'error', packages: [pkg()] })
+    expect(document.querySelector('[data-plugin-detail]')).toBeNull()
+    expect(screen.getByText(en.mineSelectTitle)).toBeTruthy()
+    expect(screen.getByText(en.error)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.retry }))
+    expect(b.actions.refresh).toHaveBeenCalledOnce()
+    act(() => { b.navigation.actions.setView({ kind: 'package', name: 'dsh-better-sidebar' }) })
+    expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
+    expect(screen.getByText(en.error)).toBeTruthy()
+  })
+
+  it('defaults detail tabs to Settings when switching packages and persists the current detail tab across edits', () => {
+    const first = pkg({ name: 'dsh-first', version: '1.0.0' })
+    const second = pkg({ name: 'dsh-second', version: '2.0.0' })
+    const { navigation, setDetails } = renderTab({ packages: [first, second] })
+    setDetails({
+      [bundleDetailKey('dsh-first', '1.0.0', 'en')]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'README.md', markdown: '# First' } },
+      [bundleDetailKey('dsh-second', '2.0.0', 'en')]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'README.md', markdown: '# Second' } },
+    })
+    expect(document.querySelector('[data-plugin-detail]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-first' }))
+    const detail = () => document.querySelector('[data-plugin-detail]') as HTMLElement
+    expect(detail().getAttribute('data-plugin-detail')).toBe('dsh-first')
+    expect(within(detail()).getByRole('tab', { name: en.unifiedSettings }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(within(detail()).getByRole('tab', { name: en.unifiedOverview }))
+    expect(within(detail()).getByRole('tab', { name: en.unifiedOverview }).getAttribute('aria-selected')).toBe('true')
+    expect(navigation.getSnapshot().detailTabs['dsh-first']).toBe('overview')
+
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-second' }))
+    expect(detail().getAttribute('data-plugin-detail')).toBe('dsh-second')
+    expect(within(detail()).getByRole('tab', { name: en.unifiedSettings }).getAttribute('aria-selected')).toBe('true')
+    expect(navigation.getSnapshot().detailTabs['dsh-second']).toBe('settings')
+  })
+
+  it('shows mobile list -> detail navigation with focus/scroll restoration on compact viewports', () => {
+    const b = renderTab({ packages: [pkg({ name: 'dsh-first' }), pkg({ name: 'dsh-second' })] })
+    b.setMineCompact(true)
+    const nav = document.querySelector('nav') as HTMLElement
+    const pane = nav.parentElement!.nextElementSibling as HTMLElement
+    expect(nav.hidden).toBe(false)
+    expect(pane.hidden).toBe(true)
+    expect(b.navigation.getSnapshot().view).toEqual({ kind: 'list' })
+    expect(document.querySelector('[data-plugin-detail]')).toBeNull()
+    expect(within(nav).getByRole('button', { name: 'dsh-first' }).hasAttribute('aria-current')).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-second' }))
+    expect(nav.hidden).toBe(true)
+    expect(pane.hidden).toBe(false)
+    const back = within(pane).getByRole('button', { name: en.mineBackToList })
+    expect(document.activeElement).toBe(back)
+
+    fireEvent.click(back)
+    expect(nav.hidden).toBe(false)
+    expect(pane.hidden).toBe(true)
+    expect(document.activeElement).toBe(within(nav).getByRole('button', { name: 'dsh-second' }))
+  })
+
+  it('keeps inventory read failure and retry visible on mobile before opening any detail', () => {
+    const b = renderTab({ status: 'error', packages: [] })
+    b.setMineCompact(true)
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain(en.error)
+    expect(alert.closest('[hidden]')).toBeNull()
+    const retry = screen.getByRole('button', { name: en.retry })
+    expect(retry.closest('[hidden]')).toBeNull()
+    fireEvent.click(retry)
+    expect(b.actions.refresh).toHaveBeenCalledOnce()
+  })
+
+  it('resets component row filter when switching directly between packages in the two-column workspace', () => {
+    const manyRows = Array.from({ length: 11 }, (_, index) => row({
+      rowId: `row-${index}`,
+      moduleName: `dsh-big/mod-${index}`,
+      entryId: `entry-${index}` as PluginEntryId,
+    }))
+    const smallRows = [row({
+      rowId: 'only-row',
+      moduleName: 'dsh-small/only',
+      entryId: 'small-entry' as PluginEntryId,
+    })]
+    renderTab({
+      packages: [
+        pkg({ name: 'dsh-big', rows: manyRows }),
+        pkg({ name: 'dsh-small', rows: smallRows }),
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-big' }))
+    const filter = screen.getByRole('searchbox', { name: en.partsFilter })
+    fireEvent.change(filter, { target: { value: 'mod-9' } })
+    expect(document.querySelectorAll('[data-plugin-row]')).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-small' }))
+    expect(screen.queryByRole('searchbox', { name: en.partsFilter })).toBeNull()
+    expect(document.querySelector('[data-plugin-row="small-entry"]')).not.toBeNull()
+  })
+
+  it('moves Version/Source into an Information tab at <= 740px detail width and restores side rail when widened', () => {
+    let callback: ResizeObserverCallback | undefined
+    const OriginalResizeObserver = globalThis.ResizeObserver
+    let width = 820
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) { callback = cb }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => (
+      { width, height: 40, top: 0, left: 0, right: width, bottom: 40, x: 0, y: 0, toJSON: () => ({}) }
+    ))
+    try {
+      const b = renderTab({ packages: [pkg({ update: 'registry', version: '0.16.0' })] })
+      b.setDetails({ [bundleDetailKey('dsh-better-sidebar', '0.16.0', 'en')]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'README.md', markdown: '# Docs' } } })
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
+      const detail = () => document.querySelector('[data-plugin-detail]') as HTMLElement
+      expect(within(detail()).queryByRole('tab', { name: en.versionsTitle })).toBeNull()
+      width = 520
+      act(() => { callback?.([], {} as ResizeObserver) })
+      const infoTab = within(detail()).getByRole('tab', { name: en.versionsTitle })
+      fireEvent.click(infoTab)
+      expect(infoTab.getAttribute('aria-selected')).toBe('true')
+      expect(detail().querySelector('[data-package-info]')?.hasAttribute('hidden')).toBe(false)
+      infoTab.focus()
+      width = 820
+      act(() => { callback?.([], {} as ResizeObserver) })
+      expect(within(detail()).queryByRole('tab', { name: en.versionsTitle })).toBeNull()
+      expect(within(detail()).getByRole('tab', { name: en.unifiedSettings }).getAttribute('aria-selected')).toBe('true')
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver
+      rectSpy.mockRestore()
+    }
+  })
+
+  it('triggers ensureVersions for unselected installed registry plugins and renders pending-update dot when >= 1 updatable', () => {
+    const p1 = pkg({ name: 'dsh-one', update: 'registry', version: '1.0.0', source: 'dsh-one@1.0.0' })
+    const p2 = pkg({ name: 'dsh-two', update: 'registry', version: '1.0.0', source: 'dsh-two@1.0.0' })
+    const b = renderTab({ packages: [p1, p2] })
+    expect(b.actions.ensureVersions).toHaveBeenCalledWith('dsh-two')
+
+    b.set({
+      versions: {
+        'dsh-two': {
+          phase: 'done',
+          checkedAt: 1,
+          list: {
+            status: 'listed',
+            installed: '1.0.0',
+            registry: null,
+            attempts: [{ registry: null }],
+            versions: [{ version: '1.1.0', tags: ['latest'], prerelease: false, bundle: true }],
+            omitted: 0,
+          },
+        },
+      },
+    })
+    expect(document.querySelector('[data-plugin-package="dsh-two"] [role="img"]')).not.toBeNull()
+
+    // Reserved certified icon stays unlit by default on workspace rows.
+    expect(document.querySelector('[aria-label="Certified"]')).toBeNull()
+
+    // Selecting a missing package or clearing selection after uninstall shows the neutral select prompt when entries exist,
+    // and the empty-install prompt when no entries exist.
+    act(() => { b.navigation.actions.setView({ kind: 'package', name: 'missing-pkg' }) })
+    expect(screen.getByText(en.mineSelectTitle)).toBeTruthy()
+    act(() => { b.navigation.actions.setView({ kind: 'empty' }) })
+    expect(screen.getByText(en.mineSelectTitle)).toBeTruthy()
+    b.set({ status: 'error', packages: [] })
+    expect(screen.getByText(en.mineEmptyTitle)).toBeTruthy()
+  })
 })
 
 describe('registry versions and updates', () => {
@@ -3081,6 +3837,24 @@ describe('registry versions and updates', () => {
     act(() => { navigation.actions.setView({ kind: 'package', name: 'dsh-better-sidebar' }) })
   }
 
+  it.each([
+    { name: 'upgrade before enable', entry: updatable({ enabled: false }), check: listed([v('1.0.0')]), primary: 'Update to 1.0.0' },
+    { name: 'enable without an upgrade', entry: updatable({ enabled: false }), check: listed([]), primary: en.unifiedEnablePlugin },
+    { name: 'no primary for an enabled package without updates', entry: updatable(), check: listed([]), primary: undefined },
+    { name: 'update target before enable', entry: updatable({ enabled: false, installTarget: { spec: 'dsh-better-sidebar@1.0.0', version: '1.0.0' } }), check: listed([]), primary: en.update },
+    { name: 'upgrade before a separate update target', entry: updatable({ enabled: false, installTarget: { spec: 'dsh-better-sidebar@1.0.0', version: '1.0.0' } }), check: listed([v('1.1.0')]), primary: 'Update to 1.1.0' },
+  ])('keeps at most one primary detail action: $name', ({ entry, check, primary }) => {
+    const { navigation } = renderTab({ packages: [entry], versions: { 'dsh-better-sidebar': check } })
+    open(navigation)
+    const actions = detail().querySelector('[class*="actions"]')!
+    const primaryLabels = [...actions.querySelectorAll('button')]
+      .filter(button => button.className.includes('primary'))
+      .map(button => button.textContent)
+    expect(primaryLabels).toEqual(primary === undefined ? [] : [primary])
+    const activation = actions.querySelector('[role="switch"]')
+    if (activation && primary !== en.unifiedEnablePlugin) expect(activation.className).toContain('outline')
+  })
+
   it('checks once on opening, offers the newest installable version, and lists newer versions when unfolded', () => {
     const versions = [
       v('2.1.0-beta.1', { prerelease: true, tags: ['next'] }),
@@ -3091,13 +3865,16 @@ describe('registry versions and updates', () => {
     ]
     const check = listed(versions, [{ registry: null, problem: 'network', reason: 'ETIMEDOUT' }, { registry: MIRROR }])
     const { actions, navigation } = renderTab({ packages: [updatable()], versions: { 'dsh-better-sidebar': check } })
-    expect(screen.getByText(en.statusUpdateAvailable)).toBeTruthy()
+    expect(screen.getByRole('img', { name: en.statusUpdateAvailable })).toBeTruthy()
+    expect(screen.queryByText(en.statusUpdateAvailable)).toBeNull()
     open(navigation)
     expect(actions.ensureVersions).toHaveBeenCalledWith('dsh-better-sidebar')
     expect(actions.ensureVersions).toHaveBeenCalledOnce()
     expect(within(section()).getByText('Update to 1.4.0 available')).toBeTruthy()
     expect(within(section()).getByText('Published 2026-09-28')).toBeTruthy()
-    fireEvent.click(within(detail()).getAllByRole('button', { name: 'Update to 1.4.0' })[0]!)
+    const upgrade = within(detail()).getAllByRole('button', { name: 'Update to 1.4.0' })[0]!
+    expect(upgrade.querySelector('[data-icon="dsw-icon-arrow-big-up-outline-regular"]')).not.toBeNull()
+    fireEvent.click(upgrade)
     expect(actions.openUpdate).toHaveBeenCalledWith('dsh-better-sidebar', '1.4.0')
     const summary = within(section()).getByRole('button', { name: /Update to 1\.4\.0 available/ })
     expect(summary.getAttribute('aria-expanded')).toBe('false')
@@ -3181,23 +3958,13 @@ describe('registry versions and updates', () => {
   it.each([
     ['linked', pkg({ source: 'link:/dev/dsh-better-sidebar' })],
     ['Git', pkg({ update: 'git', version: '0.16.0', source: 'git+https://git.example/o/plugins.git#aaaaaaa' })],
-  ])('shows no Versions section for a %s package', (_name, linked) => {
+  ])('shows version information without registry checks for a %s package', (_name, linked) => {
     const { actions, navigation } = renderTab({ packages: [linked] })
     open(navigation)
-    expect(section()).toBeNull()
+    expect(section()).not.toBeNull()
+    expect(within(section()).getByRole('heading').textContent).toBe(en.versionsTitle)
+    expect(section()?.querySelector('[class*="versionPanel"]')).toBeNull()
     expect(actions.ensureVersions).not.toHaveBeenCalled()
-  })
-
-  it('says in the toolbar what the version checks found', () => {
-    const { set } = renderTab({ packages: [updatable(), pkg({ name: 'dsh-linked' })] })
-    set({ versions: { 'dsh-better-sidebar': { phase: 'checking' } } })
-    expect(screen.queryByText(en.updatesNone)).toBeNull()
-    set({ versions: { 'dsh-better-sidebar': listed([v('1.0.0')]) } })
-    expect(screen.getByText('Updates available: 1')).toBeTruthy()
-    set({ versions: { 'dsh-better-sidebar': listed([]) } })
-    expect(screen.getByText(en.updatesNone)).toBeTruthy()
-    set({ versions: { 'dsh-better-sidebar': { phase: 'done', checkedAt: 0, list: { status: 'refused', problem: 'unknown', reason: 'x', attempts: [] } } } })
-    expect(screen.getByText(en.updatesFailed)).toBeTruthy()
   })
 
   it('counts a manual refresh\'s checks on the Refresh button and announces its progress', () => {
@@ -3211,9 +3978,8 @@ describe('registry versions and updates', () => {
     set({ versions: { 'dsh-better-sidebar': listed([]), 'dsh-second': { phase: 'checking' } }, refreshProgress: { phase: 'checking', current: 2, total: 2 } })
     expect(note().textContent).toBe(en.refreshChecking.replace('{current}', '2').replace('{total}', '2'))
     expect(refresh().textContent).toBe(en.refreshCount.replace('{current}', '2').replace('{total}', '2'))
-    // The spinner's minimum hold already shows what the checks found.
     set({ versions: { 'dsh-better-sidebar': listed([]), 'dsh-second': listed([]) }, refreshProgress: null })
-    expect(note().textContent).toBe(en.updatesNone)
+    expect(within(toolbar()).queryByRole('status')).toBeNull()
     expect(refresh().textContent).toBe(en.refresh)
   })
 
@@ -3339,4 +4105,309 @@ describe('registry versions and updates', () => {
     expect(within(dialog()).getByText(en.updateLost)).toBeTruthy()
     expect([...dialog().querySelectorAll('li')].map(item => item.getAttribute('data-state'))).toEqual(['done', 'unknown'])
   })
+})
+
+it('handles compact transitions across contributed tabs, hidden focus recovery, missing selections, claimed closes, and absent files', () => {
+  let callback: ResizeObserverCallback | undefined
+  const OriginalResizeObserver = globalThis.ResizeObserver
+  const width = 520
+  globalThis.ResizeObserver = class {
+    constructor(cb: ResizeObserverCallback) { callback = cb }
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => (
+    { width, height: 40, top: 0, left: 0, right: width, bottom: 40, x: 0, y: 0, toJSON: () => ({}) }
+  ))
+  try {
+    const b = renderTab(
+      { packages: [pkg({ availability: 'missing', installed: false, official: true }), pkg({ name: 'dsh-local', enabled: false })] },
+      { sections: [{ id: 'local-sec', label: 'Local settings', module: 'dsh-local' }] },
+      {
+        'plugins.tab:discover': () => 'Discover',
+        'settings.section:local-sec': (_view, owner) => (
+          <button type="button" onClick={(owner as SettingsSectionOwnerProps).close}>Close section</button>
+        ),
+      },
+      {},
+      [{ id: 'discover', label: 'Discover' }],
+    )
+    // Absent package without Overview keeps Version/Source visible without tabs;
+    // with Overview it exposes the Information tab at <= 740px.
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
+    act(() => { callback?.([], {} as ResizeObserver) })
+    const detail = document.querySelector('[data-plugin-detail="dsh-better-sidebar"]') as HTMLElement
+    expect(within(detail).queryByRole('tab')).toBeNull()
+    expect(detail.querySelector('[data-package-info]')?.hasAttribute('hidden')).toBe(false)
+    b.setDetails({ [bundleDetailKey('dsh-better-sidebar', '0.16.0', 'en')]: { status: 'ready', detail: { status: 'found', origin: 'locale', path: 'README.md', markdown: '# Missing pkg' } } })
+    expect(within(detail).queryByRole('tab', { name: en.unifiedSettings })).toBeNull()
+    expect(within(detail).getByRole('tab', { name: en.versionsTitle })).toBeTruthy()
+
+    // Enabling a plugin sets activation jump once, then stays stable across tab switches.
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-local' }))
+    fireEvent.click(within(document.querySelector('[data-plugin-detail="dsh-local"]') as HTMLElement).getByRole('switch'))
+    b.set({ packages: [pkg({ availability: 'missing', installed: false, official: true }), pkg({ name: 'dsh-local', enabled: true })] })
+    fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+    b.setMineCompact(true)
+    b.setMineCompact(false)
+    fireEvent.click(screen.getByRole('tab', { name: en.installedTab }))
+
+    // Shrinking viewport while detail control holds focus recovers focus to sidebar without scrolling.
+    const detailSwitch = within(document.querySelector('[data-plugin-detail="dsh-local"]') as HTMLElement).getByRole('switch')
+    detailSwitch.focus()
+    b.setMineCompact(true)
+    expect(document.activeElement).not.toBe(detailSwitch)
+
+    // Opening mobile detail and closing via claimed settings section returns cleanly to list.
+    fireEvent.click(screen.getByRole('button', { name: 'dsh-local' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close section' }))
+    expect((document.querySelector('nav') as HTMLElement).hidden).toBe(false)
+
+    // Returning from an unknown package view falls back to the first navigation button.
+    act(() => { b.navigation.actions.setView({ kind: 'package', name: 'missing-pkg' }) })
+    fireEvent.click(screen.getByRole('button', { name: en.mineBackToList }))
+    expect((document.querySelector('nav') as HTMLElement).hidden).toBe(false)
+  } finally {
+    globalThis.ResizeObserver = OriginalResizeObserver
+    rectSpy.mockRestore()
+  }
+})
+
+it('renders contributed workspace sections before Experimental with header action, package deduplication, switches, and detail callbacks', () => {
+  const onToggleCustom = vi.fn()
+  const feishuPkg = pkg({ name: '@deepseek-ai/dsh-feishu', official: false, enabled: true, installed: true })
+  const expPkg = pkg({ name: 'dsh-exp', official: true, enabled: false, installed: false })
+  const section: ContributedSection = {
+    id: 'connectors',
+    snapshot: {
+      label: 'Connectors',
+      ownedPackages: ['@deepseek-ai/dsh-feishu', '@deepseek-ai/dsh-linear'],
+      initiallyVisibleCount: 2,
+      action: { id: 'add-server', label: 'Add MCP server', entryId: 'new' },
+      entries: [
+        { id: 'official:feishu', label: 'Feishu', packageName: '@deepseek-ai/dsh-feishu', enabled: true, iconSrc: '/feishu.svg' },
+        { id: 'official:linear', label: 'Linear', packageName: '@deepseek-ai/dsh-linear', enabled: false, iconSrc: '/linear.svg' },
+        { id: 'official:notion', label: 'Notion', packageName: '@deepseek-ai/dsh-notion', enabled: false, iconSrc: '/notion.svg' },
+        {
+          id: 'server:mcp-server-docs',
+          label: 'docs',
+          enabled: true,
+          toggle: { checked: true, label: 'Enable docs', onChange: onToggleCustom },
+        },
+      ],
+    },
+  }
+  const b = renderTab(
+    { packages: [feishuPkg, expPkg] },
+    {},
+    {
+      'plugins.section.detail:connectors': (_view, owner) => {
+        const detail = owner as {
+          entryId: string
+          openPackage: (name: string) => void
+          selectEntry: (entryId: string) => void
+          clearSelection: () => void
+        }
+        return (
+          <div data-section-detail={detail.entryId}>
+            <button type="button" onClick={() => { detail.openPackage('@deepseek-ai/dsh-feishu') }}>open-feishu</button>
+            <button type="button" onClick={() => { detail.selectEntry('server:mcp-server-docs') }}>select-docs</button>
+            <button type="button" onClick={() => { detail.clearSelection() }}>clear-selection</button>
+          </div>
+        )
+      },
+    },
+    {},
+    [],
+    [section],
+  )
+
+  // Group order: connectors appears before experimental; installed is empty because feishu is owned by connectors.
+  const groups = [...document.querySelectorAll('[data-mine-group]')].map(el => el.getAttribute('data-mine-group'))
+  expect(groups).toEqual(['connectors', 'experimental'])
+  expect(document.querySelector('[data-plugin-detail]')).toBeNull()
+  expect(document.querySelector('[data-section-detail]')).toBeNull()
+  expect(screen.getByText(en.mineSelectTitle)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Feishu' }))
+  expect(document.querySelector('[data-plugin-detail="@deepseek-ai/dsh-feishu"]')).not.toBeNull()
+  // Disabled entries fold past the cap; expanding reveals them, and selecting keeps Linear last when collapsed.
+  expect(screen.queryByRole('button', { name: 'Linear' })).toBeNull()
+  const connectorsGroup = document.querySelector('[data-mine-group="connectors"]') as HTMLElement
+  fireEvent.click(within(connectorsGroup).getByRole('button', { name: en.mineExpandMore.replace('{count}', '2') }))
+
+  // Selecting an uninstalled official connector renders the section detail slot.
+  fireEvent.click(screen.getByRole('button', { name: 'Linear' }))
+  expect(document.querySelector('[data-section-detail="official:linear"]')).not.toBeNull()
+  fireEvent.click(within(connectorsGroup).getByRole('button', { name: en.mineCollapse }))
+  expect([...connectorsGroup.querySelectorAll('[data-enabled] > button')].map(el => el.textContent)).toEqual(['Feishu', 'docs', 'Linear'])
+
+  // Section detail callbacks navigate cleanly.
+  fireEvent.click(screen.getByRole('button', { name: 'select-docs' }))
+  expect(document.querySelector('[data-section-detail="server:mcp-server-docs"]')).not.toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'open-feishu' }))
+  expect(document.querySelector('[data-plugin-detail="@deepseek-ai/dsh-feishu"]')).not.toBeNull()
+
+  // Clicking the `+` header action selects the action entry id (also in compact mode).
+  b.setMineCompact(true)
+  fireEvent.click(screen.getByRole('button', { name: en.mineBackToList }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add MCP server' }))
+  expect(document.querySelector('[data-section-detail="new"]')).not.toBeNull()
+  b.setMineCompact(false)
+
+  // Custom entry quick switch invokes its callback.
+  fireEvent.click(screen.getByRole('switch', { name: 'Enable docs' }))
+  expect(onToggleCustom).toHaveBeenCalledExactlyOnceWith(false)
+
+  // A contributed section header action with menu items forwards them to the workspace menu.
+  const onMenuAction = vi.fn()
+  b.setSections([{
+    ...section,
+    snapshot: {
+      ...section.snapshot,
+      action: { id: 'add-server', label: 'Add MCP server', items: [{ id: 'create', label: 'Create server', onSelect: onMenuAction }] },
+    },
+  }])
+  fireEvent.click(screen.getByRole('button', { name: 'Add MCP server' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Create server' }))
+  expect(onMenuAction).toHaveBeenCalledOnce()
+
+  // Clearing selection shows the empty workspace placeholder.
+  fireEvent.click(screen.getByRole('button', { name: 'clear-selection' }))
+  expect(document.querySelector('[data-section-detail]')).toBeNull()
+
+  // Returning to the list leaves a custom section entry unselected.
+  b.set({ packages: [] })
+  b.setSections([{
+    id: 'connectors',
+    snapshot: {
+      label: 'Connectors',
+      action: { id: 'add-server', label: 'Add MCP server', entryId: 'new' },
+      entries: [{
+        id: 'custom-only',
+        label: 'Custom entry',
+        toggle: { checked: false, disabled: true, label: 'Enable custom', onChange: vi.fn() },
+      }],
+    },
+  }])
+  act(() => { b.navigation.actions.setView({ kind: 'list' }) })
+  expect(document.querySelector('[data-section-detail]')).toBeNull()
+  expect(screen.getByText(en.mineSelectTitle)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Custom entry' }))
+  expect(document.querySelector('[data-section-detail="custom-only"]')).not.toBeNull()
+
+  b.setSections([{
+    id: 'connectors',
+    snapshot: {
+      label: 'Connectors',
+      action: { id: 'add-server', label: 'Add MCP server', entryId: 'new' },
+      entries: [],
+    },
+  }])
+  expect(document.querySelector('[data-mine-group="connectors"]')).not.toBeNull()
+  // A section without action or entries is omitted.
+  b.setSections([{ id: 'empty', snapshot: { label: 'Empty', entries: [] } }])
+  expect(document.querySelector('[data-mine-group="empty"]')).toBeNull()
+})
+
+it('renders detail activation as enable and enabled buttons without changing sidebar switches', () => {
+  const b = renderTab({ packages: [pkg({ enabled: false })] })
+  fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
+  const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
+  const action = within(detail).getByRole('switch', { name: 'Enable dsh-better-sidebar' })
+  expect(action.tagName).toBe('BUTTON')
+  expect(action.textContent).toBe(en.unifiedEnablePlugin)
+  expect(action.querySelector('[data-icon="dsw-icon-enable-fill-medium"]')?.getAttribute('width')).toBe('13')
+  expect(action.querySelector('[data-icon="dsw-icon-enable-fill-medium"]')?.getAttribute('height')).toBe('13')
+  fireEvent.click(action)
+  expect(b.actions.setEnabled).toHaveBeenCalledWith('dsh-better-sidebar', true)
+  b.set({ packages: [pkg({ enabled: true })] })
+  expect(action.textContent).toBe(en.unifiedDisablePlugin)
+  expect(action.querySelector('[data-icon="dsw-icon-disable-outline-regular"]')).not.toBeNull()
+  fireEvent.click(action)
+  expect(b.actions.setEnabled).toHaveBeenCalledWith('dsh-better-sidebar', false)
+  const row = document.querySelector('[data-plugin-package="dsh-better-sidebar"]') as HTMLElement
+  const sidebar = within(row).getByRole('switch', { name: 'Enable dsh-better-sidebar' })
+  expect(sidebar.querySelector('[data-icon="dsw-icon-enable-fill-medium"]')).toBeNull()
+})
+
+it('keeps detail activation controls scoped to the selected package', () => {
+  const first = pkg({ name: 'dsh-alpha', official: false, enabled: true, installed: true })
+  const second = pkg({ name: 'dsh-beta', official: false, enabled: false, installed: true })
+  renderTab({ packages: [first, second] })
+  fireEvent.click(screen.getByRole('button', { name: 'dsh-alpha' }))
+  const firstSwitch = within(document.querySelector('[data-plugin-detail="dsh-alpha"]') as HTMLElement).getByRole('switch')
+  expect(firstSwitch.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'dsh-beta' }))
+  const secondSwitch = within(document.querySelector('[data-plugin-detail="dsh-beta"]') as HTMLElement).getByRole('switch')
+  expect(secondSwitch.getAttribute('aria-checked')).toBe('false')
+  expect(secondSwitch).not.toBe(firstSwitch)
+})
+
+it('remembers sidebar group expansion and navigation/detail scroll offsets across remounts and tab switches', () => {
+  const packages = Array.from({ length: 12 }, (_, index) => pkg({
+    name: `dsh-plugin-${String(index + 1).padStart(2, '0')}`,
+    official: false,
+    installed: true,
+    enabled: true,
+  }))
+  const b = renderTab({ packages }, {}, { 'plugins.tab:discover': () => <div>Discover body</div> }, {}, [{ id: 'discover', label: 'Discover' }])
+  const installedGroup = () => within(document.querySelector('[data-mine-group="installed"]') as HTMLElement)
+  fireEvent.click(installedGroup().getByRole('button', { name: en.mineExpandMore.replace('{count}', '2') }))
+  expect(b.navigation.getSnapshot().expandedGroups).toEqual(['installed'])
+  fireEvent.click(screen.getByRole('button', { name: 'dsh-plugin-12' }))
+
+  const nav = screen.getByRole('navigation', { name: en.mineNavigation })
+  const body = document.querySelector('[data-plugin-body]') as HTMLDivElement
+  nav.scrollTop = 240
+  fireEvent.scroll(nav)
+  body.scrollTop = 310
+  fireEvent.scroll(body)
+
+  // Simulate switching to a Session (page unmounts) and returning to Plugins.
+  b.hidePage()
+  expect(b.navigation.getSnapshot()).toMatchObject({
+    view: { kind: 'package', name: 'dsh-plugin-12' },
+    expandedGroups: ['installed'],
+    navScrollTop: 240,
+    detailScrollTop: 310,
+  })
+  b.showPage()
+  expect(document.querySelector('[data-plugin-detail="dsh-plugin-12"]')).not.toBeNull()
+  expect(installedGroup().getByRole('button', { name: en.mineCollapse })).toBeTruthy()
+  expect(screen.getByRole('navigation', { name: en.mineNavigation }).scrollTop).toBe(240)
+  expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(310)
+
+  // Switching to a contributed tab and scrolling there does not overwrite Installed's saved detail scroll.
+  fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+  const discoverBody = document.querySelector('[data-plugin-body]') as HTMLDivElement
+  discoverBody.scrollTop = 90
+  fireEvent.scroll(discoverBody)
+  fireEvent.click(screen.getByRole('tab', { name: en.installedTab }))
+  expect(screen.getByRole('navigation', { name: en.mineNavigation }).scrollTop).toBe(240)
+  expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(310)
+
+  // Selecting another plugin resets detail scroll to the top, and returning from a scrolled contributed tab restores 0.
+  fireEvent.click(screen.getByRole('button', { name: 'dsh-plugin-01' }))
+  expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(0)
+  expect(b.navigation.getSnapshot().detailScrollTop).toBe(0)
+  fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+  const scrolledDiscoverBody = document.querySelector('[data-plugin-body]') as HTMLDivElement
+  scrolledDiscoverBody.scrollTop = 300
+  fireEvent.scroll(scrolledDiscoverBody)
+  fireEvent.click(screen.getByRole('tab', { name: en.installedTab }))
+  expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(0)
+  fireEvent.click(installedGroup().getByRole('button', { name: en.mineCollapse }))
+  expect(b.navigation.getSnapshot().expandedGroups).toEqual([])
+
+  // Resizing the desktop sidebar updates the workspace CSS variable within [228, 320] and hides on compact layouts.
+  const workspace = document.querySelector('[data-plugin-body] > div:last-child') as HTMLDivElement
+  expect(workspace.style.getPropertyValue('--mine-sidebar-width')).toBe('')
+  const handle = screen.getByRole('separator', { name: en.mineResizeSidebar })
+  fireEvent.keyDown(handle, { key: 'End' })
+  expect(b.navigation.getSnapshot().sidebarWidth).toBe(320)
+  expect(workspace.style.getPropertyValue('--mine-sidebar-width')).toBe('320px')
+  b.setMineCompact(true)
+  expect(screen.queryByRole('separator', { name: en.mineResizeSidebar })).toBeNull()
+  expect(workspace.style.getPropertyValue('--mine-sidebar-width')).toBe('')
 })

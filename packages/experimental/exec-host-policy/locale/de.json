@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Werkzeug-Ausführungshosts",
+    "description": "Beschränkt die Werkzeugaufrufe einer Sitzung auf die für sie hinzugefügten Ausführungshosts und lässt das Modell zwischen ihnen wechseln."
+  }
+}

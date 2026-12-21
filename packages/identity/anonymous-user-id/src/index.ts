@@ -1,18 +1,7 @@
 /**
- * Per-harness-home anonymous user id shared by telemetry and feedback.
- *
- * The id is a random UUID persisted as a bare line in `.anonymous-user-id` inside the
- * harness home resolved by {@link resolveDshHome} (`$DSH_HOME` > `~/.dsh`),
- * and never derived from the hostname, network address, git remote, or any
- * other identifying source. It is scoped to the harness home, not the
- * machine: every process sharing one `$DSH_HOME` reports the same id, and
- * deleting the file mints a fresh identity on the next launch.
- *
- * Reads and writes are synchronous so boot-time and command consumers can
- * use one API. The result is memoized per resolved file path: one process
- * touches the disk once, and a file deleted mid-run keeps the process's id
- * until the next launch.
- *
+ * Shares a random UUID per harness home without deriving it from identifying data. Each process caches the
+ * ID by resolved path, so deleting the file takes effect on the next launch.
+ * @see [Observing and resetting the id](../README.md#observing-and-resetting-the-id)
  * @module @deepseek-ai/dsh-anonymous-user-id
  */
 

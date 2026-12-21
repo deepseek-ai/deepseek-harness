@@ -323,8 +323,8 @@ export class ScheduleRuntime {
       const failedAt = Date.now()
       const ids = pending.map(member => member.record.id)
       this.ctx.logger.warn(`schedule: reminders ${JSON.stringify(ids)} were not acknowledged: ${String(error)}`)
-      // A target Session that no longer exists never receives this delivery, so the task cannot stay armed.
-      if (targetMissing(error)) await this.forgetMissingTargets(pending)
+      // A target Session confirmed gone from persistence never receives this delivery, so the task cannot stay armed.
+      if (targetMissing(error)) await this.forgetMissingTargets(pending, error)
       return pending.filter(member => Date.parse(member.record.scheduledAt) <= failedAt).map(member => member.record.id)
     }
   }
@@ -344,8 +344,29 @@ export class ScheduleRuntime {
     try {
       return await resolve()
     } catch (error: unknown) {
-      if (task.target.kind === 'session' && targetMissing(error)) await this.forgetTasks([task.record.id])
+      if (task.target.kind === 'session' && await this.targetGone(task.target.sessionId, error)) {
+        await this.forgetTasks([task.record.id])
+      }
       throw error
+    }
+  }
+
+  /**
+   * Whether a failed delivery reports a target Session that session persistence confirms no longer exists.
+   *
+   * `session/not-found` also covers a stored Session that cannot be resumed, so only a `stat` miss removes its tasks;
+   * a failed `stat` keeps them.
+   * @param sessionId - Target Session of the failed delivery.
+   * @param error - Failure reported by target resolution or delivery.
+   * @returns Whether the task may be removed.
+   */
+  private async targetGone(sessionId: SessionIdType, error: unknown): Promise<boolean> {
+    if (!targetMissing(error)) return false
+    try {
+      return (await this.ctx.sessionPersistence.stat(sessionId)) === undefined
+    } catch (statError: unknown) {
+      this.ctx.logger.warn(`schedule: checking deleted target session ${sessionId} failed: ${String(statError)}`)
+      return false
     }
   }
 
@@ -354,9 +375,15 @@ export class ScheduleRuntime {
    *
    * A rejected removal is logged: the next delivery attempt retries it.
    * @param pending - Tasks whose delivery failed without committing.
+   * @param error - Failure reported by the delivery.
    */
-  private async forgetMissingTargets(pending: readonly ScheduleTask[]): Promise<void> {
-    await this.forgetTasks(pending.filter(member => member.target.kind === 'session').map(member => member.record.id))
+  private async forgetMissingTargets(pending: readonly ScheduleTask[], error: unknown): Promise<void> {
+    const ids: ScheduleRecord['id'][] = []
+    for (const member of pending) {
+      if (member.target.kind !== 'session') continue
+      if (await this.targetGone(member.target.sessionId, error)) ids.push(member.record.id)
+    }
+    await this.forgetTasks(ids)
   }
 
   /**
@@ -371,7 +398,8 @@ export class ScheduleRuntime {
     }
   }
 
-  /** Earliest wall-clock instant at which this task may admit another delivery. */  private nextAdmissionAt(task: ScheduleTask): number {
+  /** Earliest wall-clock instant at which this task may admit another delivery. */
+  private nextAdmissionAt(task: ScheduleTask): number {
     const receipt = task.lastDelivery
     if (receipt === undefined) return Number.NEGATIVE_INFINITY
     const interval = task.target.kind === 'new' ? this.limits.newSessionIntervalMs : MIN_DELIVERY_INTERVAL_MS
@@ -382,7 +410,7 @@ export class ScheduleRuntime {
     return anchor + interval
   }
 
-  /** Whether the Workspace registry blocks this Session from work; without a registry, no Session is blocked. */
+  /** Whether the Workspace registry blocks this Session from work as archived or being deleted. */
   private blocked(sessionId: SessionIdType): boolean {
     return this.ctx.get('workspaceRegistry')?.isSessionBlocked(sessionId) ?? false
   }

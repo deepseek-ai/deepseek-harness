@@ -1,23 +1,8 @@
 /**
- * Profile discovery, initialization, and patch-layer composition for the
- * `dsh --profile` launcher family.
- *
- * A profile is a directory under `$DSH_HOME/profiles/<name>` holding a
- * `package.json` (out-of-tree plugin dependencies plus the profile manifest
- * `dsh.profile` with its ordered `bundles` list) and a `cordis.patch.yml`
- * (the user's own patch layer, applied after every bundle layer). Bundles are
- * npm packages whose manifest declares
- * `"dsh": { "bundle": { "patch": "./cordis.patch.yml" } }` (one file, or an
- * ordered list of files); the tree is composed by applying each bundle's patch
- * lists in `dsh.profile.bundles` order over an empty entry list, then the
- * profile's own patches, then any launcher layers (`--patch` files and
- * flag-derived patches).
- *
- * Module resolution is two-anchor by construction: a bundle name resolves
- * first from the dsh installation (the launcher's own package), then from the
- * profile directory. Pnpm-managed entries in the profile's `node_modules`
- * resolve first. The runtime resolution supplies packages carried by the
- * installation and selected bundles to Node's ESM and CommonJS resolvers.
+ * Composes ordered bundle patches, then profile patches, then launcher overrides. Bundle lookup starts at
+ * the installation and falls back to the profile. Preserve the profile's pnpm-managed entries during
+ * runtime resolution.
+ * @see [Profiles](../README.md#profiles)
  * @module @deepseek-ai/dsh-app-boot/profile
  */
 
@@ -698,7 +683,9 @@ function withBundles(manifest: ProfileManifest, bundles: readonly string[]): Pro
  */
 function normalizeShippedProfile(name: string, dir: string, manifest: ProfileManifest): ProfileManifest {
   const installationOwned = INSTALLATION_OWNED_PROFILE_TUPLES[name]
-  const template = PROFILE_TEMPLATES[name]
+  const template = Object.hasOwn(PROFILE_TEMPLATES, name)
+    ? PROFILE_TEMPLATES[name as keyof typeof PROFILE_TEMPLATES]
+    : undefined
   const bundles = manifest.dsh?.profile?.bundles
   if (template === undefined || bundles === undefined) return manifest
   const isRetiredTuple = installationOwned !== undefined && sameBundles(bundles, installationOwned)
@@ -835,7 +822,9 @@ export function loadProfile(
 ): Profile {
   const dir = resolveProfileDir(name, home)
   if (!existsSync(join(dir, 'package.json'))) {
-    const template = PROFILE_TEMPLATES[name]
+    const template = Object.hasOwn(PROFILE_TEMPLATES, name)
+      ? PROFILE_TEMPLATES[name as keyof typeof PROFILE_TEMPLATES]
+      : undefined
     if (template === undefined) {
       throw new Error(
         `${binName}: profile ${JSON.stringify(name)} does not exist; create it with 'dsh plugin --profile ${name} add <package>'`,

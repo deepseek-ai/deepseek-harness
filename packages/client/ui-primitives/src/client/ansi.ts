@@ -32,15 +32,8 @@ export interface AnsiSpan {
 export type AnsiLine = readonly AnsiSpan[]
 
 /**
- * The 8/16 basic ANSI colors, keyed by the whitespace-free `r,g,b` triple
- * anser emits for them, mapped onto the theme tokens that carry the same
- * semantic. Black and white both resolve to the primary label color so text
- * stays legible under either theme instead of matching the surface it sits
- * on; bright black takes the tertiary label color (the muted-gray role).
- * Cyan and bright cyan take two static blues: the design system has no cyan,
- * and anser's literal bright cyan is unreadable on the light theme's code
- * surface. Magenta has no token equivalent and falls through to anser's
- * literal rgb, as do all 256-palette and truecolor values.
+ * Use label colors for black and white so both remain legible on either theme. Replace cyan with
+ * accessible blues. Keep literal values for unmapped colors.
  */
 const TOKEN_BY_BASIC_RGB: Record<string, string> = {
   '0,0,0': 'var(--dsw-alias-label-primary)',
@@ -220,19 +213,8 @@ function sameSgr(a: SgrState, b: SgrState): boolean {
 }
 
 /**
- * Replay one line's cursor movements the way a terminal paints it, into a
- * column buffer. Carriage return and backspace only MOVE the cursor — neither
- * erases anything — so what a reader sees is whatever each column last had
- * written to it. That distinction is the whole point of doing this as a buffer
- * rather than as string surgery: `100%\rOK` shows `OK0%` because the redraw is
- * shorter than the frame beneath it, and a trailing `abc\b` still shows `abc`
- * because nothing ever overwrote the `c`.
- *
- * A CSI sequence occupies no column; it changes the state that the NEXT writes
- * are stamped with, which is how a terminal stores color per cell. `red bad`
- * then three backspaces then `ok` therefore shows `okd` with the `d` still red:
- * `ok` overwrote two cells and the third kept the state it was written with.
- * The columns are re-emitted as runs, so anser sees that same styling.
+ * Carriage return and backspace move the cursor without erasing cells. Each column retains the color
+ * of its last write. CSI changes style for later writes without consuming columns.
  * @param line - one output line, still carrying its CSI sequences.
  * @param entrySgr - SGR state in force when the line begins, since a newline
  *   does not reset it.

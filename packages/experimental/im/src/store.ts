@@ -1,7 +1,8 @@
 /** Message store with per-chat monotonic `seq`, retention, and `ctx.im.history`. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { ChatRef } from '@deepseek-ai/cordis-plugin-im-core'
 import {
-  ImMessageKey, ImSourceId, type ImChat, type ImChatKey, type ImConfig, type ImHistory, type ImMessage, type ImOutcome,
+  ImChatKey, ImMessageKey, ImSourceId, type ImChat, type ImConfig, type ImHistory, type ImMessage, type ImOutcome,
 } from './api.ts'
 import { ImError } from './error.ts'
 import { imDomain, type ImDomain, type StoredChat, type StoredEvent, type StoredMessage } from './state.ts'
@@ -71,9 +72,10 @@ export class ImStore implements ImHistory {
     for (const [key, record] of domain.table('messages').entries()) {
       this.records.set(key, record)
       this.indexAliases(record.message)
-      const messages = this.chatMessages.get(record.message.chat.key)
+      const chat = record.message.chat.key
+      const messages = this.chatMessages.get(chat)
       if (messages) messages.push(record.message)
-      else this.chatMessages.set(record.message.chat.key, [record.message])
+      else this.chatMessages.set(chat, [record.message])
     }
     // The medium keeps insertion order, not seq order: a redelivered-after-restart chat must still be seq-ascending.
     for (const messages of this.chatMessages.values()) messages.sort((left, right) => left.seq - right.seq)
@@ -103,14 +105,7 @@ export class ImStore implements ImHistory {
       // before the queue would roll the chat's counter back so the next put reuses a number already handed out.
       if (this.isCurrent(chat)) return
       const known = this.chats.get(chat.key)
-      const record: StoredChat = {
-        key: chat.key,
-        bot: chat.bot,
-        ref: { ...chat.ref },
-        source: chat.source,
-        seq: known?.seq ?? 0,
-        updatedAt: Date.now(),
-      }
+      const record = toStoredChat(chat, known?.seq ?? 0, Date.now())
       await this.domainOf().table('chats').put(chat.key, record)
       this.chats.set(chat.key, record)
     })
@@ -123,8 +118,15 @@ export class ImStore implements ImHistory {
    */
   chat(key: ImChatKey): ImChat | undefined {
     const record = this.chats.get(key)
-    if (!record) return undefined
-    return { key: record.key, bot: record.bot, ref: { ...record.ref }, source: ImSourceId(record.source) }
+    return record === undefined ? undefined : fromStoredChat(record)
+  }
+
+  /**
+   * All known chats retained by the store (used to resolve bare platform chat ids).
+   * @returns every stored chat identity currently in the store.
+   */
+  allChats(): ImChat[] {
+    return [...this.chats.values()].map(fromStoredChat)
   }
 
   /**
@@ -150,14 +152,7 @@ export class ImStore implements ImHistory {
       const storedAt = Date.now()
       const seq = (this.chats.get(draft.chat.key)?.seq ?? 0) + 1
       const message: ImMessage = { ...draft, seq }
-      const chat: StoredChat = {
-        key: draft.chat.key,
-        bot: draft.chat.bot,
-        ref: { ...draft.chat.ref },
-        source: draft.chat.source,
-        seq,
-        updatedAt: storedAt,
-      }
+      const chat = toStoredChat(draft.chat, seq, storedAt)
       // Counter first: a crash in between leaves a seq gap, never a duplicate.
       await domain.table('chats').put(chat.key, chat)
       this.chats.set(chat.key, chat)
@@ -374,7 +369,90 @@ export class ImStore implements ImHistory {
   private isCurrent(chat: ImChat): boolean {
     const known = this.chats.get(chat.key)
     return known !== undefined && known.bot === chat.bot && known.source === chat.source
-      && known.ref.id === chat.ref.id && known.ref.type === chat.ref.type && known.ref.name === chat.ref.name
+      && known.parent === chat.parent && known.rootMessage === chat.rootMessage
+      && sameChatRef(known.ref, chat.ref)
+  }
+}
+
+/** Minimal chat lookup view shared by `ImService.resolveChat` and `ImDispatchers.resolveChat`. */
+export interface ImKnownChats {
+  chat(key: ImChatKey): ImChat | undefined
+  allChats(): ImChat[]
+}
+
+/**
+ * Look up a known chat by exact `ImChatKey` or bare platform id, preferring `preferredBot` and otherwise requiring an
+ * unambiguous single match across known chats (optionally narrowed by `keep`).
+ * @param chats - known-chat store to query.
+ * @param requested - full `ImChatKey` or bare platform chat id.
+ * @param preferredBot - optional bot id preferred when resolving a bare chat id.
+ * @param keep - optional filter narrowing candidate chats.
+ * @returns the matched chat, or undefined when missing or ambiguous.
+ */
+export function findKnownChat(
+  chats: ImKnownChats,
+  requested: string,
+  preferredBot: string | undefined,
+  keep?: (chat: ImChat) => boolean,
+): ImChat | undefined {
+  const trimmed = requested.trim()
+  if (!trimmed) return undefined
+  const accepts = (chat: ImChat): boolean => keep === undefined || keep(chat)
+  const exact = chats.chat(trimmed as ImChatKey)
+  if (exact !== undefined) return accepts(exact) ? exact : undefined
+  if (trimmed.includes('|')) return undefined
+  if (preferredBot !== undefined) {
+    const preferred = chats.chat(ImChatKey(preferredBot, trimmed))
+    if (preferred !== undefined && accepts(preferred)) return preferred
+  }
+  const matches = chats.allChats().filter(chat => chat.ref.id === trimmed && accepts(chat))
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+/**
+ * Deep copy of a {@link ChatRef} (at most one parent level).
+ * @param ref - chat reference to clone.
+ * @returns a deep copy of `ref`.
+ */
+export function cloneChatRef(ref: ChatRef): ChatRef {
+  return {
+    id: ref.id,
+    type: ref.type,
+    ...ref.name === undefined ? {} : { name: ref.name },
+    ...ref.parent === undefined ? {} : { parent: cloneChatRef(ref.parent) },
+    ...ref.rootMessageId === undefined ? {} : { rootMessageId: ref.rootMessageId },
+  }
+}
+
+function sameChatRef(left: ChatRef | undefined, right: ChatRef | undefined): boolean {
+  if (left === right) return true
+  if (left === undefined || right === undefined) return false
+  return left.id === right.id && left.type === right.type && left.name === right.name
+    && left.rootMessageId === right.rootMessageId
+    && sameChatRef(left.parent, right.parent)
+}
+
+function toStoredChat(chat: ImChat, seq: number, updatedAt: number): StoredChat {
+  return {
+    key: chat.key,
+    bot: chat.bot,
+    ref: cloneChatRef(chat.ref),
+    ...chat.parent === undefined ? {} : { parent: chat.parent },
+    ...chat.rootMessage === undefined ? {} : { rootMessage: chat.rootMessage },
+    source: chat.source,
+    seq,
+    updatedAt,
+  }
+}
+
+function fromStoredChat(record: StoredChat): ImChat {
+  return {
+    key: record.key,
+    bot: record.bot,
+    ref: cloneChatRef(record.ref),
+    ...record.parent === undefined ? {} : { parent: record.parent },
+    ...record.rootMessage === undefined ? {} : { rootMessage: record.rootMessage },
+    source: ImSourceId(record.source),
   }
 }
 

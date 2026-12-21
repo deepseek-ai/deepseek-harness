@@ -42,7 +42,6 @@ describe('scripted subagent provider fixture', () => {
     const run = await ctx.subagents.getProvider('mock')!.start!(baseRequest())
     await expect(run.result).resolves.toEqual({
       output: [{ type: 'text', text: 'hello from fixture' }],
-      structured: undefined,
       stopReason: 'completed',
     })
     await run.dispose()
@@ -52,23 +51,6 @@ describe('scripted subagent provider fixture', () => {
     const ctx = await mount({ name: 'spawn' })
     expect(ctx.subagents.getProvider('spawn')).toBeDefined()
     expect(ctx.subagents.getProvider('mock')).toBeUndefined()
-  })
-
-  it('returns configured and default structured results', async () => {
-    const configured = await mount({ reply: 'r', structured: { answer: 42 } })
-    const schema = { type: 'object' as const, properties: { answer: { type: 'number' as const } } }
-    const configuredRun = await configured.subagents.getProvider('mock')!.start!(baseRequest({ outputSchema: schema }))
-    await expect(configuredRun.result).resolves.toMatchObject({ structured: { answer: 42 } })
-
-    const fallback = await mount({ reply: 'fallback reply' })
-    const fallbackRun = await fallback.subagents.getProvider('mock')!.start!(baseRequest({ outputSchema: schema }))
-    await expect(fallbackRun.result).resolves.toMatchObject({ structured: { reply: 'fallback reply' } })
-  })
-
-  it('omits structured output when no schema is requested', async () => {
-    const ctx = await mount({ capabilities: { outputSchema: false } })
-    const run = await ctx.subagents.getProvider('mock')!.start!(baseRequest())
-    expect(await run.result).not.toHaveProperty('structured')
   })
 
   it('honors configured and cancellation stop reasons', async () => {

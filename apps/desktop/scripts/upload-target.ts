@@ -7,8 +7,7 @@ import { createDesktopCos } from '@deepseek-ai/dsh-desktop-publisher/desktop-cos
 import { requiredEnvironmentValue, resolveDesktopAutoUpdateEnvironment, resolveDesktopUploadConfig } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { desktopTargetPlatform } from './desktop-build-paths.mjs'
 import { loadDesktopPackageEnvironment } from './desktop-package-environment.mjs'
-import { createDesktopUploadPlan, type DesktopUploadPlan } from './desktop-upload-plan.ts'
-import { desktopReleaseTag, tagDesktopRelease } from './desktop-release-tag.ts'
+import { createDesktopUploadPlan } from './desktop-upload-plan.ts'
 import { uploadDesktopRelease } from './desktop-upload-run.ts'
 import { DesktopPurgeError, purgeDesktopInstaller, resolveDesktopPurgeConfig } from './desktop-edgeone.ts'
 
@@ -66,7 +65,7 @@ function purgeConfig(environment: NodeJS.ProcessEnv, target: DesktopPackageTarge
 /**
  * Upload the selected target, refresh production fixed downloads, or submit only their cache purge.
  * @param args Target and upload options from the command line.
- * @returns Resolves after upload, any required EO submission, and any release-tag attempt complete.
+ * @returns Resolves after upload and any required EO submission complete.
  * @throws DesktopPurgeError when purge submission fails; a completed upload is not repeated or rolled back.
  */
 export async function uploadDesktopTarget(args: string[]): Promise<void> {
@@ -122,33 +121,6 @@ export async function uploadDesktopTarget(args: string[]): Promise<void> {
     process.stdout.write('desktop upload: installer uploaded; submitting cache purge.\n')
     await purgeDesktopInstaller(purge)
   }
-  if (plan.environment === 'production' && !values.latest) recordProductionRelease(plan)
-}
-
-/**
- * Tag the commit an external release was packaged from, after its artifacts are public.
- * @param plan Completed production upload.
- */
-function recordProductionRelease(plan: DesktopUploadPlan): void {
-  const tag = desktopReleaseTag(plan.version)
-  if (plan.commit === undefined) {
-    process.stdout.write(`desktop upload: this package was built before builds recorded their commit; tag it by hand as ${tag}\n`)
-    return
-  }
-  if (plan.dirty === true) {
-    // A tag would name a commit whose tree is not what the users received.
-    process.stderr.write(`desktop upload: packaged from ${plan.commit} with uncommitted changes, so ${tag} was not created\n`)
-    return
-  }
-  const result = tagDesktopRelease({ version: plan.version, commit: plan.commit, repositoryRoot: resolve(import.meta.dirname, '../../..') })
-  if (result.status === 'failed') {
-    process.stderr.write(`desktop upload: the release is published but ${result.tag} was not recorded: ${result.detail ?? 'unknown error'}\n`)
-    if (result.recovery !== undefined) {
-      process.stderr.write(`desktop upload: record it with: ${result.recovery.join(' && ')}\n`)
-    }
-    return
-  }
-  process.stdout.write(`desktop upload: ${result.tag} ${result.status === 'created' ? 'records' : 'already recorded'} ${plan.commit}\n`)
 }
 
 /**

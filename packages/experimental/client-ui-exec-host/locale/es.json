@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Host",
-    "description": "Añade una opción a la sesión nueva que ejecuta las llamadas a herramientas en un host de ejecución registrado, en el directorio que elijas.",
+    "description": "Agrega como espacio de trabajo una carpeta de un host registrado, de modo que sus sesiones ejecuten allí las llamadas a herramientas.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -11,7 +11,7 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { SessionPersistence, SessionAlreadyExistsError, SessionPersistenceNotFoundError, materializeCreateHeader } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionAccess, SessionPersistenceCreateOptions, SessionPersistenceOpenOptions,
   SessionPersistenceStatOptions, SessionPersistenceListOptions, SessionPersistenceSnapshot,
-  SessionDeletionReservation, SessionPersistenceCapabilities, SessionPersistenceWriteHeldOptions } from '@deepseek-ai/dsh-session-persistence'
+  SessionDeletionReservation, SessionPersistenceCapabilities } from '@deepseek-ai/dsh-session-persistence'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import { publishNewFileWin32, ensureDurableDirectoryWin32 } from './win32.ts'
@@ -253,20 +253,6 @@ export class SqliteSessionPersistence extends SessionPersistence {
    */
   capabilities(): SessionPersistenceCapabilities {
     return { delete: false }
-  }
-
-  /**
-   * Check whether another process holds the Session's write ownership.
-   * @param id - the Session to check.
-   * @param options - optional cancellation.
-   * @returns whether another process holds the ownership; `false` for an absent Session.
-   */
-  async isWriteHeldElsewhere(id: SessionId, options?: SessionPersistenceWriteHeldOptions): Promise<boolean> {
-    options?.signal?.throwIfAborted()
-    await this.start()
-    const snapshot = await this.stat(id, options)
-    options?.signal?.throwIfAborted()
-    return snapshot !== undefined && await this.sqlite.isWriteHeldElsewhere(snapshot.header)
   }
 
   /**

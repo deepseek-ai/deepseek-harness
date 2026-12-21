@@ -25,7 +25,7 @@ agent 可以在会话期间发现并加载 skill。对于注册了 `skill` 工�
 <a id="use-this-package"></a>
 ## 使用本包
 
-skill 发现、目录更新与显式 skill 调用均使用 Session 的当前工作目录，或其调用所针对的执行宿主中的检出目录（例如用 `change_host` 切换后）：查找会带上该执行宿主，使提供方在该处读取项目 skill，而已安装的 skill 仍留在本地宿主。当[工具执行宿主插件](../../experimental/tool-exec-host/README.zh.md)的可选 `ctx.toolExecHosts` 服务报告模型可以切换宿主时，已加载 skill 的基础目录会标明其所在宿主。当它报告模型无法切换宿主时，选中的执行宿主就是 agent 唯一的机器：skill 目录、`skill` 工具和 `/name` 调用只保留资源位于该宿主上的目录中、位于 URL，或没有资源基底的 skill；文件系统提供方读取该宿主家目录下的 skill 根目录，而不是本机的。
+skill 发现、目录更新与显式 skill 调用均使用 Session 的当前工作目录，或其调用所针对的执行宿主中的检出目录（例如用 `change_host` 切换后）：查找会带上该执行宿主，使提供方在该处读取项目 skill，而已安装的 skill 仍留在本地宿主。当[工具执行宿主插件](../../experimental/exec-host-policy/README.zh.md)的可选 `ctx.execHostPolicy` 服务报告模型可以切换宿主时，已加载 skill 的基础目录会标明其所在宿主。当它报告模型无法切换宿主时，选中的执行宿主就是 agent 唯一的机器：skill 目录、`skill` 工具和 `/name` 调用只保留资源位于该宿主上的目录中、位于 URL，或没有资源基底的 skill；文件系统提供方读取该宿主家目录下的 skill 根目录，而不是本机的。
 
 与 skill 注册表一起挂载该插件，即可让 agent 拥有会话 skill 目录和 `skill` 加载工具。它需要 `ctx.agents`、`ctx.tools` 与 `ctx.skills`。
 

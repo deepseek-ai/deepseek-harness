@@ -156,7 +156,7 @@ describe('a prompt that names the shared Session', () => {
         .toBe(200)
       expect(dispatched).toHaveLength(1)
     } finally {
-      read.close()
+      void read.close()
     }
   })
 
@@ -181,7 +181,7 @@ describe('a prompt that names the shared Session', () => {
       // No preparation is needed: the share's confinement is already usable here.
       expect(prepared).toEqual([])
     } finally {
-      read.close()
+      void read.close()
     }
   })
 
@@ -203,7 +203,7 @@ describe('a prompt that names the shared Session', () => {
       expect(prepared).toEqual([source])
       expect(dispatched).toEqual([])
     } finally {
-      read.close()
+      void read.close()
     }
   })
 
@@ -218,7 +218,7 @@ describe('a prompt that names the shared Session', () => {
     expect(dispatched).toEqual([request.body])
     expect(owner.peers).toHaveLength(1)
     expect(owner.principalOf(0)).toEqual({ kind: 'share-viewer', shareId: 'share-1', actor: creator })
-    read.close()
+    void read.close()
   })
 
   it('refuses the prompt when the host could not confine the shared session', async () => {
@@ -243,7 +243,7 @@ describe('a prompt that names the shared Session', () => {
       session: 'known',
       reason: 'tool-unavailable',
     })
-    read.close()
+    void read.close()
   })
 
   it('refuses a prompt without dispatching when the share loses its confined layer while the source is prepared', async () => {
@@ -267,7 +267,7 @@ describe('a prompt that names the shared Session', () => {
     expect(answer).toMatchObject({ status: 403, body: { error: 'source-write-unavailable' } })
     expect(prepared).toEqual([source])
     expect(dispatched).toHaveLength(0)
-    read.close()
+    void read.close()
   })
 
   it('drives the shared Session at the view tier once its confined layer is installed', async () => {
@@ -289,7 +289,7 @@ describe('a prompt that names the shared Session', () => {
     expect(answer.status).toBe(200)
     expect(prepared).toEqual([source])
     expect(dispatched).toHaveLength(1)
-    read.close()
+    void read.close()
   })
 
   it('prepares the source through the owner service, and serves it once the layer is installed', async () => {
@@ -308,7 +308,7 @@ describe('a prompt that names the shared Session', () => {
     expect(answer.status).toBe(200)
     expect(prepared).toEqual([source])
     expect(dispatched).toHaveLength(1)
-    read.close()
+    void read.close()
   })
 
   it('names the share’s own Session as the target, not a missing fork child', async () => {
@@ -328,6 +328,6 @@ describe('a prompt that names the shared Session', () => {
     expect(answer.status).toBe(200)
     expect(prepared).toEqual([source])
     expect(dispatched).toHaveLength(1)
-    read.close()
+    void read.close()
   })
 })

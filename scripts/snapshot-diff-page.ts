@@ -23,10 +23,15 @@ import { parseArgs } from 'node:util'
 import { diffArrays, diffLines, diffWordsWithSpace } from 'diff'
 import * as yaml from 'js-yaml'
 
-/** Scenarios whose first request represents a blank Session of each profile, in page order. */
-const CATALOGS = [
+/**
+ * Scenarios whose first request represents a blank Session, in page order: the
+ * SDK and Web profiles, then headless PTC in its default execution mode, the
+ * only one whose prompt declares the `run_code` tool bindings.
+ */
+export const CATALOGS = [
   { title: 'SDK blank Session catalog', scenario: 'sdk/text-turn' },
   { title: 'Web blank Session catalog', scenario: 'web/fresh-round-trip' },
+  { title: 'PTC blank Session catalog', scenario: 'session/ptc-turn-scoped' },
 ] as const
 
 /** Limits that keep each per-file data file small enough to load and render. */

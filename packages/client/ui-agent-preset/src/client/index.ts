@@ -1,25 +1,8 @@
 /**
- * Agent-preset surface plugin, browser half — four surfaces over one roster:
- * a chip on the new-session screen for the session about to start, a chip in
- * the composer of a started session whose preset can still change, a
- * read-only label in the session header, and a settings section that lists
- * the roster (selection, the new-task default, a read-only view of each
- * declared composition, and the way into Creator mode).
- *
- * A running session keeps the composition its turns began under (the host
- * switches a session's preset only before a turn starts under the recorded
- * one). That is what splits the choice from the display: the chips are
- * before-the-fact, while the header only reports what a session already
- * runs. A session with turns and no recorded preset, such as an imported
- * conversation, still has that choice ahead of it, so its composer carries
- * the chip, with a notice above it until the user dismisses the notice once
- * in this browser. The default preset is
- * edited where the roster is visible — the settings section's "make default"
- * — so General settings carries no duplicate control for the same field.
- *
- * Coding Tools (General settings) hide PTC and Minimal from the hero menu
- * and Settings roster when off. Hidden saved defaults fall back to Standard;
- * the existing gate clears staged choices while existing sessions keep their composition.
+ * Shares the preset roster across Settings, the Session header and both pickers. Only the Host can confirm
+ * whether a Session can still switch presets. Imported history without a recorded preset can still allow a
+ * choice.
+ * @see [Use this package](../../README.md#use-this-package)
  */
 
 // Type-only: pulls the Session Controller service merge (ctx.sessions).

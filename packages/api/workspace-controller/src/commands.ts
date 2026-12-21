@@ -14,7 +14,6 @@ import {
   WorkspaceSessionDeleteFailedError,
   WorkspaceSessionDeleteOriginError,
   WorkspaceSessionDeleteUnsupportedError,
-  WorkspaceSessionInUseError,
   WorkspaceUnknownSessionError,
 } from '@deepseek-ai/dsh-workspace'
 import { errorMessage } from '@deepseek-ai/dsh-error'
@@ -240,10 +239,11 @@ export class WorkspaceCommands {
   /**
    * Permanently delete one Session with its subagents and side conversations.
    * Registry refusals and failures map to stable Remote codes: an unknown
-   * Session to `session/not-found`, a subagent to `gateway/bad-request`, a
-   * Session another process holds to `session/in-use`, an unsupported backend
-   * to `session/delete-unsupported`, and a failure after the deletion started
-   * to `workspace/session-delete-failed`.
+   * Session to `session/not-found`, a subagent to `gateway/bad-request`, an
+   * unsupported backend to `session/delete-unsupported`, and a failure after
+   * the deletion started to `workspace/session-delete-failed`. A Session
+   * another process holds refuses with the registry's own error, which the
+   * transport folds as `gateway/internal`.
    * @param request - Session identity to delete.
    * @returns the deleted Session ids, the requested Session first.
    */
@@ -257,9 +257,6 @@ export class WorkspaceCommands {
       }
       if (error instanceof WorkspaceSessionDeleteOriginError) {
         throw new RemoteError('gateway/bad-request', error.message, {}, { cause: error })
-      }
-      if (error instanceof WorkspaceSessionInUseError) {
-        throw new RemoteError('session/in-use', error.message, { sessionId, sessionIds: error.sessionIds }, { cause: error })
       }
       if (error instanceof WorkspaceSessionDeleteUnsupportedError) {
         throw new RemoteError('session/delete-unsupported', error.message, { sessionId }, { cause: error })

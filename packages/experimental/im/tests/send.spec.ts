@@ -1,12 +1,15 @@
 /**
- * Outbound sender: the grants check, durable receipts (confirmed / failed / uncertain / partial, never an automatic
- * resend), own-message attribution, quote/thread targets, streams and the receipt bounds.
+ * Outbound sender: active-source admission, durable receipts (confirmed / failed / uncertain / partial, never an
+ * automatic resend), own-message attribution, quote targets (including Thread Chat → parent root), streams and
+ * receipt bounds.
  */
+import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import {
-  Bot, createRenderReport, h, normalize, PartialSendError, PlatformError, StreamAbortError, StreamLimitError,
-  type Fragment, type MessageHandle, type MessageStream, type SendOptions, type SendResult, type Target,
+  Bot, createRenderReport, createThreadChat, directive, EXPRESSIVE_DIRECTIVE, h, normalize, PartialSendError,
+  PlatformError, splitDirectives, StreamAbortError, StreamLimitError, toText, type Fragment,
+  type MessageHandle, type MessageStream, type SendOptions, type SendResult, type Target,
 } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, mountFakeAdapter, type FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -14,12 +17,15 @@ import Storage from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import {
-  ImChatKey, ImMessageKey, ImSourceId, splitKey, type ImBinding, type ImConfig, type ImMessage, type ImSessionRecord,
-  type ImSourceConfig,
+  ImChatKey, ImMessageKey, ImSourceId, splitKey, type ImConfig, type ImMessage, type ImPublishContext,
+  type ImPublishResult, type ImSourceConfig,
 } from '../src/api.ts'
 import { Config, SourceConfig } from '../src/config.ts'
 import { ImError } from '../src/error.ts'
-import { grantChain, ImSender, operationId, type StoredReceipt } from '../src/send.ts'
+import { TRUNCATION_NOTICE } from '../src/fit.ts'
+import { admitsChat } from '../src/intake.ts'
+import { parseMarkdown } from '../src/markdown.ts'
+import { ImSender, operationId, type StoredReceipt } from '../src/send.ts'
 import { ImStore, type ImMessageDraft } from '../src/store.ts'
 
 const contexts: Context[] = []
@@ -30,40 +36,6 @@ afterEach(async () => {
 
 const CHAT = ImChatKey('fake:bot', 'chat')
 const STUB_CHAT = ImChatKey('stub:bot', 'chat')
-const COMPOSITION = { agentPreset: 'im', cwd: process.cwd(), provider: 'mock', model: 'mock' }
-
-/** The session lookups of `ImSenderDeps.sessions` (the grants check and the placement). */
-class FakeSessions {
-  private readonly records = new Map<string, ImSessionRecord>()
-  /** Last message each session answered (`ImSessions.trigger`). */
-  private readonly triggers = new Map<string, ImMessage>()
-
-  add(session: string, bindings: ImBinding[], parent?: string): ImSessionRecord {
-    const record: ImSessionRecord = {
-      key: session, owner: 'test', composition: COMPOSITION, bindings, sessionId: SessionId(session), generation: 0,
-      createdAt: 0, lastActiveAt: 0, ...parent === undefined ? {} : { parent: SessionId(parent) },
-    }
-    this.records.set(session, record)
-    return record
-  }
-
-  of(sessionId: SessionId): ImSessionRecord | undefined {
-    return this.records.get(sessionId)
-  }
-
-  get(keyOrId: string): ImSessionRecord | undefined {
-    return this.records.get(keyOrId)
-  }
-
-  trigger(sessionId: SessionId): ImMessage | undefined {
-    return this.triggers.get(sessionId)
-  }
-
-  /** Record the message a session answered last. */
-  answered(session: ImSessionRecord, message: ImMessage): void {
-    this.triggers.set(session.sessionId, message)
-  }
-}
 
 /**
  * A platform that answers however one scenario needs (timeouts, partial sends, empty handles). It is a real
@@ -97,7 +69,7 @@ function stubResult(target: Target, content: Fragment, parts: readonly string[])
 function handleOf(bot: string, target: Target, content: Fragment, parts: readonly string[]): MessageHandle {
   return {
     bot, target, mode: 'text', parts: parts.map(id => ({ id, kind: 'text', time: 1 })), createdAt: 1, edits: 0,
-    content: normalize(content),
+    content: normalize(splitDirectives(content).content),
   }
 }
 
@@ -107,9 +79,8 @@ interface Harness {
   stub: StubBot
   store: ImStore
   sender: ImSender
-  sessions: FakeSessions
   pool: MemoryMediaPool
-  /** The admission rules the sender re-verifies a chat against, by id; tests withdraw or narrow them in place. */
+  /** The admission rules the sender re-verifies a chat against, by id; tests withdraw, narrow, or replace them. */
   rules: Map<string, ImSourceConfig>
 }
 
@@ -139,18 +110,18 @@ async function boot(
   await store.touchChat({
     key: STUB_CHAT, bot: 'stub:bot', ref: { id: 'chat', type: 'group' }, source: ImSourceId('stub-team'),
   })
-  const sessions = new FakeSessions()
   const rules = new Map([
     { id: 'team', bot: 'fake:bot', writable: true },
     { id: 'stub-team', bot: 'stub:bot', writable: true },
     { id: 'qq-team', bot: 'qq:404', writable: true },
   ].map(rule => [rule.id, SourceConfig(rule)]))
   const sender = new ImSender(ctx, config, {
-    store, sessions, source: id => rules.get(id),
+    store,
+    admittingSource: (botId, ref) => [...rules.values()].find(rule => admitsChat(rule, botId, ref)),
     ...options.announced === undefined ? {} : { announced: options.announced },
   })
   await sender.start()
-  return { ctx, bot, stub, store, sender, sessions, pool, rules }
+  return { ctx, bot, stub, store, sender, pool, rules }
 }
 
 /** The receipts table as it sits on the (shared) medium — every boot of one pool sees it. */
@@ -207,21 +178,21 @@ describe('ImSender.send', () => {
   })
 
   it('records a receipt, attributes the own message and replays it without sending again', async () => {
-    const { bot, sender, store, sessions, pool } = await boot()
-    const session = sessions.add('im-session', [{ chat: CHAT, writable: true, home: true }])
-    const first = await sender.send(CHAT, h.text('hello'), { operationId: 'op-1', session: session.sessionId })
+    const { bot, sender, store, pool } = await boot()
+    const sessionId = SessionId('im-session')
+    const first = await sender.send(CHAT, h.text('hello'), { operationId: 'op-1', session: sessionId })
     expect(first.status).toBe('confirmed')
     expect(first.message).toBeUndefined()
     const partId = bot.operations[0]?.part?.id ?? ''
-    expect(sender.sessionOf(ImMessageKey('fake:bot', partId))).toBe(session.sessionId)
+    expect(sender.sessionOf(ImMessageKey('fake:bot', partId))).toBe(sessionId)
     expect(sender.sessionOf(ImMessageKey('fake:bot', 'unknown'))).toBeUndefined()
     expect(receiptsOf(pool).get('op-1')).toMatchObject({
-      chat: CHAT, session: session.sessionId, status: 'confirmed', message: ImMessageKey('fake:bot', partId),
+      chat: CHAT, session: sessionId, status: 'confirmed', message: ImMessageKey('fake:bot', partId),
     })
 
     // The intake listener stores the own message; a replay then names it.
     await store.put(ownDraft(ImMessageKey('fake:bot', partId)), 'none')
-    const replay = await sender.send(CHAT, h.text('hello'), { operationId: 'op-1', session: session.sessionId })
+    const replay = await sender.send(CHAT, h.text('hello'), { operationId: 'op-1', session: sessionId })
     expect(replay.status).toBe('confirmed')
     expect(replay.message?.key).toBe(ImMessageKey('fake:bot', partId))
     expect(replay.handle).toBeUndefined()
@@ -233,6 +204,83 @@ describe('ImSender.send', () => {
     await sender.send(CHAT, h.text('hello'), { operationId: 'op-1' })
     await expect(sender.send(CHAT, h.text('other'), { operationId: 'op-1' }))
       .rejects.toThrow(/already used for a different publication/)
+  })
+
+  it('replays pre-upgrade v1 im_receipts records using the legacy 3-element digest without conflict', async () => {
+    const first = await boot()
+    await first.sender.send(CHAT, h.text('seed'), { operationId: 'op-seed' })
+    await first.sender.dispose()
+
+    const plainContent = h.text('legacy hello')
+    const quoteKey = ImMessageKey('fake:bot', 'm9')
+    const quotedContent = h.text('legacy reply')
+    const quotedEnvelope = h('message', h('quote', { id: 'm9' }), quotedContent)
+    const quotedMessage = h('message', h.text('legacy message reply'))
+    const quotedMessageEnvelope = { ...quotedMessage, children: [h('quote', { id: 'm9' }), ...quotedMessage.children] }
+    const quotedString = 'legacy string reply'
+    const quotedStringEnvelope = h('message', h('quote', { id: 'm9' }), quotedString)
+    const legacyDigest = (content: Fragment, quote: ImMessageKey | null): string =>
+      createHash('sha256').update(JSON.stringify([content, quote, null])).digest('hex')
+
+    const table = receiptsOf(first.pool)
+    table.set('op-v1-plain', {
+      chat: CHAT,
+      digest: legacyDigest(plainContent, null),
+      status: 'confirmed',
+      message: ImMessageKey('fake:bot', 'm-old-1'),
+      createdAt: 1000,
+    })
+    table.set('op-v1-quoted', {
+      chat: CHAT,
+      digest: legacyDigest(quotedEnvelope, quoteKey),
+      status: 'confirmed',
+      message: ImMessageKey('fake:bot', 'm-old-2'),
+      createdAt: 1001,
+    })
+    table.set('op-v1-quoted-msg', {
+      chat: CHAT,
+      digest: legacyDigest(quotedMessageEnvelope, quoteKey),
+      status: 'confirmed',
+      message: ImMessageKey('fake:bot', 'm-old-3'),
+      createdAt: 1002,
+    })
+    table.set('op-v1-quoted-str', {
+      chat: CHAT,
+      digest: legacyDigest(quotedStringEnvelope, quoteKey),
+      status: 'confirmed',
+      message: ImMessageKey('fake:bot', 'm-old-4'),
+      createdAt: 1003,
+    })
+
+    const second = await boot({ pool: first.pool })
+    await second.store.put(inboundDraft(quoteKey, undefined), 'none')
+    await second.store.put(ownDraft(ImMessageKey('fake:bot', 'm-old-1')), 'none')
+    await second.store.put(ownDraft(ImMessageKey('fake:bot', 'm-old-2')), 'none')
+    await second.store.put(ownDraft(ImMessageKey('fake:bot', 'm-old-3')), 'none')
+    await second.store.put(ownDraft(ImMessageKey('fake:bot', 'm-old-4')), 'none')
+
+    const plainReplay = await second.sender.send(CHAT, plainContent, { operationId: 'op-v1-plain' })
+    expect(plainReplay.status).toBe('confirmed')
+    expect(plainReplay.message?.key).toBe(ImMessageKey('fake:bot', 'm-old-1'))
+
+    const quotedReplay = await second.sender.send(CHAT, quotedContent, { operationId: 'op-v1-quoted', quote: quoteKey })
+    expect(quotedReplay.status).toBe('confirmed')
+    expect(quotedReplay.message?.key).toBe(ImMessageKey('fake:bot', 'm-old-2'))
+
+    const quotedMsgReplay = await second.sender.send(CHAT, quotedMessage, {
+      operationId: 'op-v1-quoted-msg',
+      quote: quoteKey,
+    })
+    expect(quotedMsgReplay.status).toBe('confirmed')
+    expect(quotedMsgReplay.message?.key).toBe(ImMessageKey('fake:bot', 'm-old-3'))
+
+    const quotedStrReplay = await second.sender.send(CHAT, quotedString, {
+      operationId: 'op-v1-quoted-str',
+      quote: quoteKey,
+    })
+    expect(quotedStrReplay.status).toBe('confirmed')
+    expect(quotedStrReplay.message?.key).toBe(ImMessageKey('fake:bot', 'm-old-4'))
+    expect(second.bot.operations.filter(operation => operation.op === 'send')).toHaveLength(0)
   })
 
   it('reads a crash-pending receipt as uncertain and never resends it', async () => {
@@ -257,58 +305,83 @@ describe('ImSender.send', () => {
     expect(second.bot.operations.filter(operation => operation.op === 'send')).toHaveLength(0)
   })
 
-  it('applies the quote envelope and the thread wish', async () => {
+  it('applies the quote envelope', async () => {
     const { bot, sender, store } = await boot()
     await store.put(inboundDraft(ImMessageKey('fake:bot', 'm9'), undefined), 'none')
     await sender.send(CHAT, h.text('hello'), { quote: ImMessageKey('fake:bot', 'm9') })
     expect(bot.operations[0]?.payload).toMatchObject({ quote: 'm9' })
-    expect(bot.operations[0]?.target?.thread).toBeUndefined()
-    await sender.send(CHAT, h.text('hello'), { thread: 't1' })
-    expect(bot.operations[1]?.target?.thread).toBe('t1')
   })
 
-  it('lets im/before-send rewrite the content inside the reply envelope', async () => {
+  it('runs im/publish around single send: expands <markdown>, mutates content/directives, preserves quote, and exposes handle after next()', async () => {
     const { ctx, stub, sender, store } = await boot()
     await store.put(inboundDraft(ImMessageKey('stub:bot', 'm9'), undefined, STUB_CHAT), 'none')
-    const seen: { original: unknown; options: unknown }[] = []
-    ctx.on('im/before-send', async (outgoing, next) => {
-      seen.push({ original: outgoing.original, options: outgoing.options })
-      outgoing.content = h.text('polished')
-      await next()
+    const observed: {
+      hasMarkdown: boolean
+      chat: string
+      chatBot: string
+      final: boolean
+      afterHandle?: string | undefined
+    }[] = []
+    ctx.on('im/publish', async (publishCtx, next) => {
+      observed.push({
+        hasMarkdown: JSON.stringify(publishCtx.content).includes('"type":"markdown"'),
+        chat: publishCtx.chat,
+        chatBot: publishCtx.chatInfo.bot,
+        final: publishCtx.final,
+      })
+      publishCtx.directives.preferExpressiveMode = true
+      publishCtx.content = h('message', directive(EXPRESSIVE_DIRECTIVE, true), h('p', h.text('polished')))
+      const res = await next()
+      observed[0]!.afterHandle = res.handle?.parts[0]?.id
+      return res
     })
-    const result = await sender.send(STUB_CHAT, h.text('raw'), { quote: ImMessageKey('stub:bot', 'm9') })
+    const result = await sender.send(STUB_CHAT, h.markdown('**raw**'), { quote: ImMessageKey('stub:bot', 'm9') })
     expect(result.status).toBe('confirmed')
-    expect(seen).toEqual([{ original: h.text('raw'), options: { quote: ImMessageKey('stub:bot', 'm9') } }])
+    expect(observed).toEqual([{
+      hasMarkdown: false,
+      chat: STUB_CHAT,
+      chatBot: 'stub:bot',
+      final: true,
+      afterHandle: 'stub-1',
+    }])
     expect(JSON.stringify(stub.sends[0]?.content)).toContain('polished')
     expect(JSON.stringify(stub.sends[0]?.content)).not.toContain('raw')
     expect(JSON.stringify(stub.sends[0]?.content)).toContain('"quote"')
+    expect(JSON.stringify(stub.sends[0]?.content)).toContain('prefer-expressive-mode')
+
+    // When content already contains a `<quote>`, assembleContent does not duplicate it.
+    const dupRes = await sender.send(STUB_CHAT, h('message', h('quote', { id: 'm9' }), h('p', 'ok')), {
+      quote: ImMessageKey('stub:bot', 'm9'),
+    })
+    expect(dupRes.status).toBe('confirmed')
+    // Without a quote, listener-injected `<meta>` directives are still extracted and re-applied cleanly.
+    const unquotedMeta = await sender.send(STUB_CHAT, h.text('plain-no-quote'))
+    expect(unquotedMeta.status).toBe('confirmed')
+    expect(sender.target(STUB_CHAT)).toEqual({ chat: { id: 'chat', type: 'group' } })
   })
 
-  it('publishes nothing when im/before-send drops the message, and records the drop', async () => {
+  it('publishes nothing when im/publish drops a single send, and records the drop', async () => {
     const { ctx, stub, sender, pool } = await boot()
-    ctx.on('im/before-send', async (outgoing, next) => {
-      outgoing.drop = 'too similar'
-      await next()
-    })
+    ctx.on('im/publish', async () => ({ status: 'failed', dropped: true, error: 'too similar' }))
     const result = await sender.send(STUB_CHAT, h.text('again'), { operationId: 'op-drop' })
-    expect(result).toMatchObject({ status: 'failed', dropped: true })
-    expect(result.error).toMatch(/too similar/)
+    expect(result).toEqual({ status: 'failed', dropped: true, error: 'too similar' })
     expect(stub.sends).toHaveLength(0)
-    expect(receiptsOf(pool).get('op-drop')).toMatchObject({ status: 'failed' })
+    expect(receiptsOf(pool).get('op-drop')).toMatchObject({ status: 'failed', error: 'too similar' })
+
     // Without an operation id the drop is reported the same way and leaves no receipt.
     const unreceipted = await sender.send(STUB_CHAT, h.text('again'))
-    expect(unreceipted).toMatchObject({ status: 'failed', dropped: true })
+    expect(unreceipted).toEqual({ status: 'failed', dropped: true, error: 'too similar' })
     expect(stub.sends).toHaveLength(0)
     expect(receiptsOf(pool).size).toBe(1)
   })
 
-  it('does not rewrite a replayed operation and keeps the caller digest', async () => {
+  it('does not re-run im/publish on a replayed operation and keeps the caller digest', async () => {
     const { ctx, stub, sender } = await boot()
     let calls = 0
-    ctx.on('im/before-send', async (outgoing, next) => {
+    ctx.on('im/publish', async (publishCtx, next) => {
       calls += 1
-      outgoing.content = h.text(`variant ${calls}`)
-      await next()
+      publishCtx.content = h('message', h('p', h.text(`variant ${calls}`)))
+      return await next()
     })
     await sender.send(STUB_CHAT, h.text('hello'), { operationId: 'op-rw' })
     const replay = await sender.send(STUB_CHAT, h.text('hello'), { operationId: 'op-rw' })
@@ -317,46 +390,70 @@ describe('ImSender.send', () => {
     expect(stub.sends).toHaveLength(1)
   })
 
-  it('sends the original content when an im/before-send listener throws', async () => {
-    const { ctx, stub, sender } = await boot()
+  it('recovers when an im/publish listener throws before or after next(), and settles invalid content as failed', async () => {
+    const { ctx, stub, sender, pool } = await boot()
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    ctx.on('im/before-send', async (outgoing) => {
-      outgoing.content = h.text('half done')
+
+    const offBefore = ctx.on('im/publish', async (publishCtx) => {
+      publishCtx.content = h('message', h('p', h.text('half done')))
       throw new Error('rewriter offline')
     })
-    const result = await sender.send(STUB_CHAT, h.text('hello'))
-    expect(result.status).toBe('confirmed')
+    const beforeRes = await sender.send(STUB_CHAT, h.text('hello'))
+    expect(beforeRes.status).toBe('confirmed')
     expect(JSON.stringify(stub.sends[0]?.content)).toContain('hello')
-    expect(warn.mock.calls.some(([fmt]) => String(fmt).includes('before-send'))).toBe(true)
+    expect(warn.mock.calls.some(([fmt]) => String(fmt).includes('IM publish listener failed'))).toBe(true)
+    offBefore()
+
+    // A listener throwing AFTER `await next()` must preserve the confirmed result without double-sending.
+    ctx.on('im/publish', async (_publishCtx, next) => {
+      await next()
+      throw new Error('post-hook boom')
+    })
+    const afterRes = await sender.send(STUB_CHAT, h.text('after-ok'))
+    expect(afterRes.status).toBe('confirmed')
+    expect(afterRes.handle?.parts[0]?.id).toBe('stub-1')
+    expect(stub.sends).toHaveLength(2)
+
+    // Invalid Satori markup settles as failed without leaving a pending receipt.
+    const bad = await sender.send(STUB_CHAT, h('bad-tag' as never), {
+      operationId: 'op-invalid-tree',
+    })
+    expect(bad.status).toBe('failed')
+    expect(receiptsOf(pool).get('op-invalid-tree')?.status).toBe('failed')
     warn.mockRestore()
   })
 
-  it('keeps a publication in the thread the session answered in', async () => {
-    const { bot, sender, sessions, store } = await boot()
-    const task = sessions.add('task', [{ chat: CHAT, writable: true, home: true }])
-    // A task placed on the whole chat answers a request posted inside one thread: its work happens there and its
-    // output renderers quote that message, so a publication that names no thread belongs in the same thread.
-    const request = await store.put({
-      ...inboundDraft(ImMessageKey('fake:bot', 'm-request'), { threadId: 'th-7' }), thread: { id: 'th-7' },
-    }, 'none')
-    sessions.answered(task, request)
-    await sender.send(CHAT, h.text('in the topic'), { session: task.sessionId })
-    expect(bot.operations.at(-1)?.target?.thread).toBe('th-7')
-    // A stored message of that thread supplies the adapter referrer, which is what places a Lark reply inside it.
-    expect(bot.operations.at(-1)?.target?.referrer).toMatchObject({ threadId: 'th-7' })
+  it('allows a thread chat to send and quote its parent rootMessage, while rejecting non-root parent messages', async () => {
+    const { bot, sender, store } = await boot()
+    const parentRef = { id: 'chat', type: 'group' as const }
+    const threadRef = createThreadChat(parentRef, 'om_root')
+    const threadKey = ImChatKey('fake:bot', threadRef.id)
+    const rootRef = { messageId: 'om_root', threadId: 'omt_1' }
+    await store.touchChat({
+      key: threadKey,
+      bot: 'fake:bot',
+      ref: threadRef,
+      parent: CHAT,
+      rootMessage: ImMessageKey('fake:bot', 'om_root'),
+      source: ImSourceId('team'),
+    })
+    const root = await store.put(inboundDraft(ImMessageKey('fake:bot', 'om_root'), rootRef, CHAT), 'none')
+    const nonRoot = await store.put(inboundDraft(ImMessageKey('fake:bot', 'om_other'), undefined, CHAT), 'none')
 
-    // A named thread wins, and a quoted message keeps its own placement.
-    await sender.send(CHAT, h.text('elsewhere'), { session: task.sessionId, thread: 'th-8' })
-    expect(bot.operations.at(-1)?.target?.thread).toBe('th-8')
-    const plain = await store.put(inboundDraft(ImMessageKey('fake:bot', 'm-plain'), undefined), 'none')
-    await sender.send(CHAT, h.text('answer'), { session: task.sessionId, quote: plain.key })
-    expect(bot.operations.at(-1)?.target?.thread).toBeUndefined()
+    const sent = await sender.send(threadKey, h.text('in thread'), { quote: root.key })
+    expect(sent.status).toBe('confirmed')
+    expect(bot.operations.at(-1)?.target).toEqual({ chat: threadRef, referrer: rootRef })
+    expect(bot.operations.at(-1)?.payload).toMatchObject({ quote: 'om_root' })
 
-    // A message of another chat says nothing about this one.
-    const foreign = await store.put(inboundDraft(ImMessageKey('stub:bot', 'm-foreign'), undefined, STUB_CHAT), 'none')
-    sessions.answered(task, { ...foreign, thread: { id: 'th-9' } })
-    await sender.send(CHAT, h.text('back in the chat'), { session: task.sessionId })
-    expect(bot.operations.at(-1)?.target?.thread).toBeUndefined()
+    const stream = await sender.stream(threadKey, { quote: root.key })
+    const streamed = await stream.close(h.text('streamed in thread'))
+    expect(streamed.handle.target).toEqual({ chat: threadRef, referrer: rootRef })
+
+    // Quoting a non-root message in the parent chat is still rejected.
+    await expect(sender.send(threadKey, h.text('nope'), { quote: nonRoot.key }))
+      .rejects.toMatchObject({ code: 'access' })
+    await expect(sender.stream(threadKey, { quote: nonRoot.key }))
+      .rejects.toMatchObject({ code: 'access' })
   })
 
   it('marks a platform refusal as failed and replays that verdict', async () => {
@@ -392,19 +489,19 @@ describe('ImSender.send', () => {
   })
 
   it('marks a partial publication as partial', async () => {
-    const { sender, stub, sessions } = await boot()
-    const session = sessions.add('im-session', [{ chat: STUB_CHAT, writable: true, home: true }])
+    const { sender, stub } = await boot()
+    const sessionId = SessionId('im-session')
     stub.answer = async ({ target, content }) => {
       throw new PartialSendError(
         handleOf('stub:bot', target, content, ['part-0']), new Error('second part failed'), createRenderReport(),
       )
     }
-    const result = await sender.send(STUB_CHAT, h.text('hello'), { session: session.sessionId })
+    const result = await sender.send(STUB_CHAT, h.text('hello'), { session: sessionId })
     expect(result.status).toBe('partial')
     expect(result.handle?.parts.map(part => part.id)).toEqual(['part-0'])
     expect(result.report).toBeDefined()
     expect(result.error).toBe('second part failed')
-    expect(sender.sessionOf(ImMessageKey('stub:bot', 'part-0'))).toBe(session.sessionId)
+    expect(sender.sessionOf(ImMessageKey('stub:bot', 'part-0'))).toBe(sessionId)
   })
 
   it('marks a partial publication without a render report as partial', async () => {
@@ -539,141 +636,58 @@ describe('ImSender.send', () => {
   })
 })
 
-describe('ImSender grants', () => {
-  it('accepts a writable binding of a hosted ancestor', async () => {
-    const { sender, sessions } = await boot()
-    const parent = sessions.add('parent', [{ chat: CHAT, writable: true, home: true }])
-    const child = sessions.add('child', [], parent.sessionId)
-    const result = await sender.send(CHAT, h.text('hello'), { session: child.sessionId })
-    expect(result.status).toBe('confirmed')
+describe('ImSender attribution and active-source admission', () => {
+  it('treats options.session as pure attribution without enforcing session write bindings', async () => {
+    const { sender } = await boot()
+    const stranger = SessionId('unhosted-session')
+    const sent = await sender.send(CHAT, h.text('hello'), { session: stranger })
+    expect(sent.status).toBe('confirmed')
+    const partId = sent.handle?.parts[0]?.id ?? ''
+    expect(sender.sessionOf(ImMessageKey('fake:bot', partId))).toBe(stranger)
+
+    const stream = await sender.stream(CHAT, { session: stranger })
+    const closed = await stream.close(h.text('streamed'))
+    expect(sender.sessionOf(ImMessageKey('fake:bot', closed.handle.parts[0]!.id))).toBe(stranger)
   })
 
-  it('refuses a read-only binding and a session the host does not serve', async () => {
-    const { sender, sessions } = await boot()
-    const readOnly = sessions.add('read-only', [{ chat: CHAT, writable: false, home: true }])
-    await expect(sender.send(CHAT, h.text('hello'), { session: readOnly.sessionId }))
-      .rejects.toThrow(/not writable for session read-only/)
-    await expect(sender.send(CHAT, h.text('hello'), { session: SessionId('stranger') }))
-      .rejects.toThrow(/not writable for session stranger/)
-  })
-
-  it('enforces binding.thread on send and stream when all writable bindings for the chat are thread-confined', async () => {
-    const { sender, sessions, store, bot } = await boot()
-    const confined = sessions.add('confined', [{ chat: CHAT, writable: true, home: true, thread: 't1' }])
-    const inThread = await store.put(inboundDraft(ImMessageKey('fake:bot', 'm-t1'), undefined), 'none')
-    await store.put({ ...inboundDraft(ImMessageKey('fake:bot', 'm-t2'), undefined), thread: { id: 't2' } }, 'none')
-    await store.put({ ...inThread, key: ImMessageKey('fake:bot', 'm-t1-msg'), thread: { id: 't1', root: 'r1' } }, 'none')
-
-    await expect(sender.send(CHAT, h.text('main'), { session: confined.sessionId }))
-      .rejects.toMatchObject({ code: 'access' })
-    await expect(sender.send(CHAT, h.text('other'), { session: confined.sessionId, thread: 't2' }))
-      .rejects.toMatchObject({ code: 'access' })
-    await expect(sender.stream(CHAT, { session: confined.sessionId, thread: 't2' }))
-      .rejects.toMatchObject({ code: 'access' })
-
-    const okSend = await sender.send(CHAT, h.text('ok'), { session: confined.sessionId, thread: 't1' })
-    expect(okSend.status).toBe('confirmed')
-    const okQuote = await sender.send(CHAT, h.text('reply'), {
-      session: confined.sessionId,
-      quote: ImMessageKey('fake:bot', 'm-t1-msg'),
+  it('re-checks active sources by (bot, chat) so historical StoredChat.source IDs survive migration', async () => {
+    const { sender, store, rules } = await boot()
+    const threadRef = createThreadChat({ id: 'chat', type: 'group' }, 'om_root')
+    const threadKey = ImChatKey('fake:bot', threadRef.id)
+    await store.touchChat({
+      key: threadKey,
+      bot: 'fake:bot',
+      ref: threadRef,
+      parent: CHAT,
+      rootMessage: ImMessageKey('fake:bot', 'om_root'),
+      source: ImSourceId('team'),
     })
-    expect(okQuote.status).toBe('confirmed')
-    // Quoting a message of another thread does not move a confined session there.
-    await expect(sender.send(CHAT, h.text('quote-other'), {
-      session: confined.sessionId,
-      quote: ImMessageKey('fake:bot', 'm-t2'),
-    })).rejects.toMatchObject({ code: 'access' })
 
-    const rootConfined = sessions.add('root-confined', [{ chat: CHAT, writable: true, home: true, thread: 'r1' }])
-    const okRootQuote = await sender.send(CHAT, h.text('reply-root'), {
-      session: rootConfined.sessionId,
-      quote: ImMessageKey('fake:bot', 'm-t1-msg'),
-    })
-    expect(okRootQuote.status).toBe('confirmed')
+    // Remove the historical `team` source and register a differently named source that admits `(fake:bot, chat)`.
+    rules.delete('team')
+    rules.set('im-connector:bot-1', SourceConfig({
+      id: 'im-connector:bot-1', bot: 'fake:bot', chats: ['chat'], writable: true,
+    }))
 
-    await store.put({ ...inThread, key: ImMessageKey('fake:bot', 'r1') }, 'none')
-    const okRootSelfQuote = await sender.send(CHAT, h.text('reply-root-self'), {
-      session: rootConfined.sessionId,
-      quote: ImMessageKey('fake:bot', 'r1'),
-    })
-    expect(okRootSelfQuote.status).toBe('confirmed')
-    expect(bot.operations.at(-1)?.target?.thread).toBe('r1')
-
-    const okRootStream = await sender.stream(CHAT, {
-      session: rootConfined.sessionId,
-      quote: ImMessageKey('fake:bot', 'r1'),
-    })
-    await okRootStream.close(h.text('stream-reply'))
-    expect(bot.operations.at(-1)?.target?.thread).toBe('r1')
-
-    // An explicit thread must not be overwritten by a quoted unthreaded root message from the same chat.
-    const otherRoot = await store.put({ ...inThread, key: ImMessageKey('fake:bot', 'm-other-root') }, 'none')
-    const keepExplicit = await sender.send(CHAT, h.text('keep-t1'), {
-      session: confined.sessionId,
-      thread: 't1',
-      quote: otherRoot.key,
-    })
-    expect(keepExplicit.status).toBe('confirmed')
-    expect(bot.operations.at(-1)?.target?.thread).toBe('t1')
-
-    // Bare sends for a root-confined session follow `messageInThreads` on its trigger (both nested thread and root).
-    const nestedTrigger = await store.put({
-      ...inboundDraft(ImMessageKey('fake:bot', 'm-nested'), undefined),
-      thread: { id: 'omt_x', root: 'r1' },
-    }, 'none')
-    sessions.answered(rootConfined, nestedTrigger)
-    const okNested = await sender.send(CHAT, h.text('bare-nested'), { session: rootConfined.sessionId })
-    expect(okNested.status).toBe('confirmed')
-    expect(bot.operations.at(-1)?.target?.thread).toBe('omt_x')
-
-    const rootTrigger = store.get(ImMessageKey('fake:bot', 'r1'))!
-    sessions.answered(rootConfined, rootTrigger)
-    const okRootBare = await sender.send(CHAT, h.text('bare-root'), { session: rootConfined.sessionId })
-    expect(okRootBare.status).toBe('confirmed')
-    expect(bot.operations.at(-1)?.target?.thread).toBe('r1')
-  })
-
-  it('accepts the thread a confined session answered in, and refuses any other', async () => {
-    const { sender, sessions, store, bot } = await boot()
-    const confined = sessions.add('confined', [{ chat: CHAT, writable: true, home: true, thread: 't1' }])
-    const request = await store.put({
-      ...inboundDraft(ImMessageKey('fake:bot', 'm-t1-request'), { threadId: 't1' }), thread: { id: 't1' },
-    }, 'none')
-    sessions.answered(confined, request)
-    const result = await sender.send(CHAT, h.text('in its topic'), { session: confined.sessionId })
-    expect(result.status).toBe('confirmed')
-    expect(bot.operations.at(-1)?.target?.thread).toBe('t1')
-
-    // An answered message of another thread still needs an explicit allowed thread.
-    sessions.answered(confined, { ...request, thread: { id: 't2' } })
-    await expect(sender.send(CHAT, h.text('elsewhere'), { session: confined.sessionId }))
-      .rejects.toMatchObject({ code: 'access' })
-  })
-
-  it('bounds a grants chain whose parent points back into it', () => {
-    const sessions = new FakeSessions()
-    const cycle = sessions.add('cycle', [], 'cycle')
-    expect(grantChain(sessions, cycle.sessionId).map(record => record.key))
-      .toEqual(['cycle'])
-    const lone = sessions.add('lone', [])
-    expect(grantChain(sessions, lone.sessionId).map(record => record.key)).toEqual(['lone'])
+    await expect(sender.send(CHAT, h.text('after migration'))).resolves.toMatchObject({ status: 'confirmed' })
+    await expect(sender.send(threadKey, h.text('thread after migration'))).resolves.toMatchObject({ status: 'confirmed' })
   })
 })
 
 describe('ImSender receipts', () => {
   it('evicts the oldest settled receipts to stay within maxRecords', async () => {
-    const { bot, sender, sessions, pool } = await boot({ config: { maxRecords: 2 } })
-    const session = sessions.add('im-session', [{ chat: CHAT, writable: true, home: true }])
+    const { bot, sender, pool } = await boot({ config: { maxRecords: 2 } })
+    const sessionId = SessionId('im-session')
     const clock = vi.spyOn(Date, 'now')
     try {
       clock.mockReturnValue(1000)
-      await sender.send(CHAT, h.text('one'), { operationId: 'op-a', session: session.sessionId })
+      await sender.send(CHAT, h.text('one'), { operationId: 'op-a', session: sessionId })
       clock.mockReturnValue(2000)
       bot.failNext('send', new PlatformError('permission', 'nope', { published: 'no' }))
       await sender.send(CHAT, h.text('two'), { operationId: 'op-b' })
       const attributed = receiptsOf(pool).get('op-a')?.message
       expect(attributed).toBeTruthy()
-      expect(sender.sessionOf(attributed as ImMessageKey)).toBe(session.sessionId)
+      expect(sender.sessionOf(attributed as ImMessageKey)).toBe(sessionId)
       expect(receiptsOf(pool).get('op-b')?.message).toBeUndefined()
 
       clock.mockReturnValue(3000)
@@ -709,11 +723,11 @@ describe('ImSender receipts', () => {
 
 describe('ImSender.stream', () => {
   it('applies the quote to every published state', async () => {
-    const { bot, sender, sessions, store } = await boot()
+    const { bot, sender, store } = await boot()
     await store.put(inboundDraft(ImMessageKey('fake:bot', 'm9'), undefined), 'none')
-    const session = sessions.add('im-session', [{ chat: CHAT, writable: true, home: true }])
+    const sessionId = SessionId('im-session')
     const stream = await sender.stream(CHAT, {
-      quote: ImMessageKey('fake:bot', 'm9'), operationId: 'op-quoted', session: session.sessionId,
+      quote: ImMessageKey('fake:bot', 'm9'), operationId: 'op-quoted', session: sessionId,
     })
     expect(stream.strategy).toBe('final')
     expect(stream.state).toBe('idle')
@@ -727,13 +741,13 @@ describe('ImSender.stream', () => {
   })
 
   it('attributes an un-receipted stream to its publishing session on completion', async () => {
-    const { sender, sessions } = await boot()
-    const session = sessions.add('im-stream-no-op', [{ chat: CHAT, writable: true, home: true }])
-    const stream = await sender.stream(CHAT, { session: session.sessionId })
+    const { sender } = await boot()
+    const sessionId = SessionId('im-stream-no-op')
+    const stream = await sender.stream(CHAT, { session: sessionId })
     stream.update(h.text('streaming'))
     const result = await stream.close(h.text('done'))
     const partId = result.handle.parts[0]!.id
-    expect(sender.sessionOf(ImMessageKey('fake:bot', partId))).toBe(session.sessionId)
+    expect(sender.sessionOf(ImMessageKey('fake:bot', partId))).toBe(sessionId)
   })
 
   it('closes a quoted stream without a final state and aborts another one', async () => {
@@ -784,8 +798,8 @@ describe('ImSender.stream', () => {
   })
 
   it('records a stream whose initial frame opened and whose final edit was refused as partial with attribution', async () => {
-    const { bot, sender, pool, sessions } = await boot()
-    const sessionId = sessions.add('im-partial-stream', [{ chat: CHAT, writable: true, home: true }]).sessionId
+    const { bot, sender, pool } = await boot()
+    const sessionId = SessionId('im-partial-stream')
     const handle: MessageHandle = {
       bot: 'fake:bot',
       target: { channel: 'c1', platform: 'fake' } as never,
@@ -811,11 +825,115 @@ describe('ImSender.stream', () => {
     const streamSpy = vi.spyOn(bot, 'stream').mockReturnValue(fakeStream)
     const stream = await sender.stream(CHAT, { operationId: 'op-partial-stream', session: sessionId })
     stream.update(h.text('first'))
+    await vi.waitFor(() => { expect(stream.handle).toBe(handle) })
     rejectClose(new PlatformError('permission', 'final edit refused', { published: 'no' }))
     await expect(stream.done).rejects.toThrow('final edit refused')
     await vi.waitFor(() => { expect(receiptsOf(pool).get('op-partial-stream')?.status).toBe('partial') })
     expect(receiptsOf(pool).get('op-partial-stream')?.message).toBe('fake:bot|m_stream_1')
     expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_stream_1'))).toBe(sessionId)
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_stream_1'), CHAT)).toBe(sessionId)
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_stream_1'), ImChatKey('fake:bot', 'other'))).toBeUndefined()
+    streamSpy.mockRestore()
+  })
+
+  it('attributes resumed and newly opened streams to the owning session immediately before close', async () => {
+    const { bot, sender } = await boot()
+    const sessionId = SessionId('im-resumed-stream')
+    const resumedHandle: MessageHandle = {
+      bot: 'fake:bot',
+      target: { chat: { id: 'c1', type: 'group' } },
+      mode: 'text',
+      parts: [{ id: 'm_resumed_1', kind: 'text', time: 1 }],
+      createdAt: 1,
+      edits: 0,
+      content: h('message'),
+    }
+    const openedHandle: MessageHandle = {
+      bot: 'fake:bot',
+      target: { chat: { id: 'c1', type: 'group' } },
+      mode: 'text',
+      parts: [{ id: 'm_opened_1', kind: 'text', time: 2 }],
+      createdAt: 2,
+      edits: 0,
+      content: h('message'),
+    }
+    const openedHandle2: MessageHandle = {
+      bot: 'fake:bot',
+      target: { chat: { id: 'c1', type: 'group' } },
+      mode: 'text',
+      parts: [{ id: 'm_opened_2', kind: 'text', time: 3 }],
+      createdAt: 3,
+      edits: 0,
+      content: h('message'),
+    }
+    let resolveDone!: (result: SendResult) => void
+    const done = new Promise<SendResult>((resolve) => { resolveDone = resolve })
+    const openedSeen: MessageHandle[] = []
+    let openCount = 0
+    const streamSpy = vi.spyOn(bot, 'stream').mockImplementation((_target, opts) => {
+      const nextOpened = ++openCount === 1 ? openedHandle : openedHandle2
+      return {
+        update: () => { void opts?.onOpen?.(nextOpened) },
+        close: async () => await done,
+        abort: async () => false,
+        get state() { return 'open' as const },
+        get handle() { return opts?.resumeHandle },
+        strategy: 'edit',
+        done,
+      }
+    })
+
+    // Resumed stream: attributed immediately upon return from `sender.stream()` before `close()`.
+    const resumed = await sender.stream(CHAT, {
+      session: sessionId,
+      resumeHandle: resumedHandle,
+      onOpen: (handle) => { openedSeen.push(handle) },
+    })
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_resumed_1'), CHAT)).toBe(sessionId)
+    expect(sender.attributionOf(ImMessageKey('fake:bot', 'm_resumed_1'))).toEqual({ session: sessionId, chat: CHAT })
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_resumed_1'), ImChatKey('fake:bot', 'other'))).toBeUndefined()
+
+    // Newly opened stream: attributed as soon as `onOpen` fires, while forwarding caller's `onOpen`.
+    resumed.update(h.text('live'))
+    await vi.waitFor(() => { expect(openedSeen).toEqual([openedHandle]) })
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_opened_1'), CHAT)).toBe(sessionId)
+
+    // Without caller `onOpen`, `sender.stream()` still attributes newly opened handles safely.
+    const noCallback = await sender.stream(CHAT, { session: sessionId })
+    noCallback.update(h.text('live-2'))
+    await vi.waitFor(() => {
+      expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_opened_2'), CHAT)).toBe(sessionId)
+    })
+
+    resolveDone({ handle: resumedHandle, report: createRenderReport() })
+    await done
+    streamSpy.mockRestore()
+  })
+
+  it('does not attribute a refused resumeHandle and fails any reserved receipt', async () => {
+    const { bot, sender, pool } = await boot()
+    const sessionId = SessionId('im-refused-resume')
+    const badHandle: MessageHandle = {
+      bot: 'fake:bot',
+      target: { chat: { id: 'other', type: 'group' } },
+      mode: 'text',
+      parts: [{ id: 'm_refused_1', kind: 'text', time: 1 }],
+      createdAt: 1,
+      edits: 0,
+      content: h('message'),
+    }
+    const streamSpy = vi.spyOn(bot, 'stream').mockImplementation(() => {
+      throw new PlatformError('invalid', 'cannot resume stream: handle target chat does not match stream target', { published: 'no' })
+    })
+
+    await expect(sender.stream(CHAT, { session: sessionId, resumeHandle: badHandle }))
+      .rejects.toMatchObject({ kind: 'invalid', published: 'no' })
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_refused_1'), CHAT)).toBeUndefined()
+
+    await expect(sender.stream(CHAT, { session: sessionId, operationId: 'op-refused-resume', resumeHandle: badHandle }))
+      .rejects.toMatchObject({ kind: 'invalid', published: 'no' })
+    expect(receiptsOf(pool).get('op-refused-resume')).toMatchObject({ status: 'failed' })
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_refused_1'), CHAT)).toBeUndefined()
     streamSpy.mockRestore()
   })
 
@@ -905,17 +1023,17 @@ describe('ImSender referrers', () => {
   })
 
   it('refuses to publish into a previously admitted chat after its source rule is removed or narrowed', async () => {
-    const { bot, sender, sessions, rules } = await boot()
-    const session = sessions.add('s-revoked', [{ chat: CHAT, writable: true }])
-    await expect(sender.send(CHAT, h.text('still admitted'), { session: session.sessionId })).resolves.toMatchObject({ status: 'confirmed' })
+    const { bot, sender, rules } = await boot()
+    const sessionId = SessionId('s-revoked')
+    await expect(sender.send(CHAT, h.text('still admitted'), { session: sessionId })).resolves.toMatchObject({ status: 'confirmed' })
 
     // Narrow the source rule so CHAT is no longer admitted, then remove the source entirely.
     rules.set('team', SourceConfig({ id: 'team', bot: 'fake:bot', chats: ['other'], writable: true }))
-    await expect(sender.send(CHAT, h.text('narrowed out'), { session: session.sessionId }))
+    await expect(sender.send(CHAT, h.text('narrowed out'), { session: sessionId }))
       .rejects.toMatchObject({ code: 'access' })
 
     rules.delete('team')
-    await expect(sender.send(CHAT, h.text('source gone'), { session: session.sessionId }))
+    await expect(sender.send(CHAT, h.text('source gone'), { session: sessionId }))
       .rejects.toMatchObject({ code: 'access' })
     expect(bot.operations).toHaveLength(1)
   })
@@ -949,6 +1067,7 @@ describe('ImSender referrers', () => {
     const plain = await store.put(ownDraft(ImMessageKey('fake:bot', 'm8')), 'none')
     await sender.send(CHAT, h.text('plain'), { quote: plain.key })
     expect(bot.operations.at(-1)?.target).not.toHaveProperty('referrer')
+    expect(sender.referrerOf(ImChatKey('fake:bot', 'unknown-chat'), plain.key)).toBeUndefined()
   })
 
   it('rejects quoting a message from another bot, another stored chat, or unstored/expired keys on send and stream', async () => {
@@ -978,36 +1097,6 @@ describe('ImSender referrers', () => {
     expect(result.handle.target.referrer).toEqual(REFERRER)
     expect(bot.operations.at(-1)?.target?.referrer).toEqual(REFERRER)
     expect(result.handle.parts).toHaveLength(1)
-  })
-
-  it('attaches a stored thread message referrer when thread is a string and quote is omitted', async () => {
-    const threadReferrer = {
-      event_id: 'evt-thread', receivedAt: 1000, chatType: 'topic', chatId: 'chat', messageId: 'm-thread-1',
-      threadId: 'omt_1', rootId: 'om_root_1',
-    }
-    const { bot, sender, store } = await boot()
-    await store.put({
-      ...inboundDraft(ImMessageKey('fake:bot', 'm-no-ref'), undefined),
-      thread: { id: 'omt_1', root: 'om_root_1' },
-    }, 'none')
-    await store.put({
-      ...inboundDraft(ImMessageKey('fake:bot', 'm-thread-1'), threadReferrer),
-      thread: { id: 'omt_1', root: 'om_root_1' },
-    }, 'none')
-
-    await sender.send(CHAT, h.text('by thread id'), { thread: 'omt_1' })
-    expect(bot.operations.at(-1)?.target).toEqual({
-      chat: { id: 'chat', type: 'group' },
-      thread: 'omt_1',
-      referrer: threadReferrer,
-    })
-
-    await sender.send(CHAT, h.text('by root id'), { thread: 'om_root_1' })
-    expect(bot.operations.at(-1)?.target?.referrer).toEqual(threadReferrer)
-
-    // Blank or unmatched thread ids carry no referrer from other messages.
-    expect(sender.target(CHAT, { thread: '   ' })).not.toHaveProperty('referrer')
-    expect(sender.target(CHAT, { thread: 'omt_unknown' })).not.toHaveProperty('referrer')
   })
 })
 
@@ -1108,5 +1197,942 @@ describe('operationId', () => {
     expect(operationId(session, 'call-1')).toBe(operationId(session, 'call-1'))
     expect(operationId(session, 'call-2')).not.toBe(operationId(session, 'call-1'))
     expect(operationId(SessionId('s-2'), 'call-1')).not.toBe(operationId(session, 'call-1'))
+  })
+})
+
+describe('ImSender.sendMarkdown and im/send-markdown', () => {
+  it('runs im/send-markdown before parse, chains into im/publish, and returns real ImSendResult after next()', async () => {
+    const { ctx, stub, sender, store } = await boot()
+    await store.put(inboundDraft(ImMessageKey('stub:bot', 'm1'), undefined, STUB_CHAT), 'none')
+    const order: string[] = []
+    let postHandle: string | undefined
+
+    ctx.on('im/send-markdown', async (mdCtx, next) => {
+      order.push(`md:pre:${mdCtx.original}:${mdCtx.chatInfo.bot}`)
+      mdCtx.text = mdCtx.text.replace('MACRO', '**expanded**')
+      const res = await next()
+      postHandle = res.handle?.parts[0]?.id
+      order.push(`md:post:${res.status}`)
+      return res
+    })
+    ctx.on('im/publish', async (pubCtx, next) => {
+      order.push(`pub:pre:${JSON.stringify(pubCtx.content).includes('"type":"markdown"') ? 'has-md' : 'pure'}`)
+      const res = await next()
+      order.push(`pub:post:${res.status}`)
+      return res
+    })
+
+    const result = await sender.sendMarkdown(STUB_CHAT, 'Hello MACRO', { quote: ImMessageKey('stub:bot', 'm1') })
+    expect(result.status).toBe('confirmed')
+    expect(postHandle).toBe('stub-1')
+    expect(order).toEqual(['md:pre:Hello MACRO:stub:bot', 'pub:pre:pure', 'pub:post:confirmed', 'md:post:confirmed'])
+    expect(JSON.stringify(stub.sends[0]?.content)).toContain('"type":"b"')
+    expect(JSON.stringify(stub.sends[0]?.content)).toContain('expanded')
+    expect(JSON.stringify(stub.sends[0]?.content)).toContain('"quote"')
+  })
+
+  it('skips parse, im/publish, and bot.send when im/send-markdown intercepts/drops', async () => {
+    const { ctx, stub, sender, pool } = await boot()
+    let publishCalls = 0
+    ctx.on('im/send-markdown', async () => ({ status: 'failed', dropped: true, error: 'blocked by policy' }))
+    ctx.on('im/publish', async (_ctx, next) => {
+      publishCalls += 1
+      return await next()
+    })
+
+    const receipted = await sender.sendMarkdown(STUB_CHAT, 'secret', { operationId: 'op-md-drop' })
+    expect(receipted).toEqual({ status: 'failed', dropped: true, error: 'blocked by policy' })
+    expect(publishCalls).toBe(0)
+    expect(stub.sends).toHaveLength(0)
+    expect(receiptsOf(pool).get('op-md-drop')).toMatchObject({ status: 'failed', error: 'blocked by policy' })
+
+    const unreceipted = await sender.sendMarkdown(STUB_CHAT, 'secret')
+    expect(unreceipted).toEqual({ status: 'failed', dropped: true, error: 'blocked by policy' })
+  })
+
+  it('replays sendMarkdown by operationId over original raw text without re-running im/send-markdown or im/publish', async () => {
+    const { ctx, stub, sender } = await boot()
+    let mdCalls = 0
+    let pubCalls = 0
+    ctx.on('im/send-markdown', async (mdCtx, next) => {
+      mdCalls += 1
+      mdCtx.text = `${mdCtx.text} #${mdCalls}`
+      return await next()
+    })
+    ctx.on('im/publish', async (_ctx, next) => {
+      pubCalls += 1
+      return await next()
+    })
+
+    const first = await sender.sendMarkdown(STUB_CHAT, 'hello', { operationId: 'op-md-1' })
+    expect(first.status).toBe('confirmed')
+    const replay = await sender.sendMarkdown(STUB_CHAT, 'hello', { operationId: 'op-md-1' })
+    expect(replay.status).toBe('confirmed')
+    expect(mdCalls).toBe(1)
+    expect(pubCalls).toBe(1)
+    expect(stub.sends).toHaveLength(1)
+
+    await expect(sender.sendMarkdown(STUB_CHAT, 'different', { operationId: 'op-md-1' }))
+      .rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  it('replays pre-upgrade v1 im_send and im_reply receipts without conflict or invoking im/send-markdown', async () => {
+    const first = await boot()
+    await first.sender.send(CHAT, h.text('seed'), { operationId: 'op-seed-md' })
+    await first.sender.dispose()
+
+    const quoteKey = ImMessageKey('fake:bot', 'm9')
+    const sendText = 'legacy **im_send** body'
+    const replyText = 'legacy **im_reply** body'
+    const v1Digest = (content: Fragment, quote: ImMessageKey | null): string =>
+      createHash('sha256').update(JSON.stringify([content, quote, null])).digest('hex')
+
+    const table = receiptsOf(first.pool)
+    table.set('op-v1-im-send', {
+      chat: CHAT,
+      digest: v1Digest(h.markdown(sendText), null),
+      status: 'confirmed',
+      message: ImMessageKey('fake:bot', 'm-v1-send'),
+      createdAt: 1000,
+    })
+    table.set('op-v1-im-reply', {
+      chat: CHAT,
+      digest: v1Digest(h('message', h('quote', { id: 'm9' }), h.markdown(replyText)), quoteKey),
+      status: 'confirmed',
+      message: ImMessageKey('fake:bot', 'm-v1-reply'),
+      createdAt: 1001,
+    })
+
+    const second = await boot({ pool: first.pool })
+    await second.store.put(inboundDraft(quoteKey, undefined), 'none')
+    await second.store.put(ownDraft(ImMessageKey('fake:bot', 'm-v1-send')), 'none')
+    await second.store.put(ownDraft(ImMessageKey('fake:bot', 'm-v1-reply')), 'none')
+
+    let mdCalls = 0
+    let pubCalls = 0
+    second.ctx.on('im/send-markdown', async (_mdCtx, next) => {
+      mdCalls += 1
+      return await next()
+    })
+    second.ctx.on('im/publish', async (_pubCtx, next) => {
+      pubCalls += 1
+      return await next()
+    })
+
+    const sendReplay = await second.sender.sendMarkdown(CHAT, sendText, { operationId: 'op-v1-im-send' })
+    expect(sendReplay.status).toBe('confirmed')
+    expect(sendReplay.message?.key).toBe(ImMessageKey('fake:bot', 'm-v1-send'))
+
+    const replyReplay = await second.sender.sendMarkdown(CHAT, replyText, {
+      operationId: 'op-v1-im-reply',
+      quote: quoteKey,
+    })
+    expect(replyReplay.status).toBe('confirmed')
+    expect(replyReplay.message?.key).toBe(ImMessageKey('fake:bot', 'm-v1-reply'))
+    expect(mdCalls).toBe(0)
+    expect(pubCalls).toBe(0)
+    expect(second.bot.operations.filter(operation => operation.op === 'send')).toHaveLength(0)
+  })
+
+  it('recovers when an im/send-markdown listener throws before or after next()', async () => {
+    const { ctx, stub, sender } = await boot()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+
+    const offBefore = ctx.on('im/send-markdown', async (mdCtx) => {
+      mdCtx.text = 'corrupted'
+      throw new Error('pre-parse boom')
+    })
+    const res1 = await sender.sendMarkdown(STUB_CHAT, 'original text')
+    expect(res1.status).toBe('confirmed')
+    expect(JSON.stringify(stub.sends[0]?.content)).toContain('original text')
+    expect(JSON.stringify(stub.sends[0]?.content)).not.toContain('corrupted')
+    offBefore()
+
+    ctx.on('im/send-markdown', async (_mdCtx, next) => {
+      await next()
+      throw new Error('post-parse boom')
+    })
+    const res2 = await sender.sendMarkdown(STUB_CHAT, 'second text')
+    expect(res2.status).toBe('confirmed')
+    expect(stub.sends).toHaveLength(2)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+})
+
+describe('ImSender.stream im/publish pipeline', () => {
+  /** Mount a FakeAdapter whose mode has an edit stream driver and optional char limit. */
+  async function bootStreaming(maxChars?: number) {
+    const base = createTextMode()
+    const mode = maxChars === undefined
+      ? base
+      : {
+        ...base,
+        check(draft: string) {
+          if (Array.from(draft).length > maxChars) {
+            return [{ kind: 'size' as const, limit: maxChars, actual: Array.from(draft).length, message: `>${maxChars}` }]
+          }
+          return []
+        },
+      }
+    const pool = new MemoryMediaPool()
+    const { ctx, bot } = await mountFakeAdapter({ modes: { text: mode }, selfId: 'bot-user' })
+    contexts.push(ctx)
+    await ctx.plugin(Storage)
+    ctx.storage.backend.register('memory', new MemoryStorageBackend(pool))
+    const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
+    ctx.storage.mount('domain', facility)
+    ctx.provide('storageDomain', facility)
+    const config = Config({ retryIntervalMs: 60_000 })
+    const store = new ImStore(ctx, config)
+    await store.start()
+    await store.touchChat({ key: CHAT, bot: 'fake:bot', ref: { id: 'chat', type: 'group' }, source: ImSourceId('team') })
+    const rule = SourceConfig({ id: 'team', bot: 'fake:bot', writable: true })
+    const sender = new ImSender(ctx, config, {
+      store,
+      admittingSource: (botId, ref) => (admitsChat(rule, botId, ref) ? rule : undefined),
+    })
+    await sender.start()
+    return { ctx, bot, store, sender, pool }
+  }
+
+  it('passes update and close frames through im/publish with stream metadata, unclosedFences, refresh(), and post-next handle', async () => {
+    const { ctx, bot, sender } = await bootStreaming()
+    const frames: {
+      id: string
+      frame: number
+      final: boolean
+      unclosedCount: number
+      unclosedMatchesTree: boolean
+      resultStatus: string
+      handleId?: string
+    }[] = []
+    let triggerRefresh: (() => void) | undefined
+    let tag = 'v1'
+
+    ctx.on('im/publish', async (pubCtx, next) => {
+      const pre = pubCtx.content.children.find(el => el.type === 'pre')
+      const matches = pre !== undefined && (pubCtx.stream?.unclosedFences.has(pre) ?? false)
+      if (pubCtx.stream?.frame === 1) {
+        const streamCtrl = pubCtx.stream
+        triggerRefresh = () => { streamCtrl.refresh() }
+      }
+      pubCtx.content = h('message', ...pubCtx.content.children, h('small', h.text(tag)))
+      const res: ImPublishResult = await next()
+      frames.push({
+        id: pubCtx.stream!.id,
+        frame: pubCtx.stream!.frame,
+        final: pubCtx.final,
+        unclosedCount: pubCtx.stream!.unclosedFences.size,
+        unclosedMatchesTree: matches,
+        resultStatus: res.status,
+        ...res.handle?.parts[0]?.id === undefined ? {} : { handleId: res.handle.parts[0].id },
+      })
+      return res
+    })
+
+    const stream = await sender.stream(CHAT)
+    const parsed = parseMarkdown('```ts\nconst a = 1', { strategy: stream.strategy, final: false })
+    stream.update(h('message', ...parsed.elements), { unclosedFences: new Set([parsed.unclosedFence!]) })
+    await vi.waitFor(() => { expect(frames).toHaveLength(1) })
+    expect(frames[0]).toMatchObject({
+      frame: 1, final: false, unclosedCount: 1, unclosedMatchesTree: true, resultStatus: 'queued',
+    })
+
+    // Trigger refresh() asynchronously after background enrichment updates `tag`.
+    tag = 'v2'
+    triggerRefresh!()
+    await vi.waitFor(() => { expect(frames).toHaveLength(2) })
+    expect(frames[1]).toMatchObject({ id: frames[0]!.id, frame: 2, final: false, resultStatus: 'queued' })
+
+    const finalRes = await stream.close(h('p', h.text('done')))
+    expect(frames).toHaveLength(3)
+    expect(frames[2]).toMatchObject({
+      id: frames[0]!.id,
+      frame: 3,
+      final: true,
+      unclosedCount: 0,
+      resultStatus: 'confirmed',
+      handleId: finalRes.handle.parts[0]!.id,
+    })
+    expect(bot.payloadText(bot.sentPayloads().at(-1))).toContain('v2')
+
+    // Calling refresh(), update(), close(), or abort() after close is a safe no-op.
+    triggerRefresh!()
+    stream.update(h.text('ignored'))
+    expect(await stream.close(h.text('ignored'))).toBe(finalRes)
+    expect(await stream.abort()).toBe(false)
+    expect(frames).toHaveLength(3)
+  })
+
+  it('coalesces concurrent updates (latest-wins), skips dropped update frames, and serializes close behind in-flight update', async () => {
+    const { ctx, bot, sender } = await bootStreaming()
+    const underlyingUpdates: Fragment[] = []
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve })
+    let openHandle: MessageHandle | undefined
+    let resolveClose!: (r: SendResult) => void
+    const underlyingDone = new Promise<SendResult>((resolve) => { resolveClose = resolve })
+    const fakeUnderlying: MessageStream = {
+      update: (c) => {
+        underlyingUpdates.push(c)
+        openHandle = handleOf('fake:bot', { chat: { id: 'chat', type: 'group' } }, c, ['m-open'])
+      },
+      close: async (c) => {
+        const res = {
+          handle: handleOf('fake:bot', { chat: { id: 'chat', type: 'group' } }, c ?? h.text(''), ['m-open']),
+          report: createRenderReport(),
+        }
+        resolveClose(res)
+        return res
+      },
+      abort: async () => false,
+      get state() { return 'open' as const },
+      get handle() { return openHandle },
+      strategy: 'edit',
+      done: underlyingDone,
+    }
+    vi.spyOn(bot, 'stream').mockReturnValueOnce(fakeUnderlying)
+
+    const seenTexts: string[] = []
+    ctx.on('im/publish', async (pubCtx, next) => {
+      const txt = toText(pubCtx.content)
+      seenTexts.push(`${pubCtx.final ? 'final' : 'upd'}:${txt}`)
+      if (txt === 'f1') await firstGate
+      if (txt === 'drop-me') return { status: 'failed', dropped: true, error: 'skip intermediate' }
+      return await next()
+    })
+
+    const stream = await sender.stream(CHAT)
+    stream.update(h.text('f1'))
+    // While f1 is awaiting, f2 is superseded by drop-me (latest-wins).
+    stream.update(h.text('f2'))
+    stream.update(h.text('drop-me'))
+    releaseFirst()
+    await vi.waitFor(() => { expect(seenTexts).toEqual(['upd:f1', 'upd:drop-me']) })
+    // `drop-me` did NOT call underlying.update; only `f1` did.
+    expect(underlyingUpdates).toHaveLength(1)
+
+    // Trigger another async update and immediately call close() — close waits for the in-flight update barrier.
+    let releaseSlow!: () => void
+    const slowGate = new Promise<void>((resolve) => { releaseSlow = resolve })
+    ctx.on('im/publish', async (pubCtx, next) => {
+      if (!pubCtx.final && toText(pubCtx.content) === 'slow') {
+        await slowGate
+        // By the time `next()` runs here, `closing` is already true, so underlying.update is skipped!
+        return await next()
+      }
+      return await next()
+    }, { prepend: true })
+    stream.update(h.text('slow'))
+    const closingPromise = stream.close(h.text('final-text'))
+    expect(stream.state).toBe('closing')
+    releaseSlow()
+    const closed = await closingPromise
+    expect(closed.handle.parts[0]?.id).toBe('m-open')
+    // `slow` did NOT call underlying.update because close was already in progress.
+    expect(underlyingUpdates).toHaveLength(1)
+  })
+
+  it('recalls opened stream, fires onAbort cleanups, settles receipt as failed, and rejects with ImError(access) when close is dropped', async () => {
+    const { ctx, bot, sender, pool } = await bootStreaming()
+    let recalled = false
+    const handle = handleOf('fake:bot', { chat: { id: 'chat', type: 'group' } }, h.text('open'), ['m-1'])
+    const underlyingDone = new Promise<SendResult>(() => {})
+    const fakeUnderlying: MessageStream = {
+      update: () => {},
+      close: async () => await underlyingDone,
+      abort: async (opts) => { recalled = opts?.recall === true; return recalled },
+      get state() { return 'open' as const },
+      get handle() { return handle },
+      strategy: 'edit',
+      done: underlyingDone,
+    }
+    vi.spyOn(bot, 'stream').mockReturnValueOnce(fakeUnderlying)
+
+    const cleanups: string[] = []
+    ctx.on('im/publish', async (pubCtx, next) => {
+      if (!pubCtx.final) {
+        const disposeRemoved = pubCtx.stream!.onAbort(() => { cleanups.push('should-not-run') })
+        disposeRemoved()
+        pubCtx.stream!.onAbort(() => { cleanups.push('c1') })
+        pubCtx.stream!.onAbort(() => { throw new Error('cleanup crash') })
+        pubCtx.stream!.onAbort(() => { cleanups.push('c2') })
+        return await next()
+      }
+      return { status: 'failed', dropped: true, error: 'blocked on close' }
+    })
+
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const recalledSession = SessionId('s-drop-recalled')
+    const stream = await sender.stream(CHAT, { operationId: 'op-drop-close', session: recalledSession })
+    stream.update(h.text('draft'))
+    await expect(stream.close(h.text('final'))).rejects.toMatchObject({
+      code: 'access',
+      message: 'blocked on close',
+    })
+    expect(stream.state).toBe('failed')
+    expect(recalled).toBe(true)
+    expect(cleanups).toEqual(['c1', 'c2'])
+    await vi.waitFor(() => {
+      expect(receiptsOf(pool).get('op-drop-close')).toMatchObject({ status: 'failed', error: 'blocked on close' })
+    })
+    expect(receiptsOf(pool).get('op-drop-close')?.message).toBeUndefined()
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm-1'))).toBeUndefined()
+
+    // Dropping close without an explicit error message uses the default 'Message dropped' message.
+    const ctx2 = await bootStreaming()
+    ctx2.ctx.on('im/publish', async () => ({ status: 'failed', dropped: true }))
+    const stream2 = await ctx2.sender.stream(CHAT)
+    await expect(stream2.close(h.text('hi'))).rejects.toMatchObject({ code: 'access', message: 'Message dropped' })
+    warn.mockRestore()
+  })
+
+  it('settles dropped close as partial with handle and attribution when recall returns false with an opened handle', async () => {
+    const { ctx, bot, sender, pool } = await bootStreaming()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const sessionId = SessionId('s-drop-partial')
+    const unrecHandle = handleOf('fake:bot', { chat: { id: 'chat', type: 'group' } }, h.text('open'), ['m-unrecalled'])
+    const makeUnrecallable = (handle: MessageHandle): MessageStream => {
+      const underlyingDone = new Promise<SendResult>(() => {})
+      return {
+        update: () => {},
+        close: async () => await underlyingDone,
+        abort: async () => false,
+        get state() { return 'open' as const },
+        get handle() { return handle },
+        strategy: 'edit',
+        done: underlyingDone,
+      }
+    }
+
+    ctx.on('im/publish', async (pubCtx, next) => {
+      if (!pubCtx.final) return await next()
+      return { status: 'failed', dropped: true, error: 'blocked on close' }
+    })
+
+    vi.spyOn(bot, 'stream').mockReturnValueOnce(makeUnrecallable(unrecHandle))
+    const stream = await sender.stream(CHAT, { operationId: 'op-drop-partial', session: sessionId })
+    stream.update(h.text('draft'))
+    await expect(stream.close(h.text('final'))).rejects.toMatchObject({
+      code: 'access',
+      message: 'blocked on close',
+    })
+    expect(stream.state).toBe('failed')
+    expect(stream.handle).toBe(unrecHandle)
+    await vi.waitFor(() => {
+      expect(receiptsOf(pool).get('op-drop-partial')).toMatchObject({
+        status: 'partial',
+        message: ImMessageKey('fake:bot', 'm-unrecalled'),
+        error: 'blocked on close',
+      })
+    })
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm-unrecalled'))).toBe(sessionId)
+
+    // Un-receipted stream also preserves session attribution when recall fails with an existing handle.
+    const unrecHandle2 = handleOf('fake:bot', { chat: { id: 'chat', type: 'group' } }, h.text('open'), ['m-unrecalled-2'])
+    const sessionId2 = SessionId('s-drop-partial-no-op')
+    vi.spyOn(bot, 'stream').mockReturnValueOnce(makeUnrecallable(unrecHandle2))
+    const stream2 = await sender.stream(CHAT, { session: sessionId2 })
+    stream2.update(h.text('draft'))
+    await expect(stream2.close(h.text('final'))).rejects.toMatchObject({
+      code: 'access',
+      message: 'blocked on close',
+    })
+    expect(stream2.handle).toBe(unrecHandle2)
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm-unrecalled-2'))).toBe(sessionId2)
+    warn.mockRestore()
+  })
+
+  it('guards concurrent abort() during underlying.close(), empty close, invalid close abort, drop abort, and reentrant onAbort', async () => {
+    // 1. Concurrent abort() while close(final) is suspended inside underlying.close() settles done once and never overwrites receipt.
+    const h1 = await bootStreaming()
+    const warn1 = vi.spyOn(h1.ctx.logger, 'warn').mockImplementation(() => {})
+    let enteredClose!: () => void
+    const closeEntered = new Promise<void>((resolve) => { enteredClose = resolve })
+    let resolveUnderlyingClose!: (res: SendResult) => void
+    const underlyingClosePromise = new Promise<SendResult>((resolve) => { resolveUnderlyingClose = resolve })
+    const fake1: MessageStream = {
+      update: () => {},
+      close: async () => {
+        enteredClose()
+        return await underlyingClosePromise
+      },
+      abort: async () => false,
+      get state() { return 'open' as const },
+      get handle() { return undefined },
+      strategy: 'edit',
+      done: underlyingClosePromise,
+    }
+    vi.spyOn(h1.bot, 'stream').mockReturnValueOnce(fake1)
+    const s1 = await h1.sender.stream(CHAT, { operationId: 'op-race-close' })
+    const close1 = s1.close(h.text('final'))
+    await closeEntered
+    await s1.abort({ reason: 'user cancelled mid-close' })
+    await expect(close1).rejects.toThrow(/aborted/)
+    await vi.waitFor(() => {
+      expect(receiptsOf(h1.pool).get('op-race-close')?.status).toBe('uncertain')
+    })
+    // Now let underlying.close() resolve late — finishClose must not overwrite the receipt.
+    resolveUnderlyingClose({
+      handle: handleOf('fake:bot', { chat: { id: 'chat', type: 'group' } }, h.text('final'), ['m-late']),
+      report: createRenderReport(),
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(receiptsOf(h1.pool).get('op-race-close')).toMatchObject({
+      status: 'uncertain',
+    })
+    expect(receiptsOf(h1.pool).get('op-race-close')?.message).toBeUndefined()
+    warn1.mockRestore()
+
+    // 2. Concurrent abort() while empty close() (`rawContent === undefined`) is suspended inside underlying.close().
+    const h2 = await bootStreaming()
+    const warn2 = vi.spyOn(h2.ctx.logger, 'warn').mockImplementation(() => {})
+    let enteredEmptyClose!: () => void
+    const emptyCloseEntered = new Promise<void>((resolve) => { enteredEmptyClose = resolve })
+    let rejectEmptyClose!: (err: unknown) => void
+    const emptyClosePromise = new Promise<SendResult>((_resolve, reject) => { rejectEmptyClose = reject })
+    emptyClosePromise.catch(() => {})
+    const fake2: MessageStream = {
+      update: () => {},
+      close: async () => {
+        enteredEmptyClose()
+        return await emptyClosePromise
+      },
+      abort: async () => true,
+      get state() { return 'idle' as const },
+      get handle() { return undefined },
+      strategy: 'edit',
+      done: emptyClosePromise,
+    }
+    vi.spyOn(h2.bot, 'stream').mockReturnValueOnce(fake2)
+    const s2 = await h2.sender.stream(CHAT, { operationId: 'op-race-empty-close' })
+    const close2 = s2.close()
+    await emptyCloseEntered
+    await s2.abort({ recall: true, reason: 'abort empty close' })
+    await expect(close2).rejects.toThrow(/aborted/)
+    await vi.waitFor(() => {
+      expect(receiptsOf(h2.pool).get('op-race-empty-close')?.status).toBe('failed')
+    })
+    rejectEmptyClose(new Error('late empty close error'))
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(receiptsOf(h2.pool).get('op-race-empty-close')).toMatchObject({
+      status: 'failed',
+    })
+    expect(receiptsOf(h2.pool).get('op-race-empty-close')?.error).toMatch(/abort empty close/)
+    warn2.mockRestore()
+
+    // 3. Concurrent abort() while invalid-close expandMarkdown catch is suspended inside underlying.abort().
+    const h3 = await bootStreaming()
+    const warn3 = vi.spyOn(h3.ctx.logger, 'warn').mockImplementation(() => {})
+    let enteredInvalidAbort!: () => void
+    const invalidAbortEntered = new Promise<void>((resolve) => { enteredInvalidAbort = resolve })
+    let releaseInvalidAbort!: (v: boolean) => void
+    const invalidAbortGate = new Promise<boolean>((resolve) => { releaseInvalidAbort = resolve })
+    let abortCalls3 = 0
+    const fake3: MessageStream = {
+      update: () => {},
+      close: async () => new Promise(() => {}),
+      abort: async () => {
+        abortCalls3 += 1
+        if (abortCalls3 === 1) {
+          enteredInvalidAbort()
+          return await invalidAbortGate
+        }
+        return false
+      },
+      get state() { return 'idle' as const },
+      get handle() { return undefined },
+      strategy: 'edit',
+      done: new Promise(() => {}),
+    }
+    vi.spyOn(h3.bot, 'stream').mockReturnValueOnce(fake3)
+    const s3 = await h3.sender.stream(CHAT, { operationId: 'op-race-invalid-abort' })
+    const close3 = s3.close(h('bad-tag' as never))
+    await invalidAbortEntered
+    await s3.abort({ reason: 'concurrent abort on invalid' })
+    await expect(close3).rejects.toThrow(/aborted/)
+    await vi.waitFor(() => {
+      expect(receiptsOf(h3.pool).get('op-race-invalid-abort')?.status).toBe('uncertain')
+    })
+    releaseInvalidAbort(true)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(receiptsOf(h3.pool).get('op-race-invalid-abort')?.status).toBe('uncertain')
+    warn3.mockRestore()
+
+    // 4. Concurrent abort() while dropped-close branch is suspended inside underlying.abort({ recall: true }).
+    const h4 = await bootStreaming()
+    const warn4 = vi.spyOn(h4.ctx.logger, 'warn').mockImplementation(() => {})
+    h4.ctx.on('im/publish', async () => ({ status: 'failed', dropped: true, error: 'drop policy' }))
+    let enteredDropAbort!: () => void
+    const dropAbortEntered = new Promise<void>((resolve) => { enteredDropAbort = resolve })
+    let releaseDropAbort!: (v: boolean) => void
+    const dropAbortGate = new Promise<boolean>((resolve) => { releaseDropAbort = resolve })
+    let abortCalls4 = 0
+    const fake4: MessageStream = {
+      update: () => {},
+      close: async () => new Promise(() => {}),
+      abort: async () => {
+        abortCalls4 += 1
+        if (abortCalls4 === 1) {
+          enteredDropAbort()
+          return await dropAbortGate
+        }
+        return false
+      },
+      get state() { return 'open' as const },
+      get handle() { return undefined },
+      strategy: 'edit',
+      done: new Promise(() => {}),
+    }
+    vi.spyOn(h4.bot, 'stream').mockReturnValueOnce(fake4)
+    const s4 = await h4.sender.stream(CHAT, { operationId: 'op-race-drop-abort' })
+    const close4 = s4.close(h.text('drop me'))
+    await dropAbortEntered
+    await s4.abort({ reason: 'concurrent abort on drop' })
+    await expect(close4).rejects.toThrow(/aborted/)
+    await vi.waitFor(() => {
+      expect(receiptsOf(h4.pool).get('op-race-drop-abort')?.status).toBe('uncertain')
+    })
+    releaseDropAbort(true)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(receiptsOf(h4.pool).get('op-race-drop-abort')?.status).toBe('uncertain')
+    warn4.mockRestore()
+
+    // 5. Reentrant stream.abort() triggered by an onAbort cleanup during underlying.done failure hits settle's settled guard.
+    const h5 = await bootStreaming()
+    const warn5 = vi.spyOn(h5.ctx.logger, 'warn').mockImplementation(() => {})
+    let rejectDone5!: (err: unknown) => void
+    const done5 = new Promise<SendResult>((_resolve, reject) => { rejectDone5 = reject })
+    done5.catch(() => {})
+    const handle5 = handleOf('fake:bot', { chat: { id: 'chat', type: 'group' } }, h.text('open'), ['m-reentrant'])
+    const fake5: MessageStream = {
+      update: () => {},
+      close: async () => await done5,
+      abort: async () => true,
+      get state() { return 'open' as const },
+      get handle() { return handle5 },
+      strategy: 'edit',
+      done: done5,
+    }
+    vi.spyOn(h5.bot, 'stream').mockReturnValueOnce(fake5)
+    let onAbortRegistered!: () => void
+    const abortRegistered = new Promise<void>((resolve) => { onAbortRegistered = resolve })
+    const s5 = await h5.sender.stream(CHAT, { operationId: 'op-reentrant-abort' })
+    h5.ctx.on('im/publish', async (pubCtx, next) => {
+      pubCtx.stream!.onAbort(() => { void s5.abort({ recall: true, reason: 'cleanup re-abort' }) })
+      onAbortRegistered()
+      return await next()
+    })
+    s5.update(h.text('draft'))
+    await abortRegistered
+    rejectDone5(new Error('transport dropped'))
+    await expect(s5.done).rejects.toThrow('transport dropped')
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(receiptsOf(h5.pool).get('op-reentrant-abort')).toMatchObject({
+      status: 'partial',
+      message: ImMessageKey('fake:bot', 'm-reentrant'),
+      error: 'transport dropped',
+    })
+    warn5.mockRestore()
+  })
+
+  it('invokes onAbort cleanups on explicit abort(), handles close without content, and survives listener/normalization errors', async () => {
+    const { ctx, bot, sender } = await bootStreaming()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+
+    // 1. Explicit abort triggers onAbort cleanup and ignores subsequent abort().
+    let abortFired = 0
+    const offAbortTest = ctx.on('im/publish', async (pubCtx, next) => {
+      pubCtx.stream!.onAbort(() => { abortFired += 1 })
+      return await next()
+    })
+    const s1 = await sender.stream(CHAT)
+    s1.update(h.text('hello'))
+    await s1.abort({ reason: 'user stopped' })
+    expect(abortFired).toBe(1)
+    expect(await s1.abort()).toBe(false)
+    offAbortTest()
+
+    // 2. Close without any update or final content rejects cleanly.
+    const sEmpty = await sender.stream(CHAT)
+    await expect(sEmpty.close()).rejects.toThrow(/without content/)
+
+    // 3. Invalid markup on update logs warning and keeps stream open; invalid markup on close rejects cleanly.
+    const sInvalid = await sender.stream(CHAT)
+    sInvalid.update(h('bad-tag' as never))
+    await expect(sInvalid.close(h('bad-tag' as never))).rejects.toThrow()
+
+    // 4. Listener throws before/after next() on update and close.
+    let mode: 'upd-before' | 'upd-after' | 'close-before' | 'close-after' = 'upd-before'
+    let updateHits = 0
+    ctx.on('im/publish', async (_pubCtx, next) => {
+      if (mode === 'upd-before') {
+        updateHits += 1
+        throw new Error('upd before boom')
+      }
+      if (mode === 'upd-after') {
+        updateHits += 1
+        await next()
+        throw new Error('upd after boom')
+      }
+      if (mode === 'close-before') throw new Error('close before boom')
+      await next()
+      throw new Error('close after boom')
+    })
+
+    const sErr1 = await sender.stream(CHAT)
+    mode = 'upd-before'
+    sErr1.update(h.text('u1'))
+    await vi.waitFor(() => { expect(updateHits).toBe(1) })
+    mode = 'upd-after'
+    sErr1.update(h.text('u2'))
+    await vi.waitFor(() => { expect(updateHits).toBe(2) })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    mode = 'close-before'
+    const r1 = await sErr1.close(h.text('c1'))
+    expect(r1.handle.parts).toHaveLength(1)
+
+    const sErr2 = await sender.stream(CHAT)
+    mode = 'close-after'
+    const r2 = await sErr2.close(h.text('c2'))
+    expect(r2.handle.parts).toHaveLength(1)
+
+    // 5. Underlying close failure (with and without an opened handle) is delivered to im/publish post-hook as failure ImSendResult.
+    const postResults: ImPublishResult[] = []
+    const ctxFail = await bootStreaming()
+    const failHandle = handleOf('fake:bot', { chat: { id: 'chat', type: 'group' } }, h.text('opened'), ['m-fail'])
+    ctxFail.ctx.on('im/publish', async (_pubCtx, next) => {
+      const res = await next()
+      postResults.push(res)
+      return res
+    })
+    const failingUnderlying: MessageStream = {
+      update: () => {},
+      close: async () => { throw new PlatformError('permission', 'nope', { published: 'no' }) },
+      abort: async () => false,
+      get state() { return 'open' as const },
+      get handle() { return failHandle },
+      strategy: 'edit',
+      done: new Promise(() => {}),
+    }
+    vi.spyOn(ctxFail.bot, 'stream').mockReturnValueOnce(failingUnderlying)
+    const sFail = await ctxFail.sender.stream(CHAT, { session: SessionId('s-fail') })
+    await expect(sFail.close(h.text('boom'))).rejects.toThrow('nope')
+    expect(postResults).toHaveLength(1)
+    expect(postResults[0]).toMatchObject({ status: 'partial', handle: failHandle })
+
+    const failingUnopened: MessageStream = {
+      update: () => {},
+      close: async () => { throw new PlatformError('permission', 'nope-unopened', { published: 'no' }) },
+      abort: async () => false,
+      get state() { return 'idle' as const },
+      get handle() { return undefined },
+      strategy: 'edit',
+      done: new Promise(() => {}),
+    }
+    vi.spyOn(ctxFail.bot, 'stream').mockReturnValueOnce(failingUnopened)
+    const sFailUnopened = await ctxFail.sender.stream(CHAT, { session: SessionId('s-fail') })
+    await expect(sFailUnopened.close(h.text('boom'))).rejects.toThrow('nope-unopened')
+    expect(postResults[1]).toMatchObject({ status: 'failed' })
+    expect(postResults[1]?.handle).toBeUndefined()
+
+    // 6. Refresh before any update is a no-op; aborting while close is awaiting an in-flight update exits cleanly.
+    const ctxRace = await bootStreaming()
+    let releaseRace!: () => void
+    const raceGate = new Promise<void>((resolve) => { releaseRace = resolve })
+    let raceStreamRef: ImPublishContext['stream']
+    ctxRace.ctx.on('im/publish', async (pubCtx, next) => {
+      raceStreamRef = pubCtx.stream
+      if (!pubCtx.final) await raceGate
+      return await next()
+    })
+    const sRace = await ctxRace.sender.stream(CHAT)
+    sRace.update(h.text('r1'))
+    const closeRace = sRace.close(h.text('r2'))
+    await sRace.abort({ reason: 'cancelled mid-close' })
+    releaseRace()
+    await expect(closeRace).rejects.toThrow(/aborted/)
+    raceStreamRef!.refresh()
+
+    // 7. Aborting while close's im/publish is awaiting exits cleanly without double settling.
+    const ctxRace2 = await bootStreaming()
+    let enteredCloseWaterfall!: () => void
+    const closeWaterfallEntered = new Promise<void>((resolve) => { enteredCloseWaterfall = resolve })
+    let releaseCloseGate!: () => void
+    const closeGate = new Promise<void>((resolve) => { releaseCloseGate = resolve })
+    ctxRace2.ctx.on('im/publish', async (pubCtx, next) => {
+      if (pubCtx.final) {
+        enteredCloseWaterfall()
+        await closeGate
+      }
+      return await next()
+    })
+    const sRace2 = await ctxRace2.sender.stream(CHAT)
+    const closeRace2 = sRace2.close(h.text('r2'))
+    await closeWaterfallEntered
+    await sRace2.abort({ reason: 'cancelled during close waterfall' })
+    releaseCloseGate()
+    await expect(closeRace2).rejects.toThrow(/aborted/)
+
+    // 7b. An update listener throwing AFTER abort() does not push a stale frame to underlying.update.
+    const ctxLateThrow = await bootStreaming()
+    let rejectLateUpdate!: (e: Error) => void
+    const lateUpdateGate = new Promise<void>((_resolve, reject) => { rejectLateUpdate = reject })
+    ctxLateThrow.ctx.on('im/publish', async () => { await lateUpdateGate; return { status: 'queued' } })
+    const sLateThrow = await ctxLateThrow.sender.stream(CHAT)
+    sLateThrow.update(h.text('will-throw-after-abort'))
+    await sLateThrow.abort({ reason: 'aborted before throw' })
+    rejectLateUpdate(new Error('late update boom'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    // 8. Aborting an already-opened stream attributes its handle on abort.
+    const ctxOpenAbort = await bootStreaming()
+    const openedHandle = handleOf('fake:bot', { chat: { id: 'chat', type: 'group' } }, h.text('open'), ['m-oa'])
+    const openedUnderlying: MessageStream = {
+      update: () => {},
+      close: async () => new Promise(() => {}),
+      abort: async () => false,
+      get state() { return 'open' as const },
+      get handle() { return openedHandle },
+      strategy: 'edit',
+      done: new Promise(() => {}),
+    }
+    vi.spyOn(ctxOpenAbort.bot, 'stream').mockReturnValueOnce(openedUnderlying)
+    const sOpenAbort = await ctxOpenAbort.sender.stream(CHAT, { session: SessionId('s-oa') })
+    await sOpenAbort.abort({ reason: 'stop' })
+    expect(ctxOpenAbort.sender.sessionOf(ImMessageKey('fake:bot', 'm-oa'))).toBe(SessionId('s-oa'))
+
+    // 9. Underlying stream failing with empty handle on close without content still attributes nothing cleanly.
+    const ctxEmptyHandle = await bootStreaming()
+    const emptyHandleUnderlying: MessageStream = {
+      update: () => {},
+      close: async () => { throw new Error('empty close fail') },
+      abort: async () => false,
+      get state() { return 'open' as const },
+      get handle() { return openedHandle },
+      strategy: 'edit',
+      done: new Promise(() => {}),
+    }
+    vi.spyOn(ctxEmptyHandle.bot, 'stream').mockReturnValueOnce(emptyHandleUnderlying)
+    const sEmptyHandle = await ctxEmptyHandle.sender.stream(CHAT, { session: SessionId('s-eh') })
+    await expect(sEmptyHandle.close()).rejects.toThrow('empty close fail')
+    expect(ctxEmptyHandle.sender.sessionOf(ImMessageKey('fake:bot', 'm-oa'))).toBe(SessionId('s-eh'))
+
+    expect(bot.sentPayloads().length).toBeGreaterThanOrEqual(2)
+    warn.mockRestore()
+  })
+
+  it('fits overflowing trees post-im/publish when fitLimit: true on both single send and stream close', async () => {
+    const { ctx, bot, sender, store } = await bootStreaming(100)
+    await store.put(inboundDraft(ImMessageKey('fake:bot', 'm9'), undefined), 'none')
+
+    const longBody = h(
+      'message',
+      h('title', h.text('Summary')),
+      h('p', h.text('A'.repeat(300))),
+      h('button-group', h('button', { type: 'action', id: 'more' }, 'More')),
+    )
+
+    // Without fitLimit, real platform limit rejection fails immediately without trimming.
+    const unfitted = await sender.send(CHAT, longBody, { quote: ImMessageKey('fake:bot', 'm9') })
+    expect(unfitted.status).toBe('failed')
+    expect(bot.sentPayloads()).toHaveLength(0)
+
+    // With fitLimit: true, single send trims structurally, passes bot.render(), and gives im/publish post-hook the real handle.
+    const seenHandles: string[] = []
+    ctx.on('im/publish', async (_pubCtx, next) => {
+      const res = await next()
+      if (res.handle?.parts[0]?.id !== undefined) seenHandles.push(res.handle.parts[0].id)
+      return res
+    })
+
+    const fittedSend = await sender.send(CHAT, longBody, {
+      quote: ImMessageKey('fake:bot', 'm9'),
+      fitLimit: true,
+    })
+    expect(fittedSend.status).toBe('confirmed')
+    expect(fittedSend.handle?.parts[0]?.id).toBeDefined()
+    expect(seenHandles).toEqual([fittedSend.handle!.parts[0]!.id])
+    const sentText = bot.payloadText(bot.sentPayloads().at(-1))
+    expect(sentText).toContain(TRUNCATION_NOTICE)
+    expect(bot.operations.at(-1)?.payload).toMatchObject({ quote: 'm9' })
+
+    // Stream close with fitLimit: true recovers from StreamLimitError (and unpublished PlatformError('limit')) and returns real handle.
+    const stream = await sender.stream(CHAT, {
+      quote: ImMessageKey('fake:bot', 'm9'),
+      operationId: 'op-stream-fit',
+      fitLimit: true,
+    })
+    const fittedStreamRes = await stream.close(longBody)
+    expect(fittedStreamRes.handle.parts[0]?.id).toBeDefined()
+    expect(stream.state).toBe('closed')
+    expect(stream.handle).toBe(fittedStreamRes.handle)
+    expect(seenHandles).toHaveLength(2)
+    expect(seenHandles[1]).toBe(fittedStreamRes.handle.parts[0]!.id)
+    expect(bot.payloadText(bot.sentPayloads().at(-1))).toContain(TRUNCATION_NOTICE)
+
+    // Also verify StreamLimitError recovery on an un-receipted stream with fitLimit: true.
+    const limitUnderlying: MessageStream = {
+      update: () => {},
+      close: async () => { throw new StreamLimitError({ kind: 'size', message: 'too big for stream' }) },
+      abort: async () => true,
+      get state() { return 'failed' as const },
+      get handle() { return undefined },
+      strategy: 'edit',
+      done: new Promise(() => {}),
+    }
+    vi.spyOn(bot, 'stream').mockReturnValueOnce(limitUnderlying)
+    const stream2 = await sender.stream(CHAT, { fitLimit: true })
+    const fittedStream2 = await stream2.close(longBody)
+    expect(fittedStream2.handle.parts[0]?.id).toBeDefined()
+    expect(stream2.state).toBe('closed')
+    expect(seenHandles[2]).toBe(fittedStream2.handle.parts[0]!.id)
+  })
+
+  it('prevents bot.send() fallback when stream.abort() is called during fitElementTree()', async () => {
+    const { ctx, bot, sender, pool } = await bootStreaming(100)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const longBody = h('message', h('p', h.text('B'.repeat(300))))
+
+    const limitUnderlying: MessageStream = {
+      update: () => {},
+      close: async () => { throw new StreamLimitError({ kind: 'size', message: 'too big for stream' }) },
+      abort: async () => true,
+      get state() { return 'failed' as const },
+      get handle() { return undefined },
+      strategy: 'edit',
+      done: new Promise(() => {}),
+    }
+    vi.spyOn(bot, 'stream').mockReturnValueOnce(limitUnderlying)
+
+    let enteredFit!: () => void
+    const fitEntered = new Promise<void>((resolve) => { enteredFit = resolve })
+    let releaseFit!: () => void
+    const fitGate = new Promise<void>((resolve) => { releaseFit = resolve })
+    const originalRender = bot.render.bind(bot)
+    let pausedOnce = false
+    vi.spyOn(bot, 'render').mockImplementation(async (...args) => {
+      if (!pausedOnce) {
+        pausedOnce = true
+        enteredFit()
+        await fitGate
+      }
+      return await originalRender(...args)
+    })
+    const sendSpy = vi.spyOn(bot, 'send')
+
+    const stream = await sender.stream(CHAT, { operationId: 'op-fit-abort', fitLimit: true })
+    const closePromise = stream.close(longBody)
+    await fitEntered
+    await stream.abort({ recall: true, reason: 'cancelled during fit' })
+    releaseFit()
+
+    await expect(closePromise).rejects.toThrow(/cancelled during fit/)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(sendSpy).not.toHaveBeenCalled()
+    expect(bot.sentPayloads()).toHaveLength(0)
+    expect(receiptsOf(pool).get('op-fit-abort')).toMatchObject({ status: 'failed' })
+    warn.mockRestore()
   })
 })

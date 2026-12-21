@@ -77,7 +77,7 @@ async function isIdle(ctx: Context, sessionId: SessionId): Promise<boolean> {
  * or deleting side conversation, a backend without Session deletion, and a side conversation another process holds
  * are left as they are. The registry repeats the blocked, activity, and usage checks in the write that records the
  * deletion, so a message, running work, or an archive that arrives while the deletion waits keeps the side
- * conversation.
+ * conversation; work still running when the deletion releases the side conversation's holders stops with its Agent.
  * @param ctx - Host context carrying the Session query and Workspace services.
  * @param sessionId - side conversation Session identity.
  * @returns whether the Host deleted the side conversation.
@@ -100,7 +100,7 @@ export async function deleteUnusedSideConversation(
     })
   } catch (error) {
     if (error instanceof RemoteError) throw error
-    if (error instanceof Error && error.name === 'WorkspaceSessionInUseError') return { deleted: false }
+    if (error instanceof Error && error.name === 'SessionAlreadyOwnedError') return { deleted: false }
     if (error instanceof Error && error.name === 'WorkspaceUnknownSessionError') {
       throw new RemoteError('session/not-found', error.message, { sessionId }, { cause: error })
     }

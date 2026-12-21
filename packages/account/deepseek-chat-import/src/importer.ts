@@ -10,11 +10,11 @@
 
 import { stat } from 'node:fs/promises'
 import { extname } from 'node:path'
-import type { ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentStore, ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionData } from '@deepseek-ai/dsh-session-data'
+import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionData, SessionDataService } from '@deepseek-ai/dsh-session-data'
 import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
 import { convertConversation, ExportConversationError, selectBranch } from './conversation.ts'
 import type { ConvertConversationOptions, ConvertedConversation } from './conversation.ts'
@@ -37,13 +37,8 @@ const IMAGE_ENTRY = /^chat_sessions\/([^/]+)_files\/[^/]+$/u
 
 /** Services and inputs one import uses. */
 export interface DeepseekChatImportDependencies {
-  /** Session data service creating each imported Session's data; a `SessionDataService` satisfies it. */
-  readonly sessionData: {
-    create(
-      header: SessionHeader,
-      options: { readonly seed: readonly SessionEvent[]; readonly signal: AbortSignal },
-    ): Promise<SessionData>
-  }
+  /** Session data service (`ctx.sessionData`) creating each imported Session's data. */
+  readonly sessionData: Pick<SessionDataService, 'create'>
   /**
    * Agent registry that takes each imported data over as a created Agent, storing the seed and
    * announcing the Session, and releases it on dispose; an `AgentRegistry` satisfies it.
@@ -54,8 +49,8 @@ export interface DeepseekChatImportDependencies {
       options: { readonly mode: 'create'; readonly signal: AbortSignal },
     ): Promise<{ dispose(): Promise<void> }>
   }
-  /** Optional image store; without it, exported images become synthetic file cards. */
-  readonly attachments?: { saveImage(input: SaveImageAttachment): Promise<ImageAttachmentRef> } | undefined
+  /** Optional image store (`ctx.attachments`); without it, exported images become synthetic file cards. */
+  readonly attachments?: Pick<AttachmentStore, 'saveImage'> | undefined
   /**
    * Whether the target Workspace is still registered; checked before each write.
    * @param workspaceId - id of the target Workspace.

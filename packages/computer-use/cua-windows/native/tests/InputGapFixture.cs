@@ -14,7 +14,7 @@ internal sealed partial class DesktopExecutor(SemaphoreSlim queue, Func<long> cl
         Func<int, CancellationToken, Task> wait, Func<Task<object>> action) : this(queue, clock, sample, wait, _ => action()) { }
 
     private long InputClock() => clock();
-    private long? IdleTime(InputEvents events) => sample(events);
+    private long? IdleTime(ClientState state, InputEvents events) => sample(events);
     private Task WaitForProbeAsync(int milliseconds, CancellationToken token) => wait(milliseconds, token);
     private Task<object> ExecuteAdmitted(NativeRequest request, ClientState state, RequestContext context,
         Func<Func<Task>, Task> outside) => action(outside);

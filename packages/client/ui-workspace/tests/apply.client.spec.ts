@@ -349,7 +349,7 @@ describe('ui-workspace apply', () => {
     expect(b.slots.entries('workspace.toast').map(row => row.options.key)).toEqual([
       'readingFailed',
       'sessionIdCopied', 'sessionIdCopyFailed', 'pinFailed', 'unpinFailed', 'archivedNotOpenable',
-      'defaultWorkspaceFailed', 'shortcutForkFailed', 'sessionDeleted', 'sessionDeleteInUse', 'sessionDeleteFailed',
+      'defaultWorkspaceFailed', 'shortcutForkFailed', 'sessionDeleted', 'sessionDeleteFailed',
       'createFailed', 'forkRequiresOpen', 'archived', 'stoppedAndArchived',
       'workspaceSessionsArchived', 'workspaceSessionsActive', 'workspaceSessionsArchiveFailed',
     ])
@@ -639,14 +639,13 @@ describe('ui-workspace apply', () => {
     b.setSessions(sessionState([{ ...summary('side', 1), displayTitle: 'Side (2)', origin: 'side', parentId: sid('doomed') }]))
     declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
     await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
-    const refusal = (code: 'session/not-found' | 'session/in-use' | 'workspace/session-delete-failed') =>
+    const refusal = (code: 'session/not-found' | 'workspace/session-delete-failed') =>
       Object.assign(new Error(`workspace session delete failed: ${code}: refused`), {
         name: 'WorkspaceSessionDeleteError', rpcError: { code, message: 'refused', details: {} },
       })
     const deleteSession = vi.spyOn(b.ctx.uiWorkspace, 'deleteSession')
       .mockResolvedValueOnce([sid('doomed')])
       .mockRejectedValueOnce(refusal('session/not-found'))
-      .mockRejectedValueOnce(refusal('session/in-use'))
       .mockRejectedValueOnce(refusal('workspace/session-delete-failed'))
       .mockRejectedValueOnce(new Error('wire down'))
     const confirm = faceOf(entry(b.slots, 'shell.overlay', 'workspace.session-delete')) as SessionDeleteConfirmInjected
@@ -665,7 +664,7 @@ describe('ui-workspace apply', () => {
     expect(deleteSession).not.toHaveBeenCalled()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      const outcomes = ['sessionDeleted', 'sessionDeleted', 'sessionDeleteInUse', 'sessionDeleteFailed', 'sessionDeleteFailed']
+      const outcomes = ['sessionDeleted', 'sessionDeleted', 'sessionDeleteFailed', 'sessionDeleteFailed']
       for (const [index, kind] of outcomes.entries()) {
         confirm.deleteSession(sid('doomed'))
         await settled()
@@ -978,6 +977,47 @@ describe('ui-workspace apply', () => {
     dispose()
     expect(browser.hooks.directoryFlow.getSnapshot()).toBe(false)
     unsubscribe()
+  })
+
+  it('declares the header\'s action list, counts its entries for the header, and drops an entry with its plugin', async () => {
+    const b = await bench()
+    declare(b.slots, 'sidebar.workspaces')
+    const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
+    await fiber.await()
+    expect(b.slots.spec('sidebar.workspaces.header.action')).toEqual({ kind: 'list', scope: 'root' })
+    const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
+    const count = browser.hooks.headerActionCount
+    expect(count.getSnapshot()).toBe(0)
+    const notified = vi.fn()
+    const unsubscribe = count.subscribe(notified)
+
+    // An action registered from a plugin of its own, as a feature package registers one.
+    const occupant = b.ctx.plugin({
+      inject: ['slots'],
+      apply: (ctx: Context) => {
+        ctx.slots.inject('sidebar.workspaces.header.action', () => ctx.slots.register(
+          { name: 'sidebar.workspaces.header.action', id: 'probe' }, () => null,
+        ))
+      },
+    })
+    await occupant.await()
+    expect(b.slots.entries('sidebar.workspaces.header.action').map(row => row.options.id)).toEqual(['probe'])
+    expect(count.getSnapshot()).toBe(1)
+    await Promise.resolve()
+    expect(notified).toHaveBeenCalled()
+
+    // Unloading the plugin withdraws its action, and the header hears of it.
+    notified.mockClear()
+    await occupant.dispose()
+    expect(b.slots.entries('sidebar.workspaces.header.action')).toEqual([])
+    expect(count.getSnapshot()).toBe(0)
+    await Promise.resolve()
+    expect(notified).toHaveBeenCalled()
+    unsubscribe()
+
+    // The list goes with the browser that declares it.
+    await fiber.dispose()
+    expect(b.slots.spec('sidebar.workspaces.header.action')).toBeUndefined()
   })
 
   it('registers the reusable picker Factory and its own directory-flow hole without an outside declaration', async () => {

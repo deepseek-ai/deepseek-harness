@@ -1,15 +1,7 @@
 /**
- * Browser controller for the Session Header's "Copy Session as Markdown" action. One
- * plugin instance owns one pending copy: the clipboard is a browser-wide
- * destination, so a second request joins the pending operation instead of
- * racing it.
- *
- * On hosts with `ClipboardItem` and `navigator.clipboard.write`, the controller
- * starts that write synchronously from the click with a promised text Blob, so
- * the browser keeps the user activation while the Host prepares the
- * transcript. Other hosts fall back to `writeClipboard` after preparation. A
- * disposal aborts the read and prevents later text from reaching the Blob, but
- * an accepted operating-system clipboard write cannot be rolled back.
+ * Coalesces clipboard requests. Start ClipboardItem writes during the click to preserve user activation
+ * while the transcript loads. Disposal can cancel preparation but cannot retract an accepted system write.
+ * @see [Markdown copy flow](../../README.md#markdown-copy-flow)
  * @module
  */
 

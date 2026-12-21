@@ -115,6 +115,23 @@ test('native warnings are framed, filtered and deduplicated independently for ea
   await second
 })
 
+test('a screenshot exclusion warning is reported once and leaves feedback requests running', async () => {
+  const { p, animator, report } = fixture()
+  const message = 'NATIVE_FEEDBACK_CAPTURE: SkyLight screenshot selection exclusion failed status=-50'
+  const first = animator.request({ method: 'settle', owner: 'session', window: '7' })
+  const process = await p.animator(0)
+  await process.at(0)
+  process.stderr.write(message + '\n')
+  process.answer(1)
+  await first
+  const second = animator.request({ method: 'settle', owner: 'session', window: '8' })
+  await process.at(1)
+  process.stderr.write(message + '\n')
+  process.answer(2)
+  await second
+  expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'CUA_ANIMATOR_DIAGNOSTIC', message }))
+})
+
 test('an unexpected exit retains the last 64 KiB across stderr chunks, including an unfinished line', async () => {
   const { p, animator, report } = fixture()
   const pending = expect(animator.request(clear)).rejects.toMatchObject(exited)

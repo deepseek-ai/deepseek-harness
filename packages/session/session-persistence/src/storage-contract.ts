@@ -103,6 +103,35 @@ export function validateStoredEvents(
   return events
 }
 
+/** Error code every backend reports for a fork whose inherited count differs from the prefix it shares with its parent. */
+export const SESSION_FORK_INHERITED_COUNT_MISMATCH = 'SESSION_FORK_INHERITED_COUNT_MISMATCH'
+
+/**
+ * Check a fork source against the prefix it shares: a seeded child inherits
+ * exactly the parent's first `endSeq` events, and the child's own events
+ * continue from that seq. The backend raises the returned mismatch as a
+ * `HarnessError` with code {@link SESSION_FORK_INHERITED_COUNT_MISMATCH}
+ * before it reads the parent.
+ * @param id - the child Session the creation names.
+ * @param header - the child header.
+ * @param inheritedEventCount - the inherited prefix length passed to `create`, when one was.
+ * @param source - the fork source passed to `create`.
+ * @returns the message of an inherited-count mismatch, or undefined when the source is consistent.
+ * @throws {Error} when the continuation is not contiguous from `endSeq`, as {@link assertContiguous} reports it.
+ */
+export function checkForkSource(
+  id: SessionId,
+  header: SessionHeader,
+  inheritedEventCount: number | undefined,
+  source: { readonly endSeq: number; readonly continuation: readonly SessionEvent[] },
+): string | undefined {
+  if (header.isSeeded && inheritedEventCount !== source.endSeq) {
+    return `session "${id}": fork inherits ${String(inheritedEventCount)} events but shares ${String(source.endSeq)} with its parent`
+  }
+  assertContiguous(id, source.continuation, source.endSeq)
+  return undefined
+}
+
 /**
  * Validate and deep-snapshot a header passed to `create` in one traversal.
  * @param header - the caller's header.

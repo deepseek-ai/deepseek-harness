@@ -54,11 +54,6 @@
       ".row:has(:focus-visible) .rowActions": 1
     }
   },
-  "packages/client/ui-sidebar-browser/src/client/view/Browser.module.css": {
-    "has-outside-subject": {
-      ":global(html:has([data-dockkit-pointer])) .webview": 1
-    }
-  },
   "packages/client/ui-sidebar-documentpreview/src/client/pdf/PdfBody.module.css": {
     "unkeyed-costly-subject": {
       ".text :global(.textLayer) > :not(:global(.markedContent))": 1

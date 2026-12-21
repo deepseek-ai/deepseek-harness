@@ -16,14 +16,12 @@
 | 打包来源 | <a href="https&#58;//github.com/owner/repo/actions/runs/20/attempts/3">查看打包运行 #20 · 第 3 次尝试</a><br>源码：<code>dsh-v1.0.0 @ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</code><br>打包机器：<code>windows-publisher</code> |
 | 签名与公证 | EXE 签名校验通过 |
 | 官网固定安装包 | <a href="https&#58;//download.deepseek.com/desktop/dsh-latest-windows-x64.exe">https&#58;//download.deepseek.com/desktop/dsh-latest-windows-x64.exe</a><br>替换为版本 <code>1.0.0</code>；已有安装包会被替换，无防降级保护；官网上传与刷新在后续 job 中执行，可能需另行审批。 |
-| Git tag | <code>desktop-v1.0.0</code> |
 
 ### 批准后将执行
 
 1. 重新校验产物与发布目标；若与审批摘要不一致则停止。
 2. 逐个所选渠道独立加锁，上传缺少的文件并跳过内容一致的已有文件；发现内容冲突则停止。
 3. 更新上述升级 YAML，并按单渠道保存独立发布记录。
-4. 为实际打包提交创建上述 Git tag；若 tag 创建失败，记录“已发布，待补 tag”。
 
 <details>
 <summary>技术详情与文件清单</summary>

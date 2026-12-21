@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { isAbsolute, join, normalize, win32 } from 'node:path'
 import { userInfo } from 'node:os'
 import { promisify } from 'node:util'
+import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
 import type { DesktopMessages } from './locale.ts'
 import type { UpdateDialogOptions } from './update-dialog.ts'
@@ -18,12 +19,14 @@ interface CommandState {
   activeCommand?: string
   backup?: string
   preservedBackup?: string
+  registrationError?: 'ENOENT' | 'EINVAL'
   occupied: boolean
   selectionUnknown?: boolean
 }
 
 /** Data required to render one command-management decision. */
 export interface CommandPresentation {
+  readonly appImage?: string
   readonly managed: boolean
   readonly available: boolean
   readonly destination: string
@@ -66,6 +69,8 @@ function parseState(value: unknown, platform: NodeJS.Platform): CommandState {
   return {
     fingerprint: value.fingerprint, managed: value.managed, available: value.available,
     destination, launcher,
+    ...platform === 'linux' && (value.registrationError === 'ENOENT' || value.registrationError === 'EINVAL')
+      ? { registrationError: value.registrationError } : {},
     occupied: platform === 'win32' ? typeof value.activeCommand === 'string' : value.kind !== 'missing',
     ...typeof value.target === 'string' ? { target: value.target } : {},
     ...typeof value.activeCommand === 'string' ? { activeCommand: value.activeCommand } : {},
@@ -74,7 +79,7 @@ function parseState(value: unknown, platform: NodeJS.Platform): CommandState {
   }
 }
 
-function format(text: string, path: string): string { return text.replace('{path}', path) }
+function format(text: string, path: string): string { return text.replace('{path}', () => path) }
 
 function sameCommand(left: string, right: string, platform: NodeJS.Platform): boolean {
   return platform === 'win32' ? win32.normalize(left).toLowerCase() === win32.normalize(right).toLowerCase() : normalize(left) === normalize(right)
@@ -93,6 +98,7 @@ export function presentCommandManagement(
   const other = state.activeCommand !== undefined && !sameCommand(state.activeCommand, state.destination, platform)
   const detail = [
     format(messages.cliCommandLocation, state.destination),
+    ...platform === 'linux' && state.appImage ? [format(messages.cliCommandAppImage, state.appImage)] : [],
     ...state.activeCommand === undefined ? [] : [format(messages.cliCommandSelected, state.activeCommand)],
     ...state.target === undefined ? [] : [format(messages.cliCommandTarget, state.target)],
     ...other ? [messages.cliCommandShadowed] : [],
@@ -113,7 +119,9 @@ async function shellCommand(): Promise<{ activeCommand?: string; selectionUnknow
   const shell = userInfo().shell
   if (shell === null) return { selectionUnknown: true }
   const script = "printf '\\0DSH_COMMAND\\0'; command -v dsh; printf '\\0'"
-  const { stdout } = await promisify(execFile)(shell, ['-ilc', script], { timeout: 5000, maxBuffer: 65536 })
+  const query = promisify(execFile)(shell, ['-ilc', script], { env: scrubbedParentEnv(), timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 65536 })
+  query.child.stdin?.end()
+  const { stdout } = await query
   const value = stdout.split('\0DSH_COMMAND\0')[1]?.split('\0')[0]?.trim()
   if (value === undefined) return { selectionUnknown: true }
   if (value === '') return {}
@@ -171,7 +179,7 @@ export class DesktopCommandManager {
 
   private async inspect(): Promise<CommandState> {
     const state = await this.worker('inspect')
-    if (process.platform !== 'darwin') return state
+    if (state.registrationError || (process.platform !== 'darwin' && process.platform !== 'linux')) return state
     try {
       return { ...state, ...await shellCommand() }
     } catch {
@@ -192,10 +200,28 @@ export class DesktopCommandManager {
     }
     try {
       const state = await this.inspect()
-      const choice = await this.options.show(presentCommandManagement(state, messages, process.platform))
+      let operation: 'install' | 'remove' | undefined
+      if (state.registrationError) {
+        console.warn('Cannot read the AppImage launcher link.', state.registrationError, state.launcher)
+        const detail = state.registrationError === 'EINVAL'
+          ? format(messages.cliCommandEntryOccupied, state.launcher) : messages.cliCommandRestoreEntry
+        const choice = await this.options.show({
+          type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandRegistration,
+          detail,
+          buttons: state.managed ? [messages.cliCommandClose, messages.cliCommandRemove] : [messages.cliCommandClose],
+          defaultId: 0, cancelId: 0,
+        })
+        if (state.managed && choice.response === 1) operation = 'remove'
+      } else {
+        const choice = await this.options.show(presentCommandManagement({
+          ...state, ...process.platform === 'linux' && process.env.APPIMAGE ? { appImage: process.env.APPIMAGE } : {},
+        }, messages, process.platform))
+        if (state.managed) {
+          if (choice.response === 1) operation = 'install'
+          if (choice.response === 2) operation = 'remove'
+        } else if (choice.response === 0) operation = 'install'
+      }
       if (this.options.isQuitting()) return
-      const operation = state.managed ? (choice.response === 1 ? 'install' : choice.response === 2 ? 'remove' : undefined)
-        : choice.response === 0 ? 'install' : undefined
       if (operation === undefined) return
       const ownsSelection = state.managed
         && (state.activeCommand === undefined || sameCommand(state.activeCommand, state.destination, process.platform))
@@ -217,8 +243,10 @@ export class DesktopCommandManager {
         type: shadowed && operation === 'install' ? 'warning' : 'info', title: messages.cliCommandTitle,
         message: operation === 'remove' ? messages.cliCommandRemoved : messages.cliCommandInstalled,
         detail: [operation === 'install' ? messages.cliCommandNewTerminal : state.backup !== undefined && state.managed ? messages.cliCommandPreviousRestored : messages.cliCommandOtherKept,
+          ...process.platform === 'linux' && operation === 'install' && !current.activeCommand ? [messages.cliCommandPathHint] : [],
           ...shadowed && operation === 'install' && current.activeCommand !== undefined
-            ? [format(messages.cliCommandSelected, current.activeCommand), messages.cliCommandShadowed] : [],
+            ? [format(messages.cliCommandLocation, current.destination),
+              format(messages.cliCommandSelected, current.activeCommand), messages.cliCommandShadowed] : [],
           ...current.selectionUnknown && operation === 'install' ? [messages.cliCommandSelectionUnknown] : [],
           ...result.preservedBackup === undefined ? [] : [format(messages.cliCommandBackupKept, result.preservedBackup)],
         ].join('\n\n'),
@@ -228,6 +256,22 @@ export class DesktopCommandManager {
       if (this.options.isQuitting()) return
       const code = error instanceof CommandWorkerError ? error.code : 'EIO'
       if (code === 'ECANCELED') return
+      if (error instanceof CommandWorkerError && (code === 'ELAUNCHERCONFLICT' || code === 'ENOREGISTRATION')) {
+        console.warn('AppImage launcher changed during command installation.', code, error.message)
+        await this.options.show({
+          type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandRegistration,
+          detail: code === 'ELAUNCHERCONFLICT' ? format(messages.cliCommandEntryOccupied, error.message) : messages.cliCommandRestoreEntry,
+          buttons: [messages.updateAcknowledge], cancelId: 0,
+        })
+        return
+      }
+      if (code === 'EIMAGECONFLICT') {
+        await this.options.show({
+          type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandImageConflict,
+          detail: messages.cliCommandMoveImage, buttons: [messages.updateAcknowledge], cancelId: 0,
+        })
+        return
+      }
       await this.options.show({
         type: 'error', title: messages.cliCommandTitle,
         message: code === 'ESTALE' ? messages.cliCommandChanged : code === 'EOWNERSHIP' ? messages.cliCommandOwnershipError : messages.cliCommandFailed,

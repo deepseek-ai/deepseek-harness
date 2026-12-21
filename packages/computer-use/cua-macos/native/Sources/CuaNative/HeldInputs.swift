@@ -298,14 +298,22 @@ final class HeldInputs: @unchecked Sendable {
     }
 
     @discardableResult
-    func release(connection: UUID) throws -> [JSONValue] {
-        try lock.withLock {
+    func release(connection: UUID, onRelease: ((ProcessIdentity, Mode) -> Void)? = nil) throws -> [JSONValue] {
+        // Focus lookups must not block other connections under the input lock.
+        var posted: [(ProcessIdentity, Mode)] = []
+        defer { for (recipient, mode) in posted { onRelease?(recipient, mode) } }
+        return try lock.withLock {
             var failures: [String] = []
             var released: [JSONValue] = []
             for index in pressed.indices.reversed() {
                 let press = pressed[index]
                 guard press.owner.connection == connection else { continue }
-                do { if try release(at: index) { released.append(record(press)) } }
+                do {
+                    if try release(at: index) {
+                        if onRelease != nil { posted.append((press.recipient, press.mode)) }
+                        released.append(record(press))
+                    }
+                }
                 catch { failures.append(String(describing: error)) }
             }
             if !failures.isEmpty { throw NativeFailure(code: "INPUT_CLEANUP_FAILED", message: failures.joined(separator: "; ")) }

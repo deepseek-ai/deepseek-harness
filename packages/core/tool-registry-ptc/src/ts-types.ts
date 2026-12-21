@@ -6,10 +6,12 @@
  * @module @deepseek-ai/dsh-tools/src/ts-types
  */
 
+import { isDeepStrictEqual } from 'node:util'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { PtcProgramFormat } from '@deepseek-ai/dsh-ptc-runtime'
-import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
-import type { JsonSchemaNode, JsonSchemaScalar } from '@deepseek-ai/dsh-tools'
+import { assertSupportedJsonSchema, projectToolSchema } from '@deepseek-ai/dsh-tools'
+import type { JsonSchemaNode, JsonSchemaScalar, ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
 /** Internal PTC mode projection: the model-facing schema plus the canonical output schema. */
 export interface ToolSdkSchema extends Readonly<ToolSchema> {
   /** Validated canonical value returned by the tool binding. */
@@ -291,6 +293,52 @@ function renderBashExample(schemas: ToolSdkSchema[]): string {
   const description = needsDescription ? "description: 'Show current directory', " : ''
   const program = `inspect(await tools.bash({ ${description}command: 'pwd' }))`
   return ` When no separate \`bash\` schema is supplied, invoke a declared \`bash\` binding inside \`run_code\`:\n\n\`run_code({ code: "${program}", description: "Show current directory" })\``
+}
+
+/**
+ * Strip per-call sandbox escalation parameters from an inner PTC tool's object schema
+ * when both `sandbox_permissions` and `justification` match the canonical
+ * `@deepseek-ai/dsh-sandbox` escalation fields, leaving unrelated tool parameters untouched.
+ * @param parameters - Projected tool parameter schema.
+ * @returns Schema copy without the canonical `sandbox_permissions` and `justification` properties.
+ */
+export function omitSandboxParameters(parameters: Record<string, unknown>): Record<string, unknown> {
+  const raw: unknown = parameters
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return parameters
+  const properties = parameters.properties
+  if (parameters.type !== 'object' || typeof properties !== 'object' || properties === null || Array.isArray(properties)) {
+    return parameters
+  }
+  const propRecord = properties as Record<string, unknown>
+  const matches = Object.values(ESCALATION_SCHEMA_FIELDS).some(expected =>
+    isDeepStrictEqual(propRecord.sandbox_permissions, expected.sandbox_permissions)
+    && isDeepStrictEqual(propRecord.justification, expected.justification),
+  )
+  if (!matches) return parameters
+  const nextProperties = { ...propRecord }
+  delete nextProperties.sandbox_permissions
+  delete nextProperties.justification
+  const nextRequired = Array.isArray(parameters.required)
+    ? (parameters.required as string[]).filter(name => name !== 'sandbox_permissions' && name !== 'justification')
+    : undefined
+  const next: Record<string, unknown> = { ...parameters, properties: nextProperties }
+  if (nextRequired !== undefined && nextRequired.length > 0) next.required = nextRequired
+  else delete next.required
+  return next
+}
+
+/**
+ * Project one tool definition for PTC SDK rendering or runtime binding dispatch,
+ * omitting canonical per-call escalation parameters when the PTC runtime confines execution.
+ * @param definition - Registered tool definition.
+ * @param detach - Whether to deep-clone projected parameter schemas for runtime dispatch.
+ * @param confine - Whether the active PTC runtime supports sandbox confinement.
+ * @returns Projected schema with canonical escalation fields removed when confined.
+ */
+export function projectBindingSchema(definition: ToolDefinition, detach: boolean, confine: boolean): ToolSchema {
+  const schema = projectToolSchema(definition, detach)
+  if (!confine) return schema
+  return { ...schema, parameters: omitSandboxParameters(schema.parameters) }
 }
 
 /**

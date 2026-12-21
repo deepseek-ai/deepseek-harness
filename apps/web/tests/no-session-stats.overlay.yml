@@ -1,0 +1,3 @@
+# A custom Web composition can serve token usage without activity totals.
+- id: session-stats
+  disabled: true

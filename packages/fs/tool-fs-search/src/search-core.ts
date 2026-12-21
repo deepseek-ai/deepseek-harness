@@ -1,23 +1,8 @@
 /**
- * Shared execution plumbing for the `glob` / `grep` search tools: the
- * package-owned `SEARCH_*` error vocabulary, one spawn helper that runs the
- * PACKAGED ripgrep binary (`@vscode/ripgrep`) with a plain argv vector and
- * returns complete raw stdout, the interpretation of a finished `rg` process
- * that local and execution-host searches share, the exit classification
- * that decides between a failure and a partial search, the best-effort
- * formatted-result spill handoff, and workdir-relative path display.
- *
- * Both tools execute as ordinary foreground spawns through `ctx.subprocess` —
- * never `ctx.shell`, never `ctx.shell.start()`, never a model-visible background
- * task. The ripgrep binary ships inside the npm package, so no system `rg`
- * install is required, and no shell layer exists between the argv vector and
- * ripgrep, so no shell quoting is involved. Raw `rg` stdout is an internal
- * transport detail: the tools request a per-run stdout capture budget from the
- * subprocess seam, parse only complete in-memory stdout within
- * `rawOutputMaxBytes`, and never read spill files. The model-facing recovery
- * artifact is the formatted result saved through `ctx.spillStore.saveText()`
- * ({@link trySaveFormattedResult}).
- *
+ * Interprets local and remote ripgrep results for glob and grep. Parse only complete in-memory stdout
+ * within the raw byte budget. Spill formatted results separately so raw transport data never becomes the
+ * recovery artifact.
+ * @see [How a search runs](../README.md#how-a-search-runs)
  * @module @deepseek-ai/dsh-tool-fs-search/search-core
  */
 

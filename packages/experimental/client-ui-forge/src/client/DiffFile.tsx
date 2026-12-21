@@ -393,6 +393,33 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
   const dragging = useRef<'gutter' | 'add' | 'text' | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [nativeSide, setNativeSide] = useState<'L' | 'R' | null>(null)
+  // The one hover plus of these lines and the number it stands at.
+  const hoverPlus = useRef<HTMLSpanElement>(null)
+  const offered = useRef<HTMLElement | null>(null)
+  // Stands the hover plus at the number a hovered row or cell offers it for, named by that line, or hides it. The plus
+  // is outside the rows and moves by `translate` without a render, so crossing a row runs no layout.
+  const offer = (scope: Element | null): void => {
+    const plus = hoverPlus.current, frame = root.current
+    const gutter = scope?.querySelector<HTMLElement>('[data-review-hover]') ?? null
+    const name = gutter?.dataset.reviewHover
+    // A refresh renumbers a line in the number element it keeps, and a plus drawn again names none: the same element
+    // skips the work only while the plus still names its line.
+    if (plus === null || frame === null || (gutter === offered.current && name === plus.dataset.reviewAdd)) return
+    offered.current = gutter
+    if (gutter === null || name === undefined) {
+      plus.removeAttribute('data-review-add')
+      // A hidden box still extends the scroll range of the lines, so it returns to their origin.
+      plus.style.translate = ''
+      return
+    }
+    const box = frame.getBoundingClientRect(), number = gutter.getBoundingClientRect()
+    // A unified row that shows both numbers stands the left plus past the right number too, as the labeled plus does.
+    const past = !columns && singleSide === null && name.startsWith('L') ? number.width : 0
+    const x = number.right + past - box.left + frame.scrollLeft - 4
+    const y = number.top + number.height / 2 - box.top + frame.scrollTop
+    plus.style.translate = `${x}px ${y}px`
+    plus.dataset.reviewAdd = name
+  }
   const nativeSelection = useCallback((): void => {
     if (nativeSide === null || root.current === null || review === undefined) return
     const selected = readCodeSelection(root.current, nativeSide)
@@ -511,7 +538,7 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
   // The browser paints a native text range itself; a gutter range and every open editor's range take the highlight.
   const marked = (side: 'L' | 'R', line: number | null): boolean => line !== null
     && ((selected(side, line) && nativeSide === null) || editors.some(item => covers(item, side, line)))
-  // `hover` adds the mouse shortcut: a plus shown while a hovering pointer is over this side of the row.
+  // `hover` offers the mouse shortcut: the hover plus stands at this number while a hovering pointer is over this side of the row.
   const number = (side: 'L' | 'R', line: number | null, hover: boolean): ReactNode => {
     if (line === null || review === undefined || !file.hunks.some((hunk) => {
       const start = side === 'L' ? hunk.oldStart : hunk.newStart
@@ -521,7 +548,7 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
     }
     const plus = !selecting && selection !== null && selection.comment.side === side && selection.comment.endLine === line
       ? selection : null
-    return <span className={clsx(css.number, reviewCss.gutter)} data-review-side={side}
+    return <span className={clsx(css.number, reviewCss.gutter)} data-review-side={side} data-review-hover={hover && plus === null ? `${side}${line}` : undefined}
       onPointerEnter={(event) => { if (dragging.current === 'gutter' && origin.current?.side === side && event.buttons === 1) choose(side, line, true) }}>
       <button type="button" className={reviewCss.line}
         aria-label={t('review.selectLine', { line: `${side}${line}` })} aria-pressed={selected(side, line)}
@@ -547,22 +574,6 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
             <IconPlusOutlineRegular size={14} />
           </button>
         </Tooltip>
-      )}
-      {/* Keyboard and assistive technology reach the same editor through the line button and the labeled plus above. */}
-      {hover && plus === null && (
-        <span className={reviewCss.hoverAdd} aria-hidden="true" data-review-add={`${side}${line}`}
-          onPointerDown={(event) => {
-            if (event.button !== 0) return
-            event.preventDefault()
-            // A refused range keeps the previous selection, which the release must not open.
-            if (!choose(side, line, event.shiftKey)) return
-            window.getSelection()?.removeAllRanges()
-            setNativeSide(null)
-            dragging.current = 'add'
-            setSelecting(true)
-          }}>
-          <IconPlusOutlineRegular size={14} />
-        </span>
       )}
     </span>
   }
@@ -754,7 +765,34 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
         select(null)
         setSelecting(true)
       })
-    }}>{rows}</div>
+    }}
+    onPointerOver={(event) => {
+      const target = event.target as Element
+      if (hoverPlus.current?.contains(target) !== true) offer(target.closest('[data-diff-side], [data-diff-line]'))
+    }}
+    onPointerLeave={() => { offer(null) }}>
+    {/* Keyboard and assistive technology reach the same editor through the line buttons and the labeled plus. The hover
+        plus precedes the rows, so a labeled plus at the same place takes the press. */}
+    {review !== undefined && (
+      <span ref={hoverPlus} className={reviewCss.hoverAdd} aria-hidden="true"
+        onPointerDown={(event) => {
+          // The number names the line as it is at the press: a refresh under a resting pointer may have renumbered or
+          // removed the line the plus was named for.
+          const name = offered.current?.isConnected === true ? offered.current.dataset.reviewHover : undefined
+          if (event.button !== 0 || name === undefined) return
+          event.preventDefault()
+          // A refused range keeps the previous selection, which the release must not open.
+          if (!choose(name.startsWith('L') ? 'L' : 'R', Number(name.slice(1)), event.shiftKey)) return
+          window.getSelection()?.removeAllRanges()
+          setNativeSide(null)
+          dragging.current = 'add'
+          setSelecting(true)
+        }}>
+        <IconPlusOutlineRegular size={14} />
+      </span>
+    )}
+    {rows}
+  </div>
 }
 
 /** Whether a file's body draws its hunks line by line rather than a note or a collapsed strip. */

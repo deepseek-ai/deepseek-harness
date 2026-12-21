@@ -151,7 +151,7 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 
 ### 已知事件类型
 
-`KNOWN_SESSION_EVENT_TYPES` 是本仓库中声明的全部 `SessionEventMap` 成员的集合。日志中出现该集合之外的事件类型时，读取方拒绝该日志，除非该事件带有 `ignorable: true`。`MESSAGE_PROJECTION_EVENT_TYPES` 是其中的一个子集：这些事件会修改已有消息内容，因而需要已注册的消息投影。两个集合都生成在 [`src/known-event-types.ts`](src/known-event-types.ts) 中：`pnpm run gen-persistence-catalog` 写入该文件，`pnpm run verify-persistence-catalog` 拒绝陈旧的文件。
+`KNOWN_SESSION_EVENT_TYPES` 是本仓库中声明的全部 `SessionEventMap` 成员的集合。日志中出现该集合之外的事件类型时，读取方拒绝该日志，除非该事件带有 `ignorable: true`。`MESSAGE_PROJECTION_EVENT_TYPES` 是其中的一个子集：这些事件会修改已有消息内容，因而需要已注册的消息投影。两个集合都生成在 [`src/known-event-types.ts`](src/known-event-types.ts) 中：`pnpm run gen-persistence-catalog` 写入该文件，`pnpm run verify-persistence-catalog` 拒绝陈旧的文件。读取方仍识别已发布的四种 `tool-workflow/*` 运行与成员事件，并将它们仅作为日志记录读取。
 
 -----
 
@@ -183,6 +183,7 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 |---|---|
 | [`src/index.ts`](src/index.ts) | 包根入口：重导出，`Context.sessions`、`session/*` 事件与 Typert lookup 的声明，`adoptSessionEvent`、`snapshotSessionEvent` |
 | [`src/types.ts`](src/types.ts) | `SessionEventMap`、`SessionEvent`、`UserMessage`、`SessionHeader`、`TurnEndReasonMap`；`/types` 入口 |
+| [`src/retired-events.ts`](src/retired-events.ts) | 已移除插件写入的历史事件类型 |
 | [`src/session.ts`](src/session.ts)、[`src/store.ts`](src/store.ts) | `interface Session` 与 `interface SessionStore` |
 | [`src/surface.ts`](src/surface.ts) | 类型守卫、`deriveEventMessage`、事件数据与 surface 元数据校验函数、surface 类型 |
 | [`src/validation.ts`](src/validation.ts) | Session 构造与 `validateSessionLog` 共用的头部、事件信封、序号与继承切点校验；头部构建 |

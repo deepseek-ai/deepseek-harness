@@ -45,14 +45,19 @@ export function chatId(kind: ChatKind, id: string) {
  *
  * @param value - `group:<group_openid>` or `user:<user_openid>`.
  * @returns the parsed address.
- * @throws Error when the string is not one of the two supported shapes.
+ * @throws PlatformError `invalid` (`published: 'no'`) when the string is not one of the two supported shapes
+ * (including derived thread ids carrying `#`).
  */
 export function parseChatId(value: string): QqAddress {
   const index = value.indexOf(':')
   const kind = index < 0 ? '' : value.slice(0, index)
   const id = index < 0 ? '' : value.slice(index + 1)
-  if ((kind !== 'group' && kind !== 'user') || !id) {
-    throw new Error(`QQ chat id must be group:<group_openid> or user:<user_openid>, got ${JSON.stringify(value)}`)
+  if ((kind !== 'group' && kind !== 'user') || !id || id.includes('#')) {
+    throw new PlatformError(
+      'invalid',
+      `QQ chat id must be group:<group_openid> or user:<user_openid>, got ${JSON.stringify(value)}`,
+      { published: 'no' },
+    )
   }
   return { kind, id }
 }
@@ -90,7 +95,8 @@ export interface QqKeyboardButton {
   action?: {
     /** 0 = open URL, 1 = callback, 2 = insert command text. */
     type?: number
-    permission?: { type?: number }
+    /** `0` specified users (`specify_user_ids`), `1` chat administrators, `2` everyone. */
+    permission?: { type?: number; specify_user_ids?: string[] }
     data?: string
     /** `type: 2` only: send the inserted text without the user pressing send. */
     enter?: boolean
@@ -173,6 +179,8 @@ export interface QqFileRequest {
   url?: string
   /** Base64 payload for every other source. */
   file_data?: string
+  /** File name shown for `file_type: 4` and required by the platform on binary / chunked uploads. */
+  file_name?: string
   /** Always `false` in the prepare stage: the upload is consumed by a later message. */
   srv_send_msg: false
 }
@@ -183,6 +191,59 @@ export interface QqFileResponse {
   file_info: string
   /** Seconds the key stays valid. */
   ttl?: number
+}
+
+/** Body of `POST /v2/media-images/prepare`: step 1 of uploading an inline Markdown image material. */
+export interface QqMediaImagePrepareRequest {
+  file_name: string
+  file_size: number
+  content_type: string
+  md5: string
+  sha1: string
+  /** Requested material lifetime in seconds, when specified. */
+  ttl?: number
+}
+
+/** Answer of `POST /v2/media-images/prepare`: the upload id and unsigned presigned COS URL. */
+export interface QqMediaImagePrepareResponse {
+  upload_id: string
+  presigned_url: string
+  /** Seconds the presigned URL stays valid. */
+  expires_in?: number
+}
+
+/** Body of `POST /v2/media-images/complete`: step 3 of uploading an inline Markdown image material. */
+export interface QqMediaImageCompleteRequest {
+  upload_id: string
+  md5?: string
+}
+
+/** Answer of `POST /v2/media-images/complete`: the `qqbot-media://image/v1/...` URI rendered inside Markdown. */
+export interface QqMediaImageCompleteResponse {
+  image_id?: string
+  url: string
+  /** Seconds the uploaded material stays valid. */
+  ttl?: number
+  preview_url?: string
+}
+
+/** One entry returned by `GET /v2/media-images`. */
+export interface QqMediaImageItem {
+  image_id: string
+  url?: string
+  file_name?: string
+  create_time?: string | number
+  created_at?: string | number
+  upload_time?: string | number
+  update_time?: string | number
+  expire_time?: string | number
+  ttl?: number
+}
+
+/** Normalized answer of `GET /v2/media-images`. */
+export interface QqMediaImageListResponse {
+  total: number
+  images: QqMediaImageItem[]
 }
 
 /** Body of `POST /v2/users/{id}/stream_messages` (C2C only). */
@@ -479,6 +540,137 @@ export class QqApi {
       })
     }
     return result
+  }
+
+  /**
+   * Step 1 of uploading an inline Markdown image material (`POST /v2/media-images/prepare`).
+   *
+   * @param body - image name, size, MIME type and content digests.
+   * @param signal - cancellation.
+   * @returns `{ upload_id, presigned_url, expires_in }`.
+   */
+  async prepareMediaImage(body: QqMediaImagePrepareRequest, signal?: AbortSignal): Promise<QqMediaImagePrepareResponse> {
+    const result = await this.request<QqMediaImagePrepareResponse>('POST', '/v2/media-images/prepare', {
+      data: body,
+      signal,
+    })
+    if (!result || typeof result.upload_id !== 'string' || !result.upload_id
+      || typeof result.presigned_url !== 'string' || !result.presigned_url) {
+      throw new QqApiError('POST /v2/media-images/prepare answered without upload_id or presigned_url', {
+        status: 200,
+        body: result,
+        published: 'no',
+      })
+    }
+    return result
+  }
+
+  /**
+   * Step 2 of uploading an inline Markdown image material: `PUT` raw bytes to the unsigned presigned COS URL
+   * without QQ authorization headers.
+   *
+   * @param presignedUrl - presigned upload URL returned by {@link prepareMediaImage}.
+   * @param data - raw image bytes.
+   * @param contentType - MIME type matching `prepareMediaImage` (`image/png`, `image/jpeg`, `image/gif`, `image/webp`).
+   * @param signal - cancellation.
+   */
+  async putMediaImage(
+    presignedUrl: string,
+    data: Uint8Array,
+    contentType: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    let response: Response
+    try {
+      response = await this.options.http(presignedUrl, {
+        method: 'PUT',
+        data,
+        signal,
+        headers: { 'Content-Type': contentType },
+      })
+    } catch (error) {
+      throw new QqApiError(
+        `PUT presigned media image failed: ${error instanceof Error ? error.message : String(error)}`,
+        { published: 'no', cause: error },
+      )
+    }
+    if (response.status >= 400) {
+      let text = ''
+      try {
+        text = await response.text()
+      } catch (readError) {
+        // Error diagnostics still report the HTTP status when reading the presigned error body fails.
+        void readError
+      }
+      const preview = text.trim().slice(0, 200)
+      throw new QqApiError(
+        `PUT presigned media image answered ${response.status}${preview ? `: ${preview}` : ''}`,
+        { status: response.status, body: text || undefined, published: 'no' },
+      )
+    }
+  }
+
+  /**
+   * Step 3 of uploading an inline Markdown image material (`POST /v2/media-images/complete`).
+   *
+   * @param body - `upload_id` (and optional `md5`) from step 1.
+   * @param signal - cancellation.
+   * @returns `{ image_id, url, ttl, preview_url }` where `url` is a `qqbot-media://image/v1/...` URI.
+   */
+  async completeMediaImage(body: QqMediaImageCompleteRequest, signal?: AbortSignal): Promise<QqMediaImageCompleteResponse> {
+    const result = await this.request<QqMediaImageCompleteResponse>('POST', '/v2/media-images/complete', {
+      data: body,
+      signal,
+    })
+    const url = typeof result?.url === 'string' ? result.url.trim() : ''
+    if (!url) {
+      throw new QqApiError('POST /v2/media-images/complete answered without url', {
+        status: 200,
+        body: result,
+        published: 'no',
+      })
+    }
+    return { ...result, url }
+  }
+
+  /**
+   * List uploaded Markdown image materials owned by this bot (`GET /v2/media-images`).
+   *
+   * @param signal - cancellation.
+   * @returns total count and uploaded material records.
+   */
+  async listMediaImages(signal?: AbortSignal): Promise<QqMediaImageListResponse> {
+    const raw = await this.request<{ total?: unknown; images?: unknown; data?: { total?: unknown; images?: unknown } }>(
+      'GET',
+      '/v2/media-images',
+      { signal },
+    )
+    const rawImages = Array.isArray(raw?.images)
+      ? raw.images
+      : (Array.isArray(raw?.data?.images) ? raw.data.images : [])
+    const images = rawImages.filter((item): item is QqMediaImageItem =>
+      Boolean(item && typeof item === 'object'
+        && typeof (item as { image_id?: unknown }).image_id === 'string'
+        && (item as { image_id: string }).image_id))
+    const rawTotal = raw?.total ?? raw?.data?.total ?? images.length
+    const total = Number(rawTotal)
+    return {
+      total: Number.isFinite(total) ? total : images.length,
+      images,
+    }
+  }
+
+  /**
+   * Delete one uploaded Markdown image material (`DELETE /v2/media-images/{image_id}/delete`).
+   *
+   * @param imageId - material id returned by {@link completeMediaImage} or {@link listMediaImages}.
+   * @param signal - cancellation.
+   */
+  async deleteMediaImage(imageId: string, signal?: AbortSignal): Promise<void> {
+    await this.request('DELETE', `/v2/media-images/${encodeURIComponent(imageId)}/delete`, {
+      signal,
+      expect: 'none',
+    })
   }
 
   /**

@@ -1,12 +1,7 @@
 /**
- * Summarizes the files each top-level turn changed from git working-tree
- * snapshots taken at turn start and turn end, plus whole-file captures taken
- * around each file-tool edit for paths git does not cover, and serves each
- * listed file's before-and-after comparison on demand. Each summary is
- * announced by a `workspace/changes` Session event that carries only the turn
- * number; summaries and comparisons are served through the `workspaceChanges`
- * service until the Session is disposed. Outside a git repository, or without
- * git, the summary lists file-tool edits only.
+ * Combines Git snapshots and file-tool captures for each top-level turn. Only the turn number enters the
+ * Session log. Comparisons expire with the Session.
+ * @see [Understand the implementation](../README.md#understand-the-implementation)
  */
 import { homedir, tmpdir } from 'node:os'
 import type { Context } from '@deepseek-ai/cordis'

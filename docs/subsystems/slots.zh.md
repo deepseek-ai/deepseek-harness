@@ -275,6 +275,7 @@ Factory: conversation.content [ConversationContent]
 │  └─ id=account-greeting [HeroGreeting]
 ├─ conversation.hero.workspace
 │  └─ conversation.hero.workspace.directoryFlow
+├─ conversation.hero.workspace.mark [list, inline]
 ├─ conversation.hero.agentPreset
 └─ conversation.hero.options
 

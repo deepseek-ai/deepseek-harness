@@ -300,6 +300,7 @@ export class PassiveManager {
  * @returns the referrer, or `undefined` when there is none or it belongs to another chat.
  */
 export function referrerOf(target: Target): QQReferrer | undefined {
+  if (target.chat.type !== 'group' && target.chat.type !== 'direct') return undefined
   const referrer = readQQReferrer(target.referrer)
   if (!referrer) return undefined
   return referrer.chatId === target.chat.id ? referrer : undefined

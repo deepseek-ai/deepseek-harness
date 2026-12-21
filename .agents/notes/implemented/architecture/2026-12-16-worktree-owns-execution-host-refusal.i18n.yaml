@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-16-worktree-owns-execution-host-refusal.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-16-worktree-owns-execution-host-refusal.md
+/agent-note-the-worktree-plugin-refuses-an-execution-host-for-a-session-in-a-checkout:
+  en: edf79c06e5398cb5
+  zh: c77a6c9e479d13f2
+/agent-note-the-worktree-plugin-refuses-an-execution-host-for-a-session-in-a-checkout/problem:
+  en: 04159dfcae67afb5
+  zh: 26f5d00efba4aecc
+/agent-note-the-worktree-plugin-refuses-an-execution-host-for-a-session-in-a-checkout/decision:
+  en: ccb4782bb883b977
+  zh: 352d2776edb820da
+/agent-note-the-worktree-plugin-refuses-an-execution-host-for-a-session-in-a-checkout/alternatives-considered:
+  en: dba2f16a95b52a77
+  zh: 30e99c18b60b3a4a
+/agent-note-the-worktree-plugin-refuses-an-execution-host-for-a-session-in-a-checkout/consequences:
+  en: 1349a3b430dac10d
+  zh: 754bd1c8e507cd29

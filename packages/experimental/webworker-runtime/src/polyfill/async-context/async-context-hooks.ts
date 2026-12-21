@@ -1,26 +1,8 @@
 /**
- * Global hook layer for the ALS shim: capture the async context where a callback
- * is REGISTERED and restore it where the callback RUNS. Together with the folding
- * stack in `./async-hooks.ts` this gives the worker two kinds of coverage —
- * `await` inside a boundary keeps its store because the boundary's stack entry is
- * still open, and work handed to the platform (`.then`, `queueMicrotask`, timers,
- * `fetch`) keeps its store because it was captured at registration.
- *
- * Patched here: `Promise.prototype.then` and `queueMicrotask` and `fetch`. Node's
- * `catch`/`finally` are specified to invoke `then` on the receiver, so they inherit
- * the patch instead of needing their own (`als-check.ts` proves it). The worker's
- * `setTimeout`/`setInterval`/`setImmediate` are bound in `./timers-global.ts`, and
- * the host's `process.nextTick` shim is built on `queueMicrotask`, so both arrive
- * here too.
- *
- * Two properties the patches keep:
- * - the values stay native promises — a handler is wrapped, never the chain, so
- *   `then` still returns what the original returned;
- * - an empty handler slot stays empty (`.then(undefined, onRejected)` must not
- *   grow a fulfilled handler, or a rejection would be swallowed).
- *
- * Not covered (structural): native `async`/`await` resumption is invisible to user
- * code, so the folding stack remains what carries a store across an `await`.
+ * Restore the registration context around callbacks without replacing native promises or filling missing
+ * handlers. Native await bypasses these hooks. Rewritten modules restore their own snapshots and other
+ * code relies on the run stack.
+ * @see [Use this package](../../../README.md#use-this-package)
  */
 import { bindAsyncContext, captureAsyncContext, runWithAsyncContext } from '../../node/builtin_modules/implemented/async_hooks.ts'
 

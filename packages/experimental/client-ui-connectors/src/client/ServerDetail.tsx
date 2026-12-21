@@ -183,9 +183,10 @@ function StdioFields({ draft, t, onCommand, onArgs, onEnv, onCwd }: {
 }
 
 /** The remote transport's inputs: the URL, the authentication choice and its fields, and the headers. */
-function HttpFields({ draft, t, onUrl, onAuth, onToken, onClientId, onScope, onHeaders }: {
+function HttpFields({ draft, t, authId, onUrl, onAuth, onToken, onClientId, onScope, onHeaders }: {
   readonly draft: ServerDraft
   readonly t: T
+  readonly authId: string
   readonly onUrl: (value: string) => void
   readonly onAuth: (auth: AuthKind) => void
   readonly onToken: (value: string) => void
@@ -199,7 +200,7 @@ function HttpFields({ draft, t, onUrl, onAuth, onToken, onClientId, onScope, onH
       <Field label={t('form.url')} value={draft.url} placeholder={t('form.urlPlaceholder')} onChange={onUrl} />
       <div className={css.field}>
         <span className={css.label}>{t('form.auth')}</span>
-        <SegmentedControl<AuthKind> id="connectors-server-auth" className={css.segments} label={t('form.auth')} value={draft.auth}
+        <SegmentedControl<AuthKind> id={authId} className={css.segments} label={t('form.auth')} value={draft.auth}
           options={[{ value: 'none', label: t('form.authNone') }, { value: 'token', label: t('form.authToken') }, { value: 'oauth', label: t('form.authOAuth') }]}
           onChange={onAuth} />
       </div>
@@ -228,7 +229,8 @@ function HttpFields({ draft, t, onUrl, onAuth, onToken, onClientId, onScope, onH
  * server that is on has a test, and a new or inherited one has no removal.
  * @returns the page and its confirmations.
  */
-export function ServerDetail({ initial, status, entry, taken, saving, t, account, probe, onProbe, onDelete, onSave }: {
+export function ServerDetail({ initial, status, entry, taken, saving, t, account, probe, onProbe, onDelete, onSave,
+  idPrefix = 'connectors-server', hideTitle = false }: {
   readonly initial: ServerDraft
   readonly status: CustomServerStatus | undefined
   readonly entry: Readonly<Record<string, JsonValue>> | undefined
@@ -240,6 +242,10 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
   readonly onProbe: (() => void) | undefined
   readonly onDelete: (() => void) | undefined
   readonly onSave: (draft: ServerDraft) => void
+  /** Unique controls when creation overlays an existing editor. */
+  readonly idPrefix?: string
+  /** The enclosing dialog supplies the creation heading. */
+  readonly hideTitle?: boolean
 }): ReactNode {
   const [draft, setDraft] = useState(initial)
   const [submitted, setSubmitted] = useState(false)
@@ -288,21 +294,21 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
   }, [onDelete])
   return (
     <div className={css.detail} data-custom-server-page={isNew ? '' : initial.name}>
-      <h3 className={css.detailTitle}>{isNew ? t('form.addTitle') : t('form.editTitle', { name: initial.name })}</h3>
+      {!hideTitle && <h3 className={css.detailTitle}>{isNew ? t('form.addTitle') : t('form.editTitle', { name: initial.name })}</h3>}
       {status?.state === 'failed' ? <p className={css.failure}>{t('custom.failed', { message: status.error })}</p> : null}
       {account}
       <div className={css.form}>
         <Field label={t('form.name')} value={draft.name} disabled={!isNew} onChange={editName} />
         <div className={css.field}>
           <span className={css.label}>{t('form.transport')}</span>
-          <SegmentedControl<Transport> id="connectors-server-transport" className={css.segments} label={t('form.transport')}
+          <SegmentedControl<Transport> id={`${idPrefix}-transport`} className={css.segments} label={t('form.transport')}
             value={draft.transport} options={[{ value: 'stdio', label: t('form.stdio') }, { value: 'streamable-http', label: t('form.remote') }]}
             onChange={setTransport} />
         </div>
         {draft.transport === 'stdio'
           ? <StdioFields draft={draft} t={t} onCommand={editCommand} onArgs={editArgs} onEnv={editEnv} onCwd={editCwd} />
           : (
-            <HttpFields draft={draft} t={t} onUrl={editUrl} onAuth={setAuth} onToken={editToken}
+            <HttpFields draft={draft} t={t} authId={`${idPrefix}-auth`} onUrl={editUrl} onAuth={setAuth} onToken={editToken}
               onClientId={editClientId} onScope={editScope} onHeaders={editHeaders} />
           )}
         {submitted && problems.length > 0

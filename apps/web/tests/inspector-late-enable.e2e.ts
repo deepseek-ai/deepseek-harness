@@ -35,18 +35,21 @@ it('opens bottom DevTools after the Developer Tools bundle is enabled on an alre
 
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
   const plugins = page.locator('[data-plugin-panel]')
-  await plugins.getByRole('button', { name: 'More', exact: true }).click()
-  const toggle = plugins.getByRole('switch', { name: 'Enable Developer tools', exact: true })
-  await toggle.waitFor()
+  const experimentalMore = plugins.locator('[data-mine-group="experimental"] button[aria-expanded]')
+  await experimentalMore.click()
+  const card = plugins.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-inspector-profile"]')
+  const toggle = card.getByRole('switch', { name: 'Enable Developer tools', exact: true })
+  await card.waitFor()
+  await card.hover()
   expect(await toggle.getAttribute('aria-checked')).toBe('false')
   const panel = page.locator('[data-inspector-panel]')
   expect(await panel.count()).toBe(0)
 
   await toggle.click()
   await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
-  // Enabling a More-page bundle also pins it to the main list.
-  await plugins.getByRole('button', { name: 'Back to plugins', exact: true }).click()
-  await plugins.locator('[data-plugin-group="extensions"]').getByRole('switch', { name: 'Enable Developer tools', exact: true }).waitFor()
+  // Enabling a collapsed Experimental bundle keeps it visible when the group collapses again.
+  await experimentalMore.click()
+  await plugins.locator('[data-mine-group="experimental"]').getByRole('switch', { name: 'Enable Developer tools', exact: true }).waitFor()
   expect(await toggle.getAttribute('aria-checked')).toBe('true')
   await panel.waitFor({ state: 'attached', timeout: 20_000 }).catch((error: unknown) => {
     throw new Error(`Bottom panel did not mount; ${BOOTSTRAP_PATH} responses: ${JSON.stringify(bootstraps)}`, { cause: error })

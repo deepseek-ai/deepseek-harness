@@ -8,9 +8,8 @@
  *
  * ## Referrer contract
  *
- * `InboundMessage.referrer`, `ButtonEvent.referrer` and `SelectEvent.referrer` are a {@link LarkReferrer}: everything
- * a reply needs without re-reading the event — the chat and its kind, the message the reply answers or the card that
- * was interacted with, the thread the message belongs to, and when this process saw the event.
+ * `InboundMessage.referrer`, `ButtonEvent.referrer` and `SelectEvent.referrer` are a {@link LarkReferrer}: the
+ * enclosing chat and its kind, the message or card that was interacted with, and when this process saw the event.
  * {@link readLarkReferrer} is the narrowing guard for a `Target.referrer: unknown`.
  *
  * @module @deepseek-ai/cordis-plugin-im-adapter-lark/api/events
@@ -211,28 +210,21 @@ export type LarkEventPayload = { [K in LarkEventType]: LarkEventEnvelope<K> }[La
 // ---------------------------------------------------------------------------------------------------------------
 // Referrer (the adapter-private half of `Target.referrer`)
 
-/** Chat kind of an inbound event, mirroring `ChatRef.type`. */
+/** Chat kind of an inbound event, mirroring non-thread `ChatRef.type`. */
 export type LarkChatKind = 'group' | 'topic' | 'direct'
 
-/** What a reply needs from the event it answers. */
+/** Event metadata carried on `InboundMessage.referrer` / interaction events / `SentPart.referrer`. */
 export interface LarkReferrer {
   /** Outer event id (`header.event_id`): the dedupe key and the card-callback identity. */
   event_id?: string
   /** When this process decoded the event (ms); the platform time is `InboundMessage.time`. */
   receivedAt: number
-  /** Chat kind, mirroring `ChatRef.type`. */
+  /** Chat kind of the enclosing Lark chat (`group`, `topic` or `direct`). */
   chatType: LarkChatKind
-  /** `ChatRef.id` of the chat (a Lark `chat_id`). */
+  /** `ChatRef.id` of the enclosing Lark chat (a Lark `chat_id`). */
   chatId: string
-  /**
-   * The message a reply answers: the clicked card's message for a button, the quoted parent for a reply.
-   * `sendPayload` replies to it instead of creating a message.
-   */
+  /** The message associated with the event (e.g. inbound message id or clicked card message id). */
   messageId?: string
-  /** Thread the message belongs to; a reply must then set `reply_in_thread`. */
-  threadId?: string
-  /** Root of the thread, when the event carried one. */
-  rootId?: string
 }
 
 /**
@@ -253,10 +245,6 @@ export function readLarkReferrer(value: unknown): LarkReferrer | undefined {
   if (eventId) referrer.event_id = eventId
   const messageId = nonEmpty(value.messageId)
   if (messageId) referrer.messageId = messageId
-  const threadId = nonEmpty(value.threadId)
-  if (threadId) referrer.threadId = threadId
-  const rootId = nonEmpty(value.rootId)
-  if (rootId) referrer.rootId = rootId
   return referrer
 }
 

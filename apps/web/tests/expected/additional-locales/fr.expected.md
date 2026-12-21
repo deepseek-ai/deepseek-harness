@@ -1,5 +1,26 @@
-- listitem:
-  - button "Voir Examen des autorisations automatiques": Examen des autorisations automatiques
-  - text: "Expérimental Ajoute le mode d'accès « Auto review » : avant chaque appel d'outil, un modèle vérifie l'appel par rapport à ce que vous avez demandé ; les appels autorisés s'exécutent immédiatement et les appels refusés attendent votre approbation."
-  - status
-  - switch "Activer Examen des autorisations automatiques"
+- heading "Examen des autorisations automatiques" [level=3]
+- text: v{{version}} Expérimental
+- paragraph: "Ajoute le mode d'accès « Auto review » : avant chaque appel d'outil, un modèle vérifie l'appel par rapport à ce que vous avez demandé ; les appels autorisés s'exécutent immédiatement et les appels refusés attendent votre approbation."
+- status
+- switch "Activer Examen des autorisations automatiques": Activer
+- img "Auto review chosen in the access mode menu, and an approval request for a call it denied"
+- tablist "Examen des autorisations automatiques":
+  - tab "Paramètres" [selected]
+- tabpanel "Paramètres":
+  - heading "Composants" [level=4]
+  - text: Total 1
+  - list:
+    - listitem:
+      - text: "Examen des autorisations automatiques Ajoute le mode d'accès « Auto review » : avant chaque appel d'outil, un modèle vérifie l'appel par rapport à ce que vous avez demandé ; les appels autorisés s'exécutent immédiatement et les appels refusés attendent votre approbation."
+      - code: auto-review
+      - code: "@deepseek-ai/dsh-experimental-auto-review"
+      - text: Désactivé
+- complementary:
+  - heading "Informations sur la version" [level=4]
+  - term: Version actuelle
+  - definition: {{version}}
+  - term: Source du code
+  - definition: Intégré
+  - term: Nom du paquet
+  - definition:
+    - code: "@deepseek-ai/dsh-experimental-auto-review"

@@ -484,14 +484,8 @@ export class ChatViewport {
   }
 
   /**
-   * Measure, before the first row of a commit closes at once, the rows a following reader's shrink keeps
-   * still: the first row visible in the last painted layout, the rows after it that were on screen, and the
-   * rows above it within one scrollport.
-   * Rows above the closing rows keep their painted screen positions, which the commit did not move; the same
-   * commit can add rows between them and the closing rows, as a Turn's duration control does, so rows from
-   * the closing rows on are placed against the current end. Reads happen only when rows close, never on the
-   * following path's size observations. A measurement the same frame's size observation does not use is
-   * discarded after that frame.
+   * Measure only when rows close. Preserve positions above the collapse and anchor later rows to the
+   * current end to account for same-commit inserts. Discard unused measurements after this frame.
    * @param element - the first row of this commit to close.
    */
   private measureClosing(element: HTMLElement): void {

@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for computer-use-mcp.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/user/guide/computer-use-mcp.md
+/computer-use-mcp:
+  en: fb62aa89929008c3
+  zh: 072e71f40a84058c
+/computer-use-mcp/table-of-contents:
+  en: 7e9a3d292b32c421
+  zh: 26baaa7b302c27fa
+/computer-use-mcp/install-the-dsh-command:
+  en: a98515974123d703
+  zh: 130ab9dda159cca0
+/computer-use-mcp/grant-system-permissions:
+  en: fa525458202a88a0
+  zh: 1ba221780b9e1dc4
+/computer-use-mcp/connect-your-mcp-client:
+  en: 9eaecc52b61ec2c5
+  zh: ae2f3e73799ad011
+/computer-use-mcp/connect-your-mcp-client/claude-code:
+  en: 90509ad7045c7850
+  zh: a1ed617934ce5e09
+/computer-use-mcp/connect-your-mcp-client/other-mcp-clients:
+  en: bd3bdd4e7b3efc4a
+  zh: f0916a1061d736e5
+/computer-use-mcp/available-tools:
+  en: 758680f1a9d89459
+  zh: 06205c25564d95d3
+/computer-use-mcp/environment-variables:
+  en: a56292fff2df73ce
+  zh: 797e08159bc65bfd
+/computer-use-mcp/further-exploration:
+  en: 97acd91aa816f0eb
+  zh: 3b8aea2eb4d1f6b5

@@ -1,26 +1,8 @@
 /**
- * One pane: its tab strip (drag source, drop target, split control) and the
- * active tab's body with the dock preview overlay. Presentational; every gesture
- * leaves through `PaneCallbacks`, and the body itself comes from `renderTab`.
- *
- * A chip is a capsule carrying one control, its close, shown over its right
- * end while the chip is active, hovered, or focused; the context menu
- * (secondary press) carries the same close plus whatever the embedder appends.
- * A middle click anywhere on the chip, including its close control, closes
- * without selecting the tab, unless another mouse button is still held.
- * The embedder's `canCloseTab`
- * governs all close routes. A pane's lone chip whose close is withheld draws
- * quiet — no capsule, no hover fill — since there is nothing to select against
- * and nothing to do to it.
- * Between neighbouring chips sits a slot: a fixed-width box drawing a
- * hairline, blank beside the active chip, and the drop caret when a drag
- * targets that index, so a caret never widens the row; the two end slots
- * exist only while targeted. The chips sit in their own box, the strip's one
- * shrinking part: in a narrow pane their titles fade at the clipped edge down
- * to the chip's floor and then the chips scroll there, keeping the active one
- * in view, so the add control after them (drawn while the embedder's
- * `canAddTab` allows), the pane's split control, and the embedder's chrome keep
- * their width and their place at the strip's end.
+ * Renders a pane and forwards gestures through PaneCallbacks. All close paths honor canCloseTab.
+ * Middle-click closes without selecting unless another button is held. Keep drop indicators within fixed
+ * gaps so dragging never shifts tab targets.
+ * @see [Interaction rules worth keeping](../../../README.md#interaction-rules-worth-keeping)
  */
 import type { KeyboardEvent } from 'react'
 import { Fragment, useCallback, useLayoutEffect, useRef, useState } from 'react'
@@ -153,30 +135,9 @@ function alignChip(chip: HTMLElement, behavior: ScrollBehavior): void {
 }
 
 /**
- * Bring the active chip into the chip box's view whenever the active tab or
- * the row of chips changes: a tab opened or selected past the box's edge, or
- * moved there by a close or a reorder, scrolls the box to it, with the fade
- * band (24px) cleared so the chip is not under it. A chip already clear of
- * that band moves nothing. Direct DOM: the box's scroll position renders
- * nothing. The fades themselves are the stylesheet's business and cost no
- * script.
- *
- * The move is the browser's nearest alignment of the chip, not a distance
- * computed here; how far it travels, or that it does not travel at all, is
- * decided by the scrollport and its `scroll-padding-inline`. Only a first
- * placement with no recorded offset lands at once; every move after it asks
- * for `auto` and leaves the pace to the stylesheet's smooth `scroll-behavior`.
- *
- * A box newly mounted, or newly showing another pane, first jumps to that
- * pane's offset in `offsets`, so a strip that replaces another for the same
- * pane continues from where that one stood and glides only the remaining
- * distance. With no recorded offset the first placement jumps rather than
- * glides from the row's start. The box records its offset in `offsets` when
- * it unmounts or leaves its pane; a box that never scrolled records its
- * start, which its successor then glides from like any other position.
- *
- * `tabs` is a dependency as the signal that the row of chips changed, not a
- * value this hook reads.
+ * On first placement, restore any saved scroll offset immediately. Align the active chip with
+ * `instant` only on first placement without a saved offset. Otherwise `auto` follows the stylesheet.
+ * Watch tabs because reordering can obscure the active chip without changing its ID.
  */
 function useActiveChipInView(
   box: RefObject<HTMLDivElement | null>,

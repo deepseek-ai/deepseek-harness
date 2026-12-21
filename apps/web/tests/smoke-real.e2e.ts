@@ -26,7 +26,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
-import WebSocket from 'ws'
 import { REPO_ROOT, connectFreshWorkspace, newEnglishPage, probeFreePort, requireDist, saveFailureShot } from './support.ts'
 
 const WEB_SURFACE_PROMPT = fileURLToPath(new URL('./expected/web-runtime-context/web-surface-prompt.expected.md', import.meta.url))
@@ -48,7 +47,7 @@ function messagesResponse(text: string, complete = true): string {
   return events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')
 }
 
-/** Exchange a printed process token once for Node-side HTTP/WebSocket probes. */
+/** Exchange a printed process token once for Node-side HTTP probes. */
 function authenticatedWeb(launchUrl: string): Promise<{ origin: string; cookie: string }> {
   const existing = authenticatedCookies.get(launchUrl)
   if (existing !== undefined) return existing
@@ -110,91 +109,6 @@ async function remoteRpc<T>(baseUrl: string, endpoint: string, args: object): Pr
   return body.result.value
 }
 
-/** Read the explicit page cut from a freshly opened Session follow stream. */
-async function sessionCursor(baseUrl: string, sessionId: string): Promise<number> {
-  const authenticated = await authenticatedWeb(baseUrl)
-  const socket = new WebSocket(`${authenticated.origin.replace(/^http/u, 'ws')}/api/remote.mux`, {
-    headers: { cookie: authenticated.cookie },
-  })
-  const streamId = `smoke-history-${randomUUID()}`
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const cleanup = (): void => {
-        socket.removeEventListener('open', opened)
-        socket.removeEventListener('error', failed)
-        socket.removeEventListener('close', closed)
-      }
-      const opened = (): void => {
-        cleanup()
-        resolve()
-      }
-      const failed = (): void => {
-        cleanup()
-        reject(new Error('session/follow carrier failed before opening'))
-      }
-      const closed = (): void => {
-        cleanup()
-        reject(new Error('session/follow carrier closed before opening'))
-      }
-      socket.addEventListener('open', opened)
-      socket.addEventListener('error', failed)
-      socket.addEventListener('close', closed)
-    })
-    return await new Promise<number>((resolve, reject) => {
-      const timer = setTimeout(() => { finish(new Error('session/follow did not publish an opening cursor')) }, 10_000)
-      const cleanup = (): void => {
-        clearTimeout(timer)
-        socket.removeEventListener('message', message)
-        socket.removeEventListener('error', failed)
-        socket.removeEventListener('close', closed)
-      }
-      const finish = (error: Error | undefined, cursor?: number): void => {
-        cleanup()
-        if (error !== undefined) reject(error)
-        else resolve(cursor ?? -1)
-      }
-      const message = (event: WebSocket.MessageEvent): void => {
-        try {
-          const text = typeof event.data === 'string'
-            ? event.data
-            : Buffer.isBuffer(event.data) ? event.data.toString('utf8') : undefined
-          if (text === undefined) throw new Error('session/follow published a non-text frame')
-          const frame: unknown = JSON.parse(text)
-          if (!isRecord(frame) || frame.streamId !== streamId) return
-          if (frame.type === 'error') {
-            finish(new Error(`session/follow failed: ${JSON.stringify(frame.error)}`))
-            return
-          }
-          if (frame.type === 'end') {
-            finish(new Error('session/follow ended before its opening cursor'))
-            return
-          }
-          const value = frame.value
-          if (frame.type === 'item' && isRecord(value)
-            && value.type === 'snapshot' && Number.isSafeInteger(value.cursor)) {
-            finish(undefined, value.cursor as number)
-          }
-        } catch (error) {
-          finish(error instanceof Error ? error : new Error(String(error)))
-        }
-      }
-      const failed = (): void => { finish(new Error('session/follow carrier failed before its opening cursor')) }
-      const closed = (): void => { finish(new Error('session/follow carrier closed before its opening cursor')) }
-      socket.addEventListener('message', message)
-      socket.addEventListener('error', failed)
-      socket.addEventListener('close', closed)
-      socket.send(JSON.stringify({
-        type: 'open',
-        streamId,
-        endpoint: 'session/follow',
-        payload: { args: { request: { address: { kind: 'session', sessionId } } } },
-      }))
-    })
-  } finally {
-    socket.close()
-  }
-}
-
 interface HistoryPage {
   records: (
     | { type: 'event'; event: HistoryEvent }
@@ -238,9 +152,8 @@ function hasAssistantMarker(page: HistoryPage, marker: string): boolean {
 }
 
 async function history(baseUrl: string, sessionId: string): Promise<HistoryPage> {
-  const throughSeq = await sessionCursor(baseUrl, sessionId)
-  return remoteRpc<HistoryPage>(baseUrl, 'session/page', {
-    request: { address: { kind: 'session', sessionId }, throughSeq, maxMessages: 10 },
+  return remoteRpc<HistoryPage>(baseUrl, 'session/events', {
+    request: { address: { kind: 'session', sessionId }, maxMessages: 10 },
   })
 }
 

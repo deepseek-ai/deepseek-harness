@@ -1,65 +1,80 @@
 - heading "插件" [level=1]
-- text: 安装、启用和配置插件
-- button "插件说明"
 - button "刷新"
 - group "添加插件":
   - button "添加插件"
   - button "选择添加插件方式"
-- heading "内置插件配置" [level=3]
-- list:
-  - listitem:
-    - button "查看 子智能体": 子智能体
-    - text: 设置子智能体的递归层级、数量和模型。
-  - listitem:
-    - button "查看 网页搜索与获取": 网页搜索与获取
-    - text: 选择网页搜索与网页获取使用的提供方。
-  - listitem:
-    - button "查看 Agent 循环": Agent 循环
-    - text: 控制 Agent 派发工具调用的方式。
-  - listitem:
-    - button "查看 终端": 终端
-    - text: 限制每条命令最多能跑多久、最多输出多少内容。
-- heading "实验性插件" [level=3]
-- button "更多"
-- list:
-  - listitem:
-    - button "查看 语音输入": 语音输入
-    - text: 实验性 登录 DeepSeek 账号或配置 API Key 后使用云端识别转写录音，也可以下载本地 SenseVoice 模型。
-    - status
-    - switch "启用 语音输入"
-  - listitem:
-    - button "查看 语音朗读": 语音朗读
-    - text: 实验性 登录 DeepSeek 账号或配置 API Key 后，朗读助手回复。使用 DeepSeek 云端语音合成，按字符计费。
-    - status
-    - switch "启用 语音朗读"
-  - listitem:
-    - button "查看 自定义插件索引": 自定义插件索引
-    - text: 实验性 在插件页添加“发现”标签页，从你添加的插件索引中浏览和安装插件。
-    - status
-    - switch "启用 自定义插件索引"
-  - listitem:
-    - button "查看 自动授权审查": 自动授权审查
-    - text: 实验性 提供“自动审查”访问模式：每次工具调用前，由模型对照你的要求检查，获准的调用立即运行，被拒绝的调用等你审批。
-    - status
-    - switch "启用 自动授权审查"
-  - listitem:
-    - button "查看 变更请求与工作树": 变更请求与工作树
-    - text: 实验性 在会话侧栏集中跟踪关联的代码变更请求，支持 GitHub PR 以及 GitLab MR：查看检查状态、评审意见与代码差异，并把修改建议交给智能体继续处理。也可查看本地改动，用独立工作树隔离任务。GitHub 功能需要本机安装 gh 并登录。GitLab 合并请求需要本机安装 glab 并登录。
-    - status
-    - switch "启用 变更请求与工作树"
-  - listitem:
-    - button "查看 连接器": 连接器
-    - text: 实验性 在“插件”页新增“连接器”标签，可查看、安装和打开官方连接器。
-    - status
-    - switch "启用 连接器"
-- heading "已安装插件" [level=3]
-- list:
-  - listitem:
-    - button "查看 @fixture/bundle": "@fixture/bundle"
-    - text: Registry description for the fixture bundle.
-    - status
-    - switch "启用 @fixture/bundle" [checked]
-  - listitem:
-    - button "查看 dsh-web-scaffold-defaults": dsh-web-scaffold-defaults
-    - status
-    - switch "启用 dsh-web-scaffold-defaults" [checked]
+- navigation "插件导航":
+  - searchbox "搜索插件名称"
+  - heading "已安装" [level=2]
+  - button "@fixture/bundle"
+  - status
+  - switch "启用 @fixture/bundle" [checked]
+  - button "dsh-web-scaffold-defaults"
+  - status
+  - switch "启用 dsh-web-scaffold-defaults" [checked]
+  - heading "内置" [level=2]
+  - button "子智能体"
+  - button "网页搜索与获取"
+  - button "Agent 循环"
+  - button "终端"
+  - heading "实验性" [level=2]
+  - button "语音输入"
+  - status
+  - switch "启用 语音输入"
+  - button "语音朗读"
+  - status
+  - switch "启用 语音朗读"
+  - button "自定义插件索引"
+  - status
+  - switch "启用 自定义插件索引"
+  - button "自动授权审查"
+  - status
+  - switch "启用 自动授权审查"
+  - button "变更请求与工作树"
+  - status
+  - switch "启用 变更请求与工作树"
+  - button "连接器"
+  - status
+  - switch "启用 连接器"
+  - button "展开其余 9 项"
+- separator "调整插件侧边栏宽度"
+- heading "@fixture/bundle" [level=3]
+- text: v0.0.1
+- paragraph: Registry description for the fixture bundle.
+- status
+- switch "启用 @fixture/bundle" [checked]: 停用插件
+- button "卸载 @fixture/bundle": 卸载
+- tablist "@fixture/bundle":
+  - tab "设置" [selected]
+  - tab "概述"
+- tabpanel "设置":
+  - heading "包含的组件" [level=4]
+  - text: 共 3 个
+  - list:
+    - listitem:
+      - text: "@fixture/bundle Registry description for the fixture bundle."
+      - code: fixture-row
+      - text: 运行中
+      - switch "启用组件 @fixture/bundle" [checked]
+    - listitem:
+      - text: 文件搜索 搜索工作区中的文件。
+      - code: fixture-search
+      - code: "@fixture/bundle/search"
+      - text: 运行中
+      - switch "启用组件 文件搜索" [checked]
+    - listitem:
+      - text: 代码审查 审查工作区中的改动。
+      - code: fixture-review
+      - code: "@fixture/bundle/review"
+      - text: 运行中
+      - switch "启用组件 代码审查" [checked]
+- complementary:
+  - heading "版本信息" [level=4]
+  - term: 当前版本
+  - definition: 0.0.1
+  - term: 代码来源
+  - definition:
+    - code: file:{{fixtures}}/fixture-bundle
+  - term: 包名
+  - definition:
+    - code: "@fixture/bundle"

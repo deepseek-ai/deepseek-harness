@@ -1,12 +1,7 @@
 /**
- * One opened JSON unit in `single` layout: the whole unit is one document at
- * `<root>/<name>.json`. The in-memory state is authoritative; every write
- * primitive mutates it and republishes the whole file atomically, including a
- * batch delete, which changes several records but publishes once. Writes are
- * NOT queued here — per the backend contract, write ordering belongs to the
- * caller (the domain layer's write chain); this unit only guarantees that
- * each single call publishes a complete, durable file. The `per-record`
- * layout is a separate unit class in `per-record-unit.ts`.
+ * Publishes the entire unit atomically once per operation, including batch deletion. Callers must
+ * serialize writes through the domain.
+ * @see [File formats](../README.md#file-formats)
  * @module @deepseek-ai/dsh-storage-json/src/single-unit
  */
 

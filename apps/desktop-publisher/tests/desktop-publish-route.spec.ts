@@ -106,15 +106,19 @@ it.each([null, undefined])('routes from successful package evidence without a ru
     .toThrow('single successful packaging runner')
 })
 
-it('routes only test nightly AppImages from the configured Linux workflow and runner', () => {
+it('routes qualified AppImages from the configured Linux workflow and runner', () => {
   const f = fixture()
   f.run.path = '.github/workflows/linux-package.yml'
   f.routes.mini.target = 'linux-x64'
   const source = { ...f.source, target: 'linux-x64', qualification: 'appimage' }
   const route = (overrides: Partial<typeof source>) =>
     resolveDesktopPublishRoute('owner/repo', f.run, { source: { ...source, ...overrides } }, f.jobs, f.routes)
-  expect(route({}).target).toBe('linux-x64')
-  for (const invalid of [{ preset: 'production' }, { channel: 'develop' }, { channel: 'stable' }, { qualification: 'signed' }]) {
+  for (const preset of ['test', 'production']) {
+    for (const channel of ['stable', 'develop', 'nightly']) {
+      expect(route({ preset, channel })).toMatchObject({ target: 'linux-x64', preset, channel })
+    }
+  }
+  for (const invalid of [{ preset: 'production', sourceRef: 'feature' }, { qualification: 'signed' }]) {
     expect(() => route(invalid)).toThrow()
   }
 })

@@ -14,7 +14,9 @@ function fixture() {
   const failures: Array<(error: Error) => void> = []
   const unmount = vi.fn<() => void>()
   const unsubscribe = vi.fn<() => void>()
+  const end = Promise.withResolvers<'closed'>()
   const rx = {
+    closed: end.promise,
     onEvent: vi.fn((listener: (event: FrameRxEvent) => void) => { listeners.push(listener); return unsubscribe }),
     mount: vi.fn((_element: HTMLElement, failure: (error: Error) => void): (() => void) => { failures.push(failure); return unmount }),
     close: vi.fn(async () => {}),
@@ -25,13 +27,14 @@ function fixture() {
   const attach = frameAttacher({ connect, discardReason: vi.fn() }, report)
   return {
     rx, connect, report, failed, unmount, unsubscribe,
+    end: async () => { end.resolve('closed'); await end.promise },
     attach: () => attach(document.createElement('div'), media, failed),
     emit: (event: FrameRxEvent) => { for (const listener of listeners) listener(event) },
     fail: (error: Error) => { for (const failure of failures) failure(error) },
   }
 }
 
-it('mounts the channel in the element, routes its failures and closes it on detach', () => {
+it('routes channel failures and releases the receiver when the Host ends the capture', async () => {
   const f = fixture()
   const element = document.createElement('div')
   const detach = frameAttacher({ connect: f.connect, discardReason: vi.fn() }, f.report)(element, media, f.failed)
@@ -47,10 +50,22 @@ it('mounts the channel in the element, routes its failures and closes it on deta
   detach()
   expect(f.unmount).toHaveBeenCalledOnce()
   expect(f.unsubscribe).toHaveBeenCalledOnce()
+  expect(f.rx.close).not.toHaveBeenCalled()
+  await f.end()
   expect(f.rx.close).toHaveBeenCalledOnce()
 })
 
-it('reports a mount that throws and still releases the channel', () => {
+it('remounts a hidden preview on its original receive channel', async () => {
+  const f = fixture()
+  f.attach()()
+  f.attach()()
+  expect(f.connect).toHaveBeenCalledOnce()
+  expect(f.unmount).toHaveBeenCalledTimes(2)
+  await f.end()
+  expect(f.rx.close).toHaveBeenCalledOnce()
+})
+
+it('reports a mount that throws and still releases the channel', async () => {
   const f = fixture()
   f.rx.mount.mockImplementationOnce(() => { throw new Error('busy') })
   f.attach()()
@@ -59,7 +74,8 @@ it('reports a mount that throws and still releases the channel', () => {
   expect(f.failed.mock.calls).toEqual([['busy'], ['no element']])
   expect(f.unmount).not.toHaveBeenCalled()
   expect(f.unsubscribe).toHaveBeenCalledTimes(2)
-  expect(f.rx.close).toHaveBeenCalledTimes(2)
+  await f.end()
+  expect(f.rx.close).toHaveBeenCalledOnce()
 })
 
 it('reports a channel that fails to close', async () => {
@@ -67,5 +83,6 @@ it('reports a channel that fails to close', async () => {
   const error = new Error('close failed')
   f.rx.close.mockRejectedValueOnce(error)
   f.attach()()
+  await f.end()
   await vi.waitFor(() => { expect(f.report).toHaveBeenCalledWith(error) })
 })

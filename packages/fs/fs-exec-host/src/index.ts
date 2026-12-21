@@ -85,17 +85,8 @@ function subject(request: FileOperationRequest): { verb: string; display: string
 }
 
 /**
- * The `FsError` for a failed run.
- * - The caller's cancellation is `FS_ABORTED`.
- * - A file effect the exec host's sandbox denied is `FS_SANDBOX_DENIED`, the code this host's own confining
- *   filesystem reports, so callers need no exec-host-specific denial path.
- * - An exec host that cannot enforce the run's policy keeps its own `SANDBOX_UNAVAILABLE`, which no file operation
- *   caused.
- * - A filesystem failure the function the exec host ran raised keeps its `FS_*` code.
- * - Every other failed run — an unreachable daemon, a lost connection, and a defect that function threw, which all
- *   arrive as `EXEC_HOST_RUN_FAILED` — is `FS_IO_ERROR` carrying the exec host's message, so a daemon-side defect
- *   is reported as an exec-host failure rather than propagated.
- * - A failure without a string code, raised by the registry itself before or after the run, is returned unchanged.
+ * Preserve cancellation, confinement and filesystem errors. Translate unclassified remote failures to
+ * FS_IO_ERROR with the Host message. Leave uncoded registry failures unchanged.
  */
 function runError(error: unknown, request: FileOperationRequest, signal: AbortSignal | undefined): unknown {
   const { verb, display } = subject(request)

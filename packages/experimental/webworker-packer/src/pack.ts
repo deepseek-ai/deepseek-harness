@@ -1,18 +1,7 @@
 /**
- * VFS image packer: turns a package roster plus a package index into the single
- * gzip-compressed tar the browser runtime inflates and mounts as its filesystem,
- * and the lazy archives beside it.
- *
- * Nothing is compiled here. The image carries the repository's real build products,
- * so a preview deployment debugs exactly what the served deployment ships. What the
- * pass does add is the pack-time module transform and the manifest that records the
- * wrapper contract it was transformed against. No composed configuration is packed:
- * the worker host composes the profile's bundle layers from the packages the roster
- * materializes, as the served launcher does.
- *
- * This module holds no repository knowledge: paths, globs, and the roster come in as
- * parameters, so the same library packs a different tree by being called
- * differently. Locating those inputs is the CLI's job.
+ * Packs built artifacts into a gzip image and lazy archives. Record the module transform version in the
+ * manifest. Leave bundle composition to the worker so it uses the same profile logic as the launcher.
+ * @see [Use this package](../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-packer/src/pack
  */
 import { createHash } from 'node:crypto'
@@ -338,15 +327,8 @@ interface SweepOutcome {
 const DANGLING_SOURCE_MAP = /\n\/\/# sourceMappingURL=\S+\s*$/
 
 /**
- * Name one JavaScript entry for the debugger: append the `sourceURL` magic
- * comment V8 stacks and DevTools read, so the entry shows under its
- * repository path instead of as an anonymous VM script (worker `new Function`
- * bodies) or blob entry (page bundles). A trailing `sourceMappingURL` comment
- * is stripped first — its `.map` never ships, and once the script has a name
- * the debugger would resolve the reference against it and report a load
- * failure per script. Only the final line is touched, so every other line
- * keeps its number; evaluation cost stays at pack time, where the names are
- * already deterministic.
+ * Name packed scripts by repository path for debugger stacks. Strip the trailing map reference because
+ * maps do not ship. Preserve every other line number.
  * @param bytes - Entry body as the image would otherwise hold it.
  * @param name - Debugger name for the entry.
  * @param decoder - Shared UTF-8 decoder.
@@ -667,15 +649,8 @@ const GZIP_OS_UNKNOWN = 255
 const GZIP_OS_OFFSET = 9
 
 /**
- * Compress the archive into one gzip member the same tree always produces
- * byte for byte.
- *
- * Two header fields would otherwise carry build facts: zlib writes no
- * modification time and no original file name for a buffer (`gzipSync` is handed
- * neither), and it fills the operating-system byte from the platform it was built
- * for, which would make the same tree pack differently on Linux and macOS. That
- * byte is overwritten with "unknown" — every gzip reader ignores it, and the
- * artifact stops depending on where it was packed.
+ * Fix the gzip OS byte to unknown so identical archives pack identically across platforms. Buffer
+ * compression already omits filenames and modification times.
  * @param archive - the ustar archive.
  * @returns the compressed image bytes.
  */

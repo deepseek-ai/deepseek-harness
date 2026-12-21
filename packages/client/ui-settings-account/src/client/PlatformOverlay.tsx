@@ -50,7 +50,8 @@ function PlatformLayer({ bridge, page, backLabel, loadingLabel, failureLabel, re
     const previousFocus = document.activeElement as HTMLElement | null
     // The layer's portal wrapper is the body child that stays interactive.
     const background = Array.from(document.body.children as HTMLCollectionOf<HTMLElement>)
-      .filter(element => !element.contains(layer.current)).map(element => acquireOverlayInert(element))
+      .filter(element => !element.contains(layer.current) && !element.hasAttribute('data-window-controls'))
+      .map(element => acquireOverlayInert(element))
     back.current?.focus()
     return () => {
       for (const release of background) release()

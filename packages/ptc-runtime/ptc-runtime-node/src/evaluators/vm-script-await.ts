@@ -260,25 +260,8 @@ export function processTopLevelAwait(src: string): string | null {
     const node = body.body[i] as Statement
     if (node.type === 'EmptyStatement') continue
     if (node.type === 'ExpressionStatement') {
-      // For an expression statement of the form
-      // ( expr ) ;
-      // ^^^^^^^^^^   // node
-      //   ^^^^       // node.expression
-      //
-      // We do not want the left parenthesis before the `return` keyword;
-      // therefore we prepend the `return (` to `node`.
-      //
-      // On the other hand, we do not want the right parenthesis after the
-      // semicolon. Since there can only be more right parentheses between
-      // node.expression.end and the semicolon, appending one more to
-      // node.expression should be fine.
-      //
-      // We also create a wrapper object around the result of the expression.
-      // Consider an expression of the form `(await x).y`. If we just return
-      // this expression from an async function, the caller will await `y`, too,
-      // if it evaluates to a Promise. Instead, we return
-      // `{ value: ((await x).y) }`, which allows the caller to retrieve the
-      // awaited value correctly.
+      // Insert return before any opening parentheses and wrap the expression in an object. Otherwise
+      // the async wrapper would also await a promise-valued property such as (await x).y.
       state.prepend(node.expression, '{ value: (')
       state.prepend(node, 'return ')
       state.append(node.expression, ') }')

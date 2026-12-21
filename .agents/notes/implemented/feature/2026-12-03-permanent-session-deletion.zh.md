@@ -16,18 +16,20 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 **编排。** 由 `WorkspaceRegistry.deleteSession` 负责整个流程，因为注册表已经拥有归档集合、置顶集合、Workspace 记账，以及所有者监听的宿主事件。删除在自己的串行链上逐个执行，所以持久标记只需记录一个删除；只有写标记和收尾进入注册表写队列，其他归档、置顶调用从不等待释放。
 
-**步骤。** 注册表检查 root 和后端，计算删除集合，当其他进程持有某个成员的写锁时以 `session/in-use` 拒绝。然后：
+**步骤。** 注册表检查 root 和后端，并计算删除集合。然后：
 
-1. 持久的 `pendingDeletion` 标记记录删除集合并取消置顶每个成员，归档集合不受影响。准入闸门改为询问 `isSessionBlocked`，它把归档集合与该标记合并判断，因此删除进行期间新的模型步骤、定时投递和会话复用都会停止，而按归档过滤的视图不会列出任何成员。
-2. `workspace/session-release` 请 live Agent 的持有方 drain 子代理并 dispose，等待上限为 `deleteReleaseTimeoutMs`（默认 10 秒）。
-3. 注册表为每个成员取得持久化删除预留（跨进程写锁）。
+1. `workspace/session-release` 请 live Agent 的持有方 drain 子代理并 dispose，等待上限为 `deleteReleaseTimeoutMs`（默认 3 秒）。
+2. 注册表为每个成员取得持久化删除预留（跨进程写锁）；释放超时或成员仍被其他进程占用时抛出 `SessionAlreadyOwnedError`，删除失败且不写注册表状态。
+3. 持久的 `pendingDeletion` 标记记录删除集合并取消置顶每个成员，归档集合不受影响。准入闸门询问 `isSessionBlocked`，它报告会话已归档或已被该标记点名，因此标记存在期间新的模型步骤、定时投递和会话复用都会停止，而按归档过滤的视图不会列出任何成员。
 4. `workspace/session-deleting` 让所有者在日志仍可读时删除自己的数据。
 5. 预留删除已存储的历史；JSONL 后端先重命名会话目录再删除。
-6. 不论成功、失败还是崩溃，都执行收尾：已删除的成员离开注册表，仍然存在的成员恢复删除前的归档状态。只有所有成员都已删除时，才接着派发 `workspace/session-deleted`。
+6. 不论成功、失败还是崩溃，都执行收尾：已删除的成员离开注册表，仍然存在的成员恢复删除前的归档状态。`workspace/session-deleted` 宣布收尾确认已删除的成员，有成员存活时是其中一个子集。
 
-**持久化接缝。** `SessionPersistence` 提供 `capabilities()`、`isWriteHeldElsewhere(id)` 和 `reserveDeletion(id)`。JSONL 后端实现删除；SQLite 后端报告 `delete: false` 并拒绝预留。
+**持久化接缝。** `SessionPersistence` 提供 `capabilities()` 和 `reserveDeletion(id)`。JSONL 后端实现删除；SQLite 后端报告 `delete: false` 并拒绝预留。
 
-**所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 在释放时重置绑定。收到 `workspace/session-deleting` 时，schedule 删除以成员为目标的任务且不通知任何会话，投影缓存、Git worktree 和 LiveShare 删除各自的记录。收到 `workspace/session-deleted` 时，Session Controller 发出现有的 `api-session/removed`。Workspace feed 把 `pendingDeletion` 的成员作为全量 `deleting` 帧发布，由于删除不再改变归档集合，这一帧是隐藏它们的唯一信号；baseline 携带同一集合，以及控制菜单项的 `sessionDelete` 能力。
+**所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 在释放时释放 Agent，在确认删除时重置绑定。收到 `workspace/session-deleting` 时，投影缓存、Git worktree 和 LiveShare 删除各自的记录。收到 `workspace/session-deleted` 时，schedule 删除以成员为目标的任务且不通知任何会话，Session Controller 为每个已删除成员发出 `api-session/deleted`，让客户端移除从未 live 的会话。Workspace feed 把 `pendingDeletion` 的成员作为全量 `deleting` 帧发布，由于删除不再改变归档集合，这一帧是隐藏它们的唯一信号；baseline 携带同一集合，以及控制菜单项的 `sessionDelete` 能力。
+
+**准入阻塞。** `isSessionBlocked(sessionId)` 报告会话已归档或已被持久删除标记点名；注册表的准入闸门改用它而不是直接读归档集合，因此被标记的会话不会发起新的模型步骤、定时投递或消息。
 
 **保留不动的内容。** 复制到别处的内容保留：fork、引用快照、保留期结束前的 spill 输出、附件、遥测和搜索索引条目。浏览器中按会话 id 保存的数据保留，因为不会再被读取。
 
@@ -37,15 +39,15 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 **通过归档的停止事件停止工作。** `workspace/session-stop` 会让 Schedule 插件硬删除 active 任务，并通知相关的其他会话。删除不应通知任何会话，删除失败也不应丢失提醒。dispose Agent 已经会停止回合、子代理和所属任务，归档闸门会挡住定时投递，所以删除不需要停止步骤，归档路径保持不变。
 
-**在写标记之前停止工作。** 先停止的话，被拒绝的删除会留下已经停止的工作和已经删除的提醒。先写标记时，在任何工作停止之前发生的拒绝只有只读的其他进程占用检查。
+**先写标记再停止工作。** 先写持久标记会在任何工作停止之前就归档并隐藏成员，但被拒绝的删除（例如释放超时或其他进程仍占用某个成员）之后必须恢复归档集合和置顶，客户端也会看到会话先消失再出现。先释放并取得写锁，被拒绝的删除就不会改动注册表状态；写入标记之后准入才会被阻塞。
 
-**在写标记之前获取写锁。** 释放之前，本进程自己的 Agent 持有写锁，所以注册表只能检查是否有其他进程持有。真正的写锁在释放之后获取。
+**释放之前探测写锁。** 只读探测无法区分本进程自己的 Agent 和其他进程。先释放本地持有方，再取得真正的预留，一步就能判定占用。
 
 **无限期等待释放。** dispose 会等待后台工作结算，可能任意长；用户也常常连续删除多个会话。让失败的删除放行删除链，好过卡住。
 
 **会话有活动时拒绝删除。** 归档准入会拒绝有活动的会话。对删除来说，用户选择删除就意味着同意停止工作，拒绝只会多一步操作。
 
-**允许单独删除子代理。** 子代理的日志是父会话工具历史的一部分；单独删除会让父会话指向缺失的子会话。子代理只随创建它的会话一起删除。
+**允许单独删除创建者仍然存在的子代理。** 子代理的日志是父会话工具历史的一部分；单独删除会让父会话指向缺失的子会话。创建者已不存在的子代理可以单独删除，因为没有父会话还能引用它。
 
 **连同源会话删除普通 fork。** fork 带有自己继承的历史副本，是一段独立的对话。
 
@@ -57,9 +59,9 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 - 释放超时后 dispose 在后台继续；结束之前，会话重新出现但无法打开，到期的提醒会投递给正在 dispose 的 Agent 并丢失。
 - 在之后的失败之前已被释放的会话，会从客户端列表中消失，直到刷新页面，因为协议不会为已释放的会话重新推送列表项。
 - 所有者清理失败只记日志，可能留下孤儿记录，包括之后用被删 id 重建会话的定时任务。
-- 删除集合只计算一次；之后运行中的回合新建的子代理会留在磁盘上。
+- 删除集合只计算一次；之后运行中的回合新建的子代理会留在磁盘上，直到其创建者不存在并被单独删除。
 - 上面列出的会话之外的内容副本仍然存在，GUI 也不提示。
 
 ## 测试
 
-单元测试覆盖持久化接缝和 JSONL 删除、注册表的各个步骤、拒绝、失败和崩溃收尾、每个所有者监听器、Workspace feed 和 Remote 错误映射，以及客户端菜单、确认框、toast 和导航。`apps/web/tests/session-delete.e2e.ts` 通过 Web UI 删除一个带侧边对话和 fork 的打开中的会话，检查主视图清空、刷新后这些行仍然不在，且 fork 保留。
+单元测试覆盖持久化接缝和 JSONL 删除、注册表的各个步骤、拒绝、失败和崩溃收尾、每个所有者监听器、Workspace feed 和 Remote 错误映射，以及客户端菜单、确认框、toast 和导航。`apps/web/tests/session-delete.e2e.ts` 通过 Web UI 删除一个带侧边对话和 fork 的打开中的会话以及一个从未打开的会话，检查主视图清空、每行无需刷新即消失、刷新后这些行仍然不在，且 fork 保留。

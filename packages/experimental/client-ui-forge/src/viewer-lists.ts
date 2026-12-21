@@ -1,12 +1,7 @@
 /**
- * The review page's lists of the signed-in user's change requests and its navigation count. Lists are read only while
- * some reader streams them and the count only while some reader streams it; neither joins the forge's status polling.
- * Readers of one repository scope share one poller, which reads every list of every due host each round, hosts in
- * parallel and each host's lists one after another, so one host has at most one read in flight. A host whose read
- * failed is read again later each time, as status polling waits after consecutive failures, while the other hosts
- * keep their cadence. A scope that names a repository reads only the host the repository is on. The lists of a scope
- * stay after its last reader leaves, with the time each host is due, so its next reader starts with them and reads
- * only the hosts that are due by then.
+ * Share list polling by repository scope while readers remain. Serialize reads per host and retain
+ * independent retry schedules across subscriptions. Navigation counts have their own readers.
+ * @see [Understand the implementation](../README.md#understand-the-implementation)
  */
 
 import type {

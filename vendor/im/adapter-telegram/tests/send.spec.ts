@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
+import { type ChatRef, createThreadChat, PlatformError } from '@deepseek-ai/cordis-plugin-im-core'
+import { peerOf, threadOf } from '@deepseek-ai/cordis-plugin-im-adapter-telegram'
 import { h } from '@deepseek-ai/satori-element'
 import { markdown } from '@deepseek-ai/cordis-plugin-im-markdown'
 import { tl } from '@mtcute/core'
 import { direct, group, image, mountTelegram } from './fixtures/fake.ts'
 
 describe('send', () => {
-  it('sends text with its entities, reply target, thread and keyboard', async () => {
+  it('sends text with its entities, reply target, thread chat and keyboard', async () => {
     const { bot } = await mountTelegram({ richMessages: 'off' })
-    const target = { ...group, thread: '7' }
+    const target = { chat: createThreadChat(group.chat, '7') }
     const result = await bot.send(target, [h('quote', { id: '55' }), h('p', h('b', 'hi')), h('button', { type: 'action', id: 'go' }, 'Go')], { silent: true })
     const [call] = bot.fake.of('sendText')
     expect(call!.args).toEqual([-5308013400, { text: 'hi', entities: [{ _: 'messageEntityBold', offset: 0, length: 2 }] }, {
@@ -18,6 +20,7 @@ describe('send', () => {
       disableWebPreview: true,
     }])
     expect(result.handle.parts).toEqual([{ id: '100', kind: 'text', time: expect.any(Number), raw: { chat: '-5308013400', ids: [100] } }])
+    expect('thread' in result.handle.parts[0]!).toBe(false)
   })
 
   it('derives one stable random id per part from the idempotency key', async () => {
@@ -128,5 +131,76 @@ describe('send', () => {
   it('refuses a chat id that is not a Telegram id', async () => {
     const { bot } = await mountTelegram({ richMessages: 'off' })
     await expect(bot.send({ chat: { id: 'group:abc', type: 'group' } }, [h('p', 'x')])).rejects.toMatchObject({ kind: 'invalid', published: 'no' })
+  })
+
+  it('sends rich, media, and album payloads to a forum topic thread chat', async () => {
+    const { bot } = await mountTelegram()
+    const target = { chat: createThreadChat(group.chat, '12') }
+    await bot.send(target, [h('h1', 'Topic title')])
+    await bot.send(target, [h('img', { src: image })])
+    await bot.send(target, [h('img', { src: image }), h('img', { src: `${image}#2` })])
+    expect(bot.fake.of('sendRichMessage')[0]!.args[0]).toBe(-5308013400)
+    expect(bot.fake.of('sendRichMessage')[0]!.args[1]).toMatchObject({ threadId: 12 })
+    expect(bot.fake.of('sendMedia')[0]!.args[0]).toBe(-5308013400)
+    expect(bot.fake.of('sendMedia')[0]!.args[2]).toMatchObject({ threadId: 12 })
+    expect(bot.fake.of('sendMediaGroup')[0]!.args[0]).toBe(-5308013400)
+    expect(bot.fake.of('sendMediaGroup')[0]!.args[2]).toMatchObject({ threadId: 12 })
+  })
+
+  it('edits in place, replaces, deletes, and reacts on a thread chat using the parent peer', async () => {
+    const { bot } = await mountTelegram({ richMessages: 'off' })
+    const topicChat = createThreadChat(group.chat, '19')
+    const sent = await bot.send({ chat: topicChat }, [h('p', 'v1')])
+    expect(bot.fake.of('sendText')[0]!.args[0]).toBe(-5308013400)
+    expect(bot.fake.of('sendText')[0]!.args[2]).toMatchObject({ threadId: 19 })
+
+    await bot.edit(sent.handle, [h('p', 'v2')], { strategy: 'in-place' })
+    expect(bot.fake.of('editMessage')[0]!.args[0]).toEqual({
+      chatId: -5308013400,
+      message: 100,
+      text: { text: 'v2', entities: [] },
+      disableWebPreview: true,
+    })
+
+    const replaced = await bot.edit(sent.handle, [h('img', { src: image })], { strategy: 'replace' })
+    expect(bot.fake.of('deleteMessagesById')[0]!.args).toEqual([-5308013400, [100], { revoke: true }])
+    expect(bot.fake.of('sendMedia')[0]!.args[0]).toBe(-5308013400)
+    expect(bot.fake.of('sendMedia')[0]!.args[2]).toMatchObject({ threadId: 19 })
+
+    await bot.createReaction!({ id: replaced.handle.parts[0]!.id, chat: topicChat }, '🔥')
+    await bot.deleteReaction!({ id: replaced.handle.parts[0]!.id, chat: topicChat }, '🔥')
+    expect(bot.fake.of('sendReaction').map(call => call.args[0])).toEqual([
+      { chatId: -5308013400, message: 101, emoji: '🔥' },
+      { chatId: -5308013400, message: 101, emoji: null },
+    ])
+
+    await bot.delete(replaced.handle)
+    expect(bot.fake.of('deleteMessagesById')[1]!.args).toEqual([-5308013400, [101], { revoke: true }])
+  })
+
+  it('rejects invalid thread chats with PlatformError invalid unpublished', async () => {
+    const { bot } = await mountTelegram({ richMessages: 'off' })
+    const badChats: ChatRef[] = [
+      { id: '-5308013400#7', type: 'thread' },
+      { id: '-5308013400#7', type: 'thread', rootMessageId: '7' },
+      { id: '-5308013400#7', type: 'thread', parent: group.chat },
+      { id: '-5308013400#abc', type: 'thread', parent: group.chat, rootMessageId: 'abc' },
+      { id: '-5308013400#0', type: 'thread', parent: group.chat, rootMessageId: '0' },
+      { id: '-5308013400#-4', type: 'thread', parent: group.chat, rootMessageId: '-4' },
+      { id: '-5308013400#9007199254740992', type: 'thread', parent: group.chat, rootMessageId: '9007199254740992' },
+      { id: 'group:abc#7', type: 'thread', parent: { id: 'group:abc', type: 'group' }, rootMessageId: '7' },
+      { id: '-5308013400#4#7', type: 'thread', parent: createThreadChat(group.chat, '4'), rootMessageId: '7' },
+    ]
+    for (const chat of badChats) {
+      await expect(bot.send({ chat }, [h('p', 'x')])).rejects.toSatisfy((error: unknown) =>
+        PlatformError.is(error) && error.kind === 'invalid' && error.published === 'no')
+    }
+    expect(bot.fake.of('sendText')).toEqual([])
+
+    expect(threadOf(group)).toBeUndefined()
+    expect(peerOf({ chat: createThreadChat(group.chat, '7') })).toBe(-5308013400)
+    expect(threadOf({ chat: createThreadChat(group.chat, '7') })).toBe(7)
+    expect(() => peerOf({ chat: { id: '-5308013400#7', type: 'thread' } })).toThrow(PlatformError)
+    expect(() => threadOf({ chat: { id: '-5308013400#7', type: 'thread' } })).toThrow(PlatformError)
   })
 })

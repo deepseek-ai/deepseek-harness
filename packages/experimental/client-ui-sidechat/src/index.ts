@@ -4,13 +4,11 @@
  * the source's list of them, which the Client half lists in the Session panel.
  */
 import { Context, FiberState, Service, type Fiber } from '@deepseek-ai/cordis'
-import type { AgentHandle } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-// Type-only: the `workspace/session-release` dispatch.
-import type {} from '@deepseek-ai/dsh-workspace'
 import { forkSideConversation } from './fork.ts'
 import { recordSideConversation, sideConversationsProjection, type SideConversationsState } from './projection.ts'
 import { registerSidechatPrompt } from './policy.ts'
@@ -49,14 +47,12 @@ function resolveTitlePrefix(titlePrefix: string | undefined): string {
  */
 export default class SidechatController extends TypertRemoteService {
   static inject = [
-    'agents', 'sessions', 'sessionProjections', 'sessionController', 'sessionQuery', 'agentDefaultModel',
-    'workspaceRegistry', 'systemPrompt',
+    'sessions', 'sessionProjections', 'sessionController', 'sessionQuery', 'workspaceRegistry', 'systemPrompt',
   ]
 
   private readonly serviceCtx: Context
   private readonly ownerFiber: Fiber
   private readonly sourceChains = new Map<SessionId, Promise<unknown>>()
-  private readonly handles = new Map<SessionId, AgentHandle>()
 
   /** @param ctx - Host context. */
   constructor(ctx: Context) {
@@ -85,11 +81,7 @@ export default class SidechatController extends TypertRemoteService {
       if (!this.active()) {
         throw new RemoteError('gateway/cancelled', 'sidechat service is unloading', {})
       }
-      // The child is published before its Workspace attachment settles; keeping its handle here is what lets a
-      // deletion in that window release its write handle, and a failed attachment disposes it before the error.
-      return forkSideConversation(this.serviceCtx, request.sessionId, titlePrefix, (childId, handle) => {
-        this.handles.set(childId, handle)
-      }).then(({ sessionId }) => ({ sessionId }))
+      return forkSideConversation(this.serviceCtx, request.sessionId, titlePrefix)
     })
     const settled = run.then(() => undefined, () => undefined)
     this.sourceChains.set(request.sessionId, settled)
@@ -174,63 +166,5 @@ export default class SidechatController extends TypertRemoteService {
       }
       yield onSessionEvent
     }, 'sidechat: drain forks and pending records before releasing projection')
-    ctx.effect(() => () => this.releaseAll().catch((error: unknown) => {
-      ctx.logger.warn(`sidechat: releasing side conversation Agents on unload failed: ${String(error)}`)
-    }), 'sidechat: side conversation Agents')
-    // A deletion releases the side conversation Agents this plugin created and therefore
-    // holds, closing their write handles before the registry reserves the deletion; a
-    // disposed Agent leaves the map through `agent/disposed`.
-    ctx.on('agent/disposed', ({ agent }) => {
-      if (this.handles.get(agent.id)?.agent === agent) this.handles.delete(agent.id)
-    })
-    ctx.on('workspace/session-release', ({ sessionIds }) => this.release(sessionIds))
-  }
-
-  /**
-   * Release the held Agents of the side conversations being deleted.
-   * @param sessionIds - the deletion set.
-   * @returns resolution once every held side conversation Agent is disposed.
-   * @throws {AggregateError} naming the drain and disposal failures; every Agent is still disposed.
-   */
-  private async release(sessionIds: readonly SessionId[]): Promise<void> {
-    const targets = sessionIds.flatMap((sessionId) => {
-      const handle = this.handles.get(sessionId)
-      if (handle === undefined) return []
-      this.handles.delete(sessionId)
-      return [handle]
-    })
-    await this.disposeAll(targets)
-  }
-
-  /** Release every held side conversation Agent, for plugin unload. */
-  private async releaseAll(): Promise<void> {
-    const targets = [...this.handles.values()]
-    this.handles.clear()
-    await this.disposeAll(targets)
-  }
-
-  /**
-   * Drain each Agent's subagent descendants while it is still live, then dispose it, which stops its turn,
-   * cancels its owned background work, and closes its write handle.
-   * @param targets - handles the map no longer holds.
-   * @returns resolution once every Agent is disposed.
-   * @throws {AggregateError} naming the drain and disposal failures; every Agent is still disposed.
-   */
-  private async disposeAll(targets: readonly AgentHandle[]): Promise<void> {
-    if (targets.length === 0) return
-    const failures: unknown[] = []
-    try {
-      await this.ctx.get('subagents')?.drainDescendants(targets.map(handle => handle.agent))
-    } catch (error: unknown) {
-      failures.push(error)
-    }
-    for (const result of await Promise.allSettled(targets.map(handle => handle.dispose()))) {
-      if (result.status === 'rejected') failures.push(result.reason)
-    }
-    if (failures.length > 0) {
-      throw /* plain-error: Groups independent release failures; the Workspace registry only logs them. */ new AggregateError(
-        failures, 'releasing the side conversation Agents failed',
-      )
-    }
   }
 }

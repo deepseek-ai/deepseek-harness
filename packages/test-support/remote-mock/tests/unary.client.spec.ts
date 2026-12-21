@@ -79,14 +79,14 @@ describe('RemoteMock unary answers', () => {
 
   it('requests() lists the first arg of calls and opens in order, per endpoint or across all but the Gateway\'s own', async () => {
     const mock = RemoteMock.create()
-      .unary('session/page', ok(null))
+      .unary('session/events', ok(null))
       .stream('session/follow', openStream([]))
     const signal = new AbortController().signal
-    await mock.dispatch('session/page', [{ throughSeq: 5 }])
+    await mock.dispatch('session/events', [{ throughSeq: 5 }])
     mock.open('session/follow', [{ address: 'a' }], signal)
     mock.open('$events', [{}], signal)
-    await mock.dispatch('session/page', [{ throughSeq: 9 }, 'extra'])
-    expect((mock.log.requests('session/page') as { throughSeq: number }[]).map(request => request.throughSeq)).toEqual([5, 9])
+    await mock.dispatch('session/events', [{ throughSeq: 9 }, 'extra'])
+    expect((mock.log.requests('session/events') as { throughSeq: number }[]).map(request => request.throughSeq)).toEqual([5, 9])
     expect(mock.log.requests('session/follow')).toEqual([{ address: 'a' }])
     expect(mock.log.requests('$events')).toEqual([{}])
     expect(mock.log.requests()).toEqual([{ throughSeq: 5 }, { address: 'a' }, { throughSeq: 9 }])

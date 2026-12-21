@@ -52,7 +52,7 @@ kind: "package-reference"
 
 ### 识别压缩后的历史
 
-后端写入的摘要消息带有稳定标记，因此任何消费方都能在持久化或克隆后识别压缩历史，而无需知道是哪个后端生成的。该标记从包根导出，也从一个无 Cordis 依赖的子路径导出，客户端与 wire 程序均可导入。
+后端写入的摘要消息带有稳定标记，因此任何消费方都能在持久化或克隆后识别压缩历史，而无需知道是哪个后端生成的。Client 程序从仅类型入口 `./types` 子路径导入 `CompactionCheckpointSource` 及其 `MessageSourceMap` 条目；无 Cordis 依赖的 `./checkpoint` 子路径与包根为 wire 和 host 消费方导出构造函数与判定函数。
 
 -----
 
@@ -101,7 +101,7 @@ kind: "package-reference"
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：抽象 `CompactionEngine`、`CompactionTrigger`、`ManualCompactionError`、`ctx.compaction` 合并 |
-| [`src/types.ts`](src/types.ts) | `CompactionResult` 与声明合并的 `compaction/*` 会话事件 |
+| [`src/types.ts`](src/types.ts) | `CompactionCheckpointSource`、`CompactionResult` 与声明合并的 `MessageSourceMap` / `compaction/*` 会话事件（`./types` 叶子） |
 | [`src/tool-pairing.ts`](src/tool-pairing.ts) | 两个边界 helper 背后的每会话切分点平衡缓存 |
 | [`src/checkpoint.ts`](src/checkpoint.ts) | 无 Cordis 依赖的检查点来源构造函数与谓词（`./checkpoint` 叶子） |
 | [`src/brand.ts`](src/brand.ts) | `CompactionId` 品牌化标识 |

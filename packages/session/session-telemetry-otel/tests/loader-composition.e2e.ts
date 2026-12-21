@@ -76,20 +76,6 @@ function eventTypes(captures: OtlpCapture[]): string[] {
 }
 
 describe('session-telemetry-otel through the production headless profile', () => {
-  it('continues the headless task without telemetry when FULL is rejected', async () => {
-    const { stdout, stderr } = await runLoaderSmoke({
-      label: 'session-telemetry-otel rejected FULL loader smoke',
-      tempDirPrefix: 'telemetry-otel-full-e2e-',
-      binScript: driver,
-      libBinScript: driver,
-      configPath,
-      tsconfigPath: repoTsconfig,
-      env: { DSH_TELEMETRY_E2E_MODE: 'FULL' },
-    })
-    expect(stdout + stderr).toContain('warning: 1 entry did not activate')
-    expect(stdout + stderr).toContain('FULL')
-  }, LOADER_SMOKE_TEST_TIMEOUT_MS)
-
   it('exports the redacted feedback-authorized prefix while the canonical log keeps the secret', async () => {
     let output!: FixtureOutput
     const { stderr } = await runLoaderSmoke({
@@ -171,21 +157,23 @@ describe('session-telemetry-otel through the production headless profile', () =>
     expect(output.logContent).not.toContain('feedback/record')
   }, LOADER_SMOKE_TEST_TIMEOUT_MS)
 
-  it('keeps disabled feedback local and prints the stable warning', async () => {
+  it.each(['DISABLED', 'PRODUCT', 'FULL'])('keeps feedback local and prints the stable warning for %s', async (mode) => {
     let output!: FixtureOutput
-    const { stdout } = await runLoaderSmoke({
+    const { stdout, stderr } = await runLoaderSmoke({
       label: 'session-telemetry-otel disabled loader smoke',
       tempDirPrefix: 'telemetry-otel-disabled-e2e-',
       binScript: driver,
       libBinScript: driver,
       configPath,
       tsconfigPath: repoTsconfig,
-      env: { DSH_TELEMETRY_E2E_MODE: 'DISABLED' },
+      env: { DSH_TELEMETRY_E2E_MODE: mode },
       inspect: async (cwd) => { output = await readFixtureOutput(cwd) },
     })
 
     expect(output.captures).toEqual([])
     expect(output.logContent).toContain('fixture feedback')
+    expect(stderr.match(/invalid DSH_TELEMETRY_MODE/g) ?? []).toHaveLength(mode === 'FULL' ? 1 : 0)
+    expect(stderr).not.toContain('entry did not activate')
     expect(stdout.match(/OpenTelemetry session upload is DISABLED; this feedback is not uploaded through OpenTelemetry/)?.[0])
       .toMatchInlineSnapshot('"OpenTelemetry session upload is DISABLED; this feedback is not uploaded through OpenTelemetry"')
   }, LOADER_SMOKE_TEST_TIMEOUT_MS)
