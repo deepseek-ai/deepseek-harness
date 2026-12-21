@@ -439,8 +439,23 @@ describe('PreviewEditor', () => {
     expect(failing).toHaveBeenCalledTimes(1)
   })
 
-  it('isolates hunks within a file and skips tokenizing hunk sides over 3,000 characters while keeping row colors', async () => {
+  it('isolates hunks within a file, handles multiline tokens crossing empty rows, and skips hunk sides over 3,000 characters', async () => {
     const patch = [
+      'diff --git a/src/comment.ts b/src/comment.ts',
+      '--- a/src/comment.ts',
+      '+++ b/src/comment.ts',
+      '@@ -1,6 +1,7 @@',
+      ' /* multiline block comment',
+      '',
+      ' ',
+      '-',
+      '-still old comment',
+      '+',
+      '+still new comment',
+      ' */',
+      '+const multilineTemplate = `head',
+      '+',
+      '+tail`',
       'diff --git a/src/large.ts b/src/large.ts',
       '--- a/src/large.ts',
       '+++ b/src/large.ts',
@@ -467,6 +482,11 @@ describe('PreviewEditor', () => {
     })
     const rows = [...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')]
     const rowContaining = (needle: string): HTMLElement => rows.find(row => row.textContent?.includes(needle))!
+
+    expect(rowContaining('multiline block comment').querySelector('.tok-comment')?.textContent).toBe('/* multiline block comment')
+    expect(rowContaining('still old comment').querySelector('.tok-comment')?.textContent).toBe('still old comment')
+    expect(rowContaining('still new comment').querySelector('.tok-comment')?.textContent).toBe('still new comment')
+    expect(rowContaining('tail`').querySelector('.tok-string, .tok-string2')?.textContent).toBe('tail`')
 
     const hugeOldRow = rowContaining('hugeOld')
     expect(hugeOldRow.dataset.diffLine).toBe('del')

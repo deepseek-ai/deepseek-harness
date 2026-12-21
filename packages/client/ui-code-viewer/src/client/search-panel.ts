@@ -5,7 +5,7 @@
 import type { EditorState } from '@codemirror/state'
 import type { EditorView, Panel, ViewUpdate } from '@codemirror/view'
 import {
-  SearchCursor, SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery,
+  SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery,
 } from '@codemirror/search'
 import type { IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
@@ -112,9 +112,8 @@ class FindPanel implements Panel {
   }
 
   /**
-   * Collect the matches that the find commands can select. Each overlapping match of a string query counts, since
-   * Previous or Next can select any of them; an empty match does not count, since a find command that selects one
-   * selects it again instead of moving on.
+   * Collect the non-empty, non-overlapping matches that highlighting and forward find navigation share. Empty matches
+   * are excluded so a find command that selects one does not count as a navigable match.
    */
   private scan(): void {
     const { query, view: { state } } = this
@@ -122,9 +121,8 @@ class FindPanel implements Panel {
     this.more = false
     if (!query.valid) return
     const cursor = query.getCursor(state)
-    const overlapping = cursor instanceof SearchCursor
     for (;;) {
-      const match = overlapping ? cursor.nextOverlapping() : cursor.next()
+      const match = cursor.next()
       if (match.done) return
       const { from, to } = match.value
       if (from === to) continue

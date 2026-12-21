@@ -189,6 +189,7 @@ interface StreamRow {
   readonly streamTo: number
   readonly docFrom: number
   readonly emit: boolean
+  next: StreamRow | undefined
 }
 
 function streamLength(rows: readonly DiffRow[]): number {
@@ -204,24 +205,36 @@ function emitStream(
   shouldEmit: (row: DiffRow) => boolean,
   marks: Range<Decoration>[],
 ): void {
-  const rows: StreamRow[] = []
+  let first: StreamRow | undefined
+  let tail: StreamRow | undefined
   let offset = 0
   for (const row of sourceRows) {
     const end = offset + row.body.length
-    rows.push({ streamFrom: offset, streamTo: end, docFrom: row.docFrom, emit: shouldEmit(row) })
+    const entry: StreamRow = {
+      streamFrom: offset,
+      streamTo: end,
+      docFrom: row.docFrom,
+      emit: shouldEmit(row),
+      next: undefined,
+    }
+    if (tail === undefined) first = entry
+    else tail.next = entry
+    tail = entry
     offset = end + 1
   }
   const tree = language.parser.parse(sourceRows.map(row => row.body).join('\n'))
+  let head = first
   highlightTree(tree, { style: tags => highlightingFor(state, tags, tree.type) }, (from, to, style) => {
     const mark = markFor(style)
-    for (const row of rows) {
-      if (row.streamTo <= from) continue
-      if (row.streamFrom >= to) break
-      if (row.emit) {
-        marks.push(mark.range(
-          row.docFrom + Math.max(from, row.streamFrom) - row.streamFrom,
-          row.docFrom + Math.min(to, row.streamTo) - row.streamFrom,
-        ))
+    for (let row = head; row !== undefined && row.streamFrom < to; row = row.next) {
+      if (row.streamTo <= from) {
+        head = row.next
+        continue
+      }
+      const start = Math.max(from, row.streamFrom)
+      const end = Math.min(to, row.streamTo)
+      if (row.emit && start < end) {
+        marks.push(mark.range(row.docFrom + start - row.streamFrom, row.docFrom + end - row.streamFrom))
       }
     }
   })

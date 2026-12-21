@@ -52,7 +52,7 @@ The viewer displays line numbers, syntax highlighting, and a toolbar with the re
 
 Mod+C writes the selected ranges joined by line breaks, or each line holding a cursor when nothing is selected, read directly from the editor state so lines outside the viewport are included. Only **Find in file** (`codeViewer.find`) appears in the shortcut reference as a fixed Application row, leaving the remaining combinations available to editable commands.
 
-The find panel offers toggles for match case, whole word, and regular expression, plus a match count (up to 1,000, showing `1000+` for larger totals, or `?` when the selection is outside the first 1,000 matches or does not match) and previous, next, and close buttons. Overlapping matches of plain-text queries count separately; zero-length matches do not count. Whole-word matching reads word characters from the language at the main selection head and recounts when the selection enters an embedded language with different word characters.
+The find panel offers toggles for match case, whole word, and regular expression, plus a match count (up to 1,000, showing `1000+` for larger totals, or `?` when the selection is outside the first 1,000 matches or does not match) and previous, next, and close buttons. Plain-text and regular-expression queries count non-overlapping matches; zero-length matches do not count. Whole-word matching reads word characters from the language at the main selection head and recounts when the selection enters an embedded language with different word characters.
 
 -----
 
