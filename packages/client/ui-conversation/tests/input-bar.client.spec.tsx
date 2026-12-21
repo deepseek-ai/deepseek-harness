@@ -469,6 +469,22 @@ describe('composer expansion', () => {
     view.rerender(<InputBar {...props} sessionId={'s2' as SessionId} />)
     expect(view.getByRole('button', { name: 'Expand composer', expanded: false })).toBeTruthy()
   })
+
+  it('uses Enter for a newline while expanded and keeps Cmd/Ctrl+Enter for sending', async () => {
+    const expanded = bench({ draft: 'first line', t: makeTranslate(en) })
+    await act(async () => {
+      fireEvent.click(expanded.view.getByRole('button', { name: 'Expand composer' }))
+    })
+    fireEvent.keyDown(expanded.textarea, { key: 'Enter' })
+    expect(expanded.sink).not.toHaveBeenCalled()
+
+    const accelerated = bench({ draft: 'send me', t: makeTranslate(en) })
+    await act(async () => {
+      fireEvent.click(accelerated.view.getByRole('button', { name: 'Expand composer' }))
+    })
+    fireEvent.keyDown(accelerated.textarea, { key: 'Enter', metaKey: true })
+    expect(accelerated.sink).toHaveBeenCalledWith('send me', [], 'queue', expect.any(AbortSignal), expect.any(Function))
+  })
 })
 
 describe('composer focus handoff', () => {
