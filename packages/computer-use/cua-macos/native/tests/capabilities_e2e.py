@@ -102,9 +102,8 @@ def check_motion(helper, owner, state_file, executable):
             finally:
                 call("toggleMouse", {**button, "direction": "up"})
             released = expect_event(start + 3, 2, False, point)
-            if not system:
-                groups = [event["group"] for event in received(released)[start + 1:start + 4]]
-                assert groups[0] and len(set(groups)) == 1, groups
+            numbers = [event["eventNumber"] for event in received(released)[start + 1:start + 4]]
+            assert numbers[0] and len(set(numbers)) == 1, numbers
             call("mouseMove", move)
             expect_event(start + 4, 5, False, point)
     finally:

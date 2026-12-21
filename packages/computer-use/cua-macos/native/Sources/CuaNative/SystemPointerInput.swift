@@ -76,7 +76,7 @@ enum SystemPointerMove: Sendable {
         let down = try Self.event(WindowPointerInput.down(button), source: nil, at: point, button: button, group: group)
         let up = try Self.event(WindowPointerInput.up(button), source: nil, at: point, button: button, group: group)
         try checkCancellation()
-        try held.pointerDown(owner: owner, route: route, button: button, system: true, group: group, down: down, up: up, post: held.systemEvents.post)
+        try held.pointerDown(owner: owner, route: route, button: button, system: true, down: down, up: up, post: held.systemEvents.post)
     }
 
     /// Motion has no destination. Check the current receiver again at dispatch, including after an approval delay.

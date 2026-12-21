@@ -1,7 +1,7 @@
 /** Object facade over logged native operations; its caller owns evaluator persistence. */
 import { z } from 'zod'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { ActionNamesResult, ActionResult, ActionSchemaResult, AppResult, AppsResult, CapabilitiesResult, HoverResult, MouseMoveTargets, NativeAppsResult, RELATIVE_REPLACEMENT, Request, ShowResult, StateResult, WindowsResult } from './protocol.ts'
+import { ActionNamesResult, ActionResult, ActionSchemaResult, AppResult, AppsResult, CapabilitiesResult, HoverResult, MouseMotionRequest, MouseMoveTargets, NativeAppsResult, RELATIVE_REPLACEMENT, Request, ShowResult, StateResult, WindowsResult } from './protocol.ts'
 import type { CuaApi, CuaApp, CuaAppHandle, CuaCapabilities, CuaCoordinateOptions, CuaDispatch, CuaOperation, CuaProgramImage, CuaSurface, CuaWindow } from './types.ts'
 export type * from './types.ts'
 
@@ -41,7 +41,8 @@ function pointerIssue(method: string, field: string, message: string) {
 
 function validatedCall(dispatch: CuaDispatch) {
   return (method: CuaOperation['method'], params: Record<string, JsonValue>, options?: object) => {
-    const request = Request.safeParse({ method, params })
+    const schema = method === 'mouseMove' && params.moveBy === true ? MouseMotionRequest : Request
+    const request = schema.safeParse({ method, params })
     if (!request.success) throw new Error(`${method} ${requestIssueMessage(request.error.issues)}`)
     if (options) {
       // The facade owns the target and coordinates. The Host validates additional options against its provider schema.

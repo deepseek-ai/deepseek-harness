@@ -1682,7 +1682,7 @@ it('reports the replacement for active legacy coordinates and strips an explicit
   expect(JSON.stringify((await f.execute('mouseMove', { ...motion, relative: true })).content)).toContain('Omit relative for moveBy')
   expect(native.request).not.toHaveBeenCalled()
   expect((await f.execute('mouseMove', { ...motion, relative: false })).isError).toBe(false)
-  expect(native.request.mock.calls.map(([method, params]) => [method, params])).toEqual([['mouseMove', motion]])
+  expect(native.request.mock.calls.map(([method, params]) => [method, params])).toEqual([['mouseMove', { ...motion, useSystemInput: false }]])
 })
 
 it('keeps the motion preflight error after approval and does not dispatch input', async () => {

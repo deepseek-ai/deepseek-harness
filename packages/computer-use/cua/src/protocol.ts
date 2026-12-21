@@ -46,12 +46,15 @@ export const MOTION_DESCRIPTION = 'Use signed 32-bit displacement in native unit
 /** Migration advice for programs and raw requests that used window thousandths. */
 export const RELATIVE_REPLACEMENT = 'Use normalized instead of relative for window coordinates'
 
+/** Validate a known motion request without matching displacements against position targets. */
+export const MouseMotionRequest = operation('mouseMove', {
+  ...window, x: z.int32(), y: z.int32(), moveBy: z.literal(true).describe(MOTION_DESCRIPTION),
+})
+
 /** Element, window position or signed movement accepted by mouseMove. */
 export const MouseMoveTargets = [
   z.object(snapshot).strict(), z.object(absoluteCoordinate).strict(), z.object(normalizedCoordinate).strict(),
-  z.object({ ...window, x: z.int32(), y: z.int32(),
-    moveBy: z.literal(true).describe(MOTION_DESCRIPTION),
-  }).strict(),
+  MouseMotionRequest.shape.params,
 ] as const
 
 const dragTargets = [
