@@ -248,9 +248,9 @@ describe('web e2e: composer draft scrolling', () => {
     await page.mouse.wheel(0, -2000)
     await expect.poll(async () => (await measureComposer(page)).scrollTop, { timeout: 10_000 }).toBe(0)
     const metrics = await measureComposer(page)
-    // The default cap is the shared seat cap minus 80px: 336px - 80px = 256px,
-    // or 10 whole 24px lines. The count survives a device-pixel-ratio change.
-    expect(metrics.visibleLines).toBe(10)
+    // The default cap is 230px, or 9 whole 24px lines. The count survives a
+    // device-pixel-ratio change.
+    expect(metrics.visibleLines).toBe(9)
     // One scrolling box: the surface grows with the draft, so it holds no
     // second offset beside the scrollport's.
     expect(metrics.surfaceScrollable).toBe(0)

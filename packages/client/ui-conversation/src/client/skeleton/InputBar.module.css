@@ -162,7 +162,7 @@
    contenteditable grows with its content inside. Short windows lower the
    resting cap so manual expansion still gives the draft more room. */
 .scroll {
-  --composer-rest-height: min(calc(var(--dsh-composer-text-max-height) - 80px), 50dvh);
+  --composer-rest-height: min(230px, 50dvh);
   --composer-expanded-height: min(62dvh, 720px);
   min-height: 0;
   height: min(var(--composer-content-height), var(--composer-rest-height));
@@ -317,8 +317,8 @@
   user-select: none;
 }
 
-.card[data-composer-expandable] .input { padding-inline-end: 38px; }
-.card[data-composer-expandable] .placeholder { inset-inline-end: 38px; }
+.card[data-composer-expandable] .input { padding-inline-end: 32px; }
+.card[data-composer-expandable] .placeholder { inset-inline-end: 32px; }
 
 .inputDisabled {
   color: var(--dsw-alias-label-tertiary);
