@@ -4,14 +4,13 @@
  * @see [The catalog and how it resolves](../README.md#the-catalog-and-how-it-resolves)
  */
 
-import { spawn } from 'node:child_process'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { homedir, platform as osPlatform } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import {
   canOpenNativePath, openNativePath, runNativeCommand, desktopEntryFields, desktopDataDirectories, type NativeCommandRunner,
 } from '@deepseek-ai/dsh-native-command'
-import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { launchDetached } from '@deepseek-ai/dsh-subprocess'
 import {
   OPEN_IN_APP_CATALOG, PATH_TOKEN,
   type OpenInAppApp, type OpenInAppLaunch, type OpenInAppLocator, type OpenInAppPlatformSpec,
@@ -48,49 +47,14 @@ export type OpenInAppLauncher = (
 export type OpenInAppLaunchOutcome = 'launched' | 'missing' | 'failed'
 
 /**
- * Launch one application adapter detached from this process: the child gets a
- * credential-scrubbed environment (never the harness's `*KEY*`/`*SECRET*`
- * variables) without an inherited `ELECTRON_RUN_AS_NODE`, plus the adapter's
- * explicit environment entries, holds no stdio pipe, and outlives dsh. Windows
- * GUI processes remain visible unless the adapter explicitly hides its own CLI
- * process. Launch success is decoupled from process exit — launchers such as
- * kitty or the JetBrains IDEs stay in the foreground for their whole window
- * lifetime, so the watch window only catches launchers that fail immediately:
- * rejects on a spawn failure and on a nonzero exit inside the window; a child
- * still running when the window closes is unrefed and counted launched, never
- * killed.
+ * Launch one application adapter detached from this process with its declared Windows visibility; see
+ * `launchDetached` in `@deepseek-ai/dsh-subprocess` for the environment and watch-window contract.
  * @param command - executable path or PATH name.
  * @param args - argv (never a shell string).
  * @param options - watch-window length and adapter-specific process options.
  * @returns after the launch is counted successful; rejects on early failure.
  */
-export const launchDetachedApp: OpenInAppLauncher = (command, args, options) =>
-  new Promise((resolve, reject) => {
-    // Desktop runs the Host with ELECTRON_RUN_AS_NODE=1; inheriting it starts Electron apps such as VS Code in Node mode.
-    // Windows environment names are case-insensitive.
-    const base = Object.fromEntries(Object.entries(scrubbedParentEnv())
-      .filter(([name]) => name.toUpperCase() !== 'ELECTRON_RUN_AS_NODE'))
-    const child = spawn(command, [...args], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: options.windowsHide,
-      env: { ...base, ...options.env },
-    })
-    let settled = false
-    const settle = (outcome: () => void): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(watch)
-      child.unref()
-      outcome()
-    }
-    const watch = setTimeout(() => { settle(resolve) }, options.watchMs)
-    child.on('error', (error) => { settle(() => { reject(error) }) })
-    child.on('exit', (code, signalName) => {
-      if (code === 0) settle(resolve)
-      else settle(() => { reject(new Error(`launcher exited with code ${String(code)}, signal ${String(signalName)}`)) })
-    })
-  })
+export const launchDetachedApp: OpenInAppLauncher = (command, args, options) => launchDetached(command, args, options)
 
 /** Injectable platform facts for deterministic tests. */
 export interface OpenInAppInternals {
