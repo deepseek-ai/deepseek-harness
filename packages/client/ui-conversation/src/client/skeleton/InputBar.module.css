@@ -171,7 +171,7 @@
   --composer-rest-height: min(230px, 50dvh);
   /* Reserve the toolbar, card gaps and dock inside the Conversation viewport;
      an embedded float is shorter than the window. */
-  --composer-expanded-height: min(62dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px));
+  --composer-expanded-height: max(var(--composer-rest-height), 36px, min(62dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
   min-height: 0;
   height: min(var(--composer-content-height), var(--composer-rest-height));
   max-height: var(--composer-rest-height);
@@ -192,7 +192,7 @@
 
 @media (pointer: coarse) {
   .scroll {
-    --composer-expanded-height: min(55dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px));
+    --composer-expanded-height: max(var(--composer-rest-height), 36px, min(55dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
   }
 }
 
