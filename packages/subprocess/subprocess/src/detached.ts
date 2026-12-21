@@ -53,7 +53,7 @@ export function launchDetached(command: string, args: readonly string[], options
       if (code === 0) settle(resolve)
       else {
         settle(() => {
-          reject(/* plain-error: callers wrap it in their own coded failure. */ new Error(
+          reject(/* plain-error: callers classify or translate launch failures. */ new Error(
             `launcher exited with code ${String(code)}, signal ${String(signalName)}`))
         })
       }
