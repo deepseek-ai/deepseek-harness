@@ -9,10 +9,11 @@ import { useSyncExternalStore } from 'react'
 import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { getSearchQuery } from '@codemirror/search'
-import { SlotTestRuntime, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
+import { SlotTestRuntime, syncedConfig, themeSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { ShortcutFixedInput, ShortcutGesture } from '@deepseek-ai/dsh-client-shortcuts/client'
 import ShortcutsService from '@deepseek-ai/dsh-client-shortcuts/src/client/index.ts'
 import { apply, inject } from '../src/client/index.ts'
@@ -574,5 +575,41 @@ describe('code.viewer factory and keyboard forwarding', () => {
     act(() => { cm.dispatch({ selection: { anchor: 0 } }) })
     expect(press(cm.contentDOM, 'KeyA', { ctrlKey: true })).toBe(false)
     expect(cm.state.selection.main).toMatchObject({ anchor: 0, head: 0 })
+  })
+
+  it('defaults to light highlighting without a theme service and follows theme changes in place while mounted', async () => {
+    const h = await open(['const answer = 42'], null)
+    const cm = h.editor(0)
+    expect(cm.state.facet(EditorView.darkTheme)).toBe(false)
+
+    let current = themeSnapshot({ colorScheme: 'dark' })
+    const themeService = await h.rt.mount({
+      apply(scope) {
+        scope.provide('theme', { getTheme: () => current } as ThemeRuntime)
+      },
+    })
+    expect(h.editor(0)).toBe(cm)
+    expect(cm.state.facet(EditorView.darkTheme)).toBe(true)
+
+    act(() => {
+      current = themeSnapshot({ colorScheme: 'light' })
+      h.rt.ctx.emit('theme/change', current)
+    })
+    expect(cm.state.facet(EditorView.darkTheme)).toBe(false)
+
+    act(() => {
+      current = themeSnapshot({ colorScheme: 'dark' })
+      h.rt.ctx.emit('theme/change', current)
+    })
+    expect(cm.state.facet(EditorView.darkTheme)).toBe(true)
+
+    await themeService.dispose()
+    expect(h.editor(0)).toBe(cm)
+    expect(cm.state.facet(EditorView.darkTheme)).toBe(false)
+
+    act(() => {
+      h.rt.ctx.emit('theme/change', themeSnapshot({ colorScheme: 'dark' }))
+    })
+    expect(cm.state.facet(EditorView.darkTheme)).toBe(false)
   })
 })

@@ -18,7 +18,6 @@ const editors: PreviewEditor[] = []
 beforeEach(() => { restoreGeometry = installCodeMirrorGeometry() })
 afterEach(() => {
   for (const editor of editors.splice(0)) editor.destroy()
-  document.body.removeAttribute('data-ds-dark-theme')
   document.body.replaceChildren()
   restoreGeometry()
   vi.restoreAllMocks()
@@ -32,12 +31,12 @@ function tokenSelector(editor: PreviewEditor, tag: Tag): string {
 
 function mount(
   text = Array.from({ length: 2000 }, (_, index) => `line ${index} alpha`).join('\n'),
-  overrides: { path?: string | undefined; onHighlightFailure?: (() => void) | undefined } = {},
+  overrides: { dark?: boolean | undefined; path?: string | undefined; onHighlightFailure?: (() => void) | undefined } = {},
 ): PreviewEditor {
   const parent = document.createElement('div')
   document.body.append(parent)
   const editor = new PreviewEditor(parent, {
-    text, wrap: false, phrases: {}, label: 'Code',
+    text, wrap: false, dark: overrides.dark ?? false, phrases: {}, label: 'Code',
     path: 'path' in overrides ? overrides.path : 'source.unknown',
     onHighlightFailure: overrides.onHighlightFailure ?? vi.fn(),
   })
@@ -294,17 +293,17 @@ describe('PreviewEditor', () => {
     expect(sheet).not.toContain('.tok-')
     expect(sheet).not.toContain('data-textpreview-mark')
 
-    document.body.setAttribute('data-ds-dark-theme', '')
-    const darkTs = mount('const count = 1', { path: 'dark.ts' })
+    const darkTs = mount('const count = 1', { dark: true, path: 'dark.ts' })
     expect(darkTs.view.state.facet(EditorView.darkTheme)).toBe(true)
     const darkKeyword = tokenSelector(darkTs, tags.keyword)
     await waitFor(() => { expect(darkTs.view.dom.querySelector(darkKeyword)?.textContent).toBe('const') })
 
+    const patchText = '--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-const oldVal = 1\n+const newVal = 2'
     const parent = document.createElement('div')
     document.body.append(parent)
     const editor = new PreviewEditor(parent, {
-      text: '--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-const oldVal = 1\n+const newVal = 2',
-      wrap: false, phrases: {}, label: 'Code', path: 'fix.patch', onHighlightFailure: vi.fn(),
+      text: patchText,
+      wrap: false, dark: true, phrases: {}, label: 'Code', path: 'fix.patch', onHighlightFailure: vi.fn(),
     })
     editors.push(editor)
     await waitFor(() => {
@@ -315,14 +314,13 @@ describe('PreviewEditor', () => {
     expect(mountedCss).toContain('var(--dsw-alias-code-diff-deleted)')
     expect(Number(editor.view.dom.querySelector<HTMLElement>('.cm-selectionLayer')?.style.zIndex)).toBeLessThan(0)
 
-    // Redundant attribute mutations that do not flip dark state dispatch no reconfiguration.
-    document.body.setAttribute('data-ds-dark-theme', 'still-dark')
-    await Promise.resolve()
+    // Redundant updates that keep the same dark state dispatch no reconfiguration.
+    editor.update({ text: patchText, wrap: false, dark: true, phrases: {}, label: 'Code' })
     expect(editor.view.state.facet(EditorView.darkTheme)).toBe(true)
 
-    // Switching back to light theme reconfigures both editors and re-highlights diff hunks with defaultHighlightStyle.
-    document.body.removeAttribute('data-ds-dark-theme')
-    await waitFor(() => { expect(editor.view.state.facet(EditorView.darkTheme)).toBe(false) })
+    // Switching back to light theme reconfigures the editor and re-highlights diff hunks with defaultHighlightStyle.
+    editor.update({ text: patchText, wrap: false, dark: false, phrases: {}, label: 'Code' })
+    expect(editor.view.state.facet(EditorView.darkTheme)).toBe(false)
     const lightKeyword = tokenSelector(editor, tags.keyword)
     expect(lightKeyword).not.toBe(darkKeyword)
     await waitFor(() => {
@@ -375,7 +373,7 @@ describe('PreviewEditor', () => {
     const parent = document.createElement('div')
     document.body.append(parent)
     const editor = new PreviewEditor(parent, {
-      text: page1, wrap: false, phrases: {}, label: 'Code', path: 'bundle.patch', onHighlightFailure,
+      text: page1, wrap: false, dark: false, phrases: {}, label: 'Code', path: 'bundle.patch', onHighlightFailure,
     })
     editors.push(editor)
     const kw = tokenSelector(editor, tags.keyword)
@@ -443,7 +441,7 @@ describe('PreviewEditor', () => {
     document.body.append(parent)
     const onHighlightFailure = vi.fn()
     const editor = new PreviewEditor(parent, {
-      text: patch, wrap: false, phrases: {}, label: 'Code', path: 'rename.diff', onHighlightFailure,
+      text: patch, wrap: false, dark: false, phrases: {}, label: 'Code', path: 'rename.diff', onHighlightFailure,
     })
     editors.push(editor)
     const num = tokenSelector(editor, tags.number)
@@ -463,7 +461,7 @@ describe('PreviewEditor', () => {
     vi.spyOn(json, 'load').mockReturnValueOnce(lateFail.promise)
     const failedEditor = new PreviewEditor(document.body.appendChild(document.createElement('div')), {
       text: '--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-a = 1\n+a = 2',
-      wrap: true, phrases: {}, label: 'Code', path: 'fail.patch', onHighlightFailure: failing,
+      wrap: true, dark: false, phrases: {}, label: 'Code', path: 'fail.patch', onHighlightFailure: failing,
     })
     editors.push(failedEditor)
     await waitFor(() => { expect(failing).toHaveBeenCalledTimes(1) })
@@ -471,7 +469,7 @@ describe('PreviewEditor', () => {
 
     const unmounted = new PreviewEditor(document.body.appendChild(document.createElement('div')), {
       text: '--- a/a.json\n+++ b/a.py\n@@ -1 +1 @@\n-{"a":1}\n+a = 2',
-      wrap: false, phrases: {}, label: 'Code', path: 'late.patch', onHighlightFailure: failing,
+      wrap: false, dark: false, phrases: {}, label: 'Code', path: 'late.patch', onHighlightFailure: failing,
     })
     unmounted.destroy()
     lateOk.resolve(pythonSupport)
@@ -515,7 +513,7 @@ describe('PreviewEditor', () => {
     const parent = document.createElement('div')
     document.body.append(parent)
     const editor = new PreviewEditor(parent, {
-      text: patch, wrap: false, phrases: {}, label: 'Code', path: 'large.patch', onHighlightFailure: vi.fn(),
+      text: patch, wrap: false, dark: false, phrases: {}, label: 'Code', path: 'large.patch', onHighlightFailure: vi.fn(),
     })
     editors.push(editor)
     const defVar = tokenSelector(editor, tags.definition(tags.variableName))

@@ -37,7 +37,7 @@ export interface FindShortcut {
   readonly aria: string
 }
 
-/** Keyboard forwarding to mounted viewers and the optional find shortcut binding. */
+/** Keyboard forwarding to mounted viewers and optional shortcut and color-scheme bindings. */
 export interface CodeViewerInjected {
   /**
    * Receive forwarded actions for keys pressed inside one mounted editor until the returned disposer runs.
@@ -50,6 +50,8 @@ export interface CodeViewerInjected {
   hooks: {
     /** Active find shortcut keycaps, or `undefined` when the keyboard service is absent. */
     findShortcut: ObservableSnapshot<FindShortcut | undefined>
+    /** Active application color scheme, or `'light'` when the theme service is absent. */
+    colorScheme: ObservableSnapshot<'light' | 'dark'>
   }
 }
 
@@ -81,19 +83,20 @@ export type CodeViewerProps = CodeViewerInput & PropsLocale<'codeViewer'> & Inje
 export function CodeViewer(props: CodeViewerProps): ReactNode {
   const {
     code, path, wrap = false, partial = false,
-    scrollportRef, onLoadFailure, t, registerEditor, useFindShortcut,
+    scrollportRef, onLoadFailure, t, registerEditor, useFindShortcut, useColorScheme,
   } = props
   const [runtime, setRuntime] = useState<EditorModule | 'failed' | undefined>(loadedEditor)
   const editor = useRef<PreviewEditor | null>(null)
   const releaseKeys = useRef<(() => void) | undefined>(undefined)
   const findShortcut = useFindShortcut(value => value)
+  const dark = useColorScheme(scheme => scheme === 'dark')
   const [copyStatus, setCopyStatus] = useState<'copy' | 'copied' | 'copyFailed'>('copy')
   const pathKey = path ?? ''
   const previousPathKey = useRef(pathKey)
   const [highlightFailureKey, setHighlightFailureKey] = useState<string | undefined>(undefined)
   const highlightFailed = highlightFailureKey === pathKey
   const options = {
-    text: code, wrap, path, label: t('editor'),
+    text: code, wrap, dark, path, label: t('editor'),
     phrases: {
       Find: t('find'), next: t('next'), previous: t('previous'),
       'match case': t('matchCase'), regexp: t('regexp'), 'by word': t('wholeWord'), close: t('close'),
@@ -158,7 +161,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
     previousPathKey.current = pathKey
     setHighlightFailureKey(undefined)
   }, [pathKey])
-  useEffect(() => { editor.current?.update(options) }, [code, wrap, t, path])
+  useEffect(() => { editor.current?.update(options) }, [code, wrap, dark, t, path])
   useEffect(() => {
     if (copyStatus !== 'copied') return
     const timer = window.setTimeout(() => { setCopyStatus('copy') }, 1000)

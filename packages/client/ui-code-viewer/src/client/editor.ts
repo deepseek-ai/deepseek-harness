@@ -26,8 +26,6 @@ import { findPanel } from './search-panel.ts'
 
 /** Duration of the `cm-code-viewer-reveal` animation in {@link editorTheme}. */
 const MARK_FADE_MS = 2000
-/** Document body attribute toggled by `ui-theme` when a dark color scheme is active. */
-const DARK_THEME_ATTRIBUTE = 'data-ds-dark-theme'
 /** Tag for document changes initiated by {@link PreviewEditor.update}; all other document changes are rejected. */
 const previewDocumentChange = Annotation.define<boolean>()
 
@@ -282,10 +280,11 @@ const COMMANDS: Record<Exclude<CodeKeyAction, 'copy'>, Command> = {
   paste: () => true,
 }
 
-/** Initial source, localized chrome, and the optional grammar's failure reporter. */
+/** Initial source, localized chrome, color scheme, and the optional grammar's failure reporter. */
 interface PreviewEditorOptions {
   readonly text: string
   readonly wrap: boolean
+  readonly dark: boolean
   readonly phrases: Record<string, string>
   readonly label: string
   readonly path?: string | undefined
@@ -300,7 +299,6 @@ export class PreviewEditor {
   private readonly locale = new Compartment()
   private readonly language = new Compartment()
   private readonly highlighting = new Compartment()
-  private readonly themeObserver: MutationObserver
   private readonly onHighlightFailure: () => void
   private destroyed = false
   private dark: boolean
@@ -320,15 +318,13 @@ export class PreviewEditor {
     const initial = normalizeLineEndings(options.text)
     this.text = initial
     this.wrap = options.wrap
+    this.dark = options.dark
     this.phrases = options.phrases
     this.onHighlightFailure = options.onHighlightFailure
     const path = options.path ?? ''
     const hint = hintForPath(options.path)
-    const { body } = parent.ownerDocument
-    const initialDark = body.hasAttribute(DARK_THEME_ATTRIBUTE)
     this.path = path
     this.hint = hint
-    this.dark = initialDark
     this.view = new EditorView({
       parent,
       state: EditorState.create({
@@ -339,7 +335,7 @@ export class PreviewEditor {
           EditorState.changeFilter.of(transaction => !transaction.docChanged || transaction.annotation(previewDocumentChange) === true),
           lineNumbers(), drawSelection(), lineMark,
           editorTheme,
-          this.highlighting.of(highlightTheme(initialDark)),
+          this.highlighting.of(highlightTheme(options.dark)),
           search({ createPanel: findPanel }),
           this.wrapping.of(options.wrap ? EditorView.lineWrapping : []),
           this.locale.of(this.localized(options.phrases, options.label)),
@@ -347,14 +343,6 @@ export class PreviewEditor {
         ],
       }),
     })
-    this.themeObserver = new MutationObserver(() => {
-      const nextDark = body.hasAttribute(DARK_THEME_ATTRIBUTE)
-      if (nextDark !== this.dark) {
-        this.dark = nextDark
-        this.view.dispatch({ effects: this.highlighting.reconfigure(highlightTheme(nextDark)) })
-      }
-    })
-    this.themeObserver.observe(body, { attributes: true, attributeFilter: [DARK_THEME_ATTRIBUTE] })
     for (const event of this.inputEvents) this.view.dom.addEventListener(event, this.cancelOnInput, { capture: true, passive: true })
     this.loadGrammar(path, hint, options.onHighlightFailure)
   }
@@ -383,15 +371,20 @@ export class PreviewEditor {
 
   /**
    * Append loaded pages without replacing the editor or its query; any other text change replaces the document.
-   * @param options - current accumulated source, wrap preference, localized labels, and optional file path.
+   * @param options - current accumulated source, wrap and palette preferences, localized labels, and optional path.
    */
   update(options: Pick<PreviewEditorOptions, 'text' | 'wrap' | 'phrases' | 'label'>
-    & Partial<Pick<PreviewEditorOptions, 'path' | 'onHighlightFailure'>>): void {
+    & Partial<Pick<PreviewEditorOptions, 'dark' | 'path' | 'onHighlightFailure'>>): void {
     const { state } = this.view
     const previous = this.text
     const effects: StateEffect<unknown>[] = []
     if (this.wrap !== options.wrap) {
       effects.push(this.wrapping.reconfigure(options.wrap ? EditorView.lineWrapping : []), markLine.of(-1))
+    }
+    const nextDark = options.dark ?? this.dark
+    if (nextDark !== this.dark) {
+      this.dark = nextDark
+      effects.push(this.highlighting.reconfigure(highlightTheme(nextDark)))
     }
     const localeChanged = Object.entries(options.phrases).some(([key, value]) => this.phrases[key] !== value)
     const reopen = localeChanged && searchPanelOpen(state)
@@ -510,10 +503,9 @@ export class PreviewEditor {
     this.view.requestMeasure(request)
   }
 
-  /** Release DOM observers and ignore a grammar that finishes after unmount. */
+  /** Release listeners and timers, and ignore a grammar that finishes after unmount. */
   destroy(): void {
     this.destroyed = true
-    this.themeObserver.disconnect()
     this.cancelScrollRestore?.()
     clearTimeout(this.markTimer)
     for (const event of this.inputEvents) this.view.dom.removeEventListener(event, this.cancelOnInput, true)
