@@ -70,7 +70,7 @@ process.on('message', message => {
     return
   }
   if (message.type === 'update-tasks') {
-    process.send({ type: 'update-tasks', requestId: message.requestId, active: message.action === 'lock' })
+    process.send({ type: 'update-tasks', requestId: message.requestId, work: message.action === 'lock' ? 'background' : null })
     return
   }
   if (message.type === 'quit-inspection') {
@@ -191,7 +191,7 @@ ${HTTP_HOST}`)
       })
       hosts.push(second)
       await second.start()
-      expect(await second.updateTasks('inspect')).toBe(false)
+      expect(await second.updateTasks('inspect')).toBeNull()
       await second.stop()
       expect(failure).not.toHaveBeenCalled()
       expect(warning).toHaveBeenCalledWith('desktop plugin operation diagnostic sink failed')
@@ -269,7 +269,7 @@ ${HTTP_HOST}`)
     await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
     await host.start()
     expect(await Promise.all([host.updateTasks('inspect'), host.updateTasks('lock'), host.updateTasks('unlock')]))
-      .toEqual([false, true, false])
+      .toEqual([null, 'background', null])
     await host.stop(true)
     await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
   })
@@ -280,7 +280,7 @@ ${HTTP_HOST}`)
     await host.start()
     // Request ids 1 and 2: the fixture answers by id parity, so both control kinds share one id space.
     expect(await Promise.all([host.inspectQuit(), host.updateTasks('inspect')]))
-      .toEqual([{ activeTasks: false, scheduledTasks: true }, false])
+      .toEqual([{ activeTasks: false, scheduledTasks: true }, null])
     const started = Date.now()
     await expect(host.inspectQuit()).rejects.toThrow('desktop quit: inspection timed out')
     expect(Date.now() - started).toBeGreaterThanOrEqual(QUIT_INSPECTION_DEADLINE_MS - 50)
