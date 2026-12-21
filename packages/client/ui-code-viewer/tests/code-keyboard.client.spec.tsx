@@ -473,6 +473,18 @@ describe('code.viewer factory and keyboard forwarding', () => {
       document.body.append(modal)
       expect(press(input, 'Escape')).toBe(false)
       modal.remove()
+
+      // A late Escape delivered after compositionend before keyup cancels IME composition without closing the find bar.
+      document.removeEventListener('keydown', onDocumentKeyDown)
+      fireEvent.compositionStart(input)
+      fireEvent.compositionEnd(input)
+      const lateEscape = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
+      act(() => { input.dispatchEvent(lateEscape) })
+      expect(lateEscape.defaultPrevented).toBe(false)
+      expect(h.view.queryByRole('textbox', { name: 'Find' })).toBe(input)
+      fireEvent.keyUp(input, { key: 'Escape', code: 'Escape' })
+      document.addEventListener('keydown', onDocumentKeyDown)
+
       const escape = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
       act(() => { input.dispatchEvent(escape) })
       expect(escape.defaultPrevented).toBe(true)

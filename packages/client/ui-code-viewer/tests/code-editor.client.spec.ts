@@ -626,4 +626,40 @@ describe('PreviewEditor', () => {
     expect(rowContaining('compactNew').querySelector('span:not([data-diff-marker])')).toBeNull()
     expect(rowContaining('compactNew').dataset.diffLine).toBe('add')
   })
+
+  it('skips inner grammar requests while maxDiffHighlightLength is 0 and loads grammars in place once raised above 0', async () => {
+    const tsGrammar = languages.find(desc => desc.name === 'TypeScript')!
+    const realLoad = tsGrammar.load.bind(tsGrammar)
+    const loadSpy = vi.spyOn(tsGrammar, 'load').mockRejectedValueOnce(new Error('should not load when limit is 0'))
+    const onHighlightFailure = vi.fn()
+    const patch = [
+      '--- a/src/deferred.ts',
+      '+++ b/src/deferred.ts',
+      '@@ -1 +1 @@',
+      '-const before = 1',
+      '+const after = 2',
+    ].join('\n')
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const editor = new PreviewEditor(parent, {
+      text: patch, wrap: false, dark: false, maxDiffHighlightLength: 0,
+      phrases: {}, label: 'Code', path: 'deferred.patch', onHighlightFailure,
+    })
+    editors.push(editor)
+
+    expect(loadSpy).not.toHaveBeenCalled()
+    expect(onHighlightFailure).not.toHaveBeenCalled()
+    const addedRow = [...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')].find(row => row.textContent?.includes('after = 2'))!
+    expect(addedRow.dataset.diffLine).toBe('add')
+    expect(addedRow.querySelector('span:not([data-diff-marker])')).toBeNull()
+
+    loadSpy.mockReset().mockImplementation(realLoad)
+    editor.update({ text: patch, wrap: false, maxDiffHighlightLength: 30_000, phrases: {}, label: 'Code', path: 'deferred.patch' })
+    const kw = tokenSelector(editor, tags.keyword)
+    await waitFor(() => {
+      expect(editor.view.dom.querySelector(kw)?.textContent).toBe('const')
+    })
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+    expect(onHighlightFailure).not.toHaveBeenCalled()
+  })
 })

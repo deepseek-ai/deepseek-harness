@@ -3,13 +3,17 @@
  * non-overlapping match navigation. The panel handles no keys itself; the viewer plugin forwards its keys as `keys.ts`
  * lists them.
  */
-import { EditorSelection, type EditorState } from '@codemirror/state'
+import { EditorSelection, type EditorState, type StateEffect } from '@codemirror/state'
 import { EditorView, type Command, type Panel, type ViewUpdate } from '@codemirror/view'
 import { SearchQuery, closeSearchPanel, getSearchQuery, setSearchQuery } from '@codemirror/search'
 import type { IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Matches counted for the result label; a larger total shows as this limit followed by a plus sign. */
 const COUNT_LIMIT = 1000
+/** Initial character window scanned backward when stepping before the buffered {@link COUNT_LIMIT} prefix. */
+const PREV_CHUNK = 1024
+/** Context characters included on each side of an announced search match. */
+const ANNOUNCE_MARGIN = 30
 const SVG = 'http://www.w3.org/2000/svg'
 const OPTIONS = [
   { name: 'case', phrase: 'match case', glyph: 'Aa' },
@@ -57,6 +61,13 @@ function button(name: string, label: string, content: string | SVGSVGElement, on
  */
 function wordChars(query: SearchQuery, state: EditorState): string {
   return query.wholeWord ? state.languageDataAt<string>('wordChars', state.selection.main.head).join('\n') : ''
+}
+
+function announceMatch(state: EditorState, { from, to }: MatchRange): StateEffect<string> {
+  const line = state.doc.lineAt(from)
+  const lineEnd = state.doc.lineAt(to).to
+  const text = state.sliceDoc(Math.max(line.from, from - ANNOUNCE_MARGIN), Math.min(lineEnd, to + ANNOUNCE_MARGIN))
+  return EditorView.announce.of(`${state.phrase('current match')}. ${text} ${state.phrase('on line')} ${line.number}.`)
 }
 
 class FindPanel implements Panel {
@@ -180,7 +191,7 @@ class FindPanel implements Panel {
     const selection = EditorSelection.single(target.from, target.to)
     view.dispatch({
       selection,
-      effects: EditorView.scrollIntoView(selection.main),
+      effects: [announceMatch(state, target), EditorView.scrollIntoView(selection.main)],
       userEvent: 'select.search',
     })
     return true
@@ -197,12 +208,12 @@ class FindPanel implements Panel {
     const buffered = matches.find(match => match.from >= after)
     if (buffered !== undefined) return buffered
     if (more) {
-      const cursor = query.getCursor(state)
+      const cursor = query.getCursor(state, after)
       for (;;) {
         const next = cursor.next()
         if (next.done) break
         const { from, to } = next.value
-        if (from < to && from >= after) return { from, to }
+        if (from < to) return { from, to }
       }
     }
     return first
@@ -224,13 +235,20 @@ class FindPanel implements Panel {
     }
     if (withinBuffer && (!more || before <= tail.to)) return withinBuffer
     if (!more) return tail
+    const floor = tail.to
     const limit = before < first.to ? state.doc.length : before
-    let chosen = tail
-    const cursor = query.getCursor(state)
-    for (;;) {
-      const next = cursor.next()
-      if (next.done || next.value.to > limit) return chosen
-      if (next.value.from < next.value.to) chosen = { from: next.value.from, to: next.value.to }
+    for (let span = PREV_CHUNK; ; span *= 2) {
+      const raw = limit - span
+      const start = raw <= floor ? floor : Math.max(floor, state.doc.lineAt(raw).from)
+      let chosen: MatchRange | undefined
+      const cursor = query.getCursor(state, start, limit)
+      for (;;) {
+        const next = cursor.next()
+        if (next.done) break
+        if (next.value.from < next.value.to) chosen = { from: next.value.from, to: next.value.to }
+      }
+      if (chosen !== undefined) return chosen
+      if (start === floor) return tail
     }
   }
 

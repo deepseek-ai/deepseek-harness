@@ -8,6 +8,7 @@ import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { ShortcutCatalogEntry, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { modalSelector, observeComposition } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
@@ -66,17 +67,20 @@ export function apply(ctx: ClientContext, config?: SyncedConfig<CodeViewerConfig
   const colorScheme = createSnapshotStore<'light' | 'dark'>('light', { flush: 'sync' })
   const readMaxDiffLength = (): number => config?.maxDiffHighlightLength.get() ?? DEFAULT_MAX_DIFF_HIGHLIGHT_LENGTH
   const maxDiffHighlightLength = createSnapshotStore<number>(readMaxDiffLength(), { flush: 'sync' })
-  let activePrimary: 'meta' | 'control' | undefined
+  let searchEscapeState: {
+    readonly primary: 'meta' | 'control'
+    readonly composition: ReturnType<typeof observeComposition>
+  } | undefined
 
   // Handle Escape inside `.cm-search` at the editor root so it runs before document-level dismiss listeners (such as
   // an open sidebar file navigator) while remaining inactive when no keyboard service is mounted.
   const handleSearchEscape = (event: KeyboardEvent): void => {
-    if (activePrimary === undefined || event.defaultPrevented || event.isComposing) return
-    if (!(event.target instanceof Element) || document.querySelector('[aria-modal="true"]') !== null) return
+    if (searchEscapeState === undefined || event.defaultPrevented || searchEscapeState.composition.guards(event)) return
+    if (!(event.target instanceof Element) || document.querySelector(modalSelector) !== null) return
     const action = codeKeyAction({
       code: event.code, control: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey,
       repeat: event.repeat, composing: false, defaultPrevented: false,
-    }, event.target, activePrimary)
+    }, event.target, searchEscapeState.primary)
     if (action !== 'closeSearchPanel') return
     const root = event.currentTarget
     /* v8 ignore next -- handleSearchEscape is only attached to registered editor Element roots. */
@@ -138,8 +142,12 @@ export function apply(ctx: ClientContext, config?: SyncedConfig<CodeViewerConfig
       && (entry.binding.code === 'KeyF' || entry.binding.secondCode === 'KeyF')
     let findReserved = false
     scope.effect(() => {
-      activePrimary = primary
-      return () => { activePrimary = undefined }
+      const composition = observeComposition(document)
+      searchEscapeState = { primary, composition }
+      return () => {
+        composition.dispose()
+        searchEscapeState = undefined
+      }
     }, 'ui-code-viewer: search escape')
     // Only Find in file is listed when unclaimed: a fixed row reserves its bindings, so yielding whenever an editable
     // command carries a user-saved Mod+F override preserves existing user keybindings across upgrades.

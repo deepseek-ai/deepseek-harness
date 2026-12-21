@@ -322,6 +322,8 @@ describe('CodeViewer', () => {
     fireEvent.click(next)
     expect(cm.state.selection.main).toMatchObject({ from: 0, to: 1 })
     expect(view.getByText('1 of 1000+')).toBeTruthy()
+    expect(view.container.querySelector('[aria-live]')?.textContent).toContain('Current match.')
+    expect(view.container.querySelector('[aria-live]')?.textContent).toContain('On line 1.')
     fireEvent.click(previous)
     expect(cm.state.selection.main).toMatchObject({ from: 2002, to: 2003 })
     expect(view.getByText('? of 1000+')).toBeTruthy()
@@ -343,6 +345,46 @@ describe('CodeViewer', () => {
     fireEvent.click(next)
     expect(cm.state.selection.main).toMatchObject({ from: 0, to: 1 })
     expect(view.getByText('1 of 1000+')).toBeTruthy()
+  })
+
+  it('bounds cursor advances and announces line numbers when stepping back and forth near the end of a large file', async () => {
+    const prefix = 'x x\n'.repeat(5000)
+    const gap = '// padding\n'.repeat(160)
+    const doc = `${prefix}${gap}x\n`
+    const view = await renderCode(props(doc))
+    const cm = editor(view.container)
+    search(view, 'x')
+    const next = view.getByRole('button', { name: 'Next' })
+    const previous = view.getByRole('button', { name: 'Previous' })
+    cm.dispatch({ selection: { anchor: prefix.length - 4 } })
+
+    let advances = 0
+    const activeQuery = getSearchQuery(cm.state)
+    const realGetCursor = activeQuery.getCursor.bind(activeQuery)
+    vi.spyOn(activeQuery, 'getCursor').mockImplementation((...args) => {
+      const cursor = realGetCursor(...args)
+      const realNext = cursor.next.bind(cursor)
+      cursor.next = () => {
+        advances++
+        return realNext()
+      }
+      return cursor
+    })
+
+    // Step forward into the final match after the 1.7 KB match-free gap, then reverse twice and step forward again.
+    fireEvent.click(next)
+    fireEvent.click(next)
+    fireEvent.click(next)
+    expect(cm.state.selection.main).toMatchObject({ from: doc.length - 2, to: doc.length - 1 })
+    expect(view.container.querySelector('[aria-live]')?.textContent).toBe('Current match. x On line 5161.')
+    fireEvent.click(previous)
+    expect(cm.state.selection.main).toMatchObject({ from: prefix.length - 2, to: prefix.length - 1 })
+    fireEvent.click(previous)
+    expect(cm.state.selection.main).toMatchObject({ from: prefix.length - 4, to: prefix.length - 3 })
+    fireEvent.click(next)
+    expect(cm.state.selection.main).toMatchObject({ from: prefix.length - 2, to: prefix.length - 1 })
+    // Rescanning 10,001 matches from offset 0 on every step would exceed 50,000 cursor advances.
+    expect(advances).toBeLessThan(2000)
   })
 
   it('counts and navigates only non-overlapping matches in both directions', async () => {

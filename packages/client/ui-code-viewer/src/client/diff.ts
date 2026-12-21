@@ -256,8 +256,8 @@ function tokenizeHunk(
   const newRows = target.rows.filter(row => row.kind !== 'del')
   const hasDel = target.rows.some(row => row.kind === 'del')
   const hasAdd = target.rows.some(row => row.kind === 'add')
-  const canRunOld = oldLang !== undefined && maxLength > 0 && streamLength(oldRows) <= maxLength
-  const canRunNew = newLang !== undefined && maxLength > 0 && streamLength(newRows) <= maxLength
+  const canRunOld = oldLang !== undefined && streamLength(oldRows) <= maxLength
+  const canRunNew = newLang !== undefined && streamLength(newRows) <= maxLength
   // When the new side cannot run (oversized insertion or unloaded grammar), let the old side highlight shared context.
   const runOld = canRunOld && (hasDel || !hasAdd || !canRunNew)
   if (runOld) {
@@ -324,9 +324,10 @@ export function diffExtensions(onHighlightFailure: () => void): Extension {
     }
 
     private build(view: EditorView): DecorationSet {
+      const maxLength = view.state.facet(maxDiffHighlightLengthFacet)
+      if (maxLength <= 0) return Decoration.none
       const { hunks } = view.state.field(diffState)
       const dark = view.state.facet(EditorView.darkTheme)
-      const maxLength = view.state.facet(maxDiffHighlightLengthFacet)
       const marks: Range<Decoration>[] = []
       for (const target of hunks) {
         if (!view.visibleRanges.some(range => target.to >= range.from && target.from <= range.to)) continue
