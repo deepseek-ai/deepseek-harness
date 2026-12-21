@@ -298,6 +298,34 @@ describe('agent/request-finish', () => {
     })
   })
 
+  it('does not run beforeResend when the turn is cancelled while the discarded reply is logged', async () => {
+    const adapter = new MockAdapter([maxTokensResponse('cut'), textResponse('unused')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('request-finish-cancel-at-attempt'), { provider: 'mock', model: 'mock' })
+    let ran = false
+    ctx.on('session/event', (_session, event) => {
+      if (event.type === 'assistant/attempt') agent.cancel({ kind: 'user' })
+    })
+    ctx.on('agent/request-finish', async () => ({
+      kind: 'retry' as const,
+      beforeResend: async () => {
+        ran = true
+      },
+    }))
+
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await agent.whenIdle()
+
+    expect(ran).toBe(false)
+    expect(adapter.requests).toHaveLength(1)
+    const events = agent.session.snapshotEvents()
+    expect(assistantEvents(events)).toEqual(['assistant/attempt'])
+    expect(events.find(event => event.type === 'turn/end')).toMatchObject({
+      type: 'turn/end',
+      data: { reason: { kind: 'aborted', reason: { kind: 'user' } } },
+    })
+  })
+
   it('keeps the received text as an interrupted message when cancellation lands during a listener', async () => {
     const adapter = new MockAdapter([textResponse('whole'), textResponse('unused')])
     const ctx = await harness(adapter)
