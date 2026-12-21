@@ -35,7 +35,7 @@ internal sealed partial class DesktopExecutor
         var system = Flag(parameters, "useSystemInput");
         HoverResult Moved(WindowState receiver, HoverResult result)
         {
-            if (result.Dispatched) activity.Dispatch(state.Connection, app.Handle, receiver.Id, receiver.ProcessId);
+            activity.Dispatch(state.Connection, app.Handle, receiver.Id, receiver.ProcessId);
             return result;
         }
         if (Flag(parameters, "moveBy"))

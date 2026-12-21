@@ -510,8 +510,8 @@ internal static class Input
         WindowMousePoint(window, recipient, screen);
         return () =>
         {
-            var posted = PostWindowMove(window, geometry, recipient, capture?.Buttons ?? 0, screen, 0, context);
-            return new HoverResult(posted, HoverRoute.WindowMessage, false);
+            PostWindowMove(window, geometry, recipient, capture?.Buttons ?? 0, screen, 0, context);
+            return new HoverResult(true, HoverRoute.WindowMessage, false);
         };
     }
 
