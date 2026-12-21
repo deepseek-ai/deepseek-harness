@@ -71,9 +71,7 @@ describe('forge-gitlab plugin', () => {
 
     const readiness = await context.forge.readiness({ forge: 'gitlab', host: 'gitlab.com' }, new AbortController().signal)
 
-    // Windows reports a command path that does not exist as a failed start, the other platforms as a missing tool.
-    expect(['tool-missing', 'unavailable']).toContain(readiness.state)
-    expect(readiness.signIn).toBeNull()
+    expect(readiness).toEqual({ state: 'tool-missing', message: `glab was not found: ${NO_GLAB.glabCommand}`, signIn: null })
     expect(context.forge.repositoryFromRemote('git@gitlab.com:group/app.git')).toMatchObject({ forge: 'gitlab', host: 'gitlab.com' })
   })
 
