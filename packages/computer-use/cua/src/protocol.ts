@@ -41,7 +41,7 @@ const imageBase64 = z.string().min(1).refine(value => Buffer.from(value, 'base64
 })
 
 /** Shared motion instructions for the object API and raw tool schema. */
-export const MOTION_DESCRIPTION = 'Use signed 32-bit displacement in native units, positive right and down. Omit normalized and elementId.'
+export const MOTION_DESCRIPTION = 'Use signed 32-bit integers for [dx, dy]. Positive x moves right and positive y moves down. Omit normalized and elementId.'
 
 /** Migration advice for programs and raw requests that used window thousandths. */
 export const RELATIVE_REPLACEMENT = 'Use normalized instead of relative for window coordinates'

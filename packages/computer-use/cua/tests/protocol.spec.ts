@@ -1,7 +1,8 @@
 /** Model-authored operation JSON cannot supply host configuration or bypass retained identities. */
 import { expect, it } from 'vitest'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { CapabilitiesResult, NativeScreenshotResult, Request, ScreenshotResult, ShowResult, StateResult, SystemInputRequest, WindowsResult } from '../src/protocol.ts'
+import { COMMON_GUIDANCE } from '../src/guidance.ts'
+import { CapabilitiesResult, MouseMotionRequest, NativeScreenshotResult, Request, ScreenshotResult, ShowResult, StateResult, SystemInputRequest, WindowsResult } from '../src/protocol.ts'
 
 it('preserves opaque window IDs in requests and results', () => {
   const windowId = 'window-main'
@@ -253,6 +254,14 @@ it('requires a setValue value and rejects unknown parameters', () => {
     { appHandle: 'app', elementId: '0', value: 'text' },
     { appHandle: 'app', snapshotId: 'snapshot', elementId: '0', value: 'text', attribute: 'AXValue' },
   ]) expect(Request.safeParse({ method: 'setValue', params: invalid }).success).toBe(false)
+})
+
+it('describes signed movement once in both the object API and raw tool', () => {
+  const description = 'Use signed 32-bit integers for [dx, dy]. Positive x moves right and positive y moves down. Omit normalized and elementId.'
+  expect(MouseMotionRequest.shape.params.shape.moveBy.description).toBe(description)
+  const move = COMMON_GUIDANCE.split('\n').find(line => line.startsWith('- mouseMove('))
+  expect(move).toContain('With moveBy: true, no screenshot or accessibility tree is required. ' + description)
+  expect(move?.match(/\[dx, dy\]/g)).toHaveLength(1)
 })
 
 it('admits signed motion independently of system input', () => {

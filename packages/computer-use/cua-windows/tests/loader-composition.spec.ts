@@ -113,7 +113,7 @@ it.each([false, true])('shows and dispatches explicit Windows system input only 
   const toggleMouse = promptText.split('\n').find(line => line.startsWith('- toggleMouse('))
   expect(toggleMouse?.includes('options?: { useSystemInput?: boolean }')).toBe(allow)
   expect(toggleMouse).toContain("Send 'up' to release a held button immediately.")
-  expect(toggleMouse).toContain('press or release a mouse button without moving the system pointer.')
+  expect(toggleMouse).toContain('press or release the specified mouse button at the current pointer position without moving it.')
   expect(toggleMouse).not.toContain('Not implemented')
   if (!allow) expect(`${promptText}\n`).toBe(await readFile(new URL('./fixtures/provider-prompt.expected.md', import.meta.url), 'utf8'))
   expect(JSON.stringify(ctx.tools.get('cua', agent)!.parameters).includes('useSystemInput')).toBe(allow)

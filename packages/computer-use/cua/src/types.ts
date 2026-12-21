@@ -330,7 +330,7 @@ export interface CuaWindow extends CuaSurface {
    * Returning and subsequent observations do not restore the previous pointer position.
    * Other input and application changes can interrupt the interaction; observe before continuing.
    * @param target - [x, y] position or [dx, dy] movement. Positive movement is right and down.
-   * @param options - Use normalized for window thousandths or moveBy for displacement in native mouse units.
+   * @param options - Use normalized for window thousandths or moveBy for signed integer displacement.
    * @returns dispatch evidence and the selected route; observe the resulting UI after any UI delay.
    */
   mouseMove(target: readonly [number, number], options?: CuaMouseMoveOptions): Promise<CuaHoverResult>

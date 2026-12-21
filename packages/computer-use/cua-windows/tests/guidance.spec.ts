@@ -9,6 +9,14 @@ it('prefixes concise platform guidance before the shared catalog', () => {
   expect(PLATFORM_GUIDANCE).not.toContain('##')
 })
 
+it.each([false, true])('scopes mouse displacement units to the Windows input route (system input %s)', (systemInput) => {
+  const text = windowsGuidance(systemInput)
+  const move = text.split('\n').find(line => line.startsWith('- mouseMove('))
+  expect(move).toContain('[Window messages only] On Windows, moveBy uses physical pixels without DPI scaling. Each move starts from the center of the client area and is clamped to its edges.')
+  expect(text.includes('With useSystemInput: true, moveBy passes [dx, dy] directly to SendInput. Mouse speed and acceleration settings may affect the actual distance.')).toBe(systemInput)
+  expect(text).not.toContain('games with mouse capture')
+})
+
 it('resolves independent action policies and explains the configured input scopes', () => {
   const defaults = Config({}).inputGap
   expect(defaults).toEqual({
