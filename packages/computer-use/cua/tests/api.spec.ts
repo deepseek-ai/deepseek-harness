@@ -281,13 +281,15 @@ describe('mouseMove across observations', () => {
       } })
     }
     f.dispatch.mockClear()
+    // @ts-expect-error An element ID cannot describe a displacement.
     await expect(win.mouseMove(element('0'), options)).rejects.toThrow(/^mouseMove target: moveBy requires a \[dx, dy\] pair$/)
     await expect(win.mouseMove([1.2, 3], options)).rejects.toThrow(/mouseMove .*x:/)
+    // @ts-expect-error Motion uses native units even when normalized would be false.
+    await expect(win.mouseMove([1, 2], { moveBy: true, normalized: false })).rejects.toThrow('Omit normalized for moveBy')
     const move = win.mouseMove.bind(win)
     for (const [invalid, message] of [
       [{ moveBy: 0 }, 'mouseMove moveBy: Expected a boolean'],
       [{ ...options, normalized: true }, 'mouseMove normalized: Omit normalized for moveBy'],
-      [{ ...options, normalized: false }, 'mouseMove normalized: Omit normalized for moveBy'],
       [{ ...options, relative: true }, 'mouseMove relative: Omit relative for moveBy'],
     ] as const) {
       await expect(Reflect.apply(move, win, [[1, 2], invalid])).rejects.toMatchObject({ message })

@@ -315,19 +315,25 @@ export interface CuaWindow extends CuaSurface {
    */
   getScreenshot(): Promise<CuaProgramImage>
   /**
-   * Request a mouse move without changing which buttons are held.
+   * Request a mouse move to an element or position without changing which buttons are held.
+   * @param target - Element id or window position.
+   * @param options - Select the input route and, for positions, the coordinate units.
+   * @returns Dispatch evidence and the selected route.
+   */
+  mouseMove(target: CuaElementId | readonly [number, number],
+    options?: CuaMouseMoveOptions & { moveBy?: false }): Promise<CuaHoverResult>
+  /**
    * With moveBy, send signed 32-bit motion to the window without a screenshot or accessibility snapshot.
    * Only useSystemInput: true sends system input and requires a foreground target.
    * systemPointerMoved reports requested system pointer movement. Windows reports nonzero system motion
    * even when the app locks the pointer. macOS posts deltas without moving the pointer.
    * Returning and subsequent observations do not restore the previous pointer position.
    * Other input and application changes can interrupt the interaction; observe before continuing.
-   * @param target - Element id, [x, y] position or [dx, dy] movement. Positive movement is right and down.
+   * @param target - [x, y] position or [dx, dy] movement. Positive movement is right and down.
    * @param options - Use normalized for window thousandths or moveBy for displacement in native mouse units.
    * @returns dispatch evidence and the selected route; observe the resulting UI after any UI delay.
    */
-  mouseMove(target: CuaElementId | readonly [number, number],
-    options?: CuaMouseMoveOptions): Promise<CuaHoverResult>
+  mouseMove(target: readonly [number, number], options?: CuaMouseMoveOptions): Promise<CuaHoverResult>
   /**
    * Send one mouse-button down or up event without moving the pointer.
    * Uses the same held-input lifecycle as {@link CuaSurface.sendKeyEvent}; up uses the saved window and input route.
