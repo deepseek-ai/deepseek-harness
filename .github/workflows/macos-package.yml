@@ -142,9 +142,9 @@ jobs:
           args=()
           if [[ "$PACKAGE_SKIP_NOTARIZATION" = true ]]; then args+=(--skip-notarization); fi
           pnpm run package:desktop:mac:arm64 --check --build-version "$PACKAGE_VERSION" "${args[@]}"
-      - name: Build and stage notarized Computer Use helpers
-        # A source whose dsh ships the Computer Use bundle packs the workspace provider into the Desktop runtime,
-        # which therefore needs the same notarized helper npm publication stages.
+      - name: Build and stage the notarized Computer Use helper
+        env:
+          CUA_DESKTOP_ARCH: ${{ env.DSH_DESKTOP_TARGET_ARCH }}
         run: |
           if ! node -e "process.exit(require('./packages/bundle/web-app/package.json').optionalDependencies?.['@deepseek-ai/dsh-cua-macos'] || require('./apps/cli/package.json').dependencies?.['@deepseek-ai/dsh-cua-bundle'] ? 0 : 1)"; then
             echo 'This source does not ship Computer Use in Desktop; no helper is staged.'
