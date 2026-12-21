@@ -88,7 +88,8 @@
   height: 28px;
   padding: 6px;
   border: 0;
-  border-radius: calc(20px * var(--dsw-corner-radius-scale, 1));
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   cursor: pointer;

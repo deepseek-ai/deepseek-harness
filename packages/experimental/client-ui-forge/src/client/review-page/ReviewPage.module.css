@@ -433,7 +433,8 @@
   height: 16px;
   padding: 0 4px;
   box-sizing: border-box;
-  border-radius: calc(6px * var(--dsw-corner-radius-scale, 1));
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-state-business-primary);
   color: var(--dsw-alias-label-primary-foreground);
   font-size: 10px;

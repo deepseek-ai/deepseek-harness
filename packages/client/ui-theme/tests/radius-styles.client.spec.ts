@@ -66,6 +66,40 @@ function unscaledLiteralRadii(css: string): string[] {
   })
 }
 
+const cornerShape = readFileSync(fileURLToPath(new URL('../src/styles/corner-shape.css', import.meta.url)), 'utf8')
+/** Ordinary radius of each token, read from its `calc(Npx * scale)` definition. */
+const tokenRadii = new Map(parseRules(base).flatMap(rule => rule.declarations)
+  .flatMap(([name, value]): [string, number][] => {
+    const match = /^calc\(\s*(\d+(?:\.\d+)?)px\s*\*/.exec(value)
+    return name.startsWith('--dsw-radius-') && match ? [[name, Number(match[1])]] : []
+  }))
+/** The corner scale engines with superellipse support apply. */
+const supportedScale = Number(parseRules(cornerShape).flatMap(rule => rule.declarations)
+  .find(([name]) => name === '--dsw-corner-radius-scale')?.[1])
+
+/**
+ * Find finite radii that reach half the declared height under the superellipse
+ * corner scale. Such a corner is clamped into a full-round end, which a
+ * superellipse draws as a squared capsule; a capsule or circle writes `999px`
+ * with `corner-shape: round` instead.
+ * @param css - stylesheet text.
+ * @returns offending declarations in source order.
+ */
+function superellipseCapsules(css: string): string[] {
+  return parseRules(css).flatMap((rule) => {
+    const declarations = new Map(rule.declarations)
+    if (declarations.get('corner-shape') === 'round') return []
+    const height = /^(\d+(?:\.\d+)?)px$/.exec(declarations.get('height') ?? declarations.get('block-size') ?? '')
+    const radius = declarations.get('border-radius')
+    if (!height || radius === undefined) return []
+    const token = /^var\((--dsw-radius-[a-z]+)\)$/.exec(radius)
+    const literal = new RegExp(`^${SCALED_LITERAL}$`).test(radius) ? /(\d+(?:\.\d+)?)px/.exec(radius) : null
+    const ordinary = token ? tokenRadii.get(token[1]!) : literal ? Number(literal[1]) : undefined
+    if (ordinary === undefined || ordinary * supportedScale < Number(height[1]) / 2) return []
+    return [`${rule.selectors.join(', ')}: border-radius: ${radius}`]
+  })
+}
+
 describe('component radius scale', () => {
   it('rejects local radii and misspelled tokens while accepting drawing details and full-round shapes', () => {
     expect(unscaledRadii('.button { border-radius: 14px; }')).toHaveLength(1)
@@ -92,6 +126,22 @@ describe('component radius scale', () => {
     const unscaled = packageStylesheets().flatMap(file =>
       unscaledLiteralRadii(readFileSync(file, 'utf8')).map(declaration => `${file} ${declaration}`))
     expect(unscaled).toEqual([])
+  })
+
+  it('rejects scaled radii that clamp into a superellipse capsule', () => {
+    expect(supportedScale).toBeCloseTo(1 / 0.72, 3)
+    expect(superellipseCapsules('.dot { width: 2px; height: 2px; border-radius: calc(1px * var(--dsw-corner-radius-scale, 1)); }')).toHaveLength(1)
+    expect(superellipseCapsules('.close { height: 28px; border-radius: calc(20px * var(--dsw-corner-radius-scale, 1)); }')).toHaveLength(1)
+    expect(superellipseCapsules('.chip { height: 16px; border-radius: var(--dsw-radius-sm); }')).toHaveLength(1)
+    expect(superellipseCapsules('.button { height: 32px; border-radius: var(--dsw-radius-md); }')).toEqual([])
+    expect(superellipseCapsules('.dot { height: 2px; border-radius: 999px; corner-shape: round; }')).toEqual([])
+    expect(superellipseCapsules('.card { min-height: 2px; border-radius: var(--dsw-radius-lg); }')).toEqual([])
+  })
+
+  it('draws every capsule in package stylesheets with circular ends', () => {
+    const capsules = packageStylesheets().flatMap(file =>
+      superellipseCapsules(readFileSync(file, 'utf8')).map(declaration => `${file} ${declaration}`))
+    expect(capsules).toEqual([])
   })
 
   it('keeps client component radii on the shared scale with exact package-owned exceptions', () => {

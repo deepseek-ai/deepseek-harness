@@ -198,7 +198,8 @@
 .track {
   height: 4px;
   overflow: hidden;
-  border-radius: var(--dsw-radius-xs);
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-border-l1);
 }
 

@@ -121,7 +121,8 @@
   flex: none;
   width: 20px;
   height: 10px;
-  border-radius: calc(4px * var(--dsw-corner-radius-scale, 1));
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-border-l2);
   transition: background-color 120ms var(--ds-ease-in-out);
 }

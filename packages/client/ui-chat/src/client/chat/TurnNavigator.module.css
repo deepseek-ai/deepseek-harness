@@ -99,7 +99,8 @@
   height: 10px;
   padding: 0;
   border: 0;
-  border-radius: calc(6px * var(--dsw-corner-radius-scale, 1));
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   cursor: pointer;
 }
@@ -110,7 +111,8 @@
   left: 0;
   width: 20px;
   height: 2px;
-  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-border-l4);
   content: '';
   transform: translateY(-50%) scaleX(0.6);

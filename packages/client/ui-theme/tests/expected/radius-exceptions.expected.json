@@ -19,7 +19,6 @@
     ".panel: border-radius: calc(12px * var(--dsw-corner-radius-scale, 1))"
   ],
   "ui-schedule/src/client/ScheduleCatalogAction.module.css": [
-    ".trigger: border-radius: calc(20px * var(--dsw-corner-radius-scale, 1))",
     ".menu: border-radius: calc(12px * var(--dsw-corner-radius-scale, 1))",
     ".row: border-radius: calc(7px * var(--dsw-corner-radius-scale, 1))",
     ".openButton::after: border-radius: calc(7px * var(--dsw-corner-radius-scale, 1))"
@@ -32,13 +31,11 @@
   ],
   "ui-settings-account/src/client/DesktopOnboarding.module.css": [
     ".card: border-radius: calc(23px * var(--dsw-corner-radius-scale, 1))",
-    ".confirmationClose: border-radius: calc(20px * var(--dsw-corner-radius-scale, 1))",
     ".dialogButton: border-radius: calc(9px * var(--dsw-corner-radius-scale, 1))",
     ".page .action: border-radius: calc(9px * var(--dsw-corner-radius-scale, 1))"
   ],
   "ui-shortcuts/src/client/Reference.module.css": [
     ".dialog: border-radius: calc(17px * var(--dsw-corner-radius-scale, 1))",
-    ".close: border-radius: calc(20px * var(--dsw-corner-radius-scale, 1))",
     ".searchField: border-radius: calc(9px * var(--dsw-corner-radius-scale, 1))",
     ".keyBadge: border-radius: calc(7px * var(--dsw-corner-radius-scale, 1))",
     ".unbound: border-radius: calc(7px * var(--dsw-corner-radius-scale, 1))",

@@ -79,7 +79,7 @@
 .timeline-tabs{display:flex;border-bottom:0.5px solid var(--dsw-alias-border-l1);gap:20px;margin-bottom:20px}
 .timeline-tabs>button{display:flex;align-items:center;gap:6px;position:relative;border:0;background:none;color:var(--dsw-alias-label-secondary);padding:10px 0 12px;font-weight:500}
 .timeline-tabs>button[aria-selected=true]{color:var(--dsw-alias-link)}
-.timeline-tabs>button[aria-selected=true]:after{content:'';position:absolute;height:2px;inset-inline:0;bottom:-1px;background:currentColor;border-radius:calc(1px * var(--dsw-corner-radius-scale, 1))}
+.timeline-tabs>button[aria-selected=true]:after{content:'';position:absolute;height:2px;inset-inline:0;bottom:-1px;background:currentColor;border-radius:999px;corner-shape:round}
 .timeline-tab-count{font-size:.75em;line-height:1;padding:3px 5px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:calc(4px * var(--dsw-corner-radius-scale, 1));font-variant-numeric:tabular-nums}
 .timeline-heading{margin:20px 0 12px}
 .timeline-task-tree>.timeline-heading{margin-top:0}
@@ -89,7 +89,7 @@
 .timeline-overall{display:flex;align-items:center;gap:14px}
 .timeline-overall strong{font-size:28px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.2;letter-spacing:-.03em}
 .timeline-overall strong>span{font-size:16px;margin-inline-start:1px;color:var(--dsw-alias-label-secondary)}
-.timeline-progress{height:6px;min-width:0;flex:1;background:var(--dsw-alias-bg-layer-1);border:0.5px solid var(--dsw-alias-border-l1);border-radius:calc(6px * var(--dsw-corner-radius-scale, 1));overflow:hidden}
+.timeline-progress{height:6px;min-width:0;flex:1;background:var(--dsw-alias-bg-layer-1);border:0.5px solid var(--dsw-alias-border-l1);border-radius:999px;corner-shape:round;overflow:hidden}
 .timeline-progress>span{position:relative;display:block;height:100%;background:var(--timeline-status);border-radius:inherit;transition:width 320ms cubic-bezier(.2,.8,.2,1),background-color 180ms ease}
 .timeline-progress[data-segmented]{position:relative;display:flex;isolation:isolate}
 .timeline-progress[data-segmented]>[data-part]{flex:none;min-width:0;border-radius:0;overflow:hidden;transition:width 320ms cubic-bezier(.2,.8,.2,1),filter 120ms ease,box-shadow 120ms ease}

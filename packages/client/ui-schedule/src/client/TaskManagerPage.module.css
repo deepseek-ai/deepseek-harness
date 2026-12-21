@@ -720,7 +720,8 @@
   bottom: -1px;
   left: 0;
   height: 2px;
-  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
 }
 
