@@ -118,10 +118,10 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
       const { width } = first.getViewport({ scale: PixelsPerInch.PDF_TO_CSS_UNITS })
       setLoad({
         kind: 'loaded', data, width,
-        applyZoom(zoom, origin) {
+        applyZoom(zoom, options) {
           if (signal.aborted) return
           if (viewer.current !== undefined) {
-            viewer.current.applyZoom(zoom, origin)
+            viewer.current.applyZoom(zoom, options)
             return
           }
           // The viewport supplies its first measured zoom after its DOM ref is attached.

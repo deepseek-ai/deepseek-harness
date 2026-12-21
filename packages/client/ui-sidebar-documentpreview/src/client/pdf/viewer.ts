@@ -350,11 +350,11 @@ export class PreviewViewer {
   }
 
   /**
-   * Apply a preset or gesture-anchored scale to the PDF.js viewer.
-   * @param zoom - display multiplier at 96 DPI.
-   * @param origin - gesture anchor in client coordinates, absent for presets.
+   * Apply a preset, fit-width, or gesture-anchored scale to the PDF.js viewer.
+   * @param zoom - display multiplier at 96 DPI (direct `currentScale` accepts positive values below 0.1).
+   * @param options - optional gesture anchor or automatic fit-width flag.
    */
-  readonly applyZoom: NonNullable<ZoomViewportProps['applyZoom']> = (zoom, origin) => {
+  readonly applyZoom: NonNullable<ZoomViewportProps['applyZoom']> = (zoom, options) => {
     if (this.initialZoom !== undefined) {
       this.initialZoom = zoom
       return
@@ -362,7 +362,8 @@ export class PreviewViewer {
     const { pdf } = this
     if (zoom === pdf.currentScale) return
     const { container } = pdf
-    const autoFit = origin === undefined && container.parentElement?.getAttribute('data-document-zoom-mode') === 'fit-width'
+    const origin = options?.origin
+    const autoFit = origin === undefined && options?.autoFit === true
     if (!autoFit) this.cancelRestore()
     if (origin === undefined) {
       // PDF.js keeps the top-left visible point in place. At the start of an axis that point lies in

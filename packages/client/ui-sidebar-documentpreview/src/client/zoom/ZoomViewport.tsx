@@ -8,10 +8,31 @@ import css from './ZoomViewport.module.css'
 const PINCH_SETTLE_DELAY_MS = 120
 const CONTROLS_HIDE_DELAY_MS = 420
 const CONTROLS_REVEAL_HEIGHT_PX = 72
+/** Matches PDF.js `PDFViewer.updateScale` lower clamp so gesture scaling stays in sync with rendered scale. */
+const MIN_GESTURE_SCALE = 0.1
 
-interface ZoomOrigin {
+/** Gesture anchor in viewport client coordinates. */
+export interface ZoomOrigin {
   readonly clientX: number
   readonly clientY: number
+}
+
+/** Scale application metadata passed from the zoom viewport to a renderer-owned viewer. */
+export interface ZoomApplyOptions {
+  /** Gesture anchor in client coordinates; absent for presets and automatic fit-width updates. */
+  readonly origin?: ZoomOrigin | undefined
+  /** True when the scale comes from automatic fit-width remeasurement rather than an explicit reader action. */
+  readonly autoFit?: boolean | undefined
+}
+
+function wheelDeltaUnit(deltaMode: number, viewportHeight: number): number {
+  if (deltaMode === WheelEvent.DOM_DELTA_LINE) return 16
+  if (deltaMode === WheelEvent.DOM_DELTA_PAGE) return viewportHeight
+  return 1
+}
+
+function minimumZoom(current: number, rendererGesture: boolean): number {
+  return rendererGesture ? Math.min(DOCUMENT_ZOOM.minimum, Math.max(MIN_GESTURE_SCALE, current)) : DOCUMENT_ZOOM.minimum
 }
 
 interface PointerAnchor extends ZoomOrigin {
@@ -46,7 +67,7 @@ export interface ZoomViewportProps {
   /** Reports the reader's choice. The viewport shows the preference its owner then passes back. */
   readonly onPreference: (preference: ZoomPreference) => void
   /** The renderer scales and anchors its own content; otherwise the viewport scales a CSS surface. */
-  readonly applyZoom?: (zoom: number, origin?: ZoomOrigin) => void
+  readonly applyZoom?: (zoom: number, options?: ZoomApplyOptions) => void
   readonly children: ReactNode
 }
 
@@ -110,13 +131,14 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
     frame.current?.setAttribute('data-document-zoom-mode', mode)
     controls.current?.showZoom(next)
     if (applyZoom === undefined) frame.current?.style.setProperty('--document-zoom', String(next))
-    else if (origin === undefined) applyZoom(next)
-    else applyZoom(next, origin)
+    else if (origin === undefined) applyZoom(next, { autoFit: mode === 'fit-width' })
+    else applyZoom(next, { origin })
   }, [applyZoom])
   const showZoom = useCallback((next: number, origin?: ZoomOrigin): number => {
     const node = scrollport.current as HTMLDivElement
     const previous = zoomRef.current
-    next = Math.min(DOCUMENT_ZOOM.maximum, Math.max(DOCUMENT_ZOOM.minimum, next))
+    const minimum = minimumZoom(previous, applyZoom !== undefined && origin !== undefined)
+    next = Math.min(DOCUMENT_ZOOM.maximum, Math.max(minimum, next))
     // The viewer rounds gesture scales to whole percentages. Keep the next step and saved zoom in sync.
     if (applyZoom !== undefined && origin !== undefined) next = Math.round(next * 100) / 100
     if (next === previous) return previous
@@ -190,13 +212,18 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
       if (!event.ctrlKey || props.signal.aborted) return
       event.preventDefault()
       showControls()
-      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
-        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? node.clientHeight : 1
+      const unit = wheelDeltaUnit(event.deltaMode, node.clientHeight)
       const delta = Math.max(-40, Math.min(40, event.deltaY * unit))
+      const base = pinchZoomRef.current ?? zoomRef.current
+      // When an ultra-wide PDF page is fitted below 25%, pinching out must not jump up to 25%.
+      if (applyZoom !== undefined && delta > 0 && base <= DOCUMENT_ZOOM.minimum) {
+        scheduleControlsHide()
+        return
+      }
+      const minScale = minimumZoom(zoomRef.current, applyZoom !== undefined)
       // Accumulate the unrounded target across consecutive gesture events so small deltas at low
       // zoom still cross percentage boundaries instead of rounding back to the same step.
-      const target = Math.min(DOCUMENT_ZOOM.maximum,
-        Math.max(DOCUMENT_ZOOM.minimum, (pinchZoomRef.current ?? zoomRef.current) * Math.exp(-delta * 0.01)))
+      const target = Math.min(DOCUMENT_ZOOM.maximum, Math.max(minScale, base * Math.exp(-delta * 0.01)))
       pinchZoomRef.current = target
       showZoom(target, { clientX: event.clientX, clientY: event.clientY })
       setPinching(true)
@@ -216,7 +243,7 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
       props.signal.removeEventListener('abort', abortPinch)
       clearPendingPinch()
     }
-  }, [clearControlsHide, props.onPreference, props.signal, scheduleControlsHide, showControls, showZoom])
+  }, [applyZoom, clearControlsHide, props.onPreference, props.signal, scheduleControlsHide, showControls, showZoom])
 
   return <section ref={frame} className={css.frame} data-document-zoom-frame
     data-document-zoom-mode={modeRef.current} style={{ '--document-zoom': applyZoom === undefined ? zoomRef.current : undefined,
