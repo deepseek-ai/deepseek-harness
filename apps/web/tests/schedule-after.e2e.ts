@@ -39,7 +39,6 @@ import {
   REPO_ROOT,
   connectFreshWorkspace,
   conversationContextKey,
-  expandOwningTurnProcess,
   saveFailureShot,
 } from './support.ts'
 
@@ -622,9 +621,6 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
     if (everyAssistantReply === undefined) throw new Error('Every assistant reply was not captured')
     const selector = `[data-chat-anchor-key="${assistantKey(everyAssistantReply)}"]`
     const row = page.locator(selector)
-    // A schedule-change notice can add a Step to the same Turn, which folds this reply with the process.
-    await row.waitFor({ state: 'attached', timeout: 15_000 })
-    await expandOwningTurnProcess(page, row)
     await row.waitFor({ timeout: 15_000 })
     expect(await row.getAttribute('data-chat-flow-kind')).toBe('assistant-step')
     expect(await row.textContent()).toContain(EVERY_REPLY)

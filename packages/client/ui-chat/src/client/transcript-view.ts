@@ -16,7 +16,7 @@ export class TranscriptViewPolicy {
   readonly mode: SnapshotStore<TranscriptViewMode>
   /** Reactive collapse timing, defaulting to completion until Host settings arrive. */
   readonly collapseTiming: SnapshotStore<CollapseTiming> = createSnapshotStore<CollapseTiming>(DEFAULT_COLLAPSE_TIMING)
-  /** Reactive folded-reply choice, keeping only the final answer until Host settings arrive. */
+  /** Reactive folded-reply choice, keeping every reply until Host settings arrive. */
   readonly foldedReplies: SnapshotStore<FoldedReplies> = createSnapshotStore<FoldedReplies>(DEFAULT_FOLDED_REPLIES)
 
   /**
