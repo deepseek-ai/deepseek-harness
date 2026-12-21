@@ -12,10 +12,8 @@ it('prefixes concise platform guidance before the shared catalog', () => {
 it.each([false, true])('scopes mouse displacement units to the Windows input route (system input %s)', (systemInput) => {
   const text = windowsGuidance(systemInput)
   const move = text.split('\n').find(line => line.startsWith('- mouseMove('))
-  expect(move?.includes('[Window messages only] On Windows, moveBy')).toBe(systemInput)
-  expect(move).toContain('On Windows, moveBy takes physical pixels. Each move starts from the center of the client area and is clamped to its edges. Windows message coordinates use the receiving window’s DPI.')
-  expect(text.includes('With useSystemInput: true, moveBy passes [dx, dy] directly to SendInput. Mouse speed and acceleration settings may affect the actual distance.')).toBe(systemInput)
-  expect(text.includes('The selected window must be in front. The pointer may be outside it, including during mouse capture.')).toBe(systemInput)
+  expect(move).toContain('On Windows, window-directed moveBy uses physical pixels and automatically accounts for the target window’s DPI. Each move starts from the center of the client area and is clamped to its edges.')
+  expect(text.includes('With useSystemInput: true, moveBy passes [dx, dy] directly to SendInput. Mouse speed and acceleration settings may affect the actual distance. The target window must be in the foreground. Nonzero input reports systemPointerMoved even if the cursor is locked.')).toBe(systemInput)
   expect(text).not.toContain('games with mouse capture')
 })
 

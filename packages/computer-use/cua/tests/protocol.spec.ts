@@ -257,7 +257,7 @@ it('requires a setValue value and rejects unknown parameters', () => {
 })
 
 it('describes signed movement once in both the object API and raw tool', () => {
-  const description = 'Use signed 32-bit integers for [dx, dy]. Positive x moves right and positive y moves down. Omit normalized and elementId.'
+  const description = 'Use signed 32-bit integers for [dx, dy]. Positive x moves right and positive y moves down. Using moveBy and normalized together is not supported.'
   expect(MouseMotionRequest.shape.params.shape.moveBy.description).toBe(description)
   const move = COMMON_GUIDANCE.split('\n').find(line => line.startsWith('- mouseMove('))
   expect(move).toContain('With moveBy: true, no screenshot or accessibility tree is required. ' + description)

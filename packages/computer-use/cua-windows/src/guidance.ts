@@ -7,7 +7,7 @@ import type { Config } from './index.ts'
 export const PLATFORM_GUIDANCE = 'Windows: accessibility tree operations are available only at window level. Simulated mouse and keyboard input are available at window level. Supported modifiers: ctrl, alt, shift, win. control is an alias for ctrl.'
 
 const methodDetails = new Map<string, string>([
-  ['mouseMove', 'On Windows, moveBy takes physical pixels. Each move starts from the center of the client area and is clamped to its edges. Windows message coordinates use the receiving window’s DPI.'],
+  ['mouseMove', 'On Windows, window-directed moveBy uses physical pixels and automatically accounts for the target window’s DPI. Each move starts from the center of the client area and is clamped to its edges.'],
   ['cua.listApps', 'Windows aggregates applications from eligible visible top-level windows in the current Windows session.'],
   ['cua.getApp', 'Pass an exact id from listApps or findApps, or an existing absolute .exe path. After consent, applications with isRunning: false are launched. Application windows may take a few seconds to appear after launch and may belong to a different application ID. Refresh getWindows after a short wait; use listApps or findApps to locate and select the owning application when needed, then choose its window.'],
   ['cua.findApps', 'Windows searches installed applications listed in StartApps. This list may be incomplete; if an application is not found, ask the user for its location. An absolute .exe path can also be queried directly.'],
@@ -24,18 +24,17 @@ const backgroundInputNotes = `Windows posts background keyboard and mouse input 
 - Simulated keyboard does not support UWP applications because AttachThreadInput is unavailable.
 - Modifier and multi-key combinations can be unreliable because of PostMessage limits.
 - Simulated mouse does not support UI frameworks with EnableMouseInPointer enabled, including UWP, WPF, and WinUI; Chromium-based applications are known to work.`
-const systemInputNotes = `With useSystemInput: true, moveBy passes [dx, dy] directly to SendInput. Mouse speed and acceleration settings may affect the actual distance. The selected window must be in front. The pointer may be outside it, including during mouse capture. Nonzero input reports systemPointerMoved even if the cursor is locked. Known limits:
+const systemInputNotes = `With useSystemInput: true, moveBy passes [dx, dy] directly to SendInput. Mouse speed and acceleration settings may affect the actual distance. The target window must be in the foreground. Nonzero input reports systemPointerMoved even if the cursor is locked. Known limits:
 - Input may not be received when the user changes focus mid-operation.
 - Raw-input enabled games do not process SendInput.`
 
-const catalog = (systemInput: boolean) => `${PLATFORM_GUIDANCE}
+const catalog = `${PLATFORM_GUIDANCE}
 
 ${COMMON_GUIDANCE.replace(/^CuaAppInfo = .*$/m,
   '$& Windows application IDs are opaque selectors. Copy the returned id unchanged; do not construct an ID from an application name or executable. An executable hosting multiple applications requires a specific returned id. Windows records have identity: null.')
   .replace(/^- ([\w.]+)\(.*$/gm, (entry, method: string) => {
     const detail = methodDetails.get(method)
     if (!detail) return entry
-    if (method === 'mouseMove' && systemInput) return `${entry} [Window messages only] ${detail}`
     if (method === 'getAccessibilityTree' || method === 'typeText' || method === 'paste') return `${entry.replace(/ — .*$/, '')} — ${detail}`
     return `${entry} ${detail}`
   })}`
@@ -64,7 +63,7 @@ export function windowsGuidance(systemInput: boolean, inputGap: Config['inputGap
   if (systemInput) waiting.push(`${requirement('An action using `useSystemInput: true`', inputGap.useSystemInput)} Explicit releases skip this check.`)
   waiting.push('', 'Application launch uses the activate() policy because Windows may bring the application to the foreground.',
     'USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.')
-  const paragraphs = [catalog(systemInput).replace(PLATFORM_INPUT_NOTES, `${notes}\n\n`), waiting.join('\n')]
+  const paragraphs = [catalog.replace(PLATFORM_INPUT_NOTES, `${notes}\n\n`), waiting.join('\n')]
   if (activityEnabled) paragraphs.push('After you read or act on a window, a notice identifies the first subsequent interaction by another agent or external input during its watch interval. Check the window before using an earlier observation.')
   return paragraphs.join('\n\n')
 }

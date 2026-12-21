@@ -725,7 +725,7 @@
                 "moveBy": {
                   "type": "boolean",
                   "const": true,
-                  "description": "Use signed 32-bit integers for [dx, dy]. Positive x moves right and positive y moves down. Omit normalized and elementId."
+                  "description": "Use signed 32-bit integers for [dx, dy]. Positive x moves right and positive y moves down. Using moveBy and normalized together is not supported."
                 },
                 "useSystemInput": {
                   "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
