@@ -157,7 +157,9 @@ describe('glab runner executable lookup', () => {
     const lookUp = vi.fn<ExecutableLookup>(unused)
     const run = glabRunner({ glabCommand: process.execPath, timeoutMs: 30_000, maxOutputBytes: 10_000 }, lookUp)
 
-    await expect(run(['--version'], signal)).resolves.toMatchObject({ exitCode: 0, stdout: expect.stringContaining(process.version) })
+    const output = await run(['--version'], signal)
+
+    expect({ exitCode: output.exitCode, stdout: output.stdout.trim() }).toEqual({ exitCode: 0, stdout: process.version })
     expect(lookUp).not.toHaveBeenCalled()
   }, 60_000)
 })
