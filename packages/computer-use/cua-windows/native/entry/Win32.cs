@@ -24,6 +24,9 @@ internal static class Win32
 
     internal const uint WM_MOUSEMOVE = 0x0200;
 
+    internal const uint MOUSEEVENTF_MOVE = 0x0001;
+    internal const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+    internal const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
     internal const uint MK_LBUTTON = 0x0001;
     internal const uint MK_RBUTTON = 0x0002;
     internal const uint MK_SHIFT = 0x0004;

@@ -33,32 +33,42 @@ internal sealed partial class DesktopExecutor
         var app = state.App(String(parameters, "appHandle"));
         var window = Selected(app, parameters, context);
         var system = Flag(parameters, "useSystemInput");
-        var moveBy = Flag(parameters, "moveBy");
-        var pointer = moveBy
-            ? (Window: window, Geometry: window.Geometry(app, context),
-                X: parameters.GetProperty("x").GetDouble(), Y: parameters.GetProperty("y").GetDouble())
-            : await ResolvePointerTargetAsync(app, window, parameters, context);
-        if (moveBy && !system)
+        HoverResult Moved(WindowState receiver, HoverResult result)
         {
-            // WM_MOUSEMOVE carries a position. Keep the sum in double until WindowState.Point checks the bounds.
-            pointer.X += window.MousePosition?.X ?? pointer.Geometry.Pixels.Width / 2;
-            pointer.Y += window.MousePosition?.Y ?? pointer.Geometry.Pixels.Height / 2;
-        }
-        var site = moveBy && system ? null : new PointerSite(app, pointer.Window, pointer.Geometry,
-            new(pointer.Window.Id, pointer.X, pointer.Y, new PointerGesture.Move()));
-        HoverResult Moved(HoverResult result)
-        {
-            if (result.Dispatched) activity.Dispatch(state.Connection, app.Handle, pointer.Window.Id, pointer.Window.ProcessId);
+            if (result.Dispatched) activity.Dispatch(state.Connection, app.Handle, receiver.Id, receiver.ProcessId);
             return result;
         }
-        if (system)
+        if (Flag(parameters, "moveBy"))
         {
-            var move = Input.ResolveMouseMove(app, pointer.Window, pointer.Geometry, pointer.X, pointer.Y, moveBy, context);
-            return new(() => Task.FromResult<object>(Moved(move())), site);
+            context.HeldInputs.RequireMotionRoute(state.Connection, app.Handle, window.Id, system);
+            var dx = parameters.GetProperty("x").GetInt32();
+            var dy = parameters.GetProperty("y").GetInt32();
+            if (system)
+            {
+                var move = Input.ResolveRelativeMove(app, window, dx, dy, context);
+                return new(() => Task.FromResult<object>(Moved(window, move())));
+            }
+            var geometry = window.Geometry(app, context);
+            // Add in double so WindowState.Point rejects even a full Int32 offset without wrapping it.
+            double x = window.MousePosition?.X ?? geometry.Pixels.Width / 2;
+            double y = window.MousePosition?.Y ?? geometry.Pixels.Height / 2;
+            return await ResolveWindowMove(window, geometry, x + dx, y + dy);
         }
-        var post = await context.Sta.Invoke(_ => Input.ResolveMoveWindowMouse(pointer.Window, pointer.Geometry, pointer.X, pointer.Y, context),
-            context.Cancellation);
-        return new(async () => Moved(await context.Sta.Invoke(_ => post(), context.Cancellation)), site);
+        var target = await ResolvePointerTargetAsync(app, window, parameters, context);
+        if (!system) return await ResolveWindowMove(target.Window, target.Geometry, target.X, target.Y);
+        var point = WindowState.Point(target.Geometry, target.X, target.Y);
+        var absolute = Input.ResolveAbsoluteMove(app, target.Window, point, context);
+        return new(() => Task.FromResult<object>(Moved(target.Window, absolute())), Site(target.Window, target.Geometry, target.X, target.Y));
+
+        PointerSite Site(WindowState destination, WindowGeometry geometry, double x, double y) =>
+            new(app, destination, geometry, new(destination.Id, x, y, new PointerGesture.Move()));
+
+        async Task<ResolvedOperation> ResolveWindowMove(WindowState destination, WindowGeometry geometry, double x, double y)
+        {
+            var post = await context.Sta.Invoke(_ => Input.ResolveMoveWindowMouse(destination, geometry, x, y, context),
+                context.Cancellation);
+            return new(async () => Moved(destination, await context.Sta.Invoke(_ => post(), context.Cancellation)), Site(destination, geometry, x, y));
+        }
     }
 
     private async Task<ResolvedOperation> ResolveClick(ClientState state, JsonElement parameters, RequestContext context)

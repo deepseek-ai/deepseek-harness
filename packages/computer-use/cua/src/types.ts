@@ -303,8 +303,8 @@ export interface CuaSurface {
 /**
  * An explicit window with screenshot and pointer input operations.
  * Capture and pointer delivery reject known conflicts between accessibility and displayed window bounds with WINDOW_CHANGED.
- * Coordinate input requires a successful accessibility observation covering the window or a screenshot,
- * and rejects resizing since that observation.
+ * Position targets require a prior window observation and reject resizing since that observation.
+ * Motion with moveBy checks the window during the request and needs no prior observation.
  */
 export interface CuaWindow extends CuaSurface {
   /** Opaque window identifier issued by the platform provider. */
@@ -318,7 +318,8 @@ export interface CuaWindow extends CuaSurface {
    * Request a mouse move without changing which buttons are held.
    * With moveBy, send signed 32-bit motion to the window without a screenshot or accessibility snapshot.
    * Only useSystemInput: true sends system input and requires a foreground target.
-   * The provider reports the route and whether the system pointer moved.
+   * systemPointerMoved reports requested system pointer movement. Windows reports nonzero system motion
+   * even when the app locks the pointer. macOS posts deltas without moving the pointer.
    * Returning and subsequent observations do not restore the previous pointer position.
    * Other input and application changes can interrupt the interaction; observe before continuing.
    * @param target - Element id, [x, y] position or [dx, dy] movement. Positive movement is right and down.

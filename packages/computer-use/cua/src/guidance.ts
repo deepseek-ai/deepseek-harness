@@ -1,5 +1,7 @@
 /** Shared model instructions for native application and window operations. */
-const hoverSignature = 'mouseMove(target: string | [number, number], options?: { normalized?: boolean, moveBy?: boolean })'
+import { MOTION_DESCRIPTION } from './protocol.ts'
+
+const hoverSignature = 'mouseMove(target: string | [number, number], options?: { normalized?: boolean, moveBy?: true })'
 
 /** System-prompt section that carries the CUA operation guidance for one Agent. */
 export const CUA_PROMPT_SECTION_NAME = 'computer-use:dsh-cua'
@@ -65,8 +67,8 @@ Use an explicit window for screenshots.
 - getScreenshot() -> Image — capture the selected window as a stored image with readonly attachmentId, path, width, and height. Pass selected screenshots to inspect(...values) to display them; read the window ID from window.windowId.
 
 ## Simulated mouse
-Use an explicit window for pointer input. Before coordinate input, including normalized coordinates, obtain a successful getAccessibilityTree observation covering that window or take its screenshot. Absolute pixel coordinates require a returned screenshot.
-- ${hoverSignature} -> { dispatched: boolean, foregroundChanged?: boolean | null, hoverRoute: 'accessibility' | 'system-pointer' | 'window-message', systemPointerMoved: boolean } — move to a target, or pass moveBy: true with signed 32-bit [dx, dy] in native units, positive right and down. Motion needs no screenshot. Omit normalized and use the same input route as any held button.
+Use an explicit window for pointer input. Pixel positions require a screenshot. Normalized positions require getAccessibilityTree or a screenshot of that window.
+- ${hoverSignature} -> { dispatched: boolean, foregroundChanged?: boolean | null, hoverRoute: 'accessibility' | 'system-pointer' | 'window-message', systemPointerMoved: boolean } — For moveBy: true, pass [dx, dy] without a screenshot or accessibility tree. ${MOTION_DESCRIPTION} hoverRoute identifies delivery. systemPointerMoved reports requested pointer movement, not the final position. Later calls do not restore it.
 - toggleMouse(mouseButton: 'left' | 'right' | 'middle', direction: 'down' | 'up') -> ActionResult — press or release the specified mouse button at the current pointer position without moving it. No coordinates are accepted. Send 'up' to release a held button immediately.
 - click(target: string | [number, number], options?: { mouseButton?: 'left' | 'right' | 'middle', clickCount?: 1 | 2, modifiers?: Modifier[], holdMs?: number, normalized?: boolean }) -> ActionResult — click an element id or point, or perform a left-button double-click; holdMs controls the press duration of each press.
 - scroll(options: { x: number, y: number, deltaLinesX: number, deltaLinesY: number, normalized?: boolean }) -> ActionResult — scroll at a point; deltas are integers from -10 to 10 with at least one nonzero, and positive values reveal content above or left.
@@ -108,7 +110,8 @@ export function withSystemInputGuidance(guidance: string): string {
     const extended = signature.includes('options:') || signature.includes('options?:')
       ? signature.replace(' }', ', useSystemInput?: boolean }')
       : `${signature}, options?: { useSystemInput?: boolean }`
-    return extended + entry.slice(end)
+    const motion = method === 'mouseMove' ? ' For moveBy, match useSystemInput to the held mouse button.' : ''
+    return extended + entry.slice(end) + motion
   })
   if (catalog.includes(defaultDisruptionGuidance)) {
     return catalog.replace(defaultDisruptionGuidance, `${disruptionGuidance(true)}\n\n${systemInputApproval}`)

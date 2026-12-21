@@ -110,6 +110,7 @@ final class CapabilitiesFixture: NSObject, NSApplicationDelegate, NSWindowDelega
                 value["deltaX"] = event.deltaX
                 value["deltaY"] = event.deltaY
                 value["eventNumber"] = event.eventNumber
+                if let field = CGEventField(rawValue: 58) { value["group"] = event.cgEvent?.getIntegerValueField(field) }
                 value["point"] = [event.locationInWindow.x, event.locationInWindow.y]
             }
             self.events.append(value)

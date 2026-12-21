@@ -1,7 +1,7 @@
 /** Object facade over logged native operations; its caller owns evaluator persistence. */
 import { z } from 'zod'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { ActionNamesResult, ActionResult, ActionSchemaResult, AppResult, AppsResult, CapabilitiesResult, HoverResult, MouseMoveTargets, NativeAppsResult, Request, ShowResult, StateResult, WindowsResult } from './protocol.ts'
+import { ActionNamesResult, ActionResult, ActionSchemaResult, AppResult, AppsResult, CapabilitiesResult, HoverResult, MouseMoveTargets, NativeAppsResult, RELATIVE_REPLACEMENT, Request, ShowResult, StateResult, WindowsResult } from './protocol.ts'
 import type { CuaApi, CuaApp, CuaAppHandle, CuaCapabilities, CuaCoordinateOptions, CuaDispatch, CuaOperation, CuaProgramImage, CuaSurface, CuaWindow } from './types.ts'
 export type * from './types.ts'
 
@@ -22,17 +22,21 @@ function requestIssueMessage(issues: readonly z.core.$ZodIssue[], parent: readon
   }))].join('; ')
 }
 
-// The program bridge loads directly from source in Node without the Host runtime.
-function pointerIssue(field: string, message: string) {
-  return new z.ZodError([{ code: 'custom', path: [field], message }])
-}
-
-function coordinateOptions(options?: CuaCoordinateOptions, allowMotion = false) {
-  if (options && 'relative' in options) throw pointerIssue('relative', 'Use normalized instead of relative for window coordinates')
-  if (options && 'moveBy' in options && options.moveBy !== undefined) {
-    if (!allowMotion || typeof options.moveBy !== 'boolean') throw pointerIssue('moveBy', 'Only mouseMove accepts a boolean moveBy option')
+function coordinateOptions(method: 'click' | 'mouseMove' | 'drag' | 'scroll', options?: CuaCoordinateOptions) {
+  const motion = options && 'moveBy' in options ? options.moveBy : undefined
+  if (motion !== undefined) {
+    if (method !== 'mouseMove') throw pointerIssue(method, 'moveBy', 'Only mouseMove accepts moveBy')
+    if (typeof motion !== 'boolean') throw pointerIssue(method, 'moveBy', 'Expected a boolean')
+    if (motion && options?.normalized !== undefined) throw pointerIssue(method, 'normalized', 'Omit normalized for moveBy')
+  }
+  if (options && 'relative' in options && options.relative !== false && options.relative !== undefined) {
+    throw pointerIssue(method, 'relative', motion ? 'Omit relative for moveBy' : RELATIVE_REPLACEMENT)
   }
   return options?.normalized === undefined ? {} : { normalized: options.normalized }
+}
+
+function pointerIssue(method: string, field: string, message: string) {
+  return /* plain-error: Standalone CUA programs report argument errors as text without loading the Host. */ new Error(`${method} ${field}: ${message}`)
 }
 
 function validatedCall(dispatch: CuaDispatch) {
@@ -42,7 +46,7 @@ function validatedCall(dispatch: CuaDispatch) {
     if (options) {
       // The facade owns the target and coordinates. The Host validates additional options against its provider schema.
       const extra = Object.entries(options).filter(([key, value]) =>
-        value !== undefined && !MouseMoveTargets.some(target => Object.hasOwn(target.shape, key)))
+        key !== 'relative' && value !== undefined && !MouseMoveTargets.some(target => Object.hasOwn(target.shape, key)))
       Object.assign(request.data.params, Object.fromEntries(extra))
     }
     return dispatch(request.data)
@@ -208,9 +212,9 @@ function createCuaObjects(call: ReturnType<typeof validatedCall>): {
       },
       async mouseMove(targetPoint, options) {
         base.systemInputOptions('mouseMove', options?.useSystemInput)
-        const normalized = coordinateOptions(options, true)
+        const normalized = coordinateOptions('mouseMove', options)
         if (options?.moveBy) {
-          if (typeof targetPoint === 'string') throw pointerIssue('target', 'mouseMove moveBy requires a [dx, dy] pair')
+          if (typeof targetPoint === 'string') throw pointerIssue('mouseMove', 'target', 'moveBy requires a [dx, dy] pair')
           const [x, y] = targetPoint
           return HoverResult.parse(await base.call('mouseMove', { x, y, ...normalized, moveBy: true }, options))
         }
@@ -229,7 +233,7 @@ function createCuaObjects(call: ReturnType<typeof validatedCall>): {
         if (mouseButton !== 'left' && clickCount !== 1) throw new Error('Only left double-click is supported')
         const modifiers = options?.modifiers === undefined ? {} : { modifiers: [...options.modifiers] }
         const hold = options?.holdMs === undefined ? {} : { holdMs: options.holdMs }
-        const normalized = coordinateOptions(options)
+        const normalized = coordinateOptions('click', options)
         if (typeof targetPoint === 'string') {
           return base.action('click', { ...base.elementParams(), ...modifiers, ...hold, ...normalized, elementId: targetPoint,
             ...mouseButton === 'left' ? {} : { mouseButton }, ...clickCount === 1 ? {} : { clickCount },
@@ -243,13 +247,13 @@ function createCuaObjects(call: ReturnType<typeof validatedCall>): {
         return base.action('scroll', {
           ...coordinateParams(appHandle, windowId),
           x: options.x, y: options.y, deltaLinesX: options.deltaLinesX, deltaLinesY: options.deltaLinesY,
-          ...coordinateOptions(options),
+          ...coordinateOptions('scroll', options),
         })
       },
       async drag(from, to, options) {
         return ActionResult.parse(await base.call('drag', { ...coordinateParams(appHandle, windowId),
           fromX: from[0], fromY: from[1], toX: to[0], toY: to[1],
-          ...coordinateOptions(options),
+          ...coordinateOptions('drag', options),
           ...options?.mouseButton === undefined ? {} : { mouseButton: options.mouseButton },
           ...options?.modifiers === undefined ? {} : { modifiers: [...options.modifiers] },
         }, base.systemInputOptions('drag', options?.useSystemInput)))

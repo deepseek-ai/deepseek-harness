@@ -437,6 +437,10 @@ actor AXWorker {
                 return .result(result)
             }
         case "activate":
+            if let id = try params.optionalWindowID() {
+                let window = try NativePlatform.ownedWindow(identity.pid, id)
+                _ = try SystemPointerInput.motionPoint(in: window.bounds)
+            }
             return ResolvedOperation { .foreground(ForegroundPlan(appHandle: handle, identity: identity)) }
         case "getState":
             let window = try params.optionalWindowID()

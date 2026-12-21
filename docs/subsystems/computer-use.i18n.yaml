@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/computer-use.md
 /computer-use:
-  en: 2e7d7f042d734b26
-  zh: 5d569bd70386292d
+  en: 1eb12db8a680f23f
+  zh: 629e3c2830d21e5c
 /computer-use/serve-computer-use-to-another-harness:
   en: 9cc31d370bdec673
   zh: 58b9a33457d3feea

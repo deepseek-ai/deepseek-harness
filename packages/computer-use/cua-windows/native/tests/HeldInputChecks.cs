@@ -71,6 +71,14 @@ internal static class HeldInputChecks
         check(inputs.Down(a, target, 1, "left",
             new() { Data = new() { Mouse = new() { Flags = 2 } } },
             new() { Data = new() { Mouse = new() { Flags = 4 } } }, default), "Record the accepted mouse down");
+        inputs.RequireMotionRoute(a, "app", 72, true);
+        refuses(() => inputs.RequireMotionRoute(a, "app", 72, false), "INPUT_BUSY");
+        var local = new HeldInputs(_ => { });
+        local.RecordWindowEvent(a, new("app", 72, 71), 1, "left", false, true, () => true);
+        local.RequireMotionRoute(a, "app", 72, false);
+        refuses(() => local.RequireMotionRoute(a, "app", 72, true), "INPUT_BUSY");
+        local.Release(a, default);
+        local.RequireMotionRoute(a, "app", 72, true);
         check(Key(a, 87, "w") && !Key(a, 87, "w"), "A repeated key does not duplicate a hold");
         refuses(() => Key(b, 87, "w"), "INPUT_BUSY");
         foreach (var other in new[] { new HeldInputs.Target("app", 73), new HeldInputs.Target("other-app", 72) })

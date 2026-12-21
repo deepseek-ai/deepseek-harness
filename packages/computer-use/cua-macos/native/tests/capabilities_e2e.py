@@ -72,12 +72,19 @@ def check_motion(helper, owner, state_file, executable):
     result = call("mouseMove", motion)
     assert result == {"dispatched": True, "systemPointerMoved": False, "hoverRoute": "window-message"}, result
     assert not expect_event(0, 5, False, original)["active"]
-    call("mouseMove", {**motion, "useSystemInput": True}, "FOREGROUND_REQUIRED")
-    call("activate", owner)
-    wait_for_state(state_file, lambda view: view["active"] and view["keyWindow"])
     bounds = next(w["bounds"] for w in call("listWindows", owner) if w["windowId"] == window["windowId"])
     point = [bounds["x"] + state["pad"][0] + 80, bounds["y"] + state["pad"][1] + 70]
     try:
+        outside = [bounds["x"] - 8, point[1]]
+        assert cursor(*outside) == outside
+        call("activate", window, "POINTER_OUTSIDE_WINDOW")
+        assert not json.loads(state_file.read_text())["active"]
+        assert cursor(*point) == point
+        call("mouseMove", {**motion, "useSystemInput": True}, "FOREGROUND_REQUIRED")
+        call("activate", window)
+        wait_for_state(state_file, lambda view: view["active"] and view["keyWindow"])
+        assert cursor(*outside) == outside
+        call("mouseMove", {**motion, "useSystemInput": True}, "POINTER_OUTSIDE_WINDOW")
         assert cursor(*point) == point
         for system in (False, True):
             move = {**motion, "useSystemInput": system}
@@ -88,11 +95,16 @@ def check_motion(helper, owner, state_file, executable):
             call("toggleMouse", {**button, "direction": "down"})
             try:
                 expect_event(start + 1, 1, system, point)
+                conflict = call("mouseMove", {**move, "useSystemInput": not system}, "INPUT_BUSY")
+                assert "useSystemInput" in conflict["message"]
                 call("mouseMove", move)
                 expect_event(start + 2, 6, system, point)
             finally:
                 call("toggleMouse", {**button, "direction": "up"})
-            expect_event(start + 3, 2, False, point)
+            released = expect_event(start + 3, 2, False, point)
+            if not system:
+                groups = [event["group"] for event in received(released)[start + 1:start + 4]]
+                assert groups[0] and len(set(groups)) == 1, groups
             call("mouseMove", move)
             expect_event(start + 4, 5, False, point)
     finally:
@@ -549,9 +561,10 @@ def main():
             helper = NativeHelper(transcript, args.helper)
             call = helper.call
             capabilities = call("getCapabilities", {})
-            assert capabilities["permissions"]["accessibility"], capabilities
-            if not args.motion_only:
-                assert capabilities["permissions"]["screenRecording"], capabilities
+            if args.motion_only:
+                assert capabilities["permissions"]["accessibility"], capabilities
+            else:
+                assert capabilities["permissions"] == {"accessibility": True, "screenRecording": True}, capabilities
             matches = call("findApps", {"query": str(application), "maxAppMatches": 20})
             assert len(matches) == 1 and matches[0]["isRunning"] is False, matches
             pending = call("getApp", {"selector": str(application)})

@@ -1671,6 +1671,29 @@ it('disables both approval deadlines when approvalTimeoutMs is false', async () 
   expect(asked).toEqual(['cua-app-access', 'cua-system-input'])
 })
 
+it('reports the replacement for active legacy coordinates and strips an explicit legacy default', async () => {
+  const f = await hoverFixture()
+  const p = { appHandle: 'app-one', windowId: '7', x: 2, y: 3 }
+  for (const method of ['mouseMove', 'click', 'drag', 'scroll']) {
+    const error = await f.execute(method, { ...p, relative: true })
+    expect(JSON.stringify(error.content)).toContain('params.relative: Use normalized instead of relative for window coordinates')
+  }
+  const motion = { ...p, moveBy: true }
+  expect(JSON.stringify((await f.execute('mouseMove', { ...motion, relative: true })).content)).toContain('Omit relative for moveBy')
+  expect(native.request).not.toHaveBeenCalled()
+  expect((await f.execute('mouseMove', { ...motion, relative: false })).isError).toBe(false)
+  expect(native.request.mock.calls.map(([method, params]) => [method, params])).toEqual([['mouseMove', motion]])
+})
+
+it('keeps the motion preflight error after approval and does not dispatch input', async () => {
+  const f = await hoverFixture()
+  const window = { appHandle: 'app-one', windowId: '7' }
+  native.request.mockRejectedValueOnce(new NativeError('POINTER_OUTSIDE_WINDOW', 'Move the pointer into the selected window'))
+  const result = await f.execute('mouseMove', { ...window, moveBy: true, x: 5, y: 0, useSystemInput: true })
+  expect(result.error?.info).toMatchObject({ code: 'POINTER_OUTSIDE_WINDOW' })
+  expect(native.request.mock.calls.map(([method, params]) => [method, params])).toEqual([['activate', window]])
+})
+
 it('checks approval before dispatching unscaled mouse motion without a screenshot', async () => {
   const f = await hoverFixture()
   const motion = { appHandle: 'app-one', windowId: '7', x: -40, y: 3, moveBy: true, useSystemInput: true }
@@ -1682,10 +1705,18 @@ it('checks approval before dispatching unscaled mouse motion without a screensho
   expect(f.ask).not.toHaveBeenCalled()
   expect(native.request.mock.calls.map(([method, params]) => [method, params])).toEqual([['mouseMove', directed]])
   native.request.mockClear()
-  expect((await f.execute('mouseMove', motion)).isError).toBe(false)
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  const answer = Promise.withResolvers<typeof f.approved>()
+  f.ask.mockImplementationOnce(() => { entered.resolve(); return answer.promise })
+  onTestFinished(() => { answer.resolve(f.approved) })
+  const pending = f.execute('mouseMove', motion)
+  await entered.promise
+  expect(native.request).not.toHaveBeenCalled()
+  answer.resolve(f.approved)
+  expect((await pending).isError).toBe(false)
   expect(f.ask).toHaveBeenCalledOnce()
   expect(native.request.mock.calls.map(([method, params]) => [method, params])).toEqual([
-    ['activate', { appHandle: motion.appHandle }],
+    ['activate', { appHandle: motion.appHandle, windowId: motion.windowId }],
     ['mouseMove', motion],
   ])
 })
@@ -1989,7 +2020,7 @@ it.each([true, false])('uses the declared systemInput capability for a non-macOS
   expect((await f.execute('getCapabilities')).value).toMatchObject({ platform: 'fixture', systemInput })
   const sections = (await f.ctx.systemPrompt.assemble({ scope: f.handle.agent })).sections
   const guidance = sections.find(section => section.name === 'computer-use:dsh-cua')!.text
-  expect(guidance.includes('moveBy?: boolean, useSystemInput?: boolean')).toBe(systemInput)
+  expect(guidance.includes('moveBy?: true, useSystemInput?: boolean')).toBe(systemInput)
   expect(guidance.includes('When approval is enabled, the first explicit system input requests permission;')).toBe(systemInput)
   expect(JSON.stringify(f.ctx.tools.get('cua', f.handle.agent)!.parameters).includes('useSystemInput')).toBe(systemInput)
   await selectApplication(f)

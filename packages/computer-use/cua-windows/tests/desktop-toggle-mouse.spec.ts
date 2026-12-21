@@ -141,7 +141,10 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
       await fixture.command('pointer', FixtureState)
       if (held) await toggle('left', 'down')
       try {
-        expect(await native.request('mouseMove', motion, signal)).toMatchObject({ dispatched: true, hoverRoute: 'system-pointer' })
+        if (held) await expect(native.request('mouseMove', { ...motion, useSystemInput: false }, signal))
+          .rejects.toMatchObject({ code: 'INPUT_BUSY', message: expect.stringContaining('useSystemInput') })
+        expect(await native.request('mouseMove', motion, signal))
+          .toEqual({ dispatched: true, hoverRoute: 'system-pointer', systemPointerMoved: true })
         await expect.poll(async () => (await inspect()).cursor.x).toBeGreaterThan(cursor.x)
         expect((await inspect()).buttons).toBe(held ? 'Left' : 'None')
       } finally { if (held) await toggle('left', 'up') }
@@ -173,6 +176,9 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect(outside.cursor).not.toEqual(pressed.cursor)
     expect(outside.foreground).toBe(outside.window)
     expect(outside.under).not.toBe(outside.window)
+    await expect(native.request('mouseMove', motion, signal)).rejects.toMatchObject({ code: 'POINTER_OUTSIDE_WINDOW' })
+    await expect(native.request('activate', { appHandle: app.appHandle, windowId }, signal))
+      .rejects.toMatchObject({ code: 'POINTER_OUTSIDE_WINDOW' })
     expect((await toggle('left', 'up')).dispatched).toBe(true)
     await observed({ buttons: 'None', cursor: outside.cursor, ups: { left: pressed.ups.left + 1 }, clicks: pressed.clicks })
 
@@ -289,6 +295,8 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const heldButton = { ...peerTarget, mouseButton: 'left' }
     await peer.request('toggleMouse', { ...heldButton, direction: 'down' }, signal)
     try {
+      await expect(peer.request('mouseMove', { ...peerTarget, moveBy: true, x: -5, y: 2, useSystemInput: true }, signal))
+        .rejects.toMatchObject({ code: 'INPUT_BUSY', message: expect.stringContaining('useSystemInput') })
       expect(await peer.request('mouseMove', { ...peerTarget, moveBy: true, x: -5, y: 2 }, signal))
         .toEqual({ dispatched: true, hoverRoute: 'window-message', systemPointerMoved: false })
       await expect.poll(async () => (await fixture.command('inspect', FixtureState)).buttons).toBe('Left')

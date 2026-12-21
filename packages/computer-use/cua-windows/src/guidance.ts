@@ -7,7 +7,7 @@ import type { Config } from './index.ts'
 export const PLATFORM_GUIDANCE = 'Windows: accessibility tree operations are available only at window level. Simulated mouse and keyboard input are available at window level. Supported modifiers: ctrl, alt, shift, win. control is an alias for ctrl.'
 
 const methodDetails = new Map<string, string>([
-  ['mouseMove', 'Windows applies moveBy to the last window position or starts at the window center. Keep the destination inside the window.'],
+  ['mouseMove', 'Window messages add moveBy to the last window position or start at the center. Keep the destination inside the window. Games that lock the cursor may ignore window messages.'],
   ['cua.listApps', 'Windows aggregates applications from eligible visible top-level windows in the current Windows session.'],
   ['cua.getApp', 'Pass an exact id from listApps or findApps, or an existing absolute .exe path. After consent, applications with isRunning: false are launched. Application windows may take a few seconds to appear after launch and may belong to a different application ID. Refresh getWindows after a short wait; use listApps or findApps to locate and select the owning application when needed, then choose its window.'],
   ['cua.findApps', 'Windows searches installed applications listed in StartApps. This list may be incomplete; if an application is not found, ask the user for its location. An absolute .exe path can also be queried directly.'],
@@ -24,7 +24,7 @@ const backgroundInputNotes = `Windows posts background keyboard and mouse input 
 - Simulated keyboard does not support UWP applications because AttachThreadInput is unavailable.
 - Modifier and multi-key combinations can be unreliable because of PostMessage limits.
 - Simulated mouse does not support UI frameworks with EnableMouseInPointer enabled, including UWP, WPF, and WinUI; Chromium-based applications are known to work.`
-const systemInputNotes = `With useSystemInput: true, Windows posts system input via SendInput. For moveBy, place the pointer over the foreground window. System acceleration can change the distance. Known limits:
+const systemInputNotes = `With useSystemInput: true, Windows posts system input via SendInput. For moveBy, start over the selected foreground window. The pointer can leave it and system acceleration can change the distance. Nonzero input reports systemPointerMoved even if the cursor is locked. Known limits:
 - Input may not be received when the user changes focus mid-operation.
 - Raw-input enabled games do not process SendInput.`
 

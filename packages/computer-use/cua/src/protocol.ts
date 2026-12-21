@@ -40,11 +40,17 @@ const imageBase64 = z.string().min(1).refine(value => Buffer.from(value, 'base64
   message: 'Expected canonical base64 image data',
 })
 
+/** Shared motion instructions for the object API and raw tool schema. */
+export const MOTION_DESCRIPTION = 'Use signed 32-bit displacement in native units, positive right and down. Omit normalized and elementId.'
+
+/** Migration advice for programs and raw requests that used window thousandths. */
+export const RELATIVE_REPLACEMENT = 'Use normalized instead of relative for window coordinates'
+
 /** Element, window position or signed movement accepted by mouseMove. */
 export const MouseMoveTargets = [
   z.object(snapshot).strict(), z.object(absoluteCoordinate).strict(), z.object(normalizedCoordinate).strict(),
   z.object({ ...window, x: z.int32(), y: z.int32(),
-    moveBy: z.literal(true).describe('Signed mouse movement in native units. Positive x moves right and positive y moves down.'),
+    moveBy: z.literal(true).describe(MOTION_DESCRIPTION),
   }).strict(),
 ] as const
 
@@ -114,6 +120,8 @@ export const SystemInputRequest = requestSchema(systemInputOption)
 
 /** Native resource fields supplied or completed by the Host before dispatch. */
 export const NativeResourceParameters = {
+  // Only the Host attaches a window when approval would activate the app for system motion.
+  activate: z.object({ windowId: windowId.optional() }).strict(),
   getState: nativeTraversalLimits,
   drag: z.object({ durationMs: z.number().int().min(1).max(5000), steps: z.number().int().min(1).max(240) }).strict(),
   paste: z.object({ maxClipboardBytes: z.number().int().min(1024), pasteReadTimeoutMs: z.number().int().min(1).max(2 ** 31 - 1),
@@ -203,7 +211,7 @@ export const ActionResult = z.object({
   /** Sampled foreground change; omitted when the provider does not sample this action, null when a requested sample was unavailable. */
   foregroundChanged: z.boolean().nullable().optional(),
 })
-/** Hover reports whether the selected route moved the user's system pointer. */
+/** The route reports requested system pointer movement, not the final cursor position. */
 export const HoverResult = ActionResult.extend({
   hoverRoute: z.enum(['accessibility', 'system-pointer', 'window-message']),
   systemPointerMoved: z.boolean(),

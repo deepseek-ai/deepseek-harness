@@ -109,6 +109,7 @@ final class WindowPointerInput {
         fileprivate let owner: HeldInputs.Owner
         fileprivate let route: WindowRoute
         fileprivate let button: CGMouseButton
+        fileprivate let group: Int64
         fileprivate let down: CGEvent
         fileprivate let up: CGEvent
     }
@@ -124,10 +125,11 @@ final class WindowPointerInput {
         }
         try await Self.checkSystemHit(route, at: screen, gesture: .currentPointer)
         let point = WindowPoint(x: screen.x - route.bounds.x, y: screen.y - route.bounds.y)
+        let group = Self.clickGroup()
         let pair = try mousePair(source: CGEventSource.agentInput(), route: route, screen: screen, local: point,
-                                 button: selected, clickState: 1, group: Self.clickGroup())
+                                 button: selected, clickState: 1, group: group)
         try held.requirePointerAvailable(route: route, button: selected, system: false, owner: owner)
-        return MouseDown(owner: owner, route: route, button: selected, down: pair.down, up: pair.up)
+        return MouseDown(owner: owner, route: route, button: selected, group: group, down: pair.down, up: pair.up)
     }
 
     /// Save the exact window release before posting the down event.
@@ -135,7 +137,7 @@ final class WindowPointerInput {
         try checkCancellation()
         let poster = self.poster
         let route = press.route
-        try held.pointerDown(owner: press.owner, route: route, button: press.button, system: false, down: press.down, up: press.up,
+        try held.pointerDown(owner: press.owner, route: route, button: press.button, system: false, group: press.group, down: press.down, up: press.up,
                              post: { poster.post($0, to: route.owner.pid) }, prepareRelease: { event in
             guard let screen = CGEvent(source: nil)?.location else { return }
             let current: WindowInfo
@@ -158,7 +160,7 @@ final class WindowPointerInput {
             let button = drag?.button ?? .left
             let event = try mouseEvent(source: source, route: route, screen: screen, local: point,
                                        type: drag == nil ? .mouseMoved : Self.dragged(button), button: button,
-                                       clickState: drag == nil ? 0 : 1, subtype: 0, group: drag?.number ?? 0)
+                                       clickState: drag == nil ? 0 : 1, subtype: 0, group: drag?.group ?? 0)
             delta.apply(to: event)
             try checkCancellation()
             postPointer(event, to: route.owner.pid, system: false)

@@ -28,7 +28,7 @@ func mixedInputsReleaseInDispatchOrder(_ system: Bool, _ systemKey: Bool) throws
         events.append("key:\(event.getIntegerValueField(.keyboardEventKeycode)):\(event.type.rawValue)")
     }, textEventInterval: 0, held: held, connection: connection, system: keyboard)
     try input.keyDown("shift", app: "editor", recipient: { target })
-    try held.pointerDown(owner: owner, route: route, button: .left, system: system,
+    try held.pointerDown(owner: owner, route: route, button: .left, system: system, group: 0,
                          down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { events.append("mouse:\($0.type.rawValue)") })
     try input.keyDown("w", app: "editor", useSystemInput: systemKey, recipient: { target })
     let state = try held.held(connection: connection)
@@ -57,7 +57,7 @@ func mixedInputsReleaseInDispatchOrder(_ system: Bool, _ systemKey: Bool) throws
     history.connect(actor, durationMs: 0, simulation: events)
     history.connect(reader, durationMs: 30_000)
     defer { history.disconnect(reader); history.disconnect(actor) }
-    try held.pointerDown(owner: .init(connection: actor, app: "app"), route: route, button: .left, system: system,
+    try held.pointerDown(owner: .init(connection: actor, app: "app"), route: route, button: .left, system: system, group: 0,
                          down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { _ in })
     history.arm(target, handle: "editor", owner: reader)
     time += 5
@@ -83,7 +83,7 @@ func mixedInputsReleaseInDispatchOrder(_ system: Bool, _ systemKey: Bool) throws
     let other = HeldInputs.Owner(connection: UUID(), app: "editor")
     let route = WindowRoute(owner: target, windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
     try held.requireSystemMoveAvailable(owner: other, route: route)
-    try held.pointerDown(owner: owner, route: route, button: .left, system: true,
+    try held.pointerDown(owner: owner, route: route, button: .left, system: true, group: 0,
                          down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { _ in })
     // The holder may drag and press a second button in the same window; nobody else may move or press.
     try held.requireSystemMoveAvailable(owner: owner, route: route)
@@ -144,7 +144,7 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     let owner = HeldInputs.Owner(connection: UUID(), app: "old-window")
     let route = WindowRoute(owner: stale, windowID: 987654, bounds: .init(x: 0, y: 0, width: 100, height: 100))
     var events: [CGEventType] = []
-    try held.pointerDown(owner: owner, route: route, button: .left, system: system,
+    try held.pointerDown(owner: owner, route: route, button: .left, system: system, group: 0,
                          down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { events.append($0.type) })
     #expect(try held.pointerUp(owner: owner, window: route.windowID, button: .left) == system)
     try held.release(connection: owner.connection)
@@ -156,7 +156,7 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     let target = try NativePlatform.identity(getpid())
     let route = WindowRoute(owner: target, windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
     let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
-    try held.pointerDown(owner: owner, route: route, button: .left, system: false,
+    try held.pointerDown(owner: owner, route: route, button: .left, system: false, group: 0,
                          down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { _ in })
     #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .left, system: false) }
     #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .right, system: true) }
@@ -172,7 +172,7 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     let route = WindowRoute(owner: target, windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
     var events: [CGEventType] = []
     func down(_ button: CGMouseButton, by caller: HeldInputs.Owner, in window: WindowRoute) throws {
-        try held.pointerDown(owner: caller, route: window, button: button, system: true,
+        try held.pointerDown(owner: caller, route: window, button: button, system: true, group: 0,
                              down: pointer(WindowPointerInput.down(button), button: button),
                              up: pointer(WindowPointerInput.up(button), button: button), post: { events.append($0.type) })
     }
@@ -199,13 +199,12 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     try held.moveWindow(owner: owner, route: route) { drag in #expect(drag == nil) }
     let up = try pointer(.leftMouseUp)
     up.location = CGPoint(x: 20, y: 32)
-    up.setIntegerValueField(.mouseEventNumber, value: 12)
-    try held.pointerDown(owner: owner, route: route, button: .left, system: false,
+    try held.pointerDown(owner: owner, route: route, button: .left, system: false, group: 12,
                          down: pointer(.leftMouseDown), up: up, post: { _ in })
     try held.moveWindow(owner: owner, route: route) { drag in
         #expect(drag?.button == .left)
         #expect(drag?.point == up.location)
-        #expect(drag?.number == 12)
+        #expect(drag?.group == 12)
     }
     #expect(throws: NativeFailure.self) {
         try held.moveWindow(owner: .init(connection: UUID(), app: owner.app), route: route) { _ in Issue.record("Foreign drag") }
@@ -226,8 +225,7 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     }
     try move()
     let up = try pointer(.leftMouseUp)
-    up.setIntegerValueField(.mouseEventNumber, value: 31)
-    try held.pointerDown(owner: owner, route: route, button: .left, system: true,
+    try held.pointerDown(owner: owner, route: route, button: .left, system: true, group: 31,
                          down: pointer(.leftMouseDown), up: up, post: output.post)
     try move()
     try move()

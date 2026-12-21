@@ -281,16 +281,19 @@ describe('mouseMove across observations', () => {
       } })
     }
     f.dispatch.mockClear()
-    await expect(win.mouseMove(element('0'), options)).rejects.toMatchObject({
-      name: 'ZodError', issues: [{ path: ['target'], message: 'mouseMove moveBy requires a [dx, dy] pair' }],
-    })
-    await expect(win.mouseMove([1.2, 3], options)).rejects.toThrow()
+    await expect(win.mouseMove(element('0'), options)).rejects.toThrow(/^mouseMove target: moveBy requires a \[dx, dy\] pair$/)
+    await expect(win.mouseMove([1.2, 3], options)).rejects.toThrow(/mouseMove .*x:/)
     const move = win.mouseMove.bind(win)
-    for (const invalid of [{ moveBy: 0 }, { ...options, normalized: true }]) {
-      await expect(Reflect.apply(move, win, [[1, 2], invalid])).rejects.toThrow()
+    for (const [invalid, message] of [
+      [{ moveBy: 0 }, 'mouseMove moveBy: Expected a boolean'],
+      [{ ...options, normalized: true }, 'mouseMove normalized: Omit normalized for moveBy'],
+      [{ ...options, normalized: false }, 'mouseMove normalized: Omit normalized for moveBy'],
+      [{ ...options, relative: true }, 'mouseMove relative: Omit relative for moveBy'],
+    ] as const) {
+      await expect(Reflect.apply(move, win, [[1, 2], invalid])).rejects.toMatchObject({ message })
     }
-    await expect(win.click([1, 2], options)).rejects.toMatchObject({ issues: [{ path: ['moveBy'] }] })
-    await expect(win.drag([1, 2], [3, 4], options)).rejects.toThrow('Only mouseMove')
+    await expect(win.click([1, 2], options)).rejects.toThrow(/^click moveBy: Only mouseMove accepts moveBy$/)
+    await expect(win.drag([1, 2], [3, 4], options)).rejects.toThrow(/^drag moveBy: Only mouseMove accepts moveBy$/)
     expect(f.dispatch).not.toHaveBeenCalled()
   })
 
@@ -305,15 +308,28 @@ describe('mouseMove across observations', () => {
     await expect(win.mouseMove([5, -6], { moveBy: true, useSystemInput: true })).rejects.toThrow('useSystemInput')
   })
 
+  it('omits inactive legacy flags when dispatching screenshot coordinates', async () => {
+    const f = fixture()
+    const win = await (await f.api.getApp('Editor')).getWindow('23')
+    for (const relative of [false, undefined]) {
+      const options = { relative, normalized: false }
+      await win.mouseMove([2, 3], options)
+      expect(f.dispatch).toHaveBeenLastCalledWith({ method: 'mouseMove', params: {
+        appHandle: 'app-17', windowId: '23', x: 2, y: 3, normalized: false,
+      } })
+    }
+  })
+
   it('rejects old program options before treating a window ratio as pixels', async () => {
     const f = fixture()
     const win = await (await f.api.getApp('Editor')).getWindow('23')
     const options = { normalized: false, relative: true }
     f.dispatch.mockClear()
-    await expect(win.mouseMove([1, 2], options)).rejects.toMatchObject({ issues: [{ path: ['relative'] }] })
-    await expect(win.click([1, 2], options)).rejects.toThrow('normalized')
-    await expect(win.drag([1, 2], [3, 4], options)).rejects.toThrow('normalized')
-    await expect(win.scroll({ ...options, x: 1, y: 2, deltaLinesX: 0, deltaLinesY: 1 })).rejects.toThrow('normalized')
+    const error = (method: string) => ({ message: `${method} relative: Use normalized instead of relative for window coordinates` })
+    await expect(win.mouseMove([1, 2], options)).rejects.toMatchObject(error('mouseMove'))
+    await expect(win.click([1, 2], options)).rejects.toMatchObject(error('click'))
+    await expect(win.drag([1, 2], [3, 4], options)).rejects.toMatchObject(error('drag'))
+    await expect(win.scroll({ ...options, x: 1, y: 2, deltaLinesX: 0, deltaLinesY: 1 })).rejects.toMatchObject(error('scroll'))
     expect(f.dispatch).not.toHaveBeenCalled()
   })
 

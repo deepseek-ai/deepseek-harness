@@ -182,6 +182,10 @@
             "appHandle": {
               "type": "string",
               "minLength": 1
+            },
+            "windowId": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [
@@ -721,7 +725,7 @@
                 "moveBy": {
                   "type": "boolean",
                   "const": true,
-                  "description": "Signed mouse movement in native units. Positive x moves right and positive y moves down."
+                  "description": "Use signed 32-bit displacement in native units, positive right and down. Omit normalized and elementId."
                 },
                 "useSystemInput": {
                   "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",

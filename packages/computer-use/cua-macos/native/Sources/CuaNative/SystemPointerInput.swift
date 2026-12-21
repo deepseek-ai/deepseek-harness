@@ -45,18 +45,28 @@ enum SystemPointerMove: Sendable {
     /// button that the ledger holds for another target. `down` makes these checks again when it posts.
     @discardableResult
     static func validateDown(held: HeldInputs, owner: HeldInputs.Owner, in route: WindowRoute, button: CGMouseButton) throws -> CGPoint {
-        let point = try currentPointer(in: route)
+        try WindowPointerInput.validateWindow(route)
+        let point = try pointerLocation()
+        try WindowPointerInput.checkSystemHit(route, at: point, gesture: .currentPointer)
         try WindowPointerInput.requireReleasedButtons(except: held.systemButtonsHeld(by: owner, in: route))
         try held.requirePointerAvailable(route: route, button: button, system: true, owner: owner)
         return point
     }
 
-    private static func currentPointer(in route: WindowRoute) throws -> CGPoint {
-        try WindowPointerInput.validateWindow(route)
+    nonisolated private static func pointerLocation() throws -> CGPoint {
         guard let point = CGEvent(source: nil)?.location else {
             throw NativeFailure(code: "NATIVE_ERROR", message: "Could not read the current pointer position")
         }
-        try WindowPointerInput.checkSystemHit(route, at: point, gesture: .currentPointer)
+        return point
+    }
+
+    /// Approval can change focus without moving the pointer. Check bounds before activation and again before dispatch.
+    nonisolated static func motionPoint(in bounds: WindowBounds) throws -> CGPoint {
+        let point = try pointerLocation()
+        guard point.x >= bounds.x, point.x < bounds.x + bounds.width,
+              point.y >= bounds.y, point.y < bounds.y + bounds.height else {
+            throw NativeFailure(code: "POINTER_OUTSIDE_WINDOW", message: "The pointer is outside the selected window. " + PointerObstruction.motionAdvice)
+        }
         return point
     }
 
@@ -66,12 +76,13 @@ enum SystemPointerMove: Sendable {
         let down = try Self.event(WindowPointerInput.down(button), source: nil, at: point, button: button, group: group)
         let up = try Self.event(WindowPointerInput.up(button), source: nil, at: point, button: button, group: group)
         try checkCancellation()
-        try held.pointerDown(owner: owner, route: route, button: button, system: true, down: down, up: up, post: held.systemEvents.post)
+        try held.pointerDown(owner: owner, route: route, button: button, system: true, group: group, down: down, up: up, post: held.systemEvents.post)
     }
 
     /// Motion has no destination. Check the current receiver again at dispatch, including after an approval delay.
     @discardableResult
     static func validateMove(held: HeldInputs, owner: HeldInputs.Owner, in route: WindowRoute, movement: SystemPointerMove) throws -> CGPoint {
+        try held.requireSystemMoveAvailable(owner: owner, route: route, motion: movement.delta != nil)
         let screen: CGPoint
         switch movement {
         case .to(let point):
@@ -80,9 +91,10 @@ enum SystemPointerMove: Sendable {
             screen = WindowPointerInput.screenPoint(point, in: route)
             try WindowPointerInput.checkSystemHit(route, at: screen, gesture: .target)
         case .by:
-            screen = try currentPointer(in: route)
+            try WindowPointerInput.validateWindow(route)
+            screen = try motionPoint(in: route.bounds)
+            try WindowPointerInput.checkSystemHit(route, at: screen, gesture: .motion)
         }
-        try held.requireSystemMoveAvailable(owner: owner, route: route)
         return screen
     }
 

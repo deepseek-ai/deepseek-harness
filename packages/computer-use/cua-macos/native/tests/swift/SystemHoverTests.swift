@@ -86,6 +86,13 @@ import CoreGraphics
     #expect(WindowGeometry.appKitPoint(CGPoint(x: 2100, y: 1200), mainDisplayHeight: 900) == CGPoint(x: 2100, y: -300))
 }
 
+@Test func obscuredMotionExplainsHowToRepositionWithoutSendingAnotherDelta() {
+    let failure = PointerObstruction(owner: .dock, covered: nil, gesture: .motion).failure
+    #expect(failure.code == "WINDOW_OBSCURED")
+    #expect(failure.message.contains("absolute mouseMove with useSystemInput: true"))
+    #expect(!failure.message.contains("pressing"))
+}
+
 @Test func obstructionAtTheCurrentPointerOffersOnlyPointerMovementAlternatives() {
     let area = PointerObstruction.RelativeArea(x: 25...974, y: 714...999)
     for owner: PointerObstruction.Owner in [.dock, .aboveApplications(name: "Control Center")] {

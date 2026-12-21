@@ -81,7 +81,7 @@ it('states the macOS accessibility, keyboard, and mouse levels', () => {
   expect(pressKey).toContain(COMMON_GUIDANCE.split('\n').find(line => line.startsWith('- pressKey(')))
   expect(GUIDANCE).toContain('W down, D down, D up, W up')
   const hover = GUIDANCE.split('\n').find(line => line.startsWith('- mouseMove('))
-  expect(hover).toContain('For positions and elements, macOS defaults to accessibility hover and returns HOVER_UNAVAILABLE if unavailable. By default moveBy sends deltas to the window without moving the system pointer. Background apps may ignore them.')
+  expect(hover).toContain('For positions and elements, macOS defaults to accessibility hover and returns HOVER_UNAVAILABLE if unavailable. By default moveBy sends deltas at the window center or held button’s press point without moving the pointer. Background apps may ignore them.')
   for (const internal of ['AXShowAlternateUI', 'AXShowDefaultUI']) expect(hover).not.toContain(internal)
   const click = GUIDANCE.split('\n').find(line => line.startsWith('- click('))
   expect(click).toContain('The window can be in the background.')
