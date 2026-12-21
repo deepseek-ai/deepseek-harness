@@ -13747,6 +13747,9 @@ importers:
       execa:
         specifier: ^10.0.1
         version: 10.0.1
+      which-command:
+        specifier: ^0.1.0
+        version: 0.1.0
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -13772,9 +13775,6 @@ importers:
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
-      '@deepseek-ai/dsh-subprocess-local':
-        specifier: workspace:*
-        version: link:../../subprocess/subprocess-local
 
   packages/experimental/forge-gitlab:
     dependencies:
@@ -13796,6 +13796,9 @@ importers:
       p-limit:
         specifier: 7.3.3
         version: 7.3.3
+      which-command:
+        specifier: ^0.1.0
+        version: 0.1.0
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -13821,9 +13824,6 @@ importers:
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
-      '@deepseek-ai/dsh-subprocess-local':
-        specifier: workspace:*
-        version: link:../../subprocess/subprocess-local
 
   packages/experimental/forge-session:
     dependencies:

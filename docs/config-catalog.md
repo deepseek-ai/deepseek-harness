@@ -1860,7 +1860,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-experimental-forge-github`
 
-- `inject`: `forge` · `subprocess`
+- `inject`: `forge`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/experimental/forge-github/src/index.ts`](../packages/experimental/forge-github/src/index.ts)
 
@@ -2291,7 +2291,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-forge-gitlab`
 
-- `inject`: `forge` · `subprocess`
+- `inject`: `forge`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/experimental/forge-gitlab/src/index.ts`](../packages/experimental/forge-gitlab/src/index.ts)
 

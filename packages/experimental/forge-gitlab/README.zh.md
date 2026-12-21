@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 forge 注册表和 `subprocess` 服务（base 插件包提供）之后挂载提供方。它服务 `hosts` 中的主机和 GitLab CLI 已登录的主机，因此只有 CLI 不报告的自建主机才需要列入 `hosts`。Forge 插件包以 `gitlab.com` 挂载它。`hosts` 至少列出一个主机名，每个可带端口，并且可以在提供方运行期间修改：[forge 面板](../client-ui-forge/README.zh.md)在插件页上这一行的页面里绘制该列表，保存后的列表会替换已注册的提供方，无需重新挂载插件。列出 GitHub 提供方所服务主机的列表不会被注册：Loader 记录这次拒绝，之前的列表继续服务，直到重启；重启时后挂载的提供方加载失败。
+在 forge 注册表之后挂载提供方。它服务 `hosts` 中的主机和 GitLab CLI 已登录的主机，因此只有 CLI 不报告的自建主机才需要列入 `hosts`。Forge 插件包以 `gitlab.com` 挂载它。`hosts` 至少列出一个主机名，每个可带端口，并且可以在提供方运行期间修改：[forge 面板](../client-ui-forge/README.zh.md)在插件页上这一行的页面里绘制该列表，保存后的列表会替换已注册的提供方，无需重新挂载插件。列出 GitHub 提供方所服务主机的列表不会被注册：Loader 记录这次拒绝，之前的列表继续服务，直到重启；重启时后挂载的提供方加载失败。
 
 ```yaml
 - name: '@deepseek-ai/dsh-experimental-forge'
@@ -112,7 +112,7 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **宿主上的 GitLab CLI**——必须安装 `glab`，并为每个主机登录；环境变量中的令牌不会被转发。只有 1.122.0 及以上版本的 glab 会报告已登录的主机，使用更低版本的 `glab` 时每个主机都要列入 `hosts`。另一个提供方列出的已登录主机不会被服务，即使该提供方之后不再列出它；要等到本提供方重启、再次保存 `hosts` 或 CLI 的登录情况变化。`glabCommand` 是不带路径的命令名时（默认的 `glab` 即是），每次运行前都通过 `ctx.subprocess` 在宿主的 `PATH` 上查找它，Windows 上按 `PATHEXT` 查找，并启动找到的文件；没有文件叫这个名字时，在每个系统上每次读取都以 `tool-missing` 失败，就绪状态也是 `tool-missing`，且不启动任何进程。`glabCommand` 是路径时按原样启动：路径上没有文件时同样是 `tool-missing`，Windows 除外，那里由 `cmd.exe` 报告，读取为 `unavailable`。其他启动失败为 `unavailable`，带原因，不带命令参数。既不在 `hosts` 中、CLI 也未登录的主机永远不会被读取；状态读取对它们的引用返回 `unavailable`，按 head 查找会在启动 `glab` 之前拒绝。SSH 远端使用其他主机名的主机，以及安装在路径前缀下的 GitLab，都无法识别。
+- **宿主上的 GitLab CLI**——必须安装 `glab`，并为每个主机登录；环境变量中的令牌不会被转发。只有 1.122.0 及以上版本的 glab 会报告已登录的主机，使用更低版本的 `glab` 时每个主机都要列入 `hosts`。另一个提供方列出的已登录主机不会被服务，即使该提供方之后不再列出它；要等到本提供方重启、再次保存 `hosts` 或 CLI 的登录情况变化。`glabCommand` 指向的可执行文件不存在时，每次读取都以 `tool-missing` 失败，就绪状态也是 `tool-missing`；其他启动失败为 `unavailable`，带原因，不带命令参数。既不在 `hosts` 中、CLI 也未登录的主机永远不会被读取；状态读取对它们的引用返回 `unavailable`，按 head 查找会在启动 `glab` 之前拒绝。SSH 远端使用其他主机名的主机，以及安装在路径前缀下的 GitLab，都无法识别。
 - **没有已审阅标记**——提供方不保存已审阅标记，所以变更视图把它们保存在浏览器中，与 GitLab 自己的页面一样。
 - **变基不校验 head**——在读取 head 与发出变基请求之间的推送也会被变基，GitLab 在后台变基失败时不会报告。
 - **自动合并**——只开启 GitLab 等待合并检查的那种策略，所以可用策略只有合并列车的合并请求不提供自动合并；在 GitLab 自己的页面上加入合并列车的合并请求读作已开启，关闭它会把合并请求移出列车，这是 GitLab 文档对 `cancel_auto_merge` 的说明。head 变化靠 GitLab 的英文错误句子识别，措辞改变后会报告为 `failed`。`cancel_auto_merge` 自 GitLab 19.5 起才有，更早的 GitLab 以 HTTP 404 答复，即 `failed`；状态查询读取 GitLab 17.11 引入的 `autoMergeEnabled`。两个请求都依据 GitLab 的 API 文档及其 19.5.1 源码实现，都没有向 GitLab 实例发送过。

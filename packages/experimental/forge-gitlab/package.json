@@ -37,6 +37,7 @@
     "@deepseek-ai/schemastery": "workspace:~",
     "diff": "^9.0.0",
     "execa": "^10.0.1",
+    "which-command": "^0.1.0",
     "p-limit": "7.3.3",
     "zod": "4.6.6"
   },
@@ -54,7 +55,6 @@
     "@deepseek-ai/dsh-experimental-forge": "workspace:*",
     "@deepseek-ai/dsh-experimental-forge-session": "workspace:*",
     "@deepseek-ai/dsh-subprocess": "workspace:*",
-    "@deepseek-ai/dsh-subprocess-local": "workspace:*",
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@deepseek-ai/dsh-settings": "workspace:*"
   },

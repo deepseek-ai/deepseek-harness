@@ -1,12 +1,25 @@
 import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
+import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GlabMissingError, GlabOutputLimitError, GlabTimeoutError, GlabUnavailableError, glabRunner } from '../src/glab.ts'
-import type { ExecutableLookup } from '../src/glab.ts'
+import { absentOnWindows, GlabMissingError, GlabOutputLimitError, GlabTimeoutError, GlabUnavailableError, glabRunner } from '../src/glab.ts'
+
+/** Whether the spec runs on Windows, read before a case replaces `process.platform`. */
+const WINDOWS = process.platform === 'win32'
 
 let root = ''
+
+/**
+ * Make the runner take its Windows path. On another system a script that reads its standard input and exits 0 stands
+ * in for `cmd.exe`, so a run that execa starts through it resolves.
+ */
+async function asOnWindows(): Promise<void> {
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+  if (WINDOWS) return
+  const shell = join(root, 'comspec')
+  await writeFile(shell, '#!/bin/sh\ncat > /dev/null\n', { mode: 0o755 })
+  vi.stubEnv('comspec', shell)
+}
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-forge-glab-'))
@@ -14,11 +27,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllEnvs()
+  vi.restoreAllMocks()
   await rm(root, { recursive: true, force: true })
 })
-
-/** The lookup of a runner whose `glabCommand` is a path, which is started without one. */
-const unused: ExecutableLookup = async (command) => { throw new Error(`unexpected lookup of ${command}`) }
 
 /** A POSIX stand-in for glab whose first argument selects its behavior. */
 async function fakeGlab(): Promise<string> {
@@ -42,13 +53,13 @@ async function fakeGlab(): Promise<string> {
 
 describe.skipIf(process.platform === 'win32')('glab runner', () => {
   it('delivers request JSON through stdin without interpreting shell syntax', async () => {
-    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 }, unused)
+    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 })
     const body = JSON.stringify({ query: 'query { currentUser { username } }', note: '`$(secret)` 检查' })
     await expect(run(['input'], new AbortController().signal, body)).resolves.toEqual({ exitCode: 0, stdout: body, stderr: '' })
   })
 
   it('keeps the final newlines of a raw file read', async () => {
-    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 }, unused)
+    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 })
 
     await expect(run(['file'], new AbortController().signal)).resolves.toEqual({ exitCode: 0, stdout: 'line\n\n', stderr: '' })
   })
@@ -57,7 +68,7 @@ describe.skipIf(process.platform === 'win32')('glab runner', () => {
     vi.stubEnv('GITLAB_HOST', 'elsewhere.test')
     vi.stubEnv('GITLAB_REPO', 'other/repo')
     vi.stubEnv('GITLAB_TOKEN', 'secret-token')
-    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 }, unused)
+    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 })
 
     await expect(run(['echo', 'a b', '--flag'], new AbortController().signal)).resolves.toEqual({
       exitCode: 0,
@@ -67,13 +78,13 @@ describe.skipIf(process.platform === 'win32')('glab runner', () => {
   })
 
   it('returns a nonzero exit code with its stderr', async () => {
-    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 }, unused)
+    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 })
 
     await expect(run(['fail'], new AbortController().signal)).resolves.toEqual({ exitCode: 3, stdout: '', stderr: 'oops\n' })
   })
 
   it('rejects when glab outlives the timeout', async () => {
-    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 100, maxOutputBytes: 10_000 }, unused)
+    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 100, maxOutputBytes: 10_000 })
 
     const result = run(['sleep'], new AbortController().signal)
 
@@ -82,7 +93,7 @@ describe.skipIf(process.platform === 'win32')('glab runner', () => {
   })
 
   it('rejects with the abort reason when cancelled', async () => {
-    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 }, unused)
+    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 10_000 })
     const controller = new AbortController()
     setTimeout(() => { controller.abort(new Error('stop requested')) }, 50)
 
@@ -90,7 +101,7 @@ describe.skipIf(process.platform === 'win32')('glab runner', () => {
   })
 
   it('rejects output beyond maxOutputBytes', async () => {
-    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 1_000 }, unused)
+    const run = glabRunner({ glabCommand: await fakeGlab(), timeoutMs: 5_000, maxOutputBytes: 1_000 })
 
     const result = run(['big'], new AbortController().signal)
 
@@ -100,66 +111,78 @@ describe.skipIf(process.platform === 'win32')('glab runner', () => {
 
   it('reports a missing executable apart from one that is found and cannot start', async () => {
     const missing = join(root, 'missing-glab')
-    const absent = glabRunner({ glabCommand: missing, timeoutMs: 5_000, maxOutputBytes: 1_000 }, unused)(['api', 'user'], new AbortController().signal)
+    const absent = glabRunner({ glabCommand: missing, timeoutMs: 5_000, maxOutputBytes: 1_000 })(['api', 'user'], new AbortController().signal)
     await expect(absent).rejects.toBeInstanceOf(GlabMissingError)
     await expect(absent).rejects.toThrow(`glab was not found: ${missing}`)
 
     // A file without the execute permission is found; the message names the cause and leaves out the arguments.
     const plain = join(root, 'plain-glab')
     await writeFile(plain, '')
-    const refused = glabRunner({ glabCommand: plain, timeoutMs: 5_000, maxOutputBytes: 1_000 }, unused)(['api', 'user'], new AbortController().signal)
+    const refused = glabRunner({ glabCommand: plain, timeoutMs: 5_000, maxOutputBytes: 1_000 })(['api', 'user'], new AbortController().signal)
     await expect(refused).rejects.toBeInstanceOf(GlabUnavailableError)
     await expect(refused).rejects.not.toBeInstanceOf(GlabMissingError)
     await expect(refused).rejects.toThrow(/^glab could not start: spawn \S+plain-glab EACCES$/)
   })
+
+  it('reports a bare name whose file on PATH lacks the execute permission as a failed start, not as missing', async () => {
+    await writeFile(join(root, 'dsh-forge-gitlab-spec-plain-glab'), '')
+    vi.stubEnv('PATH', `${root}:/usr/bin:/bin`)
+
+    const refused = glabRunner({ glabCommand: 'dsh-forge-gitlab-spec-plain-glab', timeoutMs: 5_000, maxOutputBytes: 1_000 })(['auth', 'status'], new AbortController().signal)
+
+    await expect(refused).rejects.not.toBeInstanceOf(GlabMissingError)
+    await expect(refused).rejects.toThrow('glab could not start: spawn dsh-forge-gitlab-spec-plain-glab EACCES')
+  })
 })
 
-describe('glab runner executable lookup', () => {
+describe('glab runner missing tool on Windows', () => {
   const signal = new AbortController().signal
 
-  it('looks a bare command name up and starts the file found', async () => {
-    // Node stands in for the file found: it is an executable file on every system.
-    const lookUp = vi.fn<ExecutableLookup>(async () => process.execPath)
-    const run = glabRunner({ glabCommand: 'glab', timeoutMs: 30_000, maxOutputBytes: 10_000 }, lookUp)
-
-    const output = await run(['--version'], signal)
-
-    // Node ends the line with a carriage return and a line feed on Windows.
-    expect({ ...output, stdout: output.stdout.trim() }).toEqual({ exitCode: 0, stdout: process.version, stderr: '' })
-    expect(lookUp.mock.calls).toEqual([['glab', signal]])
-  }, 60_000)
-
-  it('reports a bare command name that names no file as missing', async () => {
-    const run = glabRunner({ glabCommand: 'glab', timeoutMs: 5_000, maxOutputBytes: 1_000 },
-      async (command) => { throw new SubprocessExecutableNotFoundError(`command "${command}" was not found on PATH`) })
+  it.each([
+    ['a bare name', (): string => 'dsh-forge-gitlab-spec-absent-glab'],
+    ['a path', (): string => join(root, 'absent-glab')],
+  ])('reports %s that names no file as missing before any process starts', async (_, command) => {
+    await asOnWindows()
+    const run = glabRunner({ glabCommand: command(), timeoutMs: 30_000, maxOutputBytes: 10_000 })
 
     const absent = run(['auth', 'status'], signal)
 
+    // A run that reached `cmd.exe`, or its stand-in, would resolve with an exit code.
     await expect(absent).rejects.toBeInstanceOf(GlabMissingError)
-    await expect(absent).rejects.toThrow('glab was not found: glab')
-  })
-
-  it('passes on a lookup that fails for another reason, such as its cancellation', async () => {
-    const controller = new AbortController()
-    const run = glabRunner({ glabCommand: 'glab', timeoutMs: 5_000, maxOutputBytes: 1_000 }, async (_command, lookupSignal) => {
-      controller.abort(new Error('stop requested'))
-      lookupSignal.throwIfAborted()
-      return 'glab'
-    })
-
-    const cancelled = run(['auth', 'status'], controller.signal)
-
-    await expect(cancelled).rejects.toThrow('stop requested')
-    await expect(cancelled).rejects.not.toBeInstanceOf(GlabUnavailableError)
-  })
-
-  it('starts a path as given, without a lookup', async () => {
-    const lookUp = vi.fn<ExecutableLookup>(unused)
-    const run = glabRunner({ glabCommand: process.execPath, timeoutMs: 30_000, maxOutputBytes: 10_000 }, lookUp)
-
-    const output = await run(['--version'], signal)
-
-    expect({ exitCode: output.exitCode, stdout: output.stdout.trim() }).toEqual({ exitCode: 0, stdout: process.version })
-    expect(lookUp).not.toHaveBeenCalled()
+    await expect(absent).rejects.toThrow(`glab was not found: ${command()}`)
   }, 60_000)
+
+  it('starts a command the lookup finds', async () => {
+    await asOnWindows()
+    // Node stands in for glab: it is an executable file on every system.
+    const run = glabRunner({ glabCommand: process.execPath, timeoutMs: 30_000, maxOutputBytes: 10_000 })
+
+    await expect(run(['--version'], signal)).resolves.toMatchObject({ exitCode: 0 })
+  }, 60_000)
+
+  it('looks a command up in the PATH and the working directory of the child', async () => {
+    const node = basename(process.execPath)
+    const bin = dirname(process.execPath)
+
+    await expect(absentOnWindows(node, { PATH: bin }, root)).resolves.toBe(false)
+    // Environment names compare without case on Windows.
+    await expect(absentOnWindows(node, { Path: bin }, root)).resolves.toBe(false)
+    await expect(absentOnWindows(node, {}, root)).resolves.toBe(true)
+    await expect(absentOnWindows(process.execPath, {}, root)).resolves.toBe(false)
+    // A relative PATH entry is resolved against the child's directory, which is the temporary directory, not the Host's.
+    await expect(absentOnWindows(node, { PATH: basename(bin) }, dirname(bin))).resolves.toBe(false)
+    await expect(absentOnWindows(node, { PATH: basename(bin) }, root)).resolves.toBe(true)
+  })
+
+  it('finds a command that names its extension, with and without PATHEXT', async () => {
+    await writeFile(join(root, 'glab.cmd'), '', { mode: 0o755 })
+
+    await expect(absentOnWindows('glab.cmd', { PATH: root }, tmpdir())).resolves.toBe(false)
+    await expect(absentOnWindows('glab.cmd', { PATH: root, PATHEXT: '.EXE' }, tmpdir())).resolves.toBe(false)
+    await expect(absentOnWindows('glab', { PATH: root, PATHEXT: '.EXE' }, tmpdir())).resolves.toBe(true)
+  })
+
+  it.runIf(WINDOWS)('finds a command in a PATH entry wrapped in double quotes', async () => {
+    await expect(absentOnWindows(basename(process.execPath), { PATH: `"${dirname(process.execPath)}"` }, root)).resolves.toBe(false)
+  })
 })

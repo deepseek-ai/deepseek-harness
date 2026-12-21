@@ -10,15 +10,13 @@ import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-experimental-forge'
 import type {} from '@deepseek-ai/dsh-experimental-forge-session'
 import type {} from '@deepseek-ai/dsh-settings'
-// Type-only: the `subprocess` service, which finds `gh` on the host.
-import type {} from '@deepseek-ai/dsh-subprocess'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { GH_COMMANDS } from './commands.ts'
 import { ghRunner } from './gh.ts'
 import { GitHubProvider } from './provider.ts'
 
 export const name = 'forge-github'
-export const inject = ['forge', 'subprocess']
+export const inject = ['forge']
 
 /** GitHub CLI executable, served hosts, and invocation limits. */
 export interface Config {
@@ -84,7 +82,7 @@ export function apply(ctx: Context, config: Config): void {
     if (!Number.isSafeInteger(resolved[key]) || resolved[key] <= 0) throw new Error(`forge-github: ${key} must be a positive safe integer`)
   }
   if (resolved.maxViewerItems > SEARCH_PAGE) throw new Error(`forge-github: maxViewerItems must be no greater than ${SEARCH_PAGE}`)
-  const gh = ghRunner(resolved, async (command, signal) => await ctx.subprocess.resolveExecutable(command, undefined, signal))
+  const gh = ghRunner(resolved)
   const provider = (): GitHubProvider => new GitHubProvider(gh, resolved.hosts.get(), resolved)
   const registration = ctx.forge.register(provider())
   // A list the registry refuses, because the GitLab provider serves one of its hosts, throws here: the Loader logs it

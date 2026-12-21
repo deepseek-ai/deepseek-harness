@@ -1,9 +1,10 @@
 /** Runs the GitLab CLI on the host with a scrubbed, non-interactive environment that cannot redirect it to another host. */
 
 import { tmpdir } from 'node:os'
-import { parse } from 'node:path'
-import { scrubbedParentEnv, SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
+import { extname, resolve } from 'node:path'
+import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import { execa } from 'execa'
+import { whichCommand } from 'which-command'
 
 /** Complete output of one `glab` invocation that ran to an exit code. */
 export interface GlabOutput {
@@ -17,12 +18,6 @@ export interface GlabOutput {
 
 /** Runs `glab` with literal arguments; rejects when the process cannot run to an exit code. */
 export type GlabRunner = (args: readonly string[], signal: AbortSignal, input?: string) => Promise<GlabOutput>
-
-/**
- * Finds the executable file a command name stands for on the host `PATH`; rejects with
- * `SubprocessExecutableNotFoundError` when no file has the name, and with `signal.reason` once the signal aborts.
- */
-export type ExecutableLookup = (command: string, signal: AbortSignal) => Promise<string>
 
 /** Resolved executable and limits for `glab`. */
 export interface GlabConfig {
@@ -69,24 +64,26 @@ const REDIRECTING = [
  * Build a runner for `glab` on the host. The child inherits the scrubbed parent environment without the variables that
  * redirect `glab` to another host or repository, so `glab` authenticates from its own credential store; it runs in the
  * temporary directory, so no checkout's remotes choose a host. Prompts, update checks, telemetry, pagers, and colors
- * are disabled. A `glabCommand` that is a bare name is looked up before every run and the file found is started; a
- * `glabCommand` that is a path is started as given.
+ * are disabled. On Windows a `glabCommand` that names no file is reported as missing before any process starts.
  * @param config - executable and limits.
- * @param lookUp - finds the file of a bare command name on the host `PATH`.
  * @returns the runner.
  */
-export function glabRunner(config: GlabConfig, lookUp: ExecutableLookup): GlabRunner {
+export function glabRunner(config: GlabConfig): GlabRunner {
   return async (args, signal, input) => {
-    const program = await programOf(config.glabCommand, lookUp, signal)
-    const env = scrubbedParentEnv()
-    for (const name of REDIRECTING) Reflect.deleteProperty(env, name)
-    const result = await execa(program, args, {
-      env: {
-        ...env, GLAB_NO_PROMPT: '1', GLAB_CHECK_UPDATE: 'false', GLAB_SEND_TELEMETRY: 'false', GLAB_PAGER: 'cat',
-        NO_COLOR: '1', GLAB_COLOR: 'never',
-      },
+    const inherited = scrubbedParentEnv()
+    for (const name of REDIRECTING) Reflect.deleteProperty(inherited, name)
+    const env = {
+      ...inherited, GLAB_NO_PROMPT: '1', GLAB_CHECK_UPDATE: 'false', GLAB_SEND_TELEMETRY: 'false', GLAB_PAGER: 'cat',
+      NO_COLOR: '1', GLAB_COLOR: 'never',
+    }
+    const cwd = tmpdir()
+    if (process.platform === 'win32' && await absentOnWindows(config.glabCommand, env, cwd)) {
+      throw new GlabMissingError(`glab was not found: ${config.glabCommand}`)
+    }
+    const result = await execa(config.glabCommand, args, {
+      env,
       extendEnv: false,
-      cwd: tmpdir(),
+      cwd,
       ...input === undefined ? { stdin: 'ignore' as const } : { input },
       reject: false,
       timeout: config.timeoutMs,
@@ -109,24 +106,29 @@ export function glabRunner(config: GlabConfig, lookUp: ExecutableLookup): GlabRu
   }
 }
 
-/* jscpd:ignore-start -- each runner reports a missing tool as its own error; no package below both providers holds runner code. */
+/* jscpd:ignore-start -- the GitLab and GitHub runners each ask for their own tool; no package below both providers holds runner code. */
 /**
- * Find the file to start for `glabCommand`. A bare name is looked up before any process starts, so a `glab` that is
- * not installed is reported the same way on every system: Windows starts a name it cannot resolve through `cmd.exe`,
- * which exits with its own message in the system code page where other systems fail to start.
+ * Whether Windows has no file for `command`. execa starts a command it resolves to no file through `cmd.exe`, which
+ * exits with its own message in the system code page where other systems fail to start, so the runner asks first,
+ * with the lookup execa applies and the same inputs. The answer only reports the tool as missing: the command that
+ * is started stays the configured one.
  * @param command - the configured executable name or path.
- * @param lookUp - finds the file of a bare command name on the host `PATH`.
- * @param signal - cancellation of the lookup.
- * @returns the file found for a bare name, else `command`.
- * @throws {GlabMissingError} when no file has the bare name.
+ * @param env - environment of the child, whose `PATH` and `PATHEXT` are searched.
+ * @param cwd - working directory of the child, which a relative `command` or `PATH` entry is resolved against.
+ * @returns whether the lookup finds no file.
  */
-async function programOf(command: string, lookUp: ExecutableLookup, signal: AbortSignal): Promise<string> {
-  if (parse(command).dir !== '') return command
-  try {
-    return await lookUp(command, signal)
-  } catch (error) {
-    if (error instanceof SubprocessExecutableNotFoundError) throw new GlabMissingError(`glab was not found: ${command}`, { cause: error })
-    throw error
+export async function absentOnWindows(command: string, env: Readonly<Record<string, string>>, cwd: string): Promise<boolean> {
+  // Windows environment names compare without case; among several spellings the first in sort order is used.
+  const value = (name: string): string | undefined => {
+    const key = Object.keys(env).sort().find(candidate => candidate.toUpperCase() === name)
+    return key === undefined ? undefined : env[key]
   }
+  const extension = extname(command)
+  const extensions = value('PATHEXT')
+  // A command that names its extension is tried under that extension first, also when `PATHEXT` does not list it.
+  const pathExt = extension === '' ? extensions : `${extension};${extensions ?? ''}`
+  const file = /[/\\:]/.test(command) ? resolve(cwd, command) : command
+  const found = await whichCommand(file, { cwd, path: value('PATH') ?? '', ...pathExt === undefined ? {} : { pathExt } })
+  return found === undefined
 }
 /* jscpd:ignore-end */

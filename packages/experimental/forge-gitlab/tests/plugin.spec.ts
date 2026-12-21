@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import ForgeService from '@deepseek-ai/dsh-experimental-forge'
-import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import type { ForgeCommandRule } from '@deepseek-ai/dsh-experimental-forge-session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GLAB_COMMANDS } from '../src/commands.ts'
@@ -42,7 +41,6 @@ class RecordingForgeSession extends Service {
 
 async function forge(): Promise<Context> {
   ctx = new Context()
-  await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(ForgeService)
   return ctx
 }
@@ -79,7 +77,7 @@ describe('forge-gitlab plugin', () => {
     expect(context.forge.repositoryFromRemote('git@gitlab.com:group/app.git')).toMatchObject({ forge: 'gitlab', host: 'gitlab.com' })
   })
 
-  it('reports tool-missing on every platform when the host PATH holds no file for a bare glabCommand', async () => {
+  it('reports tool-missing on every platform when no file has the name of a bare glabCommand', async () => {
     const context = await forge()
     await context.plugin(ForgeGitLab, { glabCommand: 'dsh-forge-gitlab-spec-absent-glab' })
 
@@ -159,7 +157,6 @@ describe('forge-gitlab plugin', () => {
 
   it('keeps its own instance off the generated Settings pages', async () => {
     await omitsGeneratedPage(async (context) => {
-      await context.plugin(LocalSubprocessRuntime)
       await context.plugin(ForgeService)
       return context.plugin(ForgeGitLab, NO_GLAB)
     })
@@ -224,7 +221,6 @@ describe.skipIf(process.platform === 'win32')('forge-gitlab plugin status querie
     const glab = await recordingGlab()
     const context = new Context()
     cleanups.push(async () => { await context.fiber.dispose() })
-    await context.plugin(LocalSubprocessRuntime)
     await context.plugin(ForgeService)
     await context.plugin(ForgeGitLab, { glabCommand: glab.command, hosts: [HOST], ...config })
     const mergeable = new Map<number, boolean>()
@@ -300,7 +296,6 @@ describe.skipIf(process.platform === 'win32')('forge-gitlab plugin signed-in hos
   async function mounted(): Promise<Context> {
     const context = new Context()
     cleanups.push(async () => { await context.fiber.dispose() })
-    await context.plugin(LocalSubprocessRuntime)
     await context.plugin(ForgeService)
     return context
   }
