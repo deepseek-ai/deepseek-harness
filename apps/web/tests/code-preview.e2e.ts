@@ -208,6 +208,9 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       await filesTab.click()
       await column.getByRole('button', { name: 'delay.patch', exact: true }).click()
       await code.locator('[data-diff-line="hunk"]').waitFor()
+      await source.click()
+      await source.press('ControlOrMeta+a')
+      await expect.poll(() => code.locator('.cm-selectionLayer .cm-selectionBackground').count()).toBeGreaterThan(0)
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme })
         await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme')).toBe(colorScheme === 'dark' ? '' : null)
@@ -217,6 +220,18 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
         const [header, oldFile, newFile, hunk, removed, added] = backgrounds
         expect([oldFile, newFile, hunk]).toEqual([header, header, header])
         expect(new Set([header, removed, added]).size).toBe(3)
+        expect(removed).toMatch(/^rgba\([^)]+,\s*0\.\d+\)$/u)
+        expect(added).toMatch(/^rgba\([^)]+,\s*0\.\d+\)$/u)
+        expect(await code.evaluate((node) => {
+          const pieces = [...node.querySelectorAll<HTMLElement>('.cm-selectionLayer .cm-selectionBackground')]
+            .map(piece => piece.getBoundingClientRect())
+          const rows = [...node.querySelectorAll<HTMLElement>('[data-diff-line="del"], [data-diff-line="add"]')]
+          return pieces.length > 0 && rows.length === 2 && rows.every((row) => {
+            const box = row.getBoundingClientRect()
+            const midY = (box.top + box.bottom) / 2
+            return pieces.some(piece => piece.width > 0 && piece.top <= midY && piece.bottom >= midY)
+          })
+        })).toBe(true)
         expect(await code.locator('[data-diff-marker]').allTextContents()).toEqual([' ', '-', '+'])
         await code.screenshot({ path: join(SHOT_DIR, `patch-${colorScheme}-${process.pid}.png`), animations: 'disabled' })
       }

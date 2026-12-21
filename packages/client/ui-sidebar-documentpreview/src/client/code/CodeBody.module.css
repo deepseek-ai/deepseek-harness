@@ -91,13 +91,14 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* Translucent fills keep CodeMirror's `.cm-selectionLayer` behind `.cm-content` visible across changed lines. */
 .editor [data-diff-line='add'] {
-  background: var(--dsw-alias-file-diff-added-bg);
+  background: var(--dsw-alias-code-diff-added);
   box-shadow: inset 3px 0 0 var(--dsw-alias-file-diff-added-marker);
 }
 
 .editor [data-diff-line='del'] {
-  background: var(--dsw-alias-file-diff-deleted-bg);
+  background: var(--dsw-alias-code-diff-deleted);
   box-shadow: inset 3px 0 0 var(--dsw-alias-file-diff-deleted-marker);
 }
 

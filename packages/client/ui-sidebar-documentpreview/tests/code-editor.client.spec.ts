@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 /** Read-only selection, forwarded key actions, copied text, and renderer-owned scroll restoration use the real CodeMirror view. */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { EditorSelection } from '@codemirror/state'
 import { LanguageDescription } from '@codemirror/language'
@@ -239,4 +241,23 @@ describe('PreviewEditor review regressions', () => {
     await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
     expect(editor.view.scrollDOM.scrollTop).toBe(0)
   })
+
+  it('uses translucent diff row tokens so `.cm-selectionLayer` behind `.cm-content` stays visible', () => {
+    const sheet = readFileSync(join(import.meta.dirname, '../src/client/code/CodeBody.module.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//gu, '')
+    const rule = (selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\s+/gu, '\\s+')
+      return new RegExp(`(?:^|[{}])\\s*${escaped}\\s*\\{([^}]*)\\}`, 'u').exec(sheet)?.[1] ?? ''
+    }
+    expect(rule(".editor [data-diff-line='add']")).toContain('background: var(--dsw-alias-code-diff-added);')
+    expect(rule(".editor [data-diff-line='del']")).toContain('background: var(--dsw-alias-code-diff-deleted);')
+    const parent = document.createElement('div')
+    document.body.append(parent)
+    const editor = new PreviewEditor(parent, {
+      text: '@@ -1 +1 @@\n-old\n+new', wrap: false, phrases: {}, label: 'Code', path: 'fix.patch', onHighlightFailure: vi.fn(),
+    })
+    editors.push(editor)
+    expect(Number(editor.view.dom.querySelector<HTMLElement>('.cm-selectionLayer')?.style.zIndex)).toBeLessThan(0)
+  })
+
 })
