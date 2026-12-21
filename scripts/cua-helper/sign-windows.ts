@@ -37,9 +37,11 @@ async function main(): Promise<void> {
         certificateFile, runDirectory: run.directory, signTool: environment.DSH_DESKTOP_WINDOWS_SIGNTOOL,
         keyContainer: environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER, tokenPin: environment.DSH_DESKTOP_WINDOWS_TOKEN_PIN,
       })
+      for (const directory of new Set(executables.map(executable => dirname(executable)))) {
+        await signWindowsCode(directory, { sign, thumbprint, record })
+      }
       for (const executable of executables) {
-        await signWindowsCode(dirname(executable), { sign, thumbprint, record })
-        // The shared signer preserves valid third-party signatures. The entry point must belong to this release.
+        // The shared signer preserves valid third-party signatures. Each entry point must belong to this release.
         const signature = await inspectWindowsRuntimeSignature(executable)
         if (signature.status !== 'Valid' || !signature.timestamped || signature.thumbprint?.toUpperCase() !== thumbprint) {
           throw new Error(`Windows helper ${basename(executable)} requires the release certificate and a valid timestamp`)

@@ -10,7 +10,7 @@ import { attempt, attemptEchoed, capture, type CommandResult } from './process.t
 import { publishRelease } from './publish.ts'
 import { cuaHelperSourceDigest } from '../cua-helper/build-inputs.ts'
 import { verifyCuaHelperTarball } from '../cua-helper/verify-tarball.ts'
-import { verifyWindowsAppCastTarball, verifyWindowsHelperTarball } from '../cua-helper/verify-windows.ts'
+import { verifyWindowsHelperTarball } from '../cua-helper/verify-windows.ts'
 import { packedIdentity, readPublishOrder } from './tarball.ts'
 
 vi.mock('./process.ts', async importOriginal => ({
@@ -27,7 +27,7 @@ vi.mock('./tarball.ts', async importOriginal => ({
 }))
 
 vi.mock('../cua-helper/verify-tarball.ts', () => ({ verifyCuaHelperTarball: vi.fn() }))
-vi.mock('../cua-helper/verify-windows.ts', () => ({ verifyWindowsHelperTarball: vi.fn(), verifyWindowsAppCastTarball: vi.fn() }))
+vi.mock('../cua-helper/verify-windows.ts', () => ({ verifyWindowsHelperTarball: vi.fn() }))
 
 vi.mock('node:timers/promises', async importOriginal => ({
   ...await importOriginal<typeof import('node:timers/promises')>(),
@@ -36,7 +36,6 @@ vi.mock('node:timers/promises', async importOriginal => ({
 
 const CHANNEL = 'dsh-0-2-1-alpha-1'
 const windowsName = '@deepseek-ai/dsh-cua-windows'
-const appCastName = '@deepseek-ai/dsh-app-cast'
 const ABSENT: CommandResult = { status: 1, stdout: '', stderr: 'npm error code E404' }
 const SUCCESS: CommandResult = { status: 0, stdout: '', stderr: '' }
 const CONFLICT: CommandResult = { status: 1, stdout: '', stderr: 'npm error code E409 Failed to save packument' }
@@ -124,17 +123,15 @@ describe('release publication channels', () => {
     ['dsh', '0.2.1-canary.1', 'canary'],
     ['dsh', '0.2.1-rc.1', 'next'],
   ] as const)('uses the default %s channel for %s when no override is supplied', async (family, version, tag) => {
-    const fixture = family === 'dsh'
-      ? packedRelease([version, version], [windowsName, appCastName])
-      : packedRelease([version])
+    const fixture = packedRelease([version], family === 'dsh' ? [windowsName] : [])
     const [entry] = fixture.packages
     expect(entry).toBeDefined()
     registry()
 
     await publishRelease(family, fixture.directory)
 
-    expect(attempt).toHaveBeenCalledWith('npm', ['view', `${entry!.name}@${version}`, 'dist.integrity', '--json'])
-    expect(attemptEchoed).toHaveBeenCalledWith('npm', [
+    expect(attempt).toHaveBeenCalledExactlyOnceWith('npm', ['view', `${entry!.name}@${version}`, 'dist.integrity', '--json'])
+    expect(attemptEchoed).toHaveBeenCalledExactlyOnceWith('npm', [
       'publish', entry!.path, ...tag === undefined ? [] : ['--tag', tag],
     ])
   })
@@ -161,14 +158,12 @@ describe('release publication channels', () => {
   })
 
   it('uses an explicit channel instead of the dsh prerelease default', async () => {
-    const fixture = packedRelease(['0.2.1-alpha.1', '0.2.1-alpha.1'], [windowsName, appCastName])
+    const fixture = packedRelease(['0.2.1-alpha.1'], [windowsName])
     registry()
 
     await publishRelease('dsh', fixture.directory, CHANNEL)
 
-    expect(vi.mocked(attemptEchoed).mock.calls).toEqual(fixture.packages.map(entry => [
-      'npm', ['publish', entry.path, '--tag', CHANNEL],
-    ]))
+    expect(attemptEchoed).toHaveBeenCalledExactlyOnceWith('npm', ['publish', fixture.packages[0]!.path, '--tag', CHANNEL])
   })
 
   it.each(['', ' ', ' next', '-release-preview', 'release/channel', '1.2.3', '^1.2', 'v1', 'x'])(
@@ -324,23 +319,15 @@ describe('release publication channels', () => {
 })
 
 it.each([0, 2])('rejects a DSH release with %i Windows providers before any npm command', async (count) => {
-  const names = ['@deepseek-ai/release-fixture', appCastName, ...Array<string>(count).fill(windowsName)]
+  const names = ['@deepseek-ai/release-fixture', ...Array<string>(count).fill(windowsName)]
   const fixture = packedRelease(names.map(() => '1.0.0'), names)
   await expect(publishRelease('dsh', fixture.directory, CHANNEL)).rejects.toThrow('exactly one Windows CUA package')
   expect(attempt).not.toHaveBeenCalled()
   expect(attemptEchoed).not.toHaveBeenCalled()
 })
 
-it.each([0, 2])('rejects a DSH release with %i app-cast packages before any npm command', async (count) => {
-  const names = [windowsName, ...Array<string>(count).fill(appCastName)]
-  const fixture = packedRelease(names.map(() => '1.0.0'), names)
-  await expect(publishRelease('dsh', fixture.directory, CHANNEL)).rejects.toThrow('exactly one app-cast package')
-  expect(attempt).not.toHaveBeenCalled()
-  expect(attemptEchoed).not.toHaveBeenCalled()
-})
-
-it('verifies selected helper tarballs before npm when invoked from a subdirectory', async () => {
-  const fixture = packedRelease(['1.0.0', '1.0.0', '1.0.0'], ['@deepseek-ai/dsh-cua-macos', windowsName, appCastName])
+it('verifies both selected helper tarballs before npm when invoked from a subdirectory', async () => {
+  const fixture = packedRelease(['1.0.0', '1.0.0'], ['@deepseek-ai/dsh-cua-macos', windowsName])
   vi.mocked(verifyCuaHelperTarball).mockResolvedValue(undefined)
   registry()
   const root = resolve(import.meta.dirname, '../..')
@@ -351,10 +338,8 @@ it('verifies selected helper tarballs before npm when invoked from a subdirector
     await publishRelease('dsh', fixture.directory)
     expect(verifyCuaHelperTarball).toHaveBeenCalledExactlyOnceWith(fixture.packages[0]!.path, { sourceDigest })
     expect(verifyWindowsHelperTarball).toHaveBeenCalledExactlyOnceWith(fixture.packages[1]!.path, { commit })
-    expect(verifyWindowsAppCastTarball).toHaveBeenCalledExactlyOnceWith(fixture.packages[2]!.path, { commit })
     expect(verifyWindowsHelperTarball).toHaveBeenCalledBefore(vi.mocked(attempt))
-    expect(verifyWindowsAppCastTarball).toHaveBeenCalledBefore(vi.mocked(attempt))
     expect(verifyCuaHelperTarball).toHaveBeenCalledBefore(vi.mocked(attempt))
-    expect(attemptEchoed).toHaveBeenNthCalledWith(3, 'npm', ['publish', fixture.packages[2]!.path])
+    expect(attemptEchoed).toHaveBeenNthCalledWith(2, 'npm', ['publish', fixture.packages[1]!.path])
   } finally { cwd.mockRestore() }
 })

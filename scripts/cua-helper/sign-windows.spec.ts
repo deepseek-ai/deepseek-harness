@@ -7,7 +7,6 @@ import { rootCertificates } from 'node:tls'
 import { expect, it, onTestFinished, vi } from 'vitest'
 
 const directory = resolve(import.meta.dirname, '../../dist/cua-helper-win-x64')
-const appCastDirectory = resolve(import.meta.dirname, '../../packages/computer-use/app-cast/native/bin/win32-x64')
 const desktop = resolve(import.meta.dirname, '../../apps/desktop')
 const fixture = vi.hoisted(() => ({
   environment: {
@@ -75,7 +74,7 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
     process.argv = [
       process.execPath, 'scripts/cua-helper/sign-windows.ts',
       '--target', 'dist/cua-helper-win-x64/dsh-cua-windows.exe',
-      '--target', 'packages/computer-use/app-cast/native/bin/win32-x64/dsh-app-cast-helper.exe',
+      '--target', 'dist/cua-helper-win-x64/dsh-app-cast-helper.exe',
     ]
     onTestFinished(() => { process.argv = previousArgv })
     const signing = import('./sign-windows.ts')
@@ -106,14 +105,7 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
       const expectedOptions = {
         sign: fixture.tokenSigner, thumbprint, record: fixture.stage.mock.calls[0]![0].record,
       }
-      if (outcome === 'valid') {
-        expect(fixture.signCode.mock.calls).toEqual([
-          [directory, expectedOptions],
-          [appCastDirectory, expectedOptions],
-        ])
-      } else {
-        expect(fixture.signCode).toHaveBeenCalledWith(directory, expectedOptions)
-      }
+      expect(fixture.signCode).toHaveBeenCalledExactlyOnceWith(directory, expectedOptions)
       expect(signingRunDirectory).toBe('fixture-run')
     }
     if (signingFailed) {
@@ -123,7 +115,7 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
     if (outcome === 'valid') {
       expect(fixture.inspect.mock.calls).toEqual([
         [join(directory, 'dsh-cua-windows.exe')],
-        [join(appCastDirectory, 'dsh-app-cast-helper.exe')],
+        [join(directory, 'dsh-app-cast-helper.exe')],
       ])
       expect(fixture.signCode).toHaveBeenCalledBefore(fixture.inspect)
       expect(fixture.record).toHaveBeenCalledTimes(2)

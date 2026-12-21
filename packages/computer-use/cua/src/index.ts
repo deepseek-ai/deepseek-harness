@@ -660,6 +660,8 @@ declare module '@deepseek-ai/cordis' {
     }
     /** Companion launch of the loaded platform provider; absent where its helper holds no grant worth sharing. */
     cuaCompanionLauncher: CuaCompanionLauncher
+    /** Bundled capture helper executable path from a platform provider that ships it outside app-cast. */
+    cuaAppCastHelperPath: string
   }
 }
 

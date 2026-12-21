@@ -1,5 +1,7 @@
 /** Provider preparation must finish before installation and join cancellation on unload. */
-import { resolve } from 'node:path'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { WslPreparation } from '../src/windows-host.ts'
 import type { installCua } from '@deepseek-ai/dsh-cua'
@@ -13,12 +15,15 @@ const native = vi.hoisted(() => ({
   wsl: vi.fn<(spec: WslPreparation) => Promise<{ architecture: 'arm64'; cacheDirectory: string }>>(),
   retain: vi.fn<(path: string, cache: string, signal: AbortSignal) => Promise<string>>(),
   architecture: vi.fn(() => 'x64' as const),
+  appCastPath: vi.fn<(packageRoot: string, architecture: 'arm64' | 'x64') => string>((packageRoot, architecture) =>
+    join(packageRoot, 'native', 'bin', `win-${architecture}`, 'dsh-app-cast-helper.exe')),
   install: vi.fn<typeof installCua>(), connect: vi.fn(), dispose: vi.fn(), construct: vi.fn(),
 }))
 vi.mock('../src/windows-host.ts', () => ({ windowsHost: native.host, prepareWsl: native.wsl, retainWslHelper: native.retain }))
 vi.mock('../src/native-build.ts', async original => ({
   ...await original<typeof import('../src/native-build.ts')>(),
   resolveNativeExecutable: native.prepare, nativeHostArchitecture: native.architecture,
+  appCastExecutablePath: native.appCastPath,
 }))
 vi.mock('@deepseek-ai/dsh-cua', async original => ({
   ...await original<typeof import('@deepseek-ai/dsh-cua')>(), installCua: native.install,
@@ -124,6 +129,19 @@ it('prepares the Windows architecture and stdio transport for WSL', async () => 
   expect(native.architecture).not.toHaveBeenCalled()
   expect(native.construct).toHaveBeenCalledWith(ctx, 25, 'stdio')
   expect(native.install.mock.calls[0]![2].helperPath).toBe('/mnt/c/cache/helper.exe')
+})
+
+it('provides the bundled app-cast helper path on native Windows and withdraws it on unload', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cua-win-cast-'))
+  onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+  const bundled = join(root, 'dsh-app-cast-helper.exe')
+  writeFileSync(bundled, 'helper')
+  native.appCastPath.mockReturnValueOnce(bundled)
+  const ctx = owner()
+  await apply(ctx, Config({}))
+  expect(ctx.get('cuaAppCastHelperPath')).toBe(bundled)
+  await ctx.fiber.dispose()
+  expect(ctx.get('cuaAppCastHelperPath')).toBeUndefined()
 })
 
 it('does not compile or register CUA when WSL interoperation fails', async () => {

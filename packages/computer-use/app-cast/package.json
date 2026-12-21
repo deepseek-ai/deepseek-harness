@@ -45,7 +45,6 @@
     "native/macos",
     "native/windows",
     "native/build.mjs",
-    "native/bin/win32-*/dsh-app-cast-helper*",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",

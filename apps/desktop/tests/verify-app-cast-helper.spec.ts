@@ -9,7 +9,8 @@ import { pnpmCommand } from '../../../scripts/release/process.ts'
 
 type Arch = 'arm64' | 'x64'
 
-const provider = resolve(import.meta.dirname, '../../../packages/computer-use/app-cast')
+const windowsProvider = resolve(import.meta.dirname, '../../../packages/computer-use/cua-windows')
+const appCastPackage = resolve(import.meta.dirname, '../../../packages/computer-use/app-cast')
 
 /** The smallest PE header that names a CPU. */
 function executableFor(arch: Arch): Buffer {
@@ -27,9 +28,9 @@ function temporaryDirectory(): string {
   return root
 }
 
-/** Write the helper into a package directory the way its build leaves it, with `record` replacing fields of the build record. */
+/** Write the helper into a provider directory the way its build leaves it, with `record` replacing fields of the build record. */
 function writeHelper(packageRoot: string, arch: Arch, options: { bytes?: Buffer; record?: object | null } = {}): string {
-  const directory = join(packageRoot, 'native/bin', `win32-${arch}`)
+  const directory = join(packageRoot, 'native/bin', `win-${arch}`)
   mkdirSync(directory, { recursive: true })
   const bytes = options.bytes ?? executableFor(arch)
   const helper = join(directory, 'dsh-app-cast-helper.exe')
@@ -43,10 +44,10 @@ function writeHelper(packageRoot: string, arch: Arch, options: { bytes?: Buffer;
   return helper
 }
 
-/** A copied runtime holding the helper. */
+/** A copied runtime holding the helper inside the Windows CUA provider. */
 function runtime(arch: Arch, options?: { bytes?: Buffer; record?: object | null }) {
   const root = temporaryDirectory()
-  return { root, helper: writeHelper(join(root, 'node_modules/@deepseek-ai/dsh-app-cast'), arch, options) }
+  return { root, helper: writeHelper(join(root, 'node_modules/@deepseek-ai/dsh-cua-windows'), arch, options) }
 }
 
 it.each(['arm64', 'x64'] as const)('accepts the win32-%s helper its build record describes', (arch) => {
@@ -56,7 +57,7 @@ it.each(['arm64', 'x64'] as const)('accepts the win32-%s helper its build record
 
 it('requires the helper of the installer target', () => {
   const { root } = runtime('arm64')
-  expect(() => { verifyAppCastHelper(root, 'x64', '1.2.3') }).toThrow(/win32-x64.dsh-app-cast-helper\.exe is missing/u)
+  expect(() => { verifyAppCastHelper(root, 'x64', '1.2.3') }).toThrow(/win-x64.dsh-app-cast-helper\.exe is missing/u)
 })
 
 it.each([
@@ -81,15 +82,22 @@ it.each([
   expect(() => { verifyAppCastHelper(root, 'x64', '1.2.3') }).toThrow(`links LibreOffice Kit SDK ${recorded}, but the runtime installs 1.2.3`)
 })
 
-it('packs the built Windows helper, which Git ignores, with its record and license, and no macOS helper', async () => {
+it('packs the built Windows helper inside @deepseek-ai/dsh-cua-windows and excludes native/bin from @deepseek-ai/dsh-app-cast', async () => {
   const root = temporaryDirectory()
-  const source = join(root, 'source')
+  const source = join(root, 'cua-windows')
   writeHelper(source, 'x64')
-  mkdirSync(join(source, 'native/bin/darwin-arm64'))
-  writeFileSync(join(source, 'native/bin/darwin-arm64/dsh-app-cast-helper'), 'development build')
-  const manifest = JSON.parse(readFileSync(join(provider, 'package.json'), 'utf8')) as { name: string; files: string[] }
-  writeFileSync(join(source, 'package.json'), JSON.stringify({ name: manifest.name, version: '1.0.0', files: manifest.files }))
-  for (const file of ['.gitignore', '.npmignore']) copyFileSync(join(provider, 'native', file), join(source, 'native', file))
+  const manifest = JSON.parse(readFileSync(join(windowsProvider, 'package.json'), 'utf8')) as { name: string; files: string[]; os: string[] }
+  expect(manifest.os).toEqual(['win32', 'linux'])
+  writeFileSync(join(source, 'package.json'), JSON.stringify({ name: manifest.name, version: '1.0.0', files: manifest.files, os: manifest.os }))
+  for (const file of ['.gitignore', '.npmignore']) copyFileSync(join(windowsProvider, 'native', file), join(source, 'native', file))
+
+  const castSource = join(root, 'app-cast')
+  mkdirSync(join(castSource, 'native/bin/win32-x64'), { recursive: true })
+  writeFileSync(join(castSource, 'native/bin/win32-x64/dsh-app-cast-helper.exe'), 'local development build')
+  const castManifest = JSON.parse(readFileSync(join(appCastPackage, 'package.json'), 'utf8')) as { name: string; files: string[] }
+  writeFileSync(join(castSource, 'package.json'), JSON.stringify({ name: castManifest.name, version: '1.0.0', files: castManifest.files }))
+  copyFileSync(join(appCastPackage, 'native/.gitignore'), join(castSource, 'native/.gitignore'))
+
   const userconfig = join(root, 'npmrc')
   writeFileSync(userconfig, '')
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
@@ -97,15 +105,21 @@ it('packs the built Windows helper, which Git ignores, with its record and licen
   const [pnpm, ...prefix] = pnpmCommand()
   await execa(pnpm, [...prefix, `--config.userconfig=${userconfig}`, 'pack', '--out', 'package.tgz'],
     { cwd: source, env: { ...environment, CI: 'true' }, extendEnv: false, timeout: 60_000 })
-  const installed = join(root, 'runtime/node_modules/@deepseek-ai/dsh-app-cast')
+  await execa(pnpm, [...prefix, `--config.userconfig=${userconfig}`, 'pack', '--out', 'package.tgz'],
+    { cwd: castSource, env: { ...environment, CI: 'true' }, extendEnv: false, timeout: 60_000 })
+
+  const castListing = await execa('tar', ['-tzf', 'package.tgz'], { cwd: castSource })
+  expect(castListing.stdout.split(/\r?\n/u).filter(entry => entry.startsWith('package/native/bin/'))).toEqual([])
+
+  const installed = join(root, 'runtime/node_modules/@deepseek-ai/dsh-cua-windows')
   mkdirSync(installed, { recursive: true })
   // A relative archive name keeps GNU tar from reading a Windows drive letter as a remote host.
   const listing = await execa('tar', ['-tzf', 'package.tgz'], { cwd: source })
   expect(listing.stdout.split(/\r?\n/u).filter(entry => entry.startsWith('package/native/bin/')).sort()).toEqual([
-    'package/native/bin/win32-x64/dsh-app-cast-helper.LICENSE',
-    'package/native/bin/win32-x64/dsh-app-cast-helper.exe',
-    'package/native/bin/win32-x64/dsh-app-cast-helper.json',
+    'package/native/bin/win-x64/dsh-app-cast-helper.LICENSE',
+    'package/native/bin/win-x64/dsh-app-cast-helper.exe',
+    'package/native/bin/win-x64/dsh-app-cast-helper.json',
   ])
-  await execa('tar', ['-xzf', join('..', '..', '..', '..', 'source', 'package.tgz'), '--strip-components=1'], { cwd: installed })
+  await execa('tar', ['-xzf', join('..', '..', '..', '..', 'cua-windows', 'package.tgz'), '--strip-components=1'], { cwd: installed })
   expect(() => { verifyAppCastHelper(join(root, 'runtime'), 'x64', '1.2.3') }).not.toThrow()
 }, 90_000)

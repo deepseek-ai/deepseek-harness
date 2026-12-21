@@ -135,20 +135,23 @@ jobs:
           node --input-type=module -e
           "import { execFileSync } from 'node:child_process';
           import { nativeBuildEnvironment } from './apps/desktop/scripts/native-package-builds.mjs';
-          execFileSync(process.execPath, ['packages/computer-use/app-cast/native/build.mjs', '--arch', 'x64'], { env: nativeBuildEnvironment('x64'), stdio: 'inherit' })"
+          execFileSync(process.execPath, ['packages/computer-use/app-cast/native/build.mjs', '--arch', 'x64', '--output-directory', 'dist/cua-helper-win-x64'], { env: nativeBuildEnvironment('x64'), stdio: 'inherit' })"
       - name: Sign and verify Windows CUA helper
         if: inputs.sign && steps.retained.outputs.artifact-id == ''
         id: signing
         run: >-
           node --import tsx/esm scripts/cua-helper/sign-windows.ts
           --target dist/cua-helper-win-x64/dsh-cua-windows.exe
-          --target packages/computer-use/app-cast/native/bin/win32-x64/dsh-app-cast-helper.exe
+          --target dist/cua-helper-win-x64/dsh-app-cast-helper.exe
       - name: Verify signed Windows app-cast helper protocol
         if: inputs.sign && steps.retained.outputs.artifact-id == ''
+        env:
+          DSH_APP_CAST_HELPER: dist/cua-helper-win-x64/dsh-app-cast-helper.exe
         run: node --test packages/computer-use/app-cast/native/tests/protocol.test.mjs
       # Standalone helper zip contract: flat root with cua-helper.json,
-      # dsh-cua-windows.exe, and its runtime files. Installed providers place
-      # the same payload under native/bin/win-x64.
+      # dsh-cua-windows.exe, its runtime files, and (for signed npm builds)
+      # the win32-x64 app-cast helper files. Installed providers place the
+      # same payload under native/bin/win-x64.
       - name: Add helper metadata
         if: steps.retained.outputs.artifact-id == ''
         env:
@@ -160,6 +163,22 @@ jobs:
           $directory = (Resolve-Path 'dist/cua-helper-win-x64').Path
           $exe = Join-Path $directory 'dsh-cua-windows.exe'
           if (-not (Test-Path $exe -PathType Leaf)) { throw "helper executable is missing: $exe" }
+          if ($env:INCLUDE_APP_CAST -eq 'true') {
+            $castExe = Join-Path $directory 'dsh-app-cast-helper.exe'
+            $castLicense = Join-Path $directory 'dsh-app-cast-helper.LICENSE'
+            $castRecordPath = Join-Path $directory 'dsh-app-cast-helper.json'
+            foreach ($required in $castExe, $castLicense, $castRecordPath) {
+              if (-not (Test-Path $required -PathType Leaf)) { throw "app-cast helper file is missing: $required" }
+            }
+            $castRecord = Get-Content $castRecordPath -Raw | ConvertFrom-Json
+            $castMetadata = [ordered]@{
+              platform = 'win32-x64'
+              sha256 = (Get-FileHash $castExe -Algorithm SHA256).Hash.ToLowerInvariant()
+              sdk = $castRecord.sdk
+            }
+            $castJson = $castMetadata | ConvertTo-Json -Compress
+            Set-Content -Path $castRecordPath -Value "$castJson`n" -NoNewline -Encoding utf8NoBOM
+          }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $files = [ordered]@{}
           Get-ChildItem $directory -Recurse -File | Sort-Object FullName | ForEach-Object {
@@ -182,29 +201,6 @@ jobs:
           }
           $json = $metadata | ConvertTo-Json -Depth 5
           Set-Content -Path (Join-Path $directory 'cua-helper.json') -Value "$json`n" -NoNewline -Encoding utf8NoBOM
-          if ($env:INCLUDE_APP_CAST -eq 'true') {
-            $castDirectory = (Resolve-Path 'packages/computer-use/app-cast/native/bin/win32-x64').Path
-            $castRecordPath = Join-Path $castDirectory 'dsh-app-cast-helper.json'
-            $castRecord = Get-Content $castRecordPath -Raw | ConvertFrom-Json
-            $castFiles = [ordered]@{}
-            Get-ChildItem $castDirectory -File | Where-Object { $_.Name -ne 'dsh-app-cast-helper.json' } | Sort-Object Name | ForEach-Object {
-              $castFiles[$_.Name] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            }
-            foreach ($required in 'dsh-app-cast-helper.exe', 'dsh-app-cast-helper.LICENSE') {
-              if (-not $castFiles.Contains($required)) { throw "app-cast helper file is missing: $required" }
-            }
-            $castMetadata = [ordered]@{
-              platform = 'win32-x64'
-              sdk = $castRecord.sdk
-              buildKey = $env:CUA_BUILD_KEY
-              commit = $env:GITHUB_SHA
-              signing = if ($env:SIGNED -eq 'true') { 'authenticode' } else { 'unsigned' }
-              sha256 = $castFiles['dsh-app-cast-helper.exe']
-              files = $castFiles
-            }
-            $castJson = $castMetadata | ConvertTo-Json -Depth 5
-            Set-Content -Path $castRecordPath -Value "$castJson`n" -NoNewline -Encoding utf8NoBOM
-          }
       - name: Archive publish output
         if: steps.retained.outputs.artifact-id == ''
         env:
@@ -212,30 +208,22 @@ jobs:
         run: |
           $zipPath = 'dist/cua-helper-win-x64.zip'
           Compress-Archive -Path dist/cua-helper-win-x64/* -DestinationPath $zipPath
+          $requiredEntries = @('dsh-cua-windows.exe', 'cua-helper.json')
+          if ($env:INCLUDE_APP_CAST -eq 'true') {
+            $requiredEntries += 'dsh-app-cast-helper.exe', 'dsh-app-cast-helper.LICENSE', 'dsh-app-cast-helper.json'
+          }
           $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $zipPath).Path)
           try {
-            foreach ($name in 'dsh-cua-windows.exe', 'cua-helper.json') {
+            foreach ($name in $requiredEntries) {
               if (-not $zip.GetEntry($name)) { throw "Missing root entry in helper ZIP: $name" }
             }
           } finally { $zip.Dispose() }
-          if ($env:INCLUDE_APP_CAST -eq 'true') {
-            $castZipPath = 'dist/app-cast-helper-win32-x64.zip'
-            Compress-Archive -Path packages/computer-use/app-cast/native/bin/win32-x64/* -DestinationPath $castZipPath
-            $castZip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $castZipPath).Path)
-            try {
-              foreach ($name in 'dsh-app-cast-helper.exe', 'dsh-app-cast-helper.LICENSE', 'dsh-app-cast-helper.json') {
-                if (-not $castZip.GetEntry($name)) { throw "Missing root entry in app-cast helper ZIP: $name" }
-              }
-            } finally { $castZip.Dispose() }
-          }
       - uses: actions/upload-artifact@v7.0.1
         if: steps.retained.outputs.artifact-id == ''
         id: upload
         with:
           name: cua-helper-windows-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.build-inputs.outputs.build-key }}
-          path: |
-            dist/cua-helper-win-x64.zip
-            ${{ inputs.sign && 'dist/app-cast-helper-win32-x64.zip' || '' }}
+          path: dist/cua-helper-win-x64.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
