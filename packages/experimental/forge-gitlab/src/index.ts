@@ -10,6 +10,8 @@ import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-experimental-forge'
 import type {} from '@deepseek-ai/dsh-experimental-forge-session'
 import type {} from '@deepseek-ai/dsh-settings'
+// Type-only: the `subprocess` service, which finds `glab` on the host.
+import type {} from '@deepseek-ai/dsh-subprocess'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { GLAB_COMMANDS } from './commands.ts'
 import { glabRunner } from './glab.ts'
@@ -17,7 +19,7 @@ import { GitLabProvider } from './provider.ts'
 import { HOST, SignedInHosts, SignedInServing } from './sign-ins.ts'
 
 export const name = 'forge-gitlab'
-export const inject = ['forge']
+export const inject = ['forge', 'subprocess']
 
 /** GitLab CLI executable, served hosts, and read limits. */
 export interface Config {
@@ -74,7 +76,7 @@ export function apply(ctx: Context, config: Config): void {
   for (const key of ['maxOutputBytes', 'maxReviewThreads', 'maxCommits', 'statusBatchSize', 'maxConcurrentRequests', 'maxCachedVersionBytes'] as const) {
     if (!Number.isSafeInteger(resolved[key]) || resolved[key] <= 0) throw new Error(`forge-gitlab: ${key} must be a positive safe integer`)
   }
-  const glab = glabRunner(resolved)
+  const glab = glabRunner(resolved, async (command, signal) => await ctx.subprocess.resolveExecutable(command, undefined, signal))
   // A readiness probe asks for the current sign-in state, so the CLI's sign-ins are read again after it. The read
   // starts once the probe has answered, because serving other hosts replaces the provider and ends its calls under way.
   const provider = (signedIn: readonly string[]): GitLabProvider => new GitLabProvider(

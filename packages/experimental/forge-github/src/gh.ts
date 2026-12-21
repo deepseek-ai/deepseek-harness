@@ -1,6 +1,7 @@
 /** Runs the GitHub CLI on the host with a scrubbed, non-interactive environment. */
 
-import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { parse } from 'node:path'
+import { scrubbedParentEnv, SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import { execa } from 'execa'
 
 /** Complete output of one `gh` invocation that ran to an exit code. */
@@ -37,6 +38,12 @@ export function graphqlCall(host: string, query: string, variables: Readonly<Rec
   return { args: ['api', 'graphql', '--hostname', host, '--input', '-'], input: JSON.stringify({ query, variables }) }
 }
 
+/**
+ * Finds the executable file a command name stands for on the host `PATH`; rejects with
+ * `SubprocessExecutableNotFoundError` when no file has the name, and with `signal.reason` once the signal aborts.
+ */
+export type ExecutableLookup = (command: string, signal: AbortSignal) => Promise<string>
+
 /** Resolved executable and limits for `gh`. */
 export interface GhConfig {
   /** Executable name or absolute host path. */
@@ -71,13 +78,16 @@ export class GhOutputLimitError extends Error {
  * Build a runner for `gh` on the host. The child inherits the scrubbed parent
  * environment, so variables whose names contain KEY, PASSWORD, SECRET, or
  * TOKEN never reach it and `gh` authenticates from its own credential store.
- * Prompts, update notices, pagers, and colors are disabled.
+ * Prompts, update notices, pagers, and colors are disabled. A `ghCommand` that is a bare name is looked up before
+ * every run and the file found is started; a `ghCommand` that is a path is started as given.
  * @param config - executable and limits.
+ * @param lookUp - finds the file of a bare command name on the host `PATH`.
  * @returns the runner.
  */
-export function ghRunner(config: GhConfig): GhRunner {
+export function ghRunner(config: GhConfig, lookUp: ExecutableLookup): GhRunner {
   return async (args, signal, input) => {
-    const result = await execa(config.ghCommand, args, {
+    const program = await programOf(config.ghCommand, lookUp, signal)
+    const result = await execa(program, args, {
       env: { ...scrubbedParentEnv(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_PAGER: '', NO_COLOR: '1', CLICOLOR: '0' },
       extendEnv: false,
       ...input === undefined ? { stdin: 'ignore' as const } : { input },
@@ -97,5 +107,25 @@ export function ghRunner(config: GhConfig): GhRunner {
       throw new GhUnavailableError(`gh could not start: ${String(result.originalMessage)}`)
     }
     return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }
+  }
+}
+
+/**
+ * Find the file to start for `ghCommand`. A bare name is looked up before any process starts, so a `gh` that is not
+ * installed is reported the same way on every system: Windows starts a name it cannot resolve through `cmd.exe`,
+ * which exits with its own message in the system code page where other systems fail to start.
+ * @param command - the configured executable name or path.
+ * @param lookUp - finds the file of a bare command name on the host `PATH`.
+ * @param signal - cancellation of the lookup.
+ * @returns the file found for a bare name, else `command`.
+ * @throws {GhMissingError} when no file has the bare name.
+ */
+async function programOf(command: string, lookUp: ExecutableLookup, signal: AbortSignal): Promise<string> {
+  if (parse(command).dir !== '') return command
+  try {
+    return await lookUp(command, signal)
+  } catch (error) {
+    if (error instanceof SubprocessExecutableNotFoundError) throw new GhMissingError(`gh was not found: ${command}`, { cause: error })
+    throw error
   }
 }

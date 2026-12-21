@@ -1,7 +1,8 @@
 /** Runs the GitLab CLI on the host with a scrubbed, non-interactive environment that cannot redirect it to another host. */
 
 import { tmpdir } from 'node:os'
-import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { parse } from 'node:path'
+import { scrubbedParentEnv, SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import { execa } from 'execa'
 
 /** Complete output of one `glab` invocation that ran to an exit code. */
@@ -16,6 +17,12 @@ export interface GlabOutput {
 
 /** Runs `glab` with literal arguments; rejects when the process cannot run to an exit code. */
 export type GlabRunner = (args: readonly string[], signal: AbortSignal, input?: string) => Promise<GlabOutput>
+
+/**
+ * Finds the executable file a command name stands for on the host `PATH`; rejects with
+ * `SubprocessExecutableNotFoundError` when no file has the name, and with `signal.reason` once the signal aborts.
+ */
+export type ExecutableLookup = (command: string, signal: AbortSignal) => Promise<string>
 
 /** Resolved executable and limits for `glab`. */
 export interface GlabConfig {
@@ -62,15 +69,18 @@ const REDIRECTING = [
  * Build a runner for `glab` on the host. The child inherits the scrubbed parent environment without the variables that
  * redirect `glab` to another host or repository, so `glab` authenticates from its own credential store; it runs in the
  * temporary directory, so no checkout's remotes choose a host. Prompts, update checks, telemetry, pagers, and colors
- * are disabled.
+ * are disabled. A `glabCommand` that is a bare name is looked up before every run and the file found is started; a
+ * `glabCommand` that is a path is started as given.
  * @param config - executable and limits.
+ * @param lookUp - finds the file of a bare command name on the host `PATH`.
  * @returns the runner.
  */
-export function glabRunner(config: GlabConfig): GlabRunner {
+export function glabRunner(config: GlabConfig, lookUp: ExecutableLookup): GlabRunner {
   return async (args, signal, input) => {
+    const program = await programOf(config.glabCommand, lookUp, signal)
     const env = scrubbedParentEnv()
     for (const name of REDIRECTING) Reflect.deleteProperty(env, name)
-    const result = await execa(config.glabCommand, args, {
+    const result = await execa(program, args, {
       env: {
         ...env, GLAB_NO_PROMPT: '1', GLAB_CHECK_UPDATE: 'false', GLAB_SEND_TELEMETRY: 'false', GLAB_PAGER: 'cat',
         NO_COLOR: '1', GLAB_COLOR: 'never',
@@ -98,3 +108,25 @@ export function glabRunner(config: GlabConfig): GlabRunner {
     return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }
   }
 }
+
+/* jscpd:ignore-start -- each runner reports a missing tool as its own error; no package below both providers holds runner code. */
+/**
+ * Find the file to start for `glabCommand`. A bare name is looked up before any process starts, so a `glab` that is
+ * not installed is reported the same way on every system: Windows starts a name it cannot resolve through `cmd.exe`,
+ * which exits with its own message in the system code page where other systems fail to start.
+ * @param command - the configured executable name or path.
+ * @param lookUp - finds the file of a bare command name on the host `PATH`.
+ * @param signal - cancellation of the lookup.
+ * @returns the file found for a bare name, else `command`.
+ * @throws {GlabMissingError} when no file has the bare name.
+ */
+async function programOf(command: string, lookUp: ExecutableLookup, signal: AbortSignal): Promise<string> {
+  if (parse(command).dir !== '') return command
+  try {
+    return await lookUp(command, signal)
+  } catch (error) {
+    if (error instanceof SubprocessExecutableNotFoundError) throw new GlabMissingError(`glab was not found: ${command}`, { cause: error })
+    throw error
+  }
+}
+/* jscpd:ignore-end */

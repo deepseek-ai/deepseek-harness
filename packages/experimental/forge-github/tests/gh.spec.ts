@@ -1,8 +1,10 @@
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GhMissingError, GhOutputLimitError, GhTimeoutError, GhUnavailableError, ghRunner, graphqlCall } from '../src/gh.ts'
+import type { ExecutableLookup } from '../src/gh.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import { VIEWER_COUNT_QUERY, VIEWER_LIST_QUERY } from '../src/viewer.ts'
 import { graphqlArgs } from './fixtures.ts'
@@ -18,6 +20,9 @@ afterEach(async () => {
   vi.restoreAllMocks()
   await rm(root, { recursive: true, force: true })
 })
+
+/** The lookup of a runner whose `ghCommand` is a path, which is started without one. */
+const unused: ExecutableLookup = async (command) => { throw new Error(`unexpected lookup of ${command}`) }
 
 /** A POSIX stand-in for gh whose first argument selects its behavior. */
 async function fakeGh(): Promise<string> {
@@ -41,14 +46,14 @@ async function fakeGh(): Promise<string> {
 
 describe.skipIf(process.platform === 'win32')('gh runner', () => {
   it('delivers review JSON through stdin without interpreting shell syntax', async () => {
-    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 10_000 })
+    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 10_000 }, unused)
     const body = JSON.stringify({ body: 'Check `$(secret)`\n检查边界' })
     await expect(run(['input'], new AbortController().signal, body)).resolves.toEqual({ exitCode: 0, stdout: body, stderr: '' })
   })
 
   it('runs gh with literal arguments and a scrubbed, non-interactive environment', async () => {
     vi.stubEnv('GH_TOKEN', 'secret-token')
-    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 10_000 })
+    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 10_000 }, unused)
 
     await expect(run(['echo', 'a b', '--flag'], new AbortController().signal)).resolves.toEqual({
       exitCode: 0,
@@ -58,13 +63,13 @@ describe.skipIf(process.platform === 'win32')('gh runner', () => {
   })
 
   it('returns a nonzero exit code with its stderr', async () => {
-    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 10_000 })
+    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 10_000 }, unused)
 
     await expect(run(['fail'], new AbortController().signal)).resolves.toEqual({ exitCode: 3, stdout: '', stderr: 'oops' })
   })
 
   it('rejects when gh outlives the timeout', async () => {
-    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 100, maxOutputBytes: 10_000 })
+    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 100, maxOutputBytes: 10_000 }, unused)
 
     const result = run(['sleep'], new AbortController().signal)
 
@@ -73,7 +78,7 @@ describe.skipIf(process.platform === 'win32')('gh runner', () => {
   })
 
   it('rejects with the abort reason when cancelled', async () => {
-    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 10_000 })
+    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 10_000 }, unused)
     const controller = new AbortController()
     setTimeout(() => {
       controller.abort(new Error('stop requested'))
@@ -83,7 +88,7 @@ describe.skipIf(process.platform === 'win32')('gh runner', () => {
   })
 
   it('rejects output beyond maxOutputBytes', async () => {
-    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 1_000 })
+    const run = ghRunner({ ghCommand: await fakeGh(), timeoutMs: 5_000, maxOutputBytes: 1_000 }, unused)
 
     const result = run(['big'], new AbortController().signal)
 
@@ -93,14 +98,14 @@ describe.skipIf(process.platform === 'win32')('gh runner', () => {
 
   it('reports a missing executable apart from one that is found and cannot start', async () => {
     const missing = join(root, 'missing-gh')
-    const absent = ghRunner({ ghCommand: missing, timeoutMs: 5_000, maxOutputBytes: 1_000 })(['api', 'graphql'], new AbortController().signal)
+    const absent = ghRunner({ ghCommand: missing, timeoutMs: 5_000, maxOutputBytes: 1_000 }, unused)(['api', 'graphql'], new AbortController().signal)
     await expect(absent).rejects.toBeInstanceOf(GhMissingError)
     await expect(absent).rejects.toThrow(`gh was not found: ${missing}`)
 
     // A file without the execute permission is found; the message names the cause and leaves out the arguments.
     const plain = join(root, 'plain-gh')
     await writeFile(plain, '')
-    const refused = ghRunner({ ghCommand: plain, timeoutMs: 5_000, maxOutputBytes: 1_000 })(['api', 'graphql'], new AbortController().signal)
+    const refused = ghRunner({ ghCommand: plain, timeoutMs: 5_000, maxOutputBytes: 1_000 }, unused)(['api', 'graphql'], new AbortController().signal)
     await expect(refused).rejects.toBeInstanceOf(GhUnavailableError)
     await expect(refused).rejects.not.toBeInstanceOf(GhMissingError)
     await expect(refused).rejects.toThrow(/^gh could not start: spawn \S+plain-gh EACCES$/)
@@ -149,7 +154,7 @@ describe('gh runner GraphQL requests', () => {
   it('reads the viewer lists and their sizes through a gh that Windows starts through cmd.exe', async () => {
     const counts = { data: { review: { issueCount: 3 }, authored: { issueCount: 2 }, involved: { issueCount: 1 } } }
     const gh = await answeringGh(counts)
-    const provider = new GitHubProvider(ghRunner({ ghCommand: gh.command, timeoutMs: 30_000, maxOutputBytes: 100_000 }), ['github.com'], limits)
+    const provider = new GitHubProvider(ghRunner({ ghCommand: gh.command, timeoutMs: 30_000, maxOutputBytes: 100_000 }, unused), ['github.com'], limits)
 
     await expect(provider.countForViewer('github.com', signal))
       .resolves.toEqual(new Map([['review-requested', 3], ['authored', 2], ['involved', 1]]))
@@ -174,7 +179,7 @@ describe('gh runner GraphQL requests', () => {
   it('passes the check execa applies to the arguments of a gh that Windows starts through cmd.exe, which rejects a line break', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
     // No file has this name, so execa resolves no `.exe` file and prepares a `cmd.exe` command line.
-    const run = ghRunner({ ghCommand: join(root, 'absent-gh'), timeoutMs: 30_000, maxOutputBytes: 10_000 })
+    const run = ghRunner({ ghCommand: join(root, 'absent-gh'), timeoutMs: 30_000, maxOutputBytes: 10_000 }, unused)
 
     await expect(run(['api', 'graphql', '--hostname', 'github.com', '-f', `query=${VIEWER_COUNT_QUERY}`], signal))
       .rejects.toThrow('cannot contain a line break on Windows')
@@ -183,5 +188,53 @@ describe('gh runner GraphQL requests', () => {
     // another system has no `cmd.exe` to start.
     const outcome = await run(args, signal, input).catch((error: unknown) => error)
     expect(outcome).not.toBeInstanceOf(TypeError)
+  }, 60_000)
+})
+
+describe('gh runner executable lookup', () => {
+  const signal = new AbortController().signal
+
+  it('looks a bare command name up and starts the file found', async () => {
+    const gh = await answeringGh({ data: { viewer: { login: 'lin' } } })
+    const lookUp = vi.fn<ExecutableLookup>(async () => gh.command)
+    const run = ghRunner({ ghCommand: 'gh', timeoutMs: 30_000, maxOutputBytes: 100_000 }, lookUp)
+    const { args, input } = graphqlCall('github.com', 'query { viewer { login } }', {})
+
+    await expect(run(args, signal, input)).resolves.toEqual({ exitCode: 0, stdout: '{"data":{"viewer":{"login":"lin"}}}', stderr: '' })
+    expect(lookUp.mock.calls).toEqual([['gh', signal]])
+  }, 60_000)
+
+  it('reports a bare command name that names no file as missing', async () => {
+    const run = ghRunner({ ghCommand: 'gh', timeoutMs: 5_000, maxOutputBytes: 1_000 },
+      async (command) => { throw new SubprocessExecutableNotFoundError(`command "${command}" was not found on PATH`) })
+
+    const absent = run(['auth', 'status'], signal)
+
+    await expect(absent).rejects.toBeInstanceOf(GhMissingError)
+    await expect(absent).rejects.toThrow('gh was not found: gh')
+  })
+
+  it('passes on a lookup that fails for another reason, such as its cancellation', async () => {
+    const controller = new AbortController()
+    const run = ghRunner({ ghCommand: 'gh', timeoutMs: 5_000, maxOutputBytes: 1_000 }, async (_command, lookupSignal) => {
+      controller.abort(new Error('stop requested'))
+      lookupSignal.throwIfAborted()
+      return 'gh'
+    })
+
+    const cancelled = run(['auth', 'status'], controller.signal)
+
+    await expect(cancelled).rejects.toThrow('stop requested')
+    await expect(cancelled).rejects.not.toBeInstanceOf(GhUnavailableError)
+  })
+
+  it('starts a path as given, without a lookup', async () => {
+    const gh = await answeringGh({ data: null })
+    const lookUp = vi.fn<ExecutableLookup>(unused)
+    const run = ghRunner({ ghCommand: gh.command, timeoutMs: 30_000, maxOutputBytes: 100_000 }, lookUp)
+    const { args, input } = graphqlCall('github.com', 'query { viewer { login } }', {})
+
+    await expect(run(args, signal, input)).resolves.toMatchObject({ exitCode: 0, stdout: '{"data":null}' })
+    expect(lookUp).not.toHaveBeenCalled()
   }, 60_000)
 })

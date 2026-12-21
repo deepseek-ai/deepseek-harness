@@ -1,5 +1,6 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import ForgeService from '@deepseek-ai/dsh-experimental-forge'
+import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import type { ChangeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type { ForgeCommandRule } from '@deepseek-ai/dsh-experimental-forge-session'
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -10,6 +11,8 @@ import { GH_COMMANDS } from '../src/commands.ts'
 import * as ForgeGitHub from '../src/index.ts'
 import { briefNode, pull, pullRequestNode } from './fixtures.ts'
 import { liveConfig, omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
+
+const signal = new AbortController().signal
 
 let ctx: Context | undefined
 
@@ -38,6 +41,7 @@ class RecordingForgeSession extends Service {
 
 async function forge(): Promise<Context> {
   ctx = new Context()
+  await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(ForgeService)
   return ctx
 }
@@ -151,9 +155,20 @@ describe('forge-github plugin', () => {
 
   it('keeps its own instance off the generated Settings pages', async () => {
     await omitsGeneratedPage(async (context) => {
+      await context.plugin(LocalSubprocessRuntime)
       await context.plugin(ForgeService)
       return context.plugin(ForgeGitHub, {})
     })
+  })
+
+  it('reports tool-missing when the host PATH holds no file for a bare ghCommand, without starting a process', async () => {
+    const context = await forge()
+    await context.plugin(ForgeGitHub, { ghCommand: 'dsh-forge-github-spec-absent-gh' })
+    const repository = { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }
+    const missing = 'gh was not found: dsh-forge-github-spec-absent-gh'
+
+    await expect(context.forge.readiness(repository, signal)).resolves.toEqual({ state: 'tool-missing', message: missing, signIn: null })
+    await expect(context.forge.countForViewer('github', 'github.com', signal)).resolves.toEqual({ code: 'tool-missing', message: missing })
   })
 
   it('does not apply timer limits to the output byte budget', async () => {
@@ -218,6 +233,7 @@ describe.skipIf(process.platform === 'win32')('forge-github plugin status querie
     const gh = await recordingGh(level === 'brief' ? briefNode(0) : pullRequestNode(0))
     const context = new Context()
     cleanups.push(async () => { await context.fiber.dispose() })
+    await context.plugin(LocalSubprocessRuntime)
     await context.plugin(ForgeService)
     await context.plugin(ForgeGitHub, { ghCommand: gh.command, ...config })
     const seen = new Set<ChangeRequestKey>()
@@ -237,6 +253,7 @@ describe.skipIf(process.platform === 'win32')('forge-github plugin status querie
     cleanups.push(async () => { await context.fiber.dispose() })
     // The deadline of the registry equals the one of a `gh` run, as it does by default. Five seconds leave the `gh`
     // run that answers enough time on a machine that also runs other specs.
+    await context.plugin(LocalSubprocessRuntime)
     await context.plugin(ForgeService, { fetchTimeoutMs: 5_000 })
     await context.plugin(ForgeGitHub, { ghCommand: gh.command, timeoutMs: 5_000, snapshotBatchSize: 2 })
     const outcomes = new Map<number, string>()

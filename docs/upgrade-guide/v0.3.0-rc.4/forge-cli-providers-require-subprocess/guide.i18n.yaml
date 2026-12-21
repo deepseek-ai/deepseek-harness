@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/forge-cli-providers-require-subprocess/guide.md
+/:
+  en: fd9ffdef7db4e2e2
+  zh: 570fb0a25a545260
+/the-github-and-gitlab-forge-providers-require-the-subprocess-service:
+  en: 82b5ec31dc88bbe0
+  zh: 054a353754ce339a
+/the-github-and-gitlab-forge-providers-require-the-subprocess-service/change:
+  en: a2c213c73f49a7c9
+  zh: a67bf006aa2d7340
+/the-github-and-gitlab-forge-providers-require-the-subprocess-service/migration:
+  en: 77e0a61d609a8c59
+  zh: 99e456b7016117d0

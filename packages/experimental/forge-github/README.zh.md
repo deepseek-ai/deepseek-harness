@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 forge 注册表之后挂载提供方，并显式列出每个 GitHub Enterprise 主机。`hosts` 至少列出一个主机名，每个可带端口，并且可以在提供方运行期间修改：[forge 面板](../client-ui-forge/README.zh.md)在插件页上这一行的页面里绘制该列表，保存后的列表会替换已注册的提供方，无需重新挂载插件。列出 GitLab 提供方所服务主机的列表不会被注册：Loader 记录这次拒绝，之前的列表继续服务，直到重启；重启时后挂载的提供方加载失败。
+在 forge 注册表和 `subprocess` 服务（base 插件包提供）之后挂载提供方，并显式列出每个 GitHub Enterprise 主机。`hosts` 至少列出一个主机名，每个可带端口，并且可以在提供方运行期间修改：[forge 面板](../client-ui-forge/README.zh.md)在插件页上这一行的页面里绘制该列表，保存后的列表会替换已注册的提供方，无需重新挂载插件。列出 GitLab 提供方所服务主机的列表不会被注册：Loader 记录这次拒绝，之前的列表继续服务，直到重启；重启时后挂载的提供方加载失败。
 
 ```yaml
 - name: '@deepseek-ai/dsh-experimental-forge'
@@ -123,7 +123,7 @@ pull request 处于打开状态、不是草稿、GitHub 报告其合并状态为
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **宿主需要 GitHub CLI**——必须安装 `gh` 并为每个已配置主机登录；环境变量中的令牌不会被转发。`ghCommand` 指向的可执行文件不存在时，每次读取都以 `tool-missing` 失败，就绪状态也是 `tool-missing`；其他启动失败为 `unavailable`，带原因，不带命令参数。不在 `hosts` 中的主机永远不会被读取，包括配置变更后保留的引用。状态读取为这些引用返回 `unavailable`；head 查找会在启动 `gh` 前拒绝。
+- **宿主需要 GitHub CLI**——必须安装 `gh` 并为每个已配置主机登录；环境变量中的令牌不会被转发。`ghCommand` 是不带路径的命令名时（默认的 `gh` 即是），每次运行前都通过 `ctx.subprocess` 在宿主的 `PATH` 上查找它，Windows 上按 `PATHEXT` 查找，并启动找到的文件；没有文件叫这个名字时，在每个系统上每次读取都以 `tool-missing` 失败，就绪状态也是 `tool-missing`，且不启动任何进程。`ghCommand` 是路径时按原样启动：路径上没有文件时同样是 `tool-missing`，Windows 除外，那里由 `cmd.exe` 报告，读取为 `unavailable`。其他启动失败为 `unavailable`，带原因，不带命令参数。不在 `hosts` 中的主机永远不会被读取，包括配置变更后保留的引用。状态读取为这些引用返回 `unavailable`；head 查找会在启动 `gh` 前拒绝。
 - **评审讨论上限**——每次状态读取每个 pull request 最多统计、每次评审读取最多读取 `maxReviewThreads` 个评审讨论；超出时 `unresolvedThreads` 只是下限，由 `threadsTruncated` 标出，评审读取的结果标记为 `truncated`。
 - **调用时限**——一个快照查询和它的 pull request 的续页，在 `ctx.forge` 的同一个 `fetchTimeoutMs` 时限内运行；评审讨论很多的 pull request 可能让它所在的查询超过该时限，这时该查询里最多 `snapshotBatchSize` 个 pull request 都报告 `unavailable`，而不只是讨论很多的那个。
 - **简报的检查结果**——简报报告 GitHub 的检查汇总状态，检查列表完整的快照则自行得出结果；同一个 pull request 的两个结果不一致时，没有机制去对齐它们。
