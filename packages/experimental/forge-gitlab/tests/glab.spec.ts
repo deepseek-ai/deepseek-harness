@@ -122,7 +122,10 @@ describe('glab runner executable lookup', () => {
     const lookUp = vi.fn<ExecutableLookup>(async () => process.execPath)
     const run = glabRunner({ glabCommand: 'glab', timeoutMs: 30_000, maxOutputBytes: 10_000 }, lookUp)
 
-    await expect(run(['--version'], signal)).resolves.toEqual({ exitCode: 0, stdout: `${process.version}\n`, stderr: '' })
+    const output = await run(['--version'], signal)
+
+    // Node ends the line with a carriage return and a line feed on Windows.
+    expect({ ...output, stdout: output.stdout.trim() }).toEqual({ exitCode: 0, stdout: process.version, stderr: '' })
     expect(lookUp.mock.calls).toEqual([['glab', signal]])
   }, 60_000)
 
@@ -154,7 +157,7 @@ describe('glab runner executable lookup', () => {
     const lookUp = vi.fn<ExecutableLookup>(unused)
     const run = glabRunner({ glabCommand: process.execPath, timeoutMs: 30_000, maxOutputBytes: 10_000 }, lookUp)
 
-    await expect(run(['--version'], signal)).resolves.toMatchObject({ exitCode: 0, stdout: `${process.version}\n` })
+    await expect(run(['--version'], signal)).resolves.toMatchObject({ exitCode: 0, stdout: expect.stringContaining(process.version) })
     expect(lookUp).not.toHaveBeenCalled()
   }, 60_000)
 })
