@@ -49,6 +49,7 @@ function sessionFakeFor() {
     loadOlder: vi.fn<ISession['loadOlder']>(() => Promise.resolve()),
     prompt: vi.fn<ISession['prompt']>(() => Promise.resolve({ ok: true, value: { accepted: true } })),
     cancel: vi.fn<ISession['cancel']>(() => Promise.resolve({ ok: true, value: { accepted: true } })),
+    resumeQueue: vi.fn<ISession['resumeQueue']>(() => Promise.resolve({ ok: true, value: { accepted: true } })),
   } satisfies SessionBehaviorOverrides
 }
 
@@ -172,6 +173,15 @@ async function bench(renderQuote = false) {
 }
 
 describe('Conversation inject API', () => {
+  it('forwards composer resumeQueue to the scoped session and omits it without a session', async () => {
+    const b = await bench()
+    onTestFinished(() => b.runtime.dispose())
+    expect(b.composerApi(undefined).resumeQueue).toBeUndefined()
+    const composer = b.composerApi(ROOT)
+    await composer.resumeQueue!()
+    expect(b.sessionFake.resumeQueue).toHaveBeenCalledOnce()
+  })
+
   it.each(['zh', 'en'])('submits empty continuation input in the %s locale', async (locale) => {
     const b = await bench()
     onTestFinished(() => b.runtime.dispose())

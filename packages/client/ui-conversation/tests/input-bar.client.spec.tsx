@@ -96,6 +96,8 @@ interface BenchOptions {
   nextStep?: InboxState['next-step']
   /** The hub's steer-all face (empty-draft accelerated Enter). */
   steerQueue?: () => void
+  /** Queue-resume handler injected into the composer bar. */
+  resumeQueue?: () => Promise<void>
   variant?: 'hero' | 'composer'
   occurrence?: 'main' | 'embedded'
   registerFileIntake?: ComposerFileIntake
@@ -170,6 +172,7 @@ function bench(over?: BenchOptions) {
   if (over?.attachments !== undefined) shell.addAttachments(over.attachments.map(attachment => attachment.id))
   const stop = vi.fn()
   const retry = vi.fn()
+  const resumeQueue = over?.resumeQueue ?? vi.fn(() => Promise.resolve())
   const removeAttachment = vi.fn((id: DraftAttachmentId) => { shell.removeAttachment(id) })
   const menuLauncher = createSnapshotStore<string | null>(over?.commandMenuOpen === true ? 'command' : null)
   const busyEnter = createSnapshotStore<'queue' | 'steer'>(over?.busyEnter ?? 'queue')
@@ -230,6 +233,7 @@ function bench(over?: BenchOptions) {
     toggleCommandMenu: over?.toggleCommandMenu ?? vi.fn(),
     useBusyEnter: bindSnapshotSelector(busyEnter),
     retry,
+    resumeQueue,
     useStopShortcut: bindSnapshotSelector(stopShortcut),
     useNotices: bindSnapshotSelector(shell.notices),
     useLexicon: bindSnapshotSelector(shell.lexicon),
@@ -267,19 +271,23 @@ function bench(over?: BenchOptions) {
     ? over?.fileUploads?.[attachment.id]?.status !== 'ready'
     : over?.fileUploads?.[attachment.id] !== undefined && over.fileUploads[attachment.id]?.status !== 'ready')
   const plainMessageDraft = sendableDraft && !uploadsPending && !(over?.draft?.trimStart().startsWith('/') ?? false)
+  const primaryResumesQueue = over?.running !== true && steeringAvailable && !sendableDraft && !composerLocked
+    && (over?.queue?.length ?? 0) > 0 && !(over?.deniedEndpoints ?? []).includes('session/resumeQueue')
   const primaryLabel = primaryStops
     ? '停止生成'
-    : over?.retryableFailure !== undefined && !sendableDraft && over.running !== true && over.subagent === undefined && !composerLocked
-      && !(over.nextStep ?? []).some(message => message.source.kind === 'user')
-      ? '继续生成'
-      : over?.running === true && steeringAvailable && !composerLocked && plainMessageDraft
-        ? (over.busyEnter === 'steer' ? '插话发送' : '排队发送')
-        : '发送消息'
+    : primaryResumesQueue
+      ? '继续发送队列'
+      : over?.retryableFailure !== undefined && !sendableDraft && over.running !== true && over.subagent === undefined && !composerLocked
+        && !(over.nextStep ?? []).some(message => message.source.kind === 'user')
+        ? '继续生成'
+        : over?.running === true && steeringAvailable && !composerLocked && plainMessageDraft
+          ? (over.busyEnter === 'steer' ? '插话发送' : '排队发送')
+          : '发送消息'
   const button = view.container.querySelector<HTMLButtonElement>(`button[aria-label="${primaryLabel}"]`)!
   const interruptButton = view.container.querySelector<HTMLButtonElement>('button[aria-label="停止生成"]')
   return {
     view, textarea, button, interruptButton, props, sink, shell, wiring: shell, session, stop, removeAttachment, slotCalls,
-    menuLauncher, busyEnter, stopShortcut, retry,
+    menuLauncher, busyEnter, stopShortcut, retry, resumeQueue,
     steerQueue: over?.steerQueue,
     get placeholder() { return placeholderOf(view.container) },
     get inputDisabled() { return textarea.getAttribute('aria-disabled') === 'true' },
@@ -308,6 +316,66 @@ it.each([
 ])('keeps the continue action unavailable with %j', (options) => {
   const b = bench({ ...options, retryableFailure: 2 as SessionSeq })
   expect(b.view.queryByRole('button', { name: '继续生成' })).toBeNull()
+})
+
+it('switches the empty idle primary button to Resume queue while queued rows exist', async () => {
+  const pending = Promise.withResolvers<undefined>()
+  const resumeQueue = vi.fn(() => pending.promise)
+  const b = bench({ queue: [row('q1'), row('q2')], resumeQueue })
+  expect(b.button.disabled).toBe(false)
+  expect(b.button.getAttribute('aria-label')).toBe('继续发送队列')
+  fireEvent.click(b.button)
+  expect(resumeQueue).toHaveBeenCalledOnce()
+  expect(b.button.disabled).toBe(true)
+  expect(b.sink).not.toHaveBeenCalled()
+  pending.resolve(undefined)
+  await vi.waitFor(() => { expect(b.button.disabled).toBe(false) })
+  await act(async () => { b.shell.setDraft('A new instruction') })
+  const send = b.view.getByRole('button', { name: '发送消息' })
+  fireEvent.click(send)
+  await vi.waitFor(() => { expect(b.sink).toHaveBeenCalledOnce() })
+  expect(b.sink.mock.calls[0]?.[0]).toBe('A new instruction')
+  expect(resumeQueue).toHaveBeenCalledOnce()
+})
+
+it('shows a toast when resuming the queue fails and ignores stale settlements after switching sessions', async () => {
+  const failing = bench({
+    queue: [row('q1')],
+    resumeQueue: vi.fn(() => Promise.reject(new Error('offline'))),
+  })
+  fireEvent.click(failing.button)
+  await vi.waitFor(() => { expect(failing.view.getByText('继续发送失败，请重试')).toBeTruthy() })
+  failing.view.unmount()
+
+  const deferred = Promise.withResolvers<undefined>()
+  const stale = bench({ queue: [row('q1')], resumeQueue: vi.fn(() => deferred.promise) })
+  fireEvent.click(stale.button)
+  expect(stale.button.disabled).toBe(true)
+  stale.view.rerender(<InputBar {...stale.props} sessionId={'other-session' as SessionId} />)
+  const nextBtn = stale.view.getByRole('button', { name: '继续发送队列' }) as HTMLButtonElement
+  expect(nextBtn.disabled).toBe(false)
+  deferred.reject(new Error('late failure'))
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(stale.view.queryByText('继续发送失败，请重试')).toBeNull()
+})
+
+it('keeps the primary button visible for queue resume when session/prompt is denied but session/resumeQueue is allowed', () => {
+  const b = bench({ queue: [row('q1')], deniedEndpoints: ['session/prompt'] })
+  expect(b.button.getAttribute('aria-label')).toBe('继续发送队列')
+  expect(b.button.disabled).toBe(false)
+})
+
+it.each([
+  { running: true },
+  { draft: 'typed' },
+  { attachments: [{ kind: 'image' as const, id: 'image' as DraftAttachmentId, file: new File([], 'x.png'), previewUrl: 'blob:test' }] },
+  { blocked: { reason: 'Select a model' } },
+  { subagent: { address: { mode: 'one-shot' as const, parentSessionId: 'parent' as SessionId, childSessionId: SID } } },
+  { deniedEndpoints: ['session/resumeQueue'] },
+])('keeps the queue-resume primary action unavailable with %j', (options) => {
+  const b = bench({ ...options, queue: [row('q1')] })
+  expect(b.view.queryByRole('button', { name: '继续发送队列' })).toBeNull()
 })
 
 function attachmentOwner(slotCalls: readonly { key: string; owner: unknown }[]): ComposerAttachmentsOwnerProps {

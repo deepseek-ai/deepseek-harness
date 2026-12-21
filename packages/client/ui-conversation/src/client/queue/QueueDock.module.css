@@ -58,21 +58,12 @@
   pointer-events: none;
 }
 
-.headerRow {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 36px;
-}
-
 .header {
   box-sizing: border-box;
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   gap: 10px;
-  min-width: 0;
+  width: 100%;
   height: 36px;
   /* Right inset 12px puts the chevron on the same vertical line as the Todo
      header's chevron (12px body padding there). */
@@ -83,18 +74,6 @@
   color: var(--dsw-alias-label-primary);
   text-align: left;
   cursor: pointer;
-}
-
-.headerSplit {
-  padding-right: 8px;
-}
-
-.headerActions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  padding-right: 5px;
 }
 
 .header:focus-visible {
