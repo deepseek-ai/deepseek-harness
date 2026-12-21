@@ -1651,12 +1651,13 @@ describe('WorkspaceBrowser', () => {
     }
   })
 
-  it('settles with no available totals when archived history waits for restoration', async () => {
+  it('reports no matches the same way when archived history waits for restoration', async () => {
     mount({ searchSessions: async function* (): AsyncGenerator<SessionSearchFrame> {
       yield { type: 'done', available: true, complete: false, hasMore: false, progress: { state: 'settled' } }
     } })
     fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
-    expect(await screen.findByText('部分会话历史暂不可用')).toBeTruthy()
+    // An incomplete index with no hits reads like any other empty search.
+    expect(await screen.findByText('无匹配会话')).toBeTruthy()
   })
 
   it('expands at the bottom, caches subsequent pages and resets on a new query', async () => {

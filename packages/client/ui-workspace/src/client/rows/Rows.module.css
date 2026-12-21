@@ -72,16 +72,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 20px;
 }
 
-/* A content excerpt wraps to at most three lines. */
+/* A content excerpt wraps to at most two lines, which keeps the list quick to scan. */
 .searchResultMeta {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   min-width: 0;
   margin-left: calc(16px + var(--dsh-sidebar-label-gap));
   overflow: hidden;
@@ -108,7 +108,7 @@
   background: transparent;
   color: color-mix(in srgb, var(--dsw-alias-label-primary) 80%, var(--dsw-alias-state-warn-secondary));
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: underline color-mix(in srgb, var(--dsw-alias-state-warn-primary) 24%, var(--dsw-alias-state-warn-tertiary)) 1.1em;
   text-decoration-skip-ink: none;
   text-underline-offset: -0.92em;

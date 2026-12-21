@@ -898,10 +898,10 @@ function SearchResults({
         </div>
         {!loading && results.hasMore ? (
           <button ref={moreRef} type="button" className={css.searchMore} aria-label={t('search.more')} onClick={showMore}>
-            {skeleton}
+            <span className={css.skeletonPulse}>{skeleton}</span>
           </button>
         ) : skeleton && (
-          <div role="status" className={css.searchTail} aria-label={t('search.pending')}>
+          <div role="status" className={clsx(css.searchTail, css.skeletonPulse)} aria-label={t('search.pending')}>
             {skeleton}
             {results.items.length === 0 && skeleton}
           </div>
@@ -910,7 +910,7 @@ function SearchResults({
           <div className={css.empty}>{t('search.metadataOnly')}</div>
         )}
         {!skeleton && results.items.length === 0 && currentRemote.status === 'ready' && (
-          <div className={css.empty}>{t(currentRemote.complete ? 'search.noMatches' : 'search.unavailable')}</div>
+          <div className={css.empty}>{t('search.noMatches')}</div>
         )}
       </div>
     </div>
