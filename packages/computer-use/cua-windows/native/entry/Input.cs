@@ -396,7 +396,8 @@ internal static class Input
     {
         if (!Win32.IsWindow(recipient) || recipient != window.Handle && !Win32.IsChild(window.Handle, recipient))
             throw new NativeFailure("WINDOW_CHANGED", "The remembered mouse recipient is no longer part of the selected window; read fresh application state");
-        var point = MouseClientPoint(recipient, screen);
+        if (!Win32.TryMessagePoint(recipient, screen, out var point))
+            throw new NativeFailure("WINDOW_CHANGED", "The mouse recipient coordinates are unavailable; read fresh application state");
         if (point.X is < short.MinValue or > short.MaxValue || point.Y is < short.MinValue or > short.MaxValue)
             throw new NativeFailure("INVALID_ARGUMENT", "The mouse position exceeds the window message coordinate range");
         return point;
@@ -632,30 +633,14 @@ internal static class Input
         };
     }
 
-    private const string MotionAdvice = "Move the pointer to a visible point in that window using absolute mouseMove with useSystemInput: true, or ask the user to move it.";
-
-    internal static Win32.Point MotionPoint(WindowGeometry geometry)
-    {
-        var bounds = geometry.Pixels;
-        var point = CursorPosition();
-        if (point.X < bounds.Left || point.X >= bounds.Right || point.Y < bounds.Top || point.Y >= bounds.Bottom)
-            throw new NativeFailure("POINTER_OUTSIDE_WINDOW", "The pointer is outside the selected window. " + MotionAdvice);
-        return point;
-    }
-
     internal static Func<HoverResult> ResolveRelativeMove(AppState app, WindowState window, int dx, int dy, RequestContext context)
     {
-        void CheckReceiver()
-        {
-            var point = MotionPoint(Windows.RequireForeground(app, window, context));
-            if (Win32.GetAncestor(Win32.WindowFromPoint(point), Win32.GA_ROOT) != window.Handle)
-                throw new NativeFailure("WINDOW_OBSCURED", "The selected window is obscured at the current pointer. " + MotionAdvice);
-        }
-        CheckReceiver();
+        // A captured mouse can deliver motion to the foreground window outside its bounds.
+        Windows.RequireForeground(app, window, context);
         var move = Mouse(Win32.MOUSEEVENTF_MOVE, dx, dy);
         return () =>
         {
-            CheckReceiver();
+            Windows.RequireForeground(app, window, context);
             context.Check();
             Send(context, window, move);
             // SendInput queues motion. A locked pointer can stay at the same screen position.

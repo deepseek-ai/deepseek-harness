@@ -165,22 +165,32 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const cover = await fixture.command('cover', Cover)
     expect(cover.form.foreground).toBe(cover.form.window)
     expect(cover.form.under).toBe(cover.sibling.window)
+    expect(await native.request('mouseMove', { ...motion, x: 0 }, signal))
+      .toEqual({ dispatched: true, hoverRoute: 'system-pointer', systemPointerMoved: false })
     await expect(toggle('left', 'down')).rejects.toMatchObject({ code: 'WINDOW_OBSCURED' })
     expect(await inspect()).toMatchObject({ buttons: 'None', downs: cover.form.downs })
     const uncovered = await fixture.command('uncover', FixtureState)
     expect(uncovered.foreground).toBe(uncovered.window)
 
     expect((await toggle('left', 'down')).dispatched).toBe(true)
-    const pressed = await observed({ buttons: 'Left', downs: { left: uncovered.downs.left + 1 } })
-    const outside = await fixture.command('pointer-outside', FixtureState)
-    expect(outside.cursor).not.toEqual(pressed.cursor)
-    expect(outside.foreground).toBe(outside.window)
-    expect(outside.under).not.toBe(outside.window)
-    await expect(native.request('mouseMove', motion, signal)).rejects.toMatchObject({ code: 'POINTER_OUTSIDE_WINDOW' })
-    await expect(native.request('activate', { appHandle: app.appHandle, windowId }, signal))
-      .rejects.toMatchObject({ code: 'POINTER_OUTSIDE_WINDOW' })
-    expect((await toggle('left', 'up')).dispatched).toBe(true)
-    await observed({ buttons: 'None', cursor: outside.cursor, ups: { left: pressed.ups.left + 1 }, clicks: pressed.clicks })
+    let pressed: z.infer<typeof FixtureState>
+    let dragged: z.infer<typeof FixtureState>
+    try {
+      pressed = await observed({ buttons: 'Left', downs: { left: uncovered.downs.left + 1 } })
+      const outside = await fixture.command('pointer-outside', FixtureState)
+      expect(outside.cursor).not.toEqual(pressed.cursor)
+      expect(outside.foreground).toBe(outside.window)
+      expect(outside.under).not.toBe(outside.window)
+      expect(await native.request('activate', { appHandle: app.appHandle, windowId }, signal)).toMatchObject({ windowId })
+      expect(await native.request('mouseMove', motion, signal))
+        .toEqual({ dispatched: true, hoverRoute: 'system-pointer', systemPointerMoved: true })
+      await expect.poll(async () => (await inspect()).cursor.x).toBeGreaterThan(outside.cursor.x)
+      dragged = await inspect()
+      expect(dragged.buttons).toBe('Left')
+    } finally {
+      expect((await toggle('left', 'up')).dispatched).toBe(true)
+    }
+    await observed({ buttons: 'None', cursor: dragged.cursor, ups: { left: pressed.ups.left + 1 }, clicks: pressed.clicks })
 
     const key = (key: string, direction: 'down' | 'up') => native.request('sendKeyEvent', { ...systemTarget, key, direction }, signal)
     const holds = () => native.request('getHeldInputs', {}, signal)

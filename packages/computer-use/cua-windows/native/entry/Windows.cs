@@ -262,14 +262,13 @@ internal static class Windows
         return true;
     }
 
-    internal static WindowGeometry RequireForeground(AppState app, WindowState target, RequestContext context)
+    internal static void RequireForeground(AppState app, WindowState target, RequestContext context)
     {
         context.Check();
         DesktopSession.RequireInteractive();
-        var geometry = target.Geometry(app, context);
+        target.Geometry(app, context);
         var foreground = Win32.GetForegroundWindow();
         if (Win32.GetAncestor(foreground, Win32.GA_ROOT) != target.Handle)
             throw new NativeFailure("FOREGROUND_REQUIRED", "This input needs the target in front; explain why, explicitly activate or raise it, then observe again");
-        return geometry;
     }
 }

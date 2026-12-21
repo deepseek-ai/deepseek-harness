@@ -350,11 +350,9 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             }
             case "activate":
             {
-                var motionWindow = WindowId(parameters);
-                var target = Windows.ShowTarget(app, motionWindow, context);
+                var target = Windows.ShowTarget(app, WindowId(parameters), context);
                 return Acting(() =>
                 {
-                    if (motionWindow.HasValue) Input.MotionPoint(target.Geometry(app, context));
                     if (Windows.Activate(app, target, context)) record(target);
                     return new ActivateResult(SampleActionResult(foreground), target.Id);
                 });
