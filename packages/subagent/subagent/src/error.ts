@@ -61,10 +61,6 @@ export type SubagentErrorCode =
   | 'DUPLICATE_CHILD'
   /** The subagent tree is draining and admits no new work. */
   | 'DRAINING'
-  /** The child accepts no more input after its structured result. */
-  | 'INPUT_CLOSED'
-  /** `structured_output` was called while accepted input is still pending. */
-  | 'STRUCTURED_OUTPUT_PENDING_INPUT'
   /** The operation was cancelled by its caller. */
   | 'CANCELLED'
   /** A cold child cannot be restored from its persisted state. */

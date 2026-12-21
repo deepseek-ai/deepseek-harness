@@ -16,7 +16,6 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 const DEFAULT_CAPABILITIES: SubagentCapabilities = {
   agentOptions: true,
   agentPreset: false,
-  outputSchema: true,
   depthLimit: true,
 }
 
@@ -36,8 +35,6 @@ export interface Config {
   inheritsParentContext?: boolean
   /** Provider-owned child route defaults. */
   agentRouteDefaults?: Readonly<{ provider: string; model: string }>
-  /** Structured value returned when the request asks for one. */
-  structured?: unknown
   /** Observes each start; the child's result additionally waits for the returned promise. */
   onStart?: (request: SubagentStartRequest) => Promise<void> | void
 }
@@ -60,7 +57,6 @@ class ScriptedSubagentProvider implements SubagentProvider {
     if (request.signal.aborted) throw new Error('scripted subagent start aborted before publication')
     const reply = this.config.reply ?? 'scripted subagent reply'
     const output: ContentBlock[] = [{ type: 'text', text: reply }]
-    const wantsStructured = request.outputSchema !== undefined && this.capabilities.outputSchema
     const stopReason = this.config.stopReason ?? 'completed'
     const state = { cancelled: false }
     const cancelled = Promise.withResolvers<undefined>()
@@ -76,7 +72,6 @@ class ScriptedSubagentProvider implements SubagentProvider {
       const terminal = state.cancelled ? 'aborted' : stopReason
       return {
         output,
-        ...wantsStructured ? { structured: this.config.structured ?? { reply } } : {},
         ...this.config.diagnostic !== undefined && terminal !== 'completed'
           ? { diagnostic: this.config.diagnostic }
           : {},

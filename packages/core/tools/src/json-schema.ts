@@ -1,6 +1,6 @@
 /**
- * Validates the schema subset shared by tools, PTC and subagents. Reject unsupported keywords. Consumers
- * requiring an object root must also apply {@link assertObjectJsonSchema}.
+ * Validates the JSON Schema subset shared by tool inputs, outputs and PTC. Unsupported keywords
+ * are rejected. Consumers requiring an object root must also apply {@link assertObjectJsonSchema}.
  * @see [Register a tool](../README.md#register-a-tool)
  * @module dsh-tools/json-schema
  */
@@ -383,7 +383,7 @@ export function assertSupportedJsonSchema(schema: unknown): asserts schema is Js
 }
 
 /**
- * Assert the enforced subset and the object root required for subagent structured outputs.
+ * Check that a supported schema requires an object at its root.
  * @param schema - untrusted caller-supplied schema.
  * @returns Assertion that the schema belongs to the supported subset and has an object root.
  */
@@ -392,7 +392,7 @@ export function assertObjectJsonSchema(schema: unknown): asserts schema is Objec
   checkSchemaNode(schema, 'schema', violations, new Set())
   if (violations.length === 0
     && (!isJsonSchemaRecord(schema) || !Object.hasOwn(schema, 'type') || schema.type !== 'object')) {
-    violations.push('schema.type must be "object" (structured output is object-rooted)')
+    violations.push('schema.type must be "object"')
   }
   if (violations.length > 0) throw new JsonSchemaError(violations)
 }

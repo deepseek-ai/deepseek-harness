@@ -64,12 +64,12 @@ ctx.tools.register(defineTool({
 
 定义中的 `guidance` 是既有工具只在该工具可用时显示的系统提示词段：`ctx.tools.register()` 在注册工具的同一个 effect 中注册该段，并且只有当查看方作用域的注册项解析出该定义时才原样渲染它；在随附的 Native 与 PTC 根注册表下，这意味着该作用域可以直接或在程序中调用该工具，因此限制或更近的同名定义会隐藏该段。以同一 `section` 命名的多个工具共享一个段，该段的文本会带上该作用域解析出的工具名称；这些工具必须声明相同的使用指引，因为由最近的注册作用域中最新的注册决定它。新增使用指引不被鼓励（[理由](../../../docs/core-guidelines/prompt.zh.md#p1)）；使用指引可以提及另一个插件的工具，而无需检查该工具是否存在。
 
-统一 schema DSL 支持 `string`、`number`、`integer`、`boolean`、`null`、`array`、`object`、仅供作者使用的 `json` 与恰好匹配一个分支的 `oneOf`；`InferValue` 在 16 层容器内保留精确类型，之后加宽为 `JsonValue`。原始 JSON Schema（`JsonSchemaNode`）是与 subagent 和 MCP 共享的协议级对应类型。
+统一 schema DSL 支持 `string`、`number`、`integer`、`boolean`、`null`、`array`、`object`、仅供作者使用的 `json` 与恰好匹配一个分支的 `oneOf`；`InferValue` 在 16 层容器内保留精确类型，之后加宽为 `JsonValue`。原始 JSON Schema（`JsonSchemaNode`）是与 MCP 共享的协议级对应类型。
 
 <a id="compose-registries"></a>
 ### 组合注册表
 
-`ctx.tools` 与每个根注册表都实现 `ToolRegistry`：`register(tool)`、`include(registry)`、`get(name, scope?)` 和 `getAll(scope?)`。`include()` 在每次查询时读取另一个注册表的条目，并返回该引入的 disposer；来源注册表仍拥有其定义。来源的 `getAll()` 可能在同一名称下列出多个定义，因此引入它的注册表通过 `get()` 解析每个名称，或把重复的名称视为冲突。`ctx.tools` 上的注册或引入会送达其作用域选中的根注册表，以及下级作用域选中的根注册表，包括稍后加载的根注册表：较近的注册与引入会遮蔽较远的注册与引入；一个作用域以同一名称提供两个不同定义时，以 `INVALID_TOOL_COMPOSITION` 失败。稍后出现的冲突（例如被引入的注册表为某个 Agent 添加第二个定义，或被引入的注册表读取 `ctx.tools`）会使触及该冲突的查找失败；在批次中只有受影响的调用会失败，其结果告诉模型该工具配置错误，部署日志记录失败的消息；失败是歧义时，该消息会点名相互冲突的定义。`ctx.tools.get()` 与 `getAll()` 按查看方作用域返回选中的根注册表的条目：原生根注册表下是每个可见工具，PTC 根注册表下只有 `run_code`。没有可用的根注册表时，它们与 `execute()` 一样抛出 `TOOL_REGISTRY_UNAVAILABLE`。
+`ctx.tools` 与每个根注册表都实现 `ToolRegistry`：`register(tool)`、`include(registry)`、`get(name, scope?)` 和 `getAll(scope?)`。`include()` 在每次查询时读取另一个注册表的条目，并返回该引入的 disposer；来源注册表仍拥有其定义。来源的 `getAll()` 可能在同一名称下列出多个定义，因此引入它的注册表通过 `get()` 解析每个名称，或把重复的名称视为冲突。`ctx.tools` 上的注册或引入会送达其作用域选中的根注册表，以及下级作用域选中的根注册表，包括稍后加载的根注册表：较近的注册与引入会遮蔽较远的注册与引入；一个作用域以同一名称提供两个不同定义时，以 `INVALID_TOOL_COMPOSITION` 失败。稍后出现的冲突（例如被引入的注册表为某个 Agent 添加第二个定义，或被引入的注册表读取 `ctx.tools`）会使触及该冲突的查找失败；在批次中只有受影响的调用会失败，其结果告诉模型该工具配置错误，部署日志记录失败的消息；失败是歧义时，该消息会点名相互冲突的定义。`ctx.tools.get()` 与 `getAll()` 按查看方作用域返回选中的根注册表的条目：原生根注册表下是每个可见工具，PTC 根注册表下只有 `run_code`。没有可用的根注册表时，它们与 `execute()` 一样抛出 `TOOL_REGISTRY_UNAVAILABLE`。要替换现有工具执行逻辑的插件通过 `ctx.tools.getRegistration(name, scope?)` 读取该作用域可见的注册定义；它和 `get()` 不同，不需要根注册表把注册暴露为条目，因此也能读取 PTC 程序绑定。
 
 `ctx.tools.setRoot(registry)` 为发起调用的作用域安装根注册表，并把其各作用域看到的注册项交给它；不带作用域的调用安装部署默认值。Agent 使用最近的根注册表，每个作用域只允许一个。根注册表不得引入或读取 `ctx.tools`；这样的读取会以 `INVALID_TOOL_COMPOSITION` 失败：要么在 `setRoot()` 中失败，此时该作用域保留先前的选择；要么在之后触及该读取的查找或调用中失败。请通过 `ctx.tools` 注册工具：直接注册到根注册表的工具会跳过作用域的冲突检查，因此之后通过 `ctx.tools` 以同一名称注册另一个定义也会被接受，而下一次 `ctx.tools.getAll()` 会抛出异常。卸载后再次被选中的根注册表仍只保留对注册项的一次引入。选中或卸载根注册表都会发出 `tools/change`；全部观察者都会执行，抛出异常的观察者会使这次选择失败；选择失败时会恢复先前的选择，并再次发出 `tools/change`。卸载后的根注册表仍保持选中，但处于不可用状态，因此在安装替代根注册表之前，查找、新批次与提示词组装都会以 `TOOL_REGISTRY_UNAVAILABLE` 失败；已接纳的批次仍通过其根注册表结算。挂载一个根注册表插件：
 
@@ -206,7 +206,6 @@ ctx.tools.register(defineTool({
 
 - **并发策略不是事件门禁**：`executionMode()` 直接读取已解析的工具定义；插件只能在自身拥有的定义上声明分类器。
 - **`tools/pre-execute` 有意不允许改写 `exec.arguments`**：否则日志记录与呈现的参数会与实际运行内容失去同步；改写设计记录在[拟议的 Agent Note](../../../.agents/notes/proposed/feature/2026-06-30-pre-tool-input-rewrite.zh.md)中。
-- **调用方定义的 subagent 结构化输出仍要求对象根**：这是消费方层面的守卫；共享 schema 词汇与工具输出支持任意 JSON 根。
 - **定义中的 `timeoutMs` 仅作声明之用**：注册表绝不会强制执行截止时间；要强制执行，必须使用 `@deepseek-ai/dsh-tool-call-timeout-policy` 包装层。
 - **部分工具提示词文本在该工具被限制时仍会保留**：只有定义中的 `guidance` 跟随工具的可用性。用 `systemPrompt.section()` 与工具分开注册的段（例如 bash 的段）在其插件加载期间一直保留。按 Agent 提供工具的提供方（Web、Plan、Office、Team）与 CUA 的段、委派深度上下文、subagent 身份上下文中的 `send_message` 与 `list_agents` 两行，以及 skill（技能）目录消息也是如此。
 

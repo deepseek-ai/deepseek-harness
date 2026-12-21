@@ -365,7 +365,10 @@ interface ToolBatchResult {
 `ctx.tools.execute()` and the PTC registry's program calls pass parsed `ToolExecutionInput` values to the shared `ToolExecutionPipeline`. The pipeline owns argument snapshots, execution identities, policy waterfalls, dispatch, and final-result notification, returning one `ToolExecutionResult` per invocation. The public `ToolRegistry` has no batch execution: `ctx.tools.execute()` runs model-direct batches through the entries of the selected root, and a PTC registry runs its programs' calls through its own pipeline.
 
 ```ts type-equiv
-/** Opaque call identity that permits correlation without exposing mutable execution state. */
+/**
+ * Opaque call identity that correlates an execution tree and carries transient
+ * execution-scoped grants such as parent sandbox escalation.
+ */
 type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
 ```
 
@@ -378,7 +381,10 @@ type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
  * machine, so the nested call stays here.
  */
 interface ToolCallParent {
-  /** Opaque identity of the enclosing execution, for correlation only. */
+  /**
+   * Opaque identity of the enclosing execution; correlates nested calls and
+   * forwards registered parent sandbox escalation within the same execution tree.
+   */
   readonly token: ToolExecutionToken
   /** Target the enclosing execution was prepared with; undefined for the local host. */
   readonly host: ToolHostTarget | undefined
@@ -399,7 +405,11 @@ interface ToolExecutionInput {
    */
   readonly rootCallId?: ToolCallId
   readonly name: string
-  /** Binding-time tool schema for a PTC inner call; frozen by its producer and never logged. */
+  /**
+   * Binding-time tool schema projection for a PTC inner call; frozen by its producer and never logged.
+   * Under a confined PTC runtime, canonical escalation fields may be omitted here even though
+   * `definition.parameters` still includes and validates them.
+   */
   readonly schema?: ToolSchema
   /** Losslessly JSON-serializable parsed arguments (tools validate their own schema). */
   readonly arguments: unknown
@@ -507,7 +517,7 @@ interface PtcDispatchLog {
 interface ToolExecution extends ToolExecutionInput {
   /** Root model-requested call, resolved for every root and nested execution. */
   readonly rootCallId: ToolCallId
-  /** Executor-assigned identity shared with nested calls only as their opaque `parent` token. */
+  /** Executor-assigned identity shared with nested calls as their opaque `parent` token within the same execution tree. */
   readonly token: ToolExecutionToken
   /**
    * The definition the registry resolved for this call, captured before policy
@@ -538,7 +548,7 @@ interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'> {
 }
 ```
 
-`ToolExecutionToken` is an opaque runtime `Symbol` used only for identity comparison. Before policy, `execute()` materializes and freezes arguments, rejects non-JSON input, and assigns the token. Identity fields, the required caller signal, and the optional parent link remain readonly. A `ToolDispatchExecution` wrapper may replace but not remove the signal; the registry re-fuses the caller signal before invoking the body. Final observers receive the frozen execution identity.
+`ToolExecutionToken` is an opaque runtime `Symbol` that correlates an execution tree and carries transient execution-scoped grants (such as parent sandbox escalation) registered for that token. Before policy, `execute()` materializes and freezes arguments, rejects non-JSON input, and assigns the token. Identity fields, the required caller signal, and the optional parent link remain readonly. A `ToolDispatchExecution` wrapper may replace but not remove the signal; the registry re-fuses the caller signal before invoking the body. Final observers receive the frozen execution identity.
 
 A `ToolGuard` is scope-aware final pre-dispatch policy. Its return type deliberately has no allow result: `undefined` preserves the waterfall decision, while a returned reason or `ToolGuardDenial` can only reduce permission, so a later listener cannot undo it. A denial's optional `info` becomes the failed result's structured error identity.
 
@@ -660,7 +670,7 @@ Post-policy may replace either content or value, never both. Content replacement
 
 ## The enforced raw JSON Schema subset
 
-Raw schemas from subagents, MCP, and dynamic registrations use the wire-level counterpart of the author DSL. `assertSupportedJsonSchema()` accepts any JSON root, `validateJsonSchemaValue()` enforces it, and `JsonSchemaError` reports every unsupported or malformed schema path. The empty annotation-only node means unconstrained lossless JSON. `oneOf` requires at least two branches and a value must match exactly one. Consumers that still require an object root call `assertObjectJsonSchema()` and carry `ObjectJsonSchema`; this is how caller-defined subagent output remains object-rooted without restricting the shared vocabulary.
+Raw schemas from MCP and dynamic registrations use the wire-level counterpart of the author DSL. `assertSupportedJsonSchema()` accepts any JSON root, `validateJsonSchemaValue()` enforces it, and `JsonSchemaError` reports every unsupported or malformed schema path. The empty annotation-only node means unconstrained lossless JSON. `oneOf` requires at least two branches and a value must match exactly one. Consumers that require an object root call `assertObjectJsonSchema()` and use `ObjectJsonSchema`.
 
 ```ts type-equiv
 /** Scalar JSON values supported by `enum` and `const`. */
@@ -914,6 +924,19 @@ include(registry: Pick<ToolRegistry, 'get' | 'getAll'>): () => void
  * @throws Error when the context is unscoped, the filter is empty, a name is `run_code`, or an `allow` name is not inherited.
  */
 restrict(filter: ToolRestriction): () => void
+
+/**
+ * Resolve one visible registration as a scope sees it, without going through
+ * the selected root. Nearer contributions shadow farther ones, and a
+ * restricted inherited tool reads as absent. A tool that confines another
+ * reads the definition it will shadow here: a PTC root binds registrations
+ * in programs without offering them as root entries.
+ * @param name - the registered or included tool name.
+ * @param scope - the viewing Agent or preset; omitted selects the unscoped view.
+ * @returns the registration the scope resolves, or undefined when none is visible.
+ * @throws ToolCompositionError when the deciding scope offers several definitions for the name.
+ */
+getRegistration(name: string, scope?: ScopeKey): ToolDefinition | undefined
 
 /**
  * Resolve one entry of the root a scope selects: a native root resolves the

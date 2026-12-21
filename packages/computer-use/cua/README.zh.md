@@ -96,6 +96,28 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 
 `ui-cua` 保存总开关 `enabled`（默认开启）和权限页设置 `blockSystemInput`、`blockPreview`、`blockAnimations`。平台驱动管理原生配置。
 
+<a id="simulate-user-input"></a>
+### 模拟用户输入
+
+要测试智能体受到打扰时的反应，请为模拟用户和被测智能体分别启动一个 Harness 进程。只在模拟用户的原生 CUA 提供方设置 `simulateUserInput: true`。提供方启动时会记录警告，该设置对使用它的所有会话生效。默认值为 `false`。已有提供方时，在它的 `config` 下添加此项即可。以下示例通过启动补丁为模拟用户的 `sdk` 配置添加 CUA。Windows 上将插件名换成 `@deepseek-ai/dsh-cua-windows`。
+
+```yaml
+- insert:
+    - id: cua-provider-registry
+      name: '@deepseek-ai/dsh-computer-use'
+    - id: cua
+      name: '@deepseek-ai/dsh-cua-macos'
+      config:
+        agentPreset: false
+        simulateUserInput: true
+```
+
+两个进程必须共用同一个 helper。请使用同一份安装包，或让两个进程的 `helperPath` 指向同一份支持模拟输入的可执行文件。不同 helper 之间不共享模拟输入记录。两个进程都需要获得目标应用的访问授权。使用 SDK 时，如果没有可复用的授权，请配置用户问答处理函数。
+
+先让被测智能体读取目标窗口的辅助功能树或截图，再让模拟用户在 `recentActivityWindowMs` 到期前点击该窗口，默认监视时长为 30 秒。下次请求模型时，窗口活动提醒会将这次操作归为外部输入（`external-input`）。提醒不区分模拟输入和其他外部输入。采集评测数据时，请标明参与模拟的双方。
+
+模拟操作会重置其他连接的 `all` 空闲时间。键盘事件和粘贴还会重置 `keyboard` 空闲时间。读取操作不计入输入。关闭窗口监视后，空闲检查仍然生效。每条连接只忽略自身的模拟输入。新连接和重连后的连接都会计入上一条连接的近期输入。真实用户输入、授权、输入方式和工具日志保持原有行为。
+
 <a id="computer-use-skill-switch"></a>
 ### computer-use skill 开关
 
@@ -113,7 +135,7 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-声明 `systemInput: true` 的提供方必须支持上述六个方法的显式系统输入，包括系统点击和拖动期间的键盘修饰键。共通层使用 `requireSystemInputApproval` 控制会话授权，校验参数并拒绝子任务请求系统输入，再调用提供方。未声明此能力的提供方拒绝该选项，不接收新增原生参数。
+声明 `systemInput: true` 的提供方必须支持上述六个方法的显式系统输入，包括系统点击和拖动期间的键盘修饰键。共通层使用 `requireSystemInputApproval` 控制会话授权，校验参数并拒绝子任务请求系统输入，再调用提供方。授权通过后，先尝试隐式激活目标应用再派发操作，若自动激活失败，则保留会话授权并以包含激活失败详情的 `SYSTEM_INPUT_APPROVED` 结束该次调用而不发送输入，让 Agent 先排查失败原因并复核窗口状态后再重试。未声明此能力的提供方拒绝该选项，不接收新增原生参数。
 
 权限响应标识所属平台，并且只报告该平台能够观察到的状态。共享页面显示这些观察结果支持的控件。平台尚未确认时显示通用观察和输入项，不提供系统操作。原生提供方共用编译锁和编译进程清理逻辑。macOS 提供方在锁内等待编译完成，再读取签名应用的构建回执。
 
@@ -126,7 +148,7 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 
 [授权存储](src/permission-store.ts)复用 `storageDomain` 和配置的后端。默认 JSON 后端写入 `$DSH_HOME/storages/cua_permissions_<sha256>.json`，摘要对应 profile 的真实目录。每次授权检查在 profile 文件锁内打开并读取最新状态，随后关闭存储域；原生操作使用单独的应用锁。不同电脑或 PID 命名空间不能共享这把锁。
 
-Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作。CUA 每向原生客户端提交一次操作请求就发出一次，轮次内外都发；参数带应用句柄的操作在应用授权放行之后发出。`sessionId` 和 `method` 标识会话和操作。参数不带应用句柄时省略 `target`；否则 `appId` 和 `appName` 标识放行该操作的授权决定所对应的应用，参数指定窗口时 `windowId` 是提供方签发的窗口标识。`useSystemInput` 只出现在 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 和 `sendKeyEvent` 上：true 表示系统键鼠输入，false 表示提供方默认方式；松开鼠标按键时省略该字段，因为松开沿用按下时的方式。该字段表示请求的方式，不表示实际效果：`mouseMove` 的回复报告实际路线和系统指针是否移动。`finished` 在这次原生请求结束时兑现，无论成功、失败还是取消。成功的 `activate` 或 `show` 报告了它带到前台或恢复的窗口时，兑现的值带有 `windowId`，监听器因此能跟上参数里没有指明窗口的操作；其他请求兑现的值为空。监听器失败只记录日志，不影响操作。
+Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作。CUA 每向原生客户端提交一次由 Agent 发起的操作请求就发出一次，轮次内外都发；参数带应用句柄的操作在应用授权放行之后发出。内部准备请求不触发该事件，包括系统输入授权通过后恢复目标焦点的隐式 `activate`；若隐式激活失败，监听器既看不到激活尝试也看不到后续输入。`sessionId` 和 `method` 标识会话和操作。参数不带应用句柄时省略 `target`；否则 `appId` 和 `appName` 标识放行该操作的授权决定所对应的应用，参数指定窗口时 `windowId` 是提供方签发的窗口标识。`useSystemInput` 只出现在 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 和 `sendKeyEvent` 上：true 表示系统键鼠输入，false 表示提供方默认方式；松开鼠标按键时省略该字段，因为松开沿用按下时的方式。该字段表示请求的方式，不表示实际效果：`mouseMove` 的回复报告实际路线和系统指针是否移动。`finished` 在这次原生请求结束时兑现，无论成功、失败还是取消。成功的 `activate` 或 `show` 报告了它带到前台或恢复的窗口时，兑现的值带有 `windowId`，监听器因此能跟上参数里没有指明窗口的操作；其他请求兑现的值为空。监听器失败只记录日志，不影响操作。
 
 第二个事件 `cua/operation-prepare` 在原生 helper 做完所有能在执行前拒绝请求的检查之后触发；操作此后仍可能失败。只有提交请求时该事件有监听器，CUA 才向 helper 要这一帧，因此没有监听器的 Host 与 helper 之间的帧和以前相同，任何操作都不会被推迟。被 helper 拒绝的请求不触发事件。它是 `parallel` 事件：`sessionId` 和 `method` 标识会话和操作，参数指定了窗口时 `windowId` 是该窗口。`input` 描述操作即将发送的输入。`mouseMove`、`click`、`drag`、`scroll`、`setValue`、`performAction` 和 `invoke` 指定窗口时，它是 `{ type: 'pointer', x, y, gesture }`：落点和手势（`move`、`click` 或 `drag`），坐标系与该操作自身的 `x`、`y` 参数相同。按元素的操作报告元素的中心点。没有指定窗口，或落点在窗口之外的操作不带指针输入。`pressKey` 和 `sendKeyEvent` 的 `input` 是 `{ type: 'key', key, modifiers, direction }`，只有 `sendKeyEvent` 带 `direction`；`typeText` 和 `paste` 的是 `{ type: 'text', text }`。其他操作不带 `input`。只有带指针输入的操作会等待：helper 等所有监听器结束后才执行，最多等两秒；请求截止前一秒再减去点击或拖拽自身所需的时间早于这个时刻时，等到那时为止；剩余时间不足时仍触发事件，但不等待。等待期间请求不占用 helper 的桌面队列，其他连接的请求照常执行。等待结束后它重新排队，helper 把所有检查再做一遍：窗口移动或改变大小的操作以 `WINDOW_CHANGED` 失败；被某项检查拒绝的操作（例如用户重新开始操作，或窗口不再位于前台）以该检查的错误失败。两种情况都不发送任何输入。其他操作，包括按键和鼠标按键的释放，都立即执行，与监听器是否结束无关。`typeText` 和 `paste` 的文本按 Agent 提交的原样交给每个监听器，其中可能包含密码等机密；只装载可以接触这些内容的监听器。监听器失败只记录日志，不影响操作。
 

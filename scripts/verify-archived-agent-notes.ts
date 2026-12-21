@@ -1,7 +1,7 @@
 /** Verify and append-seal the frozen Agent Note archive. */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { AGENT_NOTE_CLASSES, agentNoteRoot } from './agent-note-tree.ts'
 import {
@@ -65,6 +65,18 @@ function runGit(args: string[]): string {
   return result.stdout
 }
 
+// Disable rename detection so a move also appears as an addition at its destination.
+function* additionsOutsideArchive(ref: string): Generator<Buffer> {
+  const paths = ['--', ':(exclude).agents/notes/archived/**']
+  const tracked = runGit(['diff', '-z', '--no-renames', '--name-only', '--diff-filter=A', ref, ...paths])
+  const untracked = runGit(['ls-files', '-z', '--others', '--exclude-standard', ...paths])
+  for (const name of (tracked + untracked).split('\0')) {
+    if (!name) continue
+    const path = resolve(repoRoot, name)
+    if (lstatSync(path).isFile()) yield readFileSync(path)
+  }
+}
+
 function readBaselineManifest(ref: string): ArchiveManifest {
   runGit(['cat-file', '-e', `${ref}^{commit}`])
   const manifestEntry = runGit(['ls-tree', '--name-only', ref, '--', manifestRepoPath]).trim()
@@ -87,7 +99,7 @@ if (existsSync(manifestPath)) {
 const baselineRef = process.env.DSH_ARCHIVE_BASE_REF ?? 'HEAD'
 try {
   const baseline = readBaselineManifest(baselineRef)
-  errors.push(...validateArchiveManifestExtension(baseline, manifest))
+  errors.push(...validateArchiveManifestExtension(baseline, manifest, artifacts, additionsOutsideArchive(baselineRef)))
 } catch (error: unknown) {
   errors.push(`archived/manifest.json: cannot read baseline ${JSON.stringify(baselineRef)}: ${error instanceof Error ? error.message : String(error)}`)
 }
@@ -109,7 +121,7 @@ if (writeMode) {
   if (!existsSync(manifestPath) || readFileSync(manifestPath, 'utf8') !== rendered) {
     writeFileSync(manifestPath, rendered)
   }
-  console.log(`verify-archived-agent-notes: sealed ${extended.added.length} new artifact(s); existing seals unchanged.`)
+  console.log(`verify-archived-agent-notes: sealed ${extended.added.length} new artifact(s). Surviving seals verified.`)
 } else {
   console.log(`verify-archived-agent-notes: ${artifacts.size} frozen artifact(s) checked across ${kinds.size} kind(s).`)
 }

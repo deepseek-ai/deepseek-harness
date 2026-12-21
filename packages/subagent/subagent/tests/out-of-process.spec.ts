@@ -23,7 +23,6 @@ describe('NO_START_CAPABILITIES', () => {
     expect(NO_START_CAPABILITIES).toEqual({
       agentOptions: false,
       agentPreset: false,
-      outputSchema: false,
       depthLimit: false,
     })
     expect(Object.isFrozen(NO_START_CAPABILITIES)).toBe(true)

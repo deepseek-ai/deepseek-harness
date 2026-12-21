@@ -15,9 +15,11 @@
     "native/system",
     "native/system/packages/*",
     "apps/*",
+    "scripts/review-workbench",
     "website"
   ],
   "scripts": {
+    "review": "node scripts/review-workbench/src/cli.ts",
     "prepare:primary-runtime": "tsx scripts/primary-runtime/prepare.ts",
     "build": "tsx scripts/build.ts --stage-dsh-docs",
     "build:artifacts": "tsx scripts/build.ts --scope artifacts",

@@ -121,7 +121,7 @@ beforeEach(async () => {
   scopeKey = key
   shared = Object.assign(key, { ctx: scope.ctx })
   access = await install(ctx.fs)
-  expect(access.readConfined).toBe(true)
+  expect(access.tier).toBe('write')
 })
 
 /** Install the source-session access layer over one filesystem view of the shared Session. */
@@ -134,7 +134,6 @@ async function install(over: ForkEnforcementFs): Promise<SourceSessionAccessInst
     cwd: root,
     resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: root, sessionId: shared.session.id }),
     fs: over,
-    tools: ctx.tools,
     describe: describeTool,
     write: { mayWrite: () => true },
   })
@@ -189,7 +188,7 @@ describe('bounded write under the observation policy', () => {
   it('confines a turn of the owner while the layer is installed', async () => {
     // The sandbox belongs to the Session, so a turn no viewer started reads and writes through the same
     // bounded path. Disposing the layer is what restores the deployment's own tools.
-    expect(access?.readConfined).toBe(true)
+    expect(access?.tier).toBe('write')
     const path = join(root, 'file.txt')
     const outside = join(dirname(root), 'owner-outside.txt')
 

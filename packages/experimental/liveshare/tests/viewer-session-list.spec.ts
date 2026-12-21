@@ -30,7 +30,7 @@ function ownerFixture() {
   })
   const read = createViewerReadService({ connection: readers.connection, sharedSessionIds: () => ['shared-session'] })
   onTestFinished(async () => {
-    read.close()
+    void read.close()
     await readers.dispose()
   })
   return { read, seen }

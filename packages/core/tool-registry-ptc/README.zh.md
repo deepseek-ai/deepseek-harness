@@ -42,13 +42,15 @@ kind: "package-reference"
 
 工具调用保留声明的 JSON 返回值。将未修改的对象或数组结果直接传给 `inspect`，会展示工具最终的纯文本输出。字段、拷贝、修改后的结果，以及嵌套在其他值中的结果，使用普通 Node 格式。可用 `inspect({ ...result })` 查看对象的原始结构，或用 `inspect(result.lines)` 展示选定字段。标量结果使用普通格式；Image 和混合文本与图片的输出遵循下文的图片规则。
 
-本包将 `ctx.ptcRuntime` 和 `ctx.systemPrompt` 声明为必需注入；带 Agent 的程序要求 `ctx.workingDirectory`。插件在运行时可用后才安装其根注册表；运行时卸载后，根注册表选择保持不可用，在运行时恢复之前，新批次与提示词组装都以 `TOOL_REGISTRY_UNAVAILABLE` 失败。启用 PTC 根注册表但未提供运行时会阻止应用启动。不可用的 PTC 根注册表绝不会回退到原生执行。
+根注册表插件需要 `ctx.tools`、`ctx.systemPrompt` 和 `ctx.ptcRuntime`。为 Agent 运行的程序还需要 `ctx.workingDirectory`。缺少运行时时，基础组合包中已启用的 `tool-registry-ptc` 配置项会[阻止应用启动](../../boot/app-boot/README.zh.md#startup-and-reload-failures)。在 [preset](../../preset/agent-preset-registry/README.zh.md) 中，该配置项会保持等待状态，导致激活失败。宿主提供运行时后，请再次激活 preset。若运行时在激活后卸载，新批次和提示词组装都会以 `TOOL_REGISTRY_UNAVAILABLE` 失败，直至运行时恢复。Agent 无法回退到原生调用。
 
 共享分派事件与 `ptc-mode` 消息来源声明位于 `@deepseek-ai/dsh-tool-registry-ptc/types`；Client 代码通过 `@deepseek-ai/dsh-tool-registry-ptc/client` 导入同一组声明。两个入口都不引入 Host 服务声明。Host 策略扩展通过包主入口的 `import type` 获取 `PtcDispatchLog` 与 `tools/ptc-dispatch-log`，无需挂载该插件。
 
 要在 Agent 直接调用的工具旁提供一个具名程序工具，构造 `new PtcToolRegistry(ctx, { name, description?, runtime?, host?, config? })`，注册其程序调用的工具，再用 `ctx.tools.include()` 引入该注册表。它的唯一条目是名为 `name` 的程序工具。它的注册与引入就是其程序调用的绑定：即使 Agent 能调用其他工具，程序也只能调用这些绑定，而且这些绑定绝不会进入引入方作用域的工具。嵌套调用保留正常审批、guard、派发日志、截图、延后上下文和轮次结束行为。`config` 接受与本插件相同的调用额度与并发设置，由 `PtcToolRegistry.Config` 校验。`host` 是该条目的 `ToolDefinition.host`；本插件的 `run_code` 声明 `'bound'`，而绑定只作用于本主机的条目省略它。
 
-调用方拥有固定的 `runtime`，必须使其可用至注册表的上下文完成销毁；未提供 `runtime` 时，每个程序使用该上下文的 `ptcRuntime` 服务。对于保留状态或实施沙箱的运行时，销毁该上下文会取消活动的 Agent 程序并等待嵌套调用；Agent 销毁时释放其保留环境。环境初始化由传入[运行时的注册 API](../../ptc-runtime/ptc-runtime/README.zh.md#choose-a-backend)负责；应在引入程序工具前完成注册。`description` 替换运行时默认的条目描述，注册表再把运行时语法和执行说明追加到其后；其绑定的说明由调用方提供。
+构造 `PtcToolRegistry` 时若未指定固定的 `runtime`，宿主必须提供 `ctx.ptcRuntime`。若缺少该服务，读取 schema 会抛出 `ToolContextUnavailableError`，直接执行会返回 `TOOL_CONTEXT_UNAVAILABLE`。请挂载 TypeScript 提供方后再重试。
+
+调用方拥有固定的 `runtime`，必须使其可用至注册表的上下文完成销毁。对于保留状态或实施沙箱的运行时，销毁该上下文会取消活动的 Agent 程序并等待嵌套调用；Agent 销毁时释放其保留环境。环境初始化由传入[运行时的注册 API](../../ptc-runtime/ptc-runtime/README.zh.md#choose-a-backend)负责；应在引入程序工具前完成注册。`description` 替换运行时默认的条目描述，注册表再把运行时语法和执行说明追加到其后；其绑定的说明由调用方提供。
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)
 
@@ -76,9 +78,9 @@ TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含
 
 嵌套工具切换 Session 的工作区根目录时，程序停止，队列中尚未启动的工具被取消。发起切换的工具可以继续执行，并将结果直接交给模型。调用方取消、后续的沙箱模式变更、环境重置或注册表卸载仍可取消该工具。清理完成后，下一个程序在新工作区启动。如果准备程序时因目录恢复而切换工作区，本次调用会在执行前返回 `CODE_RUN_FAILED`，重试会使用恢复后的目录。
 
-调用方取消且运行时报告 `abort` 时，`run_code` 等待清理完成，并返回原生工具的取消结果：`AbortError` / `ABORTED`，内容为 `Error: tool call aborted`。保留状态的运行时会附加取消诊断，包括变量被保留还是清空。Agent 在 `turn/end` 中记录具体取消原因，包括 hook 的理由。运行时失败保留 `CODE_RUN_FAILED` 及其诊断，即使调用方同时取消。运行时拒绝保留 `PtcRuntimeError` 的 code，否则变为 `CODE_RUN_FAILED` 并以该拒绝为 `cause`。`description` 为空白、`timeoutMs` 无效，或运行时不支持却传入 `timeoutMs` 或 `sandbox_permissions` 时，以带 `INVALID_ARGS` 的 `ToolArgsError` 失败；注册表的上下文销毁后，调用以 `CODE_RUN_UNAVAILABLE` 失败；缺少运行时、`workingDirectory` 或 `sandboxPolicy` 时以 `ToolContextUnavailableError` 失败。取消可能丢弃保留的运行时状态，也不会撤销已完成的工具操作。
+调用方取消且运行时报告 `abort` 时，`run_code` 等待清理完成，并返回原生工具的取消结果：`AbortError` / `ABORTED`，内容为 `Error: tool call aborted`。保留状态的运行时会附加取消诊断，包括变量被保留还是清空。Agent 在 `turn/end` 中记录具体取消原因，包括 hook 的理由。运行时失败保留 `CODE_RUN_FAILED` 及其诊断，即使调用方同时取消。运行时拒绝保留 `PtcRuntimeError` 的 code，否则变为 `CODE_RUN_FAILED` 并以该拒绝为 `cause`。`description` 为空白、`timeoutMs` 无效，或运行时不支持却传入 `timeoutMs` 或 `sandbox_permissions` 时，以带 `INVALID_ARGS` 的 `ToolArgsError` 失败；注册表的上下文销毁后，调用以 `CODE_RUN_UNAVAILABLE` 失败；绑定了远程执行主机（`exec.host`）且请求严格更宽提权、在 `ctx.approval` 与 `exec.agent` 均存在但未加载 `execHosts` 服务时，不发起审批并以 `HostUnavailableError` / `HOST_UNAVAILABLE` 失败（任一缺失则先以 `SANDBOX_ESCALATION_UNAVAILABLE` 失败）；缺少运行时、`workingDirectory` 或 `sandboxPolicy` 时以 `ToolContextUnavailableError` 失败。取消可能丢弃保留的运行时状态，也不会撤销已完成的工具操作。
 
-当已挂载运行时支持覆盖时，`run_code` 接受 `timeoutMs`；其 schema 报告配置的默认值和上限以及运行时使用说明。Node 默认值为 120,000 ms，上限为 600,000 ms，包含嵌套工具和审批等待。更宽的 `sandbox_permissions` 模式要求非空 `justification`，并在程序启动前获得审批。schema 提示模型使用当前用户的语言撰写理由。授权仅用于该次完整执行；常驻 Session 策略与嵌套工具保留各自权限。程序不会自动重放：显式重试被拒程序前，应检查先前已发生的效果。 保留状态的 PTC 环境遵循会话文件策略。PTC 观察已提交的 Session 模式变化，并立即取消所有 Node 模式下受影响的调用。后续 PTC 调用等待这些调用的嵌套工具清理后，再解析最新策略。单次提权省略状态所有者，在临时环境中执行；普通调用仍可访问原环境的变量。
+当已挂载运行时支持覆盖时，`run_code` 接受 `timeoutMs`；其 schema 报告配置的默认值和上限以及运行时使用说明。Node 默认值为 120,000 ms，上限为 600,000 ms，包含嵌套工具和审批等待。更宽的 `sandbox_permissions` 模式要求非空 `justification`，并在程序启动前获得审批。schema 提示模型使用当前用户的语言撰写理由。授权仅用于该次完整执行，并通过 `exec.parent` 传递给继承父级沙箱提权的嵌套工具调用（`bash`、`pwsh`、`tool-fs` 与 `tool-str-replace-editor` 文件工具以及嵌套 `createRunCodeTransport` 入口），无需二次审批；常驻 Session 策略、未受限嵌套运行时（`runtime.sandboxMode === undefined`）与不继承权限的工具保留各自权限。当调用绑定到远程执行主机（`exec.host`）时，审批提示写明目标主机与目录，本地 PTC 运行时保持 Session 的常驻策略并保留状态所有者（与外层共用同一活动持久化运行时的嵌套入口会改为临时进程执行，不继承外层保留变量并在工具结果中附带显式提示），本地沙箱拒绝会说明远程提权仅覆盖绑定的远端工具而非本机进程访问，仅绑定的远端嵌套工具获得提权模式。嵌套 `bash` 或 `pwsh` 启动的后台任务会保留启动时解析的策略，直到任务结束或被停止。程序不会自动重放：显式重试被拒程序前，应检查先前已发生的效果。保留状态的 PTC 环境遵循会话文件策略。PTC 观察已提交的 Session 模式变化，并立即取消所有 Node 模式下受影响的调用。后续 PTC 调用等待这些调用的嵌套工具清理后，再解析最新策略。本地单次提权省略状态所有者，在临时环境中执行；普通调用仍可访问原环境的变量。
 
 通过 `mountRoot()` 挂载自有根注册表的自定义宿主集成保留该 `PtcToolRegistry` 实例，并调用 `reset(agent)` 清空该 Agent 的环境；重置不是模型工具或 SDK 绑定。该操作要求运行时保留状态，会取消活动调用、调用 `release(agent)`，并等待进程及已启动嵌套工具的清理，无需程序响应。运行时报告持久环境失效后，`agent/pre-step` 检查 Agent 当前能否直接或通过 SDK 绑定调用该程序。如果可以，该步骤会记录一条提醒，要求重新创建变量和对象句柄，并先检查已完成的外部操作再决定是否重做。即使提供方重新加载或步骤被取消，Agent 也会保留待投递的提醒，直到它写入 Session 历史。Agent 带历史启动时，新的状态所有者从空环境开始，模型首次能调用该程序时也会收到这条提醒。并发重置共享清理过程。运行时缺失或不受支持时，操作拒绝但不阻止后续准入。清理失败会抛出 `CodeResetFailedError`；后续程序报告带宿主重置指引的 `CodeRunFailedError`，直到显式重试成功。重置不会撤销已完成的工具操作。
 
@@ -106,7 +108,7 @@ TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含
 
 #### 模型看到什么
 
-PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)、下方 SDK 说明，以及生成的精确 TypeScript SDK 块。schema 将 `code` 列在 `description` 前；这是呈现顺序，不强制 JSON 成员顺序。REPL 与 Script 运行时共用通用工具描述和 SDK 说明；语法与状态规则由各自的 `executionInstructions` 提供。TypeScript SDK 声明 `inspect(...values)`，并在所有执行模式的 bash 示例中使用它。说明将生成声明明确标为只能在程序内使用的绑定。当当前 `bash` 参数 schema 接受示例参数时，说明还会给出以 `run_code` 包住 `tools.bash(...)` 的完整调用。`tools:sdk` 段使用 first-party 顺序 5000，并关闭提示词变量插值，使 TypeScript 程序原样保留工具描述和 schema 中的 `{{…}}` 文本。当某个步骤声明 PTC 根注册表的 `run_code` 条目时，提示词还会带上处于更早 first-party 顺序的 `tools:ptc-only` 规则，让模型先读到「可以调用哪些工具」再读「每个工具做什么」。 工具调用额度耗尽时，`run_code` 返回失败结果，说明额度、被拒绝的调用序号、程序已终止，以及可能存在死循环。运行时清理诊断和已捕获的输出仍然可见。 TypeScript 程序通过 `inspect(...values)` 展示选定的值。每个参数独立渲染。注册表省略函数返回值和末尾表达式的值。Node 提供方保留完整的原生 console，并捕获其 stdout 和 stderr 写入；模型指引要求程序使用 `inspect`。
+PTC mode 会公开生成的 [`run_code` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)、下方 SDK 说明，以及生成的精确 TypeScript SDK 块。当活动运行时支持沙箱约束（`runtime.sandboxMode !== undefined`）时，`renderSdk` 与运行期绑定会从内层工具声明中省略规范的 `sandbox_permissions` 与 `justification` 字段，使模型在外层 `run_code` 统一申请提权。schema 将 `code` 列在 `description` 前；这是呈现顺序，不强制 JSON 成员顺序。REPL 与 Script 运行时共用通用工具描述和 SDK 说明；语法与状态规则由各自的 `executionInstructions` 提供。TypeScript SDK 声明 `inspect(...values)`，并在所有执行模式的 bash 示例中使用它。说明将生成声明明确标为只能在程序内使用的绑定。当当前 `bash` 参数 schema 接受示例参数时，说明还会给出以 `run_code` 包住 `tools.bash(...)` 的完整调用。`tools:sdk` 段使用 first-party 顺序 5000，并关闭提示词变量插值，使 TypeScript 程序原样保留工具描述和 schema 中的 `{{…}}` 文本。当某个步骤声明 PTC 根注册表的 `run_code` 条目时，提示词还会带上处于更早 first-party 顺序的 `tools:ptc-only` 规则，让模型先读到「可以调用哪些工具」再读「每个工具做什么」。 工具调用额度耗尽时，`run_code` 返回失败结果，说明额度、被拒绝的调用序号、程序已终止，以及可能存在死循环。运行时清理诊断和已捕获的输出仍然可见。 TypeScript 程序通过 `inspect(...values)` 展示选定的值。每个参数独立渲染。注册表省略函数返回值和末尾表达式的值。Node 提供方保留完整的原生 console，并捕获其 stdout 和 stderr 写入；模型指引要求程序使用 `inspect`。
 
 ##### 带 bash 的 TypeScript PTC mode SDK 说明
 

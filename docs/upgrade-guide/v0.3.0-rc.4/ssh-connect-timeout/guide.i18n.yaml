@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/ssh-connect-timeout/guide.md
+/:
+  en: e47720bb02a133da
+  zh: ae826af2f1c8e6db
+/ssh-execution-hosts-time-out-connections-after-10-seconds:
+  en: a6de64c50ec4a617
+  zh: 0ad96ee09216295f
+/ssh-execution-hosts-time-out-connections-after-10-seconds/change:
+  en: 719dfe80a67ca3f1
+  zh: d666d1d9d84fc32c
+/ssh-execution-hosts-time-out-connections-after-10-seconds/migration:
+  en: 5bf6e922b9553c8f
+  zh: 08b3033bca79511b

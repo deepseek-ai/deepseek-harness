@@ -15,11 +15,11 @@
   en: d152484eb41ac6b4
   zh: ce40cab8e7534137
 /deepseek-ai-dsh-exec-host-ssh/use-this-package:
-  en: 63e740cd4e7d7583
-  zh: 44a3e35a7718acac
+  en: 207af1abf3f6a9d7
+  zh: 7baa30107a7ad7e6
 /deepseek-ai-dsh-exec-host-ssh/use-this-package/connection-progress:
-  en: 3f2a657a5a51b8aa
-  zh: f85d5a777d326cd8
+  en: 924f9c734d662b5b
+  zh: 3b42e19ab294912d
 /deepseek-ai-dsh-exec-host-ssh/use-this-package/host-keys:
   en: 4159693c24efa160
   zh: 2aa09e10b57a5133
@@ -30,8 +30,8 @@
   en: b9c2d829ee86ee11
   zh: 46e8ecbf3ba2f6cd
 /deepseek-ai-dsh-exec-host-ssh/use-this-package/node-runtime:
-  en: f09f58be60044d4f
-  zh: 4b6a9f1827dea7c9
+  en: c4e169d42bb7959f
+  zh: 18908f9ea50ed196
 /deepseek-ai-dsh-exec-host-ssh/use-this-package/daemon-bootstrap:
   en: 46628ce2966e856b
   zh: 6a7e4944b73dcaae
