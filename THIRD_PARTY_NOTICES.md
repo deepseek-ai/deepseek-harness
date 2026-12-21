@@ -51,6 +51,7 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`@codemirror/language-data`](https://github.com/codemirror/language-data) | MIT |
 | [`@codemirror/search`](https://code.haverbeke.berlin/codemirror/search) | MIT |
 | [`@codemirror/state`](https://code.haverbeke.berlin/codemirror/state) | MIT |
+| [`@codemirror/theme-one-dark`](https://github.com/codemirror/theme-one-dark) | MIT |
 | [`@codemirror/view`](https://code.haverbeke.berlin/codemirror/view) | MIT |
 | [`@deepseek-ai/libreoffice-kit`](https://github.com/deepseek-ai/dsh-libreoffice-kit) | MPL-2.0 |
 | [`@earendil-works/pi-ai`](https://github.com/earendil-works/pi) | MIT |
