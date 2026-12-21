@@ -24,7 +24,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { SidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { fileAddressFor, pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
+import { fileAddressFor, pathPartsOf, resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
+import type {} from '@deepseek-ai/dsh-working-directory/types'
 import type {
   ForgeBaseBranch, ForgeBaseBranches, ForgeChangeCommits, ForgeChangeRequestDiff, ForgeCommitRange, ForgeDiffFile, ForgeExtensionState,
   ForgeLensFrame, ForgeLensKeep, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope, ForgeLocalWrite,
@@ -177,7 +178,7 @@ export interface ChangesTabInjected {
 
 /** Full props of the changes tab body. */
 export type ChangesTabProps =
-  Pick<PropsRuntime<'sidebar.right.pane.tab'>, 'useTabInfo' | 'sessionId'>
+  Pick<PropsRuntime<'sidebar.right.pane.tab'>, 'useTabInfo' | 'sessionId' | 'useSession' | 'useProjection'>
   & Pick<PropsRenderSlots<'forge.changes.toolbar' | 'forge.changes.file.menu' | 'forge.diff.line.annotation' | 'forge.diff.comment.actions'>,
     'renderSlot'>
   & PropsStore<ReturnType<typeof createChangesStore>>
@@ -194,7 +195,7 @@ export interface ChangesViewTab extends Pick<SidebarRightTabInfo['tab'], 'visibl
 }
 
 /** The tab's props that it resolves itself before it draws the view. */
-type TabOnlyProps = 'useTabInfo' | 'sessionId' | 'usePanel' | 'useAnnotations' | 'useLocale' | 'useMediaQuery' | 'changeActions'
+type TabOnlyProps = 'useTabInfo' | 'sessionId' | 'useSession' | 'useProjection' | 'usePanel' | 'useAnnotations' | 'useLocale' | 'useMediaQuery' | 'changeActions'
 
 /** Props of the changes view, which the changes tab and the review page draw. */
 export type ChangesViewProps = Omit<ChangesTabProps, TabOnlyProps> & {
@@ -693,7 +694,7 @@ function OrphanReviews({ path, actions, t }: PropsLocale<typeof NS> & {
  * @returns the view body.
  */
 export function ChangesTab({
-  useTabInfo, sessionId, usePanel, useAnnotations, useLocale, useMediaQuery, changeActions, ...props
+  useTabInfo, sessionId, useSession, useProjection, usePanel, useAnnotations, useLocale, useMediaQuery, changeActions, ...props
 }: ChangesTabProps): ReactNode {
   const { tab } = useTabInfo()
   const locale = useLocale(value => value)
@@ -705,12 +706,16 @@ export function ChangesTab({
   if (target === undefined) throw new Error(`forge-panel: not a changes address "${tab.contentId}"`)
   const snapshot = usePanel(tab.visible ? 'visible' : 'inactive')
   const annotations = useAnnotations(tab.contentId)
+  const execHost = useProjection('workingDirectoryHost') ?? undefined
+  const projectedCwd = useProjection('workingDirectory')
+  const sessionCwd = useSession(s => s.cwd)
+  const cwd = resolveWorkingDirectory(projectedCwd, sessionCwd)
   const tabActions = tab.actions
   const openFile = useCallback((path: string) => {
-    tabActions.openResource(fileAddressFor(sessionId, undefined, path))
-  }, [tabActions, sessionId])
+    tabActions.openResource(fileAddressFor(sessionId, cwd, path))
+  }, [tabActions, sessionId, cwd])
   return <ChangesView {...props} tab={tab} source={target.source} target={target} snapshot={snapshot} annotations={annotations}
-    openFile={openFile} status={status} />
+    openFile={execHost === undefined ? openFile : undefined} status={status} />
 }
 
 /**

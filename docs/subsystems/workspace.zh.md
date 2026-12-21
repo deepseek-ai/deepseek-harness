@@ -693,86 +693,80 @@ Source: [`packages/api/workspace-controller/src/index.ts`](../../packages/api/wo
 
 ### `ctx.workspaceFiles` — `WorkspaceFiles`
 
-Host Remote file reads and workspace directory observations over the composed filesystem.
+Host Remote file reads and workspace directory observations over local or remote execution hosts.
 
 ```ts cordis-catalog
 /**
- * Resolve the scope other Host services use to open the same `session/<id>/<path>` addresses:
- * a live Session's sandbox workspace root, else a stored Session's cached directory, else its header directory.
- * @param sessionId - Session identity received on the wire.
- * @param signal - cancellation for the persistence read of a stored Session.
- * @returns the scope, or undefined when no live or stored Session has that identity.
+ * Resolve the authorized scope other Host services use to open files of one Session.
+ * @param sessionId - Session identity.
+ * @param signal - cancellation for cold-Session reads.
+ * @returns the authorized scope, or undefined when no live or stored Session has that identity.
  */
 scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope | undefined>
 
 /**
- * Read one page of lines from a UTF-8 file readable by the filesystem backend.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - absolute path or path relative to the workspace root; files outside it are allowed.
+ * Read one page of lines from a UTF-8 file readable by the authorized host's filesystem.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute file path.
  * @param range - the line window; omitted fields take the page defaults.
  * @param signal - caller cancellation.
  * @returns the page, the file's version at the stat before it, and whether it reaches the last line.
  */
-@Remote async read( workspaceFileScope: WorkspaceFileScope, path: string, range: WorkspaceFileRange, signal: AbortSignal, ): Promise<WorkspaceFileText>
+@Remote async read( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, range: WorkspaceFileRange, signal: AbortSignal, ): Promise<WorkspaceFileText>
 
 /**
  * Read a complete regular file or one byte range without text decoding.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - target path, absolute or workspace-relative; relative to the base file's directory when provided.
- * @param options - optional base file and range; without a range the complete-file cap applies.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute file path, or path relative to `options.baseFile`'s directory.
+ * @param options - optional absolute `baseFile` and byte range; without a range the complete-file cap applies.
  * @param signal - caller cancellation.
  * @returns native bytes with the file's version and size at the preceding stat, byte offset, and EOF marker.
  */
-@Remote async readBytes( workspaceFileScope: WorkspaceFileScope, path: string, options: WorkspaceByteReadOptions, signal: AbortSignal, ): Promise<WorkspaceFileBytes>
+@Remote async readBytes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, options: WorkspaceByteReadOptions, signal: AbortSignal, ): Promise<WorkspaceFileBytes>
 
 /**
  * Report one regular file's identity, version, and size without its content.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - absolute path or path relative to the workspace root; files outside it are allowed.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute file path.
  * @param signal - caller cancellation.
  * @returns the file's absolute path, current version, and byte size.
  */
-@Remote async stat(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceFileStat>
+@Remote async stat( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): Promise<WorkspaceFileStat>
 
 /**
- * List the direct children of one directory of the Session's workspace: one
- * that resolves inside the workspace root, or one whose path, as the backend
- * spells it before following links, descends from the root by child names
- * through a link that resolves outside it.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - workspace path, absolute or relative to the workspace root.
+ * Watch one file or a directory's direct entries on an authorized host.
+ * Files use the backend's read authority; a directory passes the same workspace containment check as `list`.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute path; Host metadata determines whether it is a file or directory.
+ * @param signal - generation cancellation.
+ * @returns `ready` once the target watch is active, then current metadata for queued and live invalidations.
+ * @throws RemoteError when watching is unavailable, the host is not authorized, the path is not absolute,
+ *   or a directory neither resolves inside an authorized root nor descends from one.
+ */
+@Remote({ mode: 'stream' }) async *changes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): AsyncIterable<WorkspaceFileWatchFrame>
+
+/**
+ * List the direct children of one directory confined to the Session's authorized roots on
+ * `location.hostId`: one that resolves inside an authorized root, or one whose path, as the
+ * backend spells it before following links, descends from a root by child names through a link
+ * that resolves outside it.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute directory path.
  * @param signal - caller cancellation.
  * @returns the directory's children in the backend's stable name order, bounded by the entry cap.
  */
-@Remote async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing>
+@Remote async list( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): Promise<WorkspaceDirectoryListing>
 
 /**
- * Search files and their inferred ancestor directories with packaged ripgrep.
- * Native ignore rules apply unless disabled; VCS metadata, symlinks and empty
- * directories are absent. Within the bounded set of listed files, matches
- * sort by depth, then workspace-relative path.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+ * Search files and their inferred ancestor directories inside an authorized directory
+ * with ripgrep, locally or on the authorized execution host.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute directory path confined to an authorized root.
  * @param request - the query, literal exclusions, and hidden/ignore switches.
- * @param signal - caller cancellation, forwarded to the subprocess; rejection preserves its reason.
+ * @param signal - caller cancellation, forwarded to the subprocess or exec host; rejection preserves its reason.
  * @returns matches capped by search.maxResults; incomplete marks excess rg files or exit 2.
- * @throws RemoteError `gateway/bad-request`: the query is blank.
- * @throws RemoteError `workspace-file/not-found`: the workspace root does not exist.
- * @throws RemoteError `workspace-file/not-directory`: the workspace root is not a directory.
- * @throws RemoteError `workspace-file/search-failed`: subprocess is missing, rg cannot launch or execute, or the search times out.
  */
-@Remote async search( workspaceFileScope: WorkspaceFileScope, request: WorkspaceFileSearchRequest, signal: AbortSignal, ): Promise<WorkspaceFileSearchResult>
-
-/**
- * Watch one file or a directory's direct entries in the Session's filesystem.
- * Files use the backend's read authority; a directory passes the same workspace check as `list`.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - target path; the Host determines its type and applies the workspace check to a directory.
- * @param signal - generation cancellation.
- * @returns `ready` once the target watch is active, then current metadata for queued and live invalidations.
- * @throws RemoteError when watching is unavailable, or a directory neither resolves inside the
- *   workspace root nor has a path that descends from it.
- */
-@Remote({ mode: 'stream' }) changes(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>
+@Remote async search( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, request: WorkspaceFileSearchRequest, signal: AbortSignal, ): Promise<WorkspaceFileSearchResult>
 ```
 
 Types: [SessionId](core.zh.md)

@@ -28,7 +28,7 @@ const request = (query: string, options: Partial<WorkspaceFileSearchRequest> = {
   query, includeHidden: true, respectGitignore: false, excludedPaths: [], ...options,
 })
 const search = (query: string, caps?: Caps, options?: Partial<WorkspaceFileSearchRequest>, abort = signal()) =>
-  harness.endpoint(caps).search(harness.scope, request(query, options), abort)
+  harness.endpoint(caps).search(harness.scope, { path: harness.workspace }, request(query, options), abort)
 const listings = [{ listing: 'unsorted', sorted: false }, { listing: 'path-sorted', sorted: true }]
 
 describe('ripgrep-backed workspace discovery', () => {
@@ -279,8 +279,8 @@ describe('ripgrep-backed workspace discovery', () => {
 it('fails only search when subprocess is absent; reads and listings remain usable', async () => {
   await files('a.txt')
   expect((await failureOf(search('a'))).code).toBe('workspace-file/search-failed')
-  expect((await harness.endpoint().list(harness.scope, '.', signal())).entries).toHaveLength(1)
-  expect((await harness.endpoint().read(harness.scope, 'a.txt', {}, signal())).text).toBe('')
+  expect((await harness.endpoint().list(harness.scope, { path: harness.workspace }, signal())).entries).toHaveLength(1)
+  expect((await harness.endpoint().read(harness.scope, { path: join(harness.workspace, 'a.txt') }, {}, signal())).text).toBe('')
 })
 
 /** Parse loader input, which may omit any defaulted field, including the whole `search` group. */

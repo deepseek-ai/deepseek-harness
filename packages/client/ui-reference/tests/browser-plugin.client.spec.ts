@@ -810,10 +810,11 @@ describe('pick and codec', () => {
 describe('reference preview', () => {
   it('stats each mention through its rendering Session and aborts outstanding stats on disposal', async () => {
     const stat = vi.fn<PathStat>(() => new Promise(() => {}))
-    const { ctx, fiber } = await bench(undefined, undefined, {}, {}, stat)
+    const { ctx, fiber, sessions } = await bench(undefined, undefined, {}, {}, stat)
+    await sessions.setProjection(session.sessionId, 'workingDirectoryHost', { id: 'build', cwd: '/remote' })
     injectedPresence(ctx, 'file')(session.sessionId).keyedHooks.pathPresence('LICENSE').subscribe(vi.fn())
     injectedPresence(ctx, 'folder')(sid('other')).keyedHooks.pathPresence('docs/').subscribe(vi.fn())
-    expect(stat.mock.calls.map(([id, path]) => [id, path])).toEqual([['target', 'LICENSE'], ['other', 'docs/']])
+    expect(stat.mock.calls.map(([sessionId, location]) => [sessionId, location])).toEqual([['target', { hostId: 'build', path: '/remote/LICENSE' }], ['other', { path: 'docs/' }]])
     expect(stat.mock.calls.some(([, , signal]) => signal.aborted)).toBe(false)
     await fiber.dispose()
     expect(stat.mock.calls.every(([, , signal]) => signal.aborted)).toBe(true)

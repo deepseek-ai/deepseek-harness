@@ -116,7 +116,7 @@ async function settled(write: () => void): Promise<void> {
   })
 }
 /** The requests the search received, oldest first. */
-const requests = (h: Mounted) => h.search.mock.calls.map(([, request]) => request)
+const requests = (h: Mounted) => h.search.mock.calls.map(([, , request]) => request)
 
 describe('the search bar', () => {
   it('searches as the reader types and draws the matches as a highlighted tree with its count', async () => {

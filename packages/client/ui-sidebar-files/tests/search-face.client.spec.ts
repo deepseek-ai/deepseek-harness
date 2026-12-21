@@ -56,7 +56,7 @@ describe('the face\'s search', () => {
     const h = session('s-1', memoryBook())
     h.searches.answerWith(undefined)
     h.face.setQuery(PANE, ROOT, '  a ')
-    expect(h.search).toHaveBeenCalledExactlyOnceWith('s-1', {
+    expect(h.search).toHaveBeenCalledExactlyOnceWith('s-1', { path: ROOT }, {
       query: 'a', excludedPaths: enabledPaths(defaultSearchPreferences().rules), includeHidden: false, respectGitignore: true,
     }, expect.any(AbortSignal))
     expect(h.state()).toEqual({ pending: true, result: undefined })
@@ -152,7 +152,7 @@ describe('the face\'s search', () => {
     expect(h.search).toHaveBeenCalledTimes(1)
     h.face.refresh(PANE)
     expect(h.search).toHaveBeenCalledTimes(2)
-    expect(h.search).toHaveBeenLastCalledWith('s-1', expect.objectContaining({ query: 'a' }), expect.anything())
+    expect(h.search).toHaveBeenLastCalledWith('s-1', { path: ROOT }, expect.objectContaining({ query: 'a' }), expect.anything())
     h.face.setQuery(PANE, ROOT, '')
     h.face.refresh(PANE)
     expect(h.search).toHaveBeenCalledTimes(2)
@@ -169,7 +169,7 @@ describe('the face\'s search', () => {
     const before = one.face.keyedHooks.searchPreferences('/work/other').getSnapshot()
     one.face.setSearchPreferences(ROOT, { rules: [], showHidden: true })
     expect(two.search).toHaveBeenLastCalledWith(
-      's-2', { query: 'a', excludedPaths: [], includeHidden: true, respectGitignore: true }, expect.any(AbortSignal),
+      's-2', { path: ROOT }, { query: 'a', excludedPaths: [], includeHidden: true, respectGitignore: true }, expect.any(AbortSignal),
     )
     await searchesSettled()
     expect(two.result()).toMatchObject({ hiddenLeftOut: false, excluded: false })
@@ -177,7 +177,7 @@ describe('the face\'s search', () => {
     expect(one.face.keyedHooks.searchPreferences('/work/other').getSnapshot()).toBe(before)
     // The `.gitignore` choice is a preference like the others.
     one.face.setSearchPreferences(ROOT, { respectGitignore: false })
-    expect(two.search).toHaveBeenLastCalledWith('s-2', expect.objectContaining({ respectGitignore: false }), expect.any(AbortSignal))
+    expect(two.search).toHaveBeenLastCalledWith('s-2', { path: ROOT }, expect.objectContaining({ respectGitignore: false }), expect.any(AbortSignal))
     // A change to another root's entry leaves this root's search alone.
     one.face.setSearchPreferences('/work/other', { ...defaultSearchPreferences(), rules: [] })
     expect(two.search).toHaveBeenCalledTimes(3)
@@ -206,7 +206,7 @@ describe('the face\'s search', () => {
     // The Session enters another checkout: the tree restarts there, and so does the held search.
     const moved = h.face.hold(PANE, '/work/other')
     release()
-    expect(h.search).toHaveBeenLastCalledWith('s-1', expect.objectContaining({ query: 'a', includeHidden: true }), expect.any(AbortSignal))
+    expect(h.search).toHaveBeenLastCalledWith('s-1', { path: '/work/other' }, expect.objectContaining({ query: 'a', includeHidden: true }), expect.any(AbortSignal))
     await searchesSettled()
     expect(h.result()).toMatchObject({ tree: { root: '/work/other' }, hiddenLeftOut: false })
     // Holding the same root again searches nothing new; the new root's preferences are followed now.
@@ -230,6 +230,49 @@ describe('the face\'s search', () => {
     expect(h.search).toHaveBeenCalledOnce()
     expect(h.result()).toBe(shown)
   })
+
+  it('clears search when two hosts share the same root spelling', async () => {
+    const h = session('s-1', memoryBook())
+    const release = h.face.hold(PANE, ROOT)
+    h.face.setQuery(PANE, ROOT, 'alpha')
+    await searchesSettled()
+    const remote = h.face.hold(PANE, ROOT, 'build')
+    expect(h.state()).toBeUndefined()
+    release()
+    remote()
+  })
+
+  it('clears stale search results when host switches while hidden and when switching checkouts while pending', async () => {
+    const h = session('s-1', memoryBook())
+    const releaseLocal = h.face.hold(PANE, ROOT)
+    h.face.setQuery(PANE, ROOT, 'alpha')
+    await searchesSettled()
+    expect(h.result()).toMatchObject({ kind: 'found', tree: { root: ROOT } })
+
+    // Hide navigator: drops pane.root on microtask while retaining tree and search in store.
+    releaseLocal()
+    await Promise.resolve()
+    expect(h.instance.getSnapshot().byPane[PANE]?.tree).toMatchObject({ root: ROOT })
+    expect(h.result()).toMatchObject({ kind: 'found', tree: { root: ROOT } })
+
+    // Reopen on a remote host: stale local query and results clear rather than pairing with remote actions.
+    h.searches.answerWith(undefined)
+    const releaseRemote = h.face.hold(PANE, '/srv/app', 'dev-01')
+    expect(h.instance.getSnapshot().byPane[PANE]?.query).toBe('')
+    expect(h.state()).toBeUndefined()
+
+    // Search on dev-01, then switch checkout on dev-01 while the new search is still pending.
+    h.searches.answerWith(answer(['api/order.ts']))
+    h.face.setQuery(PANE, '/srv/app', 'order', 'dev-01')
+    await searchesSettled()
+    expect(h.result()).toMatchObject({ kind: 'found', tree: { root: '/srv/app' } })
+
+    h.searches.answerWith(undefined)
+    const releaseOther = h.face.hold(PANE, '/srv/web', 'dev-01')
+    releaseRemote()
+    expect(h.state()).toEqual({ pending: true, result: undefined })
+    releaseOther()
+  })
 })
 
 describe('createSearch', () => {
@@ -240,10 +283,11 @@ describe('createSearch', () => {
     const request = { query: 'a', excludedPaths: ['dist'], includeHidden: false, respectGitignore: true }
     const signal = new AbortController().signal
     const bound = createSearch({ workspaceFiles: { search } })
-    expect(await bound('s-1' as SessionId, request, signal)).toEqual({ ok: true, value })
-    expect(search).toHaveBeenCalledWith('s-1', request, signal)
+    const location = { path: ROOT }
+    expect(await bound('s-1' as SessionId, location, request, signal)).toEqual({ ok: true, value })
+    expect(search).toHaveBeenCalledWith('s-1' as SessionId, location, request, signal)
     const error = new RemoteError('gateway/internal', 'down', {})
     search.mockResolvedValueOnce({ ok: false, error })
-    expect(await bound('s-1' as SessionId, request, signal)).toEqual({ ok: false, error })
+    expect(await bound('s-1' as SessionId, location, request, signal)).toEqual({ ok: false, error })
   })
 })

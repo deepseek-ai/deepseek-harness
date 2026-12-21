@@ -1,26 +1,34 @@
 /**
- * Exposes read-only workspace previews, listings, searches and changes. The workspace resolves relative
- * file reads without restricting them. Directory operations use workspace paths, including links to
- * external targets. Searches stay within the root.
+ * Exposes read-only workspace previews, listings, searches and changes over local or remote
+ * execution hosts. Every RPC resolves the Session's authorized `(host, rootDir)` bindings through
+ * the single `workspaceFileScope` lookup and addresses files or directories via `WorkspaceLocation`.
+ * Single-file operations require an authorized host and absolute path (except `readBytes` with an
+ * absolute `baseFile`); directory operations also confine `location.path` to the authorized roots on
+ * that host.
  * @see [Addressing and paths](../README.md#addressing-and-paths)
  */
 
 import { posix, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import type { ExecHostHandle, ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
 import type {} from '@deepseek-ai/dsh-fs'
-import type { FsDirEntry, FsInfo, FsPathInfo, FsTarget } from '@deepseek-ai/dsh-fs'
+import type { FileSystem, FsDirEntry, FsInfo, FsTarget } from '@deepseek-ai/dsh-fs'
+import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-session'
-import type {} from '@deepseek-ai/dsh-session-persistence'
-import type {} from '@deepseek-ai/dsh-session-projection'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Remote, RemoteError, TypertRemoteService, type TypertLookup } from '@deepseek-ai/dsh-typert-protocol'
-import type {} from '@deepseek-ai/dsh-working-directory'
 import { WorkspaceChangeFeed } from './changes.ts'
 import { DesktopFiles } from './desktop-files.ts'
-import { workspaceDescent } from './descent.ts'
-import { searchWorkspace, type SearchLimits } from './search.ts'
+import {
+  authorizeLocation, NUL, resolveWorkspaceFileScope,
+  type WorkspaceFileHost, type WorkspaceFileScope,
+} from './scope-auth.ts'
+import {
+  execHostSearchResultSchema, execHostWorkspaceSearch, searchWorkspace, searchWorkspaceRemote,
+  type ExecHostWorkspaceSearchRunner, type RunRemoteListing, type SearchLimits,
+} from './search.ts'
 import type {
   WorkspaceByteRange,
   WorkspaceByteReadOptions,
@@ -33,9 +41,11 @@ import type {
   WorkspaceFileStat,
   WorkspaceFileText,
   WorkspaceFileWatchFrame,
+  WorkspaceLocation,
 } from './types.ts'
 
 export type * from './types.ts'
+export type { WorkspaceFileScope } from './scope-auth.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -44,41 +54,9 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** Header-derived file resolution context for one Session identity. */
-export interface WorkspaceFileScope {
-  /** Session identity received on the wire. */
-  readonly sessionId: SessionId
-  /**
-   * Session workspace root: for a live Session the root the sandbox policy
-   * bounds it by; for a stored one its directory in the projection cache, else
-   * its header directory, else the deployment fallback.
-   */
-  readonly workspaceRoot: string
-}
-
-/**
- * Resolve the workspace root a Session's file views and directory listings
- * use, without loading its event body or activating an Agent.
- * @param ctx - Host context carrying the Session store and the sandbox policy, and optionally persistence
- *   and the projection cache.
- * @param sessionId - Session identity received on the wire.
- * @param signal - cancellation for the persistence read of a stored Session.
- * @returns the scope, or undefined when no live or stored Session has that identity.
- */
-async function workspaceFileScopeOf(
-  ctx: Context, sessionId: SessionId, signal?: AbortSignal,
-): Promise<WorkspaceFileScope | undefined> {
-  const live = ctx.get('sessions')?.get(sessionId)
-  if (live !== undefined) return { sessionId, workspaceRoot: ctx.sandboxPolicy.resolve({ session: live }).workspaceRoot }
-  const stored = await ctx.get('sessionPersistence')?.stat(sessionId, signal === undefined ? undefined : { signal })
-  if (stored === undefined) return undefined
-  const cached = ctx.get('sessionProjections')?.getProjectionsFromCache(stored.header, ['workingDirectory'])?.values.workingDirectory
-  return { sessionId, workspaceRoot: cached ?? stored.header.cwd ?? ctx.sandboxPolicy.workspaceRoot }
-}
-
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertLookupMap {
-    /** Resolve a Session id to its workspace root without loading its event body or activating an Agent. */
+    /** Authorize a Session's workspace host and directory roots without activating an Agent. */
     workspaceFileScope: TypertLookup<WorkspaceFileScope, SessionId>
   }
 }
@@ -105,6 +83,19 @@ export interface Config {
   readonly search: SearchLimits
 }
 
+/** Narrow read-only file operations shared by local `ctx.fs` and `ExecHostFiles.files(handle)`. */
+type ReadOnlyFileOperations = Pick<
+  FileSystem,
+  'resolve' | 'processPath' | 'stat' | 'lstat' | 'streamText' | 'readBytes' | 'readByteRange' | 'listDir'
+>
+
+/** Resolved filesystem access for one authorized host: local `ctx.fs` or a remote execution host. */
+interface HostAccess {
+  readonly fs: ReadOnlyFileOperations
+  /** The execution host's message limit and listing runner; absent for the local filesystem. */
+  readonly remote?: { readonly maxMessageBytes: number; readonly search: RunRemoteListing }
+}
+
 /** One page cut from a decoded text stream. */
 interface Page {
   readonly text: string
@@ -112,9 +103,6 @@ interface Page {
   readonly lines: number
   readonly eof: boolean
 }
-
-/** The byte text never carries: its presence marks a page as binary. */
-const NUL = String.fromCharCode(0)
 
 /** Refuse anything the wire schema admits as a number but a window cannot use: only safe integers index a file. */
 function integerAtLeast(value: number, min: number, name: string): number {
@@ -180,17 +168,6 @@ async function cutPage(
   return { text: lines.join('\n'), lines: lines.length, eof: true }
 }
 
-/**
- * Workspace path of `target` relative to `root`, derived from the two canonical
- * `file:` URIs so the answer is `/`-joined on every platform. Empty for the root.
- */
-function workspacePathOf(rootUrl: string, targetUrl: string): string {
-  const root = new URL(rootUrl).pathname.replace(/\/+$/, '')
-  const target = new URL(targetUrl).pathname
-  if (target === root) return ''
-  return target.slice(root.length + 1).split('/').map(decodeURIComponent).join('/')
-}
-
 /** Strip the resolved child target: the wire carries names and metadata only. */
 function directoryEntry(child: FsDirEntry): WorkspaceDirectoryEntry {
   return {
@@ -200,7 +177,7 @@ function directoryEntry(child: FsDirEntry): WorkspaceDirectoryEntry {
   }
 }
 
-/** Host Remote file reads and workspace directory observations over the composed filesystem. */
+/** Host Remote file reads and workspace directory observations over local or remote execution hosts. */
 export class WorkspaceFiles extends TypertRemoteService {
   static inject = ['fs', 'sandboxPolicy', 'sessions', 'typert']
 
@@ -220,15 +197,28 @@ export class WorkspaceFiles extends TypertRemoteService {
   })
 
   private readonly feed: WorkspaceChangeFeed
+  private execHost: {
+    readonly execHosts: ExecHostRegistry
+    readonly files: ExecHostFiles
+    readonly search: ExecHostWorkspaceSearchRunner
+  } | undefined
 
   /**
-   * @param ctx - Host context carrying the filesystem and the sandbox policy.
+   * @param ctx - Host context carrying the filesystem, Session store, and Typert registry.
    * @param config - deployment caps on one page, one listing, or one search, and the desktop-opener override.
    */
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'workspaceFiles')
     ctx.plugin(DesktopFiles, config)
     this.feed = new WorkspaceChangeFeed(ctx)
+    ctx.inject(['execHosts'], (scope) => {
+      this.execHost = {
+        execHosts: scope.execHosts,
+        files: new ExecHostFiles(scope.execHosts),
+        search: scope.execHosts.define(execHostWorkspaceSearch, { result: execHostSearchResultSchema }),
+      }
+      scope.effect(() => () => { this.execHost = undefined }, 'workspace-files: exec-host files')
+    })
     ctx.inject(['sessions', 'typert'], (scope) => {
       scope.typert.lookups.register('workspaceFileScope', {
         parameter: 'workspaceFileScope',
@@ -236,26 +226,25 @@ export class WorkspaceFiles extends TypertRemoteService {
         resource: 'session',
         hostTypeSymbol: '@deepseek-ai/dsh-api-workspace-files#WorkspaceFileScope',
         wireTypeSymbol: '@deepseek-ai/dsh-session/types#SessionId',
-        resolve: sessionId => workspaceFileScopeOf(scope, sessionId),
+        resolve: sessionId => resolveWorkspaceFileScope(scope, sessionId),
       })
     })
   }
 
   /**
-   * Resolve the scope other Host services use to open the same `session/<id>/<path>` addresses:
-   * a live Session's sandbox workspace root, else a stored Session's cached directory, else its header directory.
-   * @param sessionId - Session identity received on the wire.
-   * @param signal - cancellation for the persistence read of a stored Session.
-   * @returns the scope, or undefined when no live or stored Session has that identity.
+   * Resolve the authorized scope other Host services use to open files of one Session.
+   * @param sessionId - Session identity.
+   * @param signal - cancellation for cold-Session reads.
+   * @returns the authorized scope, or undefined when no live or stored Session has that identity.
    */
   scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope | undefined> {
-    return workspaceFileScopeOf(this.ctx, sessionId, signal)
+    return resolveWorkspaceFileScope(this.ctx, sessionId, signal)
   }
 
   /**
-   * Read one page of lines from a UTF-8 file readable by the filesystem backend.
-   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
-   * @param path - absolute path or path relative to the workspace root; files outside it are allowed.
+   * Read one page of lines from a UTF-8 file readable by the authorized host's filesystem.
+   * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+   * @param location - target host and absolute file path.
    * @param range - the line window; omitted fields take the page defaults.
    * @param signal - caller cancellation.
    * @returns the page, the file's version at the stat before it, and whether it reaches the last line.
@@ -263,172 +252,288 @@ export class WorkspaceFiles extends TypertRemoteService {
   @Remote
   async read(
     workspaceFileScope: WorkspaceFileScope,
-    path: string,
+    location: WorkspaceLocation,
     range: WorkspaceFileRange,
     signal: AbortSignal,
   ): Promise<WorkspaceFileText> {
     const { offset, limit } = this.resolvePage(range)
-    const { target, info } = await this.locateFile(workspaceFileScope, path, signal)
-    const page = await this.cutPage(target, offset, limit, signal, path)
-    if (page.text.includes(NUL)) {
-      throw new RemoteError('workspace-file/not-text', `"${path}" contains NUL bytes`, { path })
-    }
-    return { ...this.statOf(target, info), offset, text: page.text, lines: page.lines, eof: page.eof }
+    return this.withAuthorizedFile(workspaceFileScope, location, async (access) => {
+      const { target, info } = await this.locateFile(access, location.path, signal)
+      const page = await this.cutPage(access, target, offset, limit, signal, location.path)
+      if (page.text.includes(NUL)) {
+        throw new RemoteError('workspace-file/not-text', `"${location.path}" contains NUL bytes`, { path: location.path })
+      }
+      return { ...this.statOf(access, target, info), offset, text: page.text, lines: page.lines, eof: page.eof }
+    })
   }
 
   /**
    * Read a complete regular file or one byte range without text decoding.
-   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
-   * @param path - target path, absolute or workspace-relative; relative to the base file's directory when provided.
-   * @param options - optional base file and range; without a range the complete-file cap applies.
+   * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+   * @param location - target host and absolute file path, or path relative to `options.baseFile`'s directory.
+   * @param options - optional absolute `baseFile` and byte range; without a range the complete-file cap applies.
    * @param signal - caller cancellation.
    * @returns native bytes with the file's version and size at the preceding stat, byte offset, and EOF marker.
    */
   @Remote
   async readBytes(
     workspaceFileScope: WorkspaceFileScope,
-    path: string,
+    location: WorkspaceLocation,
     options: WorkspaceByteReadOptions,
     signal: AbortSignal,
   ): Promise<WorkspaceFileBytes> {
-    const window = options.range === undefined ? undefined : this.resolveWindow(options.range, path)
-    const resolved = options.baseFile === undefined ? path : await this.relativePath(workspaceFileScope, options.baseFile, path, signal)
-    const { target, info } = await this.locateFile(workspaceFileScope, resolved, signal)
-    if (window !== undefined) {
-      const { offset, length } = window
-      const data = await this.ctx.fs.readByteRange(target, window, signal)
-      const eof = info.size === undefined ? data.length < length : offset + data.length >= info.size
-      return { ...this.statOf(target, info), offset, data, eof }
-    }
-    const limit = this.config.maxFileBytes
-    const data = await this.ctx.fs.readBytes(target, signal, limit).catch((cause: unknown) => {
-      if (typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === 'FS_TOO_LARGE') {
-        throw new RemoteError('workspace-file/too-large', `"${path}" exceeds the ${limit} byte full-file cap`, { path, limit }, { cause })
+    const window = options.range === undefined ? undefined : this.resolveWindow(options.range, location.path)
+    const targetLocation = options.baseFile === undefined ? location : { ...location, path: options.baseFile }
+    const pathField = options.baseFile === undefined ? 'path' : 'baseFile'
+    return this.withAuthorizedFile(workspaceFileScope, targetLocation, async (access) => {
+      const resolved = options.baseFile === undefined
+        ? location.path
+        : await this.relativePath(access, options.baseFile, location.path, signal)
+      const { target, info } = await this.locateFile(access, resolved, signal)
+      if (window !== undefined) {
+        const { offset, length } = window
+        const data = await access.fs.readByteRange(target, window, signal).catch((cause: unknown) => {
+          if (hasErrorCode(cause, 'FS_TOO_LARGE')) {
+            const limit = effectiveCap(this.config.maxBytes, access)
+            throw new RemoteError(
+              'workspace-file/too-large',
+              `${length} bytes of "${location.path}" exceed the ${limit} byte cap`,
+              { path: location.path, limit },
+              { cause },
+            )
+          }
+          throw cause
+        })
+        const eof = info.size === undefined ? data.length < length : offset + data.length >= info.size
+        return { ...this.statOf(access, target, info), offset, data, eof }
       }
-      throw cause
-    })
-    return { ...this.statOf(target, info), offset: 0, data, eof: true }
+      const limit = this.config.maxFileBytes
+      const data = await access.fs.readBytes(target, signal, limit).catch((cause: unknown) => {
+        if (hasErrorCode(cause, 'FS_TOO_LARGE')) {
+          const reported = effectiveCap(limit, access)
+          throw new RemoteError(
+            'workspace-file/too-large',
+            `"${location.path}" exceeds the ${reported} byte full-file cap`,
+            { path: location.path, limit: reported },
+            { cause },
+          )
+        }
+        throw cause
+      })
+      return { ...this.statOf(access, target, info), offset: 0, data, eof: true }
+    }, pathField)
   }
 
   /**
    * Report one regular file's identity, version, and size without its content.
-   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
-   * @param path - absolute path or path relative to the workspace root; files outside it are allowed.
+   * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+   * @param location - target host and absolute file path.
    * @param signal - caller cancellation.
    * @returns the file's absolute path, current version, and byte size.
    */
   @Remote
-  async stat(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceFileStat> {
-    const { target, info } = await this.locateFile(workspaceFileScope, path, signal)
-    return this.statOf(target, info)
+  async stat(
+    workspaceFileScope: WorkspaceFileScope,
+    location: WorkspaceLocation,
+    signal: AbortSignal,
+  ): Promise<WorkspaceFileStat> {
+    return this.withAuthorizedFile(workspaceFileScope, location, async (access) => {
+      const { target, info } = await this.locateFile(access, location.path, signal)
+      return this.statOf(access, target, info)
+    })
   }
 
   /**
-   * List the direct children of one directory of the Session's workspace: one
-   * that resolves inside the workspace root, or one whose path, as the backend
-   * spells it before following links, descends from the root by child names
-   * through a link that resolves outside it.
-   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
-   * @param path - workspace path, absolute or relative to the workspace root.
+   * Watch one file or a directory's direct entries on an authorized host.
+   * Files use the backend's read authority; a directory passes the same workspace containment check as `list`.
+   * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+   * @param location - target host and absolute path; Host metadata determines whether it is a file or directory.
+   * @param signal - generation cancellation.
+   * @returns `ready` once the target watch is active, then current metadata for queued and live invalidations.
+   * @throws RemoteError when watching is unavailable, the host is not authorized, the path is not absolute,
+   *   or a directory neither resolves inside an authorized root nor descends from one.
+   */
+  @Remote({ mode: 'stream' })
+  async *changes(
+    workspaceFileScope: WorkspaceFileScope,
+    location: WorkspaceLocation,
+    signal: AbortSignal,
+  ): AsyncIterable<WorkspaceFileWatchFrame> {
+    const host = authorizeLocation(workspaceFileScope, location)
+    if (host.kind === 'exec-host') {
+      throw new RemoteError(
+        'workspace-file/watch-unsupported',
+        'Watching files or directories on a remote execution host is not supported',
+        { path: location.path },
+      )
+    }
+    yield* this.feed.follow(workspaceFileScope, location, signal)
+  }
+
+  /**
+   * List the direct children of one directory confined to the Session's authorized roots on
+   * `location.hostId`: one that resolves inside an authorized root, or one whose path, as the
+   * backend spells it before following links, descends from a root by child names through a link
+   * that resolves outside it.
+   * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+   * @param location - target host and absolute directory path.
    * @param signal - caller cancellation.
    * @returns the directory's children in the backend's stable name order, bounded by the entry cap.
    */
   @Remote
-  async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing> {
-    const { root, workspaceRoot, entry } = await this.inspect(workspaceFileScope, path, signal)
-    // A final link — a Windows junction or a symlink — is listed through the
-    // directory it resolves to, matching the child type `listDir` reports for
-    // that entry; `read` keeps its own no-follow gate on the final component.
-    if (entry.type !== 'directory' && entry.type !== 'symlink') {
-      throw new RemoteError(
-        'workspace-file/not-directory',
-        `"${path}" is a ${entry.type}`,
-        { path, kind: entry.type },
-      )
-    }
-    const { target, workspacePath } = await this.confine(root, workspaceRoot, path, signal)
-    if (entry.type === 'symlink') {
-      const info = await this.ctx.fs.stat(target, signal)
-      if (info?.type !== 'directory') {
-        throw new RemoteError('workspace-file/not-directory', `"${path}" does not resolve to a directory`, { path, kind: 'symlink' })
+  async list(
+    workspaceFileScope: WorkspaceFileScope,
+    location: WorkspaceLocation,
+    signal: AbortSignal,
+  ): Promise<WorkspaceDirectoryListing> {
+    return this.withAuthorizedDirectory(workspaceFileScope, location, signal, async ({ access, target, workspacePath }) => {
+      const entry = await access.fs.lstat(location.path, undefined, signal)
+      if (entry === undefined) {
+        throw new RemoteError('workspace-file/not-found', `no entry at "${location.path}"`, { path: location.path })
       }
-    }
-    const children = await this.ctx.fs.listDir(target, signal)
-    return {
-      path: workspacePath,
-      entries: children.slice(0, this.config.maxEntries).map(directoryEntry),
-      truncated: children.length > this.config.maxEntries,
-    }
+      // A final link — a Windows junction or a symlink — is listed through the
+      // directory it resolves to, matching the child type `listDir` reports for
+      // that entry; `read` keeps its own no-follow gate on the final component.
+      if (entry.type !== 'directory' && entry.type !== 'symlink') {
+        throw new RemoteError(
+          'workspace-file/not-directory',
+          `"${location.path}" is a ${entry.type}`,
+          { path: location.path, kind: entry.type },
+        )
+      }
+      if (entry.type === 'symlink') {
+        const info = await access.fs.stat(target, signal)
+        if (info?.type !== 'directory') {
+          throw new RemoteError(
+            'workspace-file/not-directory',
+            `"${location.path}" does not resolve to a directory`,
+            { path: location.path, kind: 'symlink' },
+          )
+        }
+      }
+      const children = await access.fs.listDir(target, signal)
+      return {
+        path: workspacePath,
+        entries: children.slice(0, this.config.maxEntries).map(directoryEntry),
+        truncated: children.length > this.config.maxEntries,
+      }
+    })
   }
 
   /**
-   * Search files and their inferred ancestor directories with packaged ripgrep.
-   * Native ignore rules apply unless disabled; VCS metadata, symlinks and empty
-   * directories are absent. Within the bounded set of listed files, matches
-   * sort by depth, then workspace-relative path.
-   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+   * Search files and their inferred ancestor directories inside an authorized directory
+   * with ripgrep, locally or on the authorized execution host.
+   * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+   * @param location - target host and absolute directory path confined to an authorized root.
    * @param request - the query, literal exclusions, and hidden/ignore switches.
-   * @param signal - caller cancellation, forwarded to the subprocess; rejection preserves its reason.
+   * @param signal - caller cancellation, forwarded to the subprocess or exec host; rejection preserves its reason.
    * @returns matches capped by search.maxResults; incomplete marks excess rg files or exit 2.
-   * @throws RemoteError `gateway/bad-request`: the query is blank.
-   * @throws RemoteError `workspace-file/not-found`: the workspace root does not exist.
-   * @throws RemoteError `workspace-file/not-directory`: the workspace root is not a directory.
-   * @throws RemoteError `workspace-file/search-failed`: subprocess is missing, rg cannot launch or execute, or the search times out.
    */
   @Remote
   async search(
     workspaceFileScope: WorkspaceFileScope,
+    location: WorkspaceLocation,
     request: WorkspaceFileSearchRequest,
     signal: AbortSignal,
   ): Promise<WorkspaceFileSearchResult> {
     const query = request.query.trim()
     if (query.length === 0) throw new RemoteError('gateway/bad-request', 'query must not be blank', {})
     signal.throwIfAborted()
-    const { workspaceRoot } = workspaceFileScope
-    const root = await this.ctx.fs.resolve(workspaceRoot, { signal })
-    const info = await this.ctx.fs.stat(root, signal)
-    if (info === undefined) {
-      throw new RemoteError('workspace-file/not-found', `no entry at "${workspaceRoot}"`, { path: workspaceRoot })
-    }
-    if (info.type !== 'directory') {
-      throw new RemoteError('workspace-file/not-directory', `"${workspaceRoot}" is a ${info.type}`, { path: workspaceRoot, kind: info.type })
-    }
-    const subprocess = this.ctx.get('subprocess')
-    if (subprocess === undefined) {
-      throw new RemoteError('workspace-file/search-failed', 'Workspace file search requires a subprocess provider', {})
-    }
-    return searchWorkspace(subprocess, {
-      cwd: this.ctx.fs.processPath(root),
-      query,
-      excludedPaths: request.excludedPaths,
-      includeHidden: request.includeHidden,
-      respectGitignore: request.respectGitignore,
-      ...this.config.search,
-    }, signal)
+    return this.withAuthorizedDirectory(workspaceFileScope, location, signal, async ({ access, target }) => {
+      const info = await access.fs.stat(target, signal)
+      if (info === undefined) {
+        throw new RemoteError('workspace-file/not-found', `no entry at "${location.path}"`, { path: location.path })
+      }
+      if (info.type !== 'directory') {
+        throw new RemoteError(
+          'workspace-file/not-directory',
+          `"${location.path}" is a ${info.type}`,
+          { path: location.path, kind: info.type },
+        )
+      }
+      const spec = {
+        cwd: access.fs.processPath(target),
+        query,
+        excludedPaths: request.excludedPaths,
+        includeHidden: request.includeHidden,
+        respectGitignore: request.respectGitignore,
+        ...this.config.search,
+      }
+      if (access.remote !== undefined) return searchWorkspaceRemote(access.remote.search, spec, signal)
+      const subprocess = this.ctx.get('subprocess')
+      if (subprocess === undefined) {
+        throw new RemoteError('workspace-file/search-failed', 'Workspace file search requires a subprocess provider', {})
+      }
+      return searchWorkspace(subprocess, spec, signal)
+    })
   }
 
-  /**
-   * Watch one file or a directory's direct entries in the Session's filesystem.
-   * Files use the backend's read authority; a directory passes the same workspace check as `list`.
-   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
-   * @param path - target path; the Host determines its type and applies the workspace check to a directory.
-   * @param signal - generation cancellation.
-   * @returns `ready` once the target watch is active, then current metadata for queued and live invalidations.
-   * @throws RemoteError when watching is unavailable, or a directory neither resolves inside the
-   *   workspace root nor has a path that descends from it.
-   */
-  @Remote({ mode: 'stream' })
-  changes(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame> {
-    return this.feed.follow(workspaceFileScope.workspaceRoot, path, signal)
+  /** Authorize a file location's host and absolute path, then open read-only access on that host. */
+  private withAuthorizedFile<T>(
+    scope: WorkspaceFileScope,
+    location: WorkspaceLocation,
+    run: (access: HostAccess) => Promise<T>,
+    pathField = 'path',
+  ): Promise<T> {
+    return this.withHostAccess(authorizeLocation(scope, location, pathField), run)
   }
 
-  private async relativePath(scope: WorkspaceFileScope, baseFile: string, path: string, signal: AbortSignal): Promise<string> {
+  /** Authorize a directory location on its host and confine it to the Session's authorized roots. */
+  private withAuthorizedDirectory<T>(
+    scope: WorkspaceFileScope,
+    location: WorkspaceLocation,
+    signal: AbortSignal,
+    run: (authorized: {
+      readonly access: HostAccess
+      readonly target: FsTarget
+      readonly workspacePath: string
+    }) => Promise<T>,
+  ): Promise<T> {
+    return this.withAuthorizedFile(scope, location, async (access) => {
+      const { target, workspacePath } = await authorizeLocation(scope, location, { fs: access.fs, signal })
+      return run({ access, target, workspacePath })
+    })
+  }
+
+  private async withHostAccess<T>(host: WorkspaceFileHost, run: (access: HostAccess) => Promise<T>): Promise<T> {
+    if (host.kind === 'local') return run({ fs: this.ctx.fs })
+    const execHost = this.execHost
+    if (execHost === undefined) {
+      throw new RemoteError(
+        'workspace-file/host-unavailable',
+        `Execution host "${host.id}" is unavailable: no exec-host registry is loaded`,
+        { host: host.id },
+      )
+    }
+    const handle = host.id as ExecHostHandle
+    try {
+      return await run({
+        fs: execHost.files.files(handle),
+        remote: {
+          maxMessageBytes: execHost.execHosts.limits.maxMessageBytes,
+          search: (request, runSignal) => execHost.search(handle, request, { signal: runSignal }),
+        },
+      })
+    } catch (error: unknown) {
+      if (error instanceof RemoteError) throw error
+      const unavailable = ExecHostFiles.unavailableMessage(error)
+      if (unavailable === undefined) throw error
+      throw new RemoteError('workspace-file/host-unavailable', unavailable, { host: host.id }, { cause: error })
+    }
+  }
+
+  private async relativePath(
+    access: HostAccess,
+    baseFile: string,
+    path: string,
+    signal: AbortSignal,
+  ): Promise<string> {
     const relative = path.replace(/\\/g, '/')
     if (relative.length === 0 || relative.startsWith('/') || /^[a-z][a-z\d+.-]*:/iu.test(relative) || relative.includes(NUL)) {
       throw new RemoteError('gateway/bad-request', 'path must be relative when baseFile is provided', {})
     }
-    const { target } = await this.locateFile(scope, baseFile, signal)
-    const absolute = this.ctx.fs.processPath(target)
+    const { target } = await this.locateFile(access, baseFile, signal)
+    const absolute = access.fs.processPath(target)
     const paths = absolute.startsWith('/') ? posix : win32
     return paths.resolve(paths.dirname(absolute), relative)
   }
@@ -459,63 +564,25 @@ export class WorkspaceFiles extends TypertRemoteService {
     }
     return { offset, length }
   }
-  /**
-   * Inspect the requested path itself before resolution follows its final
-   * component. `list` applies the workspace check separately.
-   */
-  private async inspect(
-    workspaceFileScope: WorkspaceFileScope,
-    path: string,
-    signal: AbortSignal,
-  ): Promise<{ root: FsTarget; workspaceRoot: string; entry: FsPathInfo }> {
-    if (path.length === 0) throw new RemoteError('gateway/bad-request', 'path is required', {})
-    const { workspaceRoot } = workspaceFileScope
-    const root = await this.ctx.fs.resolve(workspaceRoot, { signal })
-    // Gate on the path itself before anything follows it.
-    const entry = await this.ctx.fs.lstat(path, { cwd: workspaceRoot }, signal)
-    if (entry === undefined) {
-      throw new RemoteError('workspace-file/not-found', `no entry at "${path}"`, { path })
-    }
-    return { root, workspaceRoot, entry }
-  }
 
   /**
-   * Resolve an inspected directory path and name it as a workspace path. A
-   * target inside the workspace root is named by its resolved position; a
-   * target outside it is accepted only when the backend's unresolved spelling
-   * of the path descends from its spelling of the root, and is named by that
-   * descent.
-   */
-  private async confine(
-    root: FsTarget, workspaceRoot: string, path: string, signal: AbortSignal,
-  ): Promise<{ target: FsTarget; workspacePath: string }> {
-    const target = await this.ctx.fs.resolve(path, { cwd: workspaceRoot, signal })
-    if (this.ctx.fs.contains(root, target)) {
-      return { target, workspacePath: workspacePathOf(this.ctx.fs.fileUrl(root), this.ctx.fs.fileUrl(target)) }
-    }
-    const workspacePath = workspaceDescent(root.displayPath, target.displayPath)
-    if (workspacePath === undefined) {
-      throw new RemoteError('workspace-file/outside-workspace', `"${path}" is outside the workspace`, { path })
-    }
-    return { target, workspacePath }
-  }
-
-  /**
-   * All gates for a regular file, ending in the one stat that names its version
-   * and size. The stat re-checks what `lstat` saw: the file may have gone or
-   * changed kind in between.
+   * All gates for a regular file at an absolute path, ending in the one stat that names its
+   * version and size. The stat re-checks what `lstat` saw: the file may have gone or changed kind.
    */
   private async locateFile(
-    workspaceFileScope: WorkspaceFileScope,
+    access: HostAccess,
     path: string,
     signal: AbortSignal,
   ): Promise<{ target: FsTarget; info: FsInfo }> {
-    const { workspaceRoot, entry } = await this.inspect(workspaceFileScope, path, signal)
+    const entry = await access.fs.lstat(path, undefined, signal)
+    if (entry === undefined) {
+      throw new RemoteError('workspace-file/not-found', `no entry at "${path}"`, { path })
+    }
     if (entry.type !== 'file') {
       throw new RemoteError('workspace-file/not-regular-file', `"${path}" is a ${entry.type}`, { path, kind: entry.type })
     }
-    const target = await this.ctx.fs.resolve(path, { cwd: workspaceRoot, signal })
-    const info = await this.ctx.fs.stat(target, signal)
+    const target = await access.fs.resolve(path, { signal })
+    const info = await access.fs.stat(target, signal)
     if (info === undefined) {
       throw new RemoteError('workspace-file/not-found', `no entry at "${path}"`, { path })
     }
@@ -525,34 +592,52 @@ export class WorkspaceFiles extends TypertRemoteService {
     return { target, info }
   }
 
-  private statOf(target: FsTarget, info: FsInfo): WorkspaceFileStat {
+  private statOf(access: HostAccess, target: FsTarget, info: FsInfo): WorkspaceFileStat {
     return {
-      absolutePath: this.ctx.fs.processPath(target),
+      absolutePath: access.fs.processPath(target),
       version: info.version,
       ...info.size === undefined ? {} : { bytes: info.size },
     }
   }
 
-  /** Stream the file as text and cut the page, classifying the backend's non-text refusal. */
-  private async cutPage(target: FsTarget, offset: number, limit: number, signal: AbortSignal, path: string): Promise<Page> {
+  /** Stream the file as text and cut the page, classifying the backend's non-text and size refusals. */
+  private async cutPage(
+    access: HostAccess,
+    target: FsTarget,
+    offset: number,
+    limit: number,
+    signal: AbortSignal,
+    path: string,
+  ): Promise<Page> {
     try {
-      return await cutPage(await this.ctx.fs.streamText(target, signal), offset, limit, this.config.maxBytes, path)
+      return await cutPage(await access.fs.streamText(target, signal), offset, limit, this.config.maxBytes, path)
     } catch (error: unknown) {
-      if (isNotTextRefusal(error)) {
+      if (hasErrorCode(error, 'FS_NOT_TEXT')) {
         throw new RemoteError('workspace-file/not-text', `"${path}" is not UTF-8 text`, { path }, { cause: error })
+      }
+      if (hasErrorCode(error, 'FS_TOO_LARGE')) {
+        const cap = effectiveCap(this.config.maxBytes, access)
+        throw new RemoteError('workspace-file/too-large', `"${path}" exceeds the ${cap} byte cap`, { path, limit: cap }, { cause: error })
       }
       throw error
     }
   }
 }
 
+/** Effective byte cap for one read, bounded by the exec-host connection's message limit when remote. */
+function effectiveCap(configured: number, { remote }: HostAccess): number {
+  if (remote === undefined) return configured
+  const messageCap = Math.max(1, remote.maxMessageBytes - 4096)
+  return Math.min(configured, messageCap)
+}
+
 /**
- * The backend's non-text refusal, recognized by its code alone: the error class
- * belongs to whichever `dsh-fs` instance the provider loaded, so no class
- * identity is shared across the package boundary.
+ * Match a backend error by its code alone: the error class belongs to whichever
+ * `dsh-fs` instance the provider loaded, so no class identity is shared across
+ * the package boundary.
  */
-function isNotTextRefusal(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'FS_NOT_TEXT'
+function hasErrorCode(error: unknown, code: string): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 
 export default WorkspaceFiles

@@ -54,7 +54,7 @@ const remote = {
     open: vi.fn(async () => ({ ok: true as const, value: { opened: true as const } })),
   },
   workspaceFiles: {
-    stat: vi.fn(async (_sessionId: SessionId, path: string) => ({ ok: true as const, value: { absolutePath: `/w/${path}` } })),
+    stat: vi.fn(async (_sessionId: SessionId, location: { path: string }) => ({ ok: true as const, value: { absolutePath: `/w/${location.path}` } })),
   },
 }
 
@@ -348,10 +348,23 @@ describe('open-in-app browser half', () => {
     })
     const menu = ctx.contextMenus.resolve({ kind: 'file', value: { sessionId: 'files' as SessionId, path: 'notes.txt' } })
     await menu.ready
-    expect(remote.workspaceFiles.stat).toHaveBeenCalledWith('files', 'notes.txt', expect.any(AbortSignal))
+    expect(remote.workspaceFiles.stat).toHaveBeenCalledWith('files', { path: 'notes.txt' }, expect.any(AbortSignal))
     expect(remote.desktopFiles.applications).toHaveBeenCalledWith({ path: '/w/notes.txt' }, refresh)
     menu.dispose()
     expect(refresh?.aborted).toBe(false)
+    // A remote file target hides local open/reveal without calling desktopFiles,
+    // while statting the remote target for sidebar/float/copyPath.
+    const remoteMenu = ctx.contextMenus.resolve({
+      kind: 'file',
+      value: { sessionId: 'files' as SessionId, hostId: 'dev-01', path: '/srv/notes.txt' },
+    })
+    await remoteMenu.ready
+    expect(remoteMenu.source.getSnapshot().map(action => action.id)).toEqual([
+      'open-in-app.file/sidebar', 'open-in-app.file/float', 'open-in-app.file/copyPath',
+    ])
+    expect(remote.workspaceFiles.stat).toHaveBeenLastCalledWith('files', { hostId: 'dev-01', path: '/srv/notes.txt' }, expect.any(AbortSignal))
+    expect(remote.desktopFiles.applications).toHaveBeenCalledTimes(1)
+    remoteMenu.dispose()
     await fiber.dispose()
     expect(refresh?.aborted).toBe(true)
   })

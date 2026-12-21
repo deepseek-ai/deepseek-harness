@@ -1049,6 +1049,22 @@ describe('presented files', () => {
       .toMatchObject([{ path: 'report.docx', seq: 3, index: 0, description: 'Final report' }])
   })
 
+  it('addresses the presented file menu on the execution host', () => {
+    const value = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      at(2, 'deliverables/presented', { turn: 1, callId: 'remote', files: [file('report.docx')] }),
+    ])
+    const owner = tailOwner(deliverablesOf(value), 3, vi.fn())
+    const props = {
+      ...openProps(),
+      useProjection: (key: string) => key === 'workingDirectoryHost' ? { id: 'build', cwd: '/remote' } : undefined,
+    }
+    const view = render(<Deliverables {...props} matched={selectDeliverables(owner)!} openFile={owner.openFile}
+      sessionId={brandString<SessionId>('child-session')} t={makeTranslate(en)} />)
+    fireEvent.contextMenu(view.getByRole('button', { name: 'Preview report.docx in sidebar' }))
+    expect(props.openMenu.mock.calls[0]?.[0]).toMatchObject({ kind: 'file', value: { path: '/remote/report.docx', hostId: 'build' } })
+  })
+
   it('uses the viewed fork Session in every open action and expands all delivered files', () => {
     const value = assembler([
       at(1, 'turn/start', { turn: 1 }),

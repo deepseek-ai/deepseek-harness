@@ -7,7 +7,7 @@ import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-p
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { streamHandle } from '@deepseek-ai/dsh-remote-mock'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceFileWatchFrame, WorkspaceFileStat } from '../src/types.ts'
+import type { WorkspaceFileStat, WorkspaceFileWatchFrame, WorkspaceLocation } from '../src/types.ts'
 import type { SupervisedStream, SupervisedStreamOptions, WorkspaceFilesRemote } from '../src/client/remote.ts'
 
 /** One scripted Host `changes` generation: frames pushed by the spec, ended by abort. */
@@ -79,6 +79,7 @@ export class Source<T> implements AsyncIterable<T> {
 /** One `stat` call awaiting the spec's answer. */
 export interface PendingStat {
   readonly sessionId: SessionId
+  readonly location: WorkspaceLocation
   readonly path: string
   readonly signal: AbortSignal | undefined
   resolve(result: RemoteResult<WorkspaceFileStat>): void
@@ -87,6 +88,7 @@ export interface PendingStat {
 /** One opened Host watch whose acknowledgement and changes the spec controls. */
 interface OpenedWatch {
   readonly sessionId: SessionId
+  readonly location: WorkspaceLocation
   readonly path: string
   readonly source: Source<WorkspaceFileWatchFrame>
 }
@@ -216,21 +218,36 @@ export class FakeRemote implements WorkspaceFilesRemote {
   }
 
   readonly workspaceFiles = {
-    stat: (sessionId: SessionId, path: string, signal?: AbortSignal): Promise<RemoteResult<WorkspaceFileStat>> =>
+    stat: (sessionId: SessionId, location: WorkspaceLocation, signal?: AbortSignal): Promise<RemoteResult<WorkspaceFileStat>> =>
       new Promise((resolve) => {
         this.calls.push('stat')
         const index = this.stats.length
-        const stat = { sessionId, path, signal, resolve }
+        const stat: PendingStat = {
+          sessionId,
+          location,
+          path: location.path,
+          signal,
+          resolve,
+        }
         this.stats.push(stat)
         for (const waiter of this.statWaiters.get(index) ?? []) waiter(stat)
         this.statWaiters.delete(index)
         if (this.closed) resolve(this.closedStat())
       }),
-    changes: (sessionId: SessionId, path: string, signal?: AbortSignal): RemoteStreamHandle<WorkspaceFileWatchFrame, never> => {
+    changes: (
+      sessionId: SessionId,
+      location: WorkspaceLocation,
+      signal?: AbortSignal,
+    ): RemoteStreamHandle<WorkspaceFileWatchFrame, never> => {
       this.calls.push('changes')
       if (signal === undefined) throw new Error('the feed must hand its signal to the Host stream')
       const source = new Source<WorkspaceFileWatchFrame>(signal)
-      const watch = { sessionId, path, source }
+      const watch: OpenedWatch = {
+        sessionId,
+        location,
+        path: location.path,
+        source,
+      }
       const index = this.opened.length
       this.opened.push(watch)
       for (const waiter of this.watchWaiters.get(index) ?? []) waiter(watch)

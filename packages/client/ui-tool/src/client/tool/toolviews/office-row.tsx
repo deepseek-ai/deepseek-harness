@@ -4,7 +4,7 @@
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { IconBrowseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Context } from '@deepseek-ai/cordis'
-import { toolFileInject } from '../file-menu.ts'
+import { toolFileTarget, toolFileInject } from '../file-menu.ts'
 import { officeRowModel } from '../models/office-card-model.ts'
 import { toolRowModel } from '../models/tool-call-model.ts'
 import { ToolRow } from '../components/ToolRow.tsx'
@@ -20,7 +20,7 @@ export type OfficeRowProps = ReadFamilyRowProps
  * @returns the Office result row.
  */
 export function OfficeRow({
-  toolName, block, cwd, home, openFile, resolveFilePath, sessionId, inspect, useDisclosure, useContextMenu, t,
+  toolName, block, cwd, home, openFile, resolveFilePath, resolveFileHost, sessionId, inspect, useDisclosure, useContextMenu, t,
 }: OfficeRowProps) {
   const { getTriggerProps } = useContextMenu()
   const office = officeRowModel(toolName, block, cwd, home)
@@ -32,9 +32,8 @@ export function OfficeRow({
   const path = office.filePath
   return (
     <ToolRow
-      fileContextMenuProps={getTriggerProps(path === undefined ? undefined : () => ({
-        kind: 'file', value: { sessionId, path: resolveFilePath(path) },
-      }))}
+      fileContextMenuProps={getTriggerProps(path === undefined ? undefined
+        : () => toolFileTarget(sessionId, path, resolveFilePath, resolveFileHost))}
       useDisclosure={useDisclosure}
       t={t}
       variant="read"

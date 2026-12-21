@@ -15,7 +15,8 @@ function mount() {
   const controller = new AbortController()
   const supervise = vi.spyOn(remote, '$stream')
   // createWatch consumes only the stream supervisor and workspaceFiles.changes.
-  const iterator = createWatch(remote as unknown as ClientRemote)(SESSION, ROOT, controller.signal)[Symbol.asyncIterator]()
+  const watch = createWatch(remote as unknown as ClientRemote)
+  const iterator = watch(SESSION, { path: ROOT }, controller.signal)[Symbol.asyncIterator]()
   onTestFinished(async () => {
     controller.abort()
     const returned = iterator.return?.()
@@ -30,7 +31,7 @@ describe('createWatch', () => {
     const h = mount()
     const first = h.iterator.next()
     const watch = await h.remote.waitForChanges(0)
-    expect(watch).toMatchObject({ sessionId: SESSION, path: ROOT })
+    expect(watch).toMatchObject({ sessionId: SESSION, location: { path: ROOT } })
     expect(h.supervise.mock.calls[0]?.[0].name).toBe(`directory ${ROOT}`)
     watch.source.push({ kind: 'ready' })
     await expect(first).resolves.toEqual({ done: false, value: 'ready' })

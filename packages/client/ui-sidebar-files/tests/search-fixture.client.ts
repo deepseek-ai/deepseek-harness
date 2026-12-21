@@ -67,7 +67,7 @@ export interface ScriptedSearch {
 export function scriptedSearch(paths: readonly string[] = []): ScriptedSearch {
   const started: StartedSearch[] = []
   let fixed: RemoteResult<WorkspaceSearchAnswer> | undefined = answer(paths)
-  const search = vi.fn<SearchWorkspace>((_sessionId, request, signal) => new Promise((resolve, reject) => {
+  const search = vi.fn<SearchWorkspace>((_sessionId, _location, request, signal) => new Promise((resolve, reject) => {
     started.push({ request, signal, settle: resolve, reject })
     if (fixed !== undefined) resolve(fixed)
   }))

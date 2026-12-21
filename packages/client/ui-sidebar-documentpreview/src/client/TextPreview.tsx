@@ -14,6 +14,7 @@ import {
   IconRefreshOutlineRegular, IconWrapFillRegular, Menu, Tooltip, classifyFileType,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { pathPartsOf, resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
+import type {} from '@deepseek-ai/dsh-working-directory/types'
 // The `files` page type's parameters travel with an open of that kind.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type { TextInjected } from './face.ts'
@@ -103,8 +104,9 @@ export function TextPreview({
   const [menuOpen, setMenuOpen] = useState(false)
   const absolutePath = meta.value?.absolutePath ?? current?.complete?.absolutePath
   const displayPath = absolutePath ?? file.path
-  // Contributions that hand the file to the Host wait for its Host path.
-  const fileOwner = absolutePath === undefined ? undefined : { absolutePath }
+  // Contributions that hand the file to the Host wait for its Host path and carry its explicit hostId.
+  const hostField = file.hostId === undefined ? {} : { hostId: file.hostId }
+  const fileOwner = absolutePath === undefined ? undefined : { absolutePath, ...hostField }
   // Every tab of this type is a `file` resource address, so its params are the
   // `file` type's; the union is narrowed on the one field read, not validated.
   const line = navigation.params !== undefined && 'line' in navigation.params ? navigation.params.line : undefined
@@ -222,9 +224,10 @@ export function TextPreview({
   // lies outside the tree, is the tree's root itself, or carries a `..`
   // segment) — keeps this tab and the failure that says what could not be read.
   const directory = namesDirectory(meta.failure) || namesDirectory(current?.failure)
+  const host = useProjection('workingDirectoryHost') ?? undefined
   const cwd = resolveWorkingDirectory(useProjection('workingDirectory'), useSession(s => s.cwd))
   const browsable = useDirectoryPreviews(registered => registered)
-  const handOver = directory && browsable && revealableDirectory(file, sessionId, cwd)
+  const handOver = directory && browsable && revealableDirectory(file, sessionId, host?.cwd ?? cwd, host?.id)
   useEffect(() => {
     if (!handOver) return
     tab.actions.openTab('files', { params: { path: file.path }, replaceTab: true })
@@ -252,7 +255,16 @@ export function TextPreview({
 
   const frame = {
     path: displayPath,
-    pathTrigger: getTriggerProps({ kind: 'file', value: { sessionId, path: displayPath, paneId: panel.id, ...(line === undefined ? {} : { line }) } }),
+    pathTrigger: getTriggerProps({
+      kind: 'file',
+      value: {
+        sessionId: file.sessionId,
+        path: displayPath,
+        paneId: panel.id,
+        ...hostField,
+        ...(line === undefined ? {} : { line }),
+      },
+    }),
     useTabInfo,
     renderFactorySlot,
   }

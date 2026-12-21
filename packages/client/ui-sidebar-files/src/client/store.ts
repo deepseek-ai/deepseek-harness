@@ -88,6 +88,8 @@ export interface FilesTreeState {
   autoRefresh: boolean
   /** Absolute path of the workspace root this tree is rooted at. */
   root: string
+  /** Non-local execution host identifier; absent for the local filesystem. */
+  hostId?: string
   /** Level state by absolute directory path; a path absent here was never asked for. */
   levels: Record<string, LevelState>
   /** Expanded absolute directory paths, root included. */
@@ -234,11 +236,17 @@ export function locateFile(tree: FilesTreeState, relativePath: string, last: 'fi
  * @param address - the tab's content address.
  * @param sessionId - the Session the tree lists.
  * @param root - the tree's root.
+ * @param hostId - optional execution host id of the tree; omitted for the local host.
  * @returns the `/`-separated relative path, or `undefined` for anything else.
  */
-export function relativeFileOf(address: string, sessionId: SessionId, root: string): string | undefined {
+export function relativeFileOf(
+  address: string,
+  sessionId: SessionId,
+  root: string,
+  hostId?: string,
+): string | undefined {
   const file = parseFileAddress(address)
-  if (file?.scope !== 'session' || file.sessionId !== sessionId) return undefined
+  if (file?.scope !== 'session' || file.sessionId !== sessionId || file.hostId !== hostId) return undefined
   const path = file.path.replace(/\\/g, '/')
   const normalized = isAbsoluteWorkspacePath(path) ? relativePathUnder(root, path) : path
   if (normalized === undefined || normalized === '' || isAbsoluteWorkspacePath(normalized)) return undefined
@@ -274,7 +282,7 @@ function tree(state: FilesState, paneId: PaneId): FilesTreeState {
 /** The tree store's write set; every action names the pane it writes. */
 type FilesActions = {
   autoRefresh: (draft: FilesState, paneId: PaneId, enabled: boolean) => void
-  start: (draft: FilesState, paneId: PaneId, root: string) => void
+  start: (draft: FilesState, paneId: PaneId, root: string, hostId?: string) => void
   loading: (draft: FilesState, paneId: PaneId, path: string) => void
   loaded: (draft: FilesState, paneId: PaneId, path: string, level: DirLevel) => void
   failed: (draft: FilesState, paneId: PaneId, path: string, failure: RemoteFailure) => void
@@ -284,7 +292,7 @@ type FilesActions = {
   resized: (draft: FilesState, paneId: PaneId, width: number) => void
   forget: (draft: FilesState, paneId: PaneId) => void
   queried: (draft: FilesState, paneId: PaneId, query: string) => void
-  searching: (draft: FilesState, paneId: PaneId) => void
+  searching: (draft: FilesState, paneId: PaneId, clear?: boolean) => void
   searched: (draft: FilesState, paneId: PaneId, result: FilesSearchResult) => void
   searchToggled: (draft: FilesState, paneId: PaneId, path: string) => void
 }
@@ -307,8 +315,19 @@ export function createFilesStore(): EngineStoreHandle<FilesState, FilesActions> 
        * @param paneId - the pane being drawn.
        * @param root - absolute path of the workspace root.
        */
-      start: (d, paneId: PaneId, root: string) => {
-        pane(d, paneId).tree = { root, levels: {}, expanded: [root], autoRefresh: true }
+      start: (d, paneId: PaneId, root: string, hostId?: string) => {
+        const state = pane(d, paneId)
+        const previous = state.tree
+        if (previous !== undefined && (previous.root !== root || previous.hostId !== hostId)) {
+          state.search = undefined
+        }
+        state.tree = {
+          root,
+          ...(hostId === undefined ? {} : { hostId }),
+          levels: {},
+          expanded: [root],
+          autoRefresh: true,
+        }
       },
       /**
        * Mark one directory as being listed; a listed level keeps its entries and is marked refreshing.
@@ -427,9 +446,9 @@ export function createFilesStore(): EngineStoreHandle<FilesState, FilesActions> 
        * @param d - draft state.
        * @param paneId - the pane being drawn.
        */
-      searching: (d, paneId: PaneId) => {
+      searching: (d, paneId: PaneId, clear?: boolean) => {
         const state = d.byPane[paneId]
-        const result = state?.search?.result
+        const result = clear === true ? undefined : state?.search?.result
         if (state !== undefined && state.query.trim() !== '') {
           state.search = { pending: true, result: result?.kind === 'failed' ? undefined : result }
         }

@@ -39,7 +39,7 @@ async function boot() {
       open: vi.fn(async () => ({ ok: true as const, value: { opened: true as const } })),
     },
     workspaceFiles: {
-      stat: vi.fn(async (_sessionId: SessionId, path: string) => ({ ok: true as const, value: { absolutePath: path.startsWith('/') ? path : `/workspace/${path}` } })),
+      stat: vi.fn(async (_sessionId: SessionId, location: { path: string }) => ({ ok: true as const, value: { absolutePath: location.path.startsWith('/') ? location.path : `/workspace/${location.path}` } })),
       readBytes: vi.fn(async () => ({ ok: true as const, value: { data: [...new TextEncoder().encode('<svg/>')] } })),
     },
   }
@@ -235,9 +235,9 @@ it('verifies a file menu once when answers for other files arrive during verific
   const h = await boot()
   let release = () => {}
   const verifying = new Promise<void>((resolve) => { release = resolve })
-  h.remote.workspaceFiles.stat.mockImplementation(async (_sessionId: SessionId, path: string) => {
+  h.remote.workspaceFiles.stat.mockImplementation(async (_sessionId: SessionId, location: { path: string }) => {
     await verifying
-    return { ok: true as const, value: { absolutePath: `/workspace/${path}` } }
+    return { ok: true as const, value: { absolutePath: `/workspace/${location.path}` } }
   })
   const menu = h.registry.resolve({ kind: 'file', value: { sessionId, path: 'notes.txt' } })
   await h.paths.applications('/workspace/other.md', new AbortController().signal)
@@ -453,4 +453,26 @@ it('opens the captured Workspace through the directory app catalog and reports l
   await vi.waitFor(() => { expect(h.report).toHaveBeenLastCalledWith({ kind: 'failed', failure: 'revealError' }) })
   h.directories.apps.set([])
   expect((await h.resolve(target)).source.getSnapshot()[0]?.disabled).toBe(true)
+})
+
+it('keeps remote paths and original image bytes on their host and omits native actions', async () => {
+  const h = await boot()
+  const value = { sessionId, hostId: 'build', path: '/remote/file.svg' }
+  const image = { kind: 'image', value: { ...value, url: 'blob:remote', mediaType: 'image/svg+xml' } } as const
+  const file = { kind: 'file', value } as const
+  for (const target of [image, file, { kind: 'directory', value } as const]) {
+    const menu = await h.resolve(target)
+    expect(menu.source.getSnapshot().filter(item => /\/(open|reveal)$/.test(item.id))).toEqual([])
+    menu.dispose()
+  }
+  await h.choose(image, 'file-actions.image/copy')
+  await h.fileActions.copyImage.mock.calls[0]![0].read!(new AbortController().signal)
+  expect(h.remote.workspaceFiles.readBytes).toHaveBeenCalledWith(sessionId, { hostId: 'build', path: value.path }, {}, expect.any(AbortSignal))
+  await h.choose(file, 'open-in-app.file/sidebar')
+  expect(h.sidebar.openResourceIn).toHaveBeenCalledWith(sessionId, expect.stringContaining('?host=build'), { destination: 'sidebar' })
+  await h.choose({ kind: 'directory', value }, 'open-in-app.directory/copyPath')
+  expect(h.writeText).toHaveBeenLastCalledWith(value.path)
+  h.remote.workspaceFiles.stat.mockResolvedValueOnce({ ok: false } as never)
+  await h.choose(file, 'open-in-app.file/copyPath')
+  expect(h.writeText).toHaveBeenLastCalledWith(value.path)
 })

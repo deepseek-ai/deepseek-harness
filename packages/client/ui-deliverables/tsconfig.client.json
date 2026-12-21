@@ -70,6 +70,9 @@
       "path": "../../util/workspace-path"
     },
     {
+      "path": "../../session/working-directory"
+    },
+    {
       "path": "../ui-context-menu"
     }
   ]
