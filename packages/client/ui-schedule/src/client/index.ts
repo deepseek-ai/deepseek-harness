@@ -1,31 +1,8 @@
 /**
- * Browser catalogs for retained Host tasks and the selected Session's active
- * reminders, plus the right-Sidebar page that shows one task's detail.
- *
- * The page type reaches the Sidebar through its public path only: the
- * definition into `ctx.sidebarRightTabs`, the body into the keyed
- * `sidebar.right.pane.tab` seat, and the chip title into
- * `sidebar.right.pane.tab.title`, both under the definition's `id`. Because the
- * Sidebar persists a tab's layout record and not the parameters its opener
- * passed, the page also owns a binding from each tab page to the task it last
- * showed, which its body and chip read back after a reload. The Session
- * header entry and the task tab share one Host catalog source, so opening or
- * deleting from either view reads and refreshes the same records.
- *
- * The created task of a `schedule_create` call renders at Turn level: a Turn
- * Definition publishes the settled result against its Turn, and ui-chat's
- * `conversation.chat.turnTail` list seat renders the card beneath
- * the closing prose, outside the collapsible Tool group, opening the same
- * right-Sidebar detail the header entry opens. The call's Tool-group cell
- * stays with ui-tool's generic keyed tool view, so this package registers no
- * `tool.call.toolview` entry for the wire name.
- *
- * Two ambient surfaces read the ONE Host catalog the page owns: ui-workspace's
- * `sidebar.session.row.leading` seat marks an idle row whose Session has an
- * active task, and its `sidebar.session.row.hover` seat lists those tasks
- * inside the row's hover card. Both project the same source, so N visible rows
- * issue one query rather than one per row. The header entry projects the same
- * source onto the open Session's active tasks.
+ * Shares one Host task catalog across the Session header, workspace rows and task tabs. Persist
+ * tab-to-task bindings separately because layout restoration loses opener parameters. The created-task
+ * card belongs to the Turn tail, outside the collapsible tool group.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'

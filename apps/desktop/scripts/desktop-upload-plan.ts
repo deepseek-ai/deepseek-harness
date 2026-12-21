@@ -191,9 +191,6 @@ export async function validateDesktopUploadFiles(targetName: DesktopPackageTarge
   }
 
   const update = resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
-  if (target.platform === 'linux' && (update.environment !== 'test' || update.channel !== 'nightly' || options.latest || (options.packagedChannel ?? 'nightly') !== 'nightly')) {
-    throw new Error('desktop upload: Linux supports only the test nightly feed')
-  }
   const buildRecord = await jsonFile(
     join(artifactsRoot, desktopBuildRecordFilename(targetName)),
     `${targetName} package completion record`,
@@ -209,9 +206,9 @@ export async function validateDesktopUploadFiles(targetName: DesktopPackageTarge
       error instanceof Error ? error.message : String(error)}`)
   }
   const expectedPackagedChannel = options.packagedChannel ?? update.channel
-  if (target.platform === 'linux' && (buildRecord.channel !== 'nightly' || buildRecord.dirty !== false
+  if (target.platform === 'linux' && (buildRecord.channel !== expectedPackagedChannel || buildRecord.dirty !== false
     || typeof buildRecord.commit !== 'string' || !/^[a-f0-9]{40}$/u.test(buildRecord.commit))) {
-    throw new Error('desktop upload: Linux completion record must identify a clean nightly build commit')
+    throw new Error('desktop upload: Linux completion record must identify a clean build commit for the packaged channel')
   }
   if (buildRecord.schemaVersion !== 1
     || buildRecord.target !== targetName

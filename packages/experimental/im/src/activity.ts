@@ -34,6 +34,7 @@ interface Turn {
   session: ImSessionRecord
   turn: number
   status: ImActivity['status']
+  disposed: boolean
   segments: ImSegment[]
   trigger: ImMessage | undefined
   error: string | undefined
@@ -155,6 +156,7 @@ export class ImActivityTracker {
     const current = this.turns.get(sessionId)
     if (current === undefined || current.turn !== turn) return
     if (reason.kind === 'error') current.error ??= reason.error.message
+    if (reason.kind === 'aborted' && reason.reason.kind === 'disposed') current.disposed = true
     this.finish(current, reason.kind === 'aborted' ? 'cancelled' : reason.kind === 'error' ? 'error' : 'done')
   }
 
@@ -177,7 +179,7 @@ export class ImActivityTracker {
     if (known !== undefined) this.finish(known, 'done')
     const now = Date.now()
     const opened: Turn = {
-      session: record, turn, status: 'running', segments: [], trigger: this.deps.trigger(sessionId),
+      session: record, turn, status: 'running', disposed: false, segments: [], trigger: this.deps.trigger(sessionId),
       error: undefined, startedAt: now, updatedAt: now,
     }
     this.turns.set(sessionId, opened)
@@ -204,6 +206,7 @@ function snapshot(turn: Turn): ImActivity {
     session: turn.session,
     turn: turn.turn,
     status: turn.status,
+    ...turn.disposed ? { disposed: true } : {},
     segments: [...turn.segments],
     startedAt: turn.startedAt,
     updatedAt: turn.updatedAt,

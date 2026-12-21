@@ -48,7 +48,7 @@ Choose this backend when consumers benefit from one artifact per session — nav
 | `compression` | `'zstd'` | Physical encoding: `'zstd'` checksummed frames, or `'none'` newline-delimited UTF-8 text |
 | `listConcurrency` | `3` | Maximum directory, header, and stat reads in flight, shared by every concurrent listing of this backend |
 
-JSONL fork creation copies the supplied child history into the child's file before returning its writer; it does not read the parent artifact. Read opens wait for an in-progress local writer close to finish draining before reading that Session's history; a failed drain stops the open.
+JSONL fork creation waits for a local parent writer to store its accepted events, joining a close in progress or draining and flushing an open writer, then reads the parent's stored log and writes its first `endSeq` events followed by the continuation into the child's file before returning its writer. A drain failure, a missing parent, a parent whose log cannot be read, and a prefix beyond the parent's stored event count each reject creation and leave no child. Flushing an open parent that this process created and has not materialized stores its header. Read opens wait for an in-progress local writer close to finish draining before reading that Session's history; a failed drain stops the open.
 
 Live-event write batching is not configuration: the batching window is the seam's internal scheduling policy inside each write handle.
 

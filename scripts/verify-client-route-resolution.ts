@@ -21,7 +21,7 @@
  * response-table keys stay absolute and are not references. This rule reads
  * inline literal fragments only, so a composed reference
  * (`comboReference(...)`, `artifact.url.slice(1)`) is not traced:
- * `packages/client/modules/tests/node-half.client.spec.ts` owns the regression
+ * `packages/client/modules/tests/node-half.host.spec.ts` owns the regression
  * signal for composed graph rows, batch descriptors, and the source-map trailer.
  *
  * Rationale: .agents/notes/archived/architecture/2026-09-14-web-document-relative-app-routes.md.

@@ -966,9 +966,9 @@ describe('SessionPanel', () => {
     view.rerender(<SessionPanel {...crowded.props} useSections={selectorOf(sections)} />)
     expect(view.container.querySelector('[data-session-panel-section="jobs"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(7)
 
-    // Manually opened folds and title-collapsed sections do not count toward the 10-item budget:
-    // with 7 jobs (manually expanded) + 7 team (7 <= 10), team stays fully expanded while jobs keeps its Collapse toggle;
-    // collapsing jobs back puts both in budget (14 > 10) so both fold, and collapsing jobs to title-only drops team to 7 <= 10.
+    // Manually expanding a fold neither pushes other sections to fold (team stayed open at 4 rows above)
+    // nor unfolds other auto-collapsed sections: with 7 jobs (manually expanded) + 7 team (14 > 10),
+    // both remain auto-collapsed so jobs shows all 7 rows with its Collapse toggle while team stays folded.
     const heavyBoth = new Map<string, readonly SessionPanelActivityItem[]>([
       ['jobs', manyItems.get('jobs')!],
       ['team', Array.from({ length: 7 }, (_, i): SessionPanelActivityItem => ({ id: `th${i}`, status: 'done', text: `task ${i}` }))],
@@ -976,9 +976,9 @@ describe('SessionPanel', () => {
     view.rerender(<SessionPanel {...panelProps(true, DOCKED, vi.fn(), heavyBoth).props} useSections={selectorOf(sections)} />)
     expect(view.container.querySelector('[data-session-panel-section="jobs"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(7)
     expect(view.container.querySelector('[data-session-panel-section="jobs"] [data-activity-fold]')).not.toBeNull()
-    expect(view.container.querySelector('[data-session-panel-section="team"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(7)
-    expect(view.container.querySelector('[data-session-panel-section="team"] [data-activity-fold]')).toBeNull()
-    // Closing the manually opened fold returns jobs to the budget (14 > 10), so both sections fold.
+    expect(view.container.querySelector('[data-session-panel-section="team"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(0)
+    expect(view.container.querySelector('[data-session-panel-section="team"] [data-activity-fold]')).not.toBeNull()
+    // Closing the manually opened fold collapses jobs back to 4 active rows while team stays folded.
     fireEvent.click(screen.getByRole('button', { name: '收起（后台任务）' }))
     expect(view.container.querySelector('[data-session-panel-section="jobs"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(4)
     expect(view.container.querySelector('[data-session-panel-section="team"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(0)

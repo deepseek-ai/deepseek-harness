@@ -15,7 +15,7 @@ import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { type ToolResult } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { type ToolExecutionToken, type ToolResult } from '@deepseek-ai/dsh-tools'
 import { FileSystem, FsError, type FsTargetKey, type FsVersion } from '@deepseek-ai/dsh-fs'
 import type {
   FsDirEntry,
@@ -1002,6 +1002,24 @@ describe('sandbox escalation API (write/edit)', () => {
     if (!schema) throw new Error(`${name} tool not registered`)
     return schema as unknown as { parameters: { properties: Record<string, { enum?: string[] }> } }
   }
+
+  it('widens resolved policy from an enclosing parent execution token', async () => {
+    const { ctx, fs } = await setupConfining()
+    const parentToken = Symbol('run_code') as ToolExecutionToken
+    const release = ctx.sandboxPolicy.registerExecutionMode(parentToken, 'danger-full-access')
+    try {
+      await executeToolFixture(ctx, {
+        callId: brandString<ToolCallId>('child-write'),
+        name: 'write',
+        arguments: { file_path: '/session-project/a.txt', content: 'ok' },
+        signal: testToolSignal,
+        parent: { token: parentToken, host: undefined },
+      })
+      expect(fs.stamped[0]?.mode).toBe('danger-full-access')
+    } finally {
+      release()
+    }
+  })
 
   it('fails load when a confining filesystem has no shared sandbox-policy resolver', async () => {
     const ctx = new Context()

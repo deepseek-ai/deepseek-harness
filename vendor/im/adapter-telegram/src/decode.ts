@@ -16,7 +16,9 @@
  */
 
 import { type Element, h, normalize } from '@deepseek-ai/satori-element'
-import type { ChatRef, InboundMessage, Session, UserRef } from '@deepseek-ai/cordis-plugin-im-core'
+import {
+  type ChatRef, createThreadChat, type InboundMessage, parentChatOf, type Session, type UserRef,
+} from '@deepseek-ai/cordis-plugin-im-core'
 import type { CallbackQuery, Message, MessageMedia, Peer, tl } from '@mtcute/core'
 import type { TelegramBot } from './bot.ts'
 import type { TelegramReferrer } from './send.ts'
@@ -215,27 +217,29 @@ export function decodeMessages(bot: TelegramBot, messages: readonly Message[]): 
   for (const message of messages) children.push(...mediaElements(bot, message, message.media))
   if (!children.length) return undefined
 
-  const chat = chatRefOf(first.chat)
+  const baseChat = chatRefOf(first.chat)
   const reply = first.replyToMessage
-  const thread = first.isTopicMessage ? reply?.threadId ?? undefined : undefined
-  const self = chat.type === 'direct'
+  const threadId = first.isTopicMessage ? reply?.threadId ?? undefined : undefined
+  const chat = threadId !== undefined && Number.isSafeInteger(threadId) && threadId > 0
+    ? createThreadChat(baseChat, String(threadId))
+    : baseChat
+  const self = baseChat.type === 'direct'
     || first.isMention
     || entities.some(entity => namesSelf(bot, text, entity))
     || (reply?.sender?.type === 'user' && String(reply.sender.id) === bot.selfId)
   const users = entities.map(entity => mentionedUser(text, entity)).filter((user): user is UserRef => user !== undefined)
-  const referrer: TelegramReferrer = { chat: chat.id, message: first.id, ...thread ? { thread } : {} }
+  const referrer: TelegramReferrer = { chat: baseChat.id, message: first.id }
   const quoteId = reply?.id
   return {
     id: String(first.id),
     chat,
-    ...thread ? { thread: { id: String(thread) } } : {},
     sender: userRefOf(first.sender),
     content: normalize(children),
     ...quoteId ? { quote: { id: String(quoteId), ...reply?.sender ? { sender: userRefOf(reply.sender as Peer) } : {} } } : {},
     mentions: { self, all: false, users },
     time: first.date.getTime(),
     referrer,
-    raw: { ids: messages.map(message => message.id), chat: chat.id },
+    raw: { ids: messages.map(message => message.id), chat: baseChat.id },
   }
 }
 
@@ -254,7 +258,7 @@ export function messageSession(bot: TelegramBot, messages: readonly Message[]): 
   if (!message) return undefined
   return bot.session({
     type: 'message',
-    id: `${message.chat.id}:${message.id}`,
+    id: `${parentChatOf(message.chat).id}:${message.id}`,
     timestamp: message.time,
     message,
     referrer: message.referrer,

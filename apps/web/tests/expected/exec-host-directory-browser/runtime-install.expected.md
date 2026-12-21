@@ -1,1 +1,1 @@
-- alert: Could not install Node.js on SSH managed runtime. Check bootstrap.node.version and bootstrap.node.sources, or set bootstrap.node.file to a local executable for that host.
+- alert: Could not install Node.js on SSH managed runtime. Check bootstrap.node.version and bootstrap.node.sources, set bootstrap.node.file to a local executable, or point the machine’s node option at Node.js already installed on it.

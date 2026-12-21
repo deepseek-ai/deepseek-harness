@@ -3,26 +3,9 @@ import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client
 import { TabMenuContent } from './shell/TabMenuContent.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
- * Browser half: fill the frame's right column with the panel, put the expand
- * button in the conversation header, and own the seats a tab type registers
- * into.
- *
- * Two seats share one session-scoped store, which the slot runtime allows
- * because both are session-scoped (a handle may not span scopes). The panel seat
- * in the frame draws the surface normally or fullscreen, retaining the track
- * on wide viewports; the header's corner seat draws the way back in
- * while the panel is hidden. The store is the layout's only source of truth; the docking
- * kit's pure planners compute every change and the store records them, one
- * history entry per intent.
- *
- * The frame is a base package and never injects this one. What it needs —
- * whether the panel is shown and whether it wants a track — arrives through its
- * own `ctx.layout` action face, reported by the seat that knows both facts.
- *
- * Tab types register in two stages: the type itself into `ctx.sidebarRightTabs`,
- * its body into the keyed `sidebar.right.pane.tab` seat under the same kind. The
- * guide registers through those stages unmodified, exactly as a type shipped
- * from another package does — `ui-sidebar-documentpreview` is the live proof.
+ * The panel and its header button share a Session store. Report track changes through ctx.layout so
+ * the frame can reserve space without depending on this plugin.
+ * @see [Extension seats](../../README.md#extension-seats)
  */
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import { observeSidebarFocus } from './focus.ts'
@@ -126,10 +109,11 @@ export function apply(ctx: ClientContext): void {
     return () => { unsubscribe(); views.dispose() }
   }, 'ui-sidebar-right: retained Session views')
   const layout: ILayout = ctx.layout
-  // The automatic fullscreen rule as the seats last rendered it: the frame
-  // hands them its width as owner props, and every seat reports the same rule.
+  // The automatic fullscreen rule as the right column last rendered it: the
+  // frame hands the column its width as an owner prop at every width, with or
+  // without a Session. It reads false until the column's first render.
   let autoFullscreen = false
-  const { controller, adopt, forget, show, measure } = createSidebarRightController(
+  const { controller, adopt, forget, show, measure, recorded } = createSidebarRightController(
     tabs,
     (address, signal) => { ctx.resources.pin(address, signal) },
     {
@@ -164,14 +148,20 @@ export function apply(ctx: ClientContext): void {
     children: { 'sidebar.right.tab.menu.item': { kind: 'list', scope: 'session' } },
     inject: () => ({ hooks: { views: views.source } }),
   }, TabMenuContent)), 'sidebar: menu extensions')
-  // The Session on screen: the selected one while the Conversation fills the
-  // main column. Both sources notify before React renders their change, so the
-  // service names the arriving Session before any component of that commit
-  // reads it, and its seat mints the Session's store in the same render.
+  // Publish the selected Session's panel state before React restores its reading position. Install the
+  // new column widths without animation. Report no panel if its registration has retired.
   ctx.effect(() => {
+    const drawn = (name: 'rightbar' | 'rightbar.session'): boolean =>
+      ctx.slots.entries(name).length === 0 || ctx.slots.entriesOfSlot(name).length > 0
+    const present = (sessionId: SessionId | undefined): void => {
+      if (!show(sessionId)) return
+      const arriving = sessionId !== undefined && drawn('rightbar') && drawn('rightbar.session') ? recorded(sessionId) : undefined
+      if (arriving?.expanded === true) layout.openRightbar(!autoFullscreen, autoFullscreen || arriving.mode === 'fullscreen', true)
+      else layout.closeRightbar(true)
+    }
     const sync = (): void => {
       const selected = views.source.getSnapshot().find(view => view.selected)
-      show(layout.panelInfo.getSnapshot().activePanelId === null ? selected?.sessionId : undefined)
+      present(layout.panelInfo.getSnapshot().activePanelId === null ? selected?.sessionId : undefined)
     }
     const unsubscribeViews = views.source.subscribe(sync)
     const unsubscribePanel = layout.panelInfo.subscribe(sync)
@@ -179,7 +169,7 @@ export function apply(ctx: ClientContext): void {
     return () => {
       unsubscribeViews()
       unsubscribePanel()
-      show(undefined)
+      present(undefined)
     }
   }, 'ui-sidebar-right: on-screen Session')
   const disposeRegistry = ctx.reflect.provide('sidebarRightTabs', tabs)
@@ -221,11 +211,13 @@ export function apply(ctx: ClientContext): void {
       },
     }
     const injected: Omit<SidebarRightInjected, 'keyedHooks' | 'occurrence' | 'closeTab' | 'measureRoom' | 'hooks'> = {
-      syncPresentation({ shown, track, fullscreen }) {
+      // Only the on-screen Session's seat reports to the frame. A seat that leaves with its Session
+      // reports after the registration has presented the next one, and that report is dropped.
+      syncPresentation(sessionId, { shown, track, fullscreen }) {
+        if (controller.mounted.getSnapshot() !== sessionId) return
         if (shown) layout.openRightbar(track, fullscreen)
         else layout.closeRightbar()
       },
-      reportAutoFullscreen: (value) => { autoFullscreen = value },
       splitPane: (paneId) => { controller.split(paneId) },
       toggleFullscreen: () => { const target = controller.commandTarget(); if (target !== undefined) controller.toggleFullscreen(target) },
       openTab: (kind, options) => { controller.openTab(kind, options) },
@@ -240,6 +232,7 @@ export function apply(ctx: ClientContext): void {
         inject: (): RightbarRootInjected => ({
           hooks: { views: views.source },
           mountView: reference => views.mount(reference),
+          reportAutoFullscreen: (value) => { autoFullscreen = value },
         }),
       }, RightbarRoot)
       yield ctx.slots.register({

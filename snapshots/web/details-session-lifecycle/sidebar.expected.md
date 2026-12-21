@@ -279,7 +279,7 @@
     644,
     756
   ],
-  "columnTransition": "all",
+  "columnTransition": "none",
   "expanded": true,
   "mode": "push",
   "panelContentWidth": 756,

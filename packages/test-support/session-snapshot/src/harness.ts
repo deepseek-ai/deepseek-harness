@@ -1,18 +1,7 @@
 /**
- * Shared subprocess harness for ACP snapshot suites. A library module driven by
- * the suite factory in ./suite.ts (and directly by harness-level specs); each
- * profile adapter names its own agent-under-test paths.
- *
- * It boots the REAL agent bin subprocess via the cordis Loader (so the
- * export-shape bug class stays guarded — see docs/postmortem/0001), drives it
- * over real ACP JSON-RPC stdio with a deterministic input script, tees raw
- * stdout (for the expected-output and purity checks) into an SDK client app,
- * and — in record mode — harvests the persisted session JSONL after a graceful
- * shutdown flush. The pure normalizers in ./normalize.ts turn the captured
- * stdout frames and the session-log events into stable, snapshot-able text.
- *
- * See packages/test-support/session-snapshot/README.md.
- *
+ * Drives the profile's agent over ACP stdio, capturing raw stdout alongside the SDK client. Recording
+ * reads the persisted log only after graceful shutdown flushes it.
+ * @see [Record, replay, and refresh](../README.md#record-replay-and-refresh)
  * @module @deepseek-ai/dsh-session-snapshot/harness
  */
 
@@ -798,15 +787,8 @@ function latestOpenTurn(content: string): number | undefined {
 }
 
 /**
- * Harvest every latest-generation raw JSONL Session under a sessions root, parse each
- * header line, and return them ordered primary-first: the top-level session (no
- * `parentSession`) leads, then each subagent child by ascending `createdAt`.
- *
- * Snapshot configs select the JSONL backend's raw mode, which lays each immutable
- * generation beneath `<root>/<project>/<session-id>/`. Recursive collection
- * chooses the numerically highest generation for the primary and every child.
- * Returns `[]` if no log was
- * produced (a no-session scenario).
+ * Collect the highest numeric raw JSONL generation for each Session. Return the primary log before its
+ * children and an empty list for scenarios without a Session.
  */
 async function harvestSessionLogs(root: string): Promise<HarvestedLog[]> {
   let files: string[]
@@ -829,14 +811,8 @@ async function harvestSessionLogs(root: string): Promise<HarvestedLog[]> {
       content,
     })
   }
-  // Primary (no parentSession) first, then children by ascending createdAt. A
-  // scenario has exactly one top-level session. Subagent children are created
-  // synchronously and strictly sequentially, so their createdAt values are
-  // strictly ordered; the recordedId tiebreak only keeps a degenerate
-  // same-millisecond collision (unreachable here) deterministic. This harvest
-  // order must match the replay load order in dsh-llm-replay's loadSessionScripts
-  // so session.<n>.jsonl maps to the same child on record and replay — replay
-  // re-sorts childFiles by the same key, so the two stay consistent.
+  // Match replay ordering so each numbered fixture maps to the same child. Order children by creation
+  // time with recorded ID as the tie-breaker.
   logs.sort((a, b) => {
     const ap = Number(a.parentSession !== undefined)
     const bp = Number(b.parentSession !== undefined)

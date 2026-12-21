@@ -15,7 +15,7 @@
       "path": "../../../vendor/cordis"
     },
     {
-      "path": "../compaction"
+      "path": "../compaction/tsconfig.host.json"
     },
     {
       "path": "../../llm/llm"

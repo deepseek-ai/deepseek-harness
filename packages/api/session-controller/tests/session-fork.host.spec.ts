@@ -422,16 +422,6 @@ describe('sessions.fork', () => {
     await ctx.fiber.dispose()
   })
 
-  it('records a requested side origin and its source on the child header', async () => {
-    const ctx = await composed()
-    const source = await liveAgent(ctx, 'session-source', 2)
-    const response = await (await remote(ctx)).fork(request({ sessionId: source.id, atSeq: 2, origin: 'side' }))
-    expect(response.ok ? null : response.error).toBeNull()
-    if (!response.ok) return
-    expect(ctx.sessions.get(response.value.sessionId)?.header).toMatchObject({ origin: 'side', parentSession: source.id, isSeeded: true })
-    await ctx.fiber.dispose()
-  })
-
   /** A Workspace stub that records attachments; `accounted` lists the Sessions it already owns. */
   function attachingWorkspace(accounted: SessionId[]) {
     const attachSession = vi.fn<(sessionId: SessionId) => Promise<void>>().mockResolvedValue(undefined)
@@ -616,16 +606,17 @@ describe('sessions.fork', () => {
     }
   })
 
-  it.each(['subagent', 'side'] as const)('refuses a side conversation of a %s Session without creating a child', async (origin) => {
+  it.each(['subagent', 'side'] as const)('forks a %s Session into an ordinary child that records no source', async (origin) => {
     const ctx = await composed()
     try {
       const source = await liveAgent(ctx, `session-${origin}-source`, 1, 'none', { parentSession: sid('session-parent'), origin })
-      const before = ctx.sessions.list().length
 
-      const response = await (await remote(ctx)).fork(request({ sessionId: source.id, origin: 'side' }))
+      const response = await (await remote(ctx)).fork(request({ sessionId: source.id }))
 
-      expect(response).toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
-      expect(ctx.sessions.list()).toHaveLength(before)
+      if (!response.ok) throw response.error
+      const header = ctx.sessions.get(response.value.sessionId)!.header
+      expect(header.origin).toBeUndefined()
+      expect(header.parentSession).toBeUndefined()
     } finally {
       await ctx.fiber.dispose()
     }
@@ -636,9 +627,6 @@ describe('sessions.fork', () => {
     try {
       const stat = vi.fn(() => Promise.reject(new Error('unexpected metadata read')))
       ctx.provide('sessionPersistence', testSessionPersistence(ctx, { stat }) as never)
-      // @ts-expect-error -- a forged wire request can name an origin outside the typed request.
-      await expect((await remote(ctx)).fork(request({ sessionId: sid('cold'), allowMigration: false, origin: 'subagent' })))
-        .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
       await expect((await remote(ctx)).fork(request({ sessionId: sid('cold'), allowMigration: false, atSeq: -1 })))
         .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
       expect(stat).not.toHaveBeenCalled()
@@ -655,9 +643,6 @@ describe('sessions.fork', () => {
       await expect(proxy.fork(request({ sessionId: sid('missing'), atSeq })))
         .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
     }
-    // @ts-expect-error -- a forged wire request can name an origin outside the typed request.
-    await expect(proxy.fork(request({ sessionId: sid('missing'), origin: 'subagent' })))
-      .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
     expect(ctx.sessions.list()).toEqual([])
     await ctx.fiber.dispose()
   })

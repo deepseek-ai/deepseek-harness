@@ -1,7 +1,7 @@
 /**
  * Session Controller under non-owner callers: the Session resource kind it
  * registers and its default resolver, which supplies the identities of
- * `session/page` and `session/follow`, `session/list`, `session/search`, and
+ * `session/events` and `session/follow`, `session/list`, `session/search`, and
  * `session/control` called through a `global` role and filtered per Session
  * through `remoteAccess.allows()`, the caller recorded on prompt sources, and
  * `session/projections` admitted per Session through the Gateway.
@@ -114,11 +114,11 @@ describe('Session Controller access', () => {
     expect(() => ctx.typert.resources.register('session', { field: 'sessionId' })).toThrow(/already registered/)
   })
 
-  it('reads the Session resource of page and follow requests from the addressed Session', async () => {
+  it('reads the Session resource of events and follow requests from the addressed Session', async () => {
     const { ctx, controller } = await harness()
     const resource = ctx.typert.resources.get('session')
     if (resource?.resolve === undefined) throw new Error('Session resource resolver is missing')
-    for (const method of ['page', 'follow']) {
+    for (const method of ['events', 'follow']) {
       const marker = remoteMethods(controller).find(marker => marker.method === method)
       expect(marker).toBeDefined()
       expect(marker?.resources?.['session']).toBeUndefined()
@@ -149,20 +149,20 @@ describe('Session Controller access', () => {
     expect(resource.resolve({ args: { target: SHARED }, parameters: [{ name: 'sessionId', wire: 'target' }] })).toBe(SHARED)
   })
 
-  it.each(['page', 'follow'])('authorizes %s by Address and rejects coexisting Session IDs through SRC dispatch', async (method) => {
+  it.each(['events', 'follow'])('authorizes %s by Address and rejects coexisting Session IDs through SRC dispatch', async (method) => {
     const { ctx, shared, hidden } = await harness()
     shared.inbox.append('next-turn', message('shared history'))
     hidden.inbox.append('next-turn', message('private history'))
     await ctx.plugin(TypertGatewayService)
     guestPolicy(ctx, {
-      role: { name: 'test:history-reader', resource: 'session', actions: ['session/page', 'session/follow'] },
+      role: { name: 'test:history-reader', resource: 'session', actions: ['session/events', 'session/follow'] },
       resource: { kind: 'session', id: SHARED },
     })
     const abort = new AbortController()
     const peer: PeerScope = { id: 'history-access-peer' as PeerId, ctx, principal: GUEST, interactions: 'answer', signal: abort.signal, dispose: async () => {} }
     const invoke = async (request: Record<string, unknown>): Promise<unknown> => {
       const call = { peer, namespace: 'session', method, args: { request }, signal: abort.signal }
-      if (method === 'page') return ctx.typertGateway.invoke(call)
+      if (method === 'events') return ctx.typertGateway.invoke(call)
       const stream = (await ctx.typertGateway.stream(call))[Symbol.asyncIterator]()
       try {
         return (await stream.next()).value

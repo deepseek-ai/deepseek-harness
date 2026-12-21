@@ -474,7 +474,7 @@ export class ClientSessions implements ISessions {
    *   turn is balanced Host-side with synthetic closers, and omission selects
    *   the latest completed-turn prefix), and whether to increment an
    *   inherited durable title, skipping numbers Host-listed titles already use,
-   *   before resolving, plus permission to start source migration and the child origin.
+   *   before resolving, plus permission to start source migration.
    *   `onCreated` also observes a child published before Workspace attachment failed.
    * @returns the child session id.
    * @throws {SessionForkError} with the source id.
@@ -486,7 +486,6 @@ export class ClientSessions implements ISessions {
     increaseTitle?: boolean
     onCreated?: (childId: SessionId) => void
     allowMigration?: boolean
-    origin?: 'side'
   }): Promise<SessionId> {
     const sourceTitle = opts.increaseTitle
       ? this.list.getSnapshot().byId[opts.sessionId]?.title
@@ -495,7 +494,6 @@ export class ClientSessions implements ISessions {
       sessionId: opts.sessionId,
       ...(opts.atSeq === undefined ? {} : { atSeq: SessionSeq(opts.atSeq) }),
       ...(opts.allowMigration === undefined ? {} : { allowMigration: opts.allowMigration }),
-      ...(opts.origin === undefined ? {} : { origin: opts.origin }),
     })
     if (!result.ok) {
       // A Workspace attachment failure still published the child, so the caller can open it.
@@ -635,6 +633,7 @@ export class ClientSessions implements ISessions {
   private materializeScope(id: SessionId): ScopeRecord {
     const { fiber, ctx } = createScope(this.rootCtx, id)
     const session = this.manager.get(id)
+    session.handleDirectory(this.list.getSnapshot().byId[id]?.cwd)
     // The Session owns its scoped dispatch point (host Agent.loopCtx mirror);
     // mint and bind are one step so a live scope record implies a bound actx.
     session.bindScope(ctx)
@@ -706,7 +705,11 @@ export class ClientSessions implements ISessions {
       }
     }
     for (const [id, record] of this.scopes) {
-      if (byId[id] !== undefined) continue
+      const row = byId[id]
+      if (row !== undefined) {
+        record.session.handleDirectory(row.cwd)
+        continue
+      }
       const address = this.manager.subagentAddress(id)
       if (address === undefined) continue
       const previous = previousById[id]

@@ -62,12 +62,35 @@ export function fileIn(named: string | undefined, fallback: string, file: string
 }
 
 /**
+ * Find the home directory for a tool that keeps its file under it and has no variable for another directory.
+ * @param inherited - reads a variable of the environment the Host process inherited.
+ * @param home - the user's home directory.
+ * @returns the directory `HOME` names, or else the one `USERPROFILE` names, or else `home`; a blank variable names none.
+ */
+export function userHome(inherited: (name: string) => string | undefined, home: string): string {
+  return inherited('HOME')?.trim() || inherited('USERPROFILE')?.trim() || home
+}
+
+/**
  * Tell whether a parsed value is a table.
  * @param value - the value.
  * @returns whether it is an object other than an array.
  */
 export function isTable(value: unknown): value is Table {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Read a field that holds a table.
+ * @param owner - the table that has the field.
+ * @param key - the field.
+ * @returns the table, empty when the field is absent or null.
+ * @throws TypeError when the field holds any other value.
+ */
+export function tableAt(owner: Table, key: string): Table {
+  const value = owner[key] ?? {}
+  if (!isTable(value)) throw /* plain-error: read() fails as its parser does; the caller reports an unparseable file. */ new TypeError(`${key} is not an object`)
+  return value
 }
 
 function isText(value: unknown): value is string {

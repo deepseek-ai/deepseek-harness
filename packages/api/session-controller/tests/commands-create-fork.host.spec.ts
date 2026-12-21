@@ -287,6 +287,26 @@ describe('Session fork failures', () => {
     await ctx.fiber.dispose()
   })
 
+  it('reports a preset the source records but the roster no longer declares with its own code, before storing a child', async () => {
+    const ctx = await baseContext()
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
+    const source = await completedSession(ctx, 'stale-preset-source', '/workspace')
+    const refusal = new RemoteError('agent-preset/not-found', 'Unknown agent preset: retired', {
+      agentPreset: 'retired', available: ['standard'],
+    })
+    // The child is stored by the persistence-less `sessionData` service here, so its creation is the observable.
+    const stored = vi.spyOn(ctx.sessionData, 'create')
+    const create = vi.spyOn(ctx.agents, 'createFromData')
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx, {
+      composeAgent: () => Promise.reject(refusal),
+    }), '/default')
+
+    await expect(controller.fork({ sessionId: source.id })).rejects.toBe(refusal)
+    expect(stored).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    await ctx.fiber.dispose()
+  })
+
   it('carries the composed Agent preset into the child metadata', async () => {
     const ctx = await baseContext()
     ctx.provide('workspaceRegistry', { list: () => [] } as never)

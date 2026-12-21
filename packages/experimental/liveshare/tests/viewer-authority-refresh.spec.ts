@@ -47,7 +47,7 @@ function harness(mode: 'view' | 'write' = 'view') {
   })
   onTestFinished(async () => {
     fetchReleased.resolve(undefined)
-    read.close()
+    void read.close()
     await Promise.allSettled(pending)
     await readers.dispose()
   })
@@ -177,7 +177,7 @@ describe('viewer requests authority refresh', () => {
   it.each(['close', 'cancel'] as const)('retains %s cancellation while unary admission is refreshing', async (operation) => {
     const fixture = harness()
     fixture.refresh(async () => {
-      if (operation === 'close') fixture.read.close()
+      if (operation === 'close') void fixture.read.close()
       else fixture.read.cancelPendingCalls('share')
     })
     await expect(fixture.read.answer('share', listCall, alice)).rejects.toThrow()

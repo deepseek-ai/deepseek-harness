@@ -133,8 +133,8 @@ async function fixture(options: {
     timeoutMs: 30_000, graceMs: options.graceMs ?? 1000, axTimeoutMs: 3000,
     maxRequestBytes: 65536, maxResponseBytes: 1048576, textEventIntervalMs: 0.5, maxClickHoldMs: 7000,
   }
-  function open(): NativeChannel {
-    const channel = createSharedNativeChannel({ subprocess: { spawn } }, config, {
+  function open(overrides: Partial<NativeClientConfig> = {}): NativeChannel {
+    const channel = createSharedNativeChannel({ subprocess: { spawn } }, { ...config, ...overrides }, {
       recentActivityWindowMs: 60_000,
       inputGap: {
         show: { quietForMs: 125, maxWaitMs: 750, events: 'all' },
@@ -149,7 +149,8 @@ async function fixture(options: {
     while (hellos.length < count) await new Promise<void>((resolve) => { helloWaiters.push(resolve) })
   }
   return {
-    open, config, spawn, spawned: spawned.promise, handles, hellos, waitHello, operations, sockets, peerClosures, socketPath, listen,
+    open, config, spawn, spawned: spawned.promise, handles, runtimeKey, hellos, waitHello, operations,
+    sockets, peerClosures, socketPath, listen,
   }
 }
 
@@ -178,8 +179,8 @@ function nextBytes(channel: NativeChannel, lines = 1): Promise<Buffer> {
 describe.skipIf(process.platform === 'win32')('shared native Unix connection', () => {
   it('keeps concurrent Agent scopes independent and leaves other sockets alive when one closes', async () => {
     const f = await fixture()
-    const first = f.open()
-    const second = f.open()
+    const first = f.open({ simulateUserInput: true })
+    const second = f.open({ simulateUserInput: false })
     const firstReply = nextBytes(first)
     const secondReply = nextBytes(second)
     await Promise.all([write(first, 'one\n'), write(second, 'two\n')])
@@ -203,7 +204,9 @@ describe.skipIf(process.platform === 'win32')('shared native Unix connection', (
       maxRequestBytes: 65536, maxResponseBytes: 1048576, textEventIntervalMs: 0.5, maxClickHoldMs: 7000,
     }
     expect(f.hellos).toHaveLength(2)
-    for (const hello of f.hellos) expect(hello).toMatchObject({ type: 'hello', protocol: 1, config: limits })
+    const hello = { type: 'hello', protocol: 1, runtimeKey: f.runtimeKey }
+    expect(f.hellos).toContainEqual({ ...hello, config: { ...limits, simulateUserInput: true } })
+    expect(f.hellos).toContainEqual({ ...hello, config: limits })
   })
 
   it('waits for both launcher outcome and managed range release before sending any bytes', async () => {

@@ -1,13 +1,7 @@
 /**
- * Generic stdio language-server backend for `ctx.lsp`. One plugin instance configures a named table
- * of server commands and registers one isolated provider for each entry. Every provider lazily
- * single-flights one server process per canonical workspace target, serves transient-open queries
- * through it, and replaces a selected transport that fails before or during the next read-only
- * query. Providers read sources through `ctx.fs` and launch servers through
- * `ctx.subprocess`, so both local and remote implementations share one host.
- *
- * Namespace plugin (named exports, no default export). Lifecycle is effect-scoped: disposal
- * unregisters from `ctx.lsp` and tears down every live server.
+ * Shares one lazily started language server per provider and canonical workspace. File reads and process
+ * launches must target the same host. Disposal unregisters providers and stops their servers.
+ * @see [What a query does](../README.md#what-a-query-does)
  * @module @deepseek-ai/dsh-lsp-stdio
  */
 

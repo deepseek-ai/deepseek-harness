@@ -15,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import type {} from '@deepseek-ai/dsh-working-directory'
+import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { within, WorktreeReclamation } from './archive.ts'
@@ -97,7 +97,11 @@ function relativePath(value: string): boolean {
  * Creates retained Git worktrees under the mounted filesystem and sandbox
  * providers, moves Sessions into and out of them, records each creation and
  * entry in the Session log, and reclaims a clean, unreferenced checkout when
- * the Session that created it is archived.
+ * the Session that created it is archived. A worktree is a directory on this
+ * machine, so the service refuses with `WORKTREE_HOST_UNSUPPORTED` a creation
+ * or entry while the Session's tool calls run on an execution host, and the
+ * selection of an execution host while the Session's directory is in a
+ * worktree its log records.
  */
 export class WorktreeService extends Service {
   static inject = ['workingDirectory', 'fs', 'subprocess', 'sandbox', 'sandboxPolicy', 'sessionProjections']
@@ -146,6 +150,10 @@ export class WorktreeService extends Service {
 
   protected async [Service.init](): Promise<void> {
     this.projection = await this.ctx.sessionProjections.register(worktreeProjection)
+    this.ctx.on('working-directory/access', async ({ agent, path, signal, host }, next) => {
+      if (host !== undefined && host !== null) await this.refuseHostInWorktree(agent, path, signal, host)
+      return await next()
+    })
     // Git in a worktree writes the repository's Git directory, outside the Session's workspace root.
     await this.ctx.plugin(sandboxPolicyGit)
     // Reclamation needs the Workspace archive events and the Session corpus; without
@@ -177,6 +185,8 @@ export class WorktreeService extends Service {
    * @throws {WorktreeError} for an invalid request, a fetch request whose `from` is not a remote-tracking branch of a
    *   configured remote, an existing branch or path, or a failed, oversized, or timed-out command, including the
    *   fetch; a failure after allocation keeps its `name` and `code` and adds retained-artifact context.
+   * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation, any command, or any
+   *   directory allocation when the Session's tool calls run on an execution host.
    */
   async create(
     agent: Agent,
@@ -186,6 +196,7 @@ export class WorktreeService extends Service {
   ): Promise<CreatedWorktree> {
     const operationSignal = signal === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, signal])
     operationSignal.throwIfAborted()
+    this.assertLocalMachine(agent)
     const operation = this.createCheckout(agent, this.resolve(agent, request), operationSignal, onPhase)
     this.pending.add(operation)
     try {
@@ -241,10 +252,13 @@ export class WorktreeService extends Service {
    *   `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name, a command failure, and
    *   `WORKTREE_UNAVAILABLE` after service disposal; or the working-directory service's error when the
    *   registered directory no longer exists.
+   * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation or any command when the Session's
+   *   tool calls run on an execution host.
    */
   async enter(agent: Agent, request: EnterWorktreeRequest, signal?: AbortSignal): Promise<EnteredWorktree> {
     const operationSignal = signal === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, signal])
     operationSignal.throwIfAborted()
+    this.assertLocalMachine(agent)
     const operation = this.enterCheckout(agent, request, operationSignal)
     this.pending.add(operation)
     try {
@@ -270,12 +284,7 @@ export class WorktreeService extends Service {
     const operationSignal = signal === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, signal])
     operationSignal.throwIfAborted()
     const cwd = await this.ctx.workingDirectory.ensure(agent, operationSignal)
-    const state = this.projection.stateOf(agent.session)
-    let left: CreatedWorktree | EnteredWorktree | undefined
-    // Among records of one directory the last wins: a creation, which carries the base commit, over an entry.
-    for (const worktree of [...state.entered, ...state.created.map(creation => creation.worktree)]) {
-      if (within(worktree.path, cwd) && (left === undefined || worktree.path.length >= left.path.length)) left = worktree
-    }
+    const left = this.recordedWorktree(agent.session, cwd)
     if (left === undefined) {
       throw new WorktreeError(`cannot exit a worktree: no recorded worktree contains the working directory ${JSON.stringify(cwd)}`, 'WORKTREE_NOT_ENTERED')
     }
@@ -317,6 +326,51 @@ export class WorktreeService extends Service {
     this.checkouts.set(path, tail)
     void tail.then(() => { if (this.checkouts.get(path) === tail) this.checkouts.delete(path) })
     return operation
+  }
+
+  /**
+   * Refuse an access that selects an execution host while the directory the Session would work in lies in a
+   * worktree its log records: the files of a worktree are on this machine, where its tool calls run.
+   * @param agent - Agent whose Session the access changes.
+   * @param path - requested path, or null for the Session's current directory.
+   * @param signal - cancellation of the path resolution.
+   * @param host - execution host the access would select.
+   * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` when a recorded worktree contains the directory. A path that
+   *   does not resolve is not refused: the working-directory service resolves it again and reports it.
+   */
+  private async refuseHostInWorktree(agent: Agent, path: string | null, signal: AbortSignal, host: WorkingDirectoryHost): Promise<void> {
+    let directory = this.ctx.workingDirectory.get(agent.session)
+    if (path !== null) {
+      try {
+        directory = this.ctx.fs.processPath(await this.ctx.fs.resolve(path, { cwd: directory, signal }))
+      } catch {
+        // The working-directory service resolves the path again and reports why it cannot.
+        return
+      }
+    }
+    const worktree = this.recordedWorktree(agent.session, directory)
+    if (worktree === undefined) return
+    throw new WorktreeError(
+      `Tool calls of this session cannot run on host ${JSON.stringify(host.id)} while its working directory is in the worktree ${JSON.stringify(worktree.path)}, whose files are on the local machine. Leave the worktree first, then select the host.`,
+      'WORKTREE_HOST_UNSUPPORTED',
+    )
+  }
+
+  /**
+   * Find the recorded worktree a directory lies in.
+   * @param session - Session whose recorded creations and entries, its own or fork-inherited, are read.
+   * @param directory - absolute directory, as the Session records it or as a request resolves.
+   * @returns the recorded worktree with the longest directory containing `directory`, or undefined when none
+   *   contains it. Among records of one directory the last wins: a creation, which carries the base commit, over an
+   *   entry.
+   */
+  private recordedWorktree(session: Session, directory: string): CreatedWorktree | EnteredWorktree | undefined {
+    const state = this.projection.stateOf(session)
+    let found: CreatedWorktree | EnteredWorktree | undefined
+    for (const worktree of [...state.entered, ...state.created.map(creation => creation.worktree)]) {
+      if (within(worktree.path, directory) && (found === undefined || worktree.path.length >= found.path.length)) found = worktree
+    }
+    return found
   }
 
   private resolve(agent: Agent, request: CreateWorktreeRequest): WorktreeSpec {
@@ -447,6 +501,20 @@ export class WorktreeService extends Service {
    */
   private sourcePolicy(session: Session, repositoryRoot: string): SandboxExecutionPolicy {
     return { ...this.ctx.sandboxPolicy.resolve({ session }), workspaceRoot: repositoryRoot }
+  }
+
+  /**
+   * Require that the Session's tool calls run on this machine, where a checkout is a directory.
+   * @param agent - caller whose Session's tool calls must run here.
+   * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` when they run on an execution host, naming that host.
+   */
+  private assertLocalMachine(agent: Agent): void {
+    const host = this.ctx.workingDirectory.host(agent.session)
+    if (host === undefined) return
+    throw new WorktreeError(
+      `A worktree is a directory on the local machine, and this session's tool calls run on host ${JSON.stringify(host.id)}. Create or enter a worktree while its tool calls run on the local machine.`,
+      'WORKTREE_HOST_UNSUPPORTED',
+    )
   }
 
   /** Confine Git commands to the caller's sandbox policy, collecting bounded stdout. */

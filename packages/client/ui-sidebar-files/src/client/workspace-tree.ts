@@ -1,17 +1,7 @@
 /**
- * The workspace navigator's input to the `sidebar.files.tree` Factory: a pane's
- * listed levels as the tree's flat entries and directory states.
- *
- * The store keys a level by absolute path and a child by `childPath`, which
- * joins the parent with `/` after dropping its trailing separators, so every
- * key below the root is already a tree key. Only the root differs: its tree
- * key drops its trailing separators too, so `/` becomes the empty key and a
- * Windows drive root `C:\` becomes `C:`, and a top-level child's key still
- * ends at its parent's last `/`.
- *
- * Unless the reader shows them, hidden entries are left out, and a directory
- * whose every entry is hidden says so. The same conversion draws a search's
- * results, whose directories hold only the matches.
+ * Converts listings and search results into flat tree entries. Strip trailing separators from the root key
+ * too, so a POSIX root becomes empty and a drive root keeps only its drive prefix.
+ * @see [The tree](../../README.md#the-tree)
  */
 import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
 import type { TreeDirectoryState, TreeEntry } from './FileTree.tsx'

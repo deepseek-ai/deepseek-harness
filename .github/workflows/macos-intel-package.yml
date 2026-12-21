@@ -53,6 +53,7 @@ permissions:
 
 concurrency:
   group: macos-desktop-package
+  queue: max
   cancel-in-progress: false
 
 env:

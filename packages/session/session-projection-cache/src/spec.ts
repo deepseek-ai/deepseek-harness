@@ -1,12 +1,7 @@
 /**
- * The projection-cache domain declaration: one `sessions` table keyed by
- * {@link SessionId}, each record the full projection checkpoint for one
- * session (`key → {ver, seq, val}` rows). The spec object is the single
- * source of the domain's identity, version, layout, and record schema; the
- * storage-domain routing decides the medium (the shipped composition's json
- * backend stores the domain `per-record`: one document per session under
- * `<root>/session_projcache/sessions/`, so a checkpoint write rewrites one
- * session's document instead of the whole unit).
+ * Stores one complete checkpoint per Session ID. The domain defines record format and version. Storage
+ * routing selects the backend.
+ * @see [How checkpoints are written](../README.md#how-checkpoints-are-written)
  * @module @deepseek-ai/dsh-session-projection-cache/src/spec
  */
 

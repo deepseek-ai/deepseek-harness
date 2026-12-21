@@ -331,7 +331,7 @@ describe('cold history recovery view', () => {
     })
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
 
-    const history = await remote.page({
+    const history = await remote.events({
       address: { kind: 'session', sessionId },
       throughSeq: 0,
       beforeSeq: 1,
@@ -858,7 +858,7 @@ describe('degenerate composition (no persistence, no factory)', () => {
     if (listed.ok) expect(listed.value.items).toEqual([])
 
     // No persistence means cold history cannot inspect a transcript.
-    const response = await remote.page({
+    const response = await remote.events({
       address: { kind: 'session', sessionId: sid('session-ghost') },
       throughSeq: -1,
     })
@@ -883,7 +883,7 @@ describe('degenerate composition (no persistence, no factory)', () => {
     })
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
 
-    const response = await remote.page({
+    const response = await remote.events({
       address: { kind: 'session', sessionId: sid('session-missing') },
       throughSeq: -1,
     })

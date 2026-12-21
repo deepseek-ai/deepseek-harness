@@ -245,11 +245,15 @@ private final class WindowRestoration {
 
     private func restore(_ window: AXUIElement, id: UInt32, on worker: isolated AXWorker) async throws {
         var shown = false
-        if try access.raiseForShow(window) { shown = try await waitForDisplay(window, id: id, on: worker) }
+        if try access.raiseForShow(window) {
+            await worker.showDispatched(owner, window: id)
+            shown = try await waitForDisplay(window, id: id, on: worker)
+        }
         if !shown && !userSwitched() {
             try checkTarget()
             if try access.boolean(window, "AXMinimized") == true, try access.writable(window, "AXMinimized") == true {
                 try access.setAttribute(window, "AXMinimized", .bool(false))
+                await worker.showDispatched(owner, window: id)
             }
             shown = try await waitForDisplay(window, id: id, on: worker)
         }
@@ -257,9 +261,11 @@ private final class WindowRestoration {
             try checkTarget()
             guard try access.boolean(window, "AXMinimized") == true else { return }
             try await ApplicationCatalog.activateForShow(owner, whileUsing: original)
+            await worker.showDispatched(owner, window: id)
             if !userSwitched(), try access.boolean(window, "AXMinimized") == true {
                 if try access.writable(window, "AXMinimized") == true {
                     try access.setAttribute(window, "AXMinimized", .bool(false))
+                    await worker.showDispatched(owner, window: id)
                 } else if try !access.raiseForShow(window) {
                     throw unavailable("The selected window does not support restoration.")
                 }
@@ -292,6 +298,7 @@ private final class WindowRestoration {
         try checkTarget()
         try shelf.join(pile, windowID: id, owner: owner, appScoped: !exact, foreground: (original.pid, originalFrontWindow), access: access)
         stageActionSent = true
+        await worker.showDispatched(owner, window: id)
         // Some apps accept the pile action but only leave the strip after receiving activation.
         let transition = Duration.seconds(animation * 2)
         let activateAfter = ContinuousClock.now + transition
@@ -313,6 +320,7 @@ private final class WindowRestoration {
                    NativePlatform.foregroundAppWindow() == (original.pid, originalFrontWindow) {
                     activationTime = now
                     try await ApplicationCatalog.activateForShow(owner, whileUsing: original)
+                    await worker.showDispatched(owner, window: id)
                 }
                 let handoffBy = (activationTime ?? activateAfter) + transition
                 if shown != nil || now >= handoffBy { try await restoreFocus(on: worker) }
@@ -355,6 +363,7 @@ private final class WindowRestoration {
         try checkTarget()
         guard !userSwitched() else { throw unavailable("The foreground changed before the application could reopen.") }
         try ApplicationReopen.send(to: owner)
+        await worker.showDispatched(owner)
         // Leave the final animation interval for focus handoff and verification.
         let until = deadline - .seconds(animation)
         while true {
@@ -373,6 +382,7 @@ private final class WindowRestoration {
         try checkTarget()
         try await withCleanup(on: worker) {
             try await ApplicationCatalog.unhideForShow(owner)
+            await worker.showDispatched(owner, window: windowIDs.count == 1 ? windowIDs.first : nil)
             let until = min(deadline, ContinuousClock.now + .seconds(animation))
             let spaces = WindowSpaces()
             while !windowIDs.contains(where: { spaces.isOrderedIn($0) == true }), ContinuousClock.now < until {
@@ -465,6 +475,7 @@ private final class WindowRestoration {
         try checkTarget()
         guard try access.writable(window, "AXMinimized") == true else { throw elsewhere("Window \(id) does not support restoration.") }
         try access.setAttribute(window, "AXMinimized", .bool(false))
+        await worker.showDispatched(owner, window: id)
         let until = min(deadline, ContinuousClock.now + .seconds(animation * 2))
         while WindowSpaces().isOrderedIn(id) != true, ContinuousClock.now < until {
             try cancellation.check()

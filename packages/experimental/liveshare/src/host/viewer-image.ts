@@ -1,21 +1,14 @@
 /**
- * Owner-side read of one local image a share reader's page renders from a visible Session.
- *
- * An assistant message can show a file on the owner's machine with Markdown image syntax. The owner's own
- * page loads it from the authenticated file route, which the Relay does not serve, so a viewer page asks
- * through {@link VIEWER_IMAGE_ENDPOINT} instead. The read is narrower than that route: it serves a path only
- * when an assistant message of a Session the reader can see references it as an image, only when the
- * file's leading bytes are a supported raster image, and only within the owner's image byte limit.
- *
- * Image references are read with the grammar the Chat renderer uses — CommonMark with GFM and TeX math —
- * so text the page shows literally, such as a code span or an escaped `\![x](...)`, grants nothing, and a
- * relative destination resolves from the Session's current `workingDirectory`, as the page resolves it.
+ * Serve only bounded raster images referenced by assistant Markdown in a visible Session. Use Chat's
+ * parser and working directory so escaped text and code spans grant no access. Check the file signature
+ * before serving.
+ * @see [Session tiers](../../README.md#session-tiers)
  * @module @deepseek-ai/dsh-experimental-liveshare/src/host/viewer-image
  */
 
 import { isAbsolute, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { FsError, type FsInfo, type FsTarget } from '@deepseek-ai/dsh-fs'
+import { FsError, type FileSystem } from '@deepseek-ai/dsh-fs'
 import type { ViewerAssetBody, ViewerImageRefusalCode } from '../viewer-channel.ts'
 import type { Definition, Nodes, Paragraph } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
@@ -61,12 +54,8 @@ interface SessionObservations {
   ): Promise<ObservedSession>
 }
 
-/** Filesystem members this read uses. */
-interface ImageFileSystem {
-  resolve(path: string, options?: { readonly signal?: AbortSignal }): Promise<FsTarget>
-  stat(target: FsTarget, signal?: AbortSignal): Promise<FsInfo | undefined>
-  readBytes(target: FsTarget, signal: AbortSignal | undefined, maxBytes: number): Promise<Uint8Array>
-}
+/** Filesystem members this read uses, as `ctx.fs` declares them. */
+type ImageFileSystem = Pick<FileSystem, 'resolve' | 'stat' | 'readBytes'>
 
 /** Attachment service member this read uses: the same byte limit the owner's file route applies. */
 interface ImageLimits {

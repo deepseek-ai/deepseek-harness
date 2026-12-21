@@ -1,15 +1,7 @@
 /**
- * Platform resolution for the open-in-app catalog: each entry's locator
- * chain resolves to a verified {@link OpenInAppResolvedLaunch} — a
- * launcher this host actually holds — and one resolution pass yields the
- * map the routes serve and launch from, so a click never re-runs detection.
- * PATH names resolve in-process through the injected subprocess capability;
- * the remaining host commands (`xcode-select`, `reg.exe`) run through
- * `@deepseek-ai/dsh-native-command` (argv, never a shell). Application
- * adapters spawn detached with a credential-scrubbed environment and their
- * declared Windows visibility policy ({@link launchDetachedApp}); `shell-open`
- * launches (the file managers) go through the same package's path opener —
- * the OS shell's open verb — instead of a direct spawn.
+ * Resolves verified launchers once for both listing and opening. Scrub credentials before detached
+ * launches. File managers use the platform's path opener.
+ * @see [The catalog and how it resolves](../README.md#the-catalog-and-how-it-resolves)
  */
 
 import { spawn } from 'node:child_process'

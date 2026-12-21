@@ -1,22 +1,8 @@
 /**
- * Durable recovery for a restored task tab.
- *
- * The Sidebar persists a tab's layout record — its own id, kind, contentId, and
- * title — but not the opener's navigation parameters, so a task tab restored by
- * a reload carries no task identity and its body can only report feedback. This
- * page type therefore keeps what it last showed, keyed by the Session and the
- * layout record's id: the persisted layout restores both, and its minted counter
- * never reuses an id for as long as that layout lives, so the association
- * outlives the reload that dropped the parameters. The contentId cannot serve as
- * this key because every tab of one page kind records the same one.
- *
- * One storage key per Session holds one entry per tab id. A write keeps only
- * entries whose tab a non-empty list of committed ids contains; a read reports a
- * target only when the entry's kind and contentId match the record reading it,
- * and leaves the document untouched, so the drop of a mismatched entry is a
- * separate call a render effect makes. A body removes an entry a read that
- * succeeded after the tab appeared cannot resolve. Only the task's Session and id are stored; its name, instruction, and
- * deliveries are not.
+ * Restore task identity by Session and tab ID because layout persistence drops navigation parameters and
+ * all task tabs share a content ID. Store only identifiers. Reads check the tab kind and content ID
+ * without mutating storage. Prune only against a nonempty committed layout.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ScheduleId } from '@deepseek-ai/dsh-schedule/client'

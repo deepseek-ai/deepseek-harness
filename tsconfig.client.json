@@ -58,6 +58,7 @@
   ],
   "references": [
     { "path": "./packages/computer-use/app-cast/tsconfig.client.json" },
+    { "path": "./packages/computer-use/cua-animations/tsconfig.client.json" },
     { "path": "./packages/client/ui-action-cards" },
     { "path": "./packages/client/ui-creation-recommendations" },
     { "path": "./packages/experimental/client-ui-connectors/tsconfig.client.json" },
@@ -78,26 +79,20 @@
 
     { "path": "./packages/client/ui-sidebar-terminal" },
     { "path": "./packages/api/terminal-controller/tsconfig.client.json" },
-    // Producer-to-UI spill tests use the ptc-runtime contract with the real tool registry.
-    { "path": "./packages/ptc-runtime/ptc-runtime" },
-    { "path": "./packages/core/tool-registry-native" },
-    { "path": "./packages/core/tool-registry-ptc" },
-    { "path": "./packages/client/ui-settings-account" },
+    { "path": "./packages/client/ui-settings-account/tsconfig.client.json" },
     { "path": "./packages/client/ui-account-notifications" },
-    // Shared leaf: web e2e boots the real host webserver (fixture + real-host
-    // smoke policy). webserver has zero workspace deps and no cordis merge,
-    // so it cannot drag host-side Context augmentation into this program.
-    { "path": "./packages/host/webserver" },
-    // Compaction seam: ui-chat type-imports the canonical checkpoint contract
-    // from the cordis-free dsh-compaction/checkpoint leaf. Composite rootDir
-    // rules make that path depend on this project reference.
-    { "path": "./packages/compaction/compaction" },
+    // Shared leaf: Client boot code type-imports ./types; the HTTP service and
+    // webserver/* events stay in the Host leaf.
+    { "path": "./packages/host/webserver/tsconfig.client.json" },
+    // Compaction type vocabulary: Client packages type-import ./types; the
+    // Host service and checkpoint runtime stay in the Host leaf.
+    { "path": "./packages/compaction/compaction/tsconfig.client.json" },
     { "path": "./packages/client/store" },
     { "path": "./packages/client/ui-react" },
     { "path": "./packages/client/ui-slots" },
     { "path": "./packages/client/ui-attachment" },
     { "path": "./packages/client/ui-primitives" },
-    { "path": "./packages/client/modules" },
+    { "path": "./packages/client/modules/tsconfig.client.json" },
     { "path": "./packages/client/script-realm" },
     { "path": "./packages/client/script-realm-iframe" },
     { "path": "./packages/experimental/inspector/tsconfig.client.json" },
@@ -117,6 +112,7 @@
     { "path": "./packages/typert/registry" },
     { "path": "./packages/api/gateway/tsconfig.client.json" },
     { "path": "./packages/api/session-controller/tsconfig.client.json" },
+    { "path": "./packages/api/job-controller/tsconfig.client.json" },
     { "path": "./packages/api/remote-access/tsconfig.client.json" },
     { "path": "./packages/api/workspace-controller/tsconfig.client.json" },
     { "path": "./packages/api/remotes/tsconfig.client.json" },
@@ -138,7 +134,6 @@
     { "path": "./packages/client/ui-conversation/tsconfig.client.json" },
     { "path": "./packages/client/ui-tool/tsconfig.client.json" },
     { "path": "./packages/client/ui-deliverables/tsconfig.client.json" },
-    { "path": "./packages/client/ui-workflow-run" },
     { "path": "./packages/client/ui-workspace/tsconfig.client.json" },
     { "path": "./packages/client/ui-input-trigger" },
     { "path": "./packages/client/ui-commands" },
@@ -194,7 +189,8 @@
     { "path": "./packages/client/resources" },
     { "path": "./packages/api/workspace-files/tsconfig.client.json" },
     { "path": "./packages/client/web" },
-    { "path": "./packages/context/file-reference" },
+    // Shared grammar/types only; the Host file-reference service stays in its Host leaf.
+    { "path": "./packages/context/file-reference/tsconfig.client.json" },
     { "path": "./apps/web" }
   ]
 }

@@ -108,7 +108,7 @@ Desktop preload 标记在账号凭证已存储后启用引导。进度属于本�
 
 - Web 登录要求页面 origin 为回环 HTTP（`localhost`、`127.0.0.1` 或 `[::1]`），因为 Host 只接受这些回调 origin。经 `--trusted-host` 或 HTTPS 反向代理访问的 Web UI 仍显示登录入口，但发起登录会进入通用的失败重试状态；这类部署应改为添加 API Key。
 
-- Platform 视图的弹窗会把文档内其它子节点设为 inert，其中包括 Desktop 拥有的顶栏菜单 host，因此 Application 和 Edit 菜单保持可见，但在视图关闭前无法操作。放行该 host 需要 Desktop 侧提供 inert 契约。
+- Platform 视图打开时，背景和顶栏菜单设为 inert。「应用」和「编辑」仍然可见，但无法操作。标有 `data-window-controls` 的窗口控件容器仍可交互。
 
 <a id="dev-note"></a>
 ### 开发备注

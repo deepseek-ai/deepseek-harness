@@ -1,14 +1,7 @@
 /**
- * Feishu / Lark application registration: the device flow that creates a new application when the human scans a QR
- * code, as the official SDK and CLI run it.
- *
- * `POST {accounts}/oauth/v1/app/registration` (form-encoded) with `action=begin` answers a device code, a user code,
- * a poll interval and an expiry; registration always begins on the Feishu accounts host. The human opens
- * the `verification_uri_complete` page of the answer (`/page/launcher?user_code=…`) on the chosen product's open host,
- * with the official SDK's presets: `from=sdk`, `tp=sdk`, `source`, `name`, `createOnly` and `addons`. Polling with
- * `action=poll` answers RFC 8628 errors (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`)
- * until it carries `client_id` and `client_secret`. A poll whose `user_info.tenant_brand` names the other product
- * moves polling to that product's accounts host once, immediately; the credentials belong to the product they were issued on.
+ * Begin device registration on Feishu. A tenant brand change redirects polling to the other product at
+ * most once. Bind issued credentials to that product.
+ * @see [Create a bot by scanning](../README.md#create-a-bot-by-scanning)
  */
 import type { LarkPlatform } from '@deepseek-ai/cordis-plugin-im-adapter-lark'
 import { z } from 'zod'

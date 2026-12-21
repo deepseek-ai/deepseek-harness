@@ -301,7 +301,7 @@ describe('SSH configuration changes through Loader', () => {
     await change(file, 'Host build extra\n', listed(ctx, ['ssh-build', 'ssh-extra']))
     expect(seen).toEqual([['ssh-build'], ['ssh-build', 'ssh-extra']])
     expect(await daemonPid(ctx, 'ssh-build')).toBe(connected)
-    await expect(ping(ctx, ctx.execHosts.handle('ssh-test'))).rejects.toThrow('"ssh-test" is not registered')
+    await expect(ping(ctx, ctx.execHosts.handle('ssh-test'))).rejects.toThrow(/"ssh-test" is not registered$/)
   })
 
   it('follows included files and the directories where included files can appear', async () => {

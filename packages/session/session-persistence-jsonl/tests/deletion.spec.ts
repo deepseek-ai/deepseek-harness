@@ -436,7 +436,7 @@ describe('JSONL session deletion', () => {
     const marker: SessionEvent = { type: 'session/end-seed', seq: SessionSeq(2), time: 3, data: { inherited: true } }
     const fork = await persistence.create({ ...meta('fork'), isSeeded: true }, {
       inheritedEventCount: SessionLogOffset(2),
-      parentSource: { sessionId: id('parent'), endSeq: SessionLogOffset(2), events: [...EVENTS, marker] },
+      parentSource: { sessionId: id('parent'), endSeq: SessionLogOffset(2), continuation: [marker] },
     })
     await fork.close()
 

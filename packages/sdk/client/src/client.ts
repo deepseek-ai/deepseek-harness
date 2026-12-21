@@ -1,14 +1,7 @@
 /**
- * Low-level JSON-RPC client for a DeepSeek Harness SDK runtime subprocess.
- * {@link HarnessClient} owns the child process: it spawns the runtime, speaks
- * the `@deepseek-ai/dsh-sdk-protocol` wire over the child's stdio, fans
- * server notifications out to subscriptions, and tears the child down to
- * quiescence through a private EOF → SIGTERM → SIGKILL ladder. The design
- * twin is the Python SDK's `HarnessClient` (`python/sdk`); both drive the
- * same runtime protocol. This client runs OUTSIDE any harness context, so it
- * spawns directly rather than through the `dsh-subprocess` service — the
- * seam's documented exception for SDK-managed transports.
- *
+ * Owns the SDK subprocess outside Cordis, including stdio JSON-RPC notifications and shutdown. Wait for
+ * exit, escalating from EOF to SIGTERM and then SIGKILL when needed.
+ * @see [Lower-level control with HarnessClient](../README.md#lower-level-control-with-harnessclient)
  * @module @deepseek-ai/dsh-sdk-client/client
  */
 

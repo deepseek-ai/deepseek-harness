@@ -34,7 +34,7 @@
       "path": "../../attachment/attachment"
     },
     {
-      "path": "../../compaction/compaction"
+      "path": "../../compaction/compaction/tsconfig.client.json"
     },
     {
       "path": "../../core/agent"

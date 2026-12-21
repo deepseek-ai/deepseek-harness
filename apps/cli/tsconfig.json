@@ -36,7 +36,7 @@
       "path": "../../packages/bundle/web-app"
     },
     {
-      "path": "../../packages/host/webserver"
+      "path": "../../packages/host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../packages/host/frontend-static"

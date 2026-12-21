@@ -103,7 +103,7 @@ describe('the share state one viewer read is decided against', () => {
     // A stream is refused before its opener runs, so no upstream subscription is created either.
     expect(await read.answer('share-1', followOpen, viewer))
       .toMatchObject({ status: 403, body: { error: 'share-expired' } })
-    read.close()
+    void read.close()
   })
 
   it('refuses every read of a share the owner stopped', async () => {
@@ -113,7 +113,7 @@ describe('the share state one viewer read is decided against', () => {
       .toMatchObject({ status: 403, body: { error: 'share-stopped' } })
     expect(await read.answer('share-1', followOpen, viewer))
       .toMatchObject({ status: 403, body: { error: 'share-stopped' } })
-    read.close()
+    void read.close()
   })
 
   it('[P0] refuses a read whose viewer no longer holds access, and leaves an admitted one reading', async () => {
@@ -131,7 +131,7 @@ describe('the share state one viewer read is decided against', () => {
       .toMatchObject({ status: 403, body: { error: 'viewer-not-authorized' } })
     // The verdict is about the viewer, not the share: nobody else's read is affected.
     expect((await read.answer('share-1', listCall, otherViewer)).status).toBe(200)
-    read.close()
+    void read.close()
   })
 
   it('[P0] refuses a revoked viewer’s fork and child prompt, not just its reads', async () => {
@@ -153,7 +153,7 @@ describe('the share state one viewer read is decided against', () => {
     // The verdict is about the viewer: this share's own state still serves the other one.
     const other = await read.answer('share-1', forkCall, otherViewer)
     expect(other.body).not.toMatchObject({ error: 'viewer-not-authorized' })
-    read.close()
+    void read.close()
   })
 
   it('refuses a fork and a child prompt on a share whose deadline passed', async () => {
@@ -165,7 +165,7 @@ describe('the share state one viewer read is decided against', () => {
       .toMatchObject({ status: 403, body: { error: 'share-expired' } })
     // Neither write reached the owner's endpoint registry.
     expect(reads).toEqual([])
-    read.close()
+    void read.close()
   })
 
   it('[P0] refuses the next poll of a stream whose viewer no longer holds access, and releases it', async () => {
@@ -183,7 +183,7 @@ describe('the share state one viewer read is decided against', () => {
       .toMatchObject({ status: 404, body: { error: 'stream-not-found' } })
     expect(await read.answer('share-1', followOpen, viewer))
       .toMatchObject({ status: 403, body: { error: 'viewer-not-authorized' } })
-    read.close()
+    void read.close()
   })
 
   it('[P0] releases only the revoked viewer’s own streams', async () => {
@@ -202,7 +202,7 @@ describe('the share state one viewer read is decided against', () => {
     expect((await read.answer('share-1', { op: 'stream-next', id: 2 }, otherViewer)).status).toBe(200)
     expect(await read.answer('share-1', { op: 'stream-next', id: 1 }, viewer))
       .toMatchObject({ status: 404, body: { error: 'stream-not-found' } })
-    read.close()
+    void read.close()
   })
 
   it('serves a live share to an admitted viewer exactly as before', async () => {
@@ -211,7 +211,7 @@ describe('the share state one viewer read is decided against', () => {
     expect((await read.answer('share-1', listCall, viewer)).status).toBe(200)
     expect((await read.answer('share-1', followOpen, viewer)).status).toBe(200)
     expect(reads).toEqual(['/api/session/list'])
-    read.close()
+    void read.close()
   })
 })
 
@@ -255,7 +255,7 @@ describe('the fork request one viewer call is classified as', () => {
       body: { error: 'fork-identity-required', message: 'naming a fork child requires an rpcId or operationId' },
     })
     expect(reads).toEqual([])
-    read.close()
+    void read.close()
   })
 
   it('[P0] classifies a dot-segment fork path and a query suffix as the fork request they are', async () => {
@@ -268,7 +268,7 @@ describe('the fork request one viewer call is classified as', () => {
         .toMatchObject({ status: 403, body: { error: 'fork-identity-required' } })
     }
     expect(reads).toEqual([])
-    read.close()
+    void read.close()
   })
 
   it('[P0] forwards a normalized fork path to the owner for a request that carries its own identity', async () => {
@@ -279,6 +279,6 @@ describe('the fork request one viewer call is classified as', () => {
     expect(answer.status).toBe(200)
     // The owner's endpoint saw the normalized path, and the fork decision is what forwarded it.
     expect(reads).toEqual(['/api/session/fork'])
-    read.close()
+    void read.close()
   })
 })

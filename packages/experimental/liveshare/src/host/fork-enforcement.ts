@@ -1,31 +1,16 @@
 /**
- * The host's real enforcement wiring for one forked child.
- *
- * Three parts must land before a child counts as enforced: a producer on the child's own scoped
- * runtime that resolves each execution's paths through the host's filesystem and records the verdict
- * for that exact execution, the monotonic guard that refuses whatever the verdict did not confirm,
- * and the fork-scoped replacements that check a resolved target against the granted root and delegate
- * with that target's canonical path.
- *
- * The child's authorized root is the workspace its own session was granted, never the owner's
- * deployment default. Containment is checked on the resolved path before the deployment's tool or the
- * backend opens it again by path, so a symlink swapped in between can redirect the operation; the
- * write still passes the backend's own sandbox policy. Kernel-grade isolation of untrusted code remains
- * `ctx.shell`'s job.
+ * Confine fork operations to the child's granted workspace. Check each execution's own verdict and
+ * delegate canonical paths. An ancestor symlink can still change before open, so the backend must enforce
+ * its own sandbox policy.
+ * @see [Session tiers](../../README.md#session-tiers)
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type {
-  FsEditOutcome,
-  FsEditRequest,
-  FsTarget,
-  FsVersion,
-  FsWriteOutcome,
-  FsWriteIntent,
-} from '@deepseek-ai/dsh-fs'
-import { FsError } from '@deepseek-ai/dsh-fs'
-import { ToolArgsError, type PreToolDecision, type ToolDefinition, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { FsError, type FileSystem, type FsTarget } from '@deepseek-ai/dsh-fs'
+import {
+  ToolArgsError, type PreToolDecision, type ToolDefinition, type ToolExecution,
+} from '@deepseek-ai/dsh-tools'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
@@ -38,25 +23,16 @@ import {
   SHARED_TOOL_PROFILES,
   sharedEditArguments,
   withDefaultSearchRoot,
+  type SharedToolTier,
   type SharedToolProfile,
 } from './shared-tools.ts'
 import { isRecord } from './wire-json.ts'
-
-/** Name of the read tool whose fork-scoped replacement this host installs. */
-const FORK_READ_TOOL = 'read'
 
 /** Name of the write tool whose fork-scoped replacement this host installs for a write-capable scope. */
 const FORK_WRITE_TOOL = 'write'
 
 /** Name of the edit tool whose fork-scoped replacement this host installs for a write-capable scope. */
 const FORK_EDIT_TOOL = 'edit'
-
-/** Why a source Session carries no usable confined layer. */
-export type SourceSessionAccessRefusal =
-  /** The deployment exposes no tool definition to replace. */
-  | 'tool-unavailable'
-  /** The replacement could not be registered in the Session's scope. */
-  | 'register-refused'
 
 /** A confined tool whose registration a scope refused, with the error that scope raised. */
 export interface ForkToolRegistrationFailure {
@@ -71,23 +47,17 @@ export interface SourceSessionAccessInstallation {
   /** Release the guard, and every replacement this installation registered. */
   dispose(): void
   /**
-   * Whether this installation confines the Session's view surface inside the granted workspace.
+   * Widest shared-tool tier this installation was asked to confine.
    *
-   * The read replacement is the anchor: its absence means nothing usable was installed, a viewer-started
-   * turn is refused every tool while this layer is mounted, and a caller must not report the share as
-   * drivable or drive the prompt. Read-only tools the deployment does not ship stay unavailable without
-   * clearing this flag.
+   * Missing tools stay unavailable behind the installed guard; they do not
+   * make the Session unusable. The tier therefore records what this
+   * installation was built for, not which definitions the preset ships.
    */
-  readonly readConfined: boolean
-  /** Whether this installation can enforce a bounded write through the backend. */
-  readonly writeConfined: boolean
-  /** Why the layer is unusable, set only when {@link readConfined} is false. */
-  readonly refusal?: SourceSessionAccessRefusal
+  readonly tier: SharedToolTier
   /**
-   * The confined replacement a scope refused, when one registration failed.
-   *
-   * Fail-closed installation returns a narrower layer instead of throwing; this keeps the error the scope
-   * raised so the host can report it rather than losing the reason.
+   * The first confined replacement a scope refused, when one registration
+   * failed. The guard still refuses that name while the rest of the layer
+   * remains usable.
    */
   readonly registrationFailure?: ForkToolRegistrationFailure
 }
@@ -105,7 +75,6 @@ export interface SourceSessionAccess {
   /** Resolve this Session's complete current policy after write-intent listeners settle. */
   readonly resolvePolicy: () => SandboxExecutionPolicy
   readonly fs: ForkEnforcementFs
-  readonly tools: ForkToolRegistry
   readonly describe: (execution: ForkToolExecution) => ForkToolPaths
   /**
    * Present when this installation registers the bounded write, absent when the Session is read-only.
@@ -144,7 +113,7 @@ export interface SourceSessionAccess {
  * shared surface does not name, or one whose replacement could not register, is refused to that turn.
  * Stopping the layer is what restores the Session's own tools, which the host does when no share remains.
  * @param target - The Session, its granted workspace, and the authority that answers per operation.
- * @returns The installation: its disposer, and whether reads and writes can actually be confined here.
+ * @returns The installation: its disposer and requested tier, plus the first refused registration.
  */
 export function installSourceSessionAccess(target: SourceSessionAccess): SourceSessionAccessInstallation {
   const { context, fs } = target
@@ -166,16 +135,11 @@ export function installSourceSessionAccess(target: SourceSessionAccess): SourceS
    * installed, and refuses the name once a different definition answers to it.
    */
   const passthrough = new Map<string, ToolDefinition>()
-  let refusal: SourceSessionAccessRefusal | undefined
   let registrationFailure: ForkToolRegistrationFailure | undefined
 
   /** The definition this Session would run without this layer, wherever the deployment registered it. */
   const deploymentOf = (name: string): ToolDefinition | undefined =>
-    context.tools.get(name, target.scope) ?? target.tools.get(name)
-
-  // Without the deployment's read the layer has no anchor: the guard below permits a viewer-started turn
-  // nothing it did not register, so that turn is refused rather than served by the owner's own tools.
-  if (deploymentOf(FORK_READ_TOOL) === undefined) refusal = 'tool-unavailable'
+    context.tools.getRegistration(name, target.scope)
 
   /**
    * Resolve one call's path and refuse it unless the granted root contains the result.
@@ -210,7 +174,6 @@ export function installSourceSessionAccess(target: SourceSessionAccess): SourceS
       // The guard is still installed: a name this host could not register is refused rather than served
       // by the deployment's own definition.
       registrationFailure ??= { tool: name, error }
-      if (name === FORK_READ_TOOL) refusal = 'register-refused'
       return false
     }
   }
@@ -252,6 +215,7 @@ export function installSourceSessionAccess(target: SourceSessionAccess): SourceS
     })
   }
 
+  const tier: SharedToolTier = target.write === undefined ? 'view' : 'write'
   for (const profile of SHARED_TOOL_PROFILES) {
     if (profile.tier === 'view') installShared(profile)
   }
@@ -348,9 +312,7 @@ export function installSourceSessionAccess(target: SourceSessionAccess): SourceS
     dispose: () => {
       for (const dispose of [...disposers].reverse()) dispose()
     },
-    readConfined: installed.has(FORK_READ_TOOL),
-    writeConfined: installed.has(FORK_WRITE_TOOL),
-    ...(installed.has(FORK_READ_TOOL) || refusal === undefined ? {} : { refusal }),
+    tier,
     ...(registrationFailure === undefined ? {} : { registrationFailure }),
   }
 }
@@ -364,49 +326,17 @@ interface LiveAgent extends Agent {
   readonly session: Session
 }
 
-/** Path resolution and text writes as the filesystem capability exposes them. */
-export interface ForkEnforcementFs {
-  readonly resolve: (
-    path: string,
-    options?: { readonly cwd?: string; readonly signal?: AbortSignal },
-  ) => Promise<FsTarget>
-  readonly contains: (parent: FsTarget, child: FsTarget) => boolean
-  /**
-   * The canonical path a subprocess in this filesystem's world opens for a target.
-   *
-   * Delegating with this value hands the deployment's tool the path this host just checked instead of
-   * the model's own spelling.
-   */
-  readonly processPath: (target: FsTarget) => string
-  /**
-   * Write text to one resolved target under the Session's complete policy.
-   *
-   * `expected` carries the caller's intent — a version to replace, or a requirement that the file is
-   * absent — so the deployment's guarded-write semantics hold. `sandboxPolicy` is resolved after the
-   * Session's write-intent listeners settle; a sandboxing backend fences the write by it.
-   */
-  readonly writeText: (
-    target: FsTarget,
-    content: string,
-    expected?: FsWriteIntent,
-    signal?: AbortSignal,
-    sandboxPolicy?: SandboxExecutionPolicy,
-  ) => Promise<FsWriteOutcome>
-  /**
-   * Edit one resolved target literally under the Session's complete policy.
-   *
-   * `expected` carries the caller's edit intent — the version the caller observed — so the deployment's
-   * guarded-edit semantics hold. `sandboxPolicy` is resolved after the Session's edit-intent listeners
-   * settle; a sandboxing backend fences the edit by it.
-   */
-  readonly editText: (
-    target: FsTarget,
-    edit: FsEditRequest,
-    expected?: { readonly version: FsVersion },
-    signal?: AbortSignal,
-    sandboxPolicy?: SandboxExecutionPolicy,
-  ) => Promise<FsEditOutcome>
-}
+/**
+ * Path resolution and text writes as the filesystem capability (`ctx.fs`) declares them.
+ *
+ * `processPath` is the canonical path a subprocess in this filesystem's world opens for a target: delegating with
+ * it hands the deployment's tool the path this host just checked instead of the model's own spelling. `writeText`
+ * and `editText` run under the Session's complete policy: `expected` carries the caller's intent (the version it
+ * observed, or for a write a requirement that the file is absent) so the deployment's guarded-write and
+ * guarded-edit semantics hold, and `sandboxPolicy` is resolved after the Session's write-intent or edit-intent
+ * listeners settle, so a sandboxing backend fences the operation by it.
+ */
+export type ForkEnforcementFs = Pick<FileSystem, 'resolve' | 'contains' | 'processPath' | 'writeText' | 'editText'>
 
 /**
  * Refuse a resolved target that the granted root does not contain.
@@ -422,11 +352,6 @@ function assertGranted(fs: ForkEnforcementFs, root: FsTarget, candidate: FsTarge
     `cannot ${operation} "${candidate.displayPath}": it is not inside the workspace this session was granted`,
     'FS_SANDBOX_DENIED',
   )
-}
-
-/** The tool registry's definition lookup, as the tool runtime exposes it. */
-export interface ForkToolRegistry {
-  readonly get: (name: string, scope?: object) => ToolDefinition | undefined
 }
 
 /** Agent registry view: the child's live handle carries the scope and session it was composed with. */
@@ -470,8 +395,6 @@ export interface ForkEnforcementTarget {
   /** Resolve this Session's complete current policy after write-intent listeners settle. */
   readonly resolvePolicy: () => SandboxExecutionPolicy
   readonly fs: ForkEnforcementFs
-  /** The deployment's own tool registry, which decides whether a name is trusted. */
-  readonly tools: ForkToolRegistry
   readonly forks: ForkRegistry
   readonly describe: (execution: ForkToolExecution) => ForkToolPaths
   /** Whether this scope may also write, through a `write` tool this host installs itself. */
@@ -498,18 +421,6 @@ export interface ForkEnforcementHost {
   readonly authorized?: (tool: string) => boolean
   /** Refresh the child's current Relay grant before consuming its filesystem capability. */
   readonly refreshAuthorized?: () => Promise<void>
-}
-
-/**
- * What one installation could not do, for a caller that states the refusal itself.
- *
- * Installation stays fail-closed: a replacement that cannot register returns undefined rather than
- * throwing, so a child is never published under a ceiling this host did not install. The error the scope
- * raised is kept here because the caller's own refusal is the only place it can be reported.
- */
-export interface ForkEnforcementFailure {
-  /** The confined tool whose registration the child's scope refused. */
-  registration?: ForkToolRegistrationFailure
 }
 
 /**
@@ -583,14 +494,12 @@ export async function preflightForkChild(ctx: Context, childSessionId: string): 
  * @param ctx Host context that provides the agent registry, filesystem, sandbox policy, and tools.
  * @param childSessionId Child that was just forked.
  * @param host The host's fork registry and argument reader.
- * @param failure Receives the error a refused registration raised, so the caller can state it.
  * @returns The disposer that releases this child's limit, or undefined when nothing was installed.
  */
 export async function installHostForkEnforcement(
   ctx: Context,
   childSessionId: string,
   host: ForkEnforcementHost,
-  failure: ForkEnforcementFailure = {},
 ): Promise<(() => void) | undefined> {
   const agents = serviceOf(ctx, 'agents') as AgentLookup | undefined
   if (agents === undefined) return undefined
@@ -598,7 +507,7 @@ export async function installHostForkEnforcement(
   if (live === undefined) return undefined
   // The installer's live child carries its own scope and session, so this entry installs exactly what the
   // prepublish entry would have installed for the same child.
-  return await installForkEnforcementForAgent(ctx, childSessionId, live.ctx, live.session, host, failure)
+  return await installForkEnforcementForAgent(ctx, childSessionId, live.ctx, live.session, host)
 }
 
 /**
@@ -611,7 +520,6 @@ export async function installHostForkEnforcement(
  * @param childContext The unpublished child's own scope.
  * @param session The child's session, whose granted workspace the limit is confined to.
  * @param host The host's fork registry and argument reader.
- * @param failure Receives the error a refused registration raised, so the caller can state it.
  * @returns The disposer that releases this child's limit, or undefined when nothing was installed.
  */
 export async function installForkEnforcementForAgent(
@@ -620,9 +528,8 @@ export async function installForkEnforcementForAgent(
   childContext: Context,
   session: Session,
   host: ForkEnforcementHost,
-  failure: ForkEnforcementFailure = {},
 ): Promise<(() => void) | undefined> {
-  return await installForThisAgent(ctx, childSessionId, childContext, session, host, failure)
+  return await installForThisAgent(ctx, childSessionId, childContext, session, host)
 }
 
 /** The installation itself. */
@@ -632,11 +539,10 @@ async function installForThisAgent(
   childContext: Context,
   session: Session,
   host: ForkEnforcementHost,
-  failure: ForkEnforcementFailure,
 ): Promise<(() => void) | undefined> {
   const fs = serviceOf(ctx, 'fs') as ForkEnforcementFs | undefined
   const sandboxPolicy = serviceOf(ctx, 'sandboxPolicy') as WorkspacePolicy | undefined
-  const tools = serviceOf(ctx, 'tools') as ForkToolRegistry | undefined
+  const tools = serviceOf(ctx, 'tools')
   if (fs === undefined || sandboxPolicy === undefined || tools === undefined) return undefined
   const childScope = scopeOf(childContext)
   // A child context without a scope would take the guard globally and limit the owner's own tool use
@@ -656,7 +562,6 @@ async function installForThisAgent(
     resolvePolicy: () => sandboxPolicy.resolve({ session }),
     cwd,
     fs,
-    tools,
     forks: host.forks,
     describe: host.describe,
     // The share's own answer, forwarded rather than re-derived: the child's ceiling is what the owner
@@ -664,7 +569,7 @@ async function installForThisAgent(
     ...(host.write === true ? { write: true } : {}),
     ...(host.authorized === undefined ? {} : { authorized: host.authorized }),
     ...(host.refreshAuthorized === undefined ? {} : { refreshAuthorized: host.refreshAuthorized }),
-  }, failure)
+  })
   // An installation that returned nothing leaves the child's prompt gate refused; the caller says so.
   if (dispose === undefined) return undefined
   return dispose
@@ -673,12 +578,10 @@ async function installForThisAgent(
 /**
  * Install one child's limit and register the parts that make it real.
  * @param target The child's own context and every resolved capability the limit needs.
- * @param failure Receives the error a refused registration raised, for the caller's refusal.
  * @returns The disposer that releases the limit, or undefined when nothing was installed.
  */
 export function installForkEnforcement(
   target: ForkEnforcementTarget,
-  failure: ForkEnforcementFailure = {},
 ): (() => void) | undefined {
   const { childContext, childScope, fs, forks } = target
   const requireAuthorized = (tool: string): void => {
@@ -713,7 +616,7 @@ export function installForkEnforcement(
    * child-local registration of it would have been a different tool, and this host would refuse.
    */
   const deploymentOf = (name: string): ToolDefinition | undefined =>
-    childContext.tools.get(name, childScope) ?? target.tools.get(name)
+    childContext.tools.getRegistration(name, childScope)
   /**
    * Register one confined replacement and record the name this installation now vouches for.
    * @param name - Tool name the guard keys on.
@@ -738,8 +641,9 @@ export function installForkEnforcement(
     } catch (error: unknown) {
       // The child's scope already registers this name, or the runtime refused the registration. This
       // host cannot confine the name then, and vouching for a definition that never registered would
-      // hand the child the deployment's unconfined tool under a trusted name.
-      failure.registration ??= { tool: name, error }
+      // hand the child the deployment's unconfined tool under a trusted name. Keep the scope's error
+      // visible so a permanently refused name can be diagnosed.
+      console.warn(`[liveshare] fork ${target.childSessionId} tool ${name} not confined error=${messageOf(error)}`)
       return undefined
     }
   }
@@ -783,24 +687,16 @@ export function installForkEnforcement(
       return await deployment.execute(call.rewrite(canonical), exec)
     })
   }
-  let readReplacement: (() => void) | undefined
   for (const profile of SHARED_TOOL_PROFILES) {
     if (profile.tier !== 'view') continue
-    const release = confineShared(profile)
-    if (profile.name === FORK_READ_TOOL) readReplacement = release
-  }
-  // A deployment that ships the read tool must have its confined replacement in place for this child.
-  if (deploymentOf(FORK_READ_TOOL) !== undefined && readReplacement === undefined) {
-    for (const dispose of [...installedDisposers].reverse()) dispose()
-    return undefined
+    confineShared(profile)
   }
   /**
    * Register this host's own bounded `write` for one scope.
    *
    * The deployment's write tool writes wherever the model's path resolves; this one first checks that the
    * granted root contains the resolved target, then writes it through the backend under the Session's
-   * current policy. A scope that may write and cannot get this replacement refuses to install at all,
-   * rather than exposing the unbounded tool.
+   * current policy. A missing or refused replacement stays unavailable behind the guard.
    * @param deployment - The deployment's write definition.
    * @returns A release for the replacement, or undefined when the scope refused it.
    */
@@ -833,11 +729,7 @@ export function installForkEnforcement(
     })
   if (target.write === true) {
     const deploymentWrite = deploymentOf(FORK_WRITE_TOOL)
-    // Without the replacement in place, a write-capable ceiling would expose the deployment's own tool.
-    if (deploymentWrite === undefined || confineWrite(deploymentWrite) === undefined) {
-      for (const dispose of [...installedDisposers].reverse()) dispose()
-      return undefined
-    }
+    if (deploymentWrite !== undefined) confineWrite(deploymentWrite)
   }
   /**
    * Register this host's own bounded `edit` for one scope.

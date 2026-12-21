@@ -47,6 +47,45 @@ describe('product icon set', () => {
     ]))
   })
 
+  it('draws the package-add outline from the supplied contours in both product weights', () => {
+    for (const weight of ['regular', 'medium'] as const) {
+      const svg = artwork('package-add-outline', weight)
+      expect(svg.documentElement.getAttribute('viewBox')).toBe('-1 -1 26 26')
+      expect(svg.documentElement.getAttribute('stroke')).toBe('currentColor')
+      const paths = [...svg.querySelectorAll('path')]
+      expect(paths).toHaveLength(6)
+      expect(paths.slice(0, 3).map(path => path.getAttribute('d'))).toEqual(['M12 22V12', 'M16 17h6', 'M19 14v6'])
+      expect(paths.every(path => path.getAttribute('vector-effect') === 'non-scaling-stroke')).toBe(true)
+    }
+    const { container } = render(<primitives.IconPackageAddOutlineMedium size={16} />)
+    expect(container.querySelector('svg')?.getAttribute('data-icon')).toBe('dsw-icon-package-add-outline-medium')
+  })
+
+  it('narrows the upgrade arrow without changing its bar or fixed stroke', () => {
+    for (const weight of ['regular', 'medium'] as const) {
+      const paths = [...artwork('arrow-big-up-outline', weight).querySelectorAll('path')]
+      expect(paths.map(path => path.getAttribute('d'))).toEqual([
+        'M5.707 10.5V8.5H2.65L8 2.5L13.35 8.5H10.293V10.5H5.707Z',
+        'M5.8 13.5H10.2',
+      ])
+      expect(paths.every(path => path.getAttribute('vector-effect') === 'non-scaling-stroke')).toBe(true)
+    }
+  })
+
+  it('preserves the supplied enable contours with a scaling rim in both weights', () => {
+    for (const weight of ['regular', 'medium'] as const) {
+      const svg = artwork('enable-fill', weight)
+      expect(svg.documentElement.getAttribute('viewBox')).toBe('1.5 1.5 21 21')
+      expect(svg.documentElement.getAttribute('stroke')).toBe('currentColor')
+      expect(svg.documentElement.getAttribute('stroke-width')).toBe('0.8')
+      const paths = [...svg.querySelectorAll('path')]
+      expect(paths).toHaveLength(3)
+      expect(paths.every(path => path.getAttribute('fill') === 'currentColor')).toBe(true)
+      expect(paths.every(path => !path.hasAttribute('transform') && !path.hasAttribute('vector-effect'))).toBe(true)
+    }
+    expect(artwork('enable-fill', 'regular').documentElement.outerHTML).toBe(artwork('enable-fill', 'medium').documentElement.outerHTML)
+  })
+
   it('draws the circled close as one currentColor knockout path in both weights', () => {
     // A filled disc with the cross cut out of it (even-odd), so the cross shows
     // the surface behind the glyph on any background instead of a second color.

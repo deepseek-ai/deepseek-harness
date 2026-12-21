@@ -3,8 +3,9 @@
       name: '@deepseek-ai/dsh-exec-host'
     - id: snapshot-build-environment
       name: './build-environment.ts'
-    - id: tool-exec-host
-      name: '@deepseek-ai/dsh-tool-exec-host'
+    - id: exec-host-policy
+      name: '@deepseek-ai/dsh-exec-host-policy'
       config:
         style: switch
-        allowHostSwitch: true
+    - id: snapshot-allow-hosts
+      name: './allow-hosts.ts'

@@ -60,7 +60,7 @@ describe('ModelReasoningEfforts', () => {
     expect(levels()).toEqual(['off', 'max', 'high'])
     expect(value('off').value).toBe('')
     expect(value('off').placeholder).toBe(en.modelReasoningOffValuePlaceholder)
-    expect(value('off').disabled).toBe(true)
+    expect(value('off').disabled).toBe(false)
     expect(value('max').value).toBe('ultra')
     expect(value('high').value).toBe('high')
     // Each select offers its own level and the levels no other row uses.
@@ -127,6 +127,17 @@ describe('ModelReasoningEfforts', () => {
     expect(value('high').value).toBe('high')
   })
 
+  it('edits the Off value, storing no value for a cleared field', () => {
+    const { efforts } = renderGroup({ id: 'gateway', reasoningEfforts: { off: null, high: 'high' } })
+    fireEvent.change(value('off'), { target: { value: ' none ' } })
+    expect(efforts()).toEqual({ off: 'none', high: 'high' })
+    fireEvent.change(value('off'), { target: { value: '' } })
+    expect(efforts()).toEqual({ off: null, high: 'high' })
+    fireEvent.blur(value('off'))
+    expect(value('off').value).toBe('')
+    expect(value('off').getAttribute('aria-invalid')).toBe('false')
+  })
+
   it.each([
     ['a level besides off without a value', { off: null, high: null }, 'high'],
     ['an empty value', { off: null, high: '' }, 'high'],
@@ -144,6 +155,14 @@ describe('ModelReasoningEfforts', () => {
     fireEvent.blur(value('high'))
     expect(efforts()).toEqual({ off: null, high: 'high' })
     expect(value('high').getAttribute('aria-invalid')).toBe('false')
+    expect(screen.queryByText(en.modelReasoningValueRequired)).toBeNull()
+  })
+
+  it('repairs an empty Off value by removing it once its field is left', () => {
+    const { efforts } = renderGroup({ id: 'chat', reasoningEfforts: { off: '', high: 'high' } })
+    fireEvent.focus(value('off'))
+    fireEvent.blur(value('off'))
+    expect(efforts()).toEqual({ off: null, high: 'high' })
     expect(screen.queryByText(en.modelReasoningValueRequired)).toBeNull()
   })
 
@@ -229,6 +248,7 @@ describe('levels a protocol fixes', () => {
   it('names a stored level or value outside the fixed levels', () => {
     renderGroup({ id: 'gemini', reasoningEfforts: { off: null, high: 'ultra' } }, { levels: GEMINI, levelsOnly: true })
     expect(screen.getByText(en.modelReasoningLevelsOnly)).toBeTruthy()
+    expect(value('off').disabled).toBe(true)
   })
 
   it.each([

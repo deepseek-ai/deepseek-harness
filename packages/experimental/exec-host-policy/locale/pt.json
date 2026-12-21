@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hosts de execução de ferramentas",
+    "description": "Limita as chamadas de ferramentas de uma sessão aos hosts de execução adicionados para ela e permite que o modelo alterne entre eles."
+  }
+}

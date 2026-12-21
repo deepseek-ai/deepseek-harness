@@ -1,14 +1,7 @@
 /**
- * Branch facts the owner host publishes for the branch children of a shared Session.
- *
- * These facts are not part of the Session log. Which branches a page may see, and whether each
- * branch's workspace stays read-only for it, come from the fork registry's record of the reader
- * that created the branch, so the owner host publishes them per reader on the projection channel
- * instead of adding fields to the shared Session-summary contract. The `forkLineage` key is
- * declared here through the merge-extensible projection table; the viewer's read path
- * (`host/viewer-read.ts`) is the only producer, and a client reads the value back from a session
- * list row's projection values.
- *
+ * Projects branch visibility and write restrictions separately for each viewer. Derive both from the fork
+ * registry and keep them out of the shared Session log.
+ * @see [Session tiers](../README.md#session-tiers)
  * @module @deepseek-ai/dsh-experimental-liveshare/src/fork-lineage
  */
 

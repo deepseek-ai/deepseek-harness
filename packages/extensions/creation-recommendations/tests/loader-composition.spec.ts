@@ -28,7 +28,7 @@ import * as ActionCards from '@deepseek-ai/dsh-action-cards'
 import type { SubagentActivation, SubagentActivationSpec } from '@deepseek-ai/dsh-subagent'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as Recommendations from '../src/index.ts'
-import { writeBundle } from './fixture.ts'
+import { deliverBundle } from './fixture.ts'
 
 it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and installs through pnpm/HMR: %s', async (scenario) => {
   const home = await mkdtemp(join(tmpdir(), 'dsh-creation-loader-'))
@@ -66,18 +66,18 @@ it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and insta
     ctx.provide('subagents', { startActivation: async (spec: SubagentActivationSpec): Promise<SubagentActivation & { childId: SessionId }> => {
       starts.push(spec)
       const instructions = JSON.parse(spec.prompt.find(block => block.type === 'text')!.text) as { packageName: string }
-      await writeBundle(spec.cwd!, instructions.packageName)
+      const directory = await deliverBundle(spec.cwd!, instructions.packageName)
       if (scenario === 'foreign-nested-row') {
-        await writeFile(join(spec.cwd!, 'cordis.patch.yml'), JSON.stringify([{ insert: [{
+        await writeFile(join(directory, 'cordis.patch.yml'), JSON.stringify([{ insert: [{
           id: instructions.packageName + ':group', name: instructions.packageName, group: true,
           config: [{ id: 'access', name: instructions.packageName }],
         }] }]))
       } else {
-        await rename(join(spec.cwd!, 'index.js'), join(spec.cwd!, 'runtime.mjs'))
-        await symlink('./runtime.mjs', join(spec.cwd!, 'index.js'))
+        await rename(join(directory, 'index.js'), join(directory, 'runtime.mjs'))
+        await symlink('./runtime.mjs', join(directory, 'index.js'))
       }
       return { childId: spec.childId!, name: 'agent-1', dispose: async () => {},
-        result: Promise.resolve({ output: [], stopReason: 'completed', structured: { ready: true } }) }
+        result: Promise.resolve({ output: [], stopReason: 'completed' }) }
     } })
     Object.assign(ctx.loader.builtins, {
       sessions: Sessions, sessionData: PersistedSessionDataService, projections: Projections, llm: Llm, prompt: SystemPrompt, tools: Tools,

@@ -1,14 +1,7 @@
 /**
- * Persisted SessionData service (`ctx.sessionData`): Session events stay in
- * memory and are stored through the session persistence backend resolved in
- * the service's domain at each call. Persisted states are read back from the
- * projection cache resolved the same way: a read open seeds the data's state
- * cells from the rows the cache accepts for it, folding each seeded key to the
- * log end to validate its row (a row its key cannot fold through the log is
- * dropped, and that key folds from `init` on its first read like a key without
- * a row); nothing folds otherwise and the open never throws for a row.
- * `getStatesFromCache` decodes the rows the cache accepts for a header without
- * opening the log.
+ * Resolves persistence and projection cache services per call. Validate each checkpoint by replaying its
+ * suffix. Discard a failed row and rebuild that key on first read without failing the open.
+ * @see [Open stored Session data](../README.md#open-stored-session-data)
  * @module @deepseek-ai/dsh-session-data-persisted
  */
 
@@ -41,7 +34,7 @@ export class PersistedSessionDataService extends SessionDataService {
     const log = checkSessionLog(header.id, header, seed, inheritedEventCount, 'snapshot')
     if (parentSource !== undefined) {
       appendInheritedSeedMarker(log)
-      // Storage receives the complete fork log at creation, so it must pass
+      // Storage commits the complete fork log at creation, so it must pass
       // surface replay before any byte is stored.
       validateSessionLog(log.header, log.events, log.inheritedEventCount, 'shared-frozen', this.ctx.get('sessions')?.messageProjections)
     }
@@ -49,7 +42,7 @@ export class PersistedSessionDataService extends SessionDataService {
     if (persistence === undefined) return new PersistedSessionData(log, this)
     const handle = await persistence.create(log.header, {
       inheritedEventCount: log.inheritedEventCount,
-      ...parentSource === undefined ? {} : { parentSource: { ...parentSource, events: log.events } },
+      ...parentSource === undefined ? {} : { parentSource: { ...parentSource, continuation: log.events.slice(parentSource.endSeq) } },
       ...signal === undefined ? {} : { signal },
     })
     return new PersistedSessionData(log, this, { handle, storedCount: parentSource === undefined ? 0 : log.events.length })
