@@ -1259,10 +1259,10 @@ async prepareCall( config: LlmCallConfig, signal?: AbortSignal, configure?: Conf
 
 /**
  * Send one request to its adapter with a lower output cap, so that its input
- * and output fit the model's context window. An `llm/stream` listener calls
- * this with the request it received, before it calls `next()`. The request
- * and its logged header keep the configured `maxTokens`.
- * @param options - the request passing through `llm/stream`.
+ * and output fit the model's context window. The sender calls this with the
+ * request before it passes that request to `stream()`. The request and its
+ * logged header keep the configured `maxTokens`.
+ * @param options - the request about to be sent.
  * @param maxTokens - positive integer cap; a value at or above the request's `maxTokens` changes nothing.
  */
 lowerMaxTokens(options: GenerateOptions, maxTokens: number): void
@@ -1382,9 +1382,7 @@ Waterfall around every streaming model call (retry, replay, routing). Bound to t
  *   (mutation throws): its content is a pure function of the session log (the
  *   reconstructability Agent Note), so listeners read it, never rewrite it.
  *   Hand-built calls do not carry that marker; callers own their request
- *   inputs and must keep them unchanged until the stream settles. A
- *   listener lowers the output cap that the adapter receives through
- *   {@link LlmRuntime.lowerMaxTokens}, which leaves the request unchanged.
+ *   inputs and must keep them unchanged until the stream settles.
  * @mode waterfall
  */
 'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>

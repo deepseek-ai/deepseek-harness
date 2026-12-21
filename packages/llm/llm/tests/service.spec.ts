@@ -1488,17 +1488,14 @@ describe('LlmRuntime', () => {
     expect(chunks[0]).toMatchObject({ index: 99 })
   })
 
-  it.each([true, false])('sends an output cap lowered by an llm/stream listener to the adapter only (frozen request: %s)', async (frozen) => {
+  it.each([true, false])('sends an output cap lowered before the stream starts to the adapter only (frozen request: %s)', async (frozen) => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     const adapter = new RecordingAdapter(SCRIPT)
     ctx.llm.registerAdapter(['test-model'], adapter)
-    ctx.on('llm/stream', (options, next) => {
-      ctx.llm.lowerMaxTokens(options, 100)
-      return next()
-    })
     const request: GenerateOptions = { provider: 'test-model', model: 'm', messages: [], maxTokens: 400 }
     const options = frozen ? Object.freeze(request) : request
+    ctx.llm.lowerMaxTokens(options, 100)
 
     for await (const _chunk of ctx.llm.stream(options)) { /* drain */ }
 
@@ -1516,13 +1513,10 @@ describe('LlmRuntime', () => {
     await ctx.plugin(LlmRuntime)
     const adapter = new RecordingAdapter(SCRIPT)
     ctx.llm.registerAdapter(['test-model'], adapter)
-    ctx.on('llm/stream', (options, next) => {
-      ctx.llm.lowerMaxTokens(options, lowered)
-      return next()
-    })
     const options: GenerateOptions = {
       provider: 'test-model', model: 'm', messages: [], ...maxTokens === undefined ? {} : { maxTokens },
     }
+    ctx.llm.lowerMaxTokens(options, lowered)
 
     for await (const _chunk of ctx.llm.stream(options)) { /* drain */ }
 

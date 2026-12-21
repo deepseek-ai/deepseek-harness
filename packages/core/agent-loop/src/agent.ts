@@ -36,10 +36,12 @@ import { renderContextSections } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
 import { ToolBatchExecutionError } from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import type {} from '@deepseek-ai/dsh-token-meter'
 import type { Context } from '@deepseek-ai/cordis'
 import { ReactLoopInbox, type InboxProjectionState } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
+import { fittedRequestCap } from './output-cap.ts'
 
 /** Projected facts consumed by this driver; registration stays with the factory. */
 interface LoopProjections {
@@ -464,6 +466,7 @@ export class ReactLoopAgent implements Agent {
       }
       firstAttempt = false
       const request = this.buildRequest(config, preparedCall, assembly.tools, { turn, step }, startsRequestSeries, signal)
+      const maxTokens = this.fitOutputCap(request)
       const live = new AssistantStreamAttempt(
         this.session.id,
         ++this.assistantAttemptCounter,
@@ -499,6 +502,7 @@ export class ReactLoopAgent implements Agent {
             step,
             attemptId: live.attemptId,
             config,
+            ...maxTokens === undefined ? {} : { maxTokens },
             reason: finish,
             ...live.usage === undefined ? {} : { usage: live.usage },
             startTime,
@@ -654,6 +658,24 @@ export class ReactLoopAgent implements Agent {
     }
     signal.throwIfAborted()
     return { config, ...preparedCall === undefined ? {} : { preparedCall } }
+  }
+
+  /**
+   * Lower the output cap the adapter receives to the room the request's input
+   * leaves in the context window. The request and its logged header keep the
+   * configured cap. Without a mounted token meter nothing is lowered.
+   * @param request - the built request, with its input and header already in the Session.
+   * @returns the cap the adapter receives; `undefined` when the request has none.
+   */
+  private fitOutputCap(request: GenerateOptions): number | undefined {
+    const configured = request.maxTokens
+    const contextWindow = this.session.requestContext()?.contextWindow
+    const tokenMeter = this.loopCtx.get('tokenMeter')
+    if (configured === undefined || contextWindow === undefined || tokenMeter === undefined) return configured
+    const fitted = fittedRequestCap(configured, contextWindow, tokenMeter.measure(this.session).totalTokens)
+    if (fitted >= configured) return configured
+    this.loopCtx.llm.lowerMaxTokens(request, fitted)
+    return fitted
   }
 
   /** Log the resolved envelope and derive a frozen request from the admitted surface. */

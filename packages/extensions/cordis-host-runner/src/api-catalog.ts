@@ -3384,8 +3384,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'lowerMaxTokens(options: GenerateOptions, maxTokens: number): void',
-        description: 'Send one request to its adapter with a lower output cap, so that its input and output fit the model\'s context window. An `llm/stream` listener calls this with the request it received, before it calls `next()`. The request and its logged header keep the configured `maxTokens`.',
-        parameters: [{ name: 'options', description: 'the request passing through `llm/stream`.' }, { name: 'maxTokens', description: 'positive integer cap; a value at or above the request\'s `maxTokens` changes nothing.' }],
+        description: 'Send one request to its adapter with a lower output cap, so that its input and output fit the model\'s context window. The sender calls this with the request before it passes that request to `stream()`. The request and its logged header keep the configured `maxTokens`.',
+        parameters: [{ name: 'options', description: 'the request about to be sent.' }, { name: 'maxTokens', description: 'positive integer cap; a value at or above the request\'s `maxTokens` changes nothing.' }],
       },
       {
         signature: 'stream(options: GenerateOptions): AsyncIterable<StreamChunk>',
@@ -7346,7 +7346,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'llm/stream\'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>',
     summary: 'Waterfall around every streaming model call (retry, replay, routing).',
     description: 'Waterfall around every streaming model call (retry, replay, routing). Bound to the LlmRuntime; call `next()` to reach the resolved adapter\'s stream, or yield your own chunks to short-circuit.',
-    parameters: [{ name: 'options', description: 'the full request. A LOOP-built request carries the process-local {@link markAgentLoopRequest} identity and arrives deep-frozen (mutation throws): its content is a pure function of the session log (the reconstructability Agent Note), so listeners read it, never rewrite it. Hand-built calls do not carry that marker; callers own their request inputs and must keep them unchanged until the stream settles. A listener lowers the output cap that the adapter receives through {@link LlmRuntime.lowerMaxTokens}, which leaves the request unchanged.' }],
+    parameters: [{ name: 'options', description: 'the full request. A LOOP-built request carries the process-local {@link markAgentLoopRequest} identity and arrives deep-frozen (mutation throws): its content is a pure function of the session log (the reconstructability Agent Note), so listeners read it, never rewrite it. Hand-built calls do not carry that marker; callers own their request inputs and must keep them unchanged until the stream settles.' }],
   },
   {
     name: 'mcp-manager/status',
@@ -11954,7 +11954,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RequestFinishPayload',
-    declaration: 'export interface RequestFinishPayload {\n    agent: Agent;\n    turn: number;\n    step: number;\n    attemptId: LlmAttemptId;\n    config: Readonly<LlmCallConfig>;\n    reason: FinishReason;\n    usage?: Readonly<TokenUsage>;\n    startTime: number;\n    endTime: number;\n    retryPolicy: ResolvedRetryPolicy | undefined;\n    signal: AbortSignal;\n}',
+    declaration: 'export interface RequestFinishPayload {\n    agent: Agent;\n    turn: number;\n    step: number;\n    attemptId: LlmAttemptId;\n    config: Readonly<LlmCallConfig>;\n    maxTokens?: number;\n    reason: FinishReason;\n    usage?: Readonly<TokenUsage>;\n    startTime: number;\n    endTime: number;\n    retryPolicy: ResolvedRetryPolicy | undefined;\n    signal: AbortSignal;\n}',
   },
   {
     name: 'RequestHeaderReason',

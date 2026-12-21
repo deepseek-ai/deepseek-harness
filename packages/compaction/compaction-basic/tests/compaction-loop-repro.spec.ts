@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
-import { createUserMessage, createSystemMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, markAgentLoopRequest, resolveRetryPolicy , createMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, createSystemMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, resolveRetryPolicy , createMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, LlmResolvedModelInfo, ResolvedRetryPolicy, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, LlmAdapter } from '@deepseek-ai/dsh-llm'
@@ -11,7 +11,6 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
-import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
 import * as LlmRetry from '@deepseek-ai/dsh-llm-retry'
 import { type SessionId, type SessionEvent, type SurfaceEvent } from '@deepseek-ai/dsh-session'
 
@@ -758,8 +757,6 @@ describe('conversation output cap fitted to the context window', () => {
       seeded: boolean
       llmRetry?: boolean
       behavior?: ConstructorParameters<typeof LoweredCapAdapter>[1]
-      /** Mount the Agent's instance in a parent scope beside another scope's instance, the way presets do. */
-      scoped?: boolean
     },
   ): Promise<{ ctx: Context; adapter: LoweredCapAdapter; agent: Agent; events: readonly SessionEvent[] }> {
     const ctx = new Context()
@@ -769,20 +766,14 @@ describe('conversation output cap fitted to the context window', () => {
     await ctx.plugin(AgentLoop, {})
     await ctx.plugin(TokenMeter)
     ctx.llm.registerAdapter(['mock'], adapter)
-    const config = { headroomTokens: 0, thresholdRatio: 1, quoteTokens: 100, maxTokens: 64, maxOverflowRetries: 1 }
-    const scope = {}
-    if (options.scoped === true) {
-      // Each scope has its own `compaction` service; both share `llm`.
-      for (const key of [scope, {}]) await createScope(ctx, key).ctx.isolate('compaction').plugin(BasicCompactionEngine, config)
-    } else {
-      await ctx.plugin(BasicCompactionEngine, config)
-    }
+    await ctx.plugin(BasicCompactionEngine, {
+      headroomTokens: 0, thresholdRatio: 1, quoteTokens: 100, maxTokens: 64, maxOverflowRetries: 1,
+    })
     const { agent } = await ctx.agents.create({
       sessionId: brandString<SessionId>(name),
       ...options.seeded ? { seed: await overflowHistorySeed(fixtureCtx) } : {},
       agentOptions: { provider: 'mock', model: 'mock', maxTokens: CONFIGURED_CAP },
     })
-    if (options.scoped === true) bindScopeParent(agent, scope)
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue from history' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     return { ctx, adapter, agent, events: agent.session.snapshotEvents() }
@@ -861,22 +852,6 @@ describe('conversation output cap fitted to the context window', () => {
     }
   })
 
-  it('recovers and keeps cut replies through the instance of the Agent\'s scope when another scope mounts its own', async () => {
-    const { ctx, adapter, events } = await turn('second-cut-kept-beside-another-scope', {
-      seeded: true, scoped: true, behavior: { summary: 'fail' },
-    })
-    try {
-      const [lowered] = adapter.sentCaps
-      expect(lowered).toBeLessThan(CONFIGURED_CAP)
-      expect(adapter.sentCaps).toEqual([lowered, lowered])
-      expect(adapter.summaryRequests).toBe(1)
-      expect(finishes(events).map(finish => (finish as { reason: { kind: string } }).reason.kind)).toEqual(['max-tokens', 'max-tokens'])
-      expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } })
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
   it('keeps a cut reply at once when no history can be compacted', async () => {
     const { ctx, adapter, events } = await turn('nothing-to-compact', { seeded: false })
     try {
@@ -890,23 +865,13 @@ describe('conversation output cap fitted to the context window', () => {
     }
   })
 
-  it('leaves a reply that ends within the lowered cap, and a request outside the loop, unchanged', async () => {
-    const { ctx, adapter, agent, events } = await turn('reply-within-cap', { seeded: true, behavior: { reply: 'never-cut' } })
+  it('leaves a reply that ends within the lowered cap unchanged', async () => {
+    const { ctx, adapter, events } = await turn('reply-within-cap', { seeded: true, behavior: { reply: 'never-cut' } })
     try {
       expect(adapter.sentCaps).toEqual([expect.any(Number)])
       expect(adapter.sentCaps[0]).toBeLessThan(CONFIGURED_CAP)
       expect(finishes(events)).toEqual([{ type: 'assistant/message', reason: { kind: 'stop' } }])
       expect(events.some(event => event.type === 'compaction/start')).toBe(false)
-
-      for await (const _chunk of ctx.llm.stream({ provider: 'mock', model: 'mock', messages: [], maxTokens: CONFIGURED_CAP })) { /* drain */ }
-      expect(adapter.sentCaps.at(-1)).toBe(CONFIGURED_CAP)
-
-      // A loop request that no Agent initiated belongs to no instance.
-      const uninitiated = markAgentLoopRequest({
-        provider: 'mock', model: 'mock', messages: [], maxTokens: CONFIGURED_CAP, sessionId: agent.session.id,
-      })
-      for await (const _chunk of ctx.llm.stream(uninitiated)) { /* drain */ }
-      expect(adapter.sentCaps).toEqual([expect.any(Number), CONFIGURED_CAP, CONFIGURED_CAP])
     } finally {
       await ctx.fiber.dispose()
     }

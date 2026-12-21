@@ -29,7 +29,7 @@ Mount this package to get automatic conversation condensation in a composition t
 
 ### What you get
 
-With the default settings you get five behaviors: automatic condensation as the conversation grows toward the model's context limit; recovery after a confirmed context-overflow error, where the conversation condenses and the request retries; a lower output cap for a request that nearly fills the context window, with a condensation and a new request when the reply stops at that cap; on-demand condensation through the `/compact` command; and — when the pruner is mounted — trimming of oversized tool outputs before condensation.
+With the default settings you get five behaviors: automatic condensation as the conversation grows toward the model's context limit; recovery after a confirmed context-overflow error, where the conversation condenses and the request retries; a condensation and a new request when a reply stops at the output cap that the agent loop lowered for a request that nearly fills the context window; on-demand condensation through the `/compact` command; and — when the pruner is mounted — trimming of oversized tool outputs before condensation.
 
 ### Smallest working composition
 
@@ -107,9 +107,9 @@ Automatic condensation at step boundaries counts its consecutive failures per mo
 
 ### When a reply does not fit
 
-A conversation request's output cap counts against the same context window as its input. With `auto` on, each request the agent loop builds is checked before it reaches the adapter. When the adapter declares the model's context window and the request has an output cap, the adapter receives `min(cap, room − margin)`: `room` is the window minus the estimated input, and `margin` is a quarter of the room, at most 32,768 tokens. The lowered value is at least 1,024 tokens; a configured cap below 1,024 is sent unchanged. The session's request header keeps the configured cap.
+A conversation request's output cap counts against the same context window as its input. The agent loop therefore sends a request that nearly fills the window with a lower output cap, at least 1,024 tokens, while the session's request header keeps the configured cap ([rule](../../core/agent-loop/README.md#output-cap)).
 
-A reply that stops at a lowered cap would have continued under the configured one. While the step has an overflow retry left (`maxOverflowRetries`) and the session holds history that can be condensed, that reply is discarded and recorded as an attempt; the answered history is condensed as after a provider overflow, and the request is sent again without the cut reply. A cut uses one retry even when the condensation fails or replaces nothing, and the request is then sent again unchanged. With no retry left or nothing to condense, the cut reply is kept and the turn ends as it does at the configured cap.
+A reply that stops at a lowered cap would have continued under the configured one. With `auto` on, while the step has an overflow retry left (`maxOverflowRetries`) and the session holds history that can be condensed, that reply is discarded and recorded as an attempt; the answered history is condensed as after a provider overflow, and the request is sent again without the cut reply. A cut uses one retry even when the condensation fails or replaces nothing, and the request is then sent again unchanged. With no retry left or nothing to condense, the cut reply is kept and the turn ends as it does at the configured cap.
 
 ### Switching models
 
@@ -152,7 +152,7 @@ With `auto: true`, a serial `agent/pre-step` listener checks pressure before req
 
 Pressure policy resolves capacity from the adapter that owns the durable route. Missing capacity, output plus headroom exhausting the window, or a tail budget at least as large as the threshold makes the manual pressure path throw a target-specific configuration error. The `agent/pre-step` listener warns once for that exact target and continues the turn; provider-confirmed overflow recovery remains available. Model-switch checks instead reject the request with `MODEL_SWITCH_COMPACTION_FAILED`, including when capacity or adapter lookup fails.
 
-With `auto: true`, an `llm/stream` listener lowers the output cap of requests built by the agent loop. Every mounted instance receives `llm/stream`, so an instance acts only on requests whose initiating Agent is in its scope; an instance mounted outside any scope acts on all of them. It reads the context window from the session's latest `request/context` record, measures the session through `ctx.tokenMeter`, and computes `fittedRequestCap` ([`src/output-cap.ts`](src/output-cap.ts)). A value below the request's `maxTokens` goes to `ctx.llm.lowerMaxTokens()`, which changes only what the adapter receives, and the instance records that the session's current request has a lowered cap. When such a request finishes with `max-tokens`, the routed policy leaves an overflow retry, and `selectCompactableRange` finds a range, the `agent/request-finish` listener counts the retry and returns `retry` with a `beforeResend` callback that compacts. The loop logs the cut reply as `assistant/attempt`, runs the compaction, and sends the request again even when the compaction throws or leaves the surface unchanged; cancellation still ends the step.
+The agent loop lowers the output cap of a request that nearly fills the context window and reports the cap the adapter received as `maxTokens` in the `agent/request-finish` payload ([rule](../../core/agent-loop/README.md#output-cap)). With `auto: true`, when a request whose reported `maxTokens` is below its `config.maxTokens` finishes with `max-tokens`, the routed policy leaves an overflow retry, and `selectCompactableRange` finds a range, the `agent/request-finish` listener counts the retry and returns `retry` with a `beforeResend` callback that compacts. The loop logs the cut reply as `assistant/attempt`, runs the compaction, and sends the request again even when the compaction throws or leaves the surface unchanged; cancellation still ends the step.
 
 ### Summarization mechanics
 
@@ -181,7 +181,7 @@ The transaction checks that the whole surface (automatic calls) or selected rang
 | [`src/region.ts`](src/region.ts) | Answered-history and tail range selection, and the shared bracket-first compaction transaction |
 | [`src/recent-messages.ts`](src/recent-messages.ts) | Recent messages and tool steps quoted in a checkpoint as text |
 | [`src/summarizer.ts`](src/summarizer.ts) | Default `ctx.llm.stream()` summarization, checkpoint framing, safe-summary projection |
-| [`src/output-cap.ts`](src/output-cap.ts) | Output caps fitted to the context window for summary and conversation requests, and the input budget for a minimum output |
+| [`src/output-cap.ts`](src/output-cap.ts) | Summary output cap fitted to the context window, and the input budget for a minimum output |
 | [`src/config.ts`](src/config.ts) | Load-time validation and routed-model policy resolution |
 | [`src/types.ts`](src/types.ts) | `BasicCompactionConfig` and resolved policy vocabulary |
 

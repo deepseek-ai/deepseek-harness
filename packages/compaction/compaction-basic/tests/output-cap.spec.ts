@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fittedOutputCap, fittedRequestCap, inputBudget } from '@deepseek-ai/dsh-compaction-basic/src/output-cap.ts'
+import { fittedOutputCap, inputBudget } from '@deepseek-ai/dsh-compaction-basic/src/output-cap.ts'
 
 describe('summary output cap fitted to the context window', () => {
   it.each([
@@ -28,21 +28,5 @@ describe('summary output cap fitted to the context window', () => {
     // The budget is the largest input whose fitted cap still reaches the minimum.
     expect(fittedOutputCap(Number.MAX_SAFE_INTEGER, contextWindow, budget)).toBeGreaterThanOrEqual(minSummaryTokens)
     expect(fittedOutputCap(Number.MAX_SAFE_INTEGER, contextWindow, budget + 1)).toBeLessThan(minSummaryTokens)
-  })
-})
-
-describe('conversation request output cap fitted to the context window', () => {
-  it.each([
-    // The configured cap applies while the window leaves it and the margin.
-    { maxTokens: 32_000, contextWindow: 1_000_000, inputTokens: 500_000, cap: 32_000 },
-    // A nearly full window lowers the cap to the fitted value.
-    { maxTokens: 65_536, contextWindow: 128_000, inputTokens: 100_000, cap: 21_000 },
-    // The lowered cap never drops below 1,024 tokens, even for an input above the window.
-    { maxTokens: 65_536, contextWindow: 128_000, inputTokens: 127_000, cap: 1_024 },
-    { maxTokens: 65_536, contextWindow: 128_000, inputTokens: 130_000, cap: 1_024 },
-    // A configured cap below that floor is sent as configured.
-    { maxTokens: 512, contextWindow: 128_000, inputTokens: 127_999, cap: 512 },
-  ])('sends $cap of $maxTokens for $inputTokens input tokens in a $contextWindow window', ({ maxTokens, contextWindow, inputTokens, cap }) => {
-    expect(fittedRequestCap(maxTokens, contextWindow, inputTokens)).toBe(cap)
   })
 })

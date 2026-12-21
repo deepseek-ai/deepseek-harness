@@ -71,6 +71,10 @@ const handle = await ctx.agents.create({
 
 `agent/request` 返回后，`ctx.llm.prepareCall()` 会在活跃轮次信号下校验适配器持有的字段，并解析推理强度和输出 token 默认值。循环会在解析、`request/header` 记录与分派期间保留同一个适配器。循环会为首次请求、变化的 envelope（配置或工具——提示词不属于 header）、显式消息序列起点、surface 替换或图片省略决定后的请求及恢复写入完整 header；同一序列内内容未变的步骤、重试与普通后续轮次继承最新 header，历史内追加提示词不是替换，因此紧随其后的请求同样继承 header。在 header 之外，循环还会记录 `request/context`——提供方、模型、`contextWindow` 以及来自 `prepareCall()` 的路由 `systemPromptUpdate` 模式——且仅在其中任何一项与最新快照不同时记录。下一次 waterfall 分发前，循环移除适配器默认字段，使当前路由重新解析它们；显式设置则保留。未处理的路由仍以 `NO_ADAPTER` 失败。
 
+<a id="output-cap"></a>
+
+挂载了 `ctx.tokenMeter` 时，循环在分发前把每个已构造请求的输出上限收紧到上下文窗口之内。请求带有 `maxTokens`、且最新的 `request/context` 声明了 `contextWindow` 时，适配器通过 `ctx.llm.lowerMaxTokens()` 收到 `min(maxTokens, room − margin)`：`room` 是窗口减去 token meter 对该 Session 的估算，`margin` 是 `room` 的四分之一、最多 32,768 tokens（[`src/output-cap.ts`](src/output-cap.ts)）。调低后的值不低于 1,024 tokens；配置的上限低于 1,024 时按原值发送。请求及其记录的 header 保留配置的上限，`agent/request-finish` 以 `maxTokens` 报告适配器收到的上限。
+
 循环在每个派生消息对象首次进入请求时执行深冻结，并且仅在同一 agent 内复用该证明。恢复的消息保留对象身份；构造请求不会冻结包含消息的事件包装对象。每个请求都会冻结本地规范化 header、新消息数组和请求封装，同时保留取消信号的可变性。[已归档的请求冻结决策](../../../.agents/notes/archived/simplification/2026-09-06-agent-request-freeze-evidence.md)解释了所有权与测量依据。
 
 ### 源码地图
@@ -81,6 +85,7 @@ const handle = await ctx.agents.create({
 | [`src/agent.ts`](src/agent.ts) | 具体 `ReactLoopAgent` 驱动器：收件箱、轮次／步骤状态机、取消 |
 | [`src/inbox.ts`](src/inbox.ts) | `ReactLoopInbox` 以及维护队列和领取落定的共享投影 |
 | [`src/runtime-context.ts`](src/runtime-context.ts) | 逐步骤运行时上下文快照处理 |
+| [`src/output-cap.ts`](src/output-cap.ts) | 会话请求按上下文窗口收紧的输出上限 |
 
 <a id="creation-and-teardown"></a>
 ### 创建与拆除

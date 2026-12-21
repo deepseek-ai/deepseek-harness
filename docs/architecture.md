@@ -92,7 +92,7 @@ turn/start
      commit system/message updates; rebuild the system head after compaction
      append entered messages as user/message; reconcile retained runtime context
      log request/header and request/context as needed
-     derive and freeze model history from the log
+     derive and freeze model history from the log; fit the output cap to the context window
      stream the bound prepared call -> llm/stream -> agent/assistant-stream start
        agent/assistant-stream chunk*
        -> agent/request-finish (a failed attempt is logged first)   keep | retry
