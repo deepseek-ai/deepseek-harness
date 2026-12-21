@@ -1,4 +1,5 @@
 .rail {
+  flex: none;
   min-width: 0;
   padding: 2px 10px 0;
   /* The card's flex gap (12px) separates every row pair; the thumbnails sit

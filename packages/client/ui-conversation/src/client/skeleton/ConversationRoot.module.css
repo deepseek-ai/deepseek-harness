@@ -436,15 +436,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--dsh-composer-stack-gap);
-}
-
-.composerStack:has([data-composer-expanded]) {
   box-sizing: border-box;
   max-height: var(--dsh-conversation-viewport-height, 100dvh);
-  /* HeroShell fills the resting hero; let the expanded card own the height. */
-  --dsh-composer-hero-shell-height: auto;
-  --dsh-composer-hero-shell-flex: none;
-  --dsh-composer-hero-row-flex: none;
 }
 
 /* Common seat for the composer chain (fallback + elected overlay siblings). */
@@ -458,7 +451,7 @@
      fallback and elected overlay are siblings — and custom properties inherit
      down to whichever entry is mounted. */
   --dsh-composer-text-max-height: 336px;
-  /* The composer reads the inherited viewport height to bound its expanded
+  /* The composer reads the inherited viewport height to bound its
      draft inside embedded Conversation panels. The composer height and end
      inset stay stopped here: a seat that grows or shrinks restyles the
      floating chrome that measures itself against it, and a docking request
@@ -554,8 +547,8 @@
    scrollport: the seat's height and the scrollport's own height. Both inherit;
    the Chat transcript, the turn rail's marks, and the Session panel's
    sections reset them at their roots. The composer seat resets the seat
-   height and end inset but inherits the viewport height for its expanded
-   draft bound. Every reader keeps its `152px` / `100dvh` fallback for the
+   height and end inset but inherits the viewport height to bound the
+   draft. Every reader keeps its `152px` / `100dvh` fallback for the
    first paint, for reset subtrees, and for engines that drop a registration.
    The scrollport height takes the universal syntax and no initial value: a
    viewport-relative initial value would become the inherited value of every
@@ -770,7 +763,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  flex: var(--dsh-composer-hero-row-flex, 0 1 auto);
+  flex: none;
   min-width: 0;
   margin-top: 4px;
   /* figma drew px 8; left nudged +12 so the chip's folder glyph lines up

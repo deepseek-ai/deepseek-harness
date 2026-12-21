@@ -29,7 +29,7 @@ import {
   webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import { createChatScrollFixture } from './chat-scroll-fixture.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage, saveFailureShot, settleComposerHeight } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/composer-draft-scroll', import.meta.url))
 /**
@@ -353,6 +353,16 @@ describe('web e2e: composer draft scrolling', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('keeps the resize button ten pixels from both card edges without attachments', async () => {
+    const inset = await page.getByRole('button', { name: 'Expand composer' }).evaluate((button) => {
+      const card = button.closest('[data-composer-card]')?.getBoundingClientRect()
+      if (!card) throw new Error('Missing composer card')
+      const rect = button.getBoundingClientRect()
+      return { top: rect.top - card.top, right: card.right - rect.right }
+    })
+    expect(inset).toEqual({ top: 10, right: 10 })
+  })
+
   it('expands the same long draft in a narrow window and keeps Send reachable', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded'))
     const viewport = page.viewportSize()
@@ -470,10 +480,15 @@ describe('web e2e: composer draft scrolling', () => {
       await typeDraft(page, DRAFT_ROWS)
       const scroll = page.locator('[data-input-scroll]').first()
       await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeGreaterThan(36)
-      const collapsed = await scroll.evaluate(el => el.clientHeight)
+      const settledHeight = async (): Promise<number> => {
+        await settleComposerHeight(page)
+        return scroll.evaluate(el => el.clientHeight)
+      }
+      const collapsed = await settledHeight()
       await page.getByRole('button', { name: 'Expand composer' }).click()
       await expect.poll(() => page.getByRole('button', { name: 'Collapse composer' }).getAttribute('aria-expanded')).toBe('true')
-      await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeGreaterThan(collapsed)
+      const expanded = await settledHeight()
+      expect(expanded).toBeGreaterThan(collapsed)
       const metrics = await page.evaluate(() => {
         const content = document.querySelector('[data-conversation-content]')
         const scroller = content?.querySelector('[data-conversation-scroll]')
@@ -482,7 +497,6 @@ describe('web e2e: composer draft scrolling', () => {
         const cardBox = card?.getBoundingClientRect()
         return {
           scrollerHeight: scroller instanceof HTMLElement ? scroller.clientHeight : 0,
-          scrollHeight: document.querySelector<HTMLElement>('[data-input-scroll]')?.clientHeight ?? 0,
           cardTop: cardBox?.top ?? 0,
           cardBottom: cardBox?.bottom ?? 0,
           scrollerTop: scrollerBox?.top ?? 0,
@@ -490,11 +504,18 @@ describe('web e2e: composer draft scrolling', () => {
         }
       })
       expect(metrics.scrollerHeight).toBeLessThan(400)
-      expect(metrics.scrollHeight).toBeLessThan(metrics.scrollerHeight)
-      expect(metrics.scrollHeight).toBeGreaterThan(collapsed)
+      expect(expanded).toBeLessThan(metrics.scrollerHeight)
       expect(metrics.cardTop).toBeGreaterThanOrEqual(metrics.scrollerTop)
       expect(metrics.cardBottom).toBeLessThanOrEqual(metrics.scrollerBottom)
-      await page.getByRole('button', { name: 'Collapse composer' }).click()
+      const firstFrame = await page.getByRole('button', { name: 'Collapse composer' }).evaluate(async (button: HTMLButtonElement) => {
+        const draft = button.closest('[data-composer-card]')?.querySelector('[data-input-scroll]')
+        if (!draft) throw new Error('Missing draft scrollport')
+        button.click()
+        await new Promise(requestAnimationFrame)
+        return draft.clientHeight
+      })
+      expect(firstFrame).toBeLessThanOrEqual(expanded)
+      expect(await settledHeight()).toBe(collapsed)
     } finally {
       await page.setViewportSize(viewport)
     }

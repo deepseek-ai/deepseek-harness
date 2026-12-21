@@ -1,5 +1,9 @@
 
 .root {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: var(--dsh-conversation-viewport-height, 100dvh);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -11,6 +15,7 @@
 }
 
 .dock {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -40,6 +45,7 @@
 }
 
 .notice {
+  flex: none;
   width: 100%;
   max-width: var(--dsh-composer-card-max-width);
   margin-bottom: 6px;
@@ -52,6 +58,8 @@
 }
 
 .card {
+  flex: 1 1 auto;
+  min-height: 0;
   box-sizing: border-box;
   position: relative; /* overlay anchor positioning context */
   display: flex;
@@ -144,25 +152,21 @@
 }
 
 .accessory {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px 12px 0;
 }
 
-.attachments {
-  flex: none;
-  min-width: 0;
-}
-
-.attachments:empty {
-  display: none;
-}
-
 /* The resize control positions against the draft rather than the card so the
    accessory and attachment rows keep the top-right corner to themselves. */
 .draft {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* Floating overlay anchor (menu / popupSelect shell): entries position
@@ -181,7 +185,10 @@
      an embedded float is shorter than the window. */
   --composer-rest-height: max(36px, min(230px, 50dvh, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
   --composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px));
-  min-height: 0;
+  /* Keep flex shrink active through collapse. The transition starts at the
+     requested height, which can exceed the space left by the other rows. */
+  flex: 1 1 auto;
+  min-height: 36px;
   height: min(var(--composer-content-height), var(--composer-rest-height));
   max-height: var(--composer-rest-height);
   overflow-y: auto;
@@ -194,43 +201,8 @@
 }
 
 .card[data-composer-expanded] > .draft > .scroll {
-  /* Keep the toolbar and part of the conversation outside the draft. The
-     card's flex chain below shrinks this height around its actual notice,
-     accessory, attachment, and dock rows when the Conversation is shorter. */
-  flex: 1 1 auto;
-  min-height: 36px;
   height: var(--composer-expanded-height);
   max-height: var(--composer-expanded-height);
-}
-
-.root[data-composer-expanded] {
-  flex: 1 1 auto;
-  box-sizing: border-box;
-  min-height: 0;
-  max-height: var(--dsh-conversation-viewport-height, 100dvh);
-}
-
-.root[data-composer-expanded] > .notice,
-.root[data-composer-expanded] > .dock {
-  flex: none;
-}
-
-.card[data-composer-expanded] {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.card[data-composer-expanded] > .accessory,
-.card[data-composer-expanded] > .attachments,
-.card[data-composer-expanded] > .row {
-  flex: none;
-}
-
-.card[data-composer-expanded] > .draft {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
 }
 
 @media (pointer: coarse) {
@@ -396,6 +368,7 @@
 /* Toolbar: attach + Plan + Read-only on the left; model + send on the right
    (figma Input_Bottom chrome). */
 .row {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

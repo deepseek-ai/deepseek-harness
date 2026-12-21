@@ -25,7 +25,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { expandOwningTurnProcess, isOlderSessionEventsRequest, newEnglishPage, openSettings, saveFailureShot } from './support.ts'
+import { expandOwningTurnProcess, isOlderSessionEventsRequest, newEnglishPage, openSettings, saveFailureShot, settleComposerHeight } from './support.ts'
 
 const MODE = webSnapshotMode()
 const HISTORY_SESSION_ID = 'chat-scroll-history-e2e'
@@ -297,20 +297,6 @@ async function nextPaint(page: Page): Promise<void> {
     await new Promise<void>(resolve => requestAnimationFrame(() => {
       requestAnimationFrame(() => { resolve() })
     }))
-  })
-}
-
-/**
- * Wait for the composer draft's height transition to finish before sampling
- * layout geometry that assumes the composer box is stable.
- * @param page - the scenario page.
- */
-async function settleComposerHeight(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    const inputs = [...document.querySelectorAll<HTMLElement>('[data-composer-input]')]
-    const scroll = inputs.at(-1)?.closest<HTMLElement>('[data-input-scroll]')
-    if (scroll === null || scroll === undefined) return
-    await Promise.all(scroll.getAnimations().map(animation => animation.finished.catch(() => undefined)))
   })
 }
 
@@ -1727,6 +1713,7 @@ describe('web e2e: long Chat scroll contract', () => {
       const railScroller = rail.locator('[class*="scroller"]')
       await expect.poll(() => railScroller.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
       await expect.poll(() => rail.locator('[class*="fadeTop"]').count(), { timeout: 15_000 }).toBe(1)
+      await settleComposerHeight(world.page)
       const bodyBeforeRailScroll = await scrollGeometry(world.page)
       await railScroller.hover()
       await world.page.mouse.wheel(0, -HISTORY_FIXTURE.turns * 10)

@@ -456,10 +456,7 @@ export const InputBar = memo(function InputBar({
       : planActive ? t('placeholder.plan') : t('placeholder.default'))
 
   return (
-    <div
-      className={clsx(css.root, variant === 'hero' && css.hero)}
-      data-composer-expanded={expanded ? '' : undefined}
-    >
+    <div className={clsx(css.root, variant === 'hero' && css.hero)}>
       {toast !== null && (
         <Toast
           key={toast.seq}
@@ -500,21 +497,19 @@ export const InputBar = memo(function InputBar({
           <div className={css.overlayAnchor} data-composer-overlay>{renderSlot('conversation.input.overlay', {})}</div>
         )}
         {accessory !== undefined && <div className={css.accessory}>{accessory}</div>}
-        <div className={css.attachments}>
-          {renderSlot('conversation.input.attachments', {
-            attachments,
-            canAcceptDrop,
-            onAddFiles: intakeFiles,
-            onRemoveAttachment: (id) => { removeAttachment?.(id) },
-            uploads,
-            onRetryFile: (id) => { retryFileUpload?.(id) },
-            uploadFailureText: reason => attachmentErrorText(t, reason, imageLimits),
-            dropLimits: imageLimits === undefined ? undefined : {
-              count: imageLimits.maxImagesPerMessage,
-              size: imageSizeText(imageLimits.maxImageBytes),
-            },
-          })}
-        </div>
+        {renderSlot('conversation.input.attachments', {
+          attachments,
+          canAcceptDrop,
+          onAddFiles: intakeFiles,
+          onRemoveAttachment: (id) => { removeAttachment?.(id) },
+          uploads,
+          onRetryFile: (id) => { retryFileUpload?.(id) },
+          uploadFailureText: reason => attachmentErrorText(t, reason, imageLimits),
+          dropLimits: imageLimits === undefined ? undefined : {
+            count: imageLimits.maxImagesPerMessage,
+            size: imageSizeText(imageLimits.maxImageBytes),
+          },
+        })}
         <div className={css.draft}>
           <DraftEditor
             classNames={css}

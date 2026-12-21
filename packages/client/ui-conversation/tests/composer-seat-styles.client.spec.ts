@@ -49,7 +49,7 @@ describe('docked composer seat styles', () => {
       expect(base, name).toMatch(new RegExp(`${name}:\\s*initial;`))
     }
     expect(base).not.toContain('--dsh-conversation-viewport-height: initial')
-    // The seat stops its own height; the expanded draft reads only the inherited viewport height.
+    // The seat stops its own height; the draft reads only the inherited viewport height.
     for (const file of ['InputBar.module.css', 'TodoPanel.module.css', 'ContextMeter.module.css', 'ConversationRoot.module.css']) {
       const readers = [...readStyles(`../src/client/skeleton/${file}`).matchAll(/var\(--dsh-composer-height/g)]
       expect(readers, file).toEqual([])
@@ -88,7 +88,7 @@ describe('composer resize control styles', () => {
       .toMatch(/height:\s*var\(--composer-expanded-height\);/)
   })
 
-  it('bounds the expanded draft by the Conversation viewport and composer chrome', () => {
+  it('bounds both draft heights by the Conversation viewport and composer chrome', () => {
     const scroll = rule(inputBarCss, '.scroll')
     expect(scroll)
       .toContain('--composer-rest-height: max(36px, min(230px, 50dvh, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));')
@@ -96,13 +96,11 @@ describe('composer resize control styles', () => {
       .toContain('--composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px));')
     expect(inputBarCss)
       .toContain('--composer-expanded-height: max(var(--composer-rest-height), min(55dvh, 720px));')
-    expect(rule(inputBarCss, '.root[data-composer-expanded]'))
+    expect(rule(inputBarCss, '.root'))
       .toMatch(/max-height:\s*var\(--dsh-conversation-viewport-height, 100dvh\);/)
-    expect(rule(conversationCss, '.composerStack:has([data-composer-expanded])'))
+    expect(rule(conversationCss, '.composerStack'))
       .toMatch(/max-height:\s*var\(--dsh-conversation-viewport-height, 100dvh\);/)
-    expect(inputBarCss)
-      .toMatch(/\.card\[data-composer-expanded\] > \.draft\s*\{[^}]*display:\s*flex;/)
-    expect(rule(inputBarCss, '.card[data-composer-expanded] > .draft > .scroll'))
-      .toMatch(/min-height:\s*36px;/)
+    expect(rule(inputBarCss, '.draft')).toMatch(/display:\s*flex;/)
+    expect(scroll).toMatch(/min-height:\s*36px;/)
   })
 })
