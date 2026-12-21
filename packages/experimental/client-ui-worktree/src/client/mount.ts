@@ -167,12 +167,24 @@ function registerUi(ctx: Context): void {
       void ctx.remote.worktreeUi.continueInProject(sessionId).then(result => settled(result, 'toast.leaveFailed'))
     },
   })
+  /** Sessions with a checkout read in flight. */
   const revisiting = new Set<SessionId>()
-  /** Ask the Host to read a Session's checkout again; a call while one runs for the Session is dropped. */
+  /** Sessions that asked for a read while one was in flight. */
+  const queued = new Set<SessionId>()
+  /**
+   * Ask the Host to read a Session's checkout again. At most one read runs per Session; a request that arrives
+   * during it runs one more read after it, so a focus during a read still observes the checkout after it.
+   */
   const revisit = (sessionId: SessionId): void => {
-    if (revisiting.has(sessionId)) return
+    if (revisiting.has(sessionId)) {
+      queued.add(sessionId)
+      return
+    }
     revisiting.add(sessionId)
-    const done = (): void => { revisiting.delete(sessionId) }
+    const done = (): void => {
+      revisiting.delete(sessionId)
+      if (queued.delete(sessionId)) revisit(sessionId)
+    }
     void ctx.remote.worktreeUi.revisit(sessionId).then(done, done)
   }
   const toggleFace = (sessionId: SessionId): WorktreeToggleInjected => ({
