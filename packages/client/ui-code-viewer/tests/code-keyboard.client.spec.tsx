@@ -141,6 +141,7 @@ async function open(sources: readonly string[], platform: Platform | null = 'lin
               path: `source-${index}.ts`,
               wrap: false,
               scrollportRef,
+              onLoadFailure: vi.fn(),
             })}
           </div>
         ))}

@@ -19,13 +19,18 @@ function languageName(path: string, hint: string): string {
  * Find the grammar that highlights a code viewer document: TSX/JSX for `.tsx`/`.jsx` paths under JS/TS hints, the
  * grammar that the language id names, otherwise the first grammar whose filename pattern or extension matches the path
  * as given, then lowercased.
- * @param path - path of the file, or an empty string when only a language id is supplied.
- * @param hint - explicit language id or the id that `languageForPath` returns for `path`, or an empty string.
- * @returns the grammar, or null for a diff, whose lines the editor decorates itself, and for a source no grammar matches.
+ * @param path - path of the file, or an empty string when absent.
+ * @param hint - the id that `languageForPath` returns for `path`, or an empty string.
+ * @param candidates - grammar descriptions to search; defaults to all `@codemirror/language-data` entries for build-time discovery.
+ * @returns the grammar, or null for a diff, whose lines the editor decorates itself, and for a source no candidate grammar matches.
  */
-export function grammarFor(path: string, hint: string): LanguageDescription | null {
+export function grammarFor(
+  path: string,
+  hint: string,
+  candidates: readonly LanguageDescription[] = languages,
+): LanguageDescription | null {
   if (hint === 'diff') return null
-  return LanguageDescription.matchLanguageName(languages, languageName(path, hint), false)
-    ?? LanguageDescription.matchFilename(languages, path)
-    ?? LanguageDescription.matchFilename(languages, path.toLowerCase())
+  return LanguageDescription.matchLanguageName(candidates, languageName(path, hint), false)
+    ?? LanguageDescription.matchFilename(candidates, path)
+    ?? LanguageDescription.matchFilename(candidates, path.toLowerCase())
 }

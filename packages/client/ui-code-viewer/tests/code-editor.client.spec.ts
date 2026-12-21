@@ -23,14 +23,13 @@ afterEach(() => {
 
 function mount(
   text = Array.from({ length: 2000 }, (_, index) => `line ${index} alpha`).join('\n'),
-  overrides: { path?: string | undefined; language?: string | undefined; onHighlightFailure?: (() => void) | undefined } = {},
+  overrides: { path?: string | undefined; onHighlightFailure?: (() => void) | undefined } = {},
 ): PreviewEditor {
   const parent = document.createElement('div')
   document.body.append(parent)
   const editor = new PreviewEditor(parent, {
     text, wrap: false, phrases: {}, label: 'Code',
     path: 'path' in overrides ? overrides.path : 'source.unknown',
-    language: overrides.language,
     onHighlightFailure: overrides.onHighlightFailure ?? vi.fn(),
   })
   editors.push(editor)
@@ -156,52 +155,40 @@ describe('PreviewEditor', () => {
     expect(load).toHaveBeenCalled()
   })
 
-  it('supports explicit language without a path, overrides path hints, and updates language dynamically', async () => {
+  it('updates grammars across dynamic path changes and skips unbundled filename grammars without failing', async () => {
     const onFailure = vi.fn()
-    const editor = mount('def greet():\n  return 1', { path: undefined, language: 'python', onHighlightFailure: onFailure })
+    const dockerfile = LanguageDescription.matchFilename(languages, 'Dockerfile')!
+    const cobol = LanguageDescription.matchFilename(languages, 'prog.cob')!
+    const dockerfileLoad = vi.spyOn(dockerfile, 'load').mockRejectedValue(new Error('ui-code-viewer: this grammar is not bundled'))
+    const cobolLoad = vi.spyOn(cobol, 'load').mockRejectedValue(new Error('ui-code-viewer: this grammar is not bundled'))
+    const editor = mount('def greet():\n  return 1', { path: 'script.py', onHighlightFailure: onFailure })
     await waitFor(() => { expect(editor.view.dom.querySelector('.tok-keyword')?.textContent).toBe('def') })
-    // Switch to diff decorations via language update, then to plain text without a path or language.
-    editor.update({ text: '-old\n+new', wrap: false, phrases: {}, label: 'Code', path: 'App.tsx', language: 'diff' })
+    // Switch to diff decorations via path update, then to unbundled paths, then to plain text without a path.
+    editor.update({ text: '-old\n+new', wrap: false, phrases: {}, label: 'Code', path: 'change.diff' })
     expect([...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')].map(row => row.dataset.diffLine)).toEqual(['del', 'add'])
-    // Explicit language overrides the .tsx extension when both are provided.
+    editor.update({ text: 'FROM scratch', wrap: false, phrases: {}, label: 'Code', path: 'Dockerfile' })
+    const cob = mount('IDENTIFICATION DIVISION.', { path: 'prog.cob', onHighlightFailure: onFailure })
+    expect(cob.view.state.doc.toString()).toBe('IDENTIFICATION DIVISION.')
+    const plain = mount('plain', { path: undefined, onHighlightFailure: onFailure })
+    expect(plain.view.state.doc.toString()).toBe('plain')
+    expect(dockerfileLoad).not.toHaveBeenCalled()
+    expect(cobolLoad).not.toHaveBeenCalled()
+    expect(onFailure).not.toHaveBeenCalled()
     const python = LanguageDescription.matchLanguageName(languages, 'python', false)!
     const pythonSupport = await python.load()
     const pendingPython = Promise.withResolvers<typeof pythonSupport>()
     vi.spyOn(python, 'load').mockReturnValueOnce(pendingPython.promise)
-    editor.update({ text: 'def greet():\n  pass', wrap: false, phrases: {}, label: 'Code', path: 'App.tsx', language: 'python' })
-    // A newer language update supersedes an in-flight grammar load from the previous generation.
+    editor.update({ text: 'def greet():\n  pass', wrap: false, phrases: {}, label: 'Code', path: 'next.py' })
+    // A newer path update supersedes an in-flight grammar load from the previous generation.
     const ts = LanguageDescription.matchLanguageName(languages, 'typescript', false)!
     vi.spyOn(ts, 'load').mockRejectedValueOnce(new Error('ts grammar failed'))
-    editor.update({ text: 'const x = 1', wrap: false, phrases: {}, label: 'Code', path: 'mod.ts', language: undefined })
+    editor.update({ text: 'const x = 1', wrap: false, phrases: {}, label: 'Code', path: 'mod.ts' })
     await waitFor(() => { expect(onFailure).toHaveBeenCalledTimes(1) })
     pendingPython.resolve(pythonSupport)
     await pendingPython.promise
-    // Clear both path and language to render plain unhighlighted text.
-    editor.update({ text: 'plain', wrap: false, phrases: {}, label: 'Code', path: undefined, language: undefined })
+    // Clear path to render plain unhighlighted text.
+    editor.update({ text: 'plain', wrap: false, phrases: {}, label: 'Code', path: undefined })
     expect(editor.view.state.doc.toString()).toBe('plain')
-  })
-
-  it('suppresses path grammar fallback and TSX rewriting whenever an explicit language is given', async () => {
-    const onFailure = vi.fn()
-    const ts = LanguageDescription.matchLanguageName(languages, 'typescript', false)!
-    const tsx = LanguageDescription.matchLanguageName(languages, 'tsx', false)!
-    const tsLoad = vi.spyOn(ts, 'load')
-    const tsxLoad = vi.spyOn(tsx, 'load')
-    const editor = mount('const x = 1', { path: 'example.ts', language: 'plaintext', onHighlightFailure: onFailure })
-    expect(tsLoad).not.toHaveBeenCalled()
-    // An unbundled filename extension must not run or trigger failure when explicit language overrides it.
-    editor.update({ text: 'IDENTIFICATION DIVISION.', wrap: false, phrases: {}, label: 'Code', path: 'prog.cob', language: 'plaintext' })
-    const cob = mount('IDENTIFICATION DIVISION.', { path: 'prog.cob', language: 'plaintext', onHighlightFailure: onFailure })
-    expect(cob.view.state.doc.toString()).toBe('IDENTIFICATION DIVISION.')
-    // Explicit `typescript` stays TypeScript instead of being rewritten to TSX for a `.tsx` path.
-    editor.update({ text: 'const n: number = 1', wrap: false, phrases: {}, label: 'Code', path: 'App.tsx', language: 'typescript' })
-    expect(tsLoad).toHaveBeenCalledTimes(1)
-    expect(tsxLoad).not.toHaveBeenCalled()
-    // Clearing explicit language restores path-based TSX resolution.
-    editor.update({ text: 'const el = <div />', wrap: false, phrases: {}, label: 'Code', path: 'App.tsx', language: undefined })
-    expect(tsxLoad).toHaveBeenCalledTimes(1)
-    await waitFor(() => { expect(editor.view.dom.querySelector('.tok-keyword')?.textContent).toBe('const') })
-    expect(onFailure).not.toHaveBeenCalled()
   })
 
   it('ignores a rejected grammar load from a superseded language generation', async () => {
@@ -209,8 +196,8 @@ describe('PreviewEditor', () => {
     const python = LanguageDescription.matchLanguageName(languages, 'python', false)!
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof python.load>>>()
     vi.spyOn(python, 'load').mockReturnValueOnce(pending.promise)
-    const editor = mount('def greet(): pass', { path: undefined, language: 'python', onHighlightFailure: onFailure })
-    editor.update({ text: 'plain', wrap: false, phrases: {}, label: 'Code', path: undefined, language: undefined })
+    const editor = mount('def greet(): pass', { path: 'script.py', onHighlightFailure: onFailure })
+    editor.update({ text: 'plain', wrap: false, phrases: {}, label: 'Code', path: '' })
     pending.reject(new Error('stale failure'))
     await pending.promise.catch(() => {})
     expect(onFailure).not.toHaveBeenCalled()

@@ -46,7 +46,7 @@ async function boot(options: { registerViewer?: boolean; failPaths?: ReadonlySet
     const findShortcut = createSnapshotStore(undefined, { flush: 'sync' })
     function StubCodeViewer({ code, path, onLoadFailure }: CodeViewerProps) {
       useEffect(() => {
-        if (path !== undefined && failPaths.has(path)) onLoadFailure?.()
+        if (path !== undefined && failPaths.has(path)) onLoadFailure()
       }, [path, onLoadFailure])
       return <div data-stub-code-viewer={path}>{code}</div>
     }

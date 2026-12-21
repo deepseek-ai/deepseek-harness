@@ -57,41 +57,30 @@ export interface CodeViewerInjected {
 export interface CodeViewerInput {
   /** Source text to display; incremental prefixes append without resetting editor state. */
   readonly code: string
-  /** Optional file path used for language detection and syntax grammar matching. */
+  /** Optional file path used for language detection and bundled grammar matching. */
   readonly path?: string | undefined
-  /** Optional explicit language identifier overriding path-based detection. */
-  readonly language?: string | undefined
   /** Whether long lines wrap inside the viewport; defaults to `false`. */
   readonly wrap?: boolean | undefined
   /** Whether `code` is a prefix of a partially loaded file, showing a partial-search notice. */
   readonly partial?: boolean | undefined
-  /** Whether to display the top language/search/copy toolbar; defaults to `true`. */
-  readonly showToolbar?: boolean | undefined
   /** Optional callback receiving the CodeMirror scrollport and virtual navigation handle, or `null` on unmount. */
   readonly scrollportRef?: ((scrollport: HTMLElement | null, navigation?: CodeViewerScrollNavigation) => void) | undefined
-  /** Optional callback invoked when the CodeMirror module fails to load or mount. */
-  readonly onLoadFailure?: (() => void) | undefined
+  /** Callback invoked when the CodeMirror module fails to load or mount so the caller can switch to its fallback view. */
+  readonly onLoadFailure: () => void
 }
 
 /** Complete props received by the `code.viewer` Factory component. */
 export type CodeViewerProps = CodeViewerInput & PropsLocale<'codeViewer'> & InjectFace<CodeViewerInjected>
 
-/** Resolve the language label shown in the toolbar. */
-function languageLabel(path?: string, language?: string): string | undefined {
-  if (language !== undefined) return language
-  if (path === undefined) return undefined
-  return languageForPath(path)
-}
-
 /**
- * Read-only CodeMirror viewer registered as the `code.viewer` Component Factory. Falls back to readable plain text if
- * the editor chunk fails to load or mount when no caller fallback replaces it.
+ * Read-only CodeMirror viewer registered as the `code.viewer` Component Factory. Notifies `onLoadFailure` and renders
+ * nothing if the editor chunk fails to load or mount so the caller owns fallback presentation and scrolling.
  * @param props - source text, display options, locale translator, and injected keyboard forwarding.
- * @returns loading indicator, plain-text fallback, or mounted CodeMirror viewer.
+ * @returns loading indicator, mounted CodeMirror viewer, or nothing after reporting a load/mount failure.
  */
 export function CodeViewer(props: CodeViewerProps): ReactNode {
   const {
-    code, path, language, wrap = false, partial = false, showToolbar = true,
+    code, path, wrap = false, partial = false,
     scrollportRef, onLoadFailure, t, registerEditor, useFindShortcut,
   } = props
   const [runtime, setRuntime] = useState<EditorModule | 'failed' | undefined>(loadedEditor)
@@ -99,12 +88,12 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
   const releaseKeys = useRef<(() => void) | undefined>(undefined)
   const findShortcut = useFindShortcut(value => value)
   const [copyStatus, setCopyStatus] = useState<'copy' | 'copied' | 'copyFailed'>('copy')
-  const languageKey = language !== undefined ? `\0${language}` : `${path ?? ''}\0`
-  const previousLanguageKey = useRef(languageKey)
+  const pathKey = path ?? ''
+  const previousPathKey = useRef(pathKey)
   const [highlightFailureKey, setHighlightFailureKey] = useState<string | undefined>(undefined)
-  const highlightFailed = highlightFailureKey === languageKey
+  const highlightFailed = highlightFailureKey === pathKey
   const options = {
-    text: code, wrap, path, language, label: t('editor'),
+    text: code, wrap, path, label: t('editor'),
     phrases: {
       Find: t('find'), next: t('next'), previous: t('previous'),
       'match case': t('matchCase'), regexp: t('regexp'), 'by word': t('wholeWord'), close: t('close'),
@@ -112,7 +101,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
       // CodeMirror fills $1 and $2 when the find panel shows a count.
       'match count': t('matchCount', { current: '$1', total: '$2' }), 'no results': t('noResults'),
     },
-    onHighlightFailure: () => { setHighlightFailureKey(languageKey) },
+    onHighlightFailure: () => { setHighlightFailureKey(pathKey) },
   }
   const latest = useRef({ options, onLoadFailure })
   latest.current = { options, onLoadFailure }
@@ -123,10 +112,10 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
       loadedEditor = module
       if (mounted) setRuntime(module)
     }, (_error: unknown) => {
-      // A missing chunk falls back to plain text or lets the caller switch renderers.
+      // Notify the caller to switch to its fallback renderer when the chunk cannot load.
       if (!mounted) return
       setRuntime('failed')
-      latest.current.onLoadFailure?.()
+      latest.current.onLoadFailure()
     })
     return () => { mounted = false }
   }, [runtime])
@@ -139,9 +128,9 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
       try {
         editor.current = new runtime.PreviewEditor(node, latest.current.options)
       } catch (_error: unknown) {
-        // The fallback replaces this node when the editor cannot start.
+        // The caller's fallback replaces this viewer when the editor cannot start.
         setRuntime('failed')
-        latest.current.onLoadFailure?.()
+        latest.current.onLoadFailure()
       }
     }
     const instance = editor.current
@@ -165,11 +154,11 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
     return () => { scrollportRef(null, undefined) }
   }, [scrollportRef, runtime, registerEditor])
   useEffect(() => {
-    if (previousLanguageKey.current === languageKey) return
-    previousLanguageKey.current = languageKey
+    if (previousPathKey.current === pathKey) return
+    previousPathKey.current = pathKey
     setHighlightFailureKey(undefined)
-  }, [languageKey])
-  useEffect(() => { editor.current?.update(options) }, [code, wrap, t, path, language])
+  }, [pathKey])
+  useEffect(() => { editor.current?.update(options) }, [code, wrap, t, path])
   useEffect(() => {
     if (copyStatus !== 'copied') return
     const timer = window.setTimeout(() => { setCopyStatus('copy') }, 1000)
@@ -183,38 +172,30 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
       </span>
     )
   }
-  if (runtime === 'failed') {
-    return (
-      <pre className={css.fallback} data-code-viewer-fallback data-wrap={wrap ? '' : undefined}>
-        <code>{code}</code>
-      </pre>
-    )
-  }
+  if (runtime === 'failed') return null
   return (
     <div className={css.renderer} data-code-viewer>
-      {showToolbar && (
-        <div className={css.toolbar}>
-          <span className={css.language}>{languageLabel(path, language)}</span>
-          <div className={css.actions}>
-            <Tooltip label={t('search')} shortcutKeys={findShortcut?.keys} side="bottom" portal>
-              <button type="button" className={css.action} aria-label={t('search')} aria-keyshortcuts={findShortcut?.aria}
-                onClick={() => { editor.current?.openSearch() }}>
-                <IconSearchOutlineRegular size={14} />
-              </button>
-            </Tooltip>
-            <Tooltip label={t(copyStatus)} side="bottom" portal>
-              <button type="button" className={css.action} aria-label={t(copyStatus)} onClick={() => {
-                const instance = editor.current
-                void writeClipboard(code).then((ok) => {
-                  if (editor.current === instance) setCopyStatus(ok ? 'copied' : 'copyFailed')
-                })
-              }}>
-                {copyStatus === 'copied' ? <IconCheckOutlineRegular size={14} /> : <IconCopyOutlineRegular size={14} />}
-              </button>
-            </Tooltip>
-          </div>
+      <div className={css.toolbar}>
+        <span className={css.language}>{path === undefined ? undefined : languageForPath(path)}</span>
+        <div className={css.actions}>
+          <Tooltip label={t('search')} shortcutKeys={findShortcut?.keys} side="bottom" portal>
+            <button type="button" className={css.action} aria-label={t('search')} aria-keyshortcuts={findShortcut?.aria}
+              onClick={() => { editor.current?.openSearch() }}>
+              <IconSearchOutlineRegular size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip label={t(copyStatus)} side="bottom" portal>
+            <button type="button" className={css.action} aria-label={t(copyStatus)} onClick={() => {
+              const instance = editor.current
+              void writeClipboard(code).then((ok) => {
+                if (editor.current === instance) setCopyStatus(ok ? 'copied' : 'copyFailed')
+              })
+            }}>
+              {copyStatus === 'copied' ? <IconCheckOutlineRegular size={14} /> : <IconCopyOutlineRegular size={14} />}
+            </button>
+          </Tooltip>
         </div>
-      )}
+      </div>
       {partial && <p className={css.notice}>{t('partial')}</p>}
       {copyStatus === 'copyFailed' && <p className={css.notice} role="status">{t('copyFailed')}</p>}
       {highlightFailed && <p className={css.notice} role="status">{t('highlightFailed')}</p>}

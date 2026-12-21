@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Source search, language resolution, toolbar visibility, and incremental updates use the real CodeMirror view. */
+/** Source search, bundled-grammar resolution, copy controls, and incremental updates use the real CodeMirror view. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
@@ -34,6 +34,7 @@ function props(code: string, overrides: Partial<CodeViewerProps> = {}): CodeView
   return {
     code,
     path: 'source.ts',
+    onLoadFailure: vi.fn(),
     t: translate(en),
     ...withoutKeyboard,
     ...overrides,
@@ -62,12 +63,10 @@ function search(view: ReturnType<typeof render>, query: string): HTMLElement {
 
 describe('CodeViewer', () => {
   it.each([
-    ['src/space # question?.TS', undefined, 'typescript'],
-    ['C:/project/module.MJS', undefined, 'javascript'],
-    [undefined, 'python', 'python'],
-    ['source.ts', 'rust', 'rust'],
-  ])('renders %s (language=%s) with label %s, line numbers, data-code-viewer, and read-only state', async (path, language, expected) => {
-    const view = await renderCode(props('const answer = 42\n', { path, language }))
+    ['src/space # question?.TS', 'typescript'],
+    ['C:/project/module.MJS', 'javascript'],
+  ])('renders %s with label %s, line numbers, data-code-viewer, and read-only state', async (path, expected) => {
+    const view = await renderCode(props('const answer = 42\n', { path }))
     expect(view.container.querySelector('[data-code-viewer]')).not.toBeNull()
     expect(view.getByText(expected)).toBeTruthy()
     const cm = editor(view.container)
@@ -88,16 +87,25 @@ describe('CodeViewer', () => {
     expect(view.queryByRole('textbox', { name: 'Replace' })).toBeNull()
   })
 
-  it('omits the toolbar when showToolbar is false and works without path or language', async () => {
-    const view = await renderCode(props('plain snippet', { path: undefined, language: undefined, showToolbar: false, partial: true, wrap: true }))
+  it('renders unbundled grammar paths and omitted paths as plain code without reporting a highlight failure', async () => {
+    const dockerfile = LanguageDescription.matchFilename(languages, 'Dockerfile')!
+    const ocaml = LanguageDescription.matchFilename(languages, 'main.ml')!
+    const dockerfileLoad = vi.spyOn(dockerfile, 'load').mockRejectedValue(new Error('ui-code-viewer: this grammar is not bundled'))
+    const ocamlLoad = vi.spyOn(ocaml, 'load').mockRejectedValue(new Error('ui-code-viewer: this grammar is not bundled'))
+    const view = await renderCode(props('FROM scratch\n', { path: 'Dockerfile', partial: true, wrap: true }))
     expect(view.container.querySelector('[data-code-viewer]')).not.toBeNull()
-    expect(view.queryByRole('button', { name: 'Find in file' })).toBeNull()
-    expect(view.queryByRole('button', { name: 'Copy' })).toBeNull()
+    expect(view.getByRole('button', { name: 'Find in file' })).toBeTruthy()
+    expect(view.getByRole('button', { name: 'Copy' })).toBeTruthy()
     expect(view.getByText('Search includes loaded content only')).toBeTruthy()
-    expect(editor(view.container).state.doc.toString()).toBe('plain snippet')
+    expect(view.queryByRole('status')).toBeNull()
+    expect(dockerfileLoad).not.toHaveBeenCalled()
+    expect(editor(view.container).state.doc.toString()).toBe('FROM scratch\n')
     expect(editor(view.container).contentDOM.classList.contains('cm-lineWrapping')).toBe(true)
-    // Toolbar with neither path nor language renders empty language label cleanly.
-    view.rerender(<CodeViewer {...props('plain snippet', { path: undefined, language: undefined, showToolbar: true })} />)
+    view.rerender(<CodeViewer {...props('let x = 1\n', { path: 'src/main.ml' })} />)
+    expect(ocamlLoad).not.toHaveBeenCalled()
+    expect(view.queryByRole('status')).toBeNull()
+    view.rerender(<CodeViewer {...props('plain snippet', { path: undefined })} />)
+    expect(view.queryByRole('status')).toBeNull()
     expect(view.getByRole('button', { name: 'Copy' })).toBeTruthy()
   })
 
@@ -404,7 +412,7 @@ describe('CodeViewer', () => {
     expect(document.querySelector('.cm-editor')).toBeNull()
   })
 
-  it('keeps source and search usable when a grammar fails, clears the notice on language change and retry success, and ignores late failure after unmount', async () => {
+  it('keeps source and search usable when a grammar fails, clears the notice on path change and retry success, and ignores late failure after unmount', async () => {
     const language = LanguageDescription.matchLanguageName(languages, 'typescript')!
     const support = await language.load()
     const pending = Promise.withResolvers<typeof support>()
@@ -412,14 +420,14 @@ describe('CodeViewer', () => {
       .mockReturnValueOnce(Promise.reject(new Error('chunk unavailable')))
       .mockResolvedValueOnce(support)
       .mockReturnValueOnce(pending.promise)
-    const view = await renderCode(props('const alpha = 1', { path: undefined, language: 'typescript' }))
+    const view = await renderCode(props('const alpha = 1', { path: 'source.ts' }))
     await waitFor(() => { expect(view.getByRole('status').textContent).toBe(en.highlightFailed) })
     search(view, 'alpha')
     expect(editor(view.container).state.doc.toString()).toBe('const alpha = 1')
-    view.rerender(<CodeViewer {...props('const alpha = 1', { path: undefined, language: 'python' })} />)
+    view.rerender(<CodeViewer {...props('const alpha = 1', { path: 'script.py' })} />)
     expect(view.queryByRole('status')).toBeNull()
-    // Switching back to the previously failed language clears the stale failure and stays clear once loading succeeds.
-    view.rerender(<CodeViewer {...props('const alpha = 1', { path: undefined, language: 'typescript' })} />)
+    // Switching back to the previously failed path clears the stale failure and stays clear once loading succeeds.
+    view.rerender(<CodeViewer {...props('const alpha = 1', { path: 'source.ts' })} />)
     expect(view.queryByRole('status')).toBeNull()
     await waitFor(() => { expect(view.container.querySelector('.tok-keyword')?.textContent).toBe('const') })
     expect(view.queryByRole('status')).toBeNull()
@@ -435,7 +443,7 @@ describe('CodeViewer', () => {
     const warm = await renderCode(props('const warm = 1'))
     warm.unmount()
     const language = LanguageDescription.matchLanguageName(languages, 'typescript')!
-    vi.spyOn(language, 'load').mockImplementationOnce(() => Promise.reject(new Error('unbundled grammar')))
+    vi.spyOn(language, 'load').mockImplementationOnce(() => Promise.reject(new Error('grammar load failed')))
     const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined }
     const previousActEnv = actEnv.IS_REACT_ACT_ENVIRONMENT
     actEnv.IS_REACT_ACT_ENVIRONMENT = false
@@ -443,7 +451,7 @@ describe('CodeViewer', () => {
     document.body.appendChild(host)
     const root = createRoot(host)
     try {
-      root.render(<CodeViewer {...props('const alpha = 1', { path: undefined, language: 'typescript' })} />)
+      root.render(<CodeViewer {...props('const alpha = 1', { path: 'source.ts' })} />)
       await new Promise((resolve) => { setTimeout(resolve, 30) })
       expect(host.querySelector('[role="status"]')?.textContent).toBe(en.highlightFailed)
     } finally {

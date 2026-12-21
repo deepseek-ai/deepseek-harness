@@ -11,7 +11,7 @@ English | [中文](guide.zh.md)
 
 In the previous release, the `newFilePreview` field of the `ui-sidebar-documentpreview` entry chose the body of the right sidebar's Code preview. `false`, the default, kept the code block view; `true` showed a read-only CodeMirror editor with Find in file. The **Enable new file preview** switch under **Settings → General → Chat experience** wrote the field.
 
-Code previews now always open in the read-only CodeMirror viewer, and the switch is removed. The entry still accepts `newFilePreview` with either value, so a profile that contains it keeps loading, but the value has no effect. A profile that sets `false` or omits the field now shows the CodeMirror viewer as well, with line numbers, Find in file, and the keys the [document preview](../../../../packages/client/ui-sidebar-documentpreview/README.md#how-it-reads) lists. The code block view is no longer available for code files.
+Code previews now always open in the read-only CodeMirror viewer, and the switch is removed. The entry still accepts `newFilePreview` with either value, so a profile that contains it keeps loading, but the value has no effect. A profile that sets `false` or omits the field now shows the CodeMirror viewer as well, with line numbers, Find in file, and the keys the [code viewer](../../../../packages/client/ui-code-viewer/README.md#syntax-highlighting-diff-lines-search-and-copy) lists. The code block view is no longer available for code files.
 
 ## Migration
 

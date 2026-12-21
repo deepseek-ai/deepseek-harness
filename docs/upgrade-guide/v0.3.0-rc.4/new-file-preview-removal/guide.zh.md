@@ -11,7 +11,7 @@ description: "`ui-sidebar-documentpreview` 的 `newFilePreview` 字段不再生�
 
 在上一个版本中，`ui-sidebar-documentpreview` 条目的 `newFilePreview` 字段决定右侧边栏代码预览的正文：默认值 `false` 保留代码块视图，`true` 显示带“在文件中查找”的只读 CodeMirror 编辑器。“设置 → 通用设置 → 会话偏好”中的**启用新版文件预览**开关会写入这个字段。
 
-现在代码预览固定使用只读 CodeMirror 查看器，该开关已移除。条目仍接受 `newFilePreview` 的两种取值，因此包含该字段的 profile 仍能加载，但取值不再生效。设为 `false` 或未写该字段的 profile 现在同样显示 CodeMirror 查看器，带行号、“在文件中查找”，以及[文档预览](../../../../packages/client/ui-sidebar-documentpreview/README.zh.md#how-it-reads)列出的按键。代码文件不再提供代码块视图。
+现在代码预览固定使用只读 CodeMirror 查看器，该开关已移除。条目仍接受 `newFilePreview` 的两种取值，因此包含该字段的 profile 仍能加载，但取值不再生效。设为 `false` 或未写该字段的 profile 现在同样显示 CodeMirror 查看器，带行号、“在文件中查找”，以及[代码查看器](../../../../packages/client/ui-code-viewer/README.zh.md#syntax-highlighting-diff-lines-search-and-copy)列出的按键。代码文件不再提供代码块视图。
 
 ## 迁移
 

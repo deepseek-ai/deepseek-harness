@@ -27,13 +27,14 @@ kind: "package-reference"
 
 组合 web-app bundle 或在客户端名册中加入 `@deepseek-ai/dsh-client-ui-code-viewer`。调用方仅做类型导入（`import type {} from '@deepseek-ai/dsh-client-ui-code-viewer/client'`），再通过 `renderFactorySlot('code.viewer', props, { fallback })` 渲染实例。
 
-`CodeViewerInput` 接收 `code`（源码文本）、可选 `path` 与 `language`（显式语言标识优先于路径推断）、`wrap`（默认 `false`）、`partial`（为 `true` 时显示仅搜索已加载内容的提示）、`showToolbar`（默认 `true`）、`scrollportRef`（报告 CodeMirror 的 `.cm-scroller` 和 `{ revealLine, restoreScroll }` 导航句柄，卸载时传 `null`）以及 `onLoadFailure`（惰性编辑器分块加载或挂载失败时调用）。当调用方未通过替换组件处理 `onLoadFailure` 时，组件内部退回可读纯文本（`<pre data-code-viewer-fallback><code>`）。
+`CodeViewerInput` 接收 `code`（源码文本）、可选 `path`（用于推断语言与匹配已打包语法的文件路径）、`wrap`（默认 `false`）、`partial`（为 `true` 时显示仅搜索已加载内容的提示）、`scrollportRef`（报告 CodeMirror 的 `.cm-scroller` 和 `{ revealLine, restoreScroll }` 导航句柄，卸载时传 `null`）以及必填的 `onLoadFailure`（惰性编辑器分块加载或挂载失败时调用，随后组件不渲染任何内容，由调用方切换到回退视图）。
 
+<a id="syntax-highlighting-diff-lines-search-and-copy"></a>
 ### 语法高亮、差异行、查找与复制
 
-查看器显示行号、语法高亮，以及包含解析出的语言名称、**在文件中查找**与**复制**按钮的顶部工具栏（当 `showToolbar` 不为 `false` 时）。**复制**会复制当前完整的 `code` 文本，包括视口外的行，不带行号；写入失败时显示状态提示，直到下次尝试。增量前缀更新会直接追加行，不会重置查找查询、选区或滚动位置。
+查看器显示行号、语法高亮，以及包含解析出的语言名称、**在文件中查找**与**复制**按钮的顶部工具栏。**复制**会复制当前完整的 `code` 文本，包括视口外的行，不带行号；写入失败时显示状态提示，直到下次尝试。增量前缀更新会直接追加行，不会重置查找查询、选区或滚动位置。
 
-`.tsx` 与 `.jsx` 文件使用 TSX 和 JSX 语法，`.zsh` 文件使用 Shell 语法。统一差异格式的 `.diff` 与 `.patch`（或 `language: 'diff'`）区分文件头与区块头，为增删行着色，并在原始 `+`、`-` 标记与正文间留出间隔，同时在查找和复制时保留原标记。在补丁的每个文件段内，若文件头路径能匹配已打包的语法，查看器会用该语法分别高亮旧侧与新侧代码。
+`.tsx` 与 `.jsx` 文件使用 TSX 和 JSX 语法，`.zsh` 文件使用 Shell 语法。统一差异格式的 `.diff` 与 `.patch` 文件区分文件头与区块头，为增删行着色，并在原始 `+`、`-` 标记与正文间留出间隔，同时在查找和复制时保留原标记。在补丁的每个区块内，若文件头路径能匹配已打包的语法，查看器会在每侧不超过 3,000 个字符时分别高亮旧侧与新侧代码；超出上限的一侧保留差异行底色，不做语法分词高亮。
 
 点击**在文件中查找**会在源码右上角打开悬浮面板。挂载了[快捷键服务](../shortcuts/README.zh.md)时，按钮提示与 `aria-keyshortcuts` 会标明 Mod+F，并由快捷键服务为获得焦点的查看器捕获下表按键；CodeMirror 自身不绑定按键。Mod 在 macOS 上是 Command，在其他平台上是 Ctrl。按住不放产生的重复按键照常转发。输入法组合中的按键、已被其他处理者消费的按键，以及模态对话框打开时的按键都不转发。没有快捷键服务时，查看器没有键盘操作，工具栏和查找面板按钮仍可使用。
 
@@ -92,7 +93,7 @@ Mod+C 写入以换行连接的各选区文本；没有选中内容时取每个�
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **首次使用时加载全部选中语法。** `client.editor.js` 将 CodeMirror 与[代码语言表](../../util/code-language/README.zh.md)中后缀选中的每个 `@codemirror/language-data` 语法打包在一起；构建会将其他语法替换为抛出异常的模块。语言标识与文件名均无匹配语法时，编辑器显示未高亮的源码；语法加载失败时会显示提示，查找与复制仍可用。
+- **首次使用时加载全部选中语法。** `client.editor.js` 将 CodeMirror 与[代码语言表](../../util/code-language/README.zh.md)中后缀选中的每个 `@codemirror/language-data` 语法打包在一起；构建会将其他语法替换为抛出异常的模块。文件名无匹配的已打包语法时，编辑器显示未高亮的源码；语法加载失败时会显示提示，查找与复制仍可用。
 - **正则表达式搜索可能卡住页面。** 搜索在全部已加载内容上运行浏览器的 `RegExp` 且无时间限制，灾难性回溯模式在统计或跳转匹配时会阻塞页面。
 - **按键按物理键位匹配。** 与快捷键服务一致，查看器按 `KeyboardEvent.code` 匹配，因此 Mod+F、Mod+A、Mod+D、Mod+C 与 Mod+V 在不同键盘布局下均对应美式键盘物理位置。
 - **仅提供只读展示。** 查看器不支持编辑、替换控件，也不在重新挂载间持久化查找状态。

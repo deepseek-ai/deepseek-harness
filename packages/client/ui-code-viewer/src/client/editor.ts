@@ -12,12 +12,13 @@ import {
 import { Decoration, EditorView, drawSelection, lineNumbers } from '@codemirror/view'
 import type { Command, DecorationSet } from '@codemirror/view'
 import { syntaxHighlighting } from '@codemirror/language'
+import type { LanguageDescription } from '@codemirror/language'
 import {
   closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, search, searchPanelOpen, selectNextOccurrence,
   setSearchQuery,
 } from '@codemirror/search'
 import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight'
-import { languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { diffExtensions } from './diff.ts'
 import { grammarFor } from './grammar.ts'
 import type { CodeKeyAction } from './keys.ts'
@@ -40,11 +41,24 @@ function normalizeLineEndings(text: string): string {
   return text.replace(/\r(?=\n|$)/gu, '')
 }
 
-/** Resolve the path and language hint passed to grammar matching; an explicit language suppresses path matching. */
-function resolveGrammarTarget(path?: string, language?: string): { path: string; hint: string } {
-  if (language !== undefined) return { path: '', hint: language }
-  if (path === undefined || path === '') return { path: '', hint: '' }
-  return { path, hint: languageForPath(path) ?? '' }
+/** Resolve the code-language hint for an optional file path. */
+function hintForPath(path?: string): string {
+  if (path === undefined || path === '') return ''
+  return languageForPath(path) ?? ''
+}
+
+let bundledGrammars: readonly LanguageDescription[] | undefined
+
+/** Grammars bundled into `client.editor.js`, matching the `CODE_HIGHLIGHT_EXTENSIONS` selection in `tsdown.config.ts`. */
+function getBundledGrammars(): readonly LanguageDescription[] {
+  bundledGrammars ??= [...new Set(
+    CODE_HIGHLIGHT_EXTENSIONS.flatMap((extension) => {
+      const sample = `file.${extension}`
+      const grammar = grammarFor(sample, hintForPath(sample))
+      return grammar === null ? [] : [grammar]
+    }),
+  )]
+  return bundledGrammars
 }
 
 const markLine = StateEffect.define<number>()
@@ -90,7 +104,6 @@ interface PreviewEditorOptions {
   readonly phrases: Record<string, string>
   readonly label: string
   readonly path?: string | undefined
-  readonly language?: string | undefined
   readonly onHighlightFailure: () => void
 }
 
@@ -121,9 +134,10 @@ export class PreviewEditor {
     this.wrap = options.wrap
     this.phrases = options.phrases
     this.onHighlightFailure = options.onHighlightFailure
-    const target = resolveGrammarTarget(options.path, options.language)
-    this.path = target.path
-    this.hint = target.hint
+    const path = options.path ?? ''
+    const hint = hintForPath(options.path)
+    this.path = path
+    this.hint = hint
     this.view = new EditorView({
       parent,
       state: EditorState.create({
@@ -137,12 +151,12 @@ export class PreviewEditor {
           search({ createPanel: findPanel }),
           this.wrapping.of(options.wrap ? EditorView.lineWrapping : []),
           this.locale.of(this.localized(options.phrases, options.label)),
-          this.language.of(target.hint === 'diff' ? diffExtensions(options.onHighlightFailure) : []),
+          this.language.of(hint === 'diff' ? diffExtensions(options.onHighlightFailure) : []),
         ],
       }),
     })
     for (const event of this.inputEvents) this.view.dom.addEventListener(event, this.cancelOnInput, { capture: true, passive: true })
-    this.loadGrammar(target.path, target.hint, options.onHighlightFailure)
+    this.loadGrammar(path, hint, options.onHighlightFailure)
   }
 
   private localized(phrases: Record<string, string>, label: string) {
@@ -153,7 +167,7 @@ export class PreviewEditor {
 
   private loadGrammar(path: string, hint: string, onHighlightFailure: () => void): void {
     const generation = ++this.languageGeneration
-    const language = grammarFor(path, hint)
+    const language = grammarFor(path, hint, getBundledGrammars())
     if (language === null) return
     void language.load().then((support) => {
       // Mount only the language parser and its languageData; LanguageSupport.support carries editing extensions
@@ -169,10 +183,10 @@ export class PreviewEditor {
 
   /**
    * Append loaded pages without replacing the editor or its query; any other text change replaces the document.
-   * @param options - current accumulated source, wrap preference, localized labels, and optional language target.
+   * @param options - current accumulated source, wrap preference, localized labels, and optional file path.
    */
   update(options: Pick<PreviewEditorOptions, 'text' | 'wrap' | 'phrases' | 'label'>
-    & Partial<Pick<PreviewEditorOptions, 'path' | 'language' | 'onHighlightFailure'>>): void {
+    & Partial<Pick<PreviewEditorOptions, 'path' | 'onHighlightFailure'>>): void {
     const { state } = this.view
     const previous = this.text
     const effects: StateEffect<unknown>[] = []
@@ -185,10 +199,9 @@ export class PreviewEditor {
     if (localeChanged) effects.push(this.locale.reconfigure(this.localized(options.phrases, options.label)))
     let nextPath = this.path
     let nextHint = this.hint
-    if ('path' in options || 'language' in options) {
-      const target = resolveGrammarTarget(options.path, options.language)
-      nextPath = target.path
-      nextHint = target.hint
+    if ('path' in options) {
+      nextPath = options.path ?? ''
+      nextHint = hintForPath(options.path)
     }
     const languageChanged = nextPath !== this.path || nextHint !== this.hint
     if (languageChanged) {

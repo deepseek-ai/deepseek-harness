@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Loading state, built-in plain-text fallback, onLoadFailure callback, and unmount race when editor.ts fails to load or mount. */
+/** Loading state, onLoadFailure notification, empty failed render, and unmount race when editor.ts fails to load or mount. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { CodeViewer } from '../src/client/CodeViewer.tsx'
@@ -28,6 +28,7 @@ function baseProps(overrides: Partial<CodeViewerProps> = {}): CodeViewerProps {
   return {
     code: text,
     path: 'source.ts',
+    onLoadFailure: vi.fn(),
     t: key => en[key as keyof typeof en],
     ...withoutKeyboard,
     ...overrides,
@@ -51,26 +52,14 @@ describe.each(['load', 'mount'] as const)('when the editor fails to %s', (stage)
     expect(view.container.textContent).toBe('')
   })
 
-  it('falls back internally to readable plain text without onLoadFailure, and notifies onLoadFailure when provided', async () => {
+  it('notifies onLoadFailure and renders nothing so the caller owns fallback presentation and scrolling', async () => {
     failure.stage = stage
-    const withoutCallback = render(<CodeViewer {...baseProps({ wrap: false })} />)
-    await act(async () => {})
-    await waitFor(() => {
-      const pre = withoutCallback.container.querySelector('pre[data-code-viewer-fallback]')
-      expect(pre).not.toBeNull()
-      expect(pre?.hasAttribute('data-wrap')).toBe(false)
-      expect(pre?.querySelector('code')?.textContent).toBe(text)
-    })
-    expect(withoutCallback.container.querySelector('.cm-editor')).toBeNull()
-    withoutCallback.unmount()
-
     const onLoadFailure = vi.fn()
     const scrollportRef = vi.fn()
-    const withCallback = render(<CodeViewer {...baseProps({ wrap: true, onLoadFailure, scrollportRef })} />)
+    const view = render(<CodeViewer {...baseProps({ wrap: true, onLoadFailure, scrollportRef })} />)
     await act(async () => {})
     await waitFor(() => { expect(onLoadFailure).toHaveBeenCalledTimes(1) })
-    const pre = withCallback.container.querySelector('pre[data-code-viewer-fallback]')
-    expect(pre?.hasAttribute('data-wrap')).toBe(true)
-    expect(pre?.querySelector('code')?.textContent).toBe(text)
+    expect(view.container.innerHTML).toBe('')
+    expect(scrollportRef).not.toHaveBeenCalled()
   })
 })
