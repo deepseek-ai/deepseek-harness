@@ -147,7 +147,7 @@ export function cuaHelperBuildKey(source: string, environment: NodeJS.ProcessEnv
   const certificate = environment.CSC_LINK
   if (!certificate || !isAbsolute(certificate)) throw new Error('CUA reuse: CSC_LINK must identify the signing certificate file')
   const configuration = {
-    source, preset: environment.DSH_PACKAGING_PRESET ?? 'local', ...signing,
+    source, desktopArch: environment.CUA_DESKTOP_ARCH, preset: environment.DSH_PACKAGING_PRESET ?? 'local', ...signing,
     certificate: createHash('sha256').update(readFileSync(certificate)).digest('hex'),
     node: process.version,
     swift: run('/usr/bin/xcrun', ['swift', '--version']),

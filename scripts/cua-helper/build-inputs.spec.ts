@@ -87,12 +87,12 @@ it('fails on missing required tracked build inputs', () => {
   expect(() => cuaHelperSourceDigest(f.root)).toThrow('missing tracked build input')
 })
 
-it.each(['preset', 'identity', 'team', 'certificate', 'toolchain', 'source'])(
+it.each(['preset', 'identity', 'team', 'certificate', 'toolchain', 'source', 'architecture'])(
   'invalidates changed %s while credentials stay outside the build key', (change) => {
     const f = fixture()
     const certificate = join(f.root, 'signing.p12')
     writeFileSync(certificate, 'fixture encrypted certificate')
-    const environment = { CSC_LINK: certificate, DSH_PACKAGING_PRESET: 'production',
+    const environment: NodeJS.ProcessEnv = { CSC_LINK: certificate, DSH_PACKAGING_PRESET: 'production',
       DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Fixture (ABCDEFGHIJ)', DSH_DESKTOP_MACOS_TEAM_ID: 'ABCDEFGHIJ',
       APPLE_APP_SPECIFIC_PASSWORD: 'private-password' }
     const source = cuaHelperSourceDigest(f.root)
@@ -101,6 +101,7 @@ it.each(['preset', 'identity', 'team', 'certificate', 'toolchain', 'source'])(
     environment.APPLE_APP_SPECIFIC_PASSWORD = 'new-private-password'
     expect(cuaHelperBuildKey(source, environment, run)).toBe(before)
     if (change === 'preset') environment.DSH_PACKAGING_PRESET = 'test'
+    if (change === 'architecture') environment.CUA_DESKTOP_ARCH = 'x64'
     if (change === 'identity') environment.DSH_DESKTOP_MACOS_SIGNING_IDENTITY = 'Other (ABCDEFGHIJ)'
     if (change === 'team') environment.DSH_DESKTOP_MACOS_TEAM_ID = '1234567890'
     if (change === 'certificate') writeFileSync(certificate, 'another certificate')
