@@ -400,7 +400,7 @@ describe('Session deletion release', () => {
   it('releases the Agents of Sessions being deleted without advancing their keys', async () => {
     const harness = await booted()
     const deleted = await harness.host.ensure(spec())
-    const kept = await harness.host.ensure(spec({ key: 'task:kept', owner: 'tasks', bindings: [] }))
+    const kept = await harness.host.ensure(spec({ key: 'task:kept', owner: 'tasks', chat: undefined }))
     await harness.host.agent(deleted.sessionId)
 
     await harness.ctx.parallel('workspace/session-release', { sessionIds: [deleted.sessionId, SessionId('elsewhere')] })
@@ -427,7 +427,7 @@ describe('Session deletion release', () => {
   it('attempts every release and reports the failed releases together', async () => {
     const harness = await booted()
     const first = await harness.host.ensure(spec())
-    const second = await harness.host.ensure(spec({ key: 'task:second', owner: 'tasks', bindings: [] }))
+    const second = await harness.host.ensure(spec({ key: 'task:second', owner: 'tasks', chat: undefined }))
     vi.spyOn(harness.agents, 'dispose').mockRejectedValueOnce(new Error('release offline'))
 
     const failure: unknown = await harness.ctx.parallel('workspace/session-release', {
@@ -443,7 +443,7 @@ describe('Session deletion release', () => {
   it('resets the key whose current Session was confirmed deleted and leaves other keys alone', async () => {
     const harness = await booted()
     const deleted = await harness.host.ensure(spec())
-    const kept = await harness.host.ensure(spec({ key: 'task:kept', owner: 'tasks', bindings: [] }))
+    const kept = await harness.host.ensure(spec({ key: 'task:kept', owner: 'tasks', chat: undefined }))
     await harness.host.agent(deleted.sessionId)
 
     await harness.ctx.parallel('workspace/session-deleted', { sessionIds: [deleted.sessionId, SessionId('elsewhere')] })
@@ -458,7 +458,7 @@ describe('Session deletion release', () => {
   it('attempts every key and reports the failed resets together', async () => {
     const harness = await booted()
     const first = await harness.host.ensure(spec())
-    const second = await harness.host.ensure(spec({ key: 'task:second', owner: 'tasks', bindings: [] }))
+    const second = await harness.host.ensure(spec({ key: 'task:second', owner: 'tasks', chat: undefined }))
     vi.spyOn(harness.host, 'reset').mockRejectedValueOnce(new Error('reset offline'))
 
     const failure: unknown = await harness.ctx.parallel('workspace/session-deleted', {
