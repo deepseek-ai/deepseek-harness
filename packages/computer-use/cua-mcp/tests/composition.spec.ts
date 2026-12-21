@@ -166,7 +166,7 @@ async function setup(options: SetupOptions = {}) {
             ? native.createChannel
             : delayCancellation(native.createChannel, options.cancellationAcknowledgementMs, () => { native.events.push('cancellation-acknowledged') }),
           getGuidance: () => 'Fixture CUA guidance: select test.fixture and operate window 7.',
-          capabilities: { platform: 'macos', methods: ['getCapabilities', 'getApp', 'getState', 'click', 'screenshot', 'sendKeyEvent', 'toggleMouse'],
+          capabilities: { platform: 'macos', systemInput: true, methods: ['getCapabilities', 'getApp', 'getState', 'click', 'screenshot', 'sendKeyEvent', 'toggleMouse'],
             appLevelAccessibility: true, keyboard: ['app'], browser: false, coordinateSpace: 'screenshot-pixels' },
           permissionParameters: (_method, permission, locale) => ({ permission, locale }),
         })
@@ -634,6 +634,24 @@ describe('Computer Use MCP composition', () => {
     expect(elicitations).toHaveLength(2)
   })
 
+  it.each(['elicit', 'allow'] as const)('handles explicit system input under %s with the default provider policy', async (consent) => {
+    const { run, native, elicitations } = await setup({ consent, elicit: async () => ({ action: 'decline' }) })
+    const result = await run('var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); '
+      + 'await win.getAccessibilityTree(); await win.click("0", { useSystemInput: true })')
+    const clicks = native.calls.filter(call => call.method === 'click')
+    if (consent === 'elicit') {
+      expect(elicitations).toHaveLength(1)
+      expect(elicitations[0]?.message).toContain('control your keyboard and mouse')
+      expect(texts(result).join('')).toContain('SYSTEM_INPUT_DENIED')
+      expect(clicks).toHaveLength(0)
+    } else {
+      expect(elicitations).toHaveLength(0)
+      expect(result.isError).not.toBe(true)
+      expect(clicks).toMatchObject([{ params: { useSystemInput: true } }])
+      expect(native.state.count).toBe(1)
+    }
+  })
+
   it('grants consent without a human in allow mode and explains a client without elicitation', async () => {
     const allowed = await setup({ consent: 'allow', granted: false })
     const result = await allowed.run('var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); inspect(JSON.stringify(win.windowId))')
@@ -644,6 +662,7 @@ describe('Computer Use MCP composition', () => {
     const refused = await unsupported.run('var app = await cua.getApp("test.fixture"); app.appHandle')
     expect(refused.isError).toBe(true)
     expect(texts(refused).join('\n')).toContain('DSH_CUA_CONSENT=allow')
+    expect(texts(refused).join('\n')).toContain('system mouse and keyboard control')
   })
 
   it('lists no program tool on a Host without a CUA provider and releases the connection Agent on disposal', async () => {
