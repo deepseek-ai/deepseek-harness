@@ -137,14 +137,20 @@ final class WindowPointerInput {
         let poster = self.poster
         let route = press.route
         try held.pointerDown(owner: press.owner, route: route, button: press.button, system: false, down: press.down, up: press.up,
-                             post: { poster.post($0, to: route.owner.pid) }, prepareRelease: { event in
-            guard let screen = CGEvent(source: nil)?.location else { return }
+                             post: { poster.post($0, to: route.owner.pid) }, prepareRelease: { event, dragPoint in
             let current: WindowInfo
             do { current = try NativePlatform.ownedWindow(route.owner.pid, route.windowID) }
             catch let error as NativeFailure where error.code == "WINDOW_UNAVAILABLE" { return }
-            event.location = screen
-            try poster.stampWindow(event, pid: route.owner.pid, windowID: route.windowID,
-                                   point: WindowPoint(x: screen.x - current.bounds.x, y: screen.y - current.bounds.y))
+            let point: WindowPoint
+            if let dragPoint {
+                point = dragPoint
+                event.location = CGPoint(x: current.bounds.x + point.x, y: current.bounds.y + point.y)
+            } else {
+                guard let screen = CGEvent(source: nil)?.location else { return }
+                point = WindowPoint(x: screen.x - current.bounds.x, y: screen.y - current.bounds.y)
+                event.location = screen
+            }
+            try poster.stampWindow(event, pid: route.owner.pid, windowID: route.windowID, point: point)
         })
     }
 
@@ -153,9 +159,8 @@ final class WindowPointerInput {
         try Self.validateWindow(route)
         let source = try CGEventSource.agentInput()
         try held.moveWindow(owner: owner, route: route) { drag in
-            let bounds = route.bounds
-            let screen = drag?.point ?? CGPoint(x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2)
-            let point = WindowPoint(x: screen.x - bounds.x, y: screen.y - bounds.y)
+            let point = drag?.point ?? WindowPoint(x: route.bounds.width / 2, y: route.bounds.height / 2)
+            let screen = Self.screenPoint(point, in: route)
             let button = drag?.button ?? .left
             let event = try mouseEvent(source: source, route: route, screen: screen, local: point,
                                        type: drag == nil ? .mouseMoved : Self.dragged(button), button: button,

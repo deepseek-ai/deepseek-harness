@@ -19,10 +19,11 @@ final class HeldInputs: @unchecked Sendable {
         let mode: Mode
         let up: CGEvent
         let post: (CGEvent) -> Void
-        let prepareRelease: ((CGEvent) throws -> Void)?
+        var windowPress: (point: WindowPoint, dragged: Bool)?
+        let prepareRelease: ((CGEvent, WindowPoint?) throws -> Void)?
 
         init(owner: Owner, recipient: ProcessIdentity, mode: Mode, up: CGEvent, post: @escaping (CGEvent) -> Void,
-             prepareRelease: ((CGEvent) throws -> Void)?) {
+             prepareRelease: ((CGEvent, WindowPoint?) throws -> Void)?) {
             self.owner = owner
             self.recipient = recipient
             self.mode = mode
@@ -154,7 +155,8 @@ final class HeldInputs: @unchecked Sendable {
                 return false
             }
         }
-        try press.prepareRelease?(press.up)
+        let drag = press.windowPress
+        try press.prepareRelease?(press.up, drag?.dragged == true ? drag?.point : nil)
         pressed.remove(at: index)
         if case .keyboard(_, let flag, _, let system) = press.mode {
             press.up.flags = flags(for: press.recipient, system: system, releasing: flag)
@@ -192,11 +194,16 @@ final class HeldInputs: @unchecked Sendable {
 
     func pointerDown(owner: Owner, route: WindowRoute, button: CGMouseButton, system: Bool,
                      down: CGEvent, up: CGEvent, post: @escaping (CGEvent) -> Void,
-                     prepareRelease: ((CGEvent) throws -> Void)? = nil) throws {
+                     prepareRelease: ((CGEvent, WindowPoint?) throws -> Void)? = nil) throws {
         try lock.withLock {
             try checkPointerAvailable(route: route, button: button, system: system, owner: owner)
-            pressed.append(Press(owner: owner, recipient: route.owner,
-                mode: system ? .systemPointer(button, route.windowID) : .windowPointer(button, route.windowID), up: up, post: post, prepareRelease: prepareRelease))
+            let press = Press(owner: owner, recipient: route.owner,
+                mode: system ? .systemPointer(button, route.windowID) : .windowPointer(button, route.windowID), up: up, post: post, prepareRelease: prepareRelease)
+            if !system {
+                let point = WindowPoint(x: up.location.x - route.bounds.x, y: up.location.y - route.bounds.y)
+                press.windowPress = (point, false)
+            }
+            pressed.append(press)
             post(down)
         }
     }
@@ -231,14 +238,15 @@ final class HeldInputs: @unchecked Sendable {
 
     /// Keep a drag with its original window and button until the post completes.
     func moveWindow(owner: Owner, route: WindowRoute,
-                    post: ((button: CGMouseButton, point: CGPoint, number: Int64)?) throws -> Void) throws {
+                    post: ((button: CGMouseButton, point: WindowPoint, number: Int64)?) throws -> Void) throws {
         try lock.withLock {
             guard let press = pressed.first(where: { $0.mode.window == route.windowID && $0.recipient == route.owner }) else {
                 return try post(nil)
             }
             guard press.owner == owner else { throw Self.pointerBusy }
-            guard case .windowPointer(let button, _) = press.mode else { throw Self.motionRouteMismatch }
-            try post((button, press.up.location, press.up.getIntegerValueField(.mouseEventNumber)))
+            guard case .windowPointer(let button, _) = press.mode, let window = press.windowPress else { throw Self.motionRouteMismatch }
+            try post((button, window.point, press.up.getIntegerValueField(.mouseEventNumber)))
+            press.windowPress?.dragged = true
         }
     }
 

@@ -99,11 +99,17 @@ def check_motion(helper, owner, state_file, executable):
                 assert "useSystemInput" in conflict["message"]
                 call("mouseMove", move)
                 expect_event(start + 2, 6, system, point)
+                if not system:
+                    assert cursor(*outside) == outside
             finally:
                 call("toggleMouse", {**button, "direction": "up"})
             released = expect_event(start + 3, 2, False, point)
-            numbers = [event["eventNumber"] for event in received(released)[start + 1:start + 4]]
-            assert numbers[0] and len(set(numbers)) == 1, numbers
+            gesture = received(released)[start + 1:start + 4]
+            assert gesture[0]["eventNumber"] and len({event["eventNumber"] for event in gesture}) == 1, gesture
+            assert gesture[0]["point"] == gesture[1]["point"] == gesture[2]["point"], gesture
+            if not system:
+                assert cursor() == outside
+                assert cursor(*point) == point
             call("mouseMove", move)
             expect_event(start + 4, 5, False, point)
     finally:

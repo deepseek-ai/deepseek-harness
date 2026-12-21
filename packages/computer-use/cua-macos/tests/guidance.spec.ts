@@ -97,7 +97,7 @@ it('documents explicit mouse-button events immediately after mouseMove', () => {
   const lines = COMMON_GUIDANCE.split('\n')
   const index = lines.findIndex(line => line.startsWith('- toggleMouse('))
   expect(lines[index - 1]).toMatch(/^- mouseMove\(/)
-  expect(lines[index]).toBe("- toggleMouse(mouseButton: 'left' | 'right' | 'middle', direction: 'down' | 'up') -> ActionResult — press or release the specified mouse button at the current pointer position without moving it. No coordinates are accepted. Send 'up' to release a held button immediately.")
+  expect(lines[index]).toBe("- toggleMouse(mouseButton: 'left' | 'right' | 'middle', direction: 'down' | 'up') -> ActionResult — press or release a mouse button without moving the system pointer. No coordinates are accepted. Send 'up' to release a held button immediately.")
   expect(index).toBeGreaterThan(lines.indexOf('## Simulated mouse'))
   expect(index).toBeLessThan(lines.indexOf('## Simulated keyboard'))
 })
@@ -105,7 +105,7 @@ it('documents explicit mouse-button events immediately after mouseMove', () => {
 it.each(['raw', 'standalone'] as const)('documents the default window release and the optional system hold in %s', (mode) => {
   const catalog = macosGuidance(mode, true, true)
   const entry = catalog.split('\n').find(line => line.startsWith('- toggleMouse('))
-  expect(entry).toContain('By default the window receives the events, even a release outside it, and the system button stays up.')
+  expect(entry).toContain('Window events leave the system button up. After a window moveBy drag, release stays at the press point. Otherwise it follows the pointer.')
   expect(entry).toContain('Pass useSystemInput: true on each down to hold multiple system buttons in the same window.')
 })
 
