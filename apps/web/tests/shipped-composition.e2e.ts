@@ -470,8 +470,8 @@ function assertLeanChildRecord(agent: Agent): void {
  * below. Plan, Office, and Team tools are absent until their providers add them
  * for the Agent. The Web tools are checked when the Agent is created: HTTP fetch
  * needs no credential, and this scaffold stores no search key. Runtime
- * inspection is read-only. Generated-code execution tools, external MCP
- * servers, and ralph are not enabled in this preset.
+ * inspection is read-only. Generated-code execution tools and external MCP
+ * servers are not enabled in this preset.
  */
 const EXPECTED_TOOLS = [
   'apply_patch',
@@ -502,7 +502,6 @@ const EXPECTED_TOOLS = [
   'update_goal',
   'wait_agent',
   'web_fetch',
-  'workflow',
   'write',
 ]
 
@@ -655,7 +654,7 @@ it('assembles the shipped Web transport, catalog, guidance, and defaults', async
   }
 }, 120_000)
 
-it('ships PTC with run_code but without the general workflow SDK binding', async () => {
+it('ships PTC with run_code and the shell SDK binding', async () => {
   scaffold = await launchWebScaffold({ deepSeekMissingCredential: true })
   const ctx = scaffold.ctx
   const handle = await ctx.agents.create({
