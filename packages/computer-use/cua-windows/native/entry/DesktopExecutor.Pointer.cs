@@ -49,10 +49,13 @@ internal sealed partial class DesktopExecutor
                 return new(() => Task.FromResult<object>(Moved(window, move())));
             }
             var geometry = window.Geometry(app, context);
-            // Add in double so WindowState.Point rejects even a full Int32 offset without wrapping it.
-            double x = window.MousePosition?.X ?? geometry.Pixels.Width / 2;
-            double y = window.MousePosition?.Y ?? geometry.Pixels.Height / 2;
-            return await ResolveWindowMove(window, geometry, x + dx, y + dy);
+            // WM_MOUSEMOVE needs a client point. Each sample starts at the center, independent of earlier posts.
+            if (!Win32.GetClientRect(window.Handle, out var client) || client.Width <= 0 || client.Height <= 0)
+                throw new NativeFailure("WINDOW_CHANGED", "The window has no usable client area. Restore it and read fresh state.");
+            var pointInClient = client.FromCenter(dx, dy);
+            if (!Win32.ClientToScreen(window.Handle, ref pointInClient))
+                throw new NativeFailure("WINDOW_CHANGED", "The window client coordinates are unavailable. Read fresh state.");
+            return await ResolveWindowMove(window, geometry, pointInClient.X - geometry.Pixels.Left, pointInClient.Y - geometry.Pixels.Top);
         }
         var target = await ResolvePointerTargetAsync(app, window, parameters, context);
         if (!system) return await ResolveWindowMove(target.Window, target.Geometry, target.X, target.Y);
