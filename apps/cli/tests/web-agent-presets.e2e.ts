@@ -299,6 +299,12 @@ describe('the shipped Web composition', () => {
     expect(ctx.agentPresets.defaultId).toBe('standard')
   })
 
+  it('mounts progress updates only in Standard, PTC, and Creator', () => {
+    const presets = ctx.agentPresets.inspectCompositions()
+      .filter(({ modules }) => modules.some(row => row.moduleName === '@deepseek-ai/dsh-progress-updates'))
+    expect(presets.map(preset => preset.id).sort()).toEqual(['cordis', 'ptc', 'standard'])
+  })
+
   it.each(['standard', 'cordis', 'ptc'] as const)('keeps interruption disabled in %s with Team mode off or on', async (preset) => {
     const handle = await ctx.agents.create({
       sessionId: brandString<SessionId>(`preset-interrupt-${preset}`),
@@ -716,7 +722,7 @@ describe('the shipped Web composition', () => {
         const persona = async (agent: Agent) => (await ctx.systemPrompt.assemble({ scope: agent })).sections
           .filter(section => section.name.startsWith('deployment:persona-'))
         const { sections } = await ctx.systemPrompt.assemble({ scope: handle.agent })
-        expect(sections.some(section => section.name === 'behavior:progress-updates')).toBe(false)
+        expect(sections.some(section => section.name === 'behavior:progress-updates')).toBe(true)
         const cordisPersona = await persona(handle.agent)
         expect(cordisPersona.map(section => section.name)).toEqual(['deployment:persona-prefix', 'deployment:persona-suffix'])
         const standardPersona = await persona(standard.agent)
