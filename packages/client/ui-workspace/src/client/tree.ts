@@ -594,32 +594,80 @@ export function sessionSearchIndex(
 
 interface MetadataMatches {
   readonly index: SidebarIndex
+  /** Literal matches whose terms form an in-order phrase, then those whose terms are all whole words; they lead the list. */
   readonly literal: readonly SessionSummary[]
+  /** Literal matches with some term only inside a longer word; they follow the Host hits. */
+  readonly partial: readonly SessionSummary[]
   readonly fuzzy: readonly SessionSummary[]
+}
+
+const WORD_CHAR = /[\p{L}\p{N}\p{M}_]/u
+
+/** Non-word characters allowed between two adjacent phrase terms, as in the Host's ranking. */
+const PHRASE_GAP = 3
+
+function wordAt(text: string, index: number): boolean {
+  return index >= 0 && index < text.length && WORD_CHAR.test(text[index] as string)
+}
+
+/** Whether one occurrence of `term` neither starts nor ends inside a longer word. */
+function wholeWord(key: string, term: string): boolean {
+  for (let at = key.indexOf(term); at !== -1; at = key.indexOf(term, at + 1)) {
+    const opens = !wordAt(term, 0) || !wordAt(key, at - 1)
+    const closes = !wordAt(term, term.length - 1) || !wordAt(key, at + term.length)
+    if (opens && closes) return true
+  }
+  return false
+}
+
+/** Whether the terms appear in query order, each separated from the last by at most {@link PHRASE_GAP} non-word characters. */
+function phrase(key: string, terms: readonly string[]): boolean {
+  const [first, ...rest] = terms as [string, ...string[]]
+  for (let at = key.indexOf(first); at !== -1; at = key.indexOf(first, at + 1)) {
+    let end = at + first.length
+    const joined = rest.every((term) => {
+      for (let gap = 0; gap <= PHRASE_GAP; gap += 1) {
+        if (gap > 0 && wordAt(key, end + gap - 1)) return false
+        if (key.startsWith(term, end + gap)) {
+          end += gap + term.length
+          return true
+        }
+      }
+      return false
+    })
+    if (joined) return true
+  }
+  return false
 }
 
 /**
  * Rank metadata once per query and index, independent of stream frames and status changes.
  * @param index - current visible Sessions.
  * @param query - sidebar search text.
- * @returns local hits in the two tiers surrounding the Host results.
+ * @returns local hits in the tiers surrounding the Host results.
  */
 export function matchSessionMetadata(index: SidebarIndex, query: string): MetadataMatches | undefined {
-  const literal: SessionSummary[] = []
+  const phrases: SessionSummary[] = []
+  const words: SessionSummary[] = []
+  const partial: SessionSummary[] = []
   const fuzzy: SessionSummary[] = []
   const trimmed = query.trim()
   if (!trimmed) return undefined
   const terms = trimmed.toLowerCase().split(/\s+/u)
   for (const summary of index.text.search(trimmed)) {
     const keys = [sessionTitle(summary), index.labelOf(summary), summary.id].map(key => key.toLowerCase())
-    if (terms.every(term => keys.some(key => key.includes(term)))) literal.push(summary)
-    else fuzzy.push(summary)
+    if (!terms.every(term => keys.some(key => key.includes(term)))) fuzzy.push(summary)
+    else if (keys.some(key => phrase(key, terms))) phrases.push(summary)
+    else if (terms.every(term => keys.some(key => wholeWord(key, term)))) words.push(summary)
+    else partial.push(summary)
   }
-  return { index, literal, fuzzy }
+  return { index, literal: [...phrases, ...words], partial, fuzzy }
 }
 
 /**
- * Merge literal metadata, Host hits and fuzzy-only rows, stopping at the first extra result.
+ * Merge literal metadata, Host hits, partial-word metadata and fuzzy-only rows, stopping at the first extra result.
+ * A title that holds the query only inside longer words, such as `missingDescription` for `missing script`,
+ * follows the Host hits, so a Session that contains the query as a phrase ranks above it.
  * @param local - cached local matches for this query and list snapshot.
  * @param statuses - current Session status indicators.
  * @param content - ranked hits delivered so far.
@@ -645,7 +693,7 @@ export function deriveSearchResults(
     contentBySession.set(item.sessionId, item)
     if (ordered.size <= limit) ordered.set(item.sessionId, list.byId[item.sessionId] as SessionSummary)
   }
-  for (const summary of local.fuzzy) {
+  for (const summary of [...local.partial, ...local.fuzzy]) {
     if (ordered.size > limit) break
     ordered.set(summary.id, summary)
   }

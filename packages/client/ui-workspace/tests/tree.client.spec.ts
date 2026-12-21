@@ -803,6 +803,28 @@ describe('deriveSearchResults', () => {
     expect(result.hasMore).toBe(true)
   })
 
+  it('leads with phrase and whole-word titles and puts inside-word titles after the Host hits', () => {
+    const titles = {
+      inside: 'missingDescription field', phrase: 'Missing script: desktop:dev', words: 'script that was missing', body: 'Startup error',
+    }
+    const rows = Object.entries(titles).map(([id, title], i) => ({ ...summary(id, i + 1), title, displayTitle: title }))
+    const result = searchResults(list(...rows), [], 'missing script', noArchive, 'default', noAttention, {
+      items: [{ sessionId: sid('body'), field: 'prompt', snippet: 'ERR_PNPM_NO_SCRIPT Missing script', highlights: [] }],
+      hasMore: false,
+    }, 10)
+    expect(result.items.map(item => item.id)).toEqual([sid('phrase'), sid('words'), sid('body'), sid('inside')])
+  })
+
+  it('treats adjacent CJK terms as a phrase and scattered CJK terms as partial', () => {
+    const titles = { scattered: '搜索无命中时侧栏显示结果', adjacent: '会话搜索结果排序方式', single: '搜索设置' }
+    const rows = Object.entries(titles).map(([id, title], i) => ({ ...summary(id, i + 1), title, displayTitle: title }))
+    const index = sessionSearchIndex(list(...rows), [], noArchive, 'default')
+    const pair = matchSessionMetadata(index, '搜索 结果')
+    expect([pair?.literal, pair?.partial].map(group => group?.map(row => row.id))).toEqual([[sid('adjacent')], [sid('scattered')]])
+    // One term is its own phrase wherever it occurs.
+    expect(matchSessionMetadata(index, '搜索')?.partial).toEqual([])
+  })
+
   it('keeps the first body excerpt even when local metadata matches', () => {
     const titleHit = summary('title-hit', 30, '/projects/a')
     titleHit.title = titleHit.displayTitle = 'Needle title'
