@@ -15,7 +15,6 @@ import type { SubprocessHandle, SubprocessSpawnSpec } from './types.ts'
 import type { SubprocessTerminalEnvironment, SubprocessTerminalHandle, SubprocessTerminalSpawnSpec } from './types.ts'
 
 export { DSH_ENV_PREFIX } from './types.ts'
-export { launchDetached, type DetachedLaunchOptions } from './detached.ts'
 export {
   SUBPROCESS_ERROR_CODES,
   SubprocessError,

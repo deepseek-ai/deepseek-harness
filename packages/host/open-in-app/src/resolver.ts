@@ -8,9 +8,10 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { homedir, platform as osPlatform } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import {
-  canOpenNativePath, openNativePath, runNativeCommand, desktopEntryFields, desktopDataDirectories, type NativeCommandRunner,
+  canOpenNativePath, desktopDataDirectories, desktopEntryFields, launchDetached, openNativePath, runNativeCommand,
+  type DetachedLaunchOptions, type NativeCommandRunner,
 } from '@deepseek-ai/dsh-native-command'
-import { launchDetached } from '@deepseek-ai/dsh-subprocess'
+import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import {
   OPEN_IN_APP_CATALOG, PATH_TOKEN,
   type OpenInAppApp, type OpenInAppLaunch, type OpenInAppLocator, type OpenInAppPlatformSpec,
@@ -36,25 +37,22 @@ export interface OpenInAppResolvedLaunch {
 export type OpenInAppLauncher = (
   command: string,
   args: readonly string[],
-  options: {
-    readonly watchMs: number
-    readonly env?: Readonly<Record<string, string>> | undefined
-    readonly windowsHide?: boolean | undefined
-  },
+  options: Omit<DetachedLaunchOptions, 'baseEnv'>,
 ) => Promise<void>
 
 /** How one launch attempt ended; `missing` marks a stale resolution (ENOENT). */
 export type OpenInAppLaunchOutcome = 'launched' | 'missing' | 'failed'
 
 /**
- * Launch one application adapter detached from this process with its declared Windows visibility; see
- * `launchDetached` in `@deepseek-ai/dsh-subprocess` for the environment and watch-window contract.
+ * Launch an application with the Host's scrubbed environment and the adapter's explicit overrides.
  * @param command - executable path or PATH name.
  * @param args - argv (never a shell string).
  * @param options - watch-window length and adapter-specific process options.
  * @returns after the launch is counted successful; rejects on early failure.
  */
-export const launchDetachedApp: OpenInAppLauncher = (command, args, options) => launchDetached(command, args, options)
+export const launchDetachedApp: OpenInAppLauncher = (command, args, options) => launchDetached(command, args, {
+  ...options, baseEnv: scrubbedParentEnv(),
+})
 
 /** Injectable platform facts for deterministic tests. */
 export interface OpenInAppInternals {

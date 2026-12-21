@@ -1,37 +1,35 @@
 /**
- * Start a desktop program detached from the Host: open-in-app adapters and browser use's store and extension pages.
- * @module @deepseek-ai/dsh-subprocess/detached
+ * Detached Host application launches with early failure reporting.
+ * @module @deepseek-ai/dsh-native-command/detached
  */
 import { spawn } from 'node:child_process'
-import { scrubbedParentEnv } from './index.ts'
 
 /** Process options for one {@link launchDetached} call. */
 export interface DetachedLaunchOptions {
-  /** How long an immediate failure still rejects; a program still running after it counts as started. */
+  /** Parent environment selected and scrubbed by the caller. */
+  readonly baseEnv: Readonly<Record<string, string>>
+  /** Milliseconds to observe early exits before counting a running program as started. */
   readonly watchMs: number
-  /** Entries added to the scrubbed environment, such as a launcher's own settings. */
+  /** Explicit overrides applied after removing inherited `ELECTRON_RUN_AS_NODE` entries. */
   readonly env?: Readonly<Record<string, string>> | undefined
-  /** Hide the program's window on Windows; GUI programs leave it unset. */
+  /** Hide the program's window on Windows. GUI programs leave this unset. */
   readonly windowsHide?: boolean | undefined
 }
 
 /**
- * Launch a program detached from this process: the child gets a credential-scrubbed environment (never the Host's
- * `*KEY*`/`*SECRET*` variables) without an inherited `ELECTRON_RUN_AS_NODE`, plus explicit entries, holds no stdio pipe,
- * and outlives DSH. Launch success is decoupled from process exit, since launchers such as kitty, the JetBrains IDEs,
- * or a Linux browser binary stay in the foreground for their whole window lifetime; the watch window only catches
- * launchers that fail immediately. Rejects on a spawn failure and on a nonzero exit inside the window; a child still
- * running when the window closes is unrefed and counted launched, never killed.
+ * Start a local application that can outlive the Host. The child uses the supplied environment
+ * and ignores stdio. A successful launch can leave the application running indefinitely.
  * @param command - Executable path or PATH name.
- * @param args - Arguments, never a shell string.
- * @param options - Watch-window length and process options.
- * @returns After the launch counts as successful.
+ * @param args - Arguments passed directly to the executable.
+ * @param options - Scrubbed base environment, overrides, observation period and Windows visibility.
+ * @returns Resolves on exit zero or when the observation period ends with the application still running.
+ * @throws Rejects on a spawn error, nonzero exit or signal termination during the observation period.
  */
 export function launchDetached(command: string, args: readonly string[], options: DetachedLaunchOptions): Promise<void> {
   return new Promise((resolve, reject) => {
     // Desktop runs the Host with ELECTRON_RUN_AS_NODE=1; inheriting it starts Electron apps such as VS Code in Node mode.
     // Windows environment names are case-insensitive.
-    const base = Object.fromEntries(Object.entries(scrubbedParentEnv())
+    const base = Object.fromEntries(Object.entries(options.baseEnv)
       .filter(([name]) => name.toUpperCase() !== 'ELECTRON_RUN_AS_NODE'))
     const child = spawn(command, [...args], {
       detached: true,

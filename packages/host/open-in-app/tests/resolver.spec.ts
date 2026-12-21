@@ -5,7 +5,7 @@
  * classification. Filesystem-facing locators use real temp directories; no
  * host application is touched.
  */
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -640,7 +640,23 @@ describe('launchResolved', () => {
 })
 
 describe('launchDetachedApp', () => {
-  it('launches through the shared detached launcher', async () => {
+  it('filters inherited credentials and Harness settings before applying adapter overrides', async ({ onTestFinished }) => {
+    const witness = join(await tempRoot(), 'env.json')
+    vi.stubEnv('OPEN_IN_APP_SPEC_API_KEY', 'fixture')
+    vi.stubEnv('DSH_OPEN_IN_APP_SPEC', 'fixture')
+    vi.stubEnv('OPEN_IN_APP_SPEC_PLAIN', 'inherited')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    await launchDetachedApp(process.execPath, [
+      '-e',
+      'require("node:fs").writeFileSync(process.argv[1], JSON.stringify(['
+      + 'process.env.OPEN_IN_APP_SPEC_API_KEY, process.env.DSH_OPEN_IN_APP_SPEC, '
+      + 'process.env.OPEN_IN_APP_SPEC_PLAIN, process.env.ELECTRON_RUN_AS_NODE]))',
+      witness,
+    ], { watchMs: TIMEOUT_MS, env: { ELECTRON_RUN_AS_NODE: '1' } })
+    expect(JSON.parse(await readFile(witness, 'utf8'))).toEqual([null, null, 'inherited', '1'])
+  })
+
+  it('resolves on exit zero and rejects an early nonzero exit', async () => {
     await expect(launchDetachedApp(process.execPath, ['-e', ''], { watchMs: TIMEOUT_MS })).resolves.toBeUndefined()
     await expect(launchDetachedApp(process.execPath, ['-e', 'process.exit(3)'], { watchMs: TIMEOUT_MS }))
       .rejects.toThrow(/launcher exited with/)

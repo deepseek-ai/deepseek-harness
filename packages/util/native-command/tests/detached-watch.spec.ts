@@ -22,7 +22,7 @@ describe('launchDetached watch window', () => {
     const kill = vi.spyOn(child, 'kill')
     vi.mocked(spawn).mockReturnValueOnce(child)
     try {
-      const launched = launchDetached('fixture-app', [], { watchMs: 100 })
+      const launched = launchDetached('fixture-app', [], { baseEnv: {}, watchMs: 100 })
       const fulfilled = vi.fn()
       const rejected = vi.fn()
       const observed = launched.then(fulfilled, rejected)
