@@ -7,13 +7,14 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { WorktreeBases } from '@deepseek-ai/dsh-experimental-worktree/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { en, zh } from '../src/client/locales.ts'
-import type { PanelSnapshot } from '../src/client/source.ts'
+import type { WorktreeSnapshot } from '../src/client/source.ts'
 import type { WorktreeRequestResult } from '../src/client/WorktreeNameDialog.tsx'
 import { WorktreeToggle, type WorktreeToggleInjected } from '../src/client/WorktreeToggle.tsx'
-import type { ForgeCheckoutState, ForgePanelState, ForgePanelWorktree, ForgeWorktreeBases, ForgeWorktreeBlocker } from '../src/types.ts'
-import { creation, failure, ready, worktree } from './client-fixtures.client.ts'
+import type { WorktreeUiBlocker, WorktreeUiCheckout, WorktreeUiState, WorktreeUiWorktree } from '../src/types.ts'
+import { creation, failure, ready, worktree } from './fixtures.client.ts'
 
 afterEach(() => {
   cleanup()
@@ -22,7 +23,7 @@ afterEach(() => {
 })
 
 const t = makeTranslate(en)
-const BASES: ForgeWorktreeBases = {
+const BASES: WorktreeBases = {
   current: { ref: 'refs/heads/main', name: 'main' },
   defaults: [{ ref: 'refs/remotes/upstream/master', name: 'upstream/master', remote: 'upstream' }],
   local: [{ ref: 'refs/heads/release', name: 'release' }, { ref: 'refs/heads/feat/x', name: 'feat/x' }],
@@ -32,12 +33,12 @@ const BASES: ForgeWorktreeBases = {
   ],
 }
 
-function ok(value: ForgeWorktreeBases): RemoteResult<ForgeWorktreeBases> {
+function ok(value: WorktreeBases): RemoteResult<WorktreeBases> {
   return { ok: true, value }
 }
 
-/** Panel state of a Session that can still start in a worktree. */
-function editable(overrides: Partial<ForgePanelWorktree> = {}, checkout?: ForgeCheckoutState): ForgePanelState {
+/** Worktree state of a Session that can still start in a worktree. */
+function editable(overrides: Partial<WorktreeUiWorktree> = {}, checkout?: WorktreeUiCheckout): WorktreeUiState {
   const state = ready({ worktree: worktree({ editable: true, ...overrides }) })
   return checkout === undefined ? state : { ...state, checkout }
 }
@@ -54,15 +55,17 @@ async function settle(ms = 0): Promise<void> {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, ms)) })
 }
 
-function option(state: ForgePanelState | null, translate = t) {
-  const panel = createSnapshotStore<PanelSnapshot>({ state, disconnected: false })
+function option(state: WorktreeUiState | null, translate = t) {
+  const source = createSnapshotStore<WorktreeSnapshot>({ state })
   const request = vi.fn<WorktreeToggleInjected['request']>(async () => 'accepted')
+  const refresh = vi.fn<WorktreeToggleInjected['refresh']>()
   const cancel = vi.fn(async () => true)
   const bases = vi.fn<WorktreeToggleInjected['bases']>(async () => ok(BASES))
   const view = render(
     <WorktreeToggle
-      usePanel={bindSnapshotSelector(panel)}
+      useWorktree={bindSnapshotSelector(source)}
       request={request}
+      refresh={refresh}
       prefixChoice={{ get: () => true, set: () => {} }}
       cancel={cancel}
       bases={bases}
@@ -78,12 +81,12 @@ function option(state: ForgePanelState | null, translate = t) {
     const button = view.container.querySelector('button[aria-haspopup="menu"]')
     return button instanceof HTMLButtonElement ? button : null
   }
-  const publish = (next: ForgePanelState): void => {
-    act(() => { panel.set({ state: next, disconnected: false }) })
+  const publish = (next: WorktreeUiState | null): void => {
+    act(() => { source.set({ state: next }) })
   }
   const rows = (): string[] => screen.queryAllByRole('menuitem').map(row => row.textContent ?? '')
-  const search = (): HTMLElement => screen.getByRole('searchbox', { name: en['diff.base.search'] })
-  return { view, panel, request, cancel, bases, checkbox, base, publish, rows, search }
+  const search = (): HTMLElement => screen.getByRole('searchbox', { name: en['bases.search'] })
+  return { view, request, refresh, cancel, bases, checkbox, base, publish, rows, search }
 }
 
 /** Open the base menu and wait for its branches; returns the menu card. */
@@ -125,7 +128,7 @@ describe('WorktreeToggle visibility', () => {
 })
 
 describe('WorktreeToggle checkbox', () => {
-  it.each<[ForgeWorktreeBlocker, string]>([
+  it.each<[Exclude<WorktreeUiBlocker, 'not-git'>, string]>([
     ['read-only', en['worktree.blocked.read-only']],
     ['outside-writable-root', en['worktree.blocked.outside-writable-root']],
   ])('disables the option of a Git checkout blocked as %s and says why', (blocker, reason) => {
@@ -182,7 +185,7 @@ describe('WorktreeToggle checkbox', () => {
     expect(screen.getByRole('tooltip').textContent).toBe(detachedLabel)
     fireEvent.click(detached)
     b.publish(ready({ worktree: worktree({ editable: true }) }, { branch: null, commit: null }))
-    expect(b.view.getByRole('button', { name: copy['checkout.detached'] })).toBeTruthy()
+    expect(b.view.getByRole('button', { name: copy['worktree.detached'] })).toBeTruthy()
     expect(b.request).not.toHaveBeenCalled()
     expect(b.bases).not.toHaveBeenCalled()
   })
@@ -208,13 +211,13 @@ describe('WorktreeToggle checkbox', () => {
     expect(b.bases).not.toHaveBeenCalled()
   })
 
-  it('requests a worktree from the current branch and holds the checked state until the Host answers', async () => {
+  it('requests a worktree from the branch it shows in the click itself and holds the checked state until the Host answers', async () => {
     const b = option(editable())
     const answer = deferred<WorktreeRequestResult>()
     b.request.mockReturnValueOnce(answer.promise)
 
     fireEvent.click(b.checkbox())
-    expect(b.request).toHaveBeenCalledWith('refs/heads/main', null)
+    expect(b.request.mock.calls).toEqual([['refs/heads/main', null]])
     expect(b.checkbox().checked).toBe(true)
     expect(b.checkbox().disabled).toBe(true)
     expect(b.base()?.textContent).toBe('From main')
@@ -228,9 +231,9 @@ describe('WorktreeToggle checkbox', () => {
 
   it('requests a worktree from HEAD on a detached checkout', async () => {
     const b = option(ready({ worktree: worktree({ editable: true }) }, { branch: null }))
-    expect(b.view.getByText(`${en['checkout.detached']} · 0a1b2c3`)).toBeTruthy()
+    expect(b.view.getByText(`${en['worktree.detached']} · 0a1b2c3`)).toBeTruthy()
     await act(async () => { fireEvent.click(b.checkbox()) })
-    expect(b.request).toHaveBeenCalledWith(null, null)
+    expect(b.request.mock.calls).toEqual([[null, null]])
     b.publish(ready({ worktree: worktree({ editable: true, request: { from: null, name: null } }) }, { branch: null }))
     expect(b.base()?.textContent).toBe(en['worktree.baseHead'])
   })
@@ -242,6 +245,46 @@ describe('WorktreeToggle checkbox', () => {
     expect(b.checkbox().checked).toBe(false)
     expect(b.checkbox().disabled).toBe(false)
     expect(b.base()).toBeNull()
+  })
+
+  it('requests the branch a fresh read of the checkout published, and keeps a recorded request when the checkout changes later', async () => {
+    const b = option(editable())
+    const other: WorktreeUiCheckout = { state: 'ready', checkout: { branch: 'other', commit: '0a1b2c3' } }
+    b.publish(editable({}, other))
+    expect(b.view.getByText('other')).toBeTruthy()
+
+    await act(async () => { fireEvent.click(b.checkbox()) })
+    expect(b.request.mock.calls).toEqual([['refs/heads/other', null]])
+
+    b.publish(editable({ request: { from: 'refs/heads/other', name: null } }))
+    expect(b.checkbox().checked).toBe(true)
+    expect(b.base()?.textContent).toBe('From other')
+    expect(b.request).toHaveBeenCalledOnce()
+  })
+
+  it('asks for a fresh read of the checkout when the window regains focus or the page shows again, until it unmounts', () => {
+    let visibility: DocumentVisibilityState = 'visible'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+    try {
+      const b = option(editable())
+      expect(b.refresh).not.toHaveBeenCalled()
+
+      window.dispatchEvent(new Event('focus'))
+      expect(b.refresh).toHaveBeenCalledTimes(1)
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(b.refresh).toHaveBeenCalledTimes(1)
+      visibility = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(b.refresh).toHaveBeenCalledTimes(2)
+
+      b.view.unmount()
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(b.refresh).toHaveBeenCalledTimes(2)
+    } finally {
+      Reflect.deleteProperty(document, 'visibilityState')
+    }
   })
 
   it('withdraws an open request and shows the current branch until the Host answers', async () => {
@@ -287,7 +330,7 @@ describe('WorktreeToggle base menu', () => {
   it('pins the current branch and remote defaults, then lists local branches and each remote with its repository', async () => {
     const b = option(editable({ request: { from: 'main', name: null } }))
     fireEvent.click(b.base()!)
-    expect(screen.getByRole('status').textContent).toBe(en['diff.base.loading'])
+    expect(screen.getByRole('status').textContent).toBe(en['bases.loading'])
     await settle()
     expect(b.bases).toHaveBeenCalledWith('', expect.any(AbortSignal))
     expect(b.rows()).toEqual([
@@ -295,7 +338,7 @@ describe('WorktreeToggle base menu', () => {
       'team/fork/idea', `${en['worktree.name.add']}${en['worktree.name.auto']}`,
     ])
     expect(screen.getAllByRole('group').map(group => group.getAttribute('aria-label'))).toEqual([
-      en['worktree.pinned'], en['diff.base.local'], 'Remote · upstream', 'Remote · team/fork',
+      en['worktree.pinned'], en['bases.local'], 'Remote · upstream', 'Remote · team/fork',
     ])
     expect(screen.getByRole('group', { name: 'Remote · upstream' }).textContent).toContain('acme/demo')
     // The short name that earlier panels recorded for a local branch selects that branch.
@@ -343,7 +386,7 @@ describe('WorktreeToggle base menu', () => {
     const b = option(editable({ request: { from: 'refs/heads/main', name: null } }))
     await openMenu(b)
     fireEvent.change(b.search(), { target: { value: 'hotfix' } })
-    expect(screen.getByText(en['diff.base.empty'])).toBeTruthy()
+    expect(screen.getByText(en['bases.empty'])).toBeTruthy()
     fireEvent.keyDown(b.search(), { key: 'Enter' })
     expect(b.request).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -352,11 +395,11 @@ describe('WorktreeToggle base menu', () => {
 
   it('reports a failed listing with a retry', async () => {
     const b = option(editable({ request: { from: 'refs/heads/main', name: null } }))
-    b.bases.mockResolvedValueOnce({ ok: false, error: new RemoteError('forgePanel/not-a-checkout', 'gone', {}) })
+    b.bases.mockResolvedValueOnce({ ok: false, error: new RemoteError('worktreeUi/not-a-checkout', 'gone', {}) })
     await openMenu(b)
     const status = screen.getByRole('status')
-    expect(status.textContent).toBe(`${en['toast.branchesFailed']}${en.retry}`)
-    fireEvent.click(within(status).getByRole('button', { name: en.retry }))
+    expect(status.textContent).toBe(`${en['bases.failed']}${en['bases.retry']}`)
+    fireEvent.click(within(status).getByRole('button', { name: en['bases.retry'] }))
     await settle()
     expect(b.bases).toHaveBeenCalledTimes(2)
     expect(b.rows()).toHaveLength(7)

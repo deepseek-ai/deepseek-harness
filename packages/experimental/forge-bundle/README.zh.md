@@ -37,7 +37,7 @@ kind: "package-bundle"
 <details>
 <summary>维护者细节——点击展开</summary>
 
-组合包以七个顶层行挂载 Forge 注册表、GitHub 与 GitLab 提供方、Session 绑定、工作树模型工具和面板。工具与面板共用同一个 `worktree` 服务，因此一条 `worktree` 行覆盖同时配置两者，归档一个 Session 只回收一次其检出目录；该行在插件页上的“归档时不删除工作树”开关同时为两者关闭清理。面板记录 Session 开始前请求的工作树；模型创建的工作树不会获得面板的恢复记录，但两种工作树都参与归档清理。这些行使用基于 base 的 profile 提供的 Session 投影、工作目录、文件系统、子进程和沙箱服务；归档清理还需要这些 profile 的 Workspace 注册表与 Session 查询。
+组合包以八个顶层行挂载 Forge 注册表、GitHub 与 GitLab 提供方、Session 绑定、工作树模型工具、工作树界面和面板。工具、工作树界面与面板共用同一个 `worktree` 服务，因此一条 `worktree` 行覆盖同时配置三者，归档一个 Session 只回收一次其检出目录；该行在插件页上的“归档时不删除工作树”开关同时为它们关闭清理。worktree 服务记录 Session 开始前请求的工作树；模型创建的工作树不会获得这些恢复记录，但两种工作树都参与归档清理。这些行使用基于 base 的 profile 提供的 Session 投影、工作目录、文件系统、子进程和沙箱服务；归档清理还需要这些 profile 的 Workspace 注册表与 Session 查询。
 
 </details>
 
@@ -46,14 +46,14 @@ kind: "package-bundle"
 <a id="further-exploration"></a>
 ## 深入探索
 
-[Forge 子系统](../../../docs/subsystems/forge.zh.md) · [Session 绑定](../forge-session/README.zh.md) · [面板](../client-ui-forge/README.zh.md)
+[Forge 子系统](../../../docs/subsystems/forge.zh.md) · [Session 绑定](../forge-session/README.zh.md) · [面板](../client-ui-forge/README.zh.md) · [工作树界面](../client-ui-worktree/README.zh.md)
 
 -----
 
 <a id="model-experience"></a>
 ## 模型体验
 
-间接影响：通过[工作树工具](../tool-worktree/README.zh.md#model-experience)，以及以工作树开始的 Session 的[面板目录通知](../client-ui-forge/README.zh.md#model-experience)。
+间接影响：通过[工作树工具](../tool-worktree/README.zh.md#model-experience)，以及以工作树开始的 Session 的[工作树界面目录通知](../client-ui-worktree/README.zh.md#model-experience)。
 
 #### KV Cache 影响
 

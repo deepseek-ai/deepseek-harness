@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Worktree option",
+    "description": "Lets a new Session start in a Git worktree, shows the worktree's creation and restoration in the conversation, and adds the worktree settings."
+  }
+}

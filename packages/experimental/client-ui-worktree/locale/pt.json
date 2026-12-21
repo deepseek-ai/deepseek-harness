@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Opção de árvore de trabalho",
+    "description": "Permite que uma nova sessão comece em uma árvore de trabalho do Git, mostra a criação e a restauração da árvore de trabalho na conversa e adiciona as configurações da árvore de trabalho."
+  }
+}
