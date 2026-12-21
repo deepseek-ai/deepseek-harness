@@ -382,7 +382,7 @@ if (request !== undefined) {
     process.exit(0)
   }
   if (query.includes('user(login: $u0)')) {
-    const users = Object.fromEntries(args.flatMap(arg => /^u\\d+=/.test(arg) ? [[arg.split('=')[0], { id: 'user-' + arg.slice(arg.indexOf('=') + 1) }]] : []))
+    const users = Object.fromEntries(Object.entries(variables).flatMap(([name, login]) => /^u\\d+$/.test(name) ? [[name, { id: 'user-' + login }]] : []))
     process.stdout.write(JSON.stringify({ data: users }))
     process.exit(0)
   }
