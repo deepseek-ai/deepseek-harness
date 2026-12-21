@@ -35,6 +35,14 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       hookContext: UseSidebarRightTabInfo
       inject: { hooks: { tabInfo: SlotHookFactory<'sidebar.right.tab.document', UseSidebarRightTabInfo> } }
     }
+    /** PDF preview warnings forwarded into the Office toolbar beside missing-font notices. */
+    'sidebar.right.tab.document.office.pdf.action': {
+      kind: 'keyed'
+      scope: 'session'
+      owner: { readonly content: DocumentContent }
+      hookContext: UseSidebarRightTabInfo
+      inject: { hooks: { tabInfo: SlotHookFactory<'sidebar.right.tab.document', UseSidebarRightTabInfo> } }
+    }
     /**
      * Optional Desktop renderer for DOCX, XLSX, and PPTX sources. The owner renders the format-specific fallback itself:
      * without a registration, for other formats, and after the renderer reports that native rendering cannot open

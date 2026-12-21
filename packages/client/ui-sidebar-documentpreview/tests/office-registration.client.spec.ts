@@ -113,7 +113,7 @@ it.each(['remote', 'render', 'files'] as const)('keeps Word and PowerPoint regis
   expect(h.register).toHaveBeenCalledWith(expect.objectContaining({
     name: 'sidebar.right.tab.document', key: '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office', locale: 'sidebarOffice',
   }), OfficeBody)
-  expect(h.removeNotice).toHaveBeenCalledTimes(3)
+  expect(h.removeNotice).toHaveBeenCalledTimes(4)
 })
 
 it('requests a Host PDF with source identity and borrows the same binary cache result', async () => {

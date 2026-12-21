@@ -46,7 +46,7 @@
   bottom: 12px;
   left: max(12px, anchor(left));
   right: 12px;
-  position-try-fallbacks: --dsh-fonts-window, --dsh-fonts-opposite, --dsh-fonts-wide-opposite, --dsh-fonts-tall, --dsh-fonts-viewport;
+  position-try-fallbacks: --dsh-notice-window, --dsh-notice-opposite, --dsh-notice-wide-opposite, --dsh-notice-tall, --dsh-notice-viewport;
   align-self: start;
   justify-self: start;
   height: fit-content;
@@ -78,19 +78,19 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.fonts {
+.items {
   margin: 0;
   padding: 0;
   list-style: none;
   overflow-wrap: anywhere;
 }
 
-.fonts li {
+.items li {
   padding: 8px 0;
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-@position-try --dsh-fonts-window {
+@position-try --dsh-notice-window {
   position-area: none;
   top: max(12px, calc(anchor(bottom) + 8px));
   bottom: 12px;
@@ -101,13 +101,13 @@
   justify-self: safe end;
 }
 
-@position-try --dsh-fonts-opposite {
+@position-try --dsh-notice-opposite {
   top: max(12px, var(--dsh-frame-overlay-top, 12px));
   bottom: max(12px, calc(anchor(top) + 8px));
   align-self: end;
 }
 
-@position-try --dsh-fonts-wide-opposite {
+@position-try --dsh-notice-wide-opposite {
   top: max(12px, var(--dsh-frame-overlay-top, 12px));
   bottom: max(12px, calc(anchor(top) + 8px));
   left: 12px;
@@ -116,7 +116,7 @@
   justify-self: safe end;
 }
 
-@position-try --dsh-fonts-tall {
+@position-try --dsh-notice-tall {
   position-area: none;
   top: max(12px, var(--dsh-frame-overlay-top, 12px));
   bottom: 12px;
@@ -127,7 +127,7 @@
   justify-self: start;
 }
 
-@position-try --dsh-fonts-viewport {
+@position-try --dsh-notice-viewport {
   position-area: none;
   inset: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;
   margin: 0;
