@@ -186,6 +186,7 @@ interface SessionActivity {
 5. **所有者清理。** `workspace/session-deleting`（parallel）让所有者在日志仍可读时删除自己关于这些成员的数据。注册表最多等待 `deleteCleanupTimeoutMs`（默认 10000），到期后置位这次派发的 `signal`：超时后的清理继续运行，而删除会同时移除历史，因此观察到中止的监听器不再发起新的写入，迟到的结果也必须对已经移除的会话保持幂等。删除失败后可能重试，因此监听器必须幂等。
 6. **移除。** 每个预留删除自己的已存储历史。
 7. **收尾。** 在注册表写队列中，无论从第 4 步起成功还是失败都执行收尾：不再存在的成员离开 header 索引、所有 Workspace 记账和归档集合；仍然存在的成员恢复到第 4 步之前的归档状态，置顶不恢复；标记在同一次全局写入中清除。`workspace/session-deleted`（parallel，不等待）宣布收尾确认已删除的成员；有成员存活时，调用随后以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出存活的成员。
+
 三个事件的监听器失败只记日志，不会使删除失败；没有释放的持有方会让第 3 步失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问 `workspace/session-activity` 提供方：dispose 停止工作，期间归档闸门挡住新的模型步骤和定时投递。崩溃或收尾写入失败留下的标记，会在下一次启动或下一次删除之前收尾；删除本身从不重放。删除失败时，已释放的 Agent、已取消的工作和已执行的所有者清理都不会撤销。[永久删除会话 Agent Note](../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.zh.md) 记录了被否决的方案。
 
 ## 消费方
