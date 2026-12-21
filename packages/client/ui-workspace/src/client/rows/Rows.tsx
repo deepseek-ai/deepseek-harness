@@ -491,8 +491,30 @@ export function SearchResultItem({
   )
 }
 
-/** Characters kept before the first match when a snippet starts earlier, so the match stays inside the three-line excerpt. */
-const SNIPPET_LEAD_CHARS = 40
+/** Characters kept before the leading match when a snippet starts earlier, so the match stays inside the two-line excerpt. */
+const SNIPPET_LEAD_CHARS = 16
+
+/** Non-word characters allowed between two marks of one phrase, as in the Host's ranking. */
+const PHRASE_GAP = 3
+
+const NON_WORD = /^[^\p{L}\p{N}\p{M}_]*$/u
+
+/**
+ * Start of the longest run of marks that touch or sit at most {@link PHRASE_GAP} non-word characters apart, so the
+ * excerpt opens on the matched phrase rather than on an earlier stray occurrence of one term.
+ */
+function leadingMatch(text: string, ranges: readonly { start: number; end: number }[]): number {
+  let best = { start: ranges[0]?.start ?? 0, length: 0 }
+  let run = best
+  let previousEnd = -Infinity
+  for (const { start, end } of ranges) {
+    const joins = start - previousEnd <= PHRASE_GAP && NON_WORD.test(text.slice(previousEnd, start))
+    run = joins ? { start: run.start, length: run.length + end - start } : { start, length: end - start }
+    if (run.length > best.length) best = run
+    previousEnd = end
+  }
+  return best.start
+}
 
 /**
  * Title text without a leading Markdown heading, quote, or list marker, which a first-prompt title can start with.
@@ -619,8 +641,8 @@ function readable(text: string, field: SearchResultNode['field']): ReadableText 
 
 /**
  * Render a content excerpt with its matched ranges marked. Ranges that overlap an earlier one or
- * fall outside the text are skipped. A long lead before the first match is cut to its last
- * `SNIPPET_LEAD_CHARS` UTF-16 units, starting on a whole character, after an ellipsis so the three-line
+ * fall outside the text are skipped. A long lead before the longest run of adjacent matches is cut to its
+ * last `SNIPPET_LEAD_CHARS` UTF-16 units, starting on a whole character, after an ellipsis so the two-line
  * excerpt shows the match. The excerpt is shown through
  * {@link readable}, and each matched range is moved to the displayed text through its offset map.
  * @param snippet - plain-text excerpt.
@@ -637,7 +659,7 @@ function highlightedSnippet(
   const ranges = highlights.flatMap(({ start, end }) => end <= start || end > snippet.length
     ? []
     : [{ start: shown.from[start] as number, end: shown.to[end] as number }])
-  const first = ranges[0]?.start ?? 0
+  const first = leadingMatch(shown.text, ranges)
   let cursor = first > SNIPPET_LEAD_CHARS ? first - SNIPPET_LEAD_CHARS : 0
   // The lead starts on a whole code point: a cut between the halves of a surrogate pair moves back one unit.
   if (cursor > 0 && isLowSurrogate(shown.text.charCodeAt(cursor))) cursor -= 1

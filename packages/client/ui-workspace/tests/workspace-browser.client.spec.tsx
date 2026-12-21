@@ -2224,7 +2224,7 @@ describe('WorkspaceBrowser', () => {
     }
   })
 
-  it('marks every matched range and moves a long lead before the first match out of view', async () => {
+  it('marks every matched range and moves a long lead before the leading match out of view', async () => {
     vi.useFakeTimers()
     try {
       const lead = 'x'.repeat(80)
@@ -2251,7 +2251,7 @@ describe('WorkspaceBrowser', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       const excerpt = screen.getByText('alpha', { selector: 'mark' }).parentElement
       expect([...excerpt?.querySelectorAll('mark') ?? []].map(mark => mark.textContent)).toEqual(['alpha', 'beta', ' here'])
-      expect(excerpt?.textContent).toBe(`…${'x'.repeat(39)} alpha and beta here`)
+      expect(excerpt?.textContent).toBe(`…${'x'.repeat(15)} alpha and beta here`)
       expect(screen.getByText('no match ranges').querySelector('mark')).toBeNull()
     } finally {
       vi.useRealTimers()

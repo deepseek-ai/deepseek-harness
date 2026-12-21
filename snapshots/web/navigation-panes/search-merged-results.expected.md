@@ -1,5 +1,5 @@
 - tree "Search results":
-  - 'treeitem "NavScenario: first run bash to …ly in markdown with: a level-2 heading \"Navigation Summary\", a bulleted list of exactly two items, and a fenced code block containing echo WATERFALL. Then sto…"':
-    - text: "NavScenario: first run bash to …ly in markdown with: a level-2 heading \""
+  - 'treeitem "NavScenario: first run bash to …evel-2 heading \"Navigation Summary\", a bulleted list of exactly two items, and a fenced code block containing echo WATERFALL. Then sto…"':
+    - text: "NavScenario: first run bash to …evel-2 heading \""
     - mark: Navigation
     - text: Summary", a bulleted list of exactly two items, and a fenced code block containing echo WATERFALL. Then sto…

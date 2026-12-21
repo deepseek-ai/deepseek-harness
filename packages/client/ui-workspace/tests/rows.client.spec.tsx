@@ -334,8 +334,8 @@ describe('workspace browser rows', () => {
   })
 
   it('starts a shortened excerpt lead on a whole character', () => {
-    // The match sits 40 units after the emoji's second half, so the lead would otherwise start inside the emoji.
-    const snippet = '📄This document explains the settings of needle.'
+    // The match sits 16 units after the emoji's second half, so the lead would otherwise start inside the emoji.
+    const snippet = '📄This documents needle.'
     const start = snippet.indexOf('needle')
     render(<SearchResultItem query="" currentId={undefined} onOpen={vi.fn()} onUnarchive={vi.fn()}
       useSessionAccess={allowAllAccess.useSessionAccess} t={t} result={{
@@ -343,7 +343,7 @@ describe('workspace browser rows', () => {
         completed: false, failed: false, archived: false, field: 'response',
         snippet, highlights: [{ start, end: start + 'needle'.length }],
       }} />)
-    expect(start - 40).toBe(1)
+    expect(start - 16).toBe(1)
     expect(screen.getByText('needle', { selector: 'mark' }).parentElement?.textContent).toBe(snippet)
   })
 
@@ -356,7 +356,7 @@ describe('workspace browser rows', () => {
         snippet: '{"command":"cat C:\\\\new\\\\test.txt  \\n  done"}', highlights: [{ start: 19, end: 23 }],
       }} />)
     const mark = screen.getByText('\\new', { selector: 'mark' })
-    expect(mark.parentElement?.textContent).toBe('{"command":"cat C:\\new\\test.txt done"}')
+    expect(mark.parentElement?.textContent).toBe('…command":"cat C:\\new\\test.txt done"}')
   })
 
   it('drops a leading Markdown marker from the title and decodes JSON escapes only in tool-call excerpts', () => {
@@ -369,12 +369,25 @@ describe('workspace browser rows', () => {
       snippet: '{"command":"grep \\"Stra\\u00dfe\\"\\n  done\\\\x"}', highlights: [{ start: 19, end: 30 }],
     })
     expect(screen.getByText('Fix foo__bar `lookup`')).toBeTruthy()
-    expect(screen.getByText('Straße', { selector: 'mark' }).parentElement?.textContent).toBe('{"command":"grep "Straße" done\\x"}')
+    expect(screen.getByText('Straße', { selector: 'mark' }).parentElement?.textContent).toBe('…command":"grep "Straße" done\\x"}')
     call.unmount()
     // Prompts, responses, and thinking store plain text: a backslash is part of what was written.
     const path = 'C:\\new\\test and \\theta'
     row({ ...base, id: sid('prompt'), title: 'Paths', field: 'prompt', snippet: path, highlights: [{ start: 3, end: 6 }] })
     expect(screen.getByText('new', { selector: 'mark' }).parentElement?.textContent).toBe(path)
+  })
+
+  it('opens a shortened excerpt on the matched phrase instead of an earlier stray term', () => {
+    const snippet = 'ran pnpm run desktop:dev and it failed. Output: ERR_PNPM_NO_SCRIPT Missing script: desktop:dev'
+    const at = (text: string, from = 0) => ({ start: snippet.indexOf(text, from), end: snippet.indexOf(text, from) + text.length })
+    render(<SearchResultItem query="" currentId={undefined} onOpen={vi.fn()} onUnarchive={vi.fn()}
+      useSessionAccess={allowAllAccess.useSessionAccess} t={t} result={{
+        id: sid('phrase'), title: 'Startup', workspace: 'Project', running: false, runningSubagentCount: 0,
+        completed: false, failed: false, archived: false, field: 'prompt', snippet,
+        highlights: [at('desktop:dev'), at('Missing'), at('script'), at('desktop:dev', 60)],
+      }} />)
+    expect(screen.getByText('Missing', { selector: 'mark' }).parentElement?.textContent)
+      .toBe('…_PNPM_NO_SCRIPT Missing script: desktop:dev')
   })
 
   it('withholds the search-result restore control while the Session access excludes unarchiving', () => {
