@@ -6559,7 +6559,7 @@ export interface Config {
   readonly indexConcurrency?: number
   /**
    * Milliseconds a Session deletion waits for the `workspace/session-release`
-   * listeners before it fails. Defaults to 10000.
+   * listeners before it fails. Defaults to 3000.
    */
   readonly deleteReleaseTimeoutMs?: number
   /**
