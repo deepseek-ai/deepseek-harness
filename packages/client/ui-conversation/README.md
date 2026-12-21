@@ -174,6 +174,8 @@ When another writer owns the Session, the send-error toast asks the user to quit
 
 Two independent Escape presses in the focused Chat or Composer stop its current running turn and preserve queued messages. The interval comes from the shortcuts plugin’s `stopSequenceMs` configuration (500 ms by default). A menu, approval, modal, terminal, embedded webpage, composition, repeated key, changed input region, Session or turn breaks the sequence. The shortcut uses the same scoped cancellation as the Stop button. The plugin registers Stop as a fixed action in the `input` display group. Its registration reserves plain Escape against editable shortcuts and supplies the `Esc Esc` sequence shown in the Stop button’s hover and keyboard-focus tooltip.
 
+On Chromium for Windows, the composer preserves selected text when IME composition starts so the browser can replace the original range without deleting adjacent text. This applies only to a selection within one plain text node directly inside a paragraph, with matching format and style. Lexical handles other selections and bare carets as usual.
+
 ### Control geometry
 
 The attachment and send controls share a 32px diameter and the toolbar center line in both the initial composer and the docked composer.
