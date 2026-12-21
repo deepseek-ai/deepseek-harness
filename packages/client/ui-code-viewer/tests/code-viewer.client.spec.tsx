@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { EditorView } from '@codemirror/view'
-import { LanguageDescription } from '@codemirror/language'
+import { LanguageDescription, highlightingFor } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { SearchQuery, getSearchQuery, replaceNext, setSearchQuery } from '@codemirror/search'
+import { tags } from '@lezer/highlight'
 import { CodeViewer } from '../src/client/CodeViewer.tsx'
 import type { CodeViewerProps } from '../src/client/CodeViewer.tsx'
 import { en, zh } from '../src/client/locales.ts'
@@ -172,7 +173,8 @@ describe('CodeViewer', () => {
   it.each(['script.zsh', 'SCRIPT.ZSH'])('highlights %s as Shell while keeping the filename language label', async (path) => {
     const view = await renderCode(props('# shell comment\necho "$HOME"', { path }))
     expect(view.getByText('shellscript')).toBeTruthy()
-    await waitFor(() => { expect(view.container.querySelector('.tok-comment')?.textContent).toBe('# shell comment') })
+    const commentSel = `.${highlightingFor(editor(view.container).state, [tags.comment])!.trim().split(/\s+/u).join('.')}`
+    await waitFor(() => { expect(view.container.querySelector(commentSel)?.textContent).toBe('# shell comment') })
   })
 
   it.each(['change.diff', 'change.PATCH'])('distinguishes file headers and change markers across pages in %s', async (path) => {
@@ -214,9 +216,10 @@ describe('CodeViewer', () => {
   it('retains multiline grammar state as pages arrive and never executes source markup', async () => {
     const scrollportRef = vi.fn()
     const view = await renderCode(props('/* open comment', { scrollportRef }))
-    await waitFor(() => { expect(view.container.querySelector('.tok-comment')).not.toBeNull() })
+    const commentSel = `.${highlightingFor(editor(view.container).state, [tags.comment])!.trim().split(/\s+/u).join('.')}`
+    await waitFor(() => { expect(view.container.querySelector(commentSel)).not.toBeNull() })
     view.rerender(<CodeViewer {...props('/* open comment\ncontinued */\nconst text = "<h1>source</h1>"', { scrollportRef })} />)
-    await waitFor(() => { expect([...view.container.querySelectorAll('.tok-comment')].map(node => node.textContent)).toContain('continued */') })
+    await waitFor(() => { expect([...view.container.querySelectorAll(commentSel)].map(node => node.textContent)).toContain('continued */') })
     expect(view.container.querySelector('h1')).toBeNull()
   })
 
@@ -380,7 +383,7 @@ describe('CodeViewer', () => {
     const view = await renderCode(props('alpha', { path, scrollportRef: bound }))
     const { revealLine } = bound.mock.calls.at(-1)![1]!
     act(() => { revealLine(0); revealLine(2); revealLine(1) })
-    const mark = view.container.querySelector('[data-textpreview-mark]')!
+    const mark = view.container.querySelector('[data-code-viewer-mark]')!
     expect(mark.textContent).toBe('alpha')
     search(view, 'alpha')
     fireEvent.click(view.getByRole('button', { name: 'Next' }))
@@ -431,7 +434,8 @@ describe('CodeViewer', () => {
     // Switching back to the previously failed path clears the stale failure and stays clear once loading succeeds.
     view.rerender(<CodeViewer {...props('const alpha = 1', { path: 'source.ts' })} />)
     expect(view.queryByRole('status')).toBeNull()
-    await waitFor(() => { expect(view.container.querySelector('.tok-keyword')?.textContent).toBe('const') })
+    const kwSel = `.${highlightingFor(editor(view.container).state, [tags.keyword])!.trim().split(/\s+/u).join('.')}`
+    await waitFor(() => { expect(view.container.querySelector(kwSel)?.textContent).toBe('const') })
     expect(view.queryByRole('status')).toBeNull()
     view.unmount()
     const next = await renderCode(props('beta'))

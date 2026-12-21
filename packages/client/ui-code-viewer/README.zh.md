@@ -64,7 +64,7 @@ Mod+C 写入以换行连接的各选区文本；没有选中内容时取每个�
 
 `src/client/index.ts` 注册覆盖 8 种发布语言的 `codeViewer` 词典，并通过 `ctx.slots.registerFactory()` 安装根作用域的 `code.viewer` Factory，运行时仅导出 `inject` 和 `apply`。当可选的 `shortcuts` 服务挂载时，`ctx.inject(['shortcuts'], ...)` 注册固定快捷键行 `codeViewer.find`，通过注入的快照钩子发布键帽信息，并挂载 `observeFixedInput`，将 `keys.ts` 解析出的动作分发给当前持有焦点的已挂载编辑器。
 
-`CodeViewer.tsx` 在首次使用时惰性加载 `editor.ts`，并缓存已加载模块供后续实例直接挂载。首次加载分块期间渲染居中的 28px ongoing `StateDot`，带 `role="status"` 与 `data-code-viewer-loading`。`editor.ts` 规范化 CRLF 换行，将 `EditorState.lineSeparator` 固定为 `\n`，通过 `EditorState.changeFilter` 配合内部 annotation 拦截外部文档修改，且仅挂载已加载语法的 `support.language`，避免语言自带的编辑按键绑定或粘贴处理器绕过只读限制。`tsdown.config.ts` 将 CodeMirror 与[代码语言表](../../util/code-language/README.zh.md)选中的 `@codemirror/language-data` 语法打包为单个惰性 `lib/client.editor.js` 分块，保留第三方许可证声明，并将未选中语法替换为抛出异常的桩模块。node 半部（`src/index.ts`）是空 `apply`，使插件留在宿主名册中。
+`CodeViewer.tsx` 在首次使用时惰性加载 `editor.ts`，并缓存已加载模块供后续实例直接挂载。首次加载分块期间渲染居中的 28px ongoing `StateDot`，带 `role="status"` 与 `data-code-viewer-loading`。`editor.ts` 将所有 CodeMirror 内部结构样式、差异行着色、悬浮单行查找面板与 `[data-code-viewer-mark]` 行定位动画收敛在 `EditorView.theme(...)` 中（`CodeViewer.module.css` 仅保留 React 工具栏与提示外壳样式），跟随 `body[data-ds-dark-theme]` 在 CodeMirror 原生 `defaultHighlightStyle` 与 `@codemirror/theme-one-dark` 的 `oneDarkHighlightStyle` 之间切换语法高亮，规范化 CRLF 换行，将 `EditorState.lineSeparator` 固定为 `\n`，通过 `EditorState.changeFilter` 配合内部 annotation 拦截外部文档修改，且仅挂载已加载语法的 `support.language`，避免语言自带的编辑按键绑定或粘贴处理器绕过只读限制。`tsdown.config.ts` 将 CodeMirror 与[代码语言表](../../util/code-language/README.zh.md)选中的 `@codemirror/language-data` 语法打包为单个惰性 `lib/client.editor.js` 分块，保留第三方许可证声明，并将未选中语法替换为抛出异常的桩模块。node 半部（`src/index.ts`）是空 `apply`，使插件留在宿主名册中。
 
 </details>
 

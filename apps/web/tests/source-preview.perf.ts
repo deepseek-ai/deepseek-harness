@@ -198,7 +198,7 @@ async function measure(
           const lineSelector = '.cm-content > .cm-line'
           const firstLine = code?.querySelector(lineSelector)
           const hasSource = firstLine?.textContent?.startsWith('export const item_00001') === true
-          const token = code?.querySelector('.cm-line .tok-keyword')
+          const token = code?.querySelector('.cm-line span:not([data-diff-marker]):not(.cm-searchMatch)')
           const hasHighlight = token != null && visible(token)
           let ready = false
           if (operation === 'open') ready = hasSource && firstLine != null && visible(firstLine)

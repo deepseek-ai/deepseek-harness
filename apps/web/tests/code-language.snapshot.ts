@@ -83,7 +83,7 @@ it('replays highlighted Python stubs, PowerShell and CSV reads with their docume
       const code = preview.locator('[data-code-viewer]')
       await expect.poll(() => code.locator('.cm-line').allTextContents()).toEqual(file.text.trimEnd().split('\n'))
       // CodeMirror has no CSV grammar.
-      const tokens = code.locator('.cm-line [class*="tok-"]')
+      const tokens = code.locator('.cm-line span:not([data-diff-marker])')
       if (file.name === 'table.csv') expect(await tokens.count()).toBe(0)
       else await expect.poll(() => tokens.count()).toBeGreaterThan(0)
       expect(await preview.getByText(file.previewLang, { exact: true }).count()).toBe(1)

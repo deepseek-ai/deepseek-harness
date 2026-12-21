@@ -1332,7 +1332,7 @@ else process.exit(1);
     await expect.poll(() => viewer.innerText()).toBe('Code')
     const codeScrollport = codeBlock.locator('.cm-scroller')
     const firstLine = codeBlock.locator('.cm-line').first()
-    await firstLine.locator('.tok-keyword').waitFor({ timeout: 15_000 })
+    await firstLine.locator('span').first().waitFor({ timeout: 15_000 })
     expect(await firstLine.textContent()).toBe(codeLines[0])
     const firstLineNumber = codeScrollport.locator('.cm-lineNumbers').getByText('1', { exact: true })
     await firstLineNumber.waitFor()

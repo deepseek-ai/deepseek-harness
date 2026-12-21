@@ -4,9 +4,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { EditorSelection } from '@codemirror/state'
-import { LanguageDescription } from '@codemirror/language'
+import { EditorView } from '@codemirror/view'
+import { LanguageDescription, highlightingFor } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { getSearchQuery } from '@codemirror/search'
+import { type Tag, tags } from '@lezer/highlight'
 import { fireEvent, waitFor } from '@testing-library/react'
 import { PreviewEditor } from '../src/client/editor.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
@@ -16,10 +18,17 @@ const editors: PreviewEditor[] = []
 beforeEach(() => { restoreGeometry = installCodeMirrorGeometry() })
 afterEach(() => {
   for (const editor of editors.splice(0)) editor.destroy()
+  document.body.removeAttribute('data-ds-dark-theme')
   document.body.replaceChildren()
   restoreGeometry()
   vi.restoreAllMocks()
 })
+
+function tokenSelector(editor: PreviewEditor, tag: Tag): string {
+  const cls = highlightingFor(editor.view.state, [tag])
+  if (cls === null || cls === '') throw new Error(`missing highlight class for ${tag.toString()}`)
+  return `.${cls.trim().split(/\s+/u).join('.')}`
+}
 
 function mount(
   text = Array.from({ length: 2000 }, (_, index) => `line ${index} alpha`).join('\n'),
@@ -130,7 +139,7 @@ describe('PreviewEditor', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     onTestFinished(() => { vi.useRealTimers() })
     const editor = mount('first\nsecond\nthird')
-    const marked = () => [...editor.view.dom.querySelectorAll<HTMLElement>('[data-textpreview-mark]')].map(line => line.dataset.textpreviewMark)
+    const marked = () => [...editor.view.dom.querySelectorAll<HTMLElement>('[data-code-viewer-mark]')].map(line => line.dataset.codeViewerMark)
     editor.revealLine(2)
     vi.advanceTimersByTime(1500)
     editor.revealLine(3)
@@ -162,7 +171,7 @@ describe('PreviewEditor', () => {
     const dockerfileLoad = vi.spyOn(dockerfile, 'load').mockRejectedValue(new Error('ui-code-viewer: this grammar is not bundled'))
     const cobolLoad = vi.spyOn(cobol, 'load').mockRejectedValue(new Error('ui-code-viewer: this grammar is not bundled'))
     const editor = mount('def greet():\n  return 1', { path: 'script.py', onHighlightFailure: onFailure })
-    await waitFor(() => { expect(editor.view.dom.querySelector('.tok-keyword')?.textContent).toBe('def') })
+    await waitFor(() => { expect(editor.view.dom.querySelector(tokenSelector(editor, tags.keyword))?.textContent).toBe('def') })
     // Switch to diff decorations via path update, then to unbundled paths, then to plain text without a path.
     editor.update({ text: '-old\n+new', wrap: false, phrases: {}, label: 'Code', path: 'change.diff' })
     expect([...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')].map(row => row.dataset.diffLine)).toEqual(['del', 'add'])
@@ -217,7 +226,7 @@ describe('PreviewEditor', () => {
     expect(editor.view.state.doc.toString()).toBe('line1\nline2\nline3\nline4')
     expect(editor.view.state.selection.main).toMatchObject({ anchor: 0, head: 5 })
     editor.revealLine(3)
-    expect(editor.view.dom.querySelector('[data-textpreview-mark="3"]')?.textContent).toBe('line3')
+    expect(editor.view.dom.querySelector('[data-code-viewer-mark="3"]')?.textContent).toBe('line3')
     // A bare mid-line CR does not split a line, matching workspaceFiles.read line numbers.
     editor.update({ text: 'foo\rbar\nbaz', wrap: false, phrases: {}, label: 'Code' })
     expect(editor.view.state.doc.lines).toBe(2)
@@ -258,8 +267,8 @@ describe('PreviewEditor', () => {
   it.each(['App.tsx', 'App.jsx'])('highlights JSX syntax in %s without misparsing closing tags or apostrophes', async (path) => {
     const source = 'export const App = () => <p className="note">Don\'t panic</p>'
     const editor = mount(source, { path })
-    await waitFor(() => { expect(editor.view.dom.querySelector('.tok-propertyName')?.textContent).toBe('className') })
-    const strings = [...editor.view.dom.querySelectorAll('.tok-string, .tok-string2')].map(node => node.textContent)
+    await waitFor(() => { expect(editor.view.dom.querySelector(tokenSelector(editor, tags.typeName))?.textContent).toBe('p') })
+    const strings = [...editor.view.dom.querySelectorAll(tokenSelector(editor, tags.string))].map(node => node.textContent)
     expect(strings).toEqual(['"note"'])
   })
 
@@ -278,22 +287,47 @@ describe('PreviewEditor', () => {
     expect(editor.view.scrollDOM.scrollTop).toBe(0)
   })
 
-  it('uses translucent diff row tokens so `.cm-selectionLayer` behind `.cm-content` stays visible', () => {
+  it('keeps CodeViewer.module.css free of global CodeMirror overrides and switches native light/dark highlight themes', async () => {
     const sheet = readFileSync(join(import.meta.dirname, '../src/client/CodeViewer.module.css'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//gu, '')
-    const rule = (selector: string): string => {
-      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\s+/gu, '\\s+')
-      return new RegExp(`(?:^|[{}])\\s*${escaped}\\s*\\{([^}]*)\\}`, 'u').exec(sheet)?.[1] ?? ''
-    }
-    expect(rule(".editor [data-diff-line='add']")).toContain('background: var(--dsw-alias-code-diff-added);')
-    expect(rule(".editor [data-diff-line='del']")).toContain('background: var(--dsw-alias-code-diff-deleted);')
+    expect(sheet).not.toContain(':global(')
+    expect(sheet).not.toContain('.tok-')
+    expect(sheet).not.toContain('data-textpreview-mark')
+
+    document.body.setAttribute('data-ds-dark-theme', '')
+    const darkTs = mount('const count = 1', { path: 'dark.ts' })
+    expect(darkTs.view.state.facet(EditorView.darkTheme)).toBe(true)
+    const darkKeyword = tokenSelector(darkTs, tags.keyword)
+    await waitFor(() => { expect(darkTs.view.dom.querySelector(darkKeyword)?.textContent).toBe('const') })
+
     const parent = document.createElement('div')
     document.body.append(parent)
     const editor = new PreviewEditor(parent, {
-      text: '@@ -1 +1 @@\n-old\n+new', wrap: false, phrases: {}, label: 'Code', path: 'fix.patch', onHighlightFailure: vi.fn(),
+      text: '--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-const oldVal = 1\n+const newVal = 2',
+      wrap: false, phrases: {}, label: 'Code', path: 'fix.patch', onHighlightFailure: vi.fn(),
     })
     editors.push(editor)
+    await waitFor(() => {
+      expect(editor.view.dom.querySelector(`[data-diff-line="add"] ${darkKeyword}`)?.textContent).toBe('const')
+    })
+    const mountedCss = [...document.head.querySelectorAll('style')].map(node => node.textContent ?? '').join('\n')
+    expect(mountedCss).toContain('var(--dsw-alias-code-diff-added)')
+    expect(mountedCss).toContain('var(--dsw-alias-code-diff-deleted)')
     expect(Number(editor.view.dom.querySelector<HTMLElement>('.cm-selectionLayer')?.style.zIndex)).toBeLessThan(0)
+
+    // Redundant attribute mutations that do not flip dark state dispatch no reconfiguration.
+    document.body.setAttribute('data-ds-dark-theme', 'still-dark')
+    await Promise.resolve()
+    expect(editor.view.state.facet(EditorView.darkTheme)).toBe(true)
+
+    // Switching back to light theme reconfigures both editors and re-highlights diff hunks with defaultHighlightStyle.
+    document.body.removeAttribute('data-ds-dark-theme')
+    await waitFor(() => { expect(editor.view.state.facet(EditorView.darkTheme)).toBe(false) })
+    const lightKeyword = tokenSelector(editor, tags.keyword)
+    expect(lightKeyword).not.toBe(darkKeyword)
+    await waitFor(() => {
+      expect(editor.view.dom.querySelector(`[data-diff-line="add"] ${lightKeyword}`)?.textContent).toBe('const')
+    })
   })
 
   it('highlights each patch file section with separate old/new streams across paged appends without corrupting markers', async () => {
@@ -344,32 +378,38 @@ describe('PreviewEditor', () => {
       text: page1, wrap: false, phrases: {}, label: 'Code', path: 'bundle.patch', onHighlightFailure,
     })
     editors.push(editor)
+    const kw = tokenSelector(editor, tags.keyword)
+    const comment = tokenSelector(editor, tags.comment)
+    const str = tokenSelector(editor, tags.string)
+    const num = tokenSelector(editor, tags.number)
+    const defVar = tokenSelector(editor, tags.definition(tags.variableName))
+    const typeSel = tokenSelector(editor, tags.typeName)
     await waitFor(() => {
-      expect(editor.view.dom.querySelector('[data-diff-line="del"] .tok-keyword')?.textContent).toBe('const')
+      expect(editor.view.dom.querySelector(`[data-diff-line="del"] ${kw}`)?.textContent).toBe('const')
     })
     // Unrelated selection transactions keep cached section decorations intact.
     editor.view.dispatch({ selection: { anchor: 0 } })
     editor.update({ text: `${page1}\n${page2}`, wrap: false, phrases: {}, label: 'Code' })
     await waitFor(() => {
-      expect([...editor.view.dom.querySelectorAll('.tok-comment')].map(node => node.textContent))
+      expect([...editor.view.dom.querySelectorAll(comment)].map(node => node.textContent))
         .toEqual(expect.arrayContaining(['/* header', 'still comment */', '# deploy shell']))
     })
     const addedTsx = [...editor.view.dom.querySelectorAll<HTMLElement>('[data-diff-line="add"]')]
       .find(row => row.textContent?.includes('className'))!
     expect(addedTsx.querySelector('[data-diff-marker]')?.textContent).toBe('+')
     expect(addedTsx.querySelector('[data-diff-marker]')?.className).toBe('')
-    expect(addedTsx.querySelector('.tok-function')?.textContent).toBe('App')
-    expect(addedTsx.querySelector('.tok-propertyName')?.textContent).toBe('className')
-    expect(addedTsx.querySelector('.tok-string, .tok-string2')?.textContent).toBe('"ok"')
-    expect(addedTsx.querySelector('.tok-number')?.textContent).toBe('250')
-    expect([...editor.view.dom.querySelectorAll('[data-diff-line="del"] .tok-keyword')].map(node => node.textContent))
+    expect(addedTsx.querySelector(defVar)?.textContent).toBe('App')
+    expect(addedTsx.querySelector(typeSel)?.textContent).toBe('p')
+    expect(addedTsx.querySelector(str)?.textContent).toBe('"ok"')
+    expect(addedTsx.querySelector(num)?.textContent).toBe('250')
+    expect([...editor.view.dom.querySelectorAll(`[data-diff-line="del"] ${kw}`)].map(node => node.textContent))
       .toContain('def')
-    expect([...editor.view.dom.querySelectorAll('.tok-number')].map(node => node.textContent))
+    expect([...editor.view.dom.querySelectorAll(num)].map(node => node.textContent))
       .toEqual(expect.arrayContaining(['250', '1', '7', '9']))
     const plainRows = [...editor.view.dom.querySelectorAll<HTMLElement>('[data-diff-line="add"]')]
       .filter(row => row.textContent === '+PLAIN=1' || row.textContent === '+FROM scratch')
     expect(plainRows).toHaveLength(2)
-    expect(plainRows.every(row => row.querySelector('[class*="tok-"]') === null)).toBe(true)
+    expect(plainRows.every(row => row.querySelector('span:not([data-diff-marker])') === null)).toBe(true)
     expect(onHighlightFailure).not.toHaveBeenCalled()
     editor.run('selectAll')
     expect(editor.copiedText()).toBe(`${page1}\n${page2}`)
@@ -406,13 +446,14 @@ describe('PreviewEditor', () => {
       text: patch, wrap: false, phrases: {}, label: 'Code', path: 'rename.diff', onHighlightFailure,
     })
     editors.push(editor)
+    const num = tokenSelector(editor, tags.number)
     await waitFor(() => {
-      expect(editor.view.dom.querySelector('[data-diff-line="add"] .tok-number')?.textContent).toBe('8080')
+      expect(editor.view.dom.querySelector(`[data-diff-line="add"] ${num}`)?.textContent).toBe('8080')
     })
     expect(rustLoad).not.toHaveBeenCalled()
     pendingJson.resolve(jsonSupport)
     await waitFor(() => {
-      expect(editor.view.dom.querySelector('[data-diff-line="del"] .tok-number')?.textContent).toBe('8080')
+      expect(editor.view.dom.querySelector(`[data-diff-line="del"] ${num}`)?.textContent).toBe('8080')
     })
 
     const failing = vi.fn()
@@ -477,32 +518,36 @@ describe('PreviewEditor', () => {
       text: patch, wrap: false, phrases: {}, label: 'Code', path: 'large.patch', onHighlightFailure: vi.fn(),
     })
     editors.push(editor)
+    const defVar = tokenSelector(editor, tags.definition(tags.variableName))
+    const comment = tokenSelector(editor, tags.comment)
+    const str = tokenSelector(editor, tags.special(tags.string))
+    const num = tokenSelector(editor, tags.number)
     await waitFor(() => {
-      expect(editor.view.dom.querySelector('.tok-function')?.textContent).toBe('afterCap')
+      expect([...editor.view.dom.querySelectorAll(defVar)].map(node => node.textContent)).toContain('afterCap')
     })
     const rows = [...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')]
     const rowContaining = (needle: string): HTMLElement => rows.find(row => row.textContent?.includes(needle))!
 
-    expect(rowContaining('multiline block comment').querySelector('.tok-comment')?.textContent).toBe('/* multiline block comment')
-    expect(rowContaining('still old comment').querySelector('.tok-comment')?.textContent).toBe('still old comment')
-    expect(rowContaining('still new comment').querySelector('.tok-comment')?.textContent).toBe('still new comment')
-    expect(rowContaining('tail`').querySelector('.tok-string, .tok-string2')?.textContent).toBe('tail`')
+    expect(rowContaining('multiline block comment').querySelector(comment)?.textContent).toBe('/* multiline block comment')
+    expect(rowContaining('still old comment').querySelector(comment)?.textContent).toBe('still old comment')
+    expect(rowContaining('still new comment').querySelector(comment)?.textContent).toBe('still new comment')
+    expect(rowContaining('tail`').querySelector(str)?.textContent).toBe('tail`')
 
     const hugeOldRow = rowContaining('hugeOld')
     expect(hugeOldRow.dataset.diffLine).toBe('del')
     expect(hugeOldRow.querySelector('[data-diff-marker]')?.textContent).toBe('-')
-    expect(hugeOldRow.querySelector('[class*="tok-"]')).toBeNull()
+    expect(hugeOldRow.querySelector('span:not([data-diff-marker])')).toBeNull()
 
-    expect(rowContaining('sharedContext').querySelector('.tok-number')?.textContent).toBe('41')
-    expect(rowContaining('compactNew').querySelector('.tok-number')?.textContent).toBe('42')
-    expect(rowContaining('smallOld').querySelector('.tok-number')?.textContent).toBe('77')
+    expect(rowContaining('sharedContext').querySelector(num)?.textContent).toBe('41')
+    expect(rowContaining('compactNew').querySelector(num)?.textContent).toBe('42')
+    expect(rowContaining('smallOld').querySelector(num)?.textContent).toBe('77')
 
     const hugeNewRow = rowContaining('hugeNew')
     expect(hugeNewRow.dataset.diffLine).toBe('add')
     expect(hugeNewRow.querySelector('[data-diff-marker]')?.textContent).toBe('+')
-    expect(hugeNewRow.querySelector('[class*="tok-"]')).toBeNull()
+    expect(hugeNewRow.querySelector('span:not([data-diff-marker])')).toBeNull()
 
-    expect(rowContaining('afterCapOld').querySelector('.tok-number')?.textContent).toBe('88')
-    expect(rowContaining('afterCap()').querySelector('.tok-number')?.textContent).toBe('99')
+    expect(rowContaining('afterCapOld').querySelector(num)?.textContent).toBe('88')
+    expect(rowContaining('afterCap()').querySelector(num)?.textContent).toBe('99')
   })
 })

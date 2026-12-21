@@ -65,7 +65,7 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       const more = preview.locator('[data-textpreview-more]')
       const find = code.getByRole('textbox', { name: 'Find', exact: true })
       const selectedLine = code.locator('.cm-searchMatch-selected').locator('..')
-      await code.locator('.tok-keyword').first().waitFor()
+      await code.locator('.cm-line span').first().waitFor()
       expect(await source.getAttribute('aria-readonly')).toBe('true')
       expect(await source.getAttribute('contenteditable')).toBe('false')
       const editorOutline = () => code.locator('.cm-editor').evaluate(node => getComputedStyle(node).outlineStyle)
@@ -203,20 +203,28 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
 
       await filesTab.click()
       await column.getByRole('button', { name: 'start.zsh', exact: true }).click()
-      await code.locator('.tok-comment').filter({ hasText: 'Start the app' }).waitFor()
+      await code.locator('.cm-line span').filter({ hasText: 'Start the app' }).waitFor()
       await code.screenshot({ path: join(SHOT_DIR, `shell-${process.pid}.png`), animations: 'disabled' })
       await filesTab.click()
       await column.getByRole('button', { name: 'delay.patch', exact: true }).click()
       await code.locator('[data-diff-line="hunk"]').waitFor()
-      await expect.poll(() => code.locator('.tok-keyword').allTextContents()).toEqual(['const', 'const', 'const'])
-      expect(await code.locator('.tok-string, .tok-string2').allTextContents()).toEqual(['"ms"'])
-      expect(await code.locator('.tok-number').allTextContents()).toEqual(['100', '250'])
+      const innerTokens = code.locator('.cm-line span:not([data-diff-marker])')
+      await expect.poll(() => innerTokens.allTextContents())
+        .toEqual(['const', 'unit', '=', '"ms"', 'const', 'delay', '=', '100', 'const', 'delay', '=', '250'])
       await source.click()
       await source.press('ControlOrMeta+a')
       await expect.poll(() => code.locator('.cm-selectionLayer .cm-selectionBackground').count()).toBeGreaterThan(0)
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme })
         await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme')).toBe(colorScheme === 'dark' ? '' : null)
+        // Light mode uses CodeMirror defaultHighlightStyle (#708); dark mode uses @codemirror/theme-one-dark (#c678dd, plus cyan `=`).
+        await expect.poll(() => innerTokens.first().evaluate(node => getComputedStyle(node).color))
+          .toBe(colorScheme === 'dark' ? 'rgb(198, 120, 221)' : 'rgb(119, 0, 136)')
+        await expect.poll(() => innerTokens.allTextContents()).toEqual(
+          colorScheme === 'dark'
+            ? ['const', 'unit', '=', '"ms"', 'const', 'delay', '=', '100', 'const', 'delay', '=', '250']
+            : ['const', 'unit', '"ms"', 'const', 'delay', '100', 'const', 'delay', '250'],
+        )
         const backgrounds = await code.locator('[data-diff-line]').evaluateAll(rows =>
           rows.map(row => getComputedStyle(row).backgroundColor))
         expect(backgrounds).toHaveLength(6)
@@ -288,7 +296,7 @@ it.skipIf(webSnapshotMode() === 'record')('copies editor text beyond the rendere
       const scroller = code.locator('.cm-scroller')
       const rendered = code.locator('.cm-line')
       const lastRenderedLine = async () => Number(await code.locator('.cm-lineNumbers .cm-gutterElement').last().textContent())
-      await code.locator('.tok-keyword').first().waitFor()
+      await code.locator('.cm-line span').first().waitFor()
       // The default page cap holds the whole file.
       expect(await preview.locator('[data-textpreview-more]').count()).toBe(0)
       expect(await code.getByText('Search includes loaded content only', { exact: true }).count()).toBe(0)

@@ -265,6 +265,7 @@ function tokenizeHunk(
 const diffGrammarLoaded = StateEffect.define<LanguageDescription>()
 
 interface CachedTokens {
+  readonly dark: boolean
   readonly oldLang: Language | undefined
   readonly newLang: Language | undefined
   readonly marks: readonly Range<Decoration>[]
@@ -291,6 +292,7 @@ export function diffExtensions(onHighlightFailure: () => void): Extension {
 
     update(update: ViewUpdate): void {
       if (update.docChanged || update.viewportChanged
+        || update.startState.facet(EditorView.darkTheme) !== update.state.facet(EditorView.darkTheme)
         || update.transactions.some(tr => tr.effects.some(effect => effect.is(diffGrammarLoaded)))) {
         this.decorations = this.build(update.view)
       }
@@ -314,6 +316,7 @@ export function diffExtensions(onHighlightFailure: () => void): Extension {
 
     private build(view: EditorView): DecorationSet {
       const { hunks } = view.state.field(diffState)
+      const dark = view.state.facet(EditorView.darkTheme)
       const marks: Range<Decoration>[] = []
       for (const target of hunks) {
         if (!view.visibleRanges.some(range => target.to >= range.from && target.from <= range.to)) continue
@@ -322,8 +325,8 @@ export function diffExtensions(onHighlightFailure: () => void): Extension {
         const oldLang = this.loaded.get(target.oldGrammar)
         const newLang = this.loaded.get(target.newGrammar)
         let cached = this.cache.get(target)
-        if (cached === undefined || cached.oldLang !== oldLang || cached.newLang !== newLang) {
-          cached = { oldLang, newLang, marks: tokenizeHunk(view.state, target, this.loaded) }
+        if (cached === undefined || cached.dark !== dark || cached.oldLang !== oldLang || cached.newLang !== newLang) {
+          cached = { dark, oldLang, newLang, marks: tokenizeHunk(view.state, target, this.loaded) }
           this.cache.set(target, cached)
         }
         for (const mark of cached.marks) marks.push(mark)

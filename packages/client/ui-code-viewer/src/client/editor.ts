@@ -3,7 +3,7 @@
  * keys: the viewer plugin forwards the keys that `keys.ts` lists through `run`, and every other key keeps its browser
  * behavior.
  */
-import { Annotation, Compartment, EditorState, StateEffect, StateField } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, type Extension, StateEffect, StateField } from '@codemirror/state'
 import {
   cursorCharLeft, cursorCharRight, cursorLineBoundaryBackward, cursorLineBoundaryForward, cursorLineDown, cursorLineUp,
   cursorPageDown, cursorPageUp, selectAll, selectCharLeft, selectCharRight, selectLineBoundaryBackward,
@@ -11,27 +11,212 @@ import {
 } from '@codemirror/commands'
 import { Decoration, EditorView, drawSelection, lineNumbers } from '@codemirror/view'
 import type { Command, DecorationSet } from '@codemirror/view'
-import { syntaxHighlighting } from '@codemirror/language'
+import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import type { LanguageDescription } from '@codemirror/language'
 import {
   closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, search, searchPanelOpen, selectNextOccurrence,
   setSearchQuery,
 } from '@codemirror/search'
-import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight'
+import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark'
 import { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { diffExtensions } from './diff.ts'
 import { grammarFor } from './grammar.ts'
 import type { CodeKeyAction } from './keys.ts'
 import { findPanel } from './search-panel.ts'
 
-/** Duration of the `reveal-line` animation in ./CodeViewer.module.css. */
+/** Duration of the `cm-code-viewer-reveal` animation in {@link editorTheme}. */
 const MARK_FADE_MS = 2000
-/** Token highlighter for function names, which `classHighlighter` omits and the shared code palette colors. */
-const functionHighlighter = tagHighlighter([
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], class: 'tok-function' },
-])
+/** Document body attribute toggled by `ui-theme` when a dark color scheme is active. */
+const DARK_THEME_ATTRIBUTE = 'data-ds-dark-theme'
 /** Tag for document changes initiated by {@link PreviewEditor.update}; all other document changes are rejected. */
 const previewDocumentChange = Annotation.define<boolean>()
+
+function highlightTheme(dark: boolean): Extension {
+  return [
+    EditorView.darkTheme.of(dark),
+    syntaxHighlighting(dark ? oneDarkHighlightStyle : defaultHighlightStyle),
+  ]
+}
+
+/**
+ * CodeMirror structural theme scoped to the viewer's `EditorView`, binding gutters, selection, diff row markers, the
+ * floating single-row find panel, and line-reveal highlights to host design tokens while keeping `CodeViewer.module.css`
+ * free of global `.cm-*` and `.tok-*` overrides.
+ */
+const editorTheme = EditorView.theme({
+  '&.cm-editor': {
+    height: '100%',
+    color: 'var(--dsw-alias-label-primary)',
+    background: 'transparent',
+    font: 'var(--dsw-font-markdown-code-block)',
+  },
+  '&.cm-editor.cm-focused': {
+    outline: 'none',
+  },
+  '&.cm-editor .cm-cursor': {
+    borderLeftColor: 'var(--dsw-alias-label-primary)',
+  },
+  '&.cm-editor .cm-scroller': {
+    overflow: 'auto',
+    font: 'inherit',
+  },
+  '&.cm-editor .cm-content': {
+    padding: '12px 0',
+  },
+  '&.cm-editor .cm-line': {
+    padding: '0 16px 0 8px',
+  },
+  "&.cm-editor [data-diff-line='meta']": {
+    color: 'var(--dsw-alias-label-tertiary)',
+  },
+  "&.cm-editor [data-diff-line='hunk']": {
+    color: 'var(--dsw-alias-label-secondary)',
+  },
+  // Translucent fills keep CodeMirror's `.cm-selectionLayer` behind `.cm-content` visible across changed lines.
+  "&.cm-editor [data-diff-line='add']": {
+    background: 'var(--dsw-alias-code-diff-added)',
+    boxShadow: 'inset 3px 0 0 var(--dsw-alias-file-diff-added-marker)',
+  },
+  "&.cm-editor [data-diff-line='del']": {
+    background: 'var(--dsw-alias-code-diff-deleted)',
+    boxShadow: 'inset 3px 0 0 var(--dsw-alias-file-diff-deleted-marker)',
+  },
+  '&.cm-editor [data-diff-marker]': {
+    marginInlineEnd: '1ch',
+  },
+  "&.cm-editor [data-diff-line='add'] [data-diff-marker]": {
+    color: 'var(--dsw-alias-file-diff-added-marker)',
+  },
+  "&.cm-editor [data-diff-line='del'] [data-diff-marker]": {
+    color: 'var(--dsw-alias-file-diff-deleted-marker)',
+  },
+  '&.cm-editor .cm-gutters': {
+    border: '0',
+    background: 'var(--dsw-alias-bg-base)',
+    color: 'var(--dsw-alias-label-tertiary)',
+  },
+  '&.cm-editor .cm-lineNumbers .cm-gutterElement': {
+    padding: '0 8px 0 16px',
+  },
+  '&.cm-editor .cm-selectionBackground, &.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
+    background: 'var(--dsw-alias-bg-document-selection)',
+  },
+  '&.cm-editor .cm-content::selection, &.cm-editor .cm-content ::selection': {
+    background: 'var(--dsw-alias-bg-document-selection)',
+  },
+  '&.cm-editor .cm-searchMatch': {
+    background: 'var(--dsw-alias-bg-document-selection)',
+  },
+  '&.cm-editor .cm-searchMatch-selected': {
+    background: 'var(--dsw-alias-bg-document-selection)',
+    outline: '1px solid var(--dsw-alias-state-business-primary)',
+  },
+  // The find panel floats over the top right instead of taking a row.
+  '&.cm-editor .cm-panels-top': {
+    position: 'absolute',
+    top: '8px',
+    right: '16px',
+    left: 'auto',
+    width: 'min(440px, calc(100% - 32px))',
+    overflow: 'hidden',
+    color: 'var(--dsw-alias-label-primary)',
+    background: 'var(--dsw-alias-bg-layer-1)',
+    border: '0',
+    borderRadius: 'var(--dsw-radius-lg)',
+    boxShadow: 'var(--dsw-elevation-panel)',
+  },
+  '&.cm-editor .cm-panel.cm-search': {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '4px',
+    padding: '6px 8px',
+    font: 'var(--dsw-font-markdown-small)',
+  },
+  '&.cm-editor .cm-panel.cm-search :is(input, button)': {
+    margin: '0',
+    font: 'inherit',
+  },
+  '&.cm-editor .cm-panel.cm-search [data-search-field]': {
+    display: 'flex',
+    flex: '1 1 140px',
+    alignItems: 'center',
+    gap: '2px',
+    minWidth: '0',
+    padding: '1px',
+    border: '0.5px solid var(--dsw-alias-border-l2)',
+    borderRadius: 'var(--dsw-radius-sm)',
+  },
+  "&.cm-editor .cm-panel.cm-search input[name='search']": {
+    flex: '1 1 0',
+    width: '0',
+    minWidth: '0',
+    padding: '3px 6px',
+    color: 'inherit',
+    background: 'transparent',
+    border: '0',
+    outline: '0',
+  },
+  '&.cm-editor .cm-panel.cm-search [data-search-count]': {
+    flex: 'none',
+    minWidth: '64px',
+    marginRight: 'auto',
+    padding: '0 4px',
+    color: 'var(--dsw-alias-label-secondary)',
+    whiteSpace: 'nowrap',
+  },
+  '&.cm-editor .cm-panel.cm-search button': {
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    padding: '0',
+    color: 'var(--dsw-alias-label-secondary)',
+    background: 'transparent',
+    border: '0',
+    borderRadius: 'var(--dsw-radius-sm)',
+    cursor: 'pointer',
+  },
+  "&.cm-editor .cm-panel.cm-search button[name='close']": {
+    position: 'static',
+  },
+  '&.cm-editor .cm-panel.cm-search [data-search-field] button': {
+    width: '22px',
+    height: '22px',
+    font: '500 11px/1 var(--dsw-font-family)',
+  },
+  "&.cm-editor .cm-panel.cm-search button[name='word']": {
+    textDecoration: 'underline',
+    textUnderlineOffset: '2px',
+  },
+  "&.cm-editor .cm-panel.cm-search button[aria-pressed='true']": {
+    color: 'var(--dsw-alias-state-business-primary)',
+    background: 'var(--dsw-alias-interactive-bg-hover-accent)',
+  },
+  '&.cm-editor .cm-search [data-search-field]:has(input:focus-visible), &.cm-editor .cm-search button:focus-visible': {
+    outline: '1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))',
+    outlineOffset: '-1px',
+  },
+  '&.cm-editor [data-code-viewer-mark]': {
+    animation: 'cm-code-viewer-reveal 2s ease-in forwards',
+  },
+  '@keyframes cm-code-viewer-reveal': {
+    '0%, 30%': { background: 'var(--dsw-alias-interactive-bg-hover-accent)' },
+    to: { background: 'transparent' },
+  },
+  '@media (pointer: coarse)': {
+    "&.cm-editor .cm-panel.cm-search input[name='search']": {
+      fontSize: '16px',
+    },
+  },
+  '@media (hover: hover)': {
+    "&.cm-editor .cm-panel.cm-search button:not([aria-pressed='true']):hover": {
+      background: 'var(--dsw-alias-interactive-bg-hover)',
+    },
+  },
+})
 
 /**
  * Strip CR before LF or at the end of a page so CodeMirror keeps the Host reader's line breaks without injecting
@@ -69,7 +254,7 @@ const lineMark = StateField.define<DecorationSet>({
     for (const effect of transaction.effects) {
       if (effect.is(markLine)) {
         marks = effect.value < 0 ? Decoration.none : Decoration.set([
-          Decoration.line({ attributes: { 'data-textpreview-mark': String(transaction.state.doc.lineAt(effect.value).number) } }).range(effect.value),
+          Decoration.line({ attributes: { 'data-code-viewer-mark': String(transaction.state.doc.lineAt(effect.value).number) } }).range(effect.value),
         ])
       }
     }
@@ -114,8 +299,11 @@ export class PreviewEditor {
   private readonly wrapping = new Compartment()
   private readonly locale = new Compartment()
   private readonly language = new Compartment()
+  private readonly highlighting = new Compartment()
+  private readonly themeObserver: MutationObserver
   private readonly onHighlightFailure: () => void
   private destroyed = false
+  private dark: boolean
   private text: string
   private wrap: boolean
   private phrases: Record<string, string>
@@ -136,8 +324,11 @@ export class PreviewEditor {
     this.onHighlightFailure = options.onHighlightFailure
     const path = options.path ?? ''
     const hint = hintForPath(options.path)
+    const { body } = parent.ownerDocument
+    const initialDark = body.hasAttribute(DARK_THEME_ATTRIBUTE)
     this.path = path
     this.hint = hint
+    this.dark = initialDark
     this.view = new EditorView({
       parent,
       state: EditorState.create({
@@ -147,7 +338,8 @@ export class PreviewEditor {
           EditorState.lineSeparator.of('\n'),
           EditorState.changeFilter.of(transaction => !transaction.docChanged || transaction.annotation(previewDocumentChange) === true),
           lineNumbers(), drawSelection(), lineMark,
-          syntaxHighlighting(classHighlighter), syntaxHighlighting(functionHighlighter),
+          editorTheme,
+          this.highlighting.of(highlightTheme(initialDark)),
           search({ createPanel: findPanel }),
           this.wrapping.of(options.wrap ? EditorView.lineWrapping : []),
           this.locale.of(this.localized(options.phrases, options.label)),
@@ -155,6 +347,14 @@ export class PreviewEditor {
         ],
       }),
     })
+    this.themeObserver = new MutationObserver(() => {
+      const nextDark = body.hasAttribute(DARK_THEME_ATTRIBUTE)
+      if (nextDark !== this.dark) {
+        this.dark = nextDark
+        this.view.dispatch({ effects: this.highlighting.reconfigure(highlightTheme(nextDark)) })
+      }
+    })
+    this.themeObserver.observe(body, { attributes: true, attributeFilter: [DARK_THEME_ATTRIBUTE] })
     for (const event of this.inputEvents) this.view.dom.addEventListener(event, this.cancelOnInput, { capture: true, passive: true })
     this.loadGrammar(path, hint, options.onHighlightFailure)
   }
@@ -313,6 +513,7 @@ export class PreviewEditor {
   /** Release DOM observers and ignore a grammar that finishes after unmount. */
   destroy(): void {
     this.destroyed = true
+    this.themeObserver.disconnect()
     this.cancelScrollRestore?.()
     clearTimeout(this.markTimer)
     for (const event of this.inputEvents) this.view.dom.removeEventListener(event, this.cancelOnInput, true)
