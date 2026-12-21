@@ -95,16 +95,36 @@ describe('verification and scoring', () => {
     expect(hit('alpha beta', 'alpha gamma')).toBeUndefined()
   })
 
-  it('counts occurrences and classifies word boundaries', () => {
-    expect(hit('latest contest test', 'test')).toMatchObject({ hits: 3, boundary: 2, whole: false })
-    expect(hit('latest', 'test')).toMatchObject({ hits: 1, boundary: 0 })
-    expect(hit('testing', 'test')).toMatchObject({ boundary: 1 })
-    expect(hit('test', 'test')).toMatchObject({ whole: true, boundary: 2 })
-    expect(hit('a.b', '.')).toMatchObject({ boundary: 2 })
-    expect(hit('x😀y', '😀')).toMatchObject({ boundary: 2 })
-    expect(hit('😀b c', 'b')).toMatchObject({ boundary: 2 })
-    expect(hit('𝒜b', 'b')).toMatchObject({ boundary: 0 })
-    expect(hit('你好世界', '好世')).toMatchObject({ boundary: 0 })
+  it('counts occurrences and classifies word boundaries per term', () => {
+    expect(hit('latest contest test', 'test')).toMatchObject({ hits: 3, words: [2], whole: false })
+    expect(hit('latest', 'test')).toMatchObject({ hits: 1, words: [0] })
+    expect(hit('testing', 'test')).toMatchObject({ words: [1] })
+    expect(hit('test', 'test')).toMatchObject({ whole: true, words: [2] })
+    expect(hit('a.b', '.')).toMatchObject({ words: [2] })
+    expect(hit('x😀y', '😀')).toMatchObject({ words: [2] })
+    expect(hit('😀b c', 'b')).toMatchObject({ words: [2] })
+    expect(hit('𝒜b', 'b')).toMatchObject({ words: [0] })
+    expect(hit('你好世界', '好世')).toMatchObject({ words: [0] })
+    // One term opening a word does not credit another term found only inside a word.
+    expect(hit('missingDescription', 'missing script')).toMatchObject({ words: [1, 0] })
+    expect(hit('Missing Script', 'missing script')).toMatchObject({ whole: true, words: [2, 2] })
+  })
+
+  it('measures the longest in-order run of adjacent terms and the shortest stretch holding every term', () => {
+    // Terms joined by up to three non-word units form a run; a word between them, or reversed order, breaks it.
+    expect(hit('ERR_NO_SCRIPT  Missing script: dev', 'missing script: dev')).toMatchObject({ run: 17, span: 19, query: 17 })
+    expect(hit('script then missing', 'missing script')).toMatchObject({ run: 7, span: 19 })
+    expect(hit('missing the script', 'missing script')).toMatchObject({ run: 7, span: 18 })
+    expect(hit('missing - script', 'missing script')).toMatchObject({ run: 13 })
+    expect(hit('missing ---- script', 'missing script')).toMatchObject({ run: 7 })
+    // A repeated term keeps the window open until its last copy leaves; every occurrence counts past the tracked ones.
+    expect(hit('alpha alpha beta', 'alpha beta')).toMatchObject({ hits: 3, run: 9, span: 10 })
+    expect(hit('beta alpha alpha', 'alpha beta')).toMatchObject({ span: 10 })
+    expect(hit('alpha alpha x beta', 'alpha beta')).toMatchObject({ run: 5, span: 12 })
+    expect(hit('alpha x beta alpha x x beta', 'alpha beta')).toMatchObject({ span: 10 })
+    expect(hit('x '.repeat(300), 'x')).toMatchObject({ hits: 300, span: 1 })
+    // A single term is its own run.
+    expect(hit('a needle b', 'needle')).toMatchObject({ run: 6, span: 6, query: 6 })
   })
 
   it('describes text with a code point that folds beyond its lowercase on the full fold', () => {
@@ -119,6 +139,9 @@ describe('verification and scoring', () => {
     expect(score('a test b', 'test')).toBeGreaterThan(score('a latest b', 'test'))
     expect(score('test test', 'test')).toBeGreaterThan(score('test word', 'test'))
     expect(score('test', 'test')).toBeGreaterThan(score(`test ${'x'.repeat(5000)}`, 'test'))
+    expect(score('missing script', 'missing script')).toBeGreaterThan(score('missing the script', 'missing script'))
+    expect(score('missing the script', 'missing script')).toBeGreaterThan(score(`missing ${'x '.repeat(200)}script`, 'missing script'))
+    expect(score('the missing script', 'missing script')).toBeGreaterThan(score('missingDescription', 'missing script'))
   })
 })
 
@@ -131,6 +154,16 @@ describe('excerpts', () => {
     expect(excerpt('abc', 'zz', 20)).toEqual({ snippet: 'abc', highlights: [] })
     // Overlapping and touching occurrences merge into one mark.
     expect(excerpt('abcd xyz', 'bc abc cd xy z', 40).highlights).toEqual([{ start: 0, end: 4 }, { start: 5, end: 8 }])
+  })
+
+  it('centers on the longest run of adjacent terms, not an earlier stray occurrence', () => {
+    const text = `run dev here ${'z '.repeat(60)}error: missing script dev ${'w '.repeat(60)}`
+    const { snippet, highlights } = excerpt(text, 'missing script dev', 40)
+    expect(snippet).toContain('missing script dev')
+    expect(highlights.map(span => snippet.slice(span.start, span.end))).toEqual(['missing', 'script', 'dev'])
+    // Without a run, the shortest stretch holding every term leads the excerpt.
+    const scattered = excerpt(`alpha ${'q '.repeat(60)}beta x alpha ${'r '.repeat(60)}`, 'alpha beta', 30)
+    expect(scattered.snippet).toContain('beta x alpha')
   })
 
   it('bounds long text around the first match, counting ellipses', () => {
