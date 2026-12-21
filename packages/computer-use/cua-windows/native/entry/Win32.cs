@@ -48,7 +48,16 @@ internal static class Win32
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetCursorPos(out Point point);
     internal delegate bool WindowVisitor(nint window, nint parameter);
 
-    [StructLayout(LayoutKind.Sequential)] internal struct Point { internal int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] internal struct Point
+    {
+        internal int X, Y;
+
+        internal Point AtDpi(uint from, uint to) => new()
+        {
+            X = (int)Math.Round((double)X * to / from),
+            Y = (int)Math.Round((double)Y * to / from),
+        };
+    }
     [StructLayout(LayoutKind.Sequential)] internal struct Rect
     {
         internal int Left, Top, Right, Bottom;
@@ -101,8 +110,7 @@ internal static class Win32
     [DllImport("dwmapi.dll")] internal static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
     [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(nint window);
     [DllImport("user32.dll")] internal static extern nint SetThreadDpiAwarenessContext(nint context);
-    [DllImport("user32.dll")] private static extern nint GetWindowDpiAwarenessContext(nint window);
-    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool PhysicalToLogicalPointForPerMonitorDPI(nint window, ref Point point);
+    [DllImport("user32.dll")] internal static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ShowWindowAsync(nint window, int command);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
@@ -122,18 +130,6 @@ internal static class Win32
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetClientRect(nint window, out Rect rectangle);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ClientToScreen(nint window, ref Point point);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ScreenToClient(nint window, ref Point point);
-
-    // Only the message payload uses the recipient's DPI. Hit testing and the saved position stay in physical pixels.
-    internal static bool TryMessagePoint(nint recipient, Point screen, out Point client)
-    {
-        client = screen;
-        var context = GetWindowDpiAwarenessContext(recipient);
-        if (context == 0 || !PhysicalToLogicalPointForPerMonitorDPI(recipient, ref client)) return false;
-        var previous = SetThreadDpiAwarenessContext(context);
-        if (previous == 0) return false;
-        try { return ScreenToClient(recipient, ref client); }
-        finally { SetThreadDpiAwarenessContext(previous); }
-    }
 
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsChild(nint parent, nint window);
     [DllImport("user32.dll")] internal static extern uint GetDoubleClickTime();

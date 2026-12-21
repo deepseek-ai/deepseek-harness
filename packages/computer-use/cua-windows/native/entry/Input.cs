@@ -396,8 +396,11 @@ internal static class Input
     {
         if (!Win32.IsWindow(recipient) || recipient != window.Handle && !Win32.IsChild(window.Handle, recipient))
             throw new NativeFailure("WINDOW_CHANGED", "The remembered mouse recipient is no longer part of the selected window; read fresh application state");
-        if (!Win32.TryMessagePoint(recipient, screen, out var point))
-            throw new NativeFailure("WINDOW_CHANGED", "The mouse recipient coordinates are unavailable; read fresh application state");
+        var point = MouseClientPoint(recipient, screen);
+        var dpi = Win32.GetDpiForWindow(recipient);
+        if (dpi == 0) throw new NativeFailure("WINDOW_CHANGED", "The mouse recipient is no longer available; read fresh application state");
+        // Posted messages use the recipient's units. Only the client offset is scaled.
+        point = point.AtDpi(Win32.GetDpiForSystem(), dpi);
         if (point.X is < short.MinValue or > short.MaxValue || point.Y is < short.MinValue or > short.MaxValue)
             throw new NativeFailure("INVALID_ARGUMENT", "The mouse position exceeds the window message coordinate range");
         return point;

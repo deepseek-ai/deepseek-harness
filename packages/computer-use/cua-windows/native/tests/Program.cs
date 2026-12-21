@@ -220,32 +220,10 @@ foreach (var method in new[] { "getHeldInputs", "releaseHeldInputs" })
 }
 HeldInputChecks.Run(Check, Refuses);
 
-// Construct the input point in the recipient's own units and ask Windows for its physical equivalent.
-[System.Runtime.InteropServices.DllImport("user32.dll")]
-static extern bool LogicalToPhysicalPointForPerMonitorDPI(nint window, ref Win32.Point point);
-
-Check(!Win32.TryMessagePoint(0, default, out _), "An invalid mouse recipient has no coordinate system");
-foreach (nint awareness in new nint[] { -1, -2, -4 })
-{
-    var recipient = new System.Windows.Forms.NativeWindow();
-    var previous = Win32.SetThreadDpiAwarenessContext(awareness);
-    Check(previous != 0, "Select the receiving window's DPI awareness");
-    try
-    {
-        recipient.CreateHandle(new System.Windows.Forms.CreateParams { Style = unchecked((int)0x80000000), X = 20, Y = 40, Width = 320, Height = 240 });
-        var screen = new Win32.Point { X = 96, Y = 48 };
-        Check(Win32.ClientToScreen(recipient.Handle, ref screen), "Convert the recipient's client point to screen coordinates");
-        Check(LogicalToPhysicalPointForPerMonitorDPI(recipient.Handle, ref screen), "Find the physical point for that window");
-        Win32.SetThreadDpiAwarenessContext(-4);
-        Check(Win32.TryMessagePoint(recipient.Handle, screen, out var client)
-            && client.X == 96 && client.Y == 48, "Mouse messages use the recipient's client units");
-    }
-    finally
-    {
-        Win32.SetThreadDpiAwarenessContext(previous);
-        recipient.DestroyHandle();
-    }
-}
+var clientOffset = new Win32.Point { X = 144, Y = -72 };
+Check(clientOffset.AtDpi(144, 144) is { X: 144, Y: -72 }, "Matching DPI leaves the client offset unchanged");
+Check(clientOffset.AtDpi(144, 96) is { X: 96, Y: -48 }, "A DPI-unaware recipient receives its client units at 150 percent scaling");
+Check(clientOffset.AtDpi(96, 120) is { X: 180, Y: -90 }, "Mouse message coordinates scale both axes for the recipient");
 
 var clientArea = new Win32.Rect { Right = 500, Bottom = 301 };
 Check(clientArea.FromCenter(-4, 6) is { X: 246, Y: 156 }, "Window motion starts at the center of the client area");
