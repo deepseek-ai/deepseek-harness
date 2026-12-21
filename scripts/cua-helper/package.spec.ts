@@ -106,9 +106,9 @@ it.each([
     } else {
       expect(events).toContain('"status":"Accepted"')
       expect(await readFile(join(output, 'cua-helper.tgz'), 'utf8')).toBe('fixture archive')
-      const manifest = JSON.parse(await readFile(join(output, 'cua-helper.json'), 'utf8'))
+      const manifest: unknown = JSON.parse(await readFile(join(output, 'cua-helper.json'), 'utf8'))
       const targets = arch === undefined ? ['arm64', 'x64'] : [arch]
-      expect(manifest.applications).toEqual(targets.map(architecture => ({ architecture, bundle: 'fixture' })))
+      expect(manifest).toMatchObject({ applications: targets.map(architecture => ({ architecture, bundle: 'fixture' })) })
     }
     expect(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR).toBe(inherited)
     expect(['SIGINT', 'SIGTERM'].map(signal => process.listenerCount(signal))).toEqual(listeners)
