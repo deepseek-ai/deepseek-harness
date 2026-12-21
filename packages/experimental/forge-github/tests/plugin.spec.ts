@@ -182,8 +182,8 @@ describe.skipIf(process.platform === 'win32')('forge-github plugin status querie
   })
 
   /**
-   * A `gh` that appends the pull request numbers of each query to a log and answers `node` for each; a query that
-   * names pull request `hangOn` never answers.
+   * A `gh` that appends the pull request numbers of each query, read from standard input, to a log and answers `node`
+   * for each; a query that names pull request `hangOn` never answers.
    */
   async function recordingGh(
     node: Record<string, unknown>, hangOn?: number,
@@ -194,7 +194,7 @@ describe.skipIf(process.platform === 'win32')('forge-github plugin status querie
     const log = join(root, 'queries.log')
     await writeFile(command, [
       '#!/bin/sh',
-      'numbers=$(printf "%s" "$*" | grep -o "pullRequest(number: [0-9]*)" | grep -o "[0-9]*" | tr "\\n" " ")',
+      'numbers=$(grep -o "pullRequest(number: [0-9]*)" | grep -o "[0-9]*" | tr "\\n" " ")',
       `printf "%s\\n" "$numbers" >> ${JSON.stringify(log)}`,
       ...hangOn === undefined ? [] : [`case " $numbers" in *" ${hangOn} "*) exec sleep 60;; esac`],
       'fields=""; index=0',

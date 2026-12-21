@@ -44,8 +44,11 @@ const pageSchema = z.object({
   }),
 })
 
-/** Runs one `gh` GraphQL request; resolves to its parsed JSON body, or why GitHub did not answer it. */
-export type GraphqlReader = (args: readonly string[], signal: AbortSignal) => Promise<
+/**
+ * Runs one GraphQL query on a host, with the document and its variables on the standard input of `gh`; resolves to its
+ * parsed JSON body, or why GitHub did not answer it.
+ */
+export type GraphqlReader = (host: string, query: string, variables: Readonly<Record<string, unknown>>, signal: AbortSignal) => Promise<
   { readonly ok: true; readonly body: unknown } | { readonly ok: false; readonly failure: ForgeFailure }>
 
 /**
@@ -70,11 +73,8 @@ export async function listCommits(
   let first: { readonly head: string; readonly total: number } | undefined
   let cursor: string | null = null
   for (;;) {
-    const body = await read([
-      'api', 'graphql', '--hostname', host, '-f', `query=${COMMITS_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
-      '-F', `number=${ref.number}`, '-F', `first=${Math.min(PAGE, limit - commits.length)}`,
-      ...cursor === null ? [] : ['-f', `cursor=${cursor}`],
-    ], signal)
+    const body = await read(host, COMMITS_QUERY,
+      { owner, name, number: ref.number, first: Math.min(PAGE, limit - commits.length), cursor }, signal)
     if (!body.ok) return body.failure
     const parsed = pageSchema.safeParse(body.body)
     if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the commit listing' }

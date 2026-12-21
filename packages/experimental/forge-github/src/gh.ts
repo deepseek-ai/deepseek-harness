@@ -16,6 +16,27 @@ export interface GhOutput {
 /** Runs `gh` with literal arguments; rejects when the process cannot run to an exit code. */
 export type GhRunner = (args: readonly string[], signal: AbortSignal, input?: string) => Promise<GhOutput>
 
+/** Arguments and standard input of one `gh api graphql` invocation. */
+export interface GraphqlCall {
+  /** Arguments that name the host and make `gh` read the request from standard input. */
+  readonly args: readonly string[]
+  /** The document and its variables as one line of JSON. */
+  readonly input: string
+}
+
+/**
+ * Build the `gh api graphql` invocation of one request, with the document and its variables as JSON on standard input.
+ * No argument then holds a line break of the document: where Windows resolves `gh` to no `.exe` or `.com` file, execa
+ * starts it through `cmd.exe` and rejects an argument with a line break before any process starts.
+ * @param host - GitHub host the request goes to.
+ * @param query - GraphQL document.
+ * @param variables - variables of the document, each with the JSON type its declaration names.
+ * @returns the arguments and the standard input.
+ */
+export function graphqlCall(host: string, query: string, variables: Readonly<Record<string, unknown>>): GraphqlCall {
+  return { args: ['api', 'graphql', '--hostname', host, '--input', '-'], input: JSON.stringify({ query, variables }) }
+}
+
 /** Resolved executable and limits for `gh`. */
 export interface GhConfig {
   /** Executable name or absolute host path. */
