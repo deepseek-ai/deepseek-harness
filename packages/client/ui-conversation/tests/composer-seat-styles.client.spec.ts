@@ -89,9 +89,12 @@ describe('composer resize control styles', () => {
   })
 
   it('bounds the expanded draft by the Conversation viewport and composer chrome', () => {
-    expect(rule(inputBarCss, '.scroll'))
-      .toContain('--composer-expanded-height: max(var(--composer-rest-height), 36px, min(62dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));')
+    const scroll = rule(inputBarCss, '.scroll')
+    expect(scroll)
+      .toContain('--composer-rest-height: max(36px, min(230px, 50dvh, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));')
+    expect(scroll)
+      .toContain('--composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));')
     expect(inputBarCss)
-      .toContain('--composer-expanded-height: max(var(--composer-rest-height), 36px, min(55dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));')
+      .toContain('--composer-expanded-height: max(var(--composer-rest-height), min(55dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));')
   })
 })

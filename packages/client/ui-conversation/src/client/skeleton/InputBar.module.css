@@ -168,10 +168,10 @@
    contenteditable grows with its content inside. Short windows lower the
    resting cap so manual expansion still gives the draft more room. */
 .scroll {
-  --composer-rest-height: min(230px, 50dvh);
   /* Reserve the toolbar, card gaps and dock inside the Conversation viewport;
      an embedded float is shorter than the window. */
-  --composer-expanded-height: max(var(--composer-rest-height), 36px, min(62dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
+  --composer-rest-height: max(36px, min(230px, 50dvh, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
+  --composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
   min-height: 0;
   height: min(var(--composer-content-height), var(--composer-rest-height));
   max-height: var(--composer-rest-height);
@@ -192,7 +192,7 @@
 
 @media (pointer: coarse) {
   .scroll {
-    --composer-expanded-height: max(var(--composer-rest-height), 36px, min(55dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
+    --composer-expanded-height: max(var(--composer-rest-height), min(55dvh, 720px, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
   }
 }
 

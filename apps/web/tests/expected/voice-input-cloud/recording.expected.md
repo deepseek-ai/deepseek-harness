@@ -1,6 +1,6 @@
 - textbox "Describe what you want to build, / commands, @ files or sessions"
+- button "Expand composer"
 - button "Cancel"
 - img "Recording…"
 - button "Stop and transcribe"
 - button "Send message" [disabled]
-- button "Expand composer"

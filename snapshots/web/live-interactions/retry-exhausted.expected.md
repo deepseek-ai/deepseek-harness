@@ -19,9 +19,9 @@
   - text: This turn failedThe model service had a temporary error. Try again later.
   - button "Details"
 - textbox "Message or run a task, / commands, @ files or sessions"
+- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Continue generating"
-- button "Expand composer"
 - text: 1 turns 1 steps

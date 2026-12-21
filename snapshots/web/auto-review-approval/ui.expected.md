@@ -43,12 +43,12 @@
 - button "Branch into a new conversation"
 - text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
+- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto"': Auto
 - 'button "Session mode: Legacy mode"': Legacy mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "Expand composer"
 - button "2 turns 5 steps"
 
 ## Expanded
@@ -99,10 +99,10 @@
 - button "Branch into a new conversation"
 - text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
+- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto"': Auto
 - 'button "Session mode: Legacy mode"': Legacy mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "Expand composer"
 - button "2 turns 5 steps"

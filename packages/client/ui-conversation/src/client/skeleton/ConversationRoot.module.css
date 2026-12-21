@@ -542,15 +542,15 @@
 }
 
 /* The two live measurements the composer seat's observer publishes on the
-   scrollport for the View chrome that floats over it: the seat's height and
-   the scrollport's own height. Both inherit; the subtrees that read neither
-   reset them at their roots: the Chat transcript, the composer seat, the turn
-   rail's marks, and the Session panel's sections. Every reader keeps its
-   `152px` / `100dvh` fallback for the first paint, for reset subtrees, and
-   for engines that drop a registration. The scrollport height takes the
-   universal syntax and no initial value: a viewport-relative initial value
-   would become the inherited value of every element in the document, which
-   each window resize would then restyle. */
+   scrollport: the seat's height and the scrollport's own height. Both inherit;
+   the Chat transcript, the turn rail's marks, and the Session panel's
+   sections reset them at their roots. The composer seat resets the seat
+   height and end inset but inherits the viewport height for its expanded
+   draft bound. Every reader keeps its `152px` / `100dvh` fallback for the
+   first paint, for reset subtrees, and for engines that drop a registration.
+   The scrollport height takes the universal syntax and no initial value: a
+   viewport-relative initial value would become the inherited value of every
+   element in the document, which each window resize would then restyle. */
 @property --dsh-composer-height {
   syntax: '<length>';
   inherits: true;

@@ -26,11 +26,11 @@
 - button "Branch into a new conversation"
 - text: 7/26 {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
+- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - 'button "Session mode: Legacy mode"': Legacy mode
 - button "Select model"
 - button "Send message" [disabled]
-- button "Expand composer"
 - button "1 turns 2 steps · {{throughput}} tok/s": 1 turns 2 steps{{throughput}} tok/s
 - button "11.2K tok · Cache hit 49%": 11.2K tokCache hit 49%

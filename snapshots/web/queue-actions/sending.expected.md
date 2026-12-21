@@ -17,10 +17,10 @@
 - status: Deep diving
 - text: Deep diving for {{duration}} ···
 - textbox "Message or run a task, / commands, @ files or sessions":
+- button "Expand composer"
   - paragraph: Queue item to remove
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Stop generating"
 - button "Sending message" [disabled]
-- button "Expand composer"
