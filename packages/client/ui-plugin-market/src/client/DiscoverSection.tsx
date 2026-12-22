@@ -509,7 +509,6 @@ function NoResults({ listing, value, t }: {
     // Results are published together with the query they answer.
     return <p className={css.muted}>{t(unfiltered(listing.answered as DiscoverQuery) ? 'emptyIndex' : 'noMatches')}</p>
   }
-  if (listing.status !== 'loading') return null
   return <ListSkeleton label={t('loading')} />
 }
 

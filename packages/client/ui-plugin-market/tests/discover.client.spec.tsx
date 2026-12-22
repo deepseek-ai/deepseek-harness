@@ -515,6 +515,21 @@ describe('DiscoverSection', () => {
     expect(screen.getByRole('button', { name: 'View Alpha in Installed' })).toBeTruthy()
   })
 
+  it('keeps the index retry visible without a list skeleton until the first results arrive', () => {
+    const empty = { url: A, query: INITIAL_QUERY, value: null, answered: null }
+    const { actions, set } = renderTab({ listing: { ...empty, status: 'error', failure: 'fetch' } })
+    expect(screen.getByRole('alert').textContent).toBe(en.readFailed)
+    expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.retry }))
+    expect(actions.retry).toHaveBeenCalledOnce()
+    set({ listing: { ...empty, status: 'loading', failure: null } })
+    expect(screen.getByRole('button', { name: en.retry }).getAttribute('aria-busy')).toBe('true')
+    expect(screen.queryByRole('status', { name: en.loading })).toBeNull()
+    set({ listing: READY.listing })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(names()).toHaveLength(LISTING.entries.length)
+  })
+
   it('keeps the listing beside a failed read, and shows an empty index, a first read, and a refresh in flight', () => {
     const { actions, set } = renderTab()
     set({ listing: { url: A, query: INITIAL_QUERY, status: 'error', value: LISTING, answered: INITIAL_QUERY, failure: 'fetch' } })
