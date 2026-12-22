@@ -1065,7 +1065,7 @@ describe('pressure measurement and retention', () => {
     expect(compact.calls).toHaveLength(2)
   })
 
-  it('leaves tool results as written while summary requests are paused', async () => {
+  it('skips the pressure check while summary requests are paused', async () => {
     const ctx = createContext()
     onTestFinished(() => ctx.fiber.dispose())
     new ToolResultPruner(ctx, { thresholdChars: 200, headChars: 60, tailChars: 40 })
@@ -1075,8 +1075,10 @@ describe('pressure measurement and retention', () => {
     compact.error = new Error('summary unavailable')
     await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).rejects.toThrow('summary unavailable')
 
+    const resolveModelInfo = vi.spyOn(ctx.llm, 'resolveModelInfo')
     await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).resolves.toBeNull()
 
+    expect(resolveModelInfo).not.toHaveBeenCalled()
     expect(compact.calls).toHaveLength(1)
     expect(session.surface.replaceGeneration).toBe(0)
   })
