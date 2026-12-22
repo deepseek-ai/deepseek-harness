@@ -117,11 +117,11 @@ export const de: Record<DirectoryBrowserLocaleKey, string> = {
 
 /** Russian dictionary. */
 export const ru: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Выбрать папку',
+  'browser.title': 'Выбор папки',
   'browser.home': 'Домашняя папка',
   'browser.newFolder': 'Новая папка',
   'browser.folderName': 'Имя папки',
-  'browser.createIn': 'Новая папка в «{name}»',
+  'browser.createIn': 'Расположение новой папки: «{name}»',
   'browser.untitledFolder': 'Папка без названия',
   'browser.create': 'Создать',
   'browser.cancel': 'Отмена',
@@ -129,7 +129,7 @@ export const ru: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.editPath': 'Изменить путь',
   'browser.loading': 'Загрузка…',
   'browser.truncated': 'Папок слишком много; показана только начальная часть списка.',
-  'browser.showHidden': 'Показать скрытые файлы',
+  'browser.showHidden': 'Показывать скрытые файлы',
 }
 
 /** Portuguese dictionary. */

@@ -105,14 +105,14 @@ export const ru = {
   'phase.active.disarmed': 'Неактивная цель',
   'phase.paused': 'Приостановленная цель',
   'phase.blocked': 'Заблокированная цель',
-  'objective.aria': 'Цель Цель',
+  'objective.aria': 'Описание цели',
   'commandInput.aria': 'Ввод команды',
   'action.save': 'Сохранить цель',
   'action.cancel': 'Отменить редактирование',
   'action.pause': 'Приостановить цель',
   'action.resume': 'Возобновить цель',
   'action.edit': 'Изменить цель',
-  'action.clear': 'Четкая цель',
+  'action.clear': 'Очистить цель',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
