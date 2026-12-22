@@ -56,7 +56,7 @@ describe('dsh-base bundle', () => {
 
   it('keeps each auxiliary task preference when separate bundles override different rows', () => {
     const base = parseEntryYaml(readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')) as PatchOptions[]
-    const title = { model: 'conversation', reasoningEffort: 'off' }
+    const title = { model: 'primary', reasoningEffort: 'off' }
     const translation = { model: { provider: 'translator', model: 'small' } }
     const shared = { model: 'automatic', reasoningEffort: 'low' }
     const { data: entries } = applyEntryPatches([], [

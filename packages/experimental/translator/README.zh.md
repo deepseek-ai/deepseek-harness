@@ -44,7 +44,7 @@ kind: "package-reference"
 
 `availableProviders(signal?)` 列出 Bing 和 Google，已加载 LLM 服务时还会列出 `llm`。该方法不检查凭据、不查询模型目录，也不发送文本。`llm` 默认使用共享辅助模型。如需更换模型或推理强度，请在配置档的 `cordis.patch.yml` 中设置 [`auxiliary-model-translation`](../../llm/auxiliary-model/README.zh.md) 的 `config.model` 或 `config.reasoningEffort`。
 
-使用模型翻译非空文本时，翻译服务先选择提供方和模型，再查找已保存的译文。只有选择过程需要对话模型时，才会读取最新请求头。选择失败时停止翻译。固定提供方和模型后，即可在不查询目录的情况下复用匹配的译文。缓存未命中时，翻译服务默认使用模型支持的最低推理强度。若翻译配置行指定的推理强度不受支持，请求会在发送前失败。仅调整共享推理强度不会改变翻译请求或缓存条目。
+使用模型翻译非空文本时，翻译服务先选择提供方和模型，再查找已保存的译文。只有选择过程需要主模型时，才会读取最新请求头。选择失败时停止翻译。固定提供方和模型后，即可在不查询目录的情况下复用匹配的译文。缓存未命中时，翻译服务默认使用模型支持的最低推理强度。若翻译配置行指定的推理强度不受支持，请求会在发送前失败。仅调整共享推理强度不会改变翻译请求或缓存条目。
 
 更改推理强度偏好后，即使两种偏好最终使用相同的推理强度，也可能再次产生费用。例如，要复用显式指定 `off` 时保存的 Flash 译文，必须使用相同的提供方、模型和输出 token 上限，并显式指定 `off`。未指定推理强度时使用单独的缓存条目。
 
@@ -68,7 +68,7 @@ Google 接收使用 `gtx` 客户端的表单 POST 请求；Bing 通过 Microsoft
 
 `TRANSLATION_UNAVAILABLE` 表示模型服务缺失或辅助模型选择失败。准备与流式请求失败映射为 `TRANSLATION_REQUEST_FAILED`；模型请求失败不会选择回退路由。结束原因为 `error` 时同样映射为 `TRANSLATION_REQUEST_FAILED`；缺失 finish、非 `stop` 结束、空文本及工具输出映射为 `TRANSLATION_INVALID_RESPONSE`。推理和文本都计入响应字节上限，但推理不会作为译文返回或保存。
 
-读取对话模型失败也会触发 `TRANSLATION_STORAGE_ERROR`。尚未发起请求的 Session 暂无对话模型。模型选择和准备失败时，带错误码的底层错误会保留名称和错误码。诊断信息中不含提供方的错误消息或响应正文。
+读取主模型失败也会触发 `TRANSLATION_STORAGE_ERROR`。尚未发起请求的 Session 暂无主模型。模型选择和准备失败时，带错误码的底层错误会保留名称和错误码。诊断信息中不含提供方的错误消息或响应正文。
 
 翻译服务及其使用方通过 `Translator.explainRetiredProvider` 在 Loader 校验时识别已停用的提供方设置。若 `deepseekTimeoutMs` 或 `deepseekMaxOutputTokens` 使用自定义值，翻译服务会在加载时报告 `TRANSLATION_INVALID_CONFIG` 并停止加载。请将它们分别改名为 `llmTimeoutMs` 和 `llmMaxOutputTokens` 以保留限制。
 

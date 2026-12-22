@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Choose a shared default model and reasoning effort in your profile’s `cordis.patch.yml`. Session titles, model translation and Timeline reports default to the shared auxiliary model. Auto review defaults to the conversation model. You can override the model and reasoning effort for each task independently.
+Choose a shared default model and reasoning effort in your profile’s `cordis.patch.yml`. Session titles, model translation and Timeline reports default to the shared auxiliary model. Auto review defaults to the primary model. You can override the model and reasoning effort for each task independently.
 
 ## Table of Contents
 
@@ -27,7 +27,7 @@ Choose a shared default model and reasoning effort in your profile’s `cordis.p
 
 Set `model`, `reasoningEffort` and `candidates` directly in the [shared configuration](../../../docs/config-catalog.md#deepseek-aidsh-auxiliary-model) on the `auxiliary-model` row. Each operation reads the current settings once at the start.
 
-The base bundle keeps a separate `auxiliary-model-<task>` preference row for each built-in task, even while its plugin is disabled. The task names are `session-title`, `timeline-report`, `translation` and `auto-review`. A later patch replaces the target row’s entire `config`. Set the task’s `model` to `conversation`, `auxiliary` or a provider and model pair. Omit it to follow the task’s declared default. Tasks cannot reference other tasks.
+The base bundle keeps a separate `auxiliary-model-<task>` preference row for each built-in task, even while its plugin is disabled. The task names are `session-title`, `timeline-report`, `translation` and `auto-review`. A later patch replaces the target row’s entire `config`. Set the task’s `model` to `primary` for the current conversation’s model, `auxiliary` for the shared model or a provider and model pair for a fixed choice. Omit it to follow the task’s declared default. Tasks cannot reference other tasks.
 
 ```yaml
 - id: auxiliary-model
@@ -39,13 +39,13 @@ The base bundle keeps a separate `auxiliary-model-<task>` preference row for eac
 - id: auxiliary-model-session-title
   config: { model: auxiliary, reasoningEffort: 'off' }
 - id: auxiliary-model-timeline-report
-  config: { model: conversation }
+  config: { model: primary }
 - id: auxiliary-model-translation
   config:
     model: { provider: deepseek-official, model: deepseek-flash }
 ```
 
-The shared `model` accepts `automatic` (the default) or a provider and model pair. Automatic checks the exact pairs in `candidates` in order. The example shows the default order. Only an absent provider or missing listing advances to the next candidate. If none match, the task uses the conversation model. An adapter error or inference failure stops the operation. The DeepSeek adapter can use a cached or bundled catalog if its remote listing fails. A missing required conversation model raises `AUXILIARY_MODEL_UNAVAILABLE`.
+The shared `model` accepts `automatic` (the default) or a provider and model pair. Automatic checks the exact pairs in `candidates` in order. The example shows the default order. Only an absent provider or missing listing advances to the next candidate. If none match, the task uses the primary model. An adapter error or inference failure stops the operation. The DeepSeek adapter can use a cached or bundled catalog if its remote listing fails. A missing required primary model raises `AUXILIARY_MODEL_UNAVAILABLE`.
 
 An explicit task `reasoningEffort` applies to every model source. If unsupported, preparation fails with `UNSUPPORTED_REASONING_EFFORT` before dispatch. Without a task override, titles and translation use the lowest supported level and ignore the shared effort. Timeline and Auto review inherit the shared effort only when following the auxiliary model. An unsupported inherited level produces a warning and leaves the adapter default in effect.
 
@@ -61,7 +61,7 @@ Declare a task at activation with `AuxiliaryModel.bindSlot(ctx, { id, label, def
 
 A third-party bundle supplies its own preference row with `name: '@deepseek-ai/dsh-auxiliary-model/slot'`. Its ID must be `auxiliary-model-` followed by the declared task ID. Profile overrides apply only while that row is active. For a plugin mounted by the Loader, resolving a task with a missing or disabled preference row emits a warning and uses the declared defaults.
 
-Call `slot.resolve(conversation, signal)`, then pass the returned `route` and `configure` to `ctx.llm.prepareCall(route, signal, configure)`. The bound adapter supplies the supported efforts. Without the service, the slot uses the conversation model. Cancellation ends the caller’s wait. Concurrent tasks share an in-flight lookup for the same pair until the adapter or catalog changes. Unload waits for pending lookups.
+The caller supplies the primary provider and model directly or through a lazy reader. Call `slot.resolve(primary, signal)`, then pass the returned `route` and `configure` to `ctx.llm.prepareCall(route, signal, configure)`. The bound adapter supplies the supported efforts. Without the service, the slot uses the primary model. Cancellation ends the caller’s wait. Concurrent tasks share an in-flight lookup for the same pair until the adapter or catalog changes. Unload waits for pending lookups.
 
 </details>
 
@@ -88,7 +88,7 @@ The resolver sends no model input. A changed selection can change the provider o
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Availability is provider-owned** — selecting a route does not verify credentials, quota, or exact-model support; request preparation and the provider own those checks.
-- **Fallback requires caller context** — the resolver does not infer a Session or select a chat model when the caller supplies none.
+- **Fallback requires caller context** — the resolver cannot infer the primary model from a Session. The caller must provide it when the task needs that route.
 
 <a id="dev-note"></a>
 ### Dev Note

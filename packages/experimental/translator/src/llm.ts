@@ -118,7 +118,7 @@ export async function translateWithAuxiliaryModel(ctx: Context, slot: AuxiliaryS
     }
     let selection: AuxiliarySelection
     try {
-      selection = await awaitMetadata(() => slot.resolve(() => storage.conversationModel(source), timeout.signal), timeout.signal, track)
+      selection = await awaitMetadata(() => slot.resolve(() => storage.primaryModel(source), timeout.signal), timeout.signal, track)
     } catch (error) {
       timeout.signal.throwIfAborted()
       if (error instanceof TranslationError) throw error

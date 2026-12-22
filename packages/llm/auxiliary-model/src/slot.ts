@@ -16,14 +16,14 @@ export const inject = ['auxiliaryModel']
 
 /** Omitted fields follow the declaring task's model and reasoning policy. */
 export interface Config {
-  /** Follow the shared or conversation model, or pin a provider and model. */
+  /** Follow the shared or primary model, or pin a provider and model. */
   model: Volatile<AuxiliaryTaskPreference['model']>
   /** Override the effort for this task only. */
   reasoningEffort: Volatile<string | undefined>
 }
 
 export const Config = z.object({
-  model: z.union(['auxiliary', 'conversation', exact]).volatile(),
+  model: z.union(['auxiliary', 'primary', exact]).volatile(),
   reasoningEffort: reasoningEffort.volatile(),
 })
 

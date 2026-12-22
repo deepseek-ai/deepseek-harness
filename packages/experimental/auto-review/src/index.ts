@@ -739,7 +739,7 @@ export function apply(ctx: Context): void {
   // Retain the injected service while this context drains on disposal.
   const permissionPresets = ctx.permissionPresets
   const slot = AuxiliaryModel.bindSlot(ctx, {
-    id: 'auto-review', defaultModel: 'conversation', defaultEffort: 'inherit', notice: 'fullAccess',
+    id: 'auto-review', defaultModel: 'primary', defaultEffort: 'inherit', notice: 'fullAccess',
     label: {
       en: 'Auto review', zh: '自动审查', ja: '自動レビュー', de: 'Automatische Prüfung',
       es: 'Revisión automática', fr: 'Vérification automatique', pt: 'Revisão automática', ru: 'Автопроверка',

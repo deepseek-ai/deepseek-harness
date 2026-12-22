@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在配置档的 `cordis.patch.yml` 中指定共用的默认模型和推理等级。会话标题、模型翻译和时间线报告默认使用共用的辅助模型。自动审查默认使用对话模型。每项任务都可以单独指定模型和推理等级。
+在配置档的 `cordis.patch.yml` 中指定共用的默认模型和推理等级。会话标题、模型翻译和时间线报告默认使用共用的辅助模型。自动审查默认使用主模型。每项任务都可以单独指定模型和推理等级。
 
 ## 目录
 
@@ -27,7 +27,7 @@ kind: "package-reference"
 
 在 `auxiliary-model` 行的[共用配置](../../../docs/config-catalog.zh.md#deepseek-aidsh-auxiliary-model)中直接设置 `model`、`reasoningEffort` 和 `candidates`。每次操作开始时读取一次生效配置。
 
-基础组合包为每项内置任务保留独立的 `auxiliary-model-<任务名>` 偏好行，即使任务插件已停用也会保留。任务名为 `session-title`、`timeline-report`、`translation` 和 `auto-review`。后续补丁会替换目标行的整个 `config`。任务的 `model` 可设为 `conversation`、`auxiliary` 或一对提供方与模型。省略时沿用任务声明的默认值。任务之间不能互相引用。
+基础组合包为每项内置任务保留独立的 `auxiliary-model-<任务名>` 偏好行，即使任务插件已停用也会保留。任务名为 `session-title`、`timeline-report`、`translation` 和 `auto-review`。后续补丁会替换目标行的整个 `config`。任务的 `model` 设为 `primary` 时跟随当前对话选用的主模型，设为 `auxiliary` 时跟随共用的辅助模型。要固定模型，请指定提供方和模型。省略时沿用任务声明的默认值。任务之间不能互相引用。
 
 ```yaml
 - id: auxiliary-model
@@ -39,13 +39,13 @@ kind: "package-reference"
 - id: auxiliary-model-session-title
   config: { model: auxiliary, reasoningEffort: 'off' }
 - id: auxiliary-model-timeline-report
-  config: { model: conversation }
+  config: { model: primary }
 - id: auxiliary-model-translation
   config:
     model: { provider: deepseek-official, model: deepseek-flash }
 ```
 
-共用的 `model` 接受默认值 `automatic` 或一对提供方与模型。自动模式按顺序精确匹配 `candidates` 中的各项。示例展示了默认顺序。提供方不存在或未列出该模型时才继续查询。全部未命中时使用对话模型。适配器返回错误或推理失败时停止本次操作。DeepSeek 适配器在远程查询失败时可使用缓存或内置目录。缺少必需的对话模型时返回 `AUXILIARY_MODEL_UNAVAILABLE`。
+共用的 `model` 接受默认值 `automatic` 或一对提供方与模型。自动模式按顺序精确匹配 `candidates` 中的各项。示例展示了默认顺序。提供方不存在或未列出该模型时才继续查询。全部未命中时使用主模型。适配器返回错误或推理失败时停止本次操作。DeepSeek 适配器在远程查询失败时可使用缓存或内置目录。缺少必需的主模型时返回 `AUXILIARY_MODEL_UNAVAILABLE`。
 
 任务行显式指定的 `reasoningEffort` 适用于任何模型来源。若模型不支持该等级，准备请求时会在发送前返回 `UNSUPPORTED_REASONING_EFFORT`。未指定时，标题和翻译默认使用模型支持的最低等级，忽略共用等级。时间线和自动审查仅在跟随辅助模型时继承共用等级。模型不支持继承的等级时，服务记录警告并沿用适配器默认值。
 
@@ -61,7 +61,7 @@ kind: "package-reference"
 
 第三方组合包自行提供偏好行，将 `name` 设为 `@deepseek-ai/dsh-auxiliary-model/slot`。行 ID 必须以 `auxiliary-model-` 开头，后接声明的任务 ID。配置档的覆盖值仅在对应行启用时生效。由 Loader 加载的插件在解析任务时，如果对应偏好行缺失或已停用，服务会发出警告并使用任务声明的默认值。
 
-调用 `slot.resolve(conversation, signal)`，再将返回的 `route` 和 `configure` 传给 `ctx.llm.prepareCall(route, signal, configure)`。已绑定的适配器提供可用推理等级。没有加载服务的组合使用对话模型。取消会结束调用方的等待。相同提供方和模型的并发查询共用一次读取，直到适配器或目录变更。服务卸载时会等待已发起的查询结束。
+调用方可直接提供主模型及其提供方，也可提供按需读取它们的函数。调用 `slot.resolve(primary, signal)`，再将返回的 `route` 和 `configure` 传给 `ctx.llm.prepareCall(route, signal, configure)`。已绑定的适配器提供可用推理等级。没有加载服务的组合使用主模型。取消会结束调用方的等待。相同提供方和模型的并发查询共用一次读取，直到适配器或目录变更。服务卸载时会等待已发起的查询结束。
 
 </details>
 
@@ -88,7 +88,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 
 - **可用性由提供方负责** — 选定路由不会验证凭据、额度或精确模型支持情况；这些检查由请求准备及提供方负责。
-- **回退需要调用方上下文** — 调用方未提供对话模型时，解析器不会推断 Session 或选择对话模型。
+- **回退需要调用方上下文** — 解析器不能从 Session 推断主模型。任务需要该路由时，调用方必须提供主模型。
 
 <a id="dev-note"></a>
 ### 开发备注

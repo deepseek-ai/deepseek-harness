@@ -442,7 +442,7 @@ describe('auxiliary-model translation', () => {
     expect(b.requests).toEqual([])
   })
 
-  it.each(['pinned', 'shared', 'automatic'])('reuses cached results for %s selection without reading the conversation model', async (selection) => {
+  it.each(['pinned', 'shared', 'automatic'])('reuses cached results for %s selection without reading the primary model', async (selection) => {
     const b = await paidFixture(cleanups, { signedIn: false }), sessionId = b.session!.id
     await b.translate('deepseek-official')
     await b.restart()
@@ -483,11 +483,11 @@ describe('auxiliary-model translation', () => {
     expect(b.session?.snapshotEvents()).toEqual([])
   })
 
-  it.each(['missing service', 'missing state', 'failed state', 'open failed', 'no requests'])('handles the stored conversation model with %s', async (scenario) => {
+  it.each(['missing service', 'missing state', 'failed state', 'open failed', 'no requests'])('handles the stored primary model with %s', async (scenario) => {
     const b = await paidFixture(cleanups), sessionId = b.session!.id
     await b.translate('deepseek-official')
     await b.restart()
-    await b.selectTranslation('conversation')
+    await b.selectTranslation('primary')
     if (scenario === 'no requests') {
       const missing = b.ctx.translator.resolve({ provider: 'llm', text: 'source', targetLanguage: 'zh', sessionId: brandString<SessionId>('missing') })
       await expect(b.ctx.translator.translate(missing)).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_REQUIRED' })
@@ -510,7 +510,7 @@ describe('auxiliary-model translation', () => {
       expect(error).toMatchObject({ code: 'TRANSLATION_UNAVAILABLE', cause: { code: 'AUXILIARY_MODEL_UNAVAILABLE' } })
     } else {
       expect(error).toMatchObject({ code: 'TRANSLATION_STORAGE_ERROR' })
-      expect(String(error)).toContain('conversation model')
+      expect(String(error)).toContain('primary model')
       if (scenario === 'failed state' || scenario === 'open failed') expect(error).toHaveProperty('cause', failure)
     }
     expect(b.requests).toHaveLength(1)

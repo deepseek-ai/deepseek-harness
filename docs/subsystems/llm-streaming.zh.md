@@ -1030,9 +1030,9 @@ list(): AuxiliarySlotDescriptor[]
 /**
  * Preview Automatic against already loaded provider listings without contacting a provider.
  * @param catalog - advertised models by provider. A null list marks a provider lookup failure.
- * @returns the first listed route, 'conversation' after exhausting the candidates, or null on a blocked lookup.
+ * @returns the first listed route, 'primary' after exhausting the candidates, or null on a blocked lookup.
  */
-previewAutomatic( catalog: ReadonlyMap<string, readonly { id: string }[] | null>, ): { provider: string; model: string } | 'conversation' | null
+previewAutomatic( catalog: ReadonlyMap<string, readonly { id: string }[] | null>, ): { provider: string; model: string } | 'primary' | null
 
 /**
  * Attach one independently configured preference row. The task may load before or after it.

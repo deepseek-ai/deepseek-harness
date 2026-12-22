@@ -233,14 +233,14 @@ describe('auxiliary model selection', () => {
       reasoning: { efforts: ['off', 'high'].map(name => ({ name, id: ReasoningEffortId(name) })) },
     })
     const info = await adapter.resolveModel(chat.provider, chat.model)
-    const review = AuxiliaryModel.bindSlot(ctx, { id: 'review', label: 'Review', defaultModel: 'conversation', defaultEffort: 'inherit' })
+    const review = AuxiliaryModel.bindSlot(ctx, { id: 'review', label: 'Review', defaultModel: 'primary', defaultEffort: 'inherit' })
     expect((await review.resolve(chat)).configure({}, info).reasoningEffort).toBeUndefined()
     expect((await slot.resolve()).configure({}, info).reasoningEffort).toBe('high')
     const summary = await row(ctx, 'summary', { reasoningEffort: 'off' })
     const reviewRow = await row(ctx, 'review', { model: 'auxiliary' })
     expect((await slot.resolve()).configure({}, info).reasoningEffort).toBe('off')
     expect((await review.resolve()).configure({}, info).reasoningEffort).toBe('high')
-    await summary.replace({ model: 'conversation' })
+    await summary.replace({ model: 'primary' })
     expect((await review.resolve()).configure({}, info).reasoningEffort).toBe('high')
     expect(reviewRow.entry.fiber).toBe(reviewRow.fiber)
     await expect(slot.resolve()).rejects.toMatchObject({ code: 'AUXILIARY_MODEL_UNAVAILABLE' })
@@ -263,7 +263,7 @@ describe('auxiliary model selection', () => {
     expect(override.configure({ maxTokens: 42 }, info)).toEqual({ maxTokens: 42, reasoningEffort: 'high' })
   })
 
-  it.each(['conversation', 'auxiliary', chat])('refuses an unsupported explicit level on %j', async (model) => {
+  it.each(['primary', 'auxiliary', chat])('refuses an unsupported explicit level on %j', async (model) => {
     const { ctx, slot, register } = await fixture({ model: chat })
     await row(ctx, 'summary', { model, reasoningEffort: 'high' })
     const adapter = register(chat.provider, [chat.model])
@@ -291,7 +291,7 @@ describe('auxiliary model selection', () => {
     const { ctx, slot, register } = await fixture({ candidates: [{ provider: 'first', model: 'preferred' }, chat] })
     const preview = () => ctx.auxiliaryModel.previewAutomatic(listings)
     const listings = new Map<string, { id: string }[] | null>()
-    expect(preview()).toBe('conversation')
+    expect(preview()).toBe('primary')
     listings.set(chat.provider, [{ id: chat.model }])
     listings.set('first', [{ id: 'other' }])
     register('first', ['other'])
@@ -349,7 +349,7 @@ describe('auxiliary model selection', () => {
     await row(ctx, 'review', { model: chat })
     const changed = vi.fn()
     ctx.on('auxiliary-model/changed', changed)
-    const descriptor = { id: 'review', label: 'Review', defaultModel: 'conversation', defaultEffort: 'inherit' } as const
+    const descriptor = { id: 'review', label: 'Review', defaultModel: 'primary', defaultEffort: 'inherit' } as const
     const plugin = (owner: Context) => { AuxiliaryModel.bindSlot(owner, descriptor) }
     const caller = await ctx.plugin(plugin)
     await ctx.fiber.await()
@@ -373,7 +373,7 @@ describe('auxiliary model selection', () => {
     expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary', 'scoped'])
     await first.dispose()
     expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary', 'scoped'])
-    expect(() => AuxiliaryModel.bindSlot(ctx, { ...spec, defaultModel: 'conversation', defaultEffort: 'inherit' }))
+    expect(() => AuxiliaryModel.bindSlot(ctx, { ...spec, defaultModel: 'primary', defaultEffort: 'inherit' }))
       .toThrow(expect.objectContaining({ code: 'AUXILIARY_TASK_CONFLICT' }))
     await second.dispose()
     expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary'])
@@ -405,7 +405,7 @@ describe('auxiliary model selection', () => {
     expect(observed).toHaveBeenCalledOnce()
   })
 
-  it('uses the conversation without the optional service and follows later installation', async () => {
+  it('uses the primary model without the optional service and follows later installation', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     const slot = AuxiliaryModel.bindSlot(ctx, task)
@@ -445,8 +445,20 @@ describe('auxiliary model selection', () => {
     })
   })
 
+  it('follows the primary model on each call without inheriting other request controls', async () => {
+    const { ctx, slot, register } = await fixture()
+    await row(ctx, 'summary', { model: 'primary' })
+    const advertised = register('deepseek-account', ['deepseek-flash'])
+    const discover = vi.spyOn(advertised, 'listModels')
+    expect((await slot.resolve(chat)).route).toEqual(chat)
+    const next = { provider: 'local', model: 'fast' }
+    const switched = { ...next, temperature: 0.5 }
+    expect((await slot.resolve(switched)).route).toEqual(next)
+    expect(discover).not.toHaveBeenCalled()
+  })
+
   it('rejects slot references and incomplete model pairs in configuration', () => {
-    for (const model of ['summary', 'automatic', { provider: 'p' }, { model: 'm' }, { provider: '', model: 'm' }]) {
+    for (const model of ['summary', 'automatic', 'conversation', { provider: 'p' }, { model: 'm' }, { provider: '', model: 'm' }]) {
       expect(() => z.resolve({ model }, Slot.Config, {})).toThrow()
     }
     expect(() => z.resolve({ model: 'auxiliary' }, AuxiliaryModel.Config, {})).toThrow()

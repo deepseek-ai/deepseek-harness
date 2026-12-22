@@ -484,7 +484,7 @@ export interface Config {
 ```ts config-catalog
 /** Shared default for all tasks that follow the auxiliary model. */
 export interface Config {
-  /** Automatic selects the first listed candidate, then the caller's conversation. */
+  /** Automatic selects the first listed candidate, then the caller's primary model. */
   model: Volatile<Route | 'automatic'>
   /** Preferred level for tasks that inherit the shared model's effort. */
   reasoningEffort: Volatile<string | undefined>

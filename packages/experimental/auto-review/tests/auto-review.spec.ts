@@ -301,7 +301,7 @@ describe('native review request', () => {
     { scenario: 'explicit reviewer', model: { provider: 'review', model: 'reviewer' }, reasoningEffort: 'high', allowed: true },
     { scenario: 'shared reviewer', model: 'auxiliary', reasoningEffort: undefined, allowed: true },
     { scenario: 'unavailable provider', model: { provider: 'missing', model: 'reviewer' }, reasoningEffort: 'high', allowed: false },
-    { scenario: 'unsupported conversation effort', model: 'conversation', reasoningEffort: 'off', allowed: false },
+    { scenario: 'unsupported primary model effort', model: 'primary', reasoningEffort: 'off', allowed: false },
   ])('checks the $scenario before allowing a tool', async ({ model, reasoningEffort, allowed }) => {
     const { ctx, adapter } = await harness([decisionChunks('{"risk":"low","decision":"allow"}')])
     vi.spyOn(adapter, 'resolveModel').mockImplementation(async (provider, id) => ({

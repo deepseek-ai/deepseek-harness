@@ -44,7 +44,7 @@ Supply an existing `sessionId` to save requests and successful translations in t
 
 `availableProviders(signal?)` lists Bing and Google, plus `llm` when the LLM service is mounted. It does not check credentials, query model catalogs or send text. The `llm` option defaults to the shared auxiliary model. To override the model or reasoning effort, set `config.model` or `config.reasoningEffort` for [`auxiliary-model-translation`](../../llm/auxiliary-model/README.md) in the profile’s `cordis.patch.yml`.
 
-For nonempty model requests, the translator selects the provider and model before looking up saved results. Only a selection that needs the conversation model reads the latest request header. If selection fails, translation stops. Pin a provider and model to reuse matching results without catalog discovery. On a cache miss, translation uses the model’s lowest available reasoning effort unless the translation row specifies a level. An unsupported explicit level fails before dispatch. Changing only the shared effort leaves translation requests and cache entries unchanged.
+For nonempty model requests, the translator selects the provider and model before looking up saved results. Only a selection that needs the primary model reads the latest request header. If selection fails, translation stops. Pin a provider and model to reuse matching results without catalog discovery. On a cache miss, translation uses the model’s lowest available reasoning effort unless the translation row specifies a level. An unsupported explicit level fails before dispatch. Changing only the shared effort leaves translation requests and cache entries unchanged.
 
 A change to the requested effort can incur another charge even if both choices resolve to the same effort. For example, a saved Flash result with explicit `off` requires the same provider, model, explicit `off` and output-token limit. Leaving the effort unset uses a separate cache entry.
 
@@ -68,7 +68,7 @@ Each translation retains its original persistence provider and any live Session 
 
 `TRANSLATION_UNAVAILABLE` identifies missing model services or auxiliary selection failures. Preparation and stream failures map to `TRANSLATION_REQUEST_FAILED`; no failed model request selects a fallback. A `finish` with reason `error` also maps to `TRANSLATION_REQUEST_FAILED`; missing or non-`stop` finishes, empty text, and tool output map to `TRANSLATION_INVALID_RESPONSE`. Reasoning and text both count toward the response-byte ceiling, but reasoning is not returned or stored as translated text.
 
-`TRANSLATION_STORAGE_ERROR` also covers failures reading the conversation model. A Session with no requests has no conversation model yet. For model selection and preparation failures, a coded cause retains its name and code. Provider messages and response bodies stay out of the diagnostic.
+`TRANSLATION_STORAGE_ERROR` also covers failures reading the primary model. A Session with no requests has no primary model yet. For model selection and preparation failures, a coded cause retains its name and code. Provider messages and response bodies stay out of the diagnostic.
 
 The translator and its consumers use `Translator.explainRetiredProvider` to identify obsolete provider settings during Loader validation. The translator rejects custom `deepseekTimeoutMs` or `deepseekMaxOutputTokens` values at load with `TRANSLATION_INVALID_CONFIG`. Rename them to `llmTimeoutMs` and `llmMaxOutputTokens` to preserve your limits.
 

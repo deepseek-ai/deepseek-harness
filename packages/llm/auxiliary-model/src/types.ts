@@ -21,14 +21,14 @@ export interface AuxiliarySlotDescriptor {
   readonly notice?: 'history' | 'fullAccess' | 'sessionLog'
   readonly id: string
   readonly label: LocalizedText
-  /** 'conversation' follows the current conversation's provider and model. 'auxiliary' follows the shared default. */
-  readonly defaultModel: 'conversation' | 'auxiliary'
+  /** 'primary' follows the current conversation's provider and model. 'auxiliary' follows the shared default. */
+  readonly defaultModel: 'primary' | 'auxiliary'
   /** Lowest uses the least effort the selected model supports. Inherit permits the shared auxiliary effort. */
   readonly defaultEffort: 'lowest' | 'inherit'
 }
 
 /** Live choices in one task's independent Loader row. */
 export interface AuxiliaryTaskPreference {
-  model?: { provider: string; model: string } | 'auxiliary' | 'conversation' | undefined
+  model?: { provider: string; model: string } | 'auxiliary' | 'primary' | undefined
   reasoningEffort?: string | undefined
 }

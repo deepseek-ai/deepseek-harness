@@ -25,7 +25,7 @@ Add Auto review to a Web or headless profile. Web exposes it through the current
 <a id="use-this-package"></a>
 ## Use this package
 
-Auto review defaults to the conversation model. To change the review model or reasoning effort, set `config.model` or `config.reasoningEffort` for [`auxiliary-model-auto-review`](../../llm/auxiliary-model/README.md) in your profile’s `cordis.patch.yml`. Choose a reviewer you trust with the working directory, retained history and pending action. Its decision can authorize Full access.
+Auto review defaults to the primary model. To change the review model or reasoning effort, set `config.model` or `config.reasoningEffort` for [`auxiliary-model-auto-review`](../../llm/auxiliary-model/README.md) in your profile’s `cordis.patch.yml`. Choose a reviewer you trust with the working directory, retained history and pending action. Its decision can authorize Full access.
 
 ### Install into a profile
 
@@ -101,7 +101,7 @@ Unloading closes selection and review admission. If the application root remains
 
 #### What the model sees
 
-The conversation model comes from the latest `request/header.config`. An unsupported effort explicitly set for Auto review blocks the tool call. Without a task-specific effort, the reviewer inherits a supported shared effort only when following the auxiliary model. Otherwise the adapter supplies the default. Its fixed `REVIEW_POLICY` replaces human approval for exactly one action: allow executes immediately with Full access. The user messages contain only the retained facts described above. It returns one strict JSON text object with `risk` and `decision`; deny may include a string `reason`. Reasoning blocks may precede that single text block. Only `low + allow`, `medium + allow/deny`, and `high + deny` are valid.
+The primary model comes from the latest `request/header.config`. An unsupported effort explicitly set for Auto review blocks the tool call. Without a task-specific effort, the reviewer inherits a supported shared effort only when following the auxiliary model. Otherwise the adapter supplies the default. Its fixed `REVIEW_POLICY` replaces human approval for exactly one action: allow executes immediately with Full access. The user messages contain only the retained facts described above. It returns one strict JSON text object with `risk` and `decision`; deny may include a string `reason`. Reasoning blocks may precede that single text block. Only `low + allow`, `medium + allow/deny`, and `high + deny` are valid.
 
 #### Token effect
 

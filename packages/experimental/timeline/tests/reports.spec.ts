@@ -664,7 +664,7 @@ describe('background summaries through a real agent loop', () => {
   })
   it.each([
     [{ model: { provider: 'unavailable', model: 'summary' } }, 'unavailable'],
-    [{ model: 'conversation', reasoningEffort: 'unsupported' }, 'unsupported'],
+    [{ model: 'primary', reasoningEffort: 'unsupported' }, 'unsupported'],
     [{ model: 'auxiliary', reasoningEffort: 'unsupported' }, 'unsupported'],
   ] as const)('rejects %o before recording or dispatching a request', async (preference, diagnostic) => {
     const f = await running()

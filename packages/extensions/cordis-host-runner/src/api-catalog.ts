@@ -588,10 +588,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'tasks in declaration order.',
       },
       {
-        signature: 'previewAutomatic( catalog: ReadonlyMap<string, readonly { id: string }[] | null>, ): { provider: string; model: string } | \'conversation\' | null',
+        signature: 'previewAutomatic( catalog: ReadonlyMap<string, readonly { id: string }[] | null>, ): { provider: string; model: string } | \'primary\' | null',
         description: 'Preview Automatic against already loaded provider listings without contacting a provider.',
         parameters: [{ name: 'catalog', description: 'advertised models by provider. A null list marks a provider lookup failure.' }],
-        returns: 'the first listed route, \'conversation\' after exhausting the candidates, or null on a blocked lookup.',
+        returns: 'the first listed route, \'primary\' after exhausting the candidates, or null on a blocked lookup.',
       },
       {
         signature: 'registerPreference(task: string, read: () => AuxiliaryTaskPreference): () => void',
@@ -8077,11 +8077,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AuxiliarySlotDescriptor',
-    declaration: 'export interface AuxiliarySlotDescriptor {\n    readonly rowId?: string;\n    readonly settingsNs: string;\n    readonly notice?: \'history\' | \'fullAccess\' | \'sessionLog\';\n    readonly id: string;\n    readonly label: LocalizedText;\n    readonly defaultModel: \'conversation\' | \'auxiliary\';\n    readonly defaultEffort: \'lowest\' | \'inherit\';\n}',
+    declaration: 'export interface AuxiliarySlotDescriptor {\n    readonly rowId?: string;\n    readonly settingsNs: string;\n    readonly notice?: \'history\' | \'fullAccess\' | \'sessionLog\';\n    readonly id: string;\n    readonly label: LocalizedText;\n    readonly defaultModel: \'primary\' | \'auxiliary\';\n    readonly defaultEffort: \'lowest\' | \'inherit\';\n}',
   },
   {
     name: 'AuxiliaryTaskPreference',
-    declaration: 'export interface AuxiliaryTaskPreference {\n    model?: {\n        provider: string;\n        model: string;\n    } | \'auxiliary\' | \'conversation\' | undefined;\n    reasoningEffort?: string | undefined;\n}',
+    declaration: 'export interface AuxiliaryTaskPreference {\n    model?: {\n        provider: string;\n        model: string;\n    } | \'auxiliary\' | \'primary\' | undefined;\n    reasoningEffort?: string | undefined;\n}',
   },
   {
     name: 'BackendRegistry',

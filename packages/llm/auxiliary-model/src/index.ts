@@ -1,4 +1,4 @@
-/** Independent task preferences over the conversation and one shared auxiliary model. */
+/** Independent task preferences over the primary model and one shared auxiliary model. */
 import { addAbortListener } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
@@ -18,11 +18,11 @@ declare module '@deepseek-ai/cordis' {
 
 type Route = Pick<LlmCallConfig, 'provider' | 'model'>
 
-type Conversation = Route | (() => Promise<Route | undefined>)
+type PrimaryModel = Route | (() => Promise<Route | undefined>)
 
 type AuxiliaryModelErrorCode = 'AUXILIARY_MODEL_UNAVAILABLE' | 'AUXILIARY_TASK_CONFLICT'
 
-/** A missing conversation model or a duplicate task declaration. */
+/** A missing primary model or a duplicate task declaration. */
 export class AuxiliaryModelError extends HarnessError {
   declare readonly code: AuxiliaryModelErrorCode
 
@@ -34,7 +34,7 @@ export class AuxiliaryModelError extends HarnessError {
 
 /** Shared default for all tasks that follow the auxiliary model. */
 export interface Config {
-  /** Automatic selects the first listed candidate, then the caller's conversation. */
+  /** Automatic selects the first listed candidate, then the caller's primary model. */
   model: Volatile<Route | 'automatic'>
   /** Preferred level for tasks that inherit the shared model's effort. */
   reasoningEffort: Volatile<string | undefined>
@@ -44,7 +44,7 @@ export interface Config {
 
 /** A captured selection. Only the provider bound by prepareCall determines supported effort. */
 export interface AuxiliarySelection {
-  /** Exact provider and model, without conversation sampling controls. */
+  /** Exact provider and model, without primary model sampling controls. */
   readonly route: Route
   /** Requested preference for cache keys before a provider is contacted. */
   readonly requestedEffort?: string
@@ -55,13 +55,13 @@ export interface AuxiliarySelection {
 /** A caller samples its current preference once per operation. */
 export interface AuxiliarySlot {
   /**
-   * Resolve a route without inheriting conversation sampling controls.
-   * @param conversation - caller's current provider and model or a lazy reader used only on conversation routes.
+   * Resolve a route without inheriting primary model sampling controls.
+   * @param primary - current conversation's provider and model, or a lazy reader for the primary route.
    * @param signal - cancels model discovery.
    * @returns the route and effort policy to use during call preparation.
-   * @throws If discovery fails, the required conversation is missing, or the caller cancels.
+   * @throws If discovery fails, a required primary model is missing, or the caller cancels.
    */
-  resolve(conversation?: Conversation, signal?: AbortSignal): Promise<AuxiliarySelection>
+  resolve(primary?: PrimaryModel, signal?: AbortSignal): Promise<AuxiliarySelection>
 }
 
 function conflict(id: string): AuxiliaryModelError {
@@ -71,7 +71,7 @@ function conflict(id: string): AuxiliaryModelError {
 function capture(
   task: AuxiliarySlotDescriptor, target?: Route, effort?: string, inherited?: (message: string) => void,
 ): AuxiliarySelection {
-  if (!target) throw new AuxiliaryModelError('Select a conversation model or set an auxiliary model.', 'AUXILIARY_MODEL_UNAVAILABLE')
+  if (!target) throw new AuxiliaryModelError('Select a primary model or set an auxiliary model.', 'AUXILIARY_MODEL_UNAVAILABLE')
   const { provider, model } = target
   return {
     route: { provider, model },
@@ -122,7 +122,7 @@ export class AuxiliaryModel extends Service {
   }
 
   /**
-   * Declare one task for the caller's lifetime. Compositions without this service use the conversation.
+   * Declare one task for the caller's lifetime. Compositions without this service follow the primary model.
    * @param ctx - declaring plugin context.
    * @param task - stable task name, display label and default source.
    * @param page - use a visible bundle's row or opt into a built-in page for standalone and hidden plugins.
@@ -144,16 +144,16 @@ export class AuxiliaryModel extends Service {
       child.effect(() => child.auxiliaryModel.register(descriptor))
     })
     return {
-      async resolve(conversation, signal) {
+      async resolve(primary, signal) {
         signal?.throwIfAborted()
         const service = ctx.get('auxiliaryModel')
-        if (!service) return capture(descriptor, typeof conversation === 'function' ? await conversation() : conversation)
+        if (!service) return capture(descriptor, typeof primary === 'function' ? await primary() : primary)
         // A service installed after its callers can reject an incompatible declaration during injection.
         if (!service.tasks.get(task.id)?.includes(descriptor)) await binding.await()
         if (owner && !service.preferences.has(task.id)) {
           warn(`Missing or disabled ${descriptor.settingsNs} row for ${owner}. Using the declared model policy.`)
         }
-        return service.select(descriptor, warn, conversation, signal)
+        return service.select(descriptor, warn, primary, signal)
       },
     }
   }
@@ -167,17 +167,17 @@ export class AuxiliaryModel extends Service {
   /**
    * Preview Automatic against already loaded provider listings without contacting a provider.
    * @param catalog - advertised models by provider. A null list marks a provider lookup failure.
-   * @returns the first listed route, 'conversation' after exhausting the candidates, or null on a blocked lookup.
+   * @returns the first listed route, 'primary' after exhausting the candidates, or null on a blocked lookup.
    */
   previewAutomatic(
     catalog: ReadonlyMap<string, readonly { id: string }[] | null>,
-  ): { provider: string; model: string } | 'conversation' | null {
+  ): { provider: string; model: string } | 'primary' | null {
     for (const { provider, model } of this.config.candidates) {
       const listing = catalog.get(provider)
       if (listing === null) return null
       if (listing?.some(item => item.id === model)) return { provider, model }
     }
-    return 'conversation'
+    return 'primary'
   }
 
   /**
@@ -221,7 +221,7 @@ export class AuxiliaryModel extends Service {
     }
   }
 
-  private async select(task: AuxiliarySlotDescriptor, warn: (message: string) => void, conversation?: Conversation, signal?: AbortSignal) {
+  private async select(task: AuxiliarySlotDescriptor, warn: (message: string) => void, primary?: PrimaryModel, signal?: AbortSignal) {
     const active = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal
     active.throwIfAborted()
     const override = this.preferences.get(task.id)?.()
@@ -231,7 +231,7 @@ export class AuxiliaryModel extends Service {
     const effort = inherit ? this.config.reasoningEffort.get() : override?.reasoningEffort
     const selectRoute = (route?: Route) => capture(task, route, effort, inherit ? warn : undefined)
     if (typeof selection === 'object') return selectRoute(selection)
-    const fallback = typeof conversation === 'function' ? conversation : conversation && { ...conversation }
+    const fallback = typeof primary === 'function' ? primary : primary && { ...primary }
     if (selection === 'automatic') {
       for (const { provider, model } of this.config.candidates) {
         const listed = await this.wait(provider, model, active)

@@ -97,7 +97,7 @@ export class TranslationStorage {
    * @param source - Session captured for this translation.
    * @returns the last request configuration, or undefined before the first request.
    */
-  async conversationModel(source: TranslationSession): Promise<EpochHeader['config'] | undefined> {
+  async primaryModel(source: TranslationSession): Promise<EpochHeader['config'] | undefined> {
     const { id, persistence, session, signal, current } = source
     try {
       current()
@@ -105,14 +105,14 @@ export class TranslationStorage {
       if (await persistence.stat(id, { signal }) === undefined) throw required()
       current()
       const data = this.ctx.get('sessionData')
-      if (data === undefined) throw new TranslationError('TRANSLATION_STORAGE_ERROR', 'Reading the conversation model requires the Session data service')
+      if (data === undefined) throw new TranslationError('TRANSLATION_STORAGE_ERROR', 'Reading the primary model requires the Session data service')
       const stored = await data.open(id, { mode: 'read', signal })
       current()
       const header = StoredSession.readRequestHeader(stored)
-      if (header === undefined) throw new TranslationError('TRANSLATION_STORAGE_ERROR', 'The stored conversation model state is unavailable')
+      if (header === undefined) throw new TranslationError('TRANSLATION_STORAGE_ERROR', 'The stored primary model state is unavailable')
       return header?.config
     } catch (error) {
-      failure(error, signal, 'Could not read the conversation model from the Session')
+      failure(error, signal, 'Could not read the primary model from the Session')
     }
   }
 

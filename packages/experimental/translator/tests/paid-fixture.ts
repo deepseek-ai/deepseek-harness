@@ -219,7 +219,7 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
     const entry = [...ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
     await entry.update({ config: { model: selection } })
   }
-  async function selectTranslation(model: 'conversation' | 'auxiliary' | Route, reasoningEffort?: string) {
+  async function selectTranslation(model: 'primary' | 'auxiliary' | Route, reasoningEffort?: string) {
     const entry = [...ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model-translation')!
     await entry.update({ config: { model, ...reasoningEffort === undefined ? {} : { reasoningEffort } } })
   }
