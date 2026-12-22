@@ -11,10 +11,11 @@ import {
 } from '@codemirror/commands'
 import { Decoration, EditorView, drawSelection, lineNumbers } from '@codemirror/view'
 import type { Command, DecorationSet } from '@codemirror/view'
-import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import type { LanguageDescription } from '@codemirror/language'
 import { closeSearchPanel, openSearchPanel, search, searchPanelOpen, selectNextOccurrence } from '@codemirror/search'
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark'
+import { tags } from '@lezer/highlight'
 import { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { diffExtensions } from './diff.ts'
 import { grammarFor } from './grammar.ts'
@@ -24,10 +25,39 @@ import { findPanel, findViewerNext, findViewerPrevious } from './search-panel.ts
 /** Duration of the `cm-code-viewer-reveal` animation in {@link editorTheme}. */
 const MARK_FADE_MS = 2000
 
+/**
+ * Atom One Light syntax palette mirroring every Lezer tag rule of `@codemirror/theme-one-dark`'s
+ * `oneDarkHighlightStyle` (CodeMirror ships no official `@codemirror/theme-one-light` package).
+ */
+const oneLightHighlightStyle = HighlightStyle.define([
+  { tag: tags.keyword, color: '#a626a4' },
+  { tag: [tags.name, tags.deleted, tags.character, tags.propertyName, tags.macroName], color: '#e45649' },
+  { tag: [tags.function(tags.variableName), tags.labelName], color: '#4078f2' },
+  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: '#986801' },
+  { tag: [tags.definition(tags.name), tags.separator], color: '#383a42' },
+  {
+    tag: [tags.typeName, tags.className, tags.number, tags.changed, tags.annotation, tags.modifier, tags.self, tags.namespace],
+    color: '#c18401',
+  },
+  {
+    tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp, tags.link, tags.special(tags.string)],
+    color: '#0184bc',
+  },
+  { tag: [tags.meta, tags.comment], color: '#a0a1a7' },
+  { tag: tags.strong, fontWeight: 'bold' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.strikethrough, textDecoration: 'line-through' },
+  { tag: tags.link, color: '#a0a1a7', textDecoration: 'underline' },
+  { tag: tags.heading, fontWeight: 'bold', color: '#e45649' },
+  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: '#986801' },
+  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: '#50a14f' },
+  { tag: tags.invalid, color: '#ca1243' },
+])
+
 function highlightTheme(dark: boolean): Extension {
   return [
     EditorView.darkTheme.of(dark),
-    syntaxHighlighting(dark ? oneDarkHighlightStyle : defaultHighlightStyle),
+    syntaxHighlighting(dark ? oneDarkHighlightStyle : oneLightHighlightStyle),
   ]
 }
 

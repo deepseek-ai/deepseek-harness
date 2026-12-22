@@ -301,7 +301,7 @@ describe('PreviewEditor', () => {
     darkTs.update({ text: 'const count = 1', wrap: false, dark: true, phrases: {}, label: 'Code' })
     expect(darkTs.view.state.facet(EditorView.darkTheme)).toBe(true)
 
-    // Switching back to light theme reconfigures the editor with defaultHighlightStyle.
+    // Switching back to light theme reconfigures the editor with the paired One Light HighlightStyle.
     darkTs.update({ text: 'const count = 1', wrap: false, dark: false, phrases: {}, label: 'Code' })
     expect(darkTs.view.state.facet(EditorView.darkTheme)).toBe(false)
     const lightKeyword = tokenSelector(darkTs, tags.keyword)
