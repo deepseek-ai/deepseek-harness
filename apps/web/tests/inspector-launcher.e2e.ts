@@ -152,11 +152,15 @@ it('stays below the Windows caption row and takes the press over a macOS window 
   await page.evaluate(() => { document.documentElement.style.removeProperty('--dsh-windows-titlebar-height') })
   await expect.poll(corner).toEqual([1390, 92])
 
-  // macOS: in a 900px window the head of the Plugins page, a window drag row 128px tall, reaches under the launcher's
-  // left edge at the top of the track.
+  // macOS: the Plugins page head owns window drag over its own box. A window too short for the launcher's track keeps
+  // the launcher 16px above the bottom edge, which puts its top over that drag row, so the launcher's left edge decides
+  // whether a press drags the window or reaches the button.
   await mark('data-platform', 'darwin')
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-  await page.locator('[data-plugin-panel]').waitFor()
+  const pluginPanel = page.locator('[data-plugin-panel]')
+  await pluginPanel.waitFor()
+  const pageHead = pluginPanel.locator('[data-plugin-bar] > header')
+  await pageHead.waitFor()
   // Electron collects the window drag boxes again only when a computed region changes. The launcher withdraws its
   // box for the time of a window resize and declares it again where the resize left it.
   await launcher.evaluate((node) => {
@@ -175,21 +179,30 @@ it('stays below the Windows caption row and takes the press over a macOS window 
   expect(await corner()).toEqual([850, 92])
   await drag(867, 117)
   await expect.poll(corner).toEqual([850, 100])
-  /** Whether a press at a viewport point, 110px below the viewport's top, would drag the window. */
-  const dragsWindow = async (x: number): Promise<boolean> => isDraggableAt((await collectWindowSurface(page)).regions, x, 110)
+  // At 50px high the track has no travel: the launcher starts at the viewport's top edge, over the page head.
+  await resize(900, 50)
+  const headBox = (await pageHead.boundingBox())!
+  const launcherBox = (await launcher.boundingBox())!
+  const probeY = Math.round(headBox.y + 4)
+  expect(probeY).toBeGreaterThanOrEqual(Math.ceil(launcherBox.y))
+  expect(probeY).toBeLessThan(Math.floor(launcherBox.y + launcherBox.height))
+  /** Whether a press at the page head's top inset would drag the window. */
+  const dragsWindow = async (x: number): Promise<boolean> => isDraggableAt((await collectWindowSurface(page)).regions, x, probeY)
   expect(await dragsWindow(840)).toBe(true)
   expect(await dragsWindow(855)).toBe(false)
   // A press withdraws the launcher's box as well, and the release declares it again.
-  await page.mouse.move(855, 110)
+  await page.mouse.move(855, probeY)
   await page.mouse.down()
   expect(await dragsWindow(855)).toBe(true)
   await page.mouse.up()
   expect(await dragsWindow(855)).toBe(false)
   await page.keyboard.press('Escape')
   await page.getByRole('menu').waitFor({ state: 'detached' })
-  // A resize that changes only the height moves the launcher and no drag row.
-  await resize(900, 520)
-  expect(await corner()).toEqual([850, 96])
+  // A resize that changes only the height moves the launcher and no drag row, while the launcher still takes the press
+  // over the row.
+  await resize(900, 52)
+  expect(await corner()).toEqual([850, 2])
+  expect(await dragsWindow(840)).toBe(true)
   expect(await dragsWindow(855)).toBe(false)
   expect(tripwire.pageErrors).toEqual([])
 })
