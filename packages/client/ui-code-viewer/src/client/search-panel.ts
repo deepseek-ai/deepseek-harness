@@ -6,7 +6,9 @@
  */
 import { EditorSelection, type EditorState, type StateEffect } from '@codemirror/state'
 import { EditorView, type Command, type Panel, type ViewUpdate } from '@codemirror/view'
-import { SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery } from '@codemirror/search'
+import {
+  SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, searchPanelOpen, setSearchQuery,
+} from '@codemirror/search'
 import type { IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Matches counted for the result label; a larger total shows as this limit followed by a plus sign. */
@@ -28,6 +30,8 @@ interface MatchRange {
 }
 
 const openPanels = new WeakMap<EditorView, FindPanel>()
+/** Control `name` focused inside an open panel before CodeMirror's phrase `setState` redraws it, or `''` otherwise. */
+const redrawFocus = new WeakMap<EditorView, string>()
 
 /** Reference a symbol of the document icon sprite, as the shared React icons do. */
 function icon(id: IconSymbolId): SVGSVGElement {
@@ -219,10 +223,20 @@ class FindPanel implements Panel {
   }
 
   mount(): void {
-    this.field.select()
+    const restored = redrawFocus.get(this.view)
+    if (restored === undefined) {
+      this.field.select()
+      return
+    }
+    redrawFocus.delete(this.view)
+    if (restored !== '') (this.dom.querySelector(`[name="${restored}"]`) as HTMLElement).focus()
   }
 
   destroy(): void {
+    if (searchPanelOpen(this.view.state)) {
+      const active = this.view.root.activeElement
+      redrawFocus.set(this.view, this.dom.contains(active) ? (active as HTMLInputElement | HTMLButtonElement).name : '')
+    }
     openPanels.delete(this.view)
   }
 }

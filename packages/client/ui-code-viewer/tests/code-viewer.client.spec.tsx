@@ -154,21 +154,36 @@ describe('CodeViewer', () => {
     expect(view.queryByRole('status')).toBeNull()
   })
 
-  it('localizes an open search without dropping its query and reports partial loading', async () => {
+  it('localizes an open search without dropping its query or stealing external focus, and reports partial loading', async () => {
     const initial = props('alpha', { partial: true })
     const view = await renderCode(initial)
     search(view, 'alpha|beta')
     fireEvent.click(view.getByRole('button', { name: 'Regular expression' }))
     fireEvent.click(view.getByRole('button', { name: 'Next' }))
     expect(view.getByText('Search includes loaded content only')).toBeTruthy()
+
+    // External focus (such as an open Settings dialog control) stays put across a locale switch.
+    const externalTrigger = document.createElement('button')
+    document.body.append(externalTrigger)
+    externalTrigger.focus()
+    expect(document.activeElement).toBe(externalTrigger)
     view.rerender(<CodeViewer {...initial} t={translate(zh)} />)
+    expect(document.activeElement).toBe(externalTrigger)
     expect(view.getByRole('textbox', { name: '查找' }).getAttribute('placeholder')).toBe('查找')
     expect(view.getByRole('button', { name: '下一处' })).toBeTruthy()
-    expect(view.getByRole('button', { name: '正则表达式', pressed: true })).toBeTruthy()
+    const zhRegex = view.getByRole('button', { name: '正则表达式', pressed: true })
+    expect(zhRegex).toBeTruthy()
     expect(view.getByText('第 1 项，共 1 项')).toBeTruthy()
     expect(getSearchQuery(editor(view.container).state).search).toBe('alpha|beta')
-    fireEvent.click(view.getByRole('button', { name: '关闭查找' }))
-    expect(view.queryByRole('textbox', { name: '查找' })).toBeNull()
+
+    // Focus inside a find-panel control is restored to its localized counterpart across a locale switch.
+    zhRegex.focus()
+    expect(document.activeElement).toBe(zhRegex)
+    view.rerender(<CodeViewer {...initial} t={translate(en)} />)
+    expect(document.activeElement).toBe(view.getByRole('button', { name: 'Regular expression', pressed: true }))
+
+    fireEvent.click(view.getByRole('button', { name: 'Close search' }))
+    expect(view.queryByRole('textbox', { name: 'Find' })).toBeNull()
   })
 
   it.each(['script.zsh', 'SCRIPT.ZSH'])('highlights %s as Shell while keeping the filename language label', async (path) => {

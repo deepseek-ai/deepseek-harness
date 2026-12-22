@@ -13,9 +13,7 @@ import { Decoration, EditorView, drawSelection, lineNumbers } from '@codemirror/
 import type { Command, DecorationSet } from '@codemirror/view'
 import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import type { LanguageDescription } from '@codemirror/language'
-import {
-  closeSearchPanel, getSearchQuery, openSearchPanel, search, searchPanelOpen, selectNextOccurrence, setSearchQuery,
-} from '@codemirror/search'
+import { closeSearchPanel, openSearchPanel, search, searchPanelOpen, selectNextOccurrence } from '@codemirror/search'
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark'
 import { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { diffExtensions } from './diff.ts'
@@ -402,8 +400,6 @@ export class PreviewEditor {
       effects.push(this.highlighting.reconfigure(highlightTheme(nextDark)))
     }
     const localeChanged = Object.entries(options.phrases).some(([key, value]) => this.phrases[key] !== value)
-    const reopen = localeChanged && searchPanelOpen(state)
-    if (reopen) closeSearchPanel(this.view)
     if (localeChanged) effects.push(this.locale.reconfigure(this.localized(options.phrases, options.label)))
     let nextPath = this.path
     let nextHint = this.hint
@@ -433,11 +429,6 @@ export class PreviewEditor {
       this.path = nextPath
       this.hint = nextHint
       this.loadGrammar(nextPath, nextHint, options.onHighlightFailure ?? this.onHighlightFailure)
-    }
-    if (reopen) {
-      const query = getSearchQuery(this.view.state)
-      openSearchPanel(this.view)
-      this.view.dispatch({ effects: setSearchQuery.of(query) })
     }
   }
 
