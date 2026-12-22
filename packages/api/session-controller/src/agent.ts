@@ -6,7 +6,7 @@ import { mkdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
-import { installModelSelection, releaseAgentHandles } from '@deepseek-ai/dsh-agent'
+import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -271,7 +271,7 @@ export class ApiSessionAgentController {
       targets.push(handle)
     }
     const subagents = this.ctx.get('subagents')
-    await releaseAgentHandles(
+    await this.ctx.agents.release(
       targets,
       subagents === undefined ? undefined : agents => subagents.drainDescendants(agents),
       `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
