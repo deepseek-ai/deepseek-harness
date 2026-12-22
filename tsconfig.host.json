@@ -147,7 +147,6 @@
     { "path": "./packages/computer-use/cua-macos" },
     { "path": "./packages/computer-use/cua-mcp" },
     { "path": "./packages/computer-use/cua-windows" },
-    { "path": "./packages/client/ui-code-viewer/tsconfig.host.json" },
     { "path": "./packages/client/ui-sidebar-documentpreview/tsconfig.host.json" },
     { "path": "./packages/client/ui-sidebar-browser/tsconfig.host.json" },
     { "path": "./packages/client/ui-settings-general/tsconfig.host.json" },

@@ -3,7 +3,7 @@
  * keys: the viewer plugin forwards the keys that `keys.ts` lists through `run`, and every other key keeps its browser
  * behavior.
  */
-import { Annotation, Compartment, EditorState, type Extension, StateEffect, StateField } from '@codemirror/state'
+import { Compartment, EditorState, type Extension, StateEffect, StateField } from '@codemirror/state'
 import {
   cursorCharLeft, cursorCharRight, cursorLineBoundaryBackward, cursorLineBoundaryForward, cursorLineDown, cursorLineUp,
   cursorPageDown, cursorPageUp, selectAll, selectCharLeft, selectCharRight, selectLineBoundaryBackward,
@@ -18,16 +18,13 @@ import {
 } from '@codemirror/search'
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark'
 import { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { DEFAULT_MAX_DIFF_HIGHLIGHT_LENGTH } from '../types.ts'
-import { diffExtensions, maxDiffHighlightLengthFacet } from './diff.ts'
+import { diffExtensions } from './diff.ts'
 import { grammarFor } from './grammar.ts'
 import type { CodeKeyAction } from './keys.ts'
 import { findPanel, findViewerNext, findViewerPrevious } from './search-panel.ts'
 
 /** Duration of the `cm-code-viewer-reveal` animation in {@link editorTheme}. */
 const MARK_FADE_MS = 2000
-/** Tag for document changes initiated by {@link PreviewEditor.update}; all other document changes are rejected. */
-const previewDocumentChange = Annotation.define<boolean>()
 
 function highlightTheme(dark: boolean): Extension {
   return [
@@ -283,12 +280,11 @@ const COMMANDS: Record<Exclude<CodeKeyAction, 'copy'>, Command> = {
   paste: () => true,
 }
 
-/** Initial source, localized chrome, color scheme, diff limit, and optional state reporters. */
+/** Initial source, localized chrome, color scheme, and optional state reporters. */
 interface PreviewEditorOptions {
   readonly text: string
   readonly wrap: boolean
   readonly dark: boolean
-  readonly maxDiffHighlightLength?: number | undefined
   readonly phrases: Record<string, string>
   readonly label: string
   readonly path?: string | undefined
@@ -304,11 +300,9 @@ export class PreviewEditor {
   private readonly locale = new Compartment()
   private readonly language = new Compartment()
   private readonly highlighting = new Compartment()
-  private readonly diffLimit = new Compartment()
   private readonly onHighlightFailure: () => void
   private destroyed = false
   private dark: boolean
-  private maxDiffHighlightLength: number
   private text: string
   private wrap: boolean
   private phrases: Record<string, string>
@@ -326,7 +320,6 @@ export class PreviewEditor {
     this.text = initial
     this.wrap = options.wrap
     this.dark = options.dark
-    this.maxDiffHighlightLength = options.maxDiffHighlightLength ?? DEFAULT_MAX_DIFF_HIGHLIGHT_LENGTH
     this.phrases = options.phrases
     this.onHighlightFailure = options.onHighlightFailure
     const onSearchOpenChange = options.onSearchOpenChange
@@ -341,7 +334,6 @@ export class PreviewEditor {
         extensions: [
           EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.allowMultipleSelections.of(true),
           EditorState.lineSeparator.of('\n'),
-          EditorState.changeFilter.of(transaction => !transaction.docChanged || transaction.annotation(previewDocumentChange) === true),
           // Focus `.cm-content` instead of letting the browser focus `.cm-scroller` on gutter clicks.
           lineNumbers({
             domEventHandlers: {
@@ -355,7 +347,6 @@ export class PreviewEditor {
           drawSelection(), lineMark,
           editorTheme,
           this.highlighting.of(highlightTheme(options.dark)),
-          this.diffLimit.of(maxDiffHighlightLengthFacet.of(this.maxDiffHighlightLength)),
           search({ createPanel: findPanel }),
           EditorView.updateListener.of((update) => {
             const open = searchPanelOpen(update.state)
@@ -363,7 +354,7 @@ export class PreviewEditor {
           }),
           this.wrapping.of(options.wrap ? EditorView.lineWrapping : []),
           this.locale.of(this.localized(options.phrases, options.label)),
-          this.language.of(hint === 'diff' ? diffExtensions(options.onHighlightFailure) : []),
+          this.language.of(hint === 'diff' ? diffExtensions : []),
         ],
       }),
     })
@@ -398,7 +389,7 @@ export class PreviewEditor {
    * @param options - current accumulated source, wrap and palette preferences, localized labels, and optional path.
    */
   update(options: Pick<PreviewEditorOptions, 'text' | 'wrap' | 'phrases' | 'label'>
-    & Partial<Pick<PreviewEditorOptions, 'dark' | 'maxDiffHighlightLength' | 'path' | 'onHighlightFailure'>>): void {
+    & Partial<Pick<PreviewEditorOptions, 'dark' | 'path' | 'onHighlightFailure'>>): void {
     const { state } = this.view
     const previous = this.text
     const effects: StateEffect<unknown>[] = []
@@ -409,11 +400,6 @@ export class PreviewEditor {
     if (nextDark !== this.dark) {
       this.dark = nextDark
       effects.push(this.highlighting.reconfigure(highlightTheme(nextDark)))
-    }
-    const nextMaxDiff = options.maxDiffHighlightLength ?? this.maxDiffHighlightLength
-    if (nextMaxDiff !== this.maxDiffHighlightLength) {
-      this.maxDiffHighlightLength = nextMaxDiff
-      effects.push(this.diffLimit.reconfigure(maxDiffHighlightLengthFacet.of(nextMaxDiff)))
     }
     const localeChanged = Object.entries(options.phrases).some(([key, value]) => this.phrases[key] !== value)
     const reopen = localeChanged && searchPanelOpen(state)
@@ -427,9 +413,7 @@ export class PreviewEditor {
     }
     const languageChanged = nextPath !== this.path || nextHint !== this.hint
     if (languageChanged) {
-      effects.push(this.language.reconfigure(nextHint === 'diff'
-        ? diffExtensions(options.onHighlightFailure ?? this.onHighlightFailure)
-        : []))
+      effects.push(this.language.reconfigure(nextHint === 'diff' ? diffExtensions : []))
     }
     const next = normalizeLineEndings(options.text)
     const appended = next.startsWith(previous)
@@ -440,7 +424,6 @@ export class PreviewEditor {
           : { from: 0, to: state.doc.length, insert: next },
         // A replaced document no longer holds the marked line.
         effects: appended ? effects : [...effects, markLine.of(-1)],
-        annotations: previewDocumentChange.of(true),
       })
     }
     this.text = next

@@ -11,7 +11,6 @@ import { EditorView } from '@codemirror/view'
 import { getSearchQuery } from '@codemirror/search'
 import { SlotTestRuntime, syncedConfig, themeSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
@@ -19,7 +18,7 @@ import type { ShortcutCommandId, ShortcutFixedInput, ShortcutGesture } from '@de
 import { initialShortcutConfig, type ShortcutConfigSnapshot, type ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import ShortcutsService from '@deepseek-ai/dsh-client-shortcuts/src/client/index.ts'
 import { apply, inject } from '../src/client/index.ts'
-import type { CodeViewerConfig } from '../src/types.ts'
+import { apply as hostApply } from '../src/index.ts'
 import type { CodeViewerInput } from '../src/client/index.ts'
 import { en } from '../src/client/locales.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
@@ -568,15 +567,7 @@ describe('code.viewer factory and keyboard forwarding', () => {
         resolve: () => ({ status: 'handled', run: () => {} }),
       })
     }
-    const limitStore = createSnapshotStore<number | undefined>(120, { flush: 'sync' })
-    const diffConfig: SyncedConfig<CodeViewerConfig> = {
-      maxDiffHighlightLength: {
-        get: () => limitStore.getSnapshot(),
-        getSnapshot: () => limitStore.getSnapshot(),
-        subscribe: listener => limitStore.subscribe(listener),
-      },
-    }
-    await rt.mount({ inject: [...inject], apply }, diffConfig)
+    await rt.mount({ inject: [...inject], apply })
     function Frame({ renderFactorySlot }: PropsRenderFactories) {
       return renderFactorySlot('code.viewer', {
         code: '--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-const a = 1\n+const a = 2',
@@ -608,10 +599,6 @@ describe('code.viewer factory and keyboard forwarding', () => {
     fireEvent.click(findButton)
     const input = view.getByRole('textbox', { name: 'Find' })
     expect(press(input, 'KeyF', { metaKey: true })).toBe(false)
-
-    // Synced diff-highlight config updates mounted diff viewers in place and falls back to the schema default when absent.
-    act(() => { limitStore.set(0) })
-    act(() => { limitStore.set(undefined) })
 
     // Resetting the user's custom Mod+F overrides restores the fixed Find in file shortcut.
     const revision = shortcuts.config.getSnapshot().revision
@@ -716,6 +703,10 @@ describe('code.viewer factory and keyboard forwarding', () => {
     expect(shortcuts.describeBinding({ code: 'KeyF', modifiers: ['primary'] }).conflicts).toEqual([])
     expect(deliver(observer, content, 'KeyA', { meta: true })).toBe(false)
     expect(h.locale.bind('codeViewer')('search')).toBe('search')
+  })
+
+  it('exports a no-op host plugin entry for Loader registration', () => {
+    expect(hostApply).not.toThrow()
   })
 
   it('keeps the buttons and offers neither keys nor keycaps without a keyboard service, until one arrives', async () => {

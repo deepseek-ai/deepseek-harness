@@ -46,7 +46,6 @@ export function createResources(): ResourceRegistry {
 const noopRegisterEditor = () => () => {}
 const emptyFindShortcut: <T>(select: (value: undefined) => T) => T = select => select(undefined)
 const lightColorScheme: <T>(select: (value: 'light') => T) => T = select => select('light')
-const defaultMaxDiffHighlightLength: <T>(select: (value: number) => T) => T = select => select(30_000)
 const echoTranslate = (key: string): string => key
 
 /** Factory renderer mounting the real `CodeViewer` for `code.viewer` occurrences without keyboard or theme services. */
@@ -57,7 +56,6 @@ export const codeViewerFactory: PropsRenderFactories['renderFactorySlot'] = (nam
     registerEditor: noopRegisterEditor,
     useFindShortcut: emptyFindShortcut,
     useColorScheme: lightColorScheme,
-    useMaxDiffHighlightLength: defaultMaxDiffHighlightLength,
     t: echoTranslate,
   })
 }

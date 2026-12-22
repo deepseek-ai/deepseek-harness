@@ -1,10 +1,9 @@
 /**
- * Registers the reusable `code.viewer` Component Factory, its localized copy, synced diff-highlighting limits, and
- * optional theme and keyboard bindings for mounted code viewers.
+ * Registers the reusable `code.viewer` Component Factory, its localized copy, and optional theme and keyboard bindings
+ * for mounted code viewers.
  * @see [Use this package](../../README.md#use-this-package)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { ShortcutCatalogEntry, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -12,7 +11,6 @@ import { modalSelector, observeComposition } from '@deepseek-ai/dsh-client-ui-pr
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
-import { DEFAULT_MAX_DIFF_HIGHLIGHT_LENGTH, type CodeViewerConfig } from '../types.ts'
 import { CodeViewer } from './CodeViewer.tsx'
 import type { CodeViewerInjected, CodeViewerInput, FindShortcut } from './CodeViewer.tsx'
 import { codeKeyAction } from './keys.ts'
@@ -51,22 +49,18 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export const inject = ['slots', 'locale']
 
 /**
- * Register the `codeViewer` dictionaries, the `code.viewer` Component Factory, synced diff-highlighting limits,
- * optional color-scheme synchronization while the theme service is mounted, and — while the keyboard service is mounted
- * — the Find in file shortcut (yielding when a user-saved command binding claims Mod+F) plus key forwarding to the
- * focused viewer's editor.
+ * Register the `codeViewer` dictionaries, the `code.viewer` Component Factory, optional color-scheme synchronization
+ * while the theme service is mounted, and — while the keyboard service is mounted — the Find in file shortcut
+ * (yielding when a user-saved command binding claims Mod+F) plus key forwarding to the focused viewer's editor.
  * @param ctx - client root context.
- * @param config - optional Host-synced configuration supplying `maxDiffHighlightLength`.
  */
-export function apply(ctx: ClientContext, config?: SyncedConfig<CodeViewerConfig>): void {
+export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-code-viewer: dictionaries')
   const t = ctx.locale.bind(NS)
   // Action runners of the mounted editors, keyed by each editor's root element.
   const editors = new Map<Element, (action: CodeKeyAction) => void>()
   const findShortcut = createSnapshotStore<FindShortcut | undefined>(undefined, { flush: 'sync' })
   const colorScheme = createSnapshotStore<'light' | 'dark'>('light', { flush: 'sync' })
-  const readMaxDiffLength = (): number => config?.maxDiffHighlightLength.get() ?? DEFAULT_MAX_DIFF_HIGHLIGHT_LENGTH
-  const maxDiffHighlightLength = createSnapshotStore<number>(readMaxDiffLength(), { flush: 'sync' })
   let searchEscapeState: {
     readonly primary: 'meta' | 'control'
     readonly composition: ReturnType<typeof observeComposition>
@@ -92,15 +86,6 @@ export function apply(ctx: ClientContext, config?: SyncedConfig<CodeViewerConfig
     run(action)
   }
 
-  if (config !== undefined) {
-    ctx.effect(() => {
-      maxDiffHighlightLength.set(readMaxDiffLength())
-      return config.maxDiffHighlightLength.subscribe(() => {
-        maxDiffHighlightLength.set(readMaxDiffLength())
-      })
-    }, 'ui-code-viewer: diff highlight limit')
-  }
-
   const injected = (): CodeViewerInjected => ({
     registerEditor: (root, run) => {
       editors.set(root, run)
@@ -110,7 +95,7 @@ export function apply(ctx: ClientContext, config?: SyncedConfig<CodeViewerConfig
         editors.delete(root)
       }
     },
-    hooks: { findShortcut, colorScheme, maxDiffHighlightLength },
+    hooks: { findShortcut, colorScheme },
   })
   ctx.effect(() => ctx.slots.registerFactory({
     name: 'code.viewer',

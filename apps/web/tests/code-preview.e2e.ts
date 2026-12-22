@@ -173,6 +173,10 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme })
         await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme')).toBe(colorScheme === 'dark' ? '' : null)
+        // Light mode uses CodeMirror defaultHighlightStyle (#708); dark mode uses @codemirror/theme-one-dark (#c678dd).
+        await expect.poll(() => code.locator('.cm-line span').filter({ hasText: 'const' }).first()
+          .evaluate(node => getComputedStyle(node).color))
+          .toBe(colorScheme === 'dark' ? 'rgb(198, 120, 221)' : 'rgb(119, 0, 136)')
         await expect.poll(() => code.evaluate((node) => {
           const bounds = node.getBoundingClientRect()
           return bounds.width > 0 && bounds.width <= 390 && bounds.left >= 0 && bounds.right <= window.innerWidth
@@ -223,23 +227,13 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       await filesTab.click()
       await column.getByRole('button', { name: 'delay.patch', exact: true }).click()
       await code.locator('[data-diff-line="hunk"]').waitFor()
-      const innerTokens = code.locator('.cm-line span:not([data-diff-marker])')
-      await expect.poll(() => innerTokens.allTextContents())
-        .toEqual(['const', 'unit', '=', '"ms"', 'const', 'delay', '=', '100', 'const', 'delay', '=', '250'])
+      expect(await code.locator('.cm-line span:not([data-diff-marker])').count()).toBe(0)
       await source.click()
       await source.press('ControlOrMeta+a')
       await expect.poll(() => code.locator('.cm-selectionLayer .cm-selectionBackground').count()).toBeGreaterThan(0)
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme })
         await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme')).toBe(colorScheme === 'dark' ? '' : null)
-        // Light mode uses CodeMirror defaultHighlightStyle (#708); dark mode uses @codemirror/theme-one-dark (#c678dd, plus cyan `=`).
-        await expect.poll(() => innerTokens.first().evaluate(node => getComputedStyle(node).color))
-          .toBe(colorScheme === 'dark' ? 'rgb(198, 120, 221)' : 'rgb(119, 0, 136)')
-        await expect.poll(() => innerTokens.allTextContents()).toEqual(
-          colorScheme === 'dark'
-            ? ['const', 'unit', '=', '"ms"', 'const', 'delay', '=', '100', 'const', 'delay', '=', '250']
-            : ['const', 'unit', '"ms"', 'const', 'delay', '100', 'const', 'delay', '250'],
-        )
         const backgrounds = await code.locator('[data-diff-line]').evaluateAll(rows =>
           rows.map(row => getComputedStyle(row).backgroundColor))
         expect(backgrounds).toHaveLength(6)

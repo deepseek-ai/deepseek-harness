@@ -27,14 +27,14 @@ kind: "package-reference"
 
 组合 web-app bundle 或在客户端名册中加入 `@deepseek-ai/dsh-client-ui-code-viewer`。调用方仅做类型导入（`import type {} from '@deepseek-ai/dsh-client-ui-code-viewer/client'`），再通过 `renderFactorySlot('code.viewer', props, { fallback })` 渲染实例。
 
-`CodeViewerInput` 接收 `code`（源码文本）、可选 `path`（用于推断语言与匹配已打包语法的文件路径）、`wrap`（默认 `false`）、`partial`（为 `true` 时显示仅搜索已加载内容的提示）、`scrollportRef`（报告 CodeMirror 的 `.cm-scroller` 和 `{ revealLine, restoreScroll }` 导航句柄，卸载时传 `null`）以及必填的 `onLoadFailure`（惰性编辑器分块加载或挂载失败时调用，随后组件不渲染任何内容，由调用方切换到回退视图）。可通过插件条目的可选 volatile 配置字段 `maxDiffHighlightLength`（默认 `30000`，设为 `0` 关闭补丁内部语法分词高亮；见[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-client-ui-code-viewer)）调整统一差异区块单侧同步语法分词的字符上限。
+`CodeViewerInput` 接收 `code`（源码文本）、可选 `path`（用于推断语言与匹配已打包语法的文件路径）、`wrap`（默认 `false`）、`partial`（为 `true` 时显示仅搜索已加载内容的提示）、`scrollportRef`（报告 CodeMirror 的 `.cm-scroller` 和 `{ revealLine, restoreScroll }` 导航句柄，卸载时传 `null`）以及必填的 `onLoadFailure`（惰性编辑器分块加载或挂载失败时调用，随后组件不渲染任何内容，由调用方切换到回退视图）。
 
 <a id="syntax-highlighting-diff-lines-search-and-copy"></a>
 ### 语法高亮、差异行、查找与复制
 
 查看器显示行号、语法高亮，以及包含解析出的语言名称、**在文件中查找**与**复制**按钮的顶部工具栏。**复制**会复制当前完整的 `code` 文本，包括视口外的行，不带行号；写入失败时显示状态提示，直到下次尝试。增量前缀更新会直接追加行，不会重置查找查询、选区或滚动位置。
 
-`.tsx` 与 `.jsx` 文件使用 TSX 和 JSX 语法，`.zsh` 文件使用 Shell 语法。统一差异格式的 `.diff` 与 `.patch` 文件区分文件头与区块头，为增删行着色，并在原始 `+`、`-` 标记与正文间留出间隔，同时在查找和复制时保留原标记。在补丁的每个区块内，若文件头路径能匹配已打包的语法，查看器会在每侧不超过 `maxDiffHighlightLength` 个字符（默认 30,000）时分别高亮旧侧与新侧代码；纯新增区块的新侧超出上限时，未超限的旧侧仍会高亮未改动的上下文行，超出上限的一侧保留差异行底色，不做语法分词高亮。
+`.tsx` 与 `.jsx` 文件使用 TSX 和 JSX 语法，`.zsh` 文件使用 Shell 语法。统一差异格式的 `.diff` 与 `.patch` 文件区分文件头与区块头，为增删行着色，并在原始 `+`、`-` 标记与正文间留出间隔，同时在查找和复制时保留原标记。
 
 点击**在文件中查找**会在源码滚动区上方切换停靠式查找栏，不会遮挡首行匹配项。挂载了[快捷键服务](../shortcuts/README.zh.md)时，若没有活动命令保存了用户的 Mod+F 自定义覆盖绑定，按钮提示与 `aria-keyshortcuts` 会标明 Mod+F，并由快捷键服务为获得焦点的查看器捕获下表按键（点击行号区也会将焦点移入源码）；CodeMirror 自身不绑定按键。Mod 在 macOS 上是 Command，在其他平台上是 Ctrl。按住不放产生的重复按键照常转发。输入法组合中的按键、已被其他处理者消费的按键，以及模态对话框打开时的按键都不转发。没有快捷键服务时，查看器没有键盘操作，工具栏和查找面板按钮仍可使用。
 
@@ -62,9 +62,9 @@ Mod+C 写入以换行连接的各选区文本；没有选中内容时取每个�
 <details>
 <summary>实现细节——点击展开</summary>
 
-`src/client/index.ts` 注册覆盖 8 种发布语言的 `codeViewer` 词典，同步来自 `src/index.ts` 的 volatile `maxDiffHighlightLength` 配置，并通过 `ctx.slots.registerFactory()` 安装根作用域的 `code.viewer` Factory，运行时仅导出 `inject` 和 `apply`。当可选的 `theme` 服务挂载时，`ctx.inject(['theme'], ...)` 从 `ctx.theme.getTheme()` 与 `theme/change` 同步 `active.colorScheme`（`'light' | 'dark'`，未挂载时默认为 `'light'`），并通过注入的快照钩子发布。当可选的 `shortcuts` 服务挂载时，`ctx.inject(['shortcuts'], ...)` 在无用户自定义 Mod+F 覆盖绑定时注册固定快捷键行 `codeViewer.find` 并发布键帽信息，在编辑器根节点提前处理 `.cm-search` 内的 Escape 以早于文档级关闭监听执行，并挂载 `observeFixedInput` 将 `keys.ts` 解析出的动作分发给当前持有焦点的已挂载编辑器。
+`src/client/index.ts` 注册覆盖 8 种发布语言的 `codeViewer` 词典，并通过 `ctx.slots.registerFactory()` 安装根作用域的 `code.viewer` Factory，运行时仅导出 `inject` 和 `apply`。当可选的 `theme` 服务挂载时，`ctx.inject(['theme'], ...)` 从 `ctx.theme.getTheme()` 与 `theme/change` 同步 `active.colorScheme`（`'light' | 'dark'`，未挂载时默认为 `'light'`），并通过注入的快照钩子发布。当可选的 `shortcuts` 服务挂载时，`ctx.inject(['shortcuts'], ...)` 在无用户自定义 Mod+F 覆盖绑定时注册固定快捷键行 `codeViewer.find` 并发布键帽信息，在编辑器根节点提前处理 `.cm-search` 内的 Escape 以早于文档级关闭监听执行，并挂载 `observeFixedInput` 将 `keys.ts` 解析出的动作分发给当前持有焦点的已挂载编辑器。
 
-`CodeViewer.tsx` 在首次使用时惰性加载 `editor.ts`，并缓存已加载模块供后续实例直接挂载。首次加载分块期间渲染居中的 28px ongoing `StateDot`，带 `role="status"` 与 `data-code-viewer-loading`。`editor.ts` 将所有 CodeMirror 内部结构样式、差异行着色、顶部停靠查找栏与 `[data-code-viewer-mark]` 行定位动画均在 `EditorView.theme(...)` 中定义（`CodeViewer.module.css` 仅保留 React 工具栏与提示外壳样式），跟随注入的 `colorScheme` 在 CodeMirror 原生 `defaultHighlightStyle` 与 `@codemirror/theme-one-dark` 的 `oneDarkHighlightStyle` 之间切换语法高亮，就地更新 `maxDiffHighlightLengthFacet`，在按下行号时将焦点移入 `.cm-content`，规范化 CRLF 换行，将 `EditorState.lineSeparator` 固定为 `\n`，通过 `EditorState.changeFilter` 配合内部 annotation 拦截外部文档修改，且仅挂载已加载语法的 `support.language`，避免语言自带的编辑按键绑定或粘贴处理器绕过只读限制。`tsdown.config.ts` 将 CodeMirror 与[代码语言表](../../util/code-language/README.zh.md)选中的 `@codemirror/language-data` 语法打包为单个惰性 `lib/client.editor.js` 分块，保留第三方许可证声明，并将未选中语法替换为抛出异常的桩模块。node 半部（`src/index.ts`）为 Host Loader 声明 `Config` schema（`maxDiffHighlightLength`，默认 `30000`）。
+`CodeViewer.tsx` 在首次使用时惰性加载 `editor.ts`，并缓存已加载模块供后续实例直接挂载。首次加载分块期间渲染居中的 28px ongoing `StateDot`，带 `role="status"` 与 `data-code-viewer-loading`。`editor.ts` 将所有 CodeMirror 内部结构样式、差异行着色、顶部停靠查找栏与 `[data-code-viewer-mark]` 行定位动画均在 `EditorView.theme(...)` 中定义（`CodeViewer.module.css` 仅保留 React 工具栏与提示外壳样式），跟随注入的 `colorScheme` 在 CodeMirror 原生 `defaultHighlightStyle` 与 `@codemirror/theme-one-dark` 的 `oneDarkHighlightStyle` 之间切换语法高亮，在按下行号时将焦点移入 `.cm-content`，规范化 CRLF 换行，将 `EditorState.lineSeparator` 固定为 `\n`，且仅挂载已加载语法的 `support.language`，避免语言自带的编辑按键绑定或粘贴处理器绕过只读限制。`tsdown.config.ts` 将 CodeMirror 与[代码语言表](../../util/code-language/README.zh.md)选中的 `@codemirror/language-data` 语法打包为单个惰性 `lib/client.editor.js` 分块，保留第三方许可证声明，并将未选中语法替换为抛出异常的桩模块。node 半部（`src/index.ts`）导出空 `apply()`，供纯 UI 插件在 Host Loader 中注册。
 
 </details>
 
@@ -97,6 +97,7 @@ Mod+C 写入以换行连接的各选区文本；没有选中内容时取每个�
 - **正则表达式搜索可能卡住页面。** 搜索在全部已加载内容上运行浏览器的 `RegExp` 且无时间限制，灾难性回溯模式在统计或跳转匹配时会阻塞页面。
 - **超过 1,000 项匹配后的跳转委托给 CodeMirror 原生局部查找。** 当查询的非空匹配数超过 1,000 项（`1000+`）时，上一处与下一处不再物化全文匹配列表，而是委托给 `@codemirror/search` 的 `findNext` 与 `findPrevious`，因此重叠字面量匹配、零长度正则匹配以及反向分块正则查找均遵循 CodeMirror 原生行为。
 - **按键按物理键位匹配。** 与快捷键服务一致，查看器按 `KeyboardEvent.code` 匹配，因此 Mod+F、Mod+A、Mod+D、Mod+C 与 Mod+V 在不同键盘布局下均对应美式键盘物理位置。
+- **统一差异文件按行着色而不做内层语言分词。** `.diff` 与 `.patch` 预览为文件头、区块头、`+`/`-` 标记及增删行底色着色，不对差异行内部嵌入的源码语言做词法高亮。
 - **语法配色与聊天代码块不同。** 查看器在浅色模式下使用 CodeMirror 的 `defaultHighlightStyle`，在深色模式下使用 `@codemirror/theme-one-dark`（未挂载主题服务时默认为浅色），因此词法着色与聊天消息及工具卡片中基于 `--shiki-token-*` 变量的代码块不同。
 - **仅提供只读展示。** 查看器不支持编辑、替换控件，也不在重新挂载间持久化查找状态。
 

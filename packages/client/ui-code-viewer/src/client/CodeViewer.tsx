@@ -37,7 +37,7 @@ export interface FindShortcut {
   readonly aria: string
 }
 
-/** Keyboard forwarding to mounted viewers and optional shortcut, color-scheme, and diff-limit bindings. */
+/** Keyboard forwarding to mounted viewers and optional shortcut and color-scheme bindings. */
 export interface CodeViewerInjected {
   /**
    * Receive forwarded actions for keys pressed inside one mounted editor until the returned disposer runs.
@@ -52,8 +52,6 @@ export interface CodeViewerInjected {
     findShortcut: ObservableSnapshot<FindShortcut | undefined>
     /** Active application color scheme, or `'light'` when the theme service is absent. */
     colorScheme: ObservableSnapshot<'light' | 'dark'>
-    /** Per-side character limit for synchronous diff-hunk syntax highlighting. */
-    maxDiffHighlightLength: ObservableSnapshot<number>
   }
 }
 
@@ -85,14 +83,13 @@ export type CodeViewerProps = CodeViewerInput & PropsLocale<'codeViewer'> & Inje
 export function CodeViewer(props: CodeViewerProps): ReactNode {
   const {
     code, path, wrap = false, partial = false,
-    scrollportRef, onLoadFailure, t, registerEditor, useFindShortcut, useColorScheme, useMaxDiffHighlightLength,
+    scrollportRef, onLoadFailure, t, registerEditor, useFindShortcut, useColorScheme,
   } = props
   const [runtime, setRuntime] = useState<EditorModule | 'failed' | undefined>(loadedEditor)
   const editor = useRef<PreviewEditor | null>(null)
   const releaseKeys = useRef<(() => void) | undefined>(undefined)
   const findShortcut = useFindShortcut(value => value)
   const dark = useColorScheme(scheme => scheme === 'dark')
-  const maxDiffHighlightLength = useMaxDiffHighlightLength(limit => limit)
   const [searchOpen, setSearchOpen] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'copy' | 'copied' | 'copyFailed'>('copy')
   const pathKey = path ?? ''
@@ -100,7 +97,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
   const [highlightFailureKey, setHighlightFailureKey] = useState<string | undefined>(undefined)
   const highlightFailed = highlightFailureKey === pathKey
   const options = {
-    text: code, wrap, dark, maxDiffHighlightLength, path, label: t('editor'),
+    text: code, wrap, dark, path, label: t('editor'),
     phrases: {
       Find: t('find'), next: t('next'), previous: t('previous'),
       'match case': t('matchCase'), regexp: t('regexp'), 'by word': t('wholeWord'), close: t('close'),
@@ -166,7 +163,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
     previousPathKey.current = pathKey
     setHighlightFailureKey(undefined)
   }, [pathKey])
-  useEffect(() => { editor.current?.update(options) }, [code, wrap, dark, maxDiffHighlightLength, t, path])
+  useEffect(() => { editor.current?.update(options) }, [code, wrap, dark, t, path])
   useEffect(() => {
     if (copyStatus !== 'copied') return
     const timer = window.setTimeout(() => { setCopyStatus('copy') }, 1000)

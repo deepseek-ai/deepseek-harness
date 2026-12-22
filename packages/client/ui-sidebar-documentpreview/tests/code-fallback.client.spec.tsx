@@ -45,7 +45,6 @@ async function boot(options: { registerViewer?: boolean; failPaths?: ReadonlySet
     const failPaths = options.failPaths ?? new Set<string>()
     const findShortcut = createSnapshotStore(undefined, { flush: 'sync' })
     const colorScheme = createSnapshotStore<'light' | 'dark'>('light', { flush: 'sync' })
-    const maxDiffHighlightLength = createSnapshotStore(30_000, { flush: 'sync' })
     function StubCodeViewer({ code, path, onLoadFailure }: CodeViewerProps) {
       useEffect(() => {
         if (path !== undefined && failPaths.has(path)) onLoadFailure()
@@ -56,7 +55,7 @@ async function boot(options: { registerViewer?: boolean; failPaths?: ReadonlySet
       name: 'code.viewer',
       scope: 'root',
       locale: 'codeViewer',
-      inject: () => ({ registerEditor: () => () => {}, hooks: { findShortcut, colorScheme, maxDiffHighlightLength } }),
+      inject: () => ({ registerEditor: () => () => {}, hooks: { findShortcut, colorScheme } }),
     }, StubCodeViewer))
   }
 
