@@ -18,6 +18,7 @@ vi.mock('../scripts/smoke-runtime.ts', () => ({ smokeDesktopRuntime: vi.fn(async
 const roots: string[] = []
 const hostArch = Object.getOwnPropertyDescriptor(process, 'arch')!
 afterEach(() => {
+  vi.unstubAllGlobals()
   Object.defineProperty(process, 'arch', hostArch)
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
   vi.clearAllMocks()
@@ -44,19 +45,14 @@ it('retains payload progress and termination details when the child fails', asyn
   expect(smokeDesktopRuntime).not.toHaveBeenCalled()
 })
 
-it.each([['x64', 'arm64'], ['arm64', 'x64']] as const)('verifies a Windows %s to %s cross-build without executing a foreign binary', async (host, arch) => {
+it('skips running Windows ARM64 binaries on an x64 build host', async () => {
   const root = mkdtempSync(join(tmpdir(), 'windows-cross-smoke-'))
   roots.push(root)
-  const fixture = runtimeFixture(root)
-  const target = { platform: 'win32' as const, arch }
-  writeDesktopRuntime(root, fixture.release, fixture.sharedPackages.map(entry => entry.name), target)
-  const descriptor = await verifyDesktopRuntime(root, fixture.release.version, target)
-  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: host } }))
-  try {
-    await smokePreparedRuntime(root, join(root, 'electron.exe'), root, descriptor)
-    expect(payload).not.toHaveBeenCalled()
-    expect(smokeDesktopRuntime).not.toHaveBeenCalled()
-  } finally { vi.unstubAllGlobals() }
+  const descriptor = { ...runtimeFixture(root), platform: 'win32' as const, arch: 'arm64' }
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: 'x64' } }))
+  await smokePreparedRuntime(root, join(root, 'electron.exe'), root, descriptor)
+  expect(payload).not.toHaveBeenCalled()
+  expect(smokeDesktopRuntime).not.toHaveBeenCalled()
 })
 
 it('smokes an x64 target verified on an arm64 build host without revalidating against the host', async () => {

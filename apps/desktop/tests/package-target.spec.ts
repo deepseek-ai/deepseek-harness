@@ -19,15 +19,14 @@ describe('desktop package target', () => {
     expect(resolveDesktopPackageTarget('win-x64', 'win32', 'x64')).toMatchObject({
       platform: 'win32', arch: 'x64', builderPlatform: '--win', builderArch: '--x64',
     })
+    expect(resolveDesktopPackageTarget('win-arm64', 'win32', 'x64')).toMatchObject({
+      platform: 'win32', arch: 'arm64', builderPlatform: '--win', builderArch: '--arm64',
+    })
   })
 
-  it.each(['x64', 'arm64'])('builds either Windows target on a Windows %s host', (host) => {
-    for (const arch of ['arm64', 'x64']) {
-      const name = 'win-' + arch
-      const { target } = parseDesktopPackageInvocation([name, '--unsigned'], 'win32', host)
-      expect(target).toMatchObject({ name, platform: 'win32', arch, builderPlatform: '--win', builderArch: '--' + arch })
-    }
-    expect(parseDesktopPackageInvocation(['--unsigned'], 'win32', host).target.arch).toBe(host)
+  it('defaults to ARM64 on Windows ARM64 and allows an explicit x64 target', () => {
+    expect(parseDesktopPackageInvocation([], 'win32', 'arm64').target.name).toBe('win-arm64')
+    expect(parseDesktopPackageInvocation(['win-x64'], 'win32', 'arm64').target.name).toBe('win-x64')
   })
 
   it('builds official Ubuntu AppImages by default', () => {

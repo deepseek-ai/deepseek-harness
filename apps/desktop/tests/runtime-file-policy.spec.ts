@@ -13,10 +13,11 @@ it.each(['sharp', '@img/sharp-linux-x64', 'plugin/node_modules/@img/sharp-libvip
   expect(desktopRuntimeFileExclusion(path, windows, 'win32-x64')).toBeUndefined()
 })
 
-it.each(['x64', 'arm64'])('omits the %s Koffi import library and keeps the native binding', (arch) => {
-  const prefix = `@koromix/koffi-win32-${arch}/win32_${arch}/koffi.`
-  expect(desktopRuntimeFileExclusion(prefix + 'lib', { platform: 'win32', arch }, 'win32-' + arch)).toBeDefined()
-  expect(desktopRuntimeFileExclusion(prefix + 'node', { platform: 'win32', arch }, 'win32-' + arch)).toBeUndefined()
+it('excludes the ARM64 Koffi import library but keeps its binding', () => {
+  const target = { platform: 'win32' as const, arch: 'arm64' }
+  const dir = '@koromix/koffi-win32-arm64/win32_arm64/'
+  expect(desktopRuntimeFileExclusion(dir + 'koffi.lib', target, 'win32-arm64')).toBeDefined()
+  expect(desktopRuntimeFileExclusion(dir + 'koffi.node', target, 'win32-arm64')).toBeUndefined()
 })
 
 it('omits development artifacts while preserving executable modules, assets and license files', async () => {

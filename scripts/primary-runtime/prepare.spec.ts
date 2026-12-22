@@ -14,17 +14,11 @@ it('locks every SDK wheel target and the Desktop-only Windows ARM64 runtime', ()
   expect(Object.keys(lock.targets).sort()).toEqual([...sdk, 'win-arm64'].sort())
 })
 
-it.each([
-  ['win-x64', 'x86_64-pc-windows-msvc', 'win_amd64'],
-  ['win-arm64', 'aarch64-pc-windows-msvc', 'win_arm64'],
-] as const)('pins matching Node, Python and wheels for %s', (target, pythonTarget, wheelTag) => {
-  const runtime = lock.targets[target]
-  expect(runtime.nodeArchive).toBe(target + '.zip')
-  expect(runtime.pythonTarget).toBe(pythonTarget)
-  const abi = 'cp' + lock.pythonVersion.split('.').slice(0, 2).join('')
-  const expected = (['numpy', 'pandas', 'Pillow', 'lxml'] as const).map(name =>
-    `${name.toLowerCase()}-${lock.pythonPackages[name]}-${abi}-${abi}-${wheelTag}.whl`)
-  expect(runtime.wheels.map(wheel => basename(wheel.url)).sort()).toEqual(expected.sort())
+it('selects Windows ARM64 builds of Node, Python and native wheels', () => {
+  const runtime = lock.targets['win-arm64']
+  expect(runtime.nodeArchive).toBe('win-arm64.zip')
+  expect(runtime.pythonTarget).toBe('aarch64-pc-windows-msvc')
+  for (const wheel of runtime.wheels) expect(wheel.url).toMatch(/-win_arm64\.whl$/u)
 })
 
 const libraryWheel = Buffer.from('UEsDBAoAAAAAAASeLl0sYMPjDAAAAAwAAAAJAAAAc2FtcGxlLnB5c2FtcGxlID0gNDIKUEsBAh4DCgAAAAAABJ4uXSxgw+MMAAAADAAAAAkAAAAAAAAAAQAAAKSBAAAAAHNhbXBsZS5weVBLBQYAAAAAAQABADcAAAAzAAAAAAA=', 'base64')

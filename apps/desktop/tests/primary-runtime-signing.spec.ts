@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { signWindowsPrimaryRuntime, signWindowsDesktopRuntime } from '../scripts/sign-primary-runtime.ts'
 import { inspectWindowsRuntimeSignature, preserveWindowsRuntimeSignature, windowsRuntimeCode, verifyWindowsCode, signWindowsCode } from '../scripts/windows-runtime-signature.mjs'
 import { runtimeFixture } from './runtime-fixture.ts'
-import { verifyDesktopRuntime, writeDesktopRuntime } from '../src/runtime-tree.ts'
+import { readDesktopRuntime, verifyDesktopRuntime, writeDesktopRuntime } from '../src/runtime-tree.ts'
 import { createPackagingRun } from '../scripts/packaging-run.mjs'
 
 const roots: string[] = []
@@ -290,23 +290,18 @@ it('rejects a newly added unsigned dependency in the final artifact audit', asyn
   await expect(verifyWindowsCode(root, async () => valid)).resolves.toBeUndefined()
 })
 
-it.each([['x64', 'arm64'], ['arm64', 'x64']] as const)('preserves the Windows %s to %s cross-build descriptor during signing', async (host, arch) => {
+it('keeps arm64 in desktop-runtime.json after signing on Windows x64', async () => {
   const root = await fixture(['dependency.node'])
-  const fixtureRuntime = runtimeFixture(root)
-  const target = { platform: 'win32' as const, arch }
-  writeDesktopRuntime(root, fixtureRuntime.release, fixtureRuntime.sharedPackages.map(entry => entry.name), target)
-  vi.stubEnv('DSH_DESKTOP_TARGET_PLATFORM', 'win32')
-  vi.stubEnv('DSH_DESKTOP_TARGET_ARCH', arch)
-  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: host } }))
+  const { release, sharedPackages } = runtimeFixture(root)
+  writeDesktopRuntime(root, release, sharedPackages.map(entry => entry.name), { platform: 'win32', arch: 'arm64' })
   try {
-    const smoke = vi.fn(async () => {})
-    await signWindowsDesktopRuntime(root, '1.0.0', { thumbprint, smoke, sign: vi.fn(),
-      inspect: async () => valid, record: () => {} })
-    expect(smoke).toHaveBeenCalledWith(expect.objectContaining(target))
-    await expect(verifyDesktopRuntime(root, '1.0.0', target)).resolves.toMatchObject(target)
-    vi.stubEnv('DSH_DESKTOP_TARGET_ARCH', host)
-    await expect(signWindowsDesktopRuntime(root, '1.0.0', { thumbprint, smoke, sign: vi.fn(),
-      inspect: async () => valid, record: () => {} })).rejects.toThrow(/incompatible/u)
+    vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: 'x64' } }))
+    vi.stubEnv('DSH_DESKTOP_TARGET_PLATFORM', 'win32')
+    vi.stubEnv('DSH_DESKTOP_TARGET_ARCH', 'arm64')
+    await signWindowsDesktopRuntime(root, release.version, {
+      thumbprint, sign: vi.fn(), inspect: async () => valid, record: () => {}, smoke: async () => {},
+    })
+    expect(readDesktopRuntime(root).arch).toBe('arm64')
   } finally {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()

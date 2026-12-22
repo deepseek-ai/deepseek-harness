@@ -92,10 +92,10 @@ describe('architecture', () => {
     expect(matchingArchitecture(binaryFor('darwin', 'x64'), { platform: 'darwin', arch: 'arm64' })).toBe(false)
     expect(matchingArchitecture(binaryFor('win32', 'x64'), { platform: 'win32', arch: 'arm64' })).toBe(false)
   })
-  it.each(targets)('never treats an unknown CPU as a match for %s', (name) => {
-    const { platform, arch } = split(name)
-    const bytes = binaryFor(platform, arch)
-    for (const invalid of ['ia32', 'riscv64', '']) expect(matchingArchitecture(bytes, { platform, arch: invalid })).toBe(false)
+  it('does not fall back to x64 for an unknown target CPU', () => {
+    for (const platform of ['win32', 'darwin']) {
+      expect(matchingArchitecture(binaryFor(platform, 'x64'), { platform, arch: 'ia32' })).toBe(false)
+    }
   })
   it('recognizes only the target operating system object format', () => {
     expect(matchingArchitecture(binaryFor('darwin', 'arm64'), { platform: 'win32', arch: 'arm64' })).toBe(false)

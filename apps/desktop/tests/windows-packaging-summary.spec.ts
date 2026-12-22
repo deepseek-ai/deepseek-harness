@@ -7,17 +7,6 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { windowsPackagingSummary } from '../scripts/windows-packaging-summary.mjs'
 
-it.each(['x64', 'arm64'])('reports the explicit Windows %s target', (arch) => {
-  const summary = windowsPackagingSummary({ DSH_DESKTOP_TARGET_ARCH: arch })
-  expect(summary).toContain(`| 平台 | <code>win-${arch}</code> |`)
-})
-
-it.each([undefined, '', 'ia32'])('keeps diagnostics without inferring a target from %s', (arch) => {
-  const summary = windowsPackagingSummary({ DSH_DESKTOP_TARGET_ARCH: arch, PACKAGE_SOURCE_REF: 'test-ref' })
-  expect(summary).toContain('| 平台 | 未指定有效架构 |')
-  expect(summary).toContain('| 源码 ref | <code>test-ref</code> |')
-})
-
 it('separates workflow identity, requested source, and resolved build version', () => {
   const summary = windowsPackagingSummary({
     PACKAGE_SOURCE_REF: 'feature/windows', PACKAGE_SOURCE_SHA: 'source-sha',

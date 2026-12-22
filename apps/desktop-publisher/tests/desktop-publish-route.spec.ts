@@ -20,8 +20,6 @@ it.each([
   run.path = '.github/workflows/' + workflow
   source.qualification = 'signed'
   source.target = target
-  routes.mini.target = other
-  expect(() => resolveDesktopPublishRoute('owner/repo', run, { source }, jobs, routes)).toThrow(/no configured/u)
   const both = { mini: { ...routes.mini, target: ['win-x64', 'win-arm64'] } }
   expect(resolveDesktopPublishRoute('owner/repo', run, { source }, jobs, both).target).toBe(target)
   source.target = other

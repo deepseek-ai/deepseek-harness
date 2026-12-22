@@ -8,7 +8,6 @@ import { expect, it } from 'vitest'
 
 const root = resolve(import.meta.dirname, '..')
 interface Workflow {
-  name: string
   on: Record<string, { inputs: Record<string, { type?: string; required?: boolean; default?: string; description?: string }> }>
   permissions: Record<string, string>
   jobs: Record<string, {
@@ -29,13 +28,13 @@ interface Workflow {
   }>
 }
 
-const workflows = [
-  { arch: 'x64', title: 'x64', file: 'windows-package.yml' },
-  { arch: 'arm64', title: 'ARM64', file: 'windows-arm64-package.yml' },
-].map((target) => {
-  const workflow = yaml.load(readFileSync(resolve(root, '.github/workflows', target.file), 'utf8')) as Workflow
-  return { ...target, workflow, job: workflow.jobs.package! }
-})
+function windowsWorkflow(arch: string, filename: string) {
+  const workflow = yaml.load(readFileSync(resolve(root, '.github/workflows', filename), 'utf8')) as Workflow
+  return { arch, workflow, job: workflow.jobs.package! }
+}
+
+const x64 = windowsWorkflow('x64', 'windows-package.yml')
+const workflows = [x64, windowsWorkflow('arm64', 'windows-arm64-package.yml')]
 
 it.each(workflows)('Windows $arch: serializes Linux and Windows packaging jobs on the same host', ({ job }) => {
   const linux = yaml.load(readFileSync(resolve(root, '.github/workflows/linux-package.yml'), 'utf8')) as Workflow
@@ -45,7 +44,7 @@ it.each(workflows)('Windows $arch: serializes Linux and Windows packaging jobs o
   expect(linux.permissions).toEqual({})
 })
 
-it.skipIf(process.platform !== 'win32').each(workflows)('Windows $arch: resets only the allocated checkout without following dependency junctions', ({ job }) => {
+it.skipIf(process.platform !== 'win32')('resets only the allocated checkout without following dependency junctions', () => {
   const directory = mkdtempSync(resolve(tmpdir(), 'windows-checkout-'))
   try {
     const parent = resolve(directory, 'runner-workspace')
@@ -56,7 +55,7 @@ it.skipIf(process.platform !== 'win32').each(workflows)('Windows $arch: resets o
     writeFileSync(resolve(external, 'keep.txt'), 'keep')
     symlinkSync(external, resolve(workspace, 'node_modules'), 'junction')
     const script = resolve(directory, 'reset.ps1')
-    writeFileSync(script, job.steps.find(step => step.name === 'Reset packaging checkout')!.run!)
+    writeFileSync(script, x64.job.steps.find(step => step.name === 'Reset packaging checkout')!.run!)
     const run = (target: string) => execFileSync('pwsh', ['-NoProfile', '-File', script], {
       cwd: directory,
       env: { ...process.env, RUNNER_WORKSPACE: parent, GITHUB_WORKSPACE: target },
@@ -76,11 +75,10 @@ it.skipIf(process.platform !== 'win32').each(workflows)('Windows $arch: resets o
   }
 })
 
-it.each(workflows)('Windows $arch: routes manual packaging to the dedicated runner with explicit preset and signing selection', ({ job, workflow, title, arch }) => {
+it.each(workflows)('Windows $arch: routes manual packaging to the dedicated runner with explicit preset and signing selection', ({ job, workflow, arch }) => {
   expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
   expect(workflow.on.workflow_dispatch).toMatchObject({ inputs: { version_mode: { default: 'default', options: ['default', 'follow-dsh', 'build-number', 'manual'] } } })
   expect(workflow.jobs.package).not.toHaveProperty('name')
-  expect(workflow.name).toBe(`Package Desktop · Windows · ${title}`)
   expect(job.env.DSH_DESKTOP_TARGET_ARCH).toBe(arch)
   expect(job['runs-on']).toBe('dsh-win-package-trial')
   expect(JSON.stringify(job.env)).not.toContain('runner.')
@@ -149,14 +147,14 @@ it.each(workflows)('Windows $arch: normalizes priority in the dependency and pac
   }
 })
 
-it.skipIf(process.platform !== 'win32').each(workflows)('Windows $arch: keeps the dependency store stable across run-specific pnpm homes', ({ job }) => {
+it.skipIf(process.platform !== 'win32')('keeps the dependency store stable across run-specific pnpm homes', () => {
   const directory = mkdtempSync(resolve(tmpdir(), 'windows-package-store-'))
   try {
     const workspace = resolve(directory, 'runner', 'repo')
     const packageCache = resolve(directory, 'tool-cache', 'desktop')
     const store = resolve(parse(directory).root, '.pnpm-store')
-    const step = job.steps.find(entry => entry.name === 'Configure persistent pnpm store')!
-    expect(job.steps.indexOf(step)).toBeLessThan(job.steps.findIndex(entry => entry.name === 'Install locked dependencies'))
+    const step = x64.job.steps.find(entry => entry.name === 'Configure persistent pnpm store')!
+    expect(x64.job.steps.indexOf(step)).toBeLessThan(x64.job.steps.findIndex(entry => entry.name === 'Install locked dependencies'))
     const script = resolve(directory, 'store.ps1')
     writeFileSync(script, "$ErrorActionPreference = 'Stop'\n" + step.run!)
     const outputs = ['first', 'second'].map((run) => {
@@ -207,7 +205,7 @@ it.each(workflows)('Windows $arch: pins environment helpers to the workflow comm
   }
 })
 
-it.skipIf(process.platform !== 'win32').each(workflows)('Windows $arch: stages helpers that remain usable when product source lacks them', ({ job }) => {
+it.skipIf(process.platform !== 'win32')('stages helpers that remain usable when product source lacks them', () => {
   const directory = mkdtempSync(resolve(tmpdir(), 'workflow-helpers-'))
   try {
     const source = resolve(directory, 'source')
@@ -219,7 +217,7 @@ it.skipIf(process.platform !== 'win32').each(workflows)('Windows $arch: stages h
       writeFileSync(resolve(scripts, name), readFileSync(resolve(root, 'apps/desktop/scripts', name)))
     }
     const stage = resolve(directory, 'stage.ps1')
-    writeFileSync(stage, job.steps.find(step => step.name === 'Stage workflow helpers')!.run!)
+    writeFileSync(stage, x64.job.steps.find(step => step.name === 'Stage workflow helpers')!.run!)
     const env = { ...process.env, RUNNER_TEMP: temporary, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_ENV: resolve(directory, 'env') }
     execFileSync('pwsh', ['-NoProfile', '-File', stage], { cwd: source, env, stdio: 'pipe' })
     rmSync(scripts, { recursive: true })

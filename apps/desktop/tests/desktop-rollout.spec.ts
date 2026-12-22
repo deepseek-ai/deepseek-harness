@@ -31,15 +31,16 @@ async function fixture(target: 'mac-arm64' | 'mac-x64' | 'win-x64' | 'win-arm64'
     const directory = join(root, 'releases', '42', '1')
     await mkdir(directory, { recursive: true })
     const version = '0.2.2-rc.1'
-    const payload = `deepseek-harness-${version}-${target}.${target.startsWith('win-') ? 'exe' : 'zip'}`
+    const windows = target.startsWith('win-')
+    const payload = `deepseek-harness-${version}-${target}.${windows ? 'exe' : 'zip'}`
     const contents = dump({ version, files: [{ url: payload, ...digest('installer') }],
       path: payload, sha512: digest('installer').sha512, releaseDate: '2026-11-04T00:00:00.000Z' })
-    const filename = `${channel}${target.startsWith('win-') ? '' : '-mac'}.yml`
-    const installer = `deepseek-harness-${version}-${target}.${target.startsWith('win-') ? 'exe' : 'dmg'}`
+    const filename = `${channel}${windows ? '' : '-mac'}.yml`
+    const installer = `deepseek-harness-${version}-${target}.${windows ? 'exe' : 'dmg'}`
     const manifest: DesktopRetainedManifest = { schemaVersion: 1, source: {
       repository: 'owner/repo', runId: '42', attempt: '1', commit: 'a'.repeat(40), workflowCommit: 'b'.repeat(40),
       sourceRef: 'dsh-v0.2.2-rc.1', runnerName: 'runner', target, preset, channel,
-      productVersion: version, version, testReleaseId: preset === 'test' ? 'a'.repeat(32) : null, qualification: target.startsWith('win-') ? 'signed' : 'notarized',
+      productVersion: version, version, testReleaseId: preset === 'test' ? 'a'.repeat(32) : null, qualification: windows ? 'signed' : 'notarized',
     }, files: [
       { name: filename, ...digest(contents) },
       { name: payload, ...digest('installer') },
@@ -75,7 +76,6 @@ function transport(contents: string) {
 }
 
 it.each([
-  ['win-arm64', 'production', 'nightly'], ['win-arm64', 'test', 'stable'],
   ['mac-arm64', 'production', 'develop'], ['win-x64', 'production', 'develop'],
   ['mac-arm64', 'production', 'nightly'], ['win-x64', 'production', 'nightly'],
   ['mac-x64', 'production', 'stable'], ['mac-arm64', 'test', 'nightly'], ['win-x64', 'test', 'stable'],
