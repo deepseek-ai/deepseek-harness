@@ -14,8 +14,10 @@ import {
   WorkspaceSessionDeleteFailedError,
   WorkspaceSessionDeleteOriginError,
   WorkspaceSessionDeleteUnsupportedError,
+  WorkspaceSessionReleaseTimeoutError,
   WorkspaceUnknownSessionError,
 } from '@deepseek-ai/dsh-workspace'
+import { SessionAlreadyOwnedError } from '@deepseek-ai/dsh-session-persistence'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { workspaceView } from './feed.ts'
@@ -240,10 +242,10 @@ export class WorkspaceCommands {
    * Permanently delete one Session with its subagents and side conversations.
    * Registry refusals and failures map to stable Remote codes: an unknown
    * Session to `session/not-found`, a subagent to `gateway/bad-request`, an
-   * unsupported backend to `session/delete-unsupported`, and a failure after
-   * the deletion started to `workspace/session-delete-failed`. A Session
-   * another process holds refuses with the registry's own error, which the
-   * transport folds as `gateway/internal`.
+   * unsupported backend to `session/delete-unsupported`, a release that did
+   * not finish in time or a member another process holds to
+   * `workspace/session-delete-busy`, and a failure after the stored history
+   * removal started to `workspace/session-delete-failed`.
    * @param request - Session identity to delete.
    * @returns the deleted Session ids, the requested Session first.
    */
@@ -260,6 +262,9 @@ export class WorkspaceCommands {
       }
       if (error instanceof WorkspaceSessionDeleteUnsupportedError) {
         throw new RemoteError('session/delete-unsupported', error.message, { sessionId }, { cause: error })
+      }
+      if (error instanceof WorkspaceSessionReleaseTimeoutError || error instanceof SessionAlreadyOwnedError) {
+        throw new RemoteError('workspace/session-delete-busy', error.message, { sessionId }, { cause: error })
       }
       if (error instanceof WorkspaceSessionDeleteFailedError) {
         throw new RemoteError(

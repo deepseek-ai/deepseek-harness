@@ -24,7 +24,7 @@ import { WebController } from './web/controller.ts'
 import { ApiSessionList } from './list.ts'
 import { SessionSkillCatalog } from './skill-catalog.ts'
 import { SessionMediaReferences } from './media-references.ts'
-import { SessionAdmissionGate } from './session-admission-gate.ts'
+import { ArchivedSessionGate } from './archived-session-gate.ts'
 import type {
   SessionAttachmentRequest,
   SessionAttachmentValue,
@@ -150,10 +150,10 @@ export class SessionController extends TypertRemoteService {
     ctx.fiber.assertActive()
     ctx.plugin(SessionMediaReferences)
     ctx.plugin(SessionSkillCatalog)
-    // An archived or deleting Session, or a subagent descendant of one, runs
-    // no model step; what it still runs is stopped by the owners that answer
-    // the Workspace registry's archive-admission events.
-    ctx.plugin(SessionAdmissionGate)
+    // An archived Session, or a subagent descendant of one, runs no model step
+    // until it is restored; what it still runs is stopped by the owners that
+    // answer the Workspace registry's archive-admission events.
+    ctx.plugin(ArchivedSessionGate)
 
     ctx.on('session/created', (session) => {
       ctx.emit('api-session/added', this.listState.summaryFor(session))
@@ -162,8 +162,15 @@ export class SessionController extends TypertRemoteService {
       ctx.emit('api-session/removed', session.id)
     })
     // A Session deletion releases the Agents this controller holds; a completed
-    // deletion also removes Sessions that were never live from client lists.
+    // deletion also removes Sessions that were never live from client lists,
+    // and a failed one lists the released Sessions that still exist again.
     ctx.on('workspace/session-release', ({ sessionIds }) => this.agents.release(sessionIds))
+    ctx.on('workspace/session-delete-failed', async ({ sessionIds }) => {
+      const retained = new Set<SessionId>(sessionIds)
+      for (const summary of await this.listState.list()) {
+        if (retained.has(summary.sessionId)) ctx.emit('api-session/added', summary)
+      }
+    })
     ctx.on('workspace/session-deleted', ({ sessionIds }) => {
       for (const sessionId of sessionIds) ctx.emit('api-session/deleted', sessionId)
     })

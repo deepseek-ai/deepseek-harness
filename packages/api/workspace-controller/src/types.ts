@@ -59,9 +59,15 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     /** The Host's session persistence backend cannot delete Sessions; nothing changed. */
     'session/delete-unsupported': { readonly sessionId: SessionId }
     /**
-     * The deletion failed after it started: Sessions in `remainingSessionIds`
-     * still exist and are back in their previous archive state, without their
-     * pins. Work the deletion stopped stays stopped.
+     * Work in this Host did not release a member in time, or another process
+     * holds one; nothing was removed, and the request can be retried once the
+     * holder lets go.
+     */
+    'workspace/session-delete-busy': { readonly sessionId: SessionId }
+    /**
+     * The deletion failed after removing stored history started: Sessions in
+     * `remainingSessionIds` still exist and keep their archive and pin state.
+     * Work the deletion stopped stays stopped.
      */
     'workspace/session-delete-failed': {
       readonly sessionId: SessionId
@@ -200,8 +206,6 @@ export interface WorkspaceBaseline {
   readonly archivedSessionIds: readonly SessionId[]
   /** Registry-global pin set, most recently pinned first. */
   readonly pinnedSessionIds: readonly SessionId[]
-  /** Members of the permanent deletion in progress; empty when none runs. */
-  readonly deletingSessionIds: readonly SessionId[]
   /** Workspace operations the Host supports. */
   readonly capabilities: WorkspaceCapabilities
 }
@@ -224,7 +228,6 @@ export type WorkspaceFollowIncrement =
   | { readonly type: 'order'; readonly workspaceIds: readonly WorkspaceId[] }
   | { readonly type: 'archived'; readonly archivedSessionIds: readonly SessionId[] }
   | { readonly type: 'pinned'; readonly pinnedSessionIds: readonly SessionId[] }
-  | { readonly type: 'deleting'; readonly deletingSessionIds: readonly SessionId[] }
 
 /** Workspace state stream; every generation starts with exactly one baseline. */
 export type WorkspaceFollowFrame =

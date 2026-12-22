@@ -62,7 +62,6 @@ function accepts(overrides: Partial<WorkspaceFollowSink> = {}): WorkspaceFollowS
     replaceOrder: ignore,
     replaceArchived: ignore,
     replacePinned: ignore,
-    replaceDeleting: ignore,
     ...overrides,
   }
 }
@@ -159,7 +158,6 @@ describe('Workspace state stream', () => {
       { type: 'order', workspaceIds: [view.workspaceId] },
       { type: 'archived', archivedSessionIds: [sid('session-one')] },
       { type: 'pinned', pinnedSessionIds: [sid('session-two')] },
-      { type: 'deleting', deletingSessionIds: [sid('session-three')] },
     ]
     mock.stream(FOLLOW, openStream([opening, ...increments]))
     const replaceBaseline = vi.fn<WorkspaceFollowSink['replaceBaseline']>()
@@ -168,15 +166,14 @@ describe('Workspace state stream', () => {
     const replaceOrder = vi.fn<WorkspaceFollowSink['replaceOrder']>()
     const replaceArchived = vi.fn<WorkspaceFollowSink['replaceArchived']>()
     const replacePinned = vi.fn<WorkspaceFollowSink['replacePinned']>()
-    const replaceDeleting = vi.fn<WorkspaceFollowSink['replaceDeleting']>()
     const stream = createWorkspaceStateStream(remote, {
-      accept: accepts({ replaceBaseline, upsertView, removeView, replaceOrder, replaceArchived, replacePinned, replaceDeleting }),
+      accept: accepts({ replaceBaseline, upsertView, removeView, replaceOrder, replaceArchived, replacePinned }),
       failed: vi.fn(),
     })
 
     stream.start()
     stream.start()
-    await vi.waitFor(() => { expect(replaceDeleting).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(replacePinned).toHaveBeenCalledOnce() })
 
     expect(replaceBaseline).toHaveBeenCalledWith(opening.value)
     expect(upsertView).toHaveBeenCalledWith(view)
@@ -184,7 +181,6 @@ describe('Workspace state stream', () => {
     expect(replaceOrder).toHaveBeenCalledWith([view.workspaceId])
     expect(replaceArchived).toHaveBeenCalledWith(['session-one'])
     expect(replacePinned).toHaveBeenCalledWith(['session-two'])
-    expect(replaceDeleting).toHaveBeenCalledWith(['session-three'])
     await stream.dispose()
     expect(streamStates(mock)).toEqual(['cancelled'])
   })
@@ -353,7 +349,7 @@ describe('WorkspaceController', () => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)
     model.replaceBaseline({ items: [], archivedSessionIds: [], pinnedSessionIds: [],
-      deletingSessionIds: [], capabilities: { sessionDelete: false } })
+      capabilities: { sessionDelete: false } })
     const controller = new WorkspaceController(client.ctx, model)
     const before = model.getSnapshot()
     mock.remote.workspace.initializeDefault.mockResolvedValueOnce({ ok: true, value: undefined })
@@ -365,7 +361,7 @@ describe('WorkspaceController', () => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)
     model.replaceBaseline({ items: [workspace('one')], archivedSessionIds: [], pinnedSessionIds: [],
-      deletingSessionIds: [], capabilities: { sessionDelete: false } })
+      capabilities: { sessionDelete: false } })
     const controller = new WorkspaceController(client.ctx, model)
 
     expect(controller.list).toBe(model)

@@ -197,38 +197,6 @@ export interface AgentHandle {
 }
 
 /**
- * Drain subagent descendants and dispose a set of owned {@link AgentHandle}s,
- * collecting every drain and disposal failure so that one failure never leaves
- * another Agent disposed only partially.
- * @param handles - owned handles to release; the caller forgets its references to them.
- * @param drainDescendants - optional subagent drain that runs once over every Agent while the Agents are still live.
- * @param failureMessage - message of the thrown aggregate error.
- * @returns resolution once every handle is disposed, or immediately for an empty list.
- * @throws {AggregateError} grouping the drain and disposal failures; every handle is still disposed.
- */
-export async function releaseAgentHandles(
-  handles: readonly AgentHandle[],
-  drainDescendants?: (agents: readonly Agent[]) => Promise<void>,
-  failureMessage = 'releasing Agents failed',
-): Promise<void> {
-  if (handles.length === 0) return
-  const failures: unknown[] = []
-  if (drainDescendants !== undefined) {
-    try {
-      await drainDescendants(handles.map(handle => handle.agent))
-    } catch (error: unknown) {
-      failures.push(error)
-    }
-  }
-  for (const result of await Promise.allSettled(handles.map(handle => handle.dispose()))) {
-    if (result.status === 'rejected') failures.push(result.reason)
-  }
-  if (failures.length > 0) {
-    throw /* plain-error: Groups independent release failures; callers log them. */ new AggregateError(failures, failureMessage)
-  }
-}
-
-/**
  * The agent-creation factory the loop implementation provides to the registry
  * via {@link AgentRegistry.setFactory}. Kept on the `dsh-agent` interface so
  * consumers (e.g. the ACP bridge) program against `ctx.agents` without
@@ -643,6 +611,38 @@ export class AgentRegistry extends Service {
     } finally {
       entry.announcing = false
       if (entry.detachRequested) this.detachEntered(entry)
+    }
+  }
+
+  /**
+   * Drain subagent descendants and dispose a set of owned {@link AgentHandle}s,
+   * collecting every drain and disposal failure so that one failure never leaves
+   * another Agent disposed only partially.
+   * @param handles - owned handles to release; the caller forgets its references to them.
+   * @param drainDescendants - optional subagent drain that runs once over every Agent while the Agents are still live.
+   * @param failureMessage - message of the thrown aggregate error.
+   * @returns resolution once every handle is disposed, or immediately for an empty list.
+   * @throws {AggregateError} grouping the drain and disposal failures; every handle is still disposed.
+   */
+  async release(
+    handles: readonly AgentHandle[],
+    drainDescendants?: (agents: readonly Agent[]) => Promise<void>,
+    failureMessage: string = 'releasing Agents failed',
+  ): Promise<void> {
+    if (handles.length === 0) return
+    const failures: unknown[] = []
+    if (drainDescendants !== undefined) {
+      try {
+        await drainDescendants(handles.map(handle => handle.agent))
+      } catch (error: unknown) {
+        failures.push(error)
+      }
+    }
+    for (const result of await Promise.allSettled(handles.map(handle => handle.dispose()))) {
+      if (result.status === 'rejected') failures.push(result.reason)
+    }
+    if (failures.length > 0) {
+      throw /* plain-error: Groups independent release failures; callers log them. */ new AggregateError(failures, failureMessage)
     }
   }
 

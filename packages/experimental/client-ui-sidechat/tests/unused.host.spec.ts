@@ -1,7 +1,7 @@
 /**
  * `sidechat.deleteUnused`: deletes a side conversation when its post-fork Host log contains no usage event
  * (`isSideUsageEvent`), treating cold-restore `session/end-seed` markers, model changes, renames, and non-user
- * injections as unused; leaves blocked, held, or undeletable side conversations alone; and refuses non-side or
+ * injections as unused; leaves archived, held, or undeletable side conversations alone; and refuses non-side or
  * missing Sessions.
  */
 import { Context, Service, type Fiber } from '@deepseek-ai/cordis'
@@ -17,7 +17,7 @@ import SessionQueryEngine, { SessionQueryError } from '@deepseek-ai/dsh-session-
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
-import { WorkspaceUnknownSessionError } from '@deepseek-ai/dsh-workspace'
+import { WorkspaceSessionReleaseTimeoutError, WorkspaceUnknownSessionError } from '@deepseek-ai/dsh-workspace'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import SidechatController from '../src/index.ts'
 
@@ -53,20 +53,19 @@ async function createDeleteHarness(options: { canDelete?: boolean } = {}) {
   await new PointSessionQuery(ctx).init()
   const archived: SessionId[] = []
   const deleted: SessionId[] = []
-  // Runs while the deletion waits for its registry write, between the first check and the precondition.
+  // Runs while the deletion releases holders and takes write locks, between the first check and the precondition.
   const waiting = { run: (): void => {} }
   const deleteSession = vi.fn(async (sessionId: SessionId, options: { precondition?: () => Promise<boolean> } = {}) => {
+    if (deleted.includes(sessionId)) throw new WorkspaceUnknownSessionError(sessionId, 'delete')
     waiting.run()
     if (options.precondition !== undefined && !(await options.precondition())) return []
     deleted.push(sessionId)
     return [sessionId]
   })
   ctx.provide('workspaceRegistry', {
-    deletingSessionIds: [],
     list: () => [],
     archivedSessionIds: archived,
     canDeleteSessions: options.canDelete ?? true,
-    isSessionBlocked: (sessionId: SessionId) => archived.includes(sessionId) || deleted.includes(sessionId),
     deleteSession,
   } as never)
   ctx.provide('agentDefaultModel', {
@@ -118,9 +117,10 @@ describe('SidechatController.deleteUnused', () => {
     expect(h.deleteSession).toHaveBeenCalledOnce()
     expect(h.deleteSession.mock.calls[0]?.[0]).toBe(child.id)
     expect(typeof h.deleteSession.mock.calls[0]?.[1]?.precondition).toBe('function')
-    // Repeating on a deleting or deleted conversation is a no-op.
-    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
-    expect(h.deleteSession).toHaveBeenCalledOnce()
+    // A repeat reaches the registry, which no longer knows the deleted conversation.
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).rejects.toSatisfy(
+      (err: unknown) => remoteErrorOf(err)?.code === 'session/not-found',
+    )
   })
 
   it('leaves an unused side conversation alone when it is archived or the backend cannot delete Sessions', async () => {
@@ -253,6 +253,8 @@ describe('SidechatController.deleteUnused', () => {
     )
     h.waiting.run = () => {}
     h.deleteSession.mockRejectedValueOnce(new SessionAlreadyOwnedError(child.id))
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
+    h.deleteSession.mockRejectedValueOnce(new WorkspaceSessionReleaseTimeoutError(child.id, [child.id], 3000))
     await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
 
     h.deleteSession.mockRejectedValueOnce(new WorkspaceUnknownSessionError(child.id, 'delete'))

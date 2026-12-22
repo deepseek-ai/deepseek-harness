@@ -443,8 +443,8 @@ describe('SessionDeleteConfirmDialog', () => {
         deleteSession={deleteSession}
       />,
     )
-    const ask = (sideConversation = false): void => {
-      act(() => { request.set({ sessionId: sid('one'), displayTitle: 'Report', sideConversation }) })
+    const ask = (pending: Partial<Omit<SessionDeleteConfirmRequest, 'sessionId'>> = {}): void => {
+      act(() => { request.set({ sessionId: sid('one'), title: 'Report', blank: false, sideConversation: false, ...pending }) })
     }
     return { settleSessionDelete, deleteSession, ask }
   }
@@ -461,7 +461,7 @@ describe('SessionDeleteConfirmDialog', () => {
     [tEn, 'Delete this side conversation?', '“Report” will be permanently deleted and can’t be recovered. Its subagent sessions and any scheduled tasks bound to it are deleted too; the main conversation it came from is not affected.', 'Cancel', 'Delete', true],
   ] as const)('names the Session and the cascade, then closes before the deletion settles', (translate, title, description, cancel, action, sideConversation) => {
     const { settleSessionDelete, deleteSession, ask } = deleteDialog(translate)
-    ask(sideConversation)
+    ask({ sideConversation })
     const dialog = screen.getByRole('dialog', { name: title })
     expect(dialog.textContent).toContain(description)
     expect(screen.getByRole('button', { name: cancel })).toBeDefined()
@@ -470,6 +470,15 @@ describe('SessionDeleteConfirmDialog', () => {
     expect(deleteSession).toHaveBeenCalledExactlyOnceWith(sid('one'))
     expect(callOrder(settleSessionDelete)).toBeLessThan(callOrder(deleteSession))
     expect(dialog.isConnected).toBe(false)
+  })
+
+  it.each([
+    [{ title: '', blank: false }, '“Untitled” will be permanently deleted'],
+    [{ title: '', blank: true }, '“New Session” will be permanently deleted'],
+  ] as const)('names a Session without a title as its row does', (pending, description) => {
+    const { ask } = deleteDialog(tEn)
+    ask(pending)
+    expect(screen.getByRole('dialog', { name: 'Delete this session?' }).textContent).toContain(description)
   })
 
   it('cancels with Cancel or Escape without deleting', () => {

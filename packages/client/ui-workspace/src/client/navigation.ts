@@ -453,7 +453,10 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   requestSessionDelete(sessionId: SessionId): void {
     const summary = this.sessions.list.getSnapshot().byId[sessionId]
     this.deleteRequest.set({
-      sessionId, displayTitle: summary?.displayTitle ?? sessionId, sideConversation: summary?.origin === 'side',
+      sessionId,
+      title: summary?.title?.trim() ?? '',
+      blank: summary?.blank ?? false,
+      sideConversation: summary?.origin === 'side',
     })
   }
 

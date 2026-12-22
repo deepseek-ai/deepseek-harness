@@ -133,11 +133,7 @@ async function mount(options: {
   const read = vi.spyOn(ctx.sessionQuery, 'readSession')
   const titles = vi.spyOn(ctx.sessionQuery, 'readTitleSnapshots')
   const open = vi.spyOn(ctx.sessionPersistence, 'open').mockRejectedValue(new Error('listing must not open an event log'))
-  const realStat = ctx.sessionPersistence.stat.bind(ctx.sessionPersistence)
-  let strictStat = true
-  const stat = vi.spyOn(ctx.sessionPersistence, 'stat').mockImplementation((id, options) => strictStat
-    ? Promise.reject(new Error('listing must not stat each Session'))
-    : realStat(id, options))
+  vi.spyOn(ctx.sessionPersistence, 'stat').mockRejectedValue(new Error('listing must not stat each Session'))
   let callId = 0
   return {
     ctx,
@@ -145,8 +141,6 @@ async function mount(options: {
     read,
     titles,
     open,
-    stat,
-    setStrictStat: (strict: boolean) => { strictStat = strict },
     call: (name: string, args: unknown = {}, signal = new AbortController().signal) => executeToolFixture(ctx, {
       name, arguments: args, callId: ToolCallId(`list-${++callId}`), signal,
     }),
@@ -246,29 +240,6 @@ describe('read-only Session list tools', () => {
     expect(value(await mounted.call('list_session'))).toEqual([item('a', 100), item('b', 100), item('z', 100)])
     expect(value(await mounted.call('list_session', { archived: true }))).toEqual([item('archived', 500)])
     expect(value(await mounted.call('list_session', { archived: true, offset: 1 }))).toEqual([])
-  })
-
-  it('hides a Session being deleted from both the active and the archived view', async () => {
-    const mounted = await mount({
-      headers: [header('live', 100), header('archived', 200), header('retired', 400)],
-      archived: ['archived', 'retired'],
-    })
-    // Hold the deletion at its release step so the marker stays observable.
-    mounted.setStrictStat(false)
-    const releasing = Promise.withResolvers<undefined>()
-    mounted.ctx.on('workspace/session-release', () => {
-      return releasing.promise
-    })
-    const deletion = mounted.ctx.workspaceRegistry.deleteSession(SessionId('retired'))
-    await vi.waitFor(() => {
-      expect(mounted.ctx.workspaceRegistry.deletingSessionIds).toEqual(['retired'])
-    })
-    mounted.setStrictStat(true)
-    expect(value(await mounted.call('list_session'))).toEqual([item('live', 100)])
-    expect(value(await mounted.call('list_session', { archived: true }))).toEqual([item('archived', 200)])
-    mounted.setStrictStat(false)
-    releasing.resolve(undefined)
-    await deletion
   })
 
   it('breaks cached-activity ties by ID even when creation order differs', async () => {

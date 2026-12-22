@@ -1662,9 +1662,9 @@ Register the `sideConversations` projection and `sidechat:policy` prompt section
 @Remote('fork') fork(request: SidechatForkRequest): Promise<SidechatForkValue>
 
 /**
- * Permanently delete a side conversation when its post-fork Host log contains no usage event; an archived or
- * deleting side conversation, a backend without Session deletion, and a side conversation another process holds
- * are left as they are.
+ * Permanently delete a side conversation when its post-fork Host log contains no usage event; an archived side
+ * conversation, a backend without Session deletion, and a side conversation that is not released in time or that
+ * another process holds are left as they are.
  * @param request - side conversation Session identity.
  * @returns whether the side conversation was deleted.
  */

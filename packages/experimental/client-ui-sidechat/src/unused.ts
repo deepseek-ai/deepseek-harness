@@ -74,10 +74,11 @@ async function isIdle(ctx: Context, sessionId: SessionId): Promise<boolean> {
 /**
  * Permanently delete one side conversation when its post-fork Host log contains no usage event (`isSideUsageEvent`).
  * Restore `session/end-seed` markers, model changes, and `session/title` renames do not count as usage. An archived
- * or deleting side conversation, a backend without Session deletion, and a side conversation another process holds
- * are left as they are. The registry repeats the blocked, activity, and usage checks in the write that records the
- * deletion, so a message, running work, or an archive that arrives while the deletion waits keeps the side
- * conversation; work still running when the deletion releases the side conversation's holders stops with its Agent.
+ * side conversation, a backend without Session deletion, a side conversation whose release does not finish in time,
+ * and one another process holds are left as they are. The registry repeats the archive, activity, and usage checks
+ * once it holds the side conversation's write lock, so a message, running work, or an archive that arrives before
+ * then keeps the side conversation; work still running when the deletion releases the side conversation's holders
+ * stops with its Agent.
  * @param ctx - Host context carrying the Session query and Workspace services.
  * @param sessionId - side conversation Session identity.
  * @returns whether the Host deleted the side conversation.
@@ -88,19 +89,23 @@ export async function deleteUnusedSideConversation(
   sessionId: SessionId,
 ): Promise<SidechatDeleteUnusedValue> {
   const registry = ctx.workspaceRegistry
-  if (!registry.canDeleteSessions || registry.isSessionBlocked(sessionId) || !(await isUnused(ctx, sessionId))) {
+  const archived = (): boolean => registry.archivedSessionIds.includes(sessionId)
+  if (!registry.canDeleteSessions || archived() || !(await isUnused(ctx, sessionId))) {
     return { deleted: false }
   }
   let deleted: readonly SessionId[]
   try {
     deleted = await registry.deleteSession(sessionId, {
-      precondition: async () => !registry.isSessionBlocked(sessionId)
+      precondition: async () => !archived()
         && await isIdle(ctx, sessionId)
         && await isUnused(ctx, sessionId),
     })
   } catch (error) {
     if (error instanceof RemoteError) throw error
-    if (error instanceof Error && error.name === 'SessionAlreadyOwnedError') return { deleted: false }
+    if (error instanceof Error
+      && (error.name === 'SessionAlreadyOwnedError' || error.name === 'WorkspaceSessionReleaseTimeoutError')) {
+      return { deleted: false }
+    }
     if (error instanceof Error && error.name === 'WorkspaceUnknownSessionError') {
       throw new RemoteError('session/not-found', error.message, { sessionId }, { cause: error })
     }

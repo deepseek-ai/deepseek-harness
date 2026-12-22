@@ -322,11 +322,6 @@ export class ScheduleService extends TypertRemoteService {
         await rethrowAfterCleanup(error, () => domain.close())
       }
       const tasks = domain.table('tasks')
-      try {
-        await this.reconcileMissingTargets(domain)
-      } catch (error: unknown) {
-        ctx.logger.warn(`schedule: reconciling tasks of missing Session targets failed: ${String(error)}`)
-      }
       const runtime = this.runtime = new ScheduleRuntime(ctx,
         () => [...tasks.entries()].map(([, task]) => task),
         work => this.serialize(work),
@@ -710,8 +705,8 @@ export class ScheduleService extends TypertRemoteService {
       this.requireSessionCreation()
       return
     }
-    if (this.ctx.get('workspaceRegistry')?.isSessionBlocked(target.sessionId)) {
-      throw new ScheduleInputError('invalid_rule', `target Session "${target.sessionId}" is archived or being deleted.`)
+    if (this.ctx.get('workspaceRegistry')?.archivedSessionIds.includes(target.sessionId)) {
+      throw new ScheduleInputError('invalid_rule', `target Session "${target.sessionId}" is archived.`)
     }
     const agent = this.ctx.agents.get(target.sessionId)
     if (agent !== undefined) {
@@ -860,47 +855,15 @@ export class ScheduleService extends TypertRemoteService {
   }
 
   /**
-   * Remove tasks whose target Session no longer exists, before the runtime
-   * resumes them.
-   *
-   * A `workspace/session-deleted` announcement made while this process was
-   * down is never received, and a paused task never reaches the delivery-time
-   * cleanup, so the stored rows are reconciled once against Session storage.
-   * @param domain - The opened schedule storage domain.
-   */
-  private async reconcileMissingTargets(domain: Domain<typeof scheduleDomain>): Promise<void> {
-    const missing = new Set<SessionId>()
-    for (const [, task] of domain.table('tasks').entries()) {
-      if (task.target.kind !== 'session' || missing.has(task.target.sessionId)) continue
-      let stored: unknown
-      try {
-        stored = await this.ctx.sessionPersistence.stat(task.target.sessionId)
-      } catch (error: unknown) {
-        this.ctx.logger.warn(
-          `schedule: reading target Session "${task.target.sessionId}" failed: ${String(error)}`,
-        )
-        continue
-      }
-      if (stored === undefined) missing.add(task.target.sessionId)
-    }
-    if (missing.size > 0) await this.removeDeletedTasks(missing, domain)
-  }
-
-  /**
    * Remove tasks whose target Session no longer exists, inside the current queue slot.
    *
    * Every task that delivers to a deleted Session is removed whatever its status, because its target can never
    * receive a delivery again. A `new` task keeps running and only drops a reserved delivery Session that was deleted,
    * so its next delivery reserves a fresh one.
    * @param deleted - Sessions known to be gone.
-   * @param openDomain - Domain already open for this caller, when it runs before initialization settles.
    */
-  private async removeDeletedTasks(
-    deleted: ReadonlySet<SessionId>,
-    openDomain?: Domain<typeof scheduleDomain>,
-  ): Promise<void> {
-    const domain = openDomain ?? await this.getDomain()
-    const tasks = domain.table('tasks')
+  private async removeDeletedTasks(deleted: ReadonlySet<SessionId>): Promise<void> {
+    const tasks = (await this.getDomain()).table('tasks')
     const removed: ScheduleRecord['id'][] = []
     const unreserved: ScheduleTask[] = []
     for (const [, task] of tasks.entries()) {
@@ -912,7 +875,7 @@ export class ScheduleService extends TypertRemoteService {
     }
     for (const { pendingDelivery: _deleted, ...task } of unreserved) await tasks.put(task.record.id, task)
     if (unreserved.length > 0) this.emitChanged()
-    await this.removeRows(removed, 'schedule deletion clean-up failed', true, domain)
+    await this.removeRows(removed, 'schedule deletion clean-up failed', true)
   }
 
   /**
@@ -926,19 +889,13 @@ export class ScheduleService extends TypertRemoteService {
    * @param ids - rows to remove.
    * @param label - failure message prefix naming the operation that owned them.
    * @param rearm - whether the rows were armed, so the pending timer must be recomputed.
-   * @param openDomain - Domain already held by the caller, when it runs before initialization settles.
    * @returns the number of rows this call removed.
    */
-  private async removeRows(
-    ids: readonly ScheduleRecord['id'][],
-    label: string,
-    rearm: boolean,
-    openDomain?: Domain<typeof scheduleDomain>,
-  ): Promise<number> {
+  private async removeRows(ids: readonly ScheduleRecord['id'][], label: string, rearm: boolean): Promise<number> {
     if (ids.length === 0) return 0
     let removed: number
     try {
-      removed = await (openDomain ?? await this.getDomain()).table('tasks').deleteMany(ids)
+      removed = await (await this.getDomain()).table('tasks').deleteMany(ids)
     } catch (error: unknown) {
       // A rejection never establishes which rows landed, and the backend can
       // report `unknown-state` after removing some of them. Announce the change

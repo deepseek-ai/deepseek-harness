@@ -53,8 +53,6 @@ it.each([
 ])('reads $kind unchanged and writes the current row shape on an equivalent edit', async (record) => {
   const saved = await store({ record, sessionId: 'original' })
   const first = await saved.open()
-  expect(first.stat).toHaveBeenCalledTimes(1)
-  first.stat.mockClear()
   expect(await first.service.view({ id })).toMatchObject({ ...record, target: { kind: 'session', sessionId: 'original' }, status: 'active' })
   expect(await readFile(saved.file, 'utf8')).toBe(saved.bytes)
   expect(first.stat).not.toHaveBeenCalled()

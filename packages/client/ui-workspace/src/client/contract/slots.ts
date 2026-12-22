@@ -406,6 +406,8 @@ export type RowToast =
   | { kind: 'shortcutForkFailed'; reason: 'unavailable' | 'failed' }
   /** A permanent Session deletion completed, or the Session was already gone. */
   | { kind: 'sessionDeleted' }
+  /** A permanent Session deletion was refused because a member is still in use; nothing was deleted. */
+  | { kind: 'sessionDeleteBusy' }
   /** A permanent Session deletion failed for any other reason. */
   | { kind: 'sessionDeleteFailed' }
   /**
@@ -502,8 +504,10 @@ export interface DeleteSessionInjected {
 export interface SessionDeleteConfirmRequest {
   /** Session to delete with its subagents and side conversations. */
   sessionId: SessionId
-  /** The row's display title, named in the dialog. */
-  displayTitle: string
+  /** The Session's trimmed title, empty when it has none; the dialog names it as its row does. */
+  title: string
+  /** Whether the Session is blank, which its row labels as a new Session. */
+  blank: boolean
   /** Whether the Session is a side conversation; the dialog then names it as one and states that its source Session stays. */
   sideConversation: boolean
 }

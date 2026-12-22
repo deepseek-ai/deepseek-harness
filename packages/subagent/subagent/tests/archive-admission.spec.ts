@@ -254,7 +254,7 @@ describe('Subagent archive admission: lifetime', () => {
     const ctx = await harness()
     const parentId = brandString<SessionId>('offline-parent')
     const archived: SessionId[] = [parentId]
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], get archivedSessionIds() { return archived }, isSessionBlocked: (id: SessionId) => archived.includes(id) } as never)
+    ctx.provide('workspaceRegistry', { get archivedSessionIds() { return archived } } as never)
     const child = await liveAgent(ctx, await childOf(ctx, 'orphan', parentId), 'idle')
     const fork = await liveAgent(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('fork'), meta: { parentSession: parentId } }), 'idle')
     expect(await proposed(ctx, child)).toEqual({ kind: 'reject' })
@@ -275,7 +275,7 @@ describe('Subagent archive admission: lifetime', () => {
     const parent = await createLiveSession(ctx, { id: brandString<SessionId>('watched') })
     await liveAgent(ctx, parent, 'idle')
     const child = await liveAgent(ctx, await childOf(ctx, 'watched-child', parent.id, 'reviewer'), 'running')
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], isSessionBlocked: (id: SessionId) => id === parent.id } as never)
+    ctx.provide('workspaceRegistry', { archivedSessionIds: [parent.id] } as never)
     expect(await proposed(ctx, child)).toEqual({ kind: 'reject' })
     expect(await ask(ctx, parent.id)).toEqual([{ kind: 'subagent', items: [{ id: 'watched-child', label: 'reviewer' }] }])
     await fiber.dispose()

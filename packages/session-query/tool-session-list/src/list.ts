@@ -104,13 +104,9 @@ export async function listSessions(
     headers = workspace.getSessionHeaders()
   }
   const archived = new Set(ctx.workspaceRegistry.archivedSessionIds)
-  const deleting = new Set(ctx.workspaceRegistry.deletingSessionIds)
   const items: Array<Omit<SessionListItem, 'updated_at'> & { updatedAt: number }> = []
   for (const header of headers) {
     if (header.origin === 'subagent') continue
-    // A deletion in progress removes the Session from both views: it is not
-    // archived, and it must not look like a live listing either.
-    if (deleting.has(header.id)) continue
     if (archived.has(header.id) !== (input.archived ?? false)) continue
     const metadata = readListMetadata(ctx, header)
     items.push({

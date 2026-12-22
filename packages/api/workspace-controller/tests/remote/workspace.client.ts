@@ -74,7 +74,7 @@ export function baseline(...ids: readonly string[]): WorkspaceBaselineFrame {
   return {
     type: 'baseline',
     value: { items: ids.map(id => workspace(id)), archivedSessionIds: [], pinnedSessionIds: [],
-      deletingSessionIds: [], capabilities: { sessionDelete: false } },
+      capabilities: { sessionDelete: false } },
   }
 }
 

@@ -9,7 +9,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { describe, expect, it } from 'vitest'
-import { SessionAdmissionGate } from '../src/session-admission-gate.ts'
+import { ArchivedSessionGate } from '../src/archived-session-gate.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 interface Harness {
@@ -24,8 +24,8 @@ async function harness(): Promise<Harness> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const archived: SessionId[] = []
-  ctx.provide('workspaceRegistry', { deletingSessionIds: [], get archivedSessionIds() { return archived }, isSessionBlocked: (id: SessionId) => archived.includes(id) } as never)
-  await ctx.plugin(SessionAdmissionGate)
+  ctx.provide('workspaceRegistry', { get archivedSessionIds() { return archived } } as never)
+  await ctx.plugin(ArchivedSessionGate)
   return { ctx, archived }
 }
 
@@ -58,7 +58,7 @@ const proposed = (ctx: Context, agent: Agent) => ctx.waterfall(
   () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
 )
 
-describe('Session admission gate', () => {
+describe('Archived-session gate', () => {
   it('rejects a proposed step for an archived session and lets others through', async () => {
     const { ctx, archived } = await harness()
     const hidden = await liveAgent(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('hidden') }))
@@ -114,7 +114,7 @@ describe('Session admission gate', () => {
   })
 })
 
-describe('Session admission gate: lifetime', () => {
+describe('Archived-session gate: lifetime', () => {
   it('stops rejecting once the plugin fiber is disposed', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
@@ -122,10 +122,10 @@ describe('Session admission gate: lifetime', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const archived: SessionId[] = []
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], get archivedSessionIds() { return archived }, isSessionBlocked: (id: SessionId) => archived.includes(id) } as never)
+    ctx.provide('workspaceRegistry', { get archivedSessionIds() { return archived } } as never)
     const agent = await liveAgent(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('watched') }))
     archived.push(agent.id)
-    const fiber = await ctx.plugin(SessionAdmissionGate)
+    const fiber = await ctx.plugin(ArchivedSessionGate)
     expect(await proposed(ctx, agent)).toEqual({ kind: 'reject' })
     await fiber.dispose()
     expect(await proposed(ctx, agent)).toEqual({ kind: 'enter', messages: [] })
