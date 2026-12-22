@@ -74,7 +74,7 @@ interface TurnState {
   /** Canonical paths of that directory, resolved by the turn's baseline; undefined until then. */
   paths: Paths | undefined
   /**
-   * The turn-start snapshot once it exists. `null` means no repository or no git, so the turn summarizes file-tool
+   * The turn-start snapshot once it exists. `null` means no usable snapshot, so the turn summarizes file-tool
    * captures only; `'failed'` means the repository exists but its snapshot failed, so the turn records nothing.
    */
   baseline: Baseline | null | 'failed'
@@ -157,8 +157,8 @@ export class TurnRecorder {
         state.paths = { cwd: await realpath(cwd), ...this.host }
         const repository = await this.locate(state.paths.cwd, signal)
         if (repository === null) return
-        const tree = await snapshotTree(repository.git, repository.workspace, signal)
-        state.baseline = { ...repository, tree }
+        const tree = await this.snapshot(repository, signal)
+        if (tree !== null) state.baseline = { ...repository, tree }
       } catch (error: unknown) {
         // A repository whose snapshot failed must not be summarized as if it had none.
         state.baseline = 'failed'
@@ -319,17 +319,23 @@ export class TurnRecorder {
     }
   }
 
+  private async snapshot(repository: Repository, signal: AbortSignal): Promise<string | null> {
+    const tree = await snapshotTree(repository.git, repository.workspace, signal)
+    if (tree === null) this.env.warn('workspace-changes: cannot apply snapshot policy for Git filters, summarizing file-tool edits only')
+    return tree
+  }
+
   private async record(state: TurnState, signal: AbortSignal): Promise<void> {
-    const { paths } = state
-    const { baseline } = state
-    if (paths === undefined || baseline === 'failed' || state.lastToolResultSeq < 0) return
+    const { paths, baseline: before } = state
+    if (paths === undefined || before === 'failed' || state.lastToolResultSeq < 0) return
     state.attemptedAfterSeq = state.lastToolResultSeq
+    const after = before && await this.snapshot(before, signal)
+    const baseline = after === null ? null : before
     // Without a snapshot the working directory itself bounds the workspace.
     const root = baseline?.workspace.root ?? paths.cwd
     const listed = new Map<string, Listed>()
     let snapshot: WorkspaceChangesSummary['snapshot']
-    if (baseline !== null) {
-      const after = await snapshotTree(baseline.git, baseline.workspace, signal)
+    if (baseline !== null && after !== null) {
       snapshot = { before: baseline.tree, after }
       const repository: Repository = { git: baseline.git, workspace: baseline.workspace }
       for (const entry of await diffTrees(baseline.git, baseline.workspace, baseline.tree, after, signal)) {
