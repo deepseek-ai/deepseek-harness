@@ -37,7 +37,7 @@ Mount token measurement, this package, and the backend in this order:
 - name: '@deepseek-ai/dsh-compaction-basic'
 ```
 
-With these rows, oversized tool results are trimmed automatically as part of condensation. You can verify success by checking that future requests show the trimmed results; the full originals remain in the session log.
+With these rows, oversized tool results are trimmed automatically during overflow recovery. You can verify success by checking that the session log holds a `compaction/prune` event for each trimmed result; the full originals remain in the session log.
 
 ### What gets trimmed
 
@@ -98,7 +98,7 @@ Pruning measures `text` blocks by Unicode code point (non-text blocks cost zero)
 
 Read these pages when the package-level contract is not enough; they move from the consuming backend to the shared seam and the pricing service.
 
-- [Compaction basic backend](../compaction-basic/README.md) — the backend that trims oversized tool outputs before condensing.
+- [Compaction basic backend](../compaction-basic/README.md) — the backend that trims oversized tool outputs during overflow recovery.
 - [Compaction seam](../compaction/README.md) — the condensation contract this package plugs into.
 - [Compaction subsystem reference](../../../docs/subsystems/compaction.md) — the condensation vocabulary, results, and service behavior.
 - [Token meter](../../llm/token-meter/README.md) — the measurement service that prices the conversation after trimming.

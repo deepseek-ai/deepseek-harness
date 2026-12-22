@@ -37,7 +37,7 @@ kind: "package-reference"
 - name: '@deepseek-ai/dsh-compaction-basic'
 ```
 
-有了这些配置行，超大工具结果会在压缩过程中自动被修剪。你可以通过检查后续请求是否显示修剪后的结果来确认成功；完整原始内容仍保留在会话日志中。
+有了这些配置行，超大工具结果会在溢出恢复中自动被修剪。你可以检查会话日志里是否为每个被修剪的结果记录了一条 `compaction/prune` 事件来确认成功；完整原始内容仍保留在会话日志中。
 
 ### 什么会被修剪
 
@@ -98,7 +98,7 @@ kind: "package-reference"
 
 当包级约定不够用时阅读以下页面；它们从消费后端逐步进入共享 seam 与定价服务。
 
-- [压缩基础后端](../compaction-basic/README.zh.md)——在压缩前修剪超大工具输出的后端。
+- [压缩基础后端](../compaction-basic/README.zh.md)——在溢出恢复中修剪超大工具输出的后端。
 - [压缩 seam](../compaction/README.zh.md)——本包接入的压缩约定。
 - [压缩子系统参考](../../../docs/subsystems/compaction.zh.md)——压缩词汇、结果与服务行为。
 - [Token meter](../../llm/token-meter/README.zh.md)——为修剪后的对话定价的测量服务。

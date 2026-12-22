@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package keeps long agent conversations working near the model's context limit. As token pressure builds, it replaces the history the model has already answered with one checkpoint: a summary followed by the newest messages and tool calls, recorded as text. Optionally, the newest messages follow the checkpoint instead. After a context-overflow error, it condenses and retries. You can also request condensation with `/compact` and optionally trim oversized tool outputs first. Condensation uses one extra model request and retains only its summary text. It cannot reduce the system prompt, tools, session prefix, or input that no response has answered yet.
+This package keeps long agent conversations working near the model's context limit. As token pressure builds, it replaces the history the model has already answered with one checkpoint: a summary followed by the newest messages and tool calls, recorded as text. Optionally, the newest messages follow the checkpoint instead. After a context-overflow error, it condenses and retries, optionally trimming oversized tool outputs first. You can also request condensation with `/compact`. Condensation uses one extra model request and retains only its summary text. It cannot reduce the system prompt, tools, session prefix, or input that no response has answered yet.
 
 ## Table of Contents
 
