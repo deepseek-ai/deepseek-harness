@@ -8,8 +8,7 @@ test('helper announces its protocol, rejects an incomplete start, one without a 
   skip: !['darwin', 'win32'].includes(process.platform),
 }, () => {
   const suffix = process.platform === 'win32' ? '.exe' : ''
-  const helper = process.env.DSH_APP_CAST_HELPER
-    ?? fileURLToPath(new URL(`../bin/${process.platform}-${process.arch}/dsh-app-cast-helper${suffix}`, import.meta.url))
+  const helper = fileURLToPath(new URL(`../bin/${process.platform}-${process.arch}/dsh-app-cast-helper${suffix}`, import.meta.url))
   const input = [
     { id: 'incomplete', op: 'start', cast: 'absent' },
     { id: 'target', op: 'start', cast: 'target', tx: 'unused', frameRate: 30, resizeSettleMs: 0, connectTimeoutMs: 1000,

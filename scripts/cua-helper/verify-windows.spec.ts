@@ -37,9 +37,9 @@ function archive(change = '') {
   }
   add('package/package.json', JSON.stringify({ name: '@deepseek-ai/dsh-cua-windows', version: '1.0.0' }))
   const castRecord = JSON.stringify({
-    platform: 'win32-x64',
+    platform: change === 'wrong app-cast platform' ? 'win32-arm64' : 'win32-x64',
     sha256: change === 'stale app-cast record' ? '0'.repeat(64) : sha256('cast-exe'),
-    sdk: '0.2.5',
+    sdk: change === 'empty app-cast sdk' ? '' : '0.2.5',
   })
   const files: Record<string, string> = {
     [exe]: sha256('exe'),
@@ -75,6 +75,7 @@ it.each([
   ['library', 'Protocol.dll'], ['extra', 'file list'], ['missing', 'file list'],
   ['no app-cast exe', 'file list'], ['no app-cast license', 'file list'], ['no app-cast record', 'file list'],
   ['app-cast executable', 'dsh-app-cast-helper.exe'], ['stale app-cast record', 'differs from its build record'],
+  ['wrong app-cast platform', 'platform'], ['empty app-cast sdk', 'sdk'],
   ['package/native/bin/Win-X64/' + exe, 'native path'], ['package/native/BIN/win-x64/version.dll', 'native path'],
   ['package/native/bin/win-arm64/' + exe, 'native path'], ['package/native/bin/win-x86/', 'native path'],
 ])('rejects a Windows provider with %s', (change, failure) => {

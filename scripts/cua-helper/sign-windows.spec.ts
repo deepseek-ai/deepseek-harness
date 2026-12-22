@@ -40,7 +40,10 @@ vi.mock('../../apps/desktop/scripts/windows-runtime-signature.mjs', () => ({
   signWindowsCode: fixture.signCode, inspectWindowsRuntimeSignature: fixture.inspect,
 }))
 
-it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'wrong certificate', 'no timestamp', 'no certificate'])(
+it.each([
+  'valid', 'preflight', 'signing', 'signing and journal', 'untrusted',
+  'wrong certificate', 'wrong app-cast certificate', 'no timestamp', 'no certificate',
+])(
   'finishes the Windows helper signing run according to the signing outcome (%s)', async (outcome) => {
     vi.resetModules()
     vi.clearAllMocks()
@@ -65,18 +68,15 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
       if (signingFailed) throw new Error('signing failed fixture-pin fixture-container')
     })
     if (outcome === 'signing and journal') fixture.finish.mockImplementationOnce(() => { throw new Error('result.json write failed') })
-    fixture.inspect.mockResolvedValue({
-      status: outcome === 'untrusted' ? 'NotTrusted' : 'Valid',
-      thumbprint: outcome === 'wrong certificate' ? '0'.repeat(40) : thumbprint.toLowerCase(),
-      timestamped: outcome !== 'no timestamp',
+    fixture.inspect.mockImplementation(async (path: string) => {
+      const mismatch = outcome === 'wrong certificate'
+        || (outcome === 'wrong app-cast certificate' && path === join(directory, 'dsh-app-cast-helper.exe'))
+      return {
+        status: outcome === 'untrusted' ? 'NotTrusted' : 'Valid',
+        thumbprint: mismatch ? '0'.repeat(40) : thumbprint.toLowerCase(),
+        timestamped: outcome !== 'no timestamp',
+      }
     })
-    const previousArgv = process.argv
-    process.argv = [
-      process.execPath, 'scripts/cua-helper/sign-windows.ts',
-      '--target', 'dist/cua-helper-win-x64/dsh-cua-windows.exe',
-      '--target', 'dist/cua-helper-win-x64/dsh-app-cast-helper.exe',
-    ]
-    onTestFinished(() => { process.argv = previousArgv })
     const signing = import('./sign-windows.ts')
     if (outcome === 'no certificate') {
       await expect(signing).rejects.toThrow('requires the Desktop release certificate')
@@ -102,10 +102,9 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
         certificateFile, runDirectory: 'fixture-run', signTool: 'fixture-signtool.exe',
         keyContainer: 'fixture-container', tokenPin: 'fixture-pin',
       })
-      const expectedOptions = {
+      expect(fixture.signCode).toHaveBeenCalledExactlyOnceWith(directory, {
         sign: fixture.tokenSigner, thumbprint, record: fixture.stage.mock.calls[0]![0].record,
-      }
-      expect(fixture.signCode).toHaveBeenCalledExactlyOnceWith(directory, expectedOptions)
+      })
       expect(signingRunDirectory).toBe('fixture-run')
     }
     if (signingFailed) {
@@ -119,6 +118,9 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
       ])
       expect(fixture.signCode).toHaveBeenCalledBefore(fixture.inspect)
       expect(fixture.record).toHaveBeenCalledTimes(2)
+    } else if (outcome === 'wrong app-cast certificate') {
+      expect(fixture.record).toHaveBeenCalledExactlyOnceWith('fixture-run', expect.objectContaining({ executable: 'dsh-cua-windows.exe' }))
+      expect(stderr.mock.calls.flat().join('')).toContain('dsh-app-cast-helper.exe requires the release certificate')
     } else expect(fixture.record).not.toHaveBeenCalled()
   },
 )
@@ -142,9 +144,6 @@ it('holds the signing lock until the supervisor terminates a stalled preflight',
     try { await action() }
     finally { eventsAtRelease = readFileSync(join(supervisor.directory, 'events.jsonl'), 'utf8') }
   })
-  const previousArgv = process.argv
-  process.argv = [process.execPath, 'scripts/cua-helper/sign-windows.ts']
-  onTestFinished(() => { process.argv = previousArgv })
   await expect(import('./sign-windows.ts')).rejects.toThrow('Windows CUA signing failed')
   const events = eventsAtRelease.trim().split('\n').map(line => JSON.parse(line) as { type: string; childPid?: number })
   expect(events.at(-1)).toMatchObject({ type: 'stage-end', timedOut: true, terminationError: false })

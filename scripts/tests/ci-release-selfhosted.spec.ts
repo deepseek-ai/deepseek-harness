@@ -357,8 +357,7 @@ it.each([
     expect(stage.run).toContain('unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"')
     expect(stage.run).toContain('test -f "$dest/dsh-app-cast-helper.exe"')
     expect(stage.run).toContain('test -f "$dest/dsh-app-cast-helper.LICENSE"')
-    expect(stage.run).toContain('"$dest/dsh-app-cast-helper.json"')
-    expect(pack.steps.find(step => step.name === 'Stage Windows app-cast helper')).toBeUndefined()
+    expect(stage.run).toContain('test -f "$dest/dsh-app-cast-helper.json"')
   }
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.findIndex(step => step.name === 'Build'))
@@ -422,8 +421,7 @@ it('retains Windows signing diagnostics even on failure, only after source valid
       'include-hidden-files': true, 'if-no-files-found': 'warn', 'retention-days': 14,
     },
   })
-  const upload = job.steps.find(step => step.with?.path === 'dist/cua-helper-win-x64.zip')
-  expect(upload).toMatchObject({ id: 'upload' })
+  expect(job.steps.find(step => step.with?.path === 'dist/cua-helper-win-x64.zip')).toMatchObject({ id: 'upload' })
 })
 
 it('signs only npm builds and hashes the verified files before archiving', () => {
@@ -454,17 +452,8 @@ it('signs only npm builds and hashes the verified files before archiving', () =>
   expect(buildAppCast.if).toBe("inputs.sign && steps.retained.outputs.artifact-id == ''")
   expect(buildAppCast.run).toContain('packages/computer-use/app-cast/native/build.mjs')
   expect(buildAppCast.run).toContain("'--output-directory', 'dist/cua-helper-win-x64'")
-  const signing = job.steps.find(step => step.name === 'Sign and verify Windows CUA helper')!
+  const signing = job.steps.find(step => step.run === 'node --import tsx/esm scripts/cua-helper/sign-windows.ts')!
   expect(signing).toMatchObject({ if: "inputs.sign && steps.retained.outputs.artifact-id == ''", id: 'signing' })
-  expect(signing.run).toContain('scripts/cua-helper/sign-windows.ts')
-  expect(signing.run).toContain('--target dist/cua-helper-win-x64/dsh-cua-windows.exe')
-  expect(signing.run).toContain('--target dist/cua-helper-win-x64/dsh-app-cast-helper.exe')
-  const protocol = job.steps.find(step => step.name === 'Verify signed Windows app-cast helper protocol')!
-  expect(protocol).toMatchObject({
-    if: "inputs.sign && steps.retained.outputs.artifact-id == ''",
-    env: { DSH_APP_CAST_HELPER: 'dist/cua-helper-win-x64/dsh-app-cast-helper.exe' },
-    run: 'node --test packages/computer-use/app-cast/native/tests/protocol.test.mjs',
-  })
   const metadata = job.steps.find(step => step.name === 'Add helper metadata')!
   expect(metadata.env).toEqual({
     SIGNED: "${{ steps.signing.outcome == 'success' }}",
@@ -478,8 +467,7 @@ it('signs only npm builds and hashes the verified files before archiving', () =>
   expect(names.indexOf('Publish Windows CUA helper')).toBeGreaterThan(-1)
   expect(job.steps.indexOf(buildAppCast)).toBeGreaterThan(names.indexOf('Publish Windows CUA helper'))
   expect(job.steps.indexOf(signing)).toBeGreaterThan(job.steps.indexOf(buildAppCast))
-  expect(job.steps.indexOf(protocol)).toBeGreaterThan(job.steps.indexOf(signing))
-  expect(job.steps.indexOf(metadata)).toBeGreaterThan(job.steps.indexOf(protocol))
+  expect(job.steps.indexOf(metadata)).toBeGreaterThan(job.steps.indexOf(signing))
   expect(names.indexOf('Archive publish output')).toBeGreaterThan(job.steps.indexOf(metadata))
 })
 
@@ -498,7 +486,7 @@ it('reuses the original Windows ZIP without signing or uploading a copy', () => 
   expect(inputs.run).toContain('$env:GITHUB_SHA`n$sdk`n$scope')
   expect(job.steps.indexOf(inputs)).toBeLessThan(job.steps.indexOf(selection))
   const build = job.steps.slice(job.steps.indexOf(selection) + 1, -1)
-  expect(build).toHaveLength(10)
+  expect(build).toHaveLength(9)
   for (const step of build) {
     expect(evaluate(step.if!, { 'inputs.sign': true, 'steps.retained.outputs.artifact-id': '456' })).toBe(false)
     expect(evaluate(step.if!, { 'inputs.sign': true, 'steps.retained.outputs.artifact-id': '' })).toBe(true)

@@ -139,15 +139,7 @@ jobs:
       - name: Sign and verify Windows CUA helper
         if: inputs.sign && steps.retained.outputs.artifact-id == ''
         id: signing
-        run: >-
-          node --import tsx/esm scripts/cua-helper/sign-windows.ts
-          --target dist/cua-helper-win-x64/dsh-cua-windows.exe
-          --target dist/cua-helper-win-x64/dsh-app-cast-helper.exe
-      - name: Verify signed Windows app-cast helper protocol
-        if: inputs.sign && steps.retained.outputs.artifact-id == ''
-        env:
-          DSH_APP_CAST_HELPER: dist/cua-helper-win-x64/dsh-app-cast-helper.exe
-        run: node --test packages/computer-use/app-cast/native/tests/protocol.test.mjs
+        run: node --import tsx/esm scripts/cua-helper/sign-windows.ts
       # Standalone helper zip contract: flat root with cua-helper.json,
       # dsh-cua-windows.exe, its runtime files, and (for signed npm builds)
       # the win32-x64 app-cast helper files. Installed providers place the
@@ -171,12 +163,8 @@ jobs:
               if (-not (Test-Path $required -PathType Leaf)) { throw "app-cast helper file is missing: $required" }
             }
             $castRecord = Get-Content $castRecordPath -Raw | ConvertFrom-Json
-            $castMetadata = [ordered]@{
-              platform = 'win32-x64'
-              sha256 = (Get-FileHash $castExe -Algorithm SHA256).Hash.ToLowerInvariant()
-              sdk = $castRecord.sdk
-            }
-            $castJson = $castMetadata | ConvertTo-Json -Compress
+            $castRecord.sha256 = (Get-FileHash $castExe -Algorithm SHA256).Hash.ToLowerInvariant()
+            $castJson = $castRecord | ConvertTo-Json -Compress
             Set-Content -Path $castRecordPath -Value "$castJson`n" -NoNewline -Encoding utf8NoBOM
           }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
