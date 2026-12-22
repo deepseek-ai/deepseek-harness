@@ -285,13 +285,10 @@ describe('My Plugins workspace styles', () => {
     expect(detail).toContain('--plugin-action-height: 44px')
   })
 
-  it('truncates row titles before the toggle and keeps disabled toggles visible without an opaque mask', () => {
-    expect(mine).toContain('.entryRow[data-toggle]:hover .entryTitle')
-    expect(mine).toContain('.entryRow[data-toggle]:focus-within .entryTitle')
-    expect(mine).toContain('.entryRow[data-toggle-disabled] .entryTitle')
-    expect(mine).toContain('.entryRow[data-toggle-disabled] .rowToggle')
-    expect(mine).toContain('.entryRow[data-toggle-disabled] .updateDot')
-    expect(mine).not.toContain('--mine-row-overlay')
+  it('keeps navigation titles and update dots free of quick-switch overlays', () => {
+    expect(mine).not.toContain('.rowToggle')
+    expect(mine).not.toContain('[data-toggle]')
+    expect(mine).not.toContain('[data-toggle-disabled]')
   })
 
   it('uses unclipped underline top-level tabs and caps contributed tab content width', () => {

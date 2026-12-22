@@ -1,0 +1,8 @@
+- heading "protected-manager-fixture" [level=3]
+- text: v1.0.0 异常
+- group:
+  - status: 此插件与当前 DSH 版本不兼容
+  - text: 收起详情
+  - paragraph: protected-manager-fixture@1.0.0 与 DSH {{runtime-version}} 不兼容（要求 engines.dsh >=999.0.0），运行它可能导致崩溃或数据丢失。
+- status
+- switch "启用 protected-manager-fixture" [disabled]: 启用插件

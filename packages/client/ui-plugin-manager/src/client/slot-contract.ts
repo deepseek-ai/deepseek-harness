@@ -237,6 +237,8 @@ export interface PluginDetailShellProps {
   readonly notice?: {
     readonly message: string
     readonly actionLabel?: string | undefined
+    readonly retryBusy?: boolean
+    readonly retryFailed?: boolean
     readonly onAction?: (() => void) | undefined
   } | undefined
   /** Optional primary action rendered in the hero's action row. */

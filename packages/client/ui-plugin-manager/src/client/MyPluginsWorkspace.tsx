@@ -38,8 +38,6 @@ export interface MyPluginEntry {
   readonly needsInstall?: boolean
   /** Host runtime status tag for package entries (`running`, `off`, `failed`, etc.). */
   readonly status?: string
-  readonly toggle?: ReactNode
-  readonly toggleDisabled?: boolean
   readonly highlighted?: boolean
   readonly hasUpdate?: boolean
   readonly iconSrc?: string | undefined
@@ -295,7 +293,7 @@ function SidebarResizeHandle({
  * @returns the sidebar navigation rail.
  */
 export function MyPluginsWorkspace({
-  compact, hidden, loading, announceLoading = true, groups, selected, onSelect, t,
+  compact, hidden, loading, announceLoading = true, notices, groups, selected, onSelect, t,
   expandedGroups: controlledExpandedGroups, onToggleGroup, initialScrollTop = 0, onScrollTopChange,
   sidebarWidth = null, onResizeSidebar,
 }: {
@@ -304,6 +302,8 @@ export function MyPluginsWorkspace({
   readonly loading: boolean
   /** Announce loading as a status region; omit when the adjacent detail skeleton owns the status role. */
   readonly announceLoading?: boolean
+  /** Inventory and client synchronization notices follow the last visible group. */
+  readonly notices?: ReactNode
   readonly groups: readonly MyPluginGroup[]
   readonly selected: string | undefined
   readonly onSelect: (id: string) => void
@@ -435,8 +435,6 @@ export function MyPluginsWorkspace({
                       className={css.entryRow}
                       data-enabled={entry.enabled}
                       data-selected={selected === entry.id || undefined}
-                      data-toggle={entry.toggle ? true : undefined}
-                      data-toggle-disabled={entry.toggle && entry.toggleDisabled ? true : undefined}
                       data-plugin-highlight={entry.highlighted || undefined}
                       {...entry.packageName === undefined ? {} : { 'data-plugin-package': entry.packageName }}
                       {...entry.status === undefined ? {} : { 'data-plugin-status': entry.status }}
@@ -456,7 +454,6 @@ export function MyPluginsWorkspace({
                         {entry.hasUpdate ? <span className={css.updateDot} role="img" aria-label={t('statusUpdateAvailable')} /> : null}
                         {compact ? <IconChevronRightOutlineRegular size={16} aria-hidden="true" /> : null}
                       </button>
-                      {entry.toggle ? <div className={css.rowToggle}>{entry.toggle}</div> : null}
                     </div>
                   ))}
                 </div>
@@ -485,6 +482,7 @@ export function MyPluginsWorkspace({
               </section>
             )
           })}
+          {notices}
         </div>
       </nav>
       {!compact && onResizeSidebar !== undefined && (

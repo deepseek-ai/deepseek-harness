@@ -5,7 +5,7 @@
  */
 import { useCallback, useState, type ReactNode } from 'react'
 import {
-  Button, IconPackageAddOutlineRegular, PluginArtworkDefault, PluginArtworkSubagent, Tag,
+  Button, FailureNotice, IconPackageAddOutlineRegular, IconWarningOutlineRegular, PluginArtworkDefault, PluginArtworkSubagent, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from './slot-contract.ts'
@@ -59,7 +59,11 @@ export function BundleFeaturePreview({ image, title, t }: {
   return (
     <div className={unified.preview} data-plugin-preview>
       <div className={unified.previewStage} data-preview-loading={loading || undefined} aria-busy={loading}>
-        {failed ? <span className={unified.previewMissing} role="status">{t('unifiedPreviewMissing')}</span> : (
+        {failed ? (
+          <span className={unified.previewMissing} role="status" aria-label={t('unifiedPreviewMissing')}>
+            <IconWarningOutlineRegular size={24} aria-hidden="true" />
+          </span>
+        ) : (
           <>
             {loading && (
               <span className={`${unified.previewSkeleton} ${css.skeletonFill}`} data-plugin-preview-skeleton aria-hidden="true" />
@@ -142,12 +146,8 @@ export function PluginDetailShell(props: FactoryComponentPropsOf<'plugins.detail
   return (
     <div className={unified.detail}>
       {notice !== undefined && (
-        <p className={unified.shellNotice} role="alert">
-          {notice.message}
-          {notice.actionLabel !== undefined && notice.onAction !== undefined && (
-            <Button variant="ghost" size="sm" onClick={notice.onAction}>{notice.actionLabel}</Button>
-          )}
-        </p>
+        <FailureNotice className={unified.shellNotice} message={notice.message}
+          retryBusy={notice.retryBusy} retryFailed={notice.retryFailed} retryLabel={notice.actionLabel} onRetry={notice.onAction} />
       )}
       <PluginDetailHero
         iconSrc={iconSrc}

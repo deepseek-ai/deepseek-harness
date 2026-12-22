@@ -750,14 +750,20 @@ it('shows setup only after a saved activation and reports rejected profile write
     if (error === false) setEnabled.mockResolvedValueOnce(false)
     else setEnabled.mockRejectedValueOnce(error)
     fireEvent.click(toggle)
-    const message = error === false ? en.inputNotSaved : String(error).replace('Error: ', '')
-    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(message) })
+    const toast = await screen.findByRole('alert')
+    expect(toast.textContent).toBe(en.failedEnable)
+    expect(toast.parentElement).toBe(document.body)
     expect(toggle.getAttribute('aria-checked')).toBe('false')
   }
   for (const button of [en.later, en.openSetup]) {
     fireEvent.click(toggle)
     fireEvent.click(await screen.findByRole('button', { name: button }))
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    setEnabled.mockRejectedValueOnce(new Error('Failed to fetch'))
+    fireEvent.click(toggle)
+    expect((await screen.findByRole('alert')).textContent).toBe(en.failedDisable)
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(toggle)
     await waitFor(() => { expect(toggle.getAttribute('aria-checked')).toBe('false') })
   }

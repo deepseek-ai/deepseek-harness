@@ -62,7 +62,8 @@ it.skipIf(process.platform !== 'darwin').each([
     const plugins = page.locator('[data-plugin-panel]')
     const card = plugins.locator('[data-mine-group="builtin"] [data-plugin-item="ui-cua"]')
     await card.waitFor()
-    let toggle = card.getByRole('switch', { name: '启用自动电脑操作', exact: true })
+    expect(await card.getByRole('switch').count()).toBe(0)
+    let toggle = plugins.locator('[data-plugin-item-detail="ui-cua"]').getByRole('switch', { name: '启用自动电脑操作', exact: true })
     const originalAgent = scaffold.ctx.agents.list()[0]!
     const ptcAgent = (await scaffold.ctx.agents.create({
       sessionId: brandString<SessionId>('cua-existing-ptc'),

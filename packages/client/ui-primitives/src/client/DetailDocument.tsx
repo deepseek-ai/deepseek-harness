@@ -1,7 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
-import { Button } from './Button.tsx'
+import { FailureNotice, useRetryNotice } from './FailureNotice.tsx'
 import { MarkdownText, type MarkdownLabels, type MarkdownPathImages } from './markdown/MarkdownText.tsx'
-import { StateDot } from './StateDot.tsx'
 import css from './DetailDocument.module.css'
 
 /** One read of a long Markdown description, such as a plugin's detail document. */
@@ -68,7 +67,7 @@ export interface DetailDocumentLabels {
 
 /**
  * A section showing a long Markdown description, without a heading of its own: three skeleton lines while it loads, the
- * document once found, or the owner's failure message with a retry. Nothing renders for `none`. A document taller than
+ * document once found, or a neutral notice with a retry button. Nothing renders for `none`. A document taller than
  * the section's height limit scrolls inside it, and the scroll region, named by `labels.title`, takes keyboard focus.
  * Raw HTML is omitted, relative links stay text, and only images the owner's `images` resolver accepts, or absolute
  * HTTP(S) images, load.
@@ -84,33 +83,25 @@ export function DetailDocument({ state, labels, images, onRetry }: {
   readonly images?: MarkdownPathImages | undefined
   readonly onRetry: () => void
 }): ReactNode {
+  const { message, ...feedback } = useRetryNotice(state.status === 'error' ? state.message : undefined, state.status === 'loading', onRetry)
   if (state.status === 'none') return null
   let body: ReactNode
-  switch (state.status) {
-    case 'found':
-      body = (
-        <div className={css.document} role="region" aria-label={labels.title} tabIndex={0}>
-          <MarkdownText text={state.markdown} labels={labels.markdown} pathImages={images} omitHtml />
-        </div>
-      )
-      break
-    case 'error':
-      body = (
-        <div className={css.failure}>
-          <p className={css.error} role="alert"><StateDot state="error" />{state.message}</p>
-          <Button variant="outline" size="sm" onClick={onRetry}>{labels.retry}</Button>
-        </div>
-      )
-      break
-    case 'loading':
-      body = (
-        <div className={css.skeleton} role="status" aria-label={labels.loading} aria-busy="true">
-          <span className={`${css.bar} ${css.long}`} />
-          <span className={`${css.bar} ${css.long}`} />
-          <span className={`${css.bar} ${css.short}`} />
-        </div>
-      )
-      break
+  if (message !== undefined) {
+    body = <FailureNotice message={message} retryLabel={labels.retry} {...feedback} />
+  } else if (state.status === 'found') {
+    body = (
+      <div className={css.document} role="region" aria-label={labels.title} tabIndex={0}>
+        <MarkdownText text={state.markdown} labels={labels.markdown} pathImages={images} omitHtml />
+      </div>
+    )
+  } else {
+    body = (
+      <div className={css.skeleton} role="status" aria-label={labels.loading} aria-busy="true">
+        <span className={`${css.bar} ${css.long}`} />
+        <span className={`${css.bar} ${css.long}`} />
+        <span className={`${css.bar} ${css.short}`} />
+      </div>
+    )
   }
   return (
     <section className={css.section} data-detail-document>

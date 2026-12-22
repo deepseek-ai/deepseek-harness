@@ -1,7 +1,7 @@
 /** Built-in Computer Use settings and profile switch. */
 import { useCallback, useState } from 'react'
 import type { OwnerOf, PropsLocale, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconWarningOutlineRegular, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { PermissionPanel, PermissionSetup, type PermissionPanelProps } from './PermissionPanel.tsx'
 import preview from './assets/preview.svg'
@@ -24,7 +24,7 @@ export function ComputerUseSettings(props: PermissionPanelProps & PluginConfigVi
   return enabled ? <PermissionPanel {...props} /> : null
 }
 
-/** @param props The profile switch and permission setup actions. @returns Activation control for the card or its detail page. */
+/** @param props The profile switch and permission setup actions. @returns Activation control with transient failure feedback. */
 export function ComputerUseControl(props: PermissionPanelProps & OwnerOf<'plugins.item.control'> & PropsRenderFactories & {
   setEnabled: (on: boolean) => Promise<boolean>
   openDetails: () => void
@@ -33,16 +33,14 @@ export function ComputerUseControl(props: PermissionPanelProps & OwnerOf<'plugin
   const form = props.useCuaInputPreference(state => state)
   const changing = props.useCuaPermissions(state => state.changing)
   const [setup, setSetup] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<'failedEnable' | 'failedDisable' | null>(null)
+  const clearFailure = useCallback(() => { setFailure(null) }, [])
   const save = useCallback(async (enabled: boolean) => {
-    setError(null)
-    try {
-      if (await setEnabled(enabled)) setSetup(enabled)
-      else setError(t('inputNotSaved'))
-    } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
-    }
-  }, [setEnabled, t])
+    clearFailure()
+    const saved = await setEnabled(enabled).catch(() => false)
+    if (saved) setSetup(enabled)
+    else setFailure(enabled ? 'failedEnable' : 'failedDisable')
+  }, [clearFailure, setEnabled])
   const change = useCallback((enabled: boolean) => { void save(enabled) }, [save])
   const dismiss = useCallback(() => { setSetup(false) }, [])
   const show = useCallback(() => { setSetup(false); openDetails() }, [openDetails])
@@ -51,7 +49,7 @@ export function ComputerUseControl(props: PermissionPanelProps & OwnerOf<'plugin
     {props.view === 'detail'
       ? props.renderFactorySlot('plugins.detail.toggle', { ...toggle, primary: true, busy: changing })
       : <Switch {...toggle} />}
-    {error !== null && <span role="alert">{error}</span>}
+    {failure !== null && <Toast text={t(failure)} icon={<IconWarningOutlineRegular />} onDone={clearFailure} />}
     {setup && form.value?.enabled && <PermissionSetup {...props} onDismiss={dismiss} onOpenDetails={show} />}
   </>
 }

@@ -96,7 +96,7 @@ it.each(forgePreviews)('reads the Forge preview in %s before activation', async 
   await expect.poll(() => page.locator('html').getAttribute('lang')).toBe(id)
   await page.getByRole('button', { name: plugins, exact: true }).click()
   const card = page.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-forge-bundle"]')
-  expect(await card.getByRole('switch').getAttribute('aria-checked')).toBe('false')
+  expect(await card.getByRole('switch').count()).toBe(0)
   await card.getByRole('button').click()
   const detail = page.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]')
   const image = detail.locator('[data-plugin-preview]').getByRole('img', { name: alt, exact: true })

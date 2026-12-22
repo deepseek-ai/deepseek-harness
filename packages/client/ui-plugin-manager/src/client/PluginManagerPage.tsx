@@ -11,12 +11,12 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  Button, focusWithoutRing, IconArrowBigUpOutlineRegular, IconCheckCircleFillRegular, IconChevronDownOutlineRegular,
+  Button, FailureNotice, focusWithoutRing, IconArrowBigUpOutlineRegular, IconCheckCircleFillRegular, IconChevronDownOutlineRegular,
   IconChevronLeftOutlineMedium,
   IconChevronRightOutlineRegular, IconCloseOutlineMedium, IconDisableOutlineRegular, IconDownloadOutlineRegular,
-  IconEnableFillMedium, IconPackageAddOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular,
+  IconEnableFillMedium, IconEllipsisOutlineRegular, IconPackageAddOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular,
   IconTrashOutlineRegular, IconWarningOutlineRegular, Input, Menu, MenuItemButton, Modal,
-  pointerModality,
+  pointerModality, useClipboardCopy,
   PluginArtworkDefault, PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
   SegmentedTabs, StateDot, Switch, Tag, TerminalBlock, Toast, Tooltip, useDismissOnOutsidePointer,
   type IconProps, type StateDotState, type TerminalBlockLabels,
@@ -51,7 +51,7 @@ import {
 import { bundleDetailKey } from './detail-store.ts'
 import { OFFICIAL_PREVIEW_DOCUMENT, officialPreviewFile } from './official-previews.ts'
 import { ClientSyncNotice } from './ClientSyncNotice.tsx'
-import { FailureNotice } from './FailureNotice.tsx'
+import { PackageErrorNotice } from './PackageErrorNotice.tsx'
 import { MyPluginsWorkspace, type MyPluginGroup } from './MyPluginsWorkspace.tsx'
 import { CARD_ARTWORK_SIZE, PackageArtwork, PluginDetailHero } from './PluginDetailShell.tsx'
 import { PluginDetailSkeleton } from './PluginDetailSkeleton.tsx'
@@ -288,8 +288,8 @@ function MetadataError({ error, t }: { readonly error: string | undefined; reado
 }
 
 /** A failed component keeps its current Host diagnostic beside its controls. */
-function RuntimeError({ error, t }: { readonly error: string | undefined; readonly t: Translate }): ReactNode {
-  return error === undefined ? null : <p className={css.reason} role="status" data-plugin-runtime-error>{t('reasonLabel')}: {error}</p>
+function RuntimeError({ error }: { readonly error: string | undefined }): ReactNode {
+  return error === undefined ? null : <p className={css.reason} role="status" data-plugin-runtime-error>{error}</p>
 }
 
 /**
@@ -371,7 +371,7 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
                     />}
                 </div>
                 <MetadataError error={row.meta?.error} t={t} />
-                <RuntimeError error={row.diagnostic} t={t} />
+                <RuntimeError error={row.diagnostic} />
               </li>
             ))}
           </ul>
@@ -426,40 +426,6 @@ function PackageFacts({ pkg, t }: { readonly pkg: PackageView; readonly t: Trans
           </>
         )}
     </dl>
-  )
-}
-
-function isPackageToggleDisabled(pkg: PackageView, busy: boolean): boolean {
-  return busy || pkg.readOnlyReason !== undefined || (!pkg.enabled && pkg.error !== undefined
-    && (pkg.error.code === 'unsupported-platform' || !(pkg.availability === 'missing' && pkg.installTarget !== undefined)))
-}
-
-/**
- * A bundle's enable switch on its card and its page: locked, saying why, for
- * one the Host protects; off and locked for one it cannot read.
- */
-function EnableSwitch({ pkg, title, t, busy, onSetEnabled }: {
-  readonly pkg: PackageView
-  readonly title: string
-  readonly t: Translate
-  readonly busy: boolean
-  readonly onSetEnabled: (name: string, enabled: boolean) => void
-}): ReactNode {
-  const onChange = useCallback((enabled: boolean) => { onSetEnabled(pkg.name, enabled) }, [onSetEnabled, pkg.name])
-  return (
-    <span className={css.bundleToggle}>
-      <span className={css.toggleProgress} data-checked={pkg.enabled || undefined} role="status">
-        <span className={css.progressAnnouncement}>{busy ? t('applyingChange', { name: title }) : ''}</span>
-        {busy ? <StateDot state="ongoing" /> : null}
-      </span>
-      <Switch
-        checked={pkg.enabled}
-        label={t('enableToggle', { name: title })}
-        disabled={isPackageToggleDisabled(pkg, busy)}
-        {...pkg.readOnlyReason === undefined ? {} : { title: managementText({ code: pkg.readOnlyReason }, t) }}
-        onChange={onChange}
-      />
-    </span>
   )
 }
 
@@ -657,13 +623,41 @@ function RowDetail({ pkg, row, t, resolveText, onBack, renderSlot, renderFactory
         <p className={css.detailDesc}>{description ?? renderSlot('plugins.row.config', { view: 'summary' }, { entryKey: key })}</p>
       </div>
       <MetadataError error={row.meta?.error} t={t} />
-      <RuntimeError error={row.diagnostic} t={t} />
+      <RuntimeError error={row.diagnostic} />
       <div className={css.detailSections} data-plugin-config>
         {renderSlot('plugins.row.config', { view: 'page', form }, { entryKey: key })}
         {sections.map(section => <Fragment key={section.id}>{renderFactory('settings.section.view', { id: section.id, close: onBack })}</Fragment>)}
         {renderSlot('plugins.detail.section', { subject })}
       </div>
     </div>
+  )
+}
+
+/** Secondary package actions, with destructive operations behind the shared menu. */
+function PackageMoreMenu({ t, busy, onUninstall }: {
+  readonly t: Translate
+  readonly busy: boolean
+  readonly onUninstall: () => void
+}): ReactNode {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => { setOpen(false) }, [])
+  const toggle = useCallback(() => { setOpen(value => !value) }, [])
+  const uninstall = useCallback(() => { setOpen(false); onUninstall() }, [onUninstall])
+  const onKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!open && event.key === 'ArrowDown') { event.preventDefault(); setOpen(true) }
+  }, [open])
+  return (
+    <Menu open={open} onClose={close} align="end" portal autoFocus anchor={(
+      <Button variant="outline" size="md" className={`${unified.actionControl} ${unified.moreAction}`}
+        aria-label={t('moreAction')} aria-haspopup="menu" aria-expanded={open} disabled={busy}
+        onClick={toggle} onKeyDown={onKeyDown}>
+        <IconEllipsisOutlineRegular size={16} aria-hidden="true" />
+      </Button>
+    )}>
+      <MenuItemButton danger disabled={busy} icon={<IconTrashOutlineRegular size={16} />} onSelect={uninstall}>
+        {t('uninstall')}
+      </MenuItemButton>
+    </Menu>
   )
 }
 
@@ -743,6 +737,9 @@ function PackageDetail({
   else if (hasUpdate) primaryAction = 'update'
   const enableDisabled = busy || pkg.readOnlyReason !== undefined || (!pkg.enabled && pkg.error !== undefined
     && (pkg.error.code === 'unsupported-platform' || !(pkg.availability === 'missing' && pkg.installTarget !== undefined)))
+  const canUninstall = pkg.removable && pkg.readOnlyReason === undefined
+  const directUninstall = pkg.error !== undefined && pkg.installed && canUninstall && !pkg.official
+    && pkg.availability !== 'installation' && pkg.installTarget === undefined
   const skippedRows = pkg.availability === 'missing' || (pkg.error !== undefined && pkg.rows.length === 0)
   const sectionTab = <T extends 'settings' | 'overview' | 'information'>(value: T, label: string) => (
     { value, label: <span className={css.tabLabel} data-text={label}>{label}</span>, id: `${tabsId}-${value}`, panelId: `${tabsId}-${value}-panel` }
@@ -780,6 +777,7 @@ function PackageDetail({
         description={description}
         actions={(
           <>
+            {pkg.error === undefined ? null : <PackageErrorNotice key={pkg.name} error={pkg.error} t={t} canUninstall={canUninstall} />}
             {hasUpdate && (
               <Button variant={primaryAction === 'update' ? 'primary' : 'outline'} size="md" className={unified.actionControl}
                 icon={<IconArrowBigUpOutlineRegular size={13} />}
@@ -801,7 +799,7 @@ function PackageDetail({
                 {t('unifiedInstallPlugin')}
               </Button>
             ) : null}
-            {(!needsInstall || pkg.enabled) && (
+            {(!needsInstall || pkg.enabled) && (!directUninstall || pkg.enabled) && (
               <>
                 <span className={css.progressAnnouncement} role="status">
                   {busy ? <StateDot state="ongoing" /> : null}
@@ -812,19 +810,16 @@ function PackageDetail({
                   title={pkg.readOnlyReason === undefined ? undefined : managementText({ code: pkg.readOnlyReason }, t)} />
               </>
             )}
-            {pkg.installed || pkg.removable ? (
+            {directUninstall ? (
+              <Button variant="outline" size="md" className={`${css.danger} ${unified.actionControl}`}
+                icon={busy ? <StateDot state="ongoing" /> : <IconTrashOutlineRegular size={13} />}
+                aria-label={t('uninstallLabel', { name: title })} aria-busy={busy || undefined}
+                disabled={busy} onClick={onUninstall}>
+                {t('uninstall')}
+              </Button>
+            ) : canUninstall ? (
               <span className={unified.secondaryActions}>
-                <Button
-                  variant="outline"
-                  size="md"
-                  className={`${css.danger} ${unified.actionControl}`}
-                  icon={<IconTrashOutlineRegular size={13} />}
-                  aria-label={t('uninstallLabel', { name: title })}
-                  disabled={busy || !pkg.removable || pkg.readOnlyReason !== undefined}
-                  onClick={onUninstall}
-                >
-                  {t('uninstall')}
-                </Button>
+                <PackageMoreMenu key={pkg.name} t={t} busy={busy} onUninstall={onUninstall} />
               </span>
             ) : null}
             <div className={unified.slotActions}>
@@ -837,8 +832,7 @@ function PackageDetail({
         t={t}
       />
       <MetadataError error={pkg.meta?.error} t={t} />
-      {pkg.error === undefined ? null : <p className={css.reason} role="status">{t('reasonLabel')}: {managementText(pkg.error, t)}</p>}
-      {pkg.readOnlyReason === undefined ? null : <p className={css.reason} role="status">{managementText({ code: pkg.readOnlyReason }, t)}</p>}
+      {pkg.readOnlyReason === undefined || pkg.readOnlyReason === 'management-required' ? null : <p className={css.reason} role="status">{managementText({ code: pkg.readOnlyReason }, t)}</p>}
       <div ref={information.navigationRef} className={unified.sectionNavigation} data-tabs={showTabs ? 'visible' : 'hidden'}>
         {showTabs ? (
           <SegmentedTabs
@@ -1637,6 +1631,27 @@ function ConfirmDialog({ name, t, onConfirm, onCancel }: {
   )
 }
 
+function ActionFailureDialog({ title, target, detail, t, onClose }: {
+  readonly title: string
+  readonly target?: string | undefined
+  readonly detail: string
+  readonly t: Translate
+  readonly onClose: () => void
+}): ReactNode {
+  const { copied, onCopy } = useClipboardCopy(detail)
+  return (
+    <Modal open title={title} closeLabel={t('close')} onClose={onClose} footer={(
+      <>
+        <Button variant="outline" onClick={onCopy}>{t(copied ? 'terminalCopied' : 'terminalCopy')}</Button>
+        <Button variant="primary" onClick={onClose}>{t('close')}</Button>
+      </>
+    )}>
+      {target && <div className={css.failureTarget}>{target}</div>}
+      <div className={css.actionDiagnostic}>{detail}</div>
+    </Modal>
+  )
+}
+
 /** Render the plugin manager: two-column My Plugins workspace, contributed tabs, install/update dialogs, and confirmations. */
 export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const { t, ensure, renderSlot, resolveText } = props
@@ -1730,6 +1745,11 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     return () => { clearTimeout(timer) }
   }, [highlight, clearHighlight])
 
+  const closeFailure = useCallback(() => { setFailureDialog(null) }, [])
+  const [failureDialog, setFailureDialog] = useState<{ title: string; target: string | undefined; detail: string } | null>(null)
+  const failure = state.notice?.kind === 'failed' ? state.notice : undefined
+  const error = failure?.error
+  const detail = error?.code === 'operation-error' ? error.diagnostic?.trim() || undefined : undefined
   const noticeLine = state.notice === null || state.notice.kind === 'refresh-failed' ? null : noticeText(state.notice, t)
 
   const desktop = 'dshDesktop' in globalThis
@@ -1755,7 +1775,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     : ledger.sections.filter(section => section.module === pkg.name)
 
   const loaded = state.status === 'ready' || state.status === 'error'
-  const refreshing = state.refreshStatus === 'refreshing'
+  const refreshing = state.refreshStatus !== 'idle'
+  const retrying = state.refreshStatus === 'retrying'
   const onInstalled = tab === INSTALLED_TAB
 
   useLayoutEffect(() => {
@@ -1853,18 +1874,6 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const updatePkg = state.update === null ? undefined : state.packages.find(pkg => pkg.name === state.update?.packageName)
   const packageBusy = (pkg: PackageView): boolean => bundleBusy(state, pkg.name)
 
-  const sidebarToggle = (pkg: PackageView, title: string): ReactNode => pkg.availability === 'missing'
-    ? undefined
-    : (
-      <EnableSwitch
-        pkg={pkg}
-        title={title}
-        t={t}
-        busy={packageBusy(pkg)}
-        onSetEnabled={setBundleEnabled}
-      />
-    )
-
   const selectSectionEntry = useCallback((sectionId: string, entryId: string): void => {
     if (mineCompact) {
       mineListScroll.current = (pageBody.current as HTMLDivElement).scrollTop
@@ -1895,8 +1904,6 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       status: packageStatus(pkg),
       iconSrc: pkg.meta?.icon ?? overrides?.iconSrc,
       highlighted: state.highlight === pkg.name,
-      toggle: sidebarToggle(pkg, title),
-      toggleDisabled: isPackageToggleDisabled(pkg, packageBusy(pkg)),
       hasUpdate: updateAvailable(pkg) || versionUpdate(state.versions[pkg.name]) !== undefined,
     }
   }
@@ -1917,9 +1924,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         itemId: item.id,
         iconSrc: rowIcons.get(item.id),
         iconKind: item.id,
-        toggle: ledger.itemControls.has(item.id)
-          ? renderSlot('plugins.item.control', { view: 'sidebar' }, { entryKey: item.id })
-          : undefined,
+
       })),
     },
     ...sections.map((section) => {
@@ -1946,25 +1951,12 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         entries: section.snapshot.entries.map((entry) => {
           const pkg = entry.packageName === undefined ? undefined : listedByName.get(entry.packageName)
           if (pkg !== undefined) return packageEntry(pkg, 'package', { label: entry.label, iconSrc: entry.iconSrc })
-          let toggleNode: ReactNode
-          if (entry.toggle !== undefined) {
-            toggleNode = (
-              <Switch
-                checked={entry.toggle.checked}
-                {...entry.toggle.disabled === undefined ? {} : { disabled: entry.toggle.disabled }}
-                label={entry.toggle.label}
-                onChange={entry.toggle.onChange}
-              />
-            )
-          }
           return {
             id: `section:${section.id}:${entry.id}`,
             label: entry.label,
             ...(entry.packageName === undefined ? {} : { packageName: entry.packageName }),
             ...(entry.enabled === undefined ? {} : { enabled: entry.enabled }),
             iconSrc: entry.iconSrc,
-            ...(entry.toggle?.disabled ? { toggleDisabled: true } : {}),
-            toggle: toggleNode,
           }
         }),
       }
@@ -2011,7 +2003,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     || ledger.items.length > 0
     || ordered.length > 0
     || sections.some(section => section.snapshot.entries.length > 0 || section.snapshot.action !== undefined)
-  const showEmptyNotice = loaded && !hasAnyEntries && state.status !== 'error'
+  const sync = props.useClientSync(snapshot => snapshot)
+  const showEmptyNotice = loaded && !hasAnyEntries && state.status !== 'error' && sync.failures.length === 0
   const leaveDetail = useCallback((): void => {
     if (returnTab !== undefined) {
       setTab(validReturnTab ?? INSTALLED_TAB)
@@ -2211,7 +2204,6 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             </header>
           </div>
         )}
-        <ClientSyncNotice sync={props.useClientSync(snapshot => snapshot)} t={t} retry={props.retryClient} fullWidth />
         {contributedTab !== undefined && (
           <div className={tabPage === undefined ? css.tabPanel : css.tabPage} {...tabPanel}>
             {tabPage !== undefined && (
@@ -2235,15 +2227,6 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             }, { only: tab })}
           </div>
         )}
-        {onInstalled && state.status === 'error' && !refreshing && (
-          <div className={css.workspaceError}>
-            <FailureNotice
-              message={t(state.refreshStatus === 'failed' ? 'refreshError' : 'error')}
-              retryLabel={t('retry')}
-              onRetry={props.refresh}
-            />
-          </div>
-        )}
         {onInstalled && (
           <div
             ref={mineWorkspace}
@@ -2257,6 +2240,15 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             {!showEmptyNotice && (
               <MyPluginsWorkspace
                 loading={state.status === 'loading' && state.packages.length === 0}
+                notices={(
+                  <>
+                    {(retrying || (state.status === 'error' && !refreshing)) && (
+                      <FailureNotice className={css.readError} message={t('error')} retryLabel={t('retry')}
+                        retryBusy={retrying} onRetry={props.refresh} />
+                    )}
+                    <ClientSyncNotice sync={sync} t={t} retry={props.retryClient} />
+                  </>
+                )}
                 announceLoading={mineCompact || showPendingLanding}
                 compact={mineCompact}
                 hidden={mineCompact && mineMobileDetail}
@@ -2315,11 +2307,22 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             key={state.notice.seq}
             text={noticeLine}
             icon={<IconWarningOutlineRegular />}
+            {...detail === undefined ? {} : {
+              actions: [{
+                prefix: t('failureDetailsPrefix'),
+                label: t('packageErrorShow'),
+                onClick: () => {
+                  setFailureDialog({ title: noticeLine, target: failure?.packageName, detail })
+                  props.dismissNotice()
+                },
+              }],
+            }}
             holdMs={toastHoldMs(noticeLine)}
             onDone={props.dismissNotice}
           />
         )}
       </div>
+      {failureDialog && <ActionFailureDialog {...failureDialog} t={t} onClose={closeFailure} />}
       {state.update === null ? null : (
         <UpdateDialog
           update={state.update}
