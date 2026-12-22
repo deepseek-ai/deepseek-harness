@@ -321,7 +321,7 @@ export class TurnRecorder {
 
   private async snapshot(repository: Repository, signal: AbortSignal): Promise<string | null> {
     const tree = await snapshotTree(repository.git, repository.workspace, signal)
-    if (tree === null) this.env.warn('workspace-changes: cannot determine Git filters, summarizing file-tool edits only')
+    if (tree === null) this.env.warn('workspace-changes: cannot apply snapshot policy for Git filters, summarizing file-tool edits only')
     return tree
   }
 

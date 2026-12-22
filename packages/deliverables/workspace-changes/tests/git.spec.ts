@@ -1,5 +1,5 @@
 /** Git command bounds, snapshot recovery, and diff failure reporting. */
-import { chmod, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, realpath, unlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, assert, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -97,6 +97,105 @@ describe('snapshots and diffs', () => {
     expect(git(cwd, 'config', 'filter.Text.Trim.clean').trim()).toBe('git stripspace')
   })
 
+  it.each(['local', 'worktree'])('refreshes tracked %s filter content even when only its timestamp changes', async (scope) => {
+    const cwd = await scratchDir('dsh-git-filter-cache-', cleanups)
+    git(cwd, 'init', '-q')
+    if (scope === 'worktree') git(cwd, 'config', 'extensions.worktreeConfig', 'true')
+    git(cwd, 'config', '--' + scope, 'filter.Text.Trim.clean', 'git stripspace')
+    await writeFile(join(cwd, '.gitattributes'), '*.txt -text filter=Text.Trim\n')
+    const file = 'some [1].txt'
+    const path = join(cwd, file)
+    await writeFile(path, 'text  \n')
+    await utimes(path, 1000, 1000)
+    git(cwd, 'add', '-A')
+    expect(git(cwd, 'show', ':' + file)).toBe('text\n')
+    const original = await readFile(join(cwd, '.git', 'index'))
+    const { git: command } = await runner()
+    const workspace = await locateGitWorkspace(command, cwd, objectsIn(await scratchDir('dsh-git-store-', cleanups)), signal)
+    assert.isNotNull(workspace)
+    const before = await snapshotTree(command, workspace, signal)
+    assert.isNotNull(before)
+    expect(await treeBlob(command, workspace, before, file, signal)).toMatchObject({ oid: git(cwd, 'hash-object', '--no-filters', file).trim() })
+    await utimes(path, 2000, 2000)
+    const after = await snapshotTree(command, workspace, signal)
+    assert.isNotNull(after)
+    expect(await diffTrees(command, workspace, before, after, signal)).toEqual([])
+    await unlink(path)
+    const deleted = await snapshotTree(command, workspace, signal)
+    assert.isNotNull(deleted)
+    expect(await treeBlob(command, workspace, deleted, file, signal)).toBeNull()
+    expect(await readFile(join(cwd, '.git', 'index'))).toEqual(original)
+  })
+
+  it('keeps system and global drivers and refreshes only the name overridden locally', async () => {
+    const cwd = await scratchDir('dsh-git-filter-scope-', cleanups)
+    git(cwd, 'init', '-q')
+    const { git: command } = await runner()
+    const workspace = await locateGitWorkspace(command, cwd, objectsIn(await scratchDir('dsh-git-store-', cleanups)), signal)
+    assert.isNotNull(workspace)
+    const global = join(cwd, '.git', 'global')
+    const system = join(cwd, '.git', 'system')
+    await writeFile(global, '[filter "first"]\nclean = git stripspace\n')
+    await writeFile(system, '[filter "second"]\nclean = git stripspace\n')
+    workspace.env = { ...workspace.env, GIT_CONFIG_GLOBAL: global, GIT_CONFIG_SYSTEM: system, GIT_CONFIG_NOSYSTEM: '0' }
+    await writeFile(join(cwd, '.gitattributes'), 'a -text filter=first\nb -text filter=second\n')
+    for (const file of ['a', 'b']) await writeFile(join(cwd, file), 'text  \n')
+    const run = vi.spyOn(command, 'run')
+    const before = await snapshotTree(command, workspace, signal)
+    assert.isNotNull(before)
+    expect(run.mock.calls.some(([args]) => args.includes('ls-files') || args.includes('--renormalize'))).toBe(false)
+    for (const file of ['a', 'b']) expect(await treeBlob(command, workspace, before, file, signal)).toMatchObject({ size: 5 })
+    git(cwd, 'config', 'filter.first.clean', 'git stripspace')
+    const after = await snapshotTree(command, workspace, signal)
+    assert.isNotNull(after)
+    expect(await treeBlob(command, workspace, after, 'a', signal)).toMatchObject({ size: 7 })
+    expect(await treeBlob(command, workspace, after, 'b', signal)).toMatchObject({ size: 5 })
+    expect(run.mock.calls.find(([args]) => args.includes('--renormalize'))?.[1].stdin).toBe('a\0')
+    git(cwd, 'config', '--remove-section', 'filter.first')
+    git(cwd, 'config', 'filter.unused.clean', 'git stripspace')
+    run.mockClear()
+    expect(await snapshotTree(command, workspace, signal)).toBe(before)
+    expect(run.mock.calls.some(([args]) => args.includes('--renormalize'))).toBe(false)
+  })
+
+  it('discards the snapshot if path selection or renormalization fails', async () => {
+    const cwd = await scratchDir('dsh-git-filter-failure-', cleanups)
+    git(cwd, 'init', '-q')
+    const { git: command } = await runner()
+    const workspace = await locateGitWorkspace(command, cwd, objectsIn(await scratchDir('dsh-git-store-', cleanups)), signal)
+    assert.isNotNull(workspace)
+    const run = vi.spyOn(command, 'run')
+    const result = { stdout: '', stderr: '', exitCode: 0, truncated: false }
+    for (const responses of [
+      [{ truncated: true }],
+      [{ stdout: 'a\0' }, { exitCode: 1 }],
+      [{ stdout: 'a\0' }, { stdout: 'a\0filter\0' }],
+      [{ stdout: 'a\0' }, { stdout: 'b\0filter\0demo\0' }],
+      [{ stdout: 'a\0' }, { stdout: 'a\0filter\0demo\0' }, { exitCode: 1 }],
+    ]) {
+      run.mockResolvedValueOnce({ ...result, stdout: 'local\0filter.demo.clean\0' }).mockResolvedValueOnce(result)
+      for (const response of responses) run.mockResolvedValueOnce({ ...result, ...response })
+      expect(await snapshotTree(command, workspace, signal)).toBeNull()
+    }
+    expect(run.mock.calls.some(([args]) => args.includes('write-tree'))).toBe(false)
+  })
+
+  it('keeps snapshots on Git without --show-scope only for repositories without local filters or worktree configuration', async () => {
+    const cwd = await scratchDir('dsh-git-filter-legacy-', cleanups)
+    git(cwd, 'init', '-q')
+    const { git: command } = await runner()
+    const workspace = await locateGitWorkspace(command, cwd, objectsIn(await scratchDir('dsh-git-store-', cleanups)), signal)
+    assert.isNotNull(workspace)
+    const run = vi.spyOn(command, 'run')
+    const unsupported = { stdout: '', stderr: '', exitCode: 129, truncated: false }
+    run.mockResolvedValueOnce(unsupported)
+    expect(await snapshotTree(command, workspace, signal)).toMatch(/^[0-9a-f]{40,64}$/)
+    for (const key of ['filter.demo.clean', 'extensions.worktreeconfig', '']) {
+      run.mockResolvedValueOnce(unsupported).mockResolvedValueOnce({ ...unsupported, exitCode: 0, stdout: key && key + '\0' })
+      expect(await snapshotTree(command, workspace, signal)).toBeNull()
+    }
+  })
+
   it('skips staging if the filter list is incomplete or cannot be represented', async () => {
     const cwd = await scratchDir('dsh-git-config-', cleanups)
     git(cwd, 'init', '-q')
@@ -104,8 +203,8 @@ describe('snapshots and diffs', () => {
     const workspace = await locateGitWorkspace(command, cwd, objectsIn(await scratchDir('dsh-git-store-', cleanups)), signal)
     assert.isNotNull(workspace)
     const run = vi.spyOn(command, 'run')
-    const result = { stdout: 'filter.name.clean\0', stderr: '', exitCode: 0, truncated: false }
-    for (const override of [{ exitCode: 1 }, { truncated: true }, { stdout: 'filter.name' }, { stdout: 'filter.a=b.clean\0' }]) {
+    const result = { stdout: 'local\0filter.name.clean\0', stderr: '', exitCode: 0, truncated: false }
+    for (const override of [{ exitCode: 1 }, { truncated: true }, { stdout: 'local\0filter.name' }, { stdout: 'local\0' }, { stdout: 'local\0filter.a=b.clean\0' }]) {
       run.mockResolvedValueOnce({ ...result, ...override })
       expect(await snapshotTree(command, workspace, signal)).toBeNull()
     }
