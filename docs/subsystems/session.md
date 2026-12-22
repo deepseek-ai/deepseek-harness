@@ -1287,7 +1287,8 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 /**
  * Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch`
  * without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore`
- * describes the bounded result before that filtering.
+ * describes the bounded result before that filtering, and `available: false` reports a deployment without a search
+ * index.
  * @param request - search text; surrounding whitespace is ignored.
  * @param signal - cancellation for the search.
  * @returns authorized bounded Session search results.

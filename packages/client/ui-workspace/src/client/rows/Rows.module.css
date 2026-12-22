@@ -98,8 +98,11 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* Excerpts are fragments of code and prose: break between any two characters, so a long token or the leading
+ * ellipsis never leaves a line partly empty inside the two-line clamp. */
 .searchResultSnippet {
   color: var(--dsw-alias-label-secondary);
+  word-break: break-all;
 }
 
 /* A background fills the unclipped inline box behind the browser’s ellipsis.

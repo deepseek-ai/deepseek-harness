@@ -4376,7 +4376,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'search\') async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue>',
-        description: 'Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch` without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the bounded result before that filtering.',
+        description: 'Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch` without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the bounded result before that filtering, and `available: false` reports a deployment without a search index.',
         parameters: [{ name: 'request', description: 'search text; surrounding whitespace is ignored.' }, { name: 'signal', description: 'cancellation for the search.' }],
         returns: 'authorized bounded Session search results.',
       },
@@ -12883,7 +12883,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionSearchItem',
-    declaration: 'export interface SessionSearchItem {\n    readonly sessionId: SessionId;\n    readonly snippet: string;\n}',
+    declaration: 'export interface SessionSearchItem {\n    readonly sessionId: SessionId;\n    readonly title?: string;\n    readonly field: SessionSearchField;\n    readonly snippet: string;\n    readonly highlights: readonly SessionSearchHighlightSpan[];\n}',
   },
   {
     name: 'SessionSearchMatch',
@@ -12927,7 +12927,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionSearchValue',
-    declaration: 'export interface SessionSearchValue {\n    readonly items: readonly SessionSearchItem[];\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n}',
+    declaration: 'export interface SessionSearchValue {\n    readonly items: readonly SessionSearchItem[];\n    readonly hasMore: boolean;\n    readonly available: boolean;\n    readonly complete: boolean;\n}',
   },
   {
     name: 'SessionSearchWithinQuery',
