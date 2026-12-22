@@ -86,8 +86,9 @@ git 通过 `subprocess` 能力运行，使用净化后的环境、`GIT_CONFIG_CO
 <a id="known-limitations-and-deferred-work"></a>
 
 - 摘要、快照树与捕获的副本只在本 Host 进程内随其 Session 存活；Host 重启后重新打开的对话，先前轮次既没有卡片也没有对比。这是既定行为：Host 已经打不开内容的卡片不显示。
-- 有两个 git 功能在快照期间仍会写入仓库自己的 git 目录：`core.splitIndex` 会写 `sharedindex.*` 文件，git-lfs 会对改动文件运行 clean 过滤器并把对象存到 `.git/lfs` 下。
-- 需要 git 2.13 或更高版本以支持 `rev-parse --absolute-git-dir`；不支持的仓库格式或其他 git 失败会带着警告放弃本轮，而不是被当成普通目录。
+- 启用 `core.splitIndex` 时，Git 仍可能在仓库里写入 `sharedindex.*`。快照命令会覆盖 `core.hooksPath` 并设置 `core.fsmonitor=false`。Git 2.35.1 及更早版本会把这个布尔值当作钩子路径。
+- 每次执行 `git add` 前，插件都会读取当前生效的过滤器名称，并在本次命令中禁用这些过滤器。改过的 Git LFS 文件可能按原始大小占用临时空间。如果无法读取过滤器名称或将其传给 Git，插件会发出警告，只汇总文件工具的改动。两条命令之间配置仍可能变化。
+- `rev-parse --absolute-git-dir` 需要 Git 2.13 或更高版本。如果仓库格式不受支持或 Git 出现其他错误，插件会发出警告并放弃本轮记录。
 - Session 的首次快照会把工作树里所有未跟踪且未被忽略的文件写进 Session 的临时目录；没有 `.gitignore` 却带着大体积构建产物的仓库，在 Session 释放前会占用同等的临时空间。
 - 用户在轮次进行中自己做的编辑会被算到该轮。
 - 不在任何 git 仓库内的工作目录只列文件工具的编辑，卡片里因此没有 shell 改动；Harness home 下的影子仓库暂缓，直到其排除规则能可靠地代替缺失的 `.gitignore`。

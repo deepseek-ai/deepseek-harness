@@ -86,8 +86,9 @@ Nothing here enters a model request, so provider cache reuse is unaffected.
 <a id="known-limitations-and-deferred-work"></a>
 
 - Summaries, snapshot trees, and captured copies live only as long as their Session in this Host process; earlier turns of a conversation reopened after a Host restart have no card and no comparison. This is the decided behavior: a card whose content the Host can no longer open is not shown.
-- Two git features still write into the repository's own git directory during a snapshot: `core.splitIndex` writes `sharedindex.*` files, and git-lfs runs its clean filter on changed files and stores their objects under `.git/lfs`.
-- git 2.13 or later is required for `rev-parse --absolute-git-dir`; an unsupported repository format or another git failure abandons the turn with a warning rather than being treated as a plain directory.
+- Git can still write `sharedindex.*` in the repository when `core.splitIndex` is enabled. Snapshot commands override `core.hooksPath` and set `core.fsmonitor=false`. Git 2.35.1 and earlier interpret this boolean as a hook path.
+- Before each `git add`, the recorder reads the effective filter names and disables those drivers for that command. Changed Git LFS files can take their full size in temporary storage. If the names cannot be read or passed to Git, the recorder warns and summarizes only file-tool edits. The configuration can change between the two commands.
+- Git 2.13 or later is required for `rev-parse --absolute-git-dir`. An unsupported repository format or another Git failure abandons the turn with a warning.
 - The first snapshot of a Session writes every untracked, non-ignored file of the work tree into the Session's temporary directory; a repository without a `.gitignore` that carries large build outputs costs that much temporary space until the Session is disposed.
 - Edits the user makes during a turn are attributed to that turn.
 - A working directory outside any git repository lists file-tool edits only, so shell edits are missing from its card; a shadow repository under the Harness home is deferred until its exclude rules can replace a missing `.gitignore` reliably.

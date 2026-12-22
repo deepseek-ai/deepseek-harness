@@ -1,7 +1,7 @@
 /** Git command bounds, snapshot recovery, and diff failure reporting. */
 import { chmod, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, assert, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { GitRunner, blobText, diffTrees, ignoredPaths, locateGitWorkspace, snapshotTree, treeBlob } from '../src/git.ts'
@@ -37,6 +37,7 @@ describe('GitRunner', () => {
     const cwd = await scratchDir('dsh-git-env-', cleanups)
     git(cwd, 'init', '-q', '-b', 'main')
     const { git: command } = await runner()
+    vi.stubEnv('GIT_CONFIG', join(cwd, 'missing'))
     vi.stubEnv('GIT_CONFIG_COUNT', '1')
     vi.stubEnv('GIT_CONFIG_KEY_0', 'core.bare')
     vi.stubEnv('GIT_CONFIG_VALUE_0', 'true')
@@ -44,6 +45,9 @@ describe('GitRunner', () => {
       const result = await command.run(['rev-parse', '--is-bare-repository'], { cwd, signal })
       expect(result.exitCode, result.stderr).toBe(0)
       expect(result.stdout.trim()).toBe('false')
+      const config = await command.run(['config', '--get-regexp', '^core[.](hookspath|fsmonitor)$'], { cwd, signal })
+      expect(config.stdout).toContain('core.hookspath /dev/null')
+      expect(config.stdout).toContain('core.fsmonitor false')
     } finally {
       vi.unstubAllEnvs()
     }
@@ -64,6 +68,49 @@ describe('GitRunner', () => {
 })
 
 describe('snapshots and diffs', () => {
+  it('keeps working bytes when an included filter changes between snapshots', async () => {
+    const cwd = await scratchDir('dsh-git-filter-', cleanups)
+    git(cwd, 'init', '-q')
+    const { git: command } = await runner()
+    const workspace = await locateGitWorkspace(command, cwd, objectsIn(await scratchDir('dsh-git-store-', cleanups)), signal)
+    assert.isNotNull(workspace)
+    const first = await snapshotTree(command, workspace, signal)
+    assert.isString(first)
+    git(cwd, 'config', 'include.path', 'drivers')
+    await writeFile(join(cwd, '.git', 'drivers'), '[filter "Text.Trim"]\nclean = git stripspace\nrequired = true\n')
+    git(cwd, 'config', 'filter.other.process', 'git stripspace')
+    git(cwd, 'config', 'filter.other.required', 'true')
+    await writeFile(join(cwd, '.gitattributes'), 'a -text filter=Text.Trim\nb -text filter=other\n')
+    for (const file of ['a', 'b']) await writeFile(join(cwd, file), 'text  \n')
+    const second = await snapshotTree(command, workspace, signal)
+    assert.isString(second)
+    for (const file of ['a', 'b']) {
+      const blob = await treeBlob(command, workspace, second, file, signal)
+      assert.isNotNull(blob)
+      expect(await blobText(command, workspace, blob.oid, 64, signal)).toBe('text  \n')
+    }
+    expect(git(cwd, 'config', 'filter.Text.Trim.clean').trim()).toBe('git stripspace')
+  })
+
+  it('skips staging if the filter list is incomplete or cannot be represented', async () => {
+    const cwd = await scratchDir('dsh-git-config-', cleanups)
+    git(cwd, 'init', '-q')
+    const { git: command } = await runner()
+    const workspace = await locateGitWorkspace(command, cwd, objectsIn(await scratchDir('dsh-git-store-', cleanups)), signal)
+    assert.isNotNull(workspace)
+    const run = vi.spyOn(command, 'run')
+    const result = { stdout: 'filter.name.clean\0', stderr: '', exitCode: 0, truncated: false }
+    for (const override of [{ exitCode: 1 }, { truncated: true }, { stdout: 'filter.name' }, { stdout: 'filter.a=b.clean\0' }]) {
+      run.mockResolvedValueOnce({ ...result, ...override })
+      expect(await snapshotTree(command, workspace, signal)).toBeNull()
+    }
+    run.mockRejectedValueOnce(new Error('timeout'))
+    expect(await snapshotTree(command, workspace, signal)).toBeNull()
+    run.mockRejectedValueOnce(new Error('cancelled'))
+    await expect(snapshotTree(command, workspace, AbortSignal.abort())).rejects.toThrow('cancelled')
+    expect(run.mock.calls.every(([args]) => args[0] === 'config')).toBe(true)
+  })
+
   it('snapshots a repository whose index holds unmerged entries without touching that index', async () => {
     const cwd = await scratchDir('dsh-git-conflict-', cleanups)
     git(cwd, 'init', '-q', '-b', 'main')
@@ -102,6 +149,8 @@ describe('snapshots and diffs', () => {
     await writeFile(join(cwd, 'many.txt'), 'gone')
     for (let index = 0; index < 20; index += 1) await writeFile(join(cwd, `file-${index}.txt`), 'x\n')
     const after = await snapshotTree(runnerGit, workspace, signal)
+    assert.isString(before)
+    assert.isString(after)
     const { git: tiny } = await runner({ timeoutMs: 30_000, outputMaxBytes: 16 })
     await expect(diffTrees(tiny, workspace, before, after, signal)).rejects.toThrow('exceeded')
     expect((await diffTrees(runnerGit, workspace, before, after, signal)).length).toBe(21)
@@ -161,6 +210,7 @@ describe('treeBlob and blobText', () => {
     const workspace = await locateGitWorkspace(runnerGit, cwd, objectsIn(await scratchDir('dsh-git-store-', cleanups)), signal)
     if (workspace === null) throw new Error('repository not located')
     const tree = await snapshotTree(runnerGit, workspace, signal)
+    assert.isString(tree)
     const bracket = await treeBlob(runnerGit, workspace, tree, 'a[1].txt', signal)
     expect(bracket).toEqual({ oid: git(cwd, 'hash-object', 'a[1].txt').trim(), size: 8 })
     expect(await blobText(runnerGit, workspace, bracket!.oid, 64, signal)).toBe('bracket\n')

@@ -56,7 +56,7 @@ export class GitRunner {
     const timeout = AbortSignal.timeout(this.limits.timeoutMs)
     const signal = AbortSignal.any([options.signal, timeout])
     const handle = this.subprocess.spawn({
-      argv: [this.executable, ...args],
+      argv: [this.executable, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args],
       cwd: options.cwd,
       stdio: {
         stdin: options.stdin === undefined ? 'ignore' : { data: options.stdin },
@@ -65,8 +65,11 @@ export class GitRunner {
       },
       graceMs: TERMINATE_GRACE_MS,
       signal,
-      // The subprocess credential scrub removes ambient GIT_CONFIG_KEY_n entries.
-      env: { GIT_CONFIG_COUNT: '0', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', ...options.env },
+      // GIT_CONFIG redirects only the config query. Both commands must read the same configuration.
+      env: {
+        GIT_CONFIG: undefined, GIT_CONFIG_COUNT: '0', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0',
+        LC_ALL: 'C', ...options.env,
+      },
     })
     const outcome = await handle.done
     if (signal.aborted) {
@@ -140,6 +143,29 @@ export async function locateGitWorkspace(
   return { root, gitDir, scratch: directory, env, excludes }
 }
 
+// Git needs a separate override for each driver. Includes and worktree settings can change between snapshots.
+async function filterOverrides(git: GitRunner, options: GitRunOptions): Promise<string[] | null> {
+  let keys: GitRunResult
+  try {
+    keys = await git.run(['config', '--null', '--name-only', '--includes', '--list'], options)
+  } catch (error) {
+    if (options.signal.aborted) throw error
+    return null
+  }
+  if (keys.exitCode !== 0 || keys.truncated || !keys.stdout.endsWith('\0')) return null
+  const drivers = new Set<string>()
+  for (const key of keys.stdout.split('\0')) {
+    if (!key.startsWith('filter.')) continue
+    const driver = key.slice(0, key.lastIndexOf('.'))
+    // A lossy name or a key containing the -c delimiter cannot round-trip through argv.
+    if (/[=\uFFFD]/u.test(driver)) return null
+    drivers.add(driver)
+  }
+  return [...drivers].flatMap(driver => [
+    '-c', `${driver}.clean=`, '-c', `${driver}.smudge=`, '-c', `${driver}.process=`, '-c', `${driver}.required=false`,
+  ])
+}
+
 /**
  * Write the complete work tree, including untracked and modified files but
  * not ignored ones, as a tree object through a private index seeded from the
@@ -149,9 +175,9 @@ export async function locateGitWorkspace(
  * @param git - command runner.
  * @param workspace - addressed repository.
  * @param signal - cancellation.
- * @returns the tree object id.
+ * @returns the tree object id, or null if the filter overrides could not be prepared.
  */
-export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, signal: AbortSignal): Promise<string> {
+export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, signal: AbortSignal): Promise<string | null> {
   const scratch = await mkdtemp(join(workspace.scratch, 'index-'))
   try {
     const index = join(scratch, 'index')
@@ -160,12 +186,15 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
       if (!isMissing(error)) throw error
     })
     const env = { ...workspace.env, GIT_INDEX_FILE: index }
+    const options = { cwd: workspace.root, env, signal }
+    const overrides = await filterOverrides(git, options)
+    if (overrides === null) return null
     // `--ignore-errors` skips unreadable files and reports them through exit code 1; the index is still complete.
     const pathspec = workspace.excludes.length === 0 ? [] : ['--', '.', ...workspace.excludes.map(path => `:(exclude)${path}`)]
-    const added = await git.run(['add', '--all', '--ignore-errors', ...pathspec], { cwd: workspace.root, env, signal })
+    const added = await git.run([...overrides, 'add', '--all', '--ignore-errors', ...pathspec], options)
     /* v8 ignore next -- git reports a skipped unreadable file only on hosts whose permissions the tests can revoke. */
     if (added.exitCode !== 1) ok(added, `git add in ${workspace.root}`)
-    return ok(await git.run(['write-tree'], { cwd: workspace.root, env, signal }), 'git write-tree').stdout.trim()
+    return ok(await git.run(['write-tree'], options), 'git write-tree').stdout.trim()
   } finally {
     await rm(scratch, { recursive: true, force: true })
   }
