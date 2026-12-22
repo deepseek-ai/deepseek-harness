@@ -48,11 +48,11 @@ If a saved default names a provider that was deleted, the composer displays **Se
 
 ### Auxiliary models
 
-In your profile’s `cordis.patch.yml`, set the shared model and reasoning effort under `auxiliary-model` → `config.default`. The default `model: automatic` uses DeepSeek Flash through your account first, then your API key. If neither offers Flash, it uses the conversation model. DeepSeek can use a cached or bundled list if its remote catalog is unavailable. If the adapter returns an error or the request fails, the task stops.
+In your profile’s `cordis.patch.yml`, set `config.model` and `config.reasoningEffort` on the `auxiliary-model` row. The default `automatic` checks DeepSeek Flash through your account, then your API key. Set `config.candidates` to change the ordered list of provider and model pairs. If none are listed by their providers, tasks use the conversation model. DeepSeek can use a cached or bundled list if its remote catalog is unavailable. An adapter or request error stops the task.
 
 To override one task, set `config.model` to `auxiliary`, `conversation` or a specific provider and model on its `auxiliary-model-<task>` row. Set `config.reasoningEffort` to override the effort. Both title strategies use `auxiliary-model-session-title`. See the [example patch](../../../packages/llm/auxiliary-model/README.md#use-this-package).
 
-Only tasks that follow the auxiliary model inherit its reasoning effort. A task’s own effort takes priority.
+An explicit task effort takes priority. If the selected model cannot use it, the request fails before dispatch. Without an override, session titles and translation use the lowest supported effort. Timeline and Auto review inherit the shared effort only when using the auxiliary model. An unsupported inherited level falls back to the adapter default with a warning.
 
 Session titles, Timeline reports and translation with **Selected model** use the auxiliary model by default. This can send content, including conversation history for Timeline, to another provider and incur charges there. Auto review uses the conversation model by default. Changing its model changes which model decides whether tools may run with Full access.
 

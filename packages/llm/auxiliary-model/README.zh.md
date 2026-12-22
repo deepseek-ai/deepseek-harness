@@ -25,14 +25,17 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-基础组合包提供 `auxiliary-model`。在配置档的 `cordis.patch.yml` 中设置[模型偏好](../../../docs/config-catalog.zh.md#deepseek-aidsh-auxiliary-model)。每次操作开始时读取一次生效配置。
+在 `auxiliary-model` 行的[共用配置](../../../docs/config-catalog.zh.md#deepseek-aidsh-auxiliary-model)中直接设置 `model`、`reasoningEffort` 和 `candidates`。每次操作开始时读取一次生效配置。
 
-每项任务都有独立的 `auxiliary-model-<任务名>` 配置行。基础组合包为 `session-title`、`timeline-report`、`translation` 和 `auto-review` 提供这些行。只需修改目标行。同一行的后续补丁会替换该行的整个 `config`。省略 `model` 时沿用任务声明的默认模型。
+基础组合包为每项内置任务保留独立的 `auxiliary-model-<任务名>` 偏好行，即使任务插件已停用也会保留。任务名为 `session-title`、`timeline-report`、`translation` 和 `auto-review`。后续补丁会替换目标行的整个 `config`。任务的 `model` 可设为 `conversation`、`auxiliary` 或一对提供方与模型。省略时沿用任务声明的默认值。任务之间不能互相引用。
 
 ```yaml
 - id: auxiliary-model
   config:
-    default: { model: automatic }
+    model: automatic
+    candidates:
+      - { provider: deepseek-account, model: deepseek-flash }
+      - { provider: deepseek-official, model: deepseek-flash }
 - id: auxiliary-model-session-title
   config: { model: auxiliary, reasoningEffort: 'off' }
 - id: auxiliary-model-timeline-report
@@ -42,9 +45,9 @@ kind: "package-reference"
     model: { provider: deepseek-official, model: deepseek-flash }
 ```
 
-`automatic` 依次查询 `deepseek-account` 和 `deepseek-official` 是否提供 `deepseek-flash`。提供方不存在或未列出该标识时才继续查询。两者都没有时使用对话模型。适配器返回错误或推理失败时停止本次操作。DeepSeek 适配器在远程查询失败时仍可返回上次成功获取的目录或内置目录。缺少必需的对话模型时返回 `AUXILIARY_MODEL_UNAVAILABLE`。
+共用的 `model` 接受默认值 `automatic` 或一对提供方与模型。自动模式按顺序精确匹配 `candidates` 中的各项。示例展示了默认顺序。提供方不存在或未列出该模型时才继续查询。全部未命中时使用对话模型。适配器返回错误或推理失败时停止本次操作。DeepSeek 适配器在远程查询失败时可使用缓存或内置目录。缺少必需的对话模型时返回 `AUXILIARY_MODEL_UNAVAILABLE`。
 
-任务指定的推理等级适用于任何模型选择。任务未指定等级时，仅跟随辅助模型的任务继承其等级。其他情况由调用方决定。继承的模型不支持指定等级时，服务记录警告并使用调用方的策略。任务明确指定的模型不支持指定等级时，请求失败。
+任务行显式指定的 `reasoningEffort` 适用于任何模型来源。若模型不支持该等级，准备请求时会在发送前返回 `UNSUPPORTED_REASONING_EFFORT`。未指定时，标题和翻译默认使用模型支持的最低等级，忽略共用等级。时间线和自动审查仅在跟随辅助模型时继承共用等级。模型不支持继承的等级时，服务记录警告并沿用适配器默认值。
 
 -----
 
@@ -54,9 +57,11 @@ kind: "package-reference"
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-插件在加载时用 `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel })` 声明任务。通过返回的句柄调用 `resolve(conversation, signal)`。将返回的 `route` 传给 `llm.prepareCall`，在配置回调中调用 `effortFor(model)`，以实际发送请求的适配器支持的推理等级为准。插件停用时注销任务，保留已保存的配置。没有加载服务的组合使用对话模型。取消会立即结束当前等待。并发任务共享正在进行的 Flash 查询，直到适配器或目录变更。服务卸载时会等待已发起的查询结束，适配器一直不返回可能导致无法完成卸载。
+插件在加载时用 `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel, defaultEffort })` 声明任务。`lowest` 使用所选模型支持的最低推理等级。`inherit` 允许继承共用等级。相同声明共用一个列表项，最后一个声明方卸载后才移除。互相冲突的声明会报错。
 
-要让新任务支持单独配置，在插件的组合包补丁中用 `insert` 添加一行。将 `name` 设为 `@deepseek-ai/dsh-auxiliary-model/slot`，将 `id` 设为 `auxiliary-model-` 加上声明的任务名。多个提供方共用同一项任务时，只挂载一行。
+第三方组合包自行提供偏好行，将 `name` 设为 `@deepseek-ai/dsh-auxiliary-model/slot`。行 ID 必须以 `auxiliary-model-` 开头，后接声明的任务 ID。配置档的覆盖值仅在对应行启用时生效。由 Loader 加载的插件在解析任务时，如果对应偏好行缺失或已停用，服务会发出警告并使用任务声明的默认值。
+
+调用 `slot.resolve(conversation, signal)`，再将返回的 `route` 和 `configure` 传给 `ctx.llm.prepareCall(route, signal, configure)`。已绑定的适配器提供可用推理等级。没有加载服务的组合使用对话模型。取消会结束调用方的等待。相同提供方和模型的并发查询共用一次读取，直到适配器或目录变更。服务卸载时会等待已发起的查询结束。
 
 </details>
 
