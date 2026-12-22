@@ -165,6 +165,22 @@ export class AuxiliaryModel extends Service {
   list(): AuxiliarySlotDescriptor[] { return [...this.tasks.values()].flatMap(owners => owners.slice(0, 1)) }
 
   /**
+   * Preview Automatic against already loaded provider listings without contacting a provider.
+   * @param catalog - advertised models by provider. A null list marks a provider lookup failure.
+   * @returns the first listed route, 'conversation' after exhausting the candidates, or null on a blocked lookup.
+   */
+  previewAutomatic(
+    catalog: ReadonlyMap<string, readonly { id: string }[] | null>,
+  ): { provider: string; model: string } | 'conversation' | null {
+    for (const { provider, model } of this.config.candidates) {
+      const listing = catalog.get(provider)
+      if (listing === null) return null
+      if (listing?.some(item => item.id === model)) return { provider, model }
+    }
+    return 'conversation'
+  }
+
+  /**
    * Attach one independently configured preference row. The task may load before or after it.
    * @param task - stable name passed to bindSlot.
    * @param read - read this row's current model and effort at the start of each operation.

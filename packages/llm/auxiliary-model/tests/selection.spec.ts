@@ -287,6 +287,20 @@ describe('auxiliary model selection', () => {
     expect(warning).toHaveBeenCalledWith(expect.stringContaining('high'))
   })
 
+  it('previews the same automatic choices as live discovery and stops on a failed candidate', async () => {
+    const { ctx, slot, register } = await fixture({ candidates: [{ provider: 'first', model: 'preferred' }, chat] })
+    const preview = () => ctx.auxiliaryModel.previewAutomatic(listings)
+    const listings = new Map<string, { id: string }[] | null>()
+    expect(preview()).toBe('conversation')
+    listings.set(chat.provider, [{ id: chat.model }])
+    listings.set('first', [{ id: 'other' }])
+    register('first', ['other'])
+    register(chat.provider, [chat.model])
+    expect(preview()).toEqual((await slot.resolve()).route)
+    listings.set('first', null)
+    expect(preview()).toBeNull()
+  })
+
   it('uses the configured automatic order, including different models on the same provider', async () => {
     const { slot, register } = await fixture({ candidates: [
       { provider: chat.provider, model: 'absent' }, chat,

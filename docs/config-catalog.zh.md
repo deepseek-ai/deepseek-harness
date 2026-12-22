@@ -486,13 +486,12 @@ export interface Config {
 ```ts config-catalog
 /** Shared default for all tasks that follow the auxiliary model. */
 export interface Config {
-  /** Shared model and optional effort for tasks that select auxiliary. */
-  default: Volatile<{
-    /** Automatic prefers account Flash, then API-key Flash, then the conversation. */
-    model: Route | 'automatic'
-    /** Model-specific effort inherited by tasks without their own effort. */
-    reasoningEffort?: string
-  }>
+  /** Automatic selects the first listed candidate, then the caller's conversation. */
+  model: Volatile<Route | 'automatic'>
+  /** Preferred level for tasks that inherit the shared model's effort. */
+  reasoningEffort: Volatile<string | undefined>
+  /** Deployment order for Automatic. Missing entries allow the next candidate. */
+  candidates: readonly Route[]
 }
 
 type Route = Pick<LlmCallConfig, 'provider' | 'model'>
