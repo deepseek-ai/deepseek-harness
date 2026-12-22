@@ -6,7 +6,10 @@ import { mkdirSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { chromium, type Browser, type Locator } from 'playwright'
 import { fixture, withReviewers } from './fixture.ts'
+import { retrySnapshot } from './snapshot.ts'
+import { Repository } from '../src/git.ts'
 import { render } from '../src/html.ts'
+import { buildReport } from '../src/report.ts'
 import type { Report } from '../src/types.ts'
 
 function paths(files: Locator) {
@@ -230,8 +233,36 @@ try {
       await reviewer.selectOption('')
       await frame.locator('.file-tree [title="docs/renamed.md"]').waitFor()
       assert.deepEqual(await paths(scopedFiles), all)
+      const inventory = 'docs/persistence-schema.json'
+      function revision(added: boolean) {
+        sample.add(inventory, retrySnapshot(added))
+        sample.git('add', inventory)
+        sample.git('commit', '-qm', 'Record schema')
+        return sample.git('rev-parse', 'HEAD')
+      }
+      const base = revision(false)
+      const head = revision(true)
+      const schema = buildReport(new Repository(sample.dir), { ...report.pull, baseRefOid: base, headRefOid: head })
+      assert.deepEqual(schema.notices, [])
+      const changes = await render(selection, [schema], true)
+      await tab.goto('about:blank')
+      await tab.setContent(changes)
+      assert.equal(await tab.locator('.object-card').count(), 2)
+      assert.equal(await tab.locator('.property-line.add').count(), 3)
+      assert.match(await tab.locator('.property-line.context').innerText(), /id\?: string/)
+      const event = tab.locator('.event-row')
+      await event.locator('summary').first().press('Enter')
+      assert.equal(await event.locator('.event-path:visible').count(), 3)
+      await tab.getByText('Inventory diff', { exact: false }).click()
+      await tab.locator('.sought').waitFor()
+      await tab.getByText('Back to Persistence').click()
+      await event.waitFor()
       // GitHub Preview can display markup without executing the interactive reader.
       const plain = await browser.newPage({ javaScriptEnabled: false })
+      await plain.setContent(changes)
+      assert.equal(await plain.locator('.property-line.add:visible').count(), 3)
+      await plain.locator('.event-name').click()
+      assert.match(await plain.locator('.event-body').innerText(), /always/)
       await plain.setContent(embedded)
       assert.equal(embedded.includes('.embedded:has('), false)
       await plain.locator('label[for="tab-api"]').click()

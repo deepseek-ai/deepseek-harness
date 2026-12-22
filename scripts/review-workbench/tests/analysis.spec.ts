@@ -1,7 +1,7 @@
 /** Reducers are tested with synthetic patches, including negative cases. */
 import { canonicalizeSchema, encodePersistenceSnapshot, schemaDigest } from '../../persistence-schema-model.ts'
 import { parseSnapshot } from '../../persistence-snapshot.ts'
-import { snapshot } from './snapshot.ts'
+import { retrySnapshot, snapshot } from './snapshot.ts'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { recurring, repeatedPatches, substitutions } from '../src/edits.ts'
@@ -129,6 +129,45 @@ test('a shared tag cannot pair two arms and a reordered index is identified by k
     { kind: 'primitive', type: 'boolean' },
   ]).text
   assert.deepEqual(comparePersistence(index(1), index(2), 0).roots[0]!.fields.map(r => r.path), ['$[number]', '$[string]'])
+})
+
+test('retry modes retain both paths to a shared property and distinguish unchanged context', () => {
+  const base = retrySnapshot(false)
+  const head = retrySnapshot(true)
+  const { roots, objects } = comparePersistence(base, head, 0)
+  const paths = roots[0]!.fields
+  assert.deepEqual(paths.map(f => f.path).sort(), [
+    '$[mode="always"].failure.trace',
+    '$[mode="normal"].failure.trace',
+    '$[mode="normal"].id',
+    '$[mode="normal"].trace',
+  ])
+  assert(paths.every(f => f.member?.optional && f.label === 'Optional added'))
+  assert.equal(objects.length, 2)
+  const failure = objects.findIndex(o => o.owner === 'retry.ts#Failure')
+  assert.deepEqual(objects[failure]?.context, [{ name: 'id', type: 'string', optional: true }])
+  assert.deepEqual(paths.filter(f => f.member?.object === failure).map(f => f.member?.selector).sort(),
+    ['[mode="always"]', '[mode="normal"]'])
+  assert.equal(objects.find(o => o.owner === 'retry.ts#Retry')?.variant, '[mode="normal"]')
+  assert(comparePersistence(head, base, 0).roots[0]!.fields.every(f => f.member?.optional && f.label === 'Optional removed'))
+})
+
+test('matching names alone never combine distinct object pairs or hide ambiguous fields', () => {
+  function revision(added: boolean) {
+    const first = [{ name: 'a', type: 4, optional: false }]
+    const second = [{ name: 'b', type: 4, optional: false }]
+    const extra = added ? [{ name: 'tag', type: 4, optional: true }] : []
+    return snapshot([
+      { kind: 'tuple', elements: [1, 2, 3].map(type => ({ type, optional: false, rest: false })) },
+      { kind: 'object', properties: [...first, ...extra], indices: [] },
+      { kind: 'object', properties: [...second, ...extra], indices: [] },
+      { kind: 'object', properties: [...first, ...second, ...extra], indices: [] },
+      { kind: 'primitive', type: 'string' },
+    ], { 1: ['x.ts#State'], 2: ['x.ts#State'], 3: ['x.ts#State', 'y.ts#State'] }).text
+  }
+  const result = comparePersistence(revision(false), revision(true), 0)
+  assert.equal(result.objects.length, 2)
+  assert.deepEqual(result.roots[0]!.fields.map(f => f.member?.object), [0, 1, undefined])
 })
 
 test('an unsupported schema layout never looks like an empty diff', () => {
