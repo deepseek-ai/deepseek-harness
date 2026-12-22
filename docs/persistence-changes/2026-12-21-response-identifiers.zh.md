@@ -47,12 +47,12 @@ changes:
 <a id="compatibility"></a>
 ## 兼容性
 
-已有记录仍然有效；缺少某个标识表示响应没有携带它，两个标识可以只出现一个。没有读者依据这些字段改变行为：请求组装、回放、恢复、重试决策和投影都不读取它们。旧版本读者把它们当作不透明数据保留：`expandAssistantStream` 只检查原始 `chunk` 记录的键，不检查其中流块的键；`BlockAssembler` 只从 finish 流块读取 `reason` 和 `replayState`；当前格式没有读者检查 failure 的键。旧版本的 `LlmError.fromFailure` 在重新抛出的运行时错误里丢掉不认识的 `traceId`，已存储的记录不变。本次变更没有修改这些读者。
+已有记录仍然有效。缺少某个标识表示日志没有记录它：响应没有携带，或写入该记录的版本不为这类响应记录标识。两个标识可以只出现一个。没有读者依据这些字段改变行为：请求组装、回放、恢复、重试决策和投影都不读取它们。旧版本读者把它们当作不透明数据保留：`expandAssistantStream` 只检查原始 `chunk` 记录的键，不检查其中流块的键；`BlockAssembler` 只从 finish 流块读取 `reason` 和 `replayState`；当前格式没有读者检查 failure 的键。旧版本的 `LlmError.fromFailure` 在重新抛出的运行时错误里丢掉不认识的 `traceId`，已存储的记录不变。本次变更没有修改这些读者。
 
 <a id="verification"></a>
 ## 验证
 
-pnpm exec vitest run packages/llm/llm/tests/assistant-stream.spec.ts packages/llm/llm/tests/adapter-failure.spec.ts packages/llm/llm-deepseek/tests/adapter.spec.ts packages/session/session-persistence-jsonl/tests/jsonl.spec.ts：291 个测试通过。其中包括：带两个标识的 finish 流块原样通过 `AssistantStreamAccumulator` 和 `expandAssistantStream`；JSONL 会话里 `assistant/message` 的 finish 流块、`assistant/attempt` 的 failure 和 `turn/end` 的 failure 在进程重启后读回时保留两个标识；一次 Agent 回合写入日志的 finish 流块带有两个响应头的值。
+pnpm exec vitest run packages/llm/llm/tests/assistant-stream.spec.ts packages/llm/llm/tests/adapter-failure.spec.ts packages/llm/llm-deepseek/tests/adapter.spec.ts packages/session/session-persistence-jsonl/tests/jsonl.spec.ts：295 个测试通过。其中包括：带两个标识的 finish 流块原样通过 `AssistantStreamAccumulator` 和 `expandAssistantStream`；JSONL 会话里 `assistant/message` 的 finish 流块、`assistant/attempt` 的 failure 和 `turn/end` 的 failure 在进程重启后读回时保留两个标识；一次 Agent 回合写入日志的 finish 流块带有两个响应头的值。
 
 <a id="dev-note"></a>
 ## 开发备注

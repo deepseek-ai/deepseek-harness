@@ -47,12 +47,12 @@ changes:
 <a id="compatibility"></a>
 ## Compatibility
 
-Existing records remain valid; an absent identifier means the response carried none, and either identifier can appear without the other. No reader derives behavior from the fields: request assembly, replay, recovery, retry decisions, and projections do not read them. Older readers keep them as opaque data. `expandAssistantStream` checks the keys of a raw `chunk` record and not the keys of the chunk inside it, `BlockAssembler` reads only `reason` and `replayState` from a finish chunk, and no current-format reader checks the keys of a failure. An older `LlmError.fromFailure` drops an unknown `traceId` from the live error it raises and leaves the stored record unchanged. This change modifies none of those readers.
+Existing records remain valid. An absent identifier means the log did not record one: the response carried none, or the version that wrote the record did not record identifiers for that kind of response. Either identifier can appear without the other. No reader derives behavior from the fields: request assembly, replay, recovery, retry decisions, and projections do not read them. Older readers keep them as opaque data. `expandAssistantStream` checks the keys of a raw `chunk` record and not the keys of the chunk inside it, `BlockAssembler` reads only `reason` and `replayState` from a finish chunk, and no current-format reader checks the keys of a failure. An older `LlmError.fromFailure` drops an unknown `traceId` from the live error it raises and leaves the stored record unchanged. This change modifies none of those readers.
 
 <a id="verification"></a>
 ## Verification
 
-pnpm exec vitest run packages/llm/llm/tests/assistant-stream.spec.ts packages/llm/llm/tests/adapter-failure.spec.ts packages/llm/llm-deepseek/tests/adapter.spec.ts packages/session/session-persistence-jsonl/tests/jsonl.spec.ts: 291 tests passed. They include a finish chunk with both identifiers passing unchanged through `AssistantStreamAccumulator` and `expandAssistantStream`; a JSONL session whose `assistant/message` finish chunk, `assistant/attempt` failure, and `turn/end` failure keep both identifiers when a restarted process reads them back; and an agent turn whose logged finish chunk carries the two response header values.
+pnpm exec vitest run packages/llm/llm/tests/assistant-stream.spec.ts packages/llm/llm/tests/adapter-failure.spec.ts packages/llm/llm-deepseek/tests/adapter.spec.ts packages/session/session-persistence-jsonl/tests/jsonl.spec.ts: 295 tests passed. They include a finish chunk with both identifiers passing unchanged through `AssistantStreamAccumulator` and `expandAssistantStream`; a JSONL session whose `assistant/message` finish chunk, `assistant/attempt` failure, and `turn/end` failure keep both identifiers when a restarted process reads them back; and an agent turn whose logged finish chunk carries the two response header values.
 
 <a id="dev-note"></a>
 ## Dev Note

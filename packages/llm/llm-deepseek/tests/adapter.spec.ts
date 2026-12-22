@@ -368,6 +368,48 @@ describe('direct Messages HTTP', () => {
     })
   })
 
+  it('reports the identifiers of an error response whose provider message is empty', async () => {
+    const http = await endpoint((response) => {
+      response.writeHead(503, { 'x-ds-request-id': 'request-empty', 'x-ds-trace-id': 'trace-empty' })
+      response.end(JSON.stringify({ error: { message: '' } }))
+    })
+    await expect(chunks(adapter({ baseURL: http.url }).stream(options()))).rejects.toMatchObject({
+      failure: { requestId: 'request-empty', traceId: 'trace-empty' },
+    })
+  })
+
+  it('reports the identifiers when credential handling of a rejected response outlasts the idle limit', async () => {
+    const http = await endpoint((response) => {
+      response.writeHead(401, { 'x-ds-request-id': 'request-auth', 'x-ds-trace-id': 'trace-auth' })
+      response.end(JSON.stringify({ error: { type: 'authentication_error', message: 'invalid token' } }))
+    })
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<unknown>()
+    // Advance the idle clock after credential handling started, independently of connection setup time.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stream = adapter({ baseURL: http.url, streamIdleTimeoutMs: 30 }, {
+      resolveAuth: () => Promise.resolve({
+        headers: { 'x-api-key': 'test-key' },
+        onRequestError: (error) => {
+          entered.resolve(undefined)
+          return release.promise.then(() => error)
+        },
+      }),
+    }).stream(options())[Symbol.asyncIterator]()
+    try {
+      const rejected = expect(stream.next()).rejects.toMatchObject({
+        code: 'TIMEOUT', failure: { requestId: 'request-auth', traceId: 'trace-auth' },
+      })
+      await entered.promise
+      await vi.advanceTimersByTimeAsync(30)
+      await rejected
+    } finally {
+      vi.useRealTimers()
+      release.resolve(undefined)
+      await stream.return?.()
+    }
+  })
+
   it('reports the identifiers of an error response whose body stalls', async () => {
     const stopped = Promise.withResolvers<undefined>()
     const http = await endpoint((response) => {

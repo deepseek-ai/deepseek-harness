@@ -177,14 +177,15 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
         reading.identity = identity
         if (!response.ok) {
           const text = await response.text()
-          // The failure built below carries the identifiers itself; Files recovery that follows reads no Messages response.
-          reading.identity = {}
           let raw: unknown
           try { raw = JSON.parse(text) } catch (_nonJsonGatewayError) {
             // HTTP status is authoritative when a gateway does not return JSON.
           }
           const detail = providerErrorDetail(raw)
+          // Files recovery and the request that replaces this one read no Messages response.
+          reading.identity = {}
           if (await files.retry(detail)) continue
+          reading.identity = identity
           const failure = providerError(raw, response.status, response.headers)
           const message = files.errorMessage(response.status, failure.message, detail)
           throw LlmError.fromFailure({ ...failure.failure, message }, { cause: new Error(text) })
