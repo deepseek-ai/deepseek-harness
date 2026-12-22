@@ -1,7 +1,7 @@
 /** Shell-owned modal policy UI; only explicit actions authorize downloads or browser navigation. */
 
 import { app, type BrowserWindow, clipboard, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
-import type { DesktopLocale } from './locale.ts'
+import type { DesktopLocale, desktopUpdateWarning } from './locale.ts'
 import { assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { desktopPolicyPage, type DesktopPolicyState } from './mandatory-update-policy.ts'
 import { MANDATORY_IPC } from './mandatory-update-ipc.ts'
@@ -17,7 +17,7 @@ export interface MandatoryUpdateView {
   readonly policy: DesktopPolicyState
   readonly update: DesktopUpdateState
   readonly error?: string
-  readonly confirmation?: { readonly version: string; readonly active: boolean; readonly revision: number }
+  readonly confirmation?: { readonly version: string; readonly warning: ReturnType<typeof desktopUpdateWarning>; readonly revision: number }
   readonly deferred: boolean
   readonly restart?: 'stopping-tasks' | 'preparing'
   readonly navigation?: { readonly page: 'requested' | 'failed'; readonly copy?: 'copied' | 'failed' }
@@ -60,7 +60,12 @@ export class DesktopMandatoryUpdateWindow {
   private disposed = false
   private error: string | undefined
   private action: Promise<void> | undefined
-  private confirmation: { version: string; active: boolean; revision: number; resolve: (approved: boolean) => void } | undefined
+  private confirmation: {
+    version: string
+    warning: ReturnType<typeof desktopUpdateWarning>
+    revision: number
+    resolve: (approved: boolean) => void
+  } | undefined
   private confirmationRevision = 0
   private deferred = false
   private restart: MandatoryUpdateView['restart']
@@ -85,7 +90,7 @@ export class DesktopMandatoryUpdateWindow {
         if (version !== this.confirmation.version || confirmationRevision !== this.confirmation.revision) {
           throw new Error('desktop policy: stale installation confirmation')
         }
-        if (action === 'later' && !this.confirmation.active) throw new Error('desktop policy: no task deferral is offered')
+        if (action === 'later' && !this.confirmation.warning) throw new Error('desktop policy: no task deferral is offered')
         this.deferred = action === 'later'
         this.finishConfirmation(action === 'install')
         this.sync()
@@ -116,16 +121,16 @@ export class DesktopMandatoryUpdateWindow {
 
   /**
    * @param version - Updater-owned target, already downloaded and verified.
-   * @param active - Fresh Host task inspection; unknown state must fail before calling.
+   * @param warning - Interruption warning, omitted when the Host is idle.
    * @returns Explicit approval from this same modal, or false on deferral, policy clearance, or disposal.
    */
-  confirm(version: string, active: boolean): Promise<boolean> {
+  confirm(version: string, warning: ReturnType<typeof desktopUpdateWarning>): Promise<boolean> {
     if (this.disposed || !this.options.policy().blocking) return Promise.resolve(false)
     this.finishConfirmation(false)
     this.deferred = false
     this.restart = undefined
     return new Promise((resolve) => {
-      this.confirmation = { version, active, revision: ++this.confirmationRevision, resolve }
+      this.confirmation = { version, warning, revision: ++this.confirmationRevision, resolve }
       this.sync()
       const parent = this.options.parent()
       const owner = this.confirmationWindow
@@ -349,7 +354,9 @@ export class DesktopMandatoryUpdateWindow {
     return { locale, policy: this.options.policy(), update: this.options.update(),
       deferred: this.deferred,
       ...(this.confirmation === undefined ? {}
-        : { confirmation: { version: this.confirmation.version, active: this.confirmation.active, revision: this.confirmation.revision } }),
+        : { confirmation: {
+          version: this.confirmation.version, warning: this.confirmation.warning, revision: this.confirmation.revision,
+        } }),
       ...(this.restart === undefined ? {} : { restart: this.restart }),
       ...(this.navigation === undefined ? {} : { navigation: this.navigation }),
       ...(this.error === undefined ? {} : { error: this.error }) }

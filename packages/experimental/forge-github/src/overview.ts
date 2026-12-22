@@ -129,9 +129,13 @@ async function reviewerIds(
   const fields = [...users.map((_, index) => `u${index}: user(login: $u${index}) { id }`),
     ...teams.map((_, index) => `t${index}: organization(login: $o${index}) { team(slug: $t${index}) { id } }`)]
   const query = `query(${declarations.join(', ')}) { ${fields.join(' ')} }`
-  const body = await read(['api', 'graphql', '--hostname', host, '-f', `query=${query}`,
-    ...users.flatMap((login, index) => ['-f', `u${index}=${login}`]),
-    ...teams.flatMap(([organization, slug], index) => ['-f', `o${index}=${organization}`, '-f', `t${index}=${slug}`])], signal)
+  const variables: Record<string, string> = {}
+  for (const [index, login] of users.entries()) variables[`u${index}`] = login
+  for (const [index, [organization, slug]] of teams.entries()) {
+    variables[`o${index}`] = organization
+    variables[`t${index}`] = slug
+  }
+  const body = await read(host, query, variables, signal)
   if (!body.ok) return { code: body.failure.code === 'unauthenticated' ? 'unauthenticated' : 'failed', message: body.failure.message }
   const parsed = z.object({ data: z.record(z.string(), z.unknown()) }).safeParse(body.body)
   if (!parsed.success) return { code: 'failed', message: 'unexpected GitHub response to the reviewer lookup' }
@@ -224,10 +228,7 @@ export async function gitHubReviewerCandidates(
 ): Promise<readonly ForgeReviewerCandidate[] | ForgeFailure> {
   const { host, owner, name } = checkedRepository(ref)
   const search = query.trim()
-  const body = await read([
-    'api', 'graphql', '--hostname', host, '-f', `query=${CANDIDATES_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
-    '-F', `number=${ref.number}`, '-f', `search=${search}`,
-  ], signal)
+  const body = await read(host, CANDIDATES_QUERY, { owner, name, number: ref.number, search }, signal)
   if (!body.ok) return body.failure
   const parsed = candidatesSchema.safeParse(body.body)
   if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the reviewer listing' }

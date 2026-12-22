@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Arbeitsbaum-Option",
+    "description": "Lässt eine neue Sitzung in einem Git-Arbeitsbaum beginnen, zeigt das Erstellen und Wiederherstellen des Arbeitsbaums in der Unterhaltung an und ergänzt die Arbeitsbaum-Einstellungen."
+  }
+}

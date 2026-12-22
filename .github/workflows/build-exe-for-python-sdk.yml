@@ -42,12 +42,9 @@ on:
         default: ''
 
 concurrency:
-  # Keep the called workflow distinct from its caller's concurrency group;
-  # github.workflow identifies the caller inside a reusable workflow and keeps
-  # an ordinary CI run from cancelling a full release validation on the same ref.
-  group: build-single-exe-${{ github.workflow }}-${{ github.ref }}
-  # Release-owned builds are part of an intentional publication transaction.
-  cancel-in-progress: ${{ !inputs.release }}
+  # Reusable builds share their caller's run ID, not its concurrency group.
+  group: build-single-exe-${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ !inputs.release && github.event_name != 'push' }}
 
 permissions:
   contents: read
@@ -272,7 +269,9 @@ jobs:
         # therefore not a workflow choice.
         run: >-
           pnpm exec tsx scripts/build-exe-for-python-sdk.ts --targets=${{ matrix.target }}
-          ${{ inputs.ci && github.event_name == 'pull_request' && '--build-artifacts'
+          ${{ inputs.ci && !inputs.release
+              && (matrix.target == 'node24-linux-x64' || matrix.target == 'node24-win-x64')
+              && '--build-artifacts'
               || runner.os == 'Linux' && '--serial-build' || '' }}
 
       - name: Resolve platform outputs (POSIX)

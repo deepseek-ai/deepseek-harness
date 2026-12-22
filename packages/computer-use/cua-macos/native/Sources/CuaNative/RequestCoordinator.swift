@@ -366,11 +366,11 @@ struct AXReadDelivery {
                 let image = try await capture.capture(target, cancellation: cancellation, trace: trace)
                 result = try await worker.finishCapture(target, image: image, trace: trace)
             case .foreground(let plan): result = try await performForeground(plan, requestID: request.id, deadline: deadline)
-            case .mouseMove(let route, let point):
+            case .mouseMove(let route, let movement):
                 let latch = cancellation
                 let owner = HeldInputs.Owner(connection: connectionID, app: try params.string("appHandle"))
-                try scheduler.systemPointer.move(owner: owner, in: route, at: point, checkCancellation: { try latch.check() })
-                result = AXWorker.mouseMoveResult(route: "system-pointer", pointerMoved: true)
+                try scheduler.systemPointer.move(owner: owner, in: route, movement: movement, checkCancellation: { try latch.check() })
+                result = AXWorker.mouseMoveResult(route: "system-pointer", pointerMoved: movement.delta == nil)
             case .systemButtonDown(let route, let button):
                 try scheduler.systemPointer.down(owner: .init(connection: connectionID, app: params.string("appHandle")), in: route, button: button,
                                                  checkCancellation: { try cancellation.check() })

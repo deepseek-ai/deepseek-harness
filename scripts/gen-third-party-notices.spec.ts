@@ -156,6 +156,7 @@ describe('tierExternalDeps', () => {
       'packages/test-support/loader-smoke/package.json': { name: '@deepseek-ai/dsh-loader-smoke', dependencies: { 'smoke-helper': '^1' } },
       'packages/test-support/client-runtime/package.json': { name: '@deepseek-ai/dsh-client-test-runtime', dependencies: { 'test-lib': '^1' } },
       'website/package.json': { devDependencies: { 'site-tool': '^1' } },
+      'scripts/review-workbench/package.json': { dependencies: { 'review-tool': '^1' } },
       // A plugin package's runtime dependency ships even when no app mounts it by default.
       'packages/mcp/mcp-client/package.json': { name: '@deepseek-ai/dsh-mcp-client', dependencies: { 'protocol-sdk': '^1' }, devDependencies: { 'protocol-fixture-server': '^1' } },
       'apps/cli/package.json': { name: '@deepseek-ai/dsh-cli', dependencies: { 'cli-lib': '^1', '@deepseek-ai/dsh-mcp-client': 'workspace:^' } },
@@ -168,6 +169,7 @@ describe('tierExternalDeps', () => {
       ['smoke-helper', false],
       ['test-lib', false],
       ['site-tool', false],
+      ['review-tool', false],
       ['protocol-sdk', true],
       ['protocol-fixture-server', false],
       ['cli-lib', true],

@@ -12,7 +12,7 @@ import { realOfficeBytes } from './office-fixture.ts'
 import { excelFixture, excelFreezeFixture, excelHtmlFixture, excelHtmlText, meetingMinutesFixture } from '../../../packages/client/ui-sidebar-documentpreview/tests/excel-fixture.ts'
 import { excelDrawingFixture } from '../../../packages/client/ui-sidebar-documentpreview/tests/excel-drawing-fixture.ts'
 import { xlsFixture } from '../../../packages/client/ui-sidebar-documentpreview/tests/xls-fixture.ts'
-import { pdfFixture, selectionPdfFixture } from '../../../packages/client/ui-sidebar-documentpreview/tests/pdf-fixture.ts'
+import { customPagesPdfFixture, pdfFixture, selectionPdfFixture } from '../../../packages/client/ui-sidebar-documentpreview/tests/pdf-fixture.ts'
 import { assertFixtureInventory, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { openSettings, connectFreshWorkspace, connectFreshWorkspaceZh, newEnglishPage, saveFailureShot, scrollIntoView } from './support.ts'
 
@@ -51,23 +51,35 @@ async function expectDocumentLoading(preview: Locator): Promise<void> {
   })).toBeLessThanOrEqual(1)
 }
 
+/** The full-page bitmap, excluding any detail bitmap that PDF.js overlays. */
+function pdfCanvas(preview: Locator, page: number): Locator {
+  return preview.getByRole('region', { name: `PDF page ${page}`, exact: true }).locator('.canvasWrapper > canvas[role="presentation"]')
+}
+
 /** Paper edges expose the document backdrop even when fixed zoom overflows the viewport. */
 async function expectPdfPageSpacing(preview: Locator): Promise<void> {
-  await preview.getByRole('img', { name: 'PDF page 2', exact: true }).waitFor({ state: 'visible' })
-  await expect.poll(() => preview.locator('[data-pdf-preview]').evaluate((node) => {
-    const body = node.getBoundingClientRect()
-    const pages = [...node.querySelectorAll('canvas')].map(page => page.getBoundingClientRect())
-    const first = pages[0]!
-    const last = pages.at(-1)!
-    const inset = Math.min(first.top - body.top, body.bottom - last.bottom,
-      ...pages.flatMap(page => [page.left - body.left, body.right - page.right]))
-    return Math.max(Math.abs(pages[1]!.top - first.bottom - 12), 12 - inset)
+  await preview.getByRole('region', { name: 'PDF page 2', exact: true }).waitFor({ state: 'visible' })
+  await expect.poll(() => preview.locator('[data-document-zoom-scrollport]').evaluate((pane) => {
+    const origin = pane.getBoundingClientRect()
+    const left = origin.left - pane.scrollLeft
+    const top = origin.top - pane.scrollTop
+    // A page keeps its side insets as transparent borders, so the paper is its padding box.
+    const papers = [...pane.querySelectorAll('.page[data-page-number]')].map((page) => {
+      const box = page.getBoundingClientRect()
+      return { left: box.left + page.clientLeft, top: box.top + page.clientTop,
+        right: box.left + page.clientLeft + page.clientWidth, bottom: box.top + page.clientTop + page.clientHeight }
+    })
+    const first = papers[0]!
+    const last = papers.at(-1)!
+    const inset = Math.min(first.top - top, top + pane.scrollHeight - last.bottom,
+      ...papers.flatMap(paper => [paper.left - left, left + pane.scrollWidth - paper.right]))
+    return Math.max(Math.abs(papers[1]!.top - first.bottom - 12), 12 - inset)
   })).toBeLessThanOrEqual(1)
 }
 
 /** Exercise native browser selection and copy, including the text overlay's canvas alignment. */
 async function copyPdfText(page: Page, preview: Locator, expected: string): Promise<void> {
-  const text = preview.locator('[data-pdf-text] span:not(.markedContent)').filter({ hasText: expected }).first()
+  const text = preview.locator('.textLayer span:not(.markedContent)').filter({ hasText: expected }).first()
   await text.waitFor({ state: 'visible' })
   await expect.poll(() => text.evaluate(node => getComputedStyle(node).userSelect)).toBe('text')
   await expect.poll(() => text.evaluate(node => ({
@@ -79,8 +91,8 @@ async function copyPdfText(page: Page, preview: Locator, expected: string): Prom
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
   await page.keyboard.press('ControlOrMeta+C')
   await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).trim())).toBe(expected)
-  await expect.poll(() => preview.locator('[data-pdf-page]').first().evaluate((node) => {
-    const canvas = node.querySelector('canvas')!.getBoundingClientRect()
+  await expect.poll(() => preview.locator('.page[data-page-number]').first().evaluate((node) => {
+    const canvas = node.querySelector<HTMLCanvasElement>('.canvasWrapper > canvas[role="presentation"]')!.getBoundingClientRect()
     const layer = node.querySelector('.textLayer')!.getBoundingClientRect()
     return Math.max(Math.abs(layer.width - canvas.width), Math.abs(layer.height - canvas.height),
       Math.abs(layer.left - canvas.left), Math.abs(layer.top - canvas.top))
@@ -109,16 +121,34 @@ async function canvasColor(canvas: Locator): Promise<string> {
   })
 }
 
-/** Wait for device resolution, subject to the page bitmap allocation limit. */
-async function expectPdfResolution(canvas: Locator): Promise<void> {
-  await expect.poll(() => canvas.evaluate((node) => {
-    const bitmap = node as HTMLCanvasElement
-    const width = Number.parseFloat(bitmap.style.getPropertyValue('--pdf-page-width'))
-    const height = Number.parseFloat(bitmap.style.getPropertyValue('--pdf-page-height'))
-    const expected = Math.min(bitmap.getBoundingClientRect().width * window.devicePixelRatio,
-      Math.sqrt(16_777_216 * width / height))
-    return Math.abs(bitmap.width - expected)
-  })).toBeLessThanOrEqual(1)
+/** A capped full-page bitmap needs a device-resolution overlay covering the visible part of the page. */
+async function expectPdfResolution(preview: Locator): Promise<void> {
+  await expect.poll(() => preview.locator('[data-document-zoom-scrollport]').evaluate((node) => {
+    const pane = node.getBoundingClientRect()
+    let visible = false
+    for (const page of node.querySelectorAll('.page[data-page-number]')) {
+      // The paper is the page's padding box; its transparent borders are the side insets.
+      const outer = page.getBoundingClientRect()
+      const left = Math.max(pane.left, outer.left + page.clientLeft)
+      const top = Math.max(pane.top, outer.top + page.clientTop)
+      const right = Math.min(pane.left + node.clientWidth, outer.left + page.clientLeft + page.clientWidth)
+      const bottom = Math.min(pane.top + node.clientHeight, outer.top + page.clientTop + page.clientHeight)
+      if (right <= left || bottom <= top) continue
+      visible = true
+      const bitmap = [...page.querySelectorAll<HTMLCanvasElement>('.canvasWrapper > canvas')].at(-1)
+      if (!bitmap) return false
+      const box = bitmap.getBoundingClientRect()
+      if (box.left > left + 1 || box.top > top + 1 || box.right < right - 1 || box.bottom < bottom - 1) return false
+      // Detail canvas percentages scale with the rounded page dimensions.
+      const style = getComputedStyle(page)
+      const roundX = Number.parseFloat(style.getPropertyValue('--scale-round-x'))
+      const roundY = Number.parseFloat(style.getPropertyValue('--scale-round-y'))
+      const dx = Math.abs(bitmap.width / window.devicePixelRatio - box.width)
+      const dy = Math.abs(bitmap.height / window.devicePixelRatio - box.height)
+      if (!(dx <= roundX && dy <= roundY)) return false
+    }
+    return visible
+  })).toBe(true)
 }
 
 /** Select a workspace file through the Files tab and wait for its preview identity. */
@@ -689,6 +719,7 @@ else process.exit(1);
       ].join('')),
       writeFile(join(cwd, 'smoke.pdf'), pdfFixture()),
       writeFile(join(cwd, 'user-unit.pdf'), pdfFixture(2)),
+      writeFile(join(cwd, 'mixed-widths.pdf'), pdfFixture(1, 0, 1200)),
       ...[90, 180, 270].map(rotation => writeFile(join(cwd, `rotated-${rotation}.pdf`), pdfFixture(4, rotation))),
       writeFile(join(cwd, 'selection.pdf'), selectionPdfFixture()),
       writeFile(join(cwd, 'budget.xlsx'), await excelFixture()),
@@ -912,7 +943,7 @@ else process.exit(1);
     ].join('\n'))
 
     await openFile('smoke.pdf')
-    const canvas = preview.getByRole('img', { name: 'PDF page 1', exact: true })
+    const canvas = pdfCanvas(preview, 1)
     await canvas.waitFor({ state: 'visible', timeout: 30_000 })
     expect(await viewer.count()).toBe(0)
     const zoomControls = preview.locator('[data-document-zoom-controls]')
@@ -921,7 +952,7 @@ else process.exit(1);
     await hideDocumentZoom(page, preview)
     pdfZoom = await revealDocumentZoom(page, preview)
     const pdfWidth = (await canvas.boundingBox())!.width
-    const pdfIntrinsicWidth = await canvas.evaluate(node => Number.parseFloat(node.style.getPropertyValue('--pdf-page-width')))
+    const pdfIntrinsicWidth = 120 * 96 / 72 // pdfFixture's 120-point MediaBox.
     await expect.poll(() => pdfZoom.innerText()).toBe(`${String(Math.round(pdfWidth / pdfIntrinsicWidth * 100))}%`)
     await pdfZoom.click()
     await page.getByRole('menuitem', { name: '100%', exact: true }).click()
@@ -930,21 +961,21 @@ else process.exit(1);
     await pdfZoom.click()
     await page.getByRole('menuitem', { name: '150%', exact: true }).click()
     await expect.poll(async () => (await canvas.boundingBox())!.width / pdfIntrinsicWidth).toBeCloseTo(1.5, 1)
-    await expectPdfResolution(canvas)
+    await expectPdfResolution(preview)
     await expectPdfPageSpacing(preview)
     pdfZoom = await revealDocumentZoom(page, preview)
     await pdfZoom.click()
     await page.getByRole('menuitem', { name: 'Fit width', exact: true }).click()
     await expect.poll(async () => (await canvas.boundingBox())!.width).toBeCloseTo(pdfWidth, 0)
-    await expectPdfResolution(canvas)
-    expect(await preview.locator('[data-pdf-page]').count()).toBe(2)
+    await expectPdfResolution(preview)
+    expect(await preview.locator('.page[data-page-number]').count()).toBe(2)
     await expect.poll(() => canvasColor(canvas), { timeout: 30_000 }).toBe('red')
     const firstColor = await canvasColor(canvas)
     expect(firstColor).toBe('red')
     const workerNames = await Promise.all(page.workers().map(worker => worker.evaluate(() => self.name)))
     expect(workerNames).toContain('dsh-pdf')
-    await scrollIntoView(preview.locator('[data-pdf-page="2"]'))
-    const secondPage = preview.getByRole('img', { name: 'PDF page 2', exact: true })
+    await scrollIntoView(preview.locator('.page[data-page-number="2"]'))
+    const secondPage = pdfCanvas(preview, 2)
     await secondPage.waitFor({ state: 'visible', timeout: 30_000 })
     await expect.poll(() => canvasColor(secondPage), { timeout: 30_000 }).toBe('blue')
     const secondColor = await canvasColor(secondPage)
@@ -963,7 +994,7 @@ else process.exit(1);
     await filesTab.click()
     await column.locator('[data-files-state="tree"]').waitFor({ state: 'visible' })
     await pdfTab.click()
-    await scrollIntoView(preview.locator('[data-pdf-page="2"]'))
+    await scrollIntoView(preview.locator('.page[data-page-number="2"]'))
     await secondPage.waitFor({ state: 'visible', timeout: 30_000 })
     await expect.poll(() => canvasColor(secondPage), { timeout: 30_000 }).toBe('blue')
     const restoredColor = await canvasColor(secondPage)
@@ -975,7 +1006,7 @@ else process.exit(1);
       '## PDF', '',
       `- Viewer menu hidden: ${String(await viewer.count() === 0)}`,
       `- Worker: ${workerNames.find(name => name === 'dsh-pdf')}`,
-      `- Continuous pages: ${await preview.locator('[data-pdf-page]').count()}`,
+      `- Continuous pages: ${await preview.locator('.page[data-page-number]').count()}`,
       '- Zoom reveal: hidden -> bottom hover -> delayed hidden',
       '- Zoom modes: fit width -> 100% -> 150% -> fit width',
       '- Paper layout: 12px page gaps and outer backdrop insets in both themes',
@@ -987,11 +1018,59 @@ else process.exit(1);
     ].join('\n'))
 
     await openFile('user-unit.pdf')
-    await preview.getByRole('img', { name: 'PDF page 1', exact: true }).waitFor({ state: 'visible' })
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible' })
     await copyPdfText(page, preview, 'Selectable PDF text')
     sections.push('## PDF page units\n\n- UserUnit 2: selected and copied text aligns with the canvas')
 
     const viewportSize = page.viewportSize()!
+    await openFile('mixed-widths.pdf')
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible' })
+    await preview.getByRole('region', { name: 'PDF page 2', exact: true }).waitFor({ state: 'visible' })
+    const mixedPane = preview.locator('[data-document-zoom-scrollport]')
+    // Paper edges within the scrollable width; a page's transparent borders are its side insets.
+    const mixedPapers = async () => await mixedPane.evaluate(node => ({
+      pane: node.clientWidth,
+      scroll: node.scrollWidth,
+      papers: [...node.querySelectorAll('.page[data-page-number]')].map((page) => {
+        const left = page.getBoundingClientRect().left + page.clientLeft - node.getBoundingClientRect().left + node.scrollLeft
+        return { left, width: page.clientWidth }
+      }),
+    }))
+    const secondIntrinsicWidth = 1200 * 96 / 72 // The fixture's second 1200-point MediaBox.
+    // The 160px first page is not enlarged, so the 1600px second page overflows until it is loaded and fitted.
+    await expect.poll(async () => {
+      const { pane, scroll, papers } = await mixedPapers()
+      const [first, second] = papers as [typeof papers[number], typeof papers[number]]
+      return Math.max(Math.abs(first.left - (pane - first.left - first.width)), Math.abs(second.left - 12),
+        Math.abs(second.width - secondIntrinsicWidth), Math.abs(scroll - second.width - 24))
+    }).toBeLessThanOrEqual(1)
+    const mixedZoom = await revealDocumentZoom(page, preview)
+    await expect.poll(() => mixedZoom.innerText()).toBe('100%')
+    await mixedZoom.click()
+    await page.getByRole('menuitem', { name: 'Fit width', exact: true }).click()
+    const fittedPercent = `${String(Math.round(((await mixedPapers()).pane - 24) / secondIntrinsicWidth * 100))}%`
+    await expect.poll(() => mixedZoom.innerText()).toBe(fittedPercent)
+    await expect.poll(async () => {
+      const { pane, scroll, papers } = await mixedPapers()
+      const [first, second] = papers as [typeof papers[number], typeof papers[number]]
+      return Math.max(Math.abs(first.left - (pane - first.left - first.width)), Math.abs(second.left - 12),
+        Math.abs(second.width - (pane - 24)), scroll - pane)
+    }).toBeLessThanOrEqual(1)
+    await expectPdfResolution(preview)
+    const mixedFitted = await mixedPapers()
+    try {
+      await page.setViewportSize({ ...viewportSize, width: 1280 })
+      await expect.poll(async () => (await mixedPapers()).pane).not.toBe(mixedFitted.pane)
+      expect((await mixedPapers()).papers[1]!.width).toBeCloseTo(mixedFitted.papers[1]!.width, 0)
+      expect(await mixedZoom.innerText()).toBe(fittedPercent)
+    } finally { await page.setViewportSize(viewportSize) }
+    sections.push([
+      '## PDF mixed page widths', '',
+      '- Narrow page: centered in the pane',
+      '- Wide page: overflows to the right between 12px side insets',
+      '- Fit width: sets the percentage that fits the page at the middle of the pane, and keeps it after resizing',
+    ].join('\n'))
+
     try {
       for (const rotation of [90, 180, 270]) {
         await openFile(`rotated-${rotation}.pdf`)
@@ -999,8 +1078,8 @@ else process.exit(1);
           await page.setViewportSize({ ...viewportSize, width })
           await copyPdfText(page, preview, 'Selectable PDF text')
           // The fixture's only black pixels are text; canvas ink is independent of the overlay geometry.
-          await expect.poll(() => preview.locator('[data-pdf-page]').first().evaluate((node) => {
-            const canvas = node.querySelector('canvas')!
+          await expect.poll(() => preview.locator('.page[data-page-number]').first().evaluate((node) => {
+            const canvas = node.querySelector<HTMLCanvasElement>('.canvasWrapper > canvas[role="presentation"]')!
             const canvasBox = canvas.getBoundingClientRect()
             const textBox = node.querySelector('.textLayer span')!.getBoundingClientRect()
             const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
@@ -1021,12 +1100,11 @@ else process.exit(1);
     sections.push('## PDF page rotation\n\n- 90, 180, 270 degrees: selection and copied text align with canvas ink before and after resizing')
 
     await openFile('selection.pdf')
-    await preview.getByRole('img', { name: 'PDF page 1', exact: true }).waitFor({ state: 'visible' })
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible' })
     const selectionLayer = preview.locator('.textLayer')
     const selectionText = selectionLayer.locator('span:not(.markedContent)')
     const titleText = selectionText.filter({ hasText: 'JOURNAL' })
     const priorityText = selectionText.filter({ hasText: 'HIGH / MEDIUM / LOW' }).first()
-    // The text resize observer aligns the overlay after the canvas becomes visible.
     await titleText.waitFor({ state: 'visible' })
     await priorityText.waitFor({ state: 'visible' })
     const titleBox = await titleText.boundingBox()
@@ -1619,6 +1697,110 @@ else process.exit(1);
     await rendered!.dispose()
     expect(tripwire.pageErrors).toEqual([])
   })
+
+  it('restores PDF reading position across tab switches, refreshes, corrupted pages, and zoom transitions', async () => {
+    onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/pdf-restore-${process.pid}`))
+    if (await page.getByText('LIGHTHOUSE', { exact: true }).count() === 0) {
+      const settled = scaffold.whenTurnSettled()
+      const input = page.locator('[data-composer-input]').first()
+      await input.fill(PROMPT)
+      await input.press('Enter')
+      await settled
+      await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+    }
+    const cwd = scaffold.ctx.agents.list()[0]?.session.header.cwd
+    if (cwd === undefined) throw new Error('Session has no workspace cwd')
+    const shortPath = join(cwd, 'short-zoom.pdf')
+    const heteroPath = join(cwd, 'hetero-restore.pdf')
+    const heteroPages = [{ width: 450, height: 100 }, { width: 450, height: 900 }, { width: 450, height: 900 }] as const
+    await Promise.all([
+      writeFile(shortPath, customPagesPdfFixture([{ width: 450, height: 420 }, { width: 450, height: 420 }])),
+      writeFile(heteroPath, customPagesPdfFixture(heteroPages, 'Initial')),
+    ])
+    const column = page.locator('[data-rightbar-col]')
+    const expand = page.locator('[data-sidebar-right-expand]')
+    if (await expand.isVisible()) await expand.click()
+    const filesTab = column.locator('[data-dockkit-tab]').filter({ has: page.getByText('Files', { exact: true }) })
+    if (await filesTab.count() === 0) await column.locator('[data-sidebar-right-guide-entry="files"]').click()
+    await filesTab.click()
+    await column.locator('[data-files-reload]').click()
+    const preview = column.locator('[data-textpreview-url]')
+    const scrollport = preview.locator('[data-document-zoom-scrollport]')
+
+    // 200% -> scroll bottom -> 25% (clamped to 0) -> 100% (overflows again, stays 0) -> re-open keeps 0.
+    await openPreviewFile(column, filesTab, preview, 'short-zoom.pdf')
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
+    expect(await scrollport.evaluate(node => getComputedStyle(node).overflowAnchor)).toBe('none')
+    let zoomButton = await revealDocumentZoom(page, preview)
+    await zoomButton.click()
+    await page.getByRole('menuitem', { name: '200%', exact: true }).click()
+    await expect.poll(() => scrollport.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(200)
+    await scrollport.evaluate(node => new Promise<void>((resolve) => {
+      node.addEventListener('scroll', () => { resolve() }, { once: true })
+      node.scrollTop = node.scrollHeight
+    }))
+    zoomButton = await revealDocumentZoom(page, preview)
+    await zoomButton.click()
+    await page.getByRole('menuitem', { name: '25%', exact: true }).click()
+    await expect.poll(() => scrollport.evaluate(node => node.scrollTop)).toBe(0)
+    zoomButton = await revealDocumentZoom(page, preview)
+    await zoomButton.click()
+    await page.getByRole('menuitem', { name: '100%', exact: true }).click()
+    await expect.poll(() => scrollport.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(100)
+    await openPreviewFile(column, filesTab, preview, 'short-zoom.pdf')
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
+    expect(await scrollport.evaluate(node => node.scrollTop)).toBe(0)
+
+    // Heterogeneous pages (100pt, 900pt, 900pt): restore exact intra-page { page, top, left } across tab switch and refresh.
+    await openPreviewFile(column, filesTab, preview, 'hetero-restore.pdf')
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
+    zoomButton = await revealDocumentZoom(page, preview)
+    await zoomButton.click()
+    await page.getByRole('menuitem', { name: '200%', exact: true }).click()
+    await expect.poll(() => scrollport.evaluate(
+      node => node.querySelector<HTMLElement>('.page[data-page-number="3"]')?.clientHeight ?? 0)).toBeGreaterThan(2_000)
+    const target = await scrollport.evaluate(node => new Promise<{ top: number; left: number }>((resolve) => {
+      const third = node.querySelector<HTMLElement>('.page[data-page-number="3"]')!
+      node.addEventListener('scroll', () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          resolve({ top: node.scrollTop, left: node.scrollLeft })
+        }))
+      }, { once: true })
+      node.scrollTop = Math.min(node.scrollHeight - node.clientHeight - 40, third.offsetTop + 260)
+      node.scrollLeft = Math.min(node.scrollWidth - node.clientWidth - 20, 140)
+    }))
+    const heteroTab = column.locator('[data-dockkit-tab]').filter({ has: page.getByText('hetero-restore.pdf', { exact: true }) })
+    await filesTab.click()
+    await expect.poll(() => preview.locator('[data-pdf-preview]').count()).toBe(0)
+    await heteroTab.click()
+    await pdfCanvas(preview, 3).waitFor({ state: 'visible', timeout: 30_000 })
+    await expect.poll(() => scrollport.evaluate((node, expected) =>
+      Math.max(Math.abs(node.scrollTop - expected.top), Math.abs(node.scrollLeft - expected.left)), target)).toBeLessThanOrEqual(2)
+
+    const pageThreeCanvas = await pdfCanvas(preview, 3).elementHandle()
+    await writeFile(heteroPath, customPagesPdfFixture(heteroPages, 'Refreshed'))
+    await expect.poll(() => pageThreeCanvas!.evaluate(node => node.isConnected)).toBe(false)
+    await pageThreeCanvas!.dispose()
+    await pdfCanvas(preview, 3).waitFor({ state: 'visible', timeout: 30_000 })
+    await expect.poll(() => scrollport.evaluate((node, expected) =>
+      Math.max(Math.abs(node.scrollTop - expected.top), Math.abs(node.scrollLeft - expected.left)), target)).toBeLessThanOrEqual(2)
+
+    // Corrupted target pages (3 & 4 broken): toolbar warning appears and scrolling to healthy page 1 never yanks back.
+    await writeFile(heteroPath, customPagesPdfFixture([
+      { width: 450, height: 100 }, { width: 450, height: 900 },
+      { width: 450, height: 900, broken: true }, { width: 450, height: 900, broken: true },
+    ], 'Damaged'))
+    await preview.locator('[data-pdf-page-warning]').waitFor({ state: 'visible', timeout: 30_000 })
+    await scrollport.evaluate(node => new Promise<void>((resolve) => {
+      node.addEventListener('scroll', () => { resolve() }, { once: true })
+      node.scrollTop = 0
+      node.scrollLeft = 0
+    }))
+    await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 30_000 })
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 250)))
+    expect(await scrollport.evaluate(node => [node.scrollTop, node.scrollLeft])).toEqual([0, 0])
+    expect(tripwire.pageErrors).toEqual([])
+  })
 })
 
 describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
@@ -1700,13 +1882,13 @@ describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
       expect(officePdf.subarray(0, 5).toString('ascii')).toBe('%PDF-')
       expect(officePdf.subarray(-1024).toString('ascii').trimEnd()).toMatch(/%%EOF$/u)
       expect(await preview.locator('[data-document-viewer-menu]').count()).toBe(0)
-      const canvas = preview.getByRole('img', { name: 'PDF page 1', exact: true })
+      const canvas = pdfCanvas(preview, 1)
       await canvas.waitFor({ state: 'visible', timeout: 60_000 })
       const backgroundZoom = await revealDocumentZoom(page, preview)
       await backgroundZoom.click()
       await page.getByRole('menuitem', { name: '50%', exact: true }).click()
       await expect.poll(() => backgroundZoom.innerText()).toBe('50%')
-      await expectPdfResolution(canvas)
+      await expectPdfResolution(preview)
       for (const colorScheme of ['dark', 'light'] as const) {
         await page.emulateMedia({ colorScheme })
         await expect.poll(() => preview.locator('[data-pdf-preview]').evaluate(node => getComputedStyle(node).backgroundColor))
@@ -1717,7 +1899,7 @@ describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
       }
       await (await revealDocumentZoom(page, preview)).click()
       await page.getByRole('menuitem', { name: 'Fit width', exact: true }).click()
-      await expectPdfResolution(canvas)
+      await expectPdfResolution(preview)
       await expect.poll(() => canvas.evaluate((node) => {
         const canvas = node as HTMLCanvasElement
         const context = canvas.getContext('2d')
@@ -1733,18 +1915,20 @@ describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
       expect(workerNames.some(name => /libreoffice|soffice/i.test(name))).toBe(false)
       await copyPdfText(page, preview, 'Office preview')
       await copyPdfText(page, preview, '中文文档')
-      expect((await preview.locator('[data-pdf-text]').allTextContents()).join('')).toContain('中文文档')
+      expect((await preview.locator('.textLayer').allTextContents()).join('')).toContain('中文文档')
       const zoomMenu = await revealDocumentZoom(page, preview)
       const initialWidth = (await canvas.boundingBox())!.width
-      const intrinsicWidth = await canvas.evaluate(node => Number.parseFloat(node.style.getPropertyValue('--pdf-page-width')))
-      const fitPercent = `${String(Math.round(initialWidth / intrinsicWidth * 100))}%`
+      const intrinsicWidth = 12_240 * 96 / 1_440 // realOfficeBytes' page width in twips.
+      const zoomScrollport = preview.locator('[data-document-zoom-scrollport]')
+      const fitWidth = Math.min(intrinsicWidth, await zoomScrollport.evaluate(node => node.clientWidth - 24))
+      expect(Math.abs(initialWidth - fitWidth)).toBeLessThanOrEqual(1)
+      const fitPercent = `${String(Math.round(fitWidth / intrinsicWidth * 100))}%`
       await expect.poll(() => zoomMenu.innerText()).toBe(fitPercent)
       await zoomMenu.click()
       await page.getByRole('menuitem', { name: '150%', exact: true }).click()
       await expect.poll(() => zoomMenu.innerText()).toBe('150%')
       await expect.poll(async () => (await canvas.boundingBox())!.width / intrinsicWidth).toBeCloseTo(1.5, 1)
-      await expectPdfResolution(canvas)
-      const zoomScrollport = preview.locator('[data-document-zoom-scrollport]')
+      await expectPdfResolution(preview)
       await zoomScrollport.evaluate((node) => {
         const bounds = node.getBoundingClientRect()
         node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true,
@@ -1752,14 +1936,14 @@ describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
       })
       await expect.poll(() => zoomMenu.innerText()).toBe('166%')
       await expect.poll(async () => (await canvas.boundingBox())!.width / intrinsicWidth).toBeCloseTo(1.66, 1)
-      await expectPdfResolution(canvas)
+      await expectPdfResolution(preview)
       await zoomScrollport.evaluate((node) => { node.scrollTop = 0; node.scrollLeft = 0 })
       await copyPdfText(page, preview, '中文文档')
       await successShot(page, 'office-zoom-redrawn')
       await zoomMenu.click()
       await page.getByRole('menuitem', { name: 'Fit width', exact: true }).click()
       await expect.poll(() => zoomMenu.innerText()).toBe(fitPercent)
-      await expectPdfResolution(canvas)
+      await expectPdfResolution(preview)
       await zoomScrollport.evaluate((node) => { node.scrollTop = 0; node.scrollLeft = 0 })
       await zoomScrollport.evaluate(async (node) => {
         const bounds = node.getBoundingClientRect()
@@ -1771,12 +1955,12 @@ describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
       })
       await expect.poll(() => zoomMenu.innerText()).toBe('400%')
       expect(await zoomScrollport.evaluate(node => node.scrollLeft > node.clientWidth)).toBe(true)
-      await expectPdfResolution(canvas)
+      await expectPdfResolution(preview)
       await zoomScrollport.evaluate((node) => { node.scrollTop = 0; node.scrollLeft = 0 })
       await successShot(page, 'office-pinch-400')
       await zoomMenu.click()
       await page.getByRole('menuitem', { name: 'Fit width', exact: true }).click()
-      await expectPdfResolution(canvas)
+      await expectPdfResolution(preview)
       expect(convert).toHaveBeenCalledTimes(1)
       await preview.getByRole('button', { name: 'Read the file again', exact: true }).click()
       await canvas.waitFor({ state: 'visible' })
@@ -1816,7 +2000,7 @@ describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
       expect(after).toBe(before)
       const topInset = await preview.evaluate((node) => {
         const body = node.querySelector('[data-textpreview-body]')!.getBoundingClientRect()
-        const canvas = node.querySelector('canvas')!.getBoundingClientRect()
+        const canvas = node.querySelector<HTMLCanvasElement>('.canvasWrapper > canvas[role="presentation"]')!.getBoundingClientRect()
         return canvas.top - body.top
       })
       expect(topInset).toBe(12)
@@ -1842,18 +2026,18 @@ describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
       await successShot(page, 'office-docx')
       for (const extension of ['doc', 'ppt', 'pptx']) {
         await openPreviewFile(column, filesTab, preview, `chinese.${extension}`)
-        await preview.getByRole('img', { name: 'PDF page 1', exact: true }).waitFor({ state: 'visible', timeout: 60_000 })
-        await expect.poll(async () => (await preview.locator('[data-pdf-text]').allTextContents()).join(''), { timeout: 30_000 }).toContain('中文文档')
+        await pdfCanvas(preview, 1).waitFor({ state: 'visible', timeout: 60_000 })
+        await expect.poll(async () => (await preview.locator('.textLayer').allTextContents()).join(''), { timeout: 30_000 }).toContain('中文文档')
         if (extension === 'pptx') await expectPdfPageSpacing(preview)
         const officeZoom = await revealDocumentZoom(page, preview)
         await officeZoom.click()
         await page.getByRole('menuitem', { name: '150%', exact: true }).click()
-        await expectPdfResolution(canvas)
+        await expectPdfResolution(preview)
         if (extension === 'pptx') await copyPdfText(page, preview, '中文文档')
         if (['doc', 'ppt'].includes(extension)) expect(await warning.count()).toBe(0)
         if (extension === 'pptx') {
           await preview.locator('[data-document-zoom-scrollport]').evaluate((node) => {
-            const second = node.querySelector('[data-pdf-page="2"]')!.getBoundingClientRect()
+            const second = node.querySelector('.page[data-page-number="2"]')!.getBoundingClientRect()
             node.scrollTop += second.top - node.getBoundingClientRect().top - node.clientHeight / 2
           })
           for (const colorScheme of ['dark', 'light'] as const) {
@@ -1867,10 +2051,10 @@ describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
       }
       expect(convert).toHaveBeenCalledTimes(4)
       await openPreviewFile(column, filesTab, preview, 'chinese.docx')
-      await preview.getByRole('img', { name: 'PDF page 1', exact: true }).waitFor({ state: 'visible' })
+      await pdfCanvas(preview, 1).waitFor({ state: 'visible' })
       await preview.getByRole('button', { name: 'Read the file again', exact: true }).click()
       await expect.poll(() => convert.mock.calls.length).toBe(5)
-      await preview.getByRole('img', { name: 'PDF page 1', exact: true }).waitFor({ state: 'visible' })
+      await pdfCanvas(preview, 1).waitFor({ state: 'visible' })
       await openPreviewFile(column, filesTab, preview, 'renamed.docx')
       await preview.getByText('Read failed: This Office file cannot be previewed. It may be damaged, password protected, or have the wrong extension.', { exact: true }).waitFor({ timeout: 30_000 })
       expect(await preview.locator('[data-textpreview-line]').count()).toBe(0)

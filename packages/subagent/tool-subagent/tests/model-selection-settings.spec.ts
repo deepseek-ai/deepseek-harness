@@ -64,11 +64,12 @@ async function createAgent(ctx: Context, id: string, options: {
   meta?: { parentSession: SessionId; origin: 'subagent' }
   seed?: readonly SessionEvent[]
 } = {}) {
-  const handle = await ctx.agents.create({
-    sessionId: brandString<SessionId>(id),
-    ...options,
-    setup: async (agentCtx) => { await ctx.agentPresets.mount(agentCtx, 'model-selection-test') },
-  })
+  const sessionId = brandString<SessionId>(id)
+  const setup = async (agentCtx: Context) => { await ctx.agentPresets.mount(agentCtx, 'model-selection-test') }
+  const { seed, ...request } = options
+  const handle = seed === undefined
+    ? await ctx.agents.create({ sessionId, ...request, setup })
+    : await ctx.agents.createFromData(await ctx.sessionData.create(sessionId, request.meta, { seed }), { setup })
   return handle.agent
 }
 

@@ -9,8 +9,8 @@
   en: 241b9ac119183e56
   zh: 6519d7639ac0bb6a
 /deepseek-ai-dsh-cua-mcp/summary:
-  en: 8e5193238d532b53
-  zh: ae61f98319c6dd2c
+  en: 994a65b38fb8e9de
+  zh: d6325ccf0560e3fc
 /deepseek-ai-dsh-cua-mcp/table-of-contents:
   en: dcb583a860af8206
   zh: 0a0d02b6e7e4e0b6
@@ -24,11 +24,11 @@
   en: b7908d56ff1832d3
   zh: 93e8b9993d1d94e7
 /deepseek-ai-dsh-cua-mcp/use-this-package/what-you-get:
-  en: b50843c92017dad3
-  zh: 57ce900aabe0d2a7
+  en: 05985c7d3a8de035
+  zh: 9262530e7ea4f7fb
 /deepseek-ai-dsh-cua-mcp/configuration:
-  en: 3fc42ffbb107d5ac
-  zh: 1fda41e53d3b4c9f
+  en: d7bbeb1588bb8bc4
+  zh: f3ae7a73f7d16fde
 /deepseek-ai-dsh-cua-mcp/understand-the-implementation:
   en: 669750a9c57b7406
   zh: 8197272b5bbb7f87
@@ -45,14 +45,14 @@
   en: da0a4a7a05b9cdf6
   zh: ae730828b5782363
 /deepseek-ai-dsh-cua-mcp/model-experience/external-harness-model/token-effect:
-  en: a1e565f3662c01d9
-  zh: 26467072decb772b
+  en: 3955eb805b691159
+  zh: dc06edd6440f6f1e
 /deepseek-ai-dsh-cua-mcp/model-experience/external-harness-model/kv-cache-effect:
-  en: 0b0c63281111993b
-  zh: 45716a56b5a5ad12
+  en: a006ea6ec3ca086d
+  zh: 3e399c5a55c67737
 /deepseek-ai-dsh-cua-mcp/known-limitations-and-deferred-work:
-  en: ff13c4ee1f8df64e
-  zh: 7067dce9e1a1ba06
+  en: 4afd0bcb146bbf3e
+  zh: 714e3224c55a6499
 /deepseek-ai-dsh-cua-mcp/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

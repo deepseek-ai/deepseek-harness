@@ -133,7 +133,7 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 
 ### 构建 fork 种子
 
-`buildForkSeed(events, boundary)` 在复制事件之后放置继承标记，仅为开放步骤补缺失的错误工具结果，并以 `forked` 原因关闭步骤和轮次。已关闭的步骤与轮次保持原样，包括历史缺失结果。该函数不检查 `boundary`：调用方传入的是一条从零开始连续的日志中某个已有事件的序列号。返回的数组先是源事件对象本身，然后是新的标记与结束事件。`SessionData.fork(childId, { at, meta? })` 通过 `buildForkCreation` 与已挂载的 `sessionData` provider 构建子数据。
+`buildForkSeed(events, boundary)` 在复制事件之后放置继承标记，仅为开放步骤补缺失的错误工具结果，并以 `forked` 原因关闭步骤和轮次。已关闭的步骤与轮次保持原样，包括历史缺失结果。该函数不检查 `boundary`：调用方传入的是一条从零开始连续的日志中某个已有事件的序列号。返回的数组先是源事件对象本身，然后是新的标记与结束事件。`SessionData.fork(childId, { at, meta?, signal? })` 通过 `buildForkCreation` 与已挂载的 `sessionData` provider 构建子数据。该 provider 将 `signal` 传给存储后端。
 
 <a id="close-an-interrupted-turn"></a>
 

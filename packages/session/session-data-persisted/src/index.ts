@@ -53,7 +53,10 @@ export class PersistedSessionDataService extends SessionDataService {
   async open(id: SessionId, options: SessionDataWriteOptions | SessionDataReadOptions): Promise<ReadonlySessionData> {
     // Checked before the handle opens so that an expired service touches no storage.
     this.assertLive(id)
-    return options.mode === 'write' ? await this.openWrite(id, options.signal) : await this.openRead(id, options.signal)
+    if (options.mode === 'read') return this.openRead(id, options.signal)
+    const { signal } = options
+    signal?.throwIfAborted()
+    return this.waitForWriter(id, this.openWrite(id, signal), signal)
   }
 
   /** Open a stored Session through the persistence backend mounted in this service's domain; the caller owns the handle. */
@@ -66,6 +69,7 @@ export class PersistedSessionDataService extends SessionDataService {
   private async openWrite(id: SessionId, signal: AbortSignal | undefined): Promise<SessionData> {
     const handle = await this.openHandle(id, 'write', signal)
     try {
+      signal?.throwIfAborted()
       // The read, crash repair, and closer write of the agent loop's resume
       // path. Semantic crash repair belongs above storage: persistence returns
       // the physically valid log; an interrupted final turn receives synthetic
@@ -79,9 +83,11 @@ export class PersistedSessionDataService extends SessionDataService {
       if (closers.length > 0) await handle.append(closers)
       return new PersistedSessionData(log, this, { handle, storedCount: log.events.length })
     } catch (error: unknown) {
-      await handle.close().catch((_closeError: unknown) => {
-        // The open failure remains primary when releasing the write handle fails.
-      })
+      try {
+        await handle.close()
+      } catch (closeError) {
+        this.ctx.logger.warn(`Failed to close Session "${id}" after open failed: ${String(closeError)}`)
+      }
       throw error
     }
   }

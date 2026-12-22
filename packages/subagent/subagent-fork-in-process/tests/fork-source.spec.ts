@@ -42,13 +42,17 @@ it('reuses capacity and releases write ownership after fork setup fails', async 
   const failure = new Error('child setup failed')
   const childIds: SessionIdType[] = []
   // oxlint-disable-next-line typescript/unbound-method -- Called with the consumer-traced registry below.
-  const create = AgentRegistry.prototype.create
-  const created = vi.spyOn(ctx.agents, 'create').mockImplementation(async function (this: AgentRegistry, options) {
-    childIds.push(options.sessionId)
-    expect(options.parentSource).toMatchObject({ sessionId: parent.id })
-    expect(options.seed).toEqual(parent.session.snapshotEvents().slice(0, options.parentSource?.endSeq))
-    return create.call(this, { ...options, setup: async (childCtx, child) => {
-      await options.setup?.(childCtx, child)
+  const create = AgentRegistry.prototype.createFromData
+  const created = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(function (this: AgentRegistry, data, options) {
+    return create.call(this, data, { ...options, setup: async (childCtx, child) => {
+      childIds.push(child.id)
+      const { inheritedEventCount } = child.session
+      expect(child.session.header.parentSession).toBe(parent.id)
+      expect(inheritedEventCount).toBeGreaterThan(0)
+      const events = await child.session.readEvents()
+      expect(events.slice(0, inheritedEventCount)).toEqual(await parent.session.readEvents(undefined, inheritedEventCount))
+      expect(events.slice(inheritedEventCount)).toMatchObject([{ type: 'session/end-seed', data: { inherited: true } }])
+      await options?.setup?.(childCtx, child)
       throw failure
     } })
   })
@@ -66,14 +70,14 @@ it('reuses capacity and releases write ownership after fork setup fails', async 
 
 it('transfers delegated creation to its owner', async () => {
   const { ctx, parent } = await fixture()
-  const created = vi.spyOn(ctx.agents, 'create')
+  const created = vi.spyOn(ctx.agents, 'createFromData')
   onTestFinished(() => { created.mockRestore() })
   const run = await startTestActivation(ctx, 'fork', { parent, prompt: [{ type: 'text', text: 'child task' }] })
   expect((await run.result).stopReason).toBe('completed')
   await run.dispose()
   expect(created).toHaveBeenCalledOnce()
-  expect(created.mock.calls[0]?.[0].parentSource).toMatchObject({ sessionId: parent.id })
-  expect(created.mock.calls[0]?.[0].seed).toHaveLength(created.mock.calls[0]?.[0].parentSource?.endSeq ?? -1)
+  expect(run.localAgent.session.header.parentSession).toBe(parent.id)
+  expect(run.localAgent.session.inheritedEventCount).toBeGreaterThan(0)
   expect(ctx.agents.get(run.id)).toBeUndefined()
   const stored = await ctx.sessionPersistence.open(run.id, 'write')
   await stored.close()
@@ -111,7 +115,8 @@ it('releases capacity when fork creation is canceled while child storage is pend
   const release = Promise.withResolvers<undefined>()
   const entered = Promise.withResolvers<undefined>()
   const create = ctx.sessionPersistence.create.bind(ctx.sessionPersistence)
-  const creating = vi.spyOn(ctx.sessionPersistence, 'create').mockImplementation(async (header, options) => {
+  const startingAgent = vi.spyOn(ctx.agents, 'createFromData')
+  const creating = vi.spyOn(ctx.sessionPersistence, 'create').mockImplementationOnce(async (header, options) => {
     entered.resolve(undefined)
     await release.promise
     return create(header, options)
@@ -125,14 +130,16 @@ it('releases capacity when fork creation is canceled while child storage is pend
     expect(ctx.agents.list().map(agent => agent.id)).toEqual([parent.id])
     controller.abort(reason)
     await rejected
-    release.resolve(undefined)
+    expect(startingAgent).not.toHaveBeenCalled()
+    expect(creating.mock.calls[0]?.[1]?.signal?.reason).toBe(reason)
+    expect(ctx.subagents.capacityOf(parent).running).toBe(0)
     expect(ctx.agents.list().map(agent => agent.id)).toEqual([parent.id])
-    creating.mockRestore()
     const retried = await startTestActivation(ctx, 'fork', { parent, prompt: [{ type: 'text', text: 'retry task' }] })
     try { expect((await retried.result).stopReason).toBe('completed') } finally { await retried.dispose() }
   } finally {
     release.resolve(undefined)
     await Promise.allSettled([starting, rejected])
     creating.mockRestore()
+    startingAgent.mockRestore()
   }
 })

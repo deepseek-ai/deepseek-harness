@@ -11,6 +11,7 @@ import LlmRuntime, {
   LlmAdapter,
   LlmError,
   type ProviderRequestId,
+  type ProviderTraceId,
   type ReasoningEffortId,
   resolveRetryPolicy,
   StreamChunk,
@@ -503,6 +504,7 @@ describe('LlmRuntime', () => {
       status: 429,
       providerRetryAfterMs: 1_500,
       requestId: brandString<ProviderRequestId>('req-7'),
+      traceId: brandString<ProviderTraceId>('trace-7'),
     })
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
@@ -524,6 +526,7 @@ describe('LlmRuntime', () => {
           status: 429,
           providerRetryAfterMs: 1_500,
           requestId: brandString<ProviderRequestId>('req-7'),
+          traceId: brandString<ProviderTraceId>('trace-7'),
         },
       },
     })
@@ -1622,6 +1625,8 @@ describe('LlmRuntime', () => {
     expect(() => new LlmError(1 as never, 'RATE_LIMIT')).toThrow(/message/)
     expect(() => new LlmError('busy', 1 as never)).toThrow(/code/)
     expect(() => new LlmError('busy', 'RATE_LIMIT', { requestId: 1 as never })).toThrow(/requestId/)
+    expect(() => new LlmError('busy', 'RATE_LIMIT', { traceId: brandString<ProviderTraceId>('') })).toThrow(/traceId/)
+    expect(() => new LlmError('busy', 'RATE_LIMIT', { traceId: 1 as never })).toThrow(/traceId/)
   })
 
   it('LlmError extends the shared HarnessError base', async () => {

@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-11-session-worktree-flow-in-worktree-service.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-11-session-worktree-flow-in-worktree-service.md
+/agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service:
+  en: 6baf9e4432c0aa75
+  zh: c898f564f4235dfb
+/agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/problem:
+  en: 23748ad5da66a2ec
+  zh: def254f33945a461
+/agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/decision:
+  en: c30207748b3f42f9
+  zh: bc849a0665345253
+/agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/decision/who-makes-a-message-wait:
+  en: 4e9b11bf89a9505d
+  zh: 001144990193b98c
+/agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/decision/remote-urls-stay-in-the-service:
+  en: b7bbff3930e8c276
+  zh: 14f52bed0fcd6584
+/agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/decision/persisted-names:
+  en: e6f73b97a41c52c9
+  zh: c7f2ec73e39e1044
+/agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/alternatives-considered:
+  en: c307be0a2db651cd
+  zh: be651db19f4f859d
+/agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/consequences:
+  en: 314037f250bcb98e
+  zh: 5c3d39d970e0146d

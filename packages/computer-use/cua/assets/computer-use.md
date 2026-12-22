@@ -23,7 +23,7 @@ The cua instructions define four disruption levels: **Level 1** — system input
 ### If several actions can finish the same task, choose the least disruptive one
 
 - Prefer `invoke(elementId)` to a window-directed `click(elementId)`, and that to a coordinate `click([x, y])`. Prefer `setValue(elementId, value)` and `selectText(...)` to clicking and typing, or dragging to select.
-- Prefer element-targeted actions. A coordinate action requires a returned screenshot; `relative: true` uses thousandths of the window width and height.
+- Prefer element-targeted actions. Pixel positions require a screenshot. With `normalized: true`, use window thousandths after reading the tree or taking a screenshot. For relative motion, `mouseMove([dx, dy], { moveBy: true })` needs neither.
 - Prefer reading state (`getAccessibilityTree`, `getScreenshot`) to an extra state-changing action. Use a window or tab you open yourself when several could work — never one the user already has open.
 - Prefer one-shot `click`, `drag`, `pressKey`, `typeText` to held-input primitives `sendKeyEvent` / `toggleMouse`: explicit downs stay held across calls, so always send the matching up.
 - Use `app.launch()` only when the task needs a new application instance.

@@ -65,6 +65,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/follow': 'reader-session-read', // the page follows a visible Session
   'session/projections': 'reader-session-read', // the page reads visible Session projections
   'skills/list': 'reader-session-read', // the page lists the skills of a visible Session
+  'agentPresets/label': 'reader-session-read', // the page labels a visible Session's preset
   'session/events': 'reader-session-read', // the page reads the event history of a visible Session
   'session/observeEvent': 'reader-session-read', // the page follows one visible Session's events
   'session/observeProjections': 'reader-session-read', // the page follows visible Session projections

@@ -1,4 +1,4 @@
-/* One icon in the Session row's resting seat, sized to the row's 20px line. */
+/* The change request icon in the Session row's resting seat, sized to the row's 20px line. */
 .icon {
   display: inline-flex;
   flex: none;
@@ -45,7 +45,6 @@
   min-width: 0;
 }
 
-.hoverBranch,
 .hoverTitle {
   overflow: hidden;
   color: var(--dsw-alias-hovercard-label-primary);
@@ -53,10 +52,6 @@
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.hoverBranch {
-  font-family: var(--ds-font-family-code);
 }
 
 .hoverNote,

@@ -16,7 +16,7 @@ const other = { id: 'other' } as Agent
 
 function client(result: Awaited<ReturnType<ElicitationClient['elicit']>>, supported = true) {
   const elicit = vi.fn<ElicitationClient['elicit']>(async () => result)
-  return { client: { supportsElicitation: () => supported, elicit } satisfies ElicitationClient, elicit }
+  return { client: { supportsFormElicitation: () => supported, elicit } satisfies ElicitationClient, elicit }
 }
 
 describe('allow mode', () => {
@@ -64,7 +64,9 @@ describe('elicit mode', () => {
     const { client: optionless, elicit } = client({ action: 'accept', content: { decision: 'yes' } })
     await expect(elicitAnswer(optionless, { id: 'free', question: 'Continue?' }, undefined)).rejects.toThrow('without one of the offered answers: []')
     expect(elicit).toHaveBeenCalledWith('Continue?', [], undefined)
-    await expect(elicitAnswer(client({ action: 'accept' }, false).client, approval, undefined)).rejects.toThrow('DSH_CUA_CONSENT=allow')
+    await expect(elicitAnswer(client({ action: 'accept' }, false).client, approval, undefined)).rejects.toMatchObject({
+      code: 'ELICITATION_UNSUPPORTED', message: expect.stringContaining('DSH_CUA_CONSENT=allow') as string,
+    })
     await expect(elicitAnswer(client({ action: 'later' as 'accept' }).client, approval, undefined)).rejects.toThrow('unknown elicitation action later')
   })
 

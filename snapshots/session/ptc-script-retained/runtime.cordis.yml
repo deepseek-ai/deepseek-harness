@@ -12,4 +12,5 @@
       name: './cua-guidance.mjs'
       config:
         agentPreset: false
+        blockSystemInput: true
         offerSkill: false

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Option d'arbre de travail",
+    "description": "Permet à une nouvelle session de démarrer dans un arbre de travail Git, affiche la création et la restauration de l'arbre de travail dans la conversation et ajoute les réglages de l'arbre de travail."
+  }
+}

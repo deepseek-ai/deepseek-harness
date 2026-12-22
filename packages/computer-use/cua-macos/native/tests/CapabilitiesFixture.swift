@@ -116,6 +116,13 @@ final class CapabilitiesFixture: NSObject, NSApplicationDelegate, NSWindowDelega
             self.persist()
         }
         window.contentView!.addSubview(pad)
+        if Bundle.main.object(forInfoDictionaryKey: "DSHFixtureMotion") as? Bool == true {
+            window.acceptsMouseMovedEvents = true
+            NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+                self?.pad.received?(event)
+                return event
+            }
+        }
         if Bundle.main.object(forInfoDictionaryKey: "DSHFixtureBackground") as? Bool == true || CommandLine.arguments.contains("--background") {
             if Bundle.main.object(forInfoDictionaryKey: "DSHFixtureKeyboard") as? Bool == true {
                 window.makeFirstResponder(pad)

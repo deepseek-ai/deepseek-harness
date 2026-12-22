@@ -2,7 +2,7 @@
 
 English | [中文](forge.zh.md)
 
-The experimental forge capability seam reads change requests, meaning pull requests and merge requests, from code hosts. [`dsh-experimental-forge`](../../packages/experimental/forge/README.md) is the Service Definition and provides `ctx.forge`; [`dsh-experimental-forge-github`](../../packages/experimental/forge-github/README.md) and [`dsh-forge-gitlab`](../../packages/experimental/forge-gitlab/README.md) are the Service Providers for GitHub and GitLab hosts; [`dsh-experimental-forge-session`](../../packages/experimental/forge-session/README.md) is the Consumer that binds change requests to Sessions and provides `ctx.forgeSession`; [`dsh-experimental-client-ui-forge`](../../packages/experimental/client-ui-forge/README.md) is the GUI Consumer that provides `ctx.forgePanel`. The default-disabled [forge bundle](../../packages/experimental/forge-bundle/README.md) composes all five, with the [worktree model tool](../../packages/experimental/tool-worktree/README.md) and one shared [worktree service](../../packages/experimental/worktree/README.md), from the Plugins page; otherwise they load only through explicit composition.
+The experimental forge capability seam reads change requests, meaning pull requests and merge requests, from code hosts. [`dsh-experimental-forge`](../../packages/experimental/forge/README.md) is the Service Definition and provides `ctx.forge`; [`dsh-experimental-forge-github`](../../packages/experimental/forge-github/README.md) and [`dsh-forge-gitlab`](../../packages/experimental/forge-gitlab/README.md) are the Service Providers for GitHub and GitLab hosts; [`dsh-experimental-forge-session`](../../packages/experimental/forge-session/README.md) is the Consumer that binds change requests to Sessions and provides `ctx.forgeSession`; [`dsh-experimental-client-ui-forge`](../../packages/experimental/client-ui-forge/README.md) is the GUI Consumer that provides `ctx.forgePanel`. The default-disabled [forge bundle](../../packages/experimental/forge-bundle/README.md) composes all five, with the [worktree model tool](../../packages/experimental/tool-worktree/README.md), the [worktree surfaces](../../packages/experimental/client-ui-worktree/README.md), and one shared [worktree service](../../packages/experimental/worktree/README.md), from the Plugins page; otherwise they load only through explicit composition.
 
 ## Providers and change requests
 
@@ -1259,7 +1259,7 @@ type ForgeCommandSelection = { readonly url: string } | { readonly lookup: reado
 
 ## Panel
 
-`ctx.forgePanel` is the Host Remote of the [forge panel](../../packages/experimental/client-ui-forge/README.md#use-this-package). Following a Session streams a `ForgePanelState`: a read-only Git inspection of the Session's current directory in its execution world, the code host recognized from the upstream remote or `origin`, the sign-in state of that host, the Session's bindings with their polled status and last snapshot, and its worktree request. Its actions list base branches, bind and hide URLs, refresh, mark a bound draft ready or merge a bound change request, request or withdraw a worktree, stop a running creation, and restore a removed worktree or leave it for the source checkout. A request is a `plugin:client-ui-forge/worktree` record. When a message enters a Session's inbox while its Agent is idle, the panel holds the message's turn with maintenance of the [Agent](../../packages/core/agent/README.md), started before the delivery wakes the Agent: it creates the worktree of an open request through `ctx.worktrees` and, after a failed or stopped attempt, waits for another attempt or the request's withdrawal; for a Session that works in its created worktree it checks that worktree and, when it is gone, waits until it is restored or left. The panel state names what a message waits for and the last failed attempt. The first step proposal creates the worktree for a message no hold took. Requests after the first turn starts are ignored. Changes to a Session's checkout run as maintenance of its Agent, so a message from another client waits for them.
+`ctx.forgePanel` is the Host Remote of the [forge panel](../../packages/experimental/client-ui-forge/README.md#use-this-package). Following a Session streams a `ForgePanelState`: a read-only Git inspection of the Session's current directory in its execution world, the code host recognized from the upstream remote or `origin`, the sign-in state of that host, the Session's bindings with their polled status and last snapshot, and the worktree facts an optional [worktree service](worktrees.md#session-worktrees) reports for the Session. Its actions list base branches, bind and hide URLs, refresh, mark a bound draft ready or merge a bound change request, and restore a removed worktree. The panel reads the created worktree, whether it is missing, and a running restoration from `ctx.worktrees.sessionState`, asks `ctx.worktrees.checkMissing` at each inspection, and republishes them on `worktree/session-changed`; without a worktree service each fact is null. The review page's request for a worktree and the panel's restoration call `ctx.worktrees.request` and `ctx.worktrees.restoreMissing`. The [worktree surfaces](worktrees.md#worktree-surfaces) own the New Session option, the creation card, and the wait of a message for its worktree.
 
 ```ts type-equiv
 /** Git facts for the checkout that contains the Session's current directory. */
@@ -1288,164 +1288,16 @@ type ForgeCheckoutState =
   | { readonly state: 'ready'; readonly checkout: ForgeCheckout }
 ```
 
-```ts type-equiv
-/** The worktree the panel created and entered for a Session before its first step. */
-interface ForgeSessionWorktree {
-  /** Canonical checkout directory. */
-  readonly path: string
-  /** Branch created for the checkout. */
-  readonly branch: string
-  /**
-   * Requested base: the full name of a local or remote-tracking branch, a short branch name that earlier panels
-   * recorded, or null when the checkout started from HEAD of the source checkout.
-   */
-  readonly from: string | null
-  /** Commit object name the branch started from. */
-  readonly baseCommit: string
-  /** Canonical root of the source checkout. */
-  readonly repositoryRoot: string
-}
-```
-
 
 ```ts type-equiv
-/** Payload of the `plugin:client-ui-forge/worktree` record. */
-type WorktreeRecord =
-  /**
-   * Create a worktree before the Session's first step, starting from `from`, or from HEAD when it is null, on the
-   * branch `name`, or on a generated branch name when `name` is absent.
-   */
-  | { readonly action: 'request'; readonly from: string | null; readonly name?: string }
-  /** Withdraw the open request. */
-  | { readonly action: 'cancel' }
-  /** The requested worktree was created and became the Session's working directory. */
-  | { readonly action: 'created'; readonly worktree: ForgeSessionWorktree }
-  /** Restoration started; the checkout stays unavailable until restoration completes. */
-  | { readonly action: 'restoring' }
-  /** The recorded worktree was completely restored. */
-  | { readonly action: 'restored' }
-```
-
-```ts type-equiv
-/** One open worktree request. */
-interface ForgeWorktreeRequest {
-  /**
-   * Base: the full name of a local or remote-tracking branch, a short branch name that earlier panels recorded, or
-   * null for HEAD of the source checkout. A remote-tracking branch is fetched before each attempt that does not skip it.
-   */
-  readonly from: string | null
-  /** New branch name the user chose, which every attempt uses, or null for a generated name per attempt. */
-  readonly name: string | null
-}
-```
-
-```ts type-equiv
-/** Why the Session's checkout cannot host a new worktree. */
-type ForgeWorktreeBlocker =
-  /** The current directory is not inside a Git checkout. */
-  | 'not-git'
-  /** The Session's sandbox cannot write the checkout or its Git directory, as for a linked worktree outside the writable root. */
-  | 'outside-writable-root'
-  /** The Session runs read-only. */
-  | 'read-only'
-```
-
-```ts type-equiv
-/** One running worktree creation. */
-interface ForgeWorktreeCreation {
-  /**
-   * Running step: `fetch` fetches a remote base branch, `prepare` validates and creates the branch, then
-   * `checkout` writes the files.
-   */
-  readonly phase: 'fetch' | 'prepare' | 'checkout'
-  /** Branch the attempt creates. */
-  readonly branch: string
-  /** Base as the request names it, or null for HEAD. */
-  readonly from: string | null
-  /** Whether the attempt fetches its remote base branch first. */
-  readonly fetch: boolean
-  /**
-   * Whether a message waits for the creation before its turn starts. Only
-   * such a creation can be stopped, after which the message keeps waiting; a
-   * creation at the first step serves a message the Session already holds.
-   */
-  readonly held: boolean
-}
-```
-
-```ts type-equiv
-/** One running restoration of the removed worktree a Session works in. */
-interface ForgeWorktreeRestoration {
-  /** Running step: `prepare` registers the checkout again, creating a missing branch, then `checkout` writes the files. */
-  readonly phase: 'prepare' | 'checkout'
-}
-```
-
-```ts type-equiv
-/** The last attempt to create the requested worktree for a message, which failed. */
-interface ForgeWorktreeFailure {
-  /** Branch the attempt created, or null when it failed before naming one. */
-  readonly branch: string | null
-  /** Base of the attempt as the request names it, or null for HEAD. */
-  readonly from: string | null
-  /** Whether the attempt fetched, or tried to fetch, its remote base branch first. */
-  readonly fetch: boolean
-  /** Step that failed. */
-  readonly phase: 'fetch' | 'prepare' | 'checkout'
-  /** Failure text. */
-  readonly message: string
-  /** Whether the branch or the checkout directory of that name already existed, which another name avoids. */
-  readonly exists: boolean
-}
-```
-
-```ts type-equiv
-/**
- * What a message waits for before its turn starts: the creation of the
- * requested worktree, or the restoration or leaving of the removed worktree
- * the Session works in.
- */
-type ForgeWorktreeWaiting = 'creation' | 'restoration'
-```
-
-```ts type-equiv
-/** The recorded worktree whose directory is missing, invalid, or incompletely restored. */
-interface ForgeMissingWorktree {
-  /** Whether its branch exists, or null when an incomplete restoration cannot inspect it. */
-  readonly branchExists: boolean | null
-}
-```
-
-```ts type-equiv
-/** Worktree facts of one Session in the panel state. */
+/** Worktree facts of one Session in the panel state, as an optional worktree service reports them; each is null without that service. */
 interface ForgePanelWorktree {
-  /**
-   * Whether the Session can still request or withdraw a worktree: a worktree
-   * service is mounted, no turn has started, and none was created.
-   */
-  readonly editable: boolean
-  /** Why the checkout cannot host a worktree, or null when it can, before the first inspection, and after a failed one. */
-  readonly blocker: ForgeWorktreeBlocker | null
-  /** Prefix of generated branch names, the Config `worktreePrefix`, which a name the user types starts from. */
-  readonly namePrefix: string
-  /** Open request, or null without one. */
-  readonly request: ForgeWorktreeRequest | null
-  /** Created worktree, or null before creation. */
-  readonly created: ForgeSessionWorktree | null
-  /** Running creation, or null. */
-  readonly creation: ForgeWorktreeCreation | null
-  /**
-   * The last failed attempt of the creation a message waits for, or null. It
-   * clears when another attempt starts, when the request changes or is
-   * withdrawn, and when the wait ends.
-   */
-  readonly failure: ForgeWorktreeFailure | null
-  /** The created worktree the Session works in when its directory is gone, or null. */
-  readonly missing: ForgeMissingWorktree | null
+  /** The worktree the Session started in, or null without one. */
+  readonly created: SessionWorktree | null
+  /** That worktree while the Session works in it and the worktree service's last check found it missing, or null. */
+  readonly missing: MissingSessionWorktree | null
   /** Running restoration of the removed worktree, or null. */
-  readonly restoration: ForgeWorktreeRestoration | null
-  /** What a message of the Session waits for before its turn starts, or null while none waits. */
-  readonly waiting: ForgeWorktreeWaiting | null
+  readonly restoration: SessionWorktreeRestoration | null
 }
 ```
 
@@ -1487,44 +1339,7 @@ interface ForgePanelState {
 }
 ```
 
-```ts type-equiv
-/** Branches offered as the base of a new worktree whose names contain a query. */
-interface ForgeWorktreeBases {
-  /** Checked-out branch, or null when HEAD is detached or its name does not contain the query. */
-  readonly current: ForgeBaseBranch | null
-  /** Default branch of each remote that names one with `refs/remotes/<remote>/HEAD`, in remote order. */
-  readonly defaults: readonly ForgeRemoteDefault[]
-  /** Other local branches, most recently committed first, at most `maxBranches`. */
-  readonly local: readonly ForgeBaseBranch[]
-  /**
-   * Remote-tracking branches of each configured remote in remote order: the remote the checked-out branch tracks,
-   * then `origin`, then the others as Git lists them. Remotes without a matching branch are left out.
-   */
-  readonly remotes: readonly ForgeRemoteBranches[]
-}
-```
-
-```ts type-equiv
-/** A remote's default branch, which `refs/remotes/<remote>/HEAD` names. */
-interface ForgeRemoteDefault extends ForgeBaseBranch {
-  /** Remote the branch belongs to; it may contain `/`. */
-  readonly remote: string
-}
-```
-
-```ts type-equiv
-/** Remote-tracking branches of one remote, without its default branch. */
-interface ForgeRemoteBranches {
-  /** Remote name such as `origin`; it may contain `/`. */
-  readonly name: string
-  /** `owner/name` of the repository a provider recognizes from the remote's URLs, else its fetch URL, or null without one. */
-  readonly repository: string | null
-  /** Branches named `<remote>/<branch>`, most recently committed first, at most `maxBranches`. */
-  readonly branches: readonly ForgeBaseBranch[]
-}
-```
-
-The Session list reads through the same Remote. `changeRequestStates` streams `ForgeChangeRequestStatesFrame` values: a `baseline` with the last known `ForgeChangeRequestListState` of every change request that a listed Session the caller may read binds, then the states that change. One Host run serves every stream; it takes the bindings of loaded Sessions from `ctx.forgeSession` and those of other Sessions from their cached Session summary without loading them, keeps each bound change request subscribed, including closed requests polled at the idle cadence to detect reopening, and stores every change, so a restart shows the last known states before the next poll. The Session summary also carries the `forgeWorktree` projection's client view: the created worktree while the Session's directory is that worktree or lies below it, else null.
+The Session list reads through the same Remote. `changeRequestStates` streams `ForgeChangeRequestStatesFrame` values: a `baseline` with the last known `ForgeChangeRequestListState` of every change request that a listed Session the caller may read binds, then the states that change. One Host run serves every stream; it takes the bindings of loaded Sessions from `ctx.forgeSession` and those of other Sessions from their cached Session summary without loading them, keeps each bound change request subscribed, including closed requests polled at the idle cadence to detect reopening, and stores every change, so a restart shows the last known states before the next poll. The Session summary also carries the client view of the worktree service's `sessionWorktree` projection: the created worktree while the Session's directory is that worktree or lies below it, else null. The [worktree surfaces](worktrees.md#worktree-surfaces) show it in the Session list.
 
 ```ts type-equiv
 /**
@@ -1857,7 +1672,7 @@ Other plugins extend change request review through the services above and five m
 | Filter lenses | `ctx.forgePanel.registerLens` | Host plugins | The changes view through `changesLens` |
 | Changes view face | `ctx.forgeChanges` | The forge panel's Client plugin | Client plugins that open views, name lenses, and add annotations |
 | Slots | `forge.changes.toolbar`, `forge.changes.file.menu`, `forge.diff.line.annotation`, `forge.diff.comment.actions`, `forge.change-request.card.actions` | Client plugins | The changes view and the change request card |
-| Session data | The `forgeChangeRequests` and `forgeWorktree` projections | forge-session and the forge panel | Client plugins through `useProjection`, Host plugins through `ctx.forgeSession.changeRequests` or `ctx.sessionProjections.snapshot` |
+| Session data | The `forgeChangeRequests` and `sessionWorktree` projections | forge-session and the worktree service | Client plugins through `useProjection`, Host plugins through `ctx.forgeSession.changeRequests` or `ctx.sessionProjections.snapshot` |
 
 `ctx.forge` announces `forge/review-changed` after a review write, a submitted review, or a viewed mark the host accepted, whichever plugin made it; an outcome that is unknown, refused, stale, or unsupported is not announced. The panel host then drops the threads it keeps for the change request and raises `reviewRevision` on its entries, so an open changes view reads the threads and the viewed marks again without a refresh.
 
@@ -2371,7 +2186,7 @@ Source: [`packages/experimental/forge/src/index.ts`](../../packages/experimental
 
 ### `ctx.forgePanel` — `ForgePanelController`
 
-Serves the forge panel. Following a Session inspects the checkout of its current directory using the Session's permissions and execution world, recognizes the code host of the upstream remote or `origin`, probes sign-in for that host, and polls the Session's bound change requests through `ctx.forge` until the last follower of that Session leaves. A worktree request makes the panel create a branch and checkout through an optional `ctx.worktrees` and enter it while the Session's first message waits in the inbox, or at the first step proposal of a message no wait took. After a failed or stopped attempt the message keeps waiting for another attempt or for the request to be withdrawn. A message also waits while the worktree the Session works in is gone, until that worktree is checked out again or left for the source checkout. Changes to a Session's checkout run as Agent maintenance, so a message that arrives meanwhile waits for them.
+Serves the forge panel. Following a Session inspects the checkout of its current directory using the Session's permissions and execution world, recognizes the code host of the upstream remote or `origin`, probes sign-in for that host, and polls the Session's bound change requests through `ctx.forge` until the last follower of that Session leaves. An optional `ctx.worktrees` names the worktree the Session started in: the panel shows its base and whether its directory is gone, the `branch` scope forks where it started, and `restoreWorktree` asks that service to check it out again.
 
 ```ts cordis-catalog
 /**
@@ -2696,26 +2511,6 @@ Serves the forge panel. Following a Session inspects the checkout of its current
  * @throws `forgePanel/unrecognized-url` when no provider serves the URL.
  */
 @Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async reviewStage(sessionId: SessionId, url: string | null, signal: AbortSignal): Promise<void>
-
-/**
- * Read or await the worktree service's archive cleanup of the Session's checkout.
- * @param sessionId - Session whose cleanup is visible to the caller; reading neither loads nor resumes it.
- * @param revision - null reads now; a matching revision waits for completion.
- * @returns the cleanup state, or null without a worktree service, an attempt, or a current revision.
- */
-@Remote async worktreeCleanup(sessionId: SessionId, revision: number | null): Promise<WorktreeCleanup | null>
-
-/**
- * List the branches that can start a worktree of the Session's current checkout: the checked-out branch, each
- * remote's default branch, other local branches, and each remote's other remote-tracking branches, remotes in the
- * order the panel recognizes code hosts.
- * @param session - Session whose checkout is read.
- * @param query - text the branch names must contain, ignoring case; empty for every branch.
- * @param signal - request cancellation.
- * @returns the branches, at most `maxBranches` local branches and `maxBranches` per remote, most recently committed first.
- * @throws `forgePanel/not-a-checkout` outside a checkout; the Git error when Git fails or the listed refs exceed `maxDiffBytes`.
- */
-@Remote async worktreeBases(session: Session, query: string, signal: AbortSignal): Promise<ForgeWorktreeBases>
 
 /**
  * List the branches the `branch` scope can compare with, for the Session's current checkout or for a head branch
@@ -3106,65 +2901,9 @@ registerLens(lens: ForgeLens): () => Promise<void>
 @Remote async updateBranch(session: Session, url: string, method: BranchUpdateMethod, headSha: string, signal: AbortSignal): Promise<void>
 
 /**
- * Ask for a new worktree before the Session's first turn, replacing an open
- * request and forgetting a failed attempt. While the next message waits in
- * the inbox, or else at the first step proposal, the panel creates the
- * branch `name`, or a generated branch per attempt when it is null, from
- * `from`, or from HEAD of the current checkout when it is null, and enters
- * its checkout; a remote-tracking `from` is fetched first. A message that
- * already waits after a failed or stopped attempt keeps waiting for
- * {@link ForgePanelController.retryWorktree}.
- * @param session - Session without a started turn.
- * @param from - full name of a local or remote-tracking base branch, or null for HEAD.
- * @param name - new branch name, or null to generate one per attempt.
- * @param signal - request cancellation.
- * @throws `forgePanel/invalid-branch` when `from` is empty; `forgePanel/invalid-name` when `name` breaks
- * a branch-name rule; `forgePanel/branch-exists` when the checkout has a local branch named `name`;
- * `forgePanel/not-a-checkout` when a name is checked outside a checkout; `forgePanel/worktrees-unavailable`
- * without a worktree service; `forgePanel/session-started` after a turn started or the worktree was
- * created; `forgePanel/session-busy` while the worktree is being created.
- */
-@Remote async requestWorktree(session: Session, from: string | null, name: string | null, signal: AbortSignal): Promise<void>
-
-/**
- * Withdraw the open worktree request of a Session with its failed attempt,
- * which lets a waiting message go on in the current checkout; without a
- * request the Session is unchanged. Withdrawing needs no worktree service.
- * @param session - Session without a started turn.
- * @param signal - request cancellation.
- * @throws `forgePanel/session-started` after a turn started or the worktree was created;
- * `forgePanel/session-busy` while the worktree is being created.
- */
-@Remote async cancelWorktree(session: Session, signal: AbortSignal): Promise<void>
-
-/**
- * Stop the creation a message of the Session waits for; the message keeps
- * waiting with the request still open. Without such a creation the Session
- * is unchanged.
- * @param session - Session whose creation stops.
- * @param signal - request cancellation.
- */
-@Remote async stopCreation(session: Session, signal: AbortSignal): Promise<void>
-
-/**
- * Make another attempt, on the requested branch name or a new generated
- * one, at the worktree a message of the Session waits for after a failed or
- * stopped attempt.
- * @param session - Session whose message waits.
- * @param fetch - false skips fetching a remote-tracking base branch for this attempt, which then starts from the
- * commit last fetched.
- * @param signal - request cancellation.
- * @throws `forgePanel/not-waiting` when no message waits or an attempt is running.
- */
-@Remote async retryWorktree(session: Session, fetch: boolean, signal: AbortSignal): Promise<void>
-
-/**
- * Check out the created worktree of a Session again at its recorded
- * directory when that directory is gone: its branch when the branch still
- * exists, otherwise a new branch of the same name at the base commit. Changes
- * that were never committed are not recovered. Runs as Agent maintenance,
- * inside the wait of a message that waits for the restoration, which then
- * goes on; without a missing directory the Session is unchanged.
+ * Check out the worktree a Session started in again at its recorded directory when that directory is gone, as
+ * `ctx.worktrees.restoreMissing` does: inside the wait of a message that waits for the restoration, which then goes
+ * on, else as Agent maintenance. A followed panel inspects the checkout again once the worktree service announces it.
  * @param session - Session whose worktree directory is gone.
  * @param signal - request cancellation, which aborts the restoration.
  * @throws `forgePanel/no-worktree` without a created worktree; `forgePanel/worktrees-unavailable`
@@ -3174,20 +2913,17 @@ registerLens(lens: ForgeLens): () => Promise<void>
 @Remote async restoreWorktree(session: Session, signal: AbortSignal): Promise<void>
 
 /**
- * Move a Session from its created worktree to the source checkout the
- * worktree came from; the Session no longer works in the worktree. Runs as
- * Agent maintenance, inside the wait of a message that waits for the removed
- * worktree, which then goes on.
- * @param session - Session with a created worktree.
+ * Ask that a Session start in a new worktree from HEAD of its current checkout on a generated branch, as
+ * `ctx.worktrees.request` does. The review page asks before a prompt that runs the change request's code.
+ * @param session - Session without a started turn.
  * @param signal - request cancellation.
- * @throws `forgePanel/no-worktree` without a created worktree; `forgePanel/session-busy` while the
- * Session's Agent is not loaded or has other work; the working-directory service's error when the
- * source checkout no longer exists.
+ * @throws `forgePanel/worktrees-unavailable` without a worktree service; `forgePanel/session-started` after a turn
+ * started or the worktree was created; `forgePanel/session-busy` while the worktree is being created.
  */
-@Remote async continueInProject(session: Session, signal: AbortSignal): Promise<void>
+@Remote async requestWorktree(session: Session, signal: AbortSignal): Promise<void>
 ```
 
-Types: [Session](session.md) · [SessionId](core.md) · [WorktreeCleanup](worktrees.md)
+Types: [Session](session.md) · [SessionId](core.md)
 
 Source: [`packages/experimental/client-ui-forge/src/index.ts`](../../packages/experimental/client-ui-forge/src/index.ts)
 

@@ -44,6 +44,8 @@ updater.logger = null
 updater.httpExecutor = new DesktopUpdateHttpExecutor(interactive ? 600_000 : 10_000)
 updater.disableDifferentialDownload = true
 updater.disableWebInstaller = true
+// The loopback fixture serves an NSIS payload and a Windows channel file on every host.
+updater._testOnlyOptions = { platform: 'win32' }
 updater.setFeedURL({ provider: 'generic', url: server.url, channel: 'nightly' })
 updater.quitAndInstall = (...args) => { fixture.installations.push(args) }
 fixture.updater = updater
@@ -175,7 +177,7 @@ async function dialogWith(message) {
       let window = dialogDrivers.get(contents)
       if (!window) {
         const owner = BrowserWindow.fromWebContents(contents)
-        window = { webContents: contents, isDestroyed: () => contents.isDestroyed(),
+        window = { webContents: contents, focus: () => contents.focus(), isDestroyed: () => contents.isDestroyed(),
           isVisible: () => owner?.isVisible() ?? false, isFocused: () => contents.isFocused(), isEnabled: () => owner?.isEnabled() ?? true }
         dialogDrivers.set(contents, window)
       }
@@ -197,16 +199,35 @@ async function qualify() {
     console.log('workspace qualification: Host process ready')
     mainWindow = await windowAt('dsh-app://app/')
     await documentReady(mainWindow, `document.querySelector('[class*="frame"]') && window.dshDesktop?.updates`)
-    assert.equal(mainWindow.isVisible(), true, 'Workspace qualification requires a visible application window')
-    console.log('workspace qualification: workspace document ready')
-    const acknowledgeNotice = `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === '继续')`
-    await press(mainWindow, acknowledgeNotice)
-    await waitFor(async () => !await mainWindow.webContents.executeJavaScript(`!!(${acknowledgeNotice})`), 'first-run notice dismissal')
-    console.log('workspace qualification: first-run notice dismissed')
+    await waitFor(() => mainWindow.isVisible() || BrowserWindow.getAllWindows().some(window =>
+      window.isVisible() && window.webContents.getURL().endsWith('/welcome.html')), 'workspace or welcome')
+    if (!mainWindow.isVisible()) {
+      const welcome = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().endsWith('/welcome.html'))
+      await welcome.webContents.executeJavaScript('void window.dshWelcome.skip()')
+      await waitFor(() => mainWindow.isVisible(), 'visible workspace')
+    }
     await waitFor(async () => !await fixture.host.updateTasks('inspect'), 'workspace startup API requests to settle')
     console.log('workspace qualification: startup API requests settled')
     const messages = resolveDesktopLocale(app.getLocale()).messages
     await screenshot(mainWindow, 'workspace.png')
+    if (process.argv.includes('--confirmation-race')) {
+      const available = await fixture.coordinator.check(true)
+      assert.equal(available.phase, 'available')
+      const ready = await fixture.coordinator.download(available.version)
+      assert.equal(ready.phase, 'ready')
+      const queryStart = fixture.taskQueries.length
+      const installation = fixture.coordinator.install(ready.version)
+      const confirmation = desktopUpdateReadyConfirmation(messages, ready.version, process.platform)
+      const dialog = await dialogWith(confirmation.message)
+      assert.equal((await control('queue')).queued, 1)
+      await clickText(dialog, messages.installAndRestart)
+      await waitFor(() => fixture.installations.length === 1, 'installer handoff after one approval')
+      assert.equal((await installation).phase, 'installing')
+      const queries = fixture.taskQueries.slice(queryStart).map(({ action, active }) => [action, active])
+      assert.deepEqual(queries, [['inspect', null], ['lock', 'session']])
+      await writeFile(join(root, 'result.json'), JSON.stringify({ queries, handoffs: fixture.installations.length }))
+      return
+    }
     let menu
     if (process.platform === 'win32') {
       const popup = Menu.prototype.popup
@@ -271,18 +292,10 @@ async function qualify() {
     await screenshot(ready, 'install-confirmation.png')
     cases.push('sidebar-retry-direct-download-and-separate-install-dialog')
 
+    await press(ready, `document.getElementById('close')`)
+    await waitFor(() => fixture.coordinator.state.phase === 'ready', 'deferred idle install')
     assert.equal((await control('queue')).queued, 1)
-    await clickText(ready, messages.installAndRestart)
-    await waitFor(() => fixture.coordinator.state.phase === 'error', 'task-change protection')
-    assert.equal(fixture.coordinator.state.message, messages.updateTasksChanged)
-    assert.equal(fixture.installations.length, 0)
-    assert.equal((await control('status')).queued, 1)
-    const changed = await dialogWith(messages.updateTasksChanged)
-    await screenshot(changed, 'new-task-refusal.png')
-    await clickText(changed, messages.updateAcknowledge)
-    cases.push('new-task-during-idle-confirmation-refuses-install-and-preserves-work')
-
-    await press(mainWindow, `document.querySelector('button[data-error="true"]')`)
+    await press(mainWindow, `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(messages.installAndRestart)})`)
     const warning = await dialogWith(messages.updateActiveTasks)
     await screenshot(warning, 'active-task-warning.png')
     await clickText(warning, messages.updateLater)

@@ -1,8 +1,8 @@
-/** Host Remote of the forge panel: checkout, code host, sign-in, change request, and worktree state per Session. */
+/** Host Remote of the forge panel: checkout, code host, sign-in, and change request state per Session. */
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
@@ -14,17 +14,16 @@ import type {
   ForgeReviewResult, ForgeReviewWrite, ForgeReviewWriteResult, ForgeViewedFiles, ForgeViewedRequest, MergeMethod,
 } from '@deepseek-ai/dsh-experimental-forge'
 import type { SessionChangeRequest } from '@deepseek-ai/dsh-experimental-forge-session'
-import type { WorktreeCleanup } from '@deepseek-ai/dsh-experimental-worktree/types'
-import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
-import type { Session, SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
-import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+import { WorktreeError } from '@deepseek-ai/dsh-experimental-worktree'
+import type { SessionWorktree } from '@deepseek-ai/dsh-experimental-worktree/types'
+import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-query'
 import { deadline, MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { gitIn, hasBranch, inspectCheckout } from './git.ts'
+import { gitIn, inspectCheckout } from './git.ts'
 import type { Inspection } from './git.ts'
-import { branchNameProblem, LOCAL_REF_PREFIX } from './branch-name.ts'
+import { LOCAL_REF_PREFIX } from './branch-name.ts'
 import { parseDiff } from './diff.ts'
 import {
   aheadOf, baseBranches, BaseMissing, branchTip, branchWorktrees, chosenForkPoint, CommitsMissing, CommitsNotLinear, DiffTooLarge,
@@ -37,8 +36,7 @@ import type { LensSubject } from './lenses.ts'
 import { lensVersion } from './lens-version.ts'
 import { rangeStart } from './commit-range.ts'
 import { ATTRIBUTES_PATH, FileLayers } from './layers.ts'
-import { missingWorktree, SessionPanel } from './panel.ts'
-import { BASE_REF_PREFIXES, parseWorktreeBases, remoteOrder, remoteRepository } from './parse.ts'
+import { SessionPanel } from './panel.ts'
 import { PatchCache } from './patch-cache.ts'
 import { ReviewCache } from './review-cache.ts'
 import { ChangeRequestStates, changeRequestStatesDomain } from './states.ts'
@@ -48,11 +46,8 @@ import type {
   Config, ForgeBaseBranches, ForgeChangeCommits, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeCommitRange, ForgeDiffFile,
   ForgeProviderHostsFrame, ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewQuery,
   ForgeExtensionState, ForgeLens, ForgeLensFrame, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope,
-  ForgeLocalWrite, ForgeLocalWriteResult,
-  ForgeMissingWorktree, ForgePanelState, ForgeSessionWorktree, ForgeWorktreeBases, ForgeWorktreeState,
+  ForgeLocalWrite, ForgeLocalWriteResult, ForgePanelState,
 } from './types.ts'
-import { forgeWorktreeProjection, messageOf, within, WORKTREE_RECORD, WorktreeCreations } from './worktree.ts'
-import type { HeldWork } from './worktree.ts'
 
 export type * from './types.ts'
 
@@ -67,8 +62,8 @@ declare module '@deepseek-ai/cordis' {
 interface LocalTarget {
   /** The checkout Git runs in: the Session's own, or the worktree that has the head branch checked out. */
   readonly inspection: Inspection
-  /** The worktree the Session created, while the read targets its own checkout; its base gives the automatic fork point. */
-  readonly created: ForgeSessionWorktree | null
+  /** The worktree the Session started in, while the read targets its own checkout; its base gives the automatic fork point. */
+  readonly created: SessionWorktree | null
   /** `HEAD` for the checkout's working tree, or the verified ref of a head branch read from its commits. */
   readonly tip: string
   /** Top-level directory of the head branch's worktree, or null for the Session's own checkout and a head read from its commits. */
@@ -86,7 +81,7 @@ interface ChangeRequestTarget {
   readonly update: ChangeRequestUpdate | null
 }
 
-/** Panel limits and worktree branch prefix plus the branch and commit listing limits and the lens and annotation limits. */
+/** Panel limits plus the branch and commit listing limits and the lens and annotation limits. */
 type ControllerConfig = PanelConfig & {
   readonly maxBranches: number
   readonly maxCommits: number
@@ -101,15 +96,10 @@ type ControllerConfig = PanelConfig & {
  * current directory using the Session's permissions and execution world, recognizes the
  * code host of the upstream remote or `origin`, probes sign-in for that host,
  * and polls the Session's bound change requests through `ctx.forge` until the
- * last follower of that Session leaves. A worktree request makes the panel
- * create a branch and checkout through an optional `ctx.worktrees` and enter
- * it while the Session's first message waits in the inbox, or at the first
- * step proposal of a message no wait took. After a failed or stopped attempt
- * the message keeps waiting for another attempt or for the request to be
- * withdrawn. A message also waits while the worktree the Session works in is
- * gone, until that worktree is checked out again or left for the source
- * checkout. Changes to a Session's checkout run as Agent maintenance, so a
- * message that arrives meanwhile waits for them.
+ * last follower of that Session leaves. An optional `ctx.worktrees` names the
+ * worktree the Session started in: the panel shows its base and whether its
+ * directory is gone, the `branch` scope forks where it started, and
+ * `restoreWorktree` asks that service to check it out again.
  */
 export class ForgePanelController extends TypertRemoteService {
   static inject = [
@@ -123,7 +113,6 @@ export class ForgePanelController extends TypertRemoteService {
     maxOutputBytes: z.number().default(1_048_576),
     readinessTimeoutMs: z.number().default(15_000),
     maxBranches: z.number().default(50),
-    worktreePrefix: z.string().default('dsh-'),
     maxDiffBytes: z.number().default(8_388_608),
     maxUntrackedFiles: z.number().default(100),
     maxCachedDiffBytes: z.number().default(16_777_216),
@@ -148,8 +137,6 @@ export class ForgePanelController extends TypertRemoteService {
   private readonly panels = new Map<Session, SessionPanel>()
   /** What the last panel of a Session kept when its last follower left. */
   private readonly keptPanels = new WeakMap<Session, KeptPanel>()
-  private worktreeStates!: ProjectionHandle<ForgeWorktreeState>
-  private creations!: WorktreeCreations
   private readonly patches: PatchCache
   private readonly layers: FileLayers
   private readonly reviews: ReviewCache<ForgeReviewData>
@@ -194,8 +181,11 @@ export class ForgePanelController extends TypertRemoteService {
     if (resolved.reviewMaxBackoffMs < Math.max(resolved.reviewListIntervalMs, resolved.reviewCountIntervalMs)) {
       throw new Error('forge-panel: reviewMaxBackoffMs must be at least reviewListIntervalMs and reviewCountIntervalMs')
     }
-    // Generated names append hexadecimal digits, so the prefix followed by one digit must be a valid branch name.
-    if (branchNameProblem(`${resolved.worktreePrefix}0`) !== null) throw new Error('forge-panel: worktreePrefix must start a valid Git branch name')
+    // TODO(forge-worktree-split): drop this notice one release after `worktreePrefix` moved to the worktree service.
+    // The released default, `dsh-`, named branches as an absent key did, so only another value has lost its effect.
+    if ('worktreePrefix' in config && config.worktreePrefix !== 'dsh-') {
+      ctx.logger.warn('forge-panel: worktreePrefix is no longer read; set namePrefix on the worktree row to name generated branches')
+    }
     for (const key of ['testPaths', 'interfacePaths'] as const) {
       if (resolved[key].some(glob => glob.trim() === '')) throw new Error(`forge-panel: ${key} entries must not be empty`)
     }
@@ -232,23 +222,10 @@ export class ForgePanelController extends TypertRemoteService {
     ctx.effect(() => async () => { await viewerLists.dispose() }, 'forge-panel: stop review lists')
   }
 
-  protected async [Service.init](): Promise<void> {
+  protected [Service.init](): void {
     const ctx = this.home
-    const stateOwner = ctx.plugin({
-      name: 'forge-panel-state',
-      inject: ['sessionProjections'],
-      apply: async (scope: Context) => {
-        this.worktreeStates = await scope.sessionProjections.register(forgeWorktreeProjection)
-      },
-    })
-    await stateOwner
-    // Inbox insertions, step proposals, and Session events read the worktree state, so they start once its reader is ready.
-    this.creations = new WorktreeCreations(ctx, this.worktreeStates, this.config.worktreePrefix, (session) => {
-      this.panels.get(session)?.updateWorktree()
-    })
-    const inbox = ctx.on('agent/inbox/inserted', ({ agent, message }) => {
+    const inbox = ctx.on('agent/inbox/inserted', ({ agent }) => {
       this.bindStaged(agent.session)
-      this.holdTurn(agent, message)
     })
     const providers = ctx.on('forge/providers-changed', () => {
       this.viewerLists.sourcesChanged()
@@ -266,18 +243,20 @@ export class ForgePanelController extends TypertRemoteService {
       if (name !== 'worktrees') return
       for (const panel of this.panels.values()) panel.updateWorktree()
     })
-    const { creations, stopPanels, stopStates } = this
+    const worktrees = ctx.on('worktree/session-changed', (session: Session) => {
+      this.panels.get(session)?.updateWorktree()
+    })
+    const { stopPanels, stopStates } = this
     ctx.effect(function* () {
-      yield stateOwner.dispose
       yield inbox
       yield events
       yield disposed
       yield reviewChanges
       yield providers
       yield services
+      yield worktrees
       yield stopPanels
       yield stopStates
-      yield creations.dispose
     }, 'forge-panel: drain before releasing state')
   }
 
@@ -787,38 +766,6 @@ export class ForgePanelController extends TypertRemoteService {
     }
     this.served(url)
     this.staged.set(sessionId, url)
-  }
-
-  /**
-   * Read or await the worktree service's archive cleanup of the Session's checkout.
-   * @param sessionId - Session whose cleanup is visible to the caller; reading neither loads nor resumes it.
-   * @param revision - null reads now; a matching revision waits for completion.
-   * @returns the cleanup state, or null without a worktree service, an attempt, or a current revision.
-   */
-  @Remote
-  async worktreeCleanup(sessionId: SessionId, revision: number | null): Promise<WorktreeCleanup | null> {
-    return await this.home.get('worktrees')?.cleanupOf(sessionId, revision) ?? null
-  }
-
-  /**
-   * List the branches that can start a worktree of the Session's current checkout: the checked-out branch, each
-   * remote's default branch, other local branches, and each remote's other remote-tracking branches, remotes in the
-   * order the panel recognizes code hosts.
-   * @param session - Session whose checkout is read.
-   * @param query - text the branch names must contain, ignoring case; empty for every branch.
-   * @param signal - request cancellation.
-   * @returns the branches, at most `maxBranches` local branches and `maxBranches` per remote, most recently committed first.
-   * @throws `forgePanel/not-a-checkout` outside a checkout; the Git error when Git fails or the listed refs exceed `maxDiffBytes`.
-   */
-  @Remote
-  async worktreeBases(session: Session, query: string, signal: AbortSignal): Promise<ForgeWorktreeBases> {
-    signal.throwIfAborted()
-    const inspection = await this.checkoutOf(session, signal)
-    // A search can match any branch, so every ref is listed; a repository's refs can far exceed other short Git output.
-    const git = gitIn(this.home, { ...this.config, maxOutputBytes: this.config.maxDiffBytes }, session, inspection.checkout.root, signal)
-    const refs = await git('worktree-bases', ['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(symref)', ...BASE_REF_PREFIXES])
-    return parseWorktreeBases(refs.stdout, inspection.checkout.branch, remoteOrder(inspection.upstream, inspection.remotes), query,
-      this.config.maxBranches, remote => remoteRepository(remote, url => this.home.forge.repositoryFromRemote(url)))
   }
 
   /**
@@ -1409,95 +1356,9 @@ export class ForgePanelController extends TypertRemoteService {
   }
 
   /**
-   * Ask for a new worktree before the Session's first turn, replacing an open
-   * request and forgetting a failed attempt. While the next message waits in
-   * the inbox, or else at the first step proposal, the panel creates the
-   * branch `name`, or a generated branch per attempt when it is null, from
-   * `from`, or from HEAD of the current checkout when it is null, and enters
-   * its checkout; a remote-tracking `from` is fetched first. A message that
-   * already waits after a failed or stopped attempt keeps waiting for
-   * {@link ForgePanelController.retryWorktree}.
-   * @param session - Session without a started turn.
-   * @param from - full name of a local or remote-tracking base branch, or null for HEAD.
-   * @param name - new branch name, or null to generate one per attempt.
-   * @param signal - request cancellation.
-   * @throws `forgePanel/invalid-branch` when `from` is empty; `forgePanel/invalid-name` when `name` breaks
-   * a branch-name rule; `forgePanel/branch-exists` when the checkout has a local branch named `name`;
-   * `forgePanel/not-a-checkout` when a name is checked outside a checkout; `forgePanel/worktrees-unavailable`
-   * without a worktree service; `forgePanel/session-started` after a turn started or the worktree was
-   * created; `forgePanel/session-busy` while the worktree is being created.
-   */
-  @Remote
-  async requestWorktree(session: Session, from: string | null, name: string | null, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted()
-    if (from?.length === 0) throw new RemoteError('forgePanel/invalid-branch', 'The base branch name is empty', {})
-    this.editableWorktree(session)
-    if (name !== null) {
-      await this.checkBranchName(session, name, signal)
-      // The Session may have started or begun a creation while Git answered.
-      this.editableWorktree(session)
-    }
-    this.creations.forget(session)
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from, ...name === null ? {} : { name } })
-    this.creations.recheck(session)
-  }
-
-  /**
-   * Withdraw the open worktree request of a Session with its failed attempt,
-   * which lets a waiting message go on in the current checkout; without a
-   * request the Session is unchanged. Withdrawing needs no worktree service.
-   * @param session - Session without a started turn.
-   * @param signal - request cancellation.
-   * @throws `forgePanel/session-started` after a turn started or the worktree was created;
-   * `forgePanel/session-busy` while the worktree is being created.
-   */
-  @Remote
-  async cancelWorktree(session: Session, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted()
-    if (this.changeableWorktree(session).request === null) return
-    this.creations.forget(session)
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'cancel' })
-    this.creations.recheck(session)
-  }
-
-  /**
-   * Stop the creation a message of the Session waits for; the message keeps
-   * waiting with the request still open. Without such a creation the Session
-   * is unchanged.
-   * @param session - Session whose creation stops.
-   * @param signal - request cancellation.
-   */
-  @Remote
-  async stopCreation(session: Session, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted()
-    this.creations.stop(session)
-  }
-
-  /**
-   * Make another attempt, on the requested branch name or a new generated
-   * one, at the worktree a message of the Session waits for after a failed or
-   * stopped attempt.
-   * @param session - Session whose message waits.
-   * @param fetch - false skips fetching a remote-tracking base branch for this attempt, which then starts from the
-   * commit last fetched.
-   * @param signal - request cancellation.
-   * @throws `forgePanel/not-waiting` when no message waits or an attempt is running.
-   */
-  @Remote
-  async retryWorktree(session: Session, fetch: boolean, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted()
-    if (!this.creations.retry(session, fetch)) {
-      throw new RemoteError('forgePanel/not-waiting', 'No message waits for another attempt at the worktree', {})
-    }
-  }
-
-  /**
-   * Check out the created worktree of a Session again at its recorded
-   * directory when that directory is gone: its branch when the branch still
-   * exists, otherwise a new branch of the same name at the base commit. Changes
-   * that were never committed are not recovered. Runs as Agent maintenance,
-   * inside the wait of a message that waits for the restoration, which then
-   * goes on; without a missing directory the Session is unchanged.
+   * Check out the worktree a Session started in again at its recorded directory when that directory is gone, as
+   * `ctx.worktrees.restoreMissing` does: inside the wait of a message that waits for the restoration, which then goes
+   * on, else as Agent maintenance. A followed panel inspects the checkout again once the worktree service announces it.
    * @param session - Session whose worktree directory is gone.
    * @param signal - request cancellation, which aborts the restoration.
    * @throws `forgePanel/no-worktree` without a created worktree; `forgePanel/worktrees-unavailable`
@@ -1507,81 +1368,42 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async restoreWorktree(session: Session, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const created = this.createdWorktree(session)
     const worktrees = this.home.get('worktrees')
     if (worktrees === undefined) throw new RemoteError('forgePanel/worktrees-unavailable', 'No worktree service is mounted', {})
-    await this.maintain(session, async (agent, work) => {
-      const operation = AbortSignal.any([signal, work])
-      try {
-        await this.creations.restore(agent, worktrees, created, operation,
-          () => { this.panels.get(session)?.restored() },
-          async check => await missingWorktree(this.home, this.config, session, this.worktreeState(session), created.path, check) === null)
-      } catch (error) {
-        operation.throwIfAborted()
-        throw new RemoteError('forgePanel/restore-failed', messageOf(error), {}, { cause: error })
-      }
-    })
-    this.panels.get(session)?.reinspect()
-  }
-
-  /**
-   * Move a Session from its created worktree to the source checkout the
-   * worktree came from; the Session no longer works in the worktree. Runs as
-   * Agent maintenance, inside the wait of a message that waits for the removed
-   * worktree, which then goes on.
-   * @param session - Session with a created worktree.
-   * @param signal - request cancellation.
-   * @throws `forgePanel/no-worktree` without a created worktree; `forgePanel/session-busy` while the
-   * Session's Agent is not loaded or has other work; the working-directory service's error when the
-   * source checkout no longer exists.
-   */
-  @Remote
-  async continueInProject(session: Session, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted()
-    const created = this.createdWorktree(session)
-    await this.maintain(session, async (agent, work) => {
-      await this.home.workingDirectory.set(agent, created.repositoryRoot, AbortSignal.any([signal, work]))
-    })
-  }
-
-  /* oxlint-enable typescript/require-await */
-
-  /**
-   * Hold the turn of a message entering a Session's next-turn queue while the
-   * Session's requested worktree does not exist yet, or while the worktree
-   * the Session works in is checked and, when gone, until it is restored or
-   * left. The message is entering, so the delivery has not woken the Agent
-   * yet and its wake waits for the hold. A message for the next step, such as
-   * a notice another plugin queues, opens no turn and gets no hold.
-   * @param agent - Agent whose inbox receives the message.
-   * @param message - the entering message.
-   */
-  private holdTurn(agent: Agent, message: UserMessage): void {
-    if (!agent.inbox.nextTurn.some(queued => queued.id === message.id)) return
-    const session = agent.session
-    const state = this.worktreeState(session)
-    if (state.request !== null && state.created === null && !state.locked) {
-      this.creations.holdCreation(agent)
-    } else if (state.created !== null && within(state.created.path, this.home.workingDirectory.get(session))) {
-      this.creations.holdRestoration(agent, signal => this.missingFor(session, signal))
+    const agent = this.home.agents.get(session.id)
+    if (agent === undefined) throw new RemoteError('forgePanel/session-busy', 'The Session is not loaded', {})
+    try {
+      await worktrees.restoreMissing(agent, signal)
+    } catch (error) {
+      signal.throwIfAborted()
+      throw restoreError(error)
     }
   }
 
   /**
-   * Check whether the worktree the Session works in is gone.
-   * @param session - Session to check.
-   * @param signal - cancellation of the check.
-   * @returns the missing worktree, or null while it exists or once the Session works elsewhere.
-   * @throws when the filesystem or Git cannot answer.
+   * Ask that a Session start in a new worktree from HEAD of its current checkout on a generated branch, as
+   * `ctx.worktrees.request` does. The review page asks before a prompt that runs the change request's code.
+   * @param session - Session without a started turn.
+   * @param signal - request cancellation.
+   * @throws `forgePanel/worktrees-unavailable` without a worktree service; `forgePanel/session-started` after a turn
+   * started or the worktree was created; `forgePanel/session-busy` while the worktree is being created.
    */
-  private async missingFor(session: Session, signal: AbortSignal): Promise<ForgeMissingWorktree | null> {
-    const directory = this.home.workingDirectory.get(session)
-    const panel = this.panels.get(session)
-    const missing = panel === undefined
-      ? await missingWorktree(this.home, this.config, session, this.worktreeState(session), directory, signal)
-      : await panel.checkMissing(signal)
-    return this.home.workingDirectory.get(session) === directory ? missing : null
+  @Remote
+  async requestWorktree(session: Session, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const worktrees = this.home.get('worktrees')
+    if (worktrees === undefined) throw new RemoteError('forgePanel/worktrees-unavailable', 'No worktree service is mounted', {})
+    try {
+      await worktrees.request(session, null, null, signal)
+    } catch (error) {
+      const code = error instanceof WorktreeError ? error.code : undefined
+      if (code === 'WORKTREE_SESSION_STARTED') throw new RemoteError('forgePanel/session-started', messageOf(error), {}, { cause: error })
+      if (code === 'WORKTREE_SESSION_BUSY') throw new RemoteError('forgePanel/session-busy', messageOf(error), {}, { cause: error })
+      throw error
+    }
   }
+
+  /* oxlint-enable typescript/require-await */
 
   /** The files of a change request at the head a status recorded, read once per head and base branch while the cache keeps them. */
   private async headFiles(ref: ChangeRequestRef, snapshot: ChangeRequestSnapshot, signal: AbortSignal): Promise<ForgeDiffFile[]> {
@@ -1689,9 +1511,8 @@ export class ForgePanelController extends TypertRemoteService {
    */
   private async localTarget(session: Session, head: string | null, working: boolean, signal: AbortSignal): Promise<LocalTarget> {
     const own = await this.checkoutOf(session, signal)
-    const ownTarget: LocalTarget = {
-      inspection: own, created: this.worktreeState(session).created, tip: 'HEAD', worktree: null, against: null,
-    }
+    const created = this.home.get('worktrees')?.sessionState(session).created ?? null
+    const ownTarget: LocalTarget = { inspection: own, created, tip: 'HEAD', worktree: null, against: null }
     if (head === null) return ownTarget
     // Worktree paths are as long as the directories users choose, so the listing takes the larger limit.
     const git = gitIn(this.home, { ...this.config, maxOutputBytes: this.config.maxDiffBytes }, session, own.checkout.root, signal)
@@ -1857,68 +1678,6 @@ export class ForgePanelController extends TypertRemoteService {
     return { ...entry, ref: entry.ref }
   }
 
-  private worktreeState(session: Session): ForgeWorktreeState {
-    return this.worktreeStates.stateOf(session)
-  }
-
-  /**
-   * Refuse a new branch name that breaks a branch-name rule or names a local branch of the Session's checkout. The
-   * rules cover every name `git check-ref-format` refuses, which the worktree service runs again at creation.
-   */
-  private async checkBranchName(session: Session, name: string, signal: AbortSignal): Promise<void> {
-    if (branchNameProblem(name) !== null) throw new RemoteError('forgePanel/invalid-name', 'The new branch name is invalid', {})
-    const root = (await this.checkoutOf(session, signal)).checkout.root
-    if (await hasBranch(this.home, this.config, session, root, name, signal)) {
-      throw new RemoteError('forgePanel/branch-exists', `A local branch named ${name} exists`, {})
-    }
-  }
-
-  private editableWorktree(session: Session): ForgeWorktreeState {
-    if (this.home.get('worktrees') === undefined) {
-      throw new RemoteError('forgePanel/worktrees-unavailable', 'No worktree service is mounted', {})
-    }
-    return this.changeableWorktree(session)
-  }
-
-  /** The worktree state of a Session whose request may still change: no turn started, nothing created, and no attempt running. */
-  private changeableWorktree(session: Session): ForgeWorktreeState {
-    const state = this.worktreeState(session)
-    if (state.locked || state.created !== null) {
-      throw new RemoteError('forgePanel/session-started', 'The Session has started, so its worktree can no longer change', {})
-    }
-    // A creation records its worktree only for the request it started from.
-    if (this.creations.of(session) !== null) throw new RemoteError('forgePanel/session-busy', 'The worktree is being created', {})
-    return state
-  }
-
-  private createdWorktree(session: Session): ForgeSessionWorktree {
-    const created = this.worktreeState(session).created
-    if (created === null) throw new RemoteError('forgePanel/no-worktree', 'The Session has no created worktree', {})
-    return created
-  }
-
-  /**
-   * Run work as maintenance of the Session's Agent: inside the wait of a
-   * message that waits for the removed worktree, else as a task of its own,
-   * which the Agent refuses while it has other work.
-   */
-  private async maintain(session: Session, work: HeldWork): Promise<void> {
-    const held = this.creations.within(session, work)
-    if (held !== undefined) {
-      await held
-      return
-    }
-    const agent = this.home.agents.get(session.id)
-    if (agent === undefined) throw new RemoteError('forgePanel/session-busy', 'The Session is not loaded', {})
-    let running: Promise<void>
-    try {
-      running = agent.runMaintenance(async (signal) => { await work(agent, signal) })
-    } catch (error) {
-      throw new RemoteError('forgePanel/session-busy', `The Session is busy: ${messageOf(error)}`, {}, { cause: error })
-    }
-    await running
-  }
-
   /** The shared change request states, created for the first stream from the Host's Session and storage services. */
   private changeRequestStatesHub(): ChangeRequestStates {
     if (this.states !== undefined) return this.states
@@ -2071,7 +1830,7 @@ export class ForgePanelController extends TypertRemoteService {
         void created.dispose()
       }
       const created: SessionPanel = new SessionPanel(
-        this.home, this.config, session, this.worktreeStates, this.creations, revision, this.keptPanels.get(session), idle,
+        this.home, this.config, session, revision, this.keptPanels.get(session), idle,
       )
       panel = created
       this.panels.set(session, panel)
@@ -2197,6 +1956,23 @@ async function diffing<T>(reading: Promise<T>): Promise<T> {
     if (error instanceof CommitsNotLinear) throw new RemoteError('forgePanel/commits-not-linear', error.message, {}, { cause: error })
     throw error
   }
+}
+
+/**
+ * The text of a failure: an Error's message, or else the thrown value as a string.
+ * @param error - what was thrown.
+ * @returns the text.
+ */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** The Remote error of a failed restoration: the worktree service's refusal by its code, else the failure with its reason. */
+function restoreError(error: unknown): RemoteError {
+  const code = error instanceof WorktreeError ? error.code : undefined
+  if (code === 'WORKTREE_NO_SESSION_WORKTREE') return new RemoteError('forgePanel/no-worktree', messageOf(error), {}, { cause: error })
+  if (code === 'WORKTREE_SESSION_BUSY') return new RemoteError('forgePanel/session-busy', messageOf(error), {}, { cause: error })
+  return new RemoteError('forgePanel/restore-failed', messageOf(error), {}, { cause: error })
 }
 
 /**

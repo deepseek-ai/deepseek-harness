@@ -40,7 +40,7 @@ The data layer's state computation is the State Map of [session state ownership]
 
 ### Agent sessions start from data
 
-`AgentLoop.createAgent` and `AgentLoop.create` call `ctx.sessionData.create(id, meta, options)`, which builds the header, and hand the result to `ctx.sessions.prepare(data, { mode: 'create' })`; the loop then owns flush, enter, announce, and agent teardown in its ordered transaction. `resume` opens the stored data for writing, prepares it with `mode: 'restore'`, flushes, and initializes the Agent. Store `create(data, { mode })` is the synchronous enter/announce convenience for callers outside that loop; they keep data flush and close.
+`AgentFactory.start` creates data through `ctx.sessionData.create(id, meta, options)`, accepts writable data passed to `ctx.agents.createFromData`, or opens stored data for writing. The loop calls `ctx.sessions.prepare(data, { mode })` with `'create'` for new or supplied data and `'restore'` for reopened data. It owns flush, entry, publication and teardown. Callers outside the loop use the same `prepare` method, `await data.flush()`, then call `ctx.sessions.enter(session)` and `ctx.sessions.announce(session)`. They own subsequent flushes and call `data.close()` after teardown.
 
 Surface replay moved out of log validation: `checkSessionLog` in the definition package checks one log without a surface, and `replaySurfaceEvents` in the Session Store drives the validator. For a log with several invalid points the first reported error can therefore differ from the earlier interleaved check.
 

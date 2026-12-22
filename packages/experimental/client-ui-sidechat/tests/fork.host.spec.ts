@@ -9,7 +9,7 @@
  */
 import { Context, Service } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentHandle, AgentOptions, CreateAgentFromDataOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +22,6 @@ import PlanModeController, { planProjectionDefinition } from '@deepseek-ai/dsh-p
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -78,8 +77,8 @@ const modelSetters = new WeakMap<Context, (next: { provider: string; model: stri
 /** Called when the fixture's Agent clears its inbox, so a test can order the clear against the child's events. */
 const clearObservers = new WeakMap<Context, () => void>()
 
-/** The data-backed creations the Agent factory received, in order. */
-const creations = new WeakMap<Context, { data: SessionData; options: CreateAgentFromDataOptions }[]>()
+/** Model options passed to the most recent side conversation. */
+const lastAgentOptions = new WeakMap<Context, AgentOptions | undefined>()
 
 /**
  * The Session, projection, query, model, and Workspace services the Host half injects, the production Session
@@ -89,8 +88,6 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   const ctx = new Context()
   const clears: SessionId[] = []
   cleared.set(ctx, clears)
-  const created: { data: SessionData; options: CreateAgentFromDataOptions }[] = []
-  creations.set(ctx, created)
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
   await ctx.plugin(PersistedSessionDataService)
@@ -112,11 +109,11 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   ctx.provide('agentDefaultModel', { currentSelection: () => currentModel } as never)
   ctx.provide('typertGateway', {} as never)
   ctx.agents.setFactory({
-    createAgent: () => Promise.reject(new Error('unexpected createAgent')),
-    resume: () => Promise.reject(new Error('fork test sources are live')),
-    createFromData: async (ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> => {
-      created.push({ data, options })
-      const session = prepareStoredSession(ctx, data, { mode: options.mode })
+    async start(ownerCtx, request) {
+      if (request.kind !== 'data') throw new Error('side conversations start from forked data')
+      const { data } = request
+      lastAgentOptions.set(ctx, request.agentOptions)
+      const session = prepareStoredSession(ctx, data, { mode: 'create' })
       ctx.effect(function* () {
         yield ctx.sessions.enter(session)
         ctx.sessions.announce(session)
@@ -130,7 +127,7 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
         inbox: { nextStep: [], clear: () => { clears.push(session.id); clearObservers.get(ctx)?.() } },
         inject: () => {},
       })
-      await options.setup?.(ownerCtx, agent)
+      await request.setup?.(ownerCtx, agent)
       await registerTestAgent(ctx, agent)
       return { agent, dispose: () => data.close() }
     },
@@ -358,7 +355,10 @@ describe('sidechat.fork', () => {
   it('reports a creation the Agent factory refused', async () => {
     const ctx = await composed()
     const source = await liveAgent(ctx, 'session-refused', 1)
-    vi.spyOn(ctx.agents, 'createFromData').mockRejectedValueOnce(new Error('factory closed'))
+    vi.spyOn(ctx.agents, 'createFromData').mockImplementationOnce(async (data) => {
+      await data.close()
+      throw new Error('factory closed')
+    })
     const refused = await failure(ctx.sidechat.fork({ sessionId: source.id }))
     expect(refused?.code).toBe('gateway/internal')
     expect(refused?.message).toContain('factory closed')
@@ -577,7 +577,7 @@ describe('sidechat.fork', () => {
       ctx.sidechat.fork({ sessionId: source.id, titlePrefix: ' 侧边对话 ' }),
       ctx.sidechat.fork({ sessionId: source.id, titlePrefix: '侧边对话' }),
     ])
-    const capturedOptions: AgentOptions | undefined = creations.get(ctx)!.at(-1)?.options.agentOptions
+    const capturedOptions = lastAgentOptions.get(ctx)
     expect(capturedOptions).toMatchObject({
       provider: 'default-provider', model: 'default-model', reasoningEffort: 'medium',
     })

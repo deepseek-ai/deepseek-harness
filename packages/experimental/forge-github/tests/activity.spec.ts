@@ -4,7 +4,7 @@ import { GhTimeoutError, GhUnavailableError } from '../src/gh.ts'
 import type { GhOutput, GhRunner } from '../src/gh.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
-import { demo, pull } from './fixtures.ts'
+import { demo, graphqlArgs, pull, requestOf, type GhCall } from './fixtures.ts'
 
 const signal = new AbortController().signal
 
@@ -13,14 +13,8 @@ const limits: GitHubLimits = {
   maxCommits: 250, maxViewedFiles: 3_000, maxViewerItems: 50,
 }
 
-/** One `gh` run: its arguments and what it received on standard input. */
-interface Call {
-  readonly args: readonly string[]
-  readonly input: string | undefined
-}
-
-function fakeGh(handler: () => GhOutput | Promise<GhOutput>): { run: GhRunner; calls: Call[] } {
-  const calls: Call[] = []
+function fakeGh(handler: () => GhOutput | Promise<GhOutput>): { run: GhRunner; calls: GhCall[] } {
+  const calls: GhCall[] = []
   return { calls, run: async (args, _signal, input) => { calls.push({ args: [...args], input }); return await handler() } }
 }
 
@@ -113,8 +107,8 @@ describe('GitHub activity reads', () => {
 
     const result = await provider(gh.run).readActivity(pull(7), signal)
 
-    expect(gh.calls).toEqual([{ input: undefined, args: ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${ACTIVITY_QUERY}`,
-      '-f', 'owner=octo', '-f', 'name=demo', '-F', 'number=7'] }])
+    expect(gh.calls.map(call => call.args)).toEqual([graphqlArgs('github.com')])
+    expect(requestOf(gh.calls[0]?.input)).toEqual({ query: ACTIVITY_QUERY, variables: { owner: 'octo', name: 'demo', number: 7 } })
     const reviewUrl = (state: string): string => `https://github.com/octo/demo/pull/7#pullrequestreview-${state}`
     expect(result).toEqual({
       truncated: false,

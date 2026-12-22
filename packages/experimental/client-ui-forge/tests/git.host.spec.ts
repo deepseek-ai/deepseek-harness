@@ -5,9 +5,9 @@ import { Context } from '@deepseek-ai/cordis'
 import { SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
-import { hasBranch, inspectCheckout } from '../src/git.ts'
+import { inspectCheckout } from '../src/git.ts'
 import type { GitConfig } from '../src/git.ts'
-import { commitAt, git, gitContext, plainSession, repository, sandboxRecord, scratch, script } from './harness.ts'
+import { git, gitContext, plainSession, repository, sandboxRecord, scratch, script } from './harness.ts'
 import type { SandboxRecord } from './harness.ts'
 
 const CONFIG: GitConfig = { gitCommand: 'git', gitTimeoutMs: 10_000, graceMs: 500, maxOutputBytes: 1_048_576 }
@@ -43,18 +43,6 @@ function commands(record: SandboxRecord): string[] {
   return record.calls.map(call => call.argv.slice(1 + GIT_PREFIX.length).join(' ')).sort()
 }
 
-/** A repository whose `main`, `newer`, and `older` tips were committed from latest to earliest, with `main` checked out. */
-async function branched(root: string): Promise<string> {
-  const repo = await repository(root)
-  await commitAt(repo, 'main.txt', '2026-03-01T00:00:00Z')
-  await git(repo, 'checkout', '-b', 'older')
-  await commitAt(repo, 'older.txt', '2026-01-01T00:00:00Z')
-  await git(repo, 'checkout', '-b', 'newer', 'main')
-  await commitAt(repo, 'newer.txt', '2026-02-01T00:00:00Z')
-  await git(repo, 'checkout', 'main')
-  return repo
-}
-
 describe('Session permissions for Git inspection', () => {
   it.each(['read-only', 'workspace-write', 'danger-full-access'] as const)('uses %s for checkout and branch reads without changing the index', async (mode) => {
     const repo = await repository(await directory())
@@ -67,9 +55,8 @@ describe('Session permissions for Git inspection', () => {
     const beforeStat = await stat(index)
 
     await expect(inspectCheckout(ctx, CONFIG, current, repo, live())).resolves.toMatchObject({ checkout: { branch: 'main' } })
-    await expect(hasBranch(ctx, CONFIG, current, repo, 'main', live())).resolves.toBe(true)
 
-    expect(record.calls).toHaveLength(mode === 'danger-full-access' ? 0 : 8)
+    expect(record.calls).toHaveLength(mode === 'danger-full-access' ? 0 : 7)
     expect(record.calls.every(call => call.policy.mode === mode)).toBe(true)
     expect(await readFile(index)).toEqual(before)
     expect((await stat(index)).mtimeMs).toBe(beforeStat.mtimeMs)
@@ -318,55 +305,6 @@ describe.skipIf(!posix)('inspectCheckout with a stand-in Git', () => {
     const ctx = await context(sandboxRecord(), root)
 
     await expect(inspectCheckout(ctx, { ...CONFIG, gitCommand: fake }, await session(root), root, live())).rejects.toThrow('git rev-parse printed no directory')
-  })
-})
-
-describe('hasBranch', () => {
-  it('reports whether a local branch exists with one read-only command per question', async () => {
-    const root = await directory()
-    const repo = await branched(root)
-    const record = sandboxRecord()
-    const ctx = await context(record, repo)
-
-    await expect(hasBranch(ctx, CONFIG, await session(repo), repo, 'newer', live())).resolves.toBe(true)
-    await expect(hasBranch(ctx, CONFIG, await session(repo), repo, 'dsh/0a1b2c3d', live())).resolves.toBe(false)
-
-    expect(record.calls.map(call => call.argv.slice(1 + GIT_PREFIX.length).join(' '))).toEqual([
-      'show-ref --verify --quiet refs/heads/newer',
-      'show-ref --verify --quiet refs/heads/dsh/0a1b2c3d',
-    ])
-    for (const call of record.calls) {
-      expect(call.policy).toMatchObject({ mode: 'workspace-write', workspaceRoot: repo })
-      expect(call.argv.slice(1, 1 + GIT_PREFIX.length)).toEqual(GIT_PREFIX)
-    }
-  })
-
-  it('reads the branches of the repository from a linked worktree', async () => {
-    const root = await directory()
-    const repo = await branched(root)
-    const linked = join(root, 'linked')
-    await git(repo, 'worktree', 'add', '-b', 'feat', linked)
-    const ctx = await context(sandboxRecord(), repo)
-
-    await expect(hasBranch(ctx, CONFIG, await session(repo), linked, 'older', live())).resolves.toBe(true)
-  })
-
-  it('fails outside a repository', async () => {
-    const root = await directory()
-    const ctx = await context(sandboxRecord(), root)
-
-    await expect(hasBranch(ctx, CONFIG, await session(root), root, 'main', live()))
-      .rejects.toThrow(/^git show-ref failed \(128\): fatal: not a git repository/)
-  })
-
-  it('stops when the caller aborts', async () => {
-    const root = await directory()
-    const repo = await repository(root)
-    const ctx = await context(sandboxRecord(), repo)
-    const controller = new AbortController()
-    controller.abort(new Error('closed'))
-
-    await expect(hasBranch(ctx, CONFIG, await session(repo), repo, 'main', controller.signal)).rejects.toThrow('closed')
   })
 })
 

@@ -144,12 +144,12 @@ describe('Tree-owned task boards', () => {
     const { ctx, lead } = await setup([], { defaultEnabled: true }, false)
     await ctx.agentTeams.createTask(lead, { subject: 'source', description: 'belongs to source' })
     await ctx.agentTeams.setEnabled(lead, false)
-    const handle = await ctx.agents.create({
-      sessionId: brandString<SessionId>('configured-fork'),
-      seed: lead.session.snapshotEvents(),
-      meta: { parentSession: lead.id, isSeeded: true },
-      inheritedEventCount: SessionLogOffset(lead.session.seq),
-    })
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('configured-fork'),
+      { parentSession: lead.id, isSeeded: true },
+      { seed: lead.session.snapshotEvents(), inheritedEventCount: SessionLogOffset(lead.session.seq) },
+    )
+    const handle = await ctx.agents.createFromData(data)
     expect(ctx.agentTeams.isEnabled(handle.agent)).toBe(true)
     expect(ctx.agentTeams.listTasks(handle.agent)).toEqual([])
     expect(handle.agent.session.ownEvents().filter(event => event.type === 'team/mode')).toHaveLength(1)
@@ -339,13 +339,12 @@ describe('Tree-owned task boards', () => {
     const alpha = (await spawn(ctx, lead, 'alpha')).childId
     await waitNoAgent(ctx, alpha)
     await ctx.agentTeams.createTask(lead, { subject: 'parent task', description: 'belongs to parent' })
-    const handle = await ctx.agents.create({
-      sessionId: brandString<SessionId>('ordinary-fork'),
-      seed: lead.session.snapshotEvents(),
-      meta: { parentSession: lead.id, isSeeded: true },
-      inheritedEventCount: SessionLogOffset(lead.session.seq),
-      agentOptions: { provider: 'mock', model: 'mock' },
-    })
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('ordinary-fork'),
+      { parentSession: lead.id, isSeeded: true },
+      { seed: lead.session.snapshotEvents(), inheritedEventCount: SessionLogOffset(lead.session.seq) },
+    )
+    const handle = await ctx.agents.createFromData(data, { agentOptions: { provider: 'mock', model: 'mock' } })
 
     expect(durable(handle.agent)).toMatchObject({ tasks: [] })
     expect(ctx.agentTeams.isEnabled(handle.agent)).toBe(false)

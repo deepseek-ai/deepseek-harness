@@ -74,6 +74,25 @@ describe('declarative preset revisions', () => {
     expect(ctx.agentPresets.inspectCompositions()).toEqual([])
   })
 
+  it('reads display metadata for only the preset a Session records', async () => {
+    const ctx = await setup()
+    const standard = await declare(ctx, contribution('standard'))
+    await declare(ctx, { ...contribution('ptc'), name: 'My workflow', description: 'My description' })
+    const plain = await agentOn(ctx, 'plain')
+    expect(ctx.agentPresets.remoteLabel(plain)).toBeNull()
+    await ctx.agentPresets.select(plain, 'standard')
+    expect(ctx.agentPresets.remoteLabel(plain)).toEqual({ id: 'standard' })
+
+    const named = await agentOn(ctx, 'named', 'ptc')
+    await ctx.agentPresets.select(named, 'ptc')
+    expect(ctx.agentPresets.remoteLabel(named)).toEqual({
+      id: 'ptc', name: 'My workflow', description: 'My description',
+    })
+
+    await standard.dispose()
+    expect(ctx.agentPresets.remoteLabel(plain)).toBeNull()
+  })
+
   it('reports a failed definition while allowing healthy definitions and the host to start', async () => {
     const ctx = await setup()
     await declare(ctx, { id: 'broken', plugins: [{ name: 'missing-preset-plugin-for-test' }] })

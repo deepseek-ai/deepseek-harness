@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentSetup } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -226,12 +226,18 @@ describe('subagent execution hosts', () => {
 
   /** Start a child whose setup context has no exec-host-policy service. */
   const startWithoutService = (ctx: Context, parent: Agent, childId: SessionId, provider = 'spawn') => {
+    const isolate = (setup?: AgentSetup): AgentSetup =>
+      (childCtx, child) => setup?.(childCtx.isolate('execHostPolicy'), child)
     const create = ctx.agents.create.bind(ctx.agents)
-    const creation = vi.spyOn(ctx.agents, 'create').mockImplementation(options => create({
-      ...options,
-      setup: (childCtx, child) => options.setup?.(childCtx.isolate('execHostPolicy'), child),
-    }))
-    onTestFinished(() => { creation.mockRestore() })
+    const fromData = ctx.agents.createFromData.bind(ctx.agents)
+    const creation = vi.spyOn(ctx.agents, 'create').mockImplementation(options =>
+      create({ ...options, setup: isolate(options?.setup) }))
+    const fork = vi.spyOn(ctx.agents, 'createFromData').mockImplementation((data, options) =>
+      fromData(data, { ...options, setup: isolate(options?.setup) }))
+    onTestFinished(() => {
+      creation.mockRestore()
+      fork.mockRestore()
+    })
     return ctx.subagents.startActivation({
       delivery: 'caller', provider, label: 'no exec hosts service', childId,
       parent, prompt: [{ type: 'text', text: 'child' }], signal: new AbortController().signal,

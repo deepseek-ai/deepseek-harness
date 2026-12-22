@@ -8,7 +8,7 @@
   - tab "设置" [selected]
 - tabpanel "设置":
   - heading "包含的组件" [level=4]
-  - text: 共 7 个
+  - text: 共 8 个
   - list:
     - listitem:
       - text: 工作树服务 创建命名的 Git 工作树，并切换当前会话的工作目录。
@@ -19,6 +19,11 @@
       - text: Git 工作树 要求在新分支上工作时，智能体会创建单独的 Git 工作树并在其中继续，你当前的工作树保持原样。
       - code: tool-worktree
       - code: "@deepseek-ai/dsh-experimental-tool-worktree"
+      - text: 已关闭
+    - listitem:
+      - text: 工作树选项 让新会话可以在 Git 工作树中开始，在对话中显示工作树的创建与恢复，并提供工作树设置。
+      - code: worktree-ui
+      - code: "@deepseek-ai/dsh-client-ui-worktree"
       - text: 已关闭
     - listitem:
       - text: 变更请求 通过一个与提供方无关的服务注册代码托管提供方，并轮询变更请求状态。
@@ -41,7 +46,7 @@
       - code: "@deepseek-ai/dsh-experimental-forge-session"
       - text: 已关闭
     - listitem:
-      - text: 变更请求面板 在会话面板中显示会话的变更请求，并让新会话可以在工作树中开始。
+      - text: 变更请求面板 在会话面板中显示会话的变更请求。
       - code: forge-panel
       - code: "@deepseek-ai/dsh-experimental-client-ui-forge"
       - text: 已关闭

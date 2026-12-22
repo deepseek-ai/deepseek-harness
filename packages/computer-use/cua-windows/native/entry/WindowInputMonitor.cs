@@ -16,7 +16,6 @@ internal static class WindowInputMonitor
         | RawMouseButtons.Button4Down | RawMouseButtons.Button5Down;
     private const RawMouseButtons Scroll = RawMouseButtons.Wheel | RawMouseButtons.HorizontalWheel;
     private const uint SpiGetMouseWheelRouting = 0x201C, RouteFocus = 0, RoutePointer = 2;
-    private const uint RootAncestor = 2;
     [DllImport("user32.dll")] private static extern uint GetMessagePos();
 
     // A system release follows the current routing even when its original window has lost focus.
@@ -26,7 +25,7 @@ internal static class WindowInputMonitor
         if (!Win32.GetGUIThreadInfo(0, ref thread)) return default;
         var target = keyboard ? thread.Focus : thread.Capture;
         if (!keyboard && target == 0 && Win32.GetCursorPos(out var point)) target = Win32.WindowFromPoint(point);
-        var root = Win32.GetAncestor(target, RootAncestor);
+        var root = Win32.GetAncestor(target, Win32.GA_ROOT);
         return root != 0 && Win32.GetWindowThreadProcessId(root, out var process) != 0 ? (root, process) : default;
     }
 
@@ -56,7 +55,7 @@ internal static class WindowInputMonitor
 
     private static void Record(WindowActivity activity, nint target, long time)
     {
-        var root = Win32.GetAncestor(target, RootAncestor);
+        var root = Win32.GetAncestor(target, Win32.GA_ROOT);
         if (root != 0 && Win32.GetWindowThreadProcessId(root, out var process) != 0)
             activity.External(root, process, time);
     }

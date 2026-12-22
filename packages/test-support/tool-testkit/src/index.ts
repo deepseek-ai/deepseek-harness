@@ -125,8 +125,8 @@ export interface StepToolAssembly {
 
 /**
  * List the tools one assembled model step can call: its declared entries, or,
- * when the step declares a PTC program entry, the bindings its `tools:sdk`
- * section declares in `ToolArgsMap`.
+ * when the step declares a PTC program entry, the `tools.<name>` bindings its
+ * `tools:sdk` section declares.
  * @param assembly - prompt assembly of a step captured with `ToolStep.capture()`.
  * @returns tool names, sorted.
  * @internal
@@ -134,8 +134,7 @@ export interface StepToolAssembly {
 export function stepToolNames(assembly: StepToolAssembly): string[] {
   const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
   if (sdk === '') return assembly.tools.map(tool => tool.name).sort()
-  const members = /^interface ToolArgsMap \{\n([\s\S]*?)\n\}$/mu.exec(sdk)?.[1] ?? ''
-  return [...members.matchAll(/^ {2}("(?:[^"\\]|\\.)*"|[A-Za-z_$][\w$]*)\??: /gmu)]
-    .map(([, key = '']) => key.startsWith('"') ? JSON.parse(key) as string : key)
+  return [...sdk.matchAll(/^```ts\ntools(?:\.([A-Za-z_$][\w$]*)|\[("(?:[^"\\]|\\.)*")\]): \(/gmu)]
+    .map(([, bare, quoted = '""']) => bare ?? JSON.parse(quoted) as string)
     .sort()
 }

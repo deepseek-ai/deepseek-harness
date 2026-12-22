@@ -47,7 +47,7 @@ export function apply(ctx: Context): void {
 
   agents.create = async (options) => {
     const handle = await create(options)
-    if (!publishedFailure || options.meta?.parentSession === undefined) return handle
+    if (!publishedFailure || options?.meta?.parentSession === undefined) return handle
     handle.agent.followup = () => {
       throw new Error('snapshot published run failed')
     }

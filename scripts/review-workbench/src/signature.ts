@@ -1,0 +1,61 @@
+/** Format only the displayed signatures. Patch coordinates always come from the original syntax tree. */
+import { format } from 'prettier'
+import { difference } from './json.ts'
+import type { Declaration, Report } from './types.ts'
+
+const options = {
+  parser: 'typescript',
+  printWidth: 84,
+  singleQuote: true,
+  semi: false,
+  objectWrap: 'collapse',
+} as const
+
+/**
+ * Format a display copy without changing the original patch.
+ * @param value - Source text to format.
+ * @param form - Syntactic context for the fragment.
+ * @returns Indented TypeScript or the original fragment if incomplete.
+ */
+export async function formatSignature(value: string, form: Declaration['form']): Promise<string> {
+  // Members and variable bindings are fragments. Supply the context needed to parse them.
+  const member = form === 'member'
+  let prefix = ''
+  let suffix = ''
+  if (member) {
+    prefix = 'declare class Signature {\n'
+    suffix = '\n}'
+  } else if (form === 'binding') prefix = 'declare const '
+  else if (form === 'header') suffix = ' {}'
+  let result: string
+  try {
+    result = (await format(prefix + value + suffix, options)).trimEnd()
+  } catch (error) {
+    // Incomplete or syntactically invalid source can still have a useful TypeScript printer result.
+    if (error instanceof SyntaxError) return value
+    throw error
+  }
+  if (member)
+    return result
+      .split('\n')
+      .slice(1, -1)
+      .map(line => line.replace(/^  /, ''))
+      .join('\n')
+  if (form === 'header') return result.replace(/ \{\}$/, '')
+  return result.slice(prefix.length)
+}
+
+/**
+ * Drop formatting-only differences after rendering each signature.
+ * @param report - Unformatted report.
+ * @returns A copy retaining original line numbers.
+ */
+export async function formatDeclarations(report: Report): Promise<Report> {
+  const declarations: Declaration[] = []
+  for (const r of report.declarations) {
+    const before = r.before === undefined ? undefined : await formatSignature(r.before, r.form)
+    const after = r.after === undefined ? undefined : await formatSignature(r.after, r.form)
+    if (before !== after) declarations.push({ ...r, ...difference(before, after) })
+  }
+  return { ...report, declarations }
+}

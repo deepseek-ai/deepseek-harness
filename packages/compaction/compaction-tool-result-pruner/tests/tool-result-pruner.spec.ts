@@ -190,6 +190,18 @@ describe('ToolResultPruner content transform', () => {
     expect(result).toEqual([{ type: 'text', text: PRUNE_MARKER }])
     expect(prune.measureContent(result!)).toBe(prune.config.thresholdChars)
   })
+
+  it('applies budgets given for one call in place of the configured ones', () => {
+    const prune = service({ thresholdChars: 1_000, headChars: 100, tailChars: 100 })
+    const blocks: ContentBlock[] = [{ type: 'text', text: `${'a'.repeat(150)}${'b'.repeat(150)}` }]
+
+    expect(prune.pruneContent(blocks)).toBeNull()
+    expect(prune.pruneContent(blocks, { thresholdChars: 200, headChars: 20, tailChars: 10 }))
+      .toEqual([{ type: 'text', text: `${'a'.repeat(20)}${PRUNE_MARKER}${'b'.repeat(10)}` }])
+    expect(() => prune.pruneContent(blocks, { thresholdChars: 100, headChars: 80, tailChars: 80 }))
+      .toThrow('ToolResultPruneConfig: headChars + marker + tailChars (199) must be at most thresholdChars (100)')
+    expect(prune.config).toEqual({ thresholdChars: 1_000, headChars: 100, tailChars: 100 })
+  })
 })
 
 describe('ToolResultPruner session transaction', () => {

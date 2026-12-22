@@ -12,6 +12,17 @@ describe('native protocol generation', () => {
     expect(await readFile(new URL('../native/Sources/CuaNative/NativeProtocol.generated.swift', import.meta.url), 'utf8')).toBe(generated.swift)
   })
 
+  it('admits signed motion with optional system input', () => {
+    const validate = new Ajv2020().compile(JSON.parse(renderNativeProtocol().json))
+    const params = { appHandle: 'app', windowId: '1', moveBy: true, x: -10, y: 5 }
+    const request = { id: 'motion', method: 'mouseMove', params }
+    expect(validate(request)).toBe(true)
+    for (const useSystemInput of [false, true]) expect(validate({ ...request, params: { ...params, useSystemInput } })).toBe(true)
+    for (const conflict of [{ useSystemInput: 'yes' }, { normalized: true }, { x: 1.25 }, { elementId: '0' }]) {
+      expect(validate({ ...request, params: { ...params, ...conflict } })).toBe(false)
+    }
+  })
+
   it('admits only the bundled app-cast companion on the private protocol', () => {
     const validate = new Ajv2020().compile(JSON.parse(renderNativeProtocol().json))
     const request = { id: 'cast', method: 'startCompanion', params: { kind: 'app-cast', socket: '/tmp/cast.sock' } }

@@ -1,13 +1,18 @@
 name: CI Python
 
-# Python pull-request lanes run in their own workflow so a slow runtime build
-# does not keep the CI run in progress: GitHub re-runs failed jobs only after
-# every job of a run finishes, so each workflow can be re-run without waiting
-# for the others. Branch protection requires this workflow's "python checks
+# Python lanes run in their own workflow so a slow runtime build does not keep
+# the other CI runs in progress: GitHub re-runs failed jobs only after every
+# job of a run finishes, so each workflow can be re-run without waiting for
+# the others. Branch protection requires this workflow's "python checks
 # passed" verdict beside CI's "all checks passed" and CI Windows' "windows
-# checks passed".
+# checks passed". CI master calls the same workflow on master pushes.
 on:
   pull_request:
+  workflow_call:
+    secrets:
+      DEEPSEEK_API_KEY_EXTERNAL:
+        description: Real DeepSeek API key for the trusted installed-wheel checks.
+        required: false
 permissions:
   contents: read
 
@@ -19,14 +24,15 @@ env:
   # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
-# Cancel a superseded pull-request run on a new push, as in ci.yml.
+# A reusable workflow inherits the caller's name. Keep its group distinct from
+# the parent and the other platforms, and supersede only PR runs.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-python-${{ github.event_name == 'push' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   python-sdk:
-    if: github.event_name == 'pull_request'
+    if: &validate github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     name: python 3.10 / keyless SDK
     steps:
@@ -51,24 +57,24 @@ jobs:
         run: uv run --python 3.10 --group test --project python/sdk pytest
 
   # The reusable builder owns each published executable, wheel, clean-install,
-  # keyless black-box, and trusted real-API path. Linux and Windows x64 block
-  # pull requests; Linux ARM64 and both macOS architectures run in
-  # ci-master.yml.
+  # keyless black-box, and trusted real-API path. Pull requests validate the
+  # Linux and Windows x64 pair; master pushes run all five targets so the same
+  # workflow also covers the Linux ARM64 and macOS carriers.
   python-runtime:
-    if: github.event_name == 'pull_request'
+    if: *validate
     needs: python-sdk
     name: python runtime / release-shaped matrix
     uses: ./.github/workflows/build-exe-for-python-sdk.yml
     with:
-      targets: node24-linux-x64,node24-win-x64
+      targets: ${{ github.event_name == 'push' && 'node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64' || 'node24-linux-x64,node24-win-x64' }}
       ci: true
     secrets:
       DEEPSEEK_API_KEY_EXTERNAL: ${{ secrets.DEEPSEEK_API_KEY_EXTERNAL }}
 
-  # Stable required check for the Python lanes, with the same semantics as
-  # ci.yml's "all checks passed": every blocking job in THIS workflow is
-  # listed in `needs`. The bookkeeping job follows the Linux failover switch
-  # like the other verdicts.
+  # Stable verdict for the Python lanes, with the same semantics as ci.yml's
+  # "all checks passed": every blocking job in THIS workflow is listed in
+  # `needs`. The bookkeeping job follows the Linux failover switch like the
+  # other verdicts and runs on pull requests and master pushes.
   python-checks-passed:
     name: python checks passed
     runs-on: >-
@@ -78,7 +84,7 @@ jobs:
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
     needs: [python-sdk, python-runtime]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
     steps:
       - name: Fail if any needed job did not succeed
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')

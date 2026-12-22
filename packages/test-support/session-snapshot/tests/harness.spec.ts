@@ -683,6 +683,22 @@ describe('runScenario', () => {
     expect(child.startsWith(`..${sep}`)).toBe(false)
   })
 
+  it('pads the generated workspace to a fixed cwd text length', { timeout: 20_000 }, async () => {
+    const { fixtureFile } = await scenario({})
+
+    const result = await runScenario(
+      { steps: boot },
+      { agent: AGENT, mode: 'replay', fixtureFile, cwdTextLength: 192 },
+    )
+    expect(JSON.stringify(result.cwd)).toHaveLength(192)
+
+    // The resolved temp directory alone is longer than eight characters.
+    await expect(runScenario(
+      { steps: boot },
+      { agent: AGENT, mode: 'replay', fixtureFile, cwdTextLength: 8 },
+    )).rejects.toThrow('snapshot-harness: the workspace parent leaves no room for a cwd text of 8 characters')
+  })
+
   it('promptAndCancel waits for the durable turn start, cancels, and settles the prompt', { timeout: 20_000 }, async () => {
     const { fixtureFile } = await scenario({ prompt: 'hang-until-cancel' })
     const result = await runScenario(

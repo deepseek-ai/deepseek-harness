@@ -101,17 +101,37 @@ describe('Remote stream mux server carrier lifecycle', () => {
 
   it('does not count a downlink write that completed at once as liveness', async () => {
     const stop = Promise.withResolvers<undefined>()
-    const entry = await startMux(async () => steadyItems(stop.promise), 20)
-    const client = await connect(entry.url, false)
-    const terminated = vi.spyOn(acceptedSocket(entry.mux), 'terminate')
-    const items = vi.fn()
-    client.on('message', items)
-    client.send(openFrame('flowing'))
+    const heartbeatMs = 20
+    let serverSocket: WebSocket | undefined
+    // The client must receive an item between probes even if loopback delivery stalls.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     try {
-      await vi.waitFor(() => { expect(terminated).toHaveBeenCalledOnce() })
-      expect(items).toHaveBeenCalled()
+      const entry = await startMux(async () => steadyItems(stop.promise), heartbeatMs)
+      const client = await connect(entry.url, false)
+      serverSocket = acceptedSocket(entry.mux)
+      const probe = vi.spyOn(serverSocket, 'ping')
+      const terminated = vi.spyOn(serverSocket, 'terminate')
+      Object.defineProperty(serverSocket, 'bufferedAmount', { configurable: true, value: 0 })
+      const first = once(client, 'message')
+      client.send(openFrame('flowing'))
+      await first
+      for (let missed = 0; missed < 2; missed++) {
+        const ping = once(client, 'ping')
+        vi.advanceTimersByTime(heartbeatMs)
+        await ping
+        await once(client, 'message')
+      }
+      expect(terminated).not.toHaveBeenCalled()
+      const closed = once(client, 'close')
+      vi.advanceTimersByTime(heartbeatMs)
+      expect(probe).toHaveBeenCalledTimes(2)
+      await closed
+      expect(terminated).toHaveBeenCalledOnce()
     } finally {
       stop.resolve(undefined)
+      vi.clearAllTimers()
+      vi.useRealTimers()
+      if (serverSocket !== undefined) Reflect.deleteProperty(serverSocket, 'bufferedAmount')
     }
   })
 

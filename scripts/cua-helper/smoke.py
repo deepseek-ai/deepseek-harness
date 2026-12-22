@@ -48,6 +48,43 @@ def wait_for_exit(pid, seconds):
     return False
 
 
+def check_permissions(values):
+    """Either permission can be denied on the Mac running the smoke check."""
+    for name in ("accessibility", "screenRecording"):
+        assert isinstance(values[name], bool), f"Expected a boolean for {name}"
+
+
+def check_session(connection, key, pid, application_name):
+    """Check the native replies and require cleanup after closing the write side."""
+    with connection.makefile("rb") as stream:
+        hello = {"type": "hello", "protocol": 1, "runtimeKey": key, "config": {
+            "maxRequestBytes": 1048576, "maxResponseBytes": 33554432, "axTimeoutMs": 3000,
+            "textEventIntervalMs": 0.25, "maxClickHoldMs": 5000, "screenshotTimeoutMs": 5000,
+            "timeoutMs": 30000, "graceMs": 5000, "recentActivityWindowMs": 30000,
+        }}
+        connection.sendall((json.dumps(hello) + "\n").encode())
+        admitted = json.loads(stream.readline())
+        assert admitted["type"] == "ready" and admitted["pid"] == pid, admitted
+
+        def query(method):
+            connection.sendall((json.dumps({"id": method, "method": method, "params": {}}) + "\n").encode())
+            response = json.loads(stream.readline())
+            assert response["id"] == method and "result" in response, response
+            return response["result"]
+
+        capabilities = query("getCapabilities")
+        check_permissions(capabilities["permissions"])
+        locked = capabilities["sessionLocked"]
+        assert locked is None or isinstance(locked, bool), "Expected a boolean or null for sessionLocked"
+
+        status = query("permissionStatus")
+        assert status["platform"] == "darwin", status["platform"]
+        assert status["launchApplication"]["name"] == application_name, status["launchApplication"]["name"]
+        check_permissions(status)
+        connection.shutdown(socket.SHUT_WR)
+        assert stream.read() == b"", "helper did not acknowledge connection cleanup"
+
+
 def main():
     executable = Path(sys.argv[1]).resolve(strict=True)
     key = hashlib.sha256(executable.read_bytes()).hexdigest()
@@ -63,28 +100,7 @@ def main():
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
                 connection.settimeout(20)
                 connection.connect(f"{directory}/{key}.sock")
-                stream = connection.makefile("rwb", buffering=0)
-                hello = {"type": "hello", "protocol": 1, "runtimeKey": key, "config": {
-                    "maxRequestBytes": 1048576, "maxResponseBytes": 33554432, "axTimeoutMs": 3000,
-                    "textEventIntervalMs": 0.25, "maxClickHoldMs": 5000, "screenshotTimeoutMs": 5000,
-                    "timeoutMs": 30000, "graceMs": 5000,
-                }}
-                stream.write((json.dumps(hello) + "\n").encode())
-                admitted = json.loads(stream.readline())
-                assert admitted["type"] == "ready" and admitted["pid"] == pid, admitted
-                for method in ["getCapabilities", "permissionStatus"]:
-                    stream.write((json.dumps({"id": method, "method": method, "params": {}}) + "\n").encode())
-                    response = json.loads(stream.readline())
-                    assert response["id"] == method and "result" in response, response
-                    result = response["result"]
-                    if method == "getCapabilities":
-                        assert result["platform"] == "macos", result
-                    else:
-                        assert result["launchApplication"]["name"] == executable.parents[2].name, result.get("launchApplication", {}).get("name")
-                        assert isinstance(result["accessibility"], bool) and isinstance(result["screenRecording"], bool)
-                connection.shutdown(socket.SHUT_WR)
-                assert stream.read() == b"", "helper did not acknowledge connection cleanup"
-                stream.close()
+                check_session(connection, key, pid, executable.parents[2].name)
             assert wait_for_exit(pid, 10), "helper remained alive after its final connection closed"
             pid = None
             print("CUA distribution smoke: capabilities, helper identity and cleanup passed")
