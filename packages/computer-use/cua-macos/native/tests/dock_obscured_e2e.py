@@ -12,7 +12,7 @@ import time
 
 from native_test_support import ROOT, NativeHelper, line, run_cleanup, stop
 
-AREA = re.compile(r'It covers the window at relative x (\d+)-(\d+), y (\d+)-(\d+)\.')
+AREA = re.compile(r'It covers the window at normalized x (\d+)-(\d+), y (\d+)-(\d+)\.')
 
 
 def main():

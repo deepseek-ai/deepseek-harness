@@ -3,6 +3,31 @@ import Foundation
 import Testing
 @testable import CuaNative
 
+@Test func mouseMotionRequiresSignedComponentsOnEitherRoute() throws {
+    let args: [String: JSONValue] = ["appHandle": .string("app"), "windowId": .string("7"), "moveBy": .bool(true),
+                                    "useSystemInput": .bool(true), "x": .number(-20), "y": .number(15)]
+    func decode(_ fields: [String: JSONValue]) throws -> MouseDelta? {
+        let data = try JSONEncoder().encode(JSONValue.object([
+            "id": .string("motion"), "method": .string("mouseMove"), "params": .object(fields)
+        ]))
+        return try RequestParameters(NativeRequest(data: data)).mouseDelta()
+    }
+    let delta = try #require(try decode(args))
+    #expect(delta.x == -20 && delta.y == 15)
+    #expect(try decode(args.filter { $0.key != "moveBy" }) == nil)
+    #expect(try decode(args.filter { $0.key != "useSystemInput" })?.x == -20)
+    for field in ["x", "y"] {
+        #expect(throws: NativeFailure.self) { try decode(args.filter { $0.key != field }) }
+    }
+    let conflicts: [String: JSONValue] = ["elementId": .string("1"), "snapshotId": .string("s"), "normalized": .bool(true),
+        "x": .number(0.5), "y": .number(2147483648), "moveBy": .string("yes")]
+    for (key, value) in conflicts {
+        var invalid = args
+        invalid[key] = value
+        #expect(throws: NativeFailure.self) { try decode(invalid) }
+    }
+}
+
 @Test func preservesJSONKindsAndNulls() throws {
     let value = JSONValue.object([
         "missing": .null,

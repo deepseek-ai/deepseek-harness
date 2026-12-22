@@ -2,7 +2,7 @@
 
 import type { ForgeActionFailure } from '@deepseek-ai/dsh-experimental-forge'
 import { z } from 'zod'
-import { GhUnavailableError, type GhOutput, type GhRunner } from './gh.ts'
+import { GhUnavailableError, graphqlCall, type GhOutput, type GhRunner } from './gh.ts'
 
 /** HTTP statuses that mean GitHub refused the request, so it changed nothing, as `gh api` names them in its diagnostic. */
 export const REFUSED = /\(HTTP (?:400|401|403|404|409|422)\)/
@@ -51,8 +51,8 @@ export type GraphqlWriter = (host: string, mutation: GraphqlMutation, signal: Ab
 export async function sendMutation(gh: GhRunner, host: string, mutation: GraphqlMutation, signal: AbortSignal): Promise<MutationResult> {
   let output: GhOutput
   try {
-    output = await gh(['api', 'graphql', '--hostname', host, '--input', '-'], signal,
-      JSON.stringify({ query: mutation.query, variables: mutation.variables }))
+    const { args, input } = graphqlCall(host, mutation.query, mutation.variables)
+    output = await gh(args, signal, input)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return { ok: false, code: error instanceof GhUnavailableError ? 'failed' : 'unknown', message }

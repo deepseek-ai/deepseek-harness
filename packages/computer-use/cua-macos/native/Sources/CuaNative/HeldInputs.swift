@@ -19,10 +19,11 @@ final class HeldInputs: @unchecked Sendable {
         let mode: Mode
         let up: CGEvent
         let post: (CGEvent) -> Void
-        let prepareRelease: ((CGEvent) throws -> Void)?
+        var windowPress: (point: WindowPoint, dragged: Bool)?
+        let prepareRelease: ((CGEvent, WindowPoint?) throws -> Void)?
 
         init(owner: Owner, recipient: ProcessIdentity, mode: Mode, up: CGEvent, post: @escaping (CGEvent) -> Void,
-             prepareRelease: ((CGEvent) throws -> Void)?) {
+             prepareRelease: ((CGEvent, WindowPoint?) throws -> Void)?) {
             self.owner = owner
             self.recipient = recipient
             self.mode = mode
@@ -34,10 +35,11 @@ final class HeldInputs: @unchecked Sendable {
     private let lock = NSLock()
     private var pressed: [Press] = []
 
-    let systemEvents = SystemInputEvents()
+    let systemEvents: SystemInputEvents
     private let systemFlags: () -> CGEventFlags
 
-    init(systemFlags: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) }) {
+    init(systemEvents: SystemInputEvents = SystemInputEvents(), systemFlags: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) }) {
+        self.systemEvents = systemEvents
         self.systemFlags = systemFlags
     }
 
@@ -153,7 +155,8 @@ final class HeldInputs: @unchecked Sendable {
                 return false
             }
         }
-        try press.prepareRelease?(press.up)
+        let drag = press.windowPress
+        try press.prepareRelease?(press.up, drag?.dragged == true ? drag?.point : nil)
         pressed.remove(at: index)
         if case .keyboard(_, let flag, _, let system) = press.mode {
             press.up.flags = flags(for: press.recipient, system: system, releasing: flag)
@@ -191,11 +194,16 @@ final class HeldInputs: @unchecked Sendable {
 
     func pointerDown(owner: Owner, route: WindowRoute, button: CGMouseButton, system: Bool,
                      down: CGEvent, up: CGEvent, post: @escaping (CGEvent) -> Void,
-                     prepareRelease: ((CGEvent) throws -> Void)? = nil) throws {
+                     prepareRelease: ((CGEvent, WindowPoint?) throws -> Void)? = nil) throws {
         try lock.withLock {
             try checkPointerAvailable(route: route, button: button, system: system, owner: owner)
-            pressed.append(Press(owner: owner, recipient: route.owner,
-                mode: system ? .systemPointer(button, route.windowID) : .windowPointer(button, route.windowID), up: up, post: post, prepareRelease: prepareRelease))
+            let press = Press(owner: owner, recipient: route.owner,
+                mode: system ? .systemPointer(button, route.windowID) : .windowPointer(button, route.windowID), up: up, post: post, prepareRelease: prepareRelease)
+            if !system {
+                let point = WindowPoint(x: up.location.x - route.bounds.x, y: up.location.y - route.bounds.y)
+                press.windowPress = (point, false)
+            }
+            pressed.append(press)
             post(down)
         }
     }
@@ -228,19 +236,37 @@ final class HeldInputs: @unchecked Sendable {
         }
     }
 
-    /// Create and post movement under the same lock as ownership and the saved release point.
-    func moveSystem(owner: Owner, route: WindowRoute, screen: CGPoint, checkCancellation: () throws -> Void) throws {
+    /// Keep a drag with its original window and button until the post completes.
+    func moveWindow(owner: Owner, route: WindowRoute,
+                    post: ((button: CGMouseButton, point: WindowPoint, number: Int64)?) throws -> Void) throws {
         try lock.withLock {
-            let dragging = try systemPress(for: owner, route: route)
+            guard let press = pressed.first(where: { $0.mode.window == route.windowID && $0.recipient == route.owner }) else {
+                return try post(nil)
+            }
+            guard press.owner == owner else { throw Self.pointerBusy }
+            guard case .windowPointer(let button, _) = press.mode, let window = press.windowPress else { throw Self.motionRouteMismatch }
+            try post((button, window.point, press.up.getIntegerValueField(.mouseEventNumber)))
+            press.windowPress?.dragged = true
+        }
+    }
+
+    /// Create and post movement under the same lock as ownership and the saved release point.
+    func moveSystem(owner: Owner, route: WindowRoute, screen: CGPoint, delta: MouseDelta?, checkCancellation: () throws -> Void) throws {
+        try lock.withLock {
+            let dragging = try systemPress(for: owner, route: route, motion: delta != nil)
             let event: CGEvent
             if let (press, button) = dragging {
                 event = try SystemPointerInput.event(WindowPointerInput.dragged(button), source: nil, at: screen,
                     button: button, group: press.up.getIntegerValueField(.mouseEventNumber))
-                let previous = CGEvent(source: nil)?.location ?? press.up.location
-                event.setIntegerValueField(.mouseEventDeltaX, value: Int64(screen.x.rounded() - previous.x.rounded()))
-                event.setIntegerValueField(.mouseEventDeltaY, value: Int64(screen.y.rounded() - previous.y.rounded()))
             } else {
                 event = try SystemPointerInput.event(.mouseMoved, source: nil, at: screen, button: .left, group: 0)
+            }
+            if let delta {
+                delta.apply(to: event)
+            } else if let dragging {
+                let previous = CGEvent(source: nil)?.location ?? dragging.press.up.location
+                event.setIntegerValueField(.mouseEventDeltaX, value: Int64(screen.x.rounded() - previous.x.rounded()))
+                event.setIntegerValueField(.mouseEventDeltaY, value: Int64(screen.y.rounded() - previous.y.rounded()))
             }
             try checkCancellation()
             systemEvents.post(event)
@@ -250,12 +276,15 @@ final class HeldInputs: @unchecked Sendable {
 
     /// Refuses a system pointer move while another owner, application or window holds a system button, without
     /// changing the ledger; `moveSystem` makes the same check again under the lock that posts the move.
-    func requireSystemMoveAvailable(owner: Owner, route: WindowRoute) throws {
-        try lock.withLock { _ = try systemPress(for: owner, route: route) }
+    func requireSystemMoveAvailable(owner: Owner, route: WindowRoute, motion: Bool = false) throws {
+        try lock.withLock { _ = try systemPress(for: owner, route: route, motion: motion) }
     }
 
     /// The system button press that a move by `owner` in `route` drags, if any; another holder refuses the move.
-    private func systemPress(for owner: Owner, route: WindowRoute) throws -> (press: Press, button: CGMouseButton)? {
+    private func systemPress(for owner: Owner, route: WindowRoute, motion: Bool) throws -> (press: Press, button: CGMouseButton)? {
+        if motion, pressed.contains(where: {
+            $0.owner == owner && $0.recipient == route.owner && $0.mode.window == route.windowID && !$0.mode.isSystem
+        }) { throw Self.motionRouteMismatch }
         guard let press = pressed.first(where: { if case .systemPointer = $0.mode { return true }; return false }) else { return nil }
         guard press.owner == owner, press.recipient == route.owner, press.mode.window == route.windowID,
               let button = press.mode.pointer else { throw Self.pointerBusy }
@@ -319,6 +348,10 @@ final class HeldInputs: @unchecked Sendable {
             if !failures.isEmpty { throw NativeFailure(code: "INPUT_CLEANUP_FAILED", message: failures.joined(separator: "; ")) }
             return released
         }
+    }
+
+    private static var motionRouteMismatch: NativeFailure {
+        NativeFailure(code: "INPUT_BUSY", message: "For moveBy, match useSystemInput to the held mouse button. No movement was sent.")
     }
 
     private static var pointerBusy: NativeFailure {

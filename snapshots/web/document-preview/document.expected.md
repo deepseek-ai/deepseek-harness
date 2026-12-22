@@ -52,6 +52,12 @@
 
 - UserUnit 2: selected and copied text aligns with the canvas
 
+## PDF mixed page widths
+
+- Narrow page: centered in the pane
+- Wide page: overflows to the right between 12px side insets
+- Fit width: sets the percentage that fits the page at the middle of the pane, and keeps it after resizing
+
 ## PDF page rotation
 
 - 90, 180, 270 degrees: selection and copied text align with canvas ink before and after resizing

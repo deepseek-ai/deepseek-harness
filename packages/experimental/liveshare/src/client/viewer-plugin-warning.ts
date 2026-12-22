@@ -31,14 +31,31 @@ function pluginOf(input: RequestInfo | URL): string | undefined {
   return plugin === undefined || plugin === '' ? undefined : plugin
 }
 
+/** One `/api` namespace/method pair; other Connection channels use their own method names. */
+const API_ENDPOINT = /^([^/]+)\/[^/]+$/u
+
 /**
- * Read the plugin segment of one RPC endpoint.
+ * Read the plugin namespace from one Connection RPC endpoint.
+ * @param channel - Connection RPC channel.
  * @param endpoint - Channel-relative endpoint such as `timeline/watch`.
- * @returns The plugin namespace.
+ * @returns The plugin namespace when `channel` is `/api` and `endpoint` is `namespace/method`.
  */
-function pluginOfEndpoint(endpoint: string): string | undefined {
-  const plugin = endpoint.split('/')[0]
-  return plugin === undefined || plugin === '' ? undefined : plugin
+function pluginOfEndpoint(channel: string, endpoint: string): string | undefined {
+  if (channel !== '/api') return undefined
+  return API_ENDPOINT.exec(endpoint)?.[1]
+}
+
+/** Read the plugin name carried in a structured owner-route refusal, when the host supplied one. */
+function reportedPluginOf(error: object): string | undefined {
+  const details: unknown = (error as { readonly details?: unknown }).details
+  if (typeof details !== 'object' || details === null) return undefined
+  const plugin: unknown = (details as { readonly plugin?: unknown }).plugin
+  return typeof plugin === 'string' && plugin !== '' ? plugin : undefined
+}
+
+/** Prefer the host-reported plugin name, falling back to the API namespace derivation. */
+function pluginOfRefusal(error: object, channel: string, endpoint: string): string | undefined {
+  return reportedPluginOf(error) ?? pluginOfEndpoint(channel, endpoint)
 }
 
 /**
@@ -59,9 +76,9 @@ async function ownerRouteRefused(response: Response): Promise<boolean> {
 /**
  * Whether one RPC failure carries the owner-route refusal.
  * @param error - Connection RPC failure.
- * @returns True for the stable code.
+ * @returns True for the stable code and narrows the value to an object.
  */
-function isOwnerRouteFailure(error: unknown): boolean {
+function isOwnerRouteFailure(error: unknown): error is object {
   if (error instanceof Error && error.message.includes('owner-route-not-shared')) return true
   return typeof error === 'object' && error !== null
     && JSON.stringify(error).includes('owner-route-not-shared')
@@ -150,13 +167,13 @@ export function installViewerRpcWarnings(
     try {
       const result = await original(channel, endpoint, payload, signal)
       if (!result.ok && isOwnerRouteFailure(result.error)) {
-        const plugin = pluginOfEndpoint(endpoint)
+        const plugin = pluginOfRefusal(result.error, channel, endpoint)
         if (plugin !== undefined) reportViewerPluginWarning(document, plugin, t)
       }
       return result
     } catch (error) {
       if (isOwnerRouteFailure(error)) {
-        const plugin = pluginOfEndpoint(endpoint)
+        const plugin = pluginOfRefusal(error, channel, endpoint)
         if (plugin !== undefined) reportViewerPluginWarning(document, plugin, t)
       }
       throw error

@@ -180,12 +180,10 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     ]
     const { ctx } = await persistentHarness(new MockAdapter([textResponse('stored')]))
     const sessionId = brandString<SessionId>('durable-create')
-    const handle = await ctx.agents.create({
-      sessionId,
-      seed,
-      meta: { cwd: '/w' },
-      agentOptions: { provider: 'mock', model: 'mock' },
-    })
+    const handle = await ctx.agents.createFromData(
+      await ctx.sessionData.create(sessionId, { cwd: '/w' }, { seed }),
+      { agentOptions: { provider: 'mock', model: 'mock' } },
+    )
     handle.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'q' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, handle.agent)
     await handle.dispose()
@@ -300,7 +298,9 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       return handle
     }
 
-    await expect(ctx.agents.create({ sessionId, seed })).rejects.toThrow('seed append failed')
+    await expect(ctx.agents.createFromData(
+      await ctx.sessionData.create(sessionId, undefined, { seed }),
+    )).rejects.toThrow('seed append failed')
     expect(closeSpy).toHaveBeenCalled()
     expect(ctx.agents.get(sessionId)).toBeUndefined()
     expect(ctx.sessions.get(sessionId)).toBeUndefined()
@@ -347,9 +347,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
       { type: 'turn/end', seq: SessionSeq(1), time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
-    await expect(ctx.agents.create({
-      sessionId,
-      seed,
+    await expect(ctx.agents.createFromData(await ctx.sessionData.create(sessionId, undefined, { seed }), {
       setup: () => { throw new Error('setup refused') },
     })).rejects.toThrow('setup refused')
 
@@ -364,8 +362,9 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     await ctx.fiber.dispose()
   })
 
-  it('rollback swallows a rejecting handle close after initialization validation fails (create and createAgent)', async () => {
+  it('reports write handle close failures and preserves the initialization error', async () => {
     const { ctx } = await persistentHarness(new MockAdapter([]))
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
     const originalCreate = ctx.sessionPersistence.create.bind(ctx.sessionPersistence)
     const closeSpies: Array<{ mockRestore: () => void }> = []
     ctx.sessionPersistence.create = async (header, options) => {
@@ -383,6 +382,8 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       agentOptions: { maxTokens: -1 },
     })).rejects.toThrow('agent maxTokens must be a positive safe integer')
     expect(ctx.agents.get(brandString<SessionId>('close-reject-owned'))).toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/"close-reject-config".*close failed/))
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/"close-reject-owned".*close failed/))
 
     for (const spy of closeSpies.splice(0)) spy.mockRestore()
     await ctx.fiber.dispose()
@@ -471,7 +472,9 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       return handle
     }
 
-    await expect(ctx.agents.create({ sessionId, seed })).rejects.toThrow('seed append failed')
+    await expect(ctx.agents.createFromData(
+      await ctx.sessionData.create(sessionId, undefined, { seed }),
+    )).rejects.toThrow('seed append failed')
     expect(ctx.agents.get(sessionId)).toBeUndefined()
     expect(ctx.sessions.get(sessionId)).toBeUndefined()
 
@@ -603,12 +606,10 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const inheritedEventCount = SessionLogOffset(repaired.length)
 
     // Lifecycle 1: the live fork keeps the parent's queue and does not revive its claim.
-    const fork = await ctx1.agents.create({
-      sessionId: brandString<SessionId>('live-fork'),
-      seed,
-      parentSource: { sessionId: parentId, endSeq: inheritedEventCount },
-      inheritedEventCount,
-      meta: { isSeeded: true },
+    const fork = await ctx1.agents.createFromData(await ctx1.sessionData.create(
+      brandString<SessionId>('live-fork'), { isSeeded: true },
+      { seed, parentSource: { sessionId: parentId, endSeq: inheritedEventCount }, inheritedEventCount },
+    ), {
       agentOptions: { provider: 'mock', model: 'mock' },
     })
     expect(fork.agent.inbox.nextTurn.map(message => text(message))).toEqual(['still queued in the parent'])
@@ -998,16 +999,15 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     }, { inject: ['agents'] }))
     await openStarted.promise
 
-    const rejection = expect(promptly(resuming)).rejects.toThrow(/owner disposed during setup/)
+    const result = promptly(resuming).catch((error: unknown) => error)
     await promptly(owner.dispose())
     expect(published).toEqual([])
     expect(ctx.agents.get(sessionId)).toBeUndefined()
     expect(ctx.sessions.get(sessionId)).toBeUndefined()
 
-    // owner.dispose() awaited transaction settlement, so the same identities
-    // can be reused before awaiting the public rejection.
+    // The stalled open has not claimed the writer, so the retry can acquire it.
     const retry = await promptly(ctx.agents.resume({ resumeSessionId: sessionId, agentOptions: { provider: 'mock', model: 'mock' } }))
-    await rejection
+    expect(await result).toMatchObject({ message: `agent "${sessionId}" setup aborted: owner disposed during setup` })
     expect(opens).toBe(2)
     expect(published).toEqual(['session/created', 'agent/created'])
 
@@ -1070,28 +1070,20 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
   })
 
   it('resume of a forked session preserves the lineage, seed boundary, and delegation depth in the header', async () => {
-    // Lifecycle 1: persist a FORKED session (carries parentSession + seedLength
-    // in its header) through createAgent with a complete-turn seed — the
-    // factory stores the header and seed through its write handle.
     const seed: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
       { type: 'turn/end', seq: SessionSeq(1), time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
     const { ctx: ctx1, root } = await persistentHarness(new MockAdapter([]))
-    const forked = await ctx1.agents.create({
-      sessionId: brandString<SessionId>('forked-sess'),
+    const forked = await ctx1.agents.createFromData(await ctx1.sessionData.create(brandString<SessionId>('forked-sess'), {
+      cwd: '/w', parentSession: brandString<SessionId>('parent-sess'), isSeeded: true, delegationDepth: 1,
+    }, {
       seed,
-      meta: { cwd: '/w', parentSession: brandString<SessionId>('parent-sess'), isSeeded: true, delegationDepth: 1 },
       inheritedEventCount: SessionLogOffset(seed.length),
-    })
+    }))
     await forked.dispose()
     await ctx1.fiber.dispose()
 
-    // Lifecycle 2: resume it; the parentSession + seedLength header survives the
-    // round-trip (exercises resume's parentSession- and seedLength-present
-    // branches). seedLength must come from the PERSISTED header, not from the
-    // resume seed length (which is the whole stored log, not the original
-    // boundary).
     const ctx2 = await mountPersistentHarness(root, new MockAdapter([textResponse('b')]))
     const a2 = (await ctx2.agents.resume({ resumeSessionId: brandString<SessionId>('forked-sess') })).agent
     expect(a2.session.header.parentSession).toBe('parent-sess')
@@ -1180,14 +1172,15 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
         type: 'turn/end', data: { reason: { kind: 'error', error: { code: 'UNKNOWN', message: 'executor failed after accepting its first call' } } },
       })
 
+      const { agents, sessionData } = next
+      const agentOptions = { provider: 'mock', model: 'mock' }
       const continued = mode === 'resume'
-        ? await next.agents.resume({ resumeSessionId: sessionId, agentOptions: { provider: 'mock', model: 'mock' } })
-        : await next.agents.create({
-          sessionId: brandString<SessionId>('failed-tool-history-fork'), seed: stored,
-          meta: { parentSession: sessionId, isSeeded: true },
-          inheritedEventCount: SessionLogOffset(stored.length),
-          agentOptions: { provider: 'mock', model: 'mock' },
-        })
+        ? await agents.resume({ resumeSessionId: sessionId, agentOptions })
+        : await agents.createFromData(await sessionData.create(
+          brandString<SessionId>('failed-tool-history-fork'),
+          { parentSession: sessionId, isSeeded: true },
+          { seed: stored, inheritedEventCount: SessionLogOffset(stored.length) },
+        ), { agentOptions })
       const done = waitForIdle(next, continued.agent)
       continued.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue' }], source: { kind: 'user' } }))
       await done
@@ -1273,15 +1266,16 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const id = brandString<SessionId>('persistent-parent')
     try {
       await ctx.plugin(RetainedRuntime)
-      const { agent: parent } = await ctx.agents.create({ sessionId: id, setup: ptc, agentOptions: { provider: 'mock', model: 'mock' } })
+      const { agent: parent } = await ctx.agents.create({
+        sessionId: id,
+        setup: ptc,
+        agentOptions: { provider: 'mock', model: 'mock' },
+      })
       await turn(parent)
       expect(notices(model, 0)).toEqual([])
-      const seed = parent.session.snapshotEvents()
-      const { agent: child } = await ctx.agents.create({
-        sessionId: brandString<SessionId>('persistent-child'), seed, inheritedEventCount: parent.session.seq,
-        parentSource: { sessionId: id, endSeq: parent.session.seq }, meta: { isSeeded: true },
-        setup: ptc,
-      })
+      const { agent: child } = await ctx.agents.createFromData(await parent.session.readonlyView().fork(
+        brandString<SessionId>('persistent-child'), { at: SessionSeq(parent.session.seq - 1) },
+      ), { setup: ptc })
       await turn(child)
       expect(notices(model, 1)).toHaveLength(1)
       expect(notices(model, 1)[0]).toContain('The parent session has its own environment.')
@@ -1440,9 +1434,6 @@ describe('creation and resume cancellation edges', () => {
   })
 
   it('an abort landing between crash repair and publication refuses resume, normalized', async () => {
-    // Cover the publication-time abort backstop: the signal fires AFTER the
-    // raced open settled (during the closer append), so only the final
-    // pre-publication check can refuse.
     const run = async (suffix: string, reason: unknown): Promise<unknown> => {
       const sessionId = brandString<SessionId>(`late-abort-${suffix}`)
       const { ctx: seedCtx, root } = await persistentHarness(new MockAdapter([]))
@@ -1475,7 +1466,6 @@ describe('creation and resume cancellation edges', () => {
         signal: controller.signal,
       }).then(() => undefined, (error: unknown) => error)
       expect(ctx.agents.get(sessionId)).toBeUndefined()
-      // The abandoned open still settles with data on the live context; the loop releases its handle.
       await expect.poll(() => handleClose?.mock.calls.length).toBe(1)
       await ctx.fiber.dispose()
       return rejection
@@ -1485,7 +1475,7 @@ describe('creation and resume cancellation edges', () => {
     expect(await run('string', 'late abort string')).toMatchObject({ message: expect.stringMatching(/creation aborted/) as unknown })
   })
 
-  it('an aborted create closes the write handle its abandoned backend create later resolves', async () => {
+  it('an aborted create reports a warning when its late write handle fails to close', async () => {
     const sessionId = brandString<SessionId>('create-abandoned-handle')
     const { ctx } = await persistentHarness(new MockAdapter([]))
     const lateCreate = Promise.withResolvers<SessionHandle>()
@@ -1502,12 +1492,12 @@ describe('creation and resume cancellation edges', () => {
     await expect(creating).rejects.toThrow('caller aborted create')
     expect(ctx.sessions.get(sessionId)).toBeUndefined()
 
-    // The abandoned backend create still resolves a real write handle later;
-    // the loop closes it so ownership is not leaked, and a rejecting close is
-    // swallowed — there is no owner left to observe it.
-    const close = vi.fn(async () => { throw new Error('abandoned close failed') })
-    lateCreate.resolve({ append: async () => {}, close } as unknown as SessionHandle)
-    await expect.poll(() => close.mock.calls.length).toBe(1)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    const abandoned = abandonedHandleStub()
+    abandoned.close.mockRejectedValue(new Error('abandoned close failed'))
+    lateCreate.resolve(abandoned.handle)
+    await expect.poll(() => warn.mock.calls.flat().join(' ')).toContain('abandoned close failed')
+    expect(abandoned.close).toHaveBeenCalledOnce()
     await ctx.fiber.dispose()
   })
 

@@ -52,7 +52,7 @@ On the **Computer use** plugin page, **Preferences** lets you adjust three switc
 
 - **Show live previews** (on by default in Desktop) — shows live window previews of controlled apps inside DSH.
 - **Show operation animations** (on by default) — draws a border and virtual pointer on operated windows. Turn it off if a task needs precise timing, rapid input, or lower overhead.
-- **Allow requests to use the system mouse and keyboard** (off by default) — the agent simulates keystrokes and clicks in the background whenever possible. Some apps need to be in the foreground or require direct control of your mouse and keyboard. Turn this switch on so the agent can ask for your permission once per session when an app genuinely requires it.
+- **Allow requests to use the system mouse and keyboard** (on by default). The agent tries to click and type in the background. If an app requires direct control of your mouse or keyboard, the agent asks for your approval for the current session. Turn this off to block these requests.
 
 <a id="building-from-source-permissions-and-security"></a>
 ## Building from source: permissions and security

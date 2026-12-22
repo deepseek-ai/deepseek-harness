@@ -94,7 +94,7 @@ describe('subagent working directories', () => {
     const create = ctx.agents.create.bind(ctx.agents)
     const creation = vi.spyOn(ctx.agents, 'create').mockImplementation(options => create({
       ...options,
-      setup: (childCtx, child) => options.setup?.(childCtx.isolate('workingDirectory'), child),
+      setup: (childCtx, child) => options?.setup?.(childCtx.isolate('workingDirectory'), child),
     }))
     try {
       await expect(ctx.subagents.startActivation({

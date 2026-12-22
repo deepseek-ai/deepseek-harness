@@ -203,7 +203,7 @@ response headers 到达后，调用方 abort 可能会终止 observer clone；�
 
 每条采样会在所有启用了 `Log` domain 的 DevTools Console 中公告，包括该 Console 连接前已保留的采样。公告链接指向 Host 的 `inspector/devtools/devtools_app.html?panel=timeline&dshProfile=<url>` 入口，该入口会把采样载入 Performance 面板，且不连接实时调试目标；在任何浏览器 Client 连接之前，链接指向 Worker 源上的原始 profile。Host 在 `inspector/stall-profiles/<id>.cpuprofile` 提供每条采样，要求 WebServer 准入及 owner Peer，并从 Worker 流式转发，不经过 fetch 采集。所有生成的链接都带 `?at=<capturedAt>`，因此 Inspector 重启前发出的链接返回 404，而不是同 id 的另一条采样。未知 id 返回 404，GET 和 HEAD 以外的方法返回 405，Worker 不可达时返回 502。`dshProfile` 加载器只接受同源的采样 URL；已不再保留的 id 会显示提示，而不是空白时间线。
 
-Web Client 在窗口右下角添加一个悬浮按钮。其角标统计本标签页尚未列出过的已保留采样；已查看集合在同一标签页刷新后保留，id 被复用但采样时间不同的采样视为新采样。菜单按从新到旧列出采样的本地时间和持续时长，较早日期的采样会在时间前显示日期。选择其中一条会打开底部 NodeJS 诊断面板，并把该采样载入其 Performance 面板；菜单中的 **打开 NodeJS 诊断** 一行只打开面板，不载入采样。
+Web Client 在距窗口右边缘 16px 处添加一个悬浮按钮，该按钮在被移动之前位于窗口右下角。拖动该按钮可上下移动它，范围从会话标题栏的高度到窗口下边缘，两端各留 16px 边距。按钮位置以其在该范围内的比例保存在浏览器本地存储中，刷新后仍保留，因此窗口高度变化时按钮保持相同的比例。其角标统计本标签页尚未列出过的已保留采样；已查看集合在同一标签页刷新后保留，id 被复用但采样时间不同的采样视为新采样。菜单按从新到旧列出采样的本地时间和持续时长，较早日期的采样会在时间前显示日期。选择其中一条会打开底部 NodeJS 诊断面板，并把该采样载入其 Performance 面板；菜单中的 **打开 NodeJS 诊断** 一行只打开面板，不载入采样。
 
 `ctx.inspector.stalls.list()` 按从旧到新返回已保留采样的元数据，`ctx.inspector.stalls.subscribe(listener)` 传递缓存列表及之后的每次变化；两者都不携带 CPU 采样数据。
 
@@ -245,6 +245,7 @@ CDP target 通过 `Runtime.evaluate` 提供 Host 和已连接 Client realm 中�
 - **配置页只对应一个组合包行**——该页以开发者工具组合包的 `experimental-inspector` 行为 key，编辑同名的 profile entry。通过其他组合包或以其他 id 挂载本插件的 profile 没有配置页；其即时生效字段仍可通过配置文件修改。
 - **保存开关总会写入覆盖值**——该页不为三个开关提供恢复默认；要重新继承组合包的值，请从 profile patch 中删除该字段。
 - **Console 链接假定应用挂载在根路径**——DevTools Console 中的采样链接使用最近连接的浏览器 Client 的源，不含其 base path。底部面板加载相对文档的前端，由它相对自身解析采样。
+- **只有指针可以移动悬浮按钮**——键盘无法移动它；它只能沿窗口右边缘上下移动。
 - **Performance 忙碌时可能忽略采样请求**——Performance 面板在录制或加载其他 trace 时会忽略新的加载，且不显示提示。
 
 <a id="dev-note"></a>

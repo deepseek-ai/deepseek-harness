@@ -11,6 +11,24 @@
     "turtle1999": 2,
     "turtle2099": 2
   },
+  "techApprovalTeam": "tech-approvers",
+  "techApprovalPaths": [
+    "**/*",
+    ".*",
+    ".*/**/*",
+    "!snapshots/**/*",
+    "!**/tests/**/*",
+    "!**/*.test.*",
+    "!**/*.spec.*",
+    "!*/**/*.i18n.yaml",
+    "!**/slot-catalog.ts",
+    "!**/api-catalog.ts",
+    "vendor/**/*",
+    "**/package.json",
+    "**/tsconfig.*",
+    "**/tsdown.*",
+    "**/vitest.*"
+  ],
   "productApprovalPaths": [
     "apps/desktop/src/**/*",
     "packages/*/*/locale/**/*",

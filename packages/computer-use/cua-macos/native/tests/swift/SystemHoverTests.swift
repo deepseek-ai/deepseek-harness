@@ -69,13 +69,13 @@ import CoreGraphics
     let area = PointerObstruction.RelativeArea(x: 25...974, y: 714...999)
     let dock = PointerObstruction(owner: .dock, covered: area, gesture: .target).failure
     #expect(dock.code == "WINDOW_OBSCURED")
-    #expect(dock.message == "The Dock covers the target point. It covers the window at relative x 25-974, y 714-999. Activating the application does not move the Dock. Choose a target outside that area, use an advertised accessibility action such as app.invoke(id), or repeat the call without useSystemInput; otherwise scroll or move the content out of that area and observe again")
+    #expect(dock.message == "The Dock covers the target point. It covers the window at normalized x 25-974, y 714-999. Activating the application does not move the Dock. Choose a target outside that area, use an advertised accessibility action such as app.invoke(id), or repeat the call without useSystemInput; otherwise scroll or move the content out of that area and observe again")
     let floating = PointerObstruction(owner: .aboveApplications(name: "Control Center"), covered: area, gesture: .target).failure.message
-    #expect(floating.hasPrefix("A Control Center window that stays above application windows covers the target point. It covers the window at relative x 25-974, y 714-999. Activating the application does not move it."))
+    #expect(floating.hasPrefix("A Control Center window that stays above application windows covers the target point. It covers the window at normalized x 25-974, y 714-999. Activating the application does not move it."))
     #expect(PointerObstruction(owner: .application(name: "Notes"), covered: nil, gesture: .target).failure.message
         == "A Notes window covers the target point. Use performAction with an advertised AXRaise on the selected window or call app.activate(), then observe again")
     #expect(PointerObstruction(owner: .selectedApplication(windowID: 9), covered: area, gesture: .target).failure.message
-        == "Window 9 of the selected application covers the target point. It covers the window at relative x 25-974, y 714-999. Select window 9 and read its state, or dismiss it, then observe again")
+        == "Window 9 of the selected application covers the target point. It covers the window at normalized x 25-974, y 714-999. Select window 9 and read its state, or dismiss it, then observe again")
     #expect(PointerObstruction(owner: .unknown(windowID: 0), covered: nil, gesture: .target).failure.message.hasPrefix("No window receives the pointer at the target point"))
     #expect(PointerObstruction(owner: .unknown(windowID: 12), covered: nil, gesture: .target).failure.message.hasPrefix("Window 12 receives the pointer at the target point"))
 }
@@ -84,6 +84,13 @@ import CoreGraphics
     #expect(WindowGeometry.appKitPoint(CGPoint(x: 120, y: 230), mainDisplayHeight: 900) == CGPoint(x: 120, y: 670))
     #expect(WindowGeometry.appKitPoint(CGPoint(x: -800, y: -200), mainDisplayHeight: 900) == CGPoint(x: -800, y: 1100))
     #expect(WindowGeometry.appKitPoint(CGPoint(x: 2100, y: 1200), mainDisplayHeight: 900) == CGPoint(x: 2100, y: -300))
+}
+
+@Test func obscuredMotionExplainsHowToRepositionWithoutSendingAnotherDelta() {
+    let failure = PointerObstruction(owner: .dock, covered: nil, gesture: .motion).failure
+    #expect(failure.code == "WINDOW_OBSCURED")
+    #expect(failure.message.contains("absolute mouseMove with useSystemInput: true"))
+    #expect(!failure.message.contains("pressing"))
 }
 
 @Test func obstructionAtTheCurrentPointerOffersOnlyPointerMovementAlternatives() {

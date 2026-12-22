@@ -37,7 +37,7 @@ Claude Code、Cursor、VS Code 等应用可以借助 DeepSeek Harness（DSH）�
 <a id="connect-your-mcp-client"></a>
 ## 接入 MCP 客户端
 
-`DSH_CUA_CONSENT` 默认为 `elicit`。模型请求访问应用时，客户端会询问你是否允许。无人值守运行（如 `claude -p`）时，仅在希望自动批准本次连接中的**所有应用访问请求**时，才将 `DSH_CUA_CONSENT` 设为 `allow`。
+`DSH_CUA_CONSENT` 默认为 `elicit`。MCP 客户端会询问你是否允许访问应用。智能体首次请求控制系统鼠标或键盘时，客户端会单独询问你。无人值守运行（如 `claude -p`）时，仅在愿意让 DSH **自动批准本次连接中的这两类请求**时使用 `allow`。
 
 ### Claude Code
 
@@ -116,7 +116,7 @@ claude mcp add-json dsh_cua "{\"type\":\"stdio\",\"command\":\"cmd\",\"args\":[\
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `DSH_HOME` | macOS 为 `~/.dsh`，Windows 为 `%USERPROFILE%\.dsh` | DSH 的数据目录，存放配置、会话日志和截图。 |
-| `DSH_CUA_CONSENT` | `elicit` | 设为 `elicit` 时，客户端会询问用户是否允许访问应用。设为 `allow` 时，DSH 自动批准本次连接中的所有应用和鼠标键盘访问请求。 |
+| `DSH_CUA_CONSENT` | `elicit` | `elicit` 将应用访问和系统鼠标、键盘控制请求转交客户端确认。`allow` 自动批准本次连接中的这两类请求。 |
 | `DSH_CUA_WORKSPACE` | `$DSH_HOME/cua-mcp/workspace` | 程序的工作目录，必须指定绝对路径。 |
 | `DSH_PERMISSION_MODE` | `workspace-write` | 控制程序的文件访问范围：`workspace-write` 只允许写入工作目录，`read-only` 禁止写入文件，`danger-full-access` 不限制文件访问。 |
 

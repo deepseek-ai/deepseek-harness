@@ -548,7 +548,7 @@ describe('CheckoutRow', () => {
   })
 
   it('turns the restore button into a disabled spinner while a restoration runs', () => {
-    const b = row(removed(true, false, { restoration: { phase: 'prepare' } }))
+    const b = row(removed(true, { restoration: { phase: 'prepare' } }))
     const restore = within(b.element() as HTMLElement).getByRole('button', { name: en['checkout.restore'] })
     expect(restore instanceof HTMLButtonElement && restore.disabled).toBe(true)
     expect(restore.querySelector('[data-state="ongoing"]')).not.toBeNull()

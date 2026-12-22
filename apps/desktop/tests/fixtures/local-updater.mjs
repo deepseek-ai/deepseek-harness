@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import updaterModule from 'electron-updater'
 import { DesktopUpdateCoordinator } from '../../lib/types/update-coordinator.js'
 import { presentDesktopUpdate } from '../../lib/types/update-presentation.js'
-import { resolveDesktopLocale } from '../../lib/types/locale.js'
+import { desktopUpdateWarning, resolveDesktopLocale } from '../../lib/types/locale.js'
 import { createUpdateServer } from './update-server.mjs'
 import { DesktopMandatoryUpdatePolicy, resolveDesktopPolicyConfig } from '../../lib/types/mandatory-update-policy.js'
 import { DesktopMandatoryUpdateWindow } from '../../lib/types/mandatory-update-window.js'
@@ -256,7 +256,7 @@ async function main() {
         install: async version => { const state = await f.coordinator.install(version); modal.sync(); return state },
       })
       const originalOpen = shell.openExternal
-      f.restart(() => modal.confirm(f.coordinator.state.version, true))
+      f.restart(() => modal.confirm(f.coordinator.state.version, desktopUpdateWarning(resolveDesktopLocale('zh-CN').messages, 'session')))
       const originalRead = clipboard.readText
       const originalCopy = clipboard.writeText
       const opened = []
@@ -311,7 +311,7 @@ async function main() {
         assert.equal(f.coordinator.state.phase, 'downloading')
         assert.equal(await contents.executeJavaScript("document.getElementById('page').hidden"), true)
         server.release()
-        await until("document.getElementById('update').textContent === '停止任务并更新' && !document.getElementById('update').disabled")
+        await until("document.getElementById('update').textContent === '中断会话并更新' && !document.getElementById('update').disabled")
         assert.equal(f.installations.length, 0)
         assert.equal(modal.confirmationWindow, window)
         server.policy('stall')

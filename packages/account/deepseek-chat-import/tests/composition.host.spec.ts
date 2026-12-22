@@ -9,12 +9,11 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import * as AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentHandle, CreateAgentFromDataOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
 import * as SessionStore from '@deepseek-ai/dsh-session-store'
-import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import * as SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
@@ -158,12 +157,11 @@ async function boot(
   await context.loader.await()
 
   const ctx = context
-  // Stands in for the agent loop: constructs, enters, and announces the Session the import hands over.
   ctx.agents.setFactory({
-    createAgent: () => Promise.reject(new Error('the import creates Agents from data only')),
-    resume: () => Promise.reject(new Error('the import creates Agents from data only')),
-    createFromData: async (ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> => {
-      const session = ctx.sessions.prepare(data, { mode: options.mode })
+    async start(ownerCtx, request) {
+      if (request.kind !== 'data') throw new Error('the import creates Agents from data only')
+      const { data } = request
+      const session = ctx.sessions.prepare(data, { mode: 'create' })
       // As the agent loop does: store the seed and markers before the Session enters the store.
       await data.flush()
       const leave = ctx.sessions.enter(session)

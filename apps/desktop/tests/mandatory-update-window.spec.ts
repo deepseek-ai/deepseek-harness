@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { BrowserWindow, MessageBoxOptions, WebContents, WebFrameMain } from 'electron'
 import { DesktopMandatoryUpdateWindow, type MandatoryUpdateView } from '../src/mandatory-update-window.ts'
 import { MANDATORY_IPC } from '../src/mandatory-update-ipc.ts'
-import { resolveDesktopLocale } from '../src/locale.ts'
+import { desktopUpdateWarning, resolveDesktopLocale } from '../src/locale.ts'
 import type { DesktopPolicyState } from '../src/mandatory-update-policy.ts'
 import type { DesktopUpdateState } from '../src/ipc.ts'
 
@@ -70,8 +70,8 @@ it('releases IPC after the Windows main window has already been destroyed', () =
 
 it('waits for a version-bound second click in the same modal and rejects obsolete or hidden responses', async () => {
   const f = setup()
-  const pending = ui!.confirm('1.0.1-nightly.1', false)
-  expect(f.view().confirmation).toEqual({ version: '1.0.1-nightly.1', active: false, revision: 1 })
+  const pending = ui!.confirm('1.0.1-nightly.1', undefined)
+  expect(f.view().confirmation).toEqual({ version: '1.0.1-nightly.1', warning: undefined, revision: 1 })
   expect(window.loadURL).toHaveBeenCalledOnce()
   expect(f.install).not.toHaveBeenCalled()
   expect(() => f.action('install', '2.0.0')).toThrow(/stale/)
@@ -88,12 +88,12 @@ it('waits for a version-bound second click in the same modal and rejects obsolet
 
 it('defers without dismissing, and cancels pending approval on policy clearance or disposal', async () => {
   const f = setup()
-  const deferred = ui!.confirm('1.0.1-nightly.1', true)
+  const deferred = ui!.confirm('1.0.1-nightly.1', desktopUpdateWarning(f.view().locale.messages, 'session'))
   await f.action('later')
   expect(await deferred).toBe(false)
   expect(f.view().deferred).toBe(true)
   expect(window.destroy).not.toHaveBeenCalled()
-  const cleared = ui!.confirm('1.0.1-nightly.1', false)
+  const cleared = ui!.confirm('1.0.1-nightly.1', undefined)
   expect(() => f.action('install', '1.0.1-nightly.1', 1)).toThrow(/stale/)
   f.policy({ blocking: false, checking: false })
   expect(await cleared).toBe(false)
@@ -101,7 +101,7 @@ it('defers without dismissing, and cancels pending approval on policy clearance 
   f.policy({ blocking: true, checking: false })
   expect(f.view().restart).toBeUndefined()
   expect(f.view().deferred).toBe(false)
-  const disposed = ui!.confirm('1.0.1-nightly.1', false)
+  const disposed = ui!.confirm('1.0.1-nightly.1', undefined)
   ui!.dispose()
   expect(await disposed).toBe(false)
   expect(native.handlers.size).toBe(0)
@@ -226,7 +226,7 @@ it('updates the same macOS view in the background without showing or focusing th
 
 it('cancels outstanding approval when the mandatory view is destroyed without clearing policy', async () => {
   const f = setup()
-  const approval = ui!.confirm('1.0.1-nightly.1', true)
+  const approval = ui!.confirm('1.0.1-nightly.1', desktopUpdateWarning(f.view().locale.messages, 'session'))
   window.webContents.emit('destroyed')
   expect(await approval).toBe(false)
   expect(f.view().policy.blocking).toBe(true)

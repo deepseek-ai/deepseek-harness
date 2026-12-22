@@ -90,15 +90,17 @@ export const accountUser = login => ({ login, id: accountId(login) })
 
 /**
  * Build a pull-request event for approval tests.
- * @param {{author?: string, draft?: boolean}} [options] Event overrides.
+ * @param {{author?: string, draft?: boolean, title?: string, base?: string}} [options] Event overrides. The default base is outside the Tech ruleset.
  * @returns {object} Pull-request event.
  */
-export const pullRequestEvent = ({ author = 'author', draft = false } = {}) => ({
-  repository: { full_name: 'deepseek-harness/deepseek-harness' },
+export const pullRequestEvent = ({ author = 'author', draft = false, title = 'Update the guide', base = 'stack-parent' } = {}) => ({
+  repository: { full_name: 'deepseek-harness/deepseek-harness', default_branch: 'master' },
   pull_request: {
     number: 42,
     state: 'open',
     draft,
+    title,
+    base: { ref: base },
     user: { login: author, node_id: 'author-id' },
     head: { sha: HEAD_SHA },
   },

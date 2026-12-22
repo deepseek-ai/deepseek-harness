@@ -20,7 +20,7 @@
   - switch "Show operation animations" [checked]
   - strong: Allow requests to use the system mouse and keyboard
   - paragraph: Let the agent request control of your mouse and keyboard during a session. Your manual approval is still required once per session.
-  - switch "Allow requests to use the system mouse and keyboard"
+  - switch "Allow requests to use the system mouse and keyboard" [checked]
 - region "Saved application permissions":
   - heading "Saved application permissions" [level=3]
   - heading "Always allow" [level=4]

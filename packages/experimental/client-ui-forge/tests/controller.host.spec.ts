@@ -1,24 +1,20 @@
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ForgeFailure, ForgeProvider, ForgeReadiness, ForgeReviewData, ForgeViewedFiles } from '@deepseek-ai/dsh-experimental-forge'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
-import { type SessionId } from '@deepseek-ai/dsh-session'
-import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
-import type { Session } from '@deepseek-ai/dsh-session'
-import WorktreeService from '@deepseek-ai/dsh-experimental-worktree'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import WorktreeService, { WorktreeError } from '@deepseek-ai/dsh-experimental-worktree'
+import type { SessionWorktree } from '@deepseek-ai/dsh-experimental-worktree'
 import ForgePanelController from '../src/index.ts'
-import type { Config, ForgeLocalDiff, ForgeLocalWriteFile, ForgePanelState, ForgeSessionWorktree, ForgeWorktreeState } from '../src/index.ts'
+import type { Config, ForgeLocalDiff, ForgeLocalWriteFile, ForgePanelState } from '../src/index.ts'
 import { GitOutputTooLarge } from '../src/git.ts'
-import { WORKTREE_RECORD } from '../src/worktree.ts'
-import { missingWorktree } from '../src/panel.ts'
 import {
-  bench, branches, commitAt, demo, follow, git, hold, notice, prompt, proposeStep, pullUrl,
-  rejectionOf, repository, scratch, sendPrompt, shellTurn, snapshot, startStep, startTurn,
+  bench, commitAt, demo, follow, git, hold, pullUrl, rejectionOf, repository, scratch, sendPrompt, shellTurn, snapshot, startTurn,
 } from './harness.ts'
 import type { Bench, BenchOptions, Follower } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const cleanups: (() => Promise<void>)[] = []
 
@@ -62,29 +58,13 @@ function reader(opened: Bench): Follower {
 
 const ready = (state: ForgePanelState): boolean => state.checkout.state === 'ready' && state.readiness !== null
 
-/** Text of a notice a plugin queues for the next step, as the approval service does after a policy change. */
-const POLICY_NOTICE = 'The user changed the approval policy from "ask the user for approval" to "never ask the user for approval".'
+/** Worktree facts of a Session that started in no worktree, and of every Session without a worktree service. */
+const NO_WORKTREE = { created: null, missing: null, restoration: null }
 
-/** Worktree facts of a Session without a worktree service, request, or creation, whose checkout can host a worktree. */
-const UNAVAILABLE = {
-  editable: false, blocker: null, namePrefix: 'dsh-', request: null, created: null, creation: null, failure: null, missing: null,
-  restoration: null, waiting: null,
-}
-
-/**
- * The same facts once the Session works in its worktree. Its root no longer contains the repository's Git
- * directory, which another worktree would have to write; the worktree service's linked-worktree grant covers that
- * directory except on Windows. The option that shows the blocker is hidden by then.
- */
-const IN_WORKTREE = { ...UNAVAILABLE, blocker: process.platform === 'win32' ? 'outside-writable-root' as const : null }
-
-/** Matches a generated branch name with the default prefix. */
+/** Matches a generated branch name with the worktree service's default prefix. */
 const GENERATED_BRANCH: unknown = expect.stringMatching(/^dsh-[0-9a-f]{8}$/)
 /** Abbreviated commit object name Git prints for HEAD. */
 const COMMIT: unknown = expect.stringMatching(/^[0-9a-f]{7,}$/)
-
-/** Matches the failure of an attempt whose base branch does not exist. */
-const MISSING_BASE: unknown = expect.stringMatching(/^worktree command failed \(128\): fatal: /)
 
 /** Whether the change request at `url` holds a snapshot. */
 function polled(state: ForgePanelState, url: string): boolean {
@@ -102,34 +82,18 @@ async function settle(): Promise<void> {
   await new Promise(resolve => setImmediate(resolve))
 }
 
-/** Texts of the prompts queued for the Agent's next turn, in order. */
-function queued(opened: Bench): string[] {
-  return opened.agent.inbox.nextTurn.map(message => message.content.map(block => block.type === 'text' ? block.text : '').join(''))
-}
-
-function worktreeState(opened: Bench, session: Session = opened.session): ForgeWorktreeState {
-  return opened.worktreeStates.stateOf(session)
-}
-
 /**
- * Request a worktree and send the first message, which waits until the worktree exists, as the Web Session Remote does.
+ * Ask the worktree service for a worktree and send the first message, which waits until the worktree exists.
  * @param opened - composition with the worktree service.
- * @param from - base branch, or null for HEAD.
- * @returns the created worktree.
+ * @returns the worktree the Session started in.
  */
-async function startInWorktree(opened: Bench, from: string | null = null): Promise<ForgeSessionWorktree> {
-  await opened.ctx.forgePanel.requestWorktree(opened.session, from, null, signal)
+async function startInWorktree(opened: Bench): Promise<SessionWorktree> {
+  await opened.ctx.worktrees.request(opened.session, null, null, signal)
   sendPrompt(opened.agent, 'first')
   await opened.agent.whenIdle()
-  const created = worktreeState(opened)?.created ?? null
+  const created = opened.ctx.worktrees.sessionState(opened.session).created
   if (created === null) throw new Error('the requested worktree was not recorded')
   return created
-}
-
-/** Record a created worktree for a Session without creating it. */
-function recordWorktree(session: Session, worktree: ForgeSessionWorktree): void {
-  appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: null })
-  appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree })
 }
 
 /**
@@ -160,7 +124,7 @@ describe('forgePanel.follow', () => {
       repository: null,
       readiness: null,
       changeRequests: [],
-      worktree: UNAVAILABLE,
+      worktree: NO_WORKTREE,
       local: null,
     })
     expect(settled).toEqual({
@@ -169,7 +133,7 @@ describe('forgePanel.follow', () => {
       repository: demo,
       readiness: { state: 'ready', message: null, signIn: null },
       changeRequests: [],
-      worktree: UNAVAILABLE,
+      worktree: NO_WORKTREE,
       // The remote was never fetched, so it names no default branch to fork from.
       local: null,
     })
@@ -277,13 +241,13 @@ describe('forgePanel.follow', () => {
     ])
   })
 
-  it('reports a directory outside a checkout without a repository or sign-in probe, where no worktree can start', async () => {
+  it('reports a directory outside a checkout without a repository or sign-in probe', async () => {
     const opened = await open(await plain())
     const follower = reader(opened)
 
     const state = await follower.until(next => next.checkout.state !== 'pending')
 
-    expect(state).toMatchObject({ checkout: { state: 'none' }, repository: null, readiness: null, worktree: { blocker: 'not-git' } })
+    expect(state).toMatchObject({ checkout: { state: 'none' }, repository: null, readiness: null, worktree: NO_WORKTREE })
     expect(opened.provider.probes).toEqual([])
   })
 
@@ -1006,7 +970,7 @@ describe('forgePanel change request diffs', () => {
   })
 })
 
-describe('forgePanel worktree blockers', () => {
+describe('forgePanel sandbox mode changes', () => {
   it('recovers checkout inspection when the Session switches to full access on a host without a sandbox', async () => {
     const { repo } = await project()
     const opened = await open(repo)
@@ -1023,651 +987,52 @@ describe('forgePanel worktree blockers', () => {
       checkout: { state: 'failed', message: 'sandbox unavailable' },
     })
   })
-
-  it('reinspects when the sandbox mode changes, and blocks a worktree while the Session is read-only', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const follower = reader(opened)
-    await follower.until(ready)
-
-    setSandboxMode(opened.session, 'read-only')
-    const readOnly = await follower.next(state => state.worktree.blocker !== null)
-    setSandboxMode(opened.session, 'workspace-write')
-    const writable = await follower.next(state => state.worktree.blocker !== 'read-only')
-
-    expect(readOnly.worktree).toEqual({ ...UNAVAILABLE, blocker: 'read-only' })
-    expect(readOnly.checkout).toEqual({ state: 'ready', checkout: { root: repo, branch: 'main', linked: false, commit: COMMIT } })
-    expect(writable.worktree).toEqual(UNAVAILABLE)
-  })
-
-  it.each([
-    ['a linked worktree whose shared Git directory lies outside it', async (root: string, repo: string): Promise<string> => {
-      const linked = join(root, 'linked')
-      await git(repo, 'worktree', 'add', '-b', 'feat', linked)
-      return linked
-    }],
-    ['a subdirectory of its checkout', async (_root: string, repo: string): Promise<string> => {
-      const nested = join(repo, 'src')
-      await mkdir(nested)
-      return nested
-    }],
-  ])('blocks a worktree for a Session rooted in %s until the Session gets full access', async (_label, place) => {
-    const { root, repo } = await project()
-    const opened = await open(await place(root, repo))
-    const follower = reader(opened)
-
-    const blocked = await follower.until(ready)
-    setSandboxMode(opened.session, 'danger-full-access')
-    const unblocked = await follower.next(state => state.worktree.blocker !== 'outside-writable-root')
-
-    expect(blocked.repository).toEqual(demo)
-    expect(blocked.worktree.blocker).toBe('outside-writable-root')
-    expect(unblocked.worktree.blocker).toBeNull()
-  })
-
-  it('offers a worktree from a linked checkout while the Session\'s policy grants its shared Git directory', async () => {
-    const { root, repo } = await project()
-    const linked = join(root, 'linked')
-    await git(repo, 'worktree', 'add', '-b', 'feat', linked)
-    const opened = await open(linked)
-    const follower = reader(opened)
-    const blocked = await follower.until(ready)
-
-    const revoke = opened.ctx.sandboxPolicy.registerWritableRoot(opened.session, join(repo, '.git'))
-    shellTurn(opened.session, 1, [{ callId: 'first', command: 'true', output: '' }])
-    const granted = await follower.next(state => state.worktree.blocker !== 'outside-writable-root')
-    revoke()
-    shellTurn(opened.session, 2, [{ callId: 'second', command: 'true', output: '' }])
-    const revoked = await follower.next(state => state.worktree.blocker !== null)
-
-    expect(blocked.worktree.blocker).toBe('outside-writable-root')
-    expect(granted.worktree.blocker).toBeNull()
-    expect(revoked.worktree.blocker).toBe('outside-writable-root')
-  })
-
-  it('offers a worktree from a linked checkout when the worktree service is mounted, whose linked-worktree grant covers the shared Git directory', async () => {
-    const { root, repo } = await project()
-    const linked = join(root, 'linked')
-    await git(repo, 'worktree', 'add', '-b', 'feat', linked)
-    const opened = await open(linked, {}, { worktrees: true })
-
-    const state = await reader(opened).until(ready)
-
-    // The grant is registered at Agent creation, before the panel's first inspection; Windows gets none.
-    expect(state.checkout).toMatchObject({ state: 'ready', checkout: { root: linked, branch: 'feat', linked: true } })
-    expect(state.worktree.blocker).toBe(process.platform === 'win32' ? 'outside-writable-root' : null)
-  })
-
-  it('shows no blocker after an inspection fails', async () => {
-    const opened = await open(await plain())
-    const follower = reader(opened)
-    await follower.until(state => state.worktree.blocker === 'not-git')
-
-    opened.sandbox.failure = new Error('sandbox unavailable')
-    await opened.ctx.forgePanel.refresh(opened.session.id, signal)
-
-    await expect(follower.next(state => state.checkout.state === 'failed')).resolves.toMatchObject({ worktree: { blocker: null } })
-  })
 })
 
-describe('forgePanel worktree requests', () => {
-  it('publishes worktree requests and withdrawals until the first turn starts', async () => {
+describe('forgePanel worktree facts', () => {
+  it('follows the Session into the worktree it starts in, and forks the branch scope where that worktree started', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
     const follower = reader(opened)
-    await follower.until(ready)
+    const before = await follower.until(ready)
 
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    const requested = await follower.next(() => true)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'main', null, signal)
-    const replaced = await follower.next(() => true)
-    await opened.ctx.forgePanel.cancelWorktree(opened.session, signal)
-    const withdrawn = await follower.next(() => true)
-    startTurn(opened.session, 1)
-    const started = await follower.next(() => true)
+    const created = await startInWorktree(opened)
+    const moved = await follower.until(state => state.directory === created.path && state.checkout.state === 'ready' && state.worktree.created !== null)
+    await writeFile(join(created.path, 'notes.md'), 'hello\n')
+    const diff = await opened.ctx.forgePanel.localDiff(opened.session, { kind: 'branch', base: null, commits: null }, signal)
 
-    const editable = { ...UNAVAILABLE, editable: true }
-    expect(follower.states[0]?.worktree).toEqual(editable)
-    expect(requested.worktree).toEqual({ ...editable, request: { from: null, name: null } })
-    expect(replaced.worktree).toEqual({ ...editable, request: { from: 'main', name: null } })
-    expect(withdrawn.worktree).toEqual(editable)
-    expect(started.worktree).toEqual(UNAVAILABLE)
-    expect(opened.records).toEqual([{ action: 'request', from: null }, { action: 'request', from: 'main' }, { action: 'cancel' }])
-  })
-
-  it('withdraws only an open request', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-
-    await opened.ctx.forgePanel.cancelWorktree(opened.session, signal)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'main', null, signal)
-    await opened.ctx.forgePanel.cancelWorktree(opened.session, signal)
-    await opened.ctx.forgePanel.cancelWorktree(opened.session, signal)
-
-    expect(opened.records).toEqual([{ action: 'request', from: 'main' }, { action: 'cancel' }])
-  })
-
-  it('refuses worktree changes after the first turn starts', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    startTurn(opened.session, 1)
-
-    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, 'main', null, signal)).rejects.toMatchObject({ code: 'forgePanel/session-started' })
-    await expect(opened.ctx.forgePanel.cancelWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/session-started' })
-    expect(opened.records).toEqual([{ action: 'request', from: null }])
-  })
-
-  it('refuses worktree changes once the worktree exists, before any turn starts', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    await proposeStep(opened.ctx, opened.agent, { turn: 1, step: 1, messages: [prompt('go')], decision: { kind: 'reject' } })
-
-    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, 'main', null, signal)).rejects.toMatchObject({ code: 'forgePanel/session-started' })
-    await expect(opened.ctx.forgePanel.cancelWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/session-started' })
-    expect(worktreeState(opened)).toMatchObject({ request: { from: null, name: null }, locked: false, stepped: false, restoring: false })
-    expect(opened.records).toEqual([{ action: 'request', from: null }])
-    expect(opened.created).toHaveLength(1)
-  })
-
-  it('forwards the worktree service\'s cleanup state and answers null without the service', async () => {
-    const { repo } = await project()
-    const without = await open(repo)
-    expect(await without.ctx.forgePanel.worktreeCleanup(without.session.id, null)).toBeNull()
-    const opened = await open(repo, {}, { worktrees: true })
-    expect(await opened.ctx.forgePanel.worktreeCleanup(opened.session.id, null)).toBeNull()
-    vi.spyOn(opened.ctx.worktrees, 'cleanupOf').mockResolvedValue({ revision: 3, status: 'removed' })
-    expect(await opened.ctx.forgePanel.worktreeCleanup(opened.session.id, 3)).toEqual({ revision: 3, status: 'removed' })
-  })
-
-  it('refuses worktree requests and restoration without a worktree service, and keeps a waiting message for the withdrawal', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-
-    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)).rejects.toMatchObject({ code: 'forgePanel/worktrees-unavailable' })
-    expect(opened.records).toEqual([])
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'request', from: null })
-    const follower = reader(opened)
-    sendPrompt(opened.agent, 'first')
-    const failed = await follower.until(state => state.worktree.failure !== null)
-    expect(failed.worktree.failure).toEqual({ branch: null, from: null, fetch: false, phase: 'prepare', message: 'No worktree service is mounted', exists: false })
-    // Withdrawing needs no worktree service, so the waiting message can go on.
-    await opened.ctx.forgePanel.cancelWorktree(opened.session, signal)
-    await opened.agent.whenIdle()
-    expect(opened.agent.wakes).toBe(1)
-
-    const worktree: ForgeSessionWorktree = {
-      path: join(repo, '.agents', 'worktrees', 'dsh', '0a1b2c3d'), branch: 'dsh/0a1b2c3d', from: null, baseCommit: 'c'.repeat(40), repositoryRoot: repo,
-    }
-    recordWorktree(opened.session, worktree)
-    await expect(opened.ctx.forgePanel.restoreWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/worktrees-unavailable' })
-    await expect(access(worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
-  })
-
-  it('rejects an empty base branch', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-
-    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, '', null, signal)).rejects.toMatchObject({ code: 'forgePanel/invalid-branch' })
-    expect(opened.records).toEqual([])
-  })
-
-  it('follows the Session into the worktree created at its first step', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-
-    startTurn(opened.session, 1)
-    await proposeStep(opened.ctx, opened.agent, { turn: 1, step: 1, messages: [prompt('Fix the bug')] })
-    startStep(opened.session, 1)
-
-    const created = worktreeState(opened)?.created ?? null
-    expect(created).not.toBeNull()
-    const moved = await follower.until(state => state.directory === created?.path && state.checkout.state === 'ready' && state.worktree.created !== null)
+    expect(before.worktree).toEqual(NO_WORKTREE)
     expect(moved).toEqual({
-      directory: created?.path,
-      checkout: { state: 'ready', checkout: { root: created?.path, branch: created?.branch, linked: true, commit: COMMIT } },
+      directory: created.path,
+      checkout: { state: 'ready', checkout: { root: created.path, branch: created.branch, linked: true, commit: COMMIT } },
       repository: demo,
       readiness: { state: 'ready', message: null, signIn: null },
       changeRequests: [],
-      worktree: { ...IN_WORKTREE, request: { from: null, name: null }, created },
-      local: { base: created?.baseCommit.slice(0, 7), files: [] },
+      worktree: { ...NO_WORKTREE, created },
+      local: { base: created.baseCommit.slice(0, 7), files: [] },
     })
+    expect([diff.base, diff.files.map(file => file.path)]).toEqual([created.baseCommit.slice(0, 7), ['notes.md']])
     expect(opened.provider.probes).toEqual(['fake.test'])
   })
 
-  it('publishes worktree facts only when they change', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const follower = reader(opened)
-    await follower.until(ready)
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'request', from: null })
-    await follower.next(state => state.worktree.request !== null)
-    const pending = follower.next(() => true)
-    let published = false
-    void pending.then(() => { published = true }, () => undefined)
-
-    startTurn(opened.session, 1)
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'request', from: '' })
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'request', from: 'main' })
-    await settle()
-    expect(published).toBe(false)
-
-    const worktree: ForgeSessionWorktree = { path: join(repo, 'elsewhere'), branch: 'dsh/0a1b2c3d', from: null, baseCommit: 'c'.repeat(40), repositoryRoot: repo }
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'created', worktree })
-    await expect(pending).resolves.toMatchObject({ worktree: { ...UNAVAILABLE, request: { from: null, name: null }, created: worktree } })
-
-    const later = follower.next(() => true)
-    let republished = false
-    void later.then(() => { republished = true }, () => undefined)
-    startStep(opened.session, 1)
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'created', worktree: { ...worktree, branch: 'dsh/ffffffff' } })
-    await settle()
-    expect(republished).toBe(false)
-  })
-})
-
-describe('forgePanel named and remote-based worktrees', () => {
-  /** Whether the checkout was inspected; a clone of a local path names no code host, so no sign-in state follows. */
-  const inspected = (state: ForgePanelState): boolean => state.checkout.state === 'ready'
-
-  /** A clone of a fresh repository, which then gains a commit the clone has not fetched. */
-  async function behind(): Promise<{ repo: string; fetched: string }> {
-    const { path, remove } = await scratch('dsh-forge-remote-')
-    cleanups.push(remove)
-    const upstream = await repository(path, 'upstream')
-    const repo = join(path, 'clone')
-    await git(path, 'clone', '--quiet', upstream, repo)
-    return { repo, fetched: await commitAt(upstream, 'remote.txt', '2026-02-01T00:00:00Z') }
-  }
-
-  it('records a request that names its branch, and refuses an invalid or taken name without recording it', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    await git(repo, 'branch', 'taken')
-
-    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, 'refs/heads/main', 'fix/', signal))
-      .rejects.toMatchObject({ code: 'forgePanel/invalid-name' })
-    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, 'refs/heads/main', 'taken', signal))
-      .rejects.toMatchObject({ code: 'forgePanel/branch-exists' })
-    expect(opened.records).toEqual([])
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'refs/heads/main', 'fix/login', signal)
-
-    expect(opened.records).toEqual([{ action: 'request', from: 'refs/heads/main', name: 'fix/login' }])
-    expect(worktreeState(opened).request).toEqual({ from: 'refs/heads/main', name: 'fix/login' })
-  })
-
-  it('refuses a named request outside a checkout', async () => {
-    const opened = await open(await plain(), {}, { worktrees: true })
-
-    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, null, 'fix/login', signal)).rejects.toMatchObject({ code: 'forgePanel/not-a-checkout' })
-  })
-
-  it('says a named attempt found its branch taken, and creates the worktree once the request names another branch', async () => {
+  it('shows the worktree a Session started in only while the worktree service is mounted', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
     const follower = reader(opened)
     await follower.until(ready)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, 'fix/login', signal)
-    // The branch appears after the request was checked, as when another checkout creates it meanwhile.
-    await git(repo, 'branch', 'fix/login')
+    const created = await startInWorktree(opened)
+    await follower.until(state => state.worktree.created !== null && state.checkout.state === 'ready')
 
-    sendPrompt(opened.agent, 'first')
-    const failed = await follower.until(state => state.worktree.failure !== null && state.worktree.creation === null)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, 'fix/login-2', signal)
-    await opened.ctx.forgePanel.retryWorktree(opened.session, true, signal)
-    await opened.agent.whenIdle()
+    await opened.worktrees?.dispose()
+    const without = await follower.next(state => state.worktree.created === null)
+    await opened.ctx.plugin(WorktreeService, {})
+    const again = await follower.next(state => state.worktree.created !== null)
 
-    expect(failed.worktree.failure).toMatchObject({ branch: 'fix/login', phase: 'prepare', exists: true, fetch: false })
-    expect(worktreeState(opened).created).toMatchObject({ branch: 'fix/login-2', from: null })
-    expect(queued(opened)).toEqual(['first'])
+    expect(without.worktree).toEqual(NO_WORKTREE)
+    expect(again.worktree).toEqual({ ...NO_WORKTREE, created })
   })
 
-  it('fetches a remote base branch before creating the worktree from the fetched commit', async () => {
-    const { repo, fetched } = await behind()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(inspected)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'refs/remotes/origin/main', null, signal)
-
-    sendPrompt(opened.agent, 'first')
-    const fetching = await follower.until(state => state.worktree.creation?.phase === 'fetch')
-    await opened.agent.whenIdle()
-
-    expect(fetching.worktree.creation).toMatchObject({ from: 'refs/remotes/origin/main', fetch: true, held: true })
-    expect(worktreeState(opened).created).toMatchObject({ from: 'refs/remotes/origin/main', baseCommit: fetched })
-  })
-
-  it('keeps the message waiting after a failed fetch, and starts from the last fetched commit when asked to skip the fetch', async () => {
-    const { repo } = await behind()
-    const last = await git(repo, 'rev-parse', 'refs/remotes/origin/main')
-    await git(repo, 'remote', 'set-url', 'origin', join(repo, 'missing.git'))
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(inspected)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'refs/remotes/origin/main', null, signal)
-
-    sendPrompt(opened.agent, 'first')
-    const failed = await follower.until(state => state.worktree.failure !== null && state.worktree.creation === null)
-    await opened.ctx.forgePanel.retryWorktree(opened.session, false, signal)
-    const retrying = await follower.next(state => state.worktree.creation !== null)
-    await opened.agent.whenIdle()
-
-    expect(failed.worktree.failure).toMatchObject({ phase: 'fetch', fetch: true, exists: false, from: 'refs/remotes/origin/main' })
-    expect(retrying.worktree.creation).toMatchObject({ phase: 'prepare', fetch: false })
-    expect(worktreeState(opened).created).toMatchObject({ baseCommit: last })
-  })
-})
-
-describe('forgePanel worktree creation while a message waits', () => {
-  it('creates the requested worktree as Agent maintenance while the first message waits in the inbox, showing each step, then starts its turn', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    const preparing = hold(opened.sandbox, 'check-ref-format')
-    const checkingOut = hold(opened.sandbox, 'reset')
-
-    sendPrompt(opened.agent, 'first')
-    const prepare = await follower.until(state => state.worktree.creation?.phase === 'prepare')
-    expect(() => opened.agent.runMaintenance(() => Promise.resolve())).toThrow('already has active work')
-    expect(queued(opened)).toEqual(['first'])
-    expect(opened.agent.wakes).toBe(0)
-    preparing.release()
-    const checkout = await follower.until(state => state.worktree.creation?.phase === 'checkout')
-    checkingOut.release()
-    await opened.agent.whenIdle()
-    const created = worktreeState(opened)?.created ?? null
-    const moved = await follower.until(state => state.directory === created?.path && state.checkout.state === 'ready' && state.worktree.waiting === null)
-
-    const branch = created?.branch ?? ''
-    const running = { branch, from: null, fetch: false, held: true }
-    const waiting = { ...UNAVAILABLE, editable: true, request: { from: null, name: null }, waiting: 'creation' }
-    expect(prepare.worktree).toEqual({ ...waiting, creation: { ...running, phase: 'prepare' } })
-    expect(checkout.worktree).toEqual({ ...waiting, creation: { ...running, phase: 'checkout' } })
-    expect(moved.worktree).toEqual({ ...IN_WORKTREE, request: { from: null, name: null }, created })
-    expect(moved.checkout).toEqual({ state: 'ready', checkout: { root: created?.path, branch, linked: true, commit: COMMIT } })
-    expect(created).toEqual({
-      path: join(repo, '.agents', 'worktrees', ...branch.split('/')),
-      branch: GENERATED_BRANCH,
-      from: null,
-      baseCommit: await git(repo, 'rev-parse', 'HEAD'),
-      repositoryRoot: repo,
-    })
-    expect(opened.agent.wakes).toBe(1)
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created?.path)
-    expect(opened.agent.inbox.nextStep).toEqual([notice(created?.path ?? '')])
-    expect(queued(opened)).toEqual(['first'])
-    expect(opened.records).toEqual([{ action: 'request', from: null }])
-    expect(opened.created).toEqual([
-      { path: created?.path, branch: created?.branch, baseCommit: created?.baseCommit, repositoryRoot: created?.repositoryRoot },
-    ])
-  })
-
-  it('creates no worktree for a notice queued for the next step, and creates it when the first message arrives', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    const maintenance = vi.spyOn(opened.agent, 'runMaintenance')
-    const policy = prompt(POLICY_NOTICE)
-
-    opened.agent.inject(policy)
-    const afterNotice = maintenance.mock.calls.length
-    const untouched = worktreeState(opened).created
-    sendPrompt(opened.agent, 'first')
-    await opened.agent.whenIdle()
-
-    const created = worktreeState(opened)?.created ?? null
-    expect(afterNotice).toBe(0)
-    expect(untouched).toBeNull()
-    expect(maintenance).toHaveBeenCalledTimes(1)
-    expect(created?.repositoryRoot).toBe(repo)
-    expect(opened.agent.wakes).toBe(1)
-    expect(opened.agent.inbox.nextStep).toEqual([policy, notice(created?.path ?? '')])
-    expect(queued(opened)).toEqual(['first'])
-  })
-
-  it('keeps the message waiting with the failure the panel shows, and tries again with a new branch when asked', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'later', null, signal)
-
-    sendPrompt(opened.agent, 'first')
-    const failed = await follower.until(state => state.worktree.failure !== null && state.worktree.creation === null)
-    expect(opened.agent.wakes).toBe(0)
-    await git(repo, 'branch', 'later')
-    await opened.ctx.forgePanel.retryWorktree(opened.session, true, signal)
-    const retrying = await follower.next(state => state.worktree.creation !== null)
-    await opened.agent.whenIdle()
-
-    expect(failed.worktree).toEqual({
-      ...UNAVAILABLE, editable: true, request: { from: 'later', name: null }, waiting: 'creation',
-      failure: { branch: GENERATED_BRANCH, from: 'later', fetch: false, phase: 'prepare', message: MISSING_BASE, exists: false },
-    })
-    expect(retrying.worktree.failure).toBeNull()
-    const created = worktreeState(opened)?.created ?? null
-    expect(created).toMatchObject({ from: 'later', baseCommit: await git(repo, 'rev-parse', 'later') })
-    expect(created?.branch).not.toBe(failed.worktree.failure?.branch)
-    expect(opened.agent.wakes).toBe(1)
-    expect(queued(opened)).toEqual(['first'])
-    expect(opened.records).toEqual([{ action: 'request', from: 'later' }])
-    expect(opened.created).toHaveLength(1)
-  })
-
-  it('keeps the message waiting when the request changes, and lets it go on in the current checkout once the request is withdrawn', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'later', null, signal)
-    sendPrompt(opened.agent, 'first')
-    await follower.until(state => state.worktree.failure !== null)
-
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'gone', null, signal)
-    const changed = await follower.next(state => state.worktree.request?.from === 'gone')
-    await opened.ctx.forgePanel.retryWorktree(opened.session, true, signal)
-    const failedAgain = await follower.next(state => state.worktree.failure !== null)
-    const withdrawal = follower.next(state => state.worktree.request === null && state.worktree.waiting === null)
-    await opened.ctx.forgePanel.cancelWorktree(opened.session, signal)
-    await opened.agent.whenIdle()
-    const withdrawn = await withdrawal
-
-    expect(changed.worktree).toEqual({ ...UNAVAILABLE, editable: true, request: { from: 'gone', name: null }, waiting: 'creation' })
-    expect(failedAgain.worktree.failure).toMatchObject({ from: 'gone' })
-    expect(withdrawn.worktree).toEqual({ ...UNAVAILABLE, editable: true })
-    expect(opened.agent.wakes).toBe(1)
-    expect(queued(opened)).toEqual(['first'])
-    expect(opened.agent.inbox.nextStep).toEqual([])
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
-    expect(opened.records).toEqual([{ action: 'request', from: 'later' }, { action: 'request', from: 'gone' }, { action: 'cancel' }])
-  })
-
-  it('stops the running attempt, and the message keeps waiting with the request open until another attempt', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    await opened.ctx.forgePanel.stopCreation(opened.session, signal)
-    const held = hold(opened.sandbox, 'check-ref-format')
-
-    sendPrompt(opened.agent, 'first')
-    await held.reached
-    const stopping = follower.next(state => state.worktree.waiting === 'creation' && state.worktree.creation === null)
-    await opened.ctx.forgePanel.stopCreation(opened.session, signal)
-    held.release()
-    const stopped = await stopping
-    const before = { wakes: opened.agent.wakes, records: [...opened.records], cwd: opened.ctx.workingDirectory.get(opened.session) }
-    await opened.ctx.forgePanel.retryWorktree(opened.session, true, signal)
-    await opened.agent.whenIdle()
-
-    expect(stopped.worktree).toEqual({ ...UNAVAILABLE, editable: true, request: { from: null, name: null }, waiting: 'creation' })
-    expect(before).toEqual({ wakes: 0, records: [{ action: 'request', from: null }], cwd: repo })
-    expect(worktreeState(opened)?.created).toMatchObject({ from: null, repositoryRoot: repo })
-    expect(opened.agent.wakes).toBe(1)
-  })
-
-  it('makes no attempt when the request is withdrawn right after another attempt was asked for', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'later', null, signal)
-    sendPrompt(opened.agent, 'first')
-    await follower.until(state => state.worktree.failure !== null)
-    await git(repo, 'branch', 'later')
-
-    // Both decisions arrive before the wait resumes, so the next attempt reads the withdrawn request.
-    await Promise.all([
-      opened.ctx.forgePanel.retryWorktree(opened.session, true, signal),
-      opened.ctx.forgePanel.cancelWorktree(opened.session, signal),
-    ])
-    await opened.agent.whenIdle()
-
-    expect(opened.agent.wakes).toBe(1)
-    expect(opened.records).toEqual([{ action: 'request', from: 'later' }, { action: 'cancel' }])
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
-  })
-
-  it('refuses another attempt while no message waits or an attempt runs', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    await expect(opened.ctx.forgePanel.retryWorktree(opened.session, true, signal)).rejects.toMatchObject({ code: 'forgePanel/not-waiting' })
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    const held = hold(opened.sandbox, 'check-ref-format')
-
-    sendPrompt(opened.agent, 'first')
-    await held.reached
-    await expect(opened.ctx.forgePanel.retryWorktree(opened.session, true, signal)).rejects.toMatchObject({ code: 'forgePanel/not-waiting' })
-    held.release()
-    await opened.agent.whenIdle()
-
-    expect(worktreeState(opened)?.created).not.toBeNull()
-    expect(opened.agent.wakes).toBe(1)
-  })
-
-  it('ends the wait and drops the waiting messages when the Agent is cancelled', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'later', null, signal)
-    sendPrompt(opened.agent, 'first')
-    await follower.until(state => state.worktree.failure !== null)
-
-    const ending = follower.next(state => state.worktree.waiting === null)
-    opened.agent.cancel({ kind: 'user' })
-    await opened.agent.whenIdle()
-    const ended = await ending
-
-    expect(ended.worktree).toEqual({ ...UNAVAILABLE, editable: true, request: { from: 'later', name: null } })
-    expect(opened.agent.wakes).toBe(0)
-    expect(queued(opened)).toEqual([])
-    expect(worktreeState(opened)).toMatchObject({ request: { from: 'later', name: null }, created: null })
-  })
-
-  it('lets the waiting message go on when the panel stops', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    await opened.ctx.forgePanel.requestWorktree(opened.session, 'later', null, signal)
-    sendPrompt(opened.agent, 'first')
-    await vi.waitFor(() => { expect(() => opened.agent.runMaintenance(() => Promise.resolve())).toThrow('already has active work') })
-
-    await opened.panel.dispose()
-    await opened.agent.whenIdle()
-
-    expect(opened.agent.wakes).toBe(1)
-    expect(queued(opened)).toEqual(['first'])
-    expect(worktreeState(opened)).toMatchObject({ request: { from: 'later', name: null }, created: null })
-  })
-
-  it('holds one wait for every message that arrives during it', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    const held = hold(opened.sandbox, 'check-ref-format')
-
-    sendPrompt(opened.agent, 'first')
-    await held.reached
-    sendPrompt(opened.agent, 'second')
-    held.release()
-    await opened.agent.whenIdle()
-
-    expect(opened.agent.wakes).toBe(1)
-    expect(queued(opened)).toEqual(['first', 'second'])
-    expect(opened.records).toEqual([{ action: 'request', from: null }])
-    expect(opened.created).toHaveLength(1)
-  })
-
-  it('leaves a message that arrives while the Agent has other work to the first step', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    await follower.until(state => state.worktree.request !== null)
-    const release = occupy(opened)
-
-    sendPrompt(opened.agent, 'first')
-    await settle()
-    const busy = follower.states.at(-1)
-    await release()
-
-    expect(busy?.worktree).toEqual({ ...UNAVAILABLE, editable: true, request: { from: null, name: null } })
-    expect(opened.agent.wakes).toBe(1)
-    expect(worktreeState(opened)).toMatchObject({ request: { from: null, name: null }, created: null })
-    expect(await branches(repo)).toEqual(['main'])
-  })
-
-  it('lets a message go on without a wait once the first turn started, leaving the worktree to the first step', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    startTurn(opened.session, 1)
-
-    sendPrompt(opened.agent, 'steer')
-    await opened.agent.whenIdle()
-
-    expect(opened.agent.wakes).toBe(1)
-    expect(queued(opened)).toEqual(['steer'])
-    expect(worktreeState(opened)).toMatchObject({ request: { from: null, name: null }, created: null, locked: true })
-    expect(await branches(repo)).toEqual(['main'])
-  })
-})
-
-describe('forgePanel worktree requests during a creation', () => {
-  it('refuses to change or withdraw the request while the worktree is being created, so the creation is recorded', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    const held = hold(opened.sandbox, 'check-ref-format')
-
-    sendPrompt(opened.agent, 'first')
-    await held.reached
-    await expect(opened.ctx.forgePanel.cancelWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/session-busy' })
-    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, 'main', null, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/session-busy' })
-    held.release()
-    await opened.agent.whenIdle()
-
-    const created = worktreeState(opened)?.created ?? null
-    expect(created).toMatchObject({ from: null, repositoryRoot: repo })
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created?.path)
-    expect(opened.records).toEqual([{ action: 'request', from: null }])
-    expect(opened.created).toHaveLength(1)
-  })
-})
-
-describe('forgePanel removed worktrees', () => {
-  it('shows a removed worktree whose branch remains, and holds the next message until the branch is checked out again', async () => {
+  it('shows a removed worktree, follows its restoration, and inspects the checkout again once the worktree is back', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
     const follower = reader(opened)
@@ -1675,75 +1040,52 @@ describe('forgePanel removed worktrees', () => {
     const created = await startInWorktree(opened)
     const tip = await commitAt(created.path, 'later.txt', '2026-05-01T00:00:00Z')
     await follower.until(state => state.directory === created.path && state.checkout.state === 'ready')
-    const granted = await plain()
-    opened.ctx.sandboxPolicy.registerWritableRoot(opened.session, granted)
     await rm(created.path, { recursive: true, force: true })
 
-    sendPrompt(opened.agent, 'next')
-    const missing = await follower.until(state => state.worktree.waiting === 'restoration')
-    expect(opened.agent.wakes).toBe(1)
-    // The Session's own root is the removed directory; the branch probe runs under the source repository's boundary
-    // and keeps the Session's grants. Creation ran an earlier `show-ref`, before the grant.
-    const probe = opened.sandbox.calls.findLast(call => call.argv.includes('show-ref'))
-    // The worktree service's linked-worktree grant registered the repository's Git directory when the Session entered the worktree.
-    const grants = process.platform === 'win32' ? [granted] : [join(repo, '.git'), granted]
-    expect(probe?.policy).toMatchObject({ mode: 'workspace-write', workspaceRoot: repo, additionalWritableRoots: grants })
+    await opened.ctx.forgePanel.refresh(opened.session.id, signal)
+    const missing = await follower.until(state => state.worktree.missing !== null)
     const pruning = hold(opened.sandbox, 'list')
     const resetting = hold(opened.sandbox, 'reset')
     const restoring = opened.ctx.forgePanel.restoreWorktree(opened.session, signal)
     await pruning.reached
-    expect(() => opened.agent.runMaintenance(() => Promise.resolve())).toThrow('already has active work')
     const preparing = await follower.until(state => state.worktree.restoration?.phase === 'prepare')
     pruning.release()
     await resetting.reached
     const checkingOut = await follower.until(state => state.worktree.restoration?.phase === 'checkout')
-    const restoration = follower.next(state => state.worktree.missing === null && state.worktree.waiting === null && state.checkout.state === 'ready')
+    const restoration = follower.next(state => state.worktree.missing === null && state.checkout.state === 'ready')
     resetting.release()
     await restoring
-    await opened.agent.whenIdle()
     const restored = await restoration
 
-    expect(missing.worktree).toEqual({ ...IN_WORKTREE, request: { from: null, name: null }, created, missing: { branchExists: true }, waiting: 'restoration' })
-    expect(preparing.worktree).toMatchObject({ missing: { branchExists: true }, restoration: { phase: 'prepare' }, waiting: 'restoration' })
+    expect(missing).toMatchObject({ directory: created.path, checkout: { state: 'failed' } })
+    expect(missing.worktree).toEqual({ created, missing: { branchExists: true }, restoration: null })
+    expect(preparing.worktree).toEqual({ created, missing: { branchExists: true }, restoration: { phase: 'prepare' } })
     expect(checkingOut.worktree.restoration).toEqual({ phase: 'checkout' })
-    expect(restored).toMatchObject({ directory: created.path, checkout: { state: 'ready', checkout: { root: created.path, branch: created.branch } } })
-    expect(restored.worktree).toEqual({ ...IN_WORKTREE, request: { from: null, name: null }, created })
+    expect(restored.checkout).toEqual({ state: 'ready', checkout: { root: created.path, branch: created.branch, linked: true, commit: COMMIT } })
+    expect(restored.worktree).toEqual({ ...NO_WORKTREE, created })
     expect(await git(created.path, 'rev-parse', 'HEAD')).toBe(tip)
-    expect(await readFile(join(created.path, 'later.txt'), 'utf8')).toBe('later.txt\n')
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created.path)
-    expect(opened.agent.wakes).toBe(2)
-    expect(queued(opened)).toEqual(['first', 'next'])
   })
 
-  it('shows a removed worktree whose branch is gone, and creates the branch again at its base commit', async () => {
+  it('republishes a removed worktree once its branch is gone too', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
     const follower = reader(opened)
     await follower.until(ready)
     const created = await startInWorktree(opened)
-    await commitAt(created.path, 'later.txt', '2026-05-01T00:00:00Z')
     await follower.until(state => state.directory === created.path && state.checkout.state === 'ready')
     await rm(created.path, { recursive: true, force: true })
-    sendPrompt(opened.agent, 'next')
+    await opened.ctx.forgePanel.refresh(opened.session.id, signal)
     await follower.until(state => state.worktree.missing?.branchExists === true)
     await git(repo, 'worktree', 'prune')
     await git(repo, 'branch', '-D', created.branch)
 
     await opened.ctx.forgePanel.refresh(opened.session.id, signal)
     const gone = await follower.until(state => state.worktree.missing?.branchExists === false)
-    const restoration = follower.next(state => state.worktree.missing === null && state.checkout.state === 'ready')
-    await opened.ctx.forgePanel.restoreWorktree(opened.session, signal)
-    await opened.agent.whenIdle()
-    const restored = await restoration
 
-    expect(gone.worktree).toEqual({ ...UNAVAILABLE, request: { from: null, name: null }, created, missing: { branchExists: false }, waiting: 'restoration' })
-    expect(await git(repo, 'rev-parse', created.branch)).toBe(created.baseCommit)
-    expect(restored.checkout).toEqual({ state: 'ready', checkout: { root: created.path, branch: created.branch, linked: true, commit: COMMIT } })
-    await expect(access(join(created.path, 'later.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
-    expect(opened.agent.wakes).toBe(2)
+    expect(gone.worktree).toEqual({ created, missing: { branchExists: false }, restoration: null })
   })
 
-  it('checks once for all the messages that wait, publishing the answer once', async () => {
+  it('shows no removed worktree while Git cannot answer whether the worktree is gone', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
     const follower = reader(opened)
@@ -1751,120 +1093,63 @@ describe('forgePanel removed worktrees', () => {
     const created = await startInWorktree(opened)
     await follower.until(state => state.directory === created.path && state.checkout.state === 'ready')
     await rm(created.path, { recursive: true, force: true })
-    sendPrompt(opened.agent, 'next')
-    await follower.until(state => state.worktree.waiting === 'restoration')
-    const pending = follower.next(() => true)
-    let published = false
-    void pending.then(() => { published = true }, () => undefined)
-    const calls = opened.sandbox.calls.length
-
-    sendPrompt(opened.agent, 'again')
-    await settle()
-
-    expect(published).toBe(false)
-    expect(opened.sandbox.calls).toHaveLength(calls)
-    expect(queued(opened)).toEqual(['first', 'next', 'again'])
-    expect(opened.agent.wakes).toBe(1)
-  })
-
-  it('finds a removed worktree on inspection, and lets messages go on without offering restoration while Git cannot answer', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    const created = await startInWorktree(opened)
-    await follower.until(state => state.directory === created.path && state.checkout.state === 'ready')
-    await rm(created.path, { recursive: true, force: true })
-
     await opened.ctx.forgePanel.refresh(opened.session.id, signal)
-    const inspected = await follower.next(state => state.worktree.missing !== null)
+    await follower.until(state => state.worktree.missing !== null)
+
     opened.sandbox.failure = new Error('sandbox unavailable')
-    sendPrompt(opened.agent, 'next')
-    await opened.agent.whenIdle()
-    const answer = follower.next(state => state.worktree.missing === null)
+    // The worktree service announces the lost answer before the inspection that asked publishes its own result.
+    const answer = follower.next(state => state.checkout.state === 'failed' && state.checkout.message === 'sandbox unavailable')
     await opened.ctx.forgePanel.refresh(opened.session.id, signal)
     const unanswered = await answer
 
-    expect(inspected).toMatchObject({ directory: created.path, checkout: { state: 'failed' }, worktree: { missing: { branchExists: true } } })
-    expect(unanswered).toMatchObject({ directory: created.path, checkout: { state: 'failed', message: 'sandbox unavailable' }, worktree: { waiting: null } })
-    expect(queued(opened)).toEqual(['first', 'next'])
-    expect(opened.agent.wakes).toBe(2)
+    expect(unanswered.directory).toBe(created.path)
+    expect(unanswered.worktree).toEqual({ ...NO_WORKTREE, created })
   })
 
-  it('lets the message go on, without publishing the answer, when the Session moved out of the worktree during the check', async () => {
+  it('publishes worktree facts only when they change', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
     const follower = reader(opened)
     await follower.until(ready)
-    const created = await startInWorktree(opened)
-    await follower.until(state => state.directory === created.path && state.checkout.state === 'ready')
-    await rm(created.path, { recursive: true, force: true })
-    const branchCheck = hold(opened.sandbox, 'show-ref')
-    const inspection = hold(opened.sandbox, '--show-toplevel')
+    const pending = follower.next(() => true)
+    let published = false
+    void pending.then(() => { published = true }, () => undefined)
 
-    sendPrompt(opened.agent, 'next')
-    await branchCheck.reached
-    await opened.ctx.workingDirectory.set(opened.agent, repo)
-    await inspection.reached
-    branchCheck.release()
+    // The request changes what the worktree service reports, but none of the facts the panel shows.
+    await opened.ctx.worktrees.request(opened.session, null, null, signal)
+    await settle()
+    expect(published).toBe(false)
+
+    sendPrompt(opened.agent, 'first')
     await opened.agent.whenIdle()
-    const moved = await follower.next(() => true)
-    inspection.release()
-    await follower.until(state => state.directory === repo && state.checkout.state === 'ready')
+    await expect(pending).resolves.toBeDefined()
+  })
+})
 
-    expect(moved).toMatchObject({ directory: repo, checkout: { state: 'pending' }, worktree: { missing: null, waiting: null } })
-    expect(opened.agent.wakes).toBe(2)
+describe('forgePanel.restoreWorktree', () => {
+  it('refuses without a worktree service', async () => {
+    const { repo } = await project()
+    const opened = await open(repo)
+
+    await expect(opened.ctx.forgePanel.restoreWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/worktrees-unavailable' })
   })
 
-  it('holds messages for a removed worktree of a Session that no panel follows, until it is left for the source checkout', async () => {
+  it('refuses for a Session that is not loaded, without a created worktree, and while the Agent has other work', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
+    const unloaded = await createLiveSession(opened.ctx, { id: brandString<SessionId>('forge-panel-unloaded'), meta: { cwd: repo } })
 
-    sendPrompt(opened.agent, 'before')
-    const created = await startInWorktree(opened)
-    sendPrompt(opened.agent, 'inside')
-    await opened.agent.whenIdle()
-    await rm(created.path, { recursive: true, force: true })
-    sendPrompt(opened.agent, 'removed')
-    await vi.waitFor(() => { expect(() => opened.agent.runMaintenance(() => Promise.resolve())).toThrow('already has active work') })
-    const waiting = opened.agent.wakes
-    await vi.waitFor(async () => { await expect(opened.ctx.forgePanel.continueInProject(opened.session, signal)).resolves.toBeUndefined() })
-    await opened.agent.whenIdle()
-    sendPrompt(opened.agent, 'outside')
-
-    expect(waiting).toBe(3)
-    expect(opened.agent.wakes).toBe(5)
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
-    expect(queued(opened)).toEqual(['before', 'first', 'inside', 'removed', 'outside'])
-  })
-
-  it('starts no check of a removed worktree for a notice queued for the next step', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
+    await expect(opened.ctx.forgePanel.restoreWorktree(unloaded, signal))
+      .rejects.toMatchObject({ code: 'forgePanel/session-busy', message: 'The Session is not loaded' })
+    await expect(opened.ctx.forgePanel.restoreWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/no-worktree' })
     const created = await startInWorktree(opened)
     await rm(created.path, { recursive: true, force: true })
-    const maintenance = vi.spyOn(opened.agent, 'runMaintenance')
+    const release = occupy(opened)
+    await expect(opened.ctx.forgePanel.restoreWorktree(opened.session, signal))
+      .rejects.toMatchObject({ code: 'forgePanel/session-busy', message: expect.stringMatching(/^The Session is busy: agent ".+" /) as string })
+    await release()
 
-    opened.agent.inject(prompt(POLICY_NOTICE))
-    const afterNotice = maintenance.mock.calls.length
-    sendPrompt(opened.agent, 'removed')
-    await vi.waitFor(async () => { await expect(opened.ctx.forgePanel.continueInProject(opened.session, signal)).resolves.toBeUndefined() })
-    await opened.agent.whenIdle()
-
-    expect(afterNotice).toBe(0)
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
-  })
-
-  it('leaves a worktree whose directory exists unchanged', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const created = await startInWorktree(opened)
-    const commands = opened.sandbox.calls.length
-
-    await opened.ctx.forgePanel.restoreWorktree(opened.session, signal)
-
-    expect(opened.sandbox.calls.slice(commands).every(call => !call.argv.includes('add'))).toBe(true)
-    expect(await git(created.path, 'symbolic-ref', '--short', 'HEAD')).toBe(created.branch)
+    await expect(access(created.path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it.each([
@@ -1882,38 +1167,7 @@ describe('forgePanel removed worktrees', () => {
     await expect(access(created.path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  it('keeps the message waiting when a restoration inside its wait fails or is aborted, and lets it go on once one succeeds', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    const created = await startInWorktree(opened)
-    await follower.until(state => state.directory === created.path && state.checkout.state === 'ready')
-    await rm(created.path, { recursive: true, force: true })
-    sendPrompt(opened.agent, 'next')
-    await follower.until(state => state.worktree.waiting === 'restoration')
-    const pruning = hold(opened.sandbox, 'list')
-    const caller = new AbortController()
-    const reason = new Error('closed')
-
-    const aborted = rejectionOf(opened.ctx.forgePanel.restoreWorktree(opened.session, caller.signal))
-    await pruning.reached
-    caller.abort(reason)
-    pruning.release()
-    expect(await aborted).toBe(reason)
-    opened.sandbox.failure = new Error('sandbox unavailable')
-    await expect(opened.ctx.forgePanel.restoreWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/restore-failed' })
-    const still = follower.states.at(-1)
-    opened.sandbox.failure = undefined
-    await opened.ctx.forgePanel.restoreWorktree(opened.session, signal)
-    await opened.agent.whenIdle()
-
-    expect(still?.worktree.waiting).toBe('restoration')
-    expect(opened.agent.wakes).toBe(2)
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created.path)
-  })
-
-  it('stops a restoration when the caller aborts', async () => {
+  it('rejects with the caller\'s reason when the caller aborts a running restoration', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
     const created = await startInWorktree(opened)
@@ -1930,102 +1184,59 @@ describe('forgePanel removed worktrees', () => {
     expect(await restoring).toBe(reason)
     await expect(access(created.path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
-
-  it('refuses to restore without a created worktree or while the Agent has other work', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-
-    await expect(opened.ctx.forgePanel.restoreWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/no-worktree' })
-    const created = await startInWorktree(opened)
-    await rm(created.path, { recursive: true, force: true })
-    const release = occupy(opened)
-    await expect(opened.ctx.forgePanel.restoreWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/session-busy' })
-    await release()
-
-    await expect(access(created.path)).rejects.toMatchObject({ code: 'ENOENT' })
-  })
 })
 
-describe('forgePanel leaving a worktree', () => {
-  it('moves the Session from its removed worktree to the source checkout inside the wait of the message that waits for it', async () => {
+describe('forgePanel.requestWorktree', () => {
+  it('asks the worktree service for a worktree from HEAD on a generated branch, which the first message then waits for', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
-    const follower = reader(opened)
-    await follower.until(ready)
-    const created = await startInWorktree(opened)
-    // The first step would have claimed the first message and the notice of entering the worktree.
-    opened.agent.inbox.clear()
-    await follower.until(state => state.directory === created.path && state.checkout.state === 'ready')
-    await rm(created.path, { recursive: true, force: true })
-    const maintenance = vi.spyOn(opened.agent, 'runMaintenance')
-    sendPrompt(opened.agent, 'next')
-    await follower.until(state => state.worktree.waiting === 'restoration')
 
-    const leaving = follower.next(state => state.directory === repo && state.checkout.state === 'ready' && state.worktree.waiting === null)
-    await opened.ctx.forgePanel.continueInProject(opened.session, signal)
+    await opened.ctx.forgePanel.requestWorktree(opened.session, signal)
+    const requested = opened.ctx.worktrees.sessionState(opened.session).request
+    sendPrompt(opened.agent, 'first')
     await opened.agent.whenIdle()
-    const moved = await leaving
 
-    expect(maintenance).toHaveBeenCalledOnce()
-    expect(opened.agent.wakes).toBe(2)
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
-    expect(opened.agent.inbox.nextStep).toEqual([notice(repo)])
-    expect(queued(opened)).toEqual(['next'])
-    expect(moved.checkout).toEqual({ state: 'ready', checkout: { root: repo, branch: 'main', linked: false, commit: COMMIT } })
-    expect(moved.worktree).toEqual({ ...UNAVAILABLE, request: { from: null, name: null }, created })
-    expect(await branches(repo)).toEqual([created.branch, 'main'])
+    const created = opened.ctx.worktrees.sessionState(opened.session).created
+    expect(requested).toEqual({ from: null, name: null })
+    expect(created).toMatchObject({ branch: GENERATED_BRANCH, from: null, baseCommit: await git(repo, 'rev-parse', 'HEAD'), repositoryRoot: repo })
+    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created?.path)
   })
 
-  it('moves the Session to the source checkout as Agent maintenance while no message waits', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    await startInWorktree(opened)
-    const maintenance = vi.spyOn(opened.agent, 'runMaintenance')
-
-    await opened.ctx.forgePanel.continueInProject(opened.session, signal)
-
-    expect(maintenance).toHaveBeenCalledOnce()
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
-  })
-
-  it('refuses to leave without a created worktree, while the Session is not loaded, or while its Agent has other work', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    await expect(opened.ctx.forgePanel.continueInProject(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/no-worktree' })
-    const created = await startInWorktree(opened)
-    const unloaded = await createLiveSession(opened.ctx, { id: brandString<SessionId>('forge-panel-unloaded'), meta: { cwd: created.path } })
-    recordWorktree(unloaded, created)
-    const release = occupy(opened)
-
-    await expect(opened.ctx.forgePanel.continueInProject(unloaded, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/session-busy', message: 'The Session is not loaded' })
-    await expect(opened.ctx.forgePanel.continueInProject(opened.session, signal))
-      .rejects.toMatchObject({ code: 'forgePanel/session-busy', message: expect.stringMatching(/^The Session is busy: agent ".+" /) as string })
-    await release()
-
-    expect(opened.ctx.workingDirectory.get(unloaded)).toBe(created.path)
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created.path)
-  })
-})
-
-describe('forgePanel worktree service changes', () => {
-  it('republishes whether a worktree can be requested when the worktree service appears and leaves', async () => {
+  it('refuses without a worktree service', async () => {
     const { repo } = await project()
     const opened = await open(repo)
-    const follower = reader(opened)
-    expect((await follower.until(ready)).worktree.editable).toBe(false)
 
-    const service = opened.ctx.plugin(WorktreeService, {})
-    await service
-    await follower.until(state => state.worktree.editable)
-
-    await service.dispose()
-    await follower.until(state => !state.worktree.editable)
+    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/worktrees-unavailable' })
   })
 
-  it('accepts a prefix that Git accepts', async () => {
-    const opened = await open(await plain(), { worktreePrefix: 'team/dsh-' })
-    expect(opened.ctx.forgePanel).toBeDefined()
+  it('refuses after the first turn started', async () => {
+    const { repo } = await project()
+    const opened = await open(repo, {}, { worktrees: true })
+    startTurn(opened.session, 1)
+
+    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/session-started' })
+    expect(opened.ctx.worktrees.sessionState(opened.session).request).toBeNull()
+  })
+
+  it('refuses while the requested worktree is being created', async () => {
+    const { repo } = await project()
+    const opened = await open(repo, {}, { worktrees: true })
+    const busy = new WorktreeError('The worktree is being created', 'WORKTREE_SESSION_BUSY')
+    vi.spyOn(opened.ctx.worktrees, 'request').mockRejectedValueOnce(busy)
+
+    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, signal))
+      .rejects.toMatchObject({ code: 'forgePanel/session-busy', message: busy.message, cause: busy })
+  })
+
+  it.each([
+    ['a worktree service failure the review page has no code for', new WorktreeError('worktree service disposed', 'WORKTREE_UNAVAILABLE')],
+    ['any other failure', new Error('closed')],
+  ])('passes on %s unchanged', async (_label, failure) => {
+    const { repo } = await project()
+    const opened = await open(repo, {}, { worktrees: true })
+    vi.spyOn(opened.ctx.worktrees, 'request').mockRejectedValue(failure)
+
+    expect(await rejectionOf(opened.ctx.forgePanel.requestWorktree(opened.session, signal))).toBe(failure)
   })
 })
 
@@ -2372,39 +1583,6 @@ describe('forgePanel actions', () => {
     expect(opened.provider.actions).toEqual([])
   })
 
-  it('lists the bases of a new worktree: the checked-out branch, remote defaults, local branches, and each remote, at most maxBranches each', async () => {
-    const { repo } = await project()
-    await withDefaultBranch(repo)
-    await git(repo, 'remote', 'add', 'fork', '/srv/fork.git')
-    await commitAt(repo, 'main.txt', '2026-03-01T00:00:00Z')
-    await git(repo, 'checkout', '-b', 'older')
-    await commitAt(repo, 'older.txt', '2026-01-01T00:00:00Z')
-    await git(repo, 'update-ref', 'refs/remotes/origin/topic', 'HEAD')
-    await git(repo, 'update-ref', 'refs/remotes/fork/idea', 'HEAD')
-    await git(repo, 'checkout', '-b', 'newer', 'main')
-    await commitAt(repo, 'newer.txt', '2026-02-01T00:00:00Z')
-    const opened = await open(repo, { maxBranches: 1 })
-
-    await expect(opened.ctx.forgePanel.worktreeBases(opened.session, '', signal)).resolves.toEqual({
-      current: { ref: 'refs/heads/newer', name: 'newer' },
-      defaults: [{ ref: 'refs/remotes/origin/main', name: 'origin/main', remote: 'origin' }],
-      local: [{ ref: 'refs/heads/main', name: 'main' }],
-      remotes: [
-        { name: 'origin', repository: 'octo/demo', branches: [{ ref: 'refs/remotes/origin/topic', name: 'origin/topic' }] },
-        { name: 'fork', repository: '/srv/fork.git', branches: [{ ref: 'refs/remotes/fork/idea', name: 'fork/idea' }] },
-      ],
-    })
-    await expect(opened.ctx.forgePanel.worktreeBases(opened.session, 'IDEA', signal)).resolves.toEqual({
-      current: null, defaults: [], local: [], remotes: [{ name: 'fork', repository: '/srv/fork.git', branches: [{ ref: 'refs/remotes/fork/idea', name: 'fork/idea' }] }],
-    })
-  })
-
-  it('refuses to list worktree bases outside a checkout', async () => {
-    const opened = await open(await plain())
-
-    await expect(opened.ctx.forgePanel.worktreeBases(opened.session, '', signal)).rejects.toMatchObject({ code: 'forgePanel/not-a-checkout' })
-  })
-
   it('checks the caller signal before every action', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
@@ -2420,45 +1598,35 @@ describe('forgePanel actions', () => {
     await expect(opened.ctx.forgePanel.changeRequestText(opened.session, pullUrl(1), 'a'.repeat(40), 'x', controller.signal)).rejects.toThrow('closed')
     await expect(opened.ctx.forgePanel.markReady(opened.session, pullUrl(1), controller.signal)).rejects.toThrow('closed')
     await expect(opened.ctx.forgePanel.merge(opened.session, pullUrl(1), 'merge', 'a'.repeat(40), controller.signal)).rejects.toThrow('closed')
-    await expect(opened.ctx.forgePanel.worktreeBases(opened.session, '', controller.signal)).rejects.toThrow('closed')
-    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, null, null, controller.signal)).rejects.toThrow('closed')
-    await expect(opened.ctx.forgePanel.cancelWorktree(opened.session, controller.signal)).rejects.toThrow('closed')
-    await expect(opened.ctx.forgePanel.stopCreation(opened.session, controller.signal)).rejects.toThrow('closed')
+    await expect(opened.ctx.forgePanel.requestWorktree(opened.session, controller.signal)).rejects.toThrow('closed')
     await expect(opened.ctx.forgePanel.restoreWorktree(opened.session, controller.signal)).rejects.toThrow('closed')
-    await expect(opened.ctx.forgePanel.continueInProject(opened.session, controller.signal)).rejects.toThrow('closed')
-    expect(opened.records).toEqual([])
+    expect(opened.ctx.worktrees.sessionState(opened.session).request).toBeNull()
   })
 })
 
 describe('forgePanel lifecycle', () => {
-  it('removes its Remote, worktree projection, and inbox and pre-step listeners when stopped, and folds the recorded request again after a restart', async () => {
+  it('removes its Remote when stopped, leaves the worktree request with the worktree service, and shows that worktree after a restart', async () => {
     const { repo } = await project()
     const opened = await open(repo, {}, { worktrees: true })
-    await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    const proposed = prompt('go')
-    const row = checkpointRowsOf(opened.ctx, opened.session).forgeWorktree
+    await opened.ctx.forgePanel.requestWorktree(opened.session, signal)
 
     await opened.panel.dispose()
 
     expect(opened.ctx.get('forgePanel')).toBeUndefined()
-    expect(checkpointRowsOf(opened.ctx, opened.session)).toHaveProperty('forgeWorktree', row)
-    expect(checkpointRowsOf(opened.ctx, await createLiveSession(opened.ctx, { id: brandString<SessionId>('forge-panel-after-unload') }))).not.toHaveProperty('forgeWorktree')
     sendPrompt(opened.agent, 'go')
-    await expect(proposeStep(opened.ctx, opened.agent, { turn: 1, step: 1, messages: [proposed] })).resolves.toEqual({ kind: 'enter', messages: [proposed] })
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
+    await opened.agent.whenIdle()
+    const created = opened.ctx.worktrees.sessionState(opened.session).created
+    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created?.path)
     expect(opened.agent.wakes).toBe(1)
-    expect(queued(opened)).toEqual(['go'])
 
     await opened.ctx.plugin(ForgePanelController, {})
 
-    expect(checkpointRowsOf(opened.ctx, opened.session).forgeWorktree?.val)
-      .toEqual({ request: { from: null, name: null }, created: null, locked: false, stepped: false, cwd: repo, restoring: false })
+    const state = await reader(opened).until(next => next.checkout.state === 'ready')
+    expect(state.worktree).toEqual({ ...NO_WORKTREE, created })
   })
 })
 
 describe('forgePanel configuration', () => {
-  const prefix = 'forge-panel: worktreePrefix must start a valid Git branch name'
-
   it.each([
     [{ gitCommand: ' ' }, 'forge-panel: gitCommand must not be empty'],
     [{ gitTimeoutMs: 0 }, 'forge-panel: gitTimeoutMs must be a positive integer no greater than 2147483647'],
@@ -2477,120 +1645,30 @@ describe('forgePanel configuration', () => {
     [{ maxAnnotationsPerFile: 1.5 }, 'forge-panel: maxAnnotationsPerFile must be a positive integer'],
     [{ testPaths: ['**/*.spec.*', ' '] }, 'forge-panel: testPaths entries must not be empty'],
     [{ interfacePaths: [''] }, 'forge-panel: interfacePaths entries must not be empty'],
-    [{ worktreePrefix: '-dsh/' }, prefix],
-    [{ worktreePrefix: 'dsh /' }, prefix],
-    [{ worktreePrefix: 'dsh:' }, prefix],
-    [{ worktreePrefix: 'dsh\\' }, prefix],
-    [{ worktreePrefix: '/dsh/' }, prefix],
-    [{ worktreePrefix: 'dsh//' }, prefix],
-    [{ worktreePrefix: './' }, prefix],
-    [{ worktreePrefix: 'dsh/../' }, prefix],
-    [{ worktreePrefix: '.x/' }, prefix],
-    [{ worktreePrefix: 'a..b/' }, prefix],
-    [{ worktreePrefix: 'x.lock/' }, prefix],
-    [{ worktreePrefix: 'x~' }, prefix],
-    [{ worktreePrefix: 'x^' }, prefix],
-    [{ worktreePrefix: 'x?' }, prefix],
-    [{ worktreePrefix: 'x*' }, prefix],
-    [{ worktreePrefix: 'x[' }, prefix],
-    [{ worktreePrefix: 'x@{' }, prefix],
-    [{ worktreePrefix: 'x\u007f' }, prefix],
-    [{ worktreePrefix: 'x\t' }, prefix],
   ])('rejects %j at load', async (config, message) => {
     const opened = await open(await plain())
     await opened.panel.dispose()
 
     await expect(opened.ctx.plugin(ForgePanelController, config)).rejects.toThrow(message)
   })
-})
 
-
-describe('worktree recovery and unload', () => {
-  it('keeps a failed restoration blocked after the panel reloads, despite its leftover directory', async () => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const created = await startInWorktree(opened)
-    await rm(created.path, { recursive: true, force: true })
-    const occupied = join(repo, '.agents/worktrees/occupied')
-    await git(repo, 'worktree', 'add', '--force', occupied, created.branch)
-    await expect(opened.ctx.forgePanel.restoreWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/restore-failed' })
-    await expect(access(created.path)).resolves.toBeUndefined()
-    expect(worktreeState(opened).restoring).toBe(true)
+  it('loads with the removed worktreePrefix setting, and names the worktree row setting only for a prefix other than the released default', async () => {
+    const opened = await open(await plain())
     await opened.panel.dispose()
-    await opened.ctx.plugin(ForgePanelController, {})
-    const follower = reader(opened)
-    await follower.until(state => state.worktree.missing !== null)
-    const wakes = opened.agent.wakes
-    opened.sandbox.failure = new Error('Git temporarily unavailable')
-    sendPrompt(opened.agent, 'after failure')
-    await follower.until(state => state.worktree.waiting === 'restoration')
-    expect(opened.agent.wakes).toBe(wakes)
-    expect(follower.states.at(-1)?.worktree.missing).toEqual({ branchExists: null })
-    opened.sandbox.failure = undefined
-    await expect(opened.ctx.forgePanel.restoreWorktree(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/restore-failed' })
-    expect(opened.agent.wakes).toBe(wakes)
-    await opened.ctx.forgePanel.continueInProject(opened.session, signal)
-    await opened.agent.whenIdle()
-    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
+    const warning = vi.spyOn(opened.ctx.logger, 'warn').mockImplementation(() => {})
+    const released: Config & { worktreePrefix: string } = { worktreePrefix: 'dsh-' }
+    const custom: Config & { worktreePrefix: string } = { worktreePrefix: 'team/dsh-' }
+
+    const first = opened.ctx.plugin(ForgePanelController, released)
+    await first
+    const afterDefault = warning.mock.calls.length
+    await first.dispose()
+    await opened.ctx.plugin(ForgePanelController, custom)
+
+    expect(afterDefault).toBe(0)
+    expect(warning.mock.calls).toEqual([
+      ['forge-panel: worktreePrefix is no longer read; set namePrefix on the worktree row to name generated branches'],
+    ])
+    expect(opened.ctx.get('forgePanel')).toBeDefined()
   })
-
-  it.each(['creation', 'restoration', 'validation'] as const)('waits for cancelled %s before completing panel unload', async (kind) => {
-    const { repo } = await project()
-    const opened = await open(repo, {}, { worktrees: true })
-    const created = kind !== 'creation' ? await startInWorktree(opened) : undefined
-    if (created !== undefined) await rm(created.path, { recursive: true, force: true })
-    else await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
-    const entered: PromiseWithResolvers<void> = Promise.withResolvers()
-    const released: PromiseWithResolvers<void> = Promise.withResolvers()
-    let cancellation: AbortSignal | undefined
-    const confine = opened.ctx.sandbox.confine.bind(opened.ctx.sandbox)
-    const inspection = vi.spyOn(opened.ctx.sandbox, 'confine').mockImplementation(async (argv, policy, signal) => {
-      if (kind === 'validation' && argv.includes('show-ref')) {
-        cancellation = signal; entered.resolve(); await released.promise
-      }
-      return confine(argv, policy, signal)
-    })
-    const create = vi.spyOn(opened.ctx.worktrees, 'create').mockImplementation(async (_agent, _request, signal) => {
-      cancellation = signal; entered.resolve(); await released.promise
-      return { path: join(repo, '.agents/worktrees/pending'), branch: 'pending', repositoryRoot: repo, baseCommit: 'a'.repeat(40) }
-    })
-    const restore = vi.spyOn(opened.ctx.worktrees, 'restore').mockImplementation(async (_agent, request, signal) => {
-      cancellation = signal; entered.resolve(); await released.promise
-      return { path: request.path, branchRecreated: false }
-    })
-    const operation = rejectionOf(kind === 'creation'
-      ? proposeStep(opened.ctx, opened.agent, { turn: 1, step: 1, messages: [prompt('go')] })
-      : opened.ctx.forgePanel.restoreWorktree(opened.session, signal))
-    let disposed = false
-    let unloading: Promise<void> | undefined
-    try {
-      await entered.promise
-      unloading = opened.panel.dispose().then(() => { disposed = true })
-      await vi.waitFor(() => { expect(cancellation?.aborted).toBe(true) })
-      expect(disposed).toBe(false)
-      released.resolve()
-      expect(await operation).toBeInstanceOf(Error)
-      await unloading
-      expect(opened.records.filter(record => typeof record === 'object' && record !== null && 'action' in record
-        && record.action === (kind === 'creation' ? 'created' : 'restored'))).toEqual([])
-    } finally {
-      released.resolve()
-      await Promise.allSettled([operation, ...unloading === undefined ? [] : [unloading]])
-      create.mockRestore(); restore.mockRestore(); inspection.mockRestore()
-    }
-  })
-})
-
-
-it.each(['empty', 'foreign', 'non-git'] as const)('keeps a recorded worktree unavailable when its directory is %s', async (kind) => {
-  const { repo } = await project()
-  const opened = await open(repo, {}, { worktrees: true })
-  const created = await startInWorktree(opened)
-  await rm(created.path, { recursive: true, force: true })
-  const path = kind === 'non-git' ? await plain() : created.path
-  if (kind !== 'non-git') await mkdir(path)
-  if (kind === 'foreign') await git(path, 'init', '-b', 'other')
-  const state = { ...worktreeState(opened), created: { ...created, path } }
-  expect(await missingWorktree(opened.ctx, { gitCommand: 'git', gitTimeoutMs: 10_000, graceMs: 500, maxOutputBytes: 1_048_576 },
-    opened.session, state, path, signal)).toEqual({ branchExists: true })
 })

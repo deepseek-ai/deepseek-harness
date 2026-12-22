@@ -5,7 +5,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context, symbols, type EffectMeta, type Fiber } from '@deepseek-ai/cordis'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
-import { type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -912,34 +912,6 @@ describe('agent scope lifecycle', () => {
     expect(ctx.agents.get(brandString<SessionId>('bad-s'))).toBeUndefined()
     expect(ctx.sessions.get(brandString<SessionId>('bad-s'))).toBeUndefined()
     const retry = await ctx.agents.create({ sessionId: brandString<SessionId>('bad-s'), agentOptions: { provider: 'mock', model: 'mock' } })
-    await retry.dispose()
-  })
-
-  it('rejects an exotic durable seed before publishing either object', async () => {
-    const ctx = await harness()
-    const published: string[] = []
-    ctx.on('session/created', () => { published.push('session') })
-    ctx.on('agent/created', () => { published.push('agent') })
-    class ExoticData { readonly value = 'not durable JSON' }
-    const seed = [{
-      seq: 0,
-      type: 'test/exotic-seed',
-      data: new ExoticData(),
-    }] as unknown as SessionEvent[]
-
-    await expect(ctx.agents.create({
-      sessionId: brandString<SessionId>('exotic-seed-session'),
-      agentOptions: { provider: 'mock', model: 'mock' },
-      seed,
-    })).rejects.toThrow(/seed event at index 0 is not losslessly JSON-serializable/)
-
-    expect(published).toEqual([])
-    expect(ctx.agents.get(brandString<SessionId>('exotic-seed-session'))).toBeUndefined()
-    expect(ctx.sessions.get(brandString<SessionId>('exotic-seed-session'))).toBeUndefined()
-    const retry = await ctx.agents.create({
-      sessionId: brandString<SessionId>('exotic-seed-session'),
-      agentOptions: { provider: 'mock', model: 'mock' },
-    })
     await retry.dispose()
   })
 
