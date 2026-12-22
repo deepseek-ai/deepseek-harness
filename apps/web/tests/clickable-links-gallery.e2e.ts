@@ -500,16 +500,31 @@ describe('web e2e: clickable links gallery', () => {
     await assertFixtureInventory(SNAPSHOT_DIR, ['ui.expected.md'])
 
     // The link language itself — ARIA records none of it, so pin the computed
-    // styles: link-blue 500-weight text, no underline at rest, dotted underline
-    // on hover, and a leading currentColor glyph. Light theme, so the link
-    // alias resolves to deepseek-500.
+    // styles. Markdown links use medium weight, keep the surrounding prose
+    // color, and carry a resting 1.5px solid underline in the light dimmed
+    // gray; artifact and tool links keep the brand link blue and dotted hover
+    // affordance. Light theme, so the link alias resolves to deepseek-500.
     const LINK_BLUE = 'rgb(65, 118, 230)'
+    const UNDERLINE_LIGHT = 'rgb(225, 229, 238)'
+    const UNDERLINE_DARK = 'rgb(67, 69, 74)'
     const styleOf = async (target: ReturnType<Page['locator']>, property: string): Promise<string> =>
       target.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), property)
     const guideLink = markdown.locator(`a[href="${GUIDE_URL}"]`).first()
+    const paragraphColor = await styleOf(markdown.locator('p').first(), 'color')
     for (const [name, link] of [
       ['markdown anchor', guideLink],
       ['file mention', mentions.first()],
+    ] as const) {
+      expect.soft(await styleOf(link, 'color'), `${name} color`).toBe(paragraphColor)
+      expect.soft(await styleOf(link, 'font-weight'), `${name} weight`).toBe('500')
+      expect.soft(await styleOf(link, 'text-decoration-line'), `${name} underline`).toBe('underline')
+      expect.soft(await styleOf(link, 'text-decoration-style'), `${name} style`).toBe('solid')
+      expect.soft(await styleOf(link, 'text-decoration-color'), `${name} underline color`).toBe(UNDERLINE_LIGHT)
+      expect.soft(await styleOf(link, 'text-decoration-thickness'), `${name} thickness`).toBe('1.5px')
+      expect.soft(await styleOf(link, 'text-underline-offset'), `${name} offset`).toBe('3px')
+      expect.soft(await link.locator('svg').count(), `${name} glyph`).toBe(1)
+    }
+    for (const [name, link] of [
       ['search source', sourceLink.first()],
       ['fetch url', page.locator(`[data-web="fetch"] a[href="${FETCH_URL}"]`)],
     ] as const) {
@@ -527,12 +542,26 @@ describe('web e2e: clickable links gallery', () => {
     expect(repoMark).not.toBe(globeMark)
     await guideLink.hover()
     expect(await styleOf(guideLink, 'text-decoration-line')).toBe('underline')
-    expect(await styleOf(guideLink, 'text-decoration-style')).toBe('dotted')
+    expect(await styleOf(guideLink, 'text-decoration-style')).toBe('solid')
+    expect(await styleOf(guideLink, 'text-decoration-thickness')).toBe('1.5px')
     expect(await styleOf(guideLink, 'text-underline-offset')).toBe('3px')
     await mentions.first().hover()
-    expect(await styleOf(mentions.first(), 'text-decoration-style')).toBe('dotted')
+    expect(await styleOf(mentions.first(), 'text-decoration-line')).toBe('underline')
+    expect(await styleOf(mentions.first(), 'text-decoration-style')).toBe('solid')
+    expect(await styleOf(mentions.first(), 'text-decoration-color')).toBe(UNDERLINE_LIGHT)
     // The excluded grey affordance: tool-row file links keep their own color.
     expect(await styleOf(page.locator('button[class*="fileLink"]').first(), 'color')).not.toBe(LINK_BLUE)
+
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect.poll(() => page.locator('body').evaluate(element => element.hasAttribute('data-ds-dark-theme'))).toBe(true)
+    const darkParagraphColor = await styleOf(markdown.locator('p').first(), 'color')
+    expect(darkParagraphColor).not.toBe(paragraphColor)
+    expect(await styleOf(guideLink, 'color')).toBe(darkParagraphColor)
+    expect(await styleOf(mentions.first(), 'color')).toBe(darkParagraphColor)
+    expect(await styleOf(guideLink, 'text-decoration-color')).toBe(UNDERLINE_DARK)
+    expect(await styleOf(mentions.first(), 'text-decoration-color')).toBe(UNDERLINE_DARK)
+    expect(await styleOf(sourceLink.first(), 'color')).toBe('rgb(122, 170, 255)')
+    await page.emulateMedia({ colorScheme: null })
 
     // Ordinary message HTTP(S) links delegate to the right Sidebar Browser.
     await guideLink.click()

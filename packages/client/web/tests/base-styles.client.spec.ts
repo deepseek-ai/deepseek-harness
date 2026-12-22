@@ -39,6 +39,10 @@ describe('web shell base.css', () => {
     expect(baseCss).not.toContain(THEME_PACKAGE)
   })
 
+  it('keeps the document from scrolling or chaining overscroll', () => {
+    expect(normalizedCss).toContain('html, body { overflow: hidden; overscroll-behavior: none; }')
+  })
+
   it('resets inherited regions on elements while preserving pseudo-element regions', () => {
     expect(normalizedCss).toContain(
       ":where(html[data-platform='darwin'] *) { -webkit-app-region: initial; }",
