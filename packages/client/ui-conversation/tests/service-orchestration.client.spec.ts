@@ -140,10 +140,6 @@ describe('ConversationController', () => {
     } as never)
     await expect(b.scoped.updateQueue('item-3' as never, { kind: 'remove' }))
       .rejects.toThrow('conversation.updateQueue failed: session/queue-item-not-found: claimed')
-    b.resumeQueue.mockResolvedValueOnce({
-      ok: false, error: new RemoteError('session/queue-empty', 'already drained', { sessionId: 's1' as SessionId }),
-    } as never)
-    await expect(b.scoped.resumeQueue()).resolves.toBeUndefined()
     const broken = new RemoteError('gateway/internal', 'broken', {})
     b.resumeQueue.mockResolvedValueOnce({ ok: false, error: broken } as never)
     await expect(b.scoped.resumeQueue()).rejects.toBe(broken)

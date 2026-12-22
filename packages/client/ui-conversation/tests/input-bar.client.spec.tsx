@@ -337,26 +337,20 @@ it('switches the empty idle primary button to Resume queue while queued rows exi
   expect(resumeQueue).toHaveBeenCalledOnce()
 })
 
-it('shows a toast when resuming the queue fails and ignores stale settlements after switching sessions', async () => {
+it('shows a toast and re-enables the button when resuming the queue fails', async () => {
+  const deferred = Promise.withResolvers<undefined>()
   const failing = bench({
     queue: [row('q1')],
-    resumeQueue: vi.fn(() => Promise.reject(new Error('offline'))),
+    resumeQueue: vi.fn(() => deferred.promise),
   })
   fireEvent.click(failing.button)
-  await vi.waitFor(() => { expect(failing.view.getByText('继续发送失败，请重试')).toBeTruthy() })
+  expect(failing.button.disabled).toBe(true)
+  deferred.reject(new Error('offline'))
+  await vi.waitFor(() => {
+    expect(failing.view.getByText('继续发送失败，请重试')).toBeTruthy()
+    expect(failing.button.disabled).toBe(false)
+  })
   failing.view.unmount()
-
-  const deferred = Promise.withResolvers<undefined>()
-  const stale = bench({ queue: [row('q1')], resumeQueue: vi.fn(() => deferred.promise) })
-  fireEvent.click(stale.button)
-  expect(stale.button.disabled).toBe(true)
-  stale.view.rerender(<InputBar {...stale.props} sessionId={'other-session' as SessionId} />)
-  const nextBtn = stale.view.getByRole('button', { name: '继续发送队列' }) as HTMLButtonElement
-  expect(nextBtn.disabled).toBe(false)
-  deferred.reject(new Error('late failure'))
-  await Promise.resolve()
-  await Promise.resolve()
-  expect(stale.view.queryByText('继续发送失败，请重试')).toBeNull()
 })
 
 it('keeps the primary button visible for queue resume when session/prompt is denied but session/resumeQueue is allowed', () => {

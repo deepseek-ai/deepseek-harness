@@ -557,11 +557,6 @@ export class SessionCommandController {
       agent = found.agent
     }
     this.assertQueueMutable(agent, request.sessionId)
-    const hasPending = agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0
-    if (!hasPending) {
-      if (agent.status === 'running') return { accepted: true }
-      throw new RemoteError('session/queue-empty', 'no queued messages are pending', { sessionId: request.sessionId })
-    }
     agent.wake()
     return { accepted: true }
   }

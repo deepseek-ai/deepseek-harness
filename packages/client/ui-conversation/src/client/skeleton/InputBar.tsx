@@ -64,12 +64,7 @@ export const InputBar = memo(function InputBar({
   const commandMenuOpen = useMenuLauncher(source => source === 'command')
   const [activity, setActivity] = useState(false)
   const [resumingQueue, setResumingQueue] = useState(false)
-  const activeSessionRef = useRef(sessionId)
-  activeSessionRef.current = sessionId
-  useEffect(() => {
-    setActivity(false)
-    setResumingQueue(false)
-  }, [sessionId])
+  useEffect(() => { setActivity(false) }, [sessionId])
   const promptError = useSession(s => s.promptError) ?? null
   const running = useSession(s => s.running) ?? false
   const retryableFailure = useProjection('conversationContinuation') ?? undefined
@@ -395,12 +390,11 @@ export const InputBar = memo(function InputBar({
     if (primaryResumesQueue) {
       /* v8 ignore next -- defensive: the primary button is disabled while a queue resume is in flight. */
       if (resumingQueue) return
-      const targetSessionId = sessionId
       setResumingQueue(true)
       void resumeQueue().catch(() => {
-        if (activeSessionRef.current === targetSessionId) showToast(t('queue.resumeFailed'))
+        showToast(t('queue.resumeFailed'))
       }).finally(() => {
-        if (activeSessionRef.current === targetSessionId) setResumingQueue(false)
+        setResumingQueue(false)
       })
       return
     }

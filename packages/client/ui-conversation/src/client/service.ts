@@ -61,7 +61,7 @@ export interface IConversation {
   /**
    * Wake an idle Agent to consume its already-pending queued messages in original
    * order without inserting a new prompt.
-   * @returns completion; an already-drained queue resolves, while other failures reject.
+   * @returns completion; failures reject with the Session RemoteError.
    */
   resumeQueue(): Promise<void>
   /**
@@ -560,10 +560,7 @@ export class ConversationController extends Service implements IConversation {
   async resumeQueue(): Promise<void> {
     const session = this.scopedSession('resumeQueue')
     const result = await session.resumeQueue()
-    if (!result.ok) {
-      if (result.error.code === 'session/queue-empty') return
-      throw result.error
-    }
+    if (!result.ok) throw result.error
   }
 
   /** Cancel the scoped session's in-flight turn while preserving Queue (failures land in promptError and reject, as in send). */
