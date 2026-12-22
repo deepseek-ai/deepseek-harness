@@ -902,6 +902,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Reads the default ModelSelection from volatile Config and saves selections through the profile editor.',
   },
   {
+    key: 'auxiliaryModel',
+    pkg: 'auxiliary-model',
+    title: 'Auxiliary model selection',
+    mode: 'core',
+    consumers: ['session-title-llm', 'experimental-translator', 'experimental-auto-review', 'timeline'],
+    note: 'Selects a model and reasoning effort for each active task from profile settings.',
+  },
+  {
     key: 'agentLoop',
     pkg: 'agent-loop',
     title: 'Concrete loop driver',

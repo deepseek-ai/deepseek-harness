@@ -13,6 +13,7 @@
   - combobox "翻译服务":
     - option "Bing" [selected]
     - option "Google"
+    - option "所选模型"
   - text: 目标语言
   - textbox "目标语言":
     - /placeholder: ""

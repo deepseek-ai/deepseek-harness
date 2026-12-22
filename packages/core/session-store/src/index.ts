@@ -500,6 +500,18 @@ export class Session implements SessionInterface {
     }
   }
 
+  /**
+   * Read the latest canonical request header without opening a live Session.
+   * @param data - the Session data whose registered state holds the header.
+   * @returns a borrowed read-only header, null before the first request, or undefined when the state is unavailable.
+   * @throws The recorded failure if the header state could not be restored or updated.
+   */
+  static readRequestHeader(data: ReadonlySessionData): Readonly<EpochHeader> | null | undefined {
+    const entry = data.getState(requestHeaderStateDefinition.key)
+    if (entry?.meta.error) throw entry.error
+    return entry?.value as EpochHeader | null | undefined
+  }
+
   /** Header {@link requestHeader} froze last; the same object is not frozen again. */
   private frozenHeader: EpochHeader | undefined
 
@@ -511,9 +523,7 @@ export class Session implements SessionInterface {
    * @returns the immutable header, or undefined when no header event exists yet.
    */
   requestHeader(): EpochHeader | undefined {
-    const entry = this.data.getState(requestHeaderStateDefinition.key)
-    if (entry?.meta.error) throw entry.error
-    const header = (entry?.value as EpochHeader | null | undefined) ?? undefined
+    const header = Session.readRequestHeader(this.data) ?? undefined
     // Frozen before it is returned: the header is session state exposed by
     // reference — a consumer mutating it in place (instead of building a
     // replacement) would desync every later comparison against the log, so

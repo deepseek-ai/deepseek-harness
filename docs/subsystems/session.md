@@ -768,6 +768,13 @@ declare class Session implements SessionInterface {
       ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []
     ): SessionEvent<T>;
   /**
+     * Read the latest canonical request header without opening a live Session.
+     * @param data - the Session data whose registered state holds the header.
+     * @returns a borrowed read-only header, null before the first request, or undefined when the state is unavailable.
+     * @throws The recorded failure if the header state could not be restored or updated.
+     */
+  static readRequestHeader(data: ReadonlySessionData): Readonly<EpochHeader> | null | undefined;
+  /**
      * The {@link EpochHeader} in force after the log's last header event — the
      * header the NEXT request will be compared against — or undefined before
      * the first `request/header` snapshot. Read from the `requestHeader` state
