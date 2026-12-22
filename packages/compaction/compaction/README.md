@@ -143,7 +143,7 @@ A successful backend replaces the selected conversation range with one user-role
 
 #### Token effect
 
-Zero direct tokens from this Service Definition. A backend trades many retained history tokens for one summary and leaves the recent tail unchanged.
+Zero direct tokens from this Service Definition. A backend trades many retained history tokens for one checkpoint and leaves messages outside the replaced range unchanged.
 
 #### KV Cache effect
 

@@ -12,6 +12,7 @@ import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import {
   ManualCompactionError,
   compactCheckpointSource,
+  isCompactCheckpointSource,
   toolPairingBalancedAfter,
   toolPairingBalancedBefore,
 } from '@deepseek-ai/dsh-compaction'
@@ -22,10 +23,13 @@ import type { Message, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { TokenMeasurement, TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { recentMessages } from './recent-messages.ts'
+import type { FileText } from './recent-messages.ts'
 import { frameSummary } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult } from './summarizer.ts'
 interface RegionDependencies {
   readonly meter: TokenMeter
+  readonly fileText: FileText
   summarize(input: SummarizationInput, agent: Agent, signal?: AbortSignal): Promise<SummaryResult>
   recover(error: unknown, agent: Agent, sourceEventSeqs: readonly SessionSeq[], signal?: AbortSignal): boolean
 }
@@ -62,6 +66,14 @@ interface CompactionTransactionOptions {
   readonly flush?: () => Promise<void>
   /** Manual command that initiated this transaction, when present. */
   readonly sourceCommandId?: CommandId
+  /** Most tokens of recent dialogue the checkpoint may quote; `0` quotes none. */
+  readonly quoteTokens: number
+  /** Whether that quote precedes the summary instead of following it. */
+  readonly quoteBeforeSummary: boolean
+  /** Whether that quote records tool calls whose result is an error. */
+  readonly includeFailedToolCalls: boolean
+  /** Checkpoint price at which the next request reaches the pressure threshold, when one applies. */
+  readonly checkpointLimitTokens?: number
 }
 
 interface CompactionEntryState {
@@ -98,28 +110,68 @@ interface TransactionFailure {
  * @returns the system head event, or `undefined` without one.
  */
 function systemHead(session: Session, headSeq: SessionSeq): SessionEvent<'system/message'> | undefined {
-  // Surface nodes are current log seqs, so the event exists.
-  // Existing Session history read; migration deferred.
-  // oxlint-disable-next-line typescript/no-non-null-assertion, typescript/no-deprecated
-  const head = session.eventAt(headSeq)!
+  const head = surfaceEvent(session, headSeq)
   return head.type === 'system/message' ? head : undefined
 }
 
+/** The log event behind one current surface node. */
+function surfaceEvent(session: Session, seq: SessionSeq): SessionEvent {
+  // Surface nodes are current log seqs, so the event exists.
+  // Existing Session history read; migration deferred.
+  // oxlint-disable-next-line typescript/no-non-null-assertion, typescript/no-deprecated
+  return session.eventAt(seq)!
+}
+
 /**
- * Resolve the next range starting at the first non-system surface node while
- * retaining a priced recent tail and never splitting an assistant
- * tool-call/result pair. A `system/message` at surface node 0 is never inside
- * the range; without one the range starts at node 0.
+ * Whether the event is an assistant message the model request carries. A step
+ * that stops at its output cap before any content leaves one the request omits;
+ * that message answers no input and reads no tool result.
+ */
+function isAssistantReply(session: Session, event: SessionEvent): boolean {
+  return event.type === 'assistant/message' && session.deriveEventMessage(event) !== null
+}
+
+/**
+ * Index of the assistant message whose tool results no later assistant message
+ * has read, or `undefined` when the surface does not end in such a step. A step
+ * with a tool call still lacking its result does not count.
+ */
+function unreadStepIndex(session: Session, surfaceNodes: readonly SessionSeq[]): number | undefined {
+  const assistantIdx = surfaceNodes.findLastIndex(seq => isAssistantReply(session, surfaceEvent(session, seq)))
+  const resultIdx = surfaceNodes.findLastIndex(seq => surfaceEvent(session, seq).type === 'tool/result')
+  if (assistantIdx < 0 || resultIdx < assistantIdx) return undefined
+  // oxlint-disable-next-line typescript/no-non-null-assertion
+  return toolPairingBalancedAfter(session, surfaceNodes[resultIdx]!) ? assistantIdx : undefined
+}
+
+/**
+ * Resolve the answered history: the range from the first non-system surface
+ * node through the last assistant message and its tool results, never
+ * splitting an assistant tool-call/result pair. Later nodes are input no
+ * response has answered yet and stay behind the checkpoint; an assistant
+ * message the model request omits is no response. With `keepUnread`,
+ * tool results that no assistant message has followed stay behind it too,
+ * together with the assistant message that called them: the range ends at the
+ * node before that message, or, when that node is a compaction checkpoint, at
+ * the last assistant message or tool result before it. A positive
+ * `retainTokens` keeps the newest surface nodes, whole, until their route
+ * price reaches it; when those reach past the unread results, the range ends
+ * at the last assistant message or tool result before them. A
+ * `system/message` at surface node 0 is never inside the range; without one
+ * the range starts at node 0.
  * @param session - session supplying authoritative current surface positions.
  * @param measurement - unified pressure and surface measurement from the conversation meter.
- * @param retainTokens - minimum recent tail budget retained verbatim.
- * @returns the inclusive positional seq range to compact, or `null`.
+ * @param retainTokens - route-priced tokens of the newest nodes to keep as messages; `0` keeps none.
+ * @param keepUnread - whether tool results no assistant message has followed stay behind the range.
+ * @returns the inclusive positional seq range to compact with its route-priced
+ *   tokens, or `null` when the surface holds no answered history.
  */
 export function selectCompactableRange(
   session: Session,
   measurement: TokenMeasurement,
   retainTokens: number,
-): { start: SessionSeq; end: SessionSeq } | null {
+  keepUnread: boolean,
+): { start: SessionSeq; end: SessionSeq; tokens: number } | null {
   const pricedNodes = measurement.nodes
   if (pricedNodes.length === 0) return null
 
@@ -131,19 +183,23 @@ export function selectCompactableRange(
   // oxlint-disable-next-line typescript/no-non-null-assertion
   const firstIdx = systemHead(session, surfaceNodes[0]!) === undefined ? 0 : 1
 
-  let accumulated = 0
-  let keepFromIdx = pricedNodes.length
-  for (let index = pricedNodes.length - 1; index >= 0; index -= 1) {
+  const unreadIdx = keepUnread ? unreadStepIndex(session, surfaceNodes) : undefined
+  let keepFromIdx = surfaceNodes.length
+  let retained = 0
+  while (keepFromIdx > firstIdx && (keepFromIdx > (unreadIdx ?? surfaceNodes.length) || retained < retainTokens)) {
+    keepFromIdx -= 1
     // oxlint-disable-next-line typescript/no-non-null-assertion
-    accumulated += pricedNodes[index]!.tokens
-    keepFromIdx = index
-    if (accumulated >= retainTokens) break
+    retained += pricedNodes[keepFromIdx]!.tokens
   }
-  if (keepFromIdx <= firstIdx) return null
-
   while (keepFromIdx > firstIdx) {
     // oxlint-disable-next-line typescript/no-non-null-assertion
-    if (toolPairingBalancedBefore(session, surfaceNodes[keepFromIdx]!)) break
+    const seq = surfaceNodes[keepFromIdx - 1]!
+    const event = surfaceEvent(session, seq)
+    // The unread step's assistant message has answered the node before it, whatever its
+    // type. A checkpoint there holds nothing a new summary could add to.
+    const answered = isAssistantReply(session, event) || event.type === 'tool/result'
+      || (keepFromIdx === unreadIdx && !(event.type === 'user/message' && isCompactCheckpointSource(event.data.source)))
+    if (answered && toolPairingBalancedAfter(session, seq)) break
     keepFromIdx -= 1
   }
   if (keepFromIdx <= firstIdx) return null
@@ -152,7 +208,8 @@ export function selectCompactableRange(
   const first = surfaceNodes[firstIdx]!
   // oxlint-disable-next-line typescript/no-non-null-assertion
   const cutoff = surfaceNodes[keepFromIdx - 1]!
-  return { start: first, end: cutoff }
+  const tokens = pricedNodes.slice(firstIdx, keepFromIdx).reduce((total, node) => total + node.tokens, 0)
+  return { start: first, end: cutoff, tokens }
 }
 
 /**
@@ -226,7 +283,7 @@ export async function compactSurfaceRegion(
       prepared,
       agent,
       compactionId,
-      options.sourceCommandId,
+      options,
       assertStable,
       signal,
     )
@@ -389,13 +446,17 @@ function prepareCompaction(
   }
 }
 
-/** Run the summarizer and frame its replacement checkpoint. */
+/**
+ * Run the summarizer and frame its replacement checkpoint. The checkpoint
+ * quotes recent dialogue of the span only while that keeps it below both the
+ * span it replaces and the pressure limit.
+ */
 async function summarizeCompaction(
   dependencies: RegionDependencies,
   prepared: PreparedCompaction,
   agent: Agent,
   compactionId: CompactionResult['compactionId'],
-  sourceCommandId: CommandId | undefined,
+  options: CompactionTransactionOptions,
   assertStable: StabilityCheck,
   signal?: AbortSignal,
 ): Promise<SummarizedCompaction> {
@@ -413,14 +474,42 @@ async function summarizeCompaction(
         validateSurfaceRegion(agent.session, prepared.start, prepared.end))
     }
   }
-  const checkpointMessage = createUserMessage({
-    content: frameSummary(summaryResult.summary),
-    source: compactCheckpointSource(compactionId, sourceCommandId),
+  const source = compactCheckpointSource(compactionId, options.sourceCommandId)
+  const frame = (recent?: string): UserMessage => createUserMessage({
+    content: frameSummary(summaryResult.summary, recent, options),
+    source,
   })
+  const quote = (budgetTokens: number): string | undefined => recentMessages(
+    prepared.input.messages,
+    budgetTokens,
+    message => dependencies.meter.estimateMessage(message),
+    dependencies.fileText,
+    options.includeFailedToolCalls,
+  )
+  const recent = quote(options.quoteTokens)
+  let checkpointMessage = frame(recent)
   // The checkpoint is text-only, so its fixed-heuristic price IS its route
   // price; comparing it against the span's route price asks the real
   // question — does the replacement lower the next request's pressure.
-  const framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
+  let framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
+  const limitTokens = Math.min(
+    prepared.shadowedRouteTokenCount,
+    options.checkpointLimitTokens ?? Number.POSITIVE_INFINITY,
+  )
+  if (recent !== undefined && framedSummaryTokenCount >= limitTokens) {
+    checkpointMessage = frame()
+    framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
+    // A shorter quote may cost half of the room the summary alone leaves below the limit.
+    const shorter = quote(Math.floor((limitTokens - framedSummaryTokenCount) / 2))
+    if (shorter !== undefined) {
+      const shortened = frame(shorter)
+      const shortenedTokenCount = dependencies.meter.estimateMessage(shortened)
+      if (shortenedTokenCount < limitTokens) {
+        checkpointMessage = shortened
+        framedSummaryTokenCount = shortenedTokenCount
+      }
+    }
+  }
   if (framedSummaryTokenCount >= prepared.shadowedRouteTokenCount) {
     throw new Error(
       `summary is not smaller than the shadowed content (${framedSummaryTokenCount} estimated framed tokens >= ${prepared.shadowedRouteTokenCount})`,

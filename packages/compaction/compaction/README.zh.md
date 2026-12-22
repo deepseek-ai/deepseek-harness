@@ -143,7 +143,7 @@ kind: "package-reference"
 
 #### Token 影响
 
-该 Service Definition 不会直接产生 token。后端用一份摘要换取多个原本保留的历史 token，并保持近期尾部不变。
+该 Service Definition 不会直接产生 token。后端用一个检查点换取多个原本保留的历史 token，并保持被替换范围之外的消息不变。
 
 #### KV Cache 影响
 

@@ -1017,18 +1017,35 @@ export interface CompactionPolicyConfig {
   thresholdRatio?: number
   /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
   headroomTokens?: number
-  /** Recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
+  /**
+   * `true` keeps the newest messages after the checkpoint; `false` records the newest messages and tool calls in
+   * the checkpoint as text. Defaults to `false`.
+   */
+  retainTail?: boolean
+  /** With `retainTail`: recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
   retainRatio?: number
-  /** Absolute recent-context budget; mutually exclusive with `retainRatio`. */
+  /** With `retainTail`: absolute recent-context budget; mutually exclusive with `retainRatio`. */
   retainTokens?: number
+  /**
+   * Without `retainTail`: window fraction capping the quoted dialogue; the smaller of this and `quoteTokens` applies.
+   * Defaults to `0.16`.
+   */
+  quoteRatio?: number
+  /** Without `retainTail`: absolute cap on that dialogue. Non-negative integer; `0` omits the dialogue. Defaults to `32768`. */
+  quoteTokens?: number
+  /** Without `retainTail`: `true` places the quoted dialogue before the summary instead of after it. Defaults to `false`. */
+  quoteBeforeSummary?: boolean
+  /**
+   * Without `retainTail`: `true` records a tool call whose result is an error, with that result as `[Tool error]`;
+   * `false` leaves the call and its result out. Defaults to `false`.
+   */
+  includeFailedToolCalls?: boolean
   /** Summary provider; set together with `summarizationModel`, or inherit the conversation target. */
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
   summarizationModel?: string
   /** Provider generation cap for summarization. Defaults to the resolved `headroomTokens`; an explicit cap must be positive. */
   maxTokens?: number
-  /** Extra attempts after the first compaction when pressure remains above threshold. Defaults to `1`. */
-  compactionRetries?: number
   /** Maximum retries after canonical context overflow; `0` disables recovery. Defaults to `1`. */
   maxOverflowRetries?: number
 }

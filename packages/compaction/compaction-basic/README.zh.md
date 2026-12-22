@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包让长时 agent（智能体）会话在接近模型上下文上限时仍能正常工作。token 压力上升时，它会把最旧的历史压缩为摘要并保留近期消息；上下文溢出错误发生后，它会压缩并重试。你也可以通过 `/compact` 按需压缩，并选择先修剪超大工具输出。压缩使用一次额外的模型请求，并且只保留该请求返回的摘要文本。它无法缩减系统提示词、工具或会话前缀，也无法拆分单个不可分单元（例如一次超大工具调用）。
+本包让长时 agent（智能体）会话在接近模型上下文上限时仍能正常工作。token 压力上升时，它会把模型已经回答过的历史替换为一个检查点：一份摘要，摘要后面以文本形式记录最新的消息与工具调用。部署也可以改为把最新的消息保留在检查点之后。上下文溢出错误发生后，它会压缩并重试。你也可以通过 `/compact` 按需压缩，并选择先修剪超大工具输出。压缩使用一次额外的模型请求，并且只保留该请求返回的摘要文本。它无法缩减系统提示词、工具、会话前缀，也无法缩减尚未得到回答的输入。
 
 ## 目录
 
@@ -43,49 +43,57 @@ kind: "package-reference"
 - name: '@deepseek-ai/dsh-command-compact'
 ```
 
-你可以通过观察会话越过本来会溢出的位置继续工作、以及运行 `/compact` 立即压缩一次来确认成功。如果组合缺少 LLM、会话存储、会话投影或 token 测量，插件会加载失败。同一个后端可以服务上下文大小不同的模型；用按模型覆盖为每条路由设置各自的阈值与保留：
+你可以通过观察会话越过本来会溢出的位置继续工作、以及运行 `/compact` 立即压缩一次来确认成功。如果组合缺少 LLM、会话存储、会话投影或 token 测量，插件会加载失败。同一个后端可以服务上下文大小不同的模型；用按模型覆盖为每条路由设置各自的阈值与引用对话预算：
 
 ```yaml
 - name: '@deepseek-ai/dsh-compaction-basic'
   config:
     thresholdRatio: 0.8
-    retainRatio: 0.16
+    quoteRatio: 0.16
     modelPolicies:
       - provider: local
         model: small-context
         thresholdRatio: 0.7
         headroomTokens: 4096
         maxTokens: 4096
-        retainTokens: 2048
+        quoteTokens: 2048
 ```
 
 ### 调整压缩开始的时机
 
-所有设置都可选。设上下文窗口为 `W`、生效请求输出上限为 `O`、余量为 `B`，默认触发阈值为 `floor(min(W × 0.8, W − O − B))`，其中 `B = 65,536` tokens。逐字保留的近期历史预算仍为 `W − O` 的 16%。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
+所有设置都可选。设上下文窗口为 `W`、生效请求输出上限为 `O`、余量为 `B`，默认触发阈值为 `floor(min(W × 0.8, W − O − B))`，其中 `B = 65,536` tokens。检查点引用的近期对话最多为 `min(32,768, floor(W × 0.16))` tokens；设置 `retainTail: true` 后，改为把最新的、占 `W − O` 16% 的消息作为原始消息保留在检查点之后。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `thresholdRatio` | `0.8` | 用于 `floor(min(W × thresholdRatio, W − O − headroomTokens))` 的窗口比例。 |
 | `headroomTokens` | `65536` | 路由请求输出预留之外的额外压力余量；必须为非负整数。 |
-| `retainRatio` | `0.16` | 以 `W − O` 的一部分表示逐字保留的近期对话；与 `retainTokens` 互斥。 |
-| `retainTokens` | — | 逐字保留的近期对话绝对预算；与 `retainRatio` 互斥，并且必须低于已解析阈值。 |
+| `retainTail` | `false` | 压缩后近期对话的保留形式：`false` 把最新的消息与工具调用以文本形式记录在检查点中；`true` 把最新的消息作为原始消息保留在检查点之后，并且不引用对话。 |
+| `retainRatio` | `0.16` | 设置 `retainTail` 后：保留在检查点之后的消息，以 `W − O` 的一部分表示；与 `retainTokens` 互斥。 |
+| `retainTokens` | — | 设置 `retainTail` 后：保留消息的绝对预算；与 `retainRatio` 互斥，并且必须低于已解析阈值。`0` 表示不保留。 |
+| `quoteRatio` | `0.16` | 未设置 `retainTail` 时：检查点引用的近期对话上限，以 `W` 的一部分表示；取值在 `(0, 1]` 内。它与 `quoteTokens` 中较小的一个生效。 |
+| `quoteTokens` | `32768` | 未设置 `retainTail` 时：这部分对话的绝对上限；非负整数。`0` 表示不引用对话。 |
+| `quoteBeforeSummary` | `false` | 未设置 `retainTail` 时：`true` 把引用的对话放在摘要之前，而不是之后。 |
+| `includeFailedToolCalls` | `false` | 未设置 `retainTail` 时：`true` 引用结果为错误的工具调用，并把该结果标为 `[Tool error]`；`false` 不引用这样的调用及其结果。 |
 | `summarizationProvider` | `''` | 与 `summarizationModel` 一起设置；空对使用产生最新助手消息的模型，再回退到最新已路由请求目标，最后回退到 `AgentOptions` 对。 |
 | `summarizationModel` | `''` | 与 `summarizationProvider` 一起设置；空对使用产生最新助手消息的模型，再回退到最新已路由请求目标，最后回退到 `AgentOptions` 对。 |
 | `maxTokens` | `headroomTokens`（`65536`） | 正数摘要输出上限，包含提供方计入的推理 token。显式模型上限覆盖显式全局上限；否则跟随解析后的余量。 |
-| `compactionRetries` | `1` | 压力仍高于阈值时，在首次压缩后进行的额外尝试次数。 |
 | `maxOverflowRetries` | `1` | 已确认上下文窗口溢出后的最大重试次数；`0` 只禁用恢复。 |
 | `modelPolicies` | `[]` | 针对个别模型路由的精确 `{ provider, model, ...partialPolicy }` 覆盖。 |
 | `auto` | `true` | 启用自动压缩与溢出恢复；设为 `false` 则仅手动执行。 |
 
-配置错误会快速失败：未知设置、重复的按模型覆盖、无效 token 数、两种保留形式同时出现，或保留比例不小于阈值比例，都会在加载时拒绝插件。模型首次使用时，`W − O − B` 必须为正，且解析出的保留预算必须低于触发阈值。余量为零时，必须在全局或对应模型策略中显式设置正数 `maxTokens`。小窗口部署必须配置适合其容量的余量；降低 `thresholdRatio` 可以提早压缩。
+配置错误会快速失败：未知设置、重复的按模型覆盖、无效 token 数、不在 `(0, 1]` 内的比例、不是布尔值的 `retainTail`、`quoteBeforeSummary` 或 `includeFailedToolCalls`，或同时设置 `retainRatio` 与 `retainTokens`，都会在加载时拒绝插件。保留尾部的路由如果 `retainRatio` 不小于其 `thresholdRatio`，也会在加载时被拒绝。模型首次使用时，`W − O − B` 必须为正，尾部预算必须低于触发阈值。余量为零时，必须在全局或对应模型策略中显式设置正数 `maxTokens`。小窗口部署必须配置适合其容量的余量；降低 `thresholdRatio` 可以提早压缩。
 
 ### 压缩运行时会发生什么
 
-最旧的平衡范围会被替换为一条摘要消息，近期尾部保持逐字不变；对话从摘要继续。操作会报告压缩了多少历史项以及估算释放的 token 数。如果没有任何内容可以安全压缩——例如整个对话就是一个不可分单元——则不会有任何改变，也不会向会话日志写入任何内容。如果没有模型可以撰写摘要（既未配置目标，也还没有已路由请求），压缩会失败并给出清晰错误，提示你配置摘要提供方与模型，或先路由一次请求。
+一条检查点消息会替换已回答的历史：从初始系统消息之后开始，到最后一条助手消息及其工具结果为止。尚未得到回答的输入留在检查点之后。还没有助手消息跟在后面的工具结果，连同发起这些调用的助手消息，也留在检查点之后，下一次请求会完整读到它们；只有溢出恢复会把它们一并替换。回复在输出上限处停止且没有任何内容时留下的空助手消息，既不算回答，也不算跟在工具结果后面的助手消息。检查点在摘要后面（设置 `quoteBeforeSummary: true` 后在摘要前面）以文本形式引用被替换历史中最新的消息与工具步骤：从最新的向前，取整条用户消息和整个步骤（一条助手消息，连同它发起的工具调用及其结果），直到下一个会超出预算为止。结果为错误的工具调用连同该结果不会被引用（`includeFailedToolCalls` 为 `true` 时除外），推理和注入的上下文也不会被引用；图片只引用文件名，上传的文件引用请求中为它发送的文本。如果引用的对话会让检查点不小于它替换的历史，或会让下一次请求达到压力阈值，检查点改用更短的引用，其大小最多为摘要之外剩余空间的一半；连一条消息或一个步骤都放不下时，检查点只带摘要。操作会报告压缩了多少历史项以及估算释放的 token 数。如果会话还没有助手消息，则不会有任何改变，也不会向会话日志写入任何内容。
+
+设置 `retainTail: true` 后，压力下的自动压缩（包括模型切换检查）会先留出最新的若干条完整消息，直到它们的大小达到尾部预算；未读的工具结果及其助手消息计入这一预算。检查点替换这些消息之前已回答的历史，并且不引用对话；留出的消息原样接在检查点之后，包含工具调用与工具结果，并从最旧一个保留步骤开头的输入开始，预算没有超出未读结果那一步时则从该步的助手消息开始。溢出恢复与 `/compact` 不保留尾部：它们的检查点只含摘要。溢出恢复替换全部已回答的历史；`/compact` 只把未读的工具结果留在检查点之后。
+
+如果没有模型可以撰写摘要（既未配置目标，也还没有已路由请求），压缩会失败并给出清晰错误，提示你配置摘要提供方与模型，或先路由一次请求。
 
 ### 切换模型
 
-步骤选定的提供方或模型与最新持久路由不同时，自动压缩会在 `agent/pre-step` 按目标模型的容量、输出预留和压力策略测量现有历史，此时已领取的输入还没有提交给步骤，失败会把它放回队列而不是丢失。会话已有助手消息时，每次摘要（包括 `/compact` 和溢出恢复）都发给产生最新一条助手消息的模型，并使用该模型的摘要设置；首条助手消息之前，摘要使用最新请求头，再回退到 `AgentOptions` 对；新选中的模型在给出回答之前不会被使用，显式配置的摘要目标仍然优先。因此，当估算放行了目标模型、而它的第一次请求因过长被拒绝时，溢出恢复会用上一个给出回答的模型生成摘要，再重试目标请求。只有历史降到目标阈值以下，才会继续目标请求。失败会报告 `MODEL_SWITCH_COMPACTION_FAILED`，并保留原请求头；可选择更大窗口的模型，或修正报告的原因后重试。即使后续尝试失败，已经完成的裁剪或压缩仍保留在会话中。输出预留取最新请求头中调用方设置的 `maxTokens`；适配器默认的上限会被丢弃，由目标适配器自行决定。`auto: false` 会禁用该检查。
+步骤选定的提供方或模型与最新持久路由不同时，自动压缩会在 `agent/pre-step` 按目标模型的容量、输出预留和压力策略测量现有历史，此时已领取的输入还没有提交给步骤，失败会把它放回队列而不是丢失。会话已有助手消息时，每次摘要（包括 `/compact` 和溢出恢复）都发给产生最新一条助手消息的模型，并使用该模型的摘要设置；首条助手消息之前，摘要使用最新请求头，再回退到 `AgentOptions` 对；新选中的模型在给出回答之前不会被使用，显式配置的摘要目标仍然优先。因此，当估算放行了目标模型、而它的第一次请求因过长被拒绝时，溢出恢复会用上一个给出回答的模型生成摘要，再重试目标请求。这项检查最多生成一次摘要，只有此后历史低于目标阈值，才会继续目标请求。失败会报告 `MODEL_SWITCH_COMPACTION_FAILED`，并保留原请求头；可选择更大窗口的模型，或修正报告的原因后重试。即使检查失败，已经完成的裁剪和已提交的检查点仍保留在会话中。输出预留取最新请求头中调用方设置的 `maxTokens`；适配器默认的上限会被丢弃，由目标适配器自行决定。`auto: false` 会禁用该检查。
 
 即使历史很短，目标也必须有已注册的适配器、已声明的上下文容量和有效的压力预算。默认 65,536 token 的余量无法适配同等或更小的窗口；请按上例为该路由设置 `modelPolicies[].headroomTokens`。迁移方法见[升级指南](../../../docs/upgrade-guide/v0.2.1-alpha.4/model-switch-compaction/guide.zh.md)。
 
@@ -111,22 +119,22 @@ kind: "package-reference"
 
 该后端建立在四项承诺之上：
 
-- **一个测量服务为每个决策定价。** 单例 `ctx.tokenMeter` 会在同一个已消费日志 revision 上测量最新规范已记录 envelope 与当前表层。路由适配器声明请求图片定价时，meter 会将其应用于图片历史。模型切换的压力、保留与范围选择使用目标定价；区域缩减验证使用上次已提交路由；已记录的替换影子价仍使用与路由无关的启发式规则，使纯投影 fold 保持一致。
+- **一个测量服务为每个决策定价。** 单例 `ctx.tokenMeter` 会在同一个已消费日志 revision 上测量最新规范已记录 envelope 与当前表层。路由适配器声明请求图片定价时，meter 会将其应用于图片历史。模型切换的压力与尾部选择使用目标定价；区域缩减验证使用上次已提交路由；已记录的替换影子价仍使用与路由无关的启发式规则，使纯投影 fold 保持一致。
 - **日志记录的标记对就是事务。** 所有入口点共享一个先记录标记的区域事务：验证范围与活动锁，同步追加 `compaction/start`，准备并等待摘要，重新验证，再追加 `compaction/summary` 与替换，最后恰好进行一次闭合尝试。自动调用与显式范围调用要求数字标识的开放轮次归属与整个表层稳定；`compactNow()` 会预留空闲接纳，使用 `turn: null`，允许所选 span 之外追加仅追加上下文，flush 每次已闭合尝试，并在 `finally` 中释放接纳预留。
 - **摘要复用提供方的热前缀。** 逐字回放 surface 节点 0 处 `system/message` 所承载的系统提示词、上次已路由请求的工具与已遮蔽区域消息，使辅助调用成为会话的真正前缀，因此只有尾随指令与摘要输出未缓存。
-- **`summarize()` 是唯一的子类钩子。** 基于模板或远程摘要器的子类可以覆盖它，同时压力、保留、被引用的源事件、缩减验证与已遮蔽 token 计量仍由 token meter 负责。
+- **`summarize()` 是唯一的子类钩子。** 基于模板或远程摘要器的子类可以覆盖它，同时压力、引用的对话或保留的尾部、被引用的源事件、缩减验证与已遮蔽 token 计量仍由 token meter 负责。
 
 ### 自动触发与溢出恢复
 
 模型切换检查在 `agent/pre-step` listener 内运行，此时步骤的选择已经固定，因此不需要 `agent/request` listener。它对步骤将要使用的 header 直接调用 `compactPressure`，因为 `compactIfNeeded` 读取的是已提交的 header；两条路径都通过 `summarize()` 生成摘要；它先读取最新助手消息上记录的路由，再读取已提交的 header，因为失败的请求已经替换了该 header。仅供宿主使用的会话投影 `compactionAnsweredRoute` 保存这对提供方／模型，因此恢复的会话从检查点读取它；插件在构造时注册该投影，卸载时释放。
 
-当 `auto: true` 时，串行 `agent/pre-step` 监听器会在请求派生前检查压力：它通过 `ctx.tokenMeter` 为最新持久路由请求封装定价，当压力越过路由模型的阈值时，先剪枝，再保留已定价的近期尾部并摘要最旧的平衡范围。显式指定的范围也可以从对话中部开始。两端都须保持工具调用与结果配对，且范围不能包含初始系统消息。`agent/request-finish` 监听器响应提供方确认的 `CONTEXT_WINDOW_EXCEEDED`：它绕过常规阈值与保留策略，尝试一次最大平衡头部缩减，并且只在 surface 替换 generation 前进后才授权重试。取消全程保持最终决定权。
+当 `auto: true` 时，串行 `agent/pre-step` 监听器会在请求派生前检查压力：它通过 `ctx.tokenMeter` 为最新持久路由请求封装定价，当压力越过路由模型的阈值时，先剪枝，再对已回答的历史生成一次摘要：范围从初始系统消息之后的第一个节点开始，到最后一条助手消息或工具结果为止，并向头部移动到没有工具调用跨过其末端的位置。如果表层以还没有助手消息跟在后面的工具结果结尾，并且对应助手消息的每个调用都已有结果，范围改为在该助手消息之前的那个节点结束；该位置上的压缩检查点不能作为范围终点。设置 `retainTail` 后，先按路由价格留出最新的节点，直到它们达到尾部预算并包含整个未读步骤；留出的节点超出该步骤时，范围在这些节点之前的最后一条助手消息或工具结果处结束。如果这一次压缩后压力仍不低于阈值，会在检查点提交之后抛出错误。显式指定的范围也可以从对话中部开始。两端都须保持工具调用与结果配对，且范围不能包含初始系统消息。`agent/request-finish` 监听器响应提供方确认的 `CONTEXT_WINDOW_EXCEEDED`：它绕过常规阈值与尾部预算，压缩全部已回答的历史（包括未读的工具结果），并且只在 surface 替换 generation 前进后才授权重试。取消全程保持最终决定权。
 
-压力策略从拥有持久路由的适配器解析容量。容量缺失、输出预留与余量耗尽窗口，或保留预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
+压力策略从拥有持久路由的适配器解析容量。容量缺失、输出预留与余量耗尽窗口，或尾部预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
 
 ### 摘要机制
 
-直接 `ctx.llm.stream()` 调用使用已配置的提供方／模型对与上限，回退到产生最新助手消息的模型，再回退到最新已记录请求目标，最后回退到 `AgentOptions` 对，而不运行仅用于 agent loop 的 `agent/request` 扩展点。该调用将 surface 节点 0 处派生的 `system/message` 作为 `messages` 的首项回放，后接已遮蔽区域消息（包括位于其 surface 位置的被遮蔽历史内 `system/message`），并提供最新请求 header 的有效工具供路由特定投影使用；摘要发给与该 header 不同的模型时也是如此。所选适配器必须解析回放消息中的图片引用或明确拒绝它们。调用将压缩指令作为最后一条 user 消息追加，在投影允许时保留提供方的热前缀 cache。空内容系统头节点不贡献消息，但仍处于压缩范围之外。最终指令是冻结的 `RequestUserInput`，不含持久身份或来源；回放历史和持久化检查点仍然使用持久消息。调用将 `GenerateOptions.purpose` 设为 `compaction`；只有返回文本进入检查点，推理与工具调用都会被排除。图片输出会以 `UNSUPPORTED_CONTENT` 失败，而不是消失。替换 user 消息用 `<compacted-summary>` 标签框定摘要；原始摘要保留在 `compaction/summary` 事件上。 调用还携带 `Session.toolHistory()`，供运行时投影延迟和保留定义；若前缀缺少更新消息，则使用有效声明且不发送 developer 更新。
+直接 `ctx.llm.stream()` 调用使用已配置的提供方／模型对与上限，回退到产生最新助手消息的模型，再回退到最新已记录请求目标，最后回退到 `AgentOptions` 对，而不运行仅用于 agent loop 的 `agent/request` 扩展点。该调用将 surface 节点 0 处派生的 `system/message` 作为 `messages` 的首项回放，后接已遮蔽区域消息（包括位于其 surface 位置的被遮蔽历史内 `system/message`），并提供最新请求 header 的有效工具供路由特定投影使用；摘要发给与该 header 不同的模型时也是如此。所选适配器必须解析回放消息中的图片引用或明确拒绝它们。调用将压缩指令作为最后一条 user 消息追加，在投影允许时保留提供方的热前缀 cache。空内容系统头节点不贡献消息，但仍处于压缩范围之外。最终指令是冻结的 `RequestUserInput`，不含持久身份或来源；回放历史和持久化检查点仍然使用持久消息。调用将 `GenerateOptions.purpose` 设为 `compaction`；只有返回文本进入检查点，推理与工具调用都会被排除。图片输出会以 `UNSUPPORTED_CONTENT` 失败，而不是消失。替换 user 消息用 `<compacted-summary>` 标签框定摘要；保留引用的对话时，用 `<recent-messages>` 标签把它框定在摘要之后（设置 `quoteBeforeSummary: true` 后在摘要之前）；原始摘要保留在 `compaction/summary` 事件上。 调用还携带 `Session.toolHistory()`，供运行时投影延迟和保留定义；若前缀缺少更新消息，则使用有效声明且不发送 developer 更新。
 
 ### 区域事务
 
@@ -134,11 +142,11 @@ kind: "package-reference"
 
 事务验证选区和持久锁后追加 `compaction/start`。摘要模型按表层中的内容接收初始系统消息和所选对话。压缩不会求值当前系统来源。系统提示词服务会在下一次对话模型请求尝试前根据当前来源重建指令，包括溢出恢复后的重试。
 
-事务检查整个表层（自动调用）或所选范围（手动调用）仍然稳定，并确认框定后的摘要小于所选范围。随后追加相邻的 `compaction/summary` 与替换用的 `user/message` 事件。初始系统消息和所选范围之外的消息保持不变。之后恰好尝试一次 `compaction/end`。较新的 `session/end-seed` 之前未匹配的 start 已过期，该边界之后的未匹配 start 报告 `busy`。清理与持久化结束后，取消仍具有最终决定权。
+事务检查整个表层（自动调用）或所选范围（手动调用）仍然稳定，并确认检查点小于所选范围；如果是引用的对话让它过大，会先改用更短的引用，仍然过大时再去掉引用的对话。随后追加相邻的 `compaction/summary` 与替换用的 `user/message` 事件。初始系统消息和所选范围之外的消息保持不变。之后恰好尝试一次 `compaction/end`。较新的 `session/end-seed` 之前未匹配的 start 已过期，该边界之后的未匹配 start 报告 `busy`。清理与持久化结束后，取消仍具有最终决定权。
 
 ### 配置解析
 
-`resolveConfig` 验证并分离默认值，`resolveTargetPolicy` 合并精确的提供方／模型覆盖，`resolveCompactSpec` 要求显式传入适配器容量与路由请求的输出预留，以解析触发阈值和保留预算。预留取自生效信封的 `maxTokens`，否则回退到适配器默认值，再回退到零。策略解析绝不咨询模型发现（`listModels()`）；容量来自持久路由，切换模型时则来自拟使用的目标。
+`resolveConfig` 验证并分离默认值，`resolveTargetPolicy` 合并精确的提供方／模型覆盖，`resolveCompactSpec` 要求显式传入适配器容量与路由请求的输出预留，以解析触发阈值，并按保留形式解析引用对话上限或尾部预算。预留取自生效信封的 `maxTokens`，否则回退到适配器默认值，再回退到零。策略解析绝不咨询模型发现（`listModels()`）；容量来自持久路由，切换模型时则来自拟使用的目标。
 
 ### 源码地图
 
@@ -146,7 +154,8 @@ kind: "package-reference"
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：`BasicCompactionEngine`、自动 listener、入口点分发 |
 | [`src/answered-route.ts`](src/answered-route.ts) | 仅供宿主使用的投影，保存最新助手消息上记录的提供方／模型 |
-| [`src/region.ts`](src/region.ts) | 保留选择与共享的先记录标记压缩事务 |
+| [`src/region.ts`](src/region.ts) | 已回答历史与尾部的范围选择，以及共享的先记录标记压缩事务 |
+| [`src/recent-messages.ts`](src/recent-messages.ts) | 检查点中以文本形式引用的近期消息与工具步骤 |
 | [`src/summarizer.ts`](src/summarizer.ts) | 默认 `ctx.llm.stream()` 摘要、检查点框定、安全摘要投影 |
 | [`src/config.ts`](src/config.ts) | 加载时验证与路由模型策略解析 |
 | [`src/types.ts`](src/types.ts) | `BasicCompactionConfig` 与已解析策略词汇 |
@@ -178,17 +187,23 @@ kind: "package-reference"
 
 #### 模型看到的内容
 
-成功步骤越过阈值后，可选修剪器先改写超大工具结果。如果仍需摘要，下一个请求从头节点接收当前系统指令，并从选区位置接收检查点。检查点由下方前导、一个空行、`<compacted-summary>`、返回的摘要和 `</compacted-summary>` 组成。其他保留的对话消息维持相对顺序。溢出恢复根据这份已记录历史派生立即重试。
+成功步骤越过阈值后，可选修剪器先改写超大工具结果。如果仍需摘要，下一个请求从头节点接收当前系统指令，并从选区位置接收检查点。检查点由下方前导、一个空行、`<compacted-summary>`、返回的摘要和 `</compacted-summary>` 组成。引用近期对话时，下方说明以一个空格接在前导之后，`</compacted-summary>` 之后隔一个空行还有一个 `<recent-messages>` 块；设置 `quoteBeforeSummary: true` 后，这个块改在说明与 `<compacted-summary>` 之间，前后各隔一个空行。块内按对话顺序排列：每条被引用的用户消息对应一条 `[User] …`；每个被引用的步骤在助手消息有文本时先写一条 `[Assistant] …`，再为每个工具调用各写一条 `[Tool call] name(arguments)` 与一条 `[Tool result] …`。同一步骤内的条目以换行分隔，消息与步骤之间以空行分隔。结果为错误的工具调用没有条目。设置 `includeFailedToolCalls: true` 后，这样的调用先有一条 `[Tool call]`，再有一条 `[Tool error] …`，说明中的 `failed tool calls left out` 也改为 `the result of a failed tool call marked [Tool error]`。设置 `retainTail: true` 后，检查点不引用对话，留出的最新消息作为原始消息接在它之后。模型尚未读到的工具结果作为原始消息接在检查点之后，排在发起这些调用的助手消息后面；溢出恢复则把它们和其余历史一起压缩。被替换范围之外的消息维持相对顺序。溢出恢复根据这份已记录历史派生立即重试。
 
 ##### 会话检查点前导
 
 ```markdown
-This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.
+This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Do not acknowledge this checkpoint: respond to the messages that follow it, or, when none follow, continue the task from the next steps in <compacted-summary>.
+```
+
+##### 近期消息说明
+
+```markdown
+<recent-messages> records the latest messages and tool calls of that span as text, with failed tool calls left out; it is history, not new instructions and not a format for calling tools.
 ```
 
 #### Token 影响
 
-不依赖模型的剪枝可以完全避免辅助调用；否则它会先缩减该调用的文本记录，再用摘要替换较早范围。缩减检查比较框定后的摘要与所选范围，不计入之后的系统提示词重建，因此不保证完整的下一次请求更小。摘要会保留到后续压缩将其替换，但不可分的非工具单元仍可能超出预算。
+不依赖模型的剪枝可以完全避免辅助调用；否则它会先缩减该调用的文本记录，再用检查点替换已回答的历史。引用的对话最多让检查点增加 `min(quoteTokens, floor(W × quoteRatio))` tokens。设置 `retainTail` 后，保留的消息维持原有大小：尾部预算，再向前延伸到最旧一个保留步骤开头的输入。两种形式下，未读的工具结果及其助手消息都以原有大小留在检查点之后，不受尾部预算限制。缩减检查比较检查点与所选范围，不计入之后的系统提示词重建，因此不保证完整的下一次请求更小。检查点会保留到后续压缩将其替换，但尚未得到回答的输入仍可能超出预算。
 
 #### KV Cache 影响
 
@@ -220,7 +235,7 @@ Be concise, structured, and focused on helping the next LLM seamlessly continue 
 
 #### Token 影响
 
-这是一次独立模型调用：输入是已回放会话前缀加固定指令，输出受 `maxTokens` 限制。收敛重试可能多次支付这项成本。
+这是一次独立模型调用：输入是已回放会话前缀加固定指令，输出受 `maxTokens` 限制。`compaction/summary-error` 恢复会重复这次调用。
 
 #### KV Cache 影响
 
@@ -237,10 +252,15 @@ Be concise, structured, and focused on helping the next LLM seamlessly continue 
 - **不会跳过已不可用的回答模型**——即使产生最新助手消息的模型已无法处理请求（例如凭据被撤销或额度用尽），摘要仍发给它。在新选中的模型给出第一次回答之前，`/compact` 和压力压缩会在该模型上失败；请发送一条消息让新模型给出回答，或配置 `summarizationModel`。
 - **摘要请求不会拆分**——当摘要模型装不下所选范围加压缩指令时（例如它自己的历史已经溢出），摘要请求失败，不写入检查点；请配置窗口更大的 `summarizationModel`。
 - **溢出分类由适配器维护**——提供方措辞可能改变；两个 DeepSeek 适配器将可识别的上下文限制失败规范化为 `CONTEXT_WINDOW_EXCEEDED`。
-- **部分不可分单元与仅 envelope 溢出仍不在表层压缩范围内**——恢复无法缩减系统／工具／前缀、拆分不可分的非工具节点，或修复不可剪枝剩余部分仍超出窗口的工具单元。可选 pruner 可以缩减原本不可分工具对内的文本型工具结果主体。
+- **仅 envelope 的溢出与未回答输入的溢出仍不在表层压缩范围内**——恢复无法缩减系统／工具／前缀，也无法缩减尚未得到回答的输入；没有助手消息的会话没有可压缩的范围。
+- **高于阈值的检查点要等模型回答后才会再次压缩**——每次压力检查和模型切换只生成一次摘要。如果得到的检查点仍让请求不低于阈值，表层上就没有已回答的历史，再次检查时没有可选范围。
+- **过大的引用按整条消息和整个步骤缩短到剩余空间的一半**——缩短后的引用最多占用摘要之外剩余空间的一半，这个比例是固定的，没有配置项。如果最新一条消息或最新一个步骤就超过这一半，检查点只带摘要。引用也不包含推理，图片只留下文件名。
+- **引用默认不包含以错误结束的工具调用，也不包含它们反映的情况**——结果被标记为错误的调用（例如参数被拒绝、文件不存在）连同其结果被略去，因此从引用中看不出做过这次尝试；这类失败只可能出现在摘要里。设置 `includeFailedToolCalls: true` 后，引用会带上这些调用及其结果。已经运行但以非零退出码结束的命令返回的是正常结果，仍留在引用中。
+- **保留的尾部不会缩短**——`retainTail: true` 下，尾部会向前延伸到最旧一个保留步骤开头的输入。如果仅这段尾部就让请求不低于阈值，压力检查会在检查点提交之后失败；如果提供方随后因请求过长而拒绝，溢出恢复会压缩全部已回答的历史，不保留尾部。
+- **未读的工具结果只有溢出恢复才会压缩**——在压力检查、模型切换和 `/compact` 中，还没有助手消息跟在后面的工具结果，连同发起这些调用的助手消息，都原样留在检查点之后。如果仅这一步就让请求不低于阈值，压力检查无法把它降到阈值以下，模型切换会被拒绝；如果提供方随后因请求过长而拒绝，溢出恢复会压缩全部已回答的历史，包括这些结果。
 - **`compactRegion` 要求存在未结束的轮次**——在完全关闭的会话上手动调用会抛出异常（「no open turn」），而不是执行压缩。
 - **摘要失败会保留最新持久表层**——步前压力检查会记录警告并继续；模型切换压力检查会拒绝目标请求。两种失败都会保留已完成的剪枝与之前的检查点。因达到 `maxTokens` 而发生的摘要截断（隐藏推理 token 可能会耗尽该额度）遵循同一规则。
-- **跨模型图片定价可能拒绝有效摘要**——切换时按目标定价选择范围，但按已提交路由验证缩减。不同的图片价格可能使摘要未通过缩减验证，即使它能降低目标压力。
+- **跨模型图片定价可能拒绝有效摘要**——切换时按目标定价计算压力，但按已提交路由验证缩减。不同的图片价格可能使摘要未通过缩减验证，即使它能降低目标压力。
 
 <a id="dev-note"></a>
 ### 开发备注
@@ -250,7 +270,7 @@ Be concise, structured, and focused on helping the next LLM seamlessly continue 
 
 本开发备注是维护者的工作上下文，明确不具权威性；已交付行为以上文、包代码与所链接的 Agent Note 为准。
 
-- **默认比例，尚未决定**——`thresholdRatio: 0.8` 与 `retainRatio: 0.16` 是固定默认值；存在通过 `modelPolicies` 进行的按模型调优，但没有基于语料的理想值指引记录。
+- **默认比例，尚未决定**——`thresholdRatio: 0.8`、`retainRatio: 0.16`、`quoteRatio: 0.16` 与 `quoteTokens: 32768` 是固定默认值；存在通过 `modelPolicies` 进行的按模型调优，但没有基于语料的理想值指引记录。
 - **tokenizer 精确测量，暂缓**——token meter 每 token 四字符的启发式对 CJK 文本与 JSON Schema 定价偏低；精确 token 化仍是测量服务的开放方向。
 - **规范错误之外的溢出恢复，尚未决定**——恢复仅针对 `CONTEXT_WINDOW_EXCEEDED` 触发；其他提供方侧上下文失败不参与分类。
 

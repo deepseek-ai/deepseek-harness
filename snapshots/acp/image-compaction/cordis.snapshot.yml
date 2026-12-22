@@ -63,7 +63,7 @@
   config:
     headroomTokens: 0
     maxTokens: 8192
-    retainTokens: 100
+    quoteTokens: 100
 
 - insert:
     - name: './summary-image-budget.mjs'

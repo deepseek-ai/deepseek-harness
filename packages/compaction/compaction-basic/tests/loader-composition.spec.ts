@@ -77,8 +77,12 @@ describe('real Loader composition', () => {
       '    modelPolicies:',
       '      - provider: mock',
       '        model: small',
+      '        quoteBeforeSummary: false',
       '        headroomTokens: 0',
       '        maxTokens: 32',
+      '    retainTail: true',
+      '    quoteBeforeSummary: true',
+      '    includeFailedToolCalls: true',
       '    retainRatio: 0.125',
       '    auto: false',
     ])
@@ -89,10 +93,14 @@ describe('real Loader composition', () => {
     expect(unloaded).toEqual([])
     expect(loaded.get('toolResultPruner')).toBeInstanceOf(ToolResultPruner)
     expect(loaded.get('compaction')).toBeInstanceOf(BasicCompactionEngine)
+    expect((loaded.compaction as BasicCompactionEngine).config.modelPolicies[0]?.quoteBeforeSummary).toBe(false)
     expect((loaded.compaction as BasicCompactionEngine).config).toMatchObject({
       thresholdRatio: 0.5,
       headroomTokens: 4000,
       modelPolicies: [{ provider: 'mock', model: 'small', headroomTokens: 0, maxTokens: 32 }],
+      retainTail: true,
+      quoteBeforeSummary: true,
+      includeFailedToolCalls: true,
       retainRatio: 0.125,
       auto: false,
     })
@@ -127,6 +135,7 @@ describe('real Loader composition', () => {
     await context.plugin(SessionProjectionRegistry)
     await context.plugin(TokenMeter)
     await expect(context.plugin(BasicCompactionEngine, {
+      retainTail: true,
       retainRatio: 0.2,
       modelPolicies: [{
         provider: 'test-provider',
@@ -134,6 +143,23 @@ describe('real Loader composition', () => {
         thresholdRatio: 0.1,
       }],
     })).rejects.toThrow(/modelPolicies\[0\]: retainRatio \(0.2\).*thresholdRatio \(0.1\)/)
+  })
+
+  it('rejects an out-of-range model-policy quote ratio during plugin load', async () => {
+    context = new Context()
+    await context.plugin(LlmRuntime)
+    await context.plugin(SessionStore)
+    await context.plugin(PersistedSessionDataService)
+    await context.plugin(SessionProjectionRegistry)
+    await context.plugin(TokenMeter)
+    await expect(context.plugin(BasicCompactionEngine, {
+      quoteRatio: 0.2,
+      modelPolicies: [{
+        provider: 'test-provider',
+        model: 'test-model',
+        quoteRatio: 1.5,
+      }],
+    })).rejects.toThrow(/modelPolicies\[0\]\.quoteRatio \(1\.5\) must be a number in \(0, 1\]/)
   })
 
   it('rejects an incomplete model-policy summarization pair during plugin load', async () => {
