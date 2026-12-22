@@ -137,7 +137,9 @@ export function AuxiliaryModels({ tasks, data, readOnly, loading, t, reload, slo
   }
   const rows = tasks?.map(task => fields(task.namespace, task)) ?? [fields(namespace)]
   const saved = !busy && rows.some(row => row.saved) && !rows.some(row => row.failure)
-  const statusLabel = writing ? t('applying') : saved ? t('auxiliarySaved') : t('auxiliaryImmediate')
+  let statusLabel = t('auxiliaryImmediate')
+  if (writing) statusLabel = t('applying')
+  else if (saved) statusLabel = t('auxiliarySaved')
   const write = async (setting: SettingsNamespaceView, selection: Selection, effort?: string) => {
     const { ns, revision } = setting
     const publish = (status: WriteStatus) => { setWrites(current => new Map(current).set(ns, status)) }
