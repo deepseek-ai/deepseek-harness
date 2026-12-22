@@ -145,6 +145,7 @@ it('persists the unified review and worktree switch and retains checkouts after 
 
   await page.reload({ waitUntil: 'load' })
   panel = await openPlugins()
+  await panel.locator(`[data-plugin-package="${BUNDLE}"]`).getByRole('button').click()
   await expect.poll(() => panel.getByRole('switch', { name: 'Enable Change requests & worktrees', exact: true })
     .getAttribute('aria-checked')).toBe('false')
   expect(tools()).not.toContain('enter_worktree')

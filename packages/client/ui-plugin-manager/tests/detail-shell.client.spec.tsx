@@ -82,7 +82,9 @@ it('renders minimal shell without optional sections and handles preview fallback
   expect(screen.getByRole('button', { name: 'Open' }).querySelector('[data-icon]')).toBeNull()
   const preview = screen.getByRole('img', { name: 'Preview of Minimal' })
   fireEvent.error(preview)
-  expect(screen.getByRole('status').textContent).toBe(en.unifiedPreviewMissing)
+  const placeholder = screen.getByRole('status', { name: en.unifiedPreviewMissing })
+  expect(placeholder.textContent).toBe('')
+  expect(placeholder.querySelector('[data-icon="dsw-icon-warning-outline-regular"]')).not.toBeNull()
   expect(screen.queryByRole('region')).toBeNull()
 })
 

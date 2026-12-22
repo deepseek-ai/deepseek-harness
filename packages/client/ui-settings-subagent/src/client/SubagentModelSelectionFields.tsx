@@ -1,7 +1,7 @@
 /** User controls for the default subagent route and model-selectable delegation in every session. */
 
 import { useCallback, useId, useState } from 'react'
-import { IconChevronDownOutlineRegular, Menu, type MenuEntry, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconChevronDownOutlineRegular, Menu, type MenuEntry, Switch, useRetryMenu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   SubagentModelCandidate,
@@ -101,16 +101,6 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
       {state.catalogStatus === 'loading'
         ? <p className={css.notice} role="status">{t('subagentModelSelectionLoading')}</p>
         : null}
-      {state.catalogStatus === 'error'
-        ? (
-          <div className={css.catalogError} role="alert">
-            <span>{t('subagentModelSelectionLoadFailed')}</span>
-            <button type="button" disabled={state.saving} onClick={props.retryCatalog}>
-              {t('subagentModelSelectionRetry')}
-            </button>
-          </div>
-        )
-        : null}
       {state.catalogPartial
         ? <p className={css.notice}>{t('subagentModelSelectionPartial')}</p>
         : null}
@@ -121,6 +111,11 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
     setOpen(false)
     if (key !== defaultKey) selectDefault(key === '' ? undefined : key)
   }, [defaultKey, selectDefault])
+  const menu = useRetryMenu(items, selectDefaultRoute, {
+    failed: state.catalogStatus === 'error', loading: state.catalogStatus === 'loading',
+    message: t('subagentModelSelectionLoadFailed'), retryLabel: t('subagentModelSelectionRetry'),
+    loadingLabel: t('subagentModelSelectionLoading'), onRetry: props.retryCatalog,
+  })
   return (
     <>
       <div className={css.toggleRow}>
@@ -132,8 +127,7 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
           className={fieldCss.anchor}
           portal align="end" autoFocus minWidthFromAnchor
           open={open} onClose={closeMenu}
-          items={items} selectedId={defaultKey}
-          onSelect={selectDefaultRoute}
+          {...menu} selectedId={defaultKey}
           anchor={(
             <button type="button" id={defaultId} className={fieldCss.select} disabled={disabled}
               aria-haspopup="menu" aria-expanded={open}
@@ -145,7 +139,7 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
           )}
         />
       </div>
-      {!state.enabled && catalogFeedback}
+      {!state.enabled && state.catalogPartial && catalogFeedback}
       <div className={css.permission}>
         <div className={css.toggleRow}>
           <span className={css.toggleLabel}>{t('subagentModelSelectionToggle')}</span>
@@ -160,37 +154,31 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
           {t(state.enabled ? 'subagentModelSelectionChoose' : 'subagentModelSelectionOff')}
         </p>
       </div>
-      {state.enabled
-        ? (
-          <div className={css.selection}>
-            {catalogFeedback}
-            {state.candidates.length > 0
-              ? (
-                <fieldset className={css.models}>
-                  <legend>{t('subagentModelSelectionAllowed')}</legend>
-                  {[...availableGroups].map(([provider, group]) => (
-                    <div key={provider} className={css.modelGroup}>
-                      <div className={css.providerName}>{group.providerName}</div>
-                      {group.candidates.map(renderCandidate)}
-                    </div>
-                  ))}
-                  {unavailable.length > 0
-                    ? (
-                      <div className={css.modelGroup}>
-                        <div className={css.providerName}>{t('subagentModelSelectionUnavailableGroup')}</div>
-                        {unavailable.map(renderCandidate)}
-                      </div>
-                    )
-                    : null}
-                </fieldset>
-              )
-              : state.catalogStatus === 'ready'
-                ? <p className={css.notice}>{t('subagentModelSelectionEmpty')}</p>
-                : null}
-            {state.invalid ? <p className={css.invalid}>{t('subagentModelSelectionRequired')}</p> : null}
-          </div>
-        )
-        : null}
+      {state.enabled && (
+        <div className={css.selection}>
+          {catalogFeedback}
+          {state.candidates.length > 0
+            ? (
+              <fieldset className={css.models}>
+                <legend>{t('subagentModelSelectionAllowed')}</legend>
+                {[...availableGroups].map(([provider, group]) => (
+                  <div key={provider} className={css.modelGroup}>
+                    <div className={css.providerName}>{group.providerName}</div>
+                    {group.candidates.map(renderCandidate)}
+                  </div>
+                ))}
+                {unavailable.length > 0 && (
+                  <div className={css.modelGroup}>
+                    <div className={css.providerName}>{t('subagentModelSelectionUnavailableGroup')}</div>
+                    {unavailable.map(renderCandidate)}
+                  </div>
+                )}
+              </fieldset>
+            )
+            : state.catalogStatus === 'ready' && <p className={css.notice}>{t('subagentModelSelectionEmpty')}</p>}
+          {state.catalogStatus === 'ready' && state.invalid ? <p className={css.invalid}>{t('subagentModelSelectionRequired')}</p> : null}
+        </div>
+      )}
       {state.conflicted
         ? <p className={css.conflict} role="status">{t('subagentModelSelectionConflict')}</p>
         : null}
