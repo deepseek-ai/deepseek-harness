@@ -72,7 +72,7 @@ function rollupBatch(
  */
 export function installReports(ctx: Context, config: Config, storage: TimelineStorage, owns: OwnsAgent): void {
   const slot = AuxiliaryModel.bindSlot(ctx, {
-    id: 'timeline-report', defaultModel: 'auxiliary',
+    id: 'timeline-report', defaultModel: 'auxiliary', defaultEffort: 'inherit', notice: 'history',
     label: {
       en: 'Timeline reports', zh: '时间线报告', ja: 'タイムラインレポート', de: 'Zeitleistenberichte',
       es: 'Informes de cronología', fr: 'Rapports chronologiques', pt: 'Relatórios da linha do tempo', ru: 'Отчёты хронологии',
@@ -200,8 +200,7 @@ export function installReports(ctx: Context, config: Config, storage: TimelineSt
             record: async (request) => {
               await flush(entry)
               signal.throwIfAborted()
-              const sharesPrefix = children.length === 0 && request.provider === snapshot.request.provider
-                && request.model === snapshot.request.model && request.messages[0] === snapshot.request.messages[0]
+              const sharesPrefix = children.length === 0 && request.messages[0] === snapshot.request.messages[0]
               const prefixLength = sharesPrefix ? snapshot.prefixLength : 0
               await storage.append(entry.agent.session, 'plugin:timeline/request', {
                 version: 1,

@@ -37,7 +37,7 @@ export async function summarizeReport(
   signal: AbortSignal,
 ): Promise<Summary> {
   const { draft, request: snapshot, children, previous, settings, record } = input
-  const { route: model, effortFor } = await input.slot.resolve({ provider: snapshot.provider, model: snapshot.model }, signal)
+  const { route: model, configure } = await input.slot.resolve({ provider: snapshot.provider, model: snapshot.model }, signal)
   const route = {
     ...model,
     purpose: 'timeline-report' as const,
@@ -87,14 +87,10 @@ export async function summarizeReport(
     const prepared = await llm.prepareCall(
       model,
       signal,
-      (controls, info) => {
-        const effort = effortFor(info)
-        return {
-          ...controls,
-          ...effort === undefined ? {} : { reasoningEffort: effort },
-          maxTokens: Math.min(info.defaultMaxTokens ?? settings.reportMaxTokens, settings.reportMaxTokens),
-        }
-      },
+      (controls, info) => ({
+        ...configure(controls, info),
+        maxTokens: Math.min(info.defaultMaxTokens ?? settings.reportMaxTokens, settings.reportMaxTokens),
+      }),
     )
     signal.throwIfAborted()
     const resolved = { ...request, ...prepared.config }

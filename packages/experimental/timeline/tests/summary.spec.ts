@@ -47,7 +47,9 @@ async function setup() {
   ctx.llm.registerAdapter(['fixture'], adapter)
   const request: StoredRequest = { provider: 'fixture', model: 'summary', messages: [] }
   const input = {
-    slot: AuxiliaryModel.bindSlot(ctx, { id: 'timeline-report', defaultModel: 'auxiliary', label: { en: 'Reports' } }),
+    slot: AuxiliaryModel.bindSlot(ctx, {
+      id: 'timeline-report', defaultModel: 'auxiliary', defaultEffort: 'inherit', notice: 'history', label: { en: 'Reports' },
+    }),
     draft: reportSchema.parse({
       id: 'report-fixture',
       level: 0,
