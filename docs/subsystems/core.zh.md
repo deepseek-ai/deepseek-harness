@@ -451,6 +451,34 @@ type PreStepDecision =
 type RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined
 ```
 
+```ts type-equiv
+/** One finished model-request attempt, as `agent/request-finish` listeners receive it. */
+interface RequestFinishPayload {
+  /** The agent whose request finished. */
+  agent: Agent
+  /** The turn containing the request. */
+  turn: number
+  /** The step containing the finished attempt. */
+  step: number
+  /** The attempt's id in `agent/assistant-stream` frames. */
+  attemptId: LlmAttemptId
+  /** The call config the loop sent the request with, as logged in its `request/header`. */
+  config: Readonly<LlmCallConfig>
+  /** The finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary. */
+  reason: FinishReason
+  /** The usage the adapter reported for the attempt; absent when it reported none. */
+  usage?: Readonly<TokenUsage>
+  /** When the loop handed the request to the `llm` service, in epoch milliseconds. */
+  startTime: number
+  /** When the loop finished reading the response stream, in epoch milliseconds; never before `startTime`. */
+  endTime: number
+  /** The policy of the adapter registration that served the request. */
+  retryPolicy: ResolvedRetryPolicy | undefined
+  /** The turn abort signal. */
+  signal: AbortSignal
+}
+```
+
 `agent/pre-step` 是请求推导前唯一的 waterfall（瀑布式）监听器链。`agent/turn-stopping` 在轮次没有工具或 steering（中途引导）后续时运行，先于最后一次 steering 排空。
 
 `agent/created` 携带 `SessionStartSource`（会话生命周期为何开始；桥接层据此匹配其 SessionStart）：
@@ -1095,24 +1123,14 @@ Decide what follows one finished model-request attempt, whatever its finish reas
  * keeps its text and reasoning as an interrupted `assistant/message`, and a
  * listener that throws makes the loop log it as `assistant/attempt` and
  * fail the turn with that error.
- * @param payload.agent - the agent whose request finished.
- * @param payload.turn - the turn containing the request.
- * @param payload.step - the step containing the finished attempt.
- * @param payload.attemptId - the attempt's id in `agent/assistant-stream` frames.
- * @param payload.config - the call config the loop sent the request with, as logged in its `request/header`.
- * @param payload.reason - the finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary.
- * @param payload.usage - the usage the adapter reported for the attempt; absent when it reported none.
- * @param payload.startTime - when the loop handed the request to the `llm` service, in epoch milliseconds.
- * @param payload.endTime - when the loop finished reading the response stream, in epoch milliseconds; never before `startTime`.
- * @param payload.retryPolicy - the policy of the adapter registration that served the request.
- * @param payload.signal - the turn abort signal.
+ * @param payload - the finished attempt and the turn abort signal.
  * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
  * @mode waterfall
  */
-'agent/request-finish'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; attemptId: LlmAttemptId; config: Readonly<LlmCallConfig>; reason: FinishReason; usage?: Readonly<TokenUsage>; startTime: number; endTime: number; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
+'agent/request-finish'(this: Scoped<Agent>, payload: RequestFinishPayload, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
 ```
 
-Types: [FinishReason](llm-streaming.zh.md) · [LlmCallConfig](llm-streaming.zh.md) · [ResolvedRetryPolicy](llm-streaming.zh.md) · [Scoped](scope.zh.md) · [TokenUsage](llm-streaming.zh.md)
+Types: [Scoped](scope.zh.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 

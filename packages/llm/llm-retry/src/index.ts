@@ -6,10 +6,10 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import type { Context, Events } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
-import type { Agent, RequestFinishAction } from '@deepseek-ai/dsh-agent'
+import type { Agent, RequestFinishAction, RequestFinishPayload } from '@deepseek-ai/dsh-agent'
 import type { LlmFailure, ResolvedRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -189,7 +189,7 @@ export async function apply(ctx: Context, config: Config = {}, internals: RetryI
   }
 
   async function recover(
-    { agent, turn, step, config: { provider }, reason, retryPolicy: policy, signal }: Parameters<Events['agent/request-finish']>[0],
+    { agent, turn, step, config: { provider }, reason, retryPolicy: policy, signal }: RequestFinishPayload,
     next: () => Promise<RequestFinishAction>,
   ): Promise<RequestFinishAction> {
     if (reason.kind !== 'error' && reason.kind !== 'aborted') return next()
