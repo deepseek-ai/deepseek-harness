@@ -1,4 +1,6 @@
 import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
+import * as ModelSlot from '@deepseek-ai/dsh-auxiliary-model/slot'
+import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import LlmRuntime, { createUserMessage, isAgentLoopRequest, LlmAdapter, type ReasoningEffortId, type ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -100,17 +102,6 @@ const CONFIG = {
   timeoutMs: 1_000,
 } as const
 
-/** Leaves reasoning unselected, as a provider with no preference would. */
-const NO_EFFORT_SELECTOR = (): ReasoningEffortId | undefined => undefined
-
-/** Selects the route's least advertised effort, as both shipped providers do. */
-const FLOOR_SELECTOR = (model: Readonly<LlmResolvedModelInfo>): ReasoningEffortId | undefined =>
-  model.reasoning?.efforts[0]?.id
-
-/** Selects the route's greatest effort, which the executor must not override. */
-const CEILING_SELECTOR = (model: Readonly<LlmResolvedModelInfo>): ReasoningEffortId | undefined =>
-  model.reasoning?.efforts.at(-1)?.id
-
 const TITLE_PROVIDER = brandString<SessionTitleProviderId>('test-title-provider')
 let nextSession = 0
 
@@ -165,7 +156,6 @@ function prepared(
     system: 'Exact provider system prompt',
     input: 'Exact provider user input',
     messageSeqs: providerRequest.messages.map(message => message.seq),
-    selectReasoningEffort: NO_EFFORT_SELECTOR,
     ...overrides,
   }
 }
@@ -184,8 +174,32 @@ async function withScript(script: readonly StreamChunk[], reasoningEfforts?: rea
   return { ctx, adapter }
 }
 
+it('gives title providers a built-in page unless they select their bundle', async () => {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(AuxiliaryModel)
+  const builtin = await liveConfig(ctx, {
+    name: 'custom-title',
+    apply(owner: Context) { bindSessionTitleModel(owner) },
+  })
+  await ctx.fiber.await()
+  const [title] = ctx.auxiliaryModel.list()
+  expect(title).toMatchObject({
+    id: 'session-title', settingsNs: 'auxiliary-model-session-title', defaultEffort: 'lowest', notice: 'sessionLog',
+  })
+  expect(title).not.toHaveProperty('rowId')
+  await builtin.fiber.dispose()
+  const bundle = await liveConfig(ctx, {
+    name: 'bundle-title',
+    apply(owner: Context) { bindSessionTitleModel(owner, 'bundle') },
+  })
+  await ctx.fiber.await()
+  expect(ctx.auxiliaryModel.list()).toEqual([{ ...title, rowId: bundle.entry.options.id }])
+})
+
 describe('executeSessionTitleLlm', () => {
-  it('dispatches the prepared system and input, logs attribution, and forwards the provider reasoning selector', async () => {
+  it('logs the title request before dispatch and chooses the lowest effort without the auxiliary service', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionStore)
@@ -201,7 +215,6 @@ describe('executeSessionTitleLlm', () => {
     const preparedRequest = prepared(ctx, providerRequest, {
       system: 'Provider-owned system instruction',
       input: 'Provider-owned user payload with 第二个问题',
-      selectReasoningEffort: FLOOR_SELECTOR,
     })
 
     const result = await executeSessionTitleLlm(
@@ -244,25 +257,23 @@ describe('executeSessionTitleLlm', () => {
       })
   })
 
-  it('forwards a different valid reasoning selector instead of choosing one itself', async () => {
-    const { ctx, adapter } = await withScript(SCRIPT, ['off', 'low', 'high', 'max'])
+  it('uses the lowest title effort even when the shared model requests high reasoning', async () => {
+    const { ctx, adapter } = await withScript(SCRIPT, ['off', 'low', 'high'])
     const providerRequest = await request(ctx)
+    await ctx.plugin(AuxiliaryModel, { model: { provider: 'current-route', model: 'current-model' }, reasoningEffort: 'high' })
 
     await executeSessionTitleLlm(
       ctx,
       resolveSessionTitleLlmConfig(CONFIG),
       providerRequest,
       TITLE_PROVIDER,
-      prepared(ctx, providerRequest, { selectReasoningEffort: CEILING_SELECTOR }),
+      prepared(ctx, providerRequest),
     )
 
-    const options = adapter.requests[0]!
     const logged = providerRequest.session.snapshotEvents()
       .findLast(event => event.type === 'session/title-llm-request')?.data
-    expect(options.maxTokens).toBe(32)
-    expect(logged?.maxTokens).toBe(32)
-    expect(options.reasoningEffort).toBe(brandString<ReasoningEffortId>('max'))
-    expect(logged?.reasoningEffort).toBe(brandString<ReasoningEffortId>('max'))
+    expect(adapter.requests[0]?.reasoningEffort).toBe('off')
+    expect(logged?.reasoningEffort).toBe('off')
   })
 
   it('keeps the title output cap independent of a smaller conversation cap', async () => {
@@ -350,8 +361,8 @@ describe('executeSessionTitleLlm', () => {
     expect(providerRequest.session.snapshotEvents().some(event => event.type === 'session/title-llm-request')).toBe(false)
   })
 
-  it('sends no effort when the provider reasoning selector leaves it unset', async () => {
-    const { ctx, adapter } = await withScript(SCRIPT, ['off', 'low'])
+  it('sends no reasoning effort when the selected model has no levels', async () => {
+    const { ctx, adapter } = await withScript(SCRIPT)
     const providerRequest = await request(ctx)
 
     await expect(executeSessionTitleLlm(
@@ -380,7 +391,7 @@ describe('executeSessionTitleLlm', () => {
       maxInputBytes: rawInputBytes,
     })
 
-    const input = prepared(ctx, oversized, { input: 'x'.repeat(21), selectReasoningEffort: FLOOR_SELECTOR })
+    const input = prepared(ctx, oversized, { input: 'x'.repeat(21) })
     await expect(executeSessionTitleLlm(ctx, config, oversized, TITLE_PROVIDER, input))
       .rejects.toThrow(/input.*bytes.*maxInputBytes/i)
     expect(adapter.requests).toEqual([])
@@ -388,9 +399,9 @@ describe('executeSessionTitleLlm', () => {
 
     const withinLimit = resolveSessionTitleLlmConfig({ ...config, maxInputBytes: 1_000 })
     await ctx.plugin(AuxiliaryModel)
-    ctx.effect(() => ctx.auxiliaryModel.registerPreference('session-title', () => ({
+    await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-session-title' }, {
       model: { provider: 'explicit-route', model: 'explicit-model' }, reasoningEffort: 'high',
-    })))
+    })
     const { session, messages, signal } = oversized
     const within = { session, messages, signal }
     await executeSessionTitleLlm(ctx, withinLimit, within, TITLE_PROVIDER, input)

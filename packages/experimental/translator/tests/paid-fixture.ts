@@ -151,7 +151,7 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
       : []
     return [
       { id: 'llm', name: '@deepseek-ai/dsh-llm' },
-      { id: 'auxiliary-model', name: '@deepseek-ai/dsh-auxiliary-model', config: { default: { model: selection } } },
+      { id: 'auxiliary-model', name: '@deepseek-ai/dsh-auxiliary-model', config: { model: selection } },
       { id: 'auxiliary-model-translation', name: '@deepseek-ai/dsh-auxiliary-model/slot', config: { model: 'auxiliary' } },
       { id: 'session', name: '@deepseek-ai/dsh-session-store' },
       { id: 'storage', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: storedRoot, compression: 'none' } },
@@ -217,7 +217,7 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
     if (JSON.stringify(selection) === JSON.stringify(next)) return
     selection = next
     const entry = [...ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model')!
-    await entry.update({ config: { default: { model: selection } } })
+    await entry.update({ config: { model: selection } })
   }
   async function selectTranslation(model: 'conversation' | 'auxiliary' | Route, reasoningEffort?: string) {
     const entry = [...ctx.loader.entries()].find(value => value.options.id === 'auxiliary-model-translation')!

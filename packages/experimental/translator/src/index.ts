@@ -105,7 +105,7 @@ export default class Translator extends Service {
     super(ctx, 'translator')
     this.storage = new TranslationStorage(ctx)
     this.slot = AuxiliaryModel.bindSlot(ctx, {
-      id: 'translation', defaultModel: 'auxiliary',
+      id: 'translation', defaultModel: 'auxiliary', defaultEffort: 'lowest',
       label: { en: 'Translation', zh: '翻译', ja: '翻訳', es: 'Traducción', fr: 'Traduction', de: 'Übersetzung', ru: 'Перевод', pt: 'Tradução' },
     })
     ctx.effect(() => async () => {

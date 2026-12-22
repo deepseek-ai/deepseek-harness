@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-title-llm` executes one prepared auxiliary title request under consistent execution controls. Each provider supplies its own system instruction, user input, source-message attribution, default reasoning effort, and output interpretation. This package resolves the route, caps the input, output, and end-to-end duration, keeps caller cancellation effective throughout streaming, records the exact model-visible request, and assembles the stream. Invalid or late operational results reject before a title can be replaced.
+`dsh-session-title-llm` executes one prepared auxiliary title request under consistent execution controls. Each provider supplies its own system instruction, user input, source-message attribution and output interpretation. This package resolves the route, caps the input, output, and end-to-end duration, keeps caller cancellation effective throughout streaming, records the exact model-visible request, and assembles the stream. Invalid or late operational results reject before a title can be replaced.
 
 ## Table of Contents
 
@@ -29,13 +29,18 @@ As a deployment, configure this policy through the [first-prompt](../session-tit
 
 ### Executing a provider request
 
-Register the provider on `ctx.sessionTitle` and call `bindSessionTitleModel(ctx)` once when the plugin starts. Pass the returned `slot` with `system`, `input`, `messageSeqs`, and `selectReasoningEffort` to `executeSessionTitleLlm` on each request. A second provider registration throws.
+Register the provider on `ctx.sessionTitle` and call `bindSessionTitleModel(ctx, page)` once when the plugin starts. A second provider registration throws. Pass the returned `slot` with `system`, `input` and `messageSeqs` to `executeSessionTitleLlm` on each request.
+
+The optional `page` tells clients where to display the title controls. The first-prompt provider uses the default `'builtin'` for its hidden bundle. Pass `'bundle'` only for a row in a visible bundle, as the all-prompts provider does.
 
 Every request carries `currentTitle`, the latest accepted title snapshot the service captured for the call, including an accepted fallback. A provider decides whether to use it: the all-prompts provider anchors only a provider-sourced title, including one inherited from a different provider, and treats fallback, user, and absent titles as initial generation. The first-prompt provider ignores `currentTitle`.
 
+<a id="title-model"></a>
 ### Route and failure contract
 
-Both title strategies default to the shared auxiliary model. Set `config.model` and `config.reasoningEffort` in the [`auxiliary-model-session-title` entry](../../llm/auxiliary-model/README.md) to override that choice. The conversation route comes from the logged `request/header`. A refresh before the first request needs a model that can resolve without that route. The executor checks the complete input before dispatch, prepares the adapter call and logs the exact request as `session/title-llm-request`. The deadline includes model selection. Cancellation, timeout and operational errors reject the call, even if the adapter returns a late result. The provider receives the assembled content, model identity and `stop`, `tool-calls` or `max-tokens` finish reason.
+Both title strategies default to the shared auxiliary model and use its lowest supported reasoning effort, regardless of the shared effort setting. Set `config.model` and `config.reasoningEffort` in the [`auxiliary-model-session-title` entry](../../llm/auxiliary-model/README.md) to override that choice. An unsupported explicit title effort stops the request before dispatch.
+
+The conversation route comes from the logged `request/header`. A refresh before the first request needs a model that can resolve without that route. The executor checks the complete input before dispatch, prepares the adapter call and logs the exact request as `session/title-llm-request`. The deadline includes model selection. Cancellation, timeout and operational errors reject the call, even if the adapter returns a late result. The provider receives the assembled content, model identity and `stop`, `tool-calls` or `max-tokens` finish reason.
 
 ### Configuration
 
@@ -61,7 +66,7 @@ This section explains the generation path; the observable behavior is fully cove
 
 ### Design concept
 
-One small shared execution policy so operational behavior cannot drift: execution-control validation, route resolution, budget enforcement, cancellation, request logging, and stream assembly live here. Prompt wording, title-length targets, default reasoning effort, and output interpretation stay with each provider.
+Both providers share execution limits, model and reasoning selection, cancellation, request logging and stream assembly. Each owns prompt wording, title-length targets and output interpretation.
 
 ### Source map
 
@@ -71,7 +76,7 @@ One small shared execution policy so operational behavior cannot drift: executio
 
 ### Request flow
 
-The caller builds the prepared input and frames it; the function checks the complete input against `maxInputBytes`. When the slot supplies no effort, `ctx.llm.prepareCall()` runs the provider's reasoning selector. The function records the exact input, output cap, and resolved effort in `session/title-llm-request`, then dispatches through the same captured adapter generation under the shared deadline. `purpose: 'session-title'` supplies attribution only. The request has no agent-loop identity and does not enter conversation history. Generation failures preserve the request record. The package declares `session-title` in `LlmRequestPurposeMap`; importing its public entry loads that declaration.
+The executor checks the complete input against `maxInputBytes`. It passes the title slot’s `configure` function to `ctx.llm.prepareCall()` to select an effort supported by the bound adapter. The function records the exact input, output cap, and resolved effort in `session/title-llm-request`, then dispatches through the same captured adapter generation under the shared deadline. `purpose: 'session-title'` supplies attribution only. The request has no agent-loop identity and does not enter conversation history. Generation failures preserve the request record. The package declares `session-title` in `LlmRequestPurposeMap`; importing its public entry loads that declaration.
 
 </details>
 

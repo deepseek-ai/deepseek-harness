@@ -48,10 +48,7 @@ async function generate(ctx: Context, spec: LlmTranslationSpec, config: Config, 
   if (llm === undefined) throw new TranslationError('TRANSLATION_UNAVAILABLE', 'Auxiliary translation is unavailable')
   const prepared = await awaitMetadata(() => llm.prepareCall({
     ...selection.route, maxTokens: config.llmMaxOutputTokens,
-  }, signal, (controls, model) => {
-    const effort = selection.effortFor(model) ?? model.reasoning?.efforts[0]?.id
-    return { ...controls, ...effort === undefined ? {} : { reasoningEffort: effort } }
-  }), signal, track)
+  }, signal, selection.configure), signal, track)
   signal.throwIfAborted()
   const translation = spec.sourceLanguage === 'auto' ? `Translate the following text to ${spec.targetLanguage}.`
     : `Translate the following text from ${spec.sourceLanguage} to ${spec.targetLanguage}.`

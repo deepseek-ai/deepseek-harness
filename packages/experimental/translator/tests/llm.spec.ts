@@ -457,9 +457,25 @@ describe('auxiliary-model translation', () => {
     expect(b.requests).toHaveLength(1)
   })
 
-  it('keeps an unsupported task effort as the private cause without sending a request', async () => {
+  it('keeps thinking off and reuses cached translations when the shared effort changes', async () => {
     const b = await paidFixture(cleanups)
-    await b.selectTranslation({ provider: 'deepseek-official', model: 'deepseek-flash' }, 'unsupported')
+    const model = { provider: 'deepseek-official', model: 'deepseek-flash' }
+    const spec = b.ctx.translator.resolve({ provider: 'llm', text: 'source', targetLanguage: 'zh', sessionId: b.session!.id })
+    await b.ctx.translator.translate(spec)
+    const shared = [...b.ctx.loader.entries()].find(row => row.options.id === 'auxiliary-model')!
+    await shared.update({ config: { model, reasoningEffort: 'high' } })
+    await b.ctx.translator.translate(spec)
+    expect(b.requests).toHaveLength(1)
+    await b.ctx.translator.translate({ ...spec, text: 'Another paragraph' })
+    expect(b.requests).toHaveLength(2)
+    expect(b.requests[1]!.body.thinking).toEqual({ type: 'disabled' })
+    expect(b.requests[1]!.audit.at(-1)).toMatchObject({ data: { metadata: { modelRequest: { config: { reasoningEffort: 'off' } } } } })
+  })
+
+  it.each(['pinned', 'auxiliary'])('rejects unsupported translation effort on the %s model before dispatch', async (source) => {
+    const b = await paidFixture(cleanups)
+    const pinned = { provider: 'deepseek-official', model: 'deepseek-flash' }
+    await b.selectTranslation(source === 'pinned' ? pinned : 'auxiliary', 'unsupported')
     await expect(b.translate('deepseek-official')).rejects.toMatchObject({
       code: 'TRANSLATION_REQUEST_FAILED', cause: { name: 'LlmError', code: 'UNSUPPORTED_REASONING_EFFORT' },
     })

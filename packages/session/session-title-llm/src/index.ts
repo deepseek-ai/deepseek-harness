@@ -1,8 +1,8 @@
 /**
  * Shared execution policy for model-backed session-title providers: route
  * preparation, input/token/time bounds, cancellation, exact auxiliary request
- * logging, and stream assembly. Title wording, length targets, reasoning
- * selection, and output interpretation belong to each provider.
+ * logging, and stream assembly. Each provider owns its title wording, length
+ * targets and output interpretation.
  * @module @deepseek-ai/dsh-session-title-llm
  */
 
@@ -27,7 +27,6 @@ import type {
   ContentBlock,
   FinishReason,
   GenerateOptions,
-  LlmResolvedModelInfo,
   Message,
   ReasoningEffortId,
 } from '@deepseek-ai/dsh-llm'
@@ -134,10 +133,7 @@ export function resolveSessionTitleLlmConfig(
   return deepFreeze({ ...value })
 }
 
-/**
- * Provider-prepared model input, source-message attribution, and the
- * provider-owned reasoning selector forwarded to `ctx.llm.prepareCall`.
- */
+/** The shared title slot and the provider's input and source-message attribution. */
 export interface SessionTitleLlmPreparedRequest {
   /** Model preference shared by all title strategies. */
   readonly slot: AuxiliarySlot
@@ -147,12 +143,6 @@ export interface SessionTitleLlmPreparedRequest {
   readonly input: string
   /** Exact human `user/message` seqs represented by `input`, in log order. */
   readonly messageSeqs: readonly SessionSeq[]
-  /**
-   * Choose an effort when the title slot supplies none.
-   * @param model - detached, deeply frozen metadata from the captured adapter generation.
-   * @returns a supported effort id, or `undefined` to use the route's normal default.
-   */
-  readonly selectReasoningEffort: (model: Readonly<LlmResolvedModelInfo>) => ReasoningEffortId | undefined
 }
 
 /** Terminal finish kinds forwarded to a provider for its own interpretation. */
@@ -171,16 +161,17 @@ export interface SessionTitleLlmResponse {
 /**
  * Declare the title slot for the lifetime of the active title provider.
  * @param ctx - title provider's plugin context.
+ * @param page - defaults to 'builtin' for clients that show title settings. Use 'bundle' for visible bundle rows.
  * @returns the slot to pass to each prepared title request.
  */
-export function bindSessionTitleModel(ctx: Context): AuxiliarySlot {
+export function bindSessionTitleModel(ctx: Context, page: 'builtin' | 'bundle' = 'builtin'): AuxiliarySlot {
   return AuxiliaryModel.bindSlot(ctx, {
-    id: 'session-title', defaultModel: 'auxiliary',
+    id: 'session-title', defaultModel: 'auxiliary', defaultEffort: 'lowest', notice: 'sessionLog',
     label: {
       en: 'Session titles', zh: '会话标题', ja: 'セッションのタイトル', de: 'Sitzungstitel',
       es: 'Títulos de sesión', fr: 'Titres de session', pt: 'Títulos de sessão', ru: 'Названия сессий',
     },
-  })
+  }, page)
 }
 
 /**
@@ -210,15 +201,15 @@ function terminalFinish(finish: FinishReason): SessionTitleLlmFinish {
 /**
  * Execute one prepared auxiliary title request.
  *
- * The provider owns the system prompt, user input, default reasoning selection, and
- * output interpretation. This function owns route preparation, the final input
+ * The provider owns the system prompt, user input and output interpretation.
+ * The title slot selects the route and reasoning effort. This function owns the final input
  * byte limit, the output-token cap, the end-to-end deadline, cancellation, the
  * exact `session/title-llm-request` record, and stream assembly.
  * @param ctx - context exposing the registered LLM service.
  * @param config - validated execution controls.
  * @param request - service-owned session, route, message snapshot, current title, and cancellation.
  * @param titleProvider - registered title-provider identity recorded with the request.
- * @param prepared - title slot, system prompt, input, source-message seqs, and reasoning selector.
+ * @param prepared - title slot, system prompt, input and source-message seqs.
  * @returns assembled response blocks, terminal finish, and the exact route used.
  * @throws {Error} when input bounds, route preparation, the deadline, cancellation, or an operational finish failure occurs.
  */
@@ -242,15 +233,9 @@ export async function executeSessionTitleLlm(
     source: { kind: 'dsh-session-title-llm' },
   })]
   using callDeadline = deadline(request.signal, config.timeoutMs, SESSION_TITLE_TIMEOUT_CODE)
-  const { route, effortFor } = await prepared.slot.resolve(request.route, callDeadline.signal)
+  const { route, configure } = await prepared.slot.resolve(request.route, callDeadline.signal)
   const maxTokens = config.maxOutputTokens
-  const call = await ctx.llm.prepareCall({
-    ...route,
-    maxTokens,
-  }, callDeadline.signal, (controls, info) => {
-    const effort = effortFor(info) ?? prepared.selectReasoningEffort(info)
-    return { ...controls, ...effort === undefined ? {} : { reasoningEffort: effort } }
-  })
+  const call = await ctx.llm.prepareCall({ ...route, maxTokens }, callDeadline.signal, configure)
   const options: GenerateOptions = deepFreeze({
     ...call.config,
     messages,

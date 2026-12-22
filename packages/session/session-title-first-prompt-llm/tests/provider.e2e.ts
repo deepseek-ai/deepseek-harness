@@ -1,4 +1,6 @@
 import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
+import * as ModelSlot from '@deepseek-ai/dsh-auxiliary-model/slot'
+import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -45,9 +47,9 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('first-prompt title provider with
       timeoutMs: 60_000,
     })
     await ctx.plugin(AuxiliaryModel)
-    ctx.effect(() => ctx.auxiliaryModel.registerPreference('session-title', () => ({
+    await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-session-title' }, {
       model: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
-    })))
+    })
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('real-title-provider') })
     session.append('turn/start', {
       turn: 1,

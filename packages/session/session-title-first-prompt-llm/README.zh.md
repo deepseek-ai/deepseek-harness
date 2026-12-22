@@ -90,7 +90,7 @@ kind: "package-reference"
 
 #### Token 影响
 
-全新会话最多自动发出一次辅助请求，并受 `maxInputBytes` 与 `maxOutputTokens` 约束；显式刷新可能发出额外调用。默认选择模型支持的最低推理强度。主 agent 请求不会增加 token。
+全新会话最多自动发出一次辅助请求，并受 `maxInputBytes` 与 `maxOutputTokens` 约束；显式刷新可能发出额外调用。两种提供方都遵循[标题槽位的推理策略](../session-title-llm/README.zh.md#title-model)。主 agent 请求不会增加 token。
 
 #### KV Cache 影响
 

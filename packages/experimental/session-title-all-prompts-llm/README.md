@@ -92,7 +92,7 @@ The title model receives all eligible human messages through the current revisio
 
 #### Token effect
 
-One auxiliary request may follow every new eligible prompt, bounded per request by `maxInputBytes` and `maxOutputTokens`; explicit refreshes may add calls. By default it selects the model’s lowest available reasoning effort. The main agent request gains zero tokens.
+One auxiliary request may follow every new eligible prompt, bounded per request by `maxInputBytes` and `maxOutputTokens`; explicit refreshes may add calls. Both providers follow the [title slot’s reasoning policy](../../session/session-title-llm/README.md#title-model). The main agent request gains zero tokens.
 
 #### KV Cache effect
 

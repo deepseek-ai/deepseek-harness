@@ -1,4 +1,6 @@
 import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
+import * as ModelSlot from '@deepseek-ai/dsh-auxiliary-model/slot'
+import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished } from 'vitest'
@@ -104,9 +106,9 @@ async function harness(
   ctx.llm.registerAdapter(['title-route'], adapter)
   if (!inherit) {
     await ctx.plugin(AuxiliaryModel)
-    ctx.effect(() => ctx.auxiliaryModel.registerPreference('session-title', () => ({
+    await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-session-title' }, {
       model: { provider: 'title-route', model: 'title-model' },
-    })))
+    })
   }
   await ctx.plugin(providerPlugin, LLM_CONFIG)
   return { ctx, adapter }
@@ -236,9 +238,9 @@ describe('all-messages LLM title provider', () => {
     const adapter = new RecordingAdapter()
     ctx.llm.registerAdapter(['title-route'], adapter)
     await ctx.plugin(AuxiliaryModel)
-    ctx.effect(() => ctx.auxiliaryModel.registerPreference('session-title', () => ({
+    await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-session-title' }, {
       model: { provider: 'title-route', model: 'title-model' },
-    })))
+    })
     await ctx.plugin(providerPlugin, LLM_CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('absent-current-title') })
     const message = appendHumanPrompt(session, '番')

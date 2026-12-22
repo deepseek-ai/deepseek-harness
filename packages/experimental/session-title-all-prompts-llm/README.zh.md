@@ -92,7 +92,7 @@ kind: "package-reference"
 
 #### Token 影响
 
-每条符合条件的新提示词之后都可能发出一次辅助请求，每次请求受 `maxInputBytes` 与 `maxOutputTokens` 约束；显式刷新可能增加调用。默认选择模型支持的最低推理强度。主 agent（智能体）请求不会增加 token。
+每条符合条件的新提示词之后都可能发出一次辅助请求，每次请求受 `maxInputBytes` 与 `maxOutputTokens` 约束；显式刷新可能增加调用。两种提供方都遵循[标题槽位的推理策略](../../session/session-title-llm/README.zh.md#title-model)。主 agent（智能体）请求不会增加 token。
 
 #### KV Cache 影响
 

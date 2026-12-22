@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-session-title-llm` 在一致且固定的执行控制下执行一次准备好的辅助标题请求。每个提供方提供自己的系统指令、用户输入、源消息归因、默认推理强度与输出解释。本包负责解析路由、限制输入、输出与端到端时长，在整个流式处理期间保持调用方取消有效，记录模型可见的确切请求，并组装流。无效或迟到的操作结果在替换标题前被拒绝。
+`dsh-session-title-llm` 在一致且固定的执行控制下执行一次准备好的辅助标题请求。每个提供方提供自己的系统指令、用户输入、源消息归因与输出解释。本包负责解析路由、限制输入、输出与端到端时长，在整个流式处理期间保持调用方取消有效，记录模型可见的确切请求，并组装流。无效或迟到的操作结果在替换标题前被拒绝。
 
 ## 目录
 
@@ -29,13 +29,18 @@ kind: "package-library"
 
 ### 执行提供方请求
 
-插件启动时向 `ctx.sessionTitle` 注册提供方，并调用一次 `bindSessionTitleModel(ctx)`。每次请求都将返回的 `slot` 与 `system`、`input`、`messageSeqs` 和 `selectReasoningEffort` 一同传给 `executeSessionTitleLlm`。重复注册提供方会抛出错误。
+插件启动时向 `ctx.sessionTitle` 注册提供方，并调用一次 `bindSessionTitleModel(ctx, page)`。重复注册提供方会抛出错误。每次请求都将返回的 `slot` 与 `system`、`input` 和 `messageSeqs` 一同传给 `executeSessionTitleLlm`。
+
+可选参数 `page` 指定客户端显示标题控件的位置。首消息提供方属于隐藏组合包，使用默认值 `'builtin'`。只有可见组合包中的行才能传入 `'bundle'`，例如全消息提供方所在的行。
 
 每个请求都带有 `currentTitle`，即服务在调用时捕获的最新已接纳标题快照，包括已接纳的回退标题。提供方自行决定是否使用它：全消息提供方只锚定来源为提供方的标题（包括继承自不同提供方的标题），并把回退、用户与不存在的标题视为初始生成。首消息提供方忽略 `currentTitle`。
 
+<a id="title-model"></a>
 ### 路由与失败约定
 
-两种标题策略默认使用共享辅助模型。如需替换默认设置，请在 [`auxiliary-model-session-title` 配置项](../../llm/auxiliary-model/README.zh.md)中设置 `config.model` 和 `config.reasoningEffort`。对话路由来自已记录的 `request/header`。首次请求之前刷新标题时，需要选择无需对话路由即可确定的模型。执行器在发送前检查完整输入、准备适配器调用，并将确切请求记录到 `session/title-llm-request`。超时限制包含选择模型的时间。取消、超时或运行错误会使调用失败，即使适配器随后返回结果也不会采纳。提供方收到组装后的内容、模型标识及结束原因 `stop`、`tool-calls` 或 `max-tokens`。
+两种标题策略默认使用共享辅助模型，推理强度取模型支持的最低等级，不受共享推理强度设置影响。如需替换默认设置，请在 [`auxiliary-model-session-title` 配置项](../../llm/auxiliary-model/README.zh.md)中设置 `config.model` 和 `config.reasoningEffort`。若模型不支持标题任务明确指定的推理强度，请求会在发送前停止。
+
+对话路由来自已记录的 `request/header`。首次请求之前刷新标题时，需要选择无需对话路由即可确定的模型。执行器在发送前检查完整输入、准备适配器调用，并将确切请求记录到 `session/title-llm-request`。超时限制包含选择模型的时间。取消、超时或运行错误会使调用失败，即使适配器随后返回结果也不会采纳。提供方收到组装后的内容、模型标识及结束原因 `stop`、`tool-calls` 或 `max-tokens`。
 
 ### 配置
 
@@ -61,7 +66,7 @@ kind: "package-library"
 
 ### 设计理念
 
-一份小型共享执行策略，使操作行为无法漂移：执行控制校验、路由解析、预算执行、取消、请求记录与流式组装都在这里。提示词措辞、标题长度目标、默认推理强度与输出解释仍归各提供方所有。
+两种提供方共用执行限制、模型与推理强度选择、取消、请求记录和流式组装逻辑。各提供方负责提示词措辞、标题长度目标和输出解释。
 
 ### 源码地图
 
@@ -71,7 +76,7 @@ kind: "package-library"
 
 ### 请求流程
 
-调用方构建准备好的输入并进行封装；函数依据 `maxInputBytes` 检查完整输入。若槽位未指定推理强度，`ctx.llm.prepareCall()` 调用提供方的推理强度选择器。函数把确切输入、输出上限与解析后的强度记录到 `session/title-llm-request`，然后在共享截止时间内通过同一捕获的适配器代次分发。`purpose: 'session-title'` 仅提供归属标注。请求不带 agent loop 身份，也不进入对话历史。生成失败仍保留请求记录。 本包在 `LlmRequestPurposeMap` 中声明 `session-title`；导入其公开入口即可加载该声明。
+执行器依据 `maxInputBytes` 检查完整输入，并将标题槽位的 `configure` 函数传给 `ctx.llm.prepareCall()`，根据已绑定适配器的能力选择推理强度。函数把确切输入、输出上限与解析后的强度记录到 `session/title-llm-request`，然后在共享截止时间内通过同一捕获的适配器代次分发。`purpose: 'session-title'` 仅提供归属标注。请求不带 agent loop 身份，也不进入对话历史。生成失败仍保留请求记录。 本包在 `LlmRequestPurposeMap` 中声明 `session-title`；导入其公开入口即可加载该声明。
 
 </details>
 

@@ -101,7 +101,7 @@ Reviewer 以固定策略作为 system prompt，随后依次发送：一条仅含
 
 #### 模型看到什么
 
-对话模型取自最新的 `request/header.config`。任务指定的推理强度优先。任务跟随辅助模型且未指定强度时，继承共用的推理强度。两者都未设置时使用适配器默认值。固定 `REVIEW_POLICY` 替代恰好一个动作的人工审批：allow 后立即以 Full access 执行。这些 user 消息只包含上文列出的保留事实。响应为一个严格 JSON text 对象，包含 `risk` 与 `decision`；deny 可附字符串 `reason`。Reasoning blocks 可以位于这唯一 text block 之前。只有 `low + allow`、`medium + allow/deny` 和 `high + deny` 合法。
+对话模型取自最新的 `request/header.config`。若模型不支持自动审查明确指定的推理强度，工具调用会被阻止。未单独指定推理强度时，审查模型仅在跟随辅助模型且支持共享推理强度时继承该设置。其他情况使用适配器默认值。固定 `REVIEW_POLICY` 替代恰好一个动作的人工审批：allow 后立即以 Full access 执行。这些 user 消息只包含上文列出的保留事实。响应为一个严格 JSON text 对象，包含 `risk` 与 `decision`；deny 可附字符串 `reason`。Reasoning blocks 可以位于这唯一 text block 之前。只有 `low + allow`、`medium + allow/deny` 和 `high + deny` 合法。
 
 #### Token 影响
 

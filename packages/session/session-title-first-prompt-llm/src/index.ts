@@ -4,7 +4,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
-import { type LlmResolvedModelInfo, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionTitleProviderId } from '@deepseek-ai/dsh-session-title/types'
@@ -26,7 +25,7 @@ import {
 export const name = brandString<SessionTitleProviderId>('session-title-first-prompt-llm')
 export const inject = ['sessionTitle', 'llm', 'sessions']
 
-/* jscpd:ignore-start -- each provider owns its title-length targets and reasoning control. */
+/* jscpd:ignore-start -- each provider owns its title-length targets. */
 /** Required execution controls plus this provider's title-length targets; no defaults. */
 export interface Config extends SessionTitleLlmConfig {
   /** Target word count for non-CJK titles. */
@@ -71,10 +70,6 @@ function resolveConfig(config: Config): ResolvedConfig {
     targetCjkCharacters: assertTarget('targetCjkCharacters', targetCjkCharacters),
   }
 }
-
-/** Select the route's least supported reasoning effort for a title call. */
-const selectReasoningEffort = (model: Readonly<LlmResolvedModelInfo>): ReasoningEffortId | undefined =>
-  model.reasoning?.efforts[0]?.id
 /* jscpd:ignore-end */
 
 /* jscpd:ignore-start -- independent provider strategies share only the execution module, not prompt or parsing policy. */
@@ -142,7 +137,7 @@ function titleFromResponse(response: SessionTitleLlmResponse): string {
  */
 export function apply(ctx: Context, config: Config): void {
   const resolved = resolveConfig(config)
-  const slot = bindSessionTitleModel(ctx)
+  const slot = bindSessionTitleModel(ctx, 'builtin')
   ctx.sessionTitle.register({
     id: name,
     automatic: 'first-prompt',
@@ -154,7 +149,6 @@ export function apply(ctx: Context, config: Config): void {
         system: systemPrompt(resolved),
         input: frameMessages([first]),
         messageSeqs: [first.seq],
-        selectReasoningEffort,
       })
       return {
         title: titleFromResponse(response),

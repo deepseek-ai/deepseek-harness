@@ -90,7 +90,7 @@ The title model receives this provider's title instruction and a JSON array cont
 
 #### Token effect
 
-At most one automatic auxiliary request is made for a fresh session, bounded by `maxInputBytes` and `maxOutputTokens`; explicit refreshes may make additional calls. By default it selects the model’s lowest available reasoning effort. The main agent request gains zero tokens.
+At most one automatic auxiliary request is made for a fresh session, bounded by `maxInputBytes` and `maxOutputTokens`; explicit refreshes may make additional calls. Both providers follow the [title slot’s reasoning policy](../session-title-llm/README.md#title-model). The main agent request gains zero tokens.
 
 #### KV Cache effect
 
