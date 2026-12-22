@@ -10,7 +10,7 @@ import { CompactionEngine, ManualCompactionError } from '@deepseek-ai/dsh-compac
 import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
 import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain, fitOutputCap } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain, fittedRequestCap } from '@deepseek-ai/dsh-llm'
 import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-agent'
@@ -244,15 +244,11 @@ export class BasicCompactionEngine extends CompactionEngine {
     ) => {
       // LlmRuntime lowers a request's output cap to the room its input leaves; a reply cut there is sent again.
       const contextWindow = agent.session.requestContext()?.contextWindow
-      const headerTools = agent.session.requestHeader()?.tools
-      const fitted = reason.kind === 'max-tokens' && config.maxTokens !== undefined && contextWindow !== undefined
-        ? fitOutputCap({
-          messages: agent.session.deriveMessages(),
-          ...headerTools === undefined ? {} : { tools: headerTools },
-          maxTokens: config.maxTokens,
-        }, contextWindow)
-        : undefined
-      const cut = fitted !== undefined && config.maxTokens !== undefined && fitted < config.maxTokens
+      const measurement = reason.kind === 'max-tokens' ? this.ctx.tokenMeter.measure(agent.session) : undefined
+      const cut = measurement !== undefined
+        && config.maxTokens !== undefined
+        && contextWindow !== undefined
+        && fittedRequestCap(config.maxTokens, contextWindow, measurement.totalTokens) < config.maxTokens
       const overflowed = (reason.kind === 'error' || reason.kind === 'aborted')
         && reason.failure.code === CONTEXT_WINDOW_EXCEEDED_CODE
       if ((!cut && !overflowed) || signal.aborted) return next()
@@ -295,7 +291,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       }
 
       if (cut) {
-        if (selectCompactableRange(agent.session, this.ctx.tokenMeter.measure(agent.session), 0, false) === null) {
+        if (measurement === undefined || selectCompactableRange(agent.session, measurement, 0, false) === null) {
           return next()
         }
         // A reply cut at a lowered output cap is sent again once, whether or not the compaction succeeds.
