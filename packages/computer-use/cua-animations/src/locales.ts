@@ -11,9 +11,9 @@ export interface HintCopy {
   readonly automating: string
   /** Compact text shown on narrower windows while an agent actively keeps the window border lit. */
   readonly automatingShort: string
-  /** Unified text shown while an agent is blocked on a mid-turn wait (`agent/paused`). */
+  /** Unified text shown while an agent is blocked on a wait (`agent/paused`). */
   readonly paused: string
-  /** Compact text shown on narrower windows while an agent is blocked on a mid-turn wait (`agent/paused`). */
+  /** Compact text shown on narrower windows while an agent is blocked on a wait (`agent/paused`). */
   readonly pausedShort: string
 }
 

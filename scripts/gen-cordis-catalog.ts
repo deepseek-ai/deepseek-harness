@@ -492,7 +492,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   TurnBoundaryProjection: 'core.md',
   AgentStatus: 'core.md',
   AgentPauseId: 'core.md',
-  AgentPauseReason: 'core.md',
   AssistantStreamFrame: 'core.md',
   ContentBlock: 'llm-streaming.md',
   CreateAgentOptions: 'core.md',

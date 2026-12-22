@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { Context, Service } from '@deepseek-ai/cordis'
-import { emitAgentEvent, type Agent, type AgentPauseId, type AgentPauseReason } from '@deepseek-ai/dsh-agent'
+import { emitAgentEvent, type Agent, type AgentPauseId } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, HarnessError, type MessageId, type ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -29,7 +29,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 import type {
-  AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionRequestEvent, PendingUserQuestion, QuestionTimeoutEvent,
+  AskUserQuestionAnswer, AskUserQuestionRequestEvent, PendingUserQuestion, QuestionTimeoutEvent,
   QuestionTimeoutId,
 } from './types.ts'
 
@@ -86,16 +86,6 @@ function restoreUserQuestionError(reason: unknown): unknown {
     && typeof reason.message === 'string'
     && typeof reason.code === 'string') {
     return new UserQuestionError(reason.message, reason.code, { cause: reason })
-  }
-  return reason
-}
-
-function pauseReasonFor(questions: readonly AskUserQuestionItem[]): AgentPauseReason {
-  let reason: AgentPauseReason = 'question'
-  for (const question of questions) {
-    const kind = question.intent?.kind
-    if (kind === 'approval') return 'approval'
-    if (kind === 'plan-review') reason = 'plan-review'
   }
   return reason
 }
@@ -330,7 +320,7 @@ export class UserQuestionService extends TypertRemoteService {
     try {
       const inner: AskUserQuestionRequest = { ...request, signal: wait.signal, wait: { callId, timed: true } }
       this.validateAsk(inner)
-      return await this.withPause(request.agent, request.questions, async () => {
+      return await this.withPause(request.agent, request.signal, async () => {
         try {
           return await this.executeAsk(inner)
         } catch (error) {
@@ -375,20 +365,23 @@ export class UserQuestionService extends TypertRemoteService {
   async ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer> {
     this.validateAsk(request)
     if (request.agent === undefined) return this.executeAsk(request)
-    return this.withPause(request.agent, request.questions, () => this.executeAsk(request))
+    return this.withPause(request.agent, request.signal, () => this.executeAsk(request))
   }
 
   private async withPause<T>(
     agent: Agent,
-    questions: readonly AskUserQuestionItem[],
+    signal: AbortSignal | undefined,
     run: () => Promise<T>,
   ): Promise<T> {
     const pauseId = brandString<AgentPauseId>(randomUUID())
-    emitAgentEvent(this.ctx, agent, 'agent/paused', { id: pauseId, reason: pauseReasonFor(questions) })
+    emitAgentEvent(this.ctx, agent, 'agent/paused', { id: pauseId })
     try {
       return await run()
     } finally {
-      emitAgentEvent(this.ctx, agent, 'agent/resumed', { id: pauseId })
+      emitAgentEvent(this.ctx, agent, 'agent/resumed', {
+        id: pauseId,
+        ...(signal?.aborted ? { cancelled: true } : {}),
+      })
     }
   }
 

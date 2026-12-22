@@ -533,12 +533,12 @@ describe('approval policy (the approval/policy fold)', () => {
     const ctx = await context()
     await ctx.plugin(ApprovalService)
     const { agent, session } = await sessionAgent(ctx, 'sess-pause-events')
-    const events: Array<{ type: 'paused' | 'resumed'; id: string; reason?: string }> = []
-    ctx.on('agent/paused', ({ agent: subject, id, reason }) => {
-      if (subject === agent) events.push({ type: 'paused', id, reason })
+    const events: Array<{ type: 'paused' | 'resumed'; id: string; cancelled?: boolean }> = []
+    ctx.on('agent/paused', ({ agent: subject, id }) => {
+      if (subject === agent) events.push({ type: 'paused', id })
     }, { global: true })
-    ctx.on('agent/resumed', ({ agent: subject, id }) => {
-      if (subject === agent) events.push({ type: 'resumed', id })
+    ctx.on('agent/resumed', ({ agent: subject, id, cancelled }) => {
+      if (subject === agent) events.push({ type: 'resumed', id, ...(cancelled === undefined ? {} : { cancelled }) })
     }, { global: true })
 
     // Normal wait emits paused before the answerer resolves and resumed after.
@@ -546,16 +546,16 @@ describe('approval policy (the approval/policy fold)', () => {
     ctx.on('approval/request', () => pending.promise)
     const decision = ctx.approval.request({ agent, toolName: 'bash' })
     expect(events).toHaveLength(1)
-    expect(events[0]).toMatchObject({ type: 'paused', reason: 'approval' })
+    expect(events[0]).toMatchObject({ type: 'paused' })
     const pauseId = events[0]!.id
     pending.resolve('allowed-once')
     await expect(decision).resolves.toBe('allowed-once')
     expect(events).toEqual([
-      { type: 'paused', id: pauseId, reason: 'approval' },
+      { type: 'paused', id: pauseId },
       { type: 'resumed', id: pauseId },
     ])
 
-    // Aborting mid-wait still emits the paired resumed event.
+    // Aborting mid-wait emits the paired resumed event marked cancelled.
     events.length = 0
     const controller = new AbortController()
     const neverSettled = Promise.withResolvers<ApprovalOutcome>()
@@ -565,9 +565,9 @@ describe('approval policy (the approval/policy fold)', () => {
     controller.abort()
     await expect(aborted).resolves.toBe('cancelled')
     expect(events).toHaveLength(2)
-    expect(events[1]).toEqual({ type: 'resumed', id: events[0]!.id })
+    expect(events[1]).toEqual({ type: 'resumed', id: events[0]!.id, cancelled: true })
 
-    // A listener that aborts synchronously during agent/paused settles cancelled and still emits resumed.
+    // A listener that aborts synchronously during agent/paused settles cancelled and still emits resumed with cancelled.
     events.length = 0
     const syncAbort = new AbortController()
     const disposeSyncAbort = ctx.on('agent/paused', ({ agent: subject }) => {
@@ -576,8 +576,8 @@ describe('approval policy (the approval/policy fold)', () => {
     await expect(ctx.approval.request({ agent, toolName: 'bash', signal: syncAbort.signal })).resolves.toBe('cancelled')
     disposeSyncAbort()
     expect(events).toEqual([
-      { type: 'paused', id: events[0]!.id, reason: 'approval' },
-      { type: 'resumed', id: events[0]!.id },
+      { type: 'paused', id: events[0]!.id },
+      { type: 'resumed', id: events[0]!.id, cancelled: true },
     ])
 
     // Pre-aborted signals and deterministic 'never' policy do not pause the agent.

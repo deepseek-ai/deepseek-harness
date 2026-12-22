@@ -4,7 +4,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type { AppCastOverlaySource } from '@deepseek-ai/dsh-app-cast'
-import type { Agent, AgentPauseId, AgentPauseReason } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentPauseId } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CuaOperationPrepareEvent, CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
 import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
@@ -420,15 +420,15 @@ test('agent pauses show the unified paused hint while running, collapse overlapp
   const { ctx, p, submit, turnEnded } = await fixture()
   const agent = { id: session } as Agent
   const otherAgent = { id: child } as Agent
-  const pause = (id: string, reason: AgentPauseReason, target: Agent = agent): void => {
-    ctx.emit('agent/paused', { agent: target, id: brandString<AgentPauseId>(id), reason })
+  const pause = (id: string, target: Agent = agent): void => {
+    ctx.emit('agent/paused', { agent: target, id: brandString<AgentPauseId>(id) })
   }
-  const resume = (id: string, target: Agent = agent): void => {
-    ctx.emit('agent/resumed', { agent: target, id: brandString<AgentPauseId>(id) })
+  const resume = (id: string, target: Agent = agent, cancelled?: boolean): void => {
+    ctx.emit('agent/resumed', { agent: target, id: brandString<AgentPauseId>(id), ...(cancelled ? { cancelled } : {}) })
   }
 
   // Pausing without a running animator never spawns one.
-  pause('p0', 'question')
+  pause('p0')
   resume('p0')
   expect(p.spawn).not.toHaveBeenCalled()
 
@@ -440,14 +440,14 @@ test('agent pauses show the unified paused hint while running, collapse overlapp
   animator.answer(1)
   animator.answer(2)
 
-  pause('p1', 'approval')
+  pause('p1')
   expect(await animator.at(2)).toEqual({
     id: 3, method: 'hint', owner: session, text: 'DeepSeek Harness is paused', shortText: 'DSH paused', paused: true,
   })
   animator.answer(3)
 
   // A second overlapping pause keeps the unified paused state without sending a duplicate hint.
-  pause('p2', 'plan-review')
+  pause('p2')
   expect(animator.received).toHaveLength(3)
 
   // Resuming only the first pause leaves the agent paused with no extra hint.
@@ -465,8 +465,8 @@ test('agent pauses show the unified paused hint while running, collapse overlapp
   resume('unknown')
   expect(animator.received).toHaveLength(4)
 
-  // Another agent pausing with any reason uses the same unified paused message.
-  pause('p3', 'question', otherAgent)
+  // Another agent pausing uses the same unified paused message.
+  pause('p3', otherAgent)
   expect(await animator.at(4)).toEqual({
     id: 5, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', shortText: 'DSH paused', paused: true,
   })
@@ -500,6 +500,53 @@ test('agent pauses show the unified paused hint while running, collapse overlapp
   expect(await third.at(1)).toEqual({ id: 11, method: 'settle', owner: session, window: '42' })
   third.answer(10)
   third.answer(11)
+
+  // Cancelled resume keeps the paused appearance until turn/end clears it (no cobalt flash during fade-out).
+  pause('p4')
+  expect(await third.at(2)).toEqual({
+    id: 12, method: 'hint', owner: session, text: 'DeepSeek Harness is paused', shortText: 'DSH paused', paused: true,
+  })
+  third.answer(12)
+  resume('p4', agent, true)
+  expect(third.received).toHaveLength(3)
+  turnEnded(session)
+  expect(await third.at(3)).toEqual({ id: 13, method: 'clear', owner: session })
+  third.answer(13)
+
+  // If a cancelled pause is followed by another pause or a new operation without turn/end, state stays coherent.
+  pause('p5')
+  expect(await third.at(4)).toEqual({
+    id: 14, method: 'hint', owner: session, text: 'DeepSeek Harness is paused', shortText: 'DSH paused', paused: true,
+  })
+  third.answer(14)
+  resume('p5', agent, true)
+  pause('p6')
+  expect(third.received).toHaveLength(5)
+  resume('p6', agent, true)
+  submit('screenshot', notes)
+  expect(await third.at(5)).toEqual({
+    id: 15, method: 'hint', owner: session, text: null, shortText: null, paused: false,
+  })
+  expect(await third.at(6)).toEqual({ id: 16, method: 'settle', owner: session, window: '42' })
+  third.answer(15)
+  third.answer(16)
+
+  // If the animator exits while pendingUnpause is set, the next operation starts cleanly without sending a stale unpause.
+  pause('p7')
+  expect(await third.at(7)).toEqual({
+    id: 17, method: 'hint', owner: session, text: 'DeepSeek Harness is paused', shortText: 'DSH paused', paused: true,
+  })
+  third.answer(17)
+  resume('p7', agent, true)
+  third.exit.resolve({ exitCode: 0, signal: null })
+  await Promise.resolve()
+  await Promise.resolve()
+  submit('screenshot', notes)
+  const fourth = await p.animator(3)
+  expect(await fourth.at(0)).toEqual(configure(18))
+  expect(await fourth.at(1)).toEqual({ id: 19, method: 'settle', owner: session, window: '42' })
+  fourth.answer(18)
+  fourth.answer(19)
 })
 
 test('hint copy follows the Harness locale setting and updates live for running and paused agents', async () => {
@@ -517,7 +564,7 @@ test('hint copy follows the Harness locale setting and updates live for running 
   await Promise.resolve()
 
   // Pause before starting the animator; startup sends both the localized defaultHint and paused hint.
-  ctx.emit('agent/paused', { agent, id: brandString<AgentPauseId>('p1'), reason: 'approval' })
+  ctx.emit('agent/paused', { agent, id: brandString<AgentPauseId>('p1') })
   submit('screenshot', notes)
   const animator = await p.animator(0)
   expect(await animator.at(0)).toEqual({

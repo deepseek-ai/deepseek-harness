@@ -6681,10 +6681,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'agent/paused',
     mode: 'emit',
-    signature: '\'agent/paused\'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId; reason: AgentPauseReason }): void',
-    summary: 'One blocking wait began on a running agent without ending its turn (for example, awaiting an approval decision or user answer).',
-    description: 'One blocking wait began on a running agent without ending its turn (for example, awaiting an approval decision or user answer). Multiple waits may overlap concurrently; each is paired by `agent/resumed` with the same `id` when that wait settles, aborts, or expires.',
-    parameters: [{ name: 'payload', description: '.reason - category explaining what the agent is waiting on. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
+    signature: '\'agent/paused\'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId }): void',
+    summary: 'One blocking wait began on a live agent (for example, awaiting an approval decision or user answer during a turn or maintenance run).',
+    description: 'One blocking wait began on a live agent (for example, awaiting an approval decision or user answer during a turn or maintenance run). Multiple waits may overlap concurrently; each is paired by `agent/resumed` with the same `id` when that wait settles, aborts, or expires.',
+    parameters: [{ name: 'payload', description: '.id - unique identity of this pause, paired with `agent/resumed`. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
   },
   {
     name: 'agent/pre-step',
@@ -6705,10 +6705,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'agent/resumed',
     mode: 'emit',
-    signature: '\'agent/resumed\'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId }): void',
+    signature: '\'agent/resumed\'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId; cancelled?: boolean }): void',
     summary: 'One blocking wait previously announced by `agent/paused` ended (settled, aborted, or timed out).',
     description: 'One blocking wait previously announced by `agent/paused` ended (settled, aborted, or timed out). Other overlapping waits on the same agent may still be active.',
-    parameters: [{ name: 'payload', description: '.id - identity of the pause that ended. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
+    parameters: [{ name: 'payload', description: '.cancelled - true when the wait ended because its cancellation signal aborted. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
   },
   {
     name: 'agent/status',
@@ -7637,14 +7637,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AgentPauseId',
     declaration: 'export type AgentPauseId = Branded<\'AgentPauseId\'>;',
-  },
-  {
-    name: 'AgentPauseReason',
-    declaration: 'export type AgentPauseReason = keyof AgentPauseReasonMap;',
-  },
-  {
-    name: 'AgentPauseReasonMap',
-    declaration: 'export interface AgentPauseReasonMap {\n    approval: true;\n    question: true;\n    \'plan-review\': true;\n}',
   },
   {
     name: 'AgentPreset',

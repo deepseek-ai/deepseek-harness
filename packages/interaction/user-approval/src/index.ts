@@ -301,7 +301,7 @@ export class ApprovalService extends Service {
     // of registration order — only the service's own request path can.
     if (this.effectivePolicy(session) === 'never') return 'rejected'
     const pauseId = brandString<AgentPauseId>(randomUUID())
-    emitAgentEvent(this.ctx, req.agent, 'agent/paused', { id: pauseId, reason: 'approval' })
+    emitAgentEvent(this.ctx, req.agent, 'agent/paused', { id: pauseId })
     try {
       // A listener of `agent/paused` may abort the signal before the waterfall starts.
       if (signal?.aborted) return 'cancelled'
@@ -337,7 +337,10 @@ export class ApprovalService extends Service {
         })
       })
     } finally {
-      emitAgentEvent(this.ctx, req.agent, 'agent/resumed', { id: pauseId })
+      emitAgentEvent(this.ctx, req.agent, 'agent/resumed', {
+        id: pauseId,
+        ...(signal?.aborted ? { cancelled: true } : {}),
+      })
     }
   }
 }

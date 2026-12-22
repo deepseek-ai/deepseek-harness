@@ -4,7 +4,6 @@
  * @module @deepseek-ai/dsh-agent/types
  */
 
-import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
 import type { UserMessage } from '@deepseek-ai/dsh-llm/types'
 // Type-only: the Workspace registry's archive-admission family map this registry merges `turn` into.
@@ -39,25 +38,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 /** One of the two ordered pending-message lists owned by an agent. */
 export type InboxTarget = 'next-turn' | 'next-step'
-
-/** Unique identity of one active blocking pause on an agent. */
-export type AgentPauseId = Branded<'AgentPauseId'>
-
-/**
- * Merge-extensible map of why an agent's running turn is blocked waiting for
- * an external decision or input without ending the turn.
- */
-export interface AgentPauseReasonMap {
-  /** Waiting for a permission or approval decision. */
-  approval: true
-  /** Waiting for a human answer to a question. */
-  question: true
-  /** Waiting for human review of a proposed plan. */
-  'plan-review': true
-}
-
-/** Category explaining why an agent is temporarily blocked mid-turn. */
-export type AgentPauseReason = keyof AgentPauseReasonMap
 
 /** Complete pending Inbox value reconstructed from durable splices. */
 export interface InboxState {
