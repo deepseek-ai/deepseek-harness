@@ -194,7 +194,8 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
     const added = await git.run([...overrides, 'add', '--all', '--ignore-errors', ...pathspec], options)
     /* v8 ignore next -- git reports a skipped unreadable file only on hosts whose permissions the tests can revoke. */
     if (added.exitCode !== 1) ok(added, `git add in ${workspace.root}`)
-    return ok(await git.run(['write-tree'], options), 'git write-tree').stdout.trim()
+    // write-tree can recheck file content when index timestamps are ambiguous.
+    return ok(await git.run([...overrides, 'write-tree'], options), 'git write-tree').stdout.trim()
   } finally {
     await rm(scratch, { recursive: true, force: true })
   }

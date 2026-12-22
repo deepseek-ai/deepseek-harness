@@ -78,12 +78,17 @@ describe('snapshots and diffs', () => {
     assert.isString(first)
     git(cwd, 'config', 'include.path', 'drivers')
     await writeFile(join(cwd, '.git', 'drivers'), '[filter "Text.Trim"]\nclean = git stripspace\nrequired = true\n')
-    git(cwd, 'config', 'filter.other.process', 'git stripspace')
+    git(cwd, 'config', 'filter.other.process', 'git --version')
     git(cwd, 'config', 'filter.other.required', 'true')
     await writeFile(join(cwd, '.gitattributes'), 'a -text filter=Text.Trim\nb -text filter=other\n')
     for (const file of ['a', 'b']) await writeFile(join(cwd, file), 'text  \n')
+    const run = vi.spyOn(command, 'run')
     const second = await snapshotTree(command, workspace, signal)
     assert.isString(second)
+    for (const step of ['add', 'write-tree']) {
+      const args = run.mock.calls.find(([argv]) => argv.includes(step))?.[0]
+      expect(args).toEqual(expect.arrayContaining(['filter.Text.Trim.clean=', 'filter.other.process=', 'filter.other.required=false']))
+    }
     for (const file of ['a', 'b']) {
       const blob = await treeBlob(command, workspace, second, file, signal)
       assert.isNotNull(blob)
