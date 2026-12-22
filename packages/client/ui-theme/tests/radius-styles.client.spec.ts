@@ -78,6 +78,18 @@ const supportedScale = Number(parseRules(cornerShape).flatMap(rule => rule.decla
   .find(([name]) => name === '--dsw-corner-radius-scale')?.[1])
 
 /**
+ * Read the ordinary radius a scaled border-radius writes.
+ * @param radius - a border-radius declaration value.
+ * @returns the token's or literal's ordinary radius in px, or undefined for other values.
+ */
+function ordinaryRadius(radius: string): number | undefined {
+  const token = /^var\((--dsw-radius-[a-z]+)\)$/.exec(radius)
+  if (token) return tokenRadii.get(token[1]!)
+  if (!new RegExp(`^${SCALED_LITERAL}$`).test(radius)) return undefined
+  return Number(/(\d+(?:\.\d+)?)px/.exec(radius)![1])
+}
+
+/**
  * Find finite radii that reach half the declared height under the superellipse
  * corner scale. Such a corner is clamped into a full-round end, which a
  * superellipse draws as a squared capsule; a capsule or circle writes `999px`
@@ -92,9 +104,7 @@ function superellipseCapsules(css: string): string[] {
     const height = /^(\d+(?:\.\d+)?)px$/.exec(declarations.get('height') ?? declarations.get('block-size') ?? '')
     const radius = declarations.get('border-radius')
     if (!height || radius === undefined) return []
-    const token = /^var\((--dsw-radius-[a-z]+)\)$/.exec(radius)
-    const literal = new RegExp(`^${SCALED_LITERAL}$`).test(radius) ? /(\d+(?:\.\d+)?)px/.exec(radius) : null
-    const ordinary = token ? tokenRadii.get(token[1]!) : literal ? Number(literal[1]) : undefined
+    const ordinary = ordinaryRadius(radius)
     if (ordinary === undefined || ordinary * supportedScale < Number(height[1]) / 2) return []
     return [`${rule.selectors.join(', ')}: border-radius: ${radius}`]
   })
