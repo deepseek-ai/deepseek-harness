@@ -1,0 +1,9 @@
+# The launcher scenario asserts exact geometry. Without stall profiling, no
+# capture adds a badge to the launcher or a row to its list.
+- id: experimental-inspector
+  config:
+    port: 0
+    captureFetch: false
+    profileStalls: false
+- id: session-inspector
+  disabled: true

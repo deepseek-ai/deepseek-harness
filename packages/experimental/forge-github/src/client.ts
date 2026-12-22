@@ -2,7 +2,7 @@
 
 import type { ForgeFailure } from '@deepseek-ai/dsh-experimental-forge'
 import type { GraphqlReader } from './commits.ts'
-import { GhMissingError, GhOutputLimitError, GhTimeoutError, GhUnavailableError } from './gh.ts'
+import { GhMissingError, GhOutputLimitError, GhTimeoutError, GhUnavailableError, graphqlCall } from './gh.ts'
 import type { GhOutput, GhRunner } from './gh.ts'
 import { hasGraphqlFields } from './graphql.ts'
 import { sendMutation } from './mutation.ts'
@@ -65,16 +65,17 @@ export class GitHubClient {
   }
 
   /**
-   * Run one reading `gh` command, returning its output. A refusal, a `gh` that
-   * cannot start, output over `maxOutputBytes`, and a run past `timeoutMs` become failures.
+   * Run one reading `gh` command, with `input` on its standard input when given, returning its output. A refusal, a
+   * `gh` that cannot start, output over `maxOutputBytes`, and a run past `timeoutMs` become failures.
    * @param args - `gh` arguments.
    * @param signal - cancellation of the read.
+   * @param input - text for the command's standard input.
    * @returns the command's standard output, or why it produced none.
    */
-  async read(args: readonly string[], signal: AbortSignal): Promise<string | ForgeFailure> {
+  async read(args: readonly string[], signal: AbortSignal, input?: string): Promise<string | ForgeFailure> {
     let output: GhOutput | GhUnavailableError
     try {
-      output = await this.attempt(args, signal)
+      output = await this.attempt(args, signal, input)
     } catch (error) {
       if (error instanceof GhOutputLimitError) return { code: 'too-large', message: error.message }
       if (error instanceof GhTimeoutError) return { code: 'unavailable', message: error.message }
@@ -90,8 +91,9 @@ export class GitHubClient {
   }
 
   /** Run one GraphQL request; a refusal, a body that is not GraphQL, and GraphQL errors become failures. */
-  readonly graphql: GraphqlReader = async (args, signal) => {
-    const output = await this.read(args, signal)
+  readonly graphql: GraphqlReader = async (host, query, variables, signal) => {
+    const { args, input } = graphqlCall(host, query, variables)
+    const output = await this.read(args, signal, input)
     if (typeof output !== 'string') return { ok: false, failure: output }
     const body = parseJson(output)
     if (!hasGraphqlFields(body)) return { ok: false, failure: { code: 'unavailable', message: 'unexpected GitHub response' } }
@@ -113,11 +115,12 @@ export class GitHubClient {
    * Run one `gh` command; a `gh` that cannot start resolves to its error, and every other rejection passes on.
    * @param args - `gh` arguments.
    * @param signal - cancellation of the run.
+   * @param input - text for the command's standard input.
    * @returns the command's output, or the error of a `gh` that could not start.
    */
-  async attempt(args: readonly string[], signal: AbortSignal): Promise<GhOutput | GhUnavailableError> {
+  async attempt(args: readonly string[], signal: AbortSignal, input?: string): Promise<GhOutput | GhUnavailableError> {
     try {
-      return await this.gh(args, signal)
+      return await this.gh(args, signal, input)
     } catch (error) {
       if (error instanceof GhUnavailableError) return error
       throw error

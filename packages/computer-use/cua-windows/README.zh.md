@@ -91,14 +91,14 @@ inputGap:
 要测试智能体受到打扰时的反应，请在 Windows 提供方[设置 `simulateUserInput: true`](../cua/README.zh.md#simulate-user-input)。
 
 1. 选择操作前先检查 `cua.getCapabilities()`。Windows 的辅助功能和键盘输入仅支持窗口作用域；截图和指针操作也必须使用 Window 对象。
-2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`relative: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。
+2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`normalized: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。向窗口投递 `moveBy` 时，位移以物理像素为单位。投递鼠标消息前，按接收窗口 DPI 与系统 DPI 的比值换算客户区坐标。窗口所在显示器的缩放比例与系统不同时，落点可能有偏差。每次移动从客户区中心开始，横纵坐标超出范围时分别截到最近的边界像素。重复发送相同位移时落点相同，桌面指针保持不动。显式传入 `useSystemInput: true` 时，`moveBy` 将 `[dx, dy]` 直接传给 `SendInput`。目标窗口必须位于前台，指针可以在窗口外或其他窗口上。Windows 将移动事件交给捕获鼠标的窗口。没有窗口捕获鼠标时，由指针下方的窗口接收。鼠标速度和加速设置可能影响实际距离。系统输入的 `systemPointerMoved` 表示 Windows 是否接收了非零位移，即使应用锁定了光标也可能返回 `true`。
 3. `pressKey`、`click` 和 `drag` 都接受 `ctrl`（别名 `control`）、`alt` 和 `shift`。只有 `click` 和 `drag` 接受 `win`。使用 `useSystemInput: true` 时，键盘和指针输入要求目标窗口位于前台；解释必要的焦点切换，显式激活应用或让用户聚焦目标窗口，再重新观察。省略或传 false 则通过窗口消息投递，不改变前台。不要假定选择 App 或 Window 会改变焦点。
-4. `dispatched` 只表示分派情况，不证明预期效果已经发生。继续操作前先观察结果。窗口变化、快照过期、超时或取消后，不要盲目重放输入，也不要自动切换目标窗口。
+4. 向窗口投递 `mouseMove` 时，`dispatched: true` 表示 helper 已找到接收窗口并调用 `PostMessage`。只有投递成功才更新记录的鼠标位置。继续操作前先观察结果。窗口变化、快照过期、超时或取消后，不要盲目重放输入，也不要自动切换目标窗口。
 5. 用户拒绝或撤销授权后，应停止访问该应用。重新连接后需要重新选择应用以取得新句柄。
 
 自动电脑操作插件详情页的「允许请求使用系统鼠标和键盘」默认开启。模型可以按[当前 profile 的授权策略](../cua/README.zh.md#permission-controls)请求系统输入。关闭后仍可使用后台窗口消息。
 
-`useSystemInput` 为一次 `mouseMove`、`toggleMouse`（`down`）、`click`、`drag`、`pressKey` 或 `sendKeyEvent` 选择投递方式。省略或传 false 通过窗口消息投递给所选窗口，不改变前台。传 true 使用系统键盘和鼠标队列，要求目标窗口位于前台；系统指针操作还会检查目标窗口。
+`useSystemInput` 为一次 `mouseMove`、`toggleMouse`（`down`）、`click`、`drag`、`pressKey` 或 `sendKeyEvent` 选择投递方式。省略或传 false 通过窗口消息投递给所选窗口，不改变前台。传 true 使用系统键盘和鼠标队列，要求目标窗口位于前台。绝对移动、按下鼠标键、点击和拖动还会检查指针命中的窗口。
 
 `win.toggleMouse(button, direction)` 在当前指针位置发送一次鼠标按键事件。`down` 选择投递方式：`useSystemInput: true` 要求所选窗口位于前台且指针命中该窗口，省略或传 false 则投递窗口消息。`up` 沿用按下时的投递方式，松开已按住的系统鼠标按键时不切换焦点也不移动指针，并通过原 Window 对象松开。
 

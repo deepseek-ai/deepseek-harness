@@ -2,7 +2,7 @@
 
 import type { ChangeRequestRef, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
 import { firstLine, GitHubClient, parseJson, responseFailure, startFailure } from './client.ts'
-import { GhMissingError, GhUnavailableError } from './gh.ts'
+import { GhMissingError, GhUnavailableError, graphqlCall } from './gh.ts'
 import type { GhRunner } from './gh.ts'
 import { hasGraphqlFields, HEAD_QUERY, mapHeadResponse } from './graphql.ts'
 import type { GitHubLimits } from './limits.ts'
@@ -67,10 +67,8 @@ export class GitHubProvider implements ForgeProvider {
   async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure> {
     const failure = this.client.hostFailure(repository.host)
     if (failure !== undefined) return failure
-    const output = await this.client.attempt([
-      'api', 'graphql', '--hostname', repository.host,
-      '-f', `query=${HEAD_QUERY}`, '-f', `owner=${repository.owner}`, '-f', `name=${repository.name}`, '-f', `branch=${branch}`,
-    ], signal)
+    const { args, input } = graphqlCall(repository.host, HEAD_QUERY, { owner: repository.owner, name: repository.name, branch })
+    const output = await this.client.attempt(args, signal, input)
     if (output instanceof GhUnavailableError) return startFailure(output)
     const body = parseJson(output.stdout)
     if (!hasGraphqlFields(body)) {

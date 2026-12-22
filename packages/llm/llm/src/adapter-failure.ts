@@ -70,6 +70,7 @@ function failureSnapshot(value: unknown): LlmFailure | undefined {
     const status = candidate.status
     const providerRetryAfterMs = candidate.providerRetryAfterMs
     const requestId = candidate.requestId
+    const traceId = candidate.traceId
     const offloadImages = candidate.offloadImages
     if (typeof message !== 'string' || message.length === 0
       || typeof code !== 'string' || code.length === 0
@@ -77,6 +78,7 @@ function failureSnapshot(value: unknown): LlmFailure | undefined {
       || (providerRetryAfterMs !== undefined
         && (!Number.isFinite(providerRetryAfterMs) || providerRetryAfterMs <= 0))
       || (requestId !== undefined && (typeof requestId !== 'string' || requestId.length === 0))
+      || (traceId !== undefined && (typeof traceId !== 'string' || traceId.length === 0))
       || (offloadImages !== undefined && (!Number.isSafeInteger(offloadImages) || offloadImages <= 0))) return undefined
     return Object.freeze({
       message,
@@ -84,6 +86,7 @@ function failureSnapshot(value: unknown): LlmFailure | undefined {
       ...status === undefined ? {} : { status },
       ...providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs },
       ...requestId === undefined ? {} : { requestId },
+      ...traceId === undefined ? {} : { traceId },
       ...offloadImages === undefined ? {} : { offloadImages },
     })
   } catch (_sdkFailureGetter) {

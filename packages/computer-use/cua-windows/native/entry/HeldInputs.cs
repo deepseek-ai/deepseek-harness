@@ -21,6 +21,14 @@ internal sealed class HeldInputs(Action<Win32.Input> send, Action<Guid, HeldInpu
     private readonly object gate = new();
     private readonly List<Press> pressed = [];
 
+    internal void RequireMotionRoute(Guid connection, string app, nint window, bool system)
+    {
+        lock (gate)
+            if (pressed.Any(press => !press.Keyboard && press.Connection == connection && press.Target.AppHandle == app
+                && press.Target.Window == window && press.System != system))
+                throw new NativeFailure("INPUT_BUSY", "For moveBy, match useSystemInput to the held mouse button. No movement was sent.");
+    }
+
     internal void RequireAvailable(ushort control)
     {
         lock (gate)

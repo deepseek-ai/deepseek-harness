@@ -21,7 +21,7 @@ import { CuaPermissionStore } from './permission-store.ts'
 import { ApplicationAuthorizationResult, installCuaAccess } from './access.ts'
 import type { CuaApplicationGrant, CuaApplicationId, CuaSystemPermission } from './access-types.ts'
 import type { CuaAppHandle, CuaCompanionLauncher, CuaOperation, CuaOperationInput, CuaOperationSubmitEvent, CuaStartupCapabilities } from './types.ts'
-import { ApplicationIcon, AppResult, NativeScreenshotResult, Request, SystemInputRequest, ScreenshotResult } from './protocol.ts'
+import { ApplicationIcon, AppResult, NativeScreenshotResult, RELATIVE_REPLACEMENT, Request, SystemInputRequest, ScreenshotResult } from './protocol.ts'
 import { CuaConfigFields, type CuaScreenshotTargetConfig, type CuaStandaloneRunCodeConfig } from './config.ts'
 import { fixedScreenshotTarget, installCuaTools } from './tool-registration.ts'
 import { CuaCoordinates } from './coordinates.ts'
@@ -139,6 +139,17 @@ function requestViolation(issue: z.core.$ZodIssue, base: readonly PropertyKey[] 
 
 /** Parse the tool request; refinements the parameter schema cannot express fail as argument errors. */
 function parseRequest<T>(schema: z.ZodType<T>, args: unknown): T {
+  // Do not advertise the retired option. Its old false value already meant screenshot pixels.
+  if (args && typeof args === 'object' && 'method' in args && typeof args.method === 'string'
+    && ['mouseMove', 'click', 'drag', 'scroll'].includes(args.method) && 'params' in args
+    && args.params && typeof args.params === 'object' && 'relative' in args.params) {
+    const { relative, ...params } = args.params
+    if (relative !== false && relative !== undefined) {
+      const motion = 'moveBy' in params && params.moveBy === true
+      throw new ToolArgsError([motion ? 'params.relative: Omit relative for moveBy' : `params.relative: ${RELATIVE_REPLACEMENT}`])
+    }
+    args = { ...args, params }
+  }
   const parsed = schema.safeParse(args)
   if (!parsed.success) throw new ToolArgsError(parsed.error.issues.map(issue => requestViolation(issue)))
   return parsed.data
@@ -579,9 +590,12 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
               if (route?.prepare && backend.capabilities.methods.includes('activate')) {
                 coordinates.parameters(request)
                 try {
-                  await nativeClient.request('activate', { appHandle: targetAppHandle }, authorized)
+                  const activation: Record<string, JsonValue> = { appHandle: targetAppHandle }
+                  if (request.method === 'mouseMove' && 'moveBy' in request.params) activation.windowId = request.params.windowId
+                  await nativeClient.request('activate', activation, authorized)
                 } catch (error) {
                   if (!authorized.aborted && error instanceof NativeError) {
+                    if (error.code === 'POINTER_OUTSIDE_WINDOW') throw error
                     throw new NativeError(
                       'SYSTEM_INPUT_APPROVED',
                       `The user approved system input for this session, so you may now use useSystemInput: true. No input was sent for this call because reactivating the target application failed (${error.message}). Check the failure and window state before retrying.`,

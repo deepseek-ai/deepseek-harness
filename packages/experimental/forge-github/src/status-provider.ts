@@ -5,7 +5,7 @@ import type {
   ChangeRequestBrief, ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeBriefsProvider, ForgeFailure, ForgeStatusProvider,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { GitHubClient, parseJson, responseFailure, startFailure } from './client.ts'
-import { GhOutputLimitError, GhTimeoutError, GhUnavailableError } from './gh.ts'
+import { GhOutputLimitError, GhTimeoutError, GhUnavailableError, graphqlCall } from './gh.ts'
 import type { GhOutput } from './gh.ts'
 import {
   briefQuery, CHECKS_QUERY, hasGraphqlFields, mapBriefResponse, mapCheckPageResponse, mapSnapshotResponse, mapThreadPageResponse,
@@ -68,7 +68,7 @@ export class GitHubStatus implements ForgeStatusProvider {
   ): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestBrief | ForgeFailure>> {
     const results = new Map<ChangeRequestKey, ChangeRequestBrief | ForgeFailure>()
     for (const { host, query } of this.statusQueries(refs, results, this.limits.briefBatchSize, briefQuery)) {
-      const output = await this.statusOutput(host, ['-f', `query=${query.document}`], signal)
+      const output = await this.statusOutput(host, query.document, {}, signal)
       let briefs: ReadonlyMap<ChangeRequestKey, ChangeRequestBrief | ForgeFailure>
       if ('stdout' in output) {
         const body = parseJson(output.stdout)
@@ -137,7 +137,7 @@ export class GitHubStatus implements ForgeStatusProvider {
     signal: AbortSignal,
     completeChecks: boolean,
   ): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>> {
-    const output = await this.statusOutput(host, ['-f', `query=${query.document}`], signal)
+    const output = await this.statusOutput(host, query.document, {}, signal)
     if (!('stdout' in output)) return failAll(query, output)
     const body = parseJson(output.stdout)
     // A complete check read retains every response it reads, so all of them share one byte budget.
@@ -149,21 +149,21 @@ export class GitHubStatus implements ForgeStatusProvider {
       return bytes > this.limits.maxOutputBytes
     }
     const continuation = async <T>(
-      variables: readonly string[], map: (value: unknown) => PageResult<T>,
+      document: string, variables: Readonly<Record<string, unknown>>, map: (value: unknown) => PageResult<T>,
     ): Promise<PageResult<T>> => {
-      const page = await this.statusOutput(host, variables, signal)
+      const page = await this.statusOutput(host, document, variables, signal)
       if (!('stdout' in page)) return { ok: false, failure: page }
       if (overBudget(page)) return { ok: false, failure: tooLarge }
       const value = parseJson(page.stdout)
       return hasGraphqlFields(value) ? map(value) : { ok: false, failure: responseFailure(page, value) }
     }
     const threads: SnapshotPages['threads'] = async (id, cursor, first) => await continuation(
-      ['-f', `query=${THREADS_QUERY}`, '-f', `id=${id}`, '-f', `cursor=${cursor}`, '-F', `first=${first}`], mapThreadPageResponse)
+      THREADS_QUERY, { id, cursor, first }, mapThreadPageResponse)
     if (!completeChecks && hasGraphqlFields(body)) return await mapSnapshotResponse(body, query, { threads })
     if (bytes > this.limits.maxOutputBytes) return failAll(query, tooLarge)
     if (hasGraphqlFields(body)) {
       return await mapSnapshotResponse(body, query, { threads, checks: async (id, cursor) => await continuation(
-        ['-f', `query=${CHECKS_QUERY}`, '-f', `id=${id}`, '-f', `cursor=${cursor}`], mapCheckPageResponse) })
+        CHECKS_QUERY, { id, cursor }, mapCheckPageResponse) })
     }
     return failAll(query, responseFailure(output, body))
   }
@@ -171,15 +171,19 @@ export class GitHubStatus implements ForgeStatusProvider {
   /**
    * Run one GraphQL request of a status read: a snapshot query, a brief query, or a continuation page.
    * @param host - host the status is read from.
-   * @param variables - `gh api graphql` field flags, the query first.
+   * @param document - GraphQL document of the request.
+   * @param variables - variables of the document; a snapshot or brief query inlines its values and has none.
    * @param signal - cancellation of the status read.
    * @returns the output, or the failure of a `gh` that cannot start, times out, or prints over its limit.
    * @throws with `signal.reason` when the read is cancelled.
    */
-  private async statusOutput(host: string, variables: readonly string[], signal: AbortSignal): Promise<GhOutput | ForgeFailure> {
+  private async statusOutput(
+    host: string, document: string, variables: Readonly<Record<string, unknown>>, signal: AbortSignal,
+  ): Promise<GhOutput | ForgeFailure> {
     signal.throwIfAborted()
+    const { args, input } = graphqlCall(host, document, variables)
     try {
-      return await this.client.gh(['api', 'graphql', '--hostname', host, ...variables], signal)
+      return await this.client.gh(args, signal, input)
     } catch (error) {
       if (signal.aborted) throw signal.reason
       return processFailure(error)

@@ -6,6 +6,7 @@ import type {
 } from '@deepseek-ai/dsh-experimental-forge'
 import { GitHubClient, parseJson } from './client.ts'
 import { listCommits } from './commits.ts'
+import { graphqlCall } from './gh.ts'
 import { readComparison } from './compare.ts'
 import { mapPullRequestCommitsResponse, PULL_REQUEST_COMMITS_QUERY } from './graphql.ts'
 import type { GitHubLimits } from './limits.ts'
@@ -50,10 +51,8 @@ export class GitHubCode implements ForgeCodeProvider {
       await settled
     }
     try {
-      const output = await this.client.read([
-        'api', 'graphql', '--hostname', host,
-        '-f', `query=${PULL_REQUEST_COMMITS_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${ref.number}`,
-      ], signal)
+      const { args, input } = graphqlCall(host, PULL_REQUEST_COMMITS_QUERY, { owner, name, number: ref.number })
+      const output = await this.client.read(args, signal, input)
       if (typeof output !== 'string') return output
       const commits = mapPullRequestCommitsResponse(parseJson(output))
       if (commits === undefined) return { code: 'unavailable', message: 'unexpected GitHub response to the pull request commit read' }

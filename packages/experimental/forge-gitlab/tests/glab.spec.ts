@@ -1,10 +1,25 @@
 import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GlabMissingError, GlabOutputLimitError, GlabTimeoutError, GlabUnavailableError, glabRunner } from '../src/glab.ts'
+import { absentOnWindows, GlabMissingError, GlabOutputLimitError, GlabTimeoutError, GlabUnavailableError, glabRunner } from '../src/glab.ts'
+
+/** Whether the spec runs on Windows, read before a case replaces `process.platform`. */
+const WINDOWS = process.platform === 'win32'
 
 let root = ''
+
+/**
+ * Make the runner take its Windows path. On another system a script that reads its standard input and exits 0 stands
+ * in for `cmd.exe`, so a run that execa starts through it resolves.
+ */
+async function asOnWindows(): Promise<void> {
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+  if (WINDOWS) return
+  const shell = join(root, 'comspec')
+  await writeFile(shell, '#!/bin/sh\ncat > /dev/null\n', { mode: 0o755 })
+  vi.stubEnv('comspec', shell)
+}
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-forge-glab-'))
@@ -12,6 +27,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllEnvs()
+  vi.restoreAllMocks()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -106,5 +122,67 @@ describe.skipIf(process.platform === 'win32')('glab runner', () => {
     await expect(refused).rejects.toBeInstanceOf(GlabUnavailableError)
     await expect(refused).rejects.not.toBeInstanceOf(GlabMissingError)
     await expect(refused).rejects.toThrow(/^glab could not start: spawn \S+plain-glab EACCES$/)
+  })
+
+  it('reports a bare name whose file on PATH lacks the execute permission as a failed start, not as missing', async () => {
+    await writeFile(join(root, 'dsh-forge-gitlab-spec-plain-glab'), '')
+    vi.stubEnv('PATH', `${root}:/usr/bin:/bin`)
+
+    const refused = glabRunner({ glabCommand: 'dsh-forge-gitlab-spec-plain-glab', timeoutMs: 5_000, maxOutputBytes: 1_000 })(['auth', 'status'], new AbortController().signal)
+
+    await expect(refused).rejects.not.toBeInstanceOf(GlabMissingError)
+    await expect(refused).rejects.toThrow('glab could not start: spawn dsh-forge-gitlab-spec-plain-glab EACCES')
+  })
+})
+
+describe('glab runner missing tool on Windows', () => {
+  const signal = new AbortController().signal
+
+  it.each([
+    ['a bare name', (): string => 'dsh-forge-gitlab-spec-absent-glab'],
+    ['a path', (): string => join(root, 'absent-glab')],
+  ])('reports %s that names no file as missing before any process starts', async (_, command) => {
+    await asOnWindows()
+    const run = glabRunner({ glabCommand: command(), timeoutMs: 30_000, maxOutputBytes: 10_000 })
+
+    const absent = run(['auth', 'status'], signal)
+
+    // A run that reached `cmd.exe`, or its stand-in, would resolve with an exit code.
+    await expect(absent).rejects.toBeInstanceOf(GlabMissingError)
+    await expect(absent).rejects.toThrow(`glab was not found: ${command()}`)
+  }, 60_000)
+
+  it('starts a command the lookup finds', async () => {
+    await asOnWindows()
+    // Node stands in for glab: it is an executable file on every system.
+    const run = glabRunner({ glabCommand: process.execPath, timeoutMs: 30_000, maxOutputBytes: 10_000 })
+
+    await expect(run(['--version'], signal)).resolves.toMatchObject({ exitCode: 0 })
+  }, 60_000)
+
+  it('looks a command up in the PATH and the working directory of the child', async () => {
+    const node = basename(process.execPath)
+    const bin = dirname(process.execPath)
+
+    await expect(absentOnWindows(node, { PATH: bin }, root)).resolves.toBe(false)
+    // Environment names compare without case on Windows.
+    await expect(absentOnWindows(node, { Path: bin }, root)).resolves.toBe(false)
+    await expect(absentOnWindows(node, {}, root)).resolves.toBe(true)
+    await expect(absentOnWindows(process.execPath, {}, root)).resolves.toBe(false)
+    // A relative PATH entry is resolved against the child's directory, which is the temporary directory, not the Host's.
+    await expect(absentOnWindows(node, { PATH: basename(bin) }, dirname(bin))).resolves.toBe(false)
+    await expect(absentOnWindows(node, { PATH: basename(bin) }, root)).resolves.toBe(true)
+  })
+
+  it('finds a command that names its extension, with and without PATHEXT', async () => {
+    await writeFile(join(root, 'glab.cmd'), '', { mode: 0o755 })
+
+    await expect(absentOnWindows('glab.cmd', { PATH: root }, tmpdir())).resolves.toBe(false)
+    await expect(absentOnWindows('glab.cmd', { PATH: root, PATHEXT: '.EXE' }, tmpdir())).resolves.toBe(false)
+    await expect(absentOnWindows('glab', { PATH: root, PATHEXT: '.EXE' }, tmpdir())).resolves.toBe(true)
+  })
+
+  it.runIf(WINDOWS)('finds a command in a PATH entry wrapped in double quotes', async () => {
+    await expect(absentOnWindows(basename(process.execPath), { PATH: `"${dirname(process.execPath)}"` }, root)).resolves.toBe(false)
   })
 })

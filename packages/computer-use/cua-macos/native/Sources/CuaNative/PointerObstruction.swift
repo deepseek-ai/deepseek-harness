@@ -13,7 +13,7 @@ struct PointerObstruction: Equatable {
         case unknown(windowID: Int)
     }
 
-    /// Inclusive window ranges in integer thousandths of the window width and height, the `relative: true` coordinate space.
+    /// Inclusive window ranges in integer thousandths of the window width and height, the `normalized: true` coordinate space.
     struct RelativeArea: Equatable {
         let x: ClosedRange<Int>
         let y: ClosedRange<Int>
@@ -21,11 +21,14 @@ struct PointerObstruction: Equatable {
 
     /// Where the rejected input would act; the alternatives in the message must be executable for that input.
     enum Gesture: Equatable {
-        /// click, drag and system mouseMove, which name a target point; window-directed delivery of them does not use the system pointer.
+        /// A click, drag or absolute move with a target point.
         case target
         /// toggleMouse down, which presses at the current pointer position on both routes and accepts no target point.
         case currentPointer
+        case motion
     }
+
+    static let motionAdvice = "Move the pointer to a visible point in that window using absolute mouseMove with useSystemInput: true, or ask the user to move it."
 
     let owner: Owner
     let covered: RelativeArea?
@@ -98,13 +101,15 @@ struct PointerObstruction: Equatable {
     }
 
     var failure: NativeFailure {
-        let area = covered.map { " It covers the window at relative x \($0.x.lowerBound)-\($0.x.upperBound), y \($0.y.lowerBound)-\($0.y.upperBound)." } ?? ""
+        let area = covered.map { " It covers the window at normalized x \($0.x.lowerBound)-\($0.x.upperBound), y \($0.y.lowerBound)-\($0.y.upperBound)." } ?? ""
         let alternatives: String
         let visiblePoint: String
         switch gesture {
         case .target:
             alternatives = "Choose a target outside that area, use an advertised accessibility action such as app.invoke(id), or repeat the call without useSystemInput; otherwise scroll or move the content out of that area and observe again"
             visiblePoint = "choose a visible point of the selected window"
+        case .motion:
+            return NativeFailure(code: "WINDOW_OBSCURED", message: "The selected window is obscured at the current pointer.\(area) " + Self.motionAdvice)
         case .currentPointer:
             alternatives = "Before pressing, move the pointer outside that area with mouseMove and useSystemInput: true, or use an advertised accessibility action such as app.invoke(id); otherwise scroll or move the content out of that area and observe again"
             visiblePoint = "move the pointer to a visible point of the selected window with mouseMove and useSystemInput: true"

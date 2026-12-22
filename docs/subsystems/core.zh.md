@@ -678,6 +678,12 @@ composedPreset(ctx: Context): string | undefined
  */
 @Remote('composed') remoteComposedPreset(agent: Agent): Promise<string | null>
 
+/** Read the display metadata for the preset a Session records.
+ * @param agent Target Agent.
+ * @returns The recorded preset's display source, or null when none is recorded or its definition is unavailable.
+ */
+@Remote('label') remoteLabel(agent: Agent): PresetDisplaySource | null
+
 /** Read a service supplied inside an Agent's isolated preset group.
  * @param agent Agent whose composition is queried.
  * @param name Cordis service name.

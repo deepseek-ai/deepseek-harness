@@ -61,13 +61,14 @@ const run = promisify(execFile)
  * to the repository and did not open either pull request, or no threads without it. `overview.json` replaces fields
  * of pull request 7, such as its checks and reviewers, and the viewer's
  * permission. Viewed marks start from `viewed.json`, keyed by path; reading
- * them fails while `viewed.unreadable` exists. Mutations, which arrive as
- * JSON on stdin, change what later reads report through `state.json`: replies,
+ * them fails while `viewed.unreadable` exists. Every GraphQL request arrives as
+ * JSON on stdin. Mutations change what later reads report through `state.json`: replies,
  * which join the pending review whenever one exists, resolution, comment edits and
  * deletions, the pending review of `lin` with its new threads, which a
  * submission publishes, viewed marks, which fail while `viewed.refused` exists,
  * review requests, and branch updates. Each mutation is appended to
- * `mutations.jsonl`, each REST rerun to `reruns.jsonl`, and every invocation to `calls.jsonl`.
+ * `mutations.jsonl`, each REST rerun to `reruns.jsonl`, every GraphQL request to `requests.jsonl`, and the arguments
+ * of every invocation to `calls.jsonl`.
  */
 const GH = `#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -183,8 +184,10 @@ const VIEWER = 'lin'
 const commentNode = (id, body, login, pending) => ({ id, state: pending ? 'PENDING' : 'SUBMITTED', createdAt: '2026-10-09T01:00:00Z',
   url: pending ? null : 'https://github.com/octo/demo/pull/7#discussion_' + id, body,
   viewerCanUpdate: login === VIEWER, viewerCanDelete: login === VIEWER, author: { __typename: 'User', login, avatarUrl: null } })
-if (args[0] === 'api' && args[1] === 'graphql' && args.includes('--input')) {
-  const { query, variables } = JSON.parse(readFileSync(0, 'utf8'))
+const request = args[0] === 'api' && args[1] === 'graphql' ? JSON.parse(readFileSync(0, 'utf8')) : undefined
+if (request !== undefined) appendFileSync(join(here, 'requests.jsonl'), JSON.stringify(request) + '\\n')
+if (request?.query.startsWith('mutation')) {
+  const { query, variables } = request
   const field = query.match(/\\{\\s*(\\w+)\\(input:/)[1]
   appendFileSync(join(here, 'mutations.jsonl'), JSON.stringify({ field, variables }) + '\\n')
   const current = review()
@@ -248,8 +251,8 @@ if (args[0] === 'api' && args[1] === 'graphql' && args.includes('--input')) {
   process.stdout.write(JSON.stringify({ data: { [field]: payload } }))
   process.exit(0)
 }
-if (args[0] === 'api' && args[1] === 'graphql') {
-  const query = args.find(arg => arg.startsWith('query=')).slice('query='.length)
+if (request !== undefined) {
+  const { query, variables } = request
   const check = (name, conclusion, completedAt, databaseId = 101) => ({
     __typename: 'CheckRun', id: 'check-' + databaseId, name, status: 'COMPLETED', conclusion, databaseId,
     detailsUrl: 'https://github.com/octo/demo/actions/runs/1', startedAt: '2026-10-09T00:00:00Z', completedAt,
@@ -293,7 +296,7 @@ if (args[0] === 'api' && args[1] === 'graphql') {
         authored: { issueCount: lists.authored.length }, involved: { issueCount: lists.involved.length } } }))
       process.exit(0)
     }
-    const q = args.find(arg => arg.startsWith('q=')).slice(2)
+    const q = variables.q
     const filter = q.includes('involves:@me') ? 'involved' : q.includes('review-requested:@me') ? 'review-requested' : 'authored'
     // A state other than open lists the numbers the fixture names under it; a pull request above 50 is by \`turtle\`,
     // a smaller number is created earlier, and a search for one author keeps that author's.
@@ -363,7 +366,7 @@ if (args[0] === 'api' && args[1] === 'graphql') {
     } } } } }))
     process.exit(0)
   }
-  const number = Number(args.find(arg => arg.startsWith('number='))?.slice('number='.length))
+  const number = Number(variables.number)
   if (query.includes('files(first: $first')) {
     if (existsSync(join(here, 'viewed.unreadable'))) {
       process.stdout.write(JSON.stringify({ data: null, errors: [{ message: readFileSync(join(here, 'viewed.unreadable'), 'utf8') }] }))
@@ -379,13 +382,13 @@ if (args[0] === 'api' && args[1] === 'graphql') {
     process.exit(0)
   }
   if (query.includes('user(login: $u0)')) {
-    const users = Object.fromEntries(args.flatMap(arg => /^u\\d+=/.test(arg) ? [[arg.split('=')[0], { id: 'user-' + arg.slice(arg.indexOf('=') + 1) }]] : []))
+    const users = Object.fromEntries(Object.entries(variables).flatMap(([name, login]) => /^u\\d+$/.test(name) ? [[name, { id: 'user-' + login }]] : []))
     process.stdout.write(JSON.stringify({ data: users }))
     process.exit(0)
   }
   if (query.includes('assignableUsers')) {
     const people = [['mona', 'Mona Lisa'], ['hubot', null], ['lin-reviewer', 'Lin']].map(([login, name]) => ({ login, name, avatarUrl: null }))
-    const search = args.find(arg => arg.startsWith('search=')).slice('search='.length)
+    const { search } = variables
     process.stdout.write(JSON.stringify({ data: { repository: {
       assignableUsers: { nodes: people.filter(person => person.login.includes(search)) },
       pullRequest: { author: { login: 'octo' }, suggestedReviewers: [{ reviewer: people[2] }] },
@@ -393,7 +396,6 @@ if (args[0] === 'api' && args[1] === 'graphql') {
     process.exit(0)
   }
   if (query.includes('viewer { login }')) {
-    const number = Number(args.find(arg => arg.startsWith('number=')).slice('number='.length))
     const current = review()
     const page = nodes => ({ pageInfo: { hasNextPage: false, endCursor: null }, nodes })
     const written = (thread, pending) => ({
@@ -419,10 +421,9 @@ if (args[0] === 'api' && args[1] === 'graphql') {
     process.exit(0)
   }
   if (query.includes('reviews(states: PENDING')) {
-    const number = Number(args.find(arg => arg.startsWith('number=')).slice('number='.length))
     const pending = review().pending
     // Every thread and comment the double serves belongs to the pull request it was read from.
-    const target = args.some(arg => arg.startsWith('target=')) ? { target: { pullRequest: { id: 'pull-' + number } } } : {}
+    const target = 'target' in variables ? { target: { pullRequest: { id: 'pull-' + number } } } : {}
     process.stdout.write(JSON.stringify({ data: { repository: { pullRequest: { id: 'pull-' + number, headRefOid: pulls[number].headRefOid,
       reviews: { nodes: pending === null ? [] : [{ id: pending.id, viewerDidAuthor: true }] } } }, ...target } }))
     process.exit(0)
@@ -595,6 +596,18 @@ interface PanelLaunch {
 
 /** A list of the Code review page. */
 type ReviewListName = 'review-requested' | 'authored' | 'involved'
+
+/** One GraphQL request the `gh` double received on standard input. */
+interface GhRequest {
+  readonly query: string
+  readonly variables: Readonly<Record<string, unknown>>
+}
+
+/** The GraphQL requests the `gh` double beside `root` received so far, oldest first. */
+async function ghRequests(root: string): Promise<GhRequest[]> {
+  const lines = (await readFile(join(root, 'requests.jsonl'), 'utf8')).split('\n').filter(line => line.length > 0)
+  return lines.map(line => JSON.parse(line) as GhRequest)
+}
 
 /**
  * A GitLab CLI double for the review page's lists on gitlab.com: user `lin` is asked to review merge request 12 of the
@@ -1716,7 +1729,7 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
       replacements: [[branch, 'dsh-{{worktree}}'], [abbreviateHomePath(scaffold.workspaceCwd, homedir()), '{{cwd}}']],
     }), MODE)
   const beforeChecks = (await readFile(join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[])
-  expect(beforeChecks.some(args => args.includes('id=rollup-7'))).toBe(false)
+  expect((await ghRequests(root)).some(request => request.variables.id === 'rollup-7')).toBe(false)
   // Showing the panel revisited it on the Host, which probes sign-in again only while the host is not ready.
   expect(beforeChecks.filter(args => args[0] === 'auth')).toHaveLength(probes)
   const checksRow = change.getByRole('button', { name: /^检查/ })
@@ -1725,8 +1738,7 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   // Failed checks are listed with the rerun; passed ones wait behind a toggle.
   await expect.poll(() => checks.getByRole('menuitem').allTextContents())
     .toEqual(['重跑失败项', expect.stringMatching(/^test/), '显示其余 1 项（通过、跳过）'])
-  const afterChecks = (await readFile(join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[])
-  expect(afterChecks.filter(args => args.includes('id=rollup-7'))).toHaveLength(1)
+  expect((await ghRequests(root)).filter(request => request.variables.id === 'rollup-7')).toHaveLength(1)
   await page.keyboard.press('Escape')
   await checks.waitFor({ state: 'detached' })
   expect(await checksRow.getAttribute('aria-expanded')).toBe('false')
@@ -3392,10 +3404,9 @@ it.skipIf(MODE === 'record')('overlays the review threads of a change request an
     ? event.data.content.flatMap(block => block.type === 'text' && block.text.includes('## Review Thread') ? [block.text] : []) : [])
   expect(quotes).toHaveLength(1)
   await compareOrRefreshGolden(join(EXPECTED, 'review-thread-message.expected.md'), quotes.join('').trimEnd(), MODE)
-  const calls = (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(line => line.length > 0).map(line => JSON.parse(line) as string[])
-  const reads = calls.filter(args => args.some(arg => arg.startsWith('query=') && arg.includes('viewer { login }')))
+  const reads = (await ghRequests(root)).filter(request => request.query.includes('viewer { login }'))
   expect(reads.length).toBeGreaterThan(0)
-  expect(reads[0]).toEqual(expect.arrayContaining(['owner=octo', 'name=demo', 'number=7', 'first=100']))
+  expect(reads[0]?.variables).toEqual({ owner: 'octo', name: 'demo', number: 7, first: 100 })
   expect(tripwire.pageErrors).toEqual([])
 })
 
@@ -3499,8 +3510,7 @@ it.skipIf(MODE === 'record')('replies to, edits, deletes, and resolves review th
     { field: 'deletePullRequestReview', variables: { review: 'review-1' } },
   ])
   // Every write checked the head of pull request 7 first.
-  const calls = (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(line => line.length > 0).map(line => JSON.parse(line) as string[])
-  expect(calls.filter(args => args.some(arg => arg.startsWith('query=') && arg.includes('reviews(states: PENDING') && !arg.includes('viewer { login }'))))
+  expect((await ghRequests(root)).filter(({ query }) => query.includes('reviews(states: PENDING') && !query.includes('viewer { login }')))
     .toHaveLength(mutations.length - 1)
   expect(tripwire.pageErrors).toEqual([])
 })
@@ -3592,8 +3602,7 @@ it.skipIf(MODE === 'record')('reads and saves the viewed files of a change reque
   await expect.poll(() => progress.getAttribute('aria-valuetext')).toBe('已审阅 1 / 6')
   /** How many times the viewed marks and the review threads were read from the code host so far. */
   const reviewReads = async (): Promise<{ readonly marks: number; readonly threads: number }> => {
-    const queries = (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(line => line.length > 0)
-      .map(line => (JSON.parse(line) as string[]).find(arg => arg.startsWith('query=')) ?? '')
+    const queries = (await ghRequests(root)).map(request => request.query)
     return {
       marks: queries.filter(query => query.includes('files(first: $first')).length,
       threads: queries.filter(query => query.includes('reviewThreads(first: $first')).length,

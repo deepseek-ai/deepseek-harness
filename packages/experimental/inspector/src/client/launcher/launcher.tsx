@@ -1,7 +1,7 @@
-/** Floating launcher that lists retained Host CPU captures and counts the unviewed ones. */
+/** Floating launcher at the window's right edge that lists retained Host CPU captures and counts the unviewed ones. */
 import type { Context } from '@deepseek-ai/cordis'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode } from 'react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { IconGaugeOutlineRegular, IconInspectOutlineRegular, IconRefreshOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -23,35 +23,81 @@ const BADGE_CAP = 99
 /** Viewed capture keys survive reloads of this tab; keys carry the capture time, so a Worker restart reusing ids starts unviewed. */
 const VIEWED_STORAGE_KEY = 'dsh.experimental-inspector.viewed-captures.v0'
 
-/** Read the viewed capture keys of this tab; unavailable or malformed storage reads as none viewed. */
-function readViewed(): Set<string> {
+/** The dragged launcher position survives reloads and is shared by the tabs of one browser profile. */
+const POSITION_STORAGE_KEY = 'dsh.experimental-inspector.launcher-position.v0'
+/** Vertical pointer travel, in CSS pixels, that turns a press into a drag. */
+const DRAG_THRESHOLD = 4
+/** The same travel for a finger, which moves during a tap; browsers still click after a touch that travelled this far. */
+const TOUCH_DRAG_THRESHOLD = 10
+/** A window resize counts as finished once no resize event arrives for this long. */
+const RESIZE_SETTLE_MS = 150
+
+/** One followed press on the launcher. */
+interface Gesture {
+  readonly pointerId: number
+  /** Pointer y at the press, in viewport pixels. */
+  readonly y: number
+  /** Distance from the launcher's top edge down to the pointer at the press. */
+  readonly grab: number
+  /** Vertical travel that turns this press into a drag. */
+  readonly threshold: number
+  /** Set once the pointer travels `threshold`; the press stays a drag until its release. */
+  dragging: boolean
+}
+
+/**
+ * Parse one stored JSON entry.
+ * @param storage - returns the storage area; the browser can refuse the access itself.
+ * @param key - entry key.
+ * @returns the parsed entry; undefined when storage is unavailable or the entry is absent or malformed.
+ */
+function readStored(storage: () => Storage, key: string): unknown {
   let raw: string | null
   try {
-    raw = sessionStorage.getItem(VIEWED_STORAGE_KEY)
+    raw = storage().getItem(key)
   } catch (error) {
-    // Storage disabled by the browser keeps viewed state in memory only.
+    // Storage disabled by the browser keeps the state in memory only.
     void error
-    return new Set()
+    return undefined
   }
-  if (raw === null) return new Set()
+  if (raw === null) return undefined
   try {
-    const value: unknown = JSON.parse(raw)
-    return new Set(Array.isArray(value) ? value.filter((key): key is string => typeof key === 'string') : [])
+    return JSON.parse(raw)
   } catch (error) {
     // A malformed entry is replaced by the next write.
     void error
-    return new Set()
+    return undefined
   }
 }
 
-/** Persist the viewed capture keys of this tab; write failures keep the in-memory state. */
-function writeViewed(viewed: ReadonlySet<string>): void {
+/** Store one JSON entry; a failed write keeps the state in memory only. */
+function writeStored(storage: () => Storage, key: string, value: unknown): void {
   try {
-    sessionStorage.setItem(VIEWED_STORAGE_KEY, JSON.stringify([...viewed]))
+    storage().setItem(key, JSON.stringify(value))
   } catch (error) {
-    // Storage disabled or full keeps viewed state in memory only.
+    // Storage disabled or full keeps the state in memory only.
     void error
   }
+}
+
+/** Read the viewed capture keys of this tab; unavailable or malformed storage reads as none viewed. */
+function readViewed(): Set<string> {
+  const value = readStored(() => sessionStorage, VIEWED_STORAGE_KEY)
+  return new Set(Array.isArray(value) ? value.filter((key): key is string => typeof key === 'string') : [])
+}
+
+/** Persist the viewed capture keys of this tab. */
+function writeViewed(viewed: ReadonlySet<string>): void {
+  writeStored(() => sessionStorage, VIEWED_STORAGE_KEY, [...viewed])
+}
+
+/**
+ * Read the dragged launcher position: its distance from the top of the track as a proportion of the travel, from 0 at
+ * the top to 1 at the bottom. Undefined, for unavailable or malformed storage, keeps the stylesheet's bottom position.
+ */
+function readPosition(): number | undefined {
+  const value = readStored(() => localStorage, POSITION_STORAGE_KEY)
+  return typeof value === 'number' && value >= 0 && value <= 1 ? value : undefined
 }
 
 /** Capture list load state; `ready` carries the newest-first profiles. */
@@ -68,7 +114,11 @@ interface InspectorLauncherInjected {
   readonly markViewed: (profiles: readonly StallProfileSummary[]) => void
   /** @param capture - retained capture to load into the bottom panel's Performance view; undefined shows the panel only. */
   readonly openPanel: (capture?: StallProfileSummary) => void
-  readonly hooks: { readonly unread: HostObservable<number> }
+  readonly hooks: {
+    readonly unread: HostObservable<number>
+    /** True from a window resize event until `RESIZE_SETTLE_MS` pass without another. */
+    readonly resizing: HostObservable<boolean>
+  }
 }
 
 /** Two-digit local calendar or clock field. */
@@ -93,17 +143,108 @@ function captureTime(capturedAt: number, t: PropsLocale<typeof NS>['t'], now = D
 }
 
 /**
- * Load retained captures while the list is open and count them as viewed.
+ * Measure the track, which is the launcher's parent.
+ * @param button - the launcher.
+ * @returns `top`, the track's top edge in viewport pixels, and `travel`, how far below it the launcher's top edge can
+ * move; `travel` is 0 or less for a track no taller than the launcher.
+ */
+function measureTrack(button: HTMLElement): { readonly top: number; readonly travel: number } {
+  const track = button.parentElement
+  /* v8 ignore next -- the launcher renders inside its track. */
+  if (track === null) return { top: 0, travel: 0 }
+  const bounds = track.getBoundingClientRect()
+  return { top: bounds.top, travel: bounds.height - button.getBoundingClientRect().height }
+}
+
+/**
+ * Drag behavior of the launcher button. A press that travels `DRAG_THRESHOLD` vertically, or `TOUCH_DRAG_THRESHOLD`
+ * for a finger, moves the button along its track and its release stores the position; a cancelled drag returns the
+ * button to where the press found it. The stylesheet owns the track, so the button keeps its proportion when the
+ * window's height changes; during a drag it stays under the pointer instead.
+ * @param onStart - called once when a press becomes a drag.
+ * @returns `position`, undefined until a drag is stored; `dragging`; the button's pointer `handlers`; and
+ * `endsDrag`, which reports for each click whether the release of a drag produced it.
+ */
+function useLauncherDrag(onStart: () => void) {
+  const [position, setPosition] = useState(readPosition)
+  /** Where an ongoing drag draws the launcher. */
+  const [preview, setPreview] = useState<number>()
+  const gesture = useRef<Gesture>(undefined)
+  /** Set by the release of a drag for the click that the same release produces. */
+  const dragged = useRef(false)
+  const press = (event: PointerEvent<HTMLButtonElement>): void => {
+    dragged.current = false
+    if (event.button !== 0 || gesture.current !== undefined) return
+    // A track no taller than the button leaves nowhere to drag to.
+    if (measureTrack(event.currentTarget).travel <= 0) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    gesture.current = {
+      pointerId: event.pointerId, y: event.clientY, grab: event.clientY - event.currentTarget.getBoundingClientRect().top,
+      threshold: event.pointerType === 'touch' ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD, dragging: false,
+    }
+  }
+  /** Where `event` drags the launcher; undefined for another pointer and for a press still short of its threshold. */
+  const dragTo = (event: PointerEvent<HTMLButtonElement>): number | undefined => {
+    const active = gesture.current
+    if (active?.pointerId !== event.pointerId) return undefined
+    if (!active.dragging) {
+      if (Math.abs(event.clientY - active.y) < active.threshold) return undefined
+      active.dragging = true
+      onStart()
+    }
+    // The track is measured for each event, because the window's height can change while the press lasts. Dividing
+    // by at least 1px keeps the position finite for a track that such a change left without travel.
+    const { top, travel } = measureTrack(event.currentTarget)
+    return Math.min(Math.max((event.clientY - active.grab - top) / Math.max(travel, 1), 0), 1)
+  }
+  const follow = (event: PointerEvent<HTMLButtonElement>): void => {
+    const target = dragTo(event)
+    if (target !== undefined) setPreview(target)
+  }
+  const cancel = (event: PointerEvent<HTMLButtonElement>): void => {
+    if (gesture.current?.pointerId !== event.pointerId) return
+    gesture.current = undefined
+    setPreview(undefined)
+  }
+  const release = (event: PointerEvent<HTMLButtonElement>): void => {
+    const target = dragTo(event)
+    cancel(event)
+    if (target === undefined) return
+    dragged.current = true
+    setPosition(target)
+    writeStored(() => localStorage, POSITION_STORAGE_KEY, target)
+  }
+  const endsDrag = (event: MouseEvent): boolean => {
+    // Keyboard activation reports no click count and never follows a drag.
+    const ends = dragged.current && event.detail !== 0
+    dragged.current = false
+    return ends
+  }
+  return {
+    position: preview ?? position,
+    dragging: preview !== undefined,
+    handlers: { onPointerDown: press, onPointerMove: follow, onPointerUp: release, onPointerCancel: cancel, onLostPointerCapture: cancel },
+    endsDrag,
+  }
+}
+
+/**
+ * Load retained captures while the list is open and count them as viewed. A drag closes the list, and its release does
+ * not toggle it.
  * @param props - overlay runtime seat, launcher copy, and the Inspector capture reader.
  * @returns the launcher button and its capture menu.
  */
-function InspectorLauncher({ t, listCaptures, markViewed, openPanel, useUnread }:
+function InspectorLauncher({ t, listCaptures, markViewed, openPanel, useUnread, useResizing }:
   PropsRuntime<'shell.overlay'> & PropsLocale<typeof NS> & InjectFace<InspectorLauncherInjected>): ReactNode {
   const unread = useUnread(value => value)
+  const resizing = useResizing(value => value)
   const [open, setOpen] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<CaptureState>({ phase: 'loading' })
   const trigger = useRef<HTMLButtonElement>(null)
+  const close = useCallback((): void => { setOpen(false) }, [])
+  // The list picks its side of the button when it opens and would keep that side while the button moves.
+  const drag = useLauncherDrag(close)
   useEffect(() => {
     if (!open) return
     let current = true
@@ -141,7 +282,6 @@ function InspectorLauncher({ t, listCaptures, markViewed, openPanel, useUnread }
     openPanel(state.phase === 'ready' ? state.profiles.find(profile => profile.id === id) : undefined)
     setOpen(false)
   }, [openPanel, state])
-  const close = useCallback((): void => { setOpen(false) }, [])
   return <Menu
     open={open} portal autoFocus side="top" align="end"
     listClassName={css.menu}
@@ -153,13 +293,18 @@ function InspectorLauncher({ t, listCaptures, markViewed, openPanel, useUnread }
     ]}
     onSelect={select}
     onClose={close}
-    anchor={<Tooltip label={label} side="top" align="end" portal>
-      <button ref={trigger} type="button" className={css.launcher} aria-label={label}
-        aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen(value => !value) }}>
-        <IconGaugeOutlineRegular size={16} />
-        {unread > 0 && <span className={css.badge} aria-hidden="true">{unread > BADGE_CAP ? `${BADGE_CAP}+` : String(unread)}</span>}
-      </button>
-    </Tooltip>}
+    anchor={<span className={css.track}>
+      <Tooltip label={label} side="top" align="end" portal disabled={drag.dragging}>
+        <button ref={trigger} type="button" className={css.launcher} aria-label={label}
+          aria-haspopup="menu" aria-expanded={open} data-dragging={drag.dragging || undefined} data-resizing={resizing || undefined}
+          style={drag.position === undefined ? undefined : { '--inspector-launcher-position': drag.position } as CSSProperties}
+          {...drag.handlers}
+          onClick={(event) => { if (!drag.endsDrag(event)) setOpen(value => !value) }}>
+          <IconGaugeOutlineRegular size={16} />
+          {unread > 0 && <span className={css.badge} aria-hidden="true">{unread > BADGE_CAP ? `${BADGE_CAP}+` : String(unread)}</span>}
+        </button>
+      </Tooltip>
+    </span>}
   />
 }
 
@@ -199,15 +344,28 @@ export function registerInspectorLauncher(ctx: Context, openPanel: (capture?: St
       received = received || profiles.length > 0
       publish()
     })
+    const resizing = createSnapshotStore(false)
+    let settled: ReturnType<typeof setTimeout> | undefined
+    const resized = (): void => {
+      resizing.set(true)
+      clearTimeout(settled)
+      settled = setTimeout(() => { resizing.set(false) }, RESIZE_SETTLE_MS)
+    }
+    window.addEventListener('resize', resized)
     const unregister = ctx.slots.register({
       name: 'shell.overlay', id: ENTRY_ID, locale: NS,
       inject: (): InspectorLauncherInjected => ({
         listCaptures: () => ctx.inspector.stalls.list(),
         markViewed,
         openPanel,
-        hooks: { unread },
+        hooks: { unread, resizing },
       }),
     }, InspectorLauncher)
-    return () => { unregister(); stopStalls() }
+    return () => {
+      unregister()
+      stopStalls()
+      window.removeEventListener('resize', resized)
+      clearTimeout(settled)
+    }
   })
 }

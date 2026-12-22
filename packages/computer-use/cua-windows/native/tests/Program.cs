@@ -220,6 +220,18 @@ foreach (var method in new[] { "getHeldInputs", "releaseHeldInputs" })
 }
 HeldInputChecks.Run(Check, Refuses);
 
+var clientOffset = new Win32.Point { X = 144, Y = -72 };
+Check(clientOffset.AtDpi(144, 144) is { X: 144, Y: -72 }, "Matching DPI leaves the client offset unchanged");
+Check(clientOffset.AtDpi(144, 96) is { X: 96, Y: -48 }, "A DPI-unaware recipient receives its client units at 150 percent scaling");
+Check(clientOffset.AtDpi(96, 120) is { X: 180, Y: -90 }, "Mouse message coordinates scale both axes for the recipient");
+
+var clientArea = new Win32.Rect { Right = 500, Bottom = 301 };
+Check(clientArea.FromCenter(-4, 6) is { X: 246, Y: 156 }, "Window motion starts at the center of the client area");
+Check(clientArea.FromCenter(int.MaxValue, int.MinValue) is { X: 499, Y: 0 }, "Extreme motion stops at the top right pixel");
+Check(clientArea.FromCenter(int.MinValue, int.MaxValue) is { X: 0, Y: 300 }, "Extreme motion stops at the bottom left pixel");
+Check(clientArea.FromCenter(0, 0) is { X: 250, Y: 150 }, "Zero motion returns to the center after reaching an edge");
+Check(new Win32.Rect { Right = 1, Bottom = 1 }.FromCenter(-1, 1) is { X: 0, Y: 0 }, "One-pixel client areas have one destination");
+
 var actionSchema = NativeRequest.Parse(WireJson.Parse("""{"id":"schema","method":"getActionSchema","params":{"action":"Invoke.Invoke"}}"""));
 Check(actionSchema.Params.EnumerateObject().Select(item => item.Name).SequenceEqual(["action"]),
     "Action schema requests carry only the exact action name");
