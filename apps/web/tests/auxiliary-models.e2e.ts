@@ -36,7 +36,7 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
   const title = panel.locator('[data-plugin-item-detail="auxiliary-model:session-title"] [data-auxiliary-slot="session-title"]')
   const bundle = (name: string) => panel.locator(`[data-plugin-package="@deepseek-ai/dsh-${name}"]`)
   const open = async (name: string, task: string) => {
-    await bundle(name).getByRole('button').click()
+    await bundle(name).getByRole('button').first().click()
     const tab = panel.locator(`[data-plugin-detail="@deepseek-ai/dsh-${name}"]`).getByRole('tabpanel', { name: 'Settings' })
     const row = tab.locator(`[data-auxiliary-slot="${task}"]`)
     await row.waitFor({ state: 'visible' })
@@ -44,8 +44,8 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
     return row.getByRole('combobox').first()
   }
   const toggle = async (name: string, enabled: boolean) => {
-    await bundle(name).hover()
-    const control = bundle(name).getByRole('switch')
+    await bundle(name).getByRole('button').first().click()
+    const control = panel.locator(`[data-plugin-detail="@deepseek-ai/dsh-${name}"]`).getByRole('switch').first()
     await control.click()
     await expect.poll(() => control.getAttribute('aria-checked'), settle).toBe(String(enabled))
   }
