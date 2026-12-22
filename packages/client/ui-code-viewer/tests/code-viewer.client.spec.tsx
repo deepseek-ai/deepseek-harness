@@ -312,11 +312,12 @@ describe('CodeViewer', () => {
     expect(counted).not.toHaveBeenCalled()
   })
 
-  it('keeps navigating in both directions when the match count exceeds the display limit', async () => {
-    const view = await renderCode(props('x '.repeat(1002)))
+  it('delegates to CodeMirror local search commands when the match count exceeds the display limit', async () => {
+    const tail = '// padding\n'.repeat(20_000)
+    const doc = `${'x '.repeat(1002)}\n${tail}`
+    const view = await renderCode(props(doc))
     const cm = editor(view.container)
-    search(view, 'x*')
-    fireEvent.click(view.getByRole('button', { name: 'Regular expression' }))
+    search(view, 'x')
     const next = view.getByRole('button', { name: 'Next' })
     const previous = view.getByRole('button', { name: 'Previous' })
     fireEvent.click(next)
@@ -336,6 +337,7 @@ describe('CodeViewer', () => {
     fireEvent.click(previous)
     expect(cm.state.selection.main).toMatchObject({ from: 1996, to: 1997 })
     expect(view.getByText('999 of 1000+')).toBeTruthy()
+    // Forward step from match #1,000 into match #1,001 stops immediately without scanning the 260 KB match-free tail.
     fireEvent.click(next)
     expect(cm.state.selection.main).toMatchObject({ from: 1998, to: 1999 })
     fireEvent.click(next)
@@ -347,184 +349,8 @@ describe('CodeViewer', () => {
     expect(view.getByText('1 of 1000+')).toBeTruthy()
   })
 
-  it('bounds cursor advances and announces line numbers when stepping back and forth near the end of a large file', async () => {
-    const prefix = 'x x\n'.repeat(5000)
-    const gap = '// padding\n'.repeat(160)
-    const doc = `${prefix}${gap}x\n`
-    const view = await renderCode(props(doc))
-    const cm = editor(view.container)
-    search(view, 'x')
-    const next = view.getByRole('button', { name: 'Next' })
-    const previous = view.getByRole('button', { name: 'Previous' })
-    cm.dispatch({ selection: { anchor: prefix.length - 4 } })
-
-    let advances = 0
-    const activeQuery = getSearchQuery(cm.state)
-    const realGetCursor = activeQuery.getCursor.bind(activeQuery)
-    vi.spyOn(activeQuery, 'getCursor').mockImplementation((...args) => {
-      const cursor = realGetCursor(...args)
-      const realNext = cursor.next.bind(cursor)
-      cursor.next = () => {
-        advances++
-        return realNext()
-      }
-      return cursor
-    })
-
-    // Step forward into the final match after the 1.7 KB match-free gap, then reverse twice and step forward again.
-    fireEvent.click(next)
-    fireEvent.click(next)
-    fireEvent.click(next)
-    expect(cm.state.selection.main).toMatchObject({ from: doc.length - 2, to: doc.length - 1 })
-    expect(view.container.querySelector('[aria-live]')?.textContent).toBe('Current match. x On line 5161.')
-    fireEvent.click(previous)
-    expect(cm.state.selection.main).toMatchObject({ from: prefix.length - 2, to: prefix.length - 1 })
-    fireEvent.click(previous)
-    expect(cm.state.selection.main).toMatchObject({ from: prefix.length - 4, to: prefix.length - 3 })
-    fireEvent.click(next)
-    expect(cm.state.selection.main).toMatchObject({ from: prefix.length - 2, to: prefix.length - 1 })
-    // Rescanning 10,001 matches from offset 0 on every step would exceed 50,000 cursor advances.
-    expect(advances).toBeLessThan(2000)
-  })
-
-  it('preserves canonical match boundaries beyond 1,000 matches for multiline, line-end regex, overlapping runs, and single-line files', async () => {
-    // 1. Multiline literal & multiline regex (`x\nx` over 6,502 lines = 3,251 matches, crossing multiple 1,000-match checkpoints).
-    const multilineDoc = `${'x\n'.repeat(6501)}x`
-    const multiView = await renderCode(props(multilineDoc))
-    const multiCm = editor(multiView.container)
-    const multiInput = search(multiView, 'x\\nx')
-    const multiNext = multiView.getByRole('button', { name: 'Next' })
-    const multiPrev = multiView.getByRole('button', { name: 'Previous' })
-    // Uncached Next far near EOF advances across multiple 1,000-match windows (3999 -> 7999 -> 11999) via `pos = win.to`.
-    multiCm.dispatch({ selection: { anchor: 12500 } })
-    fireEvent.click(multiNext)
-    expect(multiCm.state.selection.main).toMatchObject({ from: 12500, to: 12503 })
-    fireEvent.click(multiView.getByRole('button', { name: 'Match case' }))
-    fireEvent.click(multiView.getByRole('button', { name: 'Match case' }))
-    // Load the first post-buffer window (3999..7999, eof: false), then wrap Previous from BOF (limit 13003 > cached.to 7999).
-    multiCm.dispatch({ selection: { anchor: 4005 } })
-    fireEvent.click(multiNext)
-    expect(multiCm.state.selection.main).toMatchObject({ from: 4008, to: 4011 })
-    multiCm.dispatch({ selection: { anchor: 0 } })
-    fireEvent.click(multiPrev)
-    expect(multiCm.state.selection.main).toMatchObject({ from: 13000, to: 13003 })
-    // Re-visiting 4005 skips higher checkpoints (7999, 11999 >= 4006) and re-encounters already-recorded checkpoint 7999.
-    multiCm.dispatch({ selection: { anchor: 4005 } })
-    fireEvent.click(multiNext)
-    expect(multiCm.state.selection.main).toMatchObject({ from: 4008, to: 4011 })
-    multiCm.dispatch({ selection: { anchor: 12500 } })
-    fireEvent.click(multiNext)
-    expect(multiCm.state.selection.main).toMatchObject({ from: 12500, to: 12503 })
-    multiCm.dispatch({ selection: { anchor: 13000 } })
-    fireEvent.click(multiPrev)
-    expect(multiCm.state.selection.main).toMatchObject({ from: 12996, to: 12999 })
-    fireEvent.click(multiNext)
-    expect(multiCm.state.selection.main).toMatchObject({ from: 13000, to: 13003 })
-    fireEvent.click(multiNext)
-    expect(multiCm.state.selection.main).toMatchObject({ from: 0, to: 3 })
-    // Multiline regex mode also resumes from canonical checkpoints.
-    fireEvent.click(multiView.getByRole('button', { name: 'Regular expression' }))
-    fireEvent.input(multiInput, { target: { value: 'x\\nx' } })
-    multiCm.dispatch({ selection: { anchor: 0 } })
-    fireEvent.click(multiPrev)
-    expect(multiCm.state.selection.main).toMatchObject({ from: 13000, to: 13003 })
-    multiView.unmount()
-
-    // 2. End-of-line `$` regex beyond 1,000 matches never treats the selection start as an artificial line end.
-    const anchorDoc = `${'z'.repeat(999)}\nx\nxx`
-    const anchorView = await renderCode(props(anchorDoc))
-    const anchorCm = editor(anchorView.container)
-    const anchorInput = search(anchorView, 'z|x$')
-    fireEvent.click(anchorView.getByRole('button', { name: 'Regular expression' }))
-    const anchorPrev = anchorView.getByRole('button', { name: 'Previous' })
-    const anchorNext = anchorView.getByRole('button', { name: 'Next' })
-    // Uncached Next on a single-line regex beyond 1,000 matches syncs to line start without end truncation.
-    anchorCm.dispatch({ selection: { anchor: 1002 } })
-    fireEvent.click(anchorNext)
-    expect(anchorCm.state.selection.main).toMatchObject({ from: 1003, to: 1004 })
-    // Reset window cache via query toggle, then verify uncached backward step from 1003 falls back to tail (1000..1001).
-    fireEvent.input(anchorInput, { target: { value: 'z|x$' } })
-    fireEvent.click(anchorView.getByRole('button', { name: 'Match case' }))
-    fireEvent.click(anchorView.getByRole('button', { name: 'Match case' }))
-    anchorCm.dispatch({ selection: { anchor: 1003 } })
-    fireEvent.click(anchorPrev)
-    expect(anchorCm.state.selection.main).toMatchObject({ from: 1000, to: 1001 })
-    anchorCm.dispatch({ selection: { anchor: 1002 } })
-    fireEvent.click(anchorNext)
-    expect(anchorCm.state.selection.main).toMatchObject({ from: 1003, to: 1004 })
-    // Cached backward step from 1003 also falls back to tail (1000..1001).
-    fireEvent.click(anchorPrev)
-    expect(anchorCm.state.selection.main).toMatchObject({ from: 1000, to: 1001 })
-    anchorView.unmount()
-
-    // 3. Non-overlapping `aa` grouping inside `aaaa` beyond 1,000 matches (near and far past checkpoint, plus trailing non-match text).
-    for (const lines of [1000, 1500] as const) {
-      const prefix = 'aa\n'.repeat(lines)
-      const parityDoc = `${prefix}aaaa\n// trailing text without matches`
-      const parityView = await renderCode(props(parityDoc))
-      const parityCm = editor(parityView.container)
-      search(parityView, 'aa')
-      // Uncached Next from trailing non-match text wraps to 0..2 after probing past EOF.
-      parityCm.dispatch({ selection: { anchor: parityDoc.length - 2 } })
-      fireEvent.click(parityView.getByRole('button', { name: 'Next' }))
-      expect(parityCm.state.selection.main).toMatchObject({ from: 0, to: 2 })
-      parityCm.dispatch({ selection: { anchor: prefix.length + 1 } })
-      fireEvent.click(parityView.getByRole('button', { name: 'Next' }))
-      expect(parityCm.state.selection.main).toMatchObject({ from: prefix.length + 2, to: prefix.length + 4 })
-      fireEvent.click(parityView.getByRole('button', { name: 'Next' }))
-      expect(parityCm.state.selection.main).toMatchObject({ from: 0, to: 2 })
-      fireEvent.click(parityView.getByRole('button', { name: 'Previous' }))
-      expect(parityCm.state.selection.main).toMatchObject({ from: prefix.length + 2, to: prefix.length + 4 })
-      parityView.unmount()
-    }
-
-    // 4. Uncached backward step across a > 1 KB match-free gap expands doubling chunks, and cached window boundary steps back cleanly.
-    const gapPrefix = 'x x\n'.repeat(1200)
-    const gapDoc = `${gapPrefix}${'// padding\n'.repeat(160)}x\n`
-    const gapView = await renderCode(props(gapDoc))
-    const gapCm = editor(gapView.container)
-    search(gapView, 'x')
-    gapCm.dispatch({ selection: { anchor: gapDoc.length - 2 } })
-    const gapPrev = gapView.getByRole('button', { name: 'Previous' })
-    fireEvent.click(gapPrev)
-    expect(gapCm.state.selection.main).toMatchObject({ from: gapPrefix.length - 2, to: gapPrefix.length - 1 })
-    gapView.unmount()
-
-    // 5. Single-line 600,000-char file (`long-line`): backward & forward steps near EOF stay O(1), including stepping past cached.from.
-    const singleLine = 'x '.repeat(300_000)
-    const singleView = await renderCode(props(singleLine))
-    const singleCm = editor(singleView.container)
-    search(singleView, 'x')
-    singleCm.dispatch({ selection: { anchor: singleLine.length - 20 } })
-    let singleAdvances = 0
-    const singleQuery = getSearchQuery(singleCm.state)
-    const realSingleCursor = singleQuery.getCursor.bind(singleQuery)
-    vi.spyOn(singleQuery, 'getCursor').mockImplementation((...args) => {
-      const cursor = realSingleCursor(...args)
-      const realNext = cursor.next.bind(cursor)
-      cursor.next = () => {
-        singleAdvances++
-        return realNext()
-      }
-      return cursor
-    })
-    const singlePrev = singleView.getByRole('button', { name: 'Previous' })
-    const singleNext = singleView.getByRole('button', { name: 'Next' })
-    fireEvent.click(singlePrev)
-    expect(singleCm.state.selection.main).toMatchObject({ from: singleLine.length - 22, to: singleLine.length - 21 })
-    fireEvent.click(singlePrev)
-    expect(singleCm.state.selection.main).toMatchObject({ from: singleLine.length - 24, to: singleLine.length - 23 })
-    fireEvent.click(singleNext)
-    expect(singleCm.state.selection.main).toMatchObject({ from: singleLine.length - 22, to: singleLine.length - 21 })
-    expect(singleAdvances).toBeLessThan(1000)
-    // Jump right to the left edge of the cached window (`singleLine.length - 20 - 1024`) and step backward past `cached.from > tail.to`.
-    singleCm.dispatch({ selection: { anchor: singleLine.length - 20 - 1024 } })
-    fireEvent.click(singlePrev)
-    expect(singleCm.state.selection.main).toMatchObject({ from: singleLine.length - 20 - 1026, to: singleLine.length - 20 - 1025 })
-  })
-
-  it('counts and navigates only non-overlapping matches in both directions', async () => {
-    const view = await renderCode(props('banana banana'))
+  it('counts, announces, and navigates only non-overlapping matches in both directions within the count buffer', async () => {
+    const view = await renderCode(props('banana\nbanana'))
     const cm = editor(view.container)
     search(view, 'ana')
     expect(view.getByText('? of 2')).toBeTruthy()
@@ -533,9 +359,11 @@ describe('CodeViewer', () => {
     fireEvent.click(next)
     expect(cm.state.selection.main).toMatchObject({ from: 1, to: 4 })
     expect(view.getByText('1 of 2')).toBeTruthy()
+    expect(view.container.querySelector('[aria-live]')?.textContent).toBe('Current match. banana On line 1.')
     fireEvent.click(next)
     expect(cm.state.selection.main).toMatchObject({ from: 8, to: 11 })
     expect(view.getByText('2 of 2')).toBeTruthy()
+    expect(view.container.querySelector('[aria-live]')?.textContent).toBe('Current match. banana On line 2.')
     fireEvent.click(next)
     expect(cm.state.selection.main).toMatchObject({ from: 1, to: 4 })
     expect(view.getByText('1 of 2')).toBeTruthy()

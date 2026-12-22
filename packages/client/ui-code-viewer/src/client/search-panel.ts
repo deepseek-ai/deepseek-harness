@@ -1,21 +1,18 @@
 /**
- * Find panel of the code viewer: one docked row of icon controls over CodeMirror's search state and non-empty,
- * non-overlapping match navigation. The panel handles no keys itself; the viewer plugin forwards its keys as `keys.ts`
- * lists them.
+ * Find panel of the code viewer: one docked row of icon controls over CodeMirror's search state. Within the 1,000-match
+ * count buffer it steps through the counted non-empty, non-overlapping matches directly; beyond `1000+` it delegates to
+ * `@codemirror/search`'s `findNext` and `findPrevious`. The panel handles no keys itself; the viewer plugin forwards
+ * its keys as `keys.ts` lists them.
  */
 import { EditorSelection, type EditorState, type StateEffect } from '@codemirror/state'
 import { EditorView, type Command, type Panel, type ViewUpdate } from '@codemirror/view'
-import { SearchQuery, closeSearchPanel, getSearchQuery, setSearchQuery } from '@codemirror/search'
+import { SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery } from '@codemirror/search'
 import type { IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Matches counted for the result label; a larger total shows as this limit followed by a plus sign. */
 const COUNT_LIMIT = 1000
-/** Initial character window scanned backward when stepping before the buffered {@link COUNT_LIMIT} prefix. */
-const PREV_CHUNK = 1024
 /** Context characters included on each side of an announced search match. */
 const ANNOUNCE_MARGIN = 30
-/** Regex tokens that make `@codemirror/search` switch from line-by-line `RegExpCursor` to `MultilineRegExpCursor`. */
-const MULTILINE_RE = /\\[sWDnr]|\n|\r|\[\^/u
 const SVG = 'http://www.w3.org/2000/svg'
 const OPTIONS = [
   { name: 'case', phrase: 'match case', glyph: 'Aa' },
@@ -28,13 +25,6 @@ type OptionName = typeof OPTIONS[number]['name']
 interface MatchRange {
   readonly from: number
   readonly to: number
-}
-
-interface MatchWindow {
-  readonly from: number
-  readonly to: number
-  readonly eof: boolean
-  readonly items: readonly MatchRange[]
 }
 
 const openPanels = new WeakMap<EditorView, FindPanel>()
@@ -79,32 +69,6 @@ function announceMatch(state: EditorState, { from, to }: MatchRange): StateEffec
   return EditorView.announce.of(`${state.phrase('current match')}. ${text} ${state.phrase('on line')} ${line.number}.`)
 }
 
-/**
- * Pick the highest offset in `[floor, target]` from which `query.getCursor(state, offset)` produces the exact same
- * non-overlapping match sequence at and after `offset` as a canonical forward scan from `0`.
- */
-function syncStart(state: EditorState, query: SearchQuery, floor: number, target: number): number {
-  if (query.regexp) {
-    if (MULTILINE_RE.test(query.search)) return floor
-    return Math.max(floor, state.doc.lineAt(target).from)
-  }
-  const maxLen = query.search.normalize('NFKD').length
-  if (maxLen === 1) return target
-  const probeFrom = target - (maxLen * 3 + 2)
-  if (probeFrom <= floor) return floor
-  const cursor = query.getCursor(state, probeFrom)
-  let prevEnd = probeFrom
-  let safe: number | undefined
-  for (;;) {
-    const next = cursor.next()
-    const nextFrom = next.done ? state.doc.length : next.value.from
-    const clamped = Math.min(nextFrom, target)
-    if (clamped - prevEnd >= Math.max(maxLen - 1, probeFrom + maxLen - prevEnd)) safe = clamped
-    if (next.done || nextFrom >= target) return safe ?? floor
-    prevEnd = next.value.to
-  }
-}
-
 class FindPanel implements Panel {
   readonly dom = document.createElement('div')
   readonly top = true
@@ -124,10 +88,6 @@ class FindPanel implements Panel {
   private matches: MatchRange[] = []
   /** Whether the document holds a counted match beyond {@link FindPanel.matches}. */
   private more = false
-  /** Canonical match-end boundaries beyond {@link FindPanel.matches}, recorded every {@link COUNT_LIMIT} scanned matches. */
-  private checkpoints: number[] = []
-  /** Most recently scanned contiguous window of canonical matches beyond {@link FindPanel.matches}. */
-  private window: MatchWindow | undefined
 
   constructor(private readonly view: EditorView) {
     openPanels.set(view, this)
@@ -173,14 +133,12 @@ class FindPanel implements Panel {
   }
 
   /**
-   * Collect the non-empty, non-overlapping matches shared by highlighting, match numbering, and Next/Previous navigation.
+   * Collect up to {@link COUNT_LIMIT} non-empty, non-overlapping matches for match numbering and in-buffer navigation.
    */
   private scan(): void {
     const { query, view: { state } } = this
     this.matches = []
     this.more = false
-    this.checkpoints = []
-    this.window = undefined
     if (!query.valid) return
     const cursor = query.getCursor(state)
     for (;;) {
@@ -217,18 +175,30 @@ class FindPanel implements Panel {
   }
 
   /**
-   * Move the main selection to the next or previous non-empty, non-overlapping match, wrapping around document ends.
-   * Empty or invalid queries return `false` without reopening the panel or overwriting the query field.
+   * Move the main selection to the next or previous match, wrapping around document ends. Within {@link COUNT_LIMIT}
+   * matches this steps through {@link FindPanel.matches}; beyond {@link COUNT_LIMIT} it delegates to CodeMirror's
+   * `findNext` / `findPrevious`. Empty or invalid queries return `false` without reopening the panel or overwriting the
+   * query field.
    */
   step(direction: 1 | -1): boolean {
-    const { matches, more, query, view } = this
+    const { matches, more, view } = this
     const [first] = matches
     if (!first) return false
+    if (more) return direction === 1 ? findNext(view) : findPrevious(view)
     const { state } = view
     const { from, to } = state.selection.main
-    const target = direction === 1
-      ? this.nextMatch(state, query, matches, first, more, to)
-      : this.previousMatch(state, query, matches, first, more, from)
+    let target: MatchRange
+    if (direction === 1) {
+      target = matches.find(match => match.from >= to) ?? first
+    } else {
+      let tail = first
+      let before: MatchRange | undefined
+      for (const candidate of matches) {
+        tail = candidate
+        if (candidate.to <= from) before = candidate
+      }
+      target = before ?? tail
+    }
     const selection = EditorSelection.single(target.from, target.to)
     view.dispatch({
       selection,
@@ -236,123 +206,6 @@ class FindPanel implements Panel {
       userEvent: 'select.search',
     })
     return true
-  }
-
-  private nextMatch(
-    state: EditorState,
-    query: SearchQuery,
-    matches: readonly MatchRange[],
-    first: MatchRange,
-    more: boolean,
-    after: number,
-  ): MatchRange {
-    let tail = first
-    for (const match of matches) {
-      if (match.from >= after) return match
-      tail = match
-    }
-    if (!more) return first
-    const cached = this.window
-    if (cached && after >= cached.from) {
-      const hit = cached.items.find(match => match.from >= after)
-      if (hit !== undefined) return hit
-      if (cached.eof) return first
-    }
-    const floor = this.checkpointBefore(after + 1, tail.to)
-    for (let pos = syncStart(state, query, floor, after); ;) {
-      const win = this.loadWindow(state, query, pos)
-      const hit = win.items.find(match => match.from >= after)
-      if (hit !== undefined) return hit
-      if (win.eof) return first
-      pos = win.to
-    }
-  }
-
-  private previousMatch(
-    state: EditorState,
-    query: SearchQuery,
-    matches: readonly MatchRange[],
-    first: MatchRange,
-    more: boolean,
-    before: number,
-  ): MatchRange {
-    let tail = first
-    let withinBuffer: MatchRange | undefined
-    for (const candidate of matches) {
-      tail = candidate
-      if (candidate.to <= before) withinBuffer = candidate
-    }
-    if (withinBuffer && (!more || before <= tail.to)) return withinBuffer
-    if (!more) return tail
-    const limit = before < first.to ? state.doc.length : before
-    const cached = this.window
-    if (cached && limit >= cached.from && (cached.eof || limit <= cached.to)) {
-      let hit: MatchRange | undefined
-      for (const item of cached.items) {
-        if (item.to <= limit) hit = item
-      }
-      if (hit !== undefined) return hit
-      if (cached.from === tail.to) return tail
-    }
-    let upper = limit
-    for (let span = PREV_CHUNK; ; span *= 2) {
-      const floor = this.checkpointBefore(upper, tail.to)
-      const raw = upper - span
-      const start = raw <= floor ? floor : syncStart(state, query, floor, raw)
-      const hit = this.lastMatchBetween(state, query, start, upper)
-      if (hit !== undefined) return hit
-      if (start === tail.to) return tail
-      upper = start
-    }
-  }
-
-  private lastMatchBetween(state: EditorState, query: SearchQuery, start: number, limit: number): MatchRange | undefined {
-    let chosen: MatchRange | undefined
-    for (let pos = start; ;) {
-      const win = this.loadWindow(state, query, pos)
-      for (const item of win.items) {
-        if (item.to <= limit) chosen = item
-      }
-      if (win.eof || win.to >= limit) return chosen
-      pos = win.to
-    }
-  }
-
-  private loadWindow(state: EditorState, query: SearchQuery, start: number): MatchWindow {
-    const items: MatchRange[] = []
-    const cursor = query.getCursor(state, start)
-    for (;;) {
-      const next = cursor.next()
-      if (next.done) {
-        const win: MatchWindow = { from: start, to: state.doc.length, eof: true, items }
-        this.window = win
-        return win
-      }
-      const { from, to } = next.value
-      if (from === to) continue
-      items.push({ from, to })
-      if (items.length === COUNT_LIMIT) {
-        this.recordCheckpoint(to)
-        const win: MatchWindow = { from: start, to, eof: false, items }
-        this.window = win
-        return win
-      }
-    }
-  }
-
-  private recordCheckpoint(offset: number): void {
-    if (!this.checkpoints.includes(offset)) {
-      this.checkpoints.push(offset)
-      this.checkpoints.sort((a, b) => a - b)
-    }
-  }
-
-  private checkpointBefore(bound: number, tailTo: number): number {
-    let best = tailTo
-    for (const point of this.checkpoints) {
-      if (point < bound) best = point
-    }
-    return best
   }
 
   update(update: ViewUpdate): void {
@@ -375,14 +228,14 @@ class FindPanel implements Panel {
 }
 
 /**
- * Select the next counted non-empty match in an open viewer find panel, wrapping at EOF.
+ * Select the next match in an open viewer find panel, wrapping at EOF.
  * @param view - editor whose open find panel owns the match list.
  * @returns whether a match was selected.
  */
 export const findViewerNext: Command = view => openPanels.get(view)?.step(1) ?? false
 
 /**
- * Select the previous counted non-empty match in an open viewer find panel, wrapping at BOF.
+ * Select the previous match in an open viewer find panel, wrapping at BOF.
  * @param view - editor whose open find panel owns the match list.
  * @returns whether a match was selected.
  */
