@@ -29,7 +29,9 @@ export function SessionDeleteConfirmDialog({
       onClose={settleSessionDelete}
       closeLabel={t('close')}
       title={t('deleteSession.confirm.title')}
-      description={t('deleteSession.confirm.desc', { title: request.displayTitle })}
+      description={t('deleteSession.confirm.desc', {
+        title: request.blank ? t('session.new') : (request.title || t('session.untitled')),
+      })}
       footer={(
         <>
           <Button variant="outline" onClick={settleSessionDelete}>{t('cancel')}</Button>

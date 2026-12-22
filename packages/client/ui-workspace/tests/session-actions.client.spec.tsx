@@ -443,7 +443,9 @@ describe('SessionDeleteConfirmDialog', () => {
         deleteSession={deleteSession}
       />,
     )
-    const ask = (): void => { act(() => { request.set({ sessionId: sid('one'), displayTitle: 'Report' }) }) }
+    const ask = (pending: Omit<SessionDeleteConfirmRequest, 'sessionId'> = { title: 'Report', blank: false }): void => {
+      act(() => { request.set({ sessionId: sid('one'), ...pending }) })
+    }
     return { settleSessionDelete, deleteSession, ask }
   }
 
@@ -466,6 +468,15 @@ describe('SessionDeleteConfirmDialog', () => {
     expect(deleteSession).toHaveBeenCalledExactlyOnceWith(sid('one'))
     expect(callOrder(settleSessionDelete)).toBeLessThan(callOrder(deleteSession))
     expect(dialog.isConnected).toBe(false)
+  })
+
+  it.each([
+    [{ title: '', blank: false }, '“Untitled” will be permanently deleted'],
+    [{ title: '', blank: true }, '“New Session” will be permanently deleted'],
+  ] as const)('names a Session without a title as its row does', (pending, description) => {
+    const { ask } = deleteDialog(tEn)
+    ask(pending)
+    expect(screen.getByRole('dialog', { name: 'Delete this session?' }).textContent).toContain(description)
   })
 
   it('cancels with Cancel or Escape without deleting', () => {
