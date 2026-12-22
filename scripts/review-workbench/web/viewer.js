@@ -926,6 +926,19 @@ export function workbench(data, embedded, lines, buildFileTree) {
     </details>`
   }
 
+  function affectedRoots(roots, groups, pathCount) {
+    if (!roots.length) return ''
+    const events = roots.every(root => root.name.startsWith('event:'))
+    const columns = groups.map(obj => code(objectName(obj.owner))).join('')
+    const matrixView = groups.length === 1 || groups.length === 2 ? ' matrix-view' : ''
+    return `<div class="impact-head"><h3>${events ? 'Affected events' : 'Changed roots'}</h3>
+      <span>${count(roots.length, events ? 'event' : 'root')} · ${count(pathCount, 'field path')}</span></div>
+      <div class="event-table${matrixView}" style="--owners:${groups.length}">
+        <div class="event-grid event-heading"><span>${events ? 'Event' : 'Root'}</span>${columns}<span>Recorded decision</span></div>
+        ${roots.map(root => eventRow(root, groups)).join('')}
+      </div>`
+  }
+
   function persistence() {
     const { total, roots, artifacts, storage, objects = [] } = pr.persistence
     const fields = roots.flatMap(root => root.fields)
@@ -940,18 +953,9 @@ export function workbench(data, embedded, lines, buildFileTree) {
     const summary = onlyOptional && edits.length ? count(edits.length, 'optional field') + ' added' : count(roots.length, 'changed root')
     const header = heading('Persistence', total === undefined ? '' : summary)
     const cards = groups.length ? `<div class="object-cards">${groups.map(objectCard).join('')}</div>` : ''
-    const events = roots.every(root => root.name.startsWith('event:'))
-    const columns = groups.map(obj => code(objectName(obj.owner))).join('')
-    const matrixView = groups.length === 1 || groups.length === 2 ? ' matrix-view' : ''
-    const matrix = roots.length ? `<div class="impact-head"><h3>${events ? 'Affected events' : 'Changed roots'}</h3>
-      <span>${count(roots.length, events ? 'event' : 'root')} · ${count(fields.length, 'field path')}</span></div>
-      <div class="event-table${matrixView}" style="--owners:${groups.length}">
-        <div class="event-grid event-heading"><span>${events ? 'Event' : 'Root'}</span>${columns}<span>Recorded decision</span></div>
-        ${roots.map(root => eventRow(root, groups)).join('')}
-      </div>` : ''
     const inventory = total === undefined ? hint('No comparable Session inventory. Inspect storage and projection matches separately.') : ''
     const meta = total === undefined ? '' : caption(count(total, 'root') + ' at head', count(roots.filter(r => r.decision).length, 'matched decision'))
-    return header + inventory + cards + matrix +
+    return header + inventory + cards + affectedRoots(roots, groups, fields.length) +
       candidates(storage, 'Storage domains and projection source') +
       (artifacts.length ? more('Persistence files · ' + artifacts.length, meta + fileRows(artifacts)) : '')
   }
