@@ -239,7 +239,7 @@ function fieldsFor(diff: ReturnType<typeof comparison>, a?: string, b?: string) 
  * @param base - Base Session inventory JSON or empty for an addition.
  * @param head - Head Session inventory JSON or empty for a removal.
  * @param file - Index of the corresponding patch.
- * @returns Changed roots and the revised root count.
+ * @returns Changed roots, the revised root count and the named object pairs referenced by field edits.
  */
 export function comparePersistence(base: string, head: string, file: number) {
   const before = base ? parseSnapshot(base, 'review') : undefined
