@@ -71,10 +71,6 @@ Before prompt assembly, the loop calls `agent.model.current()` and captures prov
 
 After `agent/request`, `ctx.llm.prepareCall()` validates adapter-owned fields and resolves reasoning-effort and output-token defaults under the active turn signal. The loop retains that exact adapter through resolution, `request/header` logging, and dispatch. It writes a full header for the first request, a changed envelope (config or tools — the prompt is not part of the header), an explicit message-series start, a request after a surface replacement or image-offload decision, and resume; unchanged steps, retries, and ordinary later turns in the same series inherit the latest header, and an in-history prompt append is not a replacement, so the request that follows it inherits the header too. Beside the header, the loop logs `request/context` — provider, model, `contextWindow`, and the route's `systemPromptUpdate` mode from `prepareCall()` — only when one of those differs from the latest snapshot. Before the next waterfall, the loop removes adapter-default fields so the current route resolves them again, while explicit settings persist. An unhandled route still fails with `NO_ADAPTER`.
 
-<a id="output-cap"></a>
-
-When `ctx.tokenMeter` is mounted, the loop fits each built request's output cap to the context window before dispatch. For a request with `maxTokens` whose latest `request/context` declares a `contextWindow`, the adapter receives `min(maxTokens, room − margin)` through `ctx.llm.lowerMaxTokens()`: `room` is the window minus the meter's estimate of the Session, and `margin` is a quarter of the room, at most 32,768 tokens ([`src/output-cap.ts`](src/output-cap.ts)). The lowered value is at least 1,024 tokens; a configured cap below 1,024 is sent unchanged. The request and its logged header keep the configured cap, and `agent/request-finish` reports the cap the adapter received as `maxTokens`.
-
 The loop deep-freezes each derived message identity on its first request and reuses that proof only within the same agent. Restored messages keep their identity; request construction does not freeze their containing event wrappers. Each request freezes its local canonical header, fresh message array, and envelope while leaving the cancellation signal live. The [archived request-freeze decision](../../../.agents/notes/archived/simplification/2026-09-06-agent-request-freeze-evidence.md) explains ownership and measurement.
 
 ### Source map
@@ -85,7 +81,6 @@ The loop deep-freezes each derived message identity on its first request and reu
 | [`src/agent.ts`](src/agent.ts) | The concrete `ReactLoopAgent` driver: inbox, turn/step machine, cancellation |
 | [`src/inbox.ts`](src/inbox.ts) | `ReactLoopInbox` and the shared projection for queues and claim settlement |
 | [`src/runtime-context.ts`](src/runtime-context.ts) | Per-step runtime-context snapshot handling |
-| [`src/output-cap.ts`](src/output-cap.ts) | Conversation request output cap fitted to the context window |
 
 <a id="creation-and-teardown"></a>
 ### Creation and teardown

@@ -10927,9 +10927,6 @@ importers:
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../system-prompt
-      '@deepseek-ai/dsh-token-meter':
-        specifier: workspace:*
-        version: link:../../llm/token-meter
       '@deepseek-ai/dsh-tool-registry-native':
         specifier: workspace:*
         version: link:../tool-registry-native

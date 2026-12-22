@@ -169,8 +169,6 @@ export interface RequestFinishPayload {
   attemptId: LlmAttemptId
   /** The call config the loop sent the request with, as logged in its `request/header`. */
   config: Readonly<LlmCallConfig>
-  /** The output cap the adapter received; below `config.maxTokens` when the loop lowered it to fit the window. */
-  maxTokens?: number
   /** The finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary. */
   reason: FinishReason
   /** The usage the adapter reported for the attempt; absent when it reported none. */

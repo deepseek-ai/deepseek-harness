@@ -10,7 +10,7 @@ import { CompactionEngine, ManualCompactionError } from '@deepseek-ai/dsh-compac
 import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
 import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain, fitOutputCap } from '@deepseek-ai/dsh-llm'
 import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-agent'
@@ -239,12 +239,20 @@ export class BasicCompactionEngine extends CompactionEngine {
     })
 
     ctx.on('agent/request-finish', async (
-      { agent, config, maxTokens, reason, signal },
+      { agent, config, reason, signal },
       next,
     ) => {
-      // The loop lowers a request's output cap to the room its input leaves; a reply cut there is sent again.
-      const cut = reason.kind === 'max-tokens' && maxTokens !== undefined && config.maxTokens !== undefined
-        && maxTokens < config.maxTokens
+      // LlmRuntime lowers a request's output cap to the room its input leaves; a reply cut there is sent again.
+      const contextWindow = agent.session.requestContext()?.contextWindow
+      const headerTools = agent.session.requestHeader()?.tools
+      const fitted = reason.kind === 'max-tokens' && config.maxTokens !== undefined && contextWindow !== undefined
+        ? fitOutputCap({
+          messages: agent.session.deriveMessages(),
+          ...headerTools === undefined ? {} : { tools: headerTools },
+          maxTokens: config.maxTokens,
+        }, contextWindow)
+        : undefined
+      const cut = fitted !== undefined && config.maxTokens !== undefined && fitted < config.maxTokens
       const overflowed = (reason.kind === 'error' || reason.kind === 'aborted')
         && reason.failure.code === CONTEXT_WINDOW_EXCEEDED_CODE
       if ((!cut && !overflowed) || signal.aborted) return next()

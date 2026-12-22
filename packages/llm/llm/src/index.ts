@@ -33,6 +33,7 @@ import type { ResolvedRetryPolicy } from './retry-policy.ts'
 import type { ProviderRequestId, ProviderTraceId } from './brand.ts'
 import { callConfigEquals } from './call-config.ts'
 import type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults } from './call-config.ts'
+import { fitOutputCap } from './output-cap.ts'
 import { HarnessError } from './error.ts'
 import type { BuiltinLlmFailureCode } from './error.ts'
 import { normalizeLlmFailure } from './adapter-failure.ts'
@@ -56,6 +57,7 @@ export * from './retry-policy.ts'
 export { BlockAssembler } from './assembler.ts'
 export { callConfigEquals, isAgentLoopRequest, markAgentLoopRequest } from './call-config.ts'
 export type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults, LlmCallControls } from './call-config.ts'
+export { estimateRequestInputTokens, fitOutputCap, fittedRequestCap } from './output-cap.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -347,9 +349,6 @@ export class LlmRuntime extends TypertRemoteService {
     string,
     (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>
   >()
-
-  /** Output caps lowered through {@link lowerMaxTokens}, by request. */
-  private readonly loweredMaxTokens = new WeakMap<GenerateOptions, number>()
 
   constructor(ctx: Context) {
     super(ctx, 'llm')
@@ -1124,8 +1123,8 @@ export class LlmRuntime extends TypertRemoteService {
         }
         if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions)
       }
-      const maxTokens = this.loweredMaxTokens.get(options)
-      if (maxTokens !== undefined) {
+      const maxTokens = fitOutputCap(projectedOptions, modelInfo.context?.contextWindow)
+      if (maxTokens !== undefined && projectedOptions.maxTokens !== undefined && maxTokens < projectedOptions.maxTokens) {
         projectedOptions = { ...projectedOptions, maxTokens }
         if (Object.isFrozen(resolvedOptions)) Object.freeze(projectedOptions)
       }
@@ -1164,18 +1163,6 @@ export class LlmRuntime extends TypertRemoteService {
         if (close) await close()
       }
     }
-  }
-
-  /**
-   * Send one request to its adapter with a lower output cap, so that its input
-   * and output fit the model's context window. The sender calls this with the
-   * request before it passes that request to `stream()`. The request and its
-   * logged header keep the configured `maxTokens`.
-   * @param options - the request about to be sent.
-   * @param maxTokens - positive integer cap; a value at or above the request's `maxTokens` changes nothing.
-   */
-  lowerMaxTokens(options: GenerateOptions, maxTokens: number): void {
-    if (options.maxTokens !== undefined && maxTokens < options.maxTokens) this.loweredMaxTokens.set(options, maxTokens)
   }
 
   /**
