@@ -143,7 +143,7 @@ it('shows the active task’s data or permission notice on its plugin page', () 
   source.set({ value: { ...catalog, auxiliarySlots: [
     ...catalog.auxiliarySlots ?? [],
     { id: 'custom-approver', settingsNs: 'auxiliary-model-auto-review', rowId: 'review', label: 'Review',
-      defaultModel: 'conversation', defaultEffort: 'inherit', notice: 'fullAccess' },
+      defaultModel: 'primary', defaultEffort: 'inherit', notice: 'fullAccess' },
   ] }, status: 'ready', error: null })
   const pageView = render(<PluginModels {...props} subject={bundle()} />)
   expect(screen.getByText(en.timelinePrivacy)).toBeTruthy()

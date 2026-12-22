@@ -9,11 +9,11 @@ import type { AuxiliarySettings, ModelsSettingsStore } from './store.ts'
 import css from './ModelsSection.module.css'
 
 type Route = { provider: string; model: string }
-type Choice = Route | 'automatic' | 'auxiliary' | 'conversation'
+type Choice = Route | 'automatic' | 'auxiliary' | 'primary'
 type Task = NonNullable<ModelCatalog['auxiliarySlots']>[number]
 type Selection =
   | { id?: undefined; model: Route | 'automatic' }
-  | { id: string; model: Route | 'auxiliary' | 'conversation' }
+  | { id: string; model: Route | 'auxiliary' | 'primary' }
 type Preference = Selection & { reasoningEffort?: string }
 type WriteStatus =
   | { kind: 'saving' }
@@ -65,7 +65,7 @@ function preference(schema: SettingsSchemaOperations, namespace: SettingsNamespa
   const route = typeof provider === 'string' && typeof model === 'string' ? { provider, model } : undefined
   const level = typeof effort === 'string' ? { reasoningEffort: effort } : {}
   if (!task) return { model: route ?? 'automatic', ...level }
-  const policy = saved === 'auxiliary' || saved === 'conversation' ? saved : task.defaultModel
+  const policy = saved === 'auxiliary' || saved === 'primary' ? saved : task.defaultModel
   return { id: task.id, model: route ?? policy, ...level }
 }
 
@@ -81,12 +81,12 @@ function keyOf(model: Choice): string {
   return typeof model === 'string' ? model : JSON.stringify([model.provider, model.model])
 }
 
-/** A global preference can only preview the default conversation model. */
+/** Outside a conversation, the default primary model supplies the preview. */
 function preview(catalog: ModelCatalog, model: Choice): Route | undefined {
   if (typeof model !== 'string') return model
-  if (model === 'conversation') return catalog.default
+  if (model === 'primary') return catalog.default
   const target = catalog.auxiliaryAutomatic
-  if (target === 'conversation') return catalog.default
+  if (target === 'primary') return catalog.default
   return target ?? undefined
 }
 
@@ -176,7 +176,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
           disabled={disabled} onChange={(event) => {
             const key = event.target.value
             if (id === undefined && key === 'automatic') void write(setting, { model: key })
-            else if (id !== undefined && (key === 'conversation' || key === 'auxiliary')) void write(setting, { id, model: key })
+            else if (id !== undefined && (key === 'primary' || key === 'auxiliary')) void write(setting, { id, model: key })
             else {
               const selected = routes.get(key)
               /* v8 ignore next -- every selectable exact route comes from this catalog */
@@ -185,7 +185,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
           }}>
           {id === undefined && <option value="automatic">{t('auxiliaryAutomatic')}</option>}
           {id !== undefined && <option value="auxiliary">{t('auxiliaryUseDefault')}</option>}
-          {id !== undefined && <option value="conversation">{t('auxiliaryConversation')}</option>}
+          {id !== undefined && <option value="primary">{t('auxiliaryPrimary')}</option>}
           {typeof model === 'object' && !routes.has(current) && (
             <option value={current} disabled>{t('auxiliaryUnavailable')} · {model.provider}/{model.model}</option>
           )}

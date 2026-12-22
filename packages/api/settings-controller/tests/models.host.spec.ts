@@ -106,7 +106,7 @@ describe('models catalog', () => {
     try {
       const target = { provider: 'custom', model: 'light' }
       await ctx.plugin(AuxiliaryModel, { candidates: [{ provider: 'primary', model: 'first' }, target] })
-      expect((await models.catalog()).auxiliaryAutomatic).toBe('conversation')
+      expect((await models.catalog()).auxiliaryAutomatic).toBe('primary')
       const adapter = new CatalogAdapter('Custom', [{ provider: target.provider, id: target.model, name: 'Light' }])
       const reads = vi.spyOn(adapter, 'listModels')
       ctx.llm.registerAdapter([target.provider], adapter)
