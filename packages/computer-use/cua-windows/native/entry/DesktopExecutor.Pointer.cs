@@ -6,7 +6,7 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed partial class DesktopExecutor
 {
-    // A pointer operation names an element, whose current center it uses, or a coordinate in an observed window.
+    // A position names an element center or a coordinate in an observed window.
     private async Task<(WindowState Window, WindowGeometry Geometry, double X, double Y)> ResolvePointerTargetAsync(
         AppState app, WindowState window, JsonElement parameters, RequestContext context)
     {
@@ -31,22 +31,47 @@ internal sealed partial class DesktopExecutor
     private async Task<ResolvedOperation> ResolveMouseMove(ClientState state, JsonElement parameters, RequestContext context)
     {
         var app = state.App(String(parameters, "appHandle"));
-        var pointer = await ResolvePointerTargetAsync(app, Selected(app, parameters, context), parameters, context);
-        var site = new PointerSite(app, pointer.Window, pointer.Geometry,
-            new(pointer.Window.Id, pointer.X, pointer.Y, new PointerGesture.Move()));
-        HoverResult Moved(HoverResult result)
+        var window = Selected(app, parameters, context);
+        var system = Flag(parameters, "useSystemInput");
+        HoverResult Moved(WindowState receiver, HoverResult result)
         {
-            activity.Dispatch(state.Connection, app.Handle, pointer.Window.Id, pointer.Window.ProcessId);
+            activity.Dispatch(state.Connection, app.Handle, receiver.Id, receiver.ProcessId);
             return result;
         }
-        if (Flag(parameters, "useSystemInput"))
+        if (Flag(parameters, "moveBy"))
         {
-            var move = Input.ResolveMouseMove(app, pointer.Window, pointer.Geometry, pointer.X, pointer.Y, context);
-            return new(() => Task.FromResult<object>(Moved(move())), site);
+            context.HeldInputs.RequireMotionRoute(state.Connection, app.Handle, window.Id, system);
+            var dx = parameters.GetProperty("x").GetInt32();
+            var dy = parameters.GetProperty("y").GetInt32();
+            if (system)
+            {
+                var move = Input.ResolveRelativeMove(app, window, dx, dy, context);
+                return new(() => Task.FromResult<object>(Moved(window, move())));
+            }
+            var geometry = window.Geometry(app, context);
+            // WM_MOUSEMOVE needs a client point. Each sample starts at the center, independent of earlier posts.
+            if (!Win32.GetClientRect(window.Handle, out var client) || client.Width <= 0 || client.Height <= 0)
+                throw new NativeFailure("WINDOW_CHANGED", "The window has no usable client area. Restore it and read fresh state.");
+            var pointInClient = client.FromCenter(dx, dy);
+            if (!Win32.ClientToScreen(window.Handle, ref pointInClient))
+                throw new NativeFailure("WINDOW_CHANGED", "The window client coordinates are unavailable. Read fresh state.");
+            return await ResolveWindowMove(window, geometry, pointInClient.X - geometry.Pixels.Left, pointInClient.Y - geometry.Pixels.Top);
         }
-        var post = await context.Sta.Invoke(_ => Input.ResolveMoveWindowMouse(pointer.Window, pointer.Geometry, pointer.X, pointer.Y, context),
-            context.Cancellation);
-        return new(async () => Moved(await context.Sta.Invoke(_ => post(), context.Cancellation)), site);
+        var target = await ResolvePointerTargetAsync(app, window, parameters, context);
+        if (!system) return await ResolveWindowMove(target.Window, target.Geometry, target.X, target.Y);
+        var point = WindowState.Point(target.Geometry, target.X, target.Y);
+        var absolute = Input.ResolveAbsoluteMove(app, target.Window, point, context);
+        return new(() => Task.FromResult<object>(Moved(target.Window, absolute())), Site(target.Window, target.Geometry, target.X, target.Y));
+
+        PointerSite Site(WindowState destination, WindowGeometry geometry, double x, double y) =>
+            new(app, destination, geometry, new(destination.Id, x, y, new PointerGesture.Move()));
+
+        async Task<ResolvedOperation> ResolveWindowMove(WindowState destination, WindowGeometry geometry, double x, double y)
+        {
+            var post = await context.Sta.Invoke(_ => Input.ResolveMoveWindowMouse(destination, geometry, x, y, context),
+                context.Cancellation);
+            return new(async () => Moved(destination, await context.Sta.Invoke(_ => post(), context.Cancellation)), Site(destination, geometry, x, y));
+        }
     }
 
     private async Task<ResolvedOperation> ResolveClick(ClientState state, JsonElement parameters, RequestContext context)

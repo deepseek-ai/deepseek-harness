@@ -55,15 +55,17 @@ export function installViewerCarrier(options: ViewerCarrierOptions): void {
     error.dshRemoteStreamFailure = { kind: 'carrier' }
     return error
   }
-  const refusal = (answer: Answer): { readonly code?: string; readonly message?: string } => {
+  const refusal = (answer: Answer): { readonly code?: string; readonly message?: string; readonly plugin?: string } => {
     if (!isRecord(answer.body)) return {}
     const value = answer.body.error
     const nested = isRecord(value)
     const code = nested ? value.code : value
     const message = nested ? value.message : answer.body.message
+    const plugin = answer.body.plugin
     return {
       ...(typeof code === 'string' && codeShaped.test(code) ? { code } : {}),
       ...(typeof message === 'string' ? { message } : {}),
+      ...(typeof plugin === 'string' && plugin !== '' ? { plugin } : {}),
     }
   }
   const remote = (answer: Answer, subject: string): Error => {
@@ -203,22 +205,25 @@ export function installViewerCarrier(options: ViewerCarrierOptions): void {
   globalThis.fetch = carrierFetch
 
   const fetchCall = async (input: RequestInfo | URL, init: RequestInit): Promise<Response> => {
-    // The Connection caller posts the document-relative route; the owner reads the `/api/...` path.
+    // The Connection caller posts a document-relative route; the owner reads the root-relative path.
     const pageBase = (globalThis as { document?: { readonly baseURI: string } }).document?.baseURI
     const pathname = new URL(input instanceof Request ? input.url : input, pageBase).pathname
-    const marker = pathname.lastIndexOf('/api/')
-    const path = marker === -1 ? pathname : pathname.slice(marker)
+    const withoutBase = options.basePath !== '' && pathname.startsWith(`${options.basePath}/`)
+      ? pathname.slice(options.basePath.length)
+      : pathname
+    const marker = withoutBase.lastIndexOf('/api/')
+    const path = marker === -1 ? withoutBase : withoutBase.slice(marker)
     const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined
     const answer = await post({ op: 'call', path, body }, path, init.signal ?? undefined)
     if (answer.status === 200 && isRecord(answer.body)) return Response.json(answer.body)
     // A refusal is the owner's answer, not a transport failure: the caller receives the Connection
     // failure result the owner's code names.
     const rpcId = isRecord(body) && typeof body.rpcId === 'string' ? body.rpcId : ''
-    const { code = 'liveshare/relay-error', message = `Relay answered HTTP ${String(answer.status)}` } = refusal(answer)
+    const { code = 'liveshare/relay-error', message = `Relay answered HTTP ${String(answer.status)}`, plugin } = refusal(answer)
     return Response.json({
       type: 'server-response',
       rpcId,
-      result: { ok: false, error: { code, message, details: { status: answer.status } } },
+      result: { ok: false, error: { code, message, details: { status: answer.status, ...(plugin === undefined ? {} : { plugin }) } } },
     })
   }
 

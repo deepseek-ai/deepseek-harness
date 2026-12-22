@@ -49,7 +49,7 @@ describe('retry activation', () => {
     const fiber = ctx.plugin(retry)
     await registered.promise
     const recovering = Promise.withResolvers<undefined>()
-    ctx.on('agent/request-error', (_payload, next) => {
+    ctx.on('agent/request-finish', (_payload, next) => {
       recovering.resolve(undefined)
       return next()
     }, { prepend: true })

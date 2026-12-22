@@ -6,16 +6,16 @@ import { pathToFileURL } from 'node:url'
 
 import { productionOwnership, purgeWriteCredentials } from './blame-ownership.mjs'
 import { countMergedAuthorPulls } from './author-weight.mjs'
-import { productApprovalScope } from './product-approval.mjs'
+import { approvalScope } from './product-approval.mjs'
 import {
-  APPROVAL_BOT_LOGIN, APPROVAL_BOT_USER_ID, approvalEventFromComment, approvalEventFromPullRequest, approvalEventFromWorkflowRun, createGitHubApi,
+  APPROVAL_BOT_LOGIN, APPROVAL_BOT_USER_ID, approvalKeywords, approvalEventFromComment, approvalEventFromPullRequest, approvalEventFromWorkflowRun, createGitHubApi,
   displayedPoints, evaluateApproval, formatPoints, isPublisherAuthored, isRecord, listPullRequestReviews, listRecords,
   positiveInteger, pullRequestFromEvent, PUBLISHER_LOGIN, PUBLISHER_USER_ID, writeList,
 } from './check-approval.mjs'
 
 const STATUS_MARKER = '<!-- weighted-approval -->'
 const CANONICAL_PULL_NUMBER = /^[1-9][0-9]*$/u
-const MAX_DISPLAYED_PRODUCT_FILES = 20
+const MAX_DISPLAYED_FILES = 20
 
 export { APPROVAL_BOT_LOGIN, APPROVAL_BOT_USER_ID } from './check-approval.mjs'
 
@@ -74,20 +74,20 @@ export function parseReviewResult(source) {
 
 /**
  * Evaluate the approval policy and publish its outcome: repository reads use the read-only App
- * installation token, Product Approver team reads use the members-read App installation token,
+ * installation token, approver team reads use the members-read App installation token,
  * status-comment mutations use the approval App's installation token, and review writes use the
  * machine-user PAT.
- * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, commentApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewResult?: {schemaVersion: 1, complete: boolean, markdown: string} | null, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getProductApproval?: typeof productApprovalScope, write?: (line: string) => void}} options Runtime inputs; readApi owns every repository read, teamApi owns organization team-member reads when DSH_PRODUCT_APPROVAL_TEAM is set, commentApi owns creating, updating, and deleting the status comment, reviewApi is optional until an approval submit or dismissal, reviewResult is the advisory review coverage status, and each write client fails only when the phase that needs it starts.
+ * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, commentApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewResult?: {schemaVersion: 1, complete: boolean, markdown: string} | null, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getApprovalScope?: typeof approvalScope, write?: (line: string) => void}} options Runtime inputs; readApi owns every repository read, teamApi owns organization team-member reads, commentApi owns creating, updating, and deleting the status comment, reviewApi is optional until an approval submit or dismissal, reviewResult is the advisory review coverage status, and each write client fails only when the phase that needs it starts.
  * @returns {Promise<Awaited<ReturnType<typeof evaluateApproval>>>} Evaluated approval decision.
  */
-export async function runApprovalCheck({ event, policySource, productApprovalTeamSource, readApi, teamApi, commentApi, reviewApi, reviewResult = null, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, getProductApproval = productApprovalScope, write = line => process.stdout.write(`${line}\n`) }) {
+export async function runApprovalCheck({ event, policySource, productApprovalTeamSource, readApi, teamApi, commentApi, reviewApi, reviewResult = null, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, getApprovalScope = approvalScope, write = line => process.stdout.write(`${line}\n`) }) {
   if (typeof readApi !== 'function') throw new Error('runApprovalCheck requires the read token API as readApi')
   const pull = pullRequestFromEvent(event)
   const reviewWrite = lazyReviewWrite(reviewApi)
   const commentWrite = lazyCommentWrite(commentApi)
   let result
   try {
-    result = await evaluateApproval({ event, policySource, productApprovalTeamSource, readApi, teamApi, getOwnership, getMergedCount, getProductApproval })
+    result = await evaluateApproval({ event, policySource, productApprovalTeamSource, readApi, teamApi, getOwnership, getMergedCount, getApprovalScope })
   } catch (error) {
     try {
       await retractApprovalOnScoringFailure({ readApi, reviewWrite, pull, write })
@@ -107,7 +107,12 @@ export async function runApprovalCheck({ event, policySource, productApprovalTea
     `@${login}: ${result.state === 'success' ? formatPoints(points) : displayedPoints(points)}${delegatedTo ? ` (delegated to @${delegatedTo})` : ''}${ownership ? ` (${ownership.ownedLines}/${ownership.totalLines} old production lines)` : ''}`))
   writeList(write, 'Blocking change requests', result.blockers.map(login => `@${login}`))
   writeList(write, 'Ignored reviewers without write access', result.ignoredReviewers.map(login => `@${login}`))
-  writeProductApprovalLog(write, result.productApproval, pull.draft)
+  for (const [name, approval] of teamResults(result)) {
+    if (pull.draft) write(`${name} approval: not evaluated (draft).`)
+    else if (!approval) write(`${name} approval: disabled or outside branch scope.`)
+    else if (approval.files.length) writeList(write, `${name} approval (${approval.team}) required for files`, approval.files.map(file => JSON.stringify(file)))
+    else write(teamSummary(name, approval))
+  }
 
   const reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
   const approvalReviews = reviews.filter(isApprovalReview)
@@ -115,8 +120,7 @@ export async function runApprovalCheck({ event, policySource, productApprovalTea
     await retractApprovalReviews({ reviewWrite, pull, reviews: approvalReviews, write })
     await removeStatusComment({ commentWrite, readApi, pull, write })
   } else if (result.state === 'success') {
-    // A pushed head between evaluation and publication must not receive an approval for older code.
-    await requireEvaluatedHead(readApi, pull)
+    await requireEvaluatedPull(readApi, pull, event.pull_request)
     const body = approvalReviewBody(result)
     const latest = reviews.findLast(review => isPublisherAuthored(review) && typeof review.state === 'string'
       && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state.toUpperCase()))
@@ -214,11 +218,14 @@ function isApprovalReview(review) {
   return isPublisherReview(review) && typeof review.state === 'string'
 }
 
-async function requireEvaluatedHead(readApi, pull) {
+async function requireEvaluatedPull(readApi, pull, evaluated) {
   const current = await readApi(`/repos/${pull.repository}/pulls/${pull.number}`)
   if (!isRecord(current) || current.state !== 'open' || current.draft !== false
     || !isRecord(current.head) || current.head.sha !== pull.headSha) {
     throw new Error('pull request closed, became a draft, or changed head before approval publication')
+  }
+  if (current.base?.ref !== evaluated.base?.ref || approvalKeywords(current.title).join() !== approvalKeywords(evaluated.title).join()) {
+    throw new Error('pull request changed base branch or title keywords before approval publication')
   }
 }
 
@@ -292,18 +299,28 @@ function statusCommentBody(result, reviewResult) {
   if (result.ignoredReviewers.length > 0) {
     lines.push('', `Reviews without write access are not counted: ${result.ignoredReviewers.map(login => `@${login}`).join(', ')}.`)
   }
+  for (const [name, approval] of teamResults(result)) {
+    if (approval?.waivedBy) lines.push('', teamSummary(name, approval))
+  }
   if (result.blockers.length > 0) {
     lines.push('', '## Blocking change requests', '')
     for (const login of result.blockers) lines.push(`- @${login}`)
   }
-  if (result.productApproval !== null && result.productApproval.required && !result.productApproval.satisfied) {
-    const count = result.productApproval.files.length
-    const noun = count === 1 ? 'non-comment product file' : 'non-comment product files'
-    lines.push('', '## Product approval required', '', `Product approval is required from a member of the \`${result.productApproval.team}\` team (${count} ${noun} changed):`)
-    for (const file of result.productApproval.files.slice(0, MAX_DISPLAYED_PRODUCT_FILES)) {
+  for (const [name, approval] of teamResults(result)) {
+    if (!approval || approval.satisfied) continue
+    lines.push('', `## ${name} approval required`, '')
+    if (approval.requestedBy) {
+      lines.push(teamSummary(name, approval))
+      continue
+    }
+    const count = approval.files.length
+    const kind = name === 'Product' ? 'non-comment product' : 'technical'
+    const noun = count === 1 ? 'file' : 'files'
+    lines.push(`${name} approval is required from a member of the \`${approval.team}\` team (${count} ${kind} ${noun} changed):`)
+    for (const file of approval.files.slice(0, MAX_DISPLAYED_FILES)) {
       lines.push(`- \`${sanitizeDisplayPath(file)}\``)
     }
-    const overflow = count - MAX_DISPLAYED_PRODUCT_FILES
+    const overflow = count - MAX_DISPLAYED_FILES
     if (overflow > 0) lines.push(`- …and ${overflow} more ${overflow === 1 ? 'file' : 'files'}`)
   }
   lines.push('', '## (Optional) Review coverage', '', reviewResult === null
@@ -327,28 +344,21 @@ function approvalReviewBody(result) {
     ...countedApprovalLines(result),
   ]
   if (result.authorCredit) lines.push('', `Author credit: ${pointLabel(result.authorCredit.points)}.`)
-  if (result.productApproval !== null) {
-    if (result.productApproval.approvers.length > 0) {
-      lines.push('', `Product approval: ${result.productApproval.approvers.map(login => `@${login}`).join(', ')}.`)
-    } else if (!result.productApproval.required) {
-      lines.push('', 'Product approval: not required.')
-    }
+  for (const [name, approval] of teamResults(result)) {
+    if (approval) lines.push('', teamSummary(name, approval))
   }
   return `${lines.join('\n')}\n`
 }
 
-function writeProductApprovalLog(write, productApproval, draft) {
-  if (draft) {
-    write('Product approval: not evaluated (draft).')
-  } else if (productApproval === null) {
-    write('Product approval: disabled (DSH_PRODUCT_APPROVAL_TEAM is not set).')
-  } else if (productApproval.approvers.length > 0) {
-    write(`Product approval (${productApproval.team}): satisfied by ${productApproval.approvers.map(login => `@${login}`).join(', ')}.`)
-  } else if (!productApproval.required) {
-    write(`Product approval (${productApproval.team}): not required.`)
-  } else {
-    writeList(write, `Product approval (${productApproval.team}) required for files`, productApproval.files)
-  }
+function teamResults(result) {
+  return [['Tech', result.techApproval], ['Product', result.productApproval]]
+}
+
+function teamSummary(name, approval) {
+  if (approval.waivedBy) return `${name} approval waived by \`${approval.waivedBy}\`.`
+  if (approval.approvers.length) return `${name} approval: ${approval.approvers.map(login => `@${login}`).join(', ')}.`
+  if (approval.requestedBy) return `@${approval.requestedBy} requested a direct approval from the \`${approval.team}\` team.`
+  return `${name} approval: not required.`
 }
 
 function sanitizeDisplayPath(file) {

@@ -273,11 +273,14 @@ describe('buildForkCreation', () => {
 
   it('builds the seeded child header, the child log, the inherited cut, and the parent source', () => {
     const source = detached('fork-source', open)
+    const signal = new AbortController().signal
     const { header, options } = buildForkCreation(source, id('fork-child'), {
-      at: SessionSeq(1), meta: { cwd: '/child', agentPreset: 'minimal' },
+      at: SessionSeq(1), meta: { cwd: '/child', agentPreset: 'minimal' }, signal,
     })
     expect(header).toMatchObject({ id: 'fork-child', isSeeded: true, cwd: '/child', agentPreset: 'minimal' })
+    expect(options.signal).toBe(signal)
     expect(options).toEqual({
+      signal,
       seed: expect.any(Array) as SessionEvent[],
       inheritedEventCount: 2,
       parentSource: { sessionId: 'fork-source', endSeq: 2 },

@@ -37,7 +37,7 @@ export async function apply(ctx) {
         repaired: false,
         repairs: [],
       }, ctx.sessionData)
-      const other = await ctx.agents.createFromData(data, { mode: 'create' })
+      const other = await ctx.agents.createFromData(data)
       try {
         await ctx.tools.execute({
           agent: other.agent,

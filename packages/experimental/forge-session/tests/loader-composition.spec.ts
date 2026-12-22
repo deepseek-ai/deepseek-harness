@@ -45,10 +45,11 @@ import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop
 
 /**
  * GitHub CLI fixture: `pr create` prints PR 8; `pr view` prints PR 9, whose description links PR 6;
- * `api graphql` answers the head lookup and snapshot queries.
+ * `api graphql` answers the head lookup and snapshot queries, each read as JSON from standard input and logged with
+ * its host and variables to `gh-requests.log`.
  */
 const FAKE_GH = String.raw`
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 appendFileSync(new URL('./gh.log', import.meta.url), JSON.stringify(args) + '\n')
 const reply = (data) => { process.stdout.write(JSON.stringify({ data })); process.exit(0) }
@@ -77,9 +78,10 @@ if (args[0] !== 'api' || args[1] !== 'graphql') {
   process.stderr.write('unexpected gh invocation\n')
   process.exit(2)
 }
-const fields = Object.fromEntries(args.flatMap((arg, index) => args[index - 1] === '-f' ? [[arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)]] : []))
-if ('branch' in fields) {
-  reply({ repository: { defaultBranchRef: { name: 'main' }, pullRequests: { nodes: fields.branch === 'feat' ? [{ number: 7, isCrossRepository: false }] : [] } } })
+const { query, variables } = JSON.parse(readFileSync(0, 'utf8'))
+appendFileSync(new URL('./gh-requests.log', import.meta.url), JSON.stringify({ host: args[args.indexOf('--hostname') + 1], variables }) + '\n')
+if ('branch' in variables) {
+  reply({ repository: { defaultBranchRef: { name: 'main' }, pullRequests: { nodes: variables.branch === 'feat' ? [{ number: 7, isCrossRepository: false }] : [] } } })
 }
 const node = (number) => ({
   id: 'pull-' + number,
@@ -124,7 +126,7 @@ const node = (number) => ({
 })
 const data = {}
 let repository
-for (const match of fields.query.matchAll(/(r\d+): repository\(|(p\d+): pullRequest\(number: (\d+)\)/g)) {
+for (const match of query.matchAll(/(r\d+): repository\(|(p\d+): pullRequest\(number: (\d+)\)/g)) {
   if (match[1] !== undefined) data[repository = match[1]] = {}
   else data[repository][match[2]] = node(Number(match[3]))
 }
@@ -374,6 +376,11 @@ async function ghCalls(root: string): Promise<string[][]> {
   return (await readFile(join(root, 'gh.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[])
 }
 
+/** The host and variables of each GraphQL request the `gh` fixture received. */
+async function ghRequests(root: string): Promise<unknown[]> {
+  return (await readFile(join(root, 'gh-requests.log'), 'utf8')).trim().split('\n').map((line): unknown => JSON.parse(line))
+}
+
 function byUrl(entries: readonly SessionChangeRequest[]): SessionChangeRequest[] {
   return [...entries].sort((left, right) => left.url.localeCompare(right.url))
 }
@@ -495,8 +502,7 @@ suite('forge-session through a real cordis.yml Loader composition', () => {
 
     expect(model.requests).toHaveLength(4)
     await expectScriptedBindings(ctx, agent.session, root)
-    const lookups = await ghCalls(root)
-    expect(lookups.find(args => args.includes('branch=feat'))).toEqual(expect.arrayContaining(['--hostname', 'github.com', 'owner=octo', 'name=demo']))
+    expect(await ghRequests(root)).toContainEqual({ host: 'github.com', variables: { owner: 'octo', name: 'demo', branch: 'feat' } })
 
     const listener = vi.fn<SessionChangeRequestsListener>()
     ctx.forgeSession.watch(agent.session, listener)

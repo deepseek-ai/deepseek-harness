@@ -9,6 +9,8 @@ const t = ((key: string, values?: { plugin?: string }) => key === 'viewer.plugin
 
 afterEach(() => {
   vi.restoreAllMocks()
+  // The fetch observer owns the shared notice set; install/dispose it to reset state between tests.
+  installViewerPluginWarnings(document, t)()
   document.querySelectorAll('[data-liveshare-plugin-warning]').forEach((node) => { node.remove() })
 })
 
@@ -45,6 +47,57 @@ describe('viewer plugin warning', () => {
     try {
       await connection.rpc.call('/api', 'timeline/watch', {})
       await connection.rpc.call('/api', 'timeline/watch', {})
+      const notices = document.querySelectorAll('[data-liveshare-plugin-warning]')
+      expect(notices).toHaveLength(1)
+      expect(notices[0]?.textContent).toContain('timeline')
+    } finally {
+      dispose()
+    }
+  })
+
+  it('uses the host-reported plugin name for an owner-route failure on a custom RPC channel', async () => {
+    const call = vi.fn(async (): Promise<ConnectionRpcResult<unknown>> => ({
+      ok: false,
+      error: { code: 'forbidden', message: 'owner-route-not-shared', details: { plugin: 'timeline' } },
+    }))
+    const connection: Pick<ConnectionHandle, 'rpc'> = { rpc: { call } }
+    const dispose = installViewerRpcWarnings(connection, document, t)
+    try {
+      await connection.rpc.call('/timeline', 'locale', 'zh-CN')
+      const notices = document.querySelectorAll('[data-liveshare-plugin-warning]')
+      expect(notices).toHaveLength(1)
+      expect(notices[0]?.textContent).toContain('timeline')
+      expect(notices[0]?.textContent).not.toContain('locale')
+    } finally {
+      dispose()
+    }
+  })
+
+  it('leaves a custom RPC refusal unnamed without a usable host plugin hint', async () => {
+    for (const details of [ {}, { plugin: '' }, { plugin: 42 }, null ]) {
+      const call = vi.fn(async (): Promise<ConnectionRpcResult<unknown>> => ({
+        ok: false,
+        error: { code: 'forbidden', message: 'owner-route-not-shared', details: details as object },
+      }))
+      const connection: Pick<ConnectionHandle, 'rpc'> = { rpc: { call } }
+      const dispose = installViewerRpcWarnings(connection, document, t)
+      try {
+        await connection.rpc.call('/timeline', 'locale', 'zh-CN')
+        expect(document.querySelectorAll('[data-liveshare-plugin-warning]')).toHaveLength(0)
+      } finally {
+        dispose()
+      }
+    }
+  })
+
+  it('uses a host-reported plugin for a thrown owner-route failure', async () => {
+    const call = vi.fn(async (): Promise<ConnectionRpcResult<unknown>> => {
+      throw { message: 'owner-route-not-shared', details: { plugin: 'timeline' } }
+    })
+    const connection: Pick<ConnectionHandle, 'rpc'> = { rpc: { call } }
+    const dispose = installViewerRpcWarnings(connection, document, t)
+    try {
+      await expect(connection.rpc.call('/timeline', 'locale', 'zh-CN')).rejects.toBeDefined()
       const notices = document.querySelectorAll('[data-liveshare-plugin-warning]')
       expect(notices).toHaveLength(1)
       expect(notices[0]?.textContent).toContain('timeline')
@@ -167,6 +220,23 @@ describe('viewer plugin warning', () => {
     const dispose = installViewerRpcWarnings(connection, document, t)
     try {
       await connection.rpc.call('/api', '/timeline/watch', {})
+      expect(document.querySelectorAll('[data-liveshare-plugin-warning]')).toHaveLength(0)
+    } finally {
+      dispose()
+    }
+  })
+
+  it('requires a namespaced /api endpoint before naming a plugin', async () => {
+    const call = vi.fn(async (): Promise<ConnectionRpcResult<unknown>> => ({
+      ok: false,
+      error: { code: 'forbidden', message: 'owner-route-not-shared', details: {} },
+    }))
+    const connection: Pick<ConnectionHandle, 'rpc'> = { rpc: { call } }
+    const dispose = installViewerRpcWarnings(connection, document, t)
+    try {
+      for (const endpoint of ['locale', 'timeline/', 'timeline/watch/extra']) {
+        await connection.rpc.call('/api', endpoint, {})
+      }
       expect(document.querySelectorAll('[data-liveshare-plugin-warning]')).toHaveLength(0)
     } finally {
       dispose()

@@ -218,6 +218,10 @@ export function apply(ctx: ClientContext): void {
     const labelInjected = (): AgentPresetLabelInjected => ({
       hooks: { agentPresets: controller.store },
       load: () => controller.load(),
+      readLabel: async (sessionId) => {
+        const result = await ctx.remote.agentPresets.label(sessionId)
+        return result.ok ? result.value : null
+      },
     })
 
     const startCreatorDraft = () => {

@@ -12,6 +12,7 @@ import { en, ja, es, fr, de, ru, pt, zh, type OfficePreviewKey } from './locales
 import { OfficePreviewCache, type ReadOfficeBytes, type ReadOfficeDocument } from './cache.ts'
 import { pdfBodyRegistration } from '../pdf/index.ts'
 import { LazyPdfBody } from '../pdf/LazyPdfBody.tsx'
+import { PdfPageNoticeAction } from '../pdf/PageNotice.tsx'
 import { OfficeBody, type OfficeBodyInjected } from './OfficeBody.tsx'
 import { OfficeFontAction } from './OfficeFontAction.tsx'
 import { officeFallback } from './fallback.ts'
@@ -50,6 +51,8 @@ export function apply(ctx: Context, config: OfficeLimits): void {
     name: 'sidebar.right.tab.document.action', key: id, locale: 'sidebarOffice', store,
     children: { 'sidebar.right.tab.document.office.native.action': {
       kind: 'single', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } },
+    }, 'sidebar.right.tab.document.office.pdf.action': {
+      kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } },
     } },
   }, OfficeFontAction)))
   const retainTab = retainDocumentTabs(ctx)
@@ -79,6 +82,9 @@ export function apply(ctx: Context, config: OfficeLimits): void {
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document.office.pdf', () => ctx.slots.register({
     name: 'sidebar.right.tab.document.office.pdf', key: id, locale: 'sidebarPdf', ...pdfPresentation,
   }, LazyPdfBody)))
+  ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document.office.pdf.action', () => ctx.slots.register({
+    name: 'sidebar.right.tab.document.office.pdf.action', key: id, locale: 'sidebarPdf', store: pdfPresentation.store,
+  }, PdfPageNoticeAction)))
   ctx.inject(['remote', 'remote.officeKit', 'remote.workspaceFiles'], (scope) => {
     const convert: ReadOfficeBytes = async (file, signal, priority) => {
       signal.throwIfAborted()

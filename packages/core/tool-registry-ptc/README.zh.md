@@ -42,13 +42,15 @@ kind: "package-reference"
 
 工具调用保留声明的 JSON 返回值。将未修改的对象或数组结果直接传给 `inspect`，会展示工具最终的纯文本输出。字段、拷贝、修改后的结果，以及嵌套在其他值中的结果，使用普通 Node 格式。可用 `inspect({ ...result })` 查看对象的原始结构，或用 `inspect(result.lines)` 展示选定字段。标量结果使用普通格式；Image 和混合文本与图片的输出遵循下文的图片规则。
 
-本包将 `ctx.ptcRuntime` 和 `ctx.systemPrompt` 声明为必需注入；带 Agent 的程序要求 `ctx.workingDirectory`。插件在运行时可用后才安装其根注册表；运行时卸载后，根注册表选择保持不可用，在运行时恢复之前，新批次与提示词组装都以 `TOOL_REGISTRY_UNAVAILABLE` 失败。启用 PTC 根注册表但未提供运行时会阻止应用启动。不可用的 PTC 根注册表绝不会回退到原生执行。
+根注册表插件需要 `ctx.tools`、`ctx.systemPrompt` 和 `ctx.ptcRuntime`。为 Agent 运行的程序还需要 `ctx.workingDirectory`。缺少运行时时，基础组合包中已启用的 `tool-registry-ptc` 配置项会[阻止应用启动](../../boot/app-boot/README.zh.md#startup-and-reload-failures)。在 [preset](../../preset/agent-preset-registry/README.zh.md) 中，该配置项会保持等待状态，导致激活失败。宿主提供运行时后，请再次激活 preset。若运行时在激活后卸载，新批次和提示词组装都会以 `TOOL_REGISTRY_UNAVAILABLE` 失败，直至运行时恢复。Agent 无法回退到原生调用。
 
 共享分派事件与 `ptc-mode` 消息来源声明位于 `@deepseek-ai/dsh-tool-registry-ptc/types`；Client 代码通过 `@deepseek-ai/dsh-tool-registry-ptc/client` 导入同一组声明。两个入口都不引入 Host 服务声明。Host 策略扩展通过包主入口的 `import type` 获取 `PtcDispatchLog` 与 `tools/ptc-dispatch-log`，无需挂载该插件。
 
 要在 Agent 直接调用的工具旁提供一个具名程序工具，构造 `new PtcToolRegistry(ctx, { name, description?, runtime?, host?, config? })`，注册其程序调用的工具，再用 `ctx.tools.include()` 引入该注册表。它的唯一条目是名为 `name` 的程序工具。它的注册与引入就是其程序调用的绑定：即使 Agent 能调用其他工具，程序也只能调用这些绑定，而且这些绑定绝不会进入引入方作用域的工具。嵌套调用保留正常审批、guard、派发日志、截图、延后上下文和轮次结束行为。`config` 接受与本插件相同的调用额度与并发设置，由 `PtcToolRegistry.Config` 校验。`host` 是该条目的 `ToolDefinition.host`；本插件的 `run_code` 声明 `'bound'`，而绑定只作用于本主机的条目省略它。
 
-调用方拥有固定的 `runtime`，必须使其可用至注册表的上下文完成销毁；未提供 `runtime` 时，每个程序使用该上下文的 `ptcRuntime` 服务。对于保留状态或实施沙箱的运行时，销毁该上下文会取消活动的 Agent 程序并等待嵌套调用；Agent 销毁时释放其保留环境。环境初始化由传入[运行时的注册 API](../../ptc-runtime/ptc-runtime/README.zh.md#choose-a-backend)负责；应在引入程序工具前完成注册。`description` 替换运行时默认的条目描述，注册表再把运行时语法和执行说明追加到其后；其绑定的说明由调用方提供。
+构造 `PtcToolRegistry` 时若未指定固定的 `runtime`，宿主必须提供 `ctx.ptcRuntime`。若缺少该服务，读取 schema 会抛出 `ToolContextUnavailableError`，直接执行会返回 `TOOL_CONTEXT_UNAVAILABLE`。请挂载 TypeScript 提供方后再重试。
+
+调用方拥有固定的 `runtime`，必须使其可用至注册表的上下文完成销毁。对于保留状态或实施沙箱的运行时，销毁该上下文会取消活动的 Agent 程序并等待嵌套调用；Agent 销毁时释放其保留环境。环境初始化由传入[运行时的注册 API](../../ptc-runtime/ptc-runtime/README.zh.md#choose-a-backend)负责；应在引入程序工具前完成注册。`description` 替换运行时默认的条目描述，注册表再把运行时语法和执行说明追加到其后；其绑定的说明由调用方提供。
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-registry-ptc)
 

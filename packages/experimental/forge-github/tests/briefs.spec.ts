@@ -7,7 +7,7 @@ import type { GhOutput, GhRunner } from '../src/gh.ts'
 import { briefQuery, mapBriefResponse } from '../src/graphql.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
-import { briefNode, demo, pull } from './fixtures.ts'
+import { briefNode, demo, graphqlArgs, pull, queryOf, type GhCall } from './fixtures.ts'
 
 const enterprise = { forge: 'github', host: 'ghe.corp.example', owner: 'team', name: 'svc' }
 const other = { ...demo, name: 'other' }
@@ -36,24 +36,24 @@ function output(stdout: unknown, exitCode = 0, stderr = ''): GhOutput {
   return { exitCode, stdout: typeof stdout === 'string' ? stdout : JSON.stringify(stdout), stderr }
 }
 
-/** Pull request numbers one brief query reads, in alias order. */
-function queried(args: readonly string[]): number[] {
-  const query = args.find(arg => arg.startsWith('query=')) ?? ''
-  return [...query.matchAll(/pullRequest\(number: (\d+)\)/g)].map(match => Number(match[1]))
+/** Pull request numbers the brief query on a run's standard input reads, in alias order. */
+function queried(input: string | undefined): number[] {
+  return [...queryOf(input).matchAll(/pullRequest\(number: (\d+)\)/g)].map(match => Number(match[1]))
 }
 
 /** Answer a brief query of `demo` pull requests with one node each. */
-function answer(args: readonly string[]): GhOutput {
-  return output({ data: { r0: Object.fromEntries(queried(args).map((number, index) => [`p${index}`, briefNode(number)])) } })
+function answer(input: string | undefined): GhOutput {
+  return output({ data: { r0: Object.fromEntries(queried(input).map((number, index) => [`p${index}`, briefNode(number)])) } })
 }
 
-function fakeGh(handler: (args: readonly string[]) => GhOutput | Promise<GhOutput>): { run: GhRunner; calls: string[][] } {
-  const calls: string[][] = []
+/** Answer each `gh` call through `handler`, which receives the call's standard input, recording the runs. */
+function fakeGh(handler: (input: string | undefined) => GhOutput | Promise<GhOutput>): { run: GhRunner; calls: GhCall[] } {
+  const calls: GhCall[] = []
   return {
     calls,
-    run: async (args) => {
-      calls.push([...args])
-      return await handler(args)
+    run: async (args, _signal, input) => {
+      calls.push({ args: [...args], input })
+      return await handler(input)
     },
   }
 }
@@ -145,17 +145,17 @@ describe('GitHub provider briefs', () => {
 
     const results = await provider(gh.run, { briefBatchSize }).fetchBriefs(refs, signal)
 
-    expect(gh.calls.map(call => queried(call).length)).toEqual(sizes)
-    expect(gh.calls.flatMap(queried)).toEqual(refs.map(ref => ref.number))
-    expect(gh.calls[0]?.slice(0, 5)).toEqual(['api', 'graphql', '--hostname', 'github.com', '-f'])
+    expect(gh.calls.map(call => queried(call.input).length)).toEqual(sizes)
+    expect(gh.calls.flatMap(call => queried(call.input))).toEqual(refs.map(ref => ref.number))
+    expect(gh.calls[0]?.args).toEqual(graphqlArgs('github.com'))
     expect([...results.values()]).toEqual(refs.map(ref => brief(ref)))
   })
 
   it('sends a query only after the previous one is answered', async () => {
     const first = Promise.withResolvers<undefined>()
-    const gh = fakeGh(async (args) => {
-      if (queried(args)[0] === 1) await first.promise
-      return answer(args)
+    const gh = fakeGh(async (input) => {
+      if (queried(input)[0] === 1) await first.promise
+      return answer(input)
     })
 
     const read = provider(gh.run, { briefBatchSize: 2 }).fetchBriefs(pulls(3), signal)
@@ -176,7 +176,7 @@ describe('GitHub provider briefs', () => {
     ['is refused', () => output('', 1, 'HTTP 502: Bad Gateway (https://api.github.com/graphql)'), 'unavailable',
       'HTTP 502: Bad Gateway (https://api.github.com/graphql)'],
   ] as const)('fails only the pull requests of a query that %s', async (_, fail, code, message) => {
-    const gh = fakeGh(args => queried(args)[0] === 3 ? fail() : answer(args))
+    const gh = fakeGh(input => queried(input)[0] === 3 ? fail() : answer(input))
     const refs = pulls(6)
 
     const results = await provider(gh.run, { briefBatchSize: 2 }).fetchBriefs(refs, signal)
@@ -192,11 +192,11 @@ describe('GitHub provider briefs', () => {
     ['while a query runs', true],
   ])('sends no further query once cancelled %s', async (_, during) => {
     const controller = new AbortController()
-    const gh = fakeGh((args) => {
-      if (queried(args)[0] !== 3) return answer(args)
+    const gh = fakeGh((input) => {
+      if (queried(input)[0] !== 3) return answer(input)
       controller.abort(new Error('cancelled'))
       if (during) throw controller.signal.reason
-      return answer(args)
+      return answer(input)
     })
 
     await expect(provider(gh.run, { briefBatchSize: 2 }).fetchBriefs(pulls(6), controller.signal)).rejects.toThrow('cancelled')
@@ -222,7 +222,7 @@ describe('GitHub provider briefs', () => {
 
     const results = await provider(gh.run).fetchBriefs([pull(1), denied, pull(2, enterprise), pull(3)], signal)
 
-    expect(gh.calls.map(call => [call[3], queried(call)])).toEqual([['github.com', [1, 3]], ['ghe.corp.example', [2]]])
+    expect(gh.calls.map(call => [call.args[3], queried(call.input)])).toEqual([['github.com', [1, 3]], ['ghe.corp.example', [2]]])
     expect(results.get(changeRequestKey(denied))).toEqual({ code: 'unavailable', message: 'forge-github: host "unconfigured.example" is not configured' })
     expect(results.get(changeRequestKey(pull(3)))).toEqual(brief(pull(3)))
     expect(results.size).toBe(4)

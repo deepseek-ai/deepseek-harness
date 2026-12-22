@@ -872,7 +872,7 @@
           "type": "tool-call",
           "id": "cua-native-geometry-click",
           "name": "cua",
-          "arguments": "{\"method\":\"click\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"9\",\"snapshotId\":\"fixture-snapshot-7\",\"x\":20,\"y\":20,\"relative\":true}}"
+          "arguments": "{\"method\":\"click\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"9\",\"snapshotId\":\"fixture-snapshot-7\",\"x\":20,\"y\":20,\"normalized\":true}}"
         }
       },
       {
@@ -905,7 +905,7 @@
           "type": "tool-call",
           "id": "cua-native-geometry-scroll",
           "name": "cua",
-          "arguments": "{\"method\":\"scroll\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"9\",\"x\":20,\"y\":20,\"deltaLinesX\":0,\"deltaLinesY\":-1,\"relative\":true}}"
+          "arguments": "{\"method\":\"scroll\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"9\",\"x\":20,\"y\":20,\"deltaLinesX\":0,\"deltaLinesY\":-1,\"normalized\":true}}"
         }
       },
       {
@@ -938,7 +938,7 @@
           "type": "tool-call",
           "id": "cua-native-geometry-drag",
           "name": "cua",
-          "arguments": "{\"method\":\"drag\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"9\",\"fromX\":20,\"fromY\":20,\"toX\":30,\"toY\":30,\"relative\":true}}"
+          "arguments": "{\"method\":\"drag\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"9\",\"fromX\":20,\"fromY\":20,\"toX\":30,\"toY\":30,\"normalized\":true}}"
         }
       },
       {
@@ -1301,7 +1301,7 @@
           "type": "tool-call",
           "id": "cua-hover-popup",
           "name": "cua",
-          "arguments": "{\"method\":\"mouseMove\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"x\":100,\"y\":200,\"relative\":true}}"
+          "arguments": "{\"method\":\"mouseMove\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"x\":100,\"y\":200,\"normalized\":true}}"
         }
       },
       {
@@ -1334,7 +1334,7 @@
           "type": "tool-call",
           "id": "cua-hover-click",
           "name": "cua",
-          "arguments": "{\"method\":\"click\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"snapshotId\":\"fixture-snapshot-10\",\"x\":100,\"y\":200,\"relative\":true}}"
+          "arguments": "{\"method\":\"click\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"snapshotId\":\"fixture-snapshot-10\",\"x\":100,\"y\":200,\"normalized\":true}}"
         }
       },
       {
@@ -1367,7 +1367,7 @@
           "type": "tool-call",
           "id": "cua-hover-exit",
           "name": "cua",
-          "arguments": "{\"method\":\"mouseMove\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"x\":0,\"y\":200,\"relative\":true}}"
+          "arguments": "{\"method\":\"mouseMove\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"x\":0,\"y\":200,\"normalized\":true}}"
         }
       },
       {
@@ -1400,7 +1400,7 @@
           "type": "tool-call",
           "id": "cua-hover-unavailable",
           "name": "cua",
-          "arguments": "{\"method\":\"mouseMove\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"x\":0,\"y\":200,\"relative\":true}}"
+          "arguments": "{\"method\":\"mouseMove\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"x\":0,\"y\":200,\"normalized\":true}}"
         }
       },
       {
@@ -1433,7 +1433,7 @@
           "type": "tool-call",
           "id": "cua-explicit-pointer-move",
           "name": "cua",
-          "arguments": "{\"method\":\"mouseMove\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"x\":100,\"y\":200,\"relative\":true,\"useSystemInput\":true}}"
+          "arguments": "{\"method\":\"mouseMove\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"x\":100,\"y\":200,\"normalized\":true,\"useSystemInput\":true}}"
         }
       },
       {
@@ -1466,7 +1466,7 @@
           "type": "tool-call",
           "id": "cua-ax-hover-after-approval",
           "name": "cua",
-          "arguments": "{\"method\":\"mouseMove\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"x\":100,\"y\":200,\"relative\":true}}"
+          "arguments": "{\"method\":\"mouseMove\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"x\":100,\"y\":200,\"normalized\":true}}"
         }
       },
       {
@@ -2126,7 +2126,7 @@
           "type": "tool-call",
           "id": "cua-system-drag",
           "name": "cua",
-          "arguments": "{\"method\":\"drag\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"fromX\":150,\"fromY\":200,\"toX\":600,\"toY\":650,\"relative\":true,\"useSystemInput\":true}}"
+          "arguments": "{\"method\":\"drag\",\"params\":{\"appHandle\":\"fixture-app\",\"windowId\":\"7\",\"fromX\":150,\"fromY\":200,\"toX\":600,\"toY\":650,\"normalized\":true,\"useSystemInput\":true}}"
         }
       },
       {

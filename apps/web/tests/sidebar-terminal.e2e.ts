@@ -330,12 +330,19 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
     await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
     expect(alive(firstProcess)).toBe(true)
     await page.locator('[data-sidebar-right-expand]').click()
-    const terminals = () => scaffold.ctx.terminalController.list(scaffold.ctx.agents.list()[0]!.id)
-    const dockedCols = terminals()[0]!.cols
+    const sessionId = scaffold.ctx.agents.list()[0]!.id
+    const terminals = () => scaffold.ctx.terminalController.list(sessionId)
+    const { id: terminalId, cols: dockedCols } = terminals()[0]!
+    const resizeTimeoutMs = 10_000
     await page.getByRole('button', { name: 'Fullscreen', exact: true }).click()
-    await expect.poll(() => terminals()[0]!.cols).toBeGreaterThan(dockedCols)
+    // The Host publishes dimensions after the PTY resizes. The initial roster covers a resize during the click.
+    for await (const roster of scaffold.ctx.terminalController.watch(sessionId, AbortSignal.timeout(resizeTimeoutMs))) {
+      if (roster.some(info => info.id === terminalId && info.cols > dockedCols)) break
+    }
+    const fullscreen = terminals().find(info => info.id === terminalId)!
+    expect(fullscreen.cols).toBeGreaterThan(dockedCols)
     await command(page, "printf 'SIZE:'; stty size")
-    await expect.poll(async () => await screen.innerText()).toContain(`SIZE:${terminals()[0]!.rows} ${terminals()[0]!.cols}`)
+    await expect.poll(() => screen.innerText(), { timeout: resizeTimeoutMs }).toContain(`SIZE:${fullscreen.rows} ${fullscreen.cols}`)
     await page.screenshot({ path: `${shots}/fullscreen.png`, fullPage: true })
     const tabIds = await page.locator('[data-dockkit-tab]').evaluateAll(tabs => tabs.map(tab => tab.getAttribute('data-dockkit-tab')))
     expect(listRequests).toHaveLength(0)

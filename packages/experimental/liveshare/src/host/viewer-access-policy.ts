@@ -125,6 +125,7 @@ const VIEWER_SESSION_READ_ROLE: RemoteAccessRole<'session'> = {
   name: 'liveshare:viewer-session-read',
   resource: 'session',
   actions: [
+    'agentPresets/label',
     'commands/list',
     'fileReferences/list',
     'fileUploads/upload',

@@ -79,7 +79,7 @@ This backend declares that its children inherit parent context. The subagent man
 
 ### Run flow
 
-The subagent manager captures the parent’s completed-turn prefix once at creation. `startActivation()` creates the child with that seed, and the subagent service composes the inherited preset. The provider advertises model overrides and a depth limit; independent preset selection is unsupported.
+During `startActivation()`, the manager forks the parent through the last completed turn with `parent.session.readonlyView().fork(childId, { at, meta, signal })`. It passes the result to `agents.createFromData(data, options)`. If no turn has completed, it uses `agents.create` for a fresh child. The child inherits the parent's preset. The subagent service rejects an explicit `agentPreset`. The provider supports model overrides and a depth limit.
 
 ### Lifecycle binding
 

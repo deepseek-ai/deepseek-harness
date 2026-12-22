@@ -55,18 +55,19 @@ export class CuaCoordinates {
   parameters(request: CuaOperation): Record<string, JsonValue> {
     const params = request.params
     const native = z.record(z.string(), z.json()).parse(params)
+    if ('moveBy' in params) return native
     if (!('x' in params) && !('fromX' in params)) return native
     const frame = this.applications.get(params.appHandle as CuaAppHandle)?.get(params.windowId)
     if (!frame || frame.width <= 0 || frame.height <= 0) throw new NativeError('STALE_SNAPSHOT', 'Read fresh window state before coordinate input')
-    const relative = params.relative === true
-    if (!relative && !frame.image) throw new NativeError('SCREENSHOT_REQUIRED', 'Take a fresh screenshot before using absolute pixel coordinates')
+    const normalized = params.normalized === true
+    if (!normalized && !frame.image) throw new NativeError('SCREENSHOT_REQUIRED', 'Take a fresh screenshot before using absolute pixel coordinates')
     const convert = (value: number, axis: 'width' | 'height'): number => {
       const pixels = frame.image?.[axis] ?? frame[axis]
-      if (relative) return Math.min(value / 1000 * frame[axis], Math.max(0, frame[axis] - 1))
+      if (normalized) return Math.min(value / 1000 * frame[axis], Math.max(0, frame[axis] - 1))
       if (value >= pixels) throw new NativeError('INVALID_ARGUMENT', 'Coordinate is outside the latest screenshot')
       return value * frame[axis] / pixels
     }
-    delete native.relative
+    delete native.normalized
     if ('x' in params) { native.x = convert(params.x, 'width'); native.y = convert(params.y, 'height') }
     else {
       native.fromX = convert(params.fromX, 'width'); native.fromY = convert(params.fromY, 'height')

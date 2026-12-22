@@ -6,11 +6,13 @@ import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestD
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
+import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import { isCompactCheckpointSource, ManualCompactionError } from '@deepseek-ai/dsh-compaction'
 import type { CompactionResult } from '@deepseek-ai/dsh-compaction'
 import {
   createAssistantMessage,
+  createToolResultMessage,
   createUserMessage,
   LlmAdapter,
 } from '@deepseek-ai/dsh-llm'
@@ -21,6 +23,7 @@ import type {
   RequestMessage,
   StreamChunk,
   TokenUsage,
+  ToolCallId,
 } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
@@ -224,7 +227,9 @@ function fakeAgent(
 }
 
 /** Service over a store-detached session for failure classification. */
-function detachedService(): { ctx: Context; compact: GatedCompactionEngine; flushes: () => number } {
+function detachedService(
+  config: BasicCompactionConfig = { auto: false },
+): { ctx: Context; compact: GatedCompactionEngine; flushes: () => number } {
   const ctx = new Context()
   void new LlmRuntime(ctx)
   void new SessionStore(ctx)
@@ -237,7 +242,7 @@ function detachedService(): { ctx: Context; compact: GatedCompactionEngine; flus
     flushes += 1
     return Promise.resolve(false)
   })
-  return { ctx, compact: new GatedCompactionEngine(ctx, { auto: false }), flushes: () => flushes }
+  return { ctx, compact: new GatedCompactionEngine(ctx, config), flushes: () => flushes }
 }
 
 function compactEvents(session: SessionInterface): SessionEvent[] {
@@ -458,6 +463,67 @@ describe('compactNow transaction and failure classification', () => {
     expect(summaryEvent?.data.sourceCommandId).toBe(commandId)
     expect(checkpoint?.data.source).toMatchObject(correlated)
     expect(end?.data).toEqual({ ...correlated, turn: null })
+  })
+
+  it('summarizes the whole answered history and keeps no tail under tail retention', async () => {
+    const run = async (config: BasicCompactionConfig): Promise<Session> => {
+      const { compact } = detachedService({ auto: false, quoteTokens: 500, ...config })
+      const session = await closedConversation(fixtureCtx, 3)
+      expect(await compact.compactNow(fakeAgent(session, () => () => undefined), SIGNAL)).not.toBeNull()
+      expect(compact.calls[0]?.messages.some(message => message.content
+        .some(block => block.type === 'text' && block.text === 'answer 3'))).toBe(true)
+      return session
+    }
+
+    const tail = await run({ retainTail: true, retainTokens: 1 })
+    expect(tail.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
+    expect(derivedText(tail)[0]).not.toContain('<recent-messages>')
+    expect(derivedText(await run({ retainTail: false }))[0]).toContain('<recent-messages>')
+  })
+
+  it('keeps tool results no assistant message has read after the checkpoint', async () => {
+    const { compact } = detachedService()
+    const session = await closedConversation(fixtureCtx, 2)
+    const callIds = [brandString<ToolCallId>('unread-1'), brandString<ToolCallId>('unread-2')]
+    session.append('turn/start', { turn: 3 })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'read both files' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('step/start', { turn: 3, step: 1 })
+    session.append('assistant/message', {
+      stream: [],
+      turn: 3,
+      step: 1,
+      message: createAssistantMessage({
+        content: callIds.map(id => ({ type: 'tool-call', id, name: 'read', arguments: '{}' })),
+        source: { provider: MODEL, model: MODEL },
+      }),
+    }, { surfaceOp: 'append' })
+    for (const callId of callIds) {
+      session.append('tool/call', { turn: 3, step: 1, callId, name: 'read', arguments: '{}' })
+      session.append('tool/result', {
+        turn: 3,
+        step: 1,
+        message: createToolResultMessage({ callId, content: [{ type: 'text', text: `content of ${callId}` }], isError: false }),
+      }, { surfaceOp: 'append' })
+    }
+    session.append('step/end', { turn: 3, step: 1 })
+    session.append('turn/end', { turn: 3, reason: { kind: 'interrupted' } })
+    const unreadStep = session.deriveMessages().slice(-3)
+
+    expect(await compact.compactNow(fakeAgent(session, () => () => undefined), SIGNAL)).not.toBeNull()
+
+    expect(session.deriveMessages().map(message => message.role)).toEqual(['user', 'assistant', 'tool', 'tool'])
+    expect(session.deriveMessages().slice(1)).toEqual(unreadStep)
+    const summarized = compact.calls[0]?.messages.flatMap(message => message.content)
+      .map(block => block.type === 'text' ? block.text : '')
+    expect(summarized).toContain('read both files')
+    expect(summarized?.join('\n')).not.toContain('content of unread')
+
+    // A second request finds only the checkpoint before the unread step and summarizes nothing.
+    expect(await compact.compactNow(fakeAgent(session, () => () => undefined), SIGNAL)).toBeNull()
+    expect(compact.calls).toHaveLength(1)
   })
 
   it('reports a live unmatched bracket as busy without summarizing', async () => {
@@ -738,12 +804,20 @@ describe('compactNow transaction and failure classification', () => {
   it('compacts a session with no durable turn boundary without creating one', async () => {
     const { compact } = detachedService()
     const session = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('turnless') })
-    for (const text of [PROMPT, 'recent tail']) {
-      session.append('user/message', createUserMessage({
-        content: [{ type: 'text', text }],
-        source: { kind: 'user' },
-      }), { surfaceOp: 'append' })
-    }
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: PROMPT }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('step/start', { turn: 1, step: 1 })
+    session.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 1,
+      message: createAssistantMessage({
+        content: [{ type: 'text', text: 'answer' }],
+        source: { provider: MODEL, model: MODEL },
+      }),
+    }, { surfaceOp: 'append' })
     const agent = fakeAgent(session, () => () => undefined)
 
     const result = await compact.compactNow(agent, SIGNAL)

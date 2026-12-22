@@ -57,13 +57,14 @@
 # Tight automatic compaction budget sized to the route-priced visual tokens of
 # the scenario's inline images: the text-only history stays under the
 # threshold, so a triggered compaction proves the routed model's image pricing
-# drove the pressure decision.
+# drove the pressure decision. The summary cap fits the room the compacted
+# history leaves in the 10,022-token window, so the summary request is sent.
 - id: compaction-basic
   name: '@deepseek-ai/dsh-compaction-basic'
   config:
     headroomTokens: 0
-    maxTokens: 8192
-    retainTokens: 100
+    maxTokens: 256
+    quoteTokens: 100
 
 - insert:
     - name: './summary-image-budget.mjs'

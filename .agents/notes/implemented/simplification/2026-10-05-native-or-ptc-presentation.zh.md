@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-每个 agent 选择 `native` 或 `ptc`。原生呈现公开可见能力的 schema。PTC 呈现仅公开 `run_code` 和生成的 SDK。注册表拒绝配置中的 `both`。同一应用中的不同 preset 可以选择不同的受支持模式。
+选定的根注册表决定每个 agent 如何调用工具。原生根注册表公开各个工具的 schema。PTC 根注册表仅公开 `run_code` 和生成的 SDK。工具服务拒绝 `mode` 字段，无论取值为何。同一应用中的不同 preset 可以[挂载不同的根注册表](./2026-12-14-direct-tool-registries.zh.md)。
 
 ## Alternatives considered
 

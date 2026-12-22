@@ -37,7 +37,7 @@ If you installed only the `dsh` npm CLI, run `dsh web` in a terminal first, foll
 <a id="connect-your-mcp-client"></a>
 ## Connect your MCP client
 
-By default, `DSH_CUA_CONSENT` is `elicit`, so the client asks you to approve access to each app. For unattended runs such as `claude -p`, set `DSH_CUA_CONSENT` to `allow` only if you want to approve **all app access requests** automatically for that connection.
+By default, `DSH_CUA_CONSENT` is `elicit`. The MCP client asks for permission to access an app and asks separately the first time the agent requests control of the system mouse or keyboard. For unattended runs such as `claude -p`, use `allow` only if you want DSH to **automatically approve both kinds of requests** for this connection.
 
 ### Claude Code
 
@@ -116,7 +116,7 @@ Set these optional variables in the `env` object of your MCP client's server con
 | Variable | Default | Description |
 | --- | --- | --- |
 | `DSH_HOME` | `~/.dsh` on macOS, `%USERPROFILE%\.dsh` on Windows | Stores profiles, session logs, and screenshots. |
-| `DSH_CUA_CONSENT` | `elicit` | With `elicit`, the client asks for approval. With `allow`, DSH automatically approves all app and pointer access requests for the connection. |
+| `DSH_CUA_CONSENT` | `elicit` | `elicit` asks the client to confirm app access and system mouse or keyboard control. `allow` approves both automatically for the connection. |
 | `DSH_CUA_WORKSPACE` | `$DSH_HOME/cua-mcp/workspace` | Working directory for programs. Specify an absolute path. |
 | `DSH_PERMISSION_MODE` | `workspace-write` | Controls program file access: `workspace-write` limits writes to the workspace, `read-only` prevents writes, and `danger-full-access` removes file access restrictions. |
 

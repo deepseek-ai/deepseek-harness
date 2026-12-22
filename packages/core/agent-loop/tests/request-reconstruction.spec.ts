@@ -255,9 +255,10 @@ describe('request stability across the loop', () => {
     ] as const) {
       const resumedAdapter = new MockAdapter([textResponse('resumed')], reasoning)
       const resumedCtx = await harness(resumedAdapter)
-      const resumedHandle = await resumedCtx.agents.create({
-        sessionId: brandString<SessionId>(`effort-${model}`),
-        seed: structuredClone(agent.session.snapshotEvents()),
+      const data = await resumedCtx.sessionData.create(
+        brandString<SessionId>(`effort-${model}`), undefined, { seed: structuredClone(agent.session.snapshotEvents()) },
+      )
+      const resumedHandle = await resumedCtx.agents.createFromData(data, {
         agentOptions: { provider: 'mock', model },
         setup: (_ctx, agent) => {
           if (model !== 'mock') agent.model.select({ provider: 'mock', model })
@@ -549,7 +550,8 @@ describe('request stability across the loop', () => {
       provider: 'mock',
       model: 'mock',
     })
-    ctx.on('agent/request-error', async ({ agent: subject }) => {
+    ctx.on('agent/request-finish', async ({ agent: subject, reason }, next) => {
+      if (reason.kind !== 'error') return next()
       const first = subject.session.surface.nodes[1]
       if (first === undefined) throw new Error('request has no surface message to compact')
       subject.session.append('user/message', createUserMessage({
@@ -803,9 +805,12 @@ describe('request stability across the loop', () => {
     // one's full log (the resume/fork path).
     const adapter2 = new MockAdapter([textResponse('two')])
     const ctx2 = await harness(adapter2)
-    const handle = await ctx2.agents.create({
-      sessionId: brandString<SessionId>('gen2-session'),
-      seed: agent.session.snapshotEvents(),
+    const data = await ctx2.sessionData.create(
+      brandString<SessionId>('gen2-session'),
+      undefined,
+      { seed: agent.session.snapshotEvents() },
+    )
+    const handle = await ctx2.agents.createFromData(data, {
       agentOptions: { provider: 'mock', model: 'mock' },
     })
     const agent2 = handle.agent

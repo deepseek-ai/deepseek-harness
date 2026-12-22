@@ -37,7 +37,7 @@ The same switch enables the model's [worktree tools](../tool-worktree/README.md)
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The bundle mounts the forge registry, the GitHub and GitLab providers, Session bindings, the worktree model tool, and the panel as seven top-level rows. The tool and the panel share the one `worktree` service, so one `worktree` row override configures both, and one archive of a Session reclaims its checkout once; the row's Keep worktrees when archiving switch on the Plugins page turns the cleanup off for both. The panel records worktrees requested before a Session starts; model-created worktrees do not acquire the panel's recovery records, but both kinds take part in archive cleanup. The rows use the Session projection, working-directory, filesystem, subprocess, and sandbox services from base-backed profiles; archive cleanup also needs the Workspace registry and Session query of those profiles.
+The bundle mounts the forge registry, the GitHub and GitLab providers, Session bindings, the worktree model tool, the worktree surfaces, and the panel as eight top-level rows. The tool, the worktree surfaces, and the panel share the one `worktree` service, so one `worktree` row override configures all three, and one archive of a Session reclaims its checkout once; the row's Keep worktrees when archiving switch on the Plugins page turns the cleanup off for all of them. The worktree service records worktrees requested before a Session starts; model-created worktrees do not acquire those recovery records, but both kinds take part in archive cleanup. The rows use the Session projection, working-directory, filesystem, subprocess, and sandbox services from base-backed profiles; archive cleanup also needs the Workspace registry and Session query of those profiles.
 
 </details>
 
@@ -46,14 +46,14 @@ The bundle mounts the forge registry, the GitHub and GitLab providers, Session b
 <a id="further-exploration"></a>
 ## Further Exploration
 
-[Forge subsystem](../../../docs/subsystems/forge.md) · [Session bindings](../forge-session/README.md) · [Panel](../client-ui-forge/README.md)
+[Forge subsystem](../../../docs/subsystems/forge.md) · [Session bindings](../forge-session/README.md) · [Panel](../client-ui-forge/README.md) · [Worktree surfaces](../client-ui-worktree/README.md)
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the [worktree tools](../tool-worktree/README.md#model-experience) and the [panel’s directory notice](../client-ui-forge/README.md#model-experience) for Sessions that start in a worktree.
+Indirectly, through the [worktree tools](../tool-worktree/README.md#model-experience) and the [worktree surfaces’ directory notice](../client-ui-worktree/README.md#model-experience) for Sessions that start in a worktree.
 
 #### KV Cache effect
 

@@ -92,7 +92,7 @@ export function parentAgentOptionsForDelegation(parent: Agent): AgentOptions {
  * @param parent - the delegating parent whose route the child inherits.
  * @param requested - per-child overrides, if any.
  * @param childDepth - the resolved delegation depth to stamp.
- * @returns the resolved options for `ctx.agents.create()`.
+ * @returns the resolved options for a fresh or forked child.
  */
 export function resolveChildAgentOptions(
   parent: Agent,
@@ -120,15 +120,14 @@ export function resolveChildAgentOptions(
 /**
  * Build the child session's durable creation metadata: the parent's workspace,
  * its direct lineage, coarse product origin, the recursion budget that must
- * survive persistence, the composition the child runs under, and the seeded
- * marker the manager adds when it creates the child from inherited history.
+ * survive persistence, and the composition the child runs under.
  *
  * Omitted selection uses the parent's live composition, including any switch
  * made while the parent was blank.
  * @param parent - the delegating parent agent.
  * @param childDepth - the resolved delegation depth to persist.
  * @param selectedPreset - independent selection, or omission to inherit the parent.
- * @returns the `meta` for `ctx.agents.create()`.
+ * @returns header fields for a fresh or forked child.
  */
 export function childSessionMeta(
   parent: Agent,

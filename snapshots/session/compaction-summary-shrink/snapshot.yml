@@ -1,0 +1,13 @@
+version: 1
+scenario: compaction-summary-shrink
+profile: headless
+composition: compaction-summary-shrink
+recording: authored
+platform: posix
+header:
+  class: compaction-summary-shrink
+  pin: true
+  promptChanges: 1
+  systemPromptSource: compaction-recovery
+  toolSchemasSource: compaction-recovery
+  changes: 1

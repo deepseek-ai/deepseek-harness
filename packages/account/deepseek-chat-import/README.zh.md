@@ -137,7 +137,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 写入
 
-导入为每个会话创建一个短暂的 Agent，一次只处理一个会话。索引选出会话后，对暂存压缩包的第一遍扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在读到会话时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `validateSessionLog()` 做与 live 会话相同的种子校验；`sessionData.create(header, { seed })` 创建已存储会话的数据，`agents.createFromData(data, { mode: 'create' })` 把它交给 Agent factory：factory 经已挂载后端写入 header 与事件，进入并宣告会话，并在随后立即 dispose 句柄时关闭数据。然后 `attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志以会话构造对非空数据追加的 `session/end-seed` 结尾。导入在会话之间让出事件循环。每个 Agent 的 `session/created` 写入投影检查点，因此冷列表行立刻带标题；浏览器仍在每次尝试后调用 `sessions.refresh()`。
+导入为每个会话创建一个短暂的 Agent，一次只处理一个会话。索引选出会话后，对暂存压缩包的第一遍扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在读到会话时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `validateSessionLog()` 对初始历史执行与在线会话相同的校验。导入器等待 `sessionData.create(header, { seed, signal })` 返回，再把数据交给 `agents.createFromData(data, { signal })`。工厂经已挂载后端写入 header 与事件，进入并宣告会话，并在随后立即 dispose 句柄时关闭数据。然后 `attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志以会话构造对非空数据追加的 `session/end-seed` 结尾。导入在会话之间让出事件循环。每个 Agent 的 `session/created` 写入投影检查点，因此冷列表行立刻带标题；浏览器仍在每次尝试后调用 `sessions.refresh()`。
 
 </details>
 

@@ -1,5 +1,5 @@
 /** Root registry plugins follow the Loader-owned preset revision lifetime. */
-import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { executeModelToolFixture, stepToolNames } from '@deepseek-ai/dsh-tool-testkit'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +17,7 @@ import { expect, it, onTestFinished } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { agentOn, declare, harness } from './harness.ts'
 
 /** Native root with one entry of its own, `root_label`, which answers with the root's label. */
@@ -175,7 +176,7 @@ it('selects the new preset root when a blank Agent switches presets', async () =
 
 /** A deterministic external program backend that invokes the provided tool binding. */
 class ProgramFixture extends PtcRuntime {
-  readonly language = 'typescript'
+  readonly language: string = 'typescript'
   readonly isolation = 'fixture'
 
   resolve(request: PtcRunRequest) {
@@ -190,12 +191,42 @@ class ProgramFixture extends PtcRuntime {
   }
 }
 
-it.each([true, false])('loads cordis.yml root registry presets with runtime availability %s', async (hasRuntime) => {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-root-registry-packages-'))
+it('rejects a preset that mounts native and PTC roots together', async () => {
   const ctx = await harness()
-  onTestFinished(async () => {
-    try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) }
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(ProgramFixture)
+  Object.assign(ctx.loader.builtins, { native: NativePlugin, ptc: PtcPlugin })
+  await declare(ctx, {
+    id: 'mixed',
+    plugins: [{ id: 'first', name: 'cordis:native' }, { id: 'second', name: 'cordis:ptc' }],
   })
+  const mixed = agentOn(ctx, 'mixed-package', 'mixed')
+  await expect(mixed).rejects.toMatchObject({ code: 'agent-preset/invalid' })
+  await expect(mixed).rejects.toThrow('Only one root tool registry may be installed in each scope')
+})
+
+it('keeps a PTC preset separate from its native parent when a late runtime uses an unsupported language', async () => {
+  class UnsupportedRuntime extends ProgramFixture {
+    override readonly language = 'python'
+  }
+  const { ctx } = await labeledRoots()
+  ctx.loader.builtins.ptc = PtcPlugin
+  await declare(ctx, { id: 'ptc', plugins: [{ id: 'root', name: 'cordis:ptc' }] })
+  await ctx.plugin(UnsupportedRuntime)
+  const ptc = await agentOn(ctx, 'unsupported-language', 'ptc')
+  const assembly = ctx.systemPrompt.assemble({ scope: ptc })
+  await expect(assembly).rejects.toMatchObject({ code: 'TOOL_CONTEXT_UNAVAILABLE' })
+  await expect(assembly).rejects.toThrow('unsupported PTC runtime language "python"')
+  expect(await echo(ctx, ptc)).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } })
+  const inherited = await agentOn(ctx, 'inherited', 'standard')
+  expect(await echo(ctx, inherited)).toMatchObject({ isError: false, value: 'shared' })
+})
+
+it.each([true, false])('loads native and PTC roots from cordis.yml with the runtime initially available: %s', async (hasRuntime) => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-root-registry-packages-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const ctx = await harness()
+  onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(FsLocal)
   await ctx.plugin(WorkingDirectory, { defaultDirectory: root })
   if (hasRuntime) await ctx.plugin(ProgramFixture)
@@ -204,13 +235,15 @@ it.each([true, false])('loads cordis.yml root registry presets with runtime avai
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     execute: async args => `echo:${args.value}`,
   }))
-  Object.assign(ctx.loader.builtins, { include: Include, preset: AgentPreset, ptc: PtcPlugin })
+  Object.assign(ctx.loader.builtins, { include: Include, preset: AgentPreset, native: NativePlugin, ptc: PtcPlugin })
   const path = join(root, 'cordis.yml')
   await writeFile(path, `- id: native-preset
   name: cordis:preset
   config:
     id: standard
-    plugins: []
+    plugins:
+      - id: root
+        name: cordis:native
 - id: ptc-preset
   name: cordis:preset
   config:
@@ -225,18 +258,23 @@ it.each([true, false])('loads cordis.yml root registry presets with runtime avai
   await ctx.loader.await()
   const native = await agentOn(ctx, 'native-package', 'standard')
   expect((await ctx.systemPrompt.assemble({ scope: native })).tools.map(tool => tool.name)).toEqual(['echo'])
-  if (!hasRuntime) {
-    const pending = agentOn(ctx, 'ptc-package', 'ptc')
-    await expect(pending).rejects.toMatchObject({ code: 'agent-preset/invalid' })
-    await expect(pending).rejects.toThrow('root (cordis:ptc): waiting for ptcRuntime')
-    return
-  }
-  const ptc = await agentOn(ctx, 'ptc-package', 'ptc')
-  expect((await ctx.systemPrompt.assemble({ scope: ptc })).tools.map(tool => tool.name)).toEqual(['run_code'])
   const signal = new AbortController().signal
   expect(await executeModelToolFixture(ctx, {
     agent: native, name: 'echo', arguments: { value: 'native' }, callId: brandString<ToolCallId>('native'), signal,
   })).toMatchObject({ isError: false, value: 'echo:native' })
+  if (!hasRuntime) {
+    const pending = agentOn(ctx, 'ptc-pending', 'ptc')
+    await expect(pending).rejects.toMatchObject({ code: 'agent-preset/invalid' })
+    await expect(pending).rejects.toThrow('root (cordis:ptc): waiting for ptcRuntime')
+    await ctx.plugin(ProgramFixture)
+  }
+  const ptc = await agentOn(ctx, 'ptc-package', 'ptc')
+  const assembly = await ctx.systemPrompt.assemble({ scope: ptc, toolStep: ToolStep.capture(ctx.tools, ptc) })
+  expect(assembly.tools.map(tool => tool.name)).toEqual(['run_code'])
+  expect(stepToolNames(assembly)).toEqual(['echo'])
+  expect(await executeModelToolFixture(ctx, {
+    agent: ptc, name: 'echo', arguments: { value: 'direct' }, callId: brandString<ToolCallId>('direct'), signal,
+  })).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } })
   expect(await executeModelToolFixture(ctx, {
     agent: ptc, name: 'run_code', callId: brandString<ToolCallId>('program'), signal,
     arguments: { code: 'inspect(await tools.echo({ value: "ptc" }))', description: 'Echo through the program' },

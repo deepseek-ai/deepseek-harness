@@ -18,5 +18,5 @@
   config:
     thresholdRatio: 0.001
     headroomTokens: 256
-    retainTokens: 64
+    quoteTokens: 64
     maxTokens: 256

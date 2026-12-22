@@ -101,9 +101,9 @@ export async function writeGitHubReview(
 ): Promise<ForgeReviewWriteResult> {
   const { host, owner, name } = checkedRepository(ref)
   const target = targetOf(write)
-  const checked = await read(['api', 'graphql', '--hostname', host,
-    '-f', `query=${target === null ? WRITE_CHECK_QUERY : WRITE_TARGET_CHECK_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
-    '-F', `number=${ref.number}`, ...target === null ? [] : ['-f', `target=${target}`]], signal)
+  const checked = target === null
+    ? await read(host, WRITE_CHECK_QUERY, { owner, name, number: ref.number }, signal)
+    : await read(host, WRITE_TARGET_CHECK_QUERY, { owner, name, number: ref.number, target }, signal)
   if (!checked.ok) return { ok: false, code: 'failed', message: checked.failure.message }
   const parsed = checkSchema.safeParse(checked.body)
   if (!parsed.success) return { ok: false, code: 'failed', message: 'unexpected GitHub response to the pull request check' }

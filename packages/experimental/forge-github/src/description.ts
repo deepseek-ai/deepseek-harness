@@ -57,8 +57,7 @@ export async function readDescription(
   read: GraphqlReader, ref: ChangeRequestRef, signal: AbortSignal,
 ): Promise<ChangeRequestDescription | ForgeFailure> {
   const { host, owner, name } = checkedRepository(ref)
-  const output = await read(['api', 'graphql', '--hostname', host, '-f', `query=${DESCRIPTION_QUERY}`, '-f', `owner=${owner}`,
-    '-f', `name=${name}`, '-F', `number=${ref.number}`], signal)
+  const output = await read(host, DESCRIPTION_QUERY, { owner, name, number: ref.number }, signal)
   if (!output.ok) return output.failure
   const parsed = descriptionSchema.safeParse(output.body)
   if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the description read' }

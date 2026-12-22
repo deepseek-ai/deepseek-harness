@@ -1,7 +1,6 @@
 /**
- * Diff-aware Product Approver scope evaluation; PR blobs are read as data and never executed.
- * Evaluates declarative glob patterns (with `!` negations) and exempts comment-only
- * (including JSDoc) and whitespace-only in-place modifications to non-JSX JS/TS files.
+ * Tech and Product Approval share one Git diff. Only Product Approval exempts comment-only
+ * and whitespace-only in-place edits to non-JSX JS/TS files. PR blobs are never executed.
  */
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -23,46 +22,48 @@ const UTF8_FATAL = new TextDecoder('utf-8', { fatal: true })
 /**
  * Validate and compile an ordered list of POSIX path globs (`*`, `?`, `**`, and leading `!` negation).
  * @param {readonly string[]} patterns Ordered glob patterns.
+ * @param {string} [field] Policy field named in validation errors. Defaults to productApprovalPaths.
  * @returns {Array<{negated: boolean, segments: Array<RegExp | null>}>} Compiled matcher entries.
  */
-export function compileProductApprovalGlobs(patterns) {
+export function compileApprovalGlobs(patterns, field = 'productApprovalPaths') {
   if (!Array.isArray(patterns) || patterns.length === 0) {
-    throw new Error('productApprovalPaths must be a non-empty array of glob patterns')
+    throw new Error(`${field} must be a non-empty array of glob patterns`)
   }
   const compiled = []
   let hasPositive = false
   for (const raw of patterns) {
     if (typeof raw !== 'string' || raw.length === 0) {
-      throw new Error('productApprovalPaths entries must be non-empty strings')
+      throw new Error(`${field} entries must be non-empty strings`)
     }
     const negated = raw.startsWith('!')
     const body = negated ? raw.slice(1) : raw
     if (body.length === 0 || body.startsWith('/') || body.endsWith('/') || body.includes('//') || body.includes('\\')) {
-      throw new Error(`invalid productApprovalPaths glob ${JSON.stringify(raw)}`)
+      throw new Error(`invalid ${field} glob ${JSON.stringify(raw)}`)
     }
     if (body.includes('{') || body.includes('}') || body.includes('[') || body.includes(']')) {
-      throw new Error(`unsupported glob syntax in productApprovalPaths pattern ${JSON.stringify(raw)}`)
+      throw new Error(`unsupported glob syntax in ${field} pattern ${JSON.stringify(raw)}`)
     }
     const parts = body.split('/')
     const segments = parts.map(segment => {
       if (segment === '.' || segment === '..') {
-        throw new Error(`invalid path segment in productApprovalPaths glob ${JSON.stringify(raw)}`)
+        throw new Error(`invalid path segment in ${field} glob ${JSON.stringify(raw)}`)
       }
       if (segment === '**') return null
       if (segment.includes('**')) {
-        throw new Error(`invalid globstar segment in productApprovalPaths glob ${JSON.stringify(raw)}`)
+        throw new Error(`invalid globstar segment in ${field} glob ${JSON.stringify(raw)}`)
       }
       const escaped = segment
         .replace(/[.+^$()|]/gu, '\\$&')
         .replace(/\*/gu, '.*')
         .replace(/\?/gu, '.')
-      return new RegExp(`^${escaped}$`, 'u')
+      // Git allows line terminators inside a path segment.
+      return new RegExp(`^${escaped}$`, 'su')
     })
     if (!negated) hasPositive = true
     compiled.push({ negated, segments })
   }
   if (!hasPositive) {
-    throw new Error('productApprovalPaths must include at least one positive glob pattern')
+    throw new Error(`${field} must include at least one positive glob pattern`)
   }
   return compiled
 }
@@ -95,16 +96,16 @@ function matchSegments(pathSegments, patternSegments) {
 }
 
 /**
- * Determine whether a repository-relative path matches the ordered Product Approval glob list.
+ * Determine whether a repository-relative path matches an ordered approval glob list.
  * Patterns apply in order: positive matches include the path and `!` patterns exclude it.
  * @param {string} path Repository-relative POSIX path.
  * @param {readonly string[] | Array<{negated: boolean, segments: Array<RegExp | null>}>} patterns Glob list or precompiled rules.
- * @returns {boolean} True when the path matches the Product Approver path rules.
+ * @returns {boolean} True when the path matches the supplied approval rules.
  */
-export function isProductApprovalPath(path, patterns) {
+export function isApprovalPath(path, patterns) {
   if (typeof path !== 'string' || path.length === 0 || path.startsWith('/') || path.endsWith('/')) return false
   const rules = Array.isArray(patterns) && typeof patterns[0] === 'string'
-    ? compileProductApprovalGlobs(patterns)
+    ? compileApprovalGlobs(patterns)
     : patterns
   const pathSegments = path.split('/')
   let matched = false
@@ -421,19 +422,19 @@ async function prefetchMissingBlobs(repoPath, oids, { childEnvironment, gitEnvir
 }
 
 /**
- * Inspect a local Git repository between `baseRef` and `headRef` and return Product Approver files
- * whose changes are not comment/JSDoc/whitespace-only edits in non-JSX JS/TS files.
+ * Classify both sides of renames and all other changes since the merge base.
  * @param {string} repoPath Path to a local Git repository containing both refs.
  * @param {string} baseRef Base branch commit SHA or ref.
  * @param {string} headRef Pull-request head commit SHA or ref.
- * @param {{childEnvironment?: NodeJS.ProcessEnv, gitEnvironment?: NodeJS.ProcessEnv, git?: typeof runGit, patterns: readonly string[]}} options Glob list, plus execution environment and runner overrides.
- * @returns {Promise<{mergeBase: string, files: string[]}>} Merge base SHA and sorted product files requiring approval.
+ * @param {{childEnvironment?: NodeJS.ProcessEnv, gitEnvironment?: NodeJS.ProcessEnv, git?: typeof runGit, productPatterns?: readonly string[], techPatterns?: readonly string[]}} options Product and Tech globs and Git overrides. Omitting a list skips its check.
+ * @returns {Promise<{mergeBase: string, productFiles: string[], techFiles: string[]}>} Merge base and sorted matches. Skipped checks return empty arrays.
  */
-export async function inspectProductApprovalDiff(repoPath, baseRef, headRef, options) {
+export async function inspectApprovalDiff(repoPath, baseRef, headRef, options) {
   const childEnvironment = options.childEnvironment ?? withoutCredentials(process.env)
   const gitEnvironment = options.gitEnvironment ?? childEnvironment
   const git = options.git ?? runGit
-  const compiledPatterns = compileProductApprovalGlobs(options.patterns)
+  const productRules = options.productPatterns === undefined ? null : compileApprovalGlobs(options.productPatterns)
+  const techRules = options.techPatterns === undefined ? null : compileApprovalGlobs(options.techPatterns, 'techApprovalPaths')
   const noLazyEnv = { ...childEnvironment, GIT_NO_LAZY_FETCH: '1' }
 
   const mergeBaseResult = await git(repoPath, ['merge-base', baseRef, headRef], { env: childEnvironment })
@@ -446,7 +447,8 @@ export async function inspectProductApprovalDiff(repoPath, baseRef, headRef, opt
   ], { env: noLazyEnv })
 
   const fields = diffResult.stdout.toString('utf8').split('\0')
-  const requiredFiles = []
+  const productFiles = []
+  const techFiles = []
   const scriptCandidates = []
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const metadata = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([ADMT])$/u.exec(fields[index] ?? '')
@@ -454,14 +456,15 @@ export async function inspectProductApprovalDiff(repoPath, baseRef, headRef, opt
     if (!metadata || path === undefined) {
       throw new Error(`unexpected git diff record ${JSON.stringify(fields[index])}`)
     }
-    if (!isProductApprovalPath(path, compiledPatterns)) continue
+    if (techRules && isApprovalPath(path, techRules)) techFiles.push(path)
+    if (!productRules || !isApprovalPath(path, productRules)) continue
     const [, oldMode, newMode, oldOid, newOid, status] = metadata
     const regularInPlaceEdit = status === 'M'
       && oldMode === newMode
       && REGULAR_FILE_MODES.has(oldMode)
       && isCommentExemptScriptPath(path)
     if (!regularInPlaceEdit) {
-      requiredFiles.push(path)
+      productFiles.push(path)
     } else if (oldOid !== newOid) {
       scriptCandidates.push({ path, oldOid, newOid })
     }
@@ -476,24 +479,24 @@ export async function inspectProductApprovalDiff(repoPath, baseRef, headRef, opt
         git(repoPath, ['cat-file', 'blob', candidate.newOid], { env: noLazyEnv }),
       ])
       if (!isCommentOrWhitespaceOnlyScriptChange(before.stdout, after.stdout)) {
-        requiredFiles.push(candidate.path)
+        productFiles.push(candidate.path)
       }
     }
   }
 
-  requiredFiles.sort((left, right) => left.localeCompare(right, 'en'))
-  return { mergeBase, files: requiredFiles }
+  productFiles.sort((left, right) => left.localeCompare(right, 'en'))
+  techFiles.sort((left, right) => left.localeCompare(right, 'en'))
+  return { mergeBase, productFiles, techFiles }
 }
 
 /**
- * Fetch the PR base and head into an isolated temporary bare Git repository with READ_TOKEN and
- * return all changed files that still require Product Approval.
+ * Fetch the PR base and head into one isolated temporary bare Git repository with READ_TOKEN.
  * @param {{repository: string, number: number, headSha: string}} pull Evaluated pull request.
  * @param {(path: string, options?: object) => Promise<unknown>} api Read-only GitHub API caller.
- * @param {{token?: string, serverUrl?: string, environment?: NodeJS.ProcessEnv, git?: typeof runGit, initialDepth?: number, patterns: readonly string[]}} options Glob list, plus token, server URL, and runner overrides.
- * @returns {Promise<{files: string[]}>} Sorted files requiring Product Approval.
+ * @param {{token?: string, serverUrl?: string, environment?: NodeJS.ProcessEnv, git?: typeof runGit, initialDepth?: number, productPatterns?: readonly string[], techPatterns?: readonly string[]}} options Product and Tech globs and fetch overrides. Omitting a list skips its check.
+ * @returns {Promise<{productFiles: string[], techFiles: string[]}>} Sorted matches. Skipped checks return empty arrays.
  */
-export async function productApprovalScope(pull, api, options) {
+export async function approvalScope(pull, api, options) {
   const environment = options.environment ?? process.env
   const token = options.token ?? environment.READ_TOKEN
   if (!token) throw new Error('READ_TOKEN is not set')
@@ -502,7 +505,6 @@ export async function productApprovalScope(pull, api, options) {
   const initialDepth = options.initialDepth ?? INITIAL_FETCH_DEPTH
   const childEnvironment = withoutCredentials(environment)
   const gitEnvironment = gitFetchEnvironment(childEnvironment, server, token)
-  const patterns = options.patterns
 
   const current = await api(`/repos/${pull.repository}/pulls/${pull.number}`)
   if (current.head?.sha !== pull.headSha || !SHA.test(pull.headSha) || typeof current.base?.ref !== 'string') {
@@ -535,13 +537,14 @@ export async function productApprovalScope(pull, api, options) {
         ], { env: gitEnvironment })
       }
     }
-    const { files } = await inspectProductApprovalDiff(tempRepo, 'refs/dsh/base', 'refs/dsh/head', {
+    const { productFiles, techFiles } = await inspectApprovalDiff(tempRepo, 'refs/dsh/base', 'refs/dsh/head', {
       childEnvironment,
       gitEnvironment,
       git,
-      patterns,
+      productPatterns: options.productPatterns,
+      techPatterns: options.techPatterns,
     })
-    return { files }
+    return { productFiles, techFiles }
   } finally {
     await rm(tempRepo, { recursive: true, force: true })
   }

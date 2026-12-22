@@ -46,6 +46,76 @@ def stop_application(pid):
     raise AssertionError("fixture did not exit after SIGTERM")
 
 
+def check_motion(helper, owner, state_file, executable):
+    call = helper.call
+    pid = call("permissionStatus", {})["helper"]["pid"]
+    state = json.loads(state_file.read_text())
+    window = {**owner, "windowId": state["windowId"]}
+    motion = {**window, "moveBy": True, "x": 31, "y": -17}
+
+    def cursor(*position):
+        return json.loads(subprocess.check_output([executable, "--cursor", *map(str, position)], text=True))
+
+    def received(view):
+        return [event for event in view["events"] if event.get("sourcePid") == pid]
+
+    def expect_event(index, kind, pressed, position):
+        view = wait_for_state(state_file, lambda value: len(received(value)) > index)
+        event = received(view)[index]
+        assert event["type"] == kind and bool(event["pressedButtons"] & 1) == pressed, event
+        if kind in (5, 6):
+            assert (event["deltaX"], event["deltaY"]) == (31, -17), event
+            assert cursor() == position
+        return view
+
+    original = cursor()
+    result = call("mouseMove", motion)
+    assert result == {"dispatched": True, "systemPointerMoved": False, "hoverRoute": "window-message"}, result
+    assert not expect_event(0, 5, False, original)["active"]
+    bounds = next(w["bounds"] for w in call("listWindows", owner) if w["windowId"] == window["windowId"])
+    point = [bounds["x"] + state["pad"][0] + 80, bounds["y"] + state["pad"][1] + 70]
+    try:
+        outside = [bounds["x"] - 8, point[1]]
+        assert cursor(*outside) == outside
+        call("activate", window, "POINTER_OUTSIDE_WINDOW")
+        assert not json.loads(state_file.read_text())["active"]
+        assert cursor(*point) == point
+        call("mouseMove", {**motion, "useSystemInput": True}, "FOREGROUND_REQUIRED")
+        call("activate", window)
+        wait_for_state(state_file, lambda view: view["active"] and view["keyWindow"])
+        assert cursor(*outside) == outside
+        call("mouseMove", {**motion, "useSystemInput": True}, "POINTER_OUTSIDE_WINDOW")
+        assert cursor(*point) == point
+        for system in (False, True):
+            move = {**motion, "useSystemInput": system}
+            button = {**window, "mouseButton": "left", "useSystemInput": system}
+            start = len(received(json.loads(state_file.read_text())))
+            call("mouseMove", move)
+            expect_event(start, 5, False, point)
+            call("toggleMouse", {**button, "direction": "down"})
+            try:
+                expect_event(start + 1, 1, system, point)
+                conflict = call("mouseMove", {**move, "useSystemInput": not system}, "INPUT_BUSY")
+                assert "useSystemInput" in conflict["message"]
+                call("mouseMove", move)
+                expect_event(start + 2, 6, system, point)
+                if not system:
+                    assert cursor(*outside) == outside
+            finally:
+                call("toggleMouse", {**button, "direction": "up"})
+            released = expect_event(start + 3, 2, False, point)
+            gesture = received(released)[start + 1:start + 4]
+            assert gesture[0]["eventNumber"] and len({event["eventNumber"] for event in gesture}) == 1, gesture
+            assert gesture[0]["point"] == gesture[1]["point"] == gesture[2]["point"], gesture
+            if not system:
+                assert cursor() == outside
+                assert cursor(*point) == point
+            call("mouseMove", move)
+            expect_event(start + 4, 5, False, point)
+    finally:
+        cursor(*original)
+
+
 def check_toggle_mouse(helper, owner, state_file, executable):
     call = helper.call
     source_pid = call("permissionStatus", {})["helper"]["pid"]
@@ -470,6 +540,7 @@ def main():
     only.add_argument("--click-only", action="store_true")
     only.add_argument("--keyboard-only", action="store_true")
     only.add_argument("--drag-only", action="store_true")
+    only.add_argument("--motion-only", action="store_true")
     only.add_argument("--toggle-only", action="store_true")
     only.add_argument("--mixed-only", action="store_true")
     only.add_argument("--system-input-only", action="store_true")
@@ -486,7 +557,8 @@ def main():
         info = {"CFBundleName": "Capabilities Fixture", "CFBundleDisplayName": "Capabilities Fixture",
                 "CFBundleIdentifier": "test.dsh.cua." + uuid.uuid4().hex,
                 "CFBundleExecutable": "CapabilitiesFixture", "CFBundlePackageType": "APPL",
-                "DSHFixtureStatePath": str(state_file), "DSHFixtureBackground": args.click_only or args.keyboard_only or args.drag_only or args.toggle_only or args.mixed_only or args.system_input_only,
+                "DSHFixtureStatePath": str(state_file), "DSHFixtureMotion": args.motion_only,
+                "DSHFixtureBackground": args.motion_only or args.click_only or args.keyboard_only or args.drag_only or args.toggle_only or args.mixed_only or args.system_input_only,
                 "DSHFixtureKeyboard": args.keyboard_only or args.mixed_only}
         (application / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
         subprocess.run(["swiftc", str(ROOT / "tests/CapabilitiesFixture.swift"), "-o", str(executable)], check=True)
@@ -494,7 +566,10 @@ def main():
             helper = NativeHelper(transcript, args.helper)
             call = helper.call
             capabilities = call("getCapabilities", {})
-            assert capabilities["permissions"] == {"accessibility": True, "screenRecording": True}, capabilities
+            if args.motion_only:
+                assert capabilities["permissions"]["accessibility"], capabilities
+            else:
+                assert capabilities["permissions"] == {"accessibility": True, "screenRecording": True}, capabilities
             matches = call("findApps", {"query": str(application), "maxAppMatches": 20})
             assert len(matches) == 1 and matches[0]["isRunning"] is False, matches
             pending = call("getApp", {"selector": str(application)})
@@ -504,6 +579,10 @@ def main():
             app = call("launchApp", owner)
             assert app["running"] is True, app
             pid = wait_for_state(state_file, lambda value: bool(value["windowId"]))["pid"]
+            if args.motion_only:
+                check_motion(helper, owner, state_file, executable)
+                print("PASS: signed mouse movement before, during and after a left-button hold")
+                return
             if args.mixed_only:
                 check_mixed_input(call, owner, state_file, executable)
                 print("PASS: receiver observes mixed keyboard/window and keyboard/system input in reverse release order")

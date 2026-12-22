@@ -83,8 +83,9 @@ import Testing
     let held = HeldInputs()
     let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
     let route = WindowRoute(owner: try NativePlatform.identity(getpid()), windowID: .max, bounds: .init(x: 0, y: 0, width: 100, height: 100))
-    #expect(await refusal { try SystemPointerInput.validateMove(held: held, owner: owner, in: route, at: WindowPoint(x: 10, y: 10)) } != nil)
-    #expect(await refusal { try SystemPointerInput.validateMove(held: held, owner: owner, in: route, at: WindowPoint(x: 100, y: 10)) }?.code == "INVALID_ARGUMENT")
+    #expect(await refusal { try SystemPointerInput.validateMove(held: held, owner: owner, in: route, movement: .to(WindowPoint(x: 10, y: 10))) } != nil)
+    #expect(await refusal { try SystemPointerInput.validateMove(held: held, owner: owner, in: route, movement: .to(WindowPoint(x: 100, y: 10))) }?.code == "INVALID_ARGUMENT")
+    #expect(await refusal { try SystemPointerInput.validateMove(held: held, owner: owner, in: route, movement: .by(.init(x: 10, y: -5))) } != nil)
     #expect(await refusal { try SystemPointerInput.validateDown(held: held, owner: owner, in: route, button: .left) } != nil)
     #expect(try held.held(connection: owner.connection) == .array([]))
 }

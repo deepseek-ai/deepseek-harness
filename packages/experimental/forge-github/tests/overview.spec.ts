@@ -6,17 +6,17 @@ import {
   REQUEST_REVIEWS_MUTATION, requestGitHubReviews, setGitHubAutoMerge, UPDATE_BRANCH_MUTATION, updateGitHubBranch,
 } from '../src/overview.ts'
 import { pullRequestNode } from '../src/pull-request-node.ts'
-import { pull } from './fixtures.ts'
+import { pull, type GraphqlRequest } from './fixtures.ts'
 
 const HEAD = 'f'.repeat(40)
 const signal = new AbortController().signal
 
-function reader(...bodies: unknown[]): { read: GraphqlReader; calls: (readonly string[])[] } {
-  const calls: (readonly string[])[] = []
+function reader(...bodies: unknown[]): { read: GraphqlReader; calls: GraphqlRequest[] } {
+  const calls: GraphqlRequest[] = []
   return {
     calls,
-    read: async (args) => {
-      calls.push(args)
+    read: async (host, query, variables) => {
+      calls.push({ host, query, variables })
       const body = bodies.shift()
       if (body instanceof Error) return { ok: false, failure: { code: body.message === 'signed out' ? 'unauthenticated' : 'unavailable', message: body.message } }
       return { ok: true, body }
@@ -55,10 +55,12 @@ describe('review requests', () => {
     const lookup = reader(node(), ids)
     await expect(requestGitHubReviews(lookup.read, write, pull(7), { reviewers }, signal)).resolves.toBeUndefined()
     // Names travel as variables, never inside the query text.
-    expect(lookup.calls[1]).toEqual(['api', 'graphql', '--hostname', 'github.com', '-f',
-      'query=query($u0: String!, $u1: String!, $o0: String!, $t0: String!) { u0: user(login: $u0) { id } u1: user(login: $u1) { id } '
+    expect(lookup.calls[1]).toEqual({
+      host: 'github.com',
+      query: 'query($u0: String!, $u1: String!, $o0: String!, $t0: String!) { u0: user(login: $u0) { id } u1: user(login: $u1) { id } '
         + 't0: organization(login: $o0) { team(slug: $t0) { id } } }',
-      '-f', 'u0=mona', '-f', 'u1=lin', '-f', 'o0=octo', '-f', 't0=forge'])
+      variables: { u0: 'mona', u1: 'lin', o0: 'octo', t0: 'forge' },
+    })
     expect(write.mock.calls.map(call => call[1])).toEqual([
       { query: REQUEST_REVIEWS_MUTATION, field: 'requestReviews',
         variables: { input: { pullRequestId: 'PR_7', union: true, userIds: ['U_mona', 'U_lin'], teamIds: ['T_forge'] } } },
@@ -213,8 +215,7 @@ describe('reviewer candidates', () => {
       { login: 'lin', name: 'Lin', avatarUrl: null, suggested: true },
       { login: 'mona', name: 'Mona', avatarUrl: null, suggested: false },
     ])
-    expect(calls[0]).toEqual(['api', 'graphql', '--hostname', 'github.com', '-f', `query=${CANDIDATES_QUERY}`, '-f', 'owner=octo', '-f', 'name=demo',
-      '-F', 'number=7', '-f', 'search='])
+    expect(calls[0]).toEqual({ host: 'github.com', query: CANDIDATES_QUERY, variables: { owner: 'octo', name: 'demo', number: 7, search: '' } })
   })
 
   it('leaves suggestions out of a search and keeps at most twenty accounts', async () => {

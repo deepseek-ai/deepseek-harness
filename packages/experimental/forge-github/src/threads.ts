@@ -153,16 +153,17 @@ export async function readReviewThreads(
   read: GraphqlReader, ref: ChangeRequestRef, headSha: string, limits: ReviewLimits, signal: AbortSignal,
 ): Promise<ForgeReviewData | ForgeFailure> {
   const { host, owner, name } = checkedRepository(ref)
-  const graphql = async (variables: readonly string[]): Promise<{ readonly body: unknown; readonly bytes: number } | ForgeFailure> => {
-    const output = await read(['api', 'graphql', '--hostname', host, ...variables], signal)
+  const graphql = async (
+    query: string, variables: Readonly<Record<string, unknown>>,
+  ): Promise<{ readonly body: unknown; readonly bytes: number } | ForgeFailure> => {
+    const output = await read(host, query, variables, signal)
     if (!output.ok) return output.failure
     return { body: output.body, bytes: Buffer.byteLength(JSON.stringify(output.body)) }
   }
   const unexpected: ForgeFailure = { code: 'unavailable', message: 'unexpected GitHub response to the review thread read' }
   const stale = (head: string): ForgeFailure | undefined => head.toLowerCase() === headSha.toLowerCase() ? undefined
     : { code: 'stale', message: `the pull request head moved from ${headSha} to ${head}` }
-  const first = await graphql(['-f', `query=${REVIEW_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
-    '-F', `number=${ref.number}`, '-F', `first=${Math.min(PAGE_SIZE, limits.maxReviewThreads)}`])
+  const first = await graphql(REVIEW_QUERY, { owner, name, number: ref.number, first: Math.min(PAGE_SIZE, limits.maxReviewThreads) })
   if ('code' in first) return first
   const parsed = firstPageSchema.safeParse(first.body)
   if (!parsed.success) return unexpected
@@ -194,7 +195,7 @@ export async function readReviewThreads(
         const cursor = more.endCursor
         if (cursor === null || commentCursors.has(cursor)) return { code: 'unavailable', message: 'GitHub review comment pagination did not advance' }
         commentCursors.add(cursor)
-        const next = await graphql(['-f', `query=${THREAD_COMMENTS_QUERY}`, '-f', `id=${node.id}`, '-f', `cursor=${cursor}`])
+        const next = await graphql(THREAD_COMMENTS_QUERY, { id: node.id, cursor })
         if ('code' in next) return next
         const comment = commentsPageSchema.safeParse(next.body)
         if (!comment.success) return unexpected
@@ -209,8 +210,8 @@ export async function readReviewThreads(
     const cursor = page.pageInfo.endCursor
     if (cursor === null || cursors.has(cursor)) return { code: 'unavailable', message: 'GitHub review thread pagination did not advance' }
     cursors.add(cursor)
-    const next = await graphql(['-f', `query=${REVIEW_THREADS_QUERY}`, '-f', `id=${pull.id}`, '-f', `cursor=${cursor}`,
-      '-F', `first=${Math.min(PAGE_SIZE, limits.maxReviewThreads - threads.length)}`])
+    const next = await graphql(REVIEW_THREADS_QUERY,
+      { id: pull.id, cursor, first: Math.min(PAGE_SIZE, limits.maxReviewThreads - threads.length) })
     if ('code' in next) return next
     const following = nextPageSchema.safeParse(next.body)
     if (!following.success) return unexpected

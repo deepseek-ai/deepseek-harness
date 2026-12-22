@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
-/**
- * Session row icons and hover card section: the worktree the Session works
- * in, and its visible change requests ordered by urgency.
- */
+/** Session row icon and hover card section: the Session's visible change requests ordered by urgency. */
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -68,16 +65,16 @@ function renderHover(values: Values | undefined, states?: ReadonlyMap<string, Fo
 }
 
 describe('sessionForgeFacts', () => {
-  it('shares one empty value for every Session without a worktree or a visible change request', () => {
+  it('shares one empty value for every Session without a visible change request, whether or not it works in a worktree', () => {
     const empty = sessionForgeFacts(undefined, new Map())
 
-    expect(empty).toEqual({ worktree: null, changeRequests: [] })
-    expect(sessionForgeFacts({ forgeWorktree: null, forgeChangeRequests: [binding(1, true)] }, statesOf(state(1)))).toBe(empty)
+    expect(empty).toEqual({ changeRequests: [] })
+    expect(sessionForgeFacts({ forgeChangeRequests: [binding(1, true)] }, statesOf(state(1)))).toBe(empty)
+    expect(sessionForgeFacts({ sessionWorktree: created(), forgeChangeRequests: [] }, new Map())).toBe(empty)
   })
 
   it('orders visible change requests by urgency, keeping their binding order among equally urgent ones', () => {
     const facts = sessionForgeFacts({
-      forgeWorktree: created(),
       forgeChangeRequests: [1, 2, 3, 4, 5, 6, 7, 8].map(number => binding(number, number === 8)),
     }, statesOf(
       state(1, { state: 'merged' }),
@@ -89,7 +86,6 @@ describe('sessionForgeFacts', () => {
       state(8),
     ))
 
-    expect(facts.worktree).toEqual(created())
     expect(facts.changeRequests.map(entry => [entry.url, entry.tone])).toEqual([
       [url(4), 'blocked'], [url(2), 'open'], [url(7), 'open'], [url(5), 'draft'], [url(3), 'unknown'], [url(1), 'merged'], [url(6), 'closed'],
     ])
@@ -99,14 +95,15 @@ describe('sessionForgeFacts', () => {
 })
 
 describe('SessionRowForge', () => {
-  it('shows nothing for a Session without a worktree or change requests', () => {
+  it('shows nothing for a Session without change requests, also while it works in a worktree', () => {
     expect(renderRow(undefined).view.container.innerHTML).toBe('')
+    expect(renderRow({ sessionWorktree: created() }).view.container.innerHTML).toBe('')
   })
 
-  it('shows the worktree the Session works in and the state of its most urgent change request with its checks', () => {
-    renderRow({ forgeWorktree: created(), forgeChangeRequests: [binding(1), binding(2)] }, statesOf(state(1, { checksRollup: 'pending' }), state(2)))
+  it('shows the state of the most urgent change request with its checks', () => {
+    renderRow({ sessionWorktree: created(), forgeChangeRequests: [binding(1), binding(2)] }, statesOf(state(1, { checksRollup: 'pending' }), state(2)))
 
-    expect(screen.getByRole('img', { name: en['list.worktree'] }).getAttribute('data-forge-row-worktree')).toBe('')
+    expect(screen.getAllByRole('img')).toHaveLength(1)
     const change = screen.getByRole('img', { name: 'Change request state: Open · Checks running' })
     expect(change.getAttribute('data-forge-row-change')).toBe('open')
     expect(change.querySelector('[data-checks]')?.getAttribute('data-checks')).toBe('pending')
@@ -117,7 +114,6 @@ describe('SessionRowForge', () => {
     const glyph = screen.getByRole('img', { name: 'Change request state: Merged' })
     expect(glyph.getAttribute('data-forge-row-change')).toBe('merged')
     expect(glyph.querySelector('[data-checks]')).toBeNull()
-    expect(screen.queryByRole('img', { name: en['list.worktree'] })).toBeNull()
     merged.view.unmount()
 
     renderRow({ forgeChangeRequests: [binding(2)] })
@@ -143,18 +139,9 @@ describe('SessionRowForge', () => {
 })
 
 describe('SessionHoverForge', () => {
-  it('shows nothing for a Session without a worktree or change requests', () => {
-    expect(renderHover({ forgeWorktree: null, forgeChangeRequests: [] }).container.innerHTML).toBe('')
-  })
-
-  it('names the worktree branch and what it started from, the requested base or else the short base commit', () => {
-    const from = renderHover({ forgeWorktree: created() })
-    screen.getByText('dsh/0a1b2c3d')
-    screen.getByText('Worktree · from main')
-    from.unmount()
-
-    renderHover({ forgeWorktree: created({ from: null, baseCommit: '0123456789abcdef' }) })
-    screen.getByText('Worktree · from 0123456')
+  it('shows nothing for a Session without change requests, also while it works in a worktree', () => {
+    expect(renderHover({ forgeChangeRequests: [] }).container.innerHTML).toBe('')
+    expect(renderHover({ sessionWorktree: created(), forgeChangeRequests: [] }).container.innerHTML).toBe('')
   })
 
   it('lists the most urgent change requests with their state and checks, and counts the rest', () => {

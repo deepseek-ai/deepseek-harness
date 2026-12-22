@@ -547,9 +547,9 @@ describe('mode-aware wire contribution', () => {
     const assembly = await assembleStep(ctx)
     expect(assembly.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')
-    expect(sdk?.text).toContain('declare const tools: {')
-    expect(sdk?.text).toContain('echo: {')
-    expect(sdk?.text).not.toContain('run_code:')
+    expect(sdk?.text).toContain('declare class ToolCallError extends Error')
+    expect(sdk?.text).toContain('tools.echo: (args: {')
+    expect(sdk?.text).not.toContain('tools.run_code:')
     expect(sdk?.text).not.toContain('tools.bash(')
   })
 
@@ -593,8 +593,7 @@ describe('mode-aware wire contribution', () => {
     const assembly = await assembleStep(ctx)
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
 
-    expect(sdk).toContain('deep_output: Record<string, JsonValue>;')
-    expect(sdk).toContain('deep_output: string | null')
+    expect(sdk).toContain('tools.deep_output: (args: Record<string, JsonValue>) => Promise<string | null')
   })
 
   it('keeps PTC declarations owned by the registry during presentation transforms', async () => {
@@ -632,7 +631,7 @@ describe('mode-aware wire contribution', () => {
     const scoped = await assembleStep(ctx, agent)
     const global = await assembleStep(ctx)
     expect(scoped.sections.find(section => section.name === 'tools:sdk')?.text).toBe('SCOPED SDK')
-    expect(global.sections.find(section => section.name === 'tools:sdk')?.text).toContain('declare const tools:')
+    expect(global.sections.find(section => section.name === 'tools:sdk')?.text).toContain('tools.echo: (args: {')
   })
 
   it('keeps the run_code transport outside scoped allow-list filtering in mode ptc', async () => {
@@ -646,8 +645,8 @@ describe('mode-aware wire contribution', () => {
     const assembly = await assembleStep(ctx, agent)
     expect(assembly.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
-    expect(sdk).toContain('echo: {')
-    expect(sdk).not.toContain('hidden:')
+    expect(sdk).toContain('tools.echo: (args: {')
+    expect(sdk).not.toContain('Available `run_code` tool `hidden`:\n')
 
     runtime.behavior = request => Promise.resolve(printed(Object.keys(request.bindings[0]!.functions).sort().join(',')))
     const result = await runCode(ctx, 'return Object.keys(tools)', { agent })
@@ -670,8 +669,8 @@ describe('mode-aware wire contribution', () => {
     const assembly = await assembleStep(ctx, agent)
     expect(assembly.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
-    expect(sdk).not.toContain('denied:')
-    expect(sdk).toContain('kept: {')
+    expect(sdk).not.toContain('Available `run_code` tool `denied`:\n')
+    expect(sdk).toContain('tools.kept: (args: {')
 
     runtime.behavior = request => Promise.resolve(printed(Object.keys(request.bindings[0]!.functions).sort().join(',')))
     const result = await runCode(ctx, 'return Object.keys(tools)', { agent })
@@ -2396,8 +2395,9 @@ describe('the run_code dispatch bridge', () => {
     expect(calls).toEqual([{ value: 'x' }])
   })
 
-  it('executing run_code under a missing runtime is a structured isError, not a crash', async () => {
+  it('identifies the required TypeScript provider when run_code has no runtime', async () => {
     const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
     provideWorkingDirectoryFixture(ctx)
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjections)
@@ -2406,7 +2406,10 @@ describe('the run_code dispatch bridge', () => {
     new PtcToolRegistry(ctx, { name: RUN_CODE_NAME }).mountRoot()
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(true)
-    expect((result.content[0] as { text: string }).text).toContain('requires a PTC runtime')
+    expect(result.content).toEqual([{
+      type: 'text',
+      text: 'Error: This program requires a PTC runtime. Mount a TypeScript provider for ctx.ptcRuntime on the host.',
+    }])
     expect(result.error?.info).toEqual({ name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' })
   })
 
@@ -2974,11 +2977,7 @@ describe('per-agent presentation', () => {
     expect((await ctx.systemPrompt.assemble({ scope: joined.agent })).tools.find(tool => tool.name === RUN_CODE_NAME)).toBeDefined()
     const coded = await systemPrompt.assemble({ scope: joined.agent })
     expect(coded.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
-    // Through the EXECUTOR, not just the wire: the deployment default is
-    // `native` here, so a collapse predicate reading it instead of this
-    // scope's effective mode would announce [run_code] and still execute the
-    // native call — the bypass, reopened for exactly the preset composition
-    // `dsh-agent-tool-presentation` produces.
+    // The inherited PTC root must also deny direct calls to native bindings.
     expect(new PtcToolRegistry(ctx, { name: RUN_CODE_NAME })['pipeline'].executionMode({
       signal: testToolSignal,
       callId: brandString<ToolCallId>('preset-coded-schedule'),
@@ -3110,14 +3109,14 @@ describe('per-agent presentation', () => {
     expect(() => registerEcho(ctx, RUN_CODE_NAME)).toThrow('is reserved')
   })
 
-  it('reports the missing runtime against the agent\'s own mode', async () => {
+  it('reports a missing runtime for the Agent’s PTC root even with a native parent', async () => {
     const { ctx, systemPrompt } = await setup({ mode: 'native', runtime: false })
     registerEcho(ctx)
     const { scope, agent } = await mintAgentScope(ctx)
     new PtcToolRegistry(scope.ctx, { name: RUN_CODE_NAME }).mountRoot()
 
     await expect(systemPrompt.assemble({ scope: agent }))
-      .rejects.toThrow('mode "ptc" requires a PTC runtime')
+      .rejects.toThrow('This program requires a PTC runtime. Mount a TypeScript provider for ctx.ptcRuntime on the host.')
   })
 })
 

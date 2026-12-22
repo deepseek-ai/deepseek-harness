@@ -13,6 +13,7 @@ import { WindowsNativeRuntime } from '../src/native-runtime.ts'
 const helperPath = process.env.DSH_CUA_DESKTOP_TEST_HELPER
 const fixturePath = process.env.DSH_CUA_DESKTOP_TEST_FIXTURE
 const FixtureState = z.object({
+  client: z.object({ width: z.number(), height: z.number() }),
   window: z.string(), clicks: z.number().int(), text: z.string(), button: z.object({ x: z.number(), y: z.number() }),
 })
 
@@ -83,6 +84,20 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     prepared.length = 0
     expect(await request('mouseMove', { appHandle, windowId, x: 30, y: 60 })).toMatchObject({ dispatched: true })
     expect(prepared.map(({ prepare }) => prepare)).toEqual([{ pointer: { x: 30, y: 60, gesture: { kind: 'move' } } }])
+
+    prepared.length = 0
+    const motion = { appHandle, windowId, moveBy: true, x: -4, y: 6 }
+    await request('mouseMove', motion)
+    await request('mouseMove', { ...motion, useSystemInput: false })
+    await request('mouseMove', { ...motion, x: -2147483648, y: -2147483648 })
+    await request('mouseMove', { ...motion, x: 2147483647, y: 2147483647 })
+    await request('mouseMove', { ...motion, x: 0, y: 0 })
+    const { x, y } = prepared[2]!.prepare.pointer!
+    const center = { x: x + Math.floor(initial.client.width / 2), y: y + Math.floor(initial.client.height / 2) }
+    const offset = { x: center.x - 4, y: center.y + 6 }
+    expect(prepared.map(({ prepare }) => prepare.pointer)).toMatchObject([
+      offset, offset, { x, y }, { x: x + initial.client.width - 1, y: y + initial.client.height - 1 }, center,
+    ])
 
     // An edit control has no default action, so its invoke has no pointer input. A refused request sends no prepare frame.
     prepared.length = 0

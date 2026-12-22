@@ -2,7 +2,7 @@ name: weighted-approval-machine
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited, review_requested]
   issue_comment:
     types: [created, edited, deleted]
   workflow_run:
@@ -41,7 +41,15 @@ jobs:
         vars.DSH_APPROVAL_REVIEW_SCOPE == format('{0}', inputs.pull_number || github.event.pull_request.number || github.event.issue.number)))) &&
       (github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
       (github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') &&
-      (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) &&
+      (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null ||
+        (github.event.changes.title != null &&
+          ((contains(github.event.changes.title.from, '[no-product-change]') || contains(github.event.changes.title.from, '[no-product-changes]')) !=
+           (contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) ||
+           (contains(github.event.changes.title.from, '[no-tech-change]') || contains(github.event.changes.title.from, '[no-tech-changes]')) !=
+           (contains(github.event.pull_request.title, '[no-tech-change]') || contains(github.event.pull_request.title, '[no-tech-changes]'))))) &&
+      (github.event_name != 'pull_request_target' || github.event.action != 'review_requested' ||
+        (contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) ||
+        (contains(github.event.pull_request.title, '[no-tech-change]') || contains(github.event.pull_request.title, '[no-tech-changes]'))) &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
       (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&
         github.event.comment.user.id != 345756341 &&
@@ -51,7 +59,14 @@ jobs:
     concurrency:
       group: >-
         weighted-approval-review-coverage-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' ||
-        (github.event.action == 'edited' && github.event.changes.base.ref == null))) ||
+        (github.event.action == 'edited' && github.event.changes.base.ref == null && (github.event.changes.title == null ||
+        ((contains(github.event.changes.title.from, '[no-product-change]') || contains(github.event.changes.title.from, '[no-product-changes]')) ==
+        (contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) &&
+        (contains(github.event.changes.title.from, '[no-tech-change]') || contains(github.event.changes.title.from, '[no-tech-changes]')) ==
+        (contains(github.event.pull_request.title, '[no-tech-change]') || contains(github.event.pull_request.title, '[no-tech-changes]'))))) ||
+        (github.event.action == 'review_requested' &&
+        !(contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) &&
+        !(contains(github.event.pull_request.title, '[no-tech-change]') || contains(github.event.pull_request.title, '[no-tech-changes]'))))) ||
         (github.event_name == 'workflow_dispatch' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) ||
         (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') ||
         (github.event_name == 'issue_comment' && (!github.event.issue.pull_request || github.event.issue.state != 'open' ||
@@ -143,7 +158,14 @@ jobs:
       # targets a different pull request's group, or no evaluation exists when the scope is unset.
       group: >-
         weighted-approval-machine-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' ||
-        (github.event.action == 'edited' && github.event.changes.base.ref == null))) ||
+        (github.event.action == 'edited' && github.event.changes.base.ref == null && (github.event.changes.title == null ||
+        ((contains(github.event.changes.title.from, '[no-product-change]') || contains(github.event.changes.title.from, '[no-product-changes]')) ==
+        (contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) &&
+        (contains(github.event.changes.title.from, '[no-tech-change]') || contains(github.event.changes.title.from, '[no-tech-changes]')) ==
+        (contains(github.event.pull_request.title, '[no-tech-change]') || contains(github.event.pull_request.title, '[no-tech-changes]'))))) ||
+        (github.event.action == 'review_requested' &&
+        !(contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) &&
+        !(contains(github.event.pull_request.title, '[no-tech-change]') || contains(github.event.pull_request.title, '[no-tech-changes]'))))) ||
         (github.event_name == 'workflow_dispatch' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) ||
         (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') ||
         (github.event_name == 'issue_comment' && (!github.event.issue.pull_request || github.event.issue.state != 'open' ||
@@ -159,7 +181,15 @@ jobs:
         vars.DSH_APPROVAL_REVIEW_SCOPE == format('{0}', inputs.pull_number || github.event.pull_request.number || github.event.issue.number)))) &&
       (github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
       (github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') &&
-      (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) &&
+      (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null ||
+        (github.event.changes.title != null &&
+          ((contains(github.event.changes.title.from, '[no-product-change]') || contains(github.event.changes.title.from, '[no-product-changes]')) !=
+           (contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) ||
+           (contains(github.event.changes.title.from, '[no-tech-change]') || contains(github.event.changes.title.from, '[no-tech-changes]')) !=
+           (contains(github.event.pull_request.title, '[no-tech-change]') || contains(github.event.pull_request.title, '[no-tech-changes]'))))) &&
+      (github.event_name != 'pull_request_target' || github.event.action != 'review_requested' ||
+        (contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) ||
+        (contains(github.event.pull_request.title, '[no-tech-change]') || contains(github.event.pull_request.title, '[no-tech-changes]'))) &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
       (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&
         github.event.comment.user.id != 345756341 &&
@@ -215,12 +245,10 @@ jobs:
           owner: deepseek-harness
           repositories: deepseek-harness
           permission-pull-requests: write
-      # The team read token needs organization members read only. It runs only when
-      # DSH_PRODUCT_APPROVAL_TEAM is set; continue-on-error keeps a failed mint from blocking
-      # retraction of a stale native review, and the publisher fails closed without this token.
+      # Both approver teams use the same members-read token. A failed mint must still
+      # allow the publisher to retract a stale native review.
       - name: Create team read token
         id: team-token
-        if: vars.DSH_PRODUCT_APPROVAL_TEAM != ''
         continue-on-error: true
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
         with:

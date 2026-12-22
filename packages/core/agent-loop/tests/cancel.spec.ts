@@ -733,9 +733,9 @@ describe('Agent.cancel()', () => {
     ]])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('recovery-cancel'), { provider: 'mock', model: 'mock' })
-    // Cancellation lands while agent/request-error is in flight — the window
+    // Cancellation lands while agent/request-finish is in flight — the window
     // dsh-llm-retry opens when its backoff waits after appending llm/retry.
-    ctx.on('agent/request-error', async ({ agent: subject }) => {
+    ctx.on('agent/request-finish', async ({ agent: subject }) => {
       if (subject === agent) subject.cancel({ kind: 'user' })
     })
 
@@ -760,7 +760,7 @@ describe('Agent.cancel()', () => {
     ])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('retry-discards-content'), { provider: 'mock', model: 'mock' })
-    ctx.on('agent/request-error', async () => ({ kind: 'retry' as const }))
+    ctx.on('agent/request-finish', async ({ reason }, next) => reason.kind === 'error' ? { kind: 'retry' as const } : next())
 
     send(agent, 'go')
     await waitForIdle(ctx, agent)

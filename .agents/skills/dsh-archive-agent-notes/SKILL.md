@@ -59,9 +59,9 @@ For rejected notes:
 2. Make no body edits. If a Chinese counterpart carries a translated status token, normalize that status line to `Status: implemented`, and insert only `Archived: YYYY-MM-DD` immediately below `Status: implemented` in both language files, using the archival date and the same value on both sides.
 3. Re-record the sidecar hashes mechanically for the two metadata-only edits. Do not translate, reformat, update facts, or repair links inside the note. Existing title punctuation, blank-line layout, and language-switcher wording are preserved, not prerequisites for archival.
 4. Search for inbound links from active prose. Redirect them to current authority, retarget them to the archived path only when the historical snapshot is intentionally cited, or delete them. Never verify or repair links out of the archived note.
-5. Run `pnpm run verify-archived-agent-notes --write`. Its append-only mode first proves every existing seal still matches, then adds only the new triplet hashes. Run the normal verifier afterward.
+5. Run `pnpm run verify-archived-agent-notes --write`. The `--write` mode checks each surviving seal and adds only new triplet hashes. Run the normal verifier afterward.
 
-After the triplet is sealed, never edit, move, translate, reformat, or delete it. Archived notes remain valid inbound-link targets but are historical snapshots, not authority for current behavior.
+Never edit, move, translate or reformat a sealed triplet. Cite it only as history. For deletion, review both languages against the `Implemented — delete` rule above. Explain each removal in the PR, remove the three files and their `manifest.json` entries together, repair active references and run the normal verifier.
 
 ## Validate and report
 

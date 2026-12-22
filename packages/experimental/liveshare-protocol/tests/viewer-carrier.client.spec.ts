@@ -444,15 +444,16 @@ describe('viewer carrier read losses and cancellation', () => {
 describe('viewer carrier unary calls', () => {
   /**
    * Post one Connection call through the carrier.
-   * @param answer - The Relay's answer.
-   * @param input - Route the Connection caller posts.
-   * @param body - Request body; `null` posts none.
-   * @returns The envelope the caller parses, and the request the carrier posted.
+  * @param answer - The Relay's answer.
+  * @param input - Route the Connection caller posts.
+  * @param body - Request body; `null` posts none.
+   * @param options - Carrier options; defaults to the fixture's relay address.
+  * @returns The envelope the caller parses, and the request the carrier posted.
    */
   async function call(answer: Response, input: string | URL | Request = 'api/session/prompt', body: unknown = {
     type: 'client-request', rpcId: 'rpc-1', method: 'session/prompt', payload: { args: {} },
-  }) {
-    const { transport, posted } = carrier(() => answer)
+  }, options: ViewerCarrierOptions = OPTIONS) {
+    const { transport, posted } = carrier(() => answer, options)
     const response = await transport.fetch(input, {
       method: 'POST', ...(body === null ? {} : { body: JSON.stringify(body) }),
     })
@@ -470,6 +471,32 @@ describe('viewer carrier unary calls', () => {
     expect(request.posted[0]?.path).toBe('/api/session/events')
     const unmarked = await call(json({ ok: true }), 'https://relay.example/health', null)
     expect(unmarked.posted[0]).toEqual({ url: '/__share/rpc?shareId=share-1', op: 'call', path: '/health' })
+  })
+
+  it('strips the Relay base path from a custom RPC path', async () => {
+    const { posted } = await call(json({ ok: true }), '/relay/timeline/locale', {
+      type: 'client-request', rpcId: 'rpc-1', method: 'locale', payload: 'zh-CN',
+    }, { ...OPTIONS, basePath: '/relay' })
+    expect(posted[0]).toMatchObject({ op: 'call', path: '/timeline/locale' })
+  })
+
+  it('keeps a non-empty plugin hint from a host refusal in the failure details', async () => {
+    const named = await call(json({ error: 'owner-route-not-shared', plugin: 'timeline' }, 404))
+    expect(named.envelope).toEqual({
+      type: 'server-response',
+      rpcId: 'rpc-1',
+      result: {
+        ok: false,
+        error: {
+          code: 'owner-route-not-shared',
+          message: 'Relay answered HTTP 404',
+          details: { status: 404, plugin: 'timeline' },
+        },
+      },
+    })
+    const empty = await call(json({ error: 'owner-route-not-shared', plugin: '' }, 404))
+    expect(empty.envelope.result).toMatchObject({ ok: false, error: { details: { status: 404 } } })
+    expect((empty.envelope.result as { error: { details: object } }).error.details).not.toHaveProperty('plugin')
   })
 
   it('rebuilds a refused call as the Connection failure the peer\u2019s code names', async () => {

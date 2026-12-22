@@ -89,9 +89,16 @@ it.each(['native', 'ptc'] as const)('loads the office skill in %s; resume and fo
   }
   for (const request of requests) expect(request).not.toMatch(/dsoffice|fragment rectangles/u)
   const seed = agent.session.snapshotEvents()
-  const { agent: resumed } = await ctx.agents.create({ sessionId: brandString<SessionId>('resumed-office'), agentOptions: { provider: 'mock', model: 'model' }, seed })
+  const agentOptions = { provider: 'mock', model: 'model' }
+  const resumedData = await ctx.sessionData.create(brandString<SessionId>('resumed-office'), undefined, { seed })
+  const { agent: resumed } = await ctx.agents.createFromData(resumedData, { agentOptions })
   await send(resumed)
-  const { agent: forked } = await ctx.agents.create({ sessionId: brandString<SessionId>('forked-office'), agentOptions: { provider: 'mock', model: 'model' }, seed, meta: { parentSession: agent.id } })
+  const forkedData = await ctx.sessionData.create(
+    brandString<SessionId>('forked-office'),
+    { parentSession: agent.id },
+    { seed },
+  )
+  const { agent: forked } = await ctx.agents.createFromData(forkedData, { agentOptions })
   await send(forked)
   for (const request of adapter.requests.slice(2)) {
     const text = JSON.stringify(request)

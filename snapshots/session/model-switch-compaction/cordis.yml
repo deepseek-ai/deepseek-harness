@@ -17,6 +17,7 @@
   config:
     thresholdRatio: 0.8
     headroomTokens: 1800
+    retainTail: true
     retainTokens: 20
     maxTokens: 32
 

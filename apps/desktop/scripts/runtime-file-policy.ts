@@ -27,6 +27,10 @@ export function desktopRuntimeFileExclusion(
     return 'replaced by the Linux Electron sharp distribution'
   }
   const entry = packageParts.slice(nameParts).join('/')
+  if (name === '@deepseek-ai/dsh-cua-macos' && entry.startsWith('native/bin/')) {
+    const platform = packageParts[nameParts + 2]
+    if (platform !== `${target.platform}-${target.arch}`) return 'Computer Use helper for another target'
+  }
   if (name.startsWith('@deepseek-ai/libreoffice-kit-')) {
     if (name !== `@deepseek-ai/libreoffice-kit-${officeEngine}`) return 'LibreOffice other platform'
   }

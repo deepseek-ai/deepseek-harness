@@ -171,6 +171,13 @@ export interface Scenario {
    */
   workspaceParent?: string
   /**
+   * Length, in characters, of the generated cwd's JSON-quoted text. Set it
+   * when a recorded value, such as a compaction's token estimate, depends on
+   * the size of text that embeds the cwd; the default cwd length follows the
+   * host's temp directory.
+   */
+  cwdTextLength?: number
+  /**
    * Optional final workspace preparation after the committed fixture is
    * copied. Reserve this for paths that Git cannot represent portably; normal
    * scenario files belong under the scenario's `workspace/` directory.
@@ -1338,6 +1345,7 @@ export function defineAcpSnapshotSuite(options: SnapshotSuiteOptions): void {
           ...existsSync(workspaceDir) ? { workspaceDir } : {},
           ...scenario.prepareWorkspace !== undefined ? { prepareWorkspace: scenario.prepareWorkspace } : {},
           ...scenario.workspaceParent !== undefined ? { workspaceParent: scenario.workspaceParent } : {},
+          ...scenario.cwdTextLength !== undefined ? { cwdTextLength: scenario.cwdTextLength } : {},
           // A scenario passes its live profile patch; the launcher derives
           // the sibling `*cordis.snapshot.yml` for replay.
           ...scenario.configPath !== undefined ? { configPath: scenario.configPath } : {},

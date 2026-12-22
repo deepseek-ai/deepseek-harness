@@ -154,6 +154,8 @@ export interface SessionForkOptions {
   readonly at: SessionSeq
   /** Child header fields; omitted `cwd` inherits the source header's cwd. */
   readonly meta?: SessionForkMeta
+  /** Cancellation forwarded to child storage. */
+  readonly signal?: AbortSignal
 }
 
 /** Read-only access to one Session's header, inherited cut, and events. */
@@ -218,10 +220,12 @@ export interface ReadonlySessionData {
    * child binds that same service. The shared parent prefix ends at `at + 1`,
    * which is also the child's `inheritedEventCount`. The child inherits the
    * source header's `cwd` unless `options.meta.cwd` overrides it; other header
-   * fields come only from `options.meta`.
+   * fields come only from `options.meta`. The service forwards `options.signal`
+   * to storage. Cancellation rejects with the signal's reason and the service
+   * closes any late writer. History already committed to storage remains.
    * @param childId - identity of the new child Session.
-   * @param options - fork point and child header fields.
-   * @returns writable child data owned by the caller until handed to `agents.createFromData`.
+   * @param options - fork point, child header fields, and optional cancellation signal.
+   * @returns writable child data. Pass it to `agents.createFromData` or close it when finished.
    * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not a stored event of this data:
    *   it lies beyond the log, or at or beyond {@link ReadonlySessionData.persistedEventCount}, where data
    *   opened for reading holds interrupted-turn closers that storage does not.
@@ -312,7 +316,7 @@ export interface BuildForkCreationResult {
  * `source.header.cwd` unless `options.meta.cwd` overrides it.
  * @param source - fork source data.
  * @param childId - identity of the new child Session.
- * @param options - fork point and child header fields.
+ * @param options - fork point, child header fields, and optional signal passed through to child creation.
  * @returns what the `sessionData` service creates the child from.
  * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not a stored event of `source`.
  */
@@ -352,6 +356,7 @@ export function buildForkCreation(
     }),
     options: {
       seed: buildForkSeed(events, at),
+      ...options.signal === undefined ? {} : { signal: options.signal },
       inheritedEventCount: endSeq,
       parentSource: { sessionId: source.header.id, endSeq },
     },
@@ -524,6 +529,8 @@ export abstract class SessionDataService extends Service {
 
   /**
    * Validate a new Session's header and seed and create its storage.
+   * Cancellation rejects with the signal's reason without waiting for storage.
+   * The service closes any late writer. Its ID may remain occupied until then.
    * @param header - complete new header supplied by the caller.
    * @param options - seed, inherited cut, fork parent, and cancellation.
    * @returns writable data owned by the caller, not yet used to construct a Session.
@@ -548,13 +555,39 @@ export abstract class SessionDataService extends Service {
   ): Promise<SessionData> {
     // Checked before anything else so that the refusal precedes every storage access.
     this.assertLive(typeof headerOrId === 'string' ? headerOrId : headerOrId.id)
-    if (typeof headerOrId === 'string') {
-      return await this.createData(
-        buildSessionHeader(headerOrId, metaOrOptions as SessionHeaderMeta | undefined),
-        options ?? {},
-      )
+    const header = typeof headerOrId === 'string'
+      ? buildSessionHeader(headerOrId, metaOrOptions as SessionHeaderMeta | undefined)
+      : headerOrId
+    const creation = (typeof headerOrId === 'string' ? options : metaOrOptions as SessionDataCreateOptions | undefined) ?? {}
+    const { signal } = creation
+    signal?.throwIfAborted()
+    return this.waitForWriter(header.id, this.createData(header, creation), signal)
+  }
+
+  /**
+   * Stop waiting on cancellation and close a writer that storage returns afterwards.
+   * @param id - Session whose writer is pending.
+   * @param pending - provider operation that owns the writer until it resolves.
+   * @param signal - cancellation forwarded to the provider.
+   * @returns the writer if acquisition wins the race.
+   */
+  protected async waitForWriter(id: SessionId, pending: Promise<SessionData>, signal?: AbortSignal): Promise<SessionData> {
+    if (!signal) return pending
+    const cancelled = Promise.withResolvers<never>()
+    const abort = (): void => { cancelled.reject(signal.reason) }
+    signal.addEventListener('abort', abort, { once: true })
+    try {
+      // The provider can abort its caller before returning its promise.
+      signal.throwIfAborted()
+      return await Promise.race([pending, cancelled.promise])
+    } catch (error) {
+      void pending.then(data => data.close(), () => undefined).catch((closeError: unknown) => {
+        this.ctx.logger.warn(`Failed to close cancelled Session "${id}": ${String(closeError)}`)
+      })
+      throw error
+    } finally {
+      signal.removeEventListener('abort', abort)
     }
-    return await this.createData(headerOrId, (metaOrOptions as SessionDataCreateOptions | undefined) ?? {})
   }
 
   /**
