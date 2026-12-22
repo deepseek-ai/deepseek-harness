@@ -35,6 +35,7 @@ export class WorkspaceArchiveError extends Error {
 /**
  * Permanent Session deletion failed on the Host. `rpcError.code` distinguishes
  * `session/not-found` (already gone), `session/delete-unsupported`,
+ * `workspace/session-delete-busy` (a member is still held; retry later),
  * `workspace/session-delete-failed` (details name the Sessions that remain),
  * and a carrier fault.
  */

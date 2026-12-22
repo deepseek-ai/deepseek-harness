@@ -545,7 +545,6 @@ type WorkspaceFollowFrame =
       readonly items: readonly WorkspaceView[]
       readonly archivedSessionIds: readonly SessionId[]
       readonly pinnedSessionIds: readonly SessionId[]
-      readonly deletingSessionIds: readonly SessionId[]
       readonly capabilities: { readonly sessionDelete: boolean }
     }
   }
@@ -2210,7 +2209,6 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
       items: workspaces.map(workspaceSnapshot),
       archivedSessionIds: [...archivedSessionIds],
       pinnedSessionIds: [...pinnedSessionIds],
-      deletingSessionIds: [],
       capabilities: { sessionDelete: false },
     },
   })

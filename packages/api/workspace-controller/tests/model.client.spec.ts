@@ -192,7 +192,7 @@ function baseline(
   pinnedSessionIds: readonly SessionId[] = [],
 ): void {
   model.replaceBaseline({
-    items, archivedSessionIds, pinnedSessionIds, deletingSessionIds: [], capabilities: { sessionDelete: true },
+    items, archivedSessionIds, pinnedSessionIds, capabilities: { sessionDelete: true },
   })
 }
 
@@ -500,39 +500,76 @@ describe('ClientWorkspaceModel', () => {
     expect(model.getSnapshot().pinnedSessionIds).toEqual([sid('other')])
   })
 
-  it('reports Host capabilities and the deleting set from the baseline and deleting frames', () => {
+  it('reports Host capabilities from the baseline', () => {
     const model = modelFor()
     expect(model.getSnapshot()).toMatchObject({ deletingSessionIds: [], capabilities: { sessionDelete: false } })
     baseline(model)
     const ready = model.getSnapshot()
     expect(ready).toMatchObject({ deletingSessionIds: [], capabilities: { sessionDelete: true } })
-    // An unchanged baseline keeps the same capability object and deleting set.
+    // An unchanged baseline keeps the same capability object.
     baseline(model)
     expect(model.getSnapshot().capabilities).toBe(ready.capabilities)
-    expect(model.getSnapshot().deletingSessionIds).toBe(ready.deletingSessionIds)
-
-    model.replaceDeleting([sid('doomed'), sid('child')])
-    const deleting = model.getSnapshot()
-    expect(deleting.deletingSessionIds).toEqual(['doomed', 'child'])
-    model.replaceDeleting([sid('doomed'), sid('child')])
-    expect(model.getSnapshot()).toBe(deleting)
-    model.replaceDeleting([sid('doomed'), sid('other')])
-    expect(model.getSnapshot().deletingSessionIds).toEqual(['doomed', 'other'])
-    model.replaceDeleting([])
-    expect(model.getSnapshot().deletingSessionIds).toEqual([])
   })
 
-  it('deletes through the Remote without installing local state', async () => {
+  it('hides a Session while its deletion runs and shows it again when the deletion fails', async () => {
     const remote = new FakeWorkspaceRemote()
     const model = modelFor(remote)
     baseline(model, [], [], [sid('kept')])
-    const before = model.getSnapshot()
-    await expect(model.deleteSession(sid('doomed'))).resolves.toEqual({ ok: true, value: { deletedSessionIds: ['doomed'] } })
+    const gate = deferred<RemoteResult<WorkspaceDeleteSessionValue>>()
+    remote.onDeleteSession = () => gate.promise
+    const pending = model.deleteSession(sid('doomed'))
     expect(remote.calls).toContainEqual({ method: 'deleteSession', request: { sessionId: 'doomed' } })
-    const failure = new RemoteError('session/delete-unsupported', 'closed backend', { sessionId: sid('doomed') })
-    remote.onDeleteSession = () => Promise.resolve(workspaceError(failure))
-    await expect(model.deleteSession(sid('doomed'))).resolves.toEqual({ ok: false, error: failure })
-    expect(model.getSnapshot()).toBe(before)
+    expect(model.getSnapshot().deletingSessionIds).toEqual(['doomed'])
+    // A reconnect baseline does not reveal a Session this Client is deleting.
+    baseline(model, [], [], [sid('kept')])
+    expect(model.getSnapshot().deletingSessionIds).toEqual(['doomed'])
+    const failure = new RemoteError('workspace/session-delete-failed', 'removal failed', {
+      sessionId: sid('doomed'), remainingSessionIds: [sid('doomed')],
+    })
+    gate.resolve(workspaceError(failure))
+    await expect(pending).resolves.toEqual({ ok: false, error: failure })
+    expect(model.getSnapshot().deletingSessionIds).toEqual([])
+    expect(model.getSnapshot().pinnedSessionIds).toEqual(['kept'])
+
+    // A carrier rejection also shows the Session again.
+    remote.onDeleteSession = () => Promise.reject(new Error('wire down'))
+    await expect(model.deleteSession(sid('doomed'))).rejects.toThrow('wire down')
+    expect(model.getSnapshot().deletingSessionIds).toEqual([])
+  })
+
+  it('keeps a Session hidden while another request for it is pending', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    const gates = [deferred<RemoteResult<WorkspaceDeleteSessionValue>>(), deferred<RemoteResult<WorkspaceDeleteSessionValue>>()]
+    let request = 0
+    remote.onDeleteSession = () => gates[request++]!.promise
+    const first = model.deleteSession(sid('doomed'))
+    const second = model.deleteSession(sid('doomed'))
+    const busy = new RemoteError('workspace/session-delete-busy', 'held', { sessionId: sid('doomed') })
+    gates[0]!.resolve(workspaceError(busy))
+    await first
+    expect(model.getSnapshot().deletingSessionIds).toEqual(['doomed'])
+    gates[1]!.resolve(workspaceError(busy))
+    await second
+    expect(model.getSnapshot().deletingSessionIds).toEqual([])
+  })
+
+  it('keeps every deleted Session hidden after the deletion completes', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    remote.onDeleteSession = () => Promise.resolve(remoteOk({ deletedSessionIds: [sid('doomed'), sid('child')] }))
+    await expect(model.deleteSession(sid('doomed'))).resolves.toEqual({
+      ok: true, value: { deletedSessionIds: ['doomed', 'child'] },
+    })
+    const deleted = model.getSnapshot()
+    expect(deleted.deletingSessionIds).toEqual(['doomed', 'child'])
+    baseline(model)
+    expect(model.getSnapshot().deletingSessionIds).toBe(deleted.deletingSessionIds)
+    // A Session the Host reports as already gone stays hidden too.
+    const gone = new RemoteError('session/not-found', 'gone', { sessionId: sid('gone') })
+    remote.onDeleteSession = () => Promise.resolve(workspaceError(gone))
+    await expect(model.deleteSession(sid('gone'))).resolves.toEqual({ ok: false, error: gone })
+    expect(model.getSnapshot().deletingSessionIds).toEqual(['doomed', 'child', 'gone'])
   })
 
   it('keeps the latest pin reply when overlapping requests settle out of order', async () => {

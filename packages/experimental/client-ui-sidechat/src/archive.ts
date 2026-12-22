@@ -72,7 +72,7 @@ export async function archiveUnusedSideConversation(
   ctx: Context,
   sessionId: SessionId,
 ): Promise<SidechatArchiveUnusedValue> {
-  if (ctx.workspaceRegistry.isSessionBlocked(sessionId)) {
+  if (ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
     return { archived: false }
   }
   const ownEvents = await readOwnSideEvents(ctx, sessionId)

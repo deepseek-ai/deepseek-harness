@@ -12,7 +12,7 @@ import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiSessionAgentController } from '../src/agent.ts'
-import { createSessionTestController, installSessionReadTestServices, mountTestPersistence } from './test-remote.ts'
+import { createSessionTestController, installSessionReadTestServices, mountTestPersistence, storeSession } from './test-remote.ts'
 
 const roots: Context[] = []
 
@@ -45,11 +45,7 @@ function agentOf(ctx: Context, meta: SessionHeader): Agent {
   return partial as Agent
 }
 
-async function harness(options: {
-  readonly subagents?: boolean
-  readonly controller?: boolean
-  readonly deletingSessionIds?: SessionId[]
-} = {}) {
+async function harness(options: { readonly subagents?: boolean; readonly controller?: boolean } = {}) {
   const ctx = new Context()
   roots.push(ctx)
   await ctx.plugin(TypertRegistry)
@@ -60,9 +56,6 @@ async function harness(options: {
   await mountTestPersistence(ctx)
   await installSessionReadTestServices(ctx)
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
-  ctx.provide('workspaceRegistry', {
-    deletingSessionIds: options.deletingSessionIds ?? [], archivedSessionIds: [], isSessionBlocked: () => false,
-  } as never)
   ctx.provide('agentDefaultModel', {
     currentSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
     saveSelection: () => Promise.resolve(),
@@ -177,17 +170,19 @@ describe('SessionController deletion listeners', () => {
     expect(removed).toEqual([])
     expect(deleted).toEqual(['cold', 'child'])
   })
-})
 
-describe('ApiSessionAgentController.resolve during deletion', () => {
-  it('refuses to resume a Session whose deletion is in progress before taking its write lock', async () => {
-    const meta = header('doomed')
-    const { ctx, agents } = await harness({ deletingSessionIds: [meta.id] })
-    const resume = vi.spyOn(ctx.agents, 'resume')
-
-    await expect(agents.resolveAgent(meta.id)).resolves.toMatchObject({
-      error: { code: 'session/deleting', details: { sessionId: meta.id } },
+  it('lists the released Sessions that still exist again after a failed deletion', async () => {
+    const { ctx } = await harness({ controller: false })
+    await createSessionTestController(ctx, {
+      defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
+      cwd: '/workspace',
     })
-    expect(resume).not.toHaveBeenCalled()
+    await storeSession(ctx, header('kept'))
+    await storeSession(ctx, header('other'))
+    const added: SessionId[] = []
+    ctx.on('api-session/added', (summary) => { added.push(summary.sessionId) })
+
+    await ctx.parallel('workspace/session-delete-failed', { sessionIds: [id('kept'), id('gone')] })
+    expect(added).toEqual(['kept'])
   })
 })

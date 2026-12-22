@@ -43,7 +43,6 @@ async function harness(): Promise<{ ctx: Context; agents: ApiSessionAgentControl
   await mountTestPersistence(ctx)
   await installSessionReadTestServices(ctx)
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
-  ctx.provide('workspaceRegistry', { deletingSessionIds: [], archivedSessionIds: [], isSessionBlocked: () => false } as never)
   ctx.provide('agentDefaultModel', {
     currentSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
     saveSelection: () => Promise.resolve(),

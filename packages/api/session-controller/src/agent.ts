@@ -6,7 +6,7 @@ import { mkdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
-import { installModelSelection, releaseAgentHandles } from '@deepseek-ai/dsh-agent'
+import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -84,7 +84,7 @@ interface ApiSessionComposition {
 }
 
 /** Failures produced while resolving one ordinary Session identity to its live Agent. */
-export type ApiSessionAgentError = RemoteError<'session/not-found' | 'session/agent-busy' | 'session/writer-held' | 'session/deleting' | 'gateway/internal'>
+export type ApiSessionAgentError = RemoteError<'session/not-found' | 'session/agent-busy' | 'session/writer-held' | 'gateway/internal'>
 
 /** Result of resolving one ordinary Session identity to its live Agent. */
 export type ApiSessionAgentResult =
@@ -151,8 +151,6 @@ export class ApiSessionAgentController {
 
   /**
    * Resolve or resume one ordinary Session, deduplicating concurrent resumes.
-   * A Session whose deletion is in progress is refused before a resume takes
-   * its write lock, so a reconnect cannot make the deletion fail.
    * @param sessionId - ordinary Session identity.
    * @returns the live Agent or a stable Session-domain failure.
    */
@@ -178,11 +176,6 @@ export class ApiSessionAgentController {
     const attached = this.ctx.sessions.get(sessionId)
     if (attached !== undefined && hasApiSessionSubagentOwner(attached)) {
       return { error: apiSessionSubagentOwnershipError(sessionId) }
-    }
-    if (this.ctx.workspaceRegistry.deletingSessionIds.includes(sessionId)) {
-      return {
-        error: new RemoteError('session/deleting', `session "${sessionId}" is being deleted`, { sessionId }),
-      }
     }
 
     let resume = this.resumes.get(sessionId)
@@ -278,7 +271,7 @@ export class ApiSessionAgentController {
       targets.push(handle)
     }
     const subagents = this.ctx.get('subagents')
-    await releaseAgentHandles(
+    await this.ctx.agents.release(
       targets,
       subagents === undefined ? undefined : agents => subagents.drainDescendants(agents),
       `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,

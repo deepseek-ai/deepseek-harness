@@ -118,11 +118,9 @@ async function harness(options: HarnessOptions = {}) {
   const { members, archived } = options.workspace ?? { members: [], archived: [] }
   const workspace = { id: WORKSPACE, path: cwd, sessionIds: members, attachSession: () => Promise.resolve() }
   ctx.provide('workspaceRegistry', {
-    deletingSessionIds: [],
     get: (id: WorkspaceId) => id === WORKSPACE ? workspace : undefined,
     list: () => [workspace],
     archivedSessionIds: archived,
-    isSessionBlocked: (id: SessionId) => archived.includes(id),
   } as never)
 
   /** Enter the Session for setup, then announce creation as the Agent factory does; disposal releases its data. */

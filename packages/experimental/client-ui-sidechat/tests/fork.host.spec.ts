@@ -72,8 +72,6 @@ type ForkWorkspace = Pick<Workspace, 'id' | 'sessionIds' | 'attachSession'>
 /** Sessions whose Agent's inbox the fork cleared, in creation order. */
 const cleared = new WeakMap<Context, SessionId[]>()
 const archivedByCtx = new WeakMap<Context, SessionId[]>()
-/** Sessions the fake Workspace registry reports as being deleted. */
-const deletingByCtx = new WeakMap<Context, SessionId[]>()
 
 const modelSetters = new WeakMap<Context, (next: { provider: string; model: string; reasoningEffort: string | undefined }) => void>()
 
@@ -110,9 +108,7 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   modelSetters.set(ctx, (next) => { currentModel = next })
   const archivedSessionIds: SessionId[] = []
   archivedByCtx.set(ctx, archivedSessionIds)
-  const deletingSessionIds: SessionId[] = []
-  deletingByCtx.set(ctx, deletingSessionIds)
-  ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds, deletingSessionIds } as never)
+  ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds } as never)
   ctx.provide('agentDefaultModel', { currentSelection: () => currentModel } as never)
   ctx.provide('typertGateway', {} as never)
   ctx.agents.setFactory({
@@ -252,16 +248,6 @@ describe('sidechat.fork', () => {
       code: 'session/not-found', details: { sessionId: sid('missing') },
     })
     expect(ctx.sessions.list().map(session => session.id)).toEqual([unstarted.id, subagent.id, side.id])
-  })
-
-  it('refuses a source whose deletion is in progress before storing a child', async () => {
-    const ctx = await composed()
-    const source = await liveAgent(ctx, 'session-source', 1)
-    deletingByCtx.get(ctx)!.push(source.id)
-    expect(await failure(ctx.sidechat.fork({ sessionId: source.id }))).toMatchObject({
-      code: 'session/deleting', details: { sessionId: source.id },
-    })
-    expect(ctx.sessions.list().map(session => session.id)).toEqual([source.id])
   })
 
   it('attaches the child to the source\'s Workspace and reports a published child whose attachment failed', async () => {
@@ -438,7 +424,7 @@ describe('sidechat.fork', () => {
     ])
     ctx.llm.registerAdapter(['mock'], adapter)
     await new TestSessionQuery(ctx).initialize()
-    ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [], deletingSessionIds: [], isSessionBlocked: () => false } as never)
+    ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) } as never)
     ctx.provide('typertGateway', {} as never)
     await createSessionTestController(ctx, { cwd: tmpdir(), defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }) })

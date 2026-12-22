@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/workspace-session-delete-client/guide.md
 /:
-  en: 8f6d33a6d9567ad0
-  zh: 17dd51617e196b88
+  en: ddaf6c6fe153eede
+  zh: e641dc2ebf28c1d8
 /workspace-client-implementations-add-session-deletion:
   en: 4d4dbd11272a3c94
   zh: db8debac499105e5
 /workspace-client-implementations-add-session-deletion/change:
-  en: fa8ef27806da193a
-  zh: 11b5da12e099c448
+  en: 5a2910e8f5dc770b
+  zh: fdc68045219e1ad6
 /workspace-client-implementations-add-session-deletion/migration:
-  en: 94c7cab14f79dac8
-  zh: 87b9bda1ef0673dd
+  en: 60c1d5dcd00614b6
+  zh: 933be6b10838cb40

@@ -2,7 +2,6 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
-import { releaseAgentHandles } from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { errorChain } from '@deepseek-ai/dsh-llm'
@@ -119,7 +118,7 @@ export class WebhookRuntime extends Service {
     for (const id of sessionIds) this.created.delete(id)
     const targets = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
     const subagents = this.selfCtx.get('subagents') as SubagentLifecycle | undefined
-    await releaseAgentHandles(
+    await this.selfCtx.agents.release(
       targets,
       subagents === undefined ? undefined : agents => subagents.drainDescendants(agents),
       `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,

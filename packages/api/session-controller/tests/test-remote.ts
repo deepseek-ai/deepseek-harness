@@ -335,11 +335,6 @@ async function installControllers(
       resources: { register: () => dispose },
     } as never)
   }
-  if (ctx.get('workspaceRegistry') === undefined) {
-    ctx.provide('workspaceRegistry', {
-      deletingSessionIds: [], archivedSessionIds: [], isSessionBlocked: () => false, list: () => [],
-    } as never)
-  }
   if (ctx.get('agentDefaultModel') === undefined) {
     ctx.provide('agentDefaultModel', {
       currentSelection: defaults.defaultModelSelection,

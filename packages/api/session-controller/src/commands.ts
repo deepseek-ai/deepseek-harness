@@ -143,7 +143,7 @@ export class SessionCommandController {
         ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
         cwd,
         ...(request.agentPreset === undefined ? {} : { agentPreset: request.agentPreset }),
-        reusable: sessionId => !this.ctx.workspaceRegistry.isSessionBlocked(sessionId)
+        reusable: sessionId => !this.ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)
           && (workspace === undefined || workspace.sessionIds.includes(sessionId)),
       })
     } catch (error) {
@@ -232,7 +232,6 @@ export class SessionCommandController {
    * completed-turn prefix. The cut is a stored event: the interrupted-turn
    * closers a cold read appends in memory are neither selected nor inherited.
    * An open cut receives synthetic fork closers. The child records no source.
-   * A source whose deletion is in progress is refused.
    * @param request - source Session and optional exact event boundary.
    * @returns the new Session identity.
    */
@@ -263,17 +262,13 @@ export class SessionCommandController {
    * @param sessionId - source Session.
    * @param plan - inspects the observed source and returns the cut, child header fields, and setup hooks.
    * @returns the new Session identity.
-   * @throws {RemoteError} `session/not-found`; `session/deleting` when the source's deletion is in progress, before
-   *   anything is stored or after a child the deletion did not include is removed again; whatever `plan` throws;
-   *   `session/fork-unavailable` when no stored event satisfies the cut; the `agent-preset/*` refusal of the source's
-   *   Agent preset, before any child is stored; `gateway/internal` when the source cannot be read, its Workspace cannot be
-   *   resolved, or the child cannot be stored or published, in which case a stored child stays a complete stored Session;
-   *   or `session/workspace-attach-failed`, carrying the child id, once the child is published.
+   * @throws {RemoteError} `session/not-found`; whatever `plan` throws; `session/fork-unavailable` when no stored
+   *   event satisfies the cut; the `agent-preset/*` refusal of the source's Agent preset, before any child is
+   *   stored; `gateway/internal` when the source cannot be read, its Workspace cannot be resolved, or the child
+   *   cannot be stored or published, in which case a stored child stays a complete stored Session; or
+   *   `session/workspace-attach-failed`, carrying the child id, once the child is published.
    */
   async forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue> {
-    if (this.ctx.workspaceRegistry.deletingSessionIds.includes(sessionId)) {
-      throw new RemoteError('session/deleting', `session "${sessionId}" is being deleted`, { sessionId })
-    }
     let observed: SessionObservation
     try {
       observed = await this.ctx.sessionQuery.observeSession(sessionId)
@@ -327,19 +322,6 @@ export class SessionCommandController {
     } catch (error) {
       // TODO: once Sessions can be deleted, delete `childId` here when `createFromData` failed after `data.fork` stored it.
       throw new RemoteError('gateway/internal', `failed to fork session "${sessionId}": ${String(error)}`, {})
-    }
-    // The deletion set is frozen before the release wait, so a fork that
-    // published this child afterwards is unknown to it; remove the child here
-    // rather than let the source's history outlive its deletion.
-    if (this.ctx.workspaceRegistry.deletingSessionIds.includes(sessionId)) {
-      try {
-        await this.ctx.workspaceRegistry.deleteSession(childId)
-      } catch (error) {
-        this.ctx.logger.warn(
-          `session-controller: removing fork "${childId}" of deleting session "${sessionId}" failed: ${String(error)}`,
-        )
-      }
-      throw new RemoteError('session/deleting', `session "${sessionId}" is being deleted`, { sessionId })
     }
     if (workspace !== undefined) {
       try {

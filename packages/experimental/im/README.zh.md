@@ -101,7 +101,7 @@ kind: "package-reference"
 
 工具与输出渲染器的聊天访问控制及目标解析统一经过 `ctx.im.resolveChat(request)`：它先执行 `im/resolve-chat` 事件链，再强制校验有活跃接纳规则接纳所解析出的聊天（当 `kind` 为 `'write'` 或 `'output'` 时，该规则还必须具有 `writable: true`）。默认最内层逻辑允许访问会话的默认 `chat` 及其直接子话题线程聊天（`candidate.parent === session.chat`）；监听 `im/resolve-chat` 的插件可以针对特定会话或用途放宽、收紧、重定向或以 `ImError('access')` 拒绝解析（例如分派会话会放宽至其活跃来源接纳的全部聊天）。`deliver` 在接触 agent 之前先将投递记录写入 `im_sessions`，并在恢复时核对会话日志中的 `agent/inbox/spliced` 事件，保证崩溃重启后不会重复写入收件箱。`steer` 会在下一步加入正在运行的轮次（空闲时直接启动新轮次），`followup` 排队等待下一轮，`inject` 仅补充上下文而不唤醒空闲 agent。
 
-Workspace [永久删除](../../workspace/workspace/README.zh.md#deleting-sessions)会话时，释放步骤会 reset 当前代运行该会话的每个 key，原因为 `workspace:session-deleted`，并以看到的代数作为 `expectedGeneration`；该 key 的下一条消息开启新会话。某次 reset 失败会使释放监听器 reject，其他 key 仍会 reset。
+Workspace [永久删除](../../workspace/workspace/README.zh.md#deleting-sessions)会话时，释放步骤只 dispose IM 为该会话持有的 Agent，不改动任何 key，因为删除仍可能失败。`workspace/session-deleted` 确认会话已删除之后，IM 才 reset 当前代运行该会话的每个 key，原因为 `workspace:session-deleted`，并以看到的代数作为 `expectedGeneration`；该 key 的下一条消息开启新会话。某次释放或 reset 失败会使对应监听器 reject，Workspace 只记日志，其他 Agent 和 key 仍会处理。
 
 ### 消息发送、格式化与历史
 

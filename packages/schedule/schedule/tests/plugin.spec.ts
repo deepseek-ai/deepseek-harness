@@ -303,7 +303,6 @@ describe('shared Schedule management', () => {
     const readSession = vi.spyOn(ctx.sessions, 'get')
     const prepareSession = vi.spyOn(ctx.sessions, 'prepare')
     const expected = [rrule, delayed, absolute, recurring]
-    stat.mockClear()
     expect((await service.catalog()).map(recordOf)).toEqual(expected)
     expect((await service.list({ active: true })).items.map(recordOf)).toEqual(expected)
     expect(readSession).not.toHaveBeenCalled()

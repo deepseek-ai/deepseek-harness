@@ -67,7 +67,7 @@ async function baseContext(): Promise<Context> {
 describe('Session creation failures', () => {
   it('creates in the default cwd without a named identity when no explicit target is supplied', async () => {
     const ctx = await baseContext()
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], get: () => undefined, list: () => [], archivedSessionIds: [], isSessionBlocked: () => false } as never)
+    ctx.provide('workspaceRegistry', { get: () => undefined, list: () => [], archivedSessionIds: [] } as never)
     const createSession = vi.fn(publishedSession(ctx, brandString<SessionId>('session-minted')))
     const controller = new SessionCommandController(ctx, controllerAgents(ctx, { createSession }), '/default-workspace')
 
@@ -83,7 +83,7 @@ describe('Session creation failures', () => {
 
   it('maps missing Workspaces and attachment failures', async () => {
     const missing = await baseContext()
-    missing.provide('workspaceRegistry', { deletingSessionIds: [], get: () => undefined, list: () => [] } as never)
+    missing.provide('workspaceRegistry', { get: () => undefined, list: () => [] } as never)
     const missingController = new SessionCommandController(
       missing,
       controllerAgents(missing),
@@ -101,7 +101,6 @@ describe('Session creation failures', () => {
       attachSession: () => Promise.reject(new Error('read-only workspace')),
     } as unknown as Workspace
     failed.provide('workspaceRegistry', {
-      deletingSessionIds: [],
       get: () => workspace,
       list: () => [workspace],
     } as never)
@@ -140,7 +139,7 @@ describe('Session creation failures', () => {
     },
   ])('maps $code creation failures', async ({ error, code }) => {
     const ctx = await baseContext()
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], get: () => undefined, list: () => [] } as never)
+    ctx.provide('workspaceRegistry', { get: () => undefined, list: () => [] } as never)
     const controller = new SessionCommandController(
       ctx,
       controllerAgents(ctx, { createSession: () => Promise.reject(error) }),
@@ -193,7 +192,7 @@ function resolvedHandle(ctx: Context, sessionId: SessionId): AgentHandle {
 describe('Session fork failures', () => {
   it('maps missing cold sources with and without persistence', async () => {
     const withoutPersistence = await baseContext()
-    withoutPersistence.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [] } as never)
+    withoutPersistence.provide('workspaceRegistry', { list: () => [] } as never)
     const unavailableController = new SessionCommandController(
       withoutPersistence, controllerAgents(withoutPersistence), '/default',
     )
@@ -203,7 +202,7 @@ describe('Session fork failures', () => {
     await withoutPersistence.fiber.dispose()
 
     const missing = await baseContext()
-    missing.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [] } as never)
+    missing.provide('workspaceRegistry', { list: () => [] } as never)
     missing.provide('sessionPersistence', testSessionPersistence(missing, {
       list: () => Promise.resolve([]),
       inspect: vi.fn(),
@@ -217,7 +216,7 @@ describe('Session fork failures', () => {
 
   it('maps an observation failure to an internal fork error', async () => {
     const ctx = await baseContext()
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [] } as never)
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
     vi.spyOn(ctx.sessionQuery, 'observeSession').mockRejectedValue(new Error('storage offline'))
     const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
 
@@ -227,7 +226,7 @@ describe('Session fork failures', () => {
 
   it('rejects a Session with no completed turn', async () => {
     const ctx = await baseContext()
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [] } as never)
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
     const source = await createLiveSession(ctx, { id: brandString<SessionId>('empty-source') })
     const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
 
@@ -241,7 +240,7 @@ describe('Session fork failures', () => {
 
   it('maps lineage lookup and Agent creation failures', async () => {
     const lineage = await baseContext()
-    lineage.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [] } as never)
+    lineage.provide('workspaceRegistry', { list: () => [] } as never)
     vi.spyOn(lineage.sessionQuery, 'traceSession')
       .mockRejectedValue(new Error('lineage unavailable'))
     const child = await completedSession(lineage, 'subagent-source', '/workspace', {
@@ -253,7 +252,7 @@ describe('Session fork failures', () => {
     await lineage.fiber.dispose()
 
     const creation = await baseContext()
-    creation.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [] } as never)
+    creation.provide('workspaceRegistry', { list: () => [] } as never)
     const source = await completedSession(creation, 'creation-source', '/workspace')
     vi.spyOn(creation.agents, 'createFromData').mockRejectedValue(new Error('factory failed'))
     const creationController = new SessionCommandController(creation, controllerAgents(creation), '/default')
@@ -271,7 +270,7 @@ describe('Session fork failures', () => {
       sessionIds: [source.id],
       attachSession: () => Promise.reject(new Error('workspace write failed')),
     } as unknown as Workspace
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [workspace] } as never)
+    ctx.provide('workspaceRegistry', { list: () => [workspace] } as never)
     const create = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(
       async (data: SessionData) => {
         await data.close()
@@ -290,7 +289,7 @@ describe('Session fork failures', () => {
 
   it('reports a preset the source records but the roster no longer declares with its own code, before storing a child', async () => {
     const ctx = await baseContext()
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [] } as never)
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
     const source = await completedSession(ctx, 'stale-preset-source', '/workspace')
     const refusal = new RemoteError('agent-preset/not-found', 'Unknown agent preset: retired', {
       agentPreset: 'retired', available: ['standard'],
@@ -310,7 +309,7 @@ describe('Session fork failures', () => {
 
   it('carries the composed Agent preset into the child metadata', async () => {
     const ctx = await baseContext()
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [] } as never)
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
     const source = await completedSession(ctx, 'preset-source', '/workspace')
     const create = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(
       async (data: SessionData) => {

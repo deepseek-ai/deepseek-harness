@@ -50,7 +50,6 @@ kind: "package-reference"
 | 消息只有空白字符 | `ToolArgsError`（`INVALID_ARGS`），在激活之前 |
 | 目标是调用方自己的会话 | `SESSION_MESSAGE_SELF` |
 | 目标在激活前或激活后已归档 | `SESSION_MESSAGE_ARCHIVED`；目标保持归档 |
-| 目标正在删除中 | `SESSION_MESSAGE_DELETING`；不投递任何内容 |
 | 目标归 subagent 路由所有 | `SESSION_MESSAGE_SUBAGENT_OWNED`；目标对本工具不可用 |
 | 其他 Session 控制器失败，包括未知会话或没有工作目录的会话 | 控制器的 `RemoteError` 错误码，例如 `session/not-found` 或 `session/writer-held` |
 

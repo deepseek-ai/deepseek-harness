@@ -55,10 +55,8 @@ async function createArchiveHarness() {
     return Promise.resolve()
   })
   ctx.provide('workspaceRegistry', {
-    deletingSessionIds: [],
     list: () => [],
     archivedSessionIds: archived,
-    isSessionBlocked: (sessionId: SessionId) => archived.includes(sessionId),
     archiveSession,
   } as never)
   ctx.provide('agentDefaultModel', {

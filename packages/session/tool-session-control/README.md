@@ -50,7 +50,6 @@ Call `session_send_message({ session_id: "target-id", message: "Please review th
 | Whitespace-only message | `ToolArgsError` (`INVALID_ARGS`), before activation |
 | Target is the caller's own Session | `SESSION_MESSAGE_SELF` |
 | Target is archived before or after activation | `SESSION_MESSAGE_ARCHIVED`; the target stays archived |
-| Target is being deleted | `SESSION_MESSAGE_DELETING`; nothing is delivered |
 | Subagent routing owns the target | `SESSION_MESSAGE_SUBAGENT_OWNED`; the target is unavailable to this tool |
 | Other Session controller failure, including an unknown Session or one without a working directory | The controller's `RemoteError` code, such as `session/not-found` or `session/writer-held` |
 

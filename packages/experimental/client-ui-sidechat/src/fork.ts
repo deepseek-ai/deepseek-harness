@@ -94,15 +94,14 @@ async function dropInheritedState(ctx: Context, agent: Agent): Promise<void> {
  * todos and goals, and leaves plan mode before publication. A subagent cannot
  * be the source, as the child would inherit the delegated approval policy and
  * preset without the delegation; neither can a side conversation, as side
- * conversations do not nest. A source whose deletion is in progress is refused,
- * and the Session Controller holds the child's Agent so a deletion releases it.
+ * conversations do not nest. The Session Controller holds the child's Agent so
+ * a deletion releases it.
  * @param ctx - Host context carrying the Session Controller, Session projection, and Workspace services.
  * @param sessionId - source Session.
  * @param titlePrefix - non-empty base label for the initial title.
  * @returns the new Session identity.
- * @throws {RemoteError} `session/not-found`, `session/deleting` for a source being deleted, `gateway/bad-request` for a
- * refused source, `session/fork-unavailable` without a started turn, `session/workspace-attach-failed` after publication,
- * or `gateway/internal`.
+ * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a refused source, `session/fork-unavailable` without a
+ * started turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.
  */
 export function forkSideConversation(
   ctx: Context,

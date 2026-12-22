@@ -191,11 +191,10 @@ export class WorkspaceController extends TypertRemoteService {
 
   /**
    * Permanently delete one Session together with its subagents and side
-   * conversations; ordinary forks stay. The Session is hidden through the
-   * follow stream's `deleting` frame while the deletion runs. Refusals and
-   * failures use `session/not-found`, `gateway/bad-request` (a subagent),
-   * `session/delete-unsupported`, and `workspace/session-delete-failed`; a
-   * Session another process holds refuses without a stable code.
+   * conversations; ordinary forks stay. Refusals and failures use
+   * `session/not-found`, `gateway/bad-request` (a subagent),
+   * `session/delete-unsupported`, `workspace/session-delete-busy` (a member
+   * is still held), and `workspace/session-delete-failed`.
    * @param request - Session identity to delete.
    * @returns the deleted Session ids, the requested Session first.
    */
@@ -252,7 +251,6 @@ export class WorkspaceController extends TypertRemoteService {
         items: items.map(item => ({ ...item, sessionIds: sessions(item.sessionIds) })),
         archivedSessionIds: sessions(value.archivedSessionIds),
         pinnedSessionIds: sessions(value.pinnedSessionIds),
-        deletingSessionIds: sessions(value.deletingSessionIds),
         capabilities: value.capabilities,
       }
     }
@@ -286,9 +284,6 @@ export class WorkspaceController extends TypertRemoteService {
           break
         case 'pinned':
           yield { type: 'pinned', pinnedSessionIds: sessions(frame.pinnedSessionIds) }
-          break
-        case 'deleting':
-          yield { type: 'deleting', deletingSessionIds: sessions(frame.deletingSessionIds) }
           break
         /* v8 ignore next -- closed follow-frame union. */
         default:

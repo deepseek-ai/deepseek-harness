@@ -303,6 +303,10 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
           notify({ kind: 'sessionDeleted' })
           return
         }
+        if (code === 'workspace/session-delete-busy') {
+          notify({ kind: 'sessionDeleteBusy' })
+          return
+        }
         console.warn('session delete rejected:', reason)
         notify({ kind: 'sessionDeleteFailed' })
       })

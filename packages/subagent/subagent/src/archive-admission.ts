@@ -1,9 +1,8 @@
 /**
  * The `subagent` family of the Workspace registry's archive admission: which
  * subagent descendants of a Session are still inside a turn, and how they
- * stop when the Session is archived with its work. Archived or deleting
- * ancestors also block later model steps, including when their Sessions have
- * been released.
+ * stop when the Session is archived with its work. Archived ancestors also
+ * block later model steps, including when their Sessions have been released.
  *
  * @module @deepseek-ai/dsh-subagent
  */
@@ -44,13 +43,13 @@ export function installSubagentArchiveAdmission(
         child.cancel({ kind: 'parent' })
       } catch (error: unknown) {
         // One child refusing its cancel must not keep its siblings running for an archived parent.
-        ctx.logger.warn(`subagent: cancelling "${child.id}" for a blocked Session failed: ${String(error)}`)
+        ctx.logger.warn(`subagent: cancelling "${child.id}" for an archived Session failed: ${String(error)}`)
       }
     }
   })
   ctx.on('agent/pre-step', ({ agent }, next) => {
-    const registry = ctx.get('workspaceRegistry')
-    return registry !== undefined && ancestorsOf(agent).some(id => registry.isSessionBlocked(id))
+    const archived = ctx.get('workspaceRegistry')?.archivedSessionIds
+    return archived !== undefined && ancestorsOf(agent).some(id => archived.includes(id))
       ? Promise.resolve({ kind: 'reject' as const })
       : next()
   })

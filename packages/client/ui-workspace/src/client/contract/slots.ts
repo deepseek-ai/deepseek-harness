@@ -406,6 +406,8 @@ export type RowToast =
   | { kind: 'shortcutForkFailed'; reason: 'unavailable' | 'failed' }
   /** A permanent Session deletion completed, or the Session was already gone. */
   | { kind: 'sessionDeleted' }
+  /** A permanent Session deletion was refused because a member is still in use; nothing was deleted. */
+  | { kind: 'sessionDeleteBusy' }
   /** A permanent Session deletion failed for any other reason. */
   | { kind: 'sessionDeleteFailed' }
   /**

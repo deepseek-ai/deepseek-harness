@@ -51,15 +51,6 @@ class InMemoryChildSessionData extends PersistedSessionDataService {
   }
 }
 
-/** Deletion state read by the fake registry. */
-const registryByCtx = new WeakMap<Context, {
-  readonly deletingSessionIds: SessionId[]
-  onCheck: ((checks: number) => void) | undefined
-  checks: number
-}>()
-/** Spy recording deleteSession calls made by the fork. */
-const deleteSessionByCtx = new WeakMap<Context, ReturnType<typeof vi.fn>>()
-
 async function composed(workspaces: readonly Workspace[] = []): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
@@ -68,21 +59,7 @@ async function composed(workspaces: readonly Workspace[] = []): Promise<Context>
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(AgentRegistry)
   await installSessionReadTestServices(ctx)
-  const registry = { deletingSessionIds: [] as SessionId[], onCheck: undefined as ((checks: number) => void) | undefined, checks: 0 }
-  registryByCtx.set(ctx, registry)
-  const deleteSession = vi.fn(async () => [] as SessionId[])
-  deleteSessionByCtx.set(ctx, deleteSession)
-  ctx.provide('workspaceRegistry', {
-    get deletingSessionIds() {
-      registry.checks += 1
-      registry.onCheck?.(registry.checks)
-      return registry.deletingSessionIds
-    },
-    deleteSession,
-    list: () => workspaces,
-    archivedSessionIds: [],
-    isSessionBlocked: () => false,
-  } as never)
+  ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
       const session = await createLiveSession(ctx, {
@@ -203,55 +180,6 @@ describe('sessions.fork', () => {
       expect(open).toHaveBeenCalledWith(source.id, 'read', {})
       expect(ctx.sessions.get(source.id)).toBeUndefined()
       expect(ctx.sessions.get(response.value.sessionId)?.inheritedEventCount).toBe(2)
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('refuses a source whose deletion is in progress and removes a child published after the deletion froze its set', async () => {
-    const ctx = await composed()
-    try {
-      const source = await liveAgent(ctx, 'delete-source', 1)
-      const registry = registryByCtx.get(ctx)!
-      const sessionsBefore = ctx.sessions.list().map(session => session.id)
-      registry.deletingSessionIds.push(source.id)
-      const refused = await (await remote(ctx)).fork(request({ sessionId: source.id }))
-      expect(refused.ok ? undefined : refused.error).toMatchObject({
-        code: 'session/deleting', details: { sessionId: source.id },
-      })
-      expect(ctx.sessions.list().map(session => session.id)).toEqual(sessionsBefore)
-      expect(deleteSessionByCtx.get(ctx)).not.toHaveBeenCalled()
-
-      registry.deletingSessionIds.length = 0
-      registry.checks = 0
-      registry.onCheck = (checks) => { if (checks === 2) registry.deletingSessionIds.push(source.id) }
-      const raced = await (await remote(ctx)).fork(request({ sessionId: source.id }))
-      expect(raced.ok ? undefined : raced.error).toMatchObject({
-        code: 'session/deleting', details: { sessionId: source.id },
-      })
-      const deleted = deleteSessionByCtx.get(ctx)!
-      expect(deleted).toHaveBeenCalledOnce()
-      const childId = deleted.mock.calls[0]![0] as SessionId
-      expect(childId).not.toBe(source.id)
-      expect(ctx.sessions.get(childId)).toBeDefined()
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('reports the deletion refusal when removing the late child fails, logging the failure', async () => {
-    const ctx = await composed()
-    try {
-      const source = await liveAgent(ctx, 'delete-source', 1)
-      const registry = registryByCtx.get(ctx)!
-      registry.onCheck = (checks) => { if (checks === 2) registry.deletingSessionIds.push(source.id) }
-      deleteSessionByCtx.get(ctx)!.mockRejectedValueOnce(new Error('cleanup refused'))
-      const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-      const raced = await (await remote(ctx)).fork(request({ sessionId: source.id }))
-      expect(raced.ok ? undefined : raced.error).toMatchObject({
-        code: 'session/deleting', details: { sessionId: source.id },
-      })
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('cleanup refused'))
     } finally {
       await ctx.fiber.dispose()
     }
@@ -406,7 +334,7 @@ describe('sessions.fork', () => {
         textResponse('reply'), textResponse('checkpoint'), textResponse('continued'),
       ])
       ctx.llm.registerAdapter(['mock'], adapter)
-      ctx.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [], archivedSessionIds: [], isSessionBlocked: () => false } as never)
+      ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
       const source = await harness.create(sid('manual-compaction-source'), { provider: 'mock', model: 'mock' })
       const originalPrompt = 'older conversation history '.repeat(60)
       source.followup(message(originalPrompt))
@@ -445,7 +373,7 @@ describe('sessions.fork', () => {
         const harness = await mountAgentLoopTestHarness(ctx)
         const adapter = new MockAdapter(Array.from({ length: 4 }, () => textResponse('reply')))
         ctx.llm.registerAdapter(['mock'], adapter)
-        ctx.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [], archivedSessionIds: [], isSessionBlocked: () => false } as never)
+        ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
         const source = await harness.create(sid('source'), { provider: 'mock', model: 'mock' })
         source.followup(message('A'))
         await source.whenIdle()
@@ -849,7 +777,7 @@ describe('sessions.fork', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await mountAgentLoopTestDependencies(ctx)
     const harness = await mountAgentLoopTestHarness(ctx)
-    ctx.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [], archivedSessionIds: [], isSessionBlocked: () => false } as never)
+    ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
     const { session: source } = await harness.create(sid('session-routed'))
     source.append('turn/start', { turn: 1 })
     source.append('request/header', {

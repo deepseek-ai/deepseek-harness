@@ -40,7 +40,6 @@ async function setup() {
   const caller = await loop.create(brandString<SessionId>('sender'), options, { cwd: '/workspace/sender' })
   const target = await loop.create(brandString<SessionId>('recipient'), options, { cwd: '/elsewhere/recipient' })
   const archivedSessionIds: SessionId[] = []
-  const deletingSessionIds: SessionId[] = []
   const resolveAgent = vi.fn(async (id: SessionId): Promise<ApiSessionAgentResult> => {
     const agent = ctx.agents.get(id)
     return agent === undefined
@@ -48,9 +47,9 @@ async function setup() {
       : { agent }
   })
   ctx.provide('sessionController', { resolveAgent } as never)
-  ctx.provide('workspaceRegistry', { archivedSessionIds, deletingSessionIds, isSessionBlocked: (id: SessionId) => archivedSessionIds.includes(id) || deletingSessionIds.includes(id) } as never)
+  ctx.provide('workspaceRegistry', { archivedSessionIds } as never)
   const fiber = await ctx.plugin(ToolSessionControl)
-  return { ctx, caller, target, archivedSessionIds, deletingSessionIds, resolveAgent, fiber }
+  return { ctx, caller, target, archivedSessionIds, resolveAgent, fiber }
 }
 
 function call(ctx: Context, args: unknown, caller?: Agent, signal = new AbortController().signal) {
@@ -127,17 +126,6 @@ describe('Session message tool', () => {
       isError: true,
       error: { info: { name: 'SessionMessageError', code: 'SESSION_MESSAGE_ARCHIVED' } },
     })
-    expect(agentMessages(target)).toEqual([])
-  })
-
-  it('rejects deleting targets with their own code', async () => {
-    const { ctx, caller, target, deletingSessionIds, resolveAgent } = await setup()
-    deletingSessionIds.push(target.id)
-    expect(await call(ctx, { session_id: target.id, message: 'Hello' }, caller)).toMatchObject({
-      isError: true,
-      error: { info: { name: 'SessionMessageError', code: 'SESSION_MESSAGE_DELETING' } },
-    })
-    expect(resolveAgent).not.toHaveBeenCalled()
     expect(agentMessages(target)).toEqual([])
   })
 
