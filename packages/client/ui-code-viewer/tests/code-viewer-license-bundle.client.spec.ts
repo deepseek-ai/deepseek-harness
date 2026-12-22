@@ -55,7 +55,7 @@ describe('published code viewer licenses', () => {
       const grammarRequire = createRequire(require.resolve('@codemirror/language-data'))
       for (const dependency of [
         '@codemirror/commands', '@codemirror/language', '@codemirror/language-data',
-        '@codemirror/search', '@codemirror/state', '@codemirror/theme-one-dark', '@codemirror/view',
+        '@codemirror/search', '@codemirror/state', '@codemirror/view',
         '@lezer/highlight', '@codemirror/lang-vue', '@codemirror/legacy-modes/mode/clike',
       ]) {
         const resolver = dependency === '@codemirror/lang-vue' || dependency.startsWith('@codemirror/legacy-modes/') ? grammarRequire : require

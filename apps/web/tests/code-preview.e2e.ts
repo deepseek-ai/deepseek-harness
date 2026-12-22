@@ -173,10 +173,10 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme })
         await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme')).toBe(colorScheme === 'dark' ? '' : null)
-        // Light mode uses Atom One Light (#a626a4); dark mode uses @codemirror/theme-one-dark (#c678dd).
+        // Light mode uses GitHub Light Default (#cf222e); dark mode uses GitHub Dark Default (#ff7b72).
         await expect.poll(() => code.locator('.cm-line span').filter({ hasText: 'const' }).first()
           .evaluate(node => getComputedStyle(node).color))
-          .toBe(colorScheme === 'dark' ? 'rgb(198, 120, 221)' : 'rgb(166, 38, 164)')
+          .toBe(colorScheme === 'dark' ? 'rgb(255, 123, 114)' : 'rgb(207, 34, 46)')
         await expect.poll(() => code.evaluate((node) => {
           const bounds = node.getBoundingClientRect()
           return bounds.width > 0 && bounds.width <= 390 && bounds.left >= 0 && bounds.right <= window.innerWidth

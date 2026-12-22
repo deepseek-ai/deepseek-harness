@@ -265,7 +265,7 @@ describe('PreviewEditor', () => {
   it.each(['App.tsx', 'App.jsx'])('highlights JSX syntax in %s without misparsing closing tags or apostrophes', async (path) => {
     const source = 'export const App = () => <p className="note">Don\'t panic</p>'
     const editor = mount(source, { path })
-    await waitFor(() => { expect(editor.view.dom.querySelector(tokenSelector(editor, tags.typeName))?.textContent).toBe('p') })
+    await waitFor(() => { expect(editor.view.dom.querySelector(tokenSelector(editor, tags.tagName))?.textContent).toBe('p') })
     const strings = [...editor.view.dom.querySelectorAll(tokenSelector(editor, tags.string))].map(node => node.textContent)
     expect(strings).toEqual(['"note"'])
   })
@@ -301,7 +301,7 @@ describe('PreviewEditor', () => {
     darkTs.update({ text: 'const count = 1', wrap: false, dark: true, phrases: {}, label: 'Code' })
     expect(darkTs.view.state.facet(EditorView.darkTheme)).toBe(true)
 
-    // Switching back to light theme reconfigures the editor with the paired One Light HighlightStyle.
+    // Switching back to light theme reconfigures the editor with the paired GitHub Light Default HighlightStyle.
     darkTs.update({ text: 'const count = 1', wrap: false, dark: false, phrases: {}, label: 'Code' })
     expect(darkTs.view.state.facet(EditorView.darkTheme)).toBe(false)
     const lightKeyword = tokenSelector(darkTs, tags.keyword)

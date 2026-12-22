@@ -14,7 +14,6 @@ import type { Command, DecorationSet } from '@codemirror/view'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import type { LanguageDescription } from '@codemirror/language'
 import { closeSearchPanel, openSearchPanel, search, searchPanelOpen, selectNextOccurrence } from '@codemirror/search'
-import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark'
 import { tags } from '@lezer/highlight'
 import { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { diffExtensions } from './diff.ts'
@@ -25,39 +24,88 @@ import { findPanel, findViewerNext, findViewerPrevious } from './search-panel.ts
 /** Duration of the `cm-code-viewer-reveal` animation in {@link editorTheme}. */
 const MARK_FADE_MS = 2000
 
+interface GithubPalette {
+  readonly foreground: string
+  readonly keyword: string
+  readonly entity: string
+  readonly constant: string
+  readonly string: string
+  readonly variable: string
+  readonly tag: string
+  readonly comment: string
+  readonly invalid: string
+}
+
 /**
- * Atom One Light syntax palette mirroring every Lezer tag rule of `@codemirror/theme-one-dark`'s
- * `oneDarkHighlightStyle` (CodeMirror ships no official `@codemirror/theme-one-light` package).
+ * Paired GitHub Light Default / GitHub Dark Default syntax highlight rules (`primer/github-vscode-theme`, MIT),
+ * sharing one Lezer tag table so light and dark modes stay structurally symmetric across all bundled grammars.
  */
-const oneLightHighlightStyle = HighlightStyle.define([
-  { tag: tags.keyword, color: '#a626a4' },
-  { tag: [tags.name, tags.deleted, tags.character, tags.propertyName, tags.macroName], color: '#e45649' },
-  { tag: [tags.function(tags.variableName), tags.labelName], color: '#4078f2' },
-  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: '#986801' },
-  { tag: [tags.definition(tags.name), tags.separator], color: '#383a42' },
-  {
-    tag: [tags.typeName, tags.className, tags.number, tags.changed, tags.annotation, tags.modifier, tags.self, tags.namespace],
-    color: '#c18401',
-  },
-  {
-    tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp, tags.link, tags.special(tags.string)],
-    color: '#0184bc',
-  },
-  { tag: [tags.meta, tags.comment], color: '#a0a1a7' },
-  { tag: tags.strong, fontWeight: 'bold' },
-  { tag: tags.emphasis, fontStyle: 'italic' },
-  { tag: tags.strikethrough, textDecoration: 'line-through' },
-  { tag: tags.link, color: '#a0a1a7', textDecoration: 'underline' },
-  { tag: tags.heading, fontWeight: 'bold', color: '#e45649' },
-  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: '#986801' },
-  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: '#50a14f' },
-  { tag: tags.invalid, color: '#ca1243' },
-])
+function defineGithubHighlightStyle(palette: GithubPalette): HighlightStyle {
+  return HighlightStyle.define([
+    { tag: [tags.keyword, tags.operator, tags.operatorKeyword, tags.modifier], color: palette.keyword },
+    {
+      tag: [
+        tags.function(tags.variableName), tags.function(tags.definition(tags.variableName)),
+        tags.function(tags.propertyName), tags.function(tags.definition(tags.propertyName)), tags.labelName,
+      ],
+      color: palette.entity,
+    },
+    {
+      tag: [
+        tags.number, tags.bool, tags.atom, tags.null, tags.self, tags.propertyName, tags.definition(tags.propertyName),
+        tags.color, tags.constant(tags.name), tags.constant(tags.definition(tags.variableName)),
+        tags.standard(tags.name), tags.special(tags.variableName),
+      ],
+      color: palette.constant,
+    },
+    { tag: tags.heading, fontWeight: 'bold', color: palette.constant },
+    { tag: [tags.string, tags.regexp, tags.special(tags.string), tags.processingInstruction, tags.url], color: palette.string },
+    { tag: tags.link, color: palette.string, textDecoration: 'underline' },
+    {
+      tag: [
+        tags.typeName, tags.className, tags.namespace, tags.macroName, tags.annotation,
+        tags.definition(tags.variableName), tags.definition(tags.typeName), tags.changed,
+      ],
+      color: palette.variable,
+    },
+    { tag: [tags.tagName, tags.escape, tags.quote, tags.inserted], color: palette.tag },
+    { tag: [tags.comment, tags.meta], color: palette.comment },
+    { tag: [tags.invalid, tags.deleted], color: palette.invalid },
+    { tag: [tags.variableName, tags.name, tags.character, tags.separator], color: palette.foreground },
+    { tag: tags.strong, fontWeight: 'bold' },
+    { tag: tags.emphasis, fontStyle: 'italic' },
+    { tag: tags.strikethrough, textDecoration: 'line-through' },
+  ])
+}
+
+const githubLightHighlightStyle = defineGithubHighlightStyle({
+  foreground: '#1f2328',
+  keyword: '#cf222e',
+  entity: '#8250df',
+  constant: '#0550ae',
+  string: '#0a3069',
+  variable: '#953800',
+  tag: '#116329',
+  comment: '#6e7781',
+  invalid: '#82071e',
+})
+
+const githubDarkHighlightStyle = defineGithubHighlightStyle({
+  foreground: '#e6edf3',
+  keyword: '#ff7b72',
+  entity: '#d2a8ff',
+  constant: '#79c0ff',
+  string: '#a5d6ff',
+  variable: '#ffa657',
+  tag: '#7ee787',
+  comment: '#8b949e',
+  invalid: '#ffa198',
+})
 
 function highlightTheme(dark: boolean): Extension {
   return [
     EditorView.darkTheme.of(dark),
-    syntaxHighlighting(dark ? oneDarkHighlightStyle : oneLightHighlightStyle),
+    syntaxHighlighting(dark ? githubDarkHighlightStyle : githubLightHighlightStyle),
   ]
 }
 

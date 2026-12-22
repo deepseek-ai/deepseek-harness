@@ -64,7 +64,7 @@ Mod+C 写入以换行连接的各选区文本；没有选中内容时取每个�
 
 `src/client/index.ts` 注册覆盖 8 种发布语言的 `codeViewer` 词典，并通过 `ctx.slots.registerFactory()` 安装根作用域的 `code.viewer` Factory，运行时仅导出 `inject` 和 `apply`。当可选的 `theme` 服务挂载时，`ctx.inject(['theme'], ...)` 从 `ctx.theme.getTheme()` 与 `theme/change` 同步 `active.colorScheme`（`'light' | 'dark'`，未挂载时默认为 `'light'`），并通过注入的快照钩子发布。当可选的 `shortcuts` 服务挂载时，`ctx.inject(['shortcuts'], ...)` 在无用户自定义 Mod+F 覆盖绑定时注册固定快捷键行 `codeViewer.find` 并发布键帽信息，在编辑器根节点提前处理 `.cm-search` 内的 Escape 以早于文档级关闭监听执行，并挂载 `observeFixedInput` 将 `keys.ts` 解析出的动作分发给当前持有焦点的已挂载编辑器。
 
-`CodeViewer.tsx` 在首次使用时惰性加载 `editor.ts`，并缓存已加载模块供后续实例直接挂载。首次加载分块期间渲染居中的 28px ongoing `StateDot`，带 `role="status"` 与 `data-code-viewer-loading`。`editor.ts` 将所有 CodeMirror 内部结构样式、差异行着色、顶部停靠查找栏与 `[data-code-viewer-mark]` 行定位动画均在 `EditorView.theme(...)` 中定义（`CodeViewer.module.css` 仅保留 React 工具栏与提示外壳样式），跟随注入的 `colorScheme` 在 Atom One Light `HighlightStyle` 与 `@codemirror/theme-one-dark` 的 `oneDarkHighlightStyle` 之间对偶切换语法高亮，在按下行号时将焦点移入 `.cm-content`，规范化 CRLF 换行，将 `EditorState.lineSeparator` 固定为 `\n`，且仅挂载已加载语法的 `support.language`，避免语言自带的编辑按键绑定或粘贴处理器绕过只读限制。`tsdown.config.ts` 将 CodeMirror 与[代码语言表](../../util/code-language/README.zh.md)选中的 `@codemirror/language-data` 语法打包为单个惰性 `lib/client.editor.js` 分块，保留第三方许可证声明，并将未选中语法替换为抛出异常的桩模块。node 半部（`src/index.ts`）导出空 `apply()`，供纯 UI 插件在 Host Loader 中注册。
+`CodeViewer.tsx` 在首次使用时惰性加载 `editor.ts`，并缓存已加载模块供后续实例直接挂载。首次加载分块期间渲染居中的 28px ongoing `StateDot`，带 `role="status"` 与 `data-code-viewer-loading`。`editor.ts` 将所有 CodeMirror 内部结构样式、差异行着色、顶部停靠查找栏与 `[data-code-viewer-mark]` 行定位动画均在 `EditorView.theme(...)` 中定义（`CodeViewer.module.css` 仅保留 React 工具栏与提示外壳样式），跟随注入的 `colorScheme` 在对偶的 GitHub Light Default 与 GitHub Dark Default `HighlightStyle` 之间切换语法高亮，在按下行号时将焦点移入 `.cm-content`，规范化 CRLF 换行，将 `EditorState.lineSeparator` 固定为 `\n`，且仅挂载已加载语法的 `support.language`，避免语言自带的编辑按键绑定或粘贴处理器绕过只读限制。`tsdown.config.ts` 将 CodeMirror 与[代码语言表](../../util/code-language/README.zh.md)选中的 `@codemirror/language-data` 语法打包为单个惰性 `lib/client.editor.js` 分块，保留第三方许可证声明，并将未选中语法替换为抛出异常的桩模块。node 半部（`src/index.ts`）导出空 `apply()`，供纯 UI 插件在 Host Loader 中注册。
 
 </details>
 
@@ -98,7 +98,7 @@ Mod+C 写入以换行连接的各选区文本；没有选中内容时取每个�
 - **超出前 10,000 项缓存匹配后的跳转委托给 CodeMirror 原生局部查找。** 查找面板最多缓存前 10,000 项非空、不重叠匹配（存在更多匹配时显示 `10000+`）；当跳转跨出该缓存前缀（或从首项向未缓存的文件末尾反向回绕）时，上一处与下一处不再物化全文匹配列表，而是委托给 `@codemirror/search` 的 `findNext` 与 `findPrevious`，因此未缓存区间内的重叠字面量匹配、零长度正则匹配以及反向分块正则查找均遵循 CodeMirror 原生行为。
 - **按键按物理键位匹配。** 与快捷键服务一致，查看器按 `KeyboardEvent.code` 匹配，因此 Mod+F、Mod+A、Mod+D、Mod+C 与 Mod+V 在不同键盘布局下均对应美式键盘物理位置。
 - **统一差异文件按行着色而不做内层语言分词。** `.diff` 与 `.patch` 预览为文件头、区块头、`+`/`-` 标记及增删行底色着色，不对差异行内部嵌入的源码语言做词法高亮。
-- **语法配色与聊天代码块不同。** 查看器在浅色模式下使用 Atom One Light，在深色模式下使用对偶的 `@codemirror/theme-one-dark`（One Dark，未挂载主题服务时默认为浅色），因此词法着色与聊天消息及工具卡片中基于 `--shiki-token-*` 变量的代码块不同。
+- **语法配色与聊天代码块不同。** 查看器在浅色与深色模式下分别使用对偶的 GitHub Light Default 与 GitHub Dark Default `HighlightStyle` 色板（未挂载主题服务时默认为浅色），因此词法着色与聊天消息及工具卡片中基于 `--shiki-token-*` 变量的代码块不同。
 - **仅提供只读展示。** 查看器不支持编辑、替换控件，也不在重新挂载间持久化查找状态。
 
 <a id="dev-note"></a>
