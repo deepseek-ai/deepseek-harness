@@ -63,8 +63,8 @@ export function PluginModels(props: TaskPage) {
   else if (catalog && namespace) data = { catalog, namespace }
   return (
     <AuxiliaryModels key={page} tasks={editable}
-      data={data} readOnly={!view?.writable || status !== 'ready'} t={props.t}
-      schema={props.schema} deploymentReadOnly={view?.writable === false}
+      data={data} readOnly={!view?.writable} loading={status !== 'ready'} t={props.t}
+      schema={props.schema}
       slotLabel={props.slotLabel} pickerGroups={props.pickerGroups} reload={props.reload} save={props.save} />
   )
 }

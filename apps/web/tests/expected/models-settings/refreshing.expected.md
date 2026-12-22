@@ -28,3 +28,4 @@
       - option "自动" [selected]
     - combobox "默认辅助模型 · 推理等级" [disabled]:
       - option "默认" [selected]
+    - status: 更改模型设置后立即保存。

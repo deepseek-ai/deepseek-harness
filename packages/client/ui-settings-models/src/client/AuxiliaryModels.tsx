@@ -14,9 +14,9 @@ type Task = NonNullable<ModelCatalog['auxiliarySlots']>[number]
 type Selection =
   | { id?: undefined; model: Route | 'automatic' }
   | { id: string; model: Route | 'auxiliary' | 'primary' }
-type Preference = Selection & { reasoningEffort?: string }
+type Preference = Selection & { reasoningEffort?: string | undefined }
 type WriteStatus =
-  | { kind: 'saving' }
+  | { kind: 'saving'; revision: number; pending: Preference }
   | { kind: 'saved'; revision: number }
   | { kind: 'failed'; message: string; stale: boolean; revision: number }
 
@@ -52,7 +52,7 @@ type Props = AuxiliaryActions & {
   tasks?: readonly (Task & { namespace: SettingsNamespaceView })[] | undefined
   data: AuxiliarySettings | undefined
   readOnly: boolean
-  deploymentReadOnly?: boolean
+  loading: boolean
   t: ModelsSectionInjected['t']
 }
 
@@ -95,7 +95,7 @@ function preview(catalog: ModelCatalog, model: Choice): Route | undefined {
  * @param props - Confirmed settings, available models and revision-checked writer.
  * @returns The default and the tasks registered by running plugins.
  */
-export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, reload, slotLabel, pickerGroups, save, schema }: Props) {
+export function AuxiliaryModels({ tasks, data, readOnly, loading, t, reload, slotLabel, pickerGroups, save, schema }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string | null>(null)
   const [writes, setWrites] = useState<ReadonlyMap<string, WriteStatus>>(() => new Map())
@@ -110,7 +110,8 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
       setRefreshing(false)
     }
   }
-  const busy = refreshing || [...writes.values()].some(status => status.kind === 'saving')
+  const writing = [...writes.values()].some(status => status.kind === 'saving')
+  const busy = refreshing || writing
   const retry = (
     <button type="button" className={css.textAction} disabled={busy} onClick={() => { void refresh() }}>{t('retry')}</button>
   )
@@ -121,22 +122,26 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
   const shared = preference(schema, namespace)
   const fields = (setting: SettingsNamespaceView, task?: Task) => {
     const status = writes.get(setting.ns)
+    const saving = status?.kind === 'saving'
+    const pending = saving && status.revision === setting.revision ? status.pending : undefined
     let failure
     if (status?.kind === 'failed' && setting.revision <= status.revision) failure = status
     return {
       setting, failure, defaultEffort: task?.defaultEffort,
       label: task ? slotLabel(task.label) : t('auxiliaryDefaultModel'),
-      selection: task ? preference(schema, setting, task) : shared,
+      selection: pending ?? (task ? preference(schema, setting, task) : shared),
+      busy: saving || loading,
       saved: status?.kind === 'saved' && status.revision === setting.revision,
-      disabled: readOnly || refreshing || refreshError !== null || status?.kind === 'saving' || failure?.stale,
+      disabled: readOnly || loading || refreshing || refreshError !== null || saving || failure?.stale,
     }
   }
   const rows = tasks?.map(task => fields(task.namespace, task)) ?? [fields(namespace)]
   const saved = !busy && rows.some(row => row.saved) && !rows.some(row => row.failure)
+  const statusLabel = writing ? t('applying') : saved ? t('auxiliarySaved') : t('auxiliaryImmediate')
   const write = async (setting: SettingsNamespaceView, selection: Selection, effort?: string) => {
     const { ns, revision } = setting
     const publish = (status: WriteStatus) => { setWrites(current => new Map(current).set(ns, status)) }
-    publish({ kind: 'saving' })
+    publish({ kind: 'saving', revision, pending: { ...selection, reasoningEffort: effort || undefined } })
     try {
       const outcome = await save(setting, edits(selection.model, effort))
       if (outcome.kind === 'written') publish({ kind: 'saved', revision: outcome.view.revision })
@@ -157,13 +162,14 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
       })}
     </optgroup>
   ))
-  const row = ({ label, setting, selection, disabled, defaultEffort }: typeof rows[number]) => {
+  const row = ({ label, setting, selection, disabled, defaultEffort, busy: rowBusy }: typeof rows[number]) => {
     const { id, model, reasoningEffort } = selection
     const current = keyOf(model)
     const target = model === 'auxiliary' ? shared.model : model
     const route = preview(catalog, target)
     const reasoning = route && routes.get(keyOf(route))?.model.reasoning
     const efforts = reasoning?.efforts ?? []
+    const canSelectEffort = efforts.length > 0 || reasoningEffort !== undefined
     const inherited = defaultEffort === 'inherit' && model === 'auxiliary' ? shared.reasoningEffort : undefined
     const level = defaultEffort === 'lowest' ? efforts[0] : efforts.find(item => item.id === inherited)
     let defaultLabel = t('auxiliaryDefault')
@@ -172,7 +178,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
     return (
       <div className={css.auxiliaryRow} key={setting.ns} data-auxiliary-slot={id}>
         <span>{label}</span>
-        <select className={`${css.input} ${css.selectInput}`} aria-label={label} value={current}
+        <select className={`${css.input} ${css.selectInput}`} aria-label={label} value={current} aria-busy={rowBusy}
           disabled={disabled} onChange={(event) => {
             const key = event.target.value
             if (id === undefined && key === 'automatic') void write(setting, { model: key })
@@ -192,7 +198,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
           {groups}
         </select>
         <select className={`${css.input} ${css.selectInput}`} aria-label={`${label} · ${t('modelReasoning')}`}
-          value={reasoningEffort ?? ''} disabled={disabled || (efforts.length === 0 && reasoningEffort === undefined)}
+          value={reasoningEffort ?? ''} disabled={disabled || !canSelectEffort} aria-busy={rowBusy && canSelectEffort}
           onChange={(event) => { void write(setting, selection, event.target.value) }}>
           <option value="">{defaultLabel}</option>
           {reasoningEffort !== undefined && !efforts.some(item => item.id === reasoningEffort) && (
@@ -204,7 +210,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
     )
   }
   return (
-    <section className={`${css.rowCard} ${css.auxiliary}`} data-plugin-models={tasks ? true : undefined} aria-label={heading} aria-busy={busy}>
+    <section className={`${css.rowCard} ${css.auxiliary}`} data-plugin-models={tasks ? true : undefined} aria-label={heading} aria-busy={busy || loading}>
       <div className={css.sectionHeader}>
         <h3 className={css.rowName}>{heading}</h3>
         <p className={css.advancedHint}>{tasks ? t('taskModelHint') : t('auxiliaryHint')}</p>
@@ -213,8 +219,8 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
         <span /><span className={css.fieldLabel}>{t('model')}</span><span className={css.fieldLabel}>{t('modelReasoning')}</span>
       </div>
       {rows.map(row)}
-      {tasks && deploymentReadOnly && <p className={css.notice}>{t('readOnly')}</p>}
-      {!readOnly && <p className={css.advancedHint} role="status">{saved ? t('auxiliarySaved') : t('auxiliaryImmediate')}</p>}
+      {tasks && readOnly && <p className={css.notice}>{t('readOnly')}</p>}
+      {!readOnly && <p className={css.advancedHint} role="status">{statusLabel}</p>}
       {tasks?.some(task => task.notice === 'history') && <p className={css.advancedHint}>{t('timelinePrivacy')}</p>}
       {tasks?.some(task => task.notice === 'fullAccess') && <p className={css.advancedHint}>{t('reviewPermission')}</p>}
       {tasks?.some(task => task.notice === 'sessionLog') && <p className={css.advancedHint}>{t('titlePrivacy')}</p>}

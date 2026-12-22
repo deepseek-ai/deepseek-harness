@@ -33,7 +33,7 @@ The section title and introduction form one group above the provider list. Expan
 
 The Host supplies the automatic model preview. **Use primary model** (`model: primary`) follows the model selected in the current conversation. The menu previews the levels of the default primary model. Titles and translation show the lowest supported level by default. Tasks that inherit the shared effort show it when following the auxiliary model. A saved choice remains visible if it becomes unavailable. An unsupported level explicitly set on a task prevents its request.
 
-After a conflict or an unconfirmed write, only the affected row stops accepting edits. It resumes when a newer confirmed revision arrives or **Retry** reads the current settings from the Host. On a plugin page, **Retry** waits for both the model catalog and the settings. A read failure keeps stale controls unavailable. Retry never repeats the write. See [auxiliary model selection](../../llm/auxiliary-model/README.md) for the automatic order and reasoning rules.
+The picker shows the new selection while the Host saves it. A refused write restores the last confirmed value. After a conflict or an unconfirmed write, only the affected row stops accepting edits. It resumes when a newer confirmed revision arrives or **Retry** reads the current settings from the Host. On a plugin page, **Retry** waits for both the model catalog and the settings. A read failure keeps stale controls unavailable. Retry never repeats the write. See [auxiliary model selection](../../llm/auxiliary-model/README.md) for the automatic order and reasoning rules.
 
 Saving credentials or a custom provider preserves the selected model. The user can select an available model from the composer.
 

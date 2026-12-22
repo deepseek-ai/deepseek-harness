@@ -1344,6 +1344,11 @@ select.input {
   text-overflow: ellipsis;
 }
 
+.auxiliaryRow select.input[aria-busy='true']:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
 .auxiliary[data-plugin-models] .rowName,
 .auxiliary[data-plugin-models] .auxiliaryRow {
   font-size: 13px;

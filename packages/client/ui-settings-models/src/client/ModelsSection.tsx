@@ -762,7 +762,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
         )}
       </div>
       {state.auxiliary !== undefined && (
-        <AuxiliaryModels {...auxiliary} data={state.auxiliary} readOnly={!state.writable || state.status !== 'ready'} t={t} />
+        <AuxiliaryModels {...auxiliary} data={state.auxiliary} readOnly={!state.writable} loading={state.status !== 'ready'} t={t} />
       )}
       {renderSlot('settings.models.footer', {})}
       <Modal
