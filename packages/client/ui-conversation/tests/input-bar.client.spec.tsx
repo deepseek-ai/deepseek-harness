@@ -273,16 +273,15 @@ function bench(over?: BenchOptions) {
   const plainMessageDraft = sendableDraft && !uploadsPending && !(over?.draft?.trimStart().startsWith('/') ?? false)
   const primaryResumesQueue = over?.running !== true && steeringAvailable && !sendableDraft && !composerLocked
     && (over?.queue?.length ?? 0) > 0 && !(over?.deniedEndpoints ?? []).includes('session/resumeQueue')
-  const primaryLabel = primaryStops
+  const labelWithoutResume = primaryStops
     ? '停止生成'
-    : primaryResumesQueue
-      ? '继续发送队列'
-      : over?.retryableFailure !== undefined && !sendableDraft && over.running !== true && over.subagent === undefined && !composerLocked
-        && !(over.nextStep ?? []).some(message => message.source.kind === 'user')
-        ? '继续生成'
-        : over?.running === true && steeringAvailable && !composerLocked && plainMessageDraft
-          ? (over.busyEnter === 'steer' ? '插话发送' : '排队发送')
-          : '发送消息'
+    : over?.retryableFailure !== undefined && !sendableDraft && over.running !== true && over.subagent === undefined && !composerLocked
+      && !(over.nextStep ?? []).some(message => message.source.kind === 'user')
+      ? '继续生成'
+      : over?.running === true && steeringAvailable && !composerLocked && plainMessageDraft
+        ? (over.busyEnter === 'steer' ? '插话发送' : '排队发送')
+        : '发送消息'
+  const primaryLabel = primaryResumesQueue ? '继续发送队列' : labelWithoutResume
   const button = view.container.querySelector<HTMLButtonElement>(`button[aria-label="${primaryLabel}"]`)!
   const interruptButton = view.container.querySelector<HTMLButtonElement>('button[aria-label="停止生成"]')
   return {

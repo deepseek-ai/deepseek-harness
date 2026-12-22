@@ -562,7 +562,7 @@ export class ConversationController extends Service implements IConversation {
     const result = await session.resumeQueue()
     if (!result.ok) {
       if (result.error.code === 'session/queue-empty') return
-      throw new Error(`conversation.resumeQueue failed: ${result.error.code}: ${result.error.message}`)
+      throw result.error
     }
   }
 

@@ -371,22 +371,22 @@ export const InputBar = memo(function InputBar({
   const primaryContinues = primaryRetries || primaryResumesQueue
   // Disabled native buttons may omit mouseleave; their tooltip must close from state.
   const primaryDisabled = primaryStops ? stopAction === undefined
-    : primaryResumesQueue ? resumingQueue
-      : (!primaryRetries && empty) || disabled || machineBusy || uploadsPending
+    : (!primaryContinues && empty) || disabled || machineBusy || uploadsPending || (primaryResumesQueue && resumingQueue)
   const interruptible = running && steeringAvailable && sending
   const primarySubmitMode = resolveSubmitMode(busyEnter, running, 'enter', steeringAvailable)
   const plainMessageDraft = !empty && input?.phase === 'plain' && !draft.trimStart().startsWith('/')
-  const primaryLabel = primaryStops
+  const labelWithoutResume = primaryStops
     ? t('input.stop')
     : sending
       ? t('input.sending')
-      : primaryResumesQueue
-        ? t('queue.resume')
-        : primaryRetries
-          ? t('input.continue')
-          : running && steeringAvailable && !disabled && !uploadsPending && plainMessageDraft
-            ? t(primarySubmitMode === 'steer' ? 'input.send.steer' : 'input.send.queue')
-            : t('input.send')
+      : primaryRetries
+        ? t('input.continue')
+        : running && steeringAvailable && !disabled && !uploadsPending && plainMessageDraft
+          ? t(primarySubmitMode === 'steer' ? 'input.send.steer' : 'input.send.queue')
+          : t('input.send')
+  const primaryLabel = primaryResumesQueue ? t('queue.resume') : labelWithoutResume
+  // Resuming a queue needs session/resumeQueue, which primaryResumesQueue already requires.
+  const sendDenied = promptDenied && !primaryResumesQueue
   const onPrimary = (): void => {
     if (primaryStops) {
       stopAction?.()
@@ -569,7 +569,7 @@ export const InputBar = memo(function InputBar({
                 </button>
               </Tooltip>
             )}
-            {(primaryStops ? cancelDenied : primaryResumesQueue ? false : promptDenied) ? null : (
+            {(primaryStops ? cancelDenied : sendDenied) ? null : (
               <Tooltip label={primaryStops ? t('input.stop') : primaryLabel} shortcutKeys={primaryStops ? stopKeys : undefined} side="top" delayMs={500} disabled={primaryDisabled} portal>
                 <button
                   type="button"

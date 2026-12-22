@@ -144,10 +144,9 @@ describe('ConversationController', () => {
       ok: false, error: new RemoteError('session/queue-empty', 'already drained', { sessionId: 's1' as SessionId }),
     } as never)
     await expect(b.scoped.resumeQueue()).resolves.toBeUndefined()
-    b.resumeQueue.mockResolvedValueOnce({
-      ok: false, error: new RemoteError('gateway/internal', 'broken', {}),
-    } as never)
-    await expect(b.scoped.resumeQueue()).rejects.toThrow('conversation.resumeQueue failed: gateway/internal: broken')
+    const broken = new RemoteError('gateway/internal', 'broken', {})
+    b.resumeQueue.mockResolvedValueOnce({ ok: false, error: broken } as never)
+    await expect(b.scoped.resumeQueue()).rejects.toBe(broken)
     await b.runtime.dispose()
   })
 
