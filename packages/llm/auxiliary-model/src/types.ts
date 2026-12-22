@@ -23,6 +23,8 @@ export interface AuxiliarySlotDescriptor {
   readonly label: LocalizedText
   /** 'conversation' follows the current conversation's provider and model. 'auxiliary' follows the shared default. */
   readonly defaultModel: 'conversation' | 'auxiliary'
+  /** Lowest uses the least effort the selected model supports. Inherit permits the shared auxiliary effort. */
+  readonly defaultEffort: 'lowest' | 'inherit'
 }
 
 /** Live choices in one task's independent Loader row. */

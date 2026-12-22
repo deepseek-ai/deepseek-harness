@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { HarnessError, LlmError, type LlmCallConfig, type LlmResolvedModelInfo, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { HarnessError, LlmError, type ConfigureCall, type LlmCallConfig } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-settings'
 import { exact, reasoningEffort, SLOT_PREFIX } from './preference.ts'
 import type { AuxiliarySlotDescriptor, AuxiliaryTaskPreference } from './types.ts'
@@ -34,13 +34,12 @@ export class AuxiliaryModelError extends HarnessError {
 
 /** Shared default for all tasks that follow the auxiliary model. */
 export interface Config {
-  /** Shared model and optional effort for tasks that select auxiliary. */
-  default: Volatile<{
-    /** Automatic prefers account Flash, then API-key Flash, then the conversation. */
-    model: Route | 'automatic'
-    /** Model-specific effort inherited by tasks without their own effort. */
-    reasoningEffort?: string
-  }>
+  /** Automatic selects the first listed candidate, then the caller's conversation. */
+  model: Volatile<Route | 'automatic'>
+  /** Preferred level for tasks that inherit the shared model's effort. */
+  reasoningEffort: Volatile<string | undefined>
+  /** Deployment order for Automatic. Missing entries allow the next candidate. */
+  candidates: readonly Route[]
 }
 
 /** A captured selection. Only the provider bound by prepareCall determines supported effort. */
@@ -49,13 +48,8 @@ export interface AuxiliarySelection {
   readonly route: Route
   /** Requested preference for cache keys before a provider is contacted. */
   readonly requestedEffort?: string
-  /**
-   * Select the configured effort against the prepared call's capabilities.
-   * @param model - metadata passed to the configure callback by the bound adapter.
-   * @returns the supported override, or undefined to use the caller's policy.
-   * @throws If a task explicitly pins a model and an unsupported effort.
-   */
-  readonly effortFor: (model: Readonly<LlmResolvedModelInfo>) => ReasoningEffortId | undefined
+  /** Compose with prepareCall controls. An unsupported task override rejects before dispatch. */
+  readonly configure: ConfigureCall
 }
 
 /** A caller samples its current preference once per operation. */
@@ -74,20 +68,25 @@ function conflict(id: string): AuxiliaryModelError {
   return new AuxiliaryModelError(`Conflicting declarations for auxiliary task "${id}"`, 'AUXILIARY_TASK_CONFLICT')
 }
 
-function capture(task: string, target?: Route, effort?: string, pinned = false): AuxiliarySelection {
+function capture(
+  task: AuxiliarySlotDescriptor, target?: Route, effort?: string, inherited?: (message: string) => void,
+): AuxiliarySelection {
   if (!target) throw new AuxiliaryModelError('Select a conversation model or set an auxiliary model.', 'AUXILIARY_MODEL_UNAVAILABLE')
   const { provider, model } = target
   return {
     route: { provider, model },
     ...effort === undefined ? {} : { requestedEffort: effort },
-    effortFor(info) {
-      if (effort === undefined) return undefined
-      const supported = info.reasoning?.efforts.find(item => item.id === effort)
-      if (supported) return supported.id
-      const message = `${task}: ${provider}/${model} does not support reasoning effort "${effort}"`
-      if (pinned) throw new LlmError(message, 'UNSUPPORTED_REASONING_EFFORT')
-      console.warn('[auxiliary-model]', message, 'Using the task default.')
-      return undefined
+    configure(controls, info) {
+      const levels = info.reasoning?.efforts
+      if (effort !== undefined) {
+        const supported = levels?.find(item => item.id === effort)
+        if (supported) return { ...controls, reasoningEffort: supported.id }
+        const message = `${task.id}: ${provider}/${model} does not support reasoning effort "${effort}"`
+        if (!inherited) throw new LlmError(message, 'UNSUPPORTED_REASONING_EFFORT')
+        inherited(message)
+      }
+      const lowest = task.defaultEffort === 'lowest' ? levels?.[0] : undefined
+      return lowest ? { ...controls, reasoningEffort: lowest.id } : controls
     },
   }
 }
@@ -96,8 +95,12 @@ function capture(task: string, target?: Route, effort?: string, pinned = false):
 export class AuxiliaryModel extends Service {
   static inject = ['llm']
   static Config = z.object({
-    default: z.object({ model: z.union(['automatic', exact]).default('automatic'), reasoningEffort })
-      .default({ model: 'automatic' }).volatile(),
+    model: z.union(['automatic', exact]).default('automatic').volatile(),
+    reasoningEffort: reasoningEffort.volatile(),
+    candidates: z.array(exact).default([
+      { provider: 'deepseek-account', model: 'deepseek-flash' },
+      { provider: 'deepseek-official', model: 'deepseek-flash' },
+    ]),
   })
 
   private readonly preferences = new Map<string, () => AuxiliaryTaskPreference>()
@@ -127,9 +130,16 @@ export class AuxiliaryModel extends Service {
    * @throws If an active owner already declares different metadata or policy for this id.
    */
   static bindSlot(ctx: Context, task: Omit<AuxiliarySlotDescriptor, 'settingsNs' | 'rowId'>, page: 'bundle' | 'builtin' = 'bundle'): AuxiliarySlot {
-    const rowId = page === 'bundle' ? ctx.fiber.entry?.options.id : undefined
+    const owner = ctx.fiber.entry?.options.id
+    const rowId = page === 'bundle' ? owner : undefined
     const descriptor = { ...task, settingsNs: SLOT_PREFIX + task.id, ...rowId === undefined ? {} : { rowId } }
     ctx.get('auxiliaryModel')?.checkDeclaration(descriptor)
+    let lastWarning: string | undefined
+    const warn = (message: string) => {
+      if (lastWarning === message) return
+      lastWarning = message
+      ctx.logger.warn(message)
+    }
     const binding = ctx.inject(['auxiliaryModel'], (child) => {
       child.effect(() => child.auxiliaryModel.register(descriptor))
     })
@@ -137,10 +147,13 @@ export class AuxiliaryModel extends Service {
       async resolve(conversation, signal) {
         signal?.throwIfAborted()
         const service = ctx.get('auxiliaryModel')
-        if (!service) return capture(task.id, typeof conversation === 'function' ? await conversation() : conversation)
+        if (!service) return capture(descriptor, typeof conversation === 'function' ? await conversation() : conversation)
         // A service installed after its callers can reject an incompatible declaration during injection.
         if (!service.tasks.get(task.id)?.includes(descriptor)) await binding.await()
-        return service.select(descriptor, conversation, signal)
+        if (owner && !service.preferences.has(task.id)) {
+          warn(`Missing or disabled ${descriptor.settingsNs} row for ${owner}. Using the declared model policy.`)
+        }
+        return service.select(descriptor, warn, conversation, signal)
       },
     }
   }
@@ -192,39 +205,40 @@ export class AuxiliaryModel extends Service {
     }
   }
 
-  private async select(task: AuxiliarySlotDescriptor, conversation?: Conversation, signal?: AbortSignal) {
+  private async select(task: AuxiliarySlotDescriptor, warn: (message: string) => void, conversation?: Conversation, signal?: AbortSignal) {
     const active = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal
     active.throwIfAborted()
     const override = this.preferences.get(task.id)?.()
     const source = override?.model ?? task.defaultModel
-    const shared = source === 'auxiliary' ? this.config.default.get() : undefined
-    const selection = shared?.model ?? source
-    const effort = override?.reasoningEffort ?? shared?.reasoningEffort
-    if (typeof selection === 'object') return capture(task.id, selection, effort, typeof source === 'object')
+    const selection = source === 'auxiliary' ? this.config.model.get() : source
+    const inherit = source === 'auxiliary' && task.defaultEffort === 'inherit' && override?.reasoningEffort === undefined
+    const effort = inherit ? this.config.reasoningEffort.get() : override?.reasoningEffort
+    const selectRoute = (route?: Route) => capture(task, route, effort, inherit ? warn : undefined)
+    if (typeof selection === 'object') return selectRoute(selection)
     const fallback = typeof conversation === 'function' ? conversation : conversation && { ...conversation }
     if (selection === 'automatic') {
-      for (const provider of ['deepseek-account', 'deepseek-official']) {
-        const model = 'deepseek-flash'
+      for (const { provider, model } of this.config.candidates) {
         const listed = await this.wait(provider, model, active)
         active.throwIfAborted()
-        if (listed) return capture(task.id, { provider, model }, effort)
+        if (listed) return selectRoute({ provider, model })
       }
     }
     const route = typeof fallback === 'function' ? await fallback() : fallback
     active.throwIfAborted()
-    return capture(task.id, route, effort)
+    return selectRoute(route)
   }
 
   /** Discovery can outlive a caller deadline. Drain outstanding provider work when the service stops. */
   private async wait(provider: string, model: string, signal: AbortSignal): Promise<boolean> {
-    const started = this.lookups.get(provider)
+    const key = JSON.stringify([provider, model])
+    const started = this.lookups.get(key)
     const work = started ?? this.ctx.llm.isModelInCatalog(provider, model)
     if (!started) {
-      this.lookups.set(provider, work)
+      this.lookups.set(key, work)
       this.pending.add(work)
       const forget = () => {
         this.pending.delete(work)
-        if (this.lookups.get(provider) === work) this.lookups.delete(provider)
+        if (this.lookups.get(key) === work) this.lookups.delete(key)
       }
       void work.then(forget, forget)
     }

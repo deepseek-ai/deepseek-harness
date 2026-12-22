@@ -4,7 +4,7 @@ import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { LlmAdapter, LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import AuxiliaryModel from '../src/index.ts'
+import AuxiliaryModel, { type AuxiliarySlot } from '../src/index.ts'
 import * as Slot from '../src/slot.ts'
 import { liveConfig, omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
 
@@ -40,7 +40,7 @@ function row(ctx: Context, taskId: string, config: object = {}) {
   return liveConfig(ctx, { ...Slot, name: 'auxiliary-model-' + taskId }, config)
 }
 
-const task = { id: 'summary', label: 'Summary', defaultModel: 'auxiliary' } as const
+const task = { id: 'summary', label: 'Summary', defaultModel: 'auxiliary', defaultEffort: 'inherit' } as const
 const chat = { provider: 'chat-provider', model: 'chat-model' }
 const summaryTask = { ...task, settingsNs: 'auxiliary-model-summary' }
 
@@ -84,7 +84,7 @@ describe('auxiliary model selection', () => {
   })
 
   it('reads conversation history only for a route that needs it', async () => {
-    const { slot, register, live } = await fixture({ default: { model: chat } })
+    const { slot, register, live } = await fixture({ model: chat })
     const read = vi.fn(async () => chat)
     expect((await slot.resolve(read)).route).toEqual(chat)
     await live.replace({})
@@ -136,13 +136,13 @@ describe('auxiliary model selection', () => {
   })
 
   it('keeps explicit routes unchanged and leaves unavailable-provider errors to request preparation', async () => {
-    const { ctx, slot, register, live } = await fixture({ default: { model: chat } })
+    const { ctx, slot, register, live } = await fixture({ model: chat })
     const account = register('deepseek-account', ['deepseek-flash'])
     register(chat.provider, [])
     const listing = vi.spyOn(account, 'listModels')
     expect((await slot.resolve()).route).toMatchObject({ provider: chat.provider, model: chat.model })
     expect(listing).not.toHaveBeenCalled()
-    await live.replace({ default: { model: { provider: 'missing', model: 'model' } } })
+    await live.replace({ model: { provider: 'missing', model: 'model' } })
     const { route } = await slot.resolve(chat)
     expect(route).toEqual({ provider: 'missing', model: 'model' })
     await expect(ctx.llm.prepareCall(route)).rejects.toMatchObject({ code: 'NO_ADAPTER' })
@@ -166,7 +166,7 @@ describe('auxiliary model selection', () => {
     })
     await entered.promise
     fallback.model = 'changed'
-    await live.replace({ default: { model: { provider: chat.provider, model: 'next-model' } } })
+    await live.replace({ model: { provider: chat.provider, model: 'next-model' } })
     release.resolve([])
     expect((await pending).route).toMatchObject({ provider: chat.provider, model: chat.model })
     expect((await slot.resolve()).route).toMatchObject({ provider: chat.provider, model: 'next-model' })
@@ -226,41 +226,91 @@ describe('auxiliary model selection', () => {
   })
 
   it('shares effort only with tasks following the auxiliary model, with local effort first', async () => {
-    const { ctx, register, slot } = await fixture({ default: { model: chat, reasoningEffort: 'high' } })
+    const { ctx, register, slot } = await fixture({ model: chat, reasoningEffort: 'high' })
     const adapter = register(chat.provider, [chat.model])
     vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
       provider: chat.provider, id: chat.model, name: 'Chat',
       reasoning: { efforts: ['off', 'high'].map(name => ({ name, id: ReasoningEffortId(name) })) },
     })
     const info = await adapter.resolveModel(chat.provider, chat.model)
-    const review = AuxiliaryModel.bindSlot(ctx, { id: 'review', label: 'Review', defaultModel: 'conversation' })
-    expect((await review.resolve(chat)).effortFor(info)).toBeUndefined()
-    expect((await slot.resolve()).effortFor(info)).toBe('high')
+    const review = AuxiliaryModel.bindSlot(ctx, { id: 'review', label: 'Review', defaultModel: 'conversation', defaultEffort: 'inherit' })
+    expect((await review.resolve(chat)).configure({}, info).reasoningEffort).toBeUndefined()
+    expect((await slot.resolve()).configure({}, info).reasoningEffort).toBe('high')
     const summary = await row(ctx, 'summary', { reasoningEffort: 'off' })
     const reviewRow = await row(ctx, 'review', { model: 'auxiliary' })
-    expect((await slot.resolve()).effortFor(info)).toBe('off')
-    expect((await review.resolve()).effortFor(info)).toBe('high')
+    expect((await slot.resolve()).configure({}, info).reasoningEffort).toBe('off')
+    expect((await review.resolve()).configure({}, info).reasoningEffort).toBe('high')
     await summary.replace({ model: 'conversation' })
-    expect((await review.resolve()).effortFor(info)).toBe('high')
+    expect((await review.resolve()).configure({}, info).reasoningEffort).toBe('high')
     expect(reviewRow.entry.fiber).toBe(reviewRow.fiber)
     await expect(slot.resolve()).rejects.toMatchObject({ code: 'AUXILIARY_MODEL_UNAVAILABLE' })
   })
 
-  it('warns for a changed inherited route and refuses an unsupported effort on a pinned task', async () => {
-    const { slot, register, ctx } = await fixture()
-    const live = await row(ctx, 'summary', { model: 'conversation', reasoningEffort: 'high' })
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    onTestFinished(() => { warning.mockRestore() })
+  it('uses the lowest available effort before shared effort and preserves caller controls', async () => {
+    const { ctx, register } = await fixture({ model: chat, reasoningEffort: 'high' })
+    const adapter = register(chat.provider, [chat.model])
+    const low = AuxiliaryModel.bindSlot(ctx, { ...task, id: 'title', defaultEffort: 'lowest' })
+    const selected = await low.resolve()
+    expect(selected.requestedEffort).toBeUndefined()
+    expect(selected.configure({ temperature: 0 }, await adapter.resolveModel(chat.provider, chat.model)))
+      .toEqual({ temperature: 0 })
+    const info = { provider: chat.provider, id: chat.model, name: 'Chat',
+      reasoning: { efforts: ['off', 'high'].map(name => ({ name, id: ReasoningEffortId(name) })) } }
+    expect(selected.configure({ maxTokens: 42 }, info)).toEqual({ maxTokens: 42, reasoningEffort: 'off' })
+    await row(ctx, 'title', { reasoningEffort: 'high' })
+    const override = await low.resolve()
+    expect(override.requestedEffort).toBe('high')
+    expect(override.configure({ maxTokens: 42 }, info)).toEqual({ maxTokens: 42, reasoningEffort: 'high' })
+  })
+
+  it.each(['conversation', 'auxiliary', chat])('refuses an unsupported explicit level on %j', async (model) => {
+    const { ctx, slot, register } = await fixture({ model: chat })
+    await row(ctx, 'summary', { model, reasoningEffort: 'high' })
     const adapter = register(chat.provider, [chat.model])
     const lookup = vi.spyOn(adapter, 'resolveModel')
     const selection = await slot.resolve(chat)
     expect(lookup).not.toHaveBeenCalled()
-    const info = await adapter.resolveModel(chat.provider, chat.model)
-    expect(selection.effortFor(info)).toBeUndefined()
-    expect(warning).toHaveBeenCalledWith('[auxiliary-model]', expect.stringContaining('high'), 'Using the task default.')
-    await live.replace({ model: chat, reasoningEffort: 'high' })
-    const pinned = await slot.resolve()
-    expect(() => pinned.effortFor(info)).toThrow(expect.objectContaining({ name: 'LlmError', code: 'UNSUPPORTED_REASONING_EFFORT' }))
+    await expect(ctx.llm.prepareCall(selection.route, undefined, selection.configure))
+      .rejects.toMatchObject({ name: 'LlmError', code: 'UNSUPPORTED_REASONING_EFFORT' })
+  })
+
+  it('warns once and leaves the adapter default when an inherited effort is unsupported', async () => {
+    const { ctx, slot, register } = await fixture({ model: chat, reasoningEffort: 'high' })
+    const info = await register(chat.provider, [chat.model]).resolveModel(chat.provider, chat.model)
+    const warning = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    onTestFinished(() => { warning.mockRestore() })
+    for (const temperature of [0, 1]) {
+      const selection = await slot.resolve(chat)
+      expect(selection.configure({ temperature }, info)).toEqual({ temperature })
+    }
+    expect(warning).toHaveBeenCalledOnce()
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('high'))
+  })
+
+  it('uses the configured automatic order, including different models on the same provider', async () => {
+    const { slot, register } = await fixture({ candidates: [
+      { provider: chat.provider, model: 'absent' }, chat,
+    ] })
+    register(chat.provider, [chat.model])
+    register('deepseek-account', ['deepseek-flash'])
+    expect((await slot.resolve()).route).toEqual(chat)
+  })
+
+  it('identifies the expected settings row for a configured plugin with no matching preference', async () => {
+    const { ctx } = await fixture({ model: chat })
+    let slot!: AuxiliarySlot
+    const warning = vi.fn()
+    await liveConfig(ctx, {
+      name: 'custom-plugin',
+      apply(owner: Context) {
+        const logger = vi.spyOn(owner.logger, 'warn').mockImplementation(warning)
+        owner.effect(() => () => { logger.mockRestore() })
+        slot = AuxiliaryModel.bindSlot(owner, { ...task, id: 'custom' }, 'builtin')
+      },
+    })
+    await row(ctx, 'custmo')
+    expect((await slot.resolve()).route).toEqual(chat)
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('auxiliary-model-custom'))
   })
 
   it('keeps the remaining owner’s page when matching declarations have different Loader rows', async () => {
@@ -285,7 +335,7 @@ describe('auxiliary model selection', () => {
     await row(ctx, 'review', { model: chat })
     const changed = vi.fn()
     ctx.on('auxiliary-model/changed', changed)
-    const descriptor = { id: 'review', label: 'Review', defaultModel: 'conversation' } as const
+    const descriptor = { id: 'review', label: 'Review', defaultModel: 'conversation', defaultEffort: 'inherit' } as const
     const plugin = (owner: Context) => { AuxiliaryModel.bindSlot(owner, descriptor) }
     const caller = await ctx.plugin(plugin)
     await ctx.fiber.await()
@@ -309,7 +359,7 @@ describe('auxiliary model selection', () => {
     expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary', 'scoped'])
     await first.dispose()
     expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary', 'scoped'])
-    expect(() => AuxiliaryModel.bindSlot(ctx, { ...spec, defaultModel: 'conversation' }))
+    expect(() => AuxiliaryModel.bindSlot(ctx, { ...spec, defaultModel: 'conversation', defaultEffort: 'inherit' }))
       .toThrow(expect.objectContaining({ code: 'AUXILIARY_TASK_CONFLICT' }))
     await second.dispose()
     expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary'])
@@ -347,7 +397,7 @@ describe('auxiliary model selection', () => {
     const slot = AuxiliaryModel.bindSlot(ctx, task)
     expect((await slot.resolve(chat)).route).toEqual(chat)
     await ctx.plugin(LlmRuntime)
-    const live = await liveConfig(ctx, AuxiliaryModel, { default: { model: chat } })
+    const live = await liveConfig(ctx, AuxiliaryModel, { model: chat })
     await ctx.fiber.await()
     expect(ctx.auxiliaryModel.list()).toEqual([summaryTask])
     expect((await slot.resolve()).route).toEqual(chat)
@@ -356,7 +406,7 @@ describe('auxiliary model selection', () => {
   })
 
   it('falls back to the declared task policy after its row is removed', async () => {
-    const { ctx, slot } = await fixture({ default: { model: chat } })
+    const { ctx, slot } = await fixture({ model: chat })
     const live = await row(ctx, 'summary')
     expect((await slot.resolve()).route).toEqual(chat)
     const pinned = { provider: 'other', model: 'pinned' }
@@ -385,7 +435,7 @@ describe('auxiliary model selection', () => {
     for (const model of ['summary', 'automatic', { provider: 'p' }, { model: 'm' }, { provider: '', model: 'm' }]) {
       expect(() => z.resolve({ model }, Slot.Config, {})).toThrow()
     }
-    expect(() => z.resolve({ default: { model: 'auxiliary' } }, AuxiliaryModel.Config, {})).toThrow()
+    expect(() => z.resolve({ model: 'auxiliary' }, AuxiliaryModel.Config, {})).toThrow()
   })
 
   it('withdraws its generated-page suppression on disposal', async () => {
