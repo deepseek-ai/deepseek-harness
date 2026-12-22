@@ -524,7 +524,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
           captionColor: getComputedStyle(caption).color,
           iconCount: wrapper.querySelectorAll('svg').length,
           background: getComputedStyle(wrapper).backgroundColor,
-          radius: (s => `${Math.round(parseFloat(s.borderRadius) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`)(getComputedStyle(wrapper)),
+          radius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(getComputedStyle(wrapper)),
           padding: getComputedStyle(wrapper).padding,
           fontSize: getComputedStyle(input).fontSize,
         }

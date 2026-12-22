@@ -521,7 +521,7 @@ describe('web e2e: shipped right Sidebar', () => {
         const appearance = await action.evaluate((node) => {
           const style = getComputedStyle(node)
           const box = node.getBoundingClientRect()
-          return { width: box.width, height: box.height, radius: (s => `${Math.round(parseFloat(s.borderRadius) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`)(style), fill: style.backgroundColor }
+          return { width: box.width, height: box.height, radius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(style), fill: style.backgroundColor }
         })
         expect(appearance).toMatchObject({ width: 28, height: 28, radius: '6px' })
         expect(appearance.fill).not.toBe('rgba(0, 0, 0, 0)')
@@ -1714,13 +1714,13 @@ describe('web e2e: shipped right Sidebar', () => {
         const fileEntry = guide.locator('[data-sidebar-right-guide-entry="files"]')
         const terminalEntry = guide.locator('[data-sidebar-right-guide-entry="terminal"]')
         for (const entry of [fileEntry, terminalEntry]) {
-          expect(await entry.evaluate(node => (s => `${Math.round(parseFloat(s.borderRadius) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`)(getComputedStyle(node)))).toBe('14px')
+          expect(await entry.evaluate(node => (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(getComputedStyle(node)))).toBe('14px')
         }
         expect(await terminalEntry.evaluate(node => getComputedStyle(node).overflow)).toBe('hidden')
         const terminalActions = terminalEntry.getByRole('button')
         const terminalButtons = await terminalActions.all()
         for (const [index, action] of terminalButtons.entries()) {
-          expect(await action.evaluate(node => (s => `${Math.round(parseFloat(s.borderRadius) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`)(getComputedStyle(node)))).toBe(index === 0 ? '0px' : '3px')
+          expect(await action.evaluate(node => (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(getComputedStyle(node)))).toBe(index === 0 ? '0px' : '3px')
           await action.hover()
           expect(await action.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
         }

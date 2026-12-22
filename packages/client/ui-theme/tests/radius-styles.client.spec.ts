@@ -74,15 +74,22 @@ const supportedScale = Number(parseRules(cornerShape).flatMap(rule => rule.decla
   .find(([name]) => name === '--dsw-corner-radius-scale')?.[1])
 
 /**
- * Read the ordinary radius a scaled border-radius writes.
+ * Read the radius a superellipse engine draws for a border-radius value.
+ * Tokens and scaled literals multiply their ordinary radius by the supported
+ * scale; a raw pixel radius is drawn as written.
  * @param radius - a border-radius declaration value.
- * @returns the token's or literal's ordinary radius in px, or undefined for other values.
+ * @returns the drawn radius in px, or undefined for other values.
  */
-function ordinaryRadius(radius: string): number | undefined {
+function drawnRadius(radius: string): number | undefined {
   const token = /^var\((--dsw-radius-[a-z]+)\)$/.exec(radius)
-  if (token) return tokenRadii.get(token[1]!)
+  if (token) {
+    const ordinary = tokenRadii.get(token[1]!)
+    return ordinary === undefined ? undefined : ordinary * supportedScale
+  }
+  const raw = /^(\d+(?:\.\d+)?)px$/.exec(radius)
+  if (raw) return Number(raw[1])
   if (!new RegExp(`^${SCALED_LITERAL}$`).test(radius)) return undefined
-  return Number(/(\d+(?:\.\d+)?)px/.exec(radius)![1])
+  return Number(/(\d+(?:\.\d+)?)px/.exec(radius)![1]) * supportedScale
 }
 
 /**
@@ -100,8 +107,8 @@ function superellipseCapsules(css: string): string[] {
     const height = /^(\d+(?:\.\d+)?)px$/.exec(declarations.get('height') ?? declarations.get('block-size') ?? '')
     const radius = declarations.get('border-radius')
     if (!height || radius === undefined) return []
-    const ordinary = ordinaryRadius(radius)
-    if (ordinary === undefined || ordinary * supportedScale < Number(height[1]) / 2) return []
+    const drawn = drawnRadius(radius)
+    if (drawn === undefined || drawn < Number(height[1]) / 2) return []
     return [`${rule.selectors.join(', ')}: border-radius: ${radius}`]
   })
 }
@@ -157,6 +164,10 @@ describe('component radius scale', () => {
     expect(superellipseCapsules('.dot { width: 2px; height: 2px; border-radius: calc(1px * var(--dsw-corner-radius-scale, 1)); }')).toHaveLength(1)
     expect(superellipseCapsules('.close { height: 28px; border-radius: calc(20px * var(--dsw-corner-radius-scale, 1)); }')).toHaveLength(1)
     expect(superellipseCapsules('.chip { height: 16px; border-radius: var(--dsw-radius-sm); }')).toHaveLength(1)
+    expect(superellipseCapsules('.track { height: 2px; border-radius: 1px; }')).toHaveLength(1)
+    expect(superellipseCapsules('.dot { width: 2px; height: 2px; border-radius: 1px; }')).toHaveLength(1)
+    expect(superellipseCapsules('.row { height: 24px; border-radius: 1px; }')).toEqual([])
+    expect(superellipseCapsules('.track { height: 2px; border-radius: 1px; corner-shape: round; }')).toEqual([])
     expect(superellipseCapsules('.button { height: 32px; border-radius: var(--dsw-radius-md); }')).toEqual([])
     expect(superellipseCapsules('.dot { height: 2px; border-radius: 999px; corner-shape: round; }')).toEqual([])
     expect(superellipseCapsules('.card { min-height: 2px; border-radius: var(--dsw-radius-lg); }')).toEqual([])

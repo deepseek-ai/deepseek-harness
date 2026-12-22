@@ -594,7 +594,8 @@
   height: 4px;
   max-width: 380px;
   margin-top: 5px;
-  border-radius: 2px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-bg-layer-2);
   overflow: hidden;
 }

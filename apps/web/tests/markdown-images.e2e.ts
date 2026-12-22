@@ -299,7 +299,7 @@ describe('web e2e: Markdown image rendering', () => {
     expect(await image.evaluate((element) => {
       const computed = getComputedStyle(element)
       return {
-        borderRadius: (s => `${Math.round(parseFloat(s.borderRadius) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`)(computed),
+        borderRadius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(computed),
         decoding: element.getAttribute('decoding'),
         loading: element.getAttribute('loading'),
         maxWidth: computed.maxWidth,

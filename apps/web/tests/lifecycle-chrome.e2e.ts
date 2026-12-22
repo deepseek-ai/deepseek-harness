@@ -243,7 +243,7 @@ describe('web e2e: lifecycle & chrome (workspace flow / reload / dark mode)', ()
           color: actual.color,
           backgroundColor: actual.backgroundColor,
           height: actual.height,
-          borderRadius: (s => `${Math.round(parseFloat(s.borderRadius) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`)(actual),
+          borderRadius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(actual),
           cornerShape: actual.getPropertyValue('corner-shape'),
           fontSize: actual.fontSize,
           referenceColor: reference.color,

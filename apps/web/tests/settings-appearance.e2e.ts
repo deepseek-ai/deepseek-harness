@@ -18,7 +18,7 @@ function appearance(element: Locator) {
   return element.evaluate((node) => {
     const style = getComputedStyle(node)
     return {
-      radius: (s => `${Math.round(parseFloat(s.borderRadius) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`)(style), border: style.borderTopWidth, stroke: style.borderTopColor,
+      radius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(style), border: style.borderTopWidth, stroke: style.borderTopColor,
       fill: style.backgroundColor, height: Math.round(node.getBoundingClientRect().height),
     }
   })
