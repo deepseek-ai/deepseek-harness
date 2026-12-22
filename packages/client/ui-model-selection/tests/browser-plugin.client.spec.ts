@@ -363,6 +363,9 @@ describe('ui-model-selection dual entry', () => {
       b.mint('s1')
       const options = await b.popup().options(projection('s1'), new AbortController().signal)
       expect(options[0]?.group?.label).toBe(locale === 'zh' ? 'DeepSeek 账号' : 'DeepSeek Account')
+      const groups = b.ctx.modelDirectories.pickerGroups(b.ctx.modelDirectories.catalogState.getSnapshot().value!.groups)
+      expect(groups[0]?.name).toBe(options[0]?.group?.label)
+      expect(groups[0]?.models).toEqual(GROUPS[0]!.models)
     } finally {
       await b.ctx.fiber.dispose()
     }

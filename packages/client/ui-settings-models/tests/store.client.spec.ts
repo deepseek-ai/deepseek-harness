@@ -169,7 +169,7 @@ describe('ModelsSettingsStore', () => {
   const previous: SettingsNamespaceView = {
     ns: 'auxiliary-model', schema: {}, value: {}, autoGenerate: false, applies: 'live', secrets: [], revision: 1,
   }
-  const saved = { ...previous, revision: 2, value: { default: { model: 'automatic' } } }
+  const saved = { ...previous, revision: 2, value: { model: 'automatic' } }
 
   it('accepts a confirmed edit across a same-revision reload without a second provider read', async () => {
     const { ctx, mirror, face } = api({
@@ -184,7 +184,7 @@ describe('ModelsSettingsStore', () => {
     const actions = auxiliaryActions(controller, {
       ...createModelsOperations(ctx), writeSettings: async () => ({ kind: 'written', view: saved }),
     })
-    const result = await actions.save(edited, [{ op: 'set', path: ['default'], value: saved.value.default }])
+    const result = await actions.save(edited, [{ op: 'set', path: ['model'], value: saved.value.model }])
     expect(result).toEqual({ kind: 'written', view: saved })
     expect(list).not.toHaveBeenCalled()
     expect(mirror.namespace(previous.ns)).toEqual(saved)

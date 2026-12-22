@@ -6,12 +6,14 @@
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { ModelCatalogDirectory, type ModelCatalogState } from './catalog.ts'
 import { ModelDirectory } from './directory.ts'
+import { pickerGroups } from './provider-order.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -27,7 +29,7 @@ interface LiveState {
 
 /** The `ctx.modelDirectories` session model-selection service. */
 export class ModelDirectoryResolver extends Service {
-  static inject = ['sessions', 'remote', 'remote:session', 'remote:models', 'remote:subagents']
+  static inject = ['locale', 'sessions', 'remote', 'remote:session', 'remote:models', 'remote:subagents']
 
   private readonly live: LiveState = { directories: new WeakMapWithValues() }
   private readonly catalog: ModelCatalogDirectory
@@ -50,6 +52,15 @@ export class ModelDirectoryResolver extends Service {
     ctx.remote.$on('settings/document-updated', refresh)
     ctx.remote.$on('credentials/record-updated', refresh)
     ctx.remote.$on('credentials/reference-updated', refresh)
+  }
+
+  /**
+   * Present the same catalog choices in settings and conversation controls.
+   * @param groups - The catalog snapshot being rendered.
+   * @returns Localized provider groups with each model's full reasoning capabilities.
+   */
+  pickerGroups(groups: readonly ModelProviderGroup[]): readonly ModelProviderGroup[] {
+    return pickerGroups(groups, this.ctx.locale.bind('model')('provider.account'))
   }
 
   /** Shared provider catalog and active task declarations, independent of the current Session. */

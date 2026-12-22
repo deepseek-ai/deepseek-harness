@@ -256,6 +256,14 @@ export class ModelsSettingsStore {
   ) {}
 
   /**
+   * @param groups - Catalog groups from the current snapshot.
+   * @returns Shared picker choices, or the Host groups in profiles without the picker plugin.
+   */
+  pickerGroups(groups: ModelCatalog['groups']): ModelCatalog['groups'] {
+    return this.ctx.get('modelDirectories')?.pickerGroups(groups) ?? groups
+  }
+
+  /**
    * Resolve a plugin's label in the current UI language.
    * @param label - Localized name from the declaration.
    * @returns Name for the current locale.

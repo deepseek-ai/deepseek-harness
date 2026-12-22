@@ -269,8 +269,9 @@ describe('ui-settings-models apply', () => {
       status: 'loading', value: null, error: null,
     })
     const refreshCatalog = vi.fn<ModelDirectoryResolver['refreshCatalog']>().mockResolvedValue(undefined)
-    const service: Pick<ModelDirectoryResolver, 'catalogState' | 'refreshCatalog' | 'readCatalog'> = {
-      catalogState: source, refreshCatalog, readCatalog: async () => source.getSnapshot(),
+    const pickerGroups = vi.fn<ModelDirectoryResolver['pickerGroups']>(groups => groups)
+    const service: Pick<ModelDirectoryResolver, 'catalogState' | 'refreshCatalog' | 'readCatalog' | 'pickerGroups'> = {
+      catalogState: source, refreshCatalog, pickerGroups, readCatalog: async () => source.getSnapshot(),
     }
     ctx.provide('modelDirectories', service as ModelDirectoryResolver)
     slots.register({
@@ -289,10 +290,22 @@ describe('ui-settings-models apply', () => {
     await fiber.await()
     await ctx.fiber.await()
     const bundle = slots.entries('plugins.bundle.settings')[0]!
-    const injected = (bundle.inject as () => { reload(): Promise<string | null> })()
+    const injected = (bundle.inject as () => {
+      reload(): Promise<string | null>
+      pickerGroups: ModelDirectoryResolver['pickerGroups']
+    })()
     expect(injected).toHaveProperty('hooks.catalog', source)
-    return { source, slots, fiber, injected, refreshCatalog, settings: ctx.configForms.describe(), mock }
+    return { source, slots, fiber, injected, refreshCatalog, pickerGroups, settings: ctx.configForms.describe(), mock }
   }
+
+  it('uses the shared picker to present provider names, ordering and available levels in plugin settings', async () => {
+    const { injected, pickerGroups } = await pluginModels()
+    const choices = [{ id: 'local', name: 'Local', models: [
+      { id: 'model', name: 'Model', reasoning: { efforts: [{ id: 'off', name: 'Off' }] } },
+    ] }]
+    expect(injected.pickerGroups(choices)).toEqual(choices)
+    expect(pickerGroups).toHaveBeenCalledWith(choices)
+  })
 
   it('recovers the shared catalog and built-in task page from Models retry', async () => {
     const { source, slots, refreshCatalog, settings, mock } = await pluginModels()
@@ -307,7 +320,7 @@ describe('ui-settings-models apply', () => {
 
     const recovered: ModelCatalog = {
       ...catalog, auxiliarySlots: [{
-        id: 'session-title', settingsNs: 'auxiliary-model-session-title', label: 'Titles', defaultModel: 'auxiliary',
+        id: 'session-title', settingsNs: 'auxiliary-model-session-title', label: 'Titles', defaultModel: 'auxiliary', defaultEffort: 'lowest',
       }],
     }
     refreshCatalog.mockImplementationOnce(async () => {
@@ -352,7 +365,7 @@ describe('ui-settings-models apply', () => {
   it('moves the title controls from the built-in list to the active bundle and removes stale registrations', async () => {
     const { source, slots, fiber } = await pluginModels()
     const task = {
-      id: 'session-title', settingsNs: 'auxiliary-model-session-title', label: { en: 'Titles', zh: '标题' }, defaultModel: 'auxiliary',
+      id: 'session-title', settingsNs: 'auxiliary-model-session-title', label: { en: 'Titles', zh: '标题' }, defaultModel: 'auxiliary', defaultEffort: 'lowest',
     } as const
     const set = (rowId?: string) => {
       const descriptor = rowId === undefined ? task : { ...task, rowId }
@@ -389,7 +402,7 @@ describe('ui-settings-models apply', () => {
     onTestFinished(() => { report.mockRestore() })
     const occupied = ['shell', 'auxiliary-model:blocked']
     const auxiliarySlots = ['shell', 'blocked', 'after'].map(id => ({
-      id, settingsNs: `auxiliary-model-${id}`, label: id, defaultModel: 'auxiliary' as const,
+      id, settingsNs: `auxiliary-model-${id}`, label: id, defaultModel: 'auxiliary' as const, defaultEffort: 'lowest' as const,
     }))
     const { source, slots, fiber } = await pluginModels({ occupied, value: { ...catalog, auxiliarySlots } })
     const ids = () => slots.entries('plugins.item').map(entry => entry.options.id)

@@ -65,7 +65,7 @@ export function PluginModels(props: TaskPage) {
     <AuxiliaryModels key={page} tasks={editable}
       data={data} readOnly={!view?.writable || status !== 'ready'} t={props.t}
       schema={props.schema} deploymentReadOnly={view?.writable === false}
-      slotLabel={props.slotLabel} reload={props.reload} save={props.save} />
+      slotLabel={props.slotLabel} pickerGroups={props.pickerGroups} reload={props.reload} save={props.save} />
   )
 }
 

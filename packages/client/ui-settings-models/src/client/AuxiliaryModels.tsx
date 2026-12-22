@@ -1,6 +1,6 @@
 /** Auxiliary model and reasoning choices for the active tasks in Settings. */
 import { useState } from 'react'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelCatalog, ModelCatalogModel } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
@@ -24,6 +24,7 @@ type WriteStatus =
 export type AuxiliaryActions = {
   schema: SettingsSchemaOperations
   slotLabel: ModelsSettingsStore['slotLabel']
+  pickerGroups: ModelsSettingsStore['pickerGroups']
   reload: ModelsSettingsStore['reloadAuxiliary']
   save: (namespace: SettingsNamespaceView, edits: SettingsPathOpView[]) => Promise<SettingsWriteOutcome>
 }
@@ -38,6 +39,7 @@ export function auxiliaryActions(controller: ModelsSettingsStore, operations: Mo
   return {
     schema: controller.schema,
     slotLabel: label => controller.slotLabel(label),
+    pickerGroups: groups => controller.pickerGroups(groups),
     save: async (namespace, edits) => {
       const outcome = await operations.writeSettings(namespace.ns, edits, namespace.revision)
       if (outcome.kind === 'written') controller.acceptWrite(namespace, outcome.view)
@@ -55,7 +57,7 @@ type Props = AuxiliaryActions & {
 }
 
 function preference(schema: SettingsSchemaOperations, namespace: SettingsNamespaceView, task?: Task): Preference {
-  const value = task ? namespace.value : schema.getPath(namespace.value, ['default'])
+  const { value } = namespace
   const saved = schema.getPath(value, ['model'])
   const effort = schema.getPath(value, ['reasoningEffort'])
   const provider = schema.getPath(saved, ['provider'])
@@ -67,12 +69,8 @@ function preference(schema: SettingsSchemaOperations, namespace: SettingsNamespa
   return { id: task.id, model: route ?? policy, ...level }
 }
 
-/** An effort-only edit must preserve an omitted task model and its declared policy. */
-function edits({ id, model }: Selection, effort?: string): SettingsPathOpView[] {
-  if (id === undefined) {
-    const value = effort ? { model, reasoningEffort: effort } : { model }
-    return [{ op: 'set', path: ['default'], value }]
-  }
+/** An effort-only edit preserves the model, including an omitted model on a task row. */
+function edits(model: Choice, effort?: string): SettingsPathOpView[] {
   const clear: SettingsPathOpView = { op: 'unset', path: ['reasoningEffort'] }
   if (effort === undefined) return [{ op: 'set', path: ['model'], value: model }, clear]
   if (effort === '') return [clear]
@@ -83,19 +81,13 @@ function keyOf(model: Choice): string {
   return typeof model === 'string' ? model : JSON.stringify([model.provider, model.model])
 }
 
-/** A conversation can use another model. This preview only supplies effort choices. */
-function preview(catalog: ModelCatalog, model: Choice) {
-  const find = (route: Route) => catalog.groups.find(group => group.id === route.provider)
-    ?.models.find(candidate => candidate.id === route.model)
-  if (typeof model !== 'string') return find(model)
-  if (model === 'automatic') {
-    for (const provider of ['deepseek-account', 'deepseek-official']) {
-      if (catalog.failures.some(failure => failure.id === provider)) return undefined
-      const flash = find({ provider, model: 'deepseek-flash' })
-      if (flash !== undefined) return flash
-    }
-  }
-  return find(catalog.default)
+/** A global preference can only preview the default conversation model. */
+function preview(catalog: ModelCatalog, model: Choice): Route | undefined {
+  if (typeof model !== 'string') return model
+  if (model === 'conversation') return catalog.default
+  const target = catalog.auxiliaryAutomatic
+  if (target === 'conversation') return catalog.default
+  return target ?? undefined
 }
 
 /**
@@ -103,7 +95,7 @@ function preview(catalog: ModelCatalog, model: Choice) {
  * @param props - Confirmed settings, available models and revision-checked writer.
  * @returns The default and the tasks registered by running plugins.
  */
-export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, reload, slotLabel, save, schema }: Props) {
+export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, reload, slotLabel, pickerGroups, save, schema }: Props) {
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string | null>(null)
   const [writes, setWrites] = useState<ReadonlyMap<string, WriteStatus>>(() => new Map())
@@ -132,7 +124,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
     let failure
     if (status?.kind === 'failed' && setting.revision <= status.revision) failure = status
     return {
-      setting, failure,
+      setting, failure, defaultEffort: task?.defaultEffort,
       label: task ? slotLabel(task.label) : t('auxiliaryDefaultModel'),
       selection: task ? preference(schema, setting, task) : shared,
       saved: status?.kind === 'saved' && status.revision === setting.revision,
@@ -146,7 +138,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
     const publish = (status: WriteStatus) => { setWrites(current => new Map(current).set(ns, status)) }
     publish({ kind: 'saving' })
     try {
-      const outcome = await save(setting, edits(selection, effort))
+      const outcome = await save(setting, edits(selection.model, effort))
       if (outcome.kind === 'written') publish({ kind: 'saved', revision: outcome.view.revision })
       else if (outcome.kind === 'refused') publish({ kind: 'failed', message: outcome.message, stale: false, revision })
       else publish({ kind: 'failed', message: t(outcome.kind === 'conflict' ? 'auxiliaryConflict' : 'auxiliaryUnconfirmed'), stale: true, revision })
@@ -154,24 +146,26 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
       publish({ kind: 'failed', message: t('auxiliaryUnconfirmed'), stale: true, revision })
     }
   }
-  const routes = new Map<string, Route>()
-  const groups = catalog.groups.map(group => (
+  const routes = new Map<string, { route: Route; model: ModelCatalogModel }>()
+  const groups = pickerGroups(catalog.groups).map(group => (
     <optgroup key={group.id} label={group.name}>
       {group.models.map((model) => {
         const route = { provider: group.id, model: model.id }
         const key = keyOf(route)
-        routes.set(key, route)
+        routes.set(key, { route, model })
         return <option key={key} value={key}>{model.name} · {group.name}</option>
       })}
     </optgroup>
   ))
-  const row = ({ label, setting, selection, disabled }: typeof rows[number]) => {
+  const row = ({ label, setting, selection, disabled, defaultEffort }: typeof rows[number]) => {
     const { id, model, reasoningEffort } = selection
     const current = keyOf(model)
     const target = model === 'auxiliary' ? shared.model : model
-    const efforts = preview(catalog, target)?.reasoning?.efforts ?? []
-    const inherited = model === 'auxiliary' ? shared.reasoningEffort : undefined
-    const level = efforts.find(item => item.id === inherited)
+    const route = preview(catalog, target)
+    const reasoning = route && routes.get(keyOf(route))?.model.reasoning
+    const efforts = reasoning?.efforts ?? []
+    const inherited = defaultEffort === 'inherit' && model === 'auxiliary' ? shared.reasoningEffort : undefined
+    const level = defaultEffort === 'lowest' ? efforts[0] : efforts.find(item => item.id === inherited)
     let defaultLabel = t('auxiliaryDefault')
     if (level !== undefined) defaultLabel = t('retryModeDefault').replace('{mode}', () => level.name)
     else if (inherited !== undefined) defaultLabel = `${t('auxiliaryUnavailable')} · ${inherited}`
@@ -186,7 +180,7 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
             else {
               const selected = routes.get(key)
               /* v8 ignore next -- every selectable exact route comes from this catalog */
-              if (selected !== undefined) void write(setting, { ...selection, model: selected })
+              if (selected !== undefined) void write(setting, { ...selection, model: selected.route })
             }
           }}>
           {id === undefined && <option value="automatic">{t('auxiliaryAutomatic')}</option>}
@@ -221,10 +215,9 @@ export function AuxiliaryModels({ tasks, data, readOnly, deploymentReadOnly, t, 
       {rows.map(row)}
       {tasks && deploymentReadOnly && <p className={css.notice}>{t('readOnly')}</p>}
       {!readOnly && <p className={css.advancedHint} role="status">{saved ? t('auxiliarySaved') : t('auxiliaryImmediate')}</p>}
-      {!tasks && <p className={css.advancedHint}>{t('auxiliaryPrivacy')}</p>}
-      {tasks?.some(task => task.id === 'timeline-report') && <p className={css.advancedHint}>{t('timelinePrivacy')}</p>}
-      {tasks?.some(task => task.id === 'auto-review') && <p className={css.advancedHint}>{t('reviewPermission')}</p>}
-      {tasks?.some(task => task.id === 'session-title') && <p className={css.advancedHint}>{t('titlePrivacy')}</p>}
+      {tasks?.some(task => task.notice === 'history') && <p className={css.advancedHint}>{t('timelinePrivacy')}</p>}
+      {tasks?.some(task => task.notice === 'fullAccess') && <p className={css.advancedHint}>{t('reviewPermission')}</p>}
+      {tasks?.some(task => task.notice === 'sessionLog') && <p className={css.advancedHint}>{t('titlePrivacy')}</p>}
       {catalog.failures.length > 0 && <p className={css.notice}>{t('auxiliaryPartial')} · {catalog.failures.map(item => item.name).join(', ')} {retry}</p>}
       {refreshError !== null && <p className={css.error} role="alert">{refreshError} {retry}</p>}
       {rows.map(({ setting, failure, label }) => failure && (

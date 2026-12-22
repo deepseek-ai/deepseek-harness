@@ -99,7 +99,7 @@ it.skipIf(webSnapshotMode() === 'record')('edits task models in Plugins and keep
   const savedReview = reviews()
   await defaultModel.selectOption({ label: 'DeepSeek-V4-Flash-Vision-Exp · DeepSeek' })
   await expect.poll(() => shared().value, settle).toMatchObject({
-    default: { model: { provider: 'deepseek-official', model: 'deepseek-v4-flash-vision-exp' } },
+    model: { provider: 'deepseek-official', model: 'deepseek-v4-flash-vision-exp' },
   })
   expect(titles()).toEqual(savedTitle)
   expect(reviews()).toEqual(savedReview)

@@ -17,8 +17,8 @@ afterEach(cleanup)
 const catalog: ModelCatalog = {
   default: { provider: 'p', model: 'm' }, groups: [], failures: [], routableProviders: [],
   auxiliarySlots: [
-    { id: 'timeline-report', settingsNs: 'auxiliary-model-timeline-report', rowId: 'timeline', label: 'Reports', defaultModel: 'auxiliary' },
-    { id: 'session-title', settingsNs: 'auxiliary-model-session-title', label: 'Titles', defaultModel: 'auxiliary' },
+    { id: 'timeline-report', settingsNs: 'auxiliary-model-timeline-report', rowId: 'timeline', label: 'Reports', defaultModel: 'auxiliary', defaultEffort: 'inherit', notice: 'history' },
+    { id: 'session-title', settingsNs: 'auxiliary-model-session-title', label: 'Titles', defaultModel: 'auxiliary', defaultEffort: 'lowest', notice: 'sessionLog' },
   ],
 }
 
@@ -45,7 +45,7 @@ function page() {
   const reload = vi.fn<() => Promise<string | null>>()
   const props = {
     useCatalog: bindSnapshotSelector(source), useSettings: bindSnapshotSelector(settings),
-    schema: settingsSchema, slotLabel: String, t: (key: ModelsKey) => en[key], save: vi.fn(), reload,
+    schema: settingsSchema, slotLabel: String, pickerGroups: (groups: ModelCatalog['groups']) => groups, t: (key: ModelsKey) => en[key], save: vi.fn(), reload,
   }
   return { source, settings, props, reload }
 }
@@ -142,7 +142,8 @@ it('shows the active task’s data or permission notice on its plugin page', () 
   const { source, props } = page()
   source.set({ value: { ...catalog, auxiliarySlots: [
     ...catalog.auxiliarySlots ?? [],
-    { id: 'auto-review', settingsNs: 'auxiliary-model-auto-review', rowId: 'review', label: 'Review', defaultModel: 'conversation' },
+    { id: 'custom-approver', settingsNs: 'auxiliary-model-auto-review', rowId: 'review', label: 'Review',
+      defaultModel: 'conversation', defaultEffort: 'inherit', notice: 'fullAccess' },
   ] }, status: 'ready', error: null })
   const pageView = render(<PluginModels {...props} subject={bundle()} />)
   expect(screen.getByText(en.timelinePrivacy)).toBeTruthy()

@@ -448,7 +448,7 @@ describe('Auxiliary models', () => {
   }
   const chat = { provider: 'another', model: 'custom/1' }
   const options: ModelCatalog = {
-    default: chat, failures: [], routableProviders: ['deepseek-official', 'another'],
+    default: chat, auxiliaryAutomatic: { provider: 'deepseek-official', model: flash.id }, failures: [], routableProviders: ['deepseek-official', 'another'],
     groups: [
       { id: 'deepseek-official', name: 'DeepSeek', models: [flash] },
       { id: 'another', name: 'Another', models: [
@@ -456,8 +456,8 @@ describe('Auxiliary models', () => {
       ] },
     ],
     auxiliarySlots: [
-      { id: 'title', settingsNs: 'auxiliary-model-title', label: { en: 'Title', zh: '标题' }, defaultModel: 'auxiliary' },
-      { id: 'review', rowId: 'review-engine', settingsNs: 'auxiliary-model-review', label: 'Review', defaultModel: 'conversation' },
+      { id: 'title', settingsNs: 'auxiliary-model-title', label: { en: 'Title', zh: '标题' }, defaultModel: 'auxiliary', defaultEffort: 'inherit' },
+      { id: 'review', rowId: 'review-engine', settingsNs: 'auxiliary-model-review', label: 'Review', defaultModel: 'conversation', defaultEffort: 'inherit' },
     ],
   }
   const row = (value: JsonValue, revision = 1, ns = 'auxiliary-model'): SettingsNamespaceView => ({
@@ -517,7 +517,7 @@ describe('Auxiliary models', () => {
   })
 
   it('uses each declared policy, joins effort options by model and clears the old level on a model change', async () => {
-    const { mutate } = await mount({ default: { model: 'automatic', reasoningEffort: 'low' } })
+    const { mutate } = await mount({ model: 'automatic', reasoningEffort: 'low' })
     expect(field(en.auxiliaryDefaultModel).value).toBe('automatic')
     expect(field('Title').value).toBe('auxiliary')
     expect(field('Review').value).toBe('conversation')
@@ -538,15 +538,55 @@ describe('Auxiliary models', () => {
       { op: 'set', path: ['model'], value: chat },
       { op: 'unset', path: ['reasoningEffort'] },
     ], 11)
-    mutate.mockResolvedValueOnce(remoteOk(row({ default: { model: chat } }, 2)))
+    mutate.mockResolvedValueOnce(remoteOk(row({ model: chat }, 2)))
     change(en.auxiliaryDefaultModel, JSON.stringify([chat.provider, chat.model]))
     await waitFor(() => { expect(field(en.auxiliaryDefaultModel).value).toBe(JSON.stringify([chat.provider, chat.model])) })
-    expect(mutate).toHaveBeenLastCalledWith('auxiliary-model', [{ op: 'set', path: ['default'], value: { model: chat } }], 1)
+    expect(mutate).toHaveBeenLastCalledWith('auxiliary-model', [
+      { op: 'set', path: ['model'], value: chat }, { op: 'unset', path: ['reasoningEffort'] },
+    ], 1)
     expect(within(field('Title · Reasoning levels')).getByText('High')).toBeTruthy()
-    mutate.mockResolvedValueOnce(remoteOk(row({ default: { model: 'automatic' } }, 3)))
+    mutate.mockResolvedValueOnce(remoteOk(row({ model: 'automatic' }, 3)))
     change(en.auxiliaryDefaultModel, 'automatic')
     await waitFor(() => { expect(field(en.auxiliaryDefaultModel).value).toBe('automatic') })
-    expect(mutate).toHaveBeenLastCalledWith('auxiliary-model', [{ op: 'set', path: ['default'], value: { model: 'automatic' } }], 2)
+    expect(mutate).toHaveBeenLastCalledWith('auxiliary-model', [
+      { op: 'set', path: ['model'], value: 'automatic' }, { op: 'unset', path: ['reasoningEffort'] },
+    ], 2)
+  })
+
+  it('uses the Host automatic preview and follows the default chat model only on conversation fallback', async () => {
+    const { source } = await mount({})
+    const available = () => Array.from(field('Title · Reasoning levels').options, option => option.value)
+    const swapped = { provider: 'local', model: 'small' }
+    act(() => { source.set({ status: 'ready', error: null, value: {
+      ...options, auxiliaryAutomatic: swapped, groups: [...options.groups, {
+        id: 'local', name: 'Local', models: [{ id: 'small', name: 'Small', reasoning: { efforts: [{ id: 'off', name: 'Off' }] } }],
+      }],
+    } }) })
+    expect(available()).toEqual(['', 'off'])
+    act(() => { source.set({ status: 'ready', error: null, value: { ...options, auxiliaryAutomatic: 'conversation' } }) })
+    expect(available()).toEqual(['', 'high'])
+    act(() => { source.set({ status: 'ready', error: null, value: { ...options, auxiliaryAutomatic: null } }) })
+    expect(field('Title · Reasoning levels').disabled).toBe(true)
+    expect(field('Review · Reasoning levels').disabled).toBe(false)
+  })
+
+  it('shows the lowest level on a low-cost task while accepting explicit overrides and clearing them', async () => {
+    const { source, mutate } = await mount({ model: 'automatic', reasoningEffort: 'high' })
+    act(() => { source.set({ status: 'ready', error: null, value: {
+      ...options, auxiliarySlots: options.auxiliarySlots!.map(task => ({ ...task, defaultEffort: 'lowest' })),
+      groups: [{ id: 'deepseek-official', name: 'DeepSeek', models: [
+        { ...flash, reasoning: { defaultEffort: 'high', efforts: [{ id: 'off', name: 'Off' }, { id: 'high', name: 'High' }] } },
+      ] }],
+    } }) })
+    const label = 'Title · Reasoning levels'
+    expect(field(label).selectedOptions[0]?.text).toBe('Default (Off)')
+    mutate.mockResolvedValueOnce(remoteOk(titleRow({ reasoningEffort: 'high' }, 2)))
+    change(label, 'high')
+    await waitFor(() => { expect(field(label).selectedOptions[0]?.text).toBe('High') })
+    mutate.mockResolvedValueOnce(remoteOk(titleRow({}, 3)))
+    change(label, '')
+    await waitFor(() => { expect(field(label).selectedOptions[0]?.text).toBe('Default (Off)') })
+    expect(mutate).toHaveBeenLastCalledWith('auxiliary-model-title', [{ op: 'unset', path: ['reasoningEffort'] }], 2)
   })
 
   it('saves two task rows independently while an earlier edit is pending', async () => {
@@ -572,10 +612,10 @@ describe('Auxiliary models', () => {
   it('changes only the shared effort and reflects it in tasks that inherit it', async () => {
     const { mutate, mirror } = await mount({})
     const value = { model: 'automatic', reasoningEffort: 'low' }
-    mutate.mockResolvedValueOnce(remoteOk(row({ default: value }, 2)))
+    mutate.mockResolvedValueOnce(remoteOk(row(value, 2)))
     change(`${en.auxiliaryDefaultModel} · Reasoning levels`, 'low')
     await waitFor(() => { expect(field('Title · Reasoning levels').selectedOptions[0]?.text).toBe('Default (Low)') })
-    expect(mutate).toHaveBeenCalledExactlyOnceWith('auxiliary-model', [{ op: 'set', path: ['default'], value }], 1)
+    expect(mutate).toHaveBeenCalledExactlyOnceWith('auxiliary-model', [{ op: 'set', path: ['reasoningEffort'], value: 'low' }], 1)
     expect(mirror.namespace('auxiliary-model-title')).toEqual(titleRow())
     expect(mirror.namespace('auxiliary-model-review')).toEqual(reviewRow())
   })
@@ -584,7 +624,7 @@ describe('Auxiliary models', () => {
     const { source, bundle, mutate, mirror } = await mount({})
     act(() => { source.set({ status: 'ready', error: null, value: { ...options, auxiliarySlots: [
       ...options.auxiliarySlots ?? [],
-      { id: 'caption', settingsNs: 'auxiliary-model-dormant', rowId: 'review-engine', label: 'Caption', defaultModel: 'auxiliary' },
+      { id: 'caption', settingsNs: 'auxiliary-model-dormant', rowId: 'review-engine', label: 'Caption', defaultModel: 'auxiliary', defaultEffort: 'inherit' },
     ] } }) })
     const first = Promise.withResolvers<RemoteResult<SettingsNamespaceView>>()
     mutate.mockReturnValueOnce(first.promise).mockResolvedValueOnce(remoteOk(row({ model: 'conversation' }, 2, 'auxiliary-model-dormant')))
@@ -636,7 +676,7 @@ describe('Auxiliary models', () => {
   })
 
   it('shows an effort name verbatim in the inherited label', async () => {
-    const { source } = await mount({ default: { model: 'automatic', reasoningEffort: 'low' } })
+    const { source } = await mount({ model: 'automatic', reasoningEffort: 'low' })
     act(() => { source.update((state) => {
       state.value = { ...options, groups: [{ id: 'deepseek-official', name: 'DeepSeek', models: [
         { ...flash, reasoning: { efforts: [{ id: 'low', name: 'Low $&' }] } },
@@ -653,7 +693,7 @@ describe('Auxiliary models', () => {
     const alert = await panel.findByRole('alert')
     expect(field('Title').disabled).toBe(true)
     act(() => {
-      mirror.acceptView(row({ default: { model: chat } }, 2))
+      mirror.acceptView(row({ model: chat }, 2))
       mirror.acceptView(reviewRow({ model: 'auxiliary' }, 11))
     })
     expect(field('Title').disabled).toBe(true)
@@ -665,7 +705,7 @@ describe('Auxiliary models', () => {
   })
 
   it('marks the inherited effort unavailable when the auxiliary model cannot use it', async () => {
-    await mount({ default: { model: 'automatic', reasoningEffort: 'high' } })
+    await mount({ model: 'automatic', reasoningEffort: 'high' })
     expect(field('Title · Reasoning levels').selectedOptions[0]?.text).toBe('Unavailable · high')
     expect(field('Review · Reasoning levels').selectedOptions[0]?.text).toBe('Default')
   })
@@ -723,10 +763,10 @@ describe('Auxiliary models', () => {
 
   it('retries an unavailable catalog and reports partial discovery without skipping a failed automatic candidate', async () => {
     const catalog = vi.fn(async (): Promise<RemoteResult<ModelCatalog>> => remoteOk({
-      ...options, failures: [{ id: 'deepseek-account', name: 'Account', message: 'offline' }],
+      ...options, auxiliaryAutomatic: null, failures: [{ id: 'deepseek-account', name: 'Account', message: 'offline' }],
     })).mockResolvedValueOnce(remoteFail('network', 'gateway/internal'))
     const { source } = await mount({}, catalog)
-    act(() => { source.update((state) => { state.value = { ...options, failures: [{ id: 'deepseek-account', name: 'Account', message: 'offline' }] } }) })
+    act(() => { source.update((state) => { state.value = { ...options, auxiliaryAutomatic: null, failures: [{ id: 'deepseek-account', name: 'Account', message: 'offline' }] } }) })
     const error = screen.getByRole('alert')
     expect(error.textContent).toContain('network')
     fireEvent.click(within(error).getByRole('button', { name: en.retry }))
