@@ -119,7 +119,7 @@ describe('the Timeline Settings section', () => {
     render(<Fixture save={save} />)
     const reports = screen.getByRole('region', { name: en.progressReports })
     expect(within(reports).getByRole('button', {
-      name: /report model receives conversation context.*extra tokens.*different provider or billing account.*charges/,
+      name: 'The report model receives conversation context and uses extra tokens. Saved reports stay available when this is off.',
     })).toBeTruthy()
     expect(within(reports).getByText(en.basePromptHint)).toBeTruthy()
     const toggle = within(reports).getByRole('switch', { name: en.reportsEnabled })

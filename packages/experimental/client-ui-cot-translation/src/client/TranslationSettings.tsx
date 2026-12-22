@@ -46,7 +46,6 @@ export function TranslationSettings(props: TranslationSettingsProps) {
   return <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
     <p className={css.notice}>{t('privacy')}</p>
     <p className={css.notice}>{t(previewModel ? 'modelNotice' : 'anonymousNotice')}</p>
-    {previewModel && !missingProvider && <p className={css.notice}>{t('modelRouting')}</p>}
     <div className={css.field}>
       <div className={css.toolbar}>
         <label htmlFor={providerId}>{t('provider')}</label>
