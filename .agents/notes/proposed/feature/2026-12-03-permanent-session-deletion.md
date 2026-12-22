@@ -26,7 +26,7 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 
 **Persistence seam.** `SessionPersistence` gains `capabilities()` and `reserveDeletion(id)`. The JSONL backend implements deletion; the SQLite backend reports `delete: false` and refuses reservations until it implements deletion.
 
-**Owners.** The API Session Controller keeps the handles of the Agents it creates or resumes, so it can release them; IM resets its binding on release. On `workspace/session-deleting`, schedules delete the tasks that target a member without notifying any Session, and the projection cache, Git worktrees, and LiveShare remove their records. On `workspace/session-deleted`, the Session Controller emits the existing `api-session/removed`. The client hides the members locally from the confirmation until the deletion settles and shows them again when it fails.
+**Owners.** The API Session Controller keeps the handles of the Agents it creates or resumes, so it can release them; IM disposes its Agent on release and resets its binding only after `workspace/session-deleted`. On `workspace/session-deleting`, schedules delete the tasks that target a member without notifying any Session, and the projection cache, Git worktrees, and LiveShare remove their records. On `workspace/session-deleted`, the Session Controller emits the existing `api-session/removed`. The client hides the members locally from the confirmation until the deletion settles and shows them again when it fails.
 
 **No admission block.** The registry writes no state while a deletion runs, and admission gates keep reading the archive set only. A deletion takes a few seconds at most, so a fork, resume, or message that starts for a member in that window is treated as unexpected: it can make the deletion fail, and a side conversation forked from a member keeps the source's history.
 
@@ -60,7 +60,7 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 
 ## Risks
 
-- A failed deletion does not undo its effects: stopped turns and cancelled jobs stay stopped, IM bindings stay reset, and owner clean-up already performed stays.
+- A failed deletion does not undo its effects: stopped turns and cancelled jobs stay stopped, and owner clean-up already performed stays.
 - After a release timeout the disposal continues in the background; until it ends the Session reappears but cannot be opened, and a reminder that falls due is delivered to the disposing Agent and lost.
 - A Session released before a later failure leaves the client list until the page reloads, because the protocol does not resend a released Session's list item.
 - Owner clean-up failures are logged only and can leave orphaned records, including scheduled tasks that later recreate a Session with the deleted id.

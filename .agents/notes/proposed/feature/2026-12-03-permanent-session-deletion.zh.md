@@ -26,7 +26,7 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 **持久化接缝。** `SessionPersistence` 新增 `capabilities()` 和 `reserveDeletion(id)`。JSONL 后端实现删除；SQLite 后端在实现删除之前报告 `delete: false` 并拒绝预留。
 
-**所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 在释放时重置绑定。收到 `workspace/session-deleting` 时，schedule 删除以成员为目标的任务且不通知任何会话，投影缓存、Git worktree 和 LiveShare 删除各自的记录。收到 `workspace/session-deleted` 时，Session Controller 发出现有的 `api-session/removed`。客户端从确认删除起在本地隐藏这些成员，直到删除结束；删除失败时重新显示它们。
+**所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 在释放时 dispose 自己的 Agent，并在 `workspace/session-deleted` 之后才重置绑定。收到 `workspace/session-deleting` 时，schedule 删除以成员为目标的任务且不通知任何会话，投影缓存、Git worktree 和 LiveShare 删除各自的记录。收到 `workspace/session-deleted` 时，Session Controller 发出现有的 `api-session/removed`。客户端从确认删除起在本地隐藏这些成员，直到删除结束；删除失败时重新显示它们。
 
 **不阻塞准入。** 删除运行期间注册表不写任何状态，准入闸门仍然只读取归档集合。删除最多持续几秒，因此这段时间里为成员发起的 fork、恢复或消息视为意外行为：它可能使删除失败，从成员 fork 出的侧边对话也会保留来源的历史。
 
@@ -60,7 +60,7 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 ## 风险
 
-- 删除失败不撤销已发生的效果：已停止的回合和已取消的任务保持停止，IM 绑定保持重置，已执行的所有者清理保留。
+- 删除失败不撤销已发生的效果：已停止的回合和已取消的任务保持停止，已执行的所有者清理保留。
 - 释放超时后 dispose 在后台继续；结束之前，会话重新出现但无法打开，到期的提醒会投递给正在 dispose 的 Agent 并丢失。
 - 在之后的失败之前已被释放的会话，会从客户端列表中消失，直到刷新页面，因为协议不会为已释放的会话重新推送列表项。
 - 所有者清理失败只记日志，可能留下孤儿记录，包括之后用被删 id 重建会话的定时任务。
