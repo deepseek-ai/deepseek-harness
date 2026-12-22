@@ -359,6 +359,35 @@ nav {
 .navlink.empty {
   color: var(--dim);
 }
+.navlink[hidden] {
+  display: none;
+}
+.empty-groups,
+.copies,
+.embedded label[for="preview-copies"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--navy);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.empty-groups {
+  margin: 6px 9px 0;
+  color: var(--dim);
+}
+.empty-groups input,
+.copies input,
+#preview-copies {
+  margin: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+.embedded #preview-copies,
+.embedded label[for="preview-copies"] {
+  display: none;
+  margin: 10px 6px 4px 0;
+}
 @media (hover: hover) {
   .navlink:hover,
   .layer:hover,
@@ -503,7 +532,8 @@ h3 {
   scroll-margin-top: calc(var(--h) + 10px);
 }
 /* Leave room for a short final change to reach the same reading position. */
-.entry:last-child:not(:only-child) {
+.entry:last-child:not(:only-child),
+.entry.last-shown {
   min-height: calc(100vh - var(--h) - 40px);
 }
 .rail {
@@ -821,6 +851,32 @@ h3 {
 .status.R {
   color: #5e40aa;
   background: #ece9ff;
+}
+.svg-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 1px;
+  background: var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.svg-side {
+  min-width: 0;
+  margin: 0;
+  background: white;
+}
+.svg-side figcaption {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--hair);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dim);
+}
+.svg-side svg {
+  display: block;
+  width: 100%;
+  height: clamp(180px, 34vh, 380px);
+  padding: 16px;
+  background: conic-gradient(#edf0f5 25%, white 0 50%, #edf0f5 0 75%, white 0) 0 0 / 20px 20px;
 }
 .hunk {
   font-size: 12px;

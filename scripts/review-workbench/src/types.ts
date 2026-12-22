@@ -1,5 +1,5 @@
 /** Serializable evidence passed to the standalone HTML renderer. */
-export type Role = 'code' | 'tests' | 'docs' | 'config' | 'generated' | 'output'
+export type Role = 'code' | 'tests' | 'locale' | 'media' | 'docs' | 'config' | 'generated' | 'output'
 export type Side = 'base' | 'head'
 export interface Hunk {
   oldStart: number
@@ -17,6 +17,8 @@ export interface Patch {
   binary: boolean
   hunks: Hunk[]
   metadata: string[]
+  /** Full SVG text by revision. The HTML renderer replaces it with local image IDs. */
+  svg?: Partial<Record<Side, string>>
 }
 export interface Ref {
   file: number

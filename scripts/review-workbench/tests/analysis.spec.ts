@@ -50,7 +50,12 @@ test('grouping preserves change boundaries, exact bytes and roles', () => {
   const c = patch('c', ['-before', '-b', '+after', '+a'])
   const d = patch('d', ['-before', '+after ', ' context', '-b', '+a'])
   const e: Patch = { ...a, role: 'tests' }
-  assert.deepEqual(repeatedPatches([a, b, c, d, e]), [[0, 1]])
+  const rename: Patch = { ...a, status: 'R', oldPath: 'old' }
+  const withMode = { ...a, metadata: ['old mode 100644', 'new mode 100755'] }
+  const missingNewline = patch('f', ['-before', '+after', ' context', '-b', '+a', '\\ No newline at end of file'])
+  assert.deepEqual(repeatedPatches([a, b, c, d, e, rename, withMode, missingNewline]), [[0, 1]])
+  const svg: Patch = { ...a, role: 'media', svg: { base: 'AA==', head: 'AQ==' } }
+  assert.deepEqual(repeatedPatches([svg, { ...svg, svg: { base: 'AA==', head: 'Ag==' } }]), [])
 })
 
 test('nested tool schemas show presence and constraints separately', () => {
