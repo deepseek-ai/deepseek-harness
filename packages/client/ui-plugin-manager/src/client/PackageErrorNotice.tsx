@@ -23,15 +23,17 @@ export function PackageErrorNotice({ error, t, canUninstall = true }: {
 }): ReactNode {
   const key = SUMMARY_KEYS.get(error.code)
   const diagnostic = managementText(error, t, canUninstall)
+  const shortReason = error.code === 'not-bundle' ? t('packageErrorBundle') : diagnostic
+  const summary = key === undefined ? diagnostic : t(key)
   return (
     <div className={`${css.failure} ${css.packageError}`} data-package-error={error.code}>
       <IconWarningOutlineRegular className={css.failureIcon} aria-hidden="true" />
       {error.code === 'not-bundle' || error.code === 'unsupported-platform' ? (
-        <p className={css.failureText} role="status">{error.code === 'not-bundle' ? t('packageErrorBundle') : diagnostic}</p>
+        <p className={css.failureText} role="status">{shortReason}</p>
       ) : (
         <details className={css.packageErrorDetails}>
           <summary className={css.packageErrorSummary}>
-            <span className={css.failureText} role="status">{key === undefined ? diagnostic : t(key)}</span>
+            <span className={css.failureText} role="status">{summary}</span>
             <span className={css.detailsToggle}>
               <span className={css.packageErrorShow}>{t('packageErrorShow')}</span>
               <span className={css.packageErrorHide}>{t('packageErrorHide')}</span>

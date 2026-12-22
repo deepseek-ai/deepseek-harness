@@ -237,6 +237,11 @@ describe('Subagent model selection fields', () => {
     expect(screen.getByText(en.subagentModelSelectionEmpty)).toBeTruthy()
   })
 
+  it('shows a partial catalog notice for the default model when agent selection is off', () => {
+    renderSubagentModelSelection({ enabled: false, catalogStatus: 'ready', catalogPartial: true })
+    expect(screen.getByText(en.subagentModelSelectionPartial)).toBeTruthy()
+  })
+
   it('distinguishes a stale draft from a rejected save', () => {
     renderSubagentModelSelection({ dirty: true, conflicted: true })
 

@@ -154,37 +154,31 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
           {t(state.enabled ? 'subagentModelSelectionChoose' : 'subagentModelSelectionOff')}
         </p>
       </div>
-      {state.enabled
-        ? (
-          <div className={css.selection}>
-            {catalogFeedback}
-            {state.candidates.length > 0
-              ? (
-                <fieldset className={css.models}>
-                  <legend>{t('subagentModelSelectionAllowed')}</legend>
-                  {[...availableGroups].map(([provider, group]) => (
-                    <div key={provider} className={css.modelGroup}>
-                      <div className={css.providerName}>{group.providerName}</div>
-                      {group.candidates.map(renderCandidate)}
-                    </div>
-                  ))}
-                  {unavailable.length > 0
-                    ? (
-                      <div className={css.modelGroup}>
-                        <div className={css.providerName}>{t('subagentModelSelectionUnavailableGroup')}</div>
-                        {unavailable.map(renderCandidate)}
-                      </div>
-                    )
-                    : null}
-                </fieldset>
-              )
-              : state.catalogStatus === 'ready'
-                ? <p className={css.notice}>{t('subagentModelSelectionEmpty')}</p>
-                : null}
-            {state.catalogStatus === 'ready' && state.invalid ? <p className={css.invalid}>{t('subagentModelSelectionRequired')}</p> : null}
-          </div>
-        )
-        : null}
+      {state.enabled && (
+        <div className={css.selection}>
+          {catalogFeedback}
+          {state.candidates.length > 0
+            ? (
+              <fieldset className={css.models}>
+                <legend>{t('subagentModelSelectionAllowed')}</legend>
+                {[...availableGroups].map(([provider, group]) => (
+                  <div key={provider} className={css.modelGroup}>
+                    <div className={css.providerName}>{group.providerName}</div>
+                    {group.candidates.map(renderCandidate)}
+                  </div>
+                ))}
+                {unavailable.length > 0 && (
+                  <div className={css.modelGroup}>
+                    <div className={css.providerName}>{t('subagentModelSelectionUnavailableGroup')}</div>
+                    {unavailable.map(renderCandidate)}
+                  </div>
+                )}
+              </fieldset>
+            )
+            : state.catalogStatus === 'ready' && <p className={css.notice}>{t('subagentModelSelectionEmpty')}</p>}
+          {state.catalogStatus === 'ready' && state.invalid ? <p className={css.invalid}>{t('subagentModelSelectionRequired')}</p> : null}
+        </div>
+      )}
       {state.conflicted
         ? <p className={css.conflict} role="status">{t('subagentModelSelectionConflict')}</p>
         : null}

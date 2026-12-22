@@ -111,8 +111,9 @@ export function managementText(error: ManagementError & {
         plugin: `${plugin.name}@${plugin.version}`, runtime: plugin.runtimeVersion,
         requirements: Object.entries(plugin.requirements).map(([name, range]) => `${name} ${range}`).join(', '),
       }))
-    const remedy = error.installing ? 'reasonIncompatibleInstall' : canUninstall ? 'reasonIncompatibleInstalled' : undefined
-    return [...sentences, ...remedy === undefined ? [] : [t(remedy)]].join(t('sentenceSeparator'))
+    if (error.installing) sentences.push(t('reasonIncompatibleInstall'))
+    else if (canUninstall) sentences.push(t('reasonIncompatibleInstalled'))
+    return sentences.join(t('sentenceSeparator'))
   }
   if (error.code === 'unsupported-platform') {
     const platforms = error.platforms ?? []

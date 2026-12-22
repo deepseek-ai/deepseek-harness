@@ -810,18 +810,19 @@ function PackageDetail({
                   title={pkg.readOnlyReason === undefined ? undefined : managementText({ code: pkg.readOnlyReason }, t)} />
               </>
             )}
-            {directUninstall ? (
+            {directUninstall && (
               <Button variant="outline" size="md" className={`${css.danger} ${unified.actionControl}`}
                 icon={busy ? <StateDot state="ongoing" /> : <IconTrashOutlineRegular size={13} />}
                 aria-label={t('uninstallLabel', { name: title })} aria-busy={busy || undefined}
                 disabled={busy} onClick={onUninstall}>
                 {t('uninstall')}
               </Button>
-            ) : canUninstall ? (
+            )}
+            {!directUninstall && canUninstall && (
               <span className={unified.secondaryActions}>
                 <PackageMoreMenu key={pkg.name} t={t} busy={busy} onUninstall={onUninstall} />
               </span>
-            ) : null}
+            )}
             <div className={unified.slotActions}>
               {renderSlot('plugins.detail.actions', { subject })}
             </div>
@@ -2303,7 +2304,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             </div>
           </div>
         )}
-        {state.notice === null || noticeLine === null ? null : (
+        {state.notice !== null && noticeLine !== null && (
           <Toast
             key={state.notice.seq}
             text={noticeLine}

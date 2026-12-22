@@ -1148,13 +1148,15 @@ export class PluginManagerController {
   private settleRefresh(): void {
     if (this.disposed) return
     const { status, refreshStatus } = this.getSnapshot()
-    this.patch(status === 'error'
-      ? {
+    if (status === 'error') {
+      this.patch({
         status: this.hasCachedInventory && refreshStatus !== 'retrying' ? 'ready' : 'error',
         refreshStatus: 'idle',
         notice: { kind: 'refresh-failed', seq: ++this.noticeSeq },
-      }
-      : { refreshStatus: 'idle' })
+      })
+    } else {
+      this.patch({ refreshStatus: 'idle' })
+    }
   }
 
   private async read(): Promise<void> {
