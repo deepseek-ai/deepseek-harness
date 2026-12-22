@@ -42,7 +42,8 @@ function unscaledRadii(css: string): string[] {
  * already scaled by its definition; a literal radius must multiply each pixel
  * component by the scale variable so engines with corner-shape enlarge it to
  * the same visible ordinary corner. Rules opting out with corner-shape: round
- * keep their circular geometry unchanged.
+ * keep their circular geometry unchanged, and drawing details of 3px or less
+ * keep raw pixels because the two curves are indistinguishable at that size.
  * @param css - stylesheet text.
  * @returns offending declarations in source order.
  */
@@ -55,7 +56,7 @@ function unscaledLiteralRadii(css: string): string[] {
         if (varReferences(value).some(name => name.startsWith('--dsw-radius-'))) return false
         const residual = value.replace(new RegExp(SCALED_LITERAL, 'g'), ' ')
         return [...residual.matchAll(/\b(\d+(?:\.\d+)?)px\b/g)]
-          .some(([, number]) => Number(number) > 0 && Number(number) < 99)
+          .some(([, number]) => Number(number) > 3 && Number(number) < 99)
       })
       .map(([property, value]) => `${rule.selectors.join(', ')}: ${property}: ${value}`)
   })
@@ -134,7 +135,8 @@ describe('component radius scale', () => {
 
   it('rejects raw finite literal radii while accepting scaled literals and token expressions', () => {
     expect(unscaledLiteralRadii('.button { border-radius: 14px; }')).toHaveLength(1)
-    expect(unscaledLiteralRadii('.dot { border-radius: 2px; }')).toHaveLength(1)
+    expect(unscaledLiteralRadii('.chip { border-radius: 4px; }')).toHaveLength(1)
+    expect(unscaledLiteralRadii('.dot { border-radius: 3px; } .bar { border-radius: 1px 1px 0 0; }')).toEqual([])
     expect(unscaledLiteralRadii('.card { --dsl-code-block-border-radius: 12px; }')).toHaveLength(1)
     expect(unscaledLiteralRadii('.button { border-radius: calc(14px * var(--dsw-corner-radius-scale, 1)); }')).toEqual([])
     expect(unscaledLiteralRadii('.button { border-radius: calc(14px * var(--dsw-corner-radius-scale)); }')).toEqual([])

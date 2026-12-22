@@ -30,7 +30,7 @@
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: calc(6px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
@@ -75,7 +75,7 @@
   align-items: center;
   justify-content: center;
   height: 28px;
-  border-radius: calc(6px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   font-variant-numeric: tabular-nums;

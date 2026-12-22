@@ -93,7 +93,7 @@
   gap: 9px;
   margin: 0 0 20px;
   padding: 12px 14px;
-  border-radius: calc(7px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-md);
   background: var(--dsw-specific-sidebar-fill);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;

@@ -24,7 +24,7 @@
   align-items: center;
   justify-content: center;
   min-height: 32px;
-  border-radius: calc(7px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-md);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   font-variant-numeric: tabular-nums;

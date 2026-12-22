@@ -63,7 +63,7 @@
   overflow: auto;
   list-style: none;
   border: 0;
-  border-radius: calc(12px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-lg);
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
@@ -81,7 +81,7 @@
   width: 100%;
   min-height: 48px;
   padding: 10px 12px;
-  border-radius: calc(7px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-md);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -140,7 +140,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: calc(7px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-md);
 }
 
 .openButton:focus-visible {
@@ -187,7 +187,7 @@
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: calc(4px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-sm);
   background: none;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;

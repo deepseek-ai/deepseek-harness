@@ -50,7 +50,7 @@
 .version {
   flex: none;
   padding: 0 4px;
-  border-radius: calc(2px * var(--dsw-corner-radius-scale, 1));
+  border-radius: 3px;
   color: var(--dsw-alias-label-primary-inverted);
   background: var(--dsw-alias-label-primary);
   font-family: var(--ds-font-family-code);

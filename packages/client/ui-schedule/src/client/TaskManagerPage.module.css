@@ -791,7 +791,7 @@
   height: 24px;
   padding: 5px;
   border: 0;
-  border-radius: calc(3px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-xs);
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
@@ -1088,7 +1088,7 @@
   height: 12px;
   padding: 0;
   border: none;
-  border-radius: calc(2px * var(--dsw-corner-radius-scale, 1));
+  border-radius: 3px;
   background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 75%, transparent);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;

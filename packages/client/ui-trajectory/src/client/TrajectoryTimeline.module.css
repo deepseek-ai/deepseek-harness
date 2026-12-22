@@ -166,7 +166,7 @@
   );
   height: 8px;
   min-width: 2px;
-  border-radius: calc(1px * var(--dsw-corner-radius-scale, 1));
+  border-radius: 1px;
   background: var(--dsw-alias-label-secondary);
   opacity: 0.78;
 }

@@ -151,7 +151,7 @@
   min-height: 222px;
   padding: 48.5px 32.5px 64.5px;
   border: 0;
-  border-radius: calc(23px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-panel);
   background: var(--dsw-alias-onboarding-card-fill);
   box-shadow: 8px 8px 24px color-mix(in srgb, var(--dsw-alias-onboarding-accent) 8%, transparent),
     4px 4px 12px color-mix(in srgb, var(--dsw-alias-onboarding-accent) 4%, transparent);
@@ -258,7 +258,7 @@
 }
 .confirmation p { margin: 0; font-size: 14px; line-height: 22px; }
 .confirmationActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-.dialogButton { border-radius: calc(9px * var(--dsw-corner-radius-scale, 1)); font-family: var(--dsw-font-family); font-weight: 500; }
+.dialogButton { border-radius: var(--dsw-radius-md); font-family: var(--dsw-font-family); font-weight: 500; }
 .dialogButton:first-child { font-weight: 400; }
 
 @media (max-height: 760px) {
@@ -309,7 +309,7 @@
 
 .page .action {
   height: 44px;
-  border-radius: calc(9px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-md);
   padding: 0 24px;
   font-family: var(--dsw-font-family);
   font-size: 14px;
@@ -336,7 +336,7 @@
   width: 24px;
   height: 24px;
   border: 2px solid var(--dsw-alias-onboarding-checkbox-border);
-  border-radius: calc(4px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-primary-foreground);
   pointer-events: none;
