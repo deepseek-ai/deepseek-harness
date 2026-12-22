@@ -1220,7 +1220,7 @@ button.activityLine:focus-visible,
   margin: 6px 8px;
   padding: 10px 12px;
   border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 9px);
 }
 
 .activityCommentHead {
@@ -1291,7 +1291,7 @@ button.activityLine:focus-visible,
 
 .activityComposer {
   border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 9px);
   background: var(--dsw-alias-bg-layer-1, transparent);
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
@@ -1367,7 +1367,7 @@ button.activityLine:focus-visible,
 .statusCard,
 .statusSection {
   border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-md, 8px);
+  border-radius: var(--dsw-radius-md, 9px);
 }
 
 .statusCard[data-tone='error'] {

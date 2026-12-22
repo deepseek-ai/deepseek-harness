@@ -259,6 +259,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   content: '';
 }
 
@@ -510,6 +511,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   content: '';
 }
 

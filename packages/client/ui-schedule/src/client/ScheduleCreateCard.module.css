@@ -33,6 +33,7 @@
   padding: 0;
   border: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: transparent;
   cursor: pointer;
 }

@@ -20,7 +20,9 @@
  * circle into a squircle and squares off capsule ends, so every effectively
  * uncapped radius (50%, 100%, or a pill radius far above the box size) pairs
  * `corner-shape: round` with its `border-radius` in the owning component
- * sheet. The corner-shape stylesheet spec enforces that pairing. */
+ * sheet. The corner-shape stylesheet spec enforces that pairing. A rule
+ * that inherits its parent's radius also inherits its corner-shape, which the
+ * radius stylesheet spec enforces. */
 @supports (corner-shape: superellipse(1.5)) {
   :root {
     --dsw-corner-shape: superellipse(1.5);

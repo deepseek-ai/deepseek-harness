@@ -157,6 +157,7 @@
   inset: 0 auto 0 0;
   width: 20px;
   border-radius: inherit;
+  corner-shape: inherit;
   outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   /* The scroller clips the left edge; keep the marker's ring inside it. */
   outline-offset: -1px;

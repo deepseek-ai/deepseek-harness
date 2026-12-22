@@ -49,7 +49,7 @@ H 表示以 CSS 像素计、包含边框的设计外部高度。R 表示在 CSS 
 
 普通控件和卡片使用具名 token，不新增 10px、14px、18px、24px 等局部数值。计划任务控件、Desktop 引导、账号通知和快捷键控件保留所属包的几何规则；[圆角例外记录](../packages/client/ui-theme/tests/expected/radius-exceptions.expected.json)逐项固定允许的文件、选择器及声明，不豁免整个包。组件族专用属性可引用共享 token，例如 `--dsl-guide-entry-radius`。由真实内缩距离派生的几何可使用 `calc()`；它不构成新的尺度档位。
 
-普通圆角表面在支持时使用主题的 `superellipse(1.5)` 曲线。`corner-shape` 不会继承：主题将它应用于元素及其 `::before`/`::after`。不支持的引擎按写入值保留普通圆弧。半径 token 保留书写的常规值并乘以 `--dsw-corner-radius-scale`：该倍率在支持守卫外为 `1`，在守卫内为 `1.3889`（`1 / 0.72`）；局部字面量半径使用同一倍率，例如 `calc(10px * var(--dsw-corner-radius-scale, 1))`。用 `corner-shape: round` 退出超椭圆的规则保留未放大的字面量半径。不要添加组件专用的平滑规则，导致底色与外框使用不同曲线。
+普通圆角表面在支持时使用主题的 `superellipse(1.5)` 曲线。`corner-shape` 不会继承：主题将它应用于元素及其 `::before`/`::after`。不支持的引擎按写入值保留普通圆弧。半径 token 保留书写的常规值并乘以 `--dsw-corner-radius-scale`：该倍率在 `@supports` 块外为 `1`，在块内为 `1.3889`（`1 / 0.72`）；组件内的字面量半径也乘以同一倍率，例如 `calc(10px * var(--dsw-corner-radius-scale, 1))`。使用 `corner-shape: round` 的规则不再叠加超椭圆，其字面量半径保持原值。继承父元素半径的规则（`border-radius: inherit`）同时写 `corner-shape: inherit`，否则子元素会按超椭圆绘制父元素的圆形端部。不要添加组件专用的平滑规则，导致底色与外框使用不同曲线。
 
 保留有意设计的圆形与胶囊：头像和状态点使用 `50%`；明确的胶囊与全圆轨道可使用 `999px`。每个此类全圆声明都在同一规则中配对 `corner-shape: round`。超椭圆画不出半圆形的端部，因此缩放后达到元素高度一半的有限圆角同样是胶囊：写成 `999px` 并配对 `corner-shape: round`，不写缩放圆角；规则声明了高度时，圆角样式测试会拒绝这种写法。不要因为高度较小就把所有按钮变成胶囊。图形标记或微型轨道等细小绘制细节可保留既有局部几何，但不能据此给外围控件使用任意圆角。
 

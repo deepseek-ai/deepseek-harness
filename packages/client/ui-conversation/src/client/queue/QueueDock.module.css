@@ -41,6 +41,7 @@
   z-index: -1;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   content: '';
@@ -54,6 +55,7 @@
   /* The input card's own top border closes the shape below. */
   border-bottom: none;
   border-radius: inherit;
+  corner-shape: inherit;
   content: '';
   pointer-events: none;
 }

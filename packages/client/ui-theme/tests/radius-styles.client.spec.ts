@@ -7,11 +7,6 @@ import { packageStylesheets, parseRules, varReferences } from './stylesheet-scan
 const base = readFileSync(fileURLToPath(new URL('../src/styles/base.css', import.meta.url)), 'utf8')
 const tokens = new Set(parseRules(base).flatMap(rule => rule.declarations)
   .filter(([name]) => name.startsWith('--dsw-radius-')).map(([name]) => name))
-// Navigation markers and the 10px switch track are drawings, not control containers.
-const drawings = new Map([
-  ['ui-chat/src/client/chat/TurnNavigator.module.css', '.mark'],
-  ['ui-trajectory/src/client/TrajectoryToolbar.module.css', '.controlTrack'],
-])
 
 /**
  * A local ordinary radius multiplied by the engine corner scale that
@@ -110,6 +105,23 @@ function superellipseCapsules(css: string): string[] {
   })
 }
 
+/**
+ * Rules whose radius inherits from the parent without its corner shape.
+ * corner-shape does not inherit by default, so such a rule draws the parent's
+ * radius with the universal superellipse even when the parent is round.
+ * @param css - stylesheet text.
+ * @returns offending declarations in source order.
+ */
+function inheritedRadiiWithoutShape(css: string): string[] {
+  return parseRules(css).flatMap((rule) => {
+    const declarations = new Map(rule.declarations)
+    if (declarations.get('corner-shape') === 'inherit') return []
+    return rule.declarations
+      .filter(([property, value]) => isRadiusProperty(property) && value === 'inherit')
+      .map(([property]) => `${rule.selectors.join(', ')}: ${property}: inherit`)
+  })
+}
+
 describe('component radius scale', () => {
   it('rejects local radii and misspelled tokens while accepting drawing details and full-round shapes', () => {
     expect(unscaledRadii('.button { border-radius: 14px; }')).toHaveLength(1)
@@ -154,14 +166,25 @@ describe('component radius scale', () => {
     expect(capsules).toEqual([])
   })
 
+  it('rejects an inherited radius that leaves the corner shape uninherited', () => {
+    expect(inheritedRadiiWithoutShape('.fill { border-radius: inherit; }')).toHaveLength(1)
+    expect(inheritedRadiiWithoutShape('.head { border-top-left-radius: inherit; }')).toHaveLength(1)
+    expect(inheritedRadiiWithoutShape('.fill { border-radius: inherit; corner-shape: inherit; }')).toEqual([])
+    expect(inheritedRadiiWithoutShape('.fill{border-radius:inherit;corner-shape:inherit}')).toEqual([])
+  })
+
+  it('inherits the corner shape with every inherited radius in package stylesheets', () => {
+    const mismatched = packageStylesheets().flatMap(file =>
+      inheritedRadiiWithoutShape(readFileSync(file, 'utf8')).map(declaration => `${file} ${declaration}`))
+    expect(mismatched).toEqual([])
+  })
+
   it('keeps client component radii on the shared scale with exact package-owned exceptions', () => {
     const exceptions = JSON.parse(readFileSync(new URL('./expected/radius-exceptions.expected.json', import.meta.url), 'utf8')) as Record<string, string[]>
     const failures = Object.fromEntries(packageStylesheets()
       .filter(file => file.includes('/packages/client/') && file.includes('/src/') && !file.includes('/src/styles/'))
       .map((file): [string, string[]] => {
-        const drawing = [...drawings].find(([suffix]) => file.endsWith(suffix))?.[1]
         const radii = unscaledRadii(readFileSync(file, 'utf8'))
-          .filter(failure => drawing === undefined || !failure.startsWith(`${drawing}:`))
         return [file.slice(file.indexOf('/packages/client/') + '/packages/client/'.length), radii]
       }).filter(([, radii]) => radii.length > 0))
     expect(failures).toEqual(exceptions)

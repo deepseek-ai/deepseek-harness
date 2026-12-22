@@ -206,6 +206,7 @@
 .fill {
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--dsw-alias-brand-primary);
   transition: width 200ms ease-out;
 }

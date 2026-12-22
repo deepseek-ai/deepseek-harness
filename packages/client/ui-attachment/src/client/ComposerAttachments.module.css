@@ -69,6 +69,7 @@
   width: 35%;
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--dsw-alias-brand-primary);
   animation: image-upload-progress 1.2s ease-in-out infinite alternate;
 }

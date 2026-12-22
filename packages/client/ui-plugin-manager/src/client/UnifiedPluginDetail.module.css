@@ -40,6 +40,7 @@
   inset: 0;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: inherit;
+  corner-shape: inherit;
   pointer-events: none;
 }
 

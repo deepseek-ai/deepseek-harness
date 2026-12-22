@@ -1033,6 +1033,7 @@
   padding: 0 26px;
   appearance: textfield;
   border-radius: inherit;
+  corner-shape: inherit;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }

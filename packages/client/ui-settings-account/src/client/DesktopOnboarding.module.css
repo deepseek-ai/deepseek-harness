@@ -168,6 +168,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   pointer-events: none;
   transition: opacity 120ms ease, border-color 120ms ease;
 }
