@@ -9,7 +9,7 @@ import { locationOf, type ReadDocumentBytes } from '../rpc.ts'
 import { failureLine } from '../failure-line.ts'
 import { documentTabInfoFactory } from '../document/contract.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type OfficePreviewKey } from './locales.ts'
-import { OfficePreviewCache, type ReadOfficeBytes, type ReadOfficeDocument } from './cache.ts'
+import { OfficePreviewCache, type ReadOfficeBytes, type ReadOfficeDocument, type StatOfficeSource } from './cache.ts'
 import { pdfBodyRegistration } from '../pdf/index.ts'
 import { LazyPdfBody } from '../pdf/LazyPdfBody.tsx'
 import { PdfPageNoticeAction } from '../pdf/PageNotice.tsx'
@@ -29,7 +29,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /**
  * Register Office previews with versioned PDF reuse and missing-font notices.
  * @param ctx - Client renderer registry, localized copy, and optional Host Remotes.
- * @param config - Resolved Office preview cache limits.
+ * @param config - Resolved Office preview cache and remote read limits.
  */
 export function apply(ctx: Context, config: OfficeLimits): void {
   const id = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office'
@@ -88,27 +88,29 @@ export function apply(ctx: Context, config: OfficeLimits): void {
   ctx.inject(['remote', 'remote:officeKit', 'remote:workspaceFiles'], (scope) => {
     const convert: ReadOfficeBytes = async (file, signal, priority) => {
       signal.throwIfAborted()
-      const result = await scope.remote.officeKit.render(file.sessionId, file.path, priority, signal)
+      const result = await scope.remote.officeKit.render(file.sessionId, locationOf(file), priority, signal)
       signal.throwIfAborted()
       if (!result.ok && result.error.code === 'document-render/failed') {
         throw new Error(t(conversionErrorKey(result.error.details.reason)), { cause: result.error })
       }
       return result
     }
+    const checkSource: StatOfficeSource = async (file, signal) => {
+      const authorized = await scope.remote.workspaceFiles.readBytes(
+        file.sessionId, locationOf(file), { range: { offset: 0, length: 1 } }, signal,
+      )
+      signal.throwIfAborted()
+      return authorized
+    }
     const createCache = () => new OfficePreviewCache(
-      async (file, signal) => {
-        const location = locationOf(file)
-        const authorized = await scope.remote.workspaceFiles.readBytes(
-          file.sessionId, location, { range: { offset: 0, length: 1 } }, signal,
-        )
-        signal.throwIfAborted()
-        if (!authorized.ok) return authorized
-        const metadata = await scope.remote.workspaceFiles.stat(file.sessionId, location, signal)
-        if (metadata.ok && (authorized.value.absolutePath !== metadata.value.absolutePath
-          || authorized.value.version !== metadata.value.version)) {
-          throw new Error(t('changed'))
-        }
-        return metadata
+      (file, signal) => {
+        if (file.hostId === undefined) return checkSource(file, signal)
+        const timeout = AbortSignal.timeout(config.remoteReadTimeoutMs)
+        return checkSource(file, AbortSignal.any([signal, timeout])).catch((error: unknown) => {
+          throw error === timeout.reason
+            ? /* plain-error: The preview displays this localized message. */ new Error(t('timeout'), { cause: error })
+            : error
+        })
       },
       convert, config.maxCachedEntries, config.maxCachedBytes, config.maxPending, config.maxReaders,
       async (signal) => {
@@ -121,8 +123,6 @@ export function apply(ctx: Context, config: OfficeLimits): void {
     let cache = createCache()
     const retired = new Set<Promise<void>>()
     read = async (file, signal) => {
-      // Conversion is local only, and cache keys omit the host, so a remote target must not reach the cache.
-      if (file.hostId !== undefined) return unavailable(file, signal)
       const result = await cache.read(file, signal)
       if (!result.ok && (result.error.code === 'gateway/invocation-unavailable' || result.error.code === 'gateway/service-unavailable')) {
         throw new Error(t('unavailable'), { cause: result.error })

@@ -219,6 +219,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'workspace-file/outside-workspace': { readonly path: string }
     /** The requested page exceeds the configured byte cap; nothing is returned. */
     'workspace-file/too-large': { readonly path: string; readonly limit: number }
+    /** The file changed, moved, or disappeared while being read. */
+    'workspace-file/changed': { readonly path: string }
     /** The content read so far is not decodable UTF-8 text, or the page carries NUL bytes. */
     'workspace-file/not-text': { readonly path: string }
     /** The path is not a regular file, so it has no text to read. */

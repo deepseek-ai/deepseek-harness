@@ -783,7 +783,6 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-client-ui-office-frame-forwarding`
 
-- `inject`: `fs` · `sandboxPolicy`
 - `source`: [`packages/experimental/client-ui-office-frame-forwarding/src/config.ts`](../packages/experimental/client-ui-office-frame-forwarding/src/config.ts)
 
 ```ts config-catalog
@@ -957,6 +956,8 @@ export interface OfficeLimits {
   maxPending: number
   /** Maximum readers including source and renderer metadata lookups. */
   maxReaders: number
+  /** Milliseconds for the authorization and version checks of one remote execution-host file, before conversion. */
+  remoteReadTimeoutMs: number
 }
 
 /** Browser spreadsheet parser and dense cell allocation limits. */
@@ -3858,7 +3859,10 @@ export interface Config {
   outputRetentionMs: number
   /** Maximum bytes across retained converted and recalculated files; the oldest leave first. */
   maxOutputStoreBytes: number
-  /** Deadline in milliseconds of one conversion, or of all Poppler processes of one rendering; excludes the DSH queue. */
+  /**
+   * Milliseconds per remote authorization, admitted remote source read, and conversion, excluding queue waits.
+   * One Poppler rendering shares its conversion deadline across all processes.
+   */
   timeoutMs: number
   /** Maximum authorized source bytes. */
   maxInputBytes: number

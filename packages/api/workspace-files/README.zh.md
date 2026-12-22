@@ -50,7 +50,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 `read` 按行分页，绝不按字节；字节窗口走 `readBytes(sessionId, { path, hostId? }, { range: { offset?, length? } })`。`options.range.offset` 是 0 起算的首字节，缺省为 0；`options.range.length` 是窗口最多的字节数，缺省为 `maxBytes` 且不得超过它——更长的窗口以 `too-large` 失败而不是被截短，不是整数或越界的 offset / length 则是 `gateway/bad-request`。`data` 字段包含窗口内容，到文件末尾时短于 `length`，位于或越过末尾时为空；窗口含文件最后一个字节时 `eof` 为 true。不做任何解码，也不按二进制拒绝，因此图片或含 NUL 的文件在 `read` 以 `not-text` 失败之处仍可读出。与页一样附带同一 `version` 与 `bytes`。
 
-必填的选项对象传 `{}` 时，在 `maxFileBytes` 上限内读取完整文件；传 `{ range: {} }` 时，在 `maxBytes` 上限内读取默认字节窗口。超大完整文件失败，不截断。`baseFile` 与 `range` 可以组合，窗口始终不受完整文件上限约束。二进制 Remote 使用 Connection 的 multipart 响应传递 JSON 元数据与原始字节；生成的 Client 将附件作为 `Blob` 返回。调用方取消会传到文件系统。端点返回数据，不提供可导航的文档。
+必填的选项对象传 `{}` 时，在 `maxFileBytes` 上限内读取完整文件；传 `{ range: {} }` 时，在 `maxBytes` 上限内读取默认字节窗口。超大完整文件失败，不截断。`baseFile` 与 `range` 可以组合，窗口始终不受完整文件上限约束。Office 预览等 Host 服务可对绝对 `location.path` 调用进程内 `readFileBytes(scope, location, maxBytes, signal)` 方法，在 `location.hostId` 对应的已授权主机上按自有 `maxBytes` 上限读取完整文件；远端 `exec-host` 传输通过 `readByteRange` 分块读取并在读后复核文件身份、版本与大小（传输中途变更时返回 `workspace-file/changed`），并在无界缓冲前以 `workspace-file/too-large` 拒绝超限源文件。二进制 Remote 使用 Connection 的 multipart 响应传递 JSON 元数据与原始字节；生成的 Client 将附件作为 `Blob` 返回。调用方取消会传到文件系统。端点返回数据，不提供可导航的文档。
 
 ### 文件读取与目录检查
 
@@ -88,7 +88,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 失败
 
-每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、搜索或监听）、`workspace-file/watch-unsupported`（监听初始化失败或远程主机不支持监听）、`workspace-file/host-not-authorized`（请求的 `hostId` 未向该 Session 授权）、`workspace-file/host-unavailable`（执行主机不可用或 cold Session 主机未能校验）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
+每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、搜索或监听）、`workspace-file/watch-unsupported`（监听初始化失败或远程主机不支持监听）、`workspace-file/host-not-authorized`（请求的 `hostId` 未向该 Session 授权）、`workspace-file/host-unavailable`（执行主机不可用或 cold Session 主机未能校验）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/changed`（读取期间文件变更、移动或消失）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
 
 ### Client 文件资源
 

@@ -19,7 +19,7 @@ test('exports only the mount and its injections at runtime', () => {
   expect(Object.keys(plugin).sort()).toEqual(['inject', 'mountOfficePreview'])
 })
 
-test('mounts the Remote but registers no UI when the Host does not render this workspace locally', async () => {
+test('mounts the Remote but registers no UI when the Host lacks native preview support', async () => {
   const f = fixture(() => (async function* () {})(), false, { local: false })
   const dispose = await plugin.mountOfficePreview(f.ctx, contribution)
   expect(f.remote.$mount).toHaveBeenCalledExactlyOnceWith(contribution)

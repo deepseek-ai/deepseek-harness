@@ -29,10 +29,7 @@ function unwrap<T>(result: RemoteResult<T>): T {
   return result.value
 }
 
-/**
- * Register native preview in a document with frame forwarding whose Host renders this workspace locally; others keep
- * the existing preview.
- */
+/** Register native preview when the document supports frame forwarding and the Host can render native previews. */
 async function register(ctx: Context): Promise<void> {
   const frames = ctx.frameForwarding
   const availability = await ctx.remote.officePreview.availability()
