@@ -122,11 +122,13 @@ internal sealed class WindowHint : Canvas
         IconSize / 30.8, 0, 0, IconSize / 30.8, -0.4 * (IconSize / 30.8), -0.4 * (IconSize / 30.8) + PointerOffsetY));
     private static readonly Transform PauseIconTransform = Freeze(new MatrixTransform(
         PauseIconSize / 12.0, 0, 0, PauseIconSize / 12.0, 0, 0));
-    private static readonly IEasingFunction PaletteEase = Freeze(new SineEase { EasingMode = EasingMode.EaseInOut });
+    private static readonly IEasingFunction FadeOutEase = Freeze(new SineEase { EasingMode = EasingMode.EaseIn });
+    private static readonly IEasingFunction FadeInEase = Freeze(new SineEase { EasingMode = EasingMode.EaseOut });
 
+    private readonly record struct VisualState(string? Text, string? ShortText, bool Paused, Variant Variant);
+
+    private readonly Action? onSwap;
     private readonly Border pill;
-    private readonly Rectangle runningBackdrop;
-    private readonly Rectangle pausedBackdrop;
     private readonly Rectangle surge;
     private readonly Grid iconSlot;
     private readonly DockPanel row;
@@ -142,8 +144,10 @@ internal sealed class WindowHint : Canvas
     private readonly List<(AnimationClock Clock, IAnimatable Target, DependencyProperty[] Properties)> palettePlaying = [];
     private double? measuredTextWidth;
     private bool shown;
-    private bool? lastPaused;
-    private Variant? lastVariant;
+    private bool? displayedPaused;
+    private Variant? displayedVariant;
+    private VisualState? pendingSwap;
+    private int swapGeneration;
 
     private static T Freeze<T>(T value) where T : Freezable
     {
@@ -228,26 +232,10 @@ internal sealed class WindowHint : Canvas
         return false;
     }
 
-    internal WindowHint()
+    internal WindowHint(Action? onSwap = null)
     {
+        this.onSwap = onSwap;
         IsHitTestVisible = false;
-
-        runningBackdrop = new Rectangle
-        {
-            IsHitTestVisible = false,
-            RadiusX = PillHeight / 2,
-            RadiusY = PillHeight / 2,
-            Fill = RunningFill,
-        };
-
-        pausedBackdrop = new Rectangle
-        {
-            Opacity = 0,
-            IsHitTestVisible = false,
-            RadiusX = PillHeight / 2,
-            RadiusY = PillHeight / 2,
-            Fill = PausedFill,
-        };
 
         surge = new Rectangle
         {
@@ -278,7 +266,7 @@ internal sealed class WindowHint : Canvas
             Height = PauseIconSize,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Opacity = 0,
+            Visibility = Visibility.Collapsed,
             RenderTransform = PauseIconTransform,
         };
 
@@ -325,8 +313,6 @@ internal sealed class WindowHint : Canvas
         row.Children.Add(label);
 
         var body = new Grid();
-        body.Children.Add(runningBackdrop);
-        body.Children.Add(pausedBackdrop);
         body.Children.Add(surge);
         body.Children.Add(row);
 
@@ -348,6 +334,7 @@ internal sealed class WindowHint : Canvas
             Height = PillHeight,
             CornerRadius = new CornerRadius(PillHeight / 2),
             BorderThickness = new Thickness(0),
+            Background = RunningFill,
             Child = body,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = transform,
@@ -372,11 +359,43 @@ internal sealed class WindowHint : Canvas
 
     internal double SetState(string? text, string? shortText, bool paused, Variant variant = Variant.Full, bool animated = false)
     {
-        var resolved = variant switch
+        var next = new VisualState(text, shortText, paused, variant);
+        if (!animated || !shown)
+        {
+            CancelPaletteSwap();
+            ApplyVisualState(next);
+            return variant == Variant.IconOnly ? 0 : NaturalTextWidth;
+        }
+        if (pendingSwap != null)
+        {
+            if (displayedPaused == paused)
+            {
+                // Toggled back before fade-out finished: cancel the swap and fade back in.
+                CancelPaletteSwap();
+                ApplyVisualState(next);
+                FadePill(to: 1, FadeInEase);
+                return variant == Variant.IconOnly ? 0 : NaturalTextWidth;
+            }
+            // Keep the old pill geometry while fading to 0; swap at midpoint uses the latest target.
+            pendingSwap = next;
+            return displayedVariant == Variant.IconOnly ? 0 : NaturalTextWidth;
+        }
+        if (displayedPaused != null && displayedPaused != paused)
+        {
+            StartPaletteTransition(next);
+            return displayedVariant == Variant.IconOnly ? 0 : NaturalTextWidth;
+        }
+        ApplyVisualState(next);
+        return variant == Variant.IconOnly ? 0 : NaturalTextWidth;
+    }
+
+    private void ApplyVisualState(VisualState state)
+    {
+        var resolved = state.Variant switch
         {
             Variant.IconOnly => string.Empty,
-            Variant.Short => shortText ?? string.Empty,
-            _ => text ?? string.Empty,
+            Variant.Short => state.ShortText ?? string.Empty,
+            _ => state.Text ?? string.Empty,
         };
         if (resolved != label.Text)
         {
@@ -384,94 +403,70 @@ internal sealed class WindowHint : Canvas
             labelOffset.Y = ContainsCjk(resolved) ? 0 : LatinTextOffsetY;
             measuredTextWidth = null;
         }
-        var pausedChanged = lastPaused != paused;
-        var variantChanged = lastVariant != variant;
+        var pausedChanged = displayedPaused != state.Paused;
+        var variantChanged = displayedVariant != state.Variant;
         if (pausedChanged)
         {
-            lastPaused = paused;
-            ApplyPalette(paused, animate: shown && animated);
+            displayedPaused = state.Paused;
+            pill.Background = state.Paused ? PausedFill : RunningFill;
+            surge.Fill = state.Paused ? PausedSurge : RunningSurge;
+            pillShadow.Color = state.Paused ? PausedShadowColor : RunningShadowColor;
+            pillShadow.Opacity = state.Paused ? 0.26 : 0.28;
+            labelShadow.Color = state.Paused ? PausedLabelShadowColor : RunningLabelShadowColor;
+            labelShadow.Opacity = state.Paused ? 0.34 : 0.32;
+            pointerIcon.Visibility = state.Paused ? Visibility.Collapsed : Visibility.Visible;
+            pauseIcon.Visibility = state.Paused ? Visibility.Visible : Visibility.Collapsed;
         }
         if (variantChanged || pausedChanged)
         {
-            lastVariant = variant;
-            var iconOnly = variant == Variant.IconOnly;
+            displayedVariant = state.Variant;
+            var iconOnly = state.Variant == Variant.IconOnly;
             label.Visibility = iconOnly ? Visibility.Collapsed : Visibility.Visible;
             row.Margin = iconOnly ? new Thickness(0) : new Thickness(LeadingPadding, 0, TrailingPadding, 0);
             row.HorizontalAlignment = iconOnly ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
             if (iconOnly)
             {
-                iconSlot.Margin = new Thickness(paused ? 0 : PointerIconOnlyOffsetX, 0, 0, 0);
+                iconSlot.Margin = new Thickness(state.Paused ? 0 : PointerIconOnlyOffsetX, 0, 0, 0);
             }
             else
             {
                 iconSlot.Margin = new Thickness(0, 0, IconGap, 0);
             }
         }
-        return variant == Variant.IconOnly ? 0 : NaturalTextWidth;
     }
 
-    private void ApplyPalette(bool paused, bool animate)
+    private void CancelPaletteSwap()
     {
-        surge.Fill = paused ? PausedSurge : RunningSurge;
-        double targetRunning = paused ? 0 : 1;
-        double targetPaused = paused ? 1 : 0;
-        double targetPointer = paused ? 0 : 1;
-        double targetPause = paused ? 1 : 0;
-        var targetShadowColor = paused ? PausedShadowColor : RunningShadowColor;
-        double targetShadowOpacity = paused ? 0.26 : 0.28;
-        var targetLabelShadowColor = paused ? PausedLabelShadowColor : RunningLabelShadowColor;
-        double targetLabelShadowOpacity = paused ? 0.34 : 0.32;
-
-        if (!animate)
-        {
-            Stop(palettePlaying);
-            runningBackdrop.Opacity = targetRunning;
-            pausedBackdrop.Opacity = targetPaused;
-            pointerIcon.Opacity = targetPointer;
-            pauseIcon.Opacity = targetPause;
-            pillShadow.Color = targetShadowColor;
-            pillShadow.Opacity = targetShadowOpacity;
-            labelShadow.Color = targetLabelShadowColor;
-            labelShadow.Opacity = targetLabelShadowOpacity;
-            return;
-        }
-
-        double fromRunning = runningBackdrop.Opacity;
-        double fromPaused = pausedBackdrop.Opacity;
-        double fromPointer = pointerIcon.Opacity;
-        double fromPause = pauseIcon.Opacity;
-        var fromShadowColor = pillShadow.Color;
-        double fromShadowOpacity = pillShadow.Opacity;
-        var fromLabelShadowColor = labelShadow.Color;
-        double fromLabelShadowOpacity = labelShadow.Opacity;
-
+        swapGeneration++;
+        pendingSwap = null;
         Stop(palettePlaying);
-        runningBackdrop.Opacity = targetRunning;
-        pausedBackdrop.Opacity = targetPaused;
-        pointerIcon.Opacity = targetPointer;
-        pauseIcon.Opacity = targetPause;
-        pillShadow.Color = targetShadowColor;
-        pillShadow.Opacity = targetShadowOpacity;
-        labelShadow.Color = targetLabelShadowColor;
-        labelShadow.Opacity = targetLabelShadowOpacity;
+    }
 
-        var duration = new Duration(Span(PaletteTransition));
-        Play(new DoubleAnimation(fromRunning, targetRunning, duration) { EasingFunction = PaletteEase },
-            palettePlaying, runningBackdrop, OpacityProperty);
-        Play(new DoubleAnimation(fromPaused, targetPaused, duration) { EasingFunction = PaletteEase },
-            palettePlaying, pausedBackdrop, OpacityProperty);
-        Play(new DoubleAnimation(fromPointer, targetPointer, duration) { EasingFunction = PaletteEase },
-            palettePlaying, pointerIcon, OpacityProperty);
-        Play(new DoubleAnimation(fromPause, targetPause, duration) { EasingFunction = PaletteEase },
-            palettePlaying, pauseIcon, OpacityProperty);
-        Play(new ColorAnimation(fromShadowColor, targetShadowColor, duration) { EasingFunction = PaletteEase },
-            palettePlaying, pillShadow, DropShadowEffect.ColorProperty);
-        Play(new DoubleAnimation(fromShadowOpacity, targetShadowOpacity, duration) { EasingFunction = PaletteEase },
-            palettePlaying, pillShadow, DropShadowEffect.OpacityProperty);
-        Play(new ColorAnimation(fromLabelShadowColor, targetLabelShadowColor, duration) { EasingFunction = PaletteEase },
-            palettePlaying, labelShadow, DropShadowEffect.ColorProperty);
-        Play(new DoubleAnimation(fromLabelShadowOpacity, targetLabelShadowOpacity, duration) { EasingFunction = PaletteEase },
-            palettePlaying, labelShadow, DropShadowEffect.OpacityProperty);
+    private void FadePill(double to, IEasingFunction easing, Action? onCompleted = null)
+    {
+        double from = pill.Opacity;
+        Stop(palettePlaying);
+        pill.Opacity = to;
+        var half = new Duration(Span(PaletteTransition / 2));
+        var fade = new DoubleAnimation(from, to, half) { EasingFunction = easing };
+        var clock = Play(fade, palettePlaying, pill, OpacityProperty);
+        if (onCompleted != null)
+            clock.Completed += (_, _) => onCompleted();
+    }
+
+    private void StartPaletteTransition(VisualState next)
+    {
+        CancelPaletteSwap();
+        pendingSwap = next;
+        int generation = swapGeneration;
+        FadePill(to: 0, FadeOutEase, () =>
+        {
+            if (generation != swapGeneration || pendingSwap is not { } target) return;
+            pendingSwap = null;
+            ApplyVisualState(target);
+            FadePill(to: 1, FadeInEase);
+            onSwap?.Invoke();
+        });
     }
 
     internal void Layout(double pillWidth, bool animated, bool playEntrance = true)
@@ -483,8 +478,8 @@ internal sealed class WindowHint : Canvas
         pill.Width = pillWidth;
         if (!animated)
         {
+            CancelPaletteSwap();
             Stop(entrancePlaying);
-            Stop(palettePlaying);
             pill.Opacity = 1;
             rise.Y = 0;
             scale.ScaleX = 1;
@@ -500,8 +495,8 @@ internal sealed class WindowHint : Canvas
     internal void Hide()
     {
         shown = false;
+        CancelPaletteSwap();
         Stop(entrancePlaying);
-        Stop(palettePlaying);
         pill.Opacity = 1;
         rise.Y = 0;
         scale.ScaleX = 1;
@@ -552,7 +547,7 @@ internal sealed class WindowHint : Canvas
         Play(pulseAnim, entrancePlaying, surge, OpacityProperty);
     }
 
-    private static void Play(
+    private static AnimationClock Play(
         AnimationTimeline animation,
         List<(AnimationClock Clock, IAnimatable Target, DependencyProperty[] Properties)> group,
         IAnimatable target,
@@ -565,6 +560,7 @@ internal sealed class WindowHint : Canvas
         var entry = (clock, target, properties);
         group.Add(entry);
         clock.Completed += (_, _) => group.Remove(entry);
+        return clock;
     }
 
     private static void Stop(List<(AnimationClock Clock, IAnimatable Target, DependencyProperty[] Properties)> group)

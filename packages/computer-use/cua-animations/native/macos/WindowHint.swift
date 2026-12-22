@@ -29,6 +29,7 @@ import QuartzCore
         let frame: CGRect
         let scale: CGFloat
         let text: String
+        let textHeight: CGFloat
         let variant: Variant
         let paused: Bool
     }
@@ -44,6 +45,8 @@ import QuartzCore
     private let label = CATextLayer()
     private var shown = false
     private var presented: Presentation?
+    private var pendingPalette: Presentation?
+    private var paletteSwapTask: Task<Void, Never>?
     private var measuredText: String?
     private var measuredSize: CGSize = .zero
     private nonisolated static let pillHeight: CGFloat = 26
@@ -205,6 +208,7 @@ import QuartzCore
 
     /// Hides the hint and drops running entrance animations. The next non-nil layout replays the entrance when `animated`.
     func hide() {
+        cancelPaletteSwap()
         guard shown || !layer.isHidden else { return }
         shown = false
         isPaused = false
@@ -219,6 +223,12 @@ import QuartzCore
         pill.transform = CATransform3DIdentity
         surge.opacity = 0
         layer.isHidden = true
+    }
+
+    private func cancelPaletteSwap() {
+        paletteSwapTask?.cancel()
+        paletteSwapTask = nil
+        pendingPalette = nil
     }
 
     private func applyPalette(paused: Bool) {
@@ -288,98 +298,142 @@ import QuartzCore
         shown = true
         isPaused = paused
         variant = chosen
-        let next = Presentation(frame: frame, scale: scale, text: resolvedText, variant: chosen, paused: paused)
+        let next = Presentation(
+            frame: frame, scale: scale, text: resolvedText, textHeight: measured.height, variant: chosen,
+            paused: paused)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.isHidden = false
         layer.frame = CGRect(origin: .zero, size: size)
-
-        let paletteChanged = !appearing && presented?.paused != paused
-        let previousShadowColor = pill.shadowColor
-        let previousShadowOpacity = pill.shadowOpacity
-
-        if next != presented {
-            if presented?.paused != paused {
-                applyPalette(paused: paused)
-            }
-            if presented?.frame != frame {
-                let bounds = CGRect(origin: .zero, size: frame.size)
-                pill.bounds = bounds
-                pill.position = CGPoint(x: frame.midX, y: frame.midY)
-                pill.shadowPath = CGPath(roundedRect: bounds, cornerWidth: Self.pillHeight / 2,
-                                         cornerHeight: Self.pillHeight / 2, transform: nil)
-                body.frame = bounds
-                gradient.frame = bounds
-                surge.frame = bounds
-            }
-            if presented?.scale != scale {
-                icon.contentsScale = scale
-                label.contentsScale = scale
-            }
-            let iconBox = paused ? Self.pauseIconSize : Self.iconSize
-            let iconX: CGFloat
-            if chosen == .iconOnly {
-                iconX = (frame.width - iconBox) / 2 + (paused ? 0 : Self.pointerIconOnlyOffsetX)
-            } else if paused {
-                iconX = Self.leadingPadding + (Self.iconSize - Self.pauseIconSize) / 2
-            } else {
-                iconX = Self.leadingPadding
-            }
-            let iconY = (Self.pillHeight - iconBox) / 2 + (paused ? 0 : Self.pointerOffsetY)
-            icon.frame = CGRect(x: iconX, y: iconY, width: iconBox, height: iconBox)
-
-            if chosen == .iconOnly {
-                label.isHidden = true
-                label.string = nil
-            } else {
-                let textX = Self.leadingPadding + Self.iconSize + Self.iconGap
-                let availableTextWidth = max(0, frame.width - textX - Self.trailingPadding)
-                label.isHidden = availableTextWidth <= 0
-                let textOffsetY: CGFloat = Self.containsCjk(resolvedText) ? 0 : Self.latinTextOffsetY
-                label.frame = CGRect(
-                    x: textX,
-                    y: (Self.pillHeight - measured.height) / 2 + textOffsetY,
-                    width: availableTextWidth,
-                    height: measured.height)
-                if resolvedText != presented?.text {
-                    label.string = resolvedText
-                }
-            }
-            presented = next
-        }
         CATransaction.commit()
 
         if !animated {
+            cancelPaletteSwap()
+            if next != presented { applyPresentation(next) }
             pill.removeAllAnimations()
             body.removeAllAnimations()
             surge.removeAllAnimations()
             pill.opacity = 1
             pill.transform = CATransform3DIdentity
             surge.opacity = 0
-        } else if appearing && playEntrance {
-            startEntrance()
-        } else if paletteChanged {
-            let fade = CATransition()
-            fade.type = .fade
-            fade.duration = Self.paletteTransition
-            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            body.add(fade, forKey: kCATransition)
+            return
+        }
 
-            if let previousShadowColor {
-                let shadowColor = CABasicAnimation(keyPath: "shadowColor")
-                shadowColor.fromValue = previousShadowColor
-                shadowColor.toValue = pill.shadowColor
-                shadowColor.duration = Self.paletteTransition
-                shadowColor.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                pill.add(shadowColor, forKey: "paletteShadowColor")
+        if appearing {
+            cancelPaletteSwap()
+            applyPresentation(next)
+            if playEntrance { startEntrance() }
+            return
+        }
+
+        if pendingPalette != nil {
+            if next.paused == presented?.paused {
+                // Toggled back before fade-out finished: cancel the swap and fade back in.
+                cancelPaletteSwap()
+                if next != presented { applyPresentation(next) }
+                fadePill(to: 1, duration: Self.paletteTransition / 2, timing: .easeOut)
+            } else {
+                pendingPalette = next
+                if let current = presented {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    let x = round((size.width - current.frame.width) / 2)
+                    pill.position = CGPoint(x: x + current.frame.width / 2, y: next.frame.midY)
+                    CATransaction.commit()
+                }
             }
-            let shadowOpacity = CABasicAnimation(keyPath: "shadowOpacity")
-            shadowOpacity.fromValue = previousShadowOpacity
-            shadowOpacity.toValue = pill.shadowOpacity
-            shadowOpacity.duration = Self.paletteTransition
-            shadowOpacity.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            pill.add(shadowOpacity, forKey: "paletteShadowOpacity")
+            return
+        }
+
+        if presented?.paused != paused {
+            startPaletteTransition(to: next)
+        } else if next != presented {
+            applyPresentation(next)
+        }
+    }
+
+    private func applyPresentation(_ next: Presentation) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if presented?.paused != next.paused {
+            applyPalette(paused: next.paused)
+        }
+        if presented?.frame != next.frame {
+            let bounds = CGRect(origin: .zero, size: next.frame.size)
+            pill.bounds = bounds
+            pill.position = CGPoint(x: next.frame.midX, y: next.frame.midY)
+            pill.shadowPath = CGPath(roundedRect: bounds, cornerWidth: Self.pillHeight / 2,
+                                     cornerHeight: Self.pillHeight / 2, transform: nil)
+            body.frame = bounds
+            gradient.frame = bounds
+            surge.frame = bounds
+        }
+        if presented?.scale != next.scale {
+            icon.contentsScale = next.scale
+            label.contentsScale = next.scale
+        }
+        let iconBox = next.paused ? Self.pauseIconSize : Self.iconSize
+        let iconX: CGFloat
+        if next.variant == .iconOnly {
+            iconX = (next.frame.width - iconBox) / 2 + (next.paused ? 0 : Self.pointerIconOnlyOffsetX)
+        } else if next.paused {
+            iconX = Self.leadingPadding + (Self.iconSize - Self.pauseIconSize) / 2
+        } else {
+            iconX = Self.leadingPadding
+        }
+        let iconY = (Self.pillHeight - iconBox) / 2 + (next.paused ? 0 : Self.pointerOffsetY)
+        icon.frame = CGRect(x: iconX, y: iconY, width: iconBox, height: iconBox)
+
+        if next.variant == .iconOnly {
+            label.isHidden = true
+            label.string = nil
+        } else {
+            let textX = Self.leadingPadding + Self.iconSize + Self.iconGap
+            let availableTextWidth = max(0, next.frame.width - textX - Self.trailingPadding)
+            label.isHidden = availableTextWidth <= 0
+            let textOffsetY: CGFloat = Self.containsCjk(next.text) ? 0 : Self.latinTextOffsetY
+            label.frame = CGRect(
+                x: textX,
+                y: (Self.pillHeight - next.textHeight) / 2 + textOffsetY,
+                width: availableTextWidth,
+                height: next.textHeight)
+            if next.text != presented?.text {
+                label.string = next.text
+            }
+        }
+        presented = next
+        CATransaction.commit()
+    }
+
+    private func fadePill(to targetOpacity: Float, duration: Double, timing: CAMediaTimingFunctionName) {
+        let currentOpacity = pill.presentation()?.opacity ?? pill.opacity
+        pill.removeAnimation(forKey: "entranceOpacity")
+        pill.removeAnimation(forKey: "paletteFade")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        pill.opacity = targetOpacity
+        CATransaction.commit()
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = currentOpacity
+        fade.toValue = targetOpacity
+        fade.duration = duration
+        fade.timingFunction = CAMediaTimingFunction(name: timing)
+        pill.add(fade, forKey: "paletteFade")
+    }
+
+    private func startPaletteTransition(to next: Presentation) {
+        cancelPaletteSwap()
+        pendingPalette = next
+        let half = Self.paletteTransition / 2
+        fadePill(to: 0, duration: half, timing: .easeIn)
+        paletteSwapTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(half)) } catch { return }
+            guard let self, !Task.isCancelled, let target = self.pendingPalette else { return }
+            self.pendingPalette = nil
+            self.paletteSwapTask = nil
+            self.applyPresentation(target)
+            self.fadePill(to: 1, duration: half, timing: .easeOut)
         }
     }
 

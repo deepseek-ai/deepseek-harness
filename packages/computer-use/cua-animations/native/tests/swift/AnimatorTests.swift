@@ -159,7 +159,7 @@ private func motion(_ sequence: Int) -> CursorCue {
     #expect(WindowHint.placement(in: CGSize(width: 79, height: 120), radius: 8, textWidth: 240) == nil)
 }
 
-@MainActor @Test func hintShowsAnimatesSwitchesToStaticAndHides() throws {
+@MainActor @Test func hintShowsAnimatesSwitchesToStaticAndHides() async throws {
     let hint = WindowHint()
     #expect(hint.layer.isHidden)
 
@@ -189,30 +189,37 @@ private func motion(_ sequence: Int) -> CursorCue {
     #expect(!hint.layer.isHidden)
     #expect(pill.animation(forKey: "entranceOpacity") == nil)
 
-    // Updating to the paused state resizes the pill in place, crossfades the palette, and skips entrance replay.
+    // Updating to the paused state fades the old pill to 0 first, then swaps width/palette and fades back in.
     let body = try #require(pill.sublayers?.first)
+    let label = try #require(body.sublayers?.compactMap { $0 as? CATextLayer }.first)
+    let icon = try #require(body.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
     let defaultWidth = pill.bounds.width
     #expect(!hint.isPaused)
     hint.layout(
         size: size, scale: 2, radius: 16,
         text: "DeepSeek Harness is paused", paused: true, animated: true)
     #expect(hint.isPaused)
-    #expect(pill.bounds.width < defaultWidth)
     #expect(pill.animation(forKey: "entranceOpacity") == nil)
-    #expect(body.animation(forKey: kCATransition) != nil)
+    #expect(pill.animation(forKey: "paletteFade") != nil)
+    #expect(pill.opacity == 0)
+    #expect(pill.bounds.width == defaultWidth)
+    #expect(label.string as? String == automating)
 
-    // Clearing the text back to nil and paused: false in static mode cancels the crossfade and restores the palette.
+    try await GpuBorderTests.eventually(within: 4) { pill.opacity == 1 }
+    #expect(pill.bounds.width < defaultWidth)
+    #expect(label.string as? String == "DeepSeek Harness is paused")
+
+    // Clearing the text back to nil and paused: false in static mode cancels any fade and restores the palette at once.
     hint.layout(size: size, scale: 2, radius: 16, text: nil, paused: false, animated: false)
     #expect(!hint.isPaused)
-    #expect(body.animation(forKey: kCATransition) == nil)
+    #expect(pill.animation(forKey: "paletteFade") == nil)
+    #expect(pill.opacity == 1)
     #expect(hint.variant == .full)
     #expect(pill.bounds.width < defaultWidth)
     hint.layout(size: size, scale: 2, radius: 16, text: automating, paused: false, animated: true)
     #expect(pill.bounds.width == defaultWidth)
 
     // Shrinking past the 360 pt and 220 pt breakpoints transitions to short text and then the 26 pt icon-only badge.
-    let label = try #require(body.sublayers?.compactMap { $0 as? CATextLayer }.first)
-    let icon = try #require(body.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
     #expect(!label.isHidden && label.string as? String == "DeepSeek Harness is operating")
     #expect(icon.path != nil)
 

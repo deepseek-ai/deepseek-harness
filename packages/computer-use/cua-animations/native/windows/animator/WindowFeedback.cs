@@ -36,13 +36,15 @@ internal sealed class WindowFeedback
         internal bool Pressed;
         internal double ReleaseDelay;
         internal double Scale = 1;
+        private readonly Action onHintSwap;
         private Win32.Rect? previousBorderRect, previousHintRect, previousPointerRect;
         internal FeedbackPointer? PlacedPointer => previousPointerRect.HasValue ? Pointer : null;
         private bool disposed;
 
-        internal Surface(TargetWindow target)
+        internal Surface(TargetWindow target, Action onHintSwap)
         {
             Target = target;
+            this.onHintSwap = onHintSwap;
         }
 
         /// The hint pill, created on first use; null once the surface is disposed.
@@ -50,7 +52,7 @@ internal sealed class WindowFeedback
         {
             if (disposed) return null;
             if (Hint != null && HintSource != null) return Hint;
-            Hint = new WindowHint();
+            Hint = new WindowHint(onHintSwap);
             HintSource = new HwndSource(
                 new HwndSourceParameters("DSH window hint")
                 {
@@ -475,7 +477,7 @@ internal sealed class WindowFeedback
             }
             hooks.Add(target.ProcessId, handles);
         }
-        var result = new Surface(target);
+        var result = new Surface(target, Refresh);
         surfaces.Add(target.Handle, result);
         return result;
     }
