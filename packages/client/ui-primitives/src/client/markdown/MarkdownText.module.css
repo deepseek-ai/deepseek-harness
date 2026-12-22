@@ -137,7 +137,7 @@
 
 /* Loose lists wrap item text in paragraphs; items sit further apart than the
    paragraphs inside one item so each item still reads as one group. */
-.markdown :is(ul, ol):has(> li > p) > li:not(:first-child) {
+.markdown :is(ul, ol)[data-loose] > li:not(:first-child) {
   margin-top: 12px;
 }
 

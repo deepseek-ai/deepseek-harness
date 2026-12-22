@@ -300,7 +300,8 @@ describe('web e2e: Markdown image rendering', () => {
       const computed = getComputedStyle(element)
       return {
         borderRadius: computed.borderRadius,
-        stroke: computed.boxShadow,
+        // The 0.5px outline's color follows the theme; only its geometry is asserted.
+        stroke: computed.boxShadow.replace(/^.*\) /u, ''),
         decoding: element.getAttribute('decoding'),
         loading: element.getAttribute('loading'),
         maxWidth: computed.maxWidth,
@@ -308,7 +309,7 @@ describe('web e2e: Markdown image rendering', () => {
       }
     })).toEqual({
       borderRadius: '12px',
-      stroke: expect.stringMatching(/0px 0px 0px 0\.5px$/u),
+      stroke: '0px 0px 0px 0.5px',
       decoding: 'async',
       loading: 'lazy',
       maxWidth: 'min(100%, 640px)',

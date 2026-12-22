@@ -8,12 +8,11 @@ body,
   margin: 0;
 }
 
-/* The app fills one fixed page: the document neither scrolls nor bounces,
-   and scroll chaining from nested views stops here. Each view owns its own
-   scrollport. */
+/* Scroll chaining from nested views stops at the document, so trackpad
+   overscroll neither bounces the page nor navigates history. The document
+   stays scrollable so a zoomed-in visual viewport can still pan. */
 html,
 body {
-  overflow: hidden;
   overscroll-behavior: none;
 }
 
