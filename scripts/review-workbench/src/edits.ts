@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { diffArrays } from 'diff'
 import { changedLines } from './git.ts'
+import { sourceRole } from './paths.ts'
 import type { Notice, Patch, Replacement } from './types.ts'
 
 type Line = { text: string; line: number }
@@ -25,15 +26,17 @@ function* runs(file: Patch) {
 }
 
 /**
- * Group identical patch content within each file role.
+ * Match edits within a role, retaining operation, file metadata and line boundaries.
+ * A rename, type change or missing-newline marker needs its own review context.
  * @param files - Patches in report order.
  * @returns Groups with multiple occurrences.
  */
 export function repeatedPatches(files: Patch[]) {
   const clusters = new Map<string, number[]>()
   files.forEach((file, index) => {
-    if (!file.hunks.length || file.binary) return
-    const hash = createHash('sha256').update(file.role)
+    if (!file.hunks.length || file.binary || file.status === 'R' || file.status === 'T') return
+    if (file.hunks.some(h => h.lines.some(line => line.startsWith('\\')))) return
+    const hash = createHash('sha256').update(JSON.stringify([file.role, file.status, file.metadata, file.svg]))
     for (const { base, head } of runs(file)) {
       hash.update(JSON.stringify([base.map(r => r.text), head.map(r => r.text)]))
     }
@@ -115,7 +118,7 @@ export function recurring(files: Patch[], notices: Notice[] = []) {
   let skipped = 0
   const pairs = new Map<string, Replacement>()
   files.forEach((f, file) => {
-    if (f.role !== 'code' || f.binary) return
+    if (!sourceRole(f.role) || f.binary) return
     for (const { base, head } of runs(f)) {
       if (!base.length || base.length !== head.length) continue
       for (let j = 0; j < base.length; j++) {

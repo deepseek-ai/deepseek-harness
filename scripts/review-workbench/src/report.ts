@@ -2,7 +2,7 @@
 import { totalsMatch, type Patch, type Pull, type Report, type SourcePair } from './types.ts'
 import { Repository, sourcePaths, changedLines } from './git.ts'
 import { recurring, repeatedPatches } from './edits.ts'
-import { sourceFile } from './paths.ts'
+import { sourceFile, svgFile } from './paths.ts'
 import { analyzeTypes } from './typescript.ts'
 import { analyzeTools } from './tools.ts'
 import { analyzePersistence } from './persistence.ts'
@@ -107,6 +107,16 @@ export function compareRevisions(repo: Repository, pull: Pull, base: string): Re
   const pair: SourcePair = {
     base: repo.read(oldIndex, oldPaths, encoding),
     head: repo.read(newIndex, newPaths, encoding),
+  }
+  // A hunk can omit the opening SVG tag, definitions and unchanged shapes.
+  for (const f of files) {
+    const old = svgFile.test(f.oldPath) && f.status !== 'A' && pair.base.get(f.oldPath)
+    const next = svgFile.test(f.path) && f.status !== 'D' && pair.head.get(f.path)
+    if (old || next) {
+      f.svg = {}
+      if (old && old !== next) f.svg.base = old
+      if (next) f.svg.head = next
+    }
   }
   const report: Report = {
     pull,
