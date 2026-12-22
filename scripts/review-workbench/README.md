@@ -40,7 +40,9 @@ A chain of folders with one visible subfolder per level shares a row such as `pa
 
 File groups assign one role per path. Interface filters can overlap. **Public API** follows explicit TypeScript declarations, destructured bindings and local re-exports. Generated Typert exports link to the package entry point. In the interactive viewer, **View diff** opens the patch. In the static preview, **View context** expands a nearby excerpt. Check inferred types and runtime compatibility separately.
 
-**Tool schemas** compares the catalog, recorded tools, shared references and native operations. **Persistence** follows changed Session inventory nodes and matches decisions by root and digest. Source links identify candidates. The generator does not run plugins, migrations or tests. Repeated edits and literal test titles are syntax matches.
+**Tool schemas** compares the catalog, recorded tools, shared references and native operations. Source links identify candidates. The generator does not run plugins, migrations or tests. Repeated edits and literal test titles are syntax matches.
+
+**Persistence** shows added and removed properties once per matching pair of named Session objects. A property marked **Unchanged** has the same definition on both sides and changes on another object. Expand an event to inspect each field path and the inventory diff. Other changes, including unmatched union variants, appear directly under the affected root. A recorded decision links to the acknowledgement that matches the root and resulting digest.
 
 An **Incomplete analysis** banner identifies affected sections. Inspect the full patch when a source cannot be mapped. A zero means no matches in the inputs examined. Binary files show metadata only.
 

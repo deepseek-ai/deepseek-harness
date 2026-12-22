@@ -65,12 +65,22 @@ export interface ToolComparison {
   references?: { base: string; head: string } | undefined
   changes: ToolDelta[]
 }
+/** A named object, or a tagged member of a named union, shared by one or more roots. */
+export interface PersistedObject {
+  owner: string
+  variant?: string
+  context: { name: string; optional: boolean; type: string }[]
+}
+export type PersistedField = SchemaField & {
+  /** Only direct property edits with an unambiguous owner can share a diff. */
+  member?: { object: number; name: string; optional: boolean; selector?: string }
+}
 export interface PersistedRoot {
   name: string
   before?: string | undefined
   after?: string | undefined
   source: Ref
-  fields: SchemaField[]
+  fields: PersistedField[]
   decision?: { value: string; source: Ref }
 }
 export interface StorageMatch {
@@ -114,7 +124,7 @@ export interface Report {
   dependencies: (Change & { section: string; package: string })[]
   tools: ToolComparison[]
   toolSources: StorageMatch[]
-  persistence: { roots: PersistedRoot[]; total?: number; artifacts: number[]; storage: StorageMatch[] }
+  persistence: { roots: PersistedRoot[]; objects?: PersistedObject[]; total?: number; artifacts: number[]; storage: StorageMatch[] }
   notices: Notice[]
 }
 export interface SourcePair {

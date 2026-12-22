@@ -366,6 +366,8 @@ export function workbench(data, embedded, lines, buildFileTree) {
     let back = ''
     if (view === 'all' && String(i) === arg && pr.declarations[returnIndex]?.source?.file === i)
       back = to('api', 'Back to API', i, returnIndex)
+    if (view === 'all' && String(i) === arg && returnIndex === 'persistence')
+      back = to('persistence', 'Back to Persistence')
     const f = files[i]
     const onBase = f.status === 'D' || String(match).startsWith('b')
     const target =
@@ -771,31 +773,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
       .join('')
   }
 
-  // Group identical observed type changes, while retaining all source paths and decisions.
-  const missingDecision = pill('No matching record')
-  function rootCards(roots) {
-    const edits = roots.flatMap((root) => root.fields.map((f) => ({ root, f })))
-    const groups = group(edits, (x) => JSON.stringify([x.f.label, x.f.before, x.f.after]))
-    if (!groups.some(([, xs]) => xs.length > 1)) return ''
-    return groups
-      .map(([, xs]) => {
-        const { f } = xs[0]
-        const rows = xs.map(({ root, f }) => {
-          const rec = root.decision
-          return [
-            gotoRef(root.source, code(root.name)),
-            `<span class="trail">${fieldPath(f.path)}</span>`,
-            rec ? gotoRef(rec.source, pill(rec.value, 'blue')) : missingDecision,
-          ]
-        })
-        return panel(
-          esc(f.label) + ' · ' + count(xs.length, 'path'),
-          `<div class="shared">${f.before !== undefined ? `<div class="before">− ${val(f.before)}</div>` : ''}${f.after !== undefined ? `<div class="after">+ ${val(f.after)}</div>` : ''}</div>` +
-            columns(rows, ['Event or root', 'Field path', 'Recorded decision']),
-        )
-      })
-      .join('')
-  }
+
 
   function tools() {
     const list = pr.tools,
@@ -874,37 +852,108 @@ export function workbench(data, embedded, lines, buildFileTree) {
       )
     )
   }
-  function persistence() {
-    const { total, roots, artifacts, storage } = pr.persistence
-    const header = heading('Persistence', count(artifacts.length, 'artifact'))
-    const inventory =
-      total === undefined
-        ? hint('No comparable Session inventory. Inspect storage and projection matches separately.')
-        : metrics([
-            ['Changed roots', roots.length],
-            ['Head roots', total],
-            ['Matched decisions', roots.filter((r) => r.decision).length],
-          ])
-    const cards = roots
-      .map((r) => {
-        const ack = r.decision
-          ? gotoRef(r.decision.source, pill(r.decision.value, 'blue'))
-          : missingDecision
-        const meta = `<div class="artifactCount">${code(r.before?.slice(0, 12) || 'New root')}${icon('arrow-right', 15)}${code(r.after?.slice(0, 12) || 'Removed')}<span class="space"></span>${gotoRef(r.source, 'Inventory diff')}</div>`
-        return panel(code(r.name), meta + schemaFlow(r.fields), ack)
-      })
-      .join('')
-    const shared = rootCards(roots)
-    return (
-      header +
-      inventory +
-      (shared ? shared + more(count(roots.length, 'root') + ' · Digests and comparisons', cards, true) : cards) +
-      candidates(storage, 'Storage domains and projection source') +
-      (artifacts.length ? more('All persistence artifacts · ' + artifacts.length, fileRows(artifacts)) : '') +
-      hint(
-        'Paths come from the committed type graphs. A compatibility decision is linked only when its root and resulting digest match. Storage and projection candidates are syntax matches.',
+  function persistedLink(ref, label) {
+    const arrow = embedded ? '' : icon('arrow-right', 13)
+    return to('file', label + arrow, ref.file, atLine(ref.side, ref.line), 'persistence')
+  }
+  function objectName(owner) {
+    return owner.slice(owner.lastIndexOf('#') + 1)
+  }
+  function selectorText(selector) {
+    return selector.includes('][') ? selector : selector.slice(1, -1)
+  }
+  function objectCard({ owner, variant, context, edits }) {
+    const name = objectName(owner)
+    const file = owner.includes('#') ? owner.slice(0, owner.lastIndexOf('#')) : ''
+    const declaration = pr.declarations.find(d => {
+      const f = files[d.source.file]
+      const source = d.source.side === 'head' ? f.path : f.oldPath
+      return file === source && (d.name === name || edits.some(e => d.name === name + '.' + e.member.name))
+    })
+    const source = declaration?.source
+    const jump = source ? persistedLink(source, esc(file.split('/').at(-1)) + ':' + source.line) : ''
+    function property(key, optional, type, op) {
+      const marker = optional ? '?' : ''
+      const sign = { add: '+', remove: '−' }[op] || ''
+      const status = op === 'context' ? '<small>Unchanged</small>' : ''
+      const text = /^[a-zA-Z_$][\w$]*$/.test(key) ? key : JSON.stringify(key)
+      return `<div class="property-line ${op}"><b>${sign}</b><code>${esc(text)}${marker}: ${tokens(type)}</code>${status}</div>`
+    }
+    const existing = context.map(p => property(p.name, p.optional, p.type, 'context'))
+    const changes = edits.map(f => {
+      const added = f.before === undefined
+      return property(f.member.name, f.member.optional, added ? f.after : f.before, added ? 'add' : 'remove')
+    })
+    const tag = variant ? `<code class="variant">${esc(selectorText(variant))}</code>` : ''
+    return `<section class="object-card">
+      <div class="object-head">${icon('braces', 17)}<h3 title="${esc(owner)}">${code(name)}</h3>${tag}<span class="space"></span>${jump}</div>
+      ${existing.join('')}${changes.join('')}
+    </section>`
+  }
+
+  function eventCell(obj, matches) {
+    if (!matches) return '<span class="event-empty muted">—</span>'
+    const tags = unique(matches.map(f => f.member.selector))
+    const value = tags.map(tag => tag ? code(selectorText(tag)) : count(matches.filter(f => !f.member.selector).length, 'path')).join(' ')
+    return `<span class="event-cell"><small>${esc(objectName(obj.owner))}</small>${value}</span>`
+  }
+
+  function eventRow(root, objects) {
+    const byObject = Map.groupBy(root.fields, f => f.member?.object)
+    const name = root.name.replace(/^event:/, '')
+    const decision = root.decision
+      ? persistedLink(root.decision.source, esc(root.decision.value))
+      : pill('No matching record')
+    const listed = objects.length <= 2 ? objects : objects.filter(obj => byObject.has(obj.index))
+    const cells = listed.map(obj => eventCell(obj, byObject.get(obj.index))).join('')
+    const paths = listed.flatMap((obj) => {
+      const hits = byObject.get(obj.index) || []
+      return group(hits, f => f.path.slice(0, -f.member.name.length - 1)).map(([prefix, entries]) =>
+        `<div class="event-path"><strong>${esc(objectName(obj.owner))}</strong>
+          <span class="trail">${fieldPath(prefix)}<i>›</i><b>${entries.map(f => esc(f.member.name)).join(', ')}</b></span></div>`,
       )
-    )
+    })
+    const other = byObject.get(undefined) || []
+    const digest = [root.before, root.after].map(s => s ? `<code title="${esc(s)}">${esc(s.slice(0, 12))}</code>` : '—').join(' → ')
+    return `<details class="event-row"${other.length ? ' open' : ''}>
+      <summary class="event-grid">
+        <span class="event-name">${icon('chevron-right', 14)}${code(name)}</span>
+        ${cells}<span class="event-decision">${decision}</span>
+      </summary>
+      <div class="event-body">${paths.join('')}${schemaFlow(other)}
+        <div class="event-refs">${persistedLink(root.source, 'Inventory diff · L' + root.source.line)}<span>${digest}</span></div>
+      </div>
+    </details>`
+  }
+
+  function persistence() {
+    const { total, roots, artifacts, storage, objects = [] } = pr.persistence
+    const fields = roots.flatMap(root => root.fields)
+    const byObject = Map.groupBy(fields, f => f.member?.object)
+    const groups = objects.map((obj, index) => {
+      const members = byObject.get(index)
+      const edits = [...new Map(members.map(f => [f.member.name, f])).values()]
+      return { ...obj, index, edits }
+    }).sort((a, b) => b.edits.length - a.edits.length)
+    const edits = groups.flatMap(obj => obj.edits)
+    const onlyOptional = fields.every(f => f.member?.optional && f.before === undefined)
+    const summary = onlyOptional && edits.length ? count(edits.length, 'optional field') + ' added' : count(roots.length, 'changed root')
+    const header = heading('Persistence', total === undefined ? '' : summary)
+    const cards = groups.length ? `<div class="object-cards">${groups.map(objectCard).join('')}</div>` : ''
+    const events = roots.every(root => root.name.startsWith('event:'))
+    const columns = groups.map(obj => code(objectName(obj.owner))).join('')
+    const matrixView = groups.length === 1 || groups.length === 2 ? ' matrix-view' : ''
+    const matrix = roots.length ? `<div class="impact-head"><h3>${events ? 'Affected events' : 'Changed roots'}</h3>
+      <span>${count(roots.length, events ? 'event' : 'root')} · ${count(fields.length, 'field path')}</span></div>
+      <div class="event-table${matrixView}" style="--owners:${groups.length}">
+        <div class="event-grid event-heading"><span>${events ? 'Event' : 'Root'}</span>${columns}<span>Recorded decision</span></div>
+        ${roots.map(root => eventRow(root, groups)).join('')}
+      </div>` : ''
+    const inventory = total === undefined ? hint('No comparable Session inventory. Inspect storage and projection matches separately.') : ''
+    const meta = total === undefined ? '' : caption(count(total, 'root') + ' at head', count(roots.filter(r => r.decision).length, 'matched decision'))
+    return header + inventory + cards + matrix +
+      candidates(storage, 'Storage domains and projection source') +
+      (artifacts.length ? more('Persistence files · ' + artifacts.length, meta + fileRows(artifacts)) : '')
   }
 
   // The index and reading column have the same order. Keep both mounted for
@@ -972,7 +1021,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
   let reading
   function render(event) {
     if (reading?.jump(location.hash)) return
-    const restoreFocus = Boolean(event || app.querySelector('main'))
+    const restoreFocus = Boolean(event)
     const reviewerFocused = document.activeElement?.id === 'reviewer'
     const previous = app.querySelector('.file-tree')
     if (previous) {
