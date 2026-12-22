@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 你会得到什么
 
-默认设置下你会获得五种行为：会话向模型上下文上限增长时自动压缩；提供方确认上下文溢出错误后的恢复（先压缩再重试该请求）；agent 循环为接近填满上下文窗口的请求调低输出上限，回复停在这个上限时压缩并重新请求；通过 `/compact` 命令按需压缩；以及——挂载修剪器时——压缩前对超大工具输出的修剪。
+默认设置下你会获得五种行为：会话向模型上下文上限增长时自动压缩；提供方确认上下文溢出错误后的恢复（先压缩再重试该请求）；`LlmRuntime` 为接近填满上下文窗口的请求调低输出上限，回复停在这个上限时压缩并重新请求；通过 `/compact` 命令按需压缩；以及——挂载修剪器时——压缩前对超大工具输出的修剪。
 
 ### 最小可用组合
 
@@ -107,7 +107,7 @@ kind: "package-reference"
 
 ### 回复放不下时
 
-会话请求的输出上限与它的输入占用同一个上下文窗口。因此 agent 循环以更低的输出上限（不低于 1,024 tokens）发送接近填满窗口的请求，会话里的请求 header 保留配置的上限（[规则](../../core/agent-loop/README.zh.md#output-cap)）。
+会话请求的输出上限与它的输入占用同一个上下文窗口。因此 `LlmRuntime` 以更低的输出上限（不低于 1,024 tokens）发送接近填满窗口的请求，会话里的请求 header 保留配置的上限（[LLM 服务](../../llm/llm/README.zh.md#failures-and-recovery)）。
 
 回复停在调低后的上限，说明按配置的上限它本可以继续。`auto` 开启时，只要该步骤还有一次溢出重试（`maxOverflowRetries`），并且会话里有可压缩的历史，这条回复就被丢弃并记为一次尝试；已回答的历史按提供方溢出后的方式压缩，请求重新发送，不带被截断的回复。即使压缩失败或没有替换任何内容，一次截断也用掉一次重试，请求随后原样重发。没有剩余重试或没有可压缩的内容时，被截断的回复保留，本轮按回复停在配置上限时的方式结束。
 
@@ -152,7 +152,7 @@ kind: "package-reference"
 
 压力策略从拥有持久路由的适配器解析容量。容量缺失、输出预留与余量耗尽窗口，或尾部预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
 
-agent 循环会调低接近填满上下文窗口的请求的输出上限，并在 `agent/request-finish` 的 payload 中以 `maxTokens` 报告适配器收到的上限（[规则](../../core/agent-loop/README.zh.md#output-cap)）。`auto: true` 时，报告的 `maxTokens` 低于其 `config.maxTokens` 的请求以 `max-tokens` 结束、路由策略还剩一次溢出重试、且 `selectCompactableRange` 找到范围时，`agent/request-finish` 监听器计入这次重试，并返回带 `beforeResend` 回调的 `retry`，压缩在该回调里执行。循环把被截断的回复记为 `assistant/attempt`，执行压缩，然后重发请求，压缩抛错或未改变 surface 时也照样重发；取消仍会结束该步骤。
+`LlmRuntime` 会在请求发送时按窗口剩余空间临时调低接近填满上下文窗口的请求的输出上限，同时保持已记录的 `config.maxTokens` 不变（[LLM 服务](../../llm/llm/README.zh.md#failures-and-recovery)）。`auto: true` 时，请求以 `max-tokens` 结束且对会话当前消息、工具与上下文窗口计算的 `fitOutputCap` 低于 `config.maxTokens`、路由策略还剩一次溢出重试、且 `selectCompactableRange` 找到范围时，`agent/request-finish` 监听器计入这次重试，并返回带 `beforeResend` 回调的 `retry`，压缩在该回调里执行。循环把被截断的回复记为 `assistant/attempt`，执行压缩，然后重发请求，压缩抛错或未改变 surface 时也照样重发；取消仍会结束该步骤。
 
 ### 摘要机制
 

@@ -3383,11 +3383,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'a prepared config and its registration-bound stream entry point.',
       },
       {
-        signature: 'lowerMaxTokens(options: GenerateOptions, maxTokens: number): void',
-        description: 'Send one request to its adapter with a lower output cap, so that its input and output fit the model\'s context window. The sender calls this with the request before it passes that request to `stream()`. The request and its logged header keep the configured `maxTokens`.',
-        parameters: [{ name: 'options', description: 'the request about to be sent.' }, { name: 'maxTokens', description: 'positive integer cap; a value at or above the request\'s `maxTokens` changes nothing.' }],
-      },
-      {
         signature: 'stream(options: GenerateOptions): AsyncIterable<StreamChunk>',
         description: 'Stream one model call as raw chunks (token-level deltas). Replay state is retained only when the same adapter instance owns its historical provider and the target provider. Final adapter selection remains fixed through asynchronous exact-model resolution and dispatch. Adapter selection, dispatch, and iteration failures become terminal `error` or `aborted` finish chunks; middleware, nested-call, cleanup, and consumer failures remain thrown.',
         parameters: [{ name: 'options', description: 'the full request; `options.provider` selects the adapter.' }],
@@ -11954,7 +11949,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RequestFinishPayload',
-    declaration: 'export interface RequestFinishPayload {\n    agent: Agent;\n    turn: number;\n    step: number;\n    attemptId: LlmAttemptId;\n    config: Readonly<LlmCallConfig>;\n    maxTokens?: number;\n    reason: FinishReason;\n    usage?: Readonly<TokenUsage>;\n    startTime: number;\n    endTime: number;\n    retryPolicy: ResolvedRetryPolicy | undefined;\n    signal: AbortSignal;\n}',
+    declaration: 'export interface RequestFinishPayload {\n    agent: Agent;\n    turn: number;\n    step: number;\n    attemptId: LlmAttemptId;\n    config: Readonly<LlmCallConfig>;\n    reason: FinishReason;\n    usage?: Readonly<TokenUsage>;\n    startTime: number;\n    endTime: number;\n    retryPolicy: ResolvedRetryPolicy | undefined;\n    signal: AbortSignal;\n}',
   },
   {
     name: 'RequestHeaderReason',

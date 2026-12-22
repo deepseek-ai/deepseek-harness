@@ -1258,16 +1258,6 @@ async resolveCallConfig(config: LlmCallConfig, signal?: AbortSignal): Promise<Ll
 async prepareCall( config: LlmCallConfig, signal?: AbortSignal, configure?: ConfigureCall, ): Promise<PreparedLlmCall>
 
 /**
- * Send one request to its adapter with a lower output cap, so that its input
- * and output fit the model's context window. The sender calls this with the
- * request before it passes that request to `stream()`. The request and its
- * logged header keep the configured `maxTokens`.
- * @param options - the request about to be sent.
- * @param maxTokens - positive integer cap; a value at or above the request's `maxTokens` changes nothing.
- */
-lowerMaxTokens(options: GenerateOptions, maxTokens: number): void
-
-/**
  * Stream one model call as raw chunks (token-level deltas). Replay state is
  * retained only when the same adapter instance owns its historical provider
  * and the target provider. Final adapter selection remains fixed through

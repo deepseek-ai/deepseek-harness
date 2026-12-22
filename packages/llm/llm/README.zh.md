@@ -98,7 +98,7 @@ const configure = (maxTokens: number): ConfigureCall =>
 
 每个流都恰好以一个终止 `finish` 分片结束：失败为 `{ kind: 'error', failure }`，取消为 `{ kind: 'aborted', failure }`。失败携带稳定 code，如 `NO_ADAPTER`、`MISSING_CREDENTIAL`、`AUTH`、`RATE_LIMIT` 与 `CONTEXT_WINDOW_EXCEEDED`；消费方依据 code 路由，绝不解析消息文本。`LLM_FAILURE_CODES` 定义内置提供方与本运行时会抛出的全部 code；`new LlmError` 只接受这些 code 或 `HTTP_<status>`，`LlmError.fromFailure` 用于重新抛出 code 由其他提供方决定的已观察失败。标记了 `retryChoice` 的 code 是提供方 `retryPolicy.retryableCodes` schema 向设置表单发布的选项；成为选项不会把它加入默认重试集合。`QUOTA` 表示提供方中立的额度耗尽，`ACCOUNT_QUOTA` 专用于当前产品能够充值的第一方账号余额不足。点名未注册提供方的请求会以 `NO_ADAPTER` 失败，格式错误的凭据会以 `INVALID_CREDENTIAL` 失败，而不是表现为不透明的 fetch 错误。本服务从不自行重跑请求：重试是 `dsh-llm-retry` 在 agent 失败步骤扩展点上的职责。
 
-已测量过请求输入的发送方在把请求传给 `stream()` 之前调用 `ctx.llm.lowerMaxTokens(options, maxTokens)`，适配器随后以更低的输出上限收到该请求。请求及其记录的 header 保留配置的 `maxTokens`；传入的值不低于它时不产生任何变化。本服务不测量输入，也不自行调低上限。
+当请求声明了 `maxTokens` 且解析后的模型声明了 `context.contextWindow` 时，`stream()` 会按估算输入在窗口中留下的空间临时计算发给适配器的输出上限：留出剩余空间的四分之一（最多 32,768 tokens）作为余量，且不低于 1,024 tokens，除非配置的上限更低（`fitOutputCap`）。调用方的请求与已记录的请求 header 始终保留配置的 `maxTokens`。
 
 -----
 
