@@ -13,6 +13,12 @@ declare module '@deepseek-ai/cordis' {
 
 /** One task's settings key, translated name and policy when the user has no override. */
 export interface AuxiliarySlotDescriptor {
+  /** The Loader row of the declaring plugin. Omission selects a built-in page. */
+  readonly rowId?: string
+  /** The independent auxiliary-model-<id> preference row. */
+  readonly settingsNs: string
+  /** Select existing locale-owned copy for requests with special data or permission requirements. */
+  readonly notice?: 'history' | 'fullAccess' | 'sessionLog'
   readonly id: string
   readonly label: LocalizedText
   /** 'conversation' follows the current conversation's provider and model. 'auxiliary' follows the shared default. */

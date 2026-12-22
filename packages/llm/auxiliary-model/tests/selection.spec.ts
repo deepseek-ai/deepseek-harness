@@ -42,6 +42,7 @@ function row(ctx: Context, taskId: string, config: object = {}) {
 
 const task = { id: 'summary', label: 'Summary', defaultModel: 'auxiliary' } as const
 const chat = { provider: 'chat-provider', model: 'chat-model' }
+const summaryTask = { ...task, settingsNs: 'auxiliary-model-summary' }
 
 describe('auxiliary model selection', () => {
   it('prefers advertised account Flash regardless of provider registration order', async () => {
@@ -262,6 +263,23 @@ describe('auxiliary model selection', () => {
     expect(() => pinned.effortFor(info)).toThrow(expect.objectContaining({ name: 'LlmError', code: 'UNSUPPORTED_REASONING_EFFORT' }))
   })
 
+  it('keeps the remaining owner’s page when matching declarations have different Loader rows', async () => {
+    const { ctx } = await fixture()
+    const report = { ...task, id: 'report' }
+    const plugin = (name: string) => liveConfig(ctx, {
+      name, apply(owner: Context) { AuxiliaryModel.bindSlot(owner, report) },
+    })
+    const first = await plugin('reports')
+    const second = await plugin('scoped-reports')
+    await ctx.fiber.await()
+    const descriptor = () => ctx.auxiliaryModel.list().find(item => item.id === 'report')
+    expect(descriptor()?.rowId).toBe('reports')
+    await first.fiber.dispose()
+    expect(descriptor()).toEqual({ ...report, rowId: 'scoped-reports', settingsNs: 'auxiliary-model-report' })
+    await second.fiber.dispose()
+    expect(descriptor()).toBeUndefined()
+  })
+
   it('publishes active tasks and retains their settings across plugin disposal and remount', async () => {
     const { ctx } = await fixture()
     await row(ctx, 'review', { model: chat })
@@ -271,13 +289,42 @@ describe('auxiliary model selection', () => {
     const plugin = (owner: Context) => { AuxiliaryModel.bindSlot(owner, descriptor) }
     const caller = await ctx.plugin(plugin)
     await ctx.fiber.await()
-    expect(ctx.auxiliaryModel.list()).toEqual([task, descriptor])
+    expect(ctx.auxiliaryModel.list()).toEqual([summaryTask, { ...descriptor, settingsNs: 'auxiliary-model-review' }])
     await caller.dispose()
-    expect(ctx.auxiliaryModel.list()).toEqual([task])
+    expect(ctx.auxiliaryModel.list()).toEqual([summaryTask])
     const restored = AuxiliaryModel.bindSlot(ctx, descriptor)
     await ctx.fiber.await()
     expect(changed).toHaveBeenCalledTimes(3)
     expect((await restored.resolve()).route).toEqual(chat)
+  })
+
+  it('keeps a scoped task visible when its first owner leaves and rejects conflicting policies', async () => {
+    const { ctx } = await fixture()
+    const change = vi.fn()
+    ctx.on('auxiliary-model/changed', change)
+    const spec = { ...task, id: 'scoped', label: { en: 'Report' } }
+    const first = await ctx.plugin((owner: Context) => { AuxiliaryModel.bindSlot(owner, spec) })
+    const second = await ctx.plugin((owner: Context) => { AuxiliaryModel.bindSlot(owner, { ...spec, label: { en: 'Report' } }) })
+    await ctx.fiber.await()
+    expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary', 'scoped'])
+    await first.dispose()
+    expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary', 'scoped'])
+    expect(() => AuxiliaryModel.bindSlot(ctx, { ...spec, defaultModel: 'conversation' }))
+      .toThrow(expect.objectContaining({ code: 'AUXILIARY_TASK_CONFLICT' }))
+    await second.dispose()
+    expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary'])
+    expect(change).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects the conflicting handle when the service loads after its consumers', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(LlmRuntime)
+    AuxiliaryModel.bindSlot(ctx, task)
+    const other = AuxiliaryModel.bindSlot(ctx, { ...task, label: 'Different label' })
+    await ctx.plugin(AuxiliaryModel)
+    await ctx.fiber.await()
+    await expect(other.resolve(chat)).rejects.toMatchObject({ code: 'AUXILIARY_TASK_CONFLICT' })
   })
 
   it('isolates failed observers and keeps the original declaration on duplicate registration', async () => {
@@ -286,11 +333,11 @@ describe('auxiliary model selection', () => {
     ctx.on('auxiliary-model/changed', () => { throw new Error('event listener failed') })
     ctx.on('auxiliary-model/changed', vi.fn().mockRejectedValue(new Error('async listener failed')))
     ctx.on('auxiliary-model/changed', observed)
-    AuxiliaryModel.bindSlot(ctx, { ...task, label: 'Duplicate' })
+    expect(() => AuxiliaryModel.bindSlot(ctx, { ...task, label: 'Duplicate' })).toThrow(/Conflicting declarations/)
     const second = { ...task, id: 'analysis' }
     AuxiliaryModel.bindSlot(ctx, second)
     await ctx.fiber.await()
-    expect(ctx.auxiliaryModel.list()).toEqual([task, second])
+    expect(ctx.auxiliaryModel.list()).toEqual([summaryTask, { ...second, settingsNs: 'auxiliary-model-analysis' }])
     expect(observed).toHaveBeenCalledOnce()
   })
 
@@ -302,7 +349,7 @@ describe('auxiliary model selection', () => {
     await ctx.plugin(LlmRuntime)
     const live = await liveConfig(ctx, AuxiliaryModel, { default: { model: chat } })
     await ctx.fiber.await()
-    expect(ctx.auxiliaryModel.list()).toEqual([task])
+    expect(ctx.auxiliaryModel.list()).toEqual([summaryTask])
     expect((await slot.resolve()).route).toEqual(chat)
     await live.fiber.dispose()
     await expect(slot.resolve()).rejects.toMatchObject({ code: 'AUXILIARY_MODEL_UNAVAILABLE' })

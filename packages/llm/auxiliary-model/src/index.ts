@@ -1,10 +1,12 @@
 /** Independent task preferences over the conversation and one shared auxiliary model. */
 import { addAbortListener } from 'node:events'
+import { isDeepStrictEqual } from 'node:util'
+import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { Context, Service, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { HarnessError, LlmError, type LlmCallConfig, type LlmResolvedModelInfo, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-settings'
-import { exact, reasoningEffort } from './preference.ts'
+import { exact, reasoningEffort, SLOT_PREFIX } from './preference.ts'
 import type { AuxiliarySlotDescriptor, AuxiliaryTaskPreference } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -68,6 +70,10 @@ export interface AuxiliarySlot {
   resolve(conversation?: Conversation, signal?: AbortSignal): Promise<AuxiliarySelection>
 }
 
+function conflict(id: string): AuxiliaryModelError {
+  return new AuxiliaryModelError(`Conflicting declarations for auxiliary task "${id}"`, 'AUXILIARY_TASK_CONFLICT')
+}
+
 function capture(task: string, target?: Route, effort?: string, pinned = false): AuxiliarySelection {
   if (!target) throw new AuxiliaryModelError('Select a conversation model or set an auxiliary model.', 'AUXILIARY_MODEL_UNAVAILABLE')
   const { provider, model } = target
@@ -95,7 +101,7 @@ export class AuxiliaryModel extends Service {
   })
 
   private readonly preferences = new Map<string, () => AuxiliaryTaskPreference>()
-  private readonly tasks = new Map<string, AuxiliarySlotDescriptor>()
+  private readonly tasks = new Map<string, AuxiliarySlotDescriptor[]>()
   private readonly lifetime = new AbortController()
   private readonly pending = new Set<Promise<boolean>>()
   private readonly lookups = new Map<string, Promise<boolean>>()
@@ -116,18 +122,25 @@ export class AuxiliaryModel extends Service {
    * Declare one task for the caller's lifetime. Compositions without this service use the conversation.
    * @param ctx - declaring plugin context.
    * @param task - stable task name, display label and default source.
+   * @param page - use a visible bundle's row or opt into a built-in page for standalone and hidden plugins.
    * @returns a handle that follows service replacement and live preference edits.
+   * @throws If an active owner already declares different metadata or policy for this id.
    */
-  static bindSlot(ctx: Context, task: AuxiliarySlotDescriptor): AuxiliarySlot {
-    ctx.inject(['auxiliaryModel'], (child) => {
-      child.effect(() => child.auxiliaryModel.register(task))
+  static bindSlot(ctx: Context, task: Omit<AuxiliarySlotDescriptor, 'settingsNs' | 'rowId'>, page: 'bundle' | 'builtin' = 'bundle'): AuxiliarySlot {
+    const rowId = page === 'bundle' ? ctx.fiber.entry?.options.id : undefined
+    const descriptor = { ...task, settingsNs: SLOT_PREFIX + task.id, ...rowId === undefined ? {} : { rowId } }
+    ctx.get('auxiliaryModel')?.checkDeclaration(descriptor)
+    const binding = ctx.inject(['auxiliaryModel'], (child) => {
+      child.effect(() => child.auxiliaryModel.register(descriptor))
     })
     return {
       async resolve(conversation, signal) {
         signal?.throwIfAborted()
         const service = ctx.get('auxiliaryModel')
         if (!service) return capture(task.id, typeof conversation === 'function' ? await conversation() : conversation)
-        return service.select(task, conversation, signal)
+        // A service installed after its callers can reject an incompatible declaration during injection.
+        if (!service.tasks.get(task.id)?.includes(descriptor)) await binding.await()
+        return service.select(descriptor, conversation, signal)
       },
     }
   }
@@ -136,7 +149,7 @@ export class AuxiliaryModel extends Service {
    * Read active task metadata without querying any provider.
    * @returns tasks in declaration order.
    */
-  list(): AuxiliarySlotDescriptor[] { return [...this.tasks.values()] }
+  list(): AuxiliarySlotDescriptor[] { return [...this.tasks.values()].flatMap(owners => owners.slice(0, 1)) }
 
   /**
    * Attach one independently configured preference row. The task may load before or after it.
@@ -151,13 +164,24 @@ export class AuxiliaryModel extends Service {
     return () => { this.preferences.delete(task) }
   }
 
+  private checkDeclaration(task: AuxiliarySlotDescriptor): void {
+    const first = this.tasks.get(task.id)?.[0]
+    if (first && !isDeepStrictEqual({ ...first, rowId: undefined }, { ...task, rowId: undefined })) {
+      throw conflict(task.id)
+    }
+  }
+
   private register(task: AuxiliarySlotDescriptor): () => void {
-    if (this.tasks.has(task.id)) throw new AuxiliaryModelError(`Duplicate auxiliary task "${task.id}"`, 'AUXILIARY_TASK_CONFLICT')
-    this.tasks.set(task.id, task)
-    this.notify()
+    this.checkDeclaration(task)
+    const owners = this.tasks.get(task.id) ?? []
+    owners.push(task)
+    this.tasks.set(task.id, owners)
+    if (owners.length === 1) this.notify()
     return () => {
-      this.tasks.delete(task.id)
-      this.notify()
+      const index = owners.indexOf(task)
+      owners.splice(index, 1)
+      if (owners.length === 0) this.tasks.delete(task.id)
+      if (!owners.length || (index === 0 && owners[0]?.rowId !== task.rowId)) this.notify()
     }
   }
 
