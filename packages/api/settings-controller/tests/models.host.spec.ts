@@ -91,11 +91,29 @@ describe('models catalog', () => {
     const { ctx, models } = await boot()
     try {
       expect(await models.catalog()).not.toHaveProperty('auxiliarySlots')
-      const task = { id: 'title', label: 'Title', defaultModel: 'auxiliary' } as const
+      const task = { id: 'title', label: 'Title', defaultModel: 'auxiliary', defaultEffort: 'lowest' } as const
       AuxiliaryModel.bindSlot(ctx, task)
       await ctx.plugin(AuxiliaryModel)
       await ctx.fiber.await()
       expect((await models.catalog()).auxiliarySlots).toEqual([{ ...task, settingsNs: 'auxiliary-model-title' }])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('previews the configured order from the same catalog without retrying failed providers', async () => {
+    const { ctx, models } = await boot()
+    try {
+      const target = { provider: 'custom', model: 'light' }
+      await ctx.plugin(AuxiliaryModel, { candidates: [{ provider: 'primary', model: 'first' }, target] })
+      expect((await models.catalog()).auxiliaryAutomatic).toBe('conversation')
+      const adapter = new CatalogAdapter('Custom', [{ provider: target.provider, id: target.model, name: 'Light' }])
+      const reads = vi.spyOn(adapter, 'listModels')
+      ctx.llm.registerAdapter([target.provider], adapter)
+      expect((await models.catalog()).auxiliaryAutomatic).toEqual(target)
+      expect(reads).toHaveBeenCalledOnce()
+      ctx.llm.registerAdapter(['primary'], new CatalogAdapter('Primary', new Error('offline')))
+      expect((await models.catalog()).auxiliaryAutomatic).toBeNull()
     } finally {
       await ctx.fiber.dispose()
     }

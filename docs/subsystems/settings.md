@@ -18,7 +18,7 @@ A form namespace is the local id of a uniquely addressed entry in the active pro
 
 `models/catalog` returns a `ModelCatalog` for the current Host generation, independent of any Session or Session projection. It lists the deployment default, routable provider IDs, models grouped by provider, and per-provider lookup failures.
 
-When `ctx.auxiliaryModel` is available, `auxiliarySlots` lists active auxiliary tasks and is empty if none are registered. The Host omits this field when the service is absent.
+When `ctx.auxiliaryModel` is available, `auxiliarySlots` lists active auxiliary tasks and is empty if none are registered. The Host omits this field when the service is absent. The Host previews Automatic from the same listings in `auxiliaryAutomatic`. A fixed pair identifies the preferred route, `conversation` delegates to each Session, and `null` means a required provider lookup failed. The preview starts no extra discovery.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 

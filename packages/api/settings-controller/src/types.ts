@@ -89,6 +89,8 @@ export interface ModelCatalog {
   readonly default: ModelCatalogSelection
   /** Tasks that offer model selection in this profile. Absent without the auxiliary service. */
   readonly auxiliarySlots?: readonly AuxiliarySlotDescriptor[]
+  /** Automatic selection for these listings, 'conversation' for fallback, or null when discovery failed. */
+  readonly auxiliaryAutomatic?: ModelCatalogSelection | 'conversation' | null
   /** Provider routes with at least one currently available catalog model. */
   readonly routableProviders: readonly string[]
   readonly groups: readonly ModelProviderGroup[]

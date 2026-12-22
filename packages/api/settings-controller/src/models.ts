@@ -66,7 +66,12 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
     .filter(group => group.models.length > 0)
   const auxiliary = ctx.get('auxiliaryModel')
   return {
-    ...auxiliary === undefined ? {} : { auxiliarySlots: auxiliary.list() },
+    ...auxiliary === undefined ? {} : {
+      auxiliarySlots: auxiliary.list(),
+      auxiliaryAutomatic: auxiliary.previewAutomatic(new Map(catalog.map(item => item.kind === 'group'
+        ? [item.group.id, item.group.models]
+        : [item.failure.id, null]))),
+    },
     default: { ...defaultSelection },
     routableProviders: groups.map(group => group.id),
     groups,

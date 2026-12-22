@@ -18,7 +18,7 @@
 
 `models/catalog` 返回当前这一代 Host 的模型目录 `ModelCatalog`，独立于各个 Session 及其投影。目录列出部署默认值、可路由的提供方 ID、按提供方分组的模型以及各提供方的查询失败信息。
 
-`ctx.auxiliaryModel` 可用时，`auxiliarySlots` 列出当前活跃的辅助任务。没有已注册的任务时，该列表为空。未加载该服务时，Host 省略此字段。
+`ctx.auxiliaryModel` 可用时，`auxiliarySlots` 列出当前活跃的辅助任务。没有已注册的任务时，该列表为空。未加载该服务时，Host 省略此字段。 Host 使用同一份目录在 `auxiliaryAutomatic` 中预览自动选择的结果。固定的提供方和模型表示首选路由，`conversation` 表示跟随各会话的模型，`null` 表示所需提供方查询失败。预览无需再次查询目录。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
