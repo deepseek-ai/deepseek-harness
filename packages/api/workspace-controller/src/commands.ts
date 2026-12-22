@@ -16,6 +16,7 @@ import {
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { workspaceView } from './feed.ts'
+import { insideInstallationDirectory } from './installation-directory.ts'
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
@@ -40,12 +41,16 @@ import type {
 export class WorkspaceCommands {
   private operationTail = Promise.resolve()
 
-  /** @param ctx - Host context containing the Workspace registry. */
-  constructor(private readonly ctx: Context) {}
+  /**
+   * @param ctx - Host context containing the Workspace registry.
+   * @param installationDirectory - Fully qualified directory an application update replaces; omitted, no path needs acceptance.
+   */
+  constructor(private readonly ctx: Context, private readonly installationDirectory?: string) {}
 
   /**
-   * Create or resolve one Workspace over an existing directory.
-   * @param request - directory path to register.
+   * Create or resolve one Workspace over an existing directory. A directory inside the installation directory
+   * that is not yet a Workspace is refused as `workspace/installation-directory` unless the request accepts it.
+   * @param request - directory path to register, and whether a location inside the installation directory is accepted.
    * @returns the Workspace and whether this call created it.
    */
   create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue> {
@@ -54,6 +59,15 @@ export class WorkspaceCommands {
         const existing = await this.ctx.workspaceRegistry.resolveByPath(request.path)
         if (existing !== undefined) {
           return { workspace: workspaceView(existing), created: false }
+        }
+        // The lookup above has rejected a path that is not fully qualified, so the comparison never resolves one.
+        if (request.acceptInstallationDirectory !== true && this.installationDirectory !== undefined
+          && insideInstallationDirectory(request.path, this.installationDirectory)) {
+          throw new RemoteError(
+            'workspace/installation-directory',
+            `"${request.path}" is inside the installation directory, which an application update replaces`,
+            { path: request.path },
+          )
         }
         const workspace = await this.ctx.workspaceRegistry.create(request.path)
         return { workspace: workspaceView(workspace), created: true }

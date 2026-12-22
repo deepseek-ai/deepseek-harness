@@ -16,7 +16,9 @@ import type { EmptyWorkspaceOwnerProps } from '@deepseek-ai/dsh-client-ui-conver
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionSearchResultItem } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
-import type { SessionActivity, WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type {
+  SessionActivity, WorkspaceCreateRequest, WorkspaceId, WorkspaceView,
+} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { WorkspaceShortcutState } from '../shortcuts.ts'
@@ -70,9 +72,12 @@ export interface WorkspaceHeaderActionOwnerProps {
    * directory already is one, and a new Session opens in it. `busy` is true until the Host answers. One interaction
    * adds a workspace at a time, so a call is refused while the region's directory flow is open or a directory is
    * being adopted, whether or not `busy` has reached the action yet.
-   * @returns true once the Workspace was added and its Session requested. False in two cases: the Host refused the
-   *   directory, which the region's folder-error dialog shows without a retry; or the call was refused and changed
-   *   nothing, because another interaction is in progress or the region is not rendered. The promise never rejects.
+   * A directory inside the Host's installation directory first opens the region's installation-directory dialog,
+   * with Cancel in place of the retry, and the promise settles once the person answers.
+   * @returns true once the Workspace was added and its Session requested. False in three cases: the person declined
+   *   the installation-directory dialog; the Host refused the directory, which the region's folder-error dialog
+   *   shows without a retry; or the call was refused and changed nothing, because another interaction is in
+   *   progress or the region is not rendered. The promise never rejects.
    */
   addWorkspace: (path: string) => Promise<boolean>
 }
@@ -367,7 +372,7 @@ export type WorkspaceBrowserInjected = {
   /** Remove a Session from the registry-global archived set (the search results' restore button). */
   unarchiveSession: (sessionId: SessionId) => Promise<void>
   /** Adopt a picked host directory as a real Workspace before targeting a Session. */
-  createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
+  createWorkspace: (input: WorkspaceCreateRequest) => Promise<WorkspaceView>
 }
 
 /** The browser's declared viewing store handle, shared with the row actions that write view state. */
@@ -591,7 +596,7 @@ export type WorkspaceBrowserProps =
  */
 export type WorkspacePickerInjected = DirectoryPickingInjected & {
   /** Adopt a picked host directory as a real Workspace before targeting a Session. */
-  createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
+  createWorkspace: (input: WorkspaceCreateRequest) => Promise<WorkspaceView>
 }
 
 /**

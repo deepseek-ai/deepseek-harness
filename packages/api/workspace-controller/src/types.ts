@@ -33,6 +33,12 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The requested directory cannot back a Workspace. */
     'workspace/invalid-path': { readonly path: string }
+    /**
+     * The requested directory is the Host's configured installation directory or below it, where an application
+     * update replaces every file, so no Workspace was created. A request that sets `acceptInstallationDirectory`
+     * creates it.
+     */
+    'workspace/installation-directory': { readonly path: string }
     /** Another Workspace already uses the requested name. */
     'workspace/name-conflict': { readonly name: string }
     /**
@@ -76,6 +82,11 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 /** Existing directory requested for Workspace adoption. */
 export interface WorkspaceCreateRequest {
   readonly path: string
+  /**
+   * Create the Workspace although its directory is inside the Host's configured installation directory, instead of
+   * refusing the request as `workspace/installation-directory`.
+   */
+  readonly acceptInstallationDirectory?: boolean
 }
 
 /** Created or previously registered Workspace. */
