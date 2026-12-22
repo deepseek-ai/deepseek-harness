@@ -769,11 +769,14 @@ describe('conversation output cap fitted to the context window', () => {
     await ctx.plugin(BasicCompactionEngine, {
       headroomTokens: 0, thresholdRatio: 1, quoteTokens: 100, maxTokens: 64, maxOverflowRetries: 1,
     })
-    const { agent } = await ctx.agents.create({
-      sessionId: brandString<SessionId>(name),
-      ...options.seeded ? { seed: await overflowHistorySeed(fixtureCtx) } : {},
-      agentOptions: { provider: 'mock', model: 'mock', maxTokens: CONFIGURED_CAP },
-    })
+    const sessionId = brandString<SessionId>(name)
+    const agentOptions = { provider: 'mock', model: 'mock', maxTokens: CONFIGURED_CAP }
+    const { agent } = options.seeded
+      ? await ctx.agents.createFromData(
+        await ctx.sessionData.create(sessionId, undefined, { seed: await overflowHistorySeed(fixtureCtx) }),
+        { agentOptions },
+      )
+      : await ctx.agents.create({ sessionId, agentOptions })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue from history' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     return { ctx, adapter, agent, events: agent.session.snapshotEvents() }
