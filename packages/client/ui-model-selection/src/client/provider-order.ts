@@ -8,6 +8,7 @@ function priority(id: string): number {
 }
 
 /**
+ * Group models for a picker without dropping provider-advertised effort choices.
  * @param groups - Host catalog with each model's advertised reasoning levels.
  * @param accountName - Localized account label in the current UI language.
  * @returns Account and API-key models first, retaining other providers' order and each model's effort order.

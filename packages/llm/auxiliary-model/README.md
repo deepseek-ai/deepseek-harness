@@ -59,7 +59,7 @@ An explicit task `reasoningEffort` applies to every model source. If unsupported
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Declare a task at activation with `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel, defaultEffort })`. The `lowest` policy uses the selected model’s lowest supported effort. The `inherit` policy permits the shared effort. Matching declarations share a single listing until their last owner unloads. Conflicting declarations fail.
+Declare a task at activation with `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel, defaultEffort })`. The `lowest` policy uses the selected model’s lowest supported effort. The `inherit` policy permits the shared effort. Controls appear on the declaring bundle’s Settings tab. Pass `'builtin'` as the third argument for a hidden or standalone plugin. Matching declarations share a single listing until their last owner unloads. Conflicting declarations fail.
 
 A third-party bundle supplies its own preference row with `name: '@deepseek-ai/dsh-auxiliary-model/slot'`. Its ID must be `auxiliary-model-` followed by the declared task ID. Profile overrides apply only while that row is active. For a plugin mounted by the Loader, resolving a task with a missing or disabled preference row emits a warning and uses the declared defaults.
 

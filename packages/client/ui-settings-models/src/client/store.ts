@@ -256,6 +256,7 @@ export class ModelsSettingsStore {
   ) {}
 
   /**
+   * Apply the installed chat picker’s ordering and localized provider names.
    * @param groups - Catalog groups from the current snapshot.
    * @returns Shared picker choices, or the Host groups in profiles without the picker plugin.
    */

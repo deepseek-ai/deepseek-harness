@@ -578,8 +578,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'auxiliaryModel',
-    summary: 'Shared auxiliary model preferences and active task declarations for the model catalog.',
-    description: 'Shared auxiliary model preferences and active task declarations for the model catalog.',
+    summary: 'Profile preferences and active declarations for auxiliary tasks.',
+    description: 'Profile preferences and active declarations for auxiliary tasks.',
     methods: [
       {
         signature: 'list(): AuxiliarySlotDescriptor[]',
@@ -6988,7 +6988,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     mode: 'emit',
     signature: '\'auxiliary-model/changed\'(): void',
     summary: 'Active auxiliary tasks changed.',
-    description: 'Active auxiliary tasks changed. Reload the model catalog.',
+    description: 'Active auxiliary tasks changed. Read the current declarations with list().',
     parameters: [],
   },
   {
@@ -11069,7 +11069,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ModelCatalog',
-    declaration: 'export interface ModelCatalog {\n    readonly default: ModelCatalogSelection;\n    readonly auxiliarySlots?: readonly AuxiliarySlotDescriptor[];\n    readonly routableProviders: readonly string[];\n    readonly groups: readonly ModelProviderGroup[];\n    readonly failures: readonly ModelCatalogFailure[];\n}',
+    declaration: 'export interface ModelCatalog {\n    readonly default: ModelCatalogSelection;\n    readonly auxiliarySlots?: readonly AuxiliarySlotDescriptor[];\n    readonly auxiliaryAutomatic?: ModelCatalogSelection | \'conversation\' | null;\n    readonly routableProviders: readonly string[];\n    readonly groups: readonly ModelProviderGroup[];\n    readonly failures: readonly ModelCatalogFailure[];\n}',
   },
   {
     name: 'ModelCatalogFailure',
