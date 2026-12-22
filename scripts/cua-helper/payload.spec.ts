@@ -7,15 +7,16 @@ import { dirname, join, resolve } from 'node:path'
 import { execa } from 'execa'
 import { create } from 'tar'
 import { expect, it, onTestFinished } from 'vitest'
-import { CUA_APPLICATION, CUA_ARCHITECTURES, CUA_MANIFEST, cuaApplicationDigest, readCuaApplication, sealCuaApplication, stageCuaHelperPayload, verifyCuaHelperPayload } from './payload.ts'
+import { CUA_APPLICATION, CUA_ARCHITECTURES, CUA_MANIFEST, cuaApplicationDigest, cuaHelperArchitectures, readCuaApplication, sealCuaApplication, stageCuaHelperPayload, verifyCuaHelperPayload } from './payload.ts'
 import { verifyCuaHelperTarball } from './verify-tarball.ts'
 
 const identity = { sourceDigest: 'a'.repeat(64), buildKey: 'b'.repeat(64) }
-function fixture() {
+const npmPayload = { ...identity, architectures: CUA_ARCHITECTURES }
+function fixture(architectures: readonly ('arm64' | 'x64')[] = CUA_ARCHITECTURES) {
   const root = mkdtempSync(join(tmpdir(), 'cua-payload-test-'))
   onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
   const payload = join(root, 'payload')
-  const applications = CUA_ARCHITECTURES.map((architecture) => {
+  const applications = architectures.map((architecture) => {
     const directory = join(payload, 'native/bin', `darwin-${architecture}`)
     const application = join(directory, 'unsigned', CUA_APPLICATION)
     for (const [path, bytes] of Object.entries({
@@ -47,12 +48,34 @@ it.skipIf(process.platform === 'win32')('matches the native build receipt hash a
   expect(readFileSync(join(readCuaApplication(f.directory).application, 'Contents/ticket'), 'utf8')).toBe('notarization ticket')
 })
 
+it('rejects unsupported Desktop targets instead of building both helpers', () => {
+  expect(() => cuaHelperArchitectures('')).toThrow()
+  expect(() => cuaHelperArchitectures('x86_64')).toThrow()
+})
+
+it.skipIf(process.platform === 'win32').each(CUA_ARCHITECTURES)('stages only the %s Desktop helper and rejects it for npm', async (arch) => {
+  const f = fixture([arch])
+  const expected = { ...identity, architectures: cuaHelperArchitectures(arch) }
+  const packageRoot = join(f.root, 'package')
+  stageCuaHelperPayload(f.payload, packageRoot, expected)
+  expect(readdirSync(join(packageRoot, 'native/bin'))).toEqual([`darwin-${arch}`])
+  expect(verifyCuaHelperPayload(packageRoot, expected)).toEqual(f.manifest)
+  const tarball = join(f.root, 'provider.tgz')
+  await create({ file: tarball, cwd: f.root, gzip: true, portable: true }, ['package'])
+  await expect(verifyCuaHelperTarball(tarball, identity)).rejects.toThrow('arm64 and x64')
+
+  const other = arch === 'arm64' ? 'x64' : 'arm64'
+  expect(() => verifyCuaHelperPayload(f.payload, { ...identity, architectures: [other] })).toThrow(`exactly ${other}`)
+  mkdirSync(join(f.payload, 'native/bin', `darwin-${other}`))
+  expect(() => verifyCuaHelperPayload(f.payload, expected)).toThrow('unexpected architecture directories')
+})
+
 it.skipIf(process.platform === 'win32')('verifies staged and repacked provider bytes before publication', async () => {
   const f = fixture()
-  expect(verifyCuaHelperPayload(f.payload, identity)).toEqual(f.manifest)
+  expect(verifyCuaHelperPayload(f.payload, npmPayload)).toEqual(f.manifest)
   const packageRoot = join(f.root, 'package')
-  stageCuaHelperPayload(f.payload, packageRoot, identity)
-  expect(() => { stageCuaHelperPayload(f.payload, packageRoot, identity) }).toThrow('empty native/bin')
+  stageCuaHelperPayload(f.payload, packageRoot, npmPayload)
+  expect(() => { stageCuaHelperPayload(f.payload, packageRoot, npmPayload) }).toThrow('empty native/bin')
   const tarball = join(f.root, 'provider.tgz')
   await create({ file: tarball, cwd: f.root, gzip: true, portable: true }, ['package'])
   await verifyCuaHelperTarball(tarball, identity)
@@ -71,7 +94,7 @@ it.skipIf(process.platform === 'win32')('keeps npm tarball bytes when reusing a 
     const output = join(f.root, label, 'packed')
     mkdirSync(join(packageRoot, 'lib'), { recursive: true })
     mkdirSync(output)
-    stageCuaHelperPayload(f.payload, packageRoot, identity)
+    stageCuaHelperPayload(f.payload, packageRoot, npmPayload)
     writeFileSync(join(packageRoot, 'package.json'), JSON.stringify({
       name: '@deepseek-ai/dsh-cua-macos', version: f.manifest.version, type: 'module',
       files: ['lib/index.js', 'native/bin', CUA_MANIFEST],
@@ -116,7 +139,7 @@ it.skipIf(process.platform === 'win32').each(['source', 'configuration', 'archit
   if (damage === 'permissions') chmodSync(join(before.application, 'Contents/MacOS/dsh-cua-native'), 0o644)
   if (damage === 'symlink') symlinkSync(join(f.root, 'outside'), join(before.application, 'outside'))
   writeFileSync(join(f.payload, CUA_MANIFEST), JSON.stringify(f.manifest))
-  expect(() => { stageCuaHelperPayload(f.payload, join(f.root, 'consumer'), identity) }).toThrow()
+  expect(() => { stageCuaHelperPayload(f.payload, join(f.root, 'consumer'), npmPayload) }).toThrow()
 })
 
 it('keeps company signing outside pull-request release rehearsals', () => {
@@ -137,6 +160,6 @@ it.skipIf(process.platform === 'win32')('retains the original build commit and v
   f.manifest.commit = 'c'.repeat(40)
   writeFileSync(join(f.payload, CUA_MANIFEST), JSON.stringify(f.manifest))
   const consumer = join(f.root, 'consumer')
-  stageCuaHelperPayload(f.payload, consumer, identity)
+  stageCuaHelperPayload(f.payload, consumer, npmPayload)
   expect(JSON.parse(readFileSync(join(consumer, CUA_MANIFEST), 'utf8'))).toEqual(f.manifest)
 })

@@ -3,7 +3,7 @@ import { GhOutputLimitError, type GhOutput, type GhRunner } from '../src/gh.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
 import { REVIEW_QUERY, REVIEW_THREADS_QUERY, THREAD_COMMENTS_QUERY } from '../src/threads.ts'
-import { demo, pull } from './fixtures.ts'
+import { demo, graphqlArgs, pull, requestOf, type GhCall, type GraphqlRequest } from './fixtures.ts'
 
 const head = 'c'.repeat(40)
 const older = 'a'.repeat(40)
@@ -14,10 +14,10 @@ function output(stdout: unknown, exitCode = 0, stderr = ''): GhOutput {
   return { exitCode, stdout: typeof stdout === 'string' ? stdout : JSON.stringify(stdout), stderr }
 }
 
-/** Answer each `gh` call through `handler`, recording the arguments. */
-function fakeGh(handler: (args: readonly string[]) => GhOutput): { run: GhRunner; calls: string[][] } {
-  const calls: string[][] = []
-  return { calls, run: async (args) => { calls.push([...args]); return handler(args) } }
+/** Answer each `gh` call through `handler`, which receives the GraphQL request of the call, recording the runs. */
+function fakeGh(handler: (request: Omit<GraphqlRequest, 'host'>) => GhOutput): { run: GhRunner; calls: GhCall[] } {
+  const calls: GhCall[] = []
+  return { calls, run: async (args, _signal, input) => { calls.push({ args: [...args], input }); return handler(requestOf(input)) } }
 }
 
 function provider(run: GhRunner, limits: Partial<GitHubLimits> = {}): GitHubProvider {
@@ -78,12 +78,12 @@ function review(
   later: Readonly<Record<string, Record<string, unknown>>> = {},
   comments: Readonly<Record<string, Record<string, unknown>>> = {},
 ): ReturnType<typeof fakeGh> {
-  return fakeGh((args) => {
-    const cursor = args.find(arg => arg.startsWith('cursor='))?.slice('cursor='.length) ?? ''
-    if (args.includes(`query=${REVIEW_QUERY}`)) return isRaw(first) ? first.raw : output(first)
-    if (args.includes(`query=${REVIEW_THREADS_QUERY}`)) return output(later[cursor] ?? { data: { node: null } })
-    if (args.includes(`query=${THREAD_COMMENTS_QUERY}`)) return output(comments[cursor] ?? { data: { node: null } })
-    throw new Error(`unexpected gh ${args.join(' ')}`)
+  return fakeGh(({ query, variables }) => {
+    const cursor = typeof variables.cursor === 'string' ? variables.cursor : ''
+    if (query === REVIEW_QUERY) return isRaw(first) ? first.raw : output(first)
+    if (query === REVIEW_THREADS_QUERY) return output(later[cursor] ?? { data: { node: null } })
+    if (query === THREAD_COMMENTS_QUERY) return output(comments[cursor] ?? { data: { node: null } })
+    throw new Error(`unexpected GraphQL request ${query}`)
   })
 }
 
@@ -114,8 +114,10 @@ describe('GitHub provider review threads', () => {
         }],
       }],
     })
-    expect(gh.calls).toEqual([['api', 'graphql', '--hostname', 'github.com', '-f', `query=${REVIEW_QUERY}`,
-      '-f', `owner=${demo.owner}`, '-f', `name=${demo.name}`, '-F', 'number=7', '-F', 'first=100']])
+    expect(gh.calls.map(call => call.args)).toEqual([graphqlArgs('github.com')])
+    expect(requestOf(gh.calls[0]?.input)).toEqual({
+      query: REVIEW_QUERY, variables: { owner: demo.owner, name: demo.name, number: 7, first: 100 },
+    })
   })
 
   it('places a thread GitHub moved to the head at its current lines and keeps the lines it was written on', async () => {
@@ -250,11 +252,11 @@ describe('GitHub provider review threads', () => {
     expect(result).toMatchObject({ truncated: true, threads: [
       { id: 't1', comments: [{ id: 'c1' }, { id: 'c2' }] }, { id: 't2' },
     ] })
-    expect(gh.calls.slice(1)).toEqual([
-      ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${THREAD_COMMENTS_QUERY}`, '-f', 'id=t1', '-f', 'cursor=comments-1'],
-      ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${REVIEW_THREADS_QUERY}`, '-f', 'id=pull-7', '-f', 'cursor=threads-1', '-F', 'first=1'],
+    expect(gh.calls.slice(1).map(call => requestOf(call.input))).toEqual([
+      { query: THREAD_COMMENTS_QUERY, variables: { id: 't1', cursor: 'comments-1' } },
+      { query: REVIEW_THREADS_QUERY, variables: { id: 'pull-7', cursor: 'threads-1', first: 1 } },
     ])
-    expect(gh.calls[0]).toContain('first=2')
+    expect(requestOf(gh.calls[0]?.input).variables.first).toBe(2)
   })
 
   it('reports a head other than the requested commit as stale, on the first page or on a later one', async () => {
@@ -328,12 +330,12 @@ describe('GitHub provider review threads', () => {
     await expect(provider(refused.run).readReview(pull(7), head, signal))
       .resolves.toEqual({ code: 'unavailable', message: 'Resource not accessible by integration' })
 
-    const failing = fakeGh(args => args.includes(`query=${REVIEW_QUERY}`)
+    const failing = fakeGh(({ query }) => query === REVIEW_QUERY
       ? output(firstPage(page([threadNode('t1', { comments: page([], 'comments-1') })], 'threads-1')))
       : output('', 1, 'gh: Server Error (HTTP 502)'))
     await expect(provider(failing.run).readReview(pull(7), head, signal)).resolves.toEqual({ code: 'unavailable', message: 'gh: Server Error (HTTP 502)' })
 
-    const failingThreads = fakeGh(args => args.includes(`query=${REVIEW_QUERY}`)
+    const failingThreads = fakeGh(({ query }) => query === REVIEW_QUERY
       ? output(firstPage(page([threadNode('t1')], 'threads-1')))
       : output('', 1, 'gh: Server Error (HTTP 502)'))
     await expect(provider(failingThreads.run).readReview(pull(7), head, signal))

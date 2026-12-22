@@ -638,7 +638,7 @@
                         "type": "number",
                         "minimum": 0
                       },
-                      "relative": {
+                      "normalized": {
                         "description": "Omitted or false uses pixels in the latest screenshot returned by this tool.",
                         "type": "boolean",
                         "const": false
@@ -681,7 +681,7 @@
                         "minimum": 0,
                         "maximum": 999
                       },
-                      "relative": {
+                      "normalized": {
                         "type": "boolean",
                         "const": true,
                         "description": "Use integer thousandths of the window width and height, from 0 to 999."
@@ -696,7 +696,47 @@
                       "windowId",
                       "x",
                       "y",
-                      "relative"
+                      "normalized"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "appHandle": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "windowId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "x": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "y": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "moveBy": {
+                        "type": "boolean",
+                        "const": true,
+                        "description": "Use signed 32-bit integers for [dx, dy]. Positive x moves right and positive y moves down. Using moveBy and normalized together is not supported."
+                      },
+                      "useSystemInput": {
+                        "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "appHandle",
+                      "windowId",
+                      "x",
+                      "y",
+                      "moveBy"
                     ],
                     "additionalProperties": false
                   }
@@ -815,7 +855,7 @@
                         "type": "number",
                         "minimum": 0
                       },
-                      "relative": {
+                      "normalized": {
                         "description": "Omitted or false uses pixels in the latest screenshot returned by this tool.",
                         "type": "boolean",
                         "const": false
@@ -900,7 +940,7 @@
                         "minimum": 0,
                         "maximum": 999
                       },
-                      "relative": {
+                      "normalized": {
                         "type": "boolean",
                         "const": true,
                         "description": "Use integer thousandths of the window width and height, from 0 to 999."
@@ -957,7 +997,7 @@
                       "windowId",
                       "x",
                       "y",
-                      "relative"
+                      "normalized"
                     ],
                     "additionalProperties": false
                   }
@@ -1280,7 +1320,7 @@
                         "type": "number",
                         "minimum": 0
                       },
-                      "relative": {
+                      "normalized": {
                         "description": "Omitted or false uses pixels in the latest screenshot returned by this tool.",
                         "type": "boolean",
                         "const": false
@@ -1331,7 +1371,7 @@
                         "minimum": 0,
                         "maximum": 999
                       },
-                      "relative": {
+                      "normalized": {
                         "type": "boolean",
                         "const": true,
                         "description": "Use integer thousandths of the window width and height, from 0 to 999."
@@ -1352,7 +1392,7 @@
                       "windowId",
                       "x",
                       "y",
-                      "relative",
+                      "normalized",
                       "deltaLinesX",
                       "deltaLinesY"
                     ],
@@ -1415,7 +1455,7 @@
                         "type": "string",
                         "minLength": 1
                       },
-                      "relative": {
+                      "normalized": {
                         "type": "boolean",
                         "const": false
                       },
@@ -1489,7 +1529,7 @@
                         "type": "string",
                         "minLength": 1
                       },
-                      "relative": {
+                      "normalized": {
                         "type": "boolean",
                         "const": true,
                         "description": "Use integer thousandths of the window width and height, from 0 to 999."
@@ -1522,7 +1562,7 @@
                     "required": [
                       "appHandle",
                       "windowId",
-                      "relative",
+                      "normalized",
                       "fromX",
                       "fromY",
                       "toX",

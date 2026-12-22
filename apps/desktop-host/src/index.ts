@@ -141,10 +141,10 @@ async function main(): Promise<void> {
     void (async () => {
       try {
         if (stopping !== undefined || control.updateTasks === undefined) throw new Error('desktop update: Host is unavailable')
-        const active = await control.updateTasks(message.action as 'inspect' | 'lock' | 'unlock')
-        await send({ type: 'update-tasks', requestId: message.requestId, active })
+        const work = await control.updateTasks(message.action as 'inspect' | 'lock' | 'unlock')
+        await send({ type: 'update-tasks', requestId: message.requestId, work })
       } catch (error) {
-        await send({ type: 'update-tasks', requestId: message.requestId, active: true,
+        await send({ type: 'update-tasks', requestId: message.requestId, work: null,
           error: error instanceof Error ? error.message : String(error) })
       }
     })().catch((error: unknown) => { console.error(error) })

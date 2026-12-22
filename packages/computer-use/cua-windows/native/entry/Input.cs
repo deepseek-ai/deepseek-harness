@@ -339,20 +339,22 @@ internal static class Input
         int left = Win32.GetSystemMetrics(Win32.SM_XVIRTUALSCREEN), top = Win32.GetSystemMetrics(Win32.SM_YVIRTUALSCREEN);
         int width = Win32.GetSystemMetrics(Win32.SM_CXVIRTUALSCREEN), height = Win32.GetSystemMetrics(Win32.SM_CYVIRTUALSCREEN);
         if (width <= 1 || height <= 1) throw new NativeFailure("SESSION_LOCKED", "The virtual desktop has no usable bounds");
-        return Mouse(0x8000 | 0x4000 | 0x0001,
+        return Mouse(Win32.MOUSEEVENTF_ABSOLUTE | Win32.MOUSEEVENTF_VIRTUALDESK | Win32.MOUSEEVENTF_MOVE,
             (int)Math.Round((point.X - left) * 65535d / (width - 1)), (int)Math.Round((point.Y - top) * 65535d / (height - 1)));
     }
 
     private static (ushort Control, uint Down, uint Up) Button(string button) => button switch
     {
-        "left" => (1, 0x0002, 0x0004), "right" => (2, 0x0008, 0x0010), "middle" => (4, 0x0020, 0x0040),
+        "left" => (1, Win32.MOUSEEVENTF_LEFTDOWN, Win32.MOUSEEVENTF_LEFTUP),
+        "right" => (2, Win32.MOUSEEVENTF_RIGHTDOWN, Win32.MOUSEEVENTF_RIGHTUP),
+        "middle" => (4, Win32.MOUSEEVENTF_MIDDLEDOWN, Win32.MOUSEEVENTF_MIDDLEUP),
         _ => throw new NativeFailure("INVALID_ARGUMENT", "Unknown mouse button"),
     };
 
     private static void Hit(AppState app, WindowState window, Win32.Point point, RequestContext context)
     {
         Windows.RequireForeground(app, window, context);
-        if (Win32.GetAncestor(Win32.WindowFromPoint(point), 2) != window.Handle)
+        if (Win32.GetAncestor(Win32.WindowFromPoint(point), Win32.GA_ROOT) != window.Handle)
             throw new NativeFailure("WINDOW_OBSCURED", "Another window covers the target coordinate; restore or raise the selected window and observe again");
     }
 
@@ -395,6 +397,10 @@ internal static class Input
         if (!Win32.IsWindow(recipient) || recipient != window.Handle && !Win32.IsChild(window.Handle, recipient))
             throw new NativeFailure("WINDOW_CHANGED", "The remembered mouse recipient is no longer part of the selected window; read fresh application state");
         var point = MouseClientPoint(recipient, screen);
+        var dpi = Win32.GetDpiForWindow(recipient);
+        if (dpi == 0) throw new NativeFailure("WINDOW_CHANGED", "The mouse recipient is no longer available; read fresh application state");
+        // Posted messages use the recipient's units. Only the client offset is scaled.
+        point = point.AtDpi(Win32.GetDpiForSystem(), dpi);
         if (point.X is < short.MinValue or > short.MaxValue || point.Y is < short.MinValue or > short.MaxValue)
             throw new NativeFailure("INVALID_ARGUMENT", "The mouse position exceeds the window message coordinate range");
         return point;
@@ -461,8 +467,7 @@ internal static class Input
         var geometry = window.Geometry(app, context);
         if (window.MousePosition is not { } position)
         {
-            if (!Win32.GetCursorPos(out var cursor))
-                throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+            var cursor = CursorPosition();
             position = new Win32.Point { X = cursor.X - geometry.Pixels.Left, Y = cursor.Y - geometry.Pixels.Top };
         }
         var screen = WindowState.Point(geometry, position.X, position.Y);
@@ -492,6 +497,14 @@ internal static class Input
     // Each Resolve method below validates one gesture against the window geometry that the caller read, and posts
     // nothing. It returns the step that posts the gesture, which the caller runs on the same dispatcher.
 
+    private static bool PostWindowMove(WindowState window, WindowGeometry geometry, nint recipient, uint buttons,
+        Win32.Point screen, int delay, RequestContext context)
+    {
+        if (!PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, buttons, screen, delay, context)) return false;
+        window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
+        return true;
+    }
+
     internal static Func<HoverResult> ResolveMoveWindowMouse(WindowState window, WindowGeometry geometry, double x, double y,
         RequestContext context)
     {
@@ -501,8 +514,7 @@ internal static class Input
         WindowMousePoint(window, recipient, screen);
         return () =>
         {
-            PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, capture?.Buttons ?? 0, screen, 0, context);
-            window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
+            PostWindowMove(window, geometry, recipient, capture?.Buttons ?? 0, screen, 0, context);
             return new HoverResult(true, HoverRoute.WindowMessage, false);
         };
     }
@@ -561,8 +573,7 @@ internal static class Input
             HoldWindowModifiers(window, pressed);
             try
             {
-                PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, 0, screen, 0, context);
-                window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
+                PostWindowMove(window, geometry, recipient, 0, screen, 0, context);
                 for (var click = 0; click < count; click++)
                 {
                     context.Check();
@@ -591,8 +602,7 @@ internal static class Input
             HoldWindowModifiers(window, pressed);
             try
             {
-                PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, 0, from, 0, context);
-                window.MousePosition = new Win32.Point { X = from.X - geometry.Pixels.Left, Y = from.Y - geometry.Pixels.Top };
+                PostWindowMove(window, geometry, recipient, 0, from, 0, context);
                 PostWindowMouse(window, recipient, messages.Down, messages.Mask, from, 0, context, pressedDown);
                 var last = from;
                 try
@@ -601,9 +611,7 @@ internal static class Input
                     {
                         context.Check();
                         var screen = WindowState.Point(geometry, fromX + (toX - fromX) * step / steps, fromY + (toY - fromY) * step / steps);
-                        PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, messages.Mask, screen, delay, context);
-                        last = screen;
-                        window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
+                        if (PostWindowMove(window, geometry, recipient, messages.Mask, screen, delay, context)) last = screen;
                     }
                 }
                 finally { PostWindowMouse(window, recipient, messages.Up, 0, last, 0, null); }
@@ -614,31 +622,47 @@ internal static class Input
 
     // System input reaches whichever window is in front, so each posting step checks the foreground and the window
     // under the point again when it runs.
-    internal static Func<HoverResult> ResolveMouseMove(AppState app, WindowState window, WindowGeometry geometry, double x, double y,
-        RequestContext context)
+    internal static Func<HoverResult> ResolveAbsoluteMove(AppState app, WindowState window, Win32.Point point, RequestContext context)
     {
-        var point = WindowState.Point(geometry, x, y);
         Hit(app, window, point, context);
         var move = Move(point);
         return () =>
         {
+            var before = CursorPosition();
             Hit(app, window, point, context);
-            if (!Win32.GetCursorPos(out var before)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
             context.Check();
             Send(context, window, move);
             return new HoverResult(true, HoverRoute.SystemPointer, before.X != point.X || before.Y != point.Y);
         };
     }
 
+    internal static Func<HoverResult> ResolveRelativeMove(AppState app, WindowState window, int dx, int dy, RequestContext context)
+    {
+        // A captured mouse can deliver motion to the foreground window outside its bounds.
+        Windows.RequireForeground(app, window, context);
+        var move = Mouse(Win32.MOUSEEVENTF_MOVE, dx, dy);
+        return () =>
+        {
+            Windows.RequireForeground(app, window, context);
+            context.Check();
+            Send(context, window, move);
+            // SendInput queues motion. A locked pointer can stay at the same screen position.
+            return new HoverResult(true, HoverRoute.SystemPointer, dx != 0 || dy != 0);
+        };
+    }
+
+    private static Win32.Point CursorPosition() => Win32.GetCursorPos(out var point)
+        ? point : throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+
     internal static Func<bool> ResolveButtonDown(Guid connection, AppState app, WindowState window, string button, RequestContext context)
     {
         var flags = Button(button);
-        if (!Win32.GetCursorPos(out var point)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+        var point = CursorPosition();
         Hit(app, window, point, context);
         context.HeldInputs.RequireDownAvailable(connection, new(app.Handle, window.Id), flags.Control, button);
         return () =>
         {
-            if (!Win32.GetCursorPos(out var current)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+            var current = CursorPosition();
             Hit(app, window, current, context);
             context.Check();
             return context.HeldInputs.Down(connection, new(app.Handle, window.Id),
@@ -728,8 +752,8 @@ internal static class Input
             || deltaX != 0 && (!Win32.SystemParametersInfo(0x006C, 0, out columns, 0) || columns == 0))
             throw new NativeFailure("UNSUPPORTED", "Windows wheel scrolling does not currently use line/character units");
         var events = new List<Win32.Input> { Move(point) };
-        if (deltaY != 0) events.Add(Mouse(0x0800, data: unchecked((uint)(int)Math.Round(deltaY * 120d / lines))));
-        if (deltaX != 0) events.Add(Mouse(0x1000, data: unchecked((uint)(int)Math.Round(-deltaX * 120d / columns))));
+        if (deltaY != 0) events.Add(Mouse(Win32.MOUSEEVENTF_WHEEL, data: unchecked((uint)(int)Math.Round(deltaY * 120d / lines))));
+        if (deltaX != 0) events.Add(Mouse(Win32.MOUSEEVENTF_HWHEEL, data: unchecked((uint)(int)Math.Round(-deltaX * 120d / columns))));
         return () =>
         {
             Hit(app, window, point, context);

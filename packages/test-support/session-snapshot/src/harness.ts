@@ -201,6 +201,14 @@ export interface RunOptions {
    */
   workspaceParent?: string
   /**
+   * Length, in characters, of the generated cwd's JSON-quoted text. The harness
+   * resolves the parent directory and pads the generated basename to this
+   * length, so text that embeds the cwd has one size on every host. Unset
+   * leaves the basename unpadded. The run fails when the resolved parent
+   * leaves no room for that length.
+   */
+  cwdTextLength?: number
+  /**
    * Alternate live profile patch (absolute), overriding
    * {@link AgentUnderTest.configPath} for this run. Its basename still ends
    * in `cordis.yml` so the launcher can select the replay sibling.
@@ -225,6 +233,20 @@ export function snapshotSpillRoot(
   return `${root}/dsh-acp-snap-${key}`
 }
 
+/** Path prefix that `mkdtemp` extends into the generated cwd, padded when the run fixes the cwd text length. */
+function generatedCwdPrefix(opts: Pick<RunOptions, 'workspaceParent' | 'cwdTextLength'>): string {
+  const parent = opts.workspaceParent ?? tmpdir()
+  if (opts.cwdTextLength === undefined) return join(parent, 'acp-snap-cwd-')
+  // A resolved parent leaves the cwd one spelling. `mkdtemp` appends six
+  // characters, and JSON quoting is part of the text a session records.
+  const prefix = join(realpathSync.native(parent), 'acp-snap-cwd-')
+  const paddingLength = opts.cwdTextLength - JSON.stringify(`${prefix}XXXXXX`).length
+  if (paddingLength < 0) {
+    throw new Error(`snapshot-harness: the workspace parent leaves no room for a cwd text of ${opts.cwdTextLength} characters`)
+  }
+  return prefix + '-'.repeat(paddingLength)
+}
+
 /**
  * Run a scenario end-to-end against a freshly-spawned subprocess. Owns the
  * child and its generated dirs; always tears them down. Returns the captured stdout
@@ -235,7 +257,7 @@ export function snapshotSpillRoot(
  * @returns The captured stdout/stderr, session id, generated cwd, and harvested logs.
  */
 export async function runScenario(input: InputScript, opts: RunOptions): Promise<RunResult> {
-  const cwd = await mkdtemp(join(opts.workspaceParent ?? tmpdir(), 'acp-snap-cwd-'))
+  const cwd = await mkdtemp(generatedCwdPrefix(opts))
   const cwdAliases = [...new Set([realpathSync(cwd), realpathSync.native(cwd)])]
   const sessionsRoot = await mkdtemp(join(tmpdir(), 'acp-snap-sessions-'))
   let spillRoot: string | undefined

@@ -70,7 +70,7 @@ Electron 使用 Electron Node 模式启动私有 Desktop Host。Host 调用共�
 
 Subagent Activation 拥有运行时树成员关系。
 
-AgentLoop 回滚失败的初始化，并在启动已排队工作前等待串行 `agent/created`；关闭时即使队列清理失败，也会取消并等待当前工作，再释放资源（[顺序](../packages/core/agent-loop/README.zh.md#understand-the-implementation)）。
+AgentLoop 回滚失败的初始化，在执行已排队的工作前等待串行 `agent/created` 监听器执行完毕。即使清理队列失败，关闭时也会取消在线 Agent 的工作并等待其结束。若启动被取消，启动请求可能在存储层释放写句柄前返回（[顺序](../packages/core/agent-loop/README.zh.md#creation-and-teardown)）。
 
 事件矩阵：`pnpm gen-doc-graphs --print=event-producer-consumer`。
 
@@ -95,6 +95,7 @@ turn/start
      derive and freeze model history from the log
      stream the bound prepared call -> llm/stream -> agent/assistant-stream start
        agent/assistant-stream chunk*
+       -> agent/request-finish (a failed attempt is logged first)   keep | retry
        assistant/message | assistant/attempt -> agent/assistant-stream end
      tool/call* -> tools/pre-execute -> tools/execute -> tools/post-execute -> tool/result*
      step/end
@@ -103,9 +104,9 @@ turn/start
 turn/end
 ```
 
-`turn/*`、`step/*`、`system/message`、`user/message`、`assistant/message`、`assistant/attempt` 和 `tool/*` 是持久会话事件；其余是分属三个事件域的实时扩展点。`agent/assistant-stream` 发布进程本地 start、瞬态 chunk 与 end frame。loop 会在 committed end frame 前把完整紧凑 stream 提交为一个 message 或仅日志 attempt；Web Session-follow adapter 是该 live event 唯一的远程消费方。`agent/pre-step`、`agent/request`、`llm/stream` 和三个 `tools/*` 事件是 waterfall（瀑布式事件），其监听器必须调用 `next()` 才能委托下去；`agent/turn-stopping` 是 serial 事件，没有 `next()`。
+`turn/*`、`step/*`、`system/message`、`user/message`、`assistant/message`、`assistant/attempt` 和 `tool/*` 是持久会话事件；其余是分属三个事件域的实时扩展点。`agent/assistant-stream` 发布进程本地 start、瞬态 chunk 与 end frame。loop 会在 committed end frame 前把完整紧凑 stream 提交为一个 message 或仅日志 attempt；Web Session-follow adapter 是该 live event 唯一的远程消费方。`agent/pre-step`、`agent/request`、`agent/request-finish`、`llm/stream` 和三个 `tools/*` 事件是 waterfall（瀑布式事件），其监听器必须调用 `next()` 才能委托下去；`agent/turn-stopping` 是 serial 事件，没有 `next()`。
 
-创建、恢复和 fork 都通过 [`ctx.agents`](../packages/core/agent-loop/README.zh.md#use-this-package)，由其委托给循环注册的工厂；它们使用从 `ctx.sessionData` 获取、由循环持有的 `SessionData`（[生命周期](../packages/core/agent-loop/README.zh.md#understand-the-implementation)）；持久化后端先排空打开的父写者。setup 在 Session 进入 SessionStore 并完成 `session/created` 之后、`agent/created` 之前运行；收尾事件先于移除提交。
+创建、导入、fork 和恢复都通过 [`ctx.agents`](../packages/core/agent-loop/README.zh.md#use-this-package) 进行。注册表向 `AgentFactory.start` 传入 Session ID 或可写的 `SessionData`。循环接管这些数据（[生命周期](../packages/core/agent-loop/README.zh.md#creation-and-teardown)）。fork 时，持久化后端先排空父会话已打开的写句柄中的待写事件。setup 在 Session 进入 SessionStore 并完成 `session/created` 之后、`agent/created` 之前运行。收尾事件先于移除提交。
 
 注入的上下文等待正常唤醒。`inbox` 投影记录队列和[为尚未开启的步骤领取的消息](../packages/core/agent-loop/README.zh.md#returned-input)，独立于 Agent 的生命周期。
 
@@ -164,7 +165,7 @@ seam 正是替换一个提供方就能改变整个产品的原因。文件系统
 | 添加持久会话状态 | 扩展 `SessionEventMap`；从日志渲染和回放 |
 | 生成会话标题 | 注册唯一的 `ctx.sessionTitle` 提供方 |
 | 管理同会话目标 | 使用 `ctx.goals`；通过 `agent/*` 续跑 |
-| 在轮次边界 fork 会话 | `ctx.agents.create({ sessionId, source, inheritedEventCount, meta: { isSeeded: true } })` 在发布之前存储提供的父前缀与子会话事件 |
+| 在轮次边界 fork 会话 | 等待 `parent.session.readonlyView().fork(childId, { at, meta, signal })` 返回，把结果交给 `ctx.agents.createFromData(child, { signal })`。 |
 | 在新后端存储会话 | 基于共享的句柄脚手架实现 `SessionPersistence`（`create`/`open`/`stat`/`list`/`export`） |
 | 将注册项限定到单个 agent | 使用该 agent 的 `agent.ctx` |
 

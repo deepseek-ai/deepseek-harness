@@ -52,7 +52,7 @@ const publisherReview = (state = 'APPROVED', id = 200, commit_id = HEAD_SHA) => 
 // writes. Each caller rejects every path owned by the other two.
 function pilotApis({
   reviews = [], comments = [], permissions = {}, currentHead = HEAD_SHA,
-  currentState = 'open', currentDraft = false,
+  currentState = 'open', currentDraft = false, currentTitle, currentBase, events = [],
   submittedReview = { id: 200, state: 'APPROVED', commit_id: HEAD_SHA, user: { ...PUBLISHER } },
   identity = { ...PUBLISHER },
   createdUser = { ...APPROVAL_BOT },
@@ -63,7 +63,8 @@ function pilotApis({
   const reviewCalls = []
   let nextCommentId = 500
   const pull = () => ({
-    ...pullRequestEvent().pull_request, state: currentState, draft: currentDraft, head: { sha: currentHead },
+    ...pullRequestEvent({ title: currentTitle, base: currentBase }).pull_request,
+    state: currentState, draft: currentDraft, head: { sha: currentHead },
   })
   const readApi = async (path, options = {}) => {
     const method = options.method ?? 'GET'
@@ -74,6 +75,7 @@ function pilotApis({
     const permission = /\/collaborators\/([^/]+)\/permission$/u.exec(path)
     if (permission) return { permission: permissions[decodeURIComponent(permission[1]).toLowerCase()] ?? 'write' }
     if (path.includes('/comments?')) return comments
+    if (path.includes('/events?')) return events
     if (path.endsWith('/pulls/42')) return pull()
     throw new Error(`unexpected read API path ${path}`)
   }
@@ -704,6 +706,62 @@ test('rejects an approval response for another commit, state, or reviewer', asyn
       write: () => {},
     }), /evaluated head and machine user/u)
   }
+})
+
+test('checks the base and title keywords again before approving the same head', async () => {
+  for (const current of [{ currentBase: 'master' }, { currentTitle: 'Update the guide' }]) {
+    const apis = pilotApis({ reviews: [review('turtle1999', 'APPROVED')], currentTitle: '[no-product-changes] Update the guide', ...current })
+    await assert.rejects(runApprovalCheck({
+      event: pullRequestEvent({ title: '[no-product-changes] Update the guide' }), policySource,
+      productApprovalTeamSource: 'product-approvers', ...apis, write: () => {},
+    }), /changed base branch or title keywords/u)
+    assert.deepEqual(apis.reviewCalls, [])
+  }
+})
+
+test('reports both exemptions alongside outstanding points and in the final approval', async () => {
+  const title = '[no-product-changes][no-tech-changes] Update the guide'
+  const reviews = [review('writer', 'APPROVED')]
+  const apis = pilotApis({
+    reviews, currentBase: 'master', currentTitle: 'Updated wording [no-tech-change] [no-product-change]',
+    events: [
+      { event: 'review_requested', actor: { login: 'author' }, requested_team: { slug: 'tech-approvers' } },
+    ],
+  })
+  const run = () => runApprovalCheck({
+    event: pullRequestEvent({ base: 'master', title }), policySource,
+    productApprovalTeamSource: 'product-approvers', getOwnership: noOwnership, ...apis, write: () => {},
+  })
+  assert.equal((await run()).state, 'pending')
+  const status = apis.comments[0].body
+  assert.match(status, /1 more approval point is required/u)
+  reviews.push(review('another', 'APPROVED'))
+  assert.equal((await run()).state, 'success')
+  for (const body of [status, apis.reviewCalls.find(call => call.method === 'POST').body.body]) {
+    assert.match(body, /Product approval waived by `\[no-product-changes\]`/u)
+    assert.match(body, /Tech approval waived by `\[no-tech-changes\]`/u)
+    assert.doesNotMatch(body, /## (Tech|Product) approval required/u)
+  }
+})
+
+test('retracts a marked approval when a Tech Approver requests the waived Product team', async () => {
+  const title = '[no-product-changes] Refactor the parser'
+  const apis = pilotApis({
+    reviews: [review('turtle1999', 'APPROVED'), publisherReview()],
+    events: [
+      { event: 'renamed', rename: { from: 'Refactor the parser', to: title } },
+      { event: 'review_requested', actor: { login: 'turtle1999' }, requested_team: { slug: 'product-approvers' } },
+    ],
+  })
+  const result = await runApprovalCheck({
+    event: pullRequestEvent({ title, base: 'master' }), policySource, ...apis,
+    productApprovalTeamSource: 'product-approvers', write: () => {},
+    teamApi: async path => path.includes('/tech-approvers/') ? [accountUser('turtle1999')] : [accountUser('product-lead')],
+  })
+  assert.equal(result.state, 'pending')
+  assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
+  assert.match(apis.comments[0].body, /## Product approval required\n\n@turtle1999 requested a direct approval/u)
+  assert.doesNotMatch(apis.comments[0].body, /0 non-comment|waived by/u)
 })
 
 test('does not approve after the head changes, the PR closes, or it becomes a draft', async () => {
@@ -1345,7 +1403,7 @@ test('holds approval and renders matched files in status comment when Product Ap
     productApprovalTeamSource: 'product-approvers',
     teamApi: productTeamApi('product-reviewer'),
     getOwnership: noOwnership,
-    getProductApproval: async () => ({ files }),
+    getApprovalScope: async () => ({ productFiles: files }),
     readApi,
     commentApi,
     reviewApi,
@@ -1373,7 +1431,7 @@ test('holds approval and renders matched files in status comment when Product Ap
     productApprovalTeamSource: 'product-approvers',
     teamApi: productTeamApi('product-reviewer'),
     getOwnership: noOwnership,
-    getProductApproval: async () => ({ files: [injected] }),
+    getApprovalScope: async () => ({ productFiles: [injected] }),
     readApi: sanitizedRun.readApi,
     commentApi: sanitizedRun.commentApi,
     reviewApi: sanitizedRun.reviewApi,
@@ -1394,7 +1452,7 @@ test('records direct Product Approver in the submitted approval review body', as
     productApprovalTeamSource: 'product-approvers',
     teamApi: productTeamApi('product-reviewer'),
     getOwnership: noOwnership,
-    getProductApproval: async () => assert.fail('must skip diff lookup after direct Product Approver review'),
+    getApprovalScope: async () => assert.fail('must skip diff lookup after direct Product Approver review'),
     readApi,
     commentApi,
     reviewApi,
@@ -1416,7 +1474,7 @@ test('retracts a stale approval when product-scope inspection or team lookup fai
       productApprovalTeamSource: 'product-approvers',
       teamApi: productTeamApi('product-reviewer'),
       getOwnership: noOwnership,
-      getProductApproval: async () => { throw new Error('git fetch failed') },
+      getApprovalScope: async () => { throw new Error('git fetch failed') },
       readApi,
       commentApi,
       reviewApi,
@@ -1435,7 +1493,7 @@ test('retracts a stale approval when product-scope inspection or team lookup fai
       policySource,
       productApprovalTeamSource: 'product-approvers',
       getOwnership: noOwnership,
-      getProductApproval: async () => ({ files: [] }),
+      getApprovalScope: async () => ({ productFiles: [] }),
       readApi: missingToken.readApi,
       commentApi: missingToken.commentApi,
       reviewApi: missingToken.reviewApi,

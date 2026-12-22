@@ -44,6 +44,8 @@ export interface ViewerReadGateway {
 export interface ViewerReadDeps {
   /** Host Connection service; absent in profiles without the api gateway. */
   readonly connection?: ViewerReadConnection
+  /** Name of the plugin that registered one custom Connection RPC channel; absent skips attribution. */
+  readonly pluginNameOfChannel?: (channel: string) => string | undefined
   /** Typert gateway; absent in profiles without the api gateway. */
   readonly gateway?: ViewerReadGateway
   /**

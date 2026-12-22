@@ -3,7 +3,7 @@ import type { GraphqlReader } from '../src/commits.ts'
 import type { GraphqlWriter } from '../src/mutation.ts'
 import { PULL_REQUEST_NODE_QUERY } from '../src/pull-request-node.ts'
 import { MARK_VIEWED_MUTATION, readViewed, UNMARK_VIEWED_MUTATION, VIEWED_QUERY, writeViewed } from '../src/viewed.ts'
-import { pull } from './fixtures.ts'
+import { pull, type GraphqlRequest } from './fixtures.ts'
 
 const HEAD = 'f'.repeat(40)
 const signal = new AbortController().signal
@@ -18,12 +18,12 @@ function page(files: readonly [string, string][], options: { head?: string; tota
 }
 
 /** A reader that answers each request with the next body, recording the requests. */
-function reader(...bodies: unknown[]): { read: GraphqlReader; calls: (readonly string[])[] } {
-  const calls: (readonly string[])[] = []
+function reader(...bodies: unknown[]): { read: GraphqlReader; calls: GraphqlRequest[] } {
+  const calls: GraphqlRequest[] = []
   return {
     calls,
-    read: async (args) => {
-      calls.push(args)
+    read: async (host, query, variables) => {
+      calls.push({ host, query, variables })
       const body = bodies.shift()
       return body instanceof Error ? { ok: false, failure: { code: 'unavailable', message: body.message } } : { ok: true, body }
     },
@@ -39,9 +39,8 @@ describe('viewed file reads', () => {
     await expect(readViewed(read, pull(7), HEAD.toUpperCase(), 3_000, signal)).resolves.toEqual({
       headSha: HEAD, files: { 'src/a.ts': 'viewed', 'src/b.ts': 'dismissed', 'src/c.ts': 'unviewed' }, truncated: false,
     })
-    expect(calls[0]).toEqual(['api', 'graphql', '--hostname', 'github.com', '-f', `query=${VIEWED_QUERY}`, '-f', 'owner=octo', '-f', 'name=demo',
-      '-F', 'number=7', '-F', 'first=100'])
-    expect(calls[1]?.slice(-2)).toEqual(['-f', 'cursor=files-1'])
+    const first = { host: 'github.com', query: VIEWED_QUERY, variables: { owner: 'octo', name: 'demo', number: 7, first: 100, cursor: null } }
+    expect(calls).toEqual([first, { ...first, variables: { ...first.variables, cursor: 'files-1' } }])
   })
 
   it('keeps paths that name object properties, such as __proto__ and constructor, with their own states', async () => {
@@ -56,7 +55,7 @@ describe('viewed file reads', () => {
     await expect(readViewed(read, pull(7), HEAD, 2, signal)).resolves.toEqual({
       headSha: HEAD, files: { 'src/a.ts': 'viewed', 'src/b.ts': 'unviewed' }, truncated: true,
     })
-    expect(calls[0]?.at(-1)).toBe('first=2')
+    expect(calls[0]?.variables.first).toBe(2)
     expect(calls).toHaveLength(1)
   })
 
@@ -102,7 +101,7 @@ describe('viewed file writes', () => {
     const { read, calls } = reader(node)
     const write = vi.fn<GraphqlWriter>(async () => undefined)
     await expect(writeViewed(read, write, pull(7), { path: 'src/a b.ts', viewed, headSha: HEAD }, signal)).resolves.toBeUndefined()
-    expect(calls[0]).toContain(`query=${PULL_REQUEST_NODE_QUERY}`)
+    expect(calls[0]?.query).toBe(PULL_REQUEST_NODE_QUERY)
     expect(write).toHaveBeenCalledWith('github.com', { query, field, variables: { id: 'PR_7', path: 'src/a b.ts' } }, signal)
   })
 

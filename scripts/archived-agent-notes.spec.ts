@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   extendArchiveManifest,
@@ -8,6 +11,8 @@ import {
   validateArchiveManifestExtension,
   type ArchiveManifest,
 } from './archived-agent-notes.ts'
+import { AGENT_NOTE_CLASSES } from './agent-note-tree.ts'
+import { createInventoryRepo, gitFixture, removeInventoryRepos, writeFixture } from './baseline-inventory.fixture.ts'
 import { isArchivedAgentNotePath } from './repo-files.ts'
 
 function fixture(): Map<string, Buffer> {
@@ -89,6 +94,47 @@ describe('archived Agent Notes', () => {
     )
   })
 
+  it('accepts removing a complete triplet and its seals together', () => {
+    const artifacts = fixture()
+    const empty: ArchiveManifest = { version: 1, files: {} }
+    const baseline: ArchiveManifest = { version: 1, files: extendArchiveManifest(empty, artifacts).files }
+    expect(validateArchiveManifestExtension(baseline, empty, new Map())).toEqual([])
+    expect(validateArchiveManifestExtension(baseline, empty, artifacts)).toHaveLength(3)
+    expect(extendArchiveManifest(baseline, new Map()).errors).toHaveLength(3)
+    const moved = new Map([...artifacts].map(([path, bytes]) => [path.replace('process/', 'testing/'), bytes]))
+    expect(validateArchiveManifestExtension(baseline, empty, moved).join('\n')).toMatch(/sealed artifact moved/)
+  })
+
+  it('rejects a sealed triplet moved outside the archive even when all its seals are removed', ({ onTestFinished }) => {
+    onTestFinished(removeInventoryRepos)
+    const dir = '.agents/notes/archived'
+    const manifest = `${dir}/manifest.json`
+    const cwd = createInventoryRepo(manifest, '')
+    for (const file of ['agent-note-tree.ts', 'archived-agent-notes.ts', 'verify-archived-agent-notes.ts']) {
+      copyFileSync(join(import.meta.dirname, file), join(cwd, 'scripts', file))
+    }
+    writeFixture(cwd, `${dir}/AGENTS.md`, '')
+    writeFixture(cwd, '.gitattributes', '* text=auto eol=lf\n')
+    for (const kind of AGENT_NOTE_CLASSES) mkdirSync(join(cwd, dir, kind))
+    const files = fixture()
+    for (const [path, bytes] of files) writeFileSync(join(cwd, dir, path), bytes)
+    writeFixture(cwd, manifest, renderArchiveManifest(extendArchiveManifest({ version: 1, files: {} }, files).files))
+    gitFixture(cwd, 'add', '.')
+    gitFixture(cwd, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', 'commit', '--no-gpg-sign', '-qm', 'seal')
+    writeFixture(cwd, manifest, renderArchiveManifest({}))
+    mkdirSync(join(cwd, 'docs'))
+    renameSync(join(cwd, dir, 'process'), join(cwd, 'docs', 'history'))
+    mkdirSync(join(cwd, dir, 'process'))
+    const verify = (...args: string[]) => spawnSync(process.execPath, ['scripts/verify-archived-agent-notes.ts', ...args], {
+      cwd, encoding: 'utf8', env: { ...process.env, DSH_ARCHIVE_BASE_REF: 'HEAD' },
+    })
+    expect(verify('--write').stderr).toContain('sealed artifact moved')
+    gitFixture(cwd, 'add', '.')
+    const result = verify()
+    expect(result.stderr).toContain('sealed artifact moved')
+    expect(result.status).toBe(1)
+  })
+
   it('rejects replacing manifest seals alongside changed archive content', () => {
     const artifacts = fixture()
     const initial = extendArchiveManifest({ version: 1, files: {} }, artifacts)
@@ -100,14 +146,14 @@ describe('archived Agent Notes', () => {
     const current: ArchiveManifest = { version: 1, files: replacement.files }
 
     expect(extendArchiveManifest(current, changedArtifacts).errors).toEqual([])
-    expect(validateArchiveManifestExtension(baseline, current)).toEqual([
+    expect(validateArchiveManifestExtension(baseline, current, changedArtifacts)).toEqual([
       `${path}: sealed manifest hash changed`,
     ])
     const removed: ArchiveManifest = {
       version: 1,
       files: Object.fromEntries(Object.entries(current.files).filter(([candidate]) => candidate !== path)),
     }
-    expect(validateArchiveManifestExtension(baseline, removed)).toContain(
+    expect(validateArchiveManifestExtension(baseline, removed, changedArtifacts)).toContain(
       `${path}: sealed manifest entry is missing`,
     )
   })
@@ -130,16 +176,18 @@ describe('archived Agent Notes', () => {
     },
   ])('accepts only the authorized seal transition for $path', ({ path, before, after }) => {
     const manifest = (hash: string): ArchiveManifest => ({ version: 1, files: { [path]: hash } })
-    expect(validateArchiveManifestExtension(manifest(before), manifest(after))).toEqual([])
-    expect(validateArchiveManifestExtension(manifest(after), manifest(before))).toEqual([
+    const artifacts = new Map([[path, Buffer.alloc(0)]])
+    expect(validateArchiveManifestExtension(manifest(before), manifest(after), artifacts)).toEqual([])
+    expect(validateArchiveManifestExtension(manifest(after), manifest(before), artifacts)).toEqual([
       `${path}: sealed manifest hash changed`,
     ])
-    expect(validateArchiveManifestExtension(manifest(before), manifest('sha256:' + '0'.repeat(64)))).toHaveLength(1)
-    expect(validateArchiveManifestExtension(manifest('sha256:' + '0'.repeat(64)), manifest(after))).toHaveLength(1)
-    expect(validateArchiveManifestExtension(manifest(before), { version: 1, files: {} })).toHaveLength(1)
+    expect(validateArchiveManifestExtension(manifest(before), manifest('sha256:' + '0'.repeat(64)), artifacts)).toHaveLength(1)
+    expect(validateArchiveManifestExtension(manifest('sha256:' + '0'.repeat(64)), manifest(after), artifacts)).toHaveLength(1)
+    expect(validateArchiveManifestExtension(manifest(before), { version: 1, files: {} }, artifacts)).toHaveLength(1)
     expect(validateArchiveManifestExtension(
       { version: 1, files: { 'process/other.md': before } },
       { version: 1, files: { 'process/other.md': after } },
+      artifacts,
     )).toHaveLength(1)
   })
 

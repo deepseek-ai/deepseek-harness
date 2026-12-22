@@ -76,10 +76,7 @@ export async function readViewed(
   const cursors = new Set<string>()
   let cursor: string | null = null
   for (;;) {
-    const body = await read([
-      'api', 'graphql', '--hostname', host, '-f', `query=${VIEWED_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
-      '-F', `number=${ref.number}`, '-F', `first=${Math.min(PAGE, limit - listed)}`, ...cursor === null ? [] : ['-f', `cursor=${cursor}`],
-    ], signal)
+    const body = await read(host, VIEWED_QUERY, { owner, name, number: ref.number, first: Math.min(PAGE, limit - listed), cursor }, signal)
     if (!body.ok) return body.failure
     const parsed = pageSchema.safeParse(body.body)
     if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the viewed file read' }

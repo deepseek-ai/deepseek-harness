@@ -24,8 +24,7 @@
     "src/states.ts",
     "src/types.ts",
     "src/viewer-lists.ts",
-    "src/wildmatch.ts",
-    "src/worktree.ts"
+    "src/wildmatch.ts"
   ],
   "references": [
     {
@@ -42,9 +41,6 @@
     },
     {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../core/session-store"
     },
     {
       "path": "../../fs/fs"

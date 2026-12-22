@@ -39,14 +39,11 @@ const IMAGE_ENTRY = /^chat_sessions\/([^/]+)_files\/[^/]+$/u
 export interface DeepseekChatImportDependencies {
   /** Session data service (`ctx.sessionData`) creating each imported Session's data. */
   readonly sessionData: Pick<SessionDataService, 'create'>
-  /**
-   * Agent registry that takes each imported data over as a created Agent, storing the seed and
-   * announcing the Session, and releases it on dispose; an `AgentRegistry` satisfies it.
-   */
+  /** The registry takes ownership of the imported data on entry, including when startup fails. */
   readonly agents: {
     createFromData(
       data: SessionData,
-      options: { readonly mode: 'create'; readonly signal: AbortSignal },
+      options: { readonly signal: AbortSignal },
     ): Promise<{ dispose(): Promise<void> }>
   }
   /** Optional image store (`ctx.attachments`); without it, exported images become synthetic file cards. */
@@ -571,9 +568,7 @@ async function writeSession(
   validateSessionLog(header, conversion.events)
   signal.throwIfAborted()
   const data = await deps.sessionData.create(header, { seed: conversion.events, signal })
-  // The Agent factory owns the data from here: it stores the seed, announces the Session
-  // (the projection cache writes the Session's creation rows), and closes the data.
-  const handle = await deps.agents.createFromData(data, { mode: 'create', signal })
+  const handle = await deps.agents.createFromData(data, { signal })
   await handle.dispose()
   return id
 }

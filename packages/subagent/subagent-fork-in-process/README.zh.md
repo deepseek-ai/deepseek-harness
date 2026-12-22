@@ -79,7 +79,7 @@ kind: "package-reference"
 
 ### 运行流程
 
-subagent 管理器在创建时捕获一次父级已完成轮次的前缀。`startActivation()` 以此创建子 agent，由 subagent 服务组装继承的 preset。提供方支持模型覆盖和深度限制；不支持独立选择 preset。
+在 `startActivation()` 中，管理器通过 `parent.session.readonlyView().fork(childId, { at, meta, signal })` 继承截至最后一个已完成轮次的历史，再将结果交给 `agents.createFromData(data, options)`。尚无已完成轮次时，管理器用 `agents.create` 新建空白子会话。子 agent 继承父 agent 的预设。subagent 服务拒绝显式指定 `agentPreset` 的请求。提供方支持覆盖模型和限制深度。
 
 ### 生命周期绑定
 

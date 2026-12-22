@@ -76,6 +76,9 @@ function stabilize(
 }
 const RECORD_SRC = fileURLToPath(new URL('./fixtures/record-suite', import.meta.url))
 
+/** Every cwd the harness generated for the scenario that fixes its cwd text length. */
+const fixedLengthCwds: string[] = []
+
 // Replay pins explicit header classes; recording covers the default fallback.
 const REPLAY_SCENARIOS: Scenario[] = [
   {
@@ -112,7 +115,14 @@ const REPLAY_SCENARIOS: Scenario[] = [
       writeFileSync(join(cwd, 'seed.txt'), 'prepared at runtime')
     },
   },
-  { name: 'no-model', hasModelTurn: false, recorded: false, headerClass: 'main' },
+  {
+    name: 'no-model',
+    hasModelTurn: false,
+    recorded: false,
+    headerClass: 'main',
+    cwdTextLength: 192,
+    prepareWorkspace: (cwd) => { fixedLengthCwds.push(cwd) },
+  },
   { name: 'blocked-log', hasModelTurn: false, comparesLog: true, recorded: false, headerClass: 'main' },
   { name: 'authored-error', hasModelTurn: true, recorded: false, overridden: true, headerClass: 'main' },
 ]
@@ -182,6 +192,13 @@ describe('defineAcpSnapshotSuite: record mode', () => {
 
 describe('defineAcpSnapshotSuite: refresh mode', () => {
   defineAcpSnapshotSuite({ agent: AGENT, snapshotsDir: refreshDir, scenarios: REPLAY_SCENARIOS, mode: 'refresh' })
+})
+
+describe('defineAcpSnapshotSuite: fixed cwd text length', () => {
+  it('generates the scenario cwd at the declared JSON-quoted length in replay and refresh', () => {
+    expect(fixedLengthCwds).toHaveLength(2)
+    for (const cwd of fixedLengthCwds) expect(JSON.stringify(cwd)).toHaveLength(192)
+  })
 })
 
 describe('defineAcpSnapshotSuite: refresh write-back', () => {

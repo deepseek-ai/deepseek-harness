@@ -429,6 +429,7 @@ export interface FixtureViewerGrant {
  * only the write answers; the read rows keep the scripted snapshot shaped like the real one.
  */
 const FIXTURE_SESSION_READS = [
+  'agentPresets/label',
   'commands/list', 'fileReferences/list', 'goals/get', 'goals/edit',
   'goals/clear', 'goals/complete', 'goals/create', 'goals/pause', 'goals/resume', 'job/list', 'job/follow',
   'session/attachment', 'session/control', 'session/follow', 'session/list',

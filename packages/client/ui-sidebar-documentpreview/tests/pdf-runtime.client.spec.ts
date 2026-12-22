@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Browser Worker ownership, handshake, and PDF.js teardown under controlled completions. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PdfDocument, PdfSession } from '../src/client/pdf/document.ts'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 
 const api = vi.hoisted(() => ({ getDocument: vi.fn(), createWorker: vi.fn(), destroyBridge: vi.fn() }))
 vi.mock('pdfjs-dist', () => ({ getDocument: api.getDocument, PDFWorker: { create: api.createWorker } }))
@@ -9,7 +9,7 @@ vi.mock('../src/client/pdf/assets.ts', () => ({
   workerSource: 'export const WorkerMessageHandler = {}',
   createPdfBinaryDataFactory: () => class { fetch() { return Promise.resolve(new Uint8Array()) } },
 }))
-import { openPdf } from '../src/client/pdf/runtime.ts'
+import { openPdf, type PdfSession } from '../src/client/pdf/runtime.ts'
 import { PdfWorkerFailure } from '../src/client/pdf/errors.ts'
 
 const NativeURL = URL
@@ -52,7 +52,7 @@ afterEach(async () => {
 })
 
 function setup(controller = new AbortController(), failed = vi.fn()) {
-  const loading = Promise.withResolvers<PdfDocument>()
+  const loading = Promise.withResolvers<Pick<PDFDocumentProxy, 'numPages' | 'getPage'>>()
   const entered = Promise.withResolvers<unknown>()
   const destroy = vi.fn(async () => {})
   api.getDocument.mockImplementation((options: unknown) => {

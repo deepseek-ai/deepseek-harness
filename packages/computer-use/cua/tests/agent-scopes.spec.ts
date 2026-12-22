@@ -142,9 +142,12 @@ it('skips the standalone environment reminder when a fork uses raw CUA', async (
   await ctx.plugin(provider, {})
   const { agent: parent } = await create('cua-parent', 'standard')
   await commitPrompt(ctx, parent)
-  const { agent: child } = await ctx.agents.create({
-    sessionId: brandString<SessionId>('raw-cua-child'), seed: parent.session.snapshotEvents(),
-    inheritedEventCount: parent.session.seq, meta: { isSeeded: true },
+  const data = await ctx.sessionData.create(
+    brandString<SessionId>('raw-cua-child'),
+    { isSeeded: true },
+    { seed: parent.session.snapshotEvents(), inheritedEventCount: parent.session.seq },
+  )
+  const { agent: child } = await ctx.agents.createFromData(data, {
     setup: async (owner) => { await ctx.agentPresets.mount(owner, 'ptc') },
   })
   expect(child.session.firstLiveSeq).toBeGreaterThan(0)

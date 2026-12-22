@@ -18,7 +18,7 @@ import { projectToolResult } from './projection.ts'
 
 /** Connection policy and lifetime. */
 export interface CuaMcpServerOptions {
-  /** Who decides application and pointer consent for the connection's Agent. */
+  /** Who approves access to applications and the system mouse and keyboard for this connection. */
   readonly consent: ConsentMode
   /** Absolute working directory recorded on the connection's Session. */
   readonly cwd: string
@@ -94,8 +94,8 @@ const RESET_TOOL: Tool = {
 const INSTRUCTIONS = 'DeepSeek Harness Computer Use: observe and operate desktop applications on this machine. '
   + 'Start every conversation by calling cua_get_api_reference: it returns the complete cua API reference, and programs '
   + 'written without it guess the API wrong. Then call cua_run_code with a TypeScript program that uses the global cua '
-  + 'object; program state persists across calls on this connection. A call may ask the user for application or pointer '
-  + 'consent before it proceeds. Call cua_reset to discard program state.'
+  + 'object; program state persists across calls on this connection. A call may ask the user for access to an application '
+  + 'or control of the system mouse and keyboard. Call cua_reset to discard program state.'
 
 
 const NO_PROVIDER = 'Computer Use is not available on this Host: the cua-mcp profile has no active CUA provider. '
@@ -171,7 +171,7 @@ export async function createCuaMcpServer(ctx: Context, options: CuaMcpServerOpti
     // Consent rides the 2025 server-to-client request model; the per-request envelope exists only on
     // 2026-07-28 connections, which the README excludes, and such a client receives the thrown error.
     // oxlint-disable-next-line typescript/no-deprecated -- 2025-era accessor, see above.
-    supportsElicitation: () => server.getClientCapabilities()?.elicitation !== undefined,
+    supportsFormElicitation: () => server.getClientCapabilities()?.elicitation?.form !== undefined,
     // oxlint-disable-next-line typescript/no-deprecated -- 2025-era request, see above.
     elicit: (message, labels, signal) => server.elicitInput({
       mode: 'form', message,

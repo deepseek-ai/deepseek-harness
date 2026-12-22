@@ -214,9 +214,12 @@ it('presents the object API, retains raw bindings and CUA objects, and preserves
 it.each(['direct', 'binding'] as const)('reacquires CUA handles in a fork through a %s entry while the parent retains its handles', async (entry) => {
   const { ctx, agent, model, run } = await setup(['var app = await cua.getApp("test.fixture")'])
   await run()
-  const { agent: child } = await ctx.agents.create({
-    sessionId: brandString<SessionId>('cua-child'), seed: agent.session.snapshotEvents(),
-    inheritedEventCount: agent.session.seq, meta: { isSeeded: true, cwd: agent.session.header.cwd! },
+  const data = await ctx.sessionData.create(
+    brandString<SessionId>('cua-child'),
+    { isSeeded: true, cwd: agent.session.header.cwd! },
+    { seed: agent.session.snapshotEvents(), inheritedEventCount: agent.session.seq },
+  )
+  const { agent: child } = await ctx.agents.createFromData(data, {
     setup: async (owner) => {
       if (entry === 'direct') await ctx.agentPresets.mount(owner, 'standard')
       else await owner.plugin(PtcToolRegistry)

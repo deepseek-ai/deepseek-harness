@@ -1,10 +1,20 @@
 /** One real module Worker and PDF.js loading task per mounted binary document. */
-import { getDocument, PDFWorker } from 'pdfjs-dist'
+import { getDocument, PDFWorker, type PDFDocumentProxy } from 'pdfjs-dist'
 import { createPdfBinaryDataFactory, workerSource } from './assets.ts'
-import type { PdfSession } from './document.ts'
 import { PdfWorkerFailure } from './errors.ts'
 
 const WORKER_READY = 'dsh-pdf-worker-ready'
+
+/** One in-flight PDF load and its complete cleanup operation. */
+export interface PdfSession {
+  readonly document: Promise<PDFDocumentProxy>
+  /**
+   * Destroy the document and release its Worker after the viewer detaches.
+   * Library teardown failures are logged after native resources are released.
+   * @returns cleanup completion without rejection.
+   */
+  dispose(): Promise<void>
+}
 
 /**
  * Open complete PDF bytes with an explicitly owned Worker. Startup failure

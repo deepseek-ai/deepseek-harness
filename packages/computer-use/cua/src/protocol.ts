@@ -7,7 +7,7 @@ import type { CuaAppHandle, CuaSnapshotId } from './types.ts'
 const windowId = z.string().min(1)
 const pixelDimension = z.number().int().positive().max(2 ** 32 - 1)
 const point = z.number().nonnegative()
-const relativePoint = z.number().int().min(0).max(999)
+const normalizedPoint = z.number().int().min(0).max(999)
 const traversalLimit = z.number().min(1).multipleOf(1)
 const nativeTraversalLimits = z.object({
   maxElements: z.number().int().min(1).max(10000),
@@ -26,8 +26,8 @@ export const elementId = z.string().min(1)
   .describe('Opaque string defined by the platform provider, valid for at least the lifetime of one snapshot.')
 const snapshot = { ...app, windowId: windowId.optional(), snapshotId: z.string().min(1), elementId }
 const coordinate = { ...window, snapshotId: z.string().min(1).optional(), x: point, y: point }
-const absoluteCoordinate = { ...coordinate, relative: z.literal(false).optional().describe('Omitted or false uses pixels in the latest screenshot returned by this tool.') }
-const relativeCoordinate = { ...coordinate, relative: z.literal(true).describe('Use integer thousandths of the window width and height, from 0 to 999.'), x: relativePoint, y: relativePoint }
+const absoluteCoordinate = { ...coordinate, normalized: z.literal(false).optional().describe('Omitted or false uses pixels in the latest screenshot returned by this tool.') }
+const normalizedCoordinate = { ...coordinate, normalized: z.literal(true).describe('Use integer thousandths of the window width and height, from 0 to 999.'), x: normalizedPoint, y: normalizedPoint }
 const bounds = z.object({
   x: z.number(), y: z.number(), width: z.number().nonnegative(), height: z.number().nonnegative(),
 })
@@ -40,16 +40,28 @@ const imageBase64 = z.string().min(1).refine(value => Buffer.from(value, 'base64
   message: 'Expected canonical base64 image data',
 })
 
-/** Shared hover target variants. Providers may add options without replacing a target or its coordinate mode. */
+/** Shared motion instructions for the object API and raw tool schema. */
+export const MOTION_DESCRIPTION = 'Use signed 32-bit integers for [dx, dy]. Positive x moves right and positive y moves down. Using moveBy and normalized together is not supported.'
+
+/** Migration advice for programs and raw requests that used window thousandths. */
+export const RELATIVE_REPLACEMENT = 'Use normalized instead of relative for window coordinates'
+
+/** Validate a known motion request without matching displacements against position targets. */
+export const MouseMotionRequest = operation('mouseMove', {
+  ...window, x: z.int32(), y: z.int32(), moveBy: z.literal(true).describe(MOTION_DESCRIPTION),
+})
+
+/** Element, window position or signed movement accepted by mouseMove. */
 export const MouseMoveTargets = [
-  z.object(snapshot).strict(), z.object(absoluteCoordinate).strict(), z.object(relativeCoordinate).strict(),
+  z.object(snapshot).strict(), z.object(absoluteCoordinate).strict(), z.object(normalizedCoordinate).strict(),
+  MouseMotionRequest.shape.params,
 ] as const
 
 const dragTargets = [
-  z.object({ ...window, ...pointer, snapshotId: z.string().min(1).optional(), relative: z.literal(false).optional(),
+  z.object({ ...window, ...pointer, snapshotId: z.string().min(1).optional(), normalized: z.literal(false).optional(),
     fromX: point, fromY: point, toX: point, toY: point }).strict(),
-  z.object({ ...window, ...pointer, snapshotId: z.string().min(1).optional(), relative: relativeCoordinate.relative,
-    fromX: relativePoint, fromY: relativePoint, toX: relativePoint, toY: relativePoint }).strict(),
+  z.object({ ...window, ...pointer, snapshotId: z.string().min(1).optional(), normalized: normalizedCoordinate.normalized,
+    fromX: normalizedPoint, fromY: normalizedPoint, toX: normalizedPoint, toY: normalizedPoint }).strict(),
 ] as const
 
 const systemInputOption = {
@@ -83,7 +95,7 @@ function requestSchema<I extends z.ZodRawShape>(input: I) {
     z.object({ method: z.literal('click'), params: z.union([
       z.object({ ...snapshot, ...click, ...input }).strict(),
       z.object({ ...absoluteCoordinate, ...click, ...input }).strict(),
-      z.object({ ...relativeCoordinate, ...click, ...input }).strict(),
+      z.object({ ...normalizedCoordinate, ...click, ...input }).strict(),
     ]) }).strict(),
     operation('setValue', { ...snapshot, value: jsonValue }),
     operation('selectText', { ...snapshot, text: z.string().min(1), prefix: z.string().optional(), suffix: z.string().optional(),
@@ -95,7 +107,7 @@ function requestSchema<I extends z.ZodRawShape>(input: I) {
     z.object({ method: z.literal('scroll'), params: z.union([
       z.object({ ...absoluteCoordinate,
         deltaLinesX: z.number().int().min(-10).max(10), deltaLinesY: z.number().int().min(-10).max(10) }).strict(),
-      z.object({ ...relativeCoordinate,
+      z.object({ ...normalizedCoordinate,
         deltaLinesX: z.number().int().min(-10).max(10), deltaLinesY: z.number().int().min(-10).max(10) }).strict(),
     ]) }).strict(),
     z.object({ method: z.literal('drag'), params: z.union(dragTargets.map(target => target.extend(input))) }).strict(),
@@ -111,6 +123,8 @@ export const SystemInputRequest = requestSchema(systemInputOption)
 
 /** Native resource fields supplied or completed by the Host before dispatch. */
 export const NativeResourceParameters = {
+  // Only the Host attaches a window when approval would activate the app for system motion.
+  activate: z.object({ windowId: windowId.optional() }).strict(),
   getState: nativeTraversalLimits,
   drag: z.object({ durationMs: z.number().int().min(1).max(5000), steps: z.number().int().min(1).max(240) }).strict(),
   paste: z.object({ maxClipboardBytes: z.number().int().min(1024), pasteReadTimeoutMs: z.number().int().min(1).max(2 ** 31 - 1),
@@ -200,7 +214,7 @@ export const ActionResult = z.object({
   /** Sampled foreground change; omitted when the provider does not sample this action, null when a requested sample was unavailable. */
   foregroundChanged: z.boolean().nullable().optional(),
 })
-/** Hover reports whether the selected route moved the user's system pointer. */
+/** The route reports requested system pointer movement, not the final cursor position. */
 export const HoverResult = ActionResult.extend({
   hoverRoute: z.enum(['accessibility', 'system-pointer', 'window-message']),
   systemPointerMoved: z.boolean(),

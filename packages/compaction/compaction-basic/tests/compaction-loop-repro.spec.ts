@@ -88,7 +88,7 @@ class OverflowRecoveryAdapter extends LlmAdapter {
       provider,
       id: model,
       name: model,
-      context: { contextWindow: 128 },
+      context: { contextWindow: 4_096 },
     })
   }
 
@@ -156,9 +156,8 @@ async function harness(toolSteps: number): Promise<{ ctx: Context; compact: Repr
     auto: true,
     headroomTokens: 0,
     thresholdRatio: 0.5,
-    retainTokens: 50,
+    quoteTokens: 50,
     maxTokens: 8192,
-    compactionRetries: 1,
   })
   return { ctx, compact }
 }
@@ -331,7 +330,8 @@ describe('token pressure after loop-admitted system prompts', () => {
       let prompt = 'initial guidance '.repeat(8)
       ctx.systemPrompt.section({ name: 'meter-test', order: 0, complete: true, text: () => prompt })
       ctx.on('agent/request', async (_payload, next) => ({ ...await next(), temperature: 0.5 }))
-      ctx.on('agent/request-error', async ({ agent, turn, step }, next) => {
+      ctx.on('agent/request-finish', async ({ agent, turn, step, reason }, next) => {
+        if (reason.kind !== 'error') return next()
         const action = await next()
         if (action !== undefined) return action
         const node = agent.session.surface.nodes[0]!
@@ -413,16 +413,18 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
       await ctx.plugin(BasicCompactionEngine, {
         headroomTokens: 0,
         thresholdRatio: 1,
-        retainTokens: 100,
+        quoteTokens: 100,
         maxTokens: 64,
-        compactionRetries: 0,
         maxOverflowRetries: 1,
       })
 
       try {
-        const { agent } = await ctx.agents.create({
-          sessionId: brandString<SessionId>(`overflow-${delivery}`),
-          seed: await overflowHistorySeed(fixtureCtx),
+        const data = await ctx.sessionData.create(
+          brandString<SessionId>(`overflow-${delivery}`),
+          undefined,
+          { seed: await overflowHistorySeed(fixtureCtx) },
+        )
+        const { agent } = await ctx.agents.createFromData(data, {
           agentOptions: {
             provider: 'unconfigured-agent-fallback',
             model: 'unconfigured-agent-fallback',
@@ -490,18 +492,18 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
     await ctx.plugin(BasicCompactionEngine, {
       headroomTokens: 0,
       thresholdRatio: 1,
-      retainTokens: 100,
+      quoteTokens: 100,
       maxTokens: 64,
-      compactionRetries: 0,
       maxOverflowRetries: 1,
     })
 
     try {
-      const { agent } = await ctx.agents.create({
-        sessionId: brandString<SessionId>('alternating-recovery'),
-        seed: await overflowHistorySeed(fixtureCtx),
-        agentOptions: { provider: 'mock', model: 'mock' },
-      })
+      const data = await ctx.sessionData.create(
+        brandString<SessionId>('alternating-recovery'),
+        undefined,
+        { seed: await overflowHistorySeed(fixtureCtx) },
+      )
+      const { agent } = await ctx.agents.createFromData(data, { agentOptions: { provider: 'mock', model: 'mock' } })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue from history' }], source: { kind: 'user' } }))
       await agent.whenIdle()
 
@@ -663,7 +665,7 @@ describe('model-switch pressure before the step opens', () => {
       await ctx.plugin(AgentLoop, {})
       await ctx.plugin(TokenMeter)
       ctx.llm.registerAdapter(['mock', 'small'], adapter)
-      void new StoppableEngine(ctx, { auto: true, headroomTokens: 0, maxTokens: 32, thresholdRatio: 0.5, retainTokens: 0 })
+      void new StoppableEngine(ctx, { auto: true, headroomTokens: 0, maxTokens: 32, thresholdRatio: 0.5, quoteTokens: 0 })
       const agent = await ctx.agentLoop.create(brandString<SessionId>('switch-stop'), { provider: 'mock', model: 'mock' })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } }))
       await agent.whenIdle()

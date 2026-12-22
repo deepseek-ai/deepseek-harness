@@ -664,7 +664,8 @@ describe('interface creation', () => {
     await installing.promise
     const seed = [...f.events]
     await f.agentHandle.dispose()
-    const reopened = await f.ctx.agents.create({ sessionId: f.agent.id, seed })
+    const data = await f.ctx.sessionData.create(f.agent.id, undefined, { seed })
+    const reopened = await f.ctx.agents.createFromData(data)
     const current = () => f.cardOf(cardId, reopened.agent)
     expect(current()?.phase).toBe('installing')
     expect(await f.act('create', 'page', undefined, reopened.agent)).toEqual({ status: 'accepted' })
@@ -683,7 +684,8 @@ describe('interface creation', () => {
     await f.act('create')
     await f.entered.promise
     await f.agentHandle.dispose()
-    const reopened = await f.ctx.agents.create({ sessionId: f.agent.id, seed: [...f.events] })
+    const data = await f.ctx.sessionData.create(f.agent.id, undefined, { seed: [...f.events] })
+    const reopened = await f.ctx.agents.createFromData(data)
     expect(await f.act('create', 'page', undefined, reopened.agent)).toEqual({ status: 'accepted' })
     expect(f.startActivation).toHaveBeenCalledOnce()
     cleanup.resolve(undefined)

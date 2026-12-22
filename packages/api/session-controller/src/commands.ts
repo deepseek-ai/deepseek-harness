@@ -100,6 +100,7 @@ export class SessionCommandController {
   }>()
 
   private continuation!: ProjectionHandle<ContinuationState>
+  private readonly lifetime = new AbortController()
 
   /** Register complete-history empty-prompt eligibility. @returns when command admission is ready. */
   async initialize(): Promise<void> {
@@ -115,7 +116,9 @@ export class SessionCommandController {
     private readonly ctx: Context,
     private readonly agents: ApiSessionAgentController,
     private readonly defaultCwd: string,
-  ) {}
+  ) {
+    ctx.effect(() => () => { this.lifetime.abort() }, 'sessionController.fork')
+  }
 
   /**
    * Create one ordinary Session for a new conversation, reusing the named
@@ -301,8 +304,11 @@ export class SessionCommandController {
     const childId = brandString<SessionId>(`session-${randomUUID()}`)
     const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
     try {
+      const agents = this.ctx.agents
+      const agentOptions = this.agents.agentOptions()
       const child = await source.data.fork(childId, {
         at: boundary,
+        signal: this.lifetime.signal,
         meta: {
           ...chosen.meta,
           ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
@@ -310,9 +316,8 @@ export class SessionCommandController {
       })
       // A fork publishes its Session before the Agent is retained, so claim the id first: a deletion that arrives
       // in between then waits for this creation instead of skipping it.
-      await this.agents.inOrder(childId, async () => this.agents.retain(await this.ctx.agents.createFromData(child, {
-        mode: 'create',
-        agentOptions: this.agents.agentOptions(),
+      await this.agents.inOrder(childId, async () => this.agents.retain(await agents.createFromData(child, {
+        agentOptions,
         setup: async (agentCtx, agent) => {
           await chosen.beforePresetMount?.(agentCtx, agent)
           await composition.setup(agentCtx, agent)

@@ -1,13 +1,11 @@
 /**
- * Session row icons after the time label: a branch glyph while the Session
- * works in the worktree the panel created for it, and the state glyph of its
+ * Session row icon after the time label: the state glyph of the Session's
  * most urgent change request. Glyphs of open change requests stay in the
  * row's subdued color with their checks filling the head branch end; merged and closed ones keep
  * their state color.
  */
 
 import type { ReactNode } from 'react'
-import { IconBranchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls the ui-workspace SlotMap merge (the Session row seats).
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -50,37 +48,29 @@ export function stateLine(entry: SessionListChangeRequest, t: Translate): string
   return checks === 'none' ? state : t('list.stateChecks', { state, checks: t(CHECKS_LABEL[checks]) })
 }
 
-/** Full props of the row icons. */
+/** Full props of the row icon. */
 export type SessionRowForgeProps =
   PropsRuntime<'sidebar.session.row.trailing'> & PropsLocale<typeof NS> & InjectFace<SessionListInjected>
 
 /**
- * Render a Session row's forge icons.
+ * Render a Session row's change request icon.
  * @param props - the row's Session, the shared hooks, and copy.
- * @returns the icons, or nothing for a Session without a worktree or change requests.
+ * @returns the icon, or nothing for a Session without a visible change request.
  */
 export function SessionRowForge({ sessionId, useSessions, useStates, t }: SessionRowForgeProps): ReactNode {
   const facts = useSessionForgeFacts(useSessions, useStates, sessionId)
   const top = facts.changeRequests[0]
-  const checks = top === undefined ? 'none' : rowChecks(top)
+  if (top === undefined) return null
+  const checks = rowChecks(top)
   return (
-    <>
-      {facts.worktree !== null && (
-        <span className={css.icon} role="img" aria-label={t('list.worktree')} data-forge-row-worktree="">
-          <IconBranchOutlineRegular size={13} />
-        </span>
-      )}
-      {top !== undefined && (
-        <span
-          className={css.icon}
-          role="img"
-          aria-label={t('change.stateAria', { state: stateLine(top, t) })}
-          data-forge-row-change={top.tone}
-        >
-          <ChangeRequestGlyph tone={top.tone} tinted={top.tone === 'merged' || top.tone === 'closed'} size={14}
-            checks={checks === 'none' ? undefined : checks} />
-        </span>
-      )}
-    </>
+    <span
+      className={css.icon}
+      role="img"
+      aria-label={t('change.stateAria', { state: stateLine(top, t) })}
+      data-forge-row-change={top.tone}
+    >
+      <ChangeRequestGlyph tone={top.tone} tinted={top.tone === 'merged' || top.tone === 'closed'} size={14}
+        checks={checks === 'none' ? undefined : checks} />
+    </span>
   )
 }

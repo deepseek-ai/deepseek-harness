@@ -23,11 +23,16 @@ describe('dsh-base bundle', () => {
     const parsed = parseEntryYaml(readFileSync(resolve(root, manifest.dsh!.bundle!.patch!), 'utf8'))
     expect(Array.isArray(parsed)).toBe(true)
     // The base layer is one insert list over the empty profile root.
-    const rows = (parsed as { insert?: { id?: string; config?: Record<string, unknown>; disabled?: boolean }[] }[]).flatMap(
+    const rows = (parsed as { insert?: { id?: string; name?: string; config?: Record<string, unknown>; disabled?: boolean }[] }[]).flatMap(
       patch => patch.insert ?? [],
     )
     expect(rows.length).toBeGreaterThan(50)
     expect(rows.some(row => row.id === 'agent-loop')).toBe(true)
+    expect(rows.filter(row => row.name?.startsWith('@deepseek-ai/dsh-tool-registry-'))
+      .map(({ id, name, disabled = false }) => [id, name, disabled])).toEqual([
+      ['tool-registry-native', '@deepseek-ai/dsh-tool-registry-native', false],
+      ['tool-registry-ptc', '@deepseek-ai/dsh-tool-registry-ptc', true],
+    ])
     expect(rows.find(row => row.id === 'session-telemetry-otel')?.disabled).toBeUndefined()
     expect(rows.find(row => row.id === 'session-telemetry-otel')?.config?.['mode']).toBe('FEEDBACK_ONLY')
     expect(rows.find(row => row.id === 'hmr')).toMatchObject({

@@ -36,7 +36,7 @@ import {
 import { HostSettings, type HostSettingsInjected } from '../src/client/HostSettings.tsx'
 import type { HostSettings as HostSettingsFields } from '../src/client/host-settings-form.ts'
 import { en, NS, zh } from '../src/client/locales.ts'
-import { FORGE_BUNDLE, HOST_ROWS, inject, mountForgePanel, WORKTREE_NS, WORKTREE_ROW_KEY } from '../src/client/mount.ts'
+import { FORGE_BUNDLE, HOST_ROWS, inject, mountForgePanel } from '../src/client/mount.ts'
 import type { SessionListInjected } from '../src/client/session-list.ts'
 import { SessionHoverForge } from '../src/client/SessionHoverForge.tsx'
 import { SessionRowForge } from '../src/client/SessionRowForge.tsx'
@@ -50,17 +50,12 @@ import { ReviewNavCount, ReviewNavIcon, type ReviewNavCountInjected } from '../s
 import { ReviewPage, type ReviewPageInjected } from '../src/client/review-page/ReviewPage.tsx'
 import type { ForgeReviewDetailInjected } from '../src/client/review-page/ReviewDetailPane.tsx'
 import { reviewThread } from './thread-fixtures.client.ts'
-import { WorktreeProgress, type WorktreeProgressInjected } from '../src/client/WorktreeProgress.tsx'
-import { WorktreeSettings } from '../src/client/WorktreeSettings.tsx'
-import type { WorktreeSettingsInjected, WorktreeSettings as WorktreeSettingsFields } from '../src/client/worktree-settings-form.ts'
-import { WorktreeToggle, type WorktreeToggleInjected } from '../src/client/WorktreeToggle.tsx'
-import type { WorktreeCleanup } from '@deepseek-ai/dsh-experimental-worktree/types'
 import type {
   ForgeBaseBranches, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeExtensionState, ForgeLensFrame,
   ForgeLensRequest,
   ForgeCommitRange, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope, ForgeLocalWrite, ForgeLocalWriteResult,
   ForgePanelState, ForgeProviderHostsFrame, ForgeReviewChangeRequest, ForgeReviewCountFrame,
-  ForgeReviewFrame, ForgeWorktreeBases,
+  ForgeReviewFrame,
 } from '../src/types.ts'
 import { entry, listState, ready, snapshot, unserved } from './client-fixtures.client.ts'
 import { description, reviewed } from './review-fixtures.client.ts'
@@ -69,7 +64,6 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 const REMOTE: TypertRemoteContribution = { package: '@deepseek-ai/dsh-experimental-client-ui-forge', descriptors: [] }
 const S1 = brandString<SessionId>('s1')
 const S2 = brandString<SessionId>('s2')
-const BASES: ForgeWorktreeBases = { current: { ref: 'refs/heads/main', name: 'main' }, defaults: [], local: [], remotes: [] }
 const LOCAL: ForgeLocalDiff = { base: 'origin/main', files: [], omitted: 0 }
 const CHANGE: ForgeChangeRequestDiff = { headSha: 'a'.repeat(40), files: [], localAhead: null, fileUrls: {} }
 const COMMITS: ForgeCommitList = { headSha: 'a'.repeat(40), commits: [], truncated: false }
@@ -116,8 +110,6 @@ const REFUSED = {
   busy: { ok: false, error: new RemoteError('forgePanel/session-busy', 'busy', {}) },
   restore: { ok: false, error: new RemoteError('forgePanel/restore-failed', 'fatal: \'/work/repo-dsh\' already exists', {}) },
   failed: { ok: false, error: new RemoteError('gateway/bad-request', 'failed', {}) },
-  exists: { ok: false, error: new RemoteError('forgePanel/branch-exists', 'taken', {}) },
-  invalidName: { ok: false, error: new RemoteError('forgePanel/invalid-name', 'invalid', {}) },
   stale: { ok: false, error: new RemoteError('forgePanel/stale-head', 'Head branch was modified', {}) },
   refused: { ok: false, error: new RemoteError('forgePanel/action-failed', 'Pull Request is not mergeable', {}) },
   unknown: { ok: false, error: new RemoteError('forgePanel/action-unknown', 'Something went wrong', {}) },
@@ -141,15 +133,6 @@ function isLocalFace(value: Record<string, unknown>): value is Record<string, un
 
 function isConnectionFace(value: Record<string, unknown>): value is Record<string, unknown> & ConnectionRowInjected {
   return Object.keys(value).length === 2 && typeof value.reconnect === 'function' && typeof value.hooks === 'object'
-}
-
-function isWorktreeFace(value: Record<string, unknown>): value is Record<string, unknown> & WorktreeToggleInjected {
-  return typeof value.request === 'function' && typeof value.bases === 'function' && typeof value.prefixChoice === 'object'
-}
-
-function isProgressFace(value: Record<string, unknown>): value is Record<string, unknown> & WorktreeProgressInjected {
-  return typeof value.stop === 'function' && typeof value.retry === 'function' && typeof value.withdraw === 'function'
-    && typeof value.restore === 'function' && typeof value.leave === 'function' && typeof value.prefixChoice === 'object'
 }
 
 function isChangesFace(value: Record<string, unknown>): value is Record<string, unknown> & ChangesTabInjected {
@@ -225,8 +208,6 @@ async function base() {
       return handle
     }),
     changesLens: vi.fn((_sessionId: SessionId, _request: ForgeLensRequest, signal: AbortSignal) => stream<ForgeLensFrame>(signal)),
-    worktreeCleanup: vi.fn(async (_sessionId: SessionId, _revision: number | null): Promise<RemoteResult<WorktreeCleanup | null>> =>
-      ({ ok: true, value: null })),
     track: vi.fn(async (_sessionId: SessionId, _url: string): Promise<RemoteResult<void>> => OK),
     dismiss: vi.fn(async (_sessionId: SessionId, _url: string): Promise<RemoteResult<void>> => OK),
     markReady: vi.fn(async (_sessionId: SessionId, _url: string): Promise<RemoteResult<void>> => OK),
@@ -246,14 +227,8 @@ async function base() {
     setFileViewed: vi.fn(async (_sessionId: SessionId, _url: string, _request: ForgeViewedRequest): Promise<RemoteResult<void>> => OK),
     refresh: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     revisit: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
-    requestWorktree: vi.fn(async (_sessionId: SessionId, _from: string | null, _name: string | null): Promise<RemoteResult<void>> => OK),
-    cancelWorktree: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
-    stopCreation: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
-    retryWorktree: vi.fn(async (_sessionId: SessionId, _fetch: boolean): Promise<RemoteResult<void>> => OK),
+    requestWorktree: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     restoreWorktree: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
-    continueInProject: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
-    worktreeBases: vi.fn(async (_sessionId: SessionId, _query: string, _signal?: AbortSignal): Read<ForgeWorktreeBases> =>
-      ({ ok: true, value: BASES })),
     localDiff: vi.fn(async (_sessionId: SessionId, _scope: ForgeLocalScope, _signal?: AbortSignal): Read<ForgeLocalDiff> =>
       ({ ok: true, value: LOCAL })),
     localText: vi.fn(async (_sessionId: SessionId, _scope: ForgeLocalScope, _path: string): Read<string> => ({ ok: true, value: 'a\n' })),
@@ -349,11 +324,9 @@ async function base() {
     binding: vi.fn<(id: SessionId) => { readonly sessionId: SessionId } | undefined>(sessionId => ({ sessionId })),
   }
   ctx.provide('sessions', sessions)
-  const worktreeForm = stubConfigForm<WorktreeSettingsFields>()
   const hostForms = { 'forge-github': stubConfigForm<HostSettingsFields>(), 'forge-gitlab': stubConfigForm<HostSettingsFields>() }
   ctx.provide('configForms', {
     get: (name: string) => {
-      if (name === WORKTREE_NS) return worktreeForm.scope
       if (name === 'forge-github' || name === 'forge-gitlab') return hostForms[name].scope
       throw new Error(`no form expected for the entry ${name}`)
     },
@@ -382,8 +355,6 @@ async function base() {
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
       'conversation.session.panel.environment.row': { kind: 'list', scope: 'session' },
-      'conversation.hero.options': { kind: 'list', scope: 'session' },
-      'conversation.input.dock': { kind: 'list', scope: 'session' },
       'conversation.input.left': { kind: 'list', scope: 'session' },
       'shell.overlay': { kind: 'list', scope: 'root' },
       'sidebar.session.row.trailing': { kind: 'list', scope: 'root', inline: true },
@@ -398,7 +369,7 @@ async function base() {
   return {
     ctx, remote, unmount, streams, stateStreams, extensionStreams, hostStreams, countStreams, forgePanel,
     sidebarRightTabs, unregisterTab, sidebarRight,
-    sessions, scopes, worktreeForm, hostForms, remoteAccess, workspaces, uiWorkspace, registerFactory,
+    sessions, scopes, hostForms, remoteAccess, workspaces, uiWorkspace, registerFactory,
   }
 }
 
@@ -424,15 +395,13 @@ async function fixture() {
   const localInject = entry('conversation.session.panel.environment.row', LocalChangesRow)?.inject
   const connectionInject = entry('conversation.session.panel.environment.row', ConnectionRow)?.inject
   const changesInject = entry('sidebar.right.pane.tab', ChangesTab)?.inject
-  const worktreeInject = entry('conversation.hero.options', WorktreeToggle)?.inject
-  const progressInject = entry('conversation.input.dock', WorktreeProgress)?.inject
   const toastInject = entry('shell.overlay', ActionToast)?.inject
   const rowInject = entry('sidebar.session.row.trailing', SessionRowForge)?.inject
   const hoverInject = entry('sidebar.session.row.hover', SessionHoverForge)?.inject
   assert(sectionInject !== undefined && actionsInject !== undefined && checkoutInject !== undefined && localInject !== undefined)
   assert(connectionInject !== undefined)
-  assert(worktreeInject !== undefined && toastInject !== undefined)
-  assert(progressInject !== undefined && changesInject !== undefined && rowInject !== undefined && hoverInject !== undefined)
+  assert(toastInject !== undefined)
+  assert(changesInject !== undefined && rowInject !== undefined && hoverInject !== undefined)
   const section = (sessionId: SessionId): ChangeRequestsSectionInjected => {
     const value = sectionInject(sessionId as never)
     assert(isSectionFace(value))
@@ -463,16 +432,6 @@ async function fixture() {
     assert(isChangesFace(value))
     return value
   }
-  const worktree = (sessionId: SessionId): WorktreeToggleInjected => {
-    const value = worktreeInject(sessionId as never)
-    assert(isWorktreeFace(value))
-    return value
-  }
-  const progress = (sessionId: SessionId): WorktreeProgressInjected => {
-    const value = progressInject(sessionId as never)
-    assert(isProgressFace(value))
-    return value
-  }
   const toast = (): Omit<NoticeSource, 'report'> => {
     const value = toastInject(undefined as never)
     assert(isNoticeFace(value))
@@ -485,8 +444,7 @@ async function fixture() {
     return value
   }
   return {
-    ...b, dispose, entry, section, actions, checkout, local, connection, changes, worktree, progress,
-    toast, notice, list,
+    ...b, dispose, entry, section, actions, checkout, local, connection, changes, toast, notice, list,
   }
 }
 
@@ -508,7 +466,7 @@ describe('mountForgePanel registration', () => {
     ])
   })
 
-  it('registers the Session panel entries, the changes tab, the worktree option and card, and the toast', async () => {
+  it('registers the Session panel entries, the changes tab, and the toast', async () => {
     const f = await fixture()
     expect(f.sidebarRightTabs.register).toHaveBeenCalledTimes(2)
     expect(f.sidebarRightTabs.register.mock.calls.map(([definition]) => definition)).toEqual(expect.arrayContaining([
@@ -544,8 +502,6 @@ describe('mountForgePanel registration', () => {
     // The Session panel replaces the header button, and the branch is named in the panel and the Session list.
     expect(f.ctx.slots.entries('conversation.session.header.utilities')).toEqual([])
     expect(f.ctx.slots.entries('conversation.session.header.actions')).toEqual([])
-    expect(f.entry('conversation.hero.options', WorktreeToggle)).toMatchObject({ options: { id: 'forge-panel.worktree' }, locale: NS })
-    expect(f.entry('conversation.input.dock', WorktreeProgress)).toMatchObject({ options: { id: 'forge-panel.worktree', order: 5 }, locale: NS })
     expect(f.ctx.slots.entries('conversation.input.left')).toEqual([])
     expect(f.entry('shell.overlay', ActionToast)).toMatchObject({ options: { id: 'forge-panel.toast' }, locale: NS })
     expect(f.entry('sidebar.session.row.trailing', SessionRowForge)).toMatchObject({ options: { id: 'forge-panel.row', order: 10 }, locale: NS })
@@ -579,8 +535,6 @@ describe('mountForgePanel registration', () => {
       ['conversation.session.panel.environment.row', ConnectionRow],
       ['sidebar.right.pane.tab', ChangesTab],
       ['sidebar.right.pane.tab.title', ChangesTabTitle],
-      ['conversation.hero.options', WorktreeToggle],
-      ['conversation.input.dock', WorktreeProgress],
       ['shell.overlay', ActionToast],
       ['sidebar.session.row.trailing', SessionRowForge],
       ['sidebar.session.row.hover', SessionHoverForge],
@@ -681,10 +635,10 @@ describe('mountForgePanel Session list', () => {
 })
 
 describe('mountForgePanel Session stores', () => {
-  it('shares one panel stream per Session between the Session panel entries, the worktree option, and the worktree card', async () => {
+  it('shares one panel stream per Session between the Session panel entries', async () => {
     const f = await fixture()
     const tab = f.section(S1)
-    const faces = [f.actions(S1), f.checkout(S1), f.local(S1), f.connection(S1), f.worktree(S1), f.progress(S1)]
+    const faces = [f.actions(S1), f.checkout(S1), f.local(S1), f.connection(S1)]
     for (const face of faces) {
       expect(face.hooks.panel).toBe(tab.hooks.panel)
     }
@@ -1133,125 +1087,6 @@ describe('mountForgePanel overview actions', () => {
   })
 })
 
-describe('mountForgePanel worktree actions', () => {
-  it('requests and withdraws a worktree through the Remote', async () => {
-    const f = await fixture()
-    const option = f.worktree(S1)
-    expect(await option.request('refs/heads/release', 'fix/x')).toBe('accepted')
-    expect(await option.request(null, null)).toBe('accepted')
-    expect(await option.cancel()).toBe(true)
-    expect(f.forgePanel.requestWorktree.mock.calls).toEqual([[S1, 'refs/heads/release', 'fix/x'], [S1, null, null]])
-    expect(f.forgePanel.cancelWorktree).toHaveBeenCalledWith(S1)
-    expect(f.notice()).toBeNull()
-    await f.dispose()
-  })
-
-  it.each([
-    ['a started Session', REFUSED.started, 'toast.worktreeStarted'],
-    ['a missing worktree service', REFUSED.unavailable, 'toast.worktreeFailed'],
-    ['any other failure', REFUSED.failed, 'toast.worktreeFailed'],
-  ])('reports a request or withdrawal refused for %s', async (_label, refusal, key) => {
-    const f = await fixture()
-    const option = f.worktree(S1)
-    f.forgePanel.requestWorktree.mockResolvedValueOnce(refusal)
-    expect(await option.request('refs/heads/main', null)).toBe('failed')
-    expect(f.notice()).toMatchObject({ key, tone: 'failure', seq: 1 })
-    f.forgePanel.cancelWorktree.mockResolvedValueOnce(refusal)
-    expect(await option.cancel()).toBe(false)
-    expect(f.notice()).toMatchObject({ key, tone: 'failure', seq: 2 })
-    await f.dispose()
-  })
-
-  it.each([
-    ['branch-exists', REFUSED.exists],
-    ['invalid-name', REFUSED.invalidName],
-  ] as const)('returns a branch name refused as %s to the naming dialog without a notice', async (result, refusal) => {
-    const f = await fixture()
-    f.forgePanel.requestWorktree.mockResolvedValueOnce(refusal)
-    expect(await f.worktree(S1).request(null, 'taken')).toBe(result)
-    f.forgePanel.requestWorktree.mockResolvedValueOnce(refusal)
-    expect(await f.progress(S1).request(null, 'taken')).toBe(result)
-    expect(f.notice()).toBeNull()
-    await f.dispose()
-  })
-
-  it('keeps one prefix choice for the option and the card, starting with the prefix, across mounts', async () => {
-    const f = await fixture()
-    expect(f.worktree(S1).prefixChoice.get()).toBe(true)
-    f.progress(S1).prefixChoice.set(false)
-    expect(f.worktree(S2).prefixChoice.get()).toBe(false)
-    await f.dispose()
-    const again = await fixture()
-    expect(again.progress(S1).prefixChoice.get()).toBe(false)
-    await again.dispose()
-  })
-
-  it('starts with the prefix when browser storage holds anything but false', async () => {
-    localStorage.setItem('dsh.forge.worktreeNamePrefixed', '"false"')
-    const f = await fixture()
-    expect(f.worktree(S1).prefixChoice.get()).toBe(true)
-    await f.dispose()
-  })
-
-  it('lists the bases of a new worktree through the Remote', async () => {
-    const f = await fixture()
-    const signal = new AbortController().signal
-    expect(await f.worktree(S1).bases('rel', signal)).toEqual({ ok: true, value: BASES })
-    expect(f.forgePanel.worktreeBases).toHaveBeenCalledWith(S1, 'rel', signal)
-    await f.dispose()
-  })
-})
-
-describe('mountForgePanel worktree card actions', () => {
-  it.each([
-    ['stops the attempt a message waits for', 'stop' as const, 'stopCreation' as const, []],
-    ['makes another attempt for the waiting message', 'retry' as const, 'retryWorktree' as const, [false]],
-    ['withdraws the request so the waiting message goes on', 'withdraw' as const, 'cancelWorktree' as const, []],
-  ])('%s through the Remote and reports only a failure', async (_label, action, method, args) => {
-    const f = await fixture()
-    f.progress(S1)[action](false)
-    await settle()
-    expect(f.forgePanel[method]).toHaveBeenCalledWith(S1, ...args)
-    expect(f.notice()).toBeNull()
-
-    f.forgePanel[method].mockResolvedValueOnce(REFUSED.busy)
-    f.progress(S1)[action](false)
-    await settle()
-    expect(f.notice()).toMatchObject({ key: 'toast.worktreeFailed', tone: 'failure' })
-    await f.dispose()
-  })
-
-  it('restores a removed worktree through the Remote and confirms it', async () => {
-    const f = await fixture()
-    expect(await f.progress(S1).restore()).toBeUndefined()
-    expect(f.forgePanel.restoreWorktree).toHaveBeenCalledWith(S1)
-    expect(f.notice()).toMatchObject({ key: 'toast.restored', tone: 'success' })
-    await f.dispose()
-  })
-
-  it('returns why a restore failed for the card to show, without a notice', async () => {
-    const f = await fixture()
-    f.forgePanel.restoreWorktree.mockResolvedValueOnce(REFUSED.restore)
-    expect(await f.progress(S1).restore()).toBe('fatal: \'/work/repo-dsh\' already exists')
-    expect(f.notice()).toBeNull()
-    await f.dispose()
-  })
-
-  it('continues in the project through the Remote and reports only a failure', async () => {
-    const f = await fixture()
-    f.progress(S1).leave()
-    await settle()
-    expect(f.forgePanel.continueInProject).toHaveBeenCalledWith(S1)
-    expect(f.notice()).toBeNull()
-
-    f.forgePanel.continueInProject.mockResolvedValueOnce(REFUSED.busy)
-    f.progress(S1).leave()
-    await settle()
-    expect(f.notice()).toMatchObject({ key: 'toast.leaveFailed', tone: 'failure' })
-    await f.dispose()
-  })
-})
-
 describe('mountForgePanel changes view', () => {
   it('inserts numbered frozen quotes in the originating Session without sending a message', async () => {
     const f = await fixture()
@@ -1431,26 +1266,6 @@ describe('mountForgePanel changes view', () => {
 })
 
 
-describe('worktree row settings', () => {
-  it('registers the row page over the worktree namespace and stages the retain switch as a boolean write', async () => {
-    const f = await fixture()
-    try {
-      const registration = f.ctx.slots.entries('plugins.row.config').find(candidate => candidate.component === WorktreeSettings)
-      expect(registration?.options).toMatchObject({ key: WORKTREE_ROW_KEY })
-      const face = registration!.inject!() as Partial<WorktreeSettingsInjected>
-      if (face.hooks === undefined || face.edit === undefined || face.save === undefined) throw new Error('expected the worktree settings face')
-      f.worktreeForm.publish({ status: 'ready', value: { retainOnArchive: false }, base: { retainOnArchive: false }, user: {}, writable: true })
-      expect(face.hooks.worktreeForm.getSnapshot()).toMatchObject({ available: true, dirty: false, retainOnArchive: { text: 'false' } })
-      face.edit('retainOnArchive', 'true')
-      expect(face.hooks.worktreeForm.getSnapshot()).toMatchObject({ dirty: true, retainOnArchive: { text: 'true', overridden: true } })
-      face.save()
-      await vi.waitFor(() => { expect(f.worktreeForm.mutate).toHaveBeenCalledOnce() })
-      expect(f.worktreeForm.mutate.mock.calls[0]?.[0]).toEqual([{ op: 'set', path: ['retainOnArchive'], value: true }])
-    } finally { await f.ctx.fiber.dispose() }
-    expect(f.worktreeForm.listenerCount()).toBe(0)
-  })
-})
-
 describe('provider row host settings', () => {
   /** The host page faces of the GitHub and GitLab rows. */
   function hostPages(f: Awaited<ReturnType<typeof fixture>>): Record<'github' | 'gitlab', HostSettingsInjected> {
@@ -1575,152 +1390,6 @@ describe('provider row host settings', () => {
     expect(b.hostForms['forge-github'].listenerCount()).toBe(0)
     expect(b.hostForms['forge-gitlab'].listenerCount()).toBe(0)
   })
-})
-
-describe('archive notices', () => {
-  it('uses the scheduled cleanup notice and reports a later failure', async () => {
-    const f = await fixture()
-    try {
-      const failed = vi.fn()
-      f.ctx.on('workspace/archive-followup-failed', failed)
-      const settled = Promise.withResolvers<RemoteResult<WorktreeCleanup | null>>()
-      f.forgePanel.worktreeCleanup.mockImplementation(async (_id, revision) => revision === null
-        ? { ok: true, value: { revision: 1, status: 'scheduled' } }
-        : await settled.promise)
-      expect(await f.ctx.waterfall('workspace/archive-notice', S1, () => Promise.resolve({ text: 'fallback', tone: 'success' as const })))
-        .toEqual({ text: en['toast.archiveCleanupScheduled'], tone: 'success' })
-      expect(f.notice()).toBeNull()
-      settled.resolve({ ok: true, value: { revision: 1, status: 'failed' } })
-      await vi.waitFor(() => { expect(failed).toHaveBeenCalledWith(S1, en['toast.archiveCleanupFailed']) })
-      expect(f.notice()).toBeNull()
-    } finally { await f.ctx.fiber.dispose() }
-  })
-
-  it.each(['retained', 'removed'] as const)('leaves the ordinary archive notice for %s worktrees', async (status) => {
-    const f = await fixture()
-    try {
-      f.forgePanel.worktreeCleanup.mockResolvedValue({ ok: true, value: { revision: 1, status } })
-      expect(await f.ctx.waterfall('workspace/archive-notice', S1, () => Promise.resolve({ text: 'fallback', tone: 'success' as const }))).toEqual({ text: 'fallback', tone: 'success' })
-      expect(f.notice()).toBeNull()
-    } finally { await f.ctx.fiber.dispose() }
-  })
-
-  it('emits nothing when a scheduled cleanup ends removed', async () => {
-    const f = await fixture()
-    try {
-      const settled = vi.fn()
-      const failed = vi.fn()
-      f.ctx.on('workspace/archive-followup-settled', settled)
-      f.ctx.on('workspace/archive-followup-failed', failed)
-      f.forgePanel.worktreeCleanup.mockImplementation(async (_id, revision) => ({ ok: true, value: { revision: 1, status: revision === null ? 'scheduled' : 'removed' } }))
-      expect(await f.ctx.waterfall('workspace/archive-notice', S1, () => Promise.resolve({ text: 'fallback', tone: 'success' as const })))
-        .toEqual({ text: en['toast.archiveCleanupScheduled'], tone: 'success' })
-      await vi.waitFor(() => { expect(f.forgePanel.worktreeCleanup).toHaveBeenCalledTimes(2) })
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(settled).not.toHaveBeenCalled()
-      expect(failed).not.toHaveBeenCalled()
-    } finally { await f.ctx.fiber.dispose() }
-  })
-
-  it('restores the ordinary notice when a scheduled cleanup ends retained', async () => {
-    const f = await fixture()
-    try {
-      const settled = vi.fn()
-      f.ctx.on('workspace/archive-followup-settled', settled)
-      f.forgePanel.worktreeCleanup.mockImplementation(async (_id, revision) => ({ ok: true, value: { revision: 1, status: revision === null ? 'scheduled' : 'retained' } }))
-      expect(await f.ctx.waterfall('workspace/archive-notice', S1, () => Promise.resolve({ text: 'fallback', tone: 'success' as const })))
-        .toEqual({ text: en['toast.archiveCleanupScheduled'], tone: 'success' })
-      await vi.waitFor(() => { expect(settled).toHaveBeenCalledWith(S1) })
-    } finally { await f.ctx.fiber.dispose() }
-  })
-
-  it('uses a warning for an already failed cleanup and falls back when its result is unavailable', async () => {
-    const f = await fixture()
-    try {
-      const fallback = () => Promise.resolve({ text: 'fallback', tone: 'success' as const })
-      f.forgePanel.worktreeCleanup.mockResolvedValueOnce({ ok: true, value: { revision: 1, status: 'failed' } })
-      expect(await f.ctx.waterfall('workspace/archive-notice', S1, fallback)).toEqual({ text: en['toast.archiveCleanupFailed'], tone: 'warning' })
-      expect(await f.ctx.waterfall('workspace/archive-notice', S1, fallback)).toEqual(await fallback())
-      f.forgePanel.worktreeCleanup.mockResolvedValueOnce(REFUSED.failed)
-      expect(await f.ctx.waterfall('workspace/archive-notice', S1, fallback)).toEqual(await fallback())
-    } finally { await f.ctx.fiber.dispose() }
-  })
-
-  it.each(['result', 'rejection'] as const)('contains a transport failure and ignores a late %s after unload', async (mode) => {
-    const f = await fixture()
-    try {
-      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      const failed = vi.fn()
-      f.ctx.on('workspace/archive-followup-failed', failed)
-      f.forgePanel.worktreeCleanup.mockResolvedValueOnce({ ok: true, value: { revision: 1, status: 'scheduled' } })
-        .mockRejectedValueOnce(new Error('connection lost'))
-      await f.ctx.waterfall('workspace/archive-notice', S1, () => Promise.resolve(undefined))
-      await vi.waitFor(() => { expect(warning).toHaveBeenCalledTimes(1) })
-      const completed = Promise.withResolvers<RemoteResult<WorktreeCleanup | null>>()
-      f.forgePanel.worktreeCleanup.mockResolvedValueOnce({ ok: true, value: { revision: 2, status: 'scheduled' } })
-        .mockImplementationOnce(async () => await completed.promise)
-      await f.ctx.waterfall('workspace/archive-notice', S1, () => Promise.resolve(undefined))
-      await f.dispose()
-      if (mode === 'result') completed.resolve({ ok: true, value: { revision: 2, status: 'failed' } })
-      else completed.reject(new Error('late connection loss'))
-      await completed.promise.catch(() => {})
-      expect(failed).not.toHaveBeenCalled()
-    } finally { await f.ctx.fiber.dispose() }
-  })
-
-  it('reports only cleanup failures, per Session, after a Workspace archive', async () => {
-    const f = await fixture()
-    try {
-      const failed = vi.fn()
-      const settled = vi.fn()
-      f.ctx.on('workspace/archive-followup-failed', failed)
-      f.ctx.on('workspace/archive-followup-settled', settled)
-      const S3 = brandString<SessionId>('s3')
-      const S4 = brandString<SessionId>('s4')
-      const S5 = brandString<SessionId>('s5')
-      const later = Promise.withResolvers<RemoteResult<WorktreeCleanup | null>>()
-      f.forgePanel.worktreeCleanup.mockImplementation(async (id, revision) => {
-        if (id === S1) return { ok: true, value: { revision: 1, status: 'failed' } }
-        if (id === S2) return revision === null ? { ok: true, value: { revision: 2, status: 'scheduled' } } : await later.promise
-        if (id === S3) return revision === null ? { ok: true, value: { revision: 3, status: 'scheduled' } } : { ok: true, value: { revision: 3, status: 'retained' } }
-        if (id === S4) return { ok: true, value: null }
-        return id === S5 ? { ok: true, value: { revision: 5, status: 'removed' } } : REFUSED.failed
-      })
-      f.ctx.emit('workspace/sessions-archived', [S1, S2, S3, S4, S5, brandString<SessionId>('refused')])
-      await vi.waitFor(() => { expect(failed).toHaveBeenCalledWith(S1, en['toast.archiveCleanupFailed']) })
-      later.resolve({ ok: true, value: { revision: 2, status: 'failed' } })
-      await vi.waitFor(() => { expect(failed).toHaveBeenCalledWith(S2, en['toast.archiveCleanupFailed']) })
-      await vi.waitFor(() => { expect(f.forgePanel.worktreeCleanup).toHaveBeenCalledWith(S3, 3) })
-      await new Promise(resolve => setTimeout(resolve, 0))
-      // The count notice announced no cleanup, so a retained worktree restores nothing.
-      expect(settled).not.toHaveBeenCalled()
-      expect(failed).toHaveBeenCalledTimes(2)
-      expect(f.notice()).toBeNull()
-    } finally { await f.ctx.fiber.dispose() }
-  })
-
-  it.each(['result', 'rejection'] as const)('contains a Workspace archive state %s failure and ignores it after unload', async (mode) => {
-    const f = await fixture()
-    try {
-      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      const failed = vi.fn()
-      f.ctx.on('workspace/archive-followup-failed', failed)
-      f.forgePanel.worktreeCleanup.mockRejectedValueOnce(new Error('connection lost'))
-      f.ctx.emit('workspace/sessions-archived', [S1])
-      await vi.waitFor(() => { expect(warning).toHaveBeenCalledWith('archive worktree cleanup state unavailable:', expect.any(Error)) })
-      const state = Promise.withResolvers<RemoteResult<WorktreeCleanup | null>>()
-      f.forgePanel.worktreeCleanup.mockImplementationOnce(async () => await state.promise)
-      f.ctx.emit('workspace/sessions-archived', [S1])
-      await f.dispose()
-      if (mode === 'result') state.resolve({ ok: true, value: { revision: 1, status: 'failed' } })
-      else state.reject(new Error('late connection loss'))
-      await state.promise.catch(() => {})
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(failed).not.toHaveBeenCalled()
-      expect(warning).toHaveBeenCalledTimes(1)
-    } finally { await f.ctx.fiber.dispose() }
-  })
-
 })
 
 describe('mountForgePanel review page', () => {
@@ -2203,7 +1872,7 @@ describe('mountForgePanel review page chat', () => {
     expect(f.uiWorkspace.openSession).toHaveBeenCalledWith(S1)
     f.chat.requestWorktree(S1)
     await settle()
-    expect(f.forgePanel.requestWorktree).toHaveBeenCalledWith(S1, null, null)
+    expect(f.forgePanel.requestWorktree).toHaveBeenCalledWith(S1)
     expect(f.notice()).toBeNull()
     f.forgePanel.requestWorktree.mockResolvedValueOnce(REFUSED.started)
     f.chat.requestWorktree(S1)

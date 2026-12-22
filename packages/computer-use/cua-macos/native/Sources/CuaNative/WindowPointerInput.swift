@@ -124,8 +124,9 @@ final class WindowPointerInput {
         }
         try await Self.checkSystemHit(route, at: screen, gesture: .currentPointer)
         let point = WindowPoint(x: screen.x - route.bounds.x, y: screen.y - route.bounds.y)
+        let number = Self.clickGroup()
         let pair = try mousePair(source: CGEventSource.agentInput(), route: route, screen: screen, local: point,
-                                 button: selected, clickState: 1, group: Self.clickGroup())
+                                 button: selected, clickState: 1, group: number, downNumber: number, upNumber: number)
         try held.requirePointerAvailable(route: route, button: selected, system: false, owner: owner)
         return MouseDown(owner: owner, route: route, button: selected, down: pair.down, up: pair.up)
     }
@@ -136,15 +137,38 @@ final class WindowPointerInput {
         let poster = self.poster
         let route = press.route
         try held.pointerDown(owner: press.owner, route: route, button: press.button, system: false, down: press.down, up: press.up,
-                             post: { poster.post($0, to: route.owner.pid) }, prepareRelease: { event in
-            guard let screen = CGEvent(source: nil)?.location else { return }
+                             post: { poster.post($0, to: route.owner.pid) }, prepareRelease: { event, dragPoint in
             let current: WindowInfo
             do { current = try NativePlatform.ownedWindow(route.owner.pid, route.windowID) }
             catch let error as NativeFailure where error.code == "WINDOW_UNAVAILABLE" { return }
-            event.location = screen
-            try poster.stampWindow(event, pid: route.owner.pid, windowID: route.windowID,
-                                   point: WindowPoint(x: screen.x - current.bounds.x, y: screen.y - current.bounds.y))
+            let point: WindowPoint
+            if let dragPoint {
+                point = dragPoint
+                event.location = CGPoint(x: current.bounds.x + point.x, y: current.bounds.y + point.y)
+            } else {
+                guard let screen = CGEvent(source: nil)?.location else { return }
+                point = WindowPoint(x: screen.x - current.bounds.x, y: screen.y - current.bounds.y)
+                event.location = screen
+            }
+            try poster.stampWindow(event, pid: route.owner.pid, windowID: route.windowID, point: point)
         })
+    }
+
+    /// AppKit requires a location even when the application consumes only the deltas.
+    func moveBy(_ delta: MouseDelta, owner: HeldInputs.Owner, in route: WindowRoute) throws {
+        try Self.validateWindow(route)
+        let source = try CGEventSource.agentInput()
+        try held.moveWindow(owner: owner, route: route) { drag in
+            let point = drag?.point ?? WindowPoint(x: route.bounds.width / 2, y: route.bounds.height / 2)
+            let screen = Self.screenPoint(point, in: route)
+            let button = drag?.button ?? .left
+            let event = try mouseEvent(source: source, route: route, screen: screen, local: point,
+                                       type: drag == nil ? .mouseMoved : Self.dragged(button), button: button,
+                                       clickState: drag == nil ? 0 : 1, subtype: 0, group: nil, number: drag?.number)
+            delta.apply(to: event)
+            try checkCancellation()
+            postPointer(event, to: route.owner.pid, system: false)
+        }
     }
 
     /// Refuses a click or drag that cannot start, before anything is posted: its first point, its button and
@@ -399,8 +423,7 @@ final class WindowPointerInput {
         try poster.stampWindow(event, pid: route.owner.pid, windowID: route.windowID, point: local)
         let fields: [(UInt32, Int64)] = [(1, clickState), (3, Int64(button.rawValue)), (7, subtype)]
         for (field, value) in fields { try poster.stamp(event, field: field, value: value) }
-        if let group { try poster.stamp(event, field: 58, value: group) }
-        if let number { try poster.stamp(event, field: 0, value: number) }
+        if let number { event.setIntegerValueField(.mouseEventNumber, value: number) }
         return event
     }
 

@@ -12,7 +12,8 @@ import {
 } from '../src/local-diff.ts'
 import type { DiffConfig, ForkPoint } from '../src/local-diff.ts'
 import { FileLayers } from '../src/layers.ts'
-import type { ForgeLocalScope, ForgeSessionWorktree } from '../src/types.ts'
+import type { SessionWorktree } from '@deepseek-ai/dsh-experimental-worktree/types'
+import type { ForgeLocalScope } from '../src/types.ts'
 import { commitAt, git, gitContext, plainSession, repository, sandboxRecord, scratch } from './harness.ts'
 
 const CONFIG: DiffConfig = {
@@ -98,7 +99,7 @@ const DATE = '2026-01-01T00:00:00Z'
 async function createdWorktree(root: string, from: string | null = 'refs/heads/main'): Promise<{
   readonly repo: string
   readonly start: string
-  readonly created: ForgeSessionWorktree
+  readonly created: SessionWorktree
 }> {
   const repo = await cloned(root)
   const start = await git(repo, 'rev-parse', 'HEAD')
@@ -116,7 +117,7 @@ async function commitOn(repo: string, branch: string, file: string): Promise<str
 }
 
 /** The fork point of the created worktree at `repo` while no base branch is chosen. */
-async function worktreeFork(repo: string, created: ForgeSessionWorktree): Promise<ForkPoint | null> {
+async function worktreeFork(repo: string, created: SessionWorktree): Promise<ForkPoint | null> {
   const ctx = await context(repo)
   return await forkPoint(gitIn(ctx, CONFIG, await plainSession(repo), repo, signal), await inspected(ctx, repo), created)
 }
@@ -236,7 +237,7 @@ describe('forkPoint', () => {
 
   it('forks a created worktree at its recorded starting commit when Git cannot read that commit', async () => {
     const { repo, created } = await createdWorktree(await directory())
-    const lost: ForgeSessionWorktree = { ...created, baseCommit: 'c'.repeat(40) }
+    const lost: SessionWorktree = { ...created, baseCommit: 'c'.repeat(40) }
 
     await expect(worktreeFork(repo, lost)).resolves.toEqual({ commit: lost.baseCommit, label: 'main', worktree: true })
   })
@@ -245,7 +246,7 @@ describe('forkPoint', () => {
     const root = await directory()
     const plain = await repository(root, 'plain')
     const ctx = await context(plain)
-    const created: ForgeSessionWorktree = { path: join(root, 'elsewhere'), branch: 'x', from: null, baseCommit: 'a'.repeat(40), repositoryRoot: plain }
+    const created: SessionWorktree = { path: join(root, 'elsewhere'), branch: 'x', from: null, baseCommit: 'a'.repeat(40), repositoryRoot: plain }
     const confined = gitIn(ctx, CONFIG, await plainSession(plain), plain, signal)
     await expect(forkPoint(confined, await inspected(ctx, plain), created)).resolves.toBeNull()
 

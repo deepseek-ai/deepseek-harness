@@ -93,9 +93,10 @@ describe.each(['arm64', 'x64'])('macOS %s packaging', (arch) => {
     expect(workflow.jobs.package!.env.PACKAGE_MACOS_ZIP_COMPRESSION_LEVEL).toBe('${{ inputs.compression_level }}')
   })
 
-  it('stages the notarized Computer Use helpers after the configuration check and before packing the runtime', () => {
+  it('stages the target Computer Use helper after the configuration check and before packing the runtime', () => {
     const steps = workflow.jobs.package!.steps
-    const staging = steps.findIndex(step => step.name === 'Build and stage notarized Computer Use helpers')
+    const staging = steps.findIndex(step => step.name === 'Build and stage the notarized Computer Use helper')
+    expect(steps[staging]?.env?.CUA_DESKTOP_ARCH).toBe('${{ env.DSH_DESKTOP_TARGET_ARCH }}')
     expect(staging).toBeGreaterThan(steps.findIndex(step => step.name === 'Check packaging configuration and toolchain'))
     expect(staging).toBeLessThan(steps.findIndex(step => step.name === 'Build signed installers'))
     const run = steps[staging]?.run ?? ''

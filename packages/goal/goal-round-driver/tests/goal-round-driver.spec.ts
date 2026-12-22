@@ -643,7 +643,7 @@ describe('same-session goal driving', () => {
     ])
     // The llm-retry shape: schedule one retry for the failed goal-round request.
     let retried = false
-    test.ctx.on('agent/request-error', async (_payload) => {
+    test.ctx.on('agent/request-finish', async (_payload) => {
       if (!retried) {
         retried = true
         return { kind: 'retry' }
@@ -713,7 +713,7 @@ describe('same-session goal driving', () => {
       textResponse('goal round ran'),
     ])
     let retried = false
-    test.ctx.on('agent/request-error', async (_payload) => {
+    test.ctx.on('agent/request-finish', async (_payload) => {
       if (!retried) {
         retried = true
         return { kind: 'retry' }

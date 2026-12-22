@@ -12,10 +12,17 @@
     "update": "Install and Restart"
   },
   {
-    "title": "Tasks are still in progress",
-    "detail": "Updating will stop the tasks in progress and restart the app. Continue?",
+    "title": "Sessions in progress",
+    "detail": "Updating will interrupt ongoing sessions and restart the app. Continue?",
     "version": "New version: 0.1.7-alpha.2",
-    "update": "Stop tasks and update",
+    "update": "Interrupt sessions and update",
+    "later": "Update later"
+  },
+  {
+    "title": "Background tasks still running",
+    "detail": "Updating will stop background tasks and restart the app. Continue?",
+    "version": "New version: 0.1.7-alpha.2",
+    "update": "Continue update",
     "later": "Update later"
   },
   {

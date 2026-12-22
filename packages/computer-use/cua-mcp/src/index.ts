@@ -24,8 +24,8 @@ export const inject = ['cmdlineArgs', 'appReady', 'appExit', 'profileContext', '
 /** Connection policy configurable from the profile patch. */
 export interface Config {
   /**
-   * Who grants application and pointer consent for the connection's Agent: `allow` grants every request for
-   * this session without a human; `elicit` forwards each request to the MCP client as a form elicitation.
+   * `elicit` forwards requests for application access and system mouse or keyboard control to the MCP client.
+   * `allow` approves both kinds of requests automatically for this connection.
    */
   consent: ConsentMode
   /**
@@ -77,7 +77,7 @@ export function apply(ctx: Context, config: Config): void {
     .addHelpText('after', `
 Examples:
   ${commandName}                          serve one MCP client until it closes stdin
-  DSH_CUA_CONSENT=allow ${commandName}    grant application access without a human
+  DSH_CUA_CONSENT=allow ${commandName}    automatically approve app access and system mouse and keyboard control
   DSH_CUA_WORKSPACE=/work ${commandName}  start programs in /work and let them write there
 `)
   let accepted: true | undefined

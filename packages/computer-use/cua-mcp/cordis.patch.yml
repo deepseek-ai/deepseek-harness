@@ -136,8 +136,8 @@
           longEdge: 2048
           maxBytes: 2097152
 
-    # DSH_CUA_CONSENT=allow grants application and pointer access without a human;
-    # the default forwards each request to the MCP client as an elicitation.
+    # By default the client decides application and system input requests.
+    # DSH_CUA_CONSENT=allow approves both automatically for this connection.
     # DSH_CUA_WORKSPACE is the directory programs start in and may write under
     # workspace-write; the default stays inside the Harness home whatever
     # directory the client started the server in.
