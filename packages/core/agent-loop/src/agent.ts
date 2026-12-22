@@ -468,16 +468,6 @@ export class ReactLoopAgent implements Agent {
         (frame) => { this.dispatch.emit('agent/assistant-stream', { frame }) },
       )
       let started = false
-      // A reply that a listener discards is logged ahead of the Session changes the listener makes for the resend.
-      const discardAttempt = (): void => {
-        signal.throwIfAborted()
-        if (live.ended) return
-        live.settle(
-          'assistant/attempt',
-          () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
-        )
-        signal.throwIfAborted()
-      }
       let action: RequestFinishAction
       try {
         const startTime = Date.now()
@@ -509,7 +499,6 @@ export class ReactLoopAgent implements Agent {
             startTime,
             endTime,
             retryPolicy: preparedCall?.retryPolicy,
-            discardAttempt,
             signal,
           },
           () => Promise.resolve<RequestFinishAction>(undefined),
@@ -558,10 +547,7 @@ export class ReactLoopAgent implements Agent {
         throw error
       }
       try {
-        const finish = live.finish
-        const failed = finish.kind === 'error' || finish.kind === 'aborted'
-        // A reply that a listener discarded is already logged, so it cannot become the step's message.
-        if (action?.kind === 'retry' || (live.ended && !failed)) {
+        if (action?.kind === 'retry') {
           if (!live.ended) {
             live.settle(
               'assistant/attempt',
@@ -569,9 +555,12 @@ export class ReactLoopAgent implements Agent {
             )
           }
           signal.throwIfAborted()
+          await action.beforeResend?.()
+          signal.throwIfAborted()
           continue
         }
-        if (failed) throw LlmError.fromFailure(finish.failure)
+        const finish = live.finish
+        if (finish.kind === 'error' || finish.kind === 'aborted') throw LlmError.fromFailure(finish.failure)
 
         const message = createAssistantMessage({
           content: live.blocks(),

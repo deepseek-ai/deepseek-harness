@@ -6815,9 +6815,9 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'agent/request-finish',
     mode: 'waterfall',
-    signature: '\'agent/request-finish\'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; attemptId: LlmAttemptId; config: Readonly<LlmCallConfig>; reason: FinishReason; usage?: Readonly<TokenUsage>; startTime: number; endTime: number; retryPolicy: ResolvedRetryPolicy | undefined; discardAttempt: () => void; signal: AbortSignal }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>',
+    signature: '\'agent/request-finish\'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; attemptId: LlmAttemptId; config: Readonly<LlmCallConfig>; reason: FinishReason; usage?: Readonly<TokenUsage>; startTime: number; endTime: number; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>',
     summary: 'Decide what follows one finished model-request attempt, whatever its finish reason.',
-    description: 'Decide what follows one finished model-request attempt, whatever its finish reason. A listener returns `{ kind: \'retry\' }` without calling `next()` to make the loop discard the attempt and send the step\'s request again, or calls `next()` to delegate. With the default `undefined`, a failed attempt (`error` or `aborted`) ends the step with its failure and any other attempt becomes the step\'s assistant message. A failed attempt is already logged as `assistant/attempt` when listeners run; any other attempt is logged only after they return, unless a listener calls `discardAttempt()`. A listener calls it before it makes Session changes that the resent request depends on, such as a compaction, so that the log keeps the discarded attempt ahead of them; the loop then sends the request again whatever the listeners return. Until an attempt that did not fail is logged, cancelling the turn keeps its text and reasoning as an interrupted `assistant/message`, and a listener that throws makes the loop log it as `assistant/attempt` and fail the turn with that error.',
+    description: 'Decide what follows one finished model-request attempt, whatever its finish reason. A listener returns `{ kind: \'retry\' }` without calling `next()` to make the loop discard the attempt and send the step\'s request again, or calls `next()` to delegate. Session changes that the resent request depends on, such as a compaction, go in the action\'s `beforeResend` when the attempt did not fail, so that the log keeps the discarded attempt ahead of them. With the default `undefined`, a failed attempt (`error` or `aborted`) ends the step with its failure and any other attempt becomes the step\'s assistant message. A failed attempt is already logged as `assistant/attempt` when listeners run; any other attempt is logged only after they return. Until then, cancelling the turn keeps its text and reasoning as an interrupted `assistant/message`, and a listener that throws makes the loop log it as `assistant/attempt` and fail the turn with that error.',
     parameters: [{ name: 'payload', description: '.signal - the turn abort signal. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
   },
   {
@@ -11802,7 +11802,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RequestFinishAction',
-    declaration: 'export type RequestFinishAction = {\n    kind: \'retry\';\n} | undefined;',
+    declaration: 'export type RequestFinishAction = {\n    kind: \'retry\';\n    beforeResend?: () => Promise<void>;\n} | undefined;',
   },
   {
     name: 'RequestHeaderReason',
