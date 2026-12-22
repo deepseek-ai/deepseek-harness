@@ -97,20 +97,21 @@
 }
 
 /* Error notices share one spacing value after the heading or description and before the controls. */
-.identity:has(> .actions > [data-package-error]) {
+.identity[data-has-error] {
   --plugin-error-gap: 16px;
 }
 
-.actions:has(> [data-package-error]) {
+.identity[data-has-error] > .actions {
   padding-block-start: 0;
   row-gap: var(--plugin-error-gap);
 }
 
-:is(.headingRow, .description):has(+ .actions > [data-package-error]) {
+.identity[data-has-error] > .headingRow[data-no-description],
+.identity[data-has-error] > .description {
   margin-block-end: var(--plugin-error-gap);
 }
 
-.description:has(+ .actions > [data-package-error]) {
+.identity[data-has-error] > .description {
   text-box-trim: trim-end;
 }
 

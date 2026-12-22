@@ -295,6 +295,8 @@
 
 .entryRow {
   position: relative;
+  display: flex;
+  align-items: center;
 }
 
 .icon[data-muted='true'] {
@@ -316,6 +318,7 @@
 
 .entry {
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--dsh-sidebar-label-gap, 6px);

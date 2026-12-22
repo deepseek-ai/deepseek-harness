@@ -204,6 +204,10 @@ export function noticeText(notice: ManagerNotice, t: Translate): string {
     } as const)[notice.outcome])
     case 'failed': {
       const action = t(FAILED_KEYS[notice.action])
+      if (notice.error?.code === 'unsupported-platform' && notice.error.platforms?.length) {
+        const reason = t('toastSupportedPlatforms', { platforms: platformList(notice.error.platforms, t) })
+        return t('failedWithReason', { action, reason })
+      }
       return notice.error === undefined || notice.error.code === 'operation-error'
         ? action
         : t('failedWithReason', { action, reason: managementText(notice.error, t) })

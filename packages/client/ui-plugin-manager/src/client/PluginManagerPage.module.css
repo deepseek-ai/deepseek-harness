@@ -841,10 +841,7 @@
 
 .packageError {
   flex-basis: 100%;
-}
-
-:global(body[data-ds-dark-theme]) .packageError {
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+  background: light-dark(var(--dsw-alias-interactive-bg-hover-danger), color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent));
 }
 
 .packageErrorDetails {

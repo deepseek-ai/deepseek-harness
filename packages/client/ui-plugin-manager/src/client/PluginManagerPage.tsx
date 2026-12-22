@@ -1957,6 +1957,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             ...(entry.packageName === undefined ? {} : { packageName: entry.packageName }),
             ...(entry.enabled === undefined ? {} : { enabled: entry.enabled }),
             iconSrc: entry.iconSrc,
+            customToggle: entry.toggle,
           }
         }),
       }

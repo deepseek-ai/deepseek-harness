@@ -90,7 +90,7 @@ export function BundleFeaturePreview({ image, title, t }: {
  * @param props - icon URL, title, optional badges/description/actions/preview, and translator.
  * @returns the hero grid element.
  */
-export function PluginDetailHero({ iconSrc, title, badges, description, actions, preview, previewKey, t }: {
+export function PluginDetailHero({ iconSrc, hasError, title, badges, description, actions, preview, previewKey, t }: {
   readonly iconSrc: string | undefined
   readonly title: string
   readonly badges?: ReactNode
@@ -98,15 +98,16 @@ export function PluginDetailHero({ iconSrc, title, badges, description, actions,
   readonly actions?: ReactNode
   readonly preview?: BundleDocumentImage | undefined
   readonly previewKey?: string | undefined
+  readonly hasError?: boolean
   readonly t: Translate
 }): ReactNode {
   return (
     <div className={unified.hero} data-has-preview={preview !== undefined ? 'true' : 'false'}>
-      <div className={unified.identity}>
+      <div className={unified.identity} data-has-error={hasError || undefined}>
         <span className={unified.icon} aria-hidden="true">
           <PackageArtwork key={iconSrc} src={iconSrc} />
         </span>
-        <div className={unified.headingRow}>
+        <div className={unified.headingRow} data-no-description={description === undefined || undefined}>
           <h3>{title}</h3>
           {badges}
         </div>

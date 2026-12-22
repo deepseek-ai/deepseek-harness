@@ -7,10 +7,11 @@ import {
   IconChevronRightOutlineRegular, IconCloseFillRegular,
   IconPlusOutlineRegular, IconSearchOutlineRegular, PluginArtworkDefault,
   PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
-  Menu, Tooltip, type IconProps,
+  Menu, Switch, Tooltip, type IconProps,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { MINE_SIDEBAR_MAX, MINE_SIDEBAR_MIN } from './navigation-store.ts'
+import type { PluginSectionToggle } from './slot-contract.ts'
 import type { Translate } from './presentation.ts'
 import css from './MyPluginsWorkspace.module.css'
 import pageCss from './PluginManagerPage.module.css'
@@ -35,6 +36,8 @@ export interface MyPluginEntry {
   readonly itemId?: string
   /** Host enablement for package entries; built-in settings omit it. */
   readonly enabled?: boolean
+  /** Controls contributed by entries without a bundle detail action. */
+  readonly customToggle?: PluginSectionToggle | undefined
   readonly needsInstall?: boolean
   /** Host runtime status tag for package entries (`running`, `off`, `failed`, etc.). */
   readonly status?: string
@@ -454,6 +457,7 @@ export function MyPluginsWorkspace({
                         {entry.hasUpdate ? <span className={css.updateDot} role="img" aria-label={t('statusUpdateAvailable')} /> : null}
                         {compact ? <IconChevronRightOutlineRegular size={16} aria-hidden="true" /> : null}
                       </button>
+                      {entry.customToggle && <Switch {...entry.customToggle} />}
                     </div>
                   ))}
                 </div>

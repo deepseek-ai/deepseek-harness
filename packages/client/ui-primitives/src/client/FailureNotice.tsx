@@ -33,7 +33,7 @@ export function useRetryNotice(message: string | undefined, loading: boolean, re
     message: message ?? held,
     retryBusy: held !== undefined || loading,
     retryFailed: failed,
-    onRetry() {
+    onRetry: () => {
       setFailed(false)
       setHeld(message)
       retry()

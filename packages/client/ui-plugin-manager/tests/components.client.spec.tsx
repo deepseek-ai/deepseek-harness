@@ -2373,7 +2373,7 @@ describe('PluginManagerPage', () => {
     set({ packages: [pkg({ enabled: false, error: { code: 'unsupported-platform', platforms: ['freebsd'] } })] })
     expect(within(detail).getByText('This plugin does not support this operating system; it only supports freebsd.')).toBeTruthy()
     set({ notice: { kind: 'failed', action: 'enable', error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, reason: '', packageName: 'dsh-better-sidebar', seq: 1 } })
-    expect(screen.getByRole('alert').textContent).toContain('macOS and Windows')
+    expect(screen.getByRole('alert').textContent).toBe(en.failedEnable + ': This plugin only supports macOS and Windows.')
     expect(within(screen.getByRole('alert')).queryByRole('button')).toBeNull()
     set({ notice: null, install: { ...IDLE_INSTALL, open: true, spec: 'dsh-cua', phase: 'failed', failure: { error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] }, reason: '' } } })
     expect(screen.getByText('This plugin does not support this operating system; it only supports macOS and Windows.')).toBeTruthy()
@@ -4392,7 +4392,7 @@ it('renders contributed workspace sections before Experimental with header actio
   fireEvent.click(screen.getByRole('button', { name: 'Linear' }))
   expect(document.querySelector('[data-section-detail="official:linear"]')).not.toBeNull()
   fireEvent.click(within(connectorsGroup).getByRole('button', { name: en.mineCollapse }))
-  expect([...connectorsGroup.querySelectorAll('[data-enabled] > button')].map(el => el.textContent)).toEqual(['Feishu', 'docs', 'Linear'])
+  expect([...connectorsGroup.querySelectorAll('[data-enabled] > button:first-child')].map(el => el.textContent)).toEqual(['Feishu', 'docs', 'Linear'])
 
   // Section detail callbacks navigate cleanly.
   fireEvent.click(screen.getByRole('button', { name: 'select-docs' }))
@@ -4407,9 +4407,8 @@ it('renders contributed workspace sections before Experimental with header actio
   expect(document.querySelector('[data-section-detail="new"]')).not.toBeNull()
   b.setMineCompact(false)
 
-  // Sidebar navigation does not expose contributed quick switches.
-  expect(screen.queryByRole('switch', { name: 'Enable docs' })).toBeNull()
-  expect(onToggleCustom).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('switch', { name: 'Enable docs' }))
+  expect(onToggleCustom).toHaveBeenCalledWith(false)
 
   // A contributed section header action with menu items forwards them to the workspace menu.
   const onMenuAction = vi.fn()
@@ -4445,6 +4444,7 @@ it('renders contributed workspace sections before Experimental with header actio
   act(() => { b.navigation.actions.setView({ kind: 'list' }) })
   expect(document.querySelector('[data-section-detail]')).toBeNull()
   expect(screen.getByText(en.mineSelectTitle)).toBeTruthy()
+  expect(screen.getByRole('switch', { name: 'Enable custom' })).toHaveProperty('disabled', true)
   fireEvent.click(screen.getByRole('button', { name: 'Custom entry' }))
   expect(document.querySelector('[data-section-detail="custom-only"]')).not.toBeNull()
 
