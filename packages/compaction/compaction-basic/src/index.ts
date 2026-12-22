@@ -237,10 +237,12 @@ export class BasicCompactionEngine extends CompactionEngine {
       if (agent !== undefined) this.overflowRetries.delete(agent)
     })
 
-    ctx.on('agent/request-error', async (
-      { agent, failure, signal },
+    ctx.on('agent/request-finish', async (
+      { agent, reason, signal },
       next,
     ) => {
+      if (reason.kind !== 'error' && reason.kind !== 'aborted') return next()
+      const { failure } = reason
       if (failure.code !== CONTEXT_WINDOW_EXCEEDED_CODE || signal.aborted) return next()
       this.overflowAgents.set(agent.session, agent)
       const target = routedTarget(agent.session)

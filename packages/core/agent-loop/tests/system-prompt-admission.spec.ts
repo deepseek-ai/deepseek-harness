@@ -310,7 +310,8 @@ describe('prepared-route prompt admission', () => {
     const h = await harness(adapter)
     let assemblies = 0
     h.ctx.on('system-prompt/assemble', (_assembly, _context, next) => { assemblies++; return next() })
-    h.ctx.on('agent/request-error', () => {
+    h.ctx.on('agent/request-finish', ({ reason }, next) => {
+      if (reason.kind !== 'error') return next()
       h.disposePrompt()
       return Promise.resolve({ kind: 'retry' as const })
     })
@@ -383,8 +384,9 @@ describe('prepared-route prompt admission', () => {
     let attempts = 0
     h.ctx.on('system-prompt/assemble', (_assembly, _context, next) => { assemblies++; return next() })
     h.ctx.on('agent/pre-step', (_payload, next) => { preSteps++; return next() })
-    h.ctx.on('agent/request-error', async ({ failure }) => {
-      expect(failure.code).toBe('CONTEXT_LENGTH')
+    h.ctx.on('agent/request-finish', async ({ reason }, next) => {
+      if (reason.kind !== 'error') return next()
+      expect(reason.failure.code).toBe('CONTEXT_LENGTH')
       if (attempts++ === 0) {
         const nodes = h.agent.session.surface.nodes
         const systems = nodes.filter(seq => h.agent.session.eventAt(seq)?.type === 'system/message')
@@ -661,7 +663,8 @@ describe('prepared-route prompt admission', () => {
       prepared.push(modelSelection)
       return next()
     })
-    h.ctx.on('agent/request-error', () => {
+    h.ctx.on('agent/request-finish', ({ reason }, next) => {
+      if (reason.kind !== 'error') return next()
       h.agent.model.select({ provider: 'plain', model: 'next-model' })
       return Promise.resolve({ kind: 'retry' as const })
     })

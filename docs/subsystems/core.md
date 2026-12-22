@@ -431,11 +431,44 @@ type PreStepDecision =
   }
 ```
 
-`agent/request-error` runs after a failed model step closes and before its turn closes. Listeners can repair durable state or await policy work while the failed turn's signal is still live. A handling listener returns `{ kind: 'retry' }` without calling `next()`; the default `undefined` leaves the failure terminal.
+`agent/request-finish` runs after each model-request attempt finishes, whatever its finish reason, and before its turn closes. A failed attempt (`error` or `aborted`) is already logged as `assistant/attempt`; any other attempt is logged only after the listeners return. The payload describes the attempt: the request's call config, its `agent/assistant-stream` id, the usage the adapter reported, and when the loop sent the request and finished reading its stream. Listeners can repair durable state or await policy work while the turn's signal is still live. A listener returns `{ kind: 'retry' }` without calling `next()` to discard the attempt and send the step's request again, and calls `next()` for every finish reason it does not handle. With `beforeResend` on the action, the loop logs the discarded attempt, awaits the callback, and then sends the request again; Session changes that the resent request depends on, such as a compaction, go there when the attempt did not fail, and a rejection fails the turn. With the default `undefined`, a failure stays terminal and any other attempt becomes the step's assistant message. When the turn is cancelled while listeners run for an attempt that did not fail, the loop keeps its text and reasoning as an interrupted `assistant/message`; when a listener throws, the loop logs that attempt as `assistant/attempt` and the turn fails with the listener's error.
 
 ```ts type-equiv
-/** Action returned by a listener that owns model-request recovery. */
-type RequestErrorAction = { kind: 'retry' } | undefined
+/**
+ * Action returned by a listener that decides what follows one finished model-request attempt.
+ * With `beforeResend`, the loop logs the discarded attempt, awaits the callback, and then
+ * sends the request again; a rejection fails the turn. The callback does not run once the
+ * turn is cancelled.
+ */
+type RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined
+```
+
+```ts type-equiv
+/** One finished model-request attempt, as `agent/request-finish` listeners receive it. */
+interface RequestFinishPayload {
+  /** The agent whose request finished. */
+  agent: Agent
+  /** The turn containing the request. */
+  turn: number
+  /** The step containing the finished attempt. */
+  step: number
+  /** The attempt's id in `agent/assistant-stream` frames. */
+  attemptId: LlmAttemptId
+  /** The call config the loop sent the request with, as logged in its `request/header`. */
+  config: Readonly<LlmCallConfig>
+  /** The finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary. */
+  reason: FinishReason
+  /** The usage the adapter reported for the attempt; absent when it reported none. */
+  usage?: Readonly<TokenUsage>
+  /** When the loop handed the request to the `llm` service, in epoch milliseconds. */
+  startTime: number
+  /** When the loop finished reading the response stream, in epoch milliseconds; never before `startTime`. */
+  endTime: number
+  /** The policy of the adapter registration that served the request. */
+  retryPolicy: ResolvedRetryPolicy | undefined
+  /** The turn abort signal. */
+  signal: AbortSignal
+}
 ```
 
 `agent/pre-step` is the only waterfall listener chain before request derivation. `agent/turn-stopping` runs when a turn has no tool or steering continuation, before one final steering drain.
@@ -1056,32 +1089,36 @@ Types: [Scoped](scope.md) · [UserMessage](session.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 
-<a id="agentrequest-error--waterfall"></a>
+<a id="agentrequest-finish--waterfall"></a>
 
-#### `agent/request-error` — waterfall
+#### `agent/request-finish` — waterfall
 
-Handle one failed model-request attempt before the loop retries or closes its step. A listener returns `{ kind: 'retry' }` without calling `next()` when it owns recovery, or calls `next()` to delegate. The default `undefined` leaves the failure terminal.
+Decide what follows one finished model-request attempt, whatever its finish reason. A listener returns `{ kind: 'retry' }` without calling `next()` to make the loop discard the attempt and send the step's request again, or calls `next()` to delegate. Session changes that the resent request depends on, such as a compaction, go in the action's `beforeResend` when the attempt did not fail, so that the log keeps the discarded attempt ahead of them. With the default `undefined`, a failed attempt (`error` or `aborted`) ends the step with its failure and any other attempt becomes the step's assistant message. A failed attempt is already logged as `assistant/attempt` when listeners run; any other attempt is logged only after they return. Until then, cancelling the turn keeps its text and reasoning as an interrupted `assistant/message`, and a listener that throws makes the loop log it as `assistant/attempt` and fail the turn with that error.
 
 ```ts cordis-catalog
 /**
- * Handle one failed model-request attempt before the loop retries or closes
- * its step. A listener returns `{ kind: 'retry' }` without calling `next()`
- * when it owns recovery, or calls `next()` to delegate. The default
- * `undefined` leaves the failure terminal.
- * @param payload.agent - the agent whose request failed.
- * @param payload.turn - the turn containing the failed request.
- * @param payload.step - the step containing the failed request attempt.
- * @param payload.provider - the provider selected for the failed request.
- * @param payload.failure - serializable facts normalized at the final adapter boundary.
- * @param payload.retryPolicy - the policy of the adapter registration that served the failed request.
- * @param payload.signal - the turn abort signal.
+ * Decide what follows one finished model-request attempt, whatever its
+ * finish reason. A listener returns `{ kind: 'retry' }` without calling
+ * `next()` to make the loop discard the attempt and send the step's request
+ * again, or calls `next()` to delegate. Session changes that the resent
+ * request depends on, such as a compaction, go in the action's
+ * `beforeResend` when the attempt did not fail, so that the log keeps the
+ * discarded attempt ahead of them. With the default `undefined`, a
+ * failed attempt (`error` or `aborted`) ends the step with its failure and
+ * any other attempt becomes the step's assistant message. A failed attempt
+ * is already logged as `assistant/attempt` when listeners run; any other
+ * attempt is logged only after they return. Until then, cancelling the turn
+ * keeps its text and reasoning as an interrupted `assistant/message`, and a
+ * listener that throws makes the loop log it as `assistant/attempt` and
+ * fail the turn with that error.
+ * @param payload - the finished attempt and the turn abort signal.
  * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
  * @mode waterfall
  */
-'agent/request-error'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; failure: LlmFailure; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestErrorAction>): Promise<RequestErrorAction>
+'agent/request-finish'(this: Scoped<Agent>, payload: RequestFinishPayload, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
 ```
 
-Types: [LlmFailure](llm-streaming.md) · [ResolvedRetryPolicy](llm-streaming.md) · [Scoped](scope.md)
+Types: [Scoped](scope.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 
