@@ -80,10 +80,16 @@ describe('real Loader composition', () => {
       '        quoteBeforeSummary: false',
       '        headroomTokens: 0',
       '        maxTokens: 32',
+      '        minSummaryTokens: 16',
       '    retainTail: true',
       '    quoteBeforeSummary: true',
       '    includeFailedToolCalls: true',
       '    retainRatio: 0.125',
+      '    minSummaryTokens: 2000',
+      '    maxSummaryOmissions: 2',
+      '    summaryToolResultLimits:',
+      '      thresholdChars: 4000',
+      '    maxPressureFailures: 4',
       '    auto: false',
     ])
 
@@ -97,11 +103,16 @@ describe('real Loader composition', () => {
     expect((loaded.compaction as BasicCompactionEngine).config).toMatchObject({
       thresholdRatio: 0.5,
       headroomTokens: 4000,
-      modelPolicies: [{ provider: 'mock', model: 'small', headroomTokens: 0, maxTokens: 32 }],
+      modelPolicies: [{ provider: 'mock', model: 'small', headroomTokens: 0, maxTokens: 32, minSummaryTokens: 16 }],
       retainTail: true,
       quoteBeforeSummary: true,
       includeFailedToolCalls: true,
       retainRatio: 0.125,
+      minSummaryTokens: 2000,
+      maxSummaryOmissions: 2,
+      // A partly given limits object keeps the defaults of the budgets it leaves out.
+      summaryToolResultLimits: { thresholdChars: 4000, headChars: 1536, tailChars: 448 },
+      maxPressureFailures: 4,
       auto: false,
     })
   })
