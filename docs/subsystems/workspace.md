@@ -177,17 +177,16 @@ interface SessionActivity {
 <a id="session-deletion"></a>
 ## Session deletion
 
-`deleteSession(sessionId)` permanently deletes a Session together with its subagent and side-conversation descendants and resolves the deleted ids, root first. The [deletion set](session.md#session-deletion-set) is computed once from the stored and live headers. Deletions run one at a time on a chain of their own; only two short steps enter the registry write queue, so archive and pin calls for other Sessions do not wait for a deletion.
+`deleteSession(sessionId)` permanently deletes a Session together with its subagent and side-conversation descendants and resolves the deleted ids, root first. The [deletion set](session.md#session-deletion-set) is computed once from the stored and live headers. Deletions run one at a time on a chain of their own; only the final registry update enters the registry write queue, so archive and pin calls for other Sessions do not wait for a deletion. The registry writes no state while a deletion runs, so admission gates do not block its members.
 
-1. **Checks.** The root must be known (`WorkspaceUnknownSessionError`) and must not be a subagent (`WorkspaceSessionDeleteOriginError`); session persistence must report `capabilities().delete` (`WorkspaceSessionDeleteUnsupportedError`). Nothing is written and no admission gate changes.
-2. **Release.** `workspace/session-release` (parallel) asks every holder of a live Agent in the set to release it: drain its subagent descendants and dispose it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits up to `deleteReleaseTimeoutMs` (default 3000); a timeout fails the deletion without changing registry state, while the release continues in the background.
-3. **Reservation.** The registry takes a [deletion reservation](persistence.md#session-deletion) for every member and holds it until removal ends. A member that another process still owns, including one this process failed to release, throws `SessionAlreadyOwnedError`; any reservation already taken is released and the deletion fails without writing registry state.
-4. **Marker.** Inside the registry queue the root is checked again, and one global write stores `pendingDeletion` (`sessionIds` and the `unarchivedSessionIds` among them), adds every member to `archivedSessionIds`, and drops their pins. From here [`isSessionBlocked`](../../packages/workspace/workspace/README.md#api-behavior) reports the members blocked, and clients that read the archive set hide them.
-5. **Owner clean-up.** `workspace/session-deleting` (parallel) lets owners remove their data about the members while the logs are still readable. The registry waits up to `deleteCleanupTimeoutMs` (default 10000) and then aborts the dispatch's `signal`: a cleanup that outlives the timeout keeps running while the deletion removes the history, so a listener that observes the abort starts no further write, and a late result must stay idempotent against an already-removed Session. Listeners must be idempotent because a failed deletion can be retried.
-6. **Removal.** Each reservation deletes its stored history.
-7. **Finalization.** Inside the registry queue, after success or any failure from step 4 on: members that no longer exist leave the header index, every Workspace account, and the archive set; members that still exist return to their archive state before step 4, without their pins; the marker is cleared in the same global write. `workspace/session-deleted` (parallel, not awaited) announces the members the finalization found gone; when some member survives, the call then rejects with `WorkspaceSessionDeleteFailedError`, whose `remainingSessionIds` lists the survivors.
+1. **Checks.** The root must be known (`WorkspaceUnknownSessionError`) and must not be a subagent whose creator still exists (`WorkspaceSessionDeleteOriginError`); session persistence must report `capabilities().delete` (`WorkspaceSessionDeleteUnsupportedError`). Nothing is written.
+2. **Release.** `workspace/session-release` (parallel) asks every holder of a live Agent in the set to release it: drain its subagent descendants and dispose it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits up to `deleteReleaseTimeoutMs` (default 3000); a timeout fails the deletion with `WorkspaceSessionReleaseTimeoutError` without changing registry state, while the release continues in the background.
+3. **Reservation.** The registry takes a [deletion reservation](persistence.md#session-deletion) for every member and holds it until removal ends. A member that another process still owns, including one this process failed to release or resumed after its release, throws `SessionAlreadyOwnedError`; any reservation already taken is released and the deletion fails without writing registry state.
+4. **Owner clean-up.** `workspace/session-deleting` (parallel) lets owners remove their data about the members while the logs are still readable. The registry waits up to `deleteCleanupTimeoutMs` (default 10000) and then aborts the dispatch's `signal`: a cleanup that outlives the timeout keeps running while the deletion removes the history, so a listener that observes the abort starts no further write, and a late result must stay idempotent against an already-removed Session. Listeners must be idempotent because a failed deletion can be retried.
+5. **Removal.** Each reservation deletes its stored history, descendants first, so a failed child leaves the root as the retry entry.
+6. **Registry update.** Inside the registry queue, after success or a removal failure: members that no longer exist leave the header index, every Workspace account, and the archive and pin sets; members that still exist keep their registry state. `workspace/session-deleted` (parallel, not awaited) announces the gone members; when some member survives, the call then rejects with `WorkspaceSessionDeleteFailedError`, whose `remainingSessionIds` lists the survivors.
 
-Listener failures of the three events are logged and do not fail the deletion; a holder that did not release makes step 3 fail instead. Deletion dispatches neither `workspace/session-stop` nor `workspace/session-archived`, and asks no `workspace/session-activity` provider: disposal stops the work, and the archive gates block new model steps and scheduled deliveries meanwhile. A marker left by a crash, or by a failed finalization write, is finalized at the next start or before the next deletion; the deletion itself is never replayed. Released Agents, cancelled work, and owner clean-up are not undone when a deletion fails. The [permanent Session deletion Agent Note](../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.md) records the rejected alternatives.
+Listener failures of the three events are logged and do not fail the deletion; a holder that did not release makes step 3 fail instead. Deletion dispatches neither `workspace/session-stop` nor `workspace/session-archived`, and asks no `workspace/session-activity` provider: disposal stops the work. A deletion interrupted by a process exit is neither recovered nor announced; Workspace accounts of removed Sessions are then filtered on read. Released Agents, cancelled work, and owner clean-up are not undone when a deletion fails. The [permanent Session deletion Agent Note](../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.md) records the rejected alternatives.
 
 ## Consumers
 
@@ -688,14 +687,6 @@ delete(id: WorkspaceId): Promise<boolean>
 insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>
 
 /**
- * Whether the Session is archived or named by the durable deletion marker.
- * Admission gates use this to start no new work for the Session.
- * @param sessionId - The Session to test.
- * @returns true while the Session is archived or being deleted.
- */
-isSessionBlocked(sessionId: SessionId): boolean
-
-/**
  * Archive one session durably. The session must exist (live or in session
  * persistence); its workspace accounting — or lack of one — is irrelevant.
  * Without `stopActivity` the session must also be inactive: the
@@ -734,8 +725,8 @@ archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | und
  * archive set; the accounting slot was never touched, so the session
  * returns to its recorded position. Unarchiving runs no session-existence
  * check because removing an id cannot introduce an unknown one, so an
- * entry whose session is gone still resolves. An id that is not archived,
- * and one under a deletion marker, resolves without writing.
+ * entry whose session is gone still resolves. An id that is not archived
+ * resolves without writing.
  * @param sessionId - The session to unarchive.
  * @returns resolution after durability.
  */
@@ -743,9 +734,8 @@ unarchiveSession(sessionId: SessionId): Promise<void>
 
 /**
  * Pin one session durably, prepending it to the registry-global pin set.
- * The session must exist (live or in session persistence), must not be
- * archived, and must not belong to a deletion in progress. An already pinned id
- * resolves without writing or reordering.
+ * The session must exist (live or in session persistence) and must not be
+ * archived. An already pinned id resolves without writing or reordering.
  * @param sessionId - The session to pin.
  * @returns resolution after durability.
  */
@@ -769,19 +759,18 @@ unpinSession(sessionId: SessionId): Promise<void>
  *
  * Before anything is written the root must exist and must not be a
  * subagent whose creator still exists and session persistence must support
- * deletion. The registry blocks admission of every member for the rest of
- * the deletion, dispatches `workspace/session-release` and waits up to
- * `deleteReleaseTimeoutMs`, and then takes each member's write lock, so a
- * member still owned by another process refuses the deletion with
- * `SessionAlreadyOwnedError` before any registry state changes. Only after
- * every lock is held does the registry durably archive and unpin the
- * members under a deletion marker; it then dispatches
- * `workspace/session-deleting` and removes the stored history. Finalization
- * always runs afterwards: deleted members leave the header index, their
- * Workspace accounts, and the archive set; surviving members return to
- * their previous archive state. `workspace/session-deleted` announces the
- * members that finalize as gone, which is a subset of the set when some
- * member survives. The deletion dispatches neither `workspace/session-stop`
+ * deletion. The registry dispatches `workspace/session-release`, waits up to
+ * `deleteReleaseTimeoutMs`, and then takes each member's write lock; a
+ * release that does not finish in time or a member still owned by another
+ * process refuses the deletion before any state changes. With every lock
+ * held it dispatches `workspace/session-deleting` and removes the stored
+ * history, descendants first. It then checks which members are gone and
+ * removes those from the header index, their Workspace accounts, and the
+ * archive and pin sets; members that still exist keep their registry state.
+ * `workspace/session-deleted` announces the gone members, which is a subset
+ * of the set when some member survives. The registry writes no state while
+ * the deletion runs, so admission is not blocked, and a crash mid-deletion
+ * is not recovered. The deletion dispatches neither `workspace/session-stop`
  * nor `workspace/session-archived`, and asks no
  * `workspace/session-activity` provider.
  * @param sessionId - The Session to delete.
@@ -789,8 +778,9 @@ unpinSession(sessionId: SessionId): Promise<void>
  * @throws {WorkspaceUnknownSessionError} when the root does not exist.
  * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent whose creator still exists.
  * @throws {WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.
+ * @throws {WorkspaceSessionReleaseTimeoutError} when releasing the live holders does not finish in time.
  * @throws {SessionAlreadyOwnedError} when another process holds a member's write lock.
- * @throws {WorkspaceSessionDeleteFailedError} when the deletion fails after its marker was written.
+ * @throws {WorkspaceSessionDeleteFailedError} when removing stored history or registry references fails.
  */
 deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>
 
@@ -858,17 +848,17 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 #### `workspace/session-deleted` — parallel
 
-Announce the members of a deletion set that are gone from session persistence and from the registry. Dispatched once per finalization with that subset, so a deletion that leaves members behind still announces the members it did remove; not dispatched when no member is gone. A deletion that a process restart finalizes announces nothing. The registry does not await listeners before resolving the deletion; a rejection is logged.
+Announce the members of a deletion set that are gone from session persistence and from the registry. Dispatched once per deletion with that subset, so a deletion that leaves members behind still announces the members it did remove; not dispatched when no member is gone. A deletion interrupted by a process exit announces nothing. The registry does not await listeners before resolving the deletion; a rejection is logged.
 
 ```ts cordis-catalog
 /**
  * Announce the members of a deletion set that are gone from session
- * persistence and from the registry. Dispatched once per finalization with
+ * persistence and from the registry. Dispatched once per deletion with
  * that subset, so a deletion that leaves members behind still announces
  * the members it did remove; not dispatched when no member is gone. A
- * deletion that a process restart finalizes announces nothing. The
- * registry does not await listeners before resolving the deletion; a
- * rejection is logged.
+ * deletion interrupted by a process exit announces nothing. The registry
+ * does not await listeners before resolving the deletion; a rejection is
+ * logged.
  * @param request - the deleted Sessions.
  * @mode parallel
  */
@@ -908,19 +898,20 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 #### `workspace/session-release` — parallel
 
-Release every live holder of the Sessions being deleted. Dispatched before their write locks are taken and before any registry state is written; the registry blocks admission of the members while the deletion runs. A listener that holds an Agent for a member drains its subagent descendants and disposes it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits for the listeners up to `deleteReleaseTimeoutMs`; after the timeout the deletion fails without changing registry state and the release continues in the background. A rejection is logged and does not fail the deletion by itself; a holder that is still open makes taking the write lock fail.
+Release every live holder of the Sessions being deleted. Dispatched before their write locks are taken and before any registry state is written; the registry does not block admission of the members, so work started for a member after its release can make the deletion fail. A listener that holds an Agent for a member drains its subagent descendants and disposes it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits for the listeners up to `deleteReleaseTimeoutMs`; after the timeout the deletion fails with `WorkspaceSessionReleaseTimeoutError` without changing registry state, and the release continues in the background. A rejection is logged and does not fail the deletion by itself; a holder that is still open makes taking the write lock fail.
 
 ```ts cordis-catalog
 /**
  * Release every live holder of the Sessions being deleted. Dispatched
  * before their write locks are taken and before any registry state is
- * written; the registry blocks admission of the members while the
- * deletion runs. A listener that holds an Agent for a member drains its
- * subagent descendants and disposes it, which stops the turn, cancels
- * owned background work, and closes the write handle. The registry waits
- * for the listeners up to `deleteReleaseTimeoutMs`; after the timeout the
- * deletion fails without changing registry state and the release
- * continues in the background. A rejection is logged and does not fail
+ * written; the registry does not block admission of the members, so work
+ * started for a member after its release can make the deletion fail. A
+ * listener that holds an Agent for a member drains its subagent
+ * descendants and disposes it, which stops the turn, cancels owned
+ * background work, and closes the write handle. The registry waits for the
+ * listeners up to `deleteReleaseTimeoutMs`; after the timeout the deletion
+ * fails with `WorkspaceSessionReleaseTimeoutError` without changing
+ * registry state, and the release continues in the background. A rejection is logged and does not fail
  * the deletion by itself; a holder that is still open makes taking the
  * write lock fail.
  * @param request - the deletion set.

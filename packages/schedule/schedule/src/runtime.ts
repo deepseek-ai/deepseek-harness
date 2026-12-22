@@ -329,9 +329,9 @@ export class ScheduleRuntime {
     return anchor + interval
   }
 
-  /** Whether the Workspace registry blocks this Session as archived or being deleted; without a registry, none is blocked. */
+  /** Whether the Workspace registry lists this Session as archived; without a registry, no Session is archived. */
   private archived(sessionId: SessionIdType): boolean {
-    return this.ctx.get('workspaceRegistry')?.isSessionBlocked(sessionId) ?? false
+    return this.ctx.get('workspaceRegistry')?.archivedSessionIds.includes(sessionId) ?? false
   }
 
   /**

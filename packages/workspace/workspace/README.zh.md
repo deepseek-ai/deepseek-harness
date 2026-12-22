@@ -84,7 +84,7 @@ ctx.workspaceRegistry.list() // shows the project, newest first
 
 ### 删除会话
 
-当会话的历史应当消失时，永久删除它：该会话、它创建的每个子代理、从它发起的每个侧边对话，会一起从会话持久化和项目列表中移除。该会话的普通 fork 保留自己的历史副本，不受影响。创建它的会话仍然存在时，子代理不能单独删除；另一进程（例如终端或 SDK 进程）正打开着的会话，在任何改动之前就会被拒绝。删除进行期间，这些会话像已归档一样被隐藏，它们的 live Agent 被释放，schedule 等所有者删除各自的数据。删除失败时，仍然存在的会话以删除前的归档状态重新出现，但置顶不恢复。删除需要支持删除的会话持久化后端；SQLite 后端不支持。
+当会话的历史应当消失时，永久删除它：该会话、它创建的每个子代理、从它发起的每个侧边对话，会一起从会话持久化和项目列表中移除。该会话的普通 fork 保留自己的历史副本，不受影响。创建它的会话仍然存在时，子代理不能单独删除；另一进程（例如终端或 SDK 进程）正打开着的会话，在任何改动之前就会被拒绝。删除进行期间，这些会话的 live Agent 被释放，schedule 等所有者删除各自的数据。删除失败时，仍然存在的会话保留原有的归档状态和置顶。删除需要支持删除的会话持久化后端；SQLite 后端不支持。
 
 Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操作必须单独命名、获得明确确认，并执行所有权与安全检查。
 
@@ -115,7 +115,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 `workspace/session-archived` 在归档持久化并发出停止请求后，接纳可选的后续工作。它在注册表的写队列内派发，因此监听器只登记工作并返回；工作本身及其所需的无界 I/O 在之后执行。提供方负责取消、失败报告和释放；准入失败会记录日志，但不撤销归档。`workspace/session-unarchiving` 让提供方在移除归档标记前取消或结束后续工作。注册表不包含 Git 清理策略。
 
-`deleteSession(sessionId)` 永久删除一个会话，返回被删除的 id，root 排第一。删除集合从 root 沿 `parentSession` 出发，只进入 `origin` 为 `subagent` 或 `side` 的子会话（[src/deletion.ts](src/deletion.ts)）。删除在自己的串行链上逐个执行；只有写标记和收尾进入注册表写队列，因此其他归档、置顶调用不会等待释放。获取写锁之前，调用对未知 root 以 `WorkspaceUnknownSessionError` 拒绝，对创建者仍然存在的子代理 root 以 `WorkspaceSessionDeleteOriginError` 拒绝，对 `capabilities().delete` 为 false 的后端以 `WorkspaceSessionDeleteUnsupportedError` 拒绝。它派发 `workspace/session-release`（parallel，最多等待 `deleteReleaseTimeoutMs`）请 live Agent 的持有方释放它们，然后为每个成员取得删除预留；释放超时或成员仍被其他进程占用时抛出 `SessionAlreadyOwnedError`，释放已经取得的预留，并且不写注册表状态就结束删除。只有全部预留都已取得之后，队列中的写入才会保存 `pendingDeletion`、归档并取消置顶这些成员，并在预留持有期间派发 `workspace/session-deleting`（parallel，最多等待 `deleteCleanupTimeoutMs`），所有者仍可读取日志；等待到期时置位 `request.signal`，观察到中止的监听器不得再为后续失败可能保留的会话发起写入。`workspace/session-deleted`（parallel，不等待）宣布收尾确认已删除的成员，有其他成员存活时是其中一个子集。三个事件的监听器失败只记日志，不会使删除失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问活动提供方。标记存在期间，`unarchiveSession` 让成员留在归档集合中，`pinSession` 按未知会话拒绝它们。已存储历史按后代优先的顺序删除，因此某个子会话删除失败时 root 仍然存在，可以作为重试入口。写标记之后的任何失败都以收尾结束并抛出 `WorkspaceSessionDeleteFailedError`，其 `remainingSessionIds` 列出仍然存在的成员。
+`deleteSession(sessionId)` 永久删除一个会话，返回被删除的 id，root 排第一。删除集合从 root 沿 `parentSession` 出发，只进入 `origin` 为 `subagent` 或 `side` 的子会话（[src/deletion.ts](src/deletion.ts)）。删除在自己的串行链上逐个执行；只有最后的注册表更新进入注册表写队列，因此其他归档、置顶调用不会等待释放。获取写锁之前，调用对未知 root 以 `WorkspaceUnknownSessionError` 拒绝，对创建者仍然存在的子代理 root 以 `WorkspaceSessionDeleteOriginError` 拒绝，对 `capabilities().delete` 为 false 的后端以 `WorkspaceSessionDeleteUnsupportedError` 拒绝。它派发 `workspace/session-release`（parallel，最多等待 `deleteReleaseTimeoutMs`）请 live Agent 的持有方释放它们，然后为每个成员取得删除预留；释放超时抛出 `WorkspaceSessionReleaseTimeoutError`，成员仍被其他进程占用时抛出 `SessionAlreadyOwnedError`，两种情况都会释放已经取得的预留，并且不写注册表状态就结束删除。全部预留取得之后，注册表在预留持有期间派发 `workspace/session-deleting`（parallel，最多等待 `deleteCleanupTimeoutMs`），所有者仍可读取日志；等待到期时置位 `request.signal`，观察到中止的监听器不得再为后续失败可能保留的会话发起写入。删除之后，已不存在的成员在一次队列更新中从头部索引、所在 Workspace 的记账以及归档和置顶集合中移除；仍然存在的成员保留注册表状态。`workspace/session-deleted`（parallel，不等待）宣布已删除的成员，有其他成员存活时是其中一个子集。三个事件的监听器失败只记日志，不会使删除失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问活动提供方。删除运行期间注册表不写任何状态，因此读取归档集合的准入闸门不会挡住这些成员；某个成员释放后又开始的工作可能使删除失败。已存储历史按后代优先的顺序删除，因此某个子会话删除失败时 root 仍然存在，可以作为重试入口。取得预留之后的失败以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出仍然存在的成员。被进程退出打断的删除不会恢复，也不会被宣布。
 
 ### 源码地图
 
@@ -130,17 +130,17 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 ### 持久形态
 
-注册表打开 `workspace` 领域（版本 3，同时能读取版本 2 的数据）：一张以 `WorkspaceId` 为键的 `workspaces` 表，加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId`、可选 `pendingMutation` 标记，以及可选 `pendingDeletion` 标记的全局状态；`pendingDeletion` 表示一个进行中的会话删除，记录删除集合和删除前未归档的成员。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
+注册表打开 `workspace` 领域（版本 2）：一张以 `WorkspaceId` 为键的 `workspaces` 表，加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId` 与可选 `pendingMutation` 标记的全局状态。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
 
 ### 生命周期
 
-启动时，注册表打开领域、若存在标记则补全被标记的变更、校验已存状态——重复路径、重复会话记账与顺序漂移都会明确报错——并在尚未初始化时先凭持久化头部引导历史、最后写入已初始化标记，因此被中断的引导可以安全恢复。全新空注册表一旦初始化即成为正式状态，绝不会再次引导。崩溃留下的 `pendingDeletion` 标记随后按删除失败的方式收尾，不会重放删除。
+启动时，注册表打开领域、若存在标记则补全被标记的变更、校验已存状态——重复路径、重复会话记账与顺序漂移都会明确报错——并在尚未初始化时先凭持久化头部引导历史、最后写入已初始化标记，因此被中断的引导可以安全恢复。全新空注册表一旦初始化即成为正式状态，绝不会再次引导。
 
 ### 失败与恢复
 
 创建或删除的第二次写入失败时，缓存与先前顺序会回滚；当操作与回滚都失败时，持久标记仍指明被中断的操作，下一次启动会补全或回滚它。已提交的删除即使标记清理失败仍报告成功，下一次启动会幂等地清除该标记。
 
-会话删除总会收尾其标记：已不存在的成员从头部索引、所在 Workspace 的记账、归档集合和置顶集合中移除；仍然存在的成员恢复删除前的归档状态。Workspace 记录先于清除标记的那一次全局写入，因此被崩溃或写入失败打断的收尾在下一次删除或下一次启动时重复执行，结果相同。
+会话删除不保存自己的状态。已存储历史删除之后，已不存在的成员从头部索引、所在 Workspace 的记账、归档集合和置顶集合中移除；仍然存在的成员保留注册表状态。进程退出或写入失败打断这次更新时，已删除会话的 Workspace 记账会像其他无效候选一样在读取时被过滤，它们的归档和置顶条目仍留在已存储的集合中。
 
 </details>
 
@@ -155,7 +155,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 - [Workspace 包映射](../README.zh.md)——本组唯一的包及其仓库位置。
 - [领域 KV 存储 Agent Note](../../../.agents/notes/implemented/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)——为什么项目记录使用领域数据形式。
 - [Workspace UI 产品流 Agent Note](../../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md)——首次启动如何从会话历史构建项目，以及 GUI 如何排序。
-- [永久删除会话 Agent Note](../../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.zh.md)——删除为何按标记、释放、预留、所有者清理、删除、收尾的顺序执行，以及哪些方案被否决。
+- [永久删除会话 Agent Note](../../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.zh.md)——删除为何按释放、预留、所有者清理、删除、注册表更新的顺序执行，以及哪些方案被否决。
 - [历史删除 Workspace 注册记录决策](../../../.agents/notes/archived/feature/2026-07-27-workspace-registration-deletion.md)——为什么移除项目绝不会删除其文件夹或会话。
 
 -----
@@ -185,7 +185,8 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 这些限制说明项目列表何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是任务积压。
 
 - **移除绝不删除数据**——移除项目会保留其文件夹、文件与会话历史；这些会话变成 Ungrouped。删除会话是单独的 `deleteSession` 调用，文件夹移除尚未提供。
-- **删除失败不撤销已发生的效果**——写标记之后删除失败时，仍然存在的会话重新出现，但置顶不恢复，已释放的 Agent、已停止的回合和已取消的后台工作保持停止，已执行的所有者清理也保留。释放超时时，释放在后台继续，会话在释放结束前一直被占用写锁。
+- **删除失败不撤销已发生的效果**——取得预留之后删除失败时，仍然存在的会话保留原有的归档状态和置顶，但已释放的 Agent、已停止的回合和已取消的后台工作保持停止，已执行的所有者清理也保留。释放超时时，释放在后台继续，会话在释放结束前一直被占用写锁。
+- **删除不阻止准入**——删除运行期间注册表不写任何状态，因此某个成员释放后才开始的 fork、恢复或消息可能使删除失败；在这段时间里 fork 出的侧边对话会在来源删除后保留来源的历史。
 - **删除集合只计算一次**——计算集合之后，运行中的回合新建的子代理不会被删除，其日志留在会话持久化中；创建它的会话删除之后，该子代理可以单独删除。
 - **路径缺失时保留记录归属，而非重新验证符号链接历史**——现有记录无法区分被移除的符号链接与错误但不存在的绝对 cwd；两者均保留已记账 id。此例外不吸收未记账会话，也不重建已经从存储中删除的归属。
 - **外部变更延迟可见**——如果另一进程删除或损坏目录，项目只能在下次刷新或重启后反映出来。
