@@ -52,7 +52,7 @@ async function material(menu: Locator) {
   return menu.evaluate((node) => {
     const style = getComputedStyle(node)
     const background = getComputedStyle(node.querySelector(':scope > [aria-hidden="true"]')!)
-    return { fill: background.backgroundColor, blur: background.backdropFilter, radius: style.borderRadius, shadow: style.boxShadow }
+    return { fill: background.backgroundColor, blur: background.backdropFilter, radius: (s => `${Math.round(parseFloat(s.borderRadius) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`)(style), shadow: style.boxShadow }
   })
 }
 
