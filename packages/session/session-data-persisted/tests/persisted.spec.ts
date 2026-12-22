@@ -150,6 +150,31 @@ describe('create', () => {
     expect(handle.close).toHaveBeenCalledOnce()
   })
 
+  it('skips storage for already cancelled creation and write opens', async () => {
+    const create = vi.fn()
+    const open = vi.fn()
+    const { data } = await service({ create, open })
+    const signal = AbortSignal.abort('stopped')
+    const header = buildSessionHeader(id('cancelled'))
+    await expect(data.create(header, { signal })).rejects.toBe('stopped')
+    await expect(data.create(header.id, {}, { signal })).rejects.toBe('stopped')
+    await expect(data.open(header.id, { mode: 'write', signal })).rejects.toBe('stopped')
+    expect(create).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('closes a writer even if the provider cancels before returning its promise', async () => {
+    const header = buildSessionHeader(id('sync-cancel'))
+    const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
+    const caller = new AbortController()
+    const { data } = await service({ create: () => {
+      caller.abort('cancelled during create')
+      return Promise.resolve(handle)
+    } })
+    await expect(data.create(header, { signal: caller.signal })).rejects.toBe(caller.signal.reason)
+    await expect.poll(() => handle.close.mock.calls.length).toBe(1)
+  })
+
   it('validates the complete marked fork log, hands storage the events after the parent prefix, and forwards cancellation', async () => {
     const header = buildSessionHeader(id('fork-create'), { isSeeded: true })
     const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
@@ -228,6 +253,27 @@ describe('open for writing', () => {
     await opened.close()
     await opened.close()
     expect(handle.close).toHaveBeenCalledOnce()
+  })
+
+  it('stops waiting for a cancelled write open and reports failure to close the late handle', async () => {
+    const header = buildSessionHeader(id('late-open'))
+    const handle = stubHandle(header, () => Promise.reject(new Error('unexpected read')))
+    handle.close.mockRejectedValueOnce(new Error('close failed'))
+    const opening = Promise.withResolvers<SessionHandle>()
+    const { ctx, data } = await service({ open: () => opening.promise })
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    const caller = new AbortController()
+    const pending = data.open(header.id, { mode: 'write', signal: caller.signal })
+    caller.abort(new Error('cancelled'))
+    try {
+      await expect(pending).rejects.toBe(caller.signal.reason)
+      expect(handle.close).not.toHaveBeenCalled()
+    } finally {
+      opening.resolve(handle)
+    }
+    await expect.poll(() => warn.mock.calls.flat().join(' ')).toMatch(/"late-open".*close failed/)
+    expect(handle.close).toHaveBeenCalledOnce()
+    expect(handle.read).not.toHaveBeenCalled()
   })
 
   it('releases the handle and keeps the open failure when reading fails', async () => {

@@ -54,7 +54,7 @@ await runtime.dispose()
 
 要测试真实的 Portal 挂载位置、文档键盘事件和视口尺寸变化，请挂载生产 UI 渲染器。要在 Slot 测试中验证媒体查询变化，先调用 `await runtime.releaseResponsiveSource()`，再挂载生产 `ui-responsive` 服务。在 jsdom 中测试媒体查询时，需为 `window.matchMedia` 提供替身。
 
-Session fixture 从显式提供的地址或已加载的父级投影解析子代理地址，不会保留 Session generation。外部目录项没有本地浏览地址。
+Session fixture 从显式提供的地址或已加载的父级投影解析子代理地址，不会保留 Session generation。外部目录项没有本地浏览地址。 `setProjection` 和 `updateSummary` 传入的投影值会同时发布到 Session 和列表快照。移除列表行时也会清除对应的列表投影。
 
 ### 局部 DOM 快照
 

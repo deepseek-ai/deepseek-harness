@@ -4,7 +4,8 @@ import { delimiter, isAbsolute, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
-import { formatFatalDiagnostic } from './fatal-diagnostic.ts'
+import { formatFatalDiagnostic, formatFatalMessage } from './fatal-diagnostic.ts'
+import { credentialsDocumentFailureOf } from '@deepseek-ai/dsh-credentials-local/document-recovery'
 import { loadLayeredEnv, loadProfileDirectory, reportSkippedBundles } from '@deepseek-ai/dsh-app-boot'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
 import type {} from '@deepseek-ai/dsh-client-connection'
@@ -140,10 +141,10 @@ async function main(): Promise<void> {
     void (async () => {
       try {
         if (stopping !== undefined || control.updateTasks === undefined) throw new Error('desktop update: Host is unavailable')
-        const active = await control.updateTasks(message.action as 'inspect' | 'lock' | 'unlock')
-        await send({ type: 'update-tasks', requestId: message.requestId, active })
+        const work = await control.updateTasks(message.action as 'inspect' | 'lock' | 'unlock')
+        await send({ type: 'update-tasks', requestId: message.requestId, work })
       } catch (error) {
-        await send({ type: 'update-tasks', requestId: message.requestId, active: true,
+        await send({ type: 'update-tasks', requestId: message.requestId, work: null,
           error: error instanceof Error ? error.message : String(error) })
       }
     })().catch((error: unknown) => { console.error(error) })
@@ -181,12 +182,20 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   main().catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = formatFatalMessage(error)
     // The shell receives the complete inspected error here, not through stderr:
     // stderr bytes and this IPC message race, and the shell reports the first
     // failure it sees.
     const diagnostic = formatFatalDiagnostic(error)
-    if (process.connected) process.send?.({ type: 'fatal', message, diagnostic }, (error) => { if (error !== null) console.error(error) })
+    // The credential store is a required startup entry, so its rejection of the document arrives here
+    // inside the startup failure; the shell offers its specific recovery only when the Host names the document.
+    const credentialsDocument = credentialsDocumentFailureOf(error)
+    if (process.connected) {
+      process.send?.(
+        { type: 'fatal', message, diagnostic, ...credentialsDocument === undefined ? {} : { credentialsDocument } },
+        (error) => { if (error !== null) console.error(error) },
+      )
+    }
     console.error(error)
     process.exitCode = 1
     if (process.connected) process.disconnect()

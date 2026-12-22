@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 
 import { productionOwnership, LOGIN, purgeWriteCredentials } from './blame-ownership.mjs'
 import { FIXED_AUTHOR_POINTS, authorCreditPoints, countMergedAuthorPulls } from './author-weight.mjs'
-import { compileProductApprovalGlobs, productApprovalScope } from './product-approval.mjs'
+import { compileApprovalGlobs, approvalScope } from './product-approval.mjs'
 
 const API_VERSION = '2026-03-10'
 const MAX_PULL_REQUEST_RECORDS = 3_000
@@ -30,16 +30,16 @@ class GitHubApiError extends Error {
 }
 
 /**
- * Parse the approval score policy and declarative Product Approval path globs.
+ * Parse the approval score policy and team approval path globs.
  * @param {string} source Approval policy JSON.
- * @returns {{requiredPoints: number, defaultPoints: number, reviewerPoints: Map<string, number>, productApprovalPaths: string[]}} Validated policy.
+ * @returns {{requiredPoints: number, defaultPoints: number, reviewerPoints: Map<string, number>, productApprovalPaths: string[], techApprovalPaths: string[], techApprovalTeam: string}} Validated policy.
  */
 export function parseApprovalPolicy(source) {
   const value = JSON.parse(source)
   if (!isRecord(value)) throw new Error('approval policy must be an object')
   const fields = Object.keys(value).sort()
-  if (fields.join(',') !== 'defaultPoints,productApprovalPaths,requiredPoints,reviewerPoints') {
-    throw new Error('approval policy must contain only defaultPoints, productApprovalPaths, requiredPoints, and reviewerPoints')
+  if (fields.join(',') !== 'defaultPoints,productApprovalPaths,requiredPoints,reviewerPoints,techApprovalPaths,techApprovalTeam') {
+    throw new Error('approval policy must contain only defaultPoints, productApprovalPaths, requiredPoints, reviewerPoints, techApprovalPaths, and techApprovalTeam')
   }
   const requiredPoints = positiveInteger(value.requiredPoints, 'requiredPoints')
   const defaultPoints = positiveInteger(value.defaultPoints, 'defaultPoints')
@@ -51,35 +51,41 @@ export function parseApprovalPolicy(source) {
     if (reviewerPoints.has(key)) throw new Error(`duplicate approval policy reviewer @${login}`)
     reviewerPoints.set(key, positiveInteger(pointsValue, `reviewerPoints.${login}`))
   }
-  compileProductApprovalGlobs(value.productApprovalPaths)
-  return { requiredPoints, defaultPoints, reviewerPoints, productApprovalPaths: [...value.productApprovalPaths] }
+  compileApprovalGlobs(value.productApprovalPaths)
+  compileApprovalGlobs(value.techApprovalPaths, 'techApprovalPaths')
+  const techApprovalTeam = parseApprovalTeam(value.techApprovalTeam, 'techApprovalTeam')
+  if (!techApprovalTeam) throw new Error('techApprovalTeam must name a GitHub team')
+  return {
+    requiredPoints, defaultPoints, reviewerPoints, techApprovalTeam,
+    productApprovalPaths: value.productApprovalPaths, techApprovalPaths: value.techApprovalPaths,
+  }
 }
 
 /**
- * Parse the `DSH_PRODUCT_APPROVAL_TEAM` repository variable naming the Product Approvers team slug.
- * An unset or blank value returns null (Product Approval gate disabled); any non-blank value is validated strictly.
- * @param {string | undefined} source Raw repository variable value.
+ * Parse the GitHub team slug for one approval requirement.
+ * @param {string | undefined} source Raw team slug.
+ * @param {string} [variable] Setting to identify in configuration errors. Defaults to DSH_PRODUCT_APPROVAL_TEAM.
  * @returns {string | null} Validated GitHub team slug, or null when unset/blank.
  */
-export function parseProductApprovalTeam(source) {
+export function parseApprovalTeam(source, variable = 'DSH_PRODUCT_APPROVAL_TEAM') {
   if (source === undefined) return null
-  if (typeof source !== 'string') throw new Error('DSH_PRODUCT_APPROVAL_TEAM must be a string')
+  if (typeof source !== 'string') throw new Error(`${variable} must be a string`)
   const trimmed = source.trim()
   if (trimmed === '') return null
   if (!TEAM_SLUG.test(trimmed)) {
-    throw new Error(`DSH_PRODUCT_APPROVAL_TEAM must be a valid GitHub team slug, not ${JSON.stringify(source)}`)
+    throw new Error(`${variable} must be a valid GitHub team slug, not ${JSON.stringify(source)}`)
   }
   return trimmed
 }
 
 /**
- * Fetch eligible Product Approver logins dynamically from an organization GitHub team.
+ * Fetch eligible approvers from a GitHub organization team.
  * @param {((path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>) | undefined} teamApi Organization-members read API caller.
  * @param {string} repository Owner/name repository identifier.
  * @param {string} teamSlug Validated organization team slug.
  * @returns {Promise<Map<string, string>>} Lowercase-keyed eligible team member logins.
  */
-export async function listProductApprovers(teamApi, repository, teamSlug) {
+export async function listTeamApprovers(teamApi, repository, teamSlug) {
   const [owner] = repository.split('/')
   if (typeof teamApi !== 'function') {
     throw new Error(`TEAM_READ_TOKEN is not set; reading @${owner}/${teamSlug} members requires Organization Members (read) on the approval App`)
@@ -89,19 +95,19 @@ export async function listProductApprovers(teamApi, repository, teamSlug) {
     `/orgs/${encodeURIComponent(owner)}/teams/${encodeURIComponent(teamSlug)}/members`,
     `team @${owner}/${teamSlug} members`,
   )
-  const productApprovers = new Map()
+  const membersByLogin = new Map()
   for (const member of members) {
     if (!isRecord(member)) throw new Error(`team @${owner}/${teamSlug} member is not an object`)
     accountId(member, 'team member')
     const login = validateLogin(member.login, 'team member')
     const key = login.toLowerCase()
     if (key === PUBLISHER_LOGIN || key === APPROVAL_BOT_LOGIN) continue
-    productApprovers.set(key, login)
+    membersByLogin.set(key, login)
   }
-  if (productApprovers.size === 0) {
+  if (membersByLogin.size === 0) {
     throw new Error(`team @${owner}/${teamSlug} has no eligible members`)
   }
-  return productApprovers
+  return membersByLogin
 }
 
 /**
@@ -319,10 +325,109 @@ async function resolveReviewState(pull, readApi, reviews, commands) {
   return { approvals, directApprovals, delegations: activeDelegations, blockers, ignoredReviewers }
 }
 
+const PRODUCT_KEYWORD = '[no-product-changes]'
+const TECH_KEYWORD = '[no-tech-changes]'
+
 /**
- * Evaluate approval points and diff-aware Product Approval from current reviews and repository permissions.
- * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getProductApproval?: typeof productApprovalScope}} options Runtime inputs; readApi performs every repository read with the read-only installation token, and teamApi reads organization team members with Organization Members (read).
- * @returns {Promise<{pull: {repository: string, number: number, headSha: string}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number | null, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: {team: string, required: boolean | null, satisfied: boolean, approvers: string[], files: string[]} | null}>} Approval decision; approval login owns the points, delegatedTo supplies its decision, delegations contains eligible active commands and their superseded decision review IDs, null author credit means credit was not evaluated, null mergedCount means fixed author points, and null productApproval means draft evaluation or unset DSH_PRODUCT_APPROVAL_TEAM skipped the Product Approval gate.
+ * Normalize both spellings to the plural form in a stable order, ignoring case and repetition.
+ * @param {unknown} title Current or historical GitHub pull request title.
+ * @returns {string[]} Team exemptions declared in the title.
+ */
+export function approvalKeywords(title) {
+  if (typeof title !== 'string') throw new Error('pull request has no valid title')
+  const normalized = title.toLowerCase()
+    .replaceAll('[no-product-change]', PRODUCT_KEYWORD)
+    .replaceAll('[no-tech-change]', TECH_KEYWORD)
+  return [PRODUCT_KEYWORD, TECH_KEYWORD].filter(keyword => normalized.includes(keyword))
+}
+
+// Match the branches protected by GitHub's Tech and machine review rulesets.
+function techReviewBranch(event) {
+  const base = event.pull_request.base?.ref
+  const defaultBranch = event.repository.default_branch
+  if (typeof base !== 'string' || !base || typeof defaultBranch !== 'string' || !defaultBranch) {
+    throw new Error('Tech approval requires the pull request base and repository default branch')
+  }
+  return base === defaultBranch || (/^release\/[^/]+$/u.test(base)
+    && !base.endsWith('-to-master') && !base.startsWith('release/session-log-'))
+}
+
+// GitHub can clear a pending request after a comment-only review. A keyword in
+// the original title has no rename event, so its request history starts at PR creation.
+function requestsAfterKeyword(events, keyword, author) {
+  if (!keyword || !events) return []
+  const start = events.findLastIndex(entry => {
+    if (entry.event !== 'renamed') return false
+    if (!approvalKeywords(entry.rename?.to).includes(keyword)) {
+      throw new Error(`pull request title history disagrees with the current ${keyword} exemption`)
+    }
+    return !approvalKeywords(entry.rename?.from).includes(keyword)
+  })
+  return events.slice(start + 1).filter(entry => entry.event === 'review_requested'
+    && entry.actor?.login && entry.actor.login.toLowerCase() !== author.toLowerCase())
+}
+
+/** @typedef {{team: string, required: boolean | null, satisfied: boolean, approvers: string[], files: string[], waivedBy?: string, requestedBy?: string}} TeamApproval */
+
+function teamDecision(team, members, directApprovals, waiver, requests, otherMembers) {
+  if (!team) return null
+  const request = requests.find(entry => otherMembers.has(entry.actor.login.toLowerCase())
+    && (entry.requested_team?.slug?.toLowerCase() === team.toLowerCase()
+      || members.has(entry.requested_reviewer?.login?.toLowerCase())))
+  if (waiver && !request) {
+    return { team, required: false, satisfied: true, approvers: [], files: [], waivedBy: waiver }
+  }
+  const approvers = directApprovals.filter(login => members.has(login.toLowerCase()))
+  if (request) {
+    const requestedBy = otherMembers.get(request.actor.login.toLowerCase())
+    return { team, required: true, satisfied: approvers.length > 0, approvers, files: [], requestedBy }
+  }
+  if (approvers.length > 0) return { team, required: null, satisfied: true, approvers, files: [] }
+  // Only an unwaived team without a direct approval needs the diff.
+  return undefined
+}
+
+function decisionFromFiles(team, files, subject) {
+  if (!Array.isArray(files) || files.some(file => typeof file !== 'string' || file.length === 0)) {
+    throw new Error(`${subject} approval scope must return a files array of non-empty paths`)
+  }
+  const matches = [...new Set(files)].sort((left, right) => left.localeCompare(right, 'en'))
+  return { team, required: matches.length > 0, satisfied: matches.length === 0, approvers: [], files: matches }
+}
+
+async function evaluateTeams({ event, pull, policy, productTeam, directApprovals, readApi, teamApi, getApprovalScope }) {
+  const keywords = approvalKeywords(event.pull_request.title)
+  const techTeam = techReviewBranch(event) ? policy.techApprovalTeam : null
+  const productWaiver = keywords.find(keyword => keyword === PRODUCT_KEYWORD)
+  const techWaiver = keywords.find(keyword => keyword === TECH_KEYWORD)
+  let events
+  if (keywords.length && productTeam && techTeam) {
+    events = await listRecords(readApi, `/repos/${pull.repository}/issues/${pull.number}/events`, 'pull-request events')
+  }
+  const productRequests = requestsAfterKeyword(events, productWaiver, pull.author)
+  const techRequests = requestsAfterKeyword(events, techWaiver, pull.author)
+  const checkRequests = productRequests.length || techRequests.length
+  const productMembers = productTeam && (!productWaiver || checkRequests)
+    ? await listTeamApprovers(teamApi, pull.repository, productTeam) : null
+  const techMembers = techTeam && (!techWaiver || checkRequests)
+    ? await listTeamApprovers(teamApi, pull.repository, techTeam) : null
+  let productApproval = teamDecision(productTeam, productMembers, directApprovals, productWaiver, productRequests, techMembers)
+  let techApproval = teamDecision(techTeam, techMembers, directApprovals, techWaiver, techRequests, productMembers)
+  if (productApproval === undefined || techApproval === undefined) {
+    const scope = await getApprovalScope(pull, readApi, {
+      productPatterns: productApproval === undefined ? policy.productApprovalPaths : undefined,
+      techPatterns: techApproval === undefined ? policy.techApprovalPaths : undefined,
+    })
+    if (productApproval === undefined) productApproval = decisionFromFiles(productTeam, scope?.productFiles, 'product')
+    if (techApproval === undefined) techApproval = decisionFromFiles(techTeam, scope?.techFiles, 'tech')
+  }
+  return { productApproval, techApproval }
+}
+
+/**
+ * Evaluate approval points and team requirements from current reviews and repository permissions.
+ * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getApprovalScope?: typeof approvalScope}} options Runtime inputs; readApi performs every repository read with the read-only installation token, and teamApi reads organization team members with Organization Members (read).
+ * @returns {Promise<{pull: {repository: string, number: number, headSha: string}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number | null, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: TeamApproval | null, techApproval: TeamApproval | null}>} Approval decision; approval login owns the points, delegatedTo supplies its decision, delegations contains eligible active commands and their superseded decision review IDs, null author credit means credit was not evaluated, null mergedCount means fixed author points, and a null team result means the team is disabled or out of scope.
  */
 export async function evaluateApproval({
   event,
@@ -332,11 +437,11 @@ export async function evaluateApproval({
   teamApi,
   getOwnership = productionOwnership,
   getMergedCount = countMergedAuthorPulls,
-  getProductApproval = productApprovalScope,
+  getApprovalScope = approvalScope,
 }) {
   const pull = pullRequestFromEvent(event)
   const policy = parseApprovalPolicy(policySource)
-  const productApprovalTeam = parseProductApprovalTeam(productApprovalTeamSource)
+  const productTeam = parseApprovalTeam(productApprovalTeamSource)
   if (pull.draft) {
     return approvalResult(pull, policy.requiredPoints, [], [], [], 'pending')
   }
@@ -378,30 +483,12 @@ export async function evaluateApproval({
     if (!Number.isFinite(next) || next > Number.MAX_SAFE_INTEGER) throw new Error('approval points must be finite and at most Number.MAX_SAFE_INTEGER')
     return next
   }, authorCredit?.points ?? 0)
-  let productApproval = null
-  if (productApprovalTeam !== null) {
-    const productApprovers = await listProductApprovers(teamApi, pull.repository, productApprovalTeam)
-    const productApproversApproved = directApprovals.filter(login => productApprovers.has(login.toLowerCase()))
-    if (productApproversApproved.length > 0) {
-      productApproval = { team: productApprovalTeam, required: null, satisfied: true, approvers: productApproversApproved, files: [] }
-    } else {
-      const scope = await getProductApproval(pull, readApi, { patterns: policy.productApprovalPaths })
-      if (!isRecord(scope) || !Array.isArray(scope.files) || scope.files.some(file => typeof file !== 'string' || file.length === 0)) {
-        throw new Error('product approval scope must return a files array of non-empty paths')
-      }
-      const files = [...new Set(scope.files)].sort((left, right) => left.localeCompare(right, 'en'))
-      productApproval = {
-        team: productApprovalTeam,
-        required: files.length > 0,
-        satisfied: files.length === 0,
-        approvers: [],
-        files,
-      }
-    }
-  }
+  const { productApproval, techApproval } = await evaluateTeams({
+    event, pull, policy, productTeam, directApprovals, readApi, teamApi, getApprovalScope,
+  })
   // Tolerate floating-point addition error without rounding approval scores.
-  const productSatisfied = productApproval === null || productApproval.satisfied
-  const state = blockers.length === 0 && points + 1e-12 >= policy.requiredPoints && productSatisfied ? 'success' : 'pending'
+  const teamsSatisfied = [productApproval, techApproval].every(approval => approval === null || approval.satisfied)
+  const state = blockers.length === 0 && points + 1e-12 >= policy.requiredPoints && teamsSatisfied ? 'success' : 'pending'
   return approvalResult(
     pull,
     policy.requiredPoints,
@@ -412,6 +499,7 @@ export async function evaluateApproval({
     authorCredit,
     activeDelegations,
     productApproval,
+    techApproval,
   )
 }
 
@@ -532,7 +620,7 @@ async function requestDelegatedReviews(pull, delegations, readApi, writeApi, wri
   write(`Requested delegated reviews from ${[...recipients.values()].map(login => `@${login}`).join(', ')}.`)
 }
 
-function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReviewers, state, authorCredit = null, delegations = [], productApproval = null) {
+function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReviewers, state, authorCredit = null, delegations = [], productApproval = null, techApproval = null) {
   return {
     pull: { repository: pull.repository, number: pull.number, headSha: pull.headSha },
     state,
@@ -544,6 +632,7 @@ function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReview
     blockers,
     ignoredReviewers,
     productApproval,
+    techApproval,
   }
 }
 

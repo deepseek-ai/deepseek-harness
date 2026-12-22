@@ -170,7 +170,7 @@ describe('fork request idempotency', () => {
     // The one fork that ran spoke for this reader's own Peer.
     expect(dispatchedAs).toEqual([owner.peers[0]])
     expect(owner.principalOf(0)).toEqual({ kind: 'share-viewer', shareId: 'share-1', actor: creator })
-    read.close()
+    void read.close()
   })
 
   it('creates one child when a retry overlaps the request still in flight', async () => {
@@ -199,7 +199,7 @@ describe('fork request idempotency', () => {
     expect((firstAnswer.body as { readonly rpcId?: string }).rpcId).toBe('rpc-first')
     expect((secondAnswer.body as { readonly rpcId?: string }).rpcId).toBe('rpc-retry')
     expect(dispatches()).toBe(1)
-    read.close()
+    void read.close()
   })
 
   it('refuses one identity naming another boundary instead of reusing the earlier child', async () => {
@@ -210,7 +210,7 @@ describe('fork request idempotency', () => {
 
     expect(conflict).toMatchObject({ status: 409, body: { error: 'fork-operation-conflict' } })
     expect(dispatches()).toBe(1)
-    read.close()
+    void read.close()
   })
 
   it('refuses another boundary for a reservation whose child was never recorded', async () => {
@@ -228,7 +228,7 @@ describe('fork request idempotency', () => {
     expect(conflict).toMatchObject({ status: 409, body: { error: 'fork-operation-conflict' } })
     expect(dispatches()).toBe(0)
     expect(forks.find('session-child-1')).toBeUndefined()
-    read.close()
+    void read.close()
   })
 
   it('reloads a served operation and refuses its retry without forking again', async () => {
@@ -265,7 +265,7 @@ describe('fork request idempotency', () => {
     expect(answer.status).toBe(503)
     expect(answer.body).toMatchObject({ error: 'fork-enforcement-failed', sessionId: 'session-child-1' })
     expect(spawned.dispatches()).toBe(0)
-    read.close()
+    void read.close()
   })
 
   it('sends no child identity and reuses the recorded child on a retry', async () => {
@@ -283,7 +283,7 @@ describe('fork request idempotency', () => {
     expect(sentBodies).toHaveLength(1)
     expect(namedForkChild(sentBodies[0])).toBeUndefined()
     expect(forks.listForShare('share-1').map(record => record.childSessionId)).toEqual(['session-child-1'])
-    read.close()
+    void read.close()
   })
 
   it('creates a new child when a different operation names the same boundary', async () => {
@@ -295,7 +295,7 @@ describe('fork request idempotency', () => {
     expect(childOf(first)).toBe('session-child-1')
     expect(childOf(second)).toBe('session-child-2')
     expect(dispatches()).toBe(2)
-    read.close()
+    void read.close()
   })
 
   it('never replays a recorded answer for a share that stopped', async () => {
@@ -317,7 +317,7 @@ describe('fork request idempotency', () => {
     expect(refused.status).toBe(403)
     // Admission ran first: the recorded operation was not served even though the identity repeats.
     expect(dispatches()).toBe(1)
-    read.close()
+    void read.close()
   })
 
   it('answers a retry under the correlation id of the request being served', async () => {
@@ -340,7 +340,7 @@ describe('fork request idempotency', () => {
     // The replayed body names the child but carries the id this request is waiting on.
     expect((retry.body as { readonly rpcId?: string }).rpcId).toBe('rpc-new')
     expect(dispatches()).toBe(1)
-    read.close()
+    void read.close()
   })
 
   it('makes every retry wait for the limit installation the first request is still doing', async () => {
@@ -372,7 +372,7 @@ describe('fork request idempotency', () => {
     expect(childOf(await first)).toBe('session-child-1')
     expect(childOf(await second)).toBe('session-child-1')
     expect(dispatches()).toBe(1)
-    read.close()
+    void read.close()
   })
 
   it('never forks again when the child could not be given read-only limits', async () => {
@@ -394,6 +394,6 @@ describe('fork request idempotency', () => {
     expect(dispatches()).toBe(1)
     expect(forks.find('session-child-1')?.boundary).toBe(16)
     expect(forks.find('session-child-2')).toBeUndefined()
-    read.close()
+    void read.close()
   })
 })

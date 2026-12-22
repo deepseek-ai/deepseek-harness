@@ -191,32 +191,6 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-team -->
 
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-agent-tool-presentation -->
-<a id="deepseek-aidsh-agent-tool-presentation"></a>
-
-## `@deepseek-ai/dsh-agent-tool-presentation`
-
-- `inject`: `tools`
-- `source`: [`packages/core/agent-tool-presentation/src/index.ts`](../packages/core/agent-tool-presentation/src/index.ts)
-
-```ts config-catalog
-/**
- * Plugin config.
- * @deprecated Select the native or PTC root registry plugin directly instead of configuring a mode.
- */
-export interface Config {
-  /**
-   * The form this agent's model sees. `native` sends every visible schema,
-   * `ptc` sends only `run_code` plus a generated SDK.
-   * Required rather than defaulted: the deployment default is what a preset
-   * without this row already gets, so an omitted value would mean the row was
-   * composed for nothing.
-   */
-  mode: 'native' | 'ptc'
-}
-```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-tool-presentation -->
-
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-api-gateway -->
 <a id="deepseek-aidsh-api-gateway"></a>
 
@@ -1238,8 +1212,8 @@ export type SourceSigning = 'ad-hoc' | {
 /** Connection policy configurable from the profile patch. */
 export interface Config {
   /**
-   * Who grants application and pointer consent for the connection's Agent: `allow` grants every request for
-   * this session without a human; `elicit` forwards each request to the MCP client as a form elicitation.
+   * `elicit` forwards requests for application access and system mouse or keyboard control to the MCP client.
+   * `allow` approves both kinds of requests automatically for this connection.
    */
   consent: ConsentMode
   /**
@@ -1250,7 +1224,7 @@ export interface Config {
   workspace: string
 }
 
-/** Who decides application and pointer consent for the connection's Agent. */
+/** Who approves access to applications and the system mouse and keyboard for this connection. */
 export type ConsentMode = 'allow' | 'elicit'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cua-mcp -->
@@ -1549,10 +1523,19 @@ export interface Config {
   hostKeys: string[]
   /** Absolute known_hosts file where trusted keys are recorded; read before the user's own files. Omission uses the DSH state directory. */
   knownHostsFile?: string
-  /** `ssh` argv prefix; it cannot contain options, so the transport's host-key options always apply. Use ssh_config for options. */
+  /**
+   * `ssh` argv prefix; it cannot contain options, so the transport's host-key and connection-timeout options always
+   * apply. Use ssh_config for other options.
+   */
   ssh: string[]
   /** `ssh-keygen` argv prefix. */
   sshKeygen: string[]
+  /**
+   * Time in milliseconds for each OpenSSH connection to the destination, passed to OpenSSH as `ConnectTimeout` and
+   * rounded up to whole seconds. OpenSSH documents that option to cover connecting and the initial protocol handshake
+   * and key exchange. This limit does not include waiting for host-key confirmation, bootstrap transfers or commands.
+   */
+  connectTimeoutMs: number
   /**
    * `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`. The default, an empty
    * prefix, copies through the daemon, as a missing executable does.
@@ -1767,13 +1750,8 @@ export interface Config {
   maxOutputBytes?: number
   /** Deadline in milliseconds for one provider sign-in probe. */
   readinessTimeoutMs?: number
-  /** Most local branches listed as worktree bases, and most branches in each group of base branches listed for the `branch` scope. */
+  /** Most branches in each group of base branches listed for the `branch` scope. */
   maxBranches?: number
-  /**
-   * Prefix of the branch and checkout directory created for a Session worktree; the first eight
-   * hexadecimal digits of the Session id's UUID, a hyphen, and four random hexadecimal digits follow it.
-   */
-  worktreePrefix?: string
   /** Largest diff, file read to show unchanged lines, or list of base branch refs, in bytes. */
   maxDiffBytes?: number
   /** Most untracked files a local diff or the local changes row includes. */
@@ -2254,6 +2232,15 @@ export interface Config {
    * listing, so it bounds only their stderr.
    */
   maxOutputBytes?: number
+  /**
+   * Deadline in milliseconds for one Git query of `inspectSource`, `checkMissing`, `request`, and `baseBranches`,
+   * which an interface or a waiting message waits on.
+   */
+  queryTimeoutMs?: number
+  /** Most local branches, and most branches of each remote, that `baseBranches` lists. */
+  maxBaseBranches?: number
+  /** Maximum bytes of the ref listing `baseBranches` reads; a repository's refs can far exceed other Git output. */
+  maxBaseListBytes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-experimental-worktree -->
@@ -6665,6 +6652,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-tool` | — | [`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-user-questions` | — | [`packages/client/ui-user-questions/src/index.ts`](../packages/client/ui-user-questions/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-workspace` | — | [`packages/client/ui-workspace/src/index.ts`](../packages/client/ui-workspace/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-worktree` | `worktrees` · `workingDirectory` · `agents` | [`packages/experimental/client-ui-worktree/src/index.ts`](../packages/experimental/client-ui-worktree/src/index.ts) |
 | `@deepseek-ai/dsh-command-compact` | `commands` · `compaction` | [`packages/compaction/command-compact/src/index.ts`](../packages/compaction/command-compact/src/index.ts) |
 | `@deepseek-ai/dsh-command-feedback` | `commands` | [`packages/feedback/command-feedback/src/index.ts`](../packages/feedback/command-feedback/src/index.ts) |
 | `@deepseek-ai/dsh-command-goal` | `commands` · `goals` | [`packages/goal/command-goal/src/index.ts`](../packages/goal/command-goal/src/index.ts) |

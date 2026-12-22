@@ -44,6 +44,6 @@ A Session whose directory is a subdirectory of a worktree, or a submodule checko
 
 The checks compare the pointer files with what the Session can write now. Files planted while a Session could write more, under `danger-full-access` or from the main checkout before it entered a worktree, pass them, and the grant then reaches a directory that party could already write at the time, such as a subdirectory of the original project a Session left for a worktree.
 
-The forge panel's New worktree option counts the policy's additional writable directories. In a linked checkout the grant therefore makes the option available at the panel's next inspection, and `enter_worktree` creates a worktree there.
+The New worktree option of the worktree surfaces counts the policy's additional writable directories. In a linked checkout the grant therefore makes the option available at its next inspection, and `enter_worktree` creates a worktree there.
 
 Required verification: the real-sandbox suites of the plugin and of the worktree service commit from a worktree without a manual registration and show that a `.git` file naming another worktree's administration directory gains no write access, and that pointer files inside a deployment-granted directory leave its parent unwritable.

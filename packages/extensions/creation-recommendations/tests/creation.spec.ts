@@ -4,12 +4,12 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ActionCardId } from '@deepseek-ai/dsh-action-cards'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { readFile, readdir, rm } from 'node:fs/promises'
+import { readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { ChangeResult } from '@deepseek-ai/dsh-plugin-manager/types'
 import * as CreationRecommendations from '../src/index.ts'
-import { ACTION, fixture, cardId, proposal, installedBundle, recordCard, writeBundle } from './fixture.ts'
+import { ACTION, fixture, cardId, proposal, installedBundle, recordCard, writeBundle, deliverBundle } from './fixture.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 
@@ -84,7 +84,10 @@ describe('interface creation', () => {
     expect(await f.act('keep')).toEqual({ status: 'refused', reason: 'unavailable' })
     expect(await f.act('create')).toEqual({ status: 'accepted' })
     expect(await f.act('create')).toEqual({ status: 'accepted' })
-    const spec = await f.complete()
+    const spec = await f.entered.promise
+    await writeFile(join(spec.cwd!, 'draft.ts'), 'unfinished work')
+    await f.complete()
+    expect(spec).not.toHaveProperty('outputSchema')
     expect(spec).toMatchObject({ provider: 'spawn', delivery: 'caller', agentPreset: 'cordis' })
     expect(spec.parent).toBe(f.agent)
     const prompt = spec.prompt.find(block => block.type === 'text')!.text
@@ -97,6 +100,7 @@ describe('interface creation', () => {
     expect(f.manager.installBundle).toHaveBeenCalledOnce()
     const installedDirectory = f.manager.installBundle.mock.calls[0]![0]
     expect(spec.cwd).not.toBe(installedDirectory)
+    expect(await readdir(installedDirectory)).not.toContain('draft.ts')
     await rm(spec.cwd!, { recursive: true })
     expect(JSON.parse(await readFile(join(installedDirectory, 'package.json'), 'utf8'))).toMatchObject({ name: f.current()?.bundleName })
     expect(JSON.stringify(f.current())).not.toContain(f.directory)
@@ -140,10 +144,10 @@ describe('interface creation', () => {
       locationPolicy: 'location and uiReference are the user’s final choice in the card. They override any earlier location described in brief; preserve the requested behavior and data scope while adapting the interface to this chosen location.',
     })
     expect(f.current()).toMatchObject({ phase: 'installed', slot: 'sidebar-left' })
-    const source = await readFile(join(spec.cwd!, 'package.json'), 'utf8')
+    const source = await readFile(join(spec.cwd!, 'bundle', 'package.json'), 'utf8')
     await f.act('undo')
     expect(f.current()?.phase).toBe('removed')
-    expect(await readFile(join(spec.cwd!, 'package.json'), 'utf8')).toBe(source)
+    expect(await readFile(join(spec.cwd!, 'bundle', 'package.json'), 'utf8')).toBe(source)
   })
 
   it('retains actual task content separately from the short plan and hands it to Creator after reload', async () => {
@@ -191,7 +195,7 @@ describe('interface creation', () => {
     const references = ['sidebar-right.md', 'session-tab.md', 'sidebar-entry.md'].map(file =>
       fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-creation-recommendations/references/' + file)))
     expect(instructions).toMatchObject({ location: { request: '左侧入口打开全屏日历' }, uiReferences: references })
-    expect(instructions).toHaveProperty('locationPolicy', expect.stringContaining('instead of silently substituting another location'))
+    expect(instructions).toHaveProperty('locationPolicy', expect.stringContaining('If the placement cannot be implemented, stop without delivering a plugin. Never substitute another location.'))
     expect(instructions).not.toHaveProperty('uiReference')
     for (const reference of references) expect(await readFile(reference, 'utf8')).toMatch(/^# /)
     expect(f.current()).toMatchObject({ phase: 'installed', customLocation: '左侧入口打开全屏日历' })
@@ -220,9 +224,11 @@ describe('interface creation', () => {
     const spec = await f.entered.promise
     const firstName = f.current()!.bundleName!
     await writeBundle(spec.cwd!, firstName)
+    await deliverBundle(spec.cwd!, firstName)
     const cleanup = Promise.withResolvers<undefined>()
     onTestFinished(() => { cleanup.resolve(undefined) })
-    f.dispose.mockImplementation(async () => { f.result.resolve({ output: [], stopReason: 'aborted' }); await cleanup.promise })
+    // Cancellation wins even if the child reports normal completion during cleanup.
+    f.dispose.mockImplementation(async () => { f.result.resolve({ output: [], stopReason: 'completed' }); await cleanup.promise })
     const access = vi.spyOn(f.ctx.remoteAccess, 'allows').mockReturnValue(false)
     const cancelling = f.act('cancel')
     await vi.waitFor(() => { expect(spec.signal.aborted).toBe(true) })
@@ -233,11 +239,13 @@ describe('interface creation', () => {
     cleanup.resolve(undefined)
     expect(await cancelling).toEqual({ status: 'accepted' })
     expect(f.current()?.phase).toBe('cancelled')
+    expect(await readdir(f.directory)).not.toContain('created-plugins')
     expect(await readFile(join(spec.cwd!, 'package.json'), 'utf8')).toContain(firstName)
     expect((await f.act('cancel')).status).toBe('settled')
     f.startActivation.mockImplementationOnce(async (retry) => {
-      await writeBundle(retry.cwd!, f.current()!.bundleName!)
-      return { childId: retry.childId!, result: Promise.resolve({ output: [], stopReason: 'completed', structured: { ready: true } }),
+      expect(retry.cwd).not.toBe(spec.cwd)
+      await deliverBundle(retry.cwd!, f.current()!.bundleName!)
+      return { childId: retry.childId!, result: Promise.resolve({ output: [], stopReason: 'completed' }),
         dispose: vi.fn(async () => {}) }
     })
     await f.act('create')
@@ -257,8 +265,8 @@ describe('interface creation', () => {
     await f.act('create')
     const spec = await f.entered.promise
     const name = f.current()!.bundleName!
-    await writeBundle(spec.cwd!, name)
-    f.result.resolve({ output: [], stopReason: 'completed', structured: { ready: true } })
+    await deliverBundle(spec.cwd!, name)
+    f.result.resolve({ output: [], stopReason: 'completed' })
     await installing.promise
     expect(f.current()?.phase).toBe('installing')
     expect(await f.act('cancel')).toEqual({ status: 'accepted' })
@@ -373,26 +381,52 @@ describe('interface creation', () => {
     expect(f.ctx.actionCards.view(f.agent.session).decisions['other-card']).toEqual(other)
   })
 
-  it.each(['error', 'completed'] as const)('does not install an incomplete %s Creator result', async (stopReason) => {
-    const f = await fixture()
-    await f.propose()
-    await f.act('create')
-    await f.entered.promise
-    f.result.resolve({ output: [], stopReason, structured: { ready: false } })
-    await vi.waitFor(() => { expect(f.current()?.phase).toBe('failed') })
-    expect(f.manager.installBundle).not.toHaveBeenCalled()
-  })
-
-  it('does not install generated files when Creator ends without a completion receipt', async () => {
+  it.each(['aborted', 'error', 'max-tokens', 'refusal'] as const)('ignores a delivered plugin when Creator stops with %s', async (stopReason) => {
     const f = await fixture()
     await f.propose()
     await f.act('create')
     const spec = await f.entered.promise
-    await writeBundle(spec.cwd!, f.current()!.bundleName!)
+    await deliverBundle(spec.cwd!, f.current()!.bundleName!)
+    f.result.resolve({ output: [], stopReason })
+    await vi.waitFor(() => { expect(f.current()?.phase).toBe('failed') })
+    expect(f.manager.listBundles).not.toHaveBeenCalled()
+    expect(f.manager.installBundle).not.toHaveBeenCalled()
+  })
+
+  it.each(['no files', 'work files only', 'wrong package', 'linked directory'] as const)('rejects a completed run with %s', async (scenario) => {
+    const f = await fixture()
+    await f.propose()
+    await f.act('create')
+    const { cwd } = await f.entered.promise
+    const name = f.current()!.bundleName!
+    if (scenario === 'work files only') await writeBundle(cwd!, name)
+    if (scenario === 'wrong package') await deliverBundle(cwd!, '@dsh-local/wrong-name')
+    if (scenario === 'linked directory') {
+      const outside = await deliverBundle(f.directory, name)
+      await symlink(outside, join(cwd!, 'bundle'), 'junction')
+    }
+    f.result.resolve({ output: [{ type: 'text', text: 'The plugin is complete.' }], stopReason: 'completed' })
+    await vi.waitFor(() => { expect(f.current()?.phase).toBe('failed') })
+    expect(f.manager.listBundles).not.toHaveBeenCalled()
+    expect(f.manager.installBundle).not.toHaveBeenCalled()
+    expect(await readdir(f.directory)).not.toContain('created-plugins')
+    expect(f.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('rejects a profile copy that lost its built entry after the first validation', async () => {
+    const f = await fixture()
+    await f.propose()
+    await f.act('create')
+    const spec = await f.entered.promise
+    const bundle = await deliverBundle(spec.cwd!, f.current()!.bundleName!)
+    f.manager.listBundles.mockImplementationOnce(async () => {
+      await rm(join(bundle, 'index.js'))
+      return []
+    })
     f.result.resolve({ output: [], stopReason: 'completed' })
     await vi.waitFor(() => { expect(f.current()?.phase).toBe('failed') })
+    expect(f.manager.listBundles).toHaveBeenCalledOnce()
     expect(f.manager.installBundle).not.toHaveBeenCalled()
-    expect(f.dispose).toHaveBeenCalledOnce()
   })
 
   it('reconciles an unconfirmed card before Not now, so its installed page keeps Undo', async () => {
@@ -436,6 +470,7 @@ describe('interface creation', () => {
     await f.propose()
     await f.act('create')
     const spec = await f.entered.promise
+    await deliverBundle(spec.cwd!, f.current()!.bundleName!)
     await f.fiber.dispose()
     expect(spec.signal.aborted).toBe(true)
     expect(f.dispose).toHaveBeenCalledOnce()
@@ -509,8 +544,8 @@ describe('interface creation', () => {
     f.manager.installBundle.mockImplementation(() => { installing.resolve(undefined); return gate.promise })
     await f.act('create')
     const spec = await f.entered.promise
-    await writeBundle(spec.cwd!, f.current()!.bundleName!)
-    f.result.resolve({ output: [], stopReason: 'completed', structured: { ready: true } })
+    await deliverBundle(spec.cwd!, f.current()!.bundleName!)
+    f.result.resolve({ output: [], stopReason: 'completed' })
     await installing.promise
     await f.fiber.dispose()
     f.bundles.push(installedBundle(f.current()!.bundleName!))
@@ -577,10 +612,10 @@ describe('interface creation', () => {
       await f.act('create')
       const spec = await f.entered.promise
       const name = f.current()!.bundleName!
-      await writeBundle(spec.cwd!, name)
+      await deliverBundle(spec.cwd!, name)
       if (collision) f.bundles.push({ ...installedBundle(name), installed: false, availability: 'missing', error: { code: 'not-bundle' } })
       else f.manager.installBundle.mockResolvedValueOnce({ application: 'failed', changed: false, stage: 'install', target: name })
-      f.result.resolve({ output: [], stopReason: 'completed', structured: { ready: true } })
+      f.result.resolve({ output: [], stopReason: 'completed' })
       await vi.waitFor(() => { expect(f.current()?.phase).toBe('failed') })
       expect(f.manager.listBundles).toHaveBeenCalledTimes(collision ? 1 : 2)
       for (const call of f.manager.listBundles.mock.calls) expect(call).toEqual([{ names: [name] }])
@@ -597,8 +632,8 @@ describe('interface creation', () => {
     await f.act('create')
     const spec = await f.entered.promise
     const name = f.current()!.bundleName!
-    await writeBundle(spec.cwd!, name)
-    f.result.resolve({ output: [], stopReason: 'completed', structured: { ready: true } })
+    await deliverBundle(spec.cwd!, name)
+    f.result.resolve({ output: [], stopReason: 'completed' })
     await installing.promise
     await f.agentHandle.dispose()
     const replacement = state === 'closed' ? undefined : await f.ctx.agents.create({
@@ -624,12 +659,13 @@ describe('interface creation', () => {
     await f.act('create')
     const spec = await f.entered.promise
     const name = f.current()!.bundleName!
-    await writeBundle(spec.cwd!, name)
-    f.result.resolve({ output: [], stopReason: 'completed', structured: { ready: true } })
+    await deliverBundle(spec.cwd!, name)
+    f.result.resolve({ output: [], stopReason: 'completed' })
     await installing.promise
     const seed = [...f.events]
     await f.agentHandle.dispose()
-    const reopened = await f.ctx.agents.create({ sessionId: f.agent.id, seed })
+    const data = await f.ctx.sessionData.create(f.agent.id, undefined, { seed })
+    const reopened = await f.ctx.agents.createFromData(data)
     const current = () => f.cardOf(cardId, reopened.agent)
     expect(current()?.phase).toBe('installing')
     expect(await f.act('create', 'page', undefined, reopened.agent)).toEqual({ status: 'accepted' })
@@ -648,7 +684,8 @@ describe('interface creation', () => {
     await f.act('create')
     await f.entered.promise
     await f.agentHandle.dispose()
-    const reopened = await f.ctx.agents.create({ sessionId: f.agent.id, seed: [...f.events] })
+    const data = await f.ctx.sessionData.create(f.agent.id, undefined, { seed: [...f.events] })
+    const reopened = await f.ctx.agents.createFromData(data)
     expect(await f.act('create', 'page', undefined, reopened.agent)).toEqual({ status: 'accepted' })
     expect(f.startActivation).toHaveBeenCalledOnce()
     cleanup.resolve(undefined)
@@ -786,8 +823,8 @@ describe('interface creation', () => {
     })
     await f.act('create')
     const spec = await f.entered.promise
-    await writeBundle(spec.cwd!, f.current()!.bundleName!)
-    f.result.resolve({ output: [], stopReason: 'completed', structured: { ready: true } })
+    await deliverBundle(spec.cwd!, f.current()!.bundleName!)
+    f.result.resolve({ output: [], stopReason: 'completed' })
     await disposed.promise
     expect(f.current()?.phase).toBe('installing')
   })

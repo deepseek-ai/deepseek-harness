@@ -27,7 +27,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-fork 保留包含截点的 `atSeq` 请求字段，并默认选择已完成轮次的截点。`session.fork` 运行 Host fork，即 `ctx.sessionController.forkSession(sessionId, plan)`，其他 Host API 域在进程内调用它：它在不恢复来源的情况下观察来源，调用 `plan` 选择截点、子 header 字段与 setup 钩子，用 `data.fork()` 在截点处 fork 观察的 Session 数据，并以 `create` 模式、用其他激活路径都使用的 Agent 选项把子数据交给 `ctx.agents.createFromData()`。[Session 子系统页](../../../docs/subsystems/session.zh.md#host-fork)定义了截点种类与钩子。子会话 log 依次包含截至截点的父事件、子会话的标记和修复事件。截点是已存储事件：冷观察的 `persistedEventCount` 同时限定默认截点和显式 `atSeq`，因此冷读取在内存中追加的中断轮次结束事件既不会被选为截点，也不会被继承，存储共享的父前缀正好截至截点。后端在共享或复制父会话的已存储前缀之前先排空父写者；父会话已存储历史短于截点时不会创建子会话。创建参数见 [fork 升级指南](../../../docs/upgrade-guide/v0.2.2-rc.3/session-fork-source/guide.zh.md)。
+fork 保留包含截点的 `atSeq` 请求字段，并默认选择已完成轮次的截点。`session.fork` 运行 Host fork，即 `ctx.sessionController.forkSession(sessionId, plan)`，其他 Host API 域在进程内调用它：它在不恢复来源的情况下观察来源，调用 `plan` 选择截点、子 header 字段与 setup 钩子，向 `data.fork(childId, { at, meta, signal })` 传入控制器卸载时触发的取消信号，等待它返回，再用与其他激活路径相同的 Agent 选项将子数据交给 `ctx.agents.createFromData(child, { agentOptions, setup })`。[Session 子系统页](../../../docs/subsystems/session.zh.md#host-fork)定义了截点种类与钩子。子会话 log 依次包含截至截点的父事件、子会话的标记和修复事件。截点是已存储事件：冷观察的 `persistedEventCount` 同时限定默认截点和显式 `atSeq`，因此冷读取在内存中追加的中断轮次结束事件既不会被选为截点，也不会被继承，存储共享的父前缀正好截至截点。后端在共享或复制父会话的已存储前缀之前先排空父写者；父会话已存储历史短于截点时不会创建子会话。创建参数见 [fork 升级指南](../../../docs/upgrade-guide/v0.2.2-rc.3/session-fork-source/guide.zh.md)。
 
 提示重试按首次已提交入队记录中的请求标识去重，消息被领取或删除后仍然有效。异步附件准备结束后再次检查，因此并发重试只接受一条输入。接受确认入队，不代表执行或完成。
 
@@ -89,9 +89,9 @@ Client 的首次 `follow`、重连首屏与 `loadOlder()` 至少请求 50 条以
 
 引用保活本地会话数据、作用域 Context 和历史流，不保活 Host Agent。普通 Session 不因保留引用而添加目录行。已保留且具有明确直接父子地址的 subagent 即使尚未收到父目录，也会保留兜底行并通知列表读取方；这些行不加入 Host 列表成员集合。Fork 标题设置直接发送 rename 并应用返回的标题投影，不 retain 子会话，也不打开其历史。最后一个引用释放时，generation 先退出可访问映射，再执行清理；后续获取可以为同一 id 创建新 generation。`binding(id)` 和 `scope(id)` 只借用已有 generation。`retainInfo(id)` 独立于目录成员关系观察稳定的只读来源计数，不执行历史 I/O。消费方来源键可通过声明合并扩展；导航和完成确认属于 UI 消费方，不属于本控制器。每个引用都保活 Session 对象及其作用域。`connection` 默认为 `true`，同时保活 Session 自己的事件连接及其维持最新的事件窗口；没有引用保留连接时，Session 断开连接、清空窗口并保留发送回显等本地状态，下一个保留连接的引用按首次打开的流程重新连接。`connection: false` 的引用在 binding 建好时即就绪。`facets` 指明由 owner 声明、基于这些数据的计算，例如 `conversation`。连接仍在而最后一个子要素被释放时，Session 只让按 Turn 对齐的最后一页可见，更早的条目由其事件流留在内存里，读页时先从本地返回、不发请求，用完后再走 Host 分页。owner 通过声明合并扩展 `SessionRetainFacetMap`；只有值为 `true` 的键才被保留，该集合在引用生命周期内固定，`retainInfo(id)` 在 `retainedFacets` 中报告各子要素的正计数，在 `connectionCount` 中报告保留连接的引用数，为零时字段不存在。控制器只计数，不解释子要素含义或其依赖。模式未知的子代理地址允许读取历史，但仍校验直接父级的一致性；访问权单独按子 Session 检查。成功恢复 descriptor 后确定展示模式；失败只影响该子会话。控制请求仅携带目标 id，由 Host 检查是否支持继续执行。Client 快照仅保留子代理地址；是否能接收续接输入由运行时校验。
 
-`@deepseek-ai/dsh-api-session-controller/client/directories` 导出的目录读取函数没有运行时依赖，客户端插件可以内联这些函数，无需导入本插件的 bundle。`useSessions` 选择器可用 `selectSessionDirectory(state, sessionId)` 从列表快照读取 Session 的本机目录，优先取投影的 `workingDirectory`，缺失时取该行的 header 目录。用户操作时，`sessionDirectory(sessions, sessionId)` 优先从已连接 Session 的实时投影读取本机目录，缺失时读取列表快照。文件视图、地址基准、在应用中打开文件和解析本机相对路径都使用本机目录。
+客户端插件通过 `ctx.sessions.binding(sessionId)?.session` 读取已持有的 Session，不会打开会话。持有 Session 的调用方用 `session.workingDirectory()` 解析本地路径。Session 组件用 `useProjection('workingDirectory')` 订阅目录，投影没有提供字符串时回退到 `useSession(s => s.cwd)` 读取的原始项目目录。原始项目目录来自该 Session 的列表行或 follow 首帧，已知的值不会因为之后的列表缺少它而丢失。两者都缺失时目录为 `undefined`。Host 移除 Session 时，客户端丢弃它的投影值；已持有的 Session 保留已有的投影订阅，Host 重新加入该 Session 后到达的值仍会通知这些订阅。
 
-要获取工具执行目录，请使用 `effectiveSessionDirectory(sessions, sessionId)`。已打开的 Session 选定远端执行主机时，该函数返回主机的 `cwd`，否则返回 `sessionDirectory` 的结果。要同时获取主机标识和目录，请使用 `sessionWorkingDirectoryHost(sessions, sessionId)`。它返回所选远端主机的 `{ id, cwd }`，无可用的远端选择时返回 `null`。该模块也重新导出 `WorkingDirectoryHost` 类型。
+选定 `@` 文件或文件夹时，`session.executionWorkingDirectory()` 优先使用远程执行主机的 `cwd`，否则回退到本地工作目录。需要主机标识和目录的 Session 组件可以读取 `useProjection('workingDirectoryHost')`。只有 Session ID 的调用方可通过 [Workspace 路径工具](../../util/workspace-path/README.zh.md) 从该 Session 的列表行读取本地目录，不必打开会话。
 
 <a id="session-media-references"></a>
 ## 会话媒体引用

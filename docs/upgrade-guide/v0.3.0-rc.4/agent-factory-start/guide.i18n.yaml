@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/agent-factory-start/guide.md
+/:
+  en: bc9791f000b42be6
+  zh: d3cb0aa6a32fd906
+/starting-an-agent-with-a-single-factory-method:
+  en: 88e8d80fdc4dbc60
+  zh: cc0d89ab388f1b4e
+/starting-an-agent-with-a-single-factory-method/change:
+  en: daaf82e7cdcf3e46
+  zh: dbfbf8be0e96755e
+/starting-an-agent-with-a-single-factory-method/migration:
+  en: 9f52adec7c354d2b
+  zh: 4d901bdfdee65571

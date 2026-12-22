@@ -11,7 +11,7 @@
   --plugin-page-content-max: 960px;
   --plugin-market-inset: 20px;
   --plugin-mine-row-inset: var(--dsh-sidebar-row-padding, 6px);
-  container: plugin-page / inline-size;
+  container: plugin-page / size;
   /* Every head row's top inset; the collapsed page bar narrows it. */
   --plugin-page-top-inset: 28px;
   --bundle-progress-size: 14px;
@@ -125,7 +125,7 @@
   align-items: center;
   gap: var(--plugin-header-action-gap);
   max-width: none;
-  min-height: 52px;
+  min-height: var(--plugin-header-compact-height);
   padding-block: 8px;
 }
 

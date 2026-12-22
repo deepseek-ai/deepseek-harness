@@ -48,6 +48,7 @@ kind: "package-reference"
 | `bootstrap.node.file` | 未设置 | 适用于目标机器的可信、已解包的 Node 可执行文件的本地路径；不要与 `node` 同时配置 |
 | `bootstrap.node.downloadTimeoutMs` | 12000 | 目标机器与本宿主分别使用此下载时限 |
 | `configFile` | OpenSSH 搜索规则 | 通过 `-F` 传给每次 SSH 操作的配置文件 |
+| `connectTimeoutMs` | 10000 | 每次 OpenSSH 连接尝试的毫秒时限，作为 OpenSSH 的 `ConnectTimeout` 传入；向上取整到整秒 |
 | `hostKeys` | `[]` | 对未知主机接受的已核实 `SHA256:` 指纹 |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | 写入显式信任密钥的文件 |
 | `ssh`, `sshKeygen` | `ssh`, `ssh-keygen` | 不含选项的可执行文件 argv 前缀 |
@@ -65,6 +66,8 @@ kind: "package-reference"
 ### 连接进度
 
 打开连接期间，提供方通过[这次打开的进度报告器](../exec-host/README.zh.md#registry-and-execution)报告自己进入了 `connect`、`platform`、`node`、`daemon` 和 `ripgrep` 阶段，并报告诊断日志行。注册表补充 `start` 阶段。日志会写明解析后的 SSH 目标、平台与版本、所使用的目标机器 `PATH` 上的 Node 和 `rg`、缓存命中或下载与上传路径、安装的路径以及失败原因；日志不包含凭据。取消打开连接的调用后，一旦没有其他调用等待同一次打开，正在运行的 SSH 命令即被中止。非致命的 ripgrep 失败会记录一条警告，而连接仍然成功；同一提供方之后的打开会记录它跳过 ripgrep 准备，并省略该阶段。
+
+每次 SSH 连接尝试，包括对未知主机的主机密钥获取和 SCP 复制，都受 `connectTimeoutMs` 限制，默认为 10 秒。提供方将该值作为 `ConnectTimeout` 传给 OpenSSH，并将不足一秒的部分向上取整；OpenSSH 文档说明该选项涵盖建立连接以及初始协议握手和密钥交换。提供方的选项优先于 SSH 配置文件中的 `ConnectTimeout`。该时限适用于建立连接：注册表的 `connectTimeoutMs` 另行限制整个打开过程，包括准备阶段的传输，两个时限都不包括等待人工确认未知主机密钥的时间。已打开连接上的命令没有此类时限。
 
 ### 主机密钥
 
@@ -92,7 +95,7 @@ kind: "package-reference"
 
 提供方为默认 Node 版本的以下构建固定 SHA-256 校验值：macOS x64 和 ARM64、Windows x64 和 ARM64，以及 Linux x64（glibc 或 musl）、ARM64（glibc）、ppc64le 和 s390x。对于非默认版本，请指定与守护进程兼容的确切版本（`^24.22.3 || >=26.13.1`）。提供方信任配置中第一个 HTTPS 分发源提供的 `SHASUMS256.txt`；其他分发源只提供与校验值相符的文件。如果提供方能识别目标平台，但没有发布兼容的归档，请将 `bootstrap.node.file` 设为适用于该平台和所选版本的可信、已解包的本地 Node 可执行文件路径。如果目标平台（例如其他 Unix）没有受管理的构建，但目标机器能运行 POSIX shell 命令或 Windows PowerShell，则使用目标机器 `PATH` 上兼容的 Node 连接；否则请用 `node` 指定目标机器上已安装的 Node 可执行文件。不要同时配置 `bootstrap.node.file` 和 `node`。
 
-在 macOS 和 Linux 上，远程下载使用 `curl`，安装程序需要 `tar` 解包，并用 `sha256sum` 或 `shasum` 校验。原生 Windows 需要 Windows PowerShell；远程下载还需要 `curl.exe` 8.4 或更高版本，以限制下载大小。注册表的 `connectTimeoutMs` 默认为 60 秒，获取 Node、通过 SSH 上传、安装守护进程以及可选的 ripgrep 安装共用这一时限。网络较慢或调大 `bootstrap.node.downloadTimeoutMs` 时，请延长这一时限。
+在 macOS 和 Linux 上，远程下载使用 `curl`，安装程序需要 `tar` 解包，并用 `sha256sum` 或 `shasum` 校验。原生 Windows 需要 Windows PowerShell；远程下载还需要 `curl.exe` 8.4 或更高版本，以限制下载大小。注册表的 `connectTimeoutMs` 默认为 60 秒，获取 Node、通过 SSH 上传、安装守护进程以及可选的 ripgrep 安装共用这一时限。传输较慢或调大 `bootstrap.node.downloadTimeoutMs` 时，请延长这一时限；连接建立则使用提供方的 `connectTimeoutMs`。
 
 ### 守护进程准备
 

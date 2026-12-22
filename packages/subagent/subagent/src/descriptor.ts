@@ -1,7 +1,7 @@
 /**
  * Records versioned child identity before publication. Persist explicit fields only. Cold resume requires
  * the live tree root and honors the header depth and historical composition. Current model choice comes
- * from selection events. Activation budgets and output schemas do not carry over.
+ * from selection events. On resume, the route supplies its default output budget.
  * @see [Subagent](../../../../docs/subsystems/subagent.md)
  * @module @deepseek-ai/dsh-subagent/descriptor
  */

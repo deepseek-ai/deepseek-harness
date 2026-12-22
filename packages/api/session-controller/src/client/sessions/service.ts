@@ -633,6 +633,7 @@ export class ClientSessions implements ISessions {
   private materializeScope(id: SessionId): ScopeRecord {
     const { fiber, ctx } = createScope(this.rootCtx, id)
     const session = this.manager.get(id)
+    session.handleDirectory(this.list.getSnapshot().byId[id]?.cwd)
     // The Session owns its scoped dispatch point (host Agent.loopCtx mirror);
     // mint and bind are one step so a live scope record implies a bound actx.
     session.bindScope(ctx)
@@ -704,7 +705,11 @@ export class ClientSessions implements ISessions {
       }
     }
     for (const [id, record] of this.scopes) {
-      if (byId[id] !== undefined) continue
+      const row = byId[id]
+      if (row !== undefined) {
+        record.session.handleDirectory(row.cwd)
+        continue
+      }
       const address = this.manager.subagentAddress(id)
       if (address === undefined) continue
       const previous = previousById[id]

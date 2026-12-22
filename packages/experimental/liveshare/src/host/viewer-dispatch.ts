@@ -11,6 +11,10 @@ import type { ShareRpcActor } from '@deepseek-ai/dsh-experimental-liveshare-prot
 import { identityKeyOf } from '@deepseek-ai/dsh-experimental-liveshare-protocol'
 import {
   VIEWER_IMAGE_ENDPOINT,
+  VIEWER_UPLOAD_ABORT_ENDPOINT,
+  VIEWER_UPLOAD_CHUNK_ENDPOINT,
+  VIEWER_UPLOAD_COMPLETE_ENDPOINT,
+  VIEWER_UPLOAD_OPEN_ENDPOINT,
   viewerReadOnlyAnswer,
   viewerRequestTarget,
   type ViewerAnswer,
@@ -22,6 +26,13 @@ import type { ViewerReadDeps } from './viewer-read.ts'
 import type { OpenStream, ViewerLifecycle } from './viewer-lifecycle.ts'
 import type { ViewerFork } from './viewer-fork.ts'
 import { isRecord } from './wire-json.ts'
+import {
+  createViewerUploads,
+  readViewerUploadChunk,
+  readViewerUploadId,
+  readViewerUploadOpen,
+  type ViewerUploadResult,
+} from './viewer-upload.ts'
 
 function sameActor(left: ShareRpcActor, right: ShareRpcActor): boolean {
   return identityKeyOf(left) === identityKeyOf(right)
@@ -91,6 +102,11 @@ export function requestedAddressSession(envelope: unknown): string | undefined {
   return typeof address.sessionId === 'string' && address.sessionId !== '' ? address.sessionId : undefined
 }
 
+/** Read the absolute Connection channel prefix from one viewer request path. */
+function rpcChannelOf(path: string): string | undefined {
+  return /^(\/[^/?#]+)/u.exec(path)?.[1]
+}
+
 /** Host services one dispatched viewer request reads. */
 export interface ViewerDispatchDeps {
   /** Host services the reader was built with. */
@@ -128,6 +144,27 @@ export interface ViewerDispatch {
     actor: ShareRpcActor,
     signal?: AbortSignal,
   ): Promise<ViewerAnswer>
+  /**
+   * Discard every unfinished upload of one share.
+   * @param shareId - Share whose uploads end.
+   */
+  closeUploads(shareId: string): void
+  /**
+   * Discard unfinished uploads one reader owns in one share.
+   * @param shareId - Share whose uploads to check.
+   * @param viewer - Reader whose uploads end.
+   */
+  closeViewerUploads(shareId: string, viewer: ShareRpcActor): void
+  /**
+   * Discard unfinished uploads whose reader the lifecycle refuses.
+   * @param shareId - Share whose uploads to check.
+   */
+  recheckUploads(shareId: string): void
+  /**
+   * Cancel every unfinished upload and wait for each upload sink to settle.
+   * @returns Resolves after every upload sink settles.
+   */
+  closeAllUploads(): Promise<void>
 }
 
 /**
@@ -140,6 +177,7 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
   const fork = input.fork
   const lifecycle = input.lifecycle
   const sessionsOf = (shareId: string): readonly string[] | undefined => deps.sharedSessionIds(shareId)
+  const uploads = createViewerUploads(deps.upload)
 
 
   const dispatch = async (
@@ -169,10 +207,13 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     }
     if (payload !== undefined) return { status: response.status, body: payload }
     if (response.status === 403 || response.status === 404) {
+      const channel = rpcChannelOf(path)
+      const plugin = channel === undefined ? undefined : deps.pluginNameOfChannel?.(channel)
       return {
         status: response.status,
         body: {
           error: 'owner-route-not-shared',
+          ...(plugin === undefined ? {} : { plugin }),
           hint: 'The owner route is available to the owner only. Register the method as a Typert Remote so LiveShare can authorize the viewer call.',
         },
       }
@@ -204,7 +245,7 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     const before = lifecycle.accessRefusal(shareId, actor, action, source, true)
     // Driving the source Session runs the viewer's input against the owner's machine, so it happens only
     // while the layer that confines that Session is installed and usable. A host whose backend cannot
-    // anchor the operations refuses the prompt instead of running it against the owner's own tools.
+    // mount that layer refuses the prompt instead of running it against the owner's own tools.
     if (before !== undefined && before.reason !== 'source-write-unavailable') return before
     if (before !== undefined) {
       // A restarted host holds no layer for a Session whose agent is not live yet, and the layer is installed
@@ -249,11 +290,13 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     if (refusedAfterDispatch !== undefined) return refusedAfterDispatch
     const after = lifecycle.accessRefusal(shareId, actor, action, source, true)
     if (after?.reason === 'source-write-unavailable') {
+      const reason = deps.sourceRefusal?.(shareId, source)
       return {
         status: 403,
         body: {
           error: 'source-write-unavailable',
           message: 'the shared session stopped being confined while this request ran',
+          ...(reason === undefined ? {} : { reason }),
         },
       }
     }
@@ -312,6 +355,18 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
   }
 
   /**
+   * Session ids visible to one reader: the share's sources and that reader's own forks.
+   * @param shareId - Share the request arrived through.
+   * @param sources - Source Sessions the share serves.
+   * @param actor - Reader identity.
+   * @returns The Session ids this share serves the reader.
+   */
+  const visibleSessionsOf = (shareId: string, sources: readonly string[], actor: ShareRpcActor): string[] => {
+    const ownForks = deps.forks?.listForShare(shareId).filter(record => sameActor(record.creator, actor)) ?? []
+    return [...sources, ...ownForks.map(record => record.childSessionId)]
+  }
+
+  /**
    * Answer one image read with the Connection result the page's caller reads.
    *
    * The reader answers this endpoint itself instead of dispatching it: it is no Remote endpoint, and the
@@ -334,8 +389,7 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     const rpcId = requestedRpcId(body) ?? ''
     const payload = isRecord(body) ? body.payload : undefined
     const path = isRecord(payload) && typeof payload.path === 'string' ? payload.path : ''
-    const ownForks = deps.forks?.listForShare(shareId).filter(record => sameActor(record.creator, actor)) ?? []
-    const sessionIds = [...sources, ...ownForks.map(record => record.childSessionId)]
+    const sessionIds = visibleSessionsOf(shareId, sources, actor)
     const result = deps.readImage === undefined
       ? { ok: false as const, code: 'liveshare/image-unavailable' as const, message: 'this owner serves no shared images' }
       : await deps.readImage(sessionIds, path, signal)
@@ -351,6 +405,131 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     }
   }
 
+  /**
+   * Wrap one upload result in the Connection response envelope the page's caller reads.
+   * @param body - Client request envelope whose `rpcId` the response repeats.
+   * @param result - Upload result returned by the owner upload manager.
+   * @returns A 200 answer carrying the upload result.
+   */
+  const uploadAnswer = (body: unknown, result: ViewerUploadResult): ViewerAnswer => {
+    const rpcId = requestedRpcId(body) ?? ''
+    const wireResult = result.ok
+      ? { ok: true, value: result.value }
+      : { ok: false, error: result.error }
+    return {
+      status: 200,
+      body: {
+        type: 'server-response',
+        rpcId,
+        result: wireResult,
+      },
+    }
+  }
+
+  /**
+   * Open one upload for a Session the share serves this reader.
+   * @param shareId - Share the request arrived through.
+   * @param sources - Source Sessions the share serves.
+   * @param body - Client request envelope carrying a {@link ViewerUploadOpenRequest} payload.
+   * @param actor - Reader identity.
+   * @param signal - Cancellation of the forwarded request.
+   * @returns A 200 answer carrying the server-minted upload id.
+   */
+  const answerUploadOpen = (
+    shareId: string,
+    sources: readonly string[],
+    body: unknown,
+    actor: ShareRpcActor,
+    signal?: AbortSignal,
+  ): ViewerAnswer => {
+    const payload = isRecord(body) ? body.payload : undefined
+    const request = readViewerUploadOpen(payload)
+    const result = request === undefined
+      ? { ok: false as const, error: { code: 'liveshare/upload-invalid', message: 'invalid upload open', details: {} } }
+      : uploads.open({
+        shareId,
+        actor,
+        visibleSessionIds: visibleSessionsOf(shareId, sources, actor),
+        ...request,
+        signal,
+      })
+    return uploadAnswer(body, result)
+  }
+
+  /**
+   * Append one upload chunk for a Session the share serves this reader.
+   * @param shareId - Share the request arrived through.
+   * @param sources - Source Sessions the share serves.
+   * @param body - Client request envelope carrying a {@link ViewerUploadChunk} payload.
+   * @param actor - Reader identity.
+   * @param signal - Cancellation of the forwarded request.
+   * @returns A 200 answer carrying the upload byte offset.
+   */
+  const answerUploadChunk = async (
+    shareId: string,
+    sources: readonly string[],
+    body: unknown,
+    actor: ShareRpcActor,
+    signal?: AbortSignal,
+  ): Promise<ViewerAnswer> => {
+    const payload = isRecord(body) ? body.payload : undefined
+    const chunk = readViewerUploadChunk(payload)
+    const result = chunk === undefined
+      ? { ok: false as const, error: { code: 'liveshare/upload-invalid', message: 'invalid upload chunk', details: {} } }
+      : await uploads.accept({
+        shareId,
+        actor,
+        visibleSessionIds: visibleSessionsOf(shareId, sources, actor),
+        chunk,
+        signal,
+      })
+    return uploadAnswer(body, result)
+  }
+
+  /**
+   * Finish one upload and return its stored upload value.
+   * @param shareId - Share the request arrived through.
+   * @param sources - Source Sessions the share serves.
+   * @param body - Client request envelope carrying a {@link ViewerUploadId} payload.
+   * @param actor - Reader identity.
+   * @param signal - Cancellation of the forwarded request.
+   * @returns A 200 answer carrying the stored upload value or refusal.
+   */
+  const answerUploadComplete = async (
+    shareId: string,
+    sources: readonly string[],
+    body: unknown,
+    actor: ShareRpcActor,
+    signal?: AbortSignal,
+  ): Promise<ViewerAnswer> => {
+    const payload = isRecord(body) ? body.payload : undefined
+    const id = readViewerUploadId(payload)
+    const result = id === undefined
+      ? { ok: false as const, error: { code: 'liveshare/upload-invalid', message: 'invalid upload id', details: {} } }
+      : await uploads.complete({
+        shareId,
+        actor,
+        visibleSessionIds: visibleSessionsOf(shareId, sources, actor),
+        uploadId: id.uploadId,
+        signal,
+      })
+    return uploadAnswer(body, result)
+  }
+
+  /**
+   * Discard one viewer upload the page cancelled.
+   * @param shareId - Share the request arrived through.
+   * @param body - Client request envelope carrying a {@link ViewerUploadId} payload.
+   * @param actor - Reader identity.
+   * @returns An empty success answer.
+   */
+  const answerUploadAbort = (shareId: string, body: unknown, actor: ShareRpcActor): ViewerAnswer => {
+    const rpcId = requestedRpcId(body) ?? ''
+    const payload = isRecord(body) ? body.payload : undefined
+    const id = readViewerUploadId(payload)
+    if (id !== undefined) uploads.abort(shareId, actor, id.uploadId)
+    return { status: 200, body: { type: 'server-response', rpcId, result: { ok: true } } }
+  }
   const answerCall = async (
     shareId: string,
     path: string,
@@ -390,6 +569,10 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     const refused = lifecycle.shareRefusal(shareId, actor)
     if (refused !== undefined) return refused
     if (endpoint === VIEWER_IMAGE_ENDPOINT) return answerImage(shareId, sources, body, actor, signal)
+    if (endpoint === VIEWER_UPLOAD_OPEN_ENDPOINT) return answerUploadOpen(shareId, sources, body, actor, signal)
+    if (endpoint === VIEWER_UPLOAD_CHUNK_ENDPOINT) return answerUploadChunk(shareId, sources, body, actor, signal)
+    if (endpoint === VIEWER_UPLOAD_COMPLETE_ENDPOINT) return answerUploadComplete(shareId, sources, body, actor, signal)
+    if (endpoint === VIEWER_UPLOAD_ABORT_ENDPOINT) return answerUploadAbort(shareId, body, actor)
     const answer = await dispatch(target, body, shareId, actor, signal)
     // A Peer disposed while the call ran is refused by the Gateway; the share's own refusal names why.
     const refusedAfter = lifecycle.shareRefusal(shareId, actor)
@@ -679,6 +862,12 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
   return {
     answer,
     dispatchCall: dispatch,
+    closeUploads: (shareId) => { uploads.closeShare(shareId) },
+    closeViewerUploads: (shareId, viewer) => { uploads.closeViewer(shareId, viewer) },
+    recheckUploads: (shareId) => {
+      uploads.closeRefused(shareId, actor => lifecycle.shareRefusal(shareId, actor) !== undefined)
+    },
+    closeAllUploads: () => uploads.close(),
   }
 }
 

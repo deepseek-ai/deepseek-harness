@@ -289,6 +289,20 @@ it.each(['zh-CN', 'en'])('keeps the expiry notice visible after returning to Wel
   } finally { cleanup(); vi.useRealTimers() }
 })
 
+it.each(['zh-CN', 'en'])('says once that a startup recovery reset the credentials: %s', async (language) => {
+  const takeNotice = vi.fn<() => Promise<WelcomeNotice | undefined>>().mockResolvedValue(undefined).mockResolvedValueOnce('credentials-reset')
+  const view = mount(language, takeNotice)
+  await act(async () => {})
+  const notice = screen.getByRole('alert')
+  expect(notice.textContent).toBe(view.api.messages.welcomeCredentialsReset)
+  await expect(`${notice.textContent}\n`).toMatchFileSnapshot(`./expected/welcome/${language}-credentials-reset.expected.txt`)
+  expect(view.button('#sign-in').closest('[hidden]')).toBeNull()
+  view.unmount()
+  mount(language, takeNotice)
+  await act(async () => {})
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
 it('does not infer a notification from a retained expired account snapshot', async () => {
   const view = mount()
   await act(async () => {

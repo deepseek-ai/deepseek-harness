@@ -60,6 +60,9 @@ describe('Client Cordis inspect catalog', () => {
       referencedTypes: readonly { name: string; declaration: string }[]
     }
     expect(result.referencedTypes.length).toBeGreaterThan(0)
+    const session = result.referencedTypes.find(type => type.name === 'ISession')
+    expect(session?.declaration).toContain('workingDirectory(): string | undefined')
+    expect(session?.declaration).toContain('executionWorkingDirectory(): string | undefined')
     const promptContentPart = result.referencedTypes.find(type => type.name === 'PromptContentPart')
     expect(promptContentPart?.declaration).toContain("readonly type: 'image'")
     expect(result.referencedTypes.map(type => type.name)).not.toEqual(expect.arrayContaining([

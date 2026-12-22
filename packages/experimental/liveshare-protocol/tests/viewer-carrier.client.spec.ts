@@ -14,6 +14,9 @@ interface CarrierGlobals {
     fetch(input: RequestInfo | URL, init: RequestInit): Promise<Response>
     openStream(endpoint: string, payload: unknown, signal: AbortSignal): AsyncIterable<unknown>
   }
+  __DSH_FILE_UPLOAD__?: {
+    fetch(input: string | URL, init: RequestInit): Promise<Response>
+  }
 }
 
 interface MarkedFailure {
@@ -42,6 +45,7 @@ afterEach(() => {
   globalThis.fetch = pristineFetch
   delete page.__DSH_LIVESHARE_VIEWER__
   delete page.__DSH_TRANSPORT__
+  delete page.__DSH_FILE_UPLOAD__
 })
 
 /**
@@ -123,6 +127,7 @@ describe('viewer carrier installation', () => {
     expect(page.__DSH_LIVESHARE_VIEWER__).toEqual({ basePath: '', shareId: '</script><b>', sessionId: 'fx-alpha' })
     expect(typeof page.__DSH_TRANSPORT__?.fetch).toBe('function')
     expect(typeof page.__DSH_TRANSPORT__?.openStream).toBe('function')
+    expect(typeof page.__DSH_FILE_UPLOAD__?.fetch).toBe('function')
   })
 })
 
@@ -439,15 +444,16 @@ describe('viewer carrier read losses and cancellation', () => {
 describe('viewer carrier unary calls', () => {
   /**
    * Post one Connection call through the carrier.
-   * @param answer - The Relay's answer.
-   * @param input - Route the Connection caller posts.
-   * @param body - Request body; `null` posts none.
-   * @returns The envelope the caller parses, and the request the carrier posted.
+  * @param answer - The Relay's answer.
+  * @param input - Route the Connection caller posts.
+  * @param body - Request body; `null` posts none.
+   * @param options - Carrier options; defaults to the fixture's relay address.
+  * @returns The envelope the caller parses, and the request the carrier posted.
    */
   async function call(answer: Response, input: string | URL | Request = 'api/session/prompt', body: unknown = {
     type: 'client-request', rpcId: 'rpc-1', method: 'session/prompt', payload: { args: {} },
-  }) {
-    const { transport, posted } = carrier(() => answer)
+  }, options: ViewerCarrierOptions = OPTIONS) {
+    const { transport, posted } = carrier(() => answer, options)
     const response = await transport.fetch(input, {
       method: 'POST', ...(body === null ? {} : { body: JSON.stringify(body) }),
     })
@@ -465,6 +471,32 @@ describe('viewer carrier unary calls', () => {
     expect(request.posted[0]?.path).toBe('/api/session/events')
     const unmarked = await call(json({ ok: true }), 'https://relay.example/health', null)
     expect(unmarked.posted[0]).toEqual({ url: '/__share/rpc?shareId=share-1', op: 'call', path: '/health' })
+  })
+
+  it('strips the Relay base path from a custom RPC path', async () => {
+    const { posted } = await call(json({ ok: true }), '/relay/timeline/locale', {
+      type: 'client-request', rpcId: 'rpc-1', method: 'locale', payload: 'zh-CN',
+    }, { ...OPTIONS, basePath: '/relay' })
+    expect(posted[0]).toMatchObject({ op: 'call', path: '/timeline/locale' })
+  })
+
+  it('keeps a non-empty plugin hint from a host refusal in the failure details', async () => {
+    const named = await call(json({ error: 'owner-route-not-shared', plugin: 'timeline' }, 404))
+    expect(named.envelope).toEqual({
+      type: 'server-response',
+      rpcId: 'rpc-1',
+      result: {
+        ok: false,
+        error: {
+          code: 'owner-route-not-shared',
+          message: 'Relay answered HTTP 404',
+          details: { status: 404, plugin: 'timeline' },
+        },
+      },
+    })
+    const empty = await call(json({ error: 'owner-route-not-shared', plugin: '' }, 404))
+    expect(empty.envelope.result).toMatchObject({ ok: false, error: { details: { status: 404 } } })
+    expect((empty.envelope.result as { error: { details: object } }).error.details).not.toHaveProperty('plugin')
   })
 
   it('rebuilds a refused call as the Connection failure the peer\u2019s code names', async () => {
@@ -666,5 +698,316 @@ describe('viewer carrier forwarded page routes', () => {
     // `new URL` rejects this target, so it cannot name a forwarded route.
     expect(await (await globalThis.fetch('http://[invalid')).text()).toBe('direct:http://[invalid')
     expect(direct).toHaveBeenCalledTimes(1)
+  })
+})
+
+interface UploadOpenPayload {
+  readonly sessionId: string
+  readonly mediaType?: string
+  readonly name?: string
+}
+
+interface UploadChunkPayload {
+  readonly uploadId: string
+  readonly offset: number
+  readonly data: string
+}
+
+interface UploadIdPayload {
+  readonly uploadId: string
+}
+
+const uploadAnswer = (request: Posted): Response => {
+  const body = request.body as { readonly rpcId: string; readonly payload: UploadChunkPayload }
+  if (request.path === '/api/liveshareViewer/uploadOpen') {
+    return json({ type: 'server-response', rpcId: body.rpcId, result: { ok: true, value: { uploadId: 'upload-server-1' } } })
+  }
+  if (request.path === '/api/liveshareViewer/uploadChunk') {
+    const offset = body.payload.offset + Buffer.from(body.payload.data, 'base64').byteLength
+    return json({ type: 'server-response', rpcId: body.rpcId, result: { ok: true, value: { offset } } })
+  }
+  if (request.path === '/api/liveshareViewer/uploadComplete') {
+    return json({ type: 'server-response', rpcId: body.rpcId, result: { ok: true, value: { receiptId: 'receipt-1' } } })
+  }
+  if (request.path === '/api/liveshareViewer/uploadAbort') {
+    return json({ type: 'server-response', rpcId: body.rpcId, result: { ok: true } })
+  }
+  throw new Error(`unexpected upload path ${String(request.path)}`)
+}
+
+function uploadPayloads<T>(posted: readonly Posted[], endpoint: string): T[] {
+  return posted
+    .filter(request => request.path === `/api/liveshareViewer/${endpoint}`)
+    .map(request => (request.body as { readonly payload: T }).payload)
+}
+
+const upload = () => {
+  const hook = page.__DSH_FILE_UPLOAD__
+  if (hook === undefined) throw new Error('carrier installed no upload hook')
+  return hook
+}
+
+describe('viewer carrier uploads', () => {
+  it('opens, sends ordered base64 chunks, completes, and returns the final upload value', async () => {
+    const { posted } = carrier(uploadAnswer, { ...OPTIONS, uploadChunkBytes: 4 })
+    const response = await upload().fetch(
+      'api/session/uploadFileBinary?sessionId=fx-alpha&mediaType=image%2Fpng&name=shot.png',
+      { method: 'POST', body: new Blob([new Uint8Array([1, 2, 3, 4, 5, 6])]) },
+    )
+    expect(await response.json()).toEqual({ ok: true, value: { receiptId: 'receipt-1' } })
+    expect(posted.map(request => request.path)).toEqual([
+      '/api/liveshareViewer/uploadOpen',
+      '/api/liveshareViewer/uploadChunk',
+      '/api/liveshareViewer/uploadChunk',
+      '/api/liveshareViewer/uploadComplete',
+    ])
+    expect(uploadPayloads<UploadOpenPayload>(posted, 'uploadOpen')).toEqual([
+      { sessionId: 'fx-alpha', mediaType: 'image/png', name: 'shot.png' },
+    ])
+    expect(uploadPayloads<UploadChunkPayload>(posted, 'uploadChunk')).toEqual([
+      { uploadId: 'upload-server-1', offset: 0, data: Buffer.from([1, 2, 3, 4]).toString('base64') },
+      { uploadId: 'upload-server-1', offset: 4, data: Buffer.from([5, 6]).toString('base64') },
+    ])
+    expect(uploadPayloads<UploadIdPayload>(posted, 'uploadComplete')).toEqual([{ uploadId: 'upload-server-1' }])
+    expect(posted.some(request => request.path === '/api/liveshareViewer/uploadAbort')).toBe(false)
+  })
+
+  it('sends a streamed upload in fixed chunks and flushes its remainder on the same stream', async () => {
+    const { posted } = carrier(uploadAnswer, { ...OPTIONS, uploadChunkBytes: 3 })
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2]))
+        controller.enqueue(new Uint8Array([3, 4, 5]))
+        controller.enqueue(new Uint8Array([6]))
+        controller.enqueue(new Uint8Array([7]))
+        controller.close()
+      },
+    })
+    const response = await upload().fetch('api/session/uploadFileBinary?sessionId=x', { method: 'POST', body: stream })
+    expect(await response.json()).toEqual({ ok: true, value: { receiptId: 'receipt-1' } })
+    const chunks = uploadPayloads<UploadChunkPayload>(posted, 'uploadChunk')
+    expect(chunks.map(chunk => chunk.data)).toEqual([
+      Buffer.from([1, 2, 3]).toString('base64'),
+      Buffer.from([4, 5, 6]).toString('base64'),
+      Buffer.from([7]).toString('base64'),
+    ])
+    expect(chunks.map(chunk => chunk.offset)).toEqual([0, 3, 6])
+    expect(uploadPayloads<UploadOpenPayload>(posted, 'uploadOpen')[0]).not.toHaveProperty('mediaType')
+  })
+
+  it('posts a streamed chunk before the stream produces its next chunk or closes', async () => {
+    const { posted } = carrier(uploadAnswer, { ...OPTIONS, uploadChunkBytes: 4 })
+    let streamController!: ReadableStreamDefaultController<Uint8Array>
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller
+        controller.enqueue(new Uint8Array([1, 2, 3, 4]))
+      },
+    })
+    let settled = false
+    const pending = upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: stream,
+    }).then((response) => { settled = true; return response })
+    await vi.waitFor(() => { expect(uploadPayloads(posted, 'uploadChunk')).toHaveLength(1) })
+    expect(settled).toBe(false)
+    expect(uploadPayloads<UploadChunkPayload>(posted, 'uploadChunk')[0]).toMatchObject({
+      offset: 0, data: Buffer.from([1, 2, 3, 4]).toString('base64'),
+    })
+    streamController.enqueue(new Uint8Array([5]))
+    streamController.close()
+    expect(await (await pending).json()).toMatchObject({ ok: true, value: { receiptId: 'receipt-1' } })
+    expect(uploadPayloads(posted, 'uploadChunk')).toHaveLength(2)
+  })
+
+  it('completes empty blobs, streams, and absent bodies without sending a chunk', async () => {
+    const { posted } = carrier(uploadAnswer, { ...OPTIONS, uploadChunkBytes: 4 })
+    await upload().fetch('api/session/uploadFileBinary?sessionId=x', { method: 'POST', body: new Blob([]) })
+    const empty = new ReadableStream<Uint8Array>({ start(controller) { controller.close() } })
+    await upload().fetch('api/session/uploadFileBinary?sessionId=x', { method: 'POST', body: empty })
+    await upload().fetch('api/session/uploadFileBinary?sessionId=x', { method: 'POST' })
+    const exact = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array([1, 2, 3, 4])); controller.close() },
+    })
+    await upload().fetch('api/session/uploadFileBinary?sessionId=x', { method: 'POST', body: exact })
+    expect(uploadPayloads(posted, 'uploadOpen')).toHaveLength(4)
+    expect(uploadPayloads(posted, 'uploadComplete')).toHaveLength(4)
+    expect(uploadPayloads<UploadChunkPayload>(posted, 'uploadChunk').map(chunk => chunk.data))
+      .toEqual([Buffer.from([1, 2, 3, 4]).toString('base64')])
+  })
+
+  it('encodes an upload larger than one base64 block', async () => {
+    const { posted } = carrier(uploadAnswer)
+    await upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array(40_000)]),
+    })
+    expect(uploadPayloads<UploadChunkPayload>(posted, 'uploadChunk')).toHaveLength(1)
+    expect(uploadPayloads<UploadChunkPayload>(posted, 'uploadChunk')[0]?.data)
+      .toBe(Buffer.alloc(40_000).toString('base64'))
+  })
+
+  it('returns a completion refusal and tells the owner to discard the upload', async () => {
+    const refusal = { ok: false, error: { code: 'session/attachment-invalid', message: 'too large', details: {} } }
+    const { posted } = carrier((request) => {
+      if (request.path === '/api/liveshareViewer/uploadComplete') {
+        return json({ type: 'server-response', rpcId: 'r', result: refusal })
+      }
+      return uploadAnswer(request)
+    }, { ...OPTIONS, uploadChunkBytes: 4 })
+    const response = await upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1, 2])]),
+    })
+    expect(await response.json()).toEqual(refusal)
+    expect(posted.some(request => request.path === '/api/liveshareViewer/uploadAbort')).toBe(true)
+  })
+
+  it('returns an open refusal without telling the owner to discard an upload it never created', async () => {
+    const refusal = { ok: false, error: { code: 'liveshare/read-only', message: 'stopped', details: {} } }
+    const { posted } = carrier((request) => {
+      if (request.path === '/api/liveshareViewer/uploadOpen') {
+        return json({ type: 'server-response', rpcId: 'r', result: refusal })
+      }
+      return uploadAnswer(request)
+    }, { ...OPTIONS, uploadChunkBytes: 4 })
+    const response = await upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1])]),
+    })
+    expect(await response.json()).toEqual(refusal)
+    expect(posted.some(request => request.path === '/api/liveshareViewer/uploadAbort')).toBe(false)
+    expect(uploadPayloads(posted, 'uploadChunk')).toHaveLength(0)
+  })
+
+  it('rejects an upload refusal before the owner endpoint is reached without an upload id to abort', async () => {
+    const { posted } = carrier(() => json({ error: { code: 'share-stopped', message: 'stopped' } }, 403), {
+      ...OPTIONS, uploadChunkBytes: 4,
+    })
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1])]),
+    })).rejects.toThrow('stopped')
+    expect(posted.some(request => request.path === '/api/liveshareViewer/uploadAbort')).toBe(false)
+  })
+
+  it('rejects an upload answer without a result, an unreadable result, or an open value without an id', async () => {
+    const missing = carrier(() => json({}), { ...OPTIONS, uploadChunkBytes: 4 })
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1])]),
+    })).rejects.toThrow('upload refused (HTTP 200)')
+    expect(missing.posted).toHaveLength(1)
+    carrier(() => json({ result: {} }), { ...OPTIONS, uploadChunkBytes: 4 })
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1])]),
+    })).rejects.toThrow('upload answer has no result')
+    carrier(() => json('not a record'), { ...OPTIONS, uploadChunkBytes: 4 })
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1])]),
+    })).rejects.toThrow('upload refused (HTTP 200)')
+    carrier(() => json({ result: { ok: true, value: {} } }), { ...OPTIONS, uploadChunkBytes: 4 })
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1])]),
+    })).rejects.toThrow('upload open returned no id')
+    carrier(() => json({ result: { ok: true, value: 'bad' } }), { ...OPTIONS, uploadChunkBytes: 4 })
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1])]),
+    })).rejects.toThrow('upload open returned no id')
+    carrier(() => json({ result: { ok: true, value: { uploadId: '' } } }), { ...OPTIONS, uploadChunkBytes: 4 })
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1])]),
+    })).rejects.toThrow('upload open returned no id')
+  })
+
+  it('rejects an unknown route, a missing Session, an invalid body, and a non-byte stream chunk', async () => {
+    const { posted } = carrier(uploadAnswer, { ...OPTIONS, uploadChunkBytes: 4 })
+    await expect(upload().fetch('/api/other', { method: 'POST', body: new Blob([]) }))
+      .rejects.toThrow('unexpected upload route /api/other')
+    await expect(upload().fetch('api/session/uploadFileBinary', { method: 'POST', body: new Blob([]) }))
+      .rejects.toThrow('upload sessionId is required')
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: 'text',
+    })).rejects.toThrow('upload body must be a Blob or ReadableStream')
+    expect(posted).toHaveLength(0)
+    const badStream = new ReadableStream({ start(controller) { controller.enqueue('text'); controller.close() } })
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: badStream as never,
+    })).rejects.toThrow('upload stream yielded a non-byte chunk')
+    expect(posted.some(request => request.path === '/api/liveshareViewer/uploadAbort')).toBe(true)
+  })
+
+  it('does not contact the owner when its signal aborts before opening an upload', async () => {
+    const { posted } = carrier(uploadAnswer, { ...OPTIONS, uploadChunkBytes: 4 })
+    const controller = new AbortController()
+    controller.abort()
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1])]), signal: controller.signal,
+    })).rejects.toThrow()
+    expect(posted).toHaveLength(0)
+  })
+
+  it('stops on an upload refusal from an intermediate chunk and discards the rest', async () => {
+    const refusal = { ok: false, error: { code: 'session/attachment-invalid', message: 'bad image', details: {} } }
+    const { posted } = carrier((request) => {
+      if (request.path === '/api/liveshareViewer/uploadChunk') {
+        return json({ type: 'server-response', rpcId: 'r', result: refusal })
+      }
+      return uploadAnswer(request)
+    }, { ...OPTIONS, uploadChunkBytes: 4 })
+    const response = await upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1, 2, 3, 4, 5])]),
+    })
+    expect(await response.json()).toEqual(refusal)
+    expect(uploadPayloads(posted, 'uploadChunk')).toHaveLength(1)
+    expect(uploadPayloads(posted, 'uploadComplete')).toHaveLength(0)
+    expect(posted.some(request => request.path === '/api/liveshareViewer/uploadAbort')).toBe(true)
+  })
+
+  it('cancels a stalled stream read on abort while retaining the chunk it already sent', async () => {
+    const { posted } = carrier(uploadAnswer, { ...OPTIONS, uploadChunkBytes: 4 })
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array([1, 2, 3, 4])) },
+    })
+    const controller = new AbortController()
+    const pending = upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: stream, signal: controller.signal,
+    })
+    await vi.waitFor(() => { expect(uploadPayloads(posted, 'uploadChunk')).toHaveLength(1) })
+    expect(stream.locked).toBe(true)
+    controller.abort()
+    await expect(pending).rejects.toThrow()
+    expect(stream.locked).toBe(false)
+    expect(posted.some(request => request.path === '/api/liveshareViewer/uploadAbort')).toBe(true)
+  })
+
+  it('releases a streamed upload reader when an intermediate chunk is refused', async () => {
+    const refusal = { ok: false, error: { code: 'session/attachment-invalid', message: 'bad image', details: {} } }
+    const { posted } = carrier((request) => {
+      if (request.path === '/api/liveshareViewer/uploadChunk') {
+        return json({ type: 'server-response', rpcId: 'r', result: refusal })
+      }
+      return uploadAnswer(request)
+    }, { ...OPTIONS, uploadChunkBytes: 4 })
+    const cancelled = vi.fn()
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3, 4]))
+        controller.enqueue(new Uint8Array([5, 6, 7, 8]))
+      },
+      cancel: cancelled,
+    })
+    const response = await upload().fetch('api/session/uploadFileBinary?sessionId=x', { method: 'POST', body: stream })
+    expect(await response.json()).toEqual(refusal)
+    expect(stream.locked).toBe(false)
+    expect(cancelled).toHaveBeenCalledTimes(1)
+    expect(uploadPayloads(posted, 'uploadChunk')).toHaveLength(1)
+  })
+})
+
+describe('viewer carrier upload discard failures', () => {
+  it('bounds a failed discard request to the upload error', async () => {
+    const { posted } = carrier((request) => {
+      if (request.path === '/api/liveshareViewer/uploadOpen') return uploadAnswer(request)
+      throw new TypeError('offline')
+    }, { ...OPTIONS, uploadChunkBytes: 4 })
+    await expect(upload().fetch('api/session/uploadFileBinary?sessionId=x', {
+      method: 'POST', body: new Blob([new Uint8Array([1])]),
+    })).rejects.toThrow('Relay unreachable')
+    expect(posted.some(request => request.path === '/api/liveshareViewer/uploadAbort')).toBe(true)
   })
 })

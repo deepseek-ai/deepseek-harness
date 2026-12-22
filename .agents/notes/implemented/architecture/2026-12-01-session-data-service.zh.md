@@ -40,7 +40,7 @@ Status: implemented
 
 ### Agent 会话从数据开始
 
-`AgentLoop.createAgent` 与 `AgentLoop.create` 调用 `ctx.sessionData.create(id, meta, options)`（由服务构建 header），并把结果交给 `ctx.sessions.prepare(data, { mode: 'create' })`；随后 loop 在自己的有序事务内负责 flush、enter、announce 与 agent teardown。`resume` 以写模式打开已存数据，用 `mode: 'restore'` 准备，刷新后初始化 Agent。Store 的 `create(data, { mode })` 为 loop 之外的调用方提供同步 enter/announce 便利；调用方仍负责数据 flush 与 close。
+`AgentFactory.start` 通过 `ctx.sessionData.create(id, meta, options)` 新建数据，接管调用方传给 `ctx.agents.createFromData` 的可写数据，或以可写方式打开已存储的数据。循环调用 `ctx.sessions.prepare(data, { mode })` 时，新建和接管数据用 `'create'`，重新打开数据用 `'restore'`。循环负责刷盘、登记、发布与拆除。循环外的调用方也使用 `prepare`，执行 `await data.flush()` 后依次调用 `ctx.sessions.enter(session)` 和 `ctx.sessions.announce(session)`。调用方负责后续刷盘，并在拆除后调用 `data.close()`。
 
 surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独立校验一份日志，不再接触 surface；Session Store 里的 `replaySurfaceEvents` 驱动校验器。因此对于有多处非法的日志，最先报告的错误可能与先前逐事件交错的校验不同。
 

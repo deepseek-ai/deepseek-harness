@@ -11,8 +11,6 @@ import z from '@deepseek-ai/schemastery'
 import type { SubagentCapabilities, SubagentProvider } from '@deepseek-ai/dsh-subagent'
 
 export const name = 'subagent-spawn-in-process'
-// `tools` is deliberately not injected: the child factory already provides it during setup,
-// and adding it here would unnecessarily change this provider's apply timing.
 export const inject = ['subagents']
 
 /** Config: the registry name to register the provider under. */
@@ -25,17 +23,11 @@ export const Config: z<Config> = z.object({
   providerName: z.string().default('spawn'),
 })
 
-/**
- * The spawn provider. Supports every start-time capability: `depthLimit` (it
- * constructs the child, so it can enforce a recursion cap), `outputSchema`
- * (the scoped structured runtime), `agentOptions` (merged over the parent
- * route). The selected preset owns persona and tool composition.
- */
+/** A fresh child can select its own preset and override the parent model route. */
 class SpawnInProcessProvider implements SubagentProvider {
   readonly capabilities: SubagentCapabilities = {
     agentOptions: true,
     agentPreset: true,
-    outputSchema: true,
     depthLimit: true,
   }
   // Context contract: a spawned child starts fresh — it never sees the parent conversation.

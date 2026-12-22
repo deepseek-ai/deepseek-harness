@@ -29,7 +29,7 @@ function checked(
   } }, target } })
 }
 
-/** One recorded `gh` call: its arguments and, for a mutation, the JSON it sent on stdin. */
+/** One recorded `gh` call: its arguments and the GraphQL request it sent as JSON on stdin. */
 interface Call {
   readonly args: readonly string[]
   readonly input: { readonly query: string; readonly variables: Record<string, unknown> } | undefined
@@ -43,8 +43,9 @@ function fakeGh(check: GhOutput, ...mutations: Array<GhOutput | Thrown>): { run:
   const calls: Call[] = []
   const queue = [...mutations]
   return { calls, run: async (args, _signal, input) => {
-    calls.push({ args: [...args], input: input === undefined ? undefined : JSON.parse(input) as Call['input'] })
-    if (input === undefined) return check
+    const request = input === undefined ? undefined : JSON.parse(input) as Call['input']
+    calls.push({ args: [...args], input: request })
+    if (request?.query.startsWith('query')) return check
     const next = queue.shift()
     if (next === undefined) throw new Error(`unexpected gh ${args.join(' ')}`)
     if ('throws' in next) throw next.throws
@@ -63,7 +64,7 @@ function payload(field: string, value: unknown = { id: 'x' }): GhOutput {
   return output({ data: { [field]: value } })
 }
 
-const MUTATION_ARGS = ['api', 'graphql', '--hostname', 'github.com', '--input', '-']
+const GRAPHQL_ARGS = ['api', 'graphql', '--hostname', 'github.com', '--input', '-']
 
 describe('GitHub review writes', () => {
   it('checks the head with the pull request as variables and replies at once without a pending review', async () => {
@@ -72,9 +73,10 @@ describe('GitHub review writes', () => {
     await expect(provider(gh.run).writeReview(pull(7), { kind: 'reply', headSha: head, thread, body: 'Fixed in `$(x)`', pending: false }, signal))
       .resolves.toEqual({ ok: true })
     expect(gh.calls).toEqual([
-      { args: ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${WRITE_TARGET_CHECK_QUERY}`, '-f', `owner=${demo.owner}`,
-        '-f', `name=${demo.name}`, '-F', 'number=7', '-f', `target=${thread}`], input: undefined },
-      { args: MUTATION_ARGS, input: { query: REPLY_MUTATION, variables: { thread, body: 'Fixed in `$(x)`', review: null } } },
+      { args: GRAPHQL_ARGS, input: {
+        query: WRITE_TARGET_CHECK_QUERY, variables: { owner: demo.owner, name: demo.name, number: 7, target: thread },
+      } },
+      { args: GRAPHQL_ARGS, input: { query: REPLY_MUTATION, variables: { thread, body: 'Fixed in `$(x)`', review: null } } },
     ])
   })
 
@@ -207,8 +209,9 @@ describe('GitHub review writes', () => {
 
     await provider(gh.run).writeReview(pull(7), { kind: 'discard-pending', headSha: head, review }, signal)
 
-    expect(gh.calls[0]?.args).toEqual(['api', 'graphql', '--hostname', 'github.com', '-f', `query=${WRITE_CHECK_QUERY}`,
-      '-f', `owner=${demo.owner}`, '-f', `name=${demo.name}`, '-F', 'number=7'])
+    expect(gh.calls[0]).toEqual({
+      args: GRAPHQL_ARGS, input: { query: WRITE_CHECK_QUERY, variables: { owner: demo.owner, name: demo.name, number: 7 } },
+    })
   })
 
   it.each([

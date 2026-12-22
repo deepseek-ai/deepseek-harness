@@ -4,6 +4,31 @@
  */
 import { sessionFileAddress } from './file-address.ts'
 
+/**
+ * Resolve a local working directory from a projection and its fallback.
+ * @param projected - Value received from the Session projection stream.
+ * @param fallback - Original project directory or a previously listed value.
+ * @returns A projected string, otherwise the fallback.
+ */
+export function resolveWorkingDirectory(projected: unknown, fallback: string | undefined): string | undefined {
+  return typeof projected === 'string' ? projected : fallback
+}
+
+/**
+ * Read one local directory from a Session's catalog row without opening the Session.
+ * @param list - Catalog rows; a row carries the Session's projection values once any are known.
+ * @param id - Session whose paths the caller resolves.
+ * @returns The row's projected working directory, otherwise its original project directory; undefined without a row.
+ */
+export function listedWorkingDirectory<Id extends string>(
+  list: { readonly byId: Readonly<Partial<Record<Id, { cwd?: string; projectionValues?: { workingDirectory?: unknown } }>>> },
+  id: Id,
+): string | undefined {
+  // An id may equal an inherited property name such as `toString`, which is not a row.
+  const row = Object.hasOwn(list.byId, id) ? list.byId[id] : undefined
+  return resolveWorkingDirectory(row?.projectionValues?.workingDirectory, row?.cwd)
+}
+
 /** Whether a path uses a Windows drive or UNC prefix. */
 function isWindowsStylePath(value: string): boolean {
   return /^[A-Za-z]:[/\\]/.test(value) || value.startsWith('\\\\')

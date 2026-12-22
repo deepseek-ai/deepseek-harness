@@ -1,11 +1,4 @@
-/**
- * Session Controller rename delegation through the composed SessionTitleService. The
- * agent factory is a structural stub whose createAgent forwards seed/meta into
- * the real SessionStore, and whose resume never runs (every source here is
- * already attached). Cold-session resolution is the shared `agentFor` path —
- * remote-proxy-cold.spec.ts owns the resume evidence for every unary that rides
- * it, rename included.
- */
+/** Session Controller rename delegation for attached Agents through the composed SessionTitleService. */
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -14,7 +7,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import SessionTitleService from '@deepseek-ai/dsh-session-title'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -35,23 +28,6 @@ async function composed(withTitles = true): Promise<Context> {
   if (withTitles) {
     await ctx.plugin(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 40 })
   }
-  // Store-backed structural factory: create builds the session with the
-  // forwarded seed/meta (the store validates the balanced prefix) and
-  // registers an idle agent stub over it.
-  ctx.agents.setFactory({
-    createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = await createLiveSession(ctx, {
-        id: options.sessionId,
-        ...options.seed === undefined ? {} : { seed: [...options.seed] },
-        ...options.meta === undefined ? {} : { meta: options.meta },
-      })
-      const agent = { id: session.id, session, status: 'idle', ctx: ownerCtx } as Agent
-      await registerTestAgent(ctx, agent)
-      return Promise.resolve({ agent, dispose: () => Promise.resolve() })
-    },
-    resume: () => Promise.reject(new Error('resume must not run: every source is attached')),
-    createFromData: () => Promise.reject(new Error('unexpected createFromData')),
-  })
   return ctx
 }
 

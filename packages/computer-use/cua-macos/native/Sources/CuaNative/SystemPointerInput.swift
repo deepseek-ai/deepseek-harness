@@ -3,6 +3,26 @@ import CoreGraphics
 import Dispatch
 import Foundation
 
+struct MouseDelta: Sendable {
+    let x: Int64
+    let y: Int64
+
+    func apply(to event: CGEvent) {
+        event.setIntegerValueField(.mouseEventDeltaX, value: x)
+        event.setIntegerValueField(.mouseEventDeltaY, value: y)
+    }
+}
+
+enum SystemPointerMove: Sendable {
+    case to(WindowPoint)
+    case by(MouseDelta)
+
+    var delta: MouseDelta? {
+        if case .by(let value) = self { return value }
+        return nil
+    }
+}
+
 @MainActor final class SystemPointerInput {
     private let held: HeldInputs
 
@@ -26,12 +46,27 @@ import Foundation
     @discardableResult
     static func validateDown(held: HeldInputs, owner: HeldInputs.Owner, in route: WindowRoute, button: CGMouseButton) throws -> CGPoint {
         try WindowPointerInput.validateWindow(route)
-        guard let point = CGEvent(source: nil)?.location else {
-            throw NativeFailure(code: "NATIVE_ERROR", message: "Could not read the current pointer position")
-        }
+        let point = try pointerLocation()
         try WindowPointerInput.checkSystemHit(route, at: point, gesture: .currentPointer)
         try WindowPointerInput.requireReleasedButtons(except: held.systemButtonsHeld(by: owner, in: route))
         try held.requirePointerAvailable(route: route, button: button, system: true, owner: owner)
+        return point
+    }
+
+    nonisolated private static func pointerLocation() throws -> CGPoint {
+        guard let point = CGEvent(source: nil)?.location else {
+            throw NativeFailure(code: "NATIVE_ERROR", message: "Could not read the current pointer position")
+        }
+        return point
+    }
+
+    /// Approval can change focus without moving the pointer. Check bounds before activation and again before dispatch.
+    nonisolated static func motionPoint(in bounds: WindowBounds) throws -> CGPoint {
+        let point = try pointerLocation()
+        guard point.x >= bounds.x, point.x < bounds.x + bounds.width,
+              point.y >= bounds.y, point.y < bounds.y + bounds.height else {
+            throw NativeFailure(code: "POINTER_OUTSIDE_WINDOW", message: "The pointer is outside the selected window. " + PointerObstruction.motionAdvice)
+        }
         return point
     }
 
@@ -44,22 +79,28 @@ import Foundation
         try held.pointerDown(owner: owner, route: route, button: button, system: true, down: down, up: up, post: held.systemEvents.post)
     }
 
-    /// Refuses a pointer move that cannot be sent, before anything is posted, and returns its screen position: the
-    /// point, the window, the window under the point, and a system button that another target holds. `move` makes
-    /// these checks again when it posts.
+    /// Motion has no destination. Check the current receiver again at dispatch, including after an approval delay.
     @discardableResult
-    static func validateMove(held: HeldInputs, owner: HeldInputs.Owner, in route: WindowRoute, at point: WindowPoint) throws -> CGPoint {
-        try WindowPointerInput.validate(point, in: route)
-        try WindowPointerInput.validateWindow(route)
-        let screen = WindowPointerInput.screenPoint(point, in: route)
-        try WindowPointerInput.checkSystemHit(route, at: screen, gesture: .target)
-        try held.requireSystemMoveAvailable(owner: owner, route: route)
+    static func validateMove(held: HeldInputs, owner: HeldInputs.Owner, in route: WindowRoute, movement: SystemPointerMove) throws -> CGPoint {
+        try held.requireSystemMoveAvailable(owner: owner, route: route, motion: movement.delta != nil)
+        let screen: CGPoint
+        switch movement {
+        case .to(let point):
+            try WindowPointerInput.validate(point, in: route)
+            try WindowPointerInput.validateWindow(route)
+            screen = WindowPointerInput.screenPoint(point, in: route)
+            try WindowPointerInput.checkSystemHit(route, at: screen, gesture: .target)
+        case .by:
+            try WindowPointerInput.validateWindow(route)
+            screen = try motionPoint(in: route.bounds)
+            try WindowPointerInput.checkSystemHit(route, at: screen, gesture: .motion)
+        }
         return screen
     }
 
-    func move(owner: HeldInputs.Owner, in route: WindowRoute, at point: WindowPoint, checkCancellation: () throws -> Void) throws {
-        let screen = try Self.validateMove(held: held, owner: owner, in: route, at: point)
-        try held.moveSystem(owner: owner, route: route, screen: screen, checkCancellation: checkCancellation)
+    func move(owner: HeldInputs.Owner, in route: WindowRoute, movement: SystemPointerMove, checkCancellation: () throws -> Void) throws {
+        let screen = try Self.validateMove(held: held, owner: owner, in: route, movement: movement)
+        try held.moveSystem(owner: owner, route: route, screen: screen, delta: movement.delta, checkCancellation: checkCancellation)
         try checkCancellation()
     }
 }

@@ -18,6 +18,7 @@ import type { ForkRegistry } from './fork-registry.ts'
 import type { ForkShareState } from './fork-policy.ts'
 import type { ReaderWriteAction } from './viewer-access-policy.ts'
 import type { ShareViewerPrincipal } from './viewer-principal.ts'
+import type { ViewerUploadSink } from './viewer-upload.ts'
 import type { ShareRpcActor } from '@deepseek-ai/dsh-experimental-liveshare-protocol'
 import { createViewerDispatch, type ViewerDispatch } from './viewer-dispatch.ts'
 import { createViewerFork, type ViewerFork } from './viewer-fork.ts'
@@ -43,6 +44,8 @@ export interface ViewerReadGateway {
 export interface ViewerReadDeps {
   /** Host Connection service; absent in profiles without the api gateway. */
   readonly connection?: ViewerReadConnection
+  /** Name of the plugin that registered one custom Connection RPC channel; absent skips attribution. */
+  readonly pluginNameOfChannel?: (channel: string) => string | undefined
   /** Typert gateway; absent in profiles without the api gateway. */
   readonly gateway?: ViewerReadGateway
   /**
@@ -107,10 +110,10 @@ export interface ViewerReadDeps {
    */
   readonly sourceConfined?: (shareId: string, sessionId: string) => boolean
   /**
-   * Why the share's source Session carries no usable layer, when the host recorded a reason.
+   * Why the share's source Session cannot be driven, when the host names a condition.
    *
-   * Diagnostics for the refusal's body: a capability the backend lacks reads differently from a layer that
-   * was never attempted, and the owner or an integrator needs to tell those apart without a debugger.
+   * Diagnostics for the refusal's body: a tier the Relay has not stated reads differently from a layer
+   * that was never installed, and the owner or an integrator needs to tell those apart without a debugger.
    */
   readonly sourceRefusal?: (shareId: string, sessionId: string) => string | undefined
   /**
@@ -125,9 +128,9 @@ export interface ViewerReadDeps {
   /**
    * Install this child's execution limit and return its disposer.
    *
-   * `write` asks for a scope that may also write inside the granted workspace; a host that cannot install
-   * that bounded write refuses, so a write-mode share never falls back to an unbounded tool. Absent, or
-   * returning undefined, leaves the child refused: the prompt check reads the installation record.
+   * `write` asks for the bounded write replacement as well. A replacement registration the child's
+   * scope refuses is logged, and the guard keeps that name refused while the child remains drivable.
+   * Absent, or returning undefined, leaves the child refused: the prompt check reads the installation record.
    */
   readonly enforceChild?: (
     childSessionId: string,
@@ -172,6 +175,11 @@ export interface ViewerReadDeps {
    * Absent, every image read is refused as unavailable.
    */
   readonly readImage?: ViewerImageReader
+  /**
+   * Store one assembled upload for one visible Session, for the `liveshareViewer/uploadOpen` / `uploadChunk` / `uploadComplete` calls.
+   * Absent, every upload is refused as unavailable.
+   */
+  readonly upload?: ViewerUploadSink
 }
 
 /** Owner-side reader answering one share's forwarded viewer requests. */
@@ -210,8 +218,11 @@ export interface ViewerReadService {
    * @returns How many streams were released.
    */
   closeViewerStreams(shareId: string, viewer: ShareRpcActor): number
-  /** Cancel pending calls, release every open stream, and dispose every reader Peer. */
-  close(): void
+  /**
+   * Cancel pending calls, release every open stream, dispose every reader Peer, and wait for upload sinks to settle.
+   * @returns Resolves after every upload sink settles.
+   */
+  close(): Promise<void>
 }
 
 /**
@@ -229,9 +240,18 @@ export function createViewerReadService(deps: ViewerReadDeps): ViewerReadService
   return {
     answer: (shareId, request, actor, signal) => dispatch.answer(shareId, request, actor, signal),
     cancelPendingCalls: (shareId) => { lifecycle.cancelPendingCalls(shareId) },
-    recheckAdmission: (shareId) => { lifecycle.recheckAdmission(shareId) },
-    closeShare: (shareId) => { lifecycle.closeShare(shareId) },
-    closeViewerStreams: (shareId, viewer) => lifecycle.closeViewerStreams(shareId, viewer),
-    close: () => { lifecycle.close() },
+    recheckAdmission: (shareId) => {
+      lifecycle.recheckAdmission(shareId)
+      dispatch.recheckUploads(shareId)
+    },
+    closeShare: (shareId) => { dispatch.closeUploads(shareId); lifecycle.closeShare(shareId) },
+    closeViewerStreams: (shareId, viewer) => {
+      dispatch.closeViewerUploads(shareId, viewer)
+      return lifecycle.closeViewerStreams(shareId, viewer)
+    },
+    close: async () => {
+      lifecycle.close()
+      await dispatch.closeAllUploads()
+    },
   }
 }

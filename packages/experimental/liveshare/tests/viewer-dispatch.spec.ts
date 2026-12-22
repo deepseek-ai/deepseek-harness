@@ -71,6 +71,7 @@ type Mock = ReturnType<typeof vi.fn>
 
 interface DepsStub {
   connection?: { createSharedFetchHandler: Mock }
+  pluginNameOfChannel?: Mock
   gateway?: { wireStream: { open: Mock; failure: Mock } }
   sharedSessionIds: Mock
   forks?: { allowsPrompt: Mock }
@@ -111,6 +112,7 @@ function harness(): Harness {
   }
   const deps = {
     connection: { createSharedFetchHandler: vi.fn(() => handler) },
+    pluginNameOfChannel: vi.fn(() => undefined),
     gateway: { wireStream: { open: gateway.open, failure: gateway.failure } },
     sharedSessionIds: vi.fn(() => ['session-1']),
     forks: { allowsPrompt: vi.fn(() => ({ ok: true as const })) },
@@ -217,6 +219,34 @@ describe('owner dispatch', () => {
           hint: 'The owner route is available to the owner only. Register the method as a Typert Remote so LiveShare can authorize the viewer call.',
         },
       })
+  })
+
+  it('names the plugin that registered an owner-only custom RPC channel', async () => {
+    const h = harness()
+    h.deps.pluginNameOfChannel!.mockReturnValue('timeline')
+    h.handler.fetch.mockResolvedValue(new Response('not found', { status: 404 }))
+    await expect(h.dispatch.dispatchCall('/timeline/locale?lang=zh', {}, 'share-1', viewer)).resolves.toEqual({
+      status: 404,
+      body: {
+        error: 'owner-route-not-shared',
+        plugin: 'timeline',
+        hint: 'The owner route is available to the owner only. Register the method as a Typert Remote so LiveShare can authorize the viewer call.',
+      },
+    })
+    expect(h.deps.pluginNameOfChannel).toHaveBeenCalledWith('/timeline')
+  })
+
+  it('leaves a refused path without a channel prefix unnamed', async () => {
+    const h = harness()
+    h.handler.fetch.mockResolvedValue(new Response('not found', { status: 404 }))
+    await expect(h.dispatch.dispatchCall('/', {}, 'share-1', viewer)).resolves.toEqual({
+      status: 404,
+      body: {
+        error: 'owner-route-not-shared',
+        hint: 'The owner route is available to the owner only. Register the method as a Typert Remote so LiveShare can authorize the viewer call.',
+      },
+    })
+    expect(h.deps.pluginNameOfChannel).not.toHaveBeenCalled()
   })
 
   it('forwards the caller signal and refuses a call already aborted', async () => {
@@ -371,6 +401,7 @@ describe('source Session writes', () => {
 
   it('rejects a write whose layer disappears while the owner answers', async () => {
     const h = harness()
+    h.deps.sourceRefusal!.mockReturnValue('layer-absent')
     h.lifecycle.accessRefusal!
       .mockReturnValueOnce(unavailable) // before
       .mockReturnValueOnce(undefined) // after preparation
@@ -379,8 +410,28 @@ describe('source Session writes', () => {
       .resolves.toMatchObject({
         status: 403,
         // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
-        body: { error: 'source-write-unavailable', message: expect.stringContaining('stopped being confined') },
+        body: { error: 'source-write-unavailable', message: expect.stringContaining('stopped being confined'), reason: 'layer-absent' },
       })
+  })
+
+  it('omits the post-dispatch reason when the host recorded none', async () => {
+    const h = harness()
+    h.deps.sourceRefusal!.mockReturnValue(undefined)
+    h.lifecycle.accessRefusal!
+      .mockReturnValueOnce(unavailable) // before
+      .mockReturnValueOnce(undefined) // after preparation
+      .mockReturnValueOnce(unavailable) // after dispatch
+    const answer = await h.dispatch.answer('share-1', call('/api/session/prompt', envelope('session-1')), viewer)
+    expect(answer).toMatchObject({
+      status: 403,
+      // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
+      body: expect.objectContaining({
+        error: 'source-write-unavailable',
+        // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
+        message: expect.stringContaining('stopped being confined'),
+      }),
+    })
+    expect(answer.body).not.toHaveProperty('reason')
   })
 
   it('uses the post-dispatch refusal when the share stopped while the owner answered', async () => {

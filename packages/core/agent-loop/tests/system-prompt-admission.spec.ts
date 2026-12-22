@@ -227,9 +227,11 @@ describe('prepared-route prompt admission', () => {
     expect(systemTexts(h.capable.requests.at(-1)!).at(-1)).toEqual([{ type: 'text', text: 'These instructions no longer apply.' }])
     const count = h.agent.session.snapshotEvents().filter(event => event.type === 'system/message').length
     await send(h.agent, 'still retired')
-    const { agent: resumed } = await h.ctx.agents.create({
-      sessionId: brandString<SessionId>('retired-resume'), agentOptions: { provider: 'capable', model: 'model' },
-      seed: [...h.agent.session.snapshotEvents()],
+    const data = await h.ctx.sessionData.create(
+      brandString<SessionId>('retired-resume'), undefined, { seed: [...h.agent.session.snapshotEvents()] },
+    )
+    const { agent: resumed } = await h.ctx.agents.createFromData(data, {
+      agentOptions: { provider: 'capable', model: 'model' },
     })
     await send(resumed, 'resume')
     expect(resumed.session.snapshotEvents().filter(event => event.type === 'system/message')).toHaveLength(count)
@@ -447,8 +449,11 @@ describe('prepared-route prompt admission', () => {
     compact(h.agent, seq, seq, null)
     const seed = h.agent.session.snapshotEvents()
     expect(seed.filter(event => event.type === 'system/message')).toHaveLength(2)
-    const { agent: resumed } = await h.ctx.agents.create({
-      sessionId: brandString<SessionId>('compacted-resume'), agentOptions: { provider: 'capable', model: 'model' }, seed: [...seed],
+    const data = await h.ctx.sessionData.create(
+      brandString<SessionId>('compacted-resume'), undefined, { seed: [...seed] },
+    )
+    const { agent: resumed } = await h.ctx.agents.createFromData(data, {
+      agentOptions: { provider: 'capable', model: 'model' },
     })
     h.setPrompt('uncommitted current text')
     await send(resumed, 'resume')
@@ -530,9 +535,11 @@ describe('prepared-route prompt admission', () => {
     await send(h.agent, 'first')
     h.setPrompt('prompt two')
     await send(h.agent, 'second')
-    const { agent: resumed } = await h.ctx.agents.create({
-      sessionId: brandString<SessionId>('resumed-capable'), agentOptions: { provider: 'capable', model: 'model' },
-      seed: [...h.agent.session.snapshotEvents()],
+    const data = await h.ctx.sessionData.create(
+      brandString<SessionId>('resumed-capable'), undefined, { seed: [...h.agent.session.snapshotEvents()] },
+    )
+    const { agent: resumed } = await h.ctx.agents.createFromData(data, {
+      agentOptions: { provider: 'capable', model: 'model' },
     })
     h.ctx.on('agent/pre-step', ({ agent }, next) => {
       if (agent === resumed && replace) {
@@ -563,10 +570,11 @@ describe('prepared-route prompt admission', () => {
     h.setPrompt('prompt two')
     await send(h.agent, 'second')
     const seed = h.agent.session.snapshotEvents()
-    const { agent: resumed } = await h.ctx.agents.create({
-      sessionId: brandString<SessionId>('resumed'),
+    const data = await h.ctx.sessionData.create(
+      brandString<SessionId>('resumed'), undefined, { seed: [...seed] },
+    )
+    const { agent: resumed } = await h.ctx.agents.createFromData(data, {
       agentOptions: { provider: 'plain', model: 'model' },
-      seed: [...seed],
       setup: (_ctx, agent) => { agent.model.select({ provider: 'plain', model: 'model' }) },
     })
     await send(resumed, 'resume')

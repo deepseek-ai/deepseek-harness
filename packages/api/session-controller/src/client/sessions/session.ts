@@ -29,6 +29,7 @@ import { MutableSessionEventSource } from '../contract/events.ts'
 import type {
   SessionEventLike, SessionEventLikeEntry, SessionLiveEventEntry,
 } from '../contract/events.ts'
+import { executionDirectory, sessionDirectory } from './directories.ts'
 import { Notifier } from './notifier.ts'
 import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -168,6 +169,7 @@ export class Session implements SessionFace {
 
   /** Contiguous history and live tail consumed by Conversation assembly. */
   readonly eventSource = new MutableSessionEventSource()
+  private cwd: string | undefined
   private snapshotCache: SessionSnapshot
   private readonly notifier: Notifier
   /**
@@ -585,6 +587,14 @@ export class Session implements SessionFace {
     await this.open()
   }
 
+  workingDirectory(): string | undefined {
+    return sessionDirectory(this)
+  }
+
+  executionWorkingDirectory(): string | undefined {
+    return executionDirectory(this)
+  }
+
   // ---- Subscription API (useSyncExternalStore direct wiring) ----
 
   /**
@@ -606,6 +616,17 @@ export class Session implements SessionFace {
   }
 
   // ---- Manager-only entry points (@internal; never called by the UI) ----
+
+  /**
+   * Record the header directory that a catalog row or the follow opening supplies.
+   * Both carry the same header field, so the latest known value replaces the earlier one.
+   * @param cwd - Original project directory; undefined keeps the recorded value.
+   */
+  handleDirectory(cwd: string | undefined): void {
+    if (cwd === undefined || this.cwd === cwd) return
+    this.cwd = cwd
+    this.notifier.markDirty()
+  }
 
   /**
    * Running-bit relay from the host stream (list entry and snapshot stay consistent).
@@ -770,6 +791,7 @@ export class Session implements SessionFace {
   private acceptEventChange(change: SessionJournalChange): void {
     switch (change.type) {
       case 'replace':
+        this.handleDirectory(change.page.header?.cwd)
         this.installWindow(
           change.entries,
           change.hasMore,
@@ -1036,6 +1058,7 @@ export class Session implements SessionFace {
     const identity = this.projections.values().subagent
     return {
       sessionId: this.sessionId,
+      ...(this.cwd === undefined ? {} : { cwd: this.cwd }),
       pendingSubmissions: this.acceptedSubmissions,
       running: this.running,
       subagent: this.address === undefined

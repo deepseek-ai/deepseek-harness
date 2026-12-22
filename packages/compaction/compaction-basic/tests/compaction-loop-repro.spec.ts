@@ -420,9 +420,12 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
       })
 
       try {
-        const { agent } = await ctx.agents.create({
-          sessionId: brandString<SessionId>(`overflow-${delivery}`),
-          seed: await overflowHistorySeed(fixtureCtx),
+        const data = await ctx.sessionData.create(
+          brandString<SessionId>(`overflow-${delivery}`),
+          undefined,
+          { seed: await overflowHistorySeed(fixtureCtx) },
+        )
+        const { agent } = await ctx.agents.createFromData(data, {
           agentOptions: {
             provider: 'unconfigured-agent-fallback',
             model: 'unconfigured-agent-fallback',
@@ -497,11 +500,12 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
     })
 
     try {
-      const { agent } = await ctx.agents.create({
-        sessionId: brandString<SessionId>('alternating-recovery'),
-        seed: await overflowHistorySeed(fixtureCtx),
-        agentOptions: { provider: 'mock', model: 'mock' },
-      })
+      const data = await ctx.sessionData.create(
+        brandString<SessionId>('alternating-recovery'),
+        undefined,
+        { seed: await overflowHistorySeed(fixtureCtx) },
+      )
+      const { agent } = await ctx.agents.createFromData(data, { agentOptions: { provider: 'mock', model: 'mock' } })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue from history' }], source: { kind: 'user' } }))
       await agent.whenIdle()
 
