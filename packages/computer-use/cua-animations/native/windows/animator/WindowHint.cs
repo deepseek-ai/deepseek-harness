@@ -53,6 +53,8 @@ internal sealed class WindowHint : Canvas
     internal const double EmergeDuration = 0.44;
     /// Seconds the internal cobalt surge sheen lasts, matching the border surge in `BorderColor.h`.
     internal const double SurgeDuration = 0.70;
+    /// Seconds the running/paused palette transition lasts, matching `BorderLighting.PaletteTransition`.
+    internal const double PaletteTransition = BorderLighting.PaletteTransition;
 
     internal readonly record struct Box(double X, double Y, double Width, double Height);
     internal readonly record struct State(string? Text, string? ShortText, bool Paused)
@@ -60,7 +62,71 @@ internal sealed class WindowHint : Canvas
         internal static readonly State Automating = new(null, null, false);
     }
 
+    private static readonly Color RunningShadowColor = Color.FromRgb(18, 46, 118);
+    private static readonly Color PausedShadowColor = Color.FromRgb(24, 30, 38);
+    private static readonly Color RunningLabelShadowColor = Color.FromRgb(20, 52, 128);
+    private static readonly Color PausedLabelShadowColor = Color.FromRgb(22, 26, 34);
+    // Borderless 112 deg cobalt diagonal sheen echoing BorderColor.h's mid -> base -> mid sweep.
+    private static readonly Brush RunningFill = Freeze(new LinearGradientBrush(
+        new GradientStopCollection
+        {
+            new(Tint(76, 142, 242, 0.88), 0),
+            new(Tint(44, 106, 220, 0.91), 0.52),
+            new(Tint(70, 136, 239, 0.88), 1),
+        },
+        new Point(0, 0.30),
+        new Point(1, 0.70)));
+    // Borderless 112 deg cool mist gray diagonal sheen for the paused state.
+    private static readonly Brush PausedFill = Freeze(new LinearGradientBrush(
+        new GradientStopCollection
+        {
+            new(Tint(122, 128, 138, 0.90), 0),
+            new(Tint(96, 102, 112, 0.93), 0.52),
+            new(Tint(116, 122, 132, 0.90), 1),
+        },
+        new Point(0, 0.30),
+        new Point(1, 0.70)));
+    private static readonly Brush RunningSurge = Freeze(new RadialGradientBrush(
+        new GradientStopCollection
+        {
+            new(Tint(196, 226, 255, 0.42), 0),
+            new(Tint(107, 169, 250, 0.12), 0.60),
+            new(Tint(107, 169, 250, 0), 0.86),
+        })
+    {
+        Center = new Point(0.5, 1.08),
+        GradientOrigin = new Point(0.5, 1.08),
+        RadiusX = 0.82,
+        RadiusY = 1.45,
+    });
+    private static readonly Brush PausedSurge = Freeze(new RadialGradientBrush(
+        new GradientStopCollection
+        {
+            new(Tint(232, 238, 246, 0.36), 0),
+            new(Tint(164, 172, 184, 0.12), 0.60),
+            new(Tint(164, 172, 184, 0), 0.86),
+        })
+    {
+        Center = new Point(0.5, 1.08),
+        GradientOrigin = new Point(0.5, 1.08),
+        RadiusX = 0.82,
+        RadiusY = 1.45,
+    });
+    private static readonly Geometry PointerOutline = Freeze(Geometry.Parse(
+        "M1.833,4.652 Q0,0 4.652,1.833 L27.883,10.984 Q33,13 27.945,15.167 " +
+        "L21.941,17.739 Q19,19 17.739,21.941 L15.167,27.945 Q13,33 10.984,27.883 Z"));
+    private static readonly Geometry PauseOutline = CreatePauseOutline();
+    private static readonly Brush PointerIconFill = Freeze(new SolidColorBrush(Tint(246, 249, 255, 0.96)));
+    private static readonly Brush PauseIconFill = Freeze(new SolidColorBrush(Tint(255, 255, 255, 0.96)));
+    private static readonly Transform PointerIconTransform = Freeze(new MatrixTransform(
+        IconSize / 30.8, 0, 0, IconSize / 30.8, -0.4 * (IconSize / 30.8), -0.4 * (IconSize / 30.8) + PointerOffsetY));
+    private static readonly Transform PauseIconTransform = Freeze(new MatrixTransform(
+        PauseIconSize / 12.0, 0, 0, PauseIconSize / 12.0, 0, 0));
+    private static readonly IEasingFunction PaletteEase = Freeze(new SineEase { EasingMode = EasingMode.EaseInOut });
+
     private readonly Border pill;
+    private readonly Rectangle runningBackdrop;
+    private readonly Rectangle pausedBackdrop;
     private readonly Rectangle surge;
     private readonly Grid iconSlot;
     private readonly DockPanel row;
@@ -70,17 +136,29 @@ internal sealed class WindowHint : Canvas
     private readonly TranslateTransform labelOffset = new(0, LatinTextOffsetY);
     private readonly DropShadowEffect pillShadow;
     private readonly DropShadowEffect labelShadow;
-    private readonly Brush runningFill;
-    private readonly Brush pausedFill;
-    private readonly Brush runningSurge;
-    private readonly Brush pausedSurge;
     private readonly TranslateTransform rise = new();
     private readonly ScaleTransform scale = new(1, 1);
-    private readonly List<(AnimationClock Clock, IAnimatable Target, DependencyProperty[] Properties)> playing = [];
+    private readonly List<(AnimationClock Clock, IAnimatable Target, DependencyProperty[] Properties)> entrancePlaying = [];
+    private readonly List<(AnimationClock Clock, IAnimatable Target, DependencyProperty[] Properties)> palettePlaying = [];
     private double? measuredTextWidth;
     private bool shown;
     private bool? lastPaused;
     private Variant? lastVariant;
+
+    private static T Freeze<T>(T value) where T : Freezable
+    {
+        value.Freeze();
+        return value;
+    }
+
+    private static Geometry CreatePauseOutline()
+    {
+        var group = new GeometryGroup();
+        group.Children.Add(new RectangleGeometry(new Rect(2.2, 1.8, 2.7, 8.4), 1.05, 1.05));
+        group.Children.Add(new RectangleGeometry(new Rect(7.1, 1.8, 2.7, 8.4), 1.05, 1.05));
+        group.Freeze();
+        return group;
+    }
 
     private static Color Tint(byte red, byte green, byte blue, double alpha = 1) =>
         Color.FromArgb((byte)Math.Round(255 * alpha, MidpointRounding.AwayFromZero), red, green, blue);
@@ -154,54 +232,21 @@ internal sealed class WindowHint : Canvas
     {
         IsHitTestVisible = false;
 
-        // Option A: borderless diagonal sheen (112 deg) echoing BorderColor.h's mid -> base -> mid sweep.
-        runningFill = new LinearGradientBrush(
-            new GradientStopCollection
-            {
-                new(Tint(76, 142, 242, 0.88), 0),
-                new(Tint(44, 106, 220, 0.91), 0.52),
-                new(Tint(70, 136, 239, 0.88), 1),
-            },
-            new Point(0, 0.30),
-            new Point(1, 0.70));
-
-        // H · Cool Mist Gray: borderless 112 deg diagonal sheen for the paused state.
-        pausedFill = new LinearGradientBrush(
-            new GradientStopCollection
-            {
-                new(Tint(122, 128, 138, 0.90), 0),
-                new(Tint(96, 102, 112, 0.93), 0.52),
-                new(Tint(116, 122, 132, 0.90), 1),
-            },
-            new Point(0, 0.30),
-            new Point(1, 0.70));
-
-        runningSurge = new RadialGradientBrush(
-            new GradientStopCollection
-            {
-                new(Tint(196, 226, 255, 0.42), 0),
-                new(Tint(107, 169, 250, 0.12), 0.60),
-                new(Tint(107, 169, 250, 0), 0.86),
-            })
+        runningBackdrop = new Rectangle
         {
-            Center = new Point(0.5, 1.08),
-            GradientOrigin = new Point(0.5, 1.08),
-            RadiusX = 0.82,
-            RadiusY = 1.45,
+            IsHitTestVisible = false,
+            RadiusX = PillHeight / 2,
+            RadiusY = PillHeight / 2,
+            Fill = RunningFill,
         };
 
-        pausedSurge = new RadialGradientBrush(
-            new GradientStopCollection
-            {
-                new(Tint(232, 238, 246, 0.36), 0),
-                new(Tint(164, 172, 184, 0.12), 0.60),
-                new(Tint(164, 172, 184, 0), 0.86),
-            })
+        pausedBackdrop = new Rectangle
         {
-            Center = new Point(0.5, 1.08),
-            GradientOrigin = new Point(0.5, 1.08),
-            RadiusX = 0.82,
-            RadiusY = 1.45,
+            Opacity = 0,
+            IsHitTestVisible = false,
+            RadiusX = PillHeight / 2,
+            RadiusY = PillHeight / 2,
+            Fill = PausedFill,
         };
 
         surge = new Rectangle
@@ -210,39 +255,31 @@ internal sealed class WindowHint : Canvas
             IsHitTestVisible = false,
             RadiusX = PillHeight / 2,
             RadiusY = PillHeight / 2,
-            Fill = runningSurge,
+            Fill = RunningSurge,
         };
 
-        var pointerOutline = Geometry.Parse(
-            "M1.833,4.652 Q0,0 4.652,1.833 L27.883,10.984 Q33,13 27.945,15.167 " +
-            "L21.941,17.739 Q19,19 17.739,21.941 L15.167,27.945 Q13,33 10.984,27.883 Z");
         // Fit the tight (0.4, 0.4, 30.8, 30.8) ink bounds into 11 x 11 dip with +0.5 dip optical Y offset.
-        var pointerScale = IconSize / 30.8;
         pointerIcon = new Path
         {
-            Data = pointerOutline,
-            Fill = new SolidColorBrush(Tint(246, 249, 255, 0.96)),
+            Data = PointerOutline,
+            Fill = PointerIconFill,
             Width = IconSize,
             Height = IconSize,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            RenderTransform = new MatrixTransform(pointerScale, 0, 0, pointerScale, -0.4 * pointerScale, -0.4 * pointerScale + PointerOffsetY),
+            RenderTransform = PointerIconTransform,
         };
 
-        var pauseGroup = new GeometryGroup();
-        pauseGroup.Children.Add(new RectangleGeometry(new Rect(2.2, 1.8, 2.7, 8.4), 1.05, 1.05));
-        pauseGroup.Children.Add(new RectangleGeometry(new Rect(7.1, 1.8, 2.7, 8.4), 1.05, 1.05));
-        var pauseScale = PauseIconSize / 12.0;
         pauseIcon = new Path
         {
-            Data = pauseGroup,
-            Fill = new SolidColorBrush(Tint(255, 255, 255, 0.96)),
+            Data = PauseOutline,
+            Fill = PauseIconFill,
             Width = PauseIconSize,
             Height = PauseIconSize,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Visibility = Visibility.Collapsed,
-            RenderTransform = new MatrixTransform(pauseScale, 0, 0, pauseScale, 0, 0),
+            Opacity = 0,
+            RenderTransform = PauseIconTransform,
         };
 
         iconSlot = new Grid
@@ -257,7 +294,7 @@ internal sealed class WindowHint : Canvas
 
         labelShadow = new DropShadowEffect
         {
-            Color = Color.FromRgb(20, 52, 128),
+            Color = RunningLabelShadowColor,
             Direction = 270,
             ShadowDepth = 1,
             BlurRadius = 2,
@@ -288,6 +325,8 @@ internal sealed class WindowHint : Canvas
         row.Children.Add(label);
 
         var body = new Grid();
+        body.Children.Add(runningBackdrop);
+        body.Children.Add(pausedBackdrop);
         body.Children.Add(surge);
         body.Children.Add(row);
 
@@ -297,7 +336,7 @@ internal sealed class WindowHint : Canvas
 
         pillShadow = new DropShadowEffect
         {
-            Color = Color.FromRgb(18, 46, 118),
+            Color = RunningShadowColor,
             Direction = 270,
             ShadowDepth = 4,
             BlurRadius = 16,
@@ -309,7 +348,6 @@ internal sealed class WindowHint : Canvas
             Height = PillHeight,
             CornerRadius = new CornerRadius(PillHeight / 2),
             BorderThickness = new Thickness(0),
-            Background = runningFill,
             Child = body,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = transform,
@@ -332,7 +370,7 @@ internal sealed class WindowHint : Canvas
         }
     }
 
-    internal double SetState(string? text, string? shortText, bool paused, Variant variant = Variant.Full)
+    internal double SetState(string? text, string? shortText, bool paused, Variant variant = Variant.Full, bool animated = false)
     {
         var resolved = variant switch
         {
@@ -351,14 +389,7 @@ internal sealed class WindowHint : Canvas
         if (pausedChanged)
         {
             lastPaused = paused;
-            pill.Background = paused ? pausedFill : runningFill;
-            surge.Fill = paused ? pausedSurge : runningSurge;
-            pillShadow.Color = paused ? Color.FromRgb(24, 30, 38) : Color.FromRgb(18, 46, 118);
-            pillShadow.Opacity = paused ? 0.26 : 0.28;
-            labelShadow.Color = paused ? Color.FromRgb(22, 26, 34) : Color.FromRgb(20, 52, 128);
-            labelShadow.Opacity = paused ? 0.34 : 0.32;
-            pointerIcon.Visibility = paused ? Visibility.Collapsed : Visibility.Visible;
-            pauseIcon.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
+            ApplyPalette(paused, animate: shown && animated);
         }
         if (variantChanged || pausedChanged)
         {
@@ -379,6 +410,70 @@ internal sealed class WindowHint : Canvas
         return variant == Variant.IconOnly ? 0 : NaturalTextWidth;
     }
 
+    private void ApplyPalette(bool paused, bool animate)
+    {
+        surge.Fill = paused ? PausedSurge : RunningSurge;
+        double targetRunning = paused ? 0 : 1;
+        double targetPaused = paused ? 1 : 0;
+        double targetPointer = paused ? 0 : 1;
+        double targetPause = paused ? 1 : 0;
+        var targetShadowColor = paused ? PausedShadowColor : RunningShadowColor;
+        double targetShadowOpacity = paused ? 0.26 : 0.28;
+        var targetLabelShadowColor = paused ? PausedLabelShadowColor : RunningLabelShadowColor;
+        double targetLabelShadowOpacity = paused ? 0.34 : 0.32;
+
+        if (!animate)
+        {
+            Stop(palettePlaying);
+            runningBackdrop.Opacity = targetRunning;
+            pausedBackdrop.Opacity = targetPaused;
+            pointerIcon.Opacity = targetPointer;
+            pauseIcon.Opacity = targetPause;
+            pillShadow.Color = targetShadowColor;
+            pillShadow.Opacity = targetShadowOpacity;
+            labelShadow.Color = targetLabelShadowColor;
+            labelShadow.Opacity = targetLabelShadowOpacity;
+            return;
+        }
+
+        double fromRunning = runningBackdrop.Opacity;
+        double fromPaused = pausedBackdrop.Opacity;
+        double fromPointer = pointerIcon.Opacity;
+        double fromPause = pauseIcon.Opacity;
+        var fromShadowColor = pillShadow.Color;
+        double fromShadowOpacity = pillShadow.Opacity;
+        var fromLabelShadowColor = labelShadow.Color;
+        double fromLabelShadowOpacity = labelShadow.Opacity;
+
+        Stop(palettePlaying);
+        runningBackdrop.Opacity = targetRunning;
+        pausedBackdrop.Opacity = targetPaused;
+        pointerIcon.Opacity = targetPointer;
+        pauseIcon.Opacity = targetPause;
+        pillShadow.Color = targetShadowColor;
+        pillShadow.Opacity = targetShadowOpacity;
+        labelShadow.Color = targetLabelShadowColor;
+        labelShadow.Opacity = targetLabelShadowOpacity;
+
+        var duration = new Duration(Span(PaletteTransition));
+        Play(new DoubleAnimation(fromRunning, targetRunning, duration) { EasingFunction = PaletteEase },
+            palettePlaying, runningBackdrop, OpacityProperty);
+        Play(new DoubleAnimation(fromPaused, targetPaused, duration) { EasingFunction = PaletteEase },
+            palettePlaying, pausedBackdrop, OpacityProperty);
+        Play(new DoubleAnimation(fromPointer, targetPointer, duration) { EasingFunction = PaletteEase },
+            palettePlaying, pointerIcon, OpacityProperty);
+        Play(new DoubleAnimation(fromPause, targetPause, duration) { EasingFunction = PaletteEase },
+            palettePlaying, pauseIcon, OpacityProperty);
+        Play(new ColorAnimation(fromShadowColor, targetShadowColor, duration) { EasingFunction = PaletteEase },
+            palettePlaying, pillShadow, DropShadowEffect.ColorProperty);
+        Play(new DoubleAnimation(fromShadowOpacity, targetShadowOpacity, duration) { EasingFunction = PaletteEase },
+            palettePlaying, pillShadow, DropShadowEffect.OpacityProperty);
+        Play(new ColorAnimation(fromLabelShadowColor, targetLabelShadowColor, duration) { EasingFunction = PaletteEase },
+            palettePlaying, labelShadow, DropShadowEffect.ColorProperty);
+        Play(new DoubleAnimation(fromLabelShadowOpacity, targetLabelShadowOpacity, duration) { EasingFunction = PaletteEase },
+            palettePlaying, labelShadow, DropShadowEffect.OpacityProperty);
+    }
+
     internal void Layout(double pillWidth, bool animated, bool playEntrance = true)
     {
         var appearing = !shown;
@@ -388,7 +483,8 @@ internal sealed class WindowHint : Canvas
         pill.Width = pillWidth;
         if (!animated)
         {
-            StopAll();
+            Stop(entrancePlaying);
+            Stop(palettePlaying);
             pill.Opacity = 1;
             rise.Y = 0;
             scale.ScaleX = 1;
@@ -404,7 +500,8 @@ internal sealed class WindowHint : Canvas
     internal void Hide()
     {
         shown = false;
-        StopAll();
+        Stop(entrancePlaying);
+        Stop(palettePlaying);
         pill.Opacity = 1;
         rise.Y = 0;
         scale.ScaleX = 1;
@@ -414,7 +511,7 @@ internal sealed class WindowHint : Canvas
 
     private void PlayEntrance()
     {
-        StopAll();
+        Stop(entrancePlaying);
         pill.Opacity = 1;
         rise.Y = 0;
         scale.ScaleX = 1;
@@ -439,9 +536,9 @@ internal sealed class WindowHint : Canvas
             zoom.KeyFrames.Add(new LinearDoubleKeyFrame(0.97 + 0.03 * eased, at));
         }
 
-        Play(fade, pill, OpacityProperty);
-        Play(moveY, rise, TranslateTransform.YProperty);
-        Play(zoom, scale, ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty);
+        Play(fade, entrancePlaying, pill, OpacityProperty);
+        Play(moveY, entrancePlaying, rise, TranslateTransform.YProperty);
+        Play(zoom, entrancePlaying, scale, ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty);
 
         var pulseAnim = new DoubleAnimationUsingKeyFrames();
         pulseAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0, At(0)));
@@ -452,28 +549,32 @@ internal sealed class WindowHint : Canvas
             var pulse = Smoothstep(0, 0.16, age) * (1 - Smoothstep(0.28, 1.0, age));
             pulseAnim.KeyFrames.Add(new LinearDoubleKeyFrame(0.85 * pulse, At(AppearDelay + age * SurgeDuration)));
         }
-        Play(pulseAnim, surge, OpacityProperty);
+        Play(pulseAnim, entrancePlaying, surge, OpacityProperty);
     }
 
-    private void Play(AnimationTimeline animation, IAnimatable target, params DependencyProperty[] properties)
+    private static void Play(
+        AnimationTimeline animation,
+        List<(AnimationClock Clock, IAnimatable Target, DependencyProperty[] Properties)> group,
+        IAnimatable target,
+        params DependencyProperty[] properties)
     {
         animation.FillBehavior = FillBehavior.Stop;
         var clock = animation.CreateClock();
         foreach (var property in properties)
             target.ApplyAnimationClock(property, clock);
         var entry = (clock, target, properties);
-        playing.Add(entry);
-        clock.Completed += (_, _) => playing.Remove(entry);
+        group.Add(entry);
+        clock.Completed += (_, _) => group.Remove(entry);
     }
 
-    private void StopAll()
+    private static void Stop(List<(AnimationClock Clock, IAnimatable Target, DependencyProperty[] Properties)> group)
     {
-        foreach (var entry in playing.ToArray())
+        foreach (var entry in group.ToArray())
         {
             entry.Clock.Controller.Remove();
             foreach (var property in entry.Properties)
                 entry.Target.ApplyAnimationClock(property, null);
-            playing.Remove(entry);
+            group.Remove(entry);
         }
     }
 }

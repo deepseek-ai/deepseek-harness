@@ -64,6 +64,8 @@ import QuartzCore
     static let emergeDuration = 0.44
     /// Seconds the internal cobalt surge sheen lasts, matching the border surge in `BorderColor.h`.
     static let surgeDuration = 0.70
+    /// Seconds the running/paused palette crossfade lasts, matching `BorderLighting.paletteTransition`.
+    static let paletteTransition = BorderLighting.paletteTransition
 
     private static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
     private static let pointerOutline: CGPath = {
@@ -211,6 +213,7 @@ import QuartzCore
         label.string = nil
         label.isHidden = true
         pill.removeAllAnimations()
+        body.removeAllAnimations()
         surge.removeAllAnimations()
         pill.opacity = 1
         pill.transform = CATransform3DIdentity
@@ -220,7 +223,7 @@ import QuartzCore
 
     private func applyPalette(paused: Bool) {
         if paused {
-            // H · Cool Mist Gray: borderless 112 deg diagonal sheen for the paused state.
+            // Borderless 112 deg cool mist gray diagonal sheen for the paused state.
             pill.shadowColor = Self.color(24, 30, 38, 1)
             pill.shadowOpacity = 0.26
             gradient.colors = [
@@ -238,7 +241,7 @@ import QuartzCore
             label.shadowColor = Self.color(22, 26, 34, 1)
             label.shadowOpacity = 0.34
         } else {
-            // Option A: borderless diagonal sheen (112 deg) echoing BorderColor.h's mid -> base -> mid sweep.
+            // Borderless 112 deg cobalt diagonal sheen echoing BorderColor.h's mid -> base -> mid sweep.
             pill.shadowColor = Self.color(18, 46, 118, 1)
             pill.shadowOpacity = 0.28
             gradient.colors = [
@@ -291,6 +294,10 @@ import QuartzCore
         CATransaction.setDisableActions(true)
         layer.isHidden = false
         layer.frame = CGRect(origin: .zero, size: size)
+
+        let paletteChanged = !appearing && presented?.paused != paused
+        let previousShadowColor = pill.shadowColor
+        let previousShadowOpacity = pill.shadowOpacity
 
         if next != presented {
             if presented?.paused != paused {
@@ -345,12 +352,34 @@ import QuartzCore
 
         if !animated {
             pill.removeAllAnimations()
+            body.removeAllAnimations()
             surge.removeAllAnimations()
             pill.opacity = 1
             pill.transform = CATransform3DIdentity
             surge.opacity = 0
         } else if appearing && playEntrance {
             startEntrance()
+        } else if paletteChanged {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = Self.paletteTransition
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            body.add(fade, forKey: kCATransition)
+
+            if let previousShadowColor {
+                let shadowColor = CABasicAnimation(keyPath: "shadowColor")
+                shadowColor.fromValue = previousShadowColor
+                shadowColor.toValue = pill.shadowColor
+                shadowColor.duration = Self.paletteTransition
+                shadowColor.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                pill.add(shadowColor, forKey: "paletteShadowColor")
+            }
+            let shadowOpacity = CABasicAnimation(keyPath: "shadowOpacity")
+            shadowOpacity.fromValue = previousShadowOpacity
+            shadowOpacity.toValue = pill.shadowOpacity
+            shadowOpacity.duration = Self.paletteTransition
+            shadowOpacity.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            pill.add(shadowOpacity, forKey: "paletteShadowOpacity")
         }
     }
 

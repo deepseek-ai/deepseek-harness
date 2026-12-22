@@ -19,6 +19,8 @@ internal static class BorderLighting
     internal static bool IsLoaded { get { lock (Gate) return gpu != null; } }
     /// Seconds the entrance lasts. Border.hlsl settles at the same time.
     internal const float Entrance = 2f;
+    /// Seconds a cobalt/gray palette transition lasts when animated.
+    internal const float PaletteTransition = 0.25f;
 
     internal static BorderBands? Attach(nint hwnd)
     {
@@ -195,7 +197,7 @@ internal sealed unsafe class BorderBands : IDisposable
     }
 
     // Runs on a worker thread: renders directly into swapchain backbuffers with zero CPU readback.
-    internal bool Render(BorderGrid grid, float seconds)
+    internal bool Render(BorderGrid grid, float seconds, float? blendRatio = null)
     {
         lock (BorderLighting.Gate)
         {
@@ -220,7 +222,7 @@ internal sealed unsafe class BorderBands : IDisposable
                 }
                 Rendered = bands.Take(surfaces.Length)
                     .Select(band => band!.Buffers[band.Chain.CurrentBackBufferIndex]).ToArray();
-                gpu.DrawBands(grid, seconds, Rendered, tiles);
+                gpu.DrawBands(grid, seconds, blendRatio ?? (grid.Paused ? 1f : 0f), Rendered, tiles);
                 return true;
             }
             catch (Exception)
@@ -350,7 +352,7 @@ internal sealed unsafe class BorderGPU : IDisposable
         internal uint AtlasX, AtlasY;
         internal float WindowWidth, WindowHeight, Radius, Scale;
         internal float Seconds;
-        internal uint Paused;
+        internal float BlendRatio;
     }
 
     internal const Format TargetFormat = Format.B8G8R8A8_UNorm;
@@ -406,7 +408,7 @@ internal sealed unsafe class BorderGPU : IDisposable
         }
     }
 
-    internal void DrawBands(BorderGrid grid, float seconds, ID3D12Resource[] bands, BorderTilePlacement[] tiles)
+    internal void DrawBands(BorderGrid grid, float seconds, float blendRatio, ID3D12Resource[] bands, BorderTilePlacement[] tiles)
     {
         allocator.Reset();
         list.Reset(allocator, state);
@@ -422,13 +424,13 @@ internal sealed unsafe class BorderGPU : IDisposable
             Device.CreateRenderTargetView(buffer, null, rtv);
             list.ClearRenderTargetView(rtv, new Vortice.Mathematics.Color4(0, 0, 0, 0));
             list.OMSetRenderTargets(rtv);
-            EncodeTiles(grid, seconds, b, tiles);
+            EncodeTiles(grid, seconds, blendRatio, b, tiles);
             list.ResourceBarrierTransition(buffer, ResourceStates.RenderTarget, ResourceStates.Present);
         }
         SubmitAndWait();
     }
 
-    private void EncodeTiles(BorderGrid grid, float seconds, int bandIndex, BorderTilePlacement[] tiles)
+    private void EncodeTiles(BorderGrid grid, float seconds, float blendRatio, int bandIndex, BorderTilePlacement[] tiles)
     {
         float logicalW = (float)(grid.Width / grid.Scale);
         float logicalH = (float)(grid.Height / grid.Scale);
@@ -447,7 +449,7 @@ internal sealed unsafe class BorderGPU : IDisposable
                 Radius = (float)grid.Radius,
                 Scale = (float)grid.Scale,
                 Seconds = seconds,
-                Paused = grid.Paused ? 1u : 0u,
+                BlendRatio = blendRatio,
             };
             list.SetGraphicsRoot32BitConstants(0, 10, &p, 0);
             list.RSSetViewport(item.AtlasX, item.AtlasY, r.Width, r.Height);

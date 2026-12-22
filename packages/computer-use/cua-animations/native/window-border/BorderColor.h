@@ -101,11 +101,15 @@ static inline float border_arrival(float arc) {
 static inline float4 border_pixel(float x, float y, float w, float h,
                                   float r, float scale, float seconds,
                                   float4 metrics0, float4 metrics1,
-                                  uint paused) {
-  // Running: cobalt; paused: H Cool Mist Gray matching the paused hint pill.
-  float4 base = paused != 0u ? float4(96, 102, 112, 255) / 255.f : float4(42, 102, 217, 255) / 255.f;
-  float4 mid = paused != 0u ? float4(122, 128, 138, 255) / 255.f : float4(64, 130, 237, 255) / 255.f;
-  float4 accent = paused != 0u ? float4(166, 172, 184, 255) / 255.f : float4(107, 169, 250, 255) / 255.f;
+                                  float blend_ratio) {
+  // 0 = cobalt (running); 1 = cool mist gray (paused), matching the hint pill.
+  float blend = border_clip(blend_ratio);
+  float4 base = border_mix(float4(42, 102, 217, 255) / 255.f,
+                           float4(96, 102, 112, 255) / 255.f, blend);
+  float4 mid = border_mix(float4(64, 130, 237, 255) / 255.f,
+                          float4(122, 128, 138, 255) / 255.f, blend);
+  float4 accent = border_mix(float4(107, 169, 250, 255) / 255.f,
+                             float4(166, 172, 184, 255) / 255.f, blend);
   float dx = r - min(x, w - x), dy = r - min(y, h - y);
   float depth =
       r - border_length(max(dx, 0.f), max(dy, 0.f)) - min(max(dx, dy), 0.f);

@@ -41,7 +41,7 @@ Desktop 在打包时构建 animator。在源码检出中，如果 macOS 缺少 S
 | 反馈 | 动画模式 | 静态模式 |
 |---|---|---|
 | 边框 | 轮廓从两侧中点向上下边中心延伸，光晕向外扩散，同时在底边上方浮现钴蓝色提示胶囊（逻辑宽度 ≥ 360 显示完整文案，220–359 显示精简文案如“DSH 操作中”，低于 220 至 80 回退为圆形纯图标徽章），入场持续 2 秒。 | 直接显示完整边框与提示胶囊。 |
-| 暂停状态 | 当持有同一窗口的所有活跃 Session 都处于轮次内阻塞暂停（`agent/paused`）时，边框与提示胶囊立即（无动画）切换为冷雾灰，并显示暂停图标与统一暂停文案（按应用语言本地化，如“DeepSeek Harness 已暂停”）；只要任一持有者恢复（`agent/resumed`），两者即刻切回钴蓝色。 | 相同，原地更新边框与胶囊。 |
+| 暂停状态 | 当持有同一窗口的所有活跃 Session 都处于阻塞等待（`agent/paused`）时，边框与提示胶囊在 250 毫秒内平滑过渡为冷雾灰，并显示暂停图标与统一暂停文案（按应用语言本地化，如“DeepSeek Harness 已暂停”）；只要任一持有者恢复（`agent/resumed`），两者平滑过渡回钴蓝色。 | 两者立即原地更新，无过渡动画。 |
 | 指针 | 移向目标。停留时光晕呈呼吸效果，投屏期间暂停呼吸。 | 直接定位到目标，保持静止。 |
 | 点击 | 指针按下，波纹扩散。 | 指针缩小、变亮，显示固定波纹，持续 200 毫秒。 |
 | 拖拽 | 指针沿拖拽路径移动。 | 在起点显示 200 毫秒的按压效果，然后跳到终点，显示 260 毫秒的虚线。 |
@@ -93,7 +93,7 @@ Host 插件将 [`cua/*` 事件](../../../docs/subsystems/computer-use.zh.md#cua-
 
 - 收到 `cua/operation-prepare` 时，插件仅为指明窗口的指针输入发送 `point`，监听器等待应答。若 helper 要求等待且请求仍有效，Host 在所有准备阶段的监听器完成后发送 `dispatch`。
 - `cua/operation-submit` 对应的操作结束时，插件为指定的窗口发送 `settle`。如果未指定窗口，就使用 `activate` 或 `show` 返回的窗口。两者都没有窗口 ID 时不发送。
-- 收到 `agent/paused` 和 `agent/resumed` 时，插件按 Session 跟踪生效中的阻塞等待，并在进入或离开暂停状态时向运行中的 animator 发送 `hint`（`paused: true` 与本地化统一暂停文案，或 `text: null` 与 `paused: false`）；若暂停期间启动了新的 animator，也会先重放生效中的提示。
+- 收到 `agent/paused` 和 `agent/resumed` 时，插件按 Session 跟踪生效中的阻塞等待，并在进入或离开暂停状态时向运行中的 animator 发送 `hint`（`paused: true` 与本地化统一暂停文案，或 `text: null` 与 `paused: false`）；当最后一个等待以 `cancelled: true` 结束时，保持暂停外观直到 `clear`（避免取消轮次淡出期间闪回钴蓝）或收到下一次操作；若暂停期间启动了新的 animator，也会先重放生效中的提示。
 - `locale` 设置命名空间变化时（在 8 种基线语言间匹配，未设置时回退到系统语言与英文），插件向运行中的 animator 发送带 `defaultHint` 和 `defaultShortHint` 的 `configure` 并刷新所有暂停中的提示。
 - 收到 `turn/end` 或 `agent/disposed` 时，插件清除该 Session 跟踪的暂停状态并向运行中的 animator 发送 `clear`。
 - `cuaAnimationPreference` 变化时，插件向运行中的 animator 发送 `configure`。新启动的 animator 在收到首条指令前总会先收到携带当前减少动态效果状态与本地化默认文案的 `configure`；animator 自身不内置提示文案。
@@ -119,7 +119,7 @@ animator 从标准输入读取 UTF-8 JSON 行。对于每条带数字 `id` 的�
 | `{"id","method":"configure","reducedMotion","defaultHint","defaultShortHint"}` | 切换 animator 是否强制启用静态减少动态效果表现（与操作系统设置共同生效），设置本地化完整与精简默认自动化提示文案，并立即刷新当前覆盖层。 | 立即。 |
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | 把 `window` 的指针移到窗口坐标中的该位置并演示 `gesture`：`{"kind":"move"}`、`{"kind":"click","count","holdMs"}` 或 `{"kind":"drag","toX","toY","durationMs"}`。 | 静态模式在安排反馈后应答，动画模式在手势应派发时或达到时限时应答。 |
 | `{"id","method":"settle","owner","window"}` | 开始该 owner 各指针的 30 秒停留，并把 `window` 的边框点亮 60 秒。 | 立即。 |
-| `{"id","method":"hint","owner","text","shortText","paused"}` | 将 `owner` 标记为暂停（冻结其剩余边框计时）或运行（恢复计时）并设置本地化完整与精简暂停提示文案；仅当窗口的所有活跃持有者都处于暂停态时，边框与提示胶囊才切换为冷雾灰，任一持有者运行时即刻切回钴蓝色。 | 立即。 |
+| `{"id","method":"hint","owner","text","shortText","paused"}` | 将 `owner` 标记为暂停（冻结其剩余边框计时）或运行（恢复计时）并设置本地化完整与精简暂停提示文案；仅当窗口的所有活跃持有者都处于暂停态时，边框与提示胶囊才平滑过渡为冷雾灰，任一持有者运行时平滑过渡回钴蓝色。 | 立即。 |
 | `{"id","method":"clear","owner"}` | 结束该 owner 在所有边框和指针上的计时并清除其提示覆盖。其他 owner 的计时不受影响。 | 立即。 |
 | `{"id","method":"watch","watch","owner","window"}` | 按会话和窗口订阅指针动作，附属面板另传所属窗口 `document`。 | 立即。 |
 | `{"id","method":"unwatch","watch"}` | 取消订阅。 | 立即。 |

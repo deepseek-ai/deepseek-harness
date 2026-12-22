@@ -222,7 +222,7 @@ internal sealed class WindowFeedback
                 if (hinted.Stage != Stage.Gone && EnsureHint() is { } hint && HintSource != null)
                 {
                     var variant = WindowHint.VariantFor(logicalWidth, logicalHeight, clampedRadius);
-                    var textWidth = hint.SetState(HintState.Text, HintState.ShortText, HintState.Paused, variant);
+                    var textWidth = hint.SetState(HintState.Text, HintState.ShortText, HintState.Paused, variant, animated);
                     if (WindowHint.Placement(logicalWidth, logicalHeight, clampedRadius, textWidth) is { } pillBox)
                     {
                         hint.Layout(pillBox.Width, animated, playEntrance: enterHint);

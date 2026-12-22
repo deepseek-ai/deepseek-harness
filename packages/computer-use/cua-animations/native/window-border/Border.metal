@@ -24,9 +24,9 @@ fragment float4 borderFragment(BorderVertex in [[stage_in]],
                                constant float4 &window [[buffer(1)]],
                                constant uint2 &atlas [[buffer(2)]],
                                constant float &seconds [[buffer(3)]],
-                               constant uint &paused [[buffer(4)]]) {
+                               constant float &blend_ratio [[buffer(4)]]) {
     uint2 local = uint2(in.position.xy) - atlas;
     float2 point = (float2(tile + local) + 0.5f) / window.w;
     return round(255.f * saturate(border_pixel(point.x, point.y, window.x, window.y, window.z, window.w,
-                                               seconds, in.metrics0, in.metrics1, paused))) / 255.f;
+                                               seconds, in.metrics0, in.metrics1, blend_ratio))) / 255.f;
 }
