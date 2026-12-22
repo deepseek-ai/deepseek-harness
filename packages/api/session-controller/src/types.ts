@@ -241,8 +241,8 @@ export type SessionSearchFrame =
     readonly available: boolean
     /** Whether the search covered every stored Session; `false` while the index is still being built. */
     readonly complete: boolean
-    /** Whole-store counts are returned only to the owner. */
-    readonly progress?: Extract<SessionSearchStreamFrame, { type: 'done' }>['progress']
+    /** Index coverage state while `complete` is `false`; store-wide counts stay on the Host. */
+    readonly progress?: Pick<NonNullable<Extract<SessionSearchStreamFrame, { type: 'done' }>['progress']>, 'state'>
   }
 
 /** Session search response value. */

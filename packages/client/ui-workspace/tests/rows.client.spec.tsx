@@ -12,7 +12,8 @@ import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type { RowDragProps } from '../src/client/rows/Rows.tsx'
 import {
-  ProjectRowItem as ProjectRowItemComponent, SearchResultItem, SessionNodeItem as SessionNodeItemComponent,
+  ProjectRowItem as ProjectRowItemComponent, SearchResultItem as SearchResultItemComponent,
+  SessionNodeItem as SessionNodeItemComponent,
 } from '../src/client/rows/Rows.tsx'
 import type { GroupNode, SearchResultNode, SessionNode } from '../src/client/tree.ts'
 import { en, zh } from '../src/client/locales.ts'
@@ -39,6 +40,7 @@ type RowSlotName =
 type RowRenderSlot = PropsRenderSlots<RowSlotName>['renderSlot']
 type SessionNodeItemProps = ComponentProps<typeof SessionNodeItemComponent>
 type ProjectRowItemProps = ComponentProps<typeof ProjectRowItemComponent>
+type SearchResultItemProps = ComponentProps<typeof SearchResultItemComponent>
 
 const renderNoRowEntries: RowRenderSlot = () => null
 
@@ -60,6 +62,16 @@ function SessionNodeItem({ renderSlot = renderNoRowEntries, onRenameRequest = ()
   return <SessionNodeItemComponent {...props} renderSlot={renderSlot} onRenameRequest={onRenameRequest}
     useContextMenu={props.useContextMenu ?? contextMenuHook()} renderFactorySlot={renderFactorySlot}
     useContextMenuOpener={useContextMenuOpener} useSessionAccess={useSessionAccess} />
+}
+
+/** A search row as a case states it; the list-row facts it omits default to an unpinned, started Session. */
+type SearchRow = Omit<SearchResultNode, 'blank' | 'pinned' | 'updatedAt'> & Partial<Pick<SearchResultNode, 'blank' | 'pinned' | 'updatedAt'>>
+
+// Direct search-row specs render an empty hover section at time zero unless the case supplies them.
+function SearchResultItem({ renderSlot = renderNoRowEntries, now = 0, result, ...props }: Omit<SearchResultItemProps, 'renderSlot' | 'now' | 'result'>
+  & Partial<Pick<SearchResultItemProps, 'renderSlot' | 'now'>> & { result: SearchRow }) {
+  return <SearchResultItemComponent {...props} renderSlot={renderSlot} now={now}
+    result={{ blank: false, pinned: false, updatedAt: 0, ...result }} />
 }
 
 // Direct header specs hold every access answer unless the case refuses one.
@@ -287,7 +299,7 @@ describe('workspace browser rows', () => {
 
   it('renders a selected content-search row and opens only its session', () => {
     const onOpen = vi.fn()
-    const result: SearchResultNode = {
+    const result: SearchRow = {
       id: sid('result'),
       title: 'Result title',
       workspace: 'Workspace context',
@@ -361,7 +373,7 @@ describe('workspace browser rows', () => {
 
   it('drops a leading Markdown marker from the title and decodes JSON escapes only in tool-call excerpts', () => {
     const base = { workspace: 'Project', running: false, runningSubagentCount: 0, completed: false, failed: false, archived: false }
-    const row = (result: SearchResultNode) => render(<SearchResultItem result={result} query="" currentId={undefined} onOpen={vi.fn()}
+    const row = (result: SearchRow) => render(<SearchResultItem result={result} query="" currentId={undefined} onOpen={vi.fn()}
       onUnarchive={vi.fn()} useSessionAccess={allowAllAccess.useSessionAccess} t={t} />)
     // Tool arguments are stored as JSON text, so the excerpt carries its escape sequences.
     const call = row({
@@ -391,7 +403,7 @@ describe('workspace browser rows', () => {
   })
 
   it('withholds the search-result restore control while the Session access excludes unarchiving', () => {
-    const result: SearchResultNode = {
+    const result: SearchRow = {
       id: sid('archived-result'), title: 'Archived', workspace: 'Project',
       running: false, runningSubagentCount: 0, completed: false, failed: false, archived: true,
     }
@@ -413,7 +425,7 @@ describe('workspace browser rows', () => {
     ['plan-review', '计划待审'],
     ['question', '等待回答'],
   ] as const)('shows %s ahead of running in search results', (pendingInteraction, label) => {
-    const result: SearchResultNode = {
+    const result: SearchRow = {
       id: sid(pendingInteraction), title: 'Needs input', workspace: 'Project',
       pendingInteraction, running: true, runningSubagentCount: 0, completed: false, failed: false, archived: false,
     }
@@ -1424,8 +1436,48 @@ describe('workspace browser rows', () => {
     expect(onRenameRequest).toHaveBeenCalledOnce()
   })
 
+  it('shows the list row hover card on a search result', () => {
+    vi.useFakeTimers()
+    try {
+      const hover = vi.fn((name: RowSlotName, _props: unknown) => name === 'sidebar.session.row.hover' ? <span>Scheduled section</span> : null)
+      render(<SearchResultItem query="" currentId={undefined} onOpen={vi.fn()} onUnarchive={vi.fn()}
+        useSessionAccess={allowAllAccess.useSessionAccess} t={t} now={60_000} home="/Users/me"
+        renderSlot={hover as RowRenderSlot} result={{
+          id: sid('hovered'), title: 'Hovered result', workspace: 'Project', running: true, runningSubagentCount: 0,
+          completed: false, failed: false, archived: false, updatedAt: 0, cwd: '/Users/me/Project', snippet: 'excerpt',
+        }} />)
+      fireEvent.pointerEnter(screen.getByRole('treeitem').parentElement as HTMLElement)
+      act(() => { vi.advanceTimersByTime(800) })
+      // The same full title, home-relative path, relative time, Session section, and live status as a list row.
+      expect(screen.getAllByText('Hovered result')).toHaveLength(2)
+      expect(screen.getByText('~/Project')).toBeTruthy()
+      expect(screen.getByText('Scheduled section')).toBeTruthy()
+      expect(hover).toHaveBeenCalledWith('sidebar.session.row.hover', { sessionId: sid('hovered') })
+      expect(screen.getAllByText('进行中')).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('copies no title from an untitled search result hover card', () => {
+    vi.useFakeTimers()
+    try {
+      render(<SearchResultItem query="" currentId={undefined} onOpen={vi.fn()} onUnarchive={vi.fn()}
+        useSessionAccess={allowAllAccess.useSessionAccess} t={t} result={{
+          id: sid('untitled'), title: '', workspace: 'Project', running: false, runningSubagentCount: 0,
+          completed: false, failed: false, archived: false,
+        }} />)
+      fireEvent.pointerEnter(screen.getByRole('treeitem').parentElement as HTMLElement)
+      act(() => { vi.advanceTimersByTime(800) })
+      expect(screen.getAllByText('未命名')).toHaveLength(2)
+      expect(screen.queryByRole('button', { name: '复制' })).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('flags an archived content-search result', () => {
-    const result: SearchResultNode = {
+    const result: SearchRow = {
       id: sid('result'), title: 'Old result', workspace: 'Workspace context',
       running: false, runningSubagentCount: 0, completed: false, failed: false, archived: true,
     }
@@ -1597,7 +1649,7 @@ it.each([['未命名', t], ['Untitled', tEn]])('labels unnamed history as %s', (
 })
 
 it.each([['未命名', t], ['Untitled', tEn]])('labels unnamed search results as %s', (label, translate) => {
-  const result: SearchResultNode = { id: sid('unnamed-search'), title: '', workspace: 'Project',
+  const result: SearchRow = { id: sid('unnamed-search'), title: '', workspace: 'Project',
     running: false, runningSubagentCount: 0, completed: false, failed: false, archived: false }
   const onOpen = vi.fn()
   render(<SearchResultItem result={result} query="" currentId={undefined} onOpen={onOpen}

@@ -870,6 +870,8 @@ describe('deriveSearchResults', () => {
           pendingInteraction: 'plan-review',
           completed: false, failed: false,
           archived: false,
+          // Search rows carry the list row facts the hover card shows.
+          blank: false, pinned: false, updatedAt: 30, cwd: '/projects/a',
         },
         {
           id: workspaceHit.id,
@@ -880,6 +882,7 @@ describe('deriveSearchResults', () => {
           runningSubagentCount: 0,
           completed: false, failed: false,
           archived: false,
+          blank: false, pinned: false, updatedAt: 20, cwd: '/projects/b',
         },
         {
           id: contentHit.id,
@@ -889,6 +892,7 @@ describe('deriveSearchResults', () => {
           runningSubagentCount: 0,
           completed: false, failed: false,
           archived: false,
+          blank: false, pinned: false, updatedAt: 10, cwd: '/projects/c',
           field: 'response',
           snippet: 'body needle excerpt',
           highlights: [],

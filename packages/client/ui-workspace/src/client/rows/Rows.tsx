@@ -17,7 +17,7 @@ import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client
 import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
-import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'
+import { PHRASE_GAP, type GroupNode, type SearchResultNode, type SessionNode } from '../tree.ts'
 import css from './Rows.module.css'
 
 /** Sidebar-owned layout values needed by row copies mounted outside the sidebar. */
@@ -426,11 +426,14 @@ function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
  * @param props.onUnarchive - unarchive an archived result row.
  * @param props.useSessionAccess - the browser root's Session access Hook; the restore control
  * appears only while the snapshot allows `workspace/unarchiveSession` for that Session.
+ * @param props.now - clock for the hover card's relative time.
+ * @param props.renderSlot - renders the hover card's Session section, as on list rows.
+ * @param props.home - Host account home; POSIX home-rooted hover paths display as `~`.
  * @param props.t - Workspace-browser translation seat.
- * @returns the result row.
+ * @returns the result row with the same hover card as its list row.
  */
 export function SearchResultItem({
-  result, query, currentId, onOpen, onUnarchive, useSessionAccess, t,
+  result, query, currentId, onOpen, onUnarchive, useSessionAccess, now, renderSlot, home, t,
 }: {
   result: SearchResultNode
   /** Current search text; its terms are marked in the title and the Workspace label. */
@@ -438,8 +441,11 @@ export function SearchResultItem({
   currentId: string | undefined
   onOpen: (id: SearchResultNode['id']) => void
   onUnarchive: (id: SearchResultNode['id']) => void
+  now: number
+  /** Host account home; POSIX home-rooted hover paths display as `~`. */
+  home?: string | undefined
   t: RowTranslate
-} & Pick<WorkspaceBrowserProps, 'useSessionAccess'>) {
+} & Pick<WorkspaceBrowserProps, 'useSessionAccess'> & PropsRenderSlots<'sidebar.session.row.hover'>) {
   const selected = result.id === currentId
   const canUnarchive = useSessionAccess(result.id, 'workspace/unarchiveSession')
   const statuses = sessionStatuses(result, t)
@@ -448,7 +454,7 @@ export function SearchResultItem({
   const workspace = result.workspace || t('group.ungrouped')
   // A title match is marked in the title, so its excerpt would repeat it.
   const excerpt = result.field === 'title' ? undefined : result.snippet
-  return (
+  const ownRow = (
     <div
       className={clsx(css.searchResultRow, selected && css.selected, result.archived && css.archived)}
       role="treeitem"
@@ -489,13 +495,27 @@ export function SearchResultItem({
       </span>
     </div>
   )
+  return (
+    <HoverCard
+      anchor={ownRow}
+      content={<SessionHoverContent
+        node={result}
+        cwd={result.cwd === undefined ? undefined : abbreviateHomePath(result.cwd, home)}
+        now={now}
+        renderSlot={renderSlot}
+        t={t}
+      />}
+      openDelayMs={800}
+      grouped
+      copyText={result.title === '' ? undefined : result.title}
+      copyLabel={t('copy')}
+      copiedLabel={t('hover.copied')}
+    />
+  )
 }
 
 /** Characters kept before the leading match when a snippet starts earlier, so the match stays inside the two-line excerpt. */
 const SNIPPET_LEAD_CHARS = 16
-
-/** Non-word characters allowed between two marks of one phrase, as in the Host's ranking. */
-const PHRASE_GAP = 3
 
 const NON_WORD = /^[^\p{L}\p{N}\p{M}_]*$/u
 
@@ -572,15 +592,6 @@ function markedText(text: string, ranges: NonNullable<SearchResultNode['highligh
 
 /** Characters that JSON escape sequences in a stored tool argument stand for. */
 const JSON_ESCAPES: Readonly<Record<string, string>> = { '"': '"', '\\': '\\', '/': '/' }
-
-/**
- * Whether a UTF-16 code unit is the second half of a surrogate pair.
- * @param unit - code unit.
- * @returns whether it is a low surrogate.
- */
-function isLowSurrogate(unit: number): boolean {
-  return unit >= 0xDC00 && unit <= 0xDFFF
-}
 
 /** Displayed text of one escape sequence or whitespace run of a stored excerpt. */
 function displayedUnit(source: string): string {
@@ -662,7 +673,8 @@ function highlightedSnippet(
   const first = leadingMatch(shown.text, ranges)
   let cursor = first > SNIPPET_LEAD_CHARS ? first - SNIPPET_LEAD_CHARS : 0
   // The lead starts on a whole code point: a cut between the halves of a surrogate pair moves back one unit.
-  if (cursor > 0 && isLowSurrogate(shown.text.charCodeAt(cursor))) cursor -= 1
+  const unit = shown.text.charCodeAt(cursor)
+  if (cursor > 0 && unit >= 0xDC00 && unit <= 0xDFFF) cursor -= 1
   const parts: ReactNode[] = cursor === 0 ? [] : ['…']
   for (const { start, end } of ranges) {
     if (start < cursor || end <= start) continue

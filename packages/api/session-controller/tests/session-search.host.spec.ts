@@ -125,7 +125,8 @@ describe('session.searchStream', () => {
     const progress = { state: 'failed' as const, counts: { indexed: 8, total: 9 } }
     const { remote, stub } = await withStub(() => [{ type: 'done', hasMore: false, complete: false, progress }], true, ['old'])
     const next = { query: 'x', seen: [SessionId('first')], expanded: true, continuation: true }
-    expect(await collect(remote.searchStream(next))).toEqual([{ type: 'done', hasMore: false, available: true, complete: false, progress }])
+    // Store-wide counts stay on the Host; the sidebar reads only the coverage state.
+    expect(await collect(remote.searchStream(next))).toEqual([{ type: 'done', hasMore: false, available: true, complete: false, progress: { state: 'failed' } }])
     expect(stub.queries[0]?.query.excludeSessionIds).toEqual(['old', 'first'])
     await collect(remote.searchStream({ ...next, archived: 'only' }))
     expect(stub.queries[1]?.query).toMatchObject({ includeSessionIds: ['old'], excludeSessionIds: ['first'] })

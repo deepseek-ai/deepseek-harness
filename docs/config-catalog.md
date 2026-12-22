@@ -251,8 +251,6 @@ export interface Config {
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
-  /** Maximum UTF-16 code units accepted in a `session/search` or `session/searchStream` query. Defaults to 500. */
-  readonly searchQueryMaxChars?: number
   /** Maximum hits requested per expanded continuation window in `session/searchStream`. Defaults to 100. */
   readonly searchExpandedLimit?: number
 }

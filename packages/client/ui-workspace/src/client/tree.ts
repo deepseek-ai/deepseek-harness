@@ -101,22 +101,9 @@ export interface GroupNode {
   sessions: readonly SessionNode[]
 }
 
-/** One flat search row combining list metadata with an optional content match. */
-export interface SearchResultNode {
-  id: SessionId
-  title: string
+/** One flat search row: the Session's list row facts, its Workspace label, and an optional content match. */
+export interface SearchResultNode extends SessionNode {
   workspace: string
-  /** A Session-scoped UI consumer is awaiting this user. */
-  pendingInteraction?: SessionPendingInteractionStatus
-  running: boolean
-  /** Running direct children in the loaded subagent catalog. */
-  runningSubagentCount: number
-  /** Host-confirmed unread completion or explicit unread mark. */
-  completed: boolean
-  /** Latest unread completion ended with an execution error. */
-  failed: boolean
-  /** In the registry-global archive set: shown grayed and not openable. */
-  archived: boolean
   /** Session text the Host content match is in; a `title` match marks the title instead of showing an excerpt. */
   field?: SessionSearchResultItem['field']
   /** Host content-search excerpt for this Session. */
@@ -564,13 +551,15 @@ interface SidebarIndex {
 }
 
 /**
- * Index nonblank visible Sessions, newest first, reusing unchanged text keys.
- * @param list - current summaries.
- * @param workspaces - Workspace titles and membership.
- * @param archivedSessionIds - global archive set.
- * @param archivedFilter - archive visibility.
- * @param previous - previous prepared keys for this sidebar.
- * @returns membership, labels and prepared search data for one list snapshot.
+ * Search index over the Sessions sidebar search can show, newest first: title
+ * and Workspace match fuzzily, the Session id as a substring. Blank placeholders
+ * are left out because their canonical title displays localized.
+ * @param list - session metadata authority.
+ * @param workspaces - Workspace membership and display labels.
+ * @param archivedSessionIds - registry-global archive set (members match per the archived filter).
+ * @param archivedFilter - archived-row visibility choice; search follows it.
+ * @param previous - the index of an earlier list; its prepared titles, labels, and ids are reused.
+ * @returns the index and Workspace labels {@link deriveSearchResults} searches.
  */
 export function sessionSearchIndex(
   list: SessionListState,
@@ -603,8 +592,10 @@ interface MetadataMatches {
 
 const WORD_CHAR = /[\p{L}\p{N}\p{M}_]/u
 
+const NO_SESSIONS: ReadonlySet<SessionId> = new Set()
+
 /** Non-word characters allowed between two adjacent phrase terms, as in the Host's ranking. */
-const PHRASE_GAP = 3
+export const PHRASE_GAP = 3
 
 function wordAt(text: string, index: number): boolean {
   return index >= 0 && index < text.length && WORD_CHAR.test(text[index] as string)
@@ -700,21 +691,13 @@ export function deriveSearchResults(
   return {
     items: [...ordered.values()].slice(0, limit).map((summary) => {
       const match = contentBySession.get(summary.id)
-      const status = statuses.get(summary.id)
-      const pendingInteraction = visiblePendingKind(status?.pendingInteraction?.kind)
+      // Search shows no pinned block, so the row's facts match an unpinned list row.
+      const node = sessionNode(summary, list, statuses, NO_SESSIONS, archived)
       return {
-        id: summary.id,
+        ...node,
         // A Session the list has not read a title for yet shows the title the search index holds.
-        title: sessionTitle(summary) || (match?.title?.trim() ?? ''),
+        title: node.title || (match?.title?.trim() ?? ''),
         workspace: labelOf(summary),
-        running: status?.running ?? summary.running,
-        runningSubagentCount: runningChildCount(list, summary.id, statuses),
-        ...(pendingInteraction === undefined
-          ? {}
-          : { pendingInteraction }),
-        completed: status?.completionUnread === true,
-        failed: status?.completionFailed === true,
-        archived: archived.has(summary.id),
         ...match === undefined ? {} : { field: match.field, snippet: match.snippet, highlights: match.highlights },
       }
     }),

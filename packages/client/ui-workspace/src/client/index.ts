@@ -421,8 +421,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     setDirectoryBusy: shortcutControls.directoryBusy,
     hooks: { workspaceActionRequest, contextMenuOpener: ctx.contextMenus.opener, directoryFlow: browserFlowSource, hostInfo,
       headerActionCount,
-      searchDebounceMs: config.searchDebounceMs, searchRetryMs: config.searchRetryMs, searchRetryMaxMs: config.searchRetryMaxMs,
-      searchPageSize: config.searchPageSize, searchQueryMaxChars: config.searchQueryMaxChars,
+      searchRetryMs: config.searchRetryMs, searchRetryMaxMs: config.searchRetryMaxMs,
       workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog },
   })
   const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({

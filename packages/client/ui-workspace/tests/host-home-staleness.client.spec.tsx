@@ -1,11 +1,5 @@
 // @vitest-environment jsdom
 import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
-
-import type { WorkspaceNavigationConfig } from '../src/types.ts'
-
-const workspaceConfig = () => syncedConfig<WorkspaceNavigationConfig>({
-  recentViewLimit: 10, searchDebounceMs: 150, searchRetryMs: 2000, searchRetryMaxMs: 30_000, searchPageSize: 20, searchQueryMaxChars: 500,
-})
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 /**
@@ -59,7 +53,7 @@ async function bench() {
     { 'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SECTION_INJECT } } as never,
     SidebarFrame as never,
   )
-  await runtime.mount({ inject: [...inject], apply }, workspaceConfig())
+  await runtime.mount({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
   return { runtime, remote }
 }
 

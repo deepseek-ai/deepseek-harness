@@ -180,11 +180,8 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     useDirectoryFlow: bindSnapshotSelector({ getSnapshot: () => true, subscribe: () => () => {} }),
     useHeaderActionCount: select => select(0),
     useHostInfo: selector => selector({ home: undefined, isLoopback: true }),
-    useSearchDebounceMs: selector => selector(150),
     useSearchRetryMs: selector => selector(2000),
     useSearchRetryMaxMs: selector => selector(30_000),
-    useSearchPageSize: selector => selector(20),
-    useSearchQueryMaxChars: selector => selector(500),
     renderSlot: renderDirectoryFlowOnly,
     renderFactorySlot: renderMenuButton,
     t,
@@ -1606,7 +1603,7 @@ describe('WorkspaceBrowser', () => {
           yield { type: 'matches', items: [contentHit('one', 'needle')] }
           yield {
             type: 'done', hasMore: false, available: true, complete: false,
-            progress: { state: 'failed', counts: { indexed: 17, total: 23 } },
+            progress: { state: 'failed' },
           }
         },
       })
@@ -1632,7 +1629,7 @@ describe('WorkspaceBrowser', () => {
         yield { type: 'matches', items }
         yield {
           type: 'done', available: true, complete: false, hasMore: false,
-          progress: { state: runs === 1 ? 'indexing' : 'failed', counts: { indexed: runs, total: 3 } },
+          progress: { state: runs === 1 ? 'indexing' : 'failed' },
         }
       })
       mount({ useSessions: hook(sessionState([summary('one', 1), summary('two', 2)])), searchSessions })
@@ -2133,11 +2130,8 @@ describe('WorkspaceBrowser', () => {
       expect(searchSessions).toHaveBeenCalledTimes(7)
       mount({
         searchSessions,
-        useSearchDebounceMs: selector => selector(undefined),
         useSearchRetryMs: selector => selector(undefined),
         useSearchRetryMaxMs: selector => selector(undefined),
-        useSearchPageSize: selector => selector(undefined),
-        useSearchQueryMaxChars: selector => selector(undefined),
       })
     } finally {
       vi.useRealTimers()

@@ -247,7 +247,7 @@ describe('Session Controller access', () => {
           { sessionId: SHARED, field: 'response', snippet: 'shared hit', highlights: [] },
         ],
       },
-      { type: 'done', hasMore: true, available: true, complete: false, progress: { state: 'failed', counts: { indexed: 1, total: 2 } } },
+      { type: 'done', hasMore: true, available: true, complete: false, progress: { state: 'failed' } },
     ]
     vi.spyOn(ApiSessionList.prototype, 'searchStream').mockImplementation(async function* () { yield* frames })
     const read = async (principal: Principal): Promise<SessionSearchFrame[]> => {

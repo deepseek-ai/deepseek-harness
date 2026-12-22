@@ -47,4 +47,4 @@ Status: implemented
 - 浏览器与协议层包可以零运行时依赖导入 `@deepseek-ai/dsh-session-search/types`。
 - Session 控制器的 `session.search` 与实验性的 `session_search`、`session_event_search` 工具调用 `ctx.sessionSearch`。随附组合挂载通过 `ctx.sessionPersistence` 读取会话的 [`dsh-session-search-sqlite`](../../../../packages/session-search/session-search-sqlite/README.zh.md)，因此搜索可用于默认的 JSONL 存储。
 - `ctx.sessionQuery` 的 `searchSessions` 与 `searchEvents` 方法仍供直接调用方使用；随附消费方均不再使用它们。
-- 侧边栏读取 `session.searchStream`，它在每批提供方结果到达时立即转发，因此首批命中会在有界结果完成前渲染。控制器把侧边栏的归档筛选映射为 `excludeSessionIds` 或 `includeSessionIds`；侧边栏搜索覆盖所有 Workspace。
+- 侧边栏读取 `session.searchStream`，它在每批提供方结果到达时立即转发，因此首批命中会在有界结果完成前渲染。

@@ -34,12 +34,13 @@ import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import { WorkspacePickFlow, type WorkspacePickFlowHandle } from '../WorkspacePicker.tsx'
 import css from './WorkspaceBrowser.module.css'
 
-/** Fallback search timings before Host-synced Config arrives. */
-const DEFAULT_SEARCH_DEBOUNCE_MS = 150
+/** Pause between the latest keystroke and a Host content-search request. */
+const SEARCH_DEBOUNCE_MS = 150
+/** `session.search` wire bound, measured in JavaScript UTF-16 code units. */
+const SEARCH_QUERY_MAX_CODE_UNITS = 500
+/** Fallback retry pauses before Host-synced Config arrives. */
 const DEFAULT_SEARCH_RETRY_MS = 2000
 const DEFAULT_SEARCH_RETRY_MAX_MS = 30_000
-/** Fallback search query length bound in UTF-16 code units before Host-synced Config arrives. */
-const DEFAULT_SEARCH_QUERY_MAX_CODE_UNITS = 500
 /** Non-blank Session rows visible per Workspace while no Session raises its watermark. */
 const SESSION_WATERMARK_BASE = 5
 /** Highest watermark that attention-bearing Sessions raise automatically; Show more and search reveals may exceed it. */
@@ -95,10 +96,10 @@ function raiseWatermarks(
 }
 
 /** Keep controlled input and RPC payload inside the session.search wire contract. */
-function sanitizeSearchQuery(value: string, maxCodeUnits: number): string {
+function sanitizeSearchQuery(value: string): string {
   const withoutNul = value.replaceAll('\0', '')
-  if (withoutNul.length <= maxCodeUnits) return withoutNul
-  let end = maxCodeUnits
+  if (withoutNul.length <= SEARCH_QUERY_MAX_CODE_UNITS) return withoutNul
+  let end = SEARCH_QUERY_MAX_CODE_UNITS
   const last = withoutNul.charCodeAt(end - 1)
   const next = withoutNul.charCodeAt(end)
   if (last >= 0xD800 && last <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) end--
@@ -827,8 +828,12 @@ function SearchResults({
   showMore,
   usePanelInfo,
   useSessionAccess,
+  renderSlot,
+  home,
   t,
-}: Pick<WorkspaceBrowserProps, 'useSessions' | 'useSessionStatus' | 'open' | 't' | 'usePanelInfo' | 'useSessionAccess'> & {
+}: Pick<WorkspaceBrowserProps, 'useSessions' | 'useSessionStatus' | 'open' | 't' | 'usePanelInfo' | 'useSessionAccess' | 'renderSlot'> & {
+  /** Host account home for POSIX hover-path abbreviation. */
+  home?: string | undefined
   workspaces: readonly WorkspaceView[]
   archivedSessionIds: readonly SessionNode['id'][]
   /** Search matches follow the archived filter selected for the list. */
@@ -864,6 +869,7 @@ function SearchResults({
     () => deriveSearchResults(local, statuses, currentRemote, resultLimit),
     [local, statuses, currentRemote, resultLimit],
   )
+  const now = Date.now()
   const loading = currentRemote.status === 'loading'
   const indexing = !currentRemote.complete && (currentRemote.progress?.state ?? 'indexing') === 'indexing'
   const skeleton = (loading || indexing || results.hasMore) && (
@@ -892,6 +898,9 @@ function SearchResults({
               onOpen={open}
               onUnarchive={onUnarchive}
               useSessionAccess={useSessionAccess}
+              now={now}
+              renderSlot={renderSlot}
+              home={home}
               t={t}
             />
           ))}
@@ -949,11 +958,8 @@ export function WorkspaceBrowser({
   useDirectoryFlow,
   useHeaderActionCount,
   useHostInfo,
-  useSearchDebounceMs,
   useSearchRetryMs,
   useSearchRetryMaxMs,
-  useSearchPageSize,
-  useSearchQueryMaxChars,
   useShortcuts,
   useWorkspaceShortcuts,
   requestSearch,
@@ -964,11 +970,8 @@ export function WorkspaceBrowser({
   t,
 }: WorkspaceBrowserProps) {
   const home = useHostInfo(info => info.home)
-  const searchDebounceMs = useSearchDebounceMs(ms => ms ?? DEFAULT_SEARCH_DEBOUNCE_MS)
   const searchRetryMs = useSearchRetryMs(ms => ms ?? DEFAULT_SEARCH_RETRY_MS)
   const searchRetryMaxMs = useSearchRetryMaxMs(ms => ms ?? DEFAULT_SEARCH_RETRY_MAX_MS)
-  const searchPageSize = useSearchPageSize(size => size ?? searchResultLimit)
-  const searchQueryMaxChars = useSearchQueryMaxChars(chars => chars ?? DEFAULT_SEARCH_QUERY_MAX_CODE_UNITS)
   const shortcuts = useShortcuts(rows => rows)
   const searchShortcut = shortcuts.find(row => row.id === 'session.search')
   const addShortcut = shortcuts.find(row => row.id === 'workspace.add')
@@ -1133,7 +1136,7 @@ export function WorkspaceBrowser({
     setSearchExpanded(expanded)
   }, [wide])
   const [revealSessionId, setRevealSessionId] = useState<SessionId | undefined>(undefined)
-  const normalizedQuery = sanitizeSearchQuery(query, searchQueryMaxChars).trim()
+  const normalizedQuery = sanitizeSearchQuery(query).trim()
   const [remoteSearch, setRemoteSearch] = useState<RemoteSearchState>({
     query: '',
     status: 'idle',
@@ -1222,13 +1225,13 @@ export function WorkspaceBrowser({
     scope: typeof scope
     limit: number
     before?: readonly SessionSearchResultItem[] | undefined
-  }>({ scope, limit: searchPageSize })
-  if (page.scope !== scope) setPage({ scope, limit: searchPageSize })
+  }>({ scope, limit: searchResultLimit })
+  if (page.scope !== scope) setPage({ scope, limit: searchResultLimit })
   const { before } = page
   const showMore = useCallback(() => {
     const fetch = remoteSearch.hasMore && remoteSearch.items.length <= page.limit
-    setPage({ scope, limit: page.limit + searchPageSize, before: fetch ? remoteSearch.items : before })
-  }, [scope, page.limit, searchPageSize, before, remoteSearch])
+    setPage({ scope, limit: page.limit + searchResultLimit, before: fetch ? remoteSearch.items : before })
+  }, [scope, page.limit, searchResultLimit, before, remoteSearch])
   useEffect(() => {
     if (collapsed || normalizedQuery === '') {
       setRemoteSearch({ query: '', status: 'idle', items: [], hasMore: false, complete: true })
@@ -1292,13 +1295,13 @@ export function WorkspaceBrowser({
         })
       }, delay)
     }
-    schedule(false, expanded ? 0 : searchDebounceMs)
+    schedule(false, expanded ? 0 : SEARCH_DEBOUNCE_MS)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
   }, [collapsed, normalizedQuery, archivedSearch, searchedArchive, before, searchSessions,
-    searchDebounceMs, searchRetryMs, searchRetryMaxMs])
+    searchRetryMs, searchRetryMaxMs])
   // The search results' restore button; the row actions own the rest of the
   // Session verbs as slot entries.
   const onSessionUnarchive = useCallback((sessionId: SessionNode['id']) => {
@@ -1356,10 +1359,10 @@ export function WorkspaceBrowser({
                 className={css.searchInput}
                 type="text"
                 placeholder={t('search.placeholder')}
-                maxLength={searchQueryMaxChars}
+                maxLength={SEARCH_QUERY_MAX_CODE_UNITS}
                 value={query}
                 tabIndex={searchExpanded ? 0 : -1}
-                onChange={(e) => { setQuery(sanitizeSearchQuery(e.target.value, searchQueryMaxChars)) }}
+                onChange={(e) => { setQuery(sanitizeSearchQuery(e.target.value)) }}
                 onKeyDown={(e) => {
                   if (e.key !== 'Escape') return
                   setQuery('')
@@ -1486,6 +1489,8 @@ export function WorkspaceBrowser({
             resultLimit={page.limit}
             moreRef={moreRef}
             showMore={showMore}
+            renderSlot={renderSlot}
+            home={home}
             t={t}
           />
         )}

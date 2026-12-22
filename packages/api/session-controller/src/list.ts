@@ -17,9 +17,7 @@ import type {
   SessionSearchStreamRequest, SessionSearchValue, SessionSummary,
 } from './types.ts'
 
-const DEFAULT_SEARCH_QUERY_MAX_CHARS = 500
-/** Default ceiling for an explicitly expanded sidebar search. */
-const DEFAULT_EXPANDED_SEARCH_LIMIT = 100
+const SESSION_SEARCH_QUERY_MAX_CHARS = 500
 
 const imageLimitsSchema = z.object({
   maxImageBytes: z.number().int().positive(),
@@ -35,14 +33,12 @@ export class ApiSessionList {
   /**
    * @param ctx - Host context carrying Session, query, persistence, and projection services.
    * @param workSliceMs - Resolved positive integral list-work budget in milliseconds.
-   * @param searchQueryMaxChars - Maximum UTF-16 code units accepted in a search query.
    * @param searchExpandedLimit - Maximum hits requested per expanded continuation window.
    */
   constructor(
     private readonly ctx: Context,
     private readonly workSliceMs: number,
-    private readonly searchQueryMaxChars = DEFAULT_SEARCH_QUERY_MAX_CHARS,
-    private readonly searchExpandedLimit = DEFAULT_EXPANDED_SEARCH_LIMIT,
+    private readonly searchExpandedLimit: number,
   ) {}
 
   /**
@@ -174,7 +170,7 @@ export class ApiSessionList {
    * @returns `matches` batches followed by one `done` frame.
    */
   async *searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
-    const query = normalizeSearchQuery(request.query, this.searchQueryMaxChars)
+    const query = normalizeSearchQuery(request.query)
     signal.throwIfAborted()
     const service = this.ctx.get('sessionSearch')
     if (service === undefined || !service.capabilities().enabled) {
@@ -198,7 +194,9 @@ export class ApiSessionList {
       for await (const frame of frames) {
         signal.throwIfAborted()
         if (frame.type === 'done') {
-          yield { type: 'done', hasMore: frame.hasMore, available: true, complete: frame.complete, progress: frame.progress }
+          // Only the coverage state leaves the Host; store-wide counts stay with the provider.
+          yield { type: 'done', hasMore: frame.hasMore, available: true, complete: frame.complete,
+            ...frame.progress === undefined ? {} : { progress: { state: frame.progress.state } } }
           return
         }
         yield {
@@ -273,15 +271,15 @@ function hintsOf(
   return { kind, asOfSeq: block.asOfSeq, values: block.values }
 }
 
-function normalizeSearchQuery(query: string, maxChars: number): string {
+function normalizeSearchQuery(query: string): string {
   const normalized = query.trim()
   if (normalized.length === 0) {
     throw new RemoteError('gateway/bad-request', 'session search query must not be empty', {})
   }
-  if (normalized.length > maxChars) {
+  if (normalized.length > SESSION_SEARCH_QUERY_MAX_CHARS) {
     throw new RemoteError(
       'gateway/bad-request',
-      `session search query must contain at most ${maxChars} UTF-16 code units`,
+      `session search query must contain at most ${SESSION_SEARCH_QUERY_MAX_CHARS} UTF-16 code units`,
       {},
     )
   }

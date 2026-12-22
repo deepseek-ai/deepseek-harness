@@ -332,16 +332,10 @@ export type WorkspaceBrowserInjected = {
      * saw. Select the field the surface needs (`info => info.home`).
      */
     hostInfo: HostObservable<RemoteHostFacts>
-    /** Synced pause in milliseconds between the latest keystroke and a Host content-search request. */
-    searchDebounceMs: HostObservable<number | undefined>
     /** Synced initial pause in milliseconds before repeating an incomplete search. */
     searchRetryMs: HostObservable<number | undefined>
     /** Synced upper bound in milliseconds between repeated incomplete-search requests. */
     searchRetryMaxMs: HostObservable<number | undefined>
-    /** Synced number of merged rows revealed initially and on each scroll or More step. */
-    searchPageSize: HostObservable<number | undefined>
-    /** Synced maximum UTF-16 code units accepted by the sidebar search input. */
-    searchQueryMaxChars: HostObservable<number | undefined>
     workspaceShortcuts: HostObservable<WorkspaceShortcutState>
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>
   }

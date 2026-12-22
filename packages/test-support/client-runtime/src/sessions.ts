@@ -730,6 +730,7 @@ export class TestSessions implements ISessions {
     const iterator = frames.values()
     return { [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve(iterator.next()) }) }
   }
+
   /**
    * Recorded fork stub: no child materializes (benches asserting the full
    * fork flow drive the production service; this face only proves the call).
