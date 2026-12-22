@@ -600,9 +600,10 @@ describe('turn numbering continues across seeded sessions', () => {
     await ctx2.plugin(AgentLoop, {})
     ctx2.llm.registerAdapter(['mock'], second)
 
-    const { agent: forked } = await ctx2.agents.create({
-      sessionId: brandString<SessionId>('forked'),
-      seed: agent.session.snapshotEvents(),
+    const data = await ctx2.sessionData.create(
+      brandString<SessionId>('forked'), undefined, { seed: agent.session.snapshotEvents() },
+    )
+    const { agent: forked } = await ctx2.agents.createFromData(data, {
       agentOptions: { provider: 'mock', model: 'mock' },
     })
 
@@ -649,9 +650,11 @@ describe('turn numbering continues across seeded sessions', () => {
     const closer = child.snapshotEvents().at(-1)
     expect(closer?.type === 'turn/end' && closer.data.reason).toEqual({ kind: 'forked' })
 
-    const { agent: forked } = await ctx.agents.create({
-      sessionId: brandString<SessionId>('mid-turn-agent'), seed: child.snapshotEvents(),
-      inheritedEventCount: child.inheritedEventCount, meta: { isSeeded: true },
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('mid-turn-agent'), { isSeeded: true },
+      { seed: child.snapshotEvents(), inheritedEventCount: child.inheritedEventCount },
+    )
+    const { agent: forked } = await ctx.agents.createFromData(data, {
       agentOptions: { provider: 'mock', model: 'mock' },
     })
     const turns: number[] = []
@@ -749,9 +752,11 @@ describe('forked tool history reaches the next model request', () => {
       }
       const inheritedResults = source.slice(0, boundary.seq + 1).filter(event => event.type === 'tool/result')
       const expectedResults = [...inheritedResults, ...results].map(event => event.data.message)
-      const { agent: forked } = await ctx.agents.create({
-        sessionId: brandString<SessionId>('paired-child-agent'), seed: child.snapshotEvents(),
-        inheritedEventCount: child.inheritedEventCount, meta: { isSeeded: true },
+      const data = await ctx.sessionData.create(
+        brandString<SessionId>('paired-child-agent'), { isSeeded: true },
+        { seed: child.snapshotEvents(), inheritedEventCount: child.inheritedEventCount },
+      )
+      const { agent: forked } = await ctx.agents.createFromData(data, {
         agentOptions: { provider: 'mock', model: 'mock' },
       })
       send(forked, 'continue this branch')

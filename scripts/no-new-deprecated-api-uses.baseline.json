@@ -51,9 +51,6 @@
   "packages/core/agent-loop/src/runtime-context.ts": {
     "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1
   },
-  "packages/core/agent-tool-presentation/src/index.ts": {
-    "98aef7a9407cfb1913aa91d606ef6f19eb51cf2f47e7668ee24cde52446d0d22": 2
-  },
   "packages/core/session-data/src/data-array.ts": {
     "396b1ca1bcc49f8f2704a576e482ff5d6073822c933eb79b977f128a7d8a1379": 2,
     "d261db0612095122a1386a0c130eebea01b56a58122d5167f1c3ac0bb14652cc": 1

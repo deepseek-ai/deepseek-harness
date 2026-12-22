@@ -30,24 +30,22 @@ async function fixture(cold: boolean) {
     await ctx.sessions.flush(parent)
   }
   const seed = buildForkSeed(parent.snapshotEvents(), SessionSeq(1))
-  const options = {
-    sessionId: SessionId('child'), inheritedEventCount: SessionLogOffset(2), meta: { isSeeded: true },
-    seed, parentSource: { sessionId: parent.id, endSeq: SessionLogOffset(2) },
-  }
+  const childId = SessionId('child')
   let caller = ctx
   await ctx.plugin(Object.assign((inner: Context) => { caller = inner }, { inject: ['agents'] }))
-  return { ctx, parent, caller, options, seed }
+  return { ctx, parent, caller, childId, seed }
 }
 
 it('stores a cold fork from the supplied history and persists the child before publishing it', async () => {
-  const { ctx, parent, caller, options, seed } = await fixture(true)
+  const { ctx, parent, caller, childId, seed } = await fixture(true)
   const open = vi.spyOn(ctx.sessionPersistence, 'open')
   onTestFinished(() => { open.mockRestore() })
-  const child = await caller.agents.create(options)
+  const data = await parent.readonlyView().fork(childId, { at: SessionSeq(1) })
+  const child = await caller.agents.createFromData(data)
   try {
     expect(open).not.toHaveBeenCalledWith(parent.id, expect.anything(), expect.anything())
     expect(child.agent.session.snapshotEvents()).toEqual(seed)
-    const reader = await ctx.sessionPersistence.open(options.sessionId, 'read')
+    const reader = await ctx.sessionPersistence.open(childId, 'read')
     try { expect((await reader.read()).events).toEqual(child.agent.session.snapshotEvents()) }
     finally { await reader.close() }
     expect(child.agent.session.inheritedEventCount).toBe(2)
@@ -55,15 +53,15 @@ it('stores a cold fork from the supplied history and persists the child before p
 })
 
 it('creates from an empty cold prefix without fork metadata', async () => {
-  const { ctx, parent, caller, options } = await fixture(true)
-  const child = await caller.agents.create({
-    sessionId: options.sessionId,
+  const { ctx, parent, caller, childId } = await fixture(true)
+  const data = await ctx.sessionData.create(childId, {}, {
     seed: [], parentSource: { sessionId: parent.id, endSeq: SessionLogOffset(0) },
   })
+  const child = await caller.agents.createFromData(data)
   try {
     expect(child.agent.session.inheritedEventCount).toBe(0)
     expect(child.agent.session.header.isSeeded).toBe(false)
-    const reader = await ctx.sessionPersistence.open(options.sessionId, 'read')
+    const reader = await ctx.sessionPersistence.open(childId, 'read')
     try { expect((await reader.read()).events).toEqual(child.agent.session.snapshotEvents()) }
     finally { await reader.close() }
   } finally { await child.dispose() }
@@ -82,10 +80,8 @@ it('creates a fork from the supplied history when no persistence backend is moun
   const seed = buildForkSeed(parent.snapshotEvents(), SessionSeq(1))
   detach()
   const childId = SessionId('child')
-  const child = await ctx.agents.create({
-    sessionId: childId, inheritedEventCount: SessionLogOffset(2), meta: { isSeeded: true },
-    seed, parentSource: { sessionId: parent.id, endSeq: SessionLogOffset(2) },
-  })
+  const data = await parent.readonlyView().fork(childId, { at: SessionSeq(1) })
+  const child = await ctx.agents.createFromData(data)
   try {
     expect(child.agent.session.snapshotEvents()).toEqual(seed)
     expect(ctx.agents.get(childId)?.id).toBe(childId)

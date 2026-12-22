@@ -132,8 +132,7 @@ export async function readActivity(
   read: GraphqlReader, ref: ChangeRequestRef, signal: AbortSignal,
 ): Promise<ChangeRequestActivity | ForgeFailure> {
   const { host, owner, name } = checkedRepository(ref)
-  const output = await read(['api', 'graphql', '--hostname', host, '-f', `query=${ACTIVITY_QUERY}`, '-f', `owner=${owner}`,
-    '-f', `name=${name}`, '-F', `number=${ref.number}`], signal)
+  const output = await read(host, ACTIVITY_QUERY, { owner, name, number: ref.number }, signal)
   if (!output.ok) return output.failure
   const parsed = activitySchema.safeParse(output.body)
   if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the activity read' }

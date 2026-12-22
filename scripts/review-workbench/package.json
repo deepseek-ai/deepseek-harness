@@ -1,0 +1,25 @@
+{
+  "name": "@deepseek-ai/dsh-review-workbench",
+  "version": "0.1.0",
+  "description": "Turn a DeepSeek Harness PR or stack into a self-contained review page.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "scripts": {
+    "test:browser": "node tests/browser.ts"
+  },
+  "dependencies": {
+    "diff": "^9.0.0",
+    "lucide-static": "0.577.0",
+    "prettier": "^3.10.3",
+    "typescript": "6.0.3",
+    "yaml": "2.9.0",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "playwright": "1.61.1"
+  }
+}

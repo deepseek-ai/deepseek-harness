@@ -58,14 +58,14 @@ try {
   }
   const model = new HeldModel()
   ctx.effect(() => ctx.llm.registerAdapter(['update-qualification'], model))
-  assert.equal(await host.updateTasks('inspect'), false)
+  assert.equal(await host.updateTasks('inspect'), null)
   const owned = await ctx.agents.create({ sessionId: 'desktop-update-qualification', meta: { cwd: root },
     agentOptions: { provider: 'update-qualification', model: 'held' },
     setup: async agentCtx => { await ctx.agentPresets.mount(agentCtx, 'standard') } })
   try {
     const agent = owned.agent
     assert.equal(ctx.agents.get(agent.id), agent)
-    assert.equal(await host.updateTasks('inspect'), false)
+    assert.equal(await host.updateTasks('inspect'), null)
     for (const createsTask of [false, true]) {
       const entered = Promise.withResolvers()
       const finish = Promise.withResolvers()
@@ -81,13 +81,13 @@ try {
         .then(async response => ({ status: response.status, body: await response.text() }))
       try {
         await entered.promise
-        assert.equal(await host.updateTasks('inspect'), false)
+        assert.equal(await host.updateTasks('inspect'), null)
         let drained = false
         const locking = host.updateTasks('lock').then(active => { drained = true; return active })
         assert.equal((await fetch(apiUrl, { headers: { cookie } })).status, 503)
         assert.equal(drained, false)
         finish.resolve()
-        assert.equal(await locking, createsTask)
+        assert.equal(await locking, createsTask ? 'session' : null)
         assert.deepEqual(await pending, { status: 200, body: 'finished' })
         assert.equal(agent.inbox.nextTurn.length, createsTask ? 1 : 0)
         agent.inbox.clear()
@@ -99,26 +99,26 @@ try {
       agent.send(createUserMessage({ content: [{ type: 'text', text: 'Queued qualification input' }], source: { kind: 'user' } }), target, false)
       assert.equal(agent.status, 'idle')
       assert.equal(agent.inbox[field].length, 1)
-      assert.equal(await host.updateTasks('inspect'), true)
+      assert.equal(await host.updateTasks('inspect'), 'session')
       agent.inbox.clear()
-      assert.equal(await host.updateTasks('inspect'), false)
+      assert.equal(await host.updateTasks('inspect'), null)
       observed.push(target)
     }
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Hold the qualification model request' }], source: { kind: 'user' } }))
     const request = await entered.promise
     assert.equal(agent.status, 'running')
-    assert.equal(await host.updateTasks('inspect'), true)
+    assert.equal(await host.updateTasks('inspect'), 'session')
     assert.equal(request.signal.aborted, false)
-    assert.equal(await host.updateTasks('lock'), true)
+    assert.equal(await host.updateTasks('lock'), 'session')
     assert.equal((await fetch(apiUrl, { headers: { cookie } })).status, 503)
     assert.equal(request.signal.aborted, false)
     assert.equal(agent.status, 'running')
-    assert.equal(await host.updateTasks('unlock'), true)
+    assert.equal(await host.updateTasks('unlock'), 'session')
     assert.equal((await fetch(apiUrl, { headers: { cookie } })).status, 404)
     agent.cancel({ kind: 'user' })
     await agent.whenIdle()
     assert.equal(request.signal.aborted, true)
-    assert.equal(await host.updateTasks('inspect'), false)
+    assert.equal(await host.updateTasks('inspect'), null)
     observed.push('running-model', 'admission-lock-preserves-running-work', 'unlock-restores-requests')
 
     for (const event of ['user-questions/request', 'approval/request']) {
@@ -147,14 +147,14 @@ try {
         })])
         assert.equal(question.signal.aborted, false)
         assert.equal(agent.status, 'running')
-        assert.equal(await host.updateTasks('inspect'), true)
-        assert.equal(await host.updateTasks('lock'), true)
+        assert.equal(await host.updateTasks('inspect'), 'session')
+        assert.equal(await host.updateTasks('lock'), 'session')
         assert.equal(question.signal.aborted, false)
         await host.updateTasks('unlock')
         agent.cancel({ kind: 'user' })
         await agent.whenIdle()
         assert.equal(question.signal.aborted, true)
-        assert.equal(await host.updateTasks('inspect'), false)
+        assert.equal(await host.updateTasks('inspect'), null)
         observed.push(event)
       } finally {
         agent.cancel({ kind: 'user' })
@@ -182,14 +182,14 @@ try {
       try {
         await once(child.stdout, 'data', { signal: AbortSignal.timeout(15_000) })
         assert.equal(ctx.jobs.get(id, owner).status, 'running')
-        assert.equal(await host.updateTasks('inspect'), true)
+        assert.equal(await host.updateTasks('inspect'), 'background')
         assert.equal(child.exitCode, null)
         assert.equal(ctx.jobs.kill(id, owner, 'Explicit qualification stop'), 'requested')
         assert.equal(ctx.jobs.get(id, owner).status, 'stopping')
-        assert.equal(await host.updateTasks('inspect'), true)
+        assert.equal(await host.updateTasks('inspect'), 'background')
         assert.equal((await ctx.jobs.wait(id, 15_000, owner)).status, 'killed')
         assert.deepEqual(await done, { code: 0, signal: null })
-        assert.equal(await host.updateTasks('inspect'), false)
+        assert.equal(await host.updateTasks('inspect'), null)
         observed.push(owner === undefined ? 'global-node-job' : 'agent-node-job')
       } finally {
         child.stdin.end()

@@ -185,12 +185,10 @@ function registerNamedTools(ctx: Context, names: string[]): void {
 
 /** Assert the mapped PTC mode SDK includes the active plan exit binding and test tools. */
 function expectPlanPtcSdkBindings(sdk: string): void {
-  expect(sdk).toContain('interface ToolArgsMap {')
-  expect(sdk).toContain('read: Record<string, JsonValue>;')
-  expect(sdk).toContain('write: Record<string, JsonValue>;')
-  expect(sdk).toContain('interface ToolOutputMap {')
-  expect(sdk).toContain('exit_plan_mode: {\n    approved: boolean;\n  };')
-  expect(sdk).toContain('[K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;')
+  expect(sdk).toContain('tools.read: (args: Record<string, JsonValue>) => Promise<')
+  expect(sdk).toContain('tools.write: (args: Record<string, JsonValue>) => Promise<')
+  expect(sdk).toContain('tools.exit_plan_mode: (args: {')
+  expect(sdk).toContain('=> Promise<{\n  approved: boolean;\n}>')
 }
 
 let callCounter = 0

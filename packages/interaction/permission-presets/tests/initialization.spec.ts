@@ -66,11 +66,16 @@ describe('permission admission during activation', () => {
   it.each(['fresh', 'auto'] as const)('rolls back %s Agent creation before publication while registration is pending', async (kind) => {
     const { ctx, fiber, release } = await setup()
     const id = brandString<SessionId>('pending-agent')
-    const options = { sessionId: id, ...kind === 'auto' ? { seed: await autoSeed(ctx) } : {} }
+    const seed = kind === 'auto' ? await autoSeed(ctx) : undefined
+    const create = async () => {
+      if (seed === undefined) return ctx.agents.create({ sessionId: id })
+      const data = await ctx.sessionData.create(id, undefined, { seed })
+      return ctx.agents.createFromData(data)
+    }
     const published = vi.fn()
     ctx.on('agent/created', published)
 
-    await expect(ctx.agents.create(options).then(() => 'published')).rejects.toThrow(/permission:.*not ready/)
+    await expect(create().then(() => 'published')).rejects.toThrow(/permission:.*not ready/)
     expect(published).not.toHaveBeenCalled()
     expect(ctx.agents.get(id)).toBeUndefined()
     expect(ctx.sessions.get(id)).toBeUndefined()
@@ -81,18 +86,18 @@ describe('permission admission during activation', () => {
     expect(ctx.sessions.get(id)).toBeUndefined()
 
     if (kind === 'auto') {
-      await expect(ctx.agents.create(options)).rejects.toThrow(/cannot restore preset "auto"/)
+      await expect(create()).rejects.toThrow(/cannot restore preset "auto"/)
       expect(published).not.toHaveBeenCalled()
       expect(ctx.agents.get(id)).toBeUndefined()
       expect(ctx.sessions.get(id)).toBeUndefined()
       const admit = vi.fn()
       ctx.permissionPresets.registerAuto(admit)
-      const { agent } = await ctx.agents.create(options)
+      const { agent } = await create()
       expect(admit).toHaveBeenCalledTimes(1)
       expect(ctx.permissionPresets.current(agent.session)).toBe(AUTO_PRESET)
       expect(ctx.approval.overrideOf(agent.session)).toBe('never')
     } else {
-      const { agent } = await ctx.agents.create(options)
+      const { agent } = await create()
       expect(ctx.permissionPresets.current(agent.session)).toBe('workspace-write')
       expect(ctx.approval.overrideOf(agent.session)).toBe('ask')
     }

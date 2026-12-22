@@ -26,10 +26,7 @@ export async function pullRequestNode(
   read: GraphqlReader, ref: ChangeRequestRef, headSha: string | null, signal: AbortSignal,
 ): Promise<string | ForgeActionFailure> {
   const { host, owner, name } = checkedRepository(ref)
-  const node = await read([
-    'api', 'graphql', '--hostname', host, '-f', `query=${PULL_REQUEST_NODE_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
-    '-F', `number=${ref.number}`,
-  ], signal)
+  const node = await read(host, PULL_REQUEST_NODE_QUERY, { owner, name, number: ref.number }, signal)
   if (!node.ok) return { code: node.failure.code === 'unauthenticated' ? 'unauthenticated' : 'failed', message: node.failure.message }
   const parsed = nodeSchema.safeParse(node.body)
   if (!parsed.success) return { code: 'failed', message: 'unexpected GitHub response to the pull request read' }

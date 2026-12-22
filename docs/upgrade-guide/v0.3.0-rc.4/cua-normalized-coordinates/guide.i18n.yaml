@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/cua-normalized-coordinates/guide.md
+/:
+  en: a0f675e111034a78
+  zh: e510a6610b7f1a50
+/rename-the-cua-coordinate-option-to-normalized:
+  en: 47a7919720c358cb
+  zh: 3d943081eacafb64
+/rename-the-cua-coordinate-option-to-normalized/change:
+  en: bc15e16cd9d3d661
+  zh: 1c5942f955aac6d9
+/rename-the-cua-coordinate-option-to-normalized/migration:
+  en: 59929c681bbb8927
+  zh: 86c7765a631a164a

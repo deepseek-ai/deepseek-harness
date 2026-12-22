@@ -133,7 +133,7 @@ Append, seed/restore, and event adoption/snapshot reject any `header.system` and
 
 ### Build a fork seed
 
-`buildForkSeed(events, boundary)` places an inherited marker after the copied events, adds missing error tool results only for the open step, and closes that step and turn with a `forked` reason. Closed steps and turns remain unchanged, including historical missing results. The function does not check `boundary`: the caller passes the sequence number of an existing event in a log that is contiguous from zero. The returned array holds the source event objects themselves, followed by the new marker and closers. `SessionData.fork(childId, { at, meta? })` builds the child through `buildForkCreation` and the mounted `sessionData` provider.
+`buildForkSeed(events, boundary)` places an inherited marker after the copied events, adds missing error tool results only for the open step, and closes that step and turn with a `forked` reason. Closed steps and turns remain unchanged, including historical missing results. The function does not check `boundary`: the caller passes the sequence number of an existing event in a log that is contiguous from zero. The returned array holds the source event objects themselves, followed by the new marker and closers. `SessionData.fork(childId, { at, meta?, signal? })` builds the child through `buildForkCreation` and the mounted `sessionData` provider, which forwards `signal` to storage.
 
 <a id="close-an-interrupted-turn"></a>
 

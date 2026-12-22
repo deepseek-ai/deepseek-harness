@@ -2,7 +2,6 @@
 import {
   prepareStoredSession,
   MemorySessionDataService,
-  createLiveSession,
   createUnpublishedSession,
   mountAgentLoopTestDependencies,
   mountAgentLoopTestHarness,
@@ -13,7 +12,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentHandle, CreateAgentFromDataOptions, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { type ToolCallId, createMessage, createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -61,32 +60,17 @@ async function composed(workspaces: readonly Workspace[] = []): Promise<Context>
   await installSessionReadTestServices(ctx)
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
   ctx.agents.setFactory({
-    createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = await createLiveSession(ctx, {
-        id: options.sessionId,
-        ...options.seed === undefined ? {} : { seed: [...options.seed] },
-        ...options.meta === undefined ? {} : { meta: options.meta },
-        ...options.inheritedEventCount === undefined
-          ? {}
-          : { inheritedEventCount: options.inheritedEventCount },
-      })
-      const agent = {} as Agent
-      const agentCtx = ownerCtx
-      Object.assign(agent, { id: session.id, session, status: 'idle', ctx: agentCtx })
-      await options.setup?.(agentCtx, agent)
-      await registerTestAgent(ctx, agent)
-      return { agent, dispose: () => Promise.resolve() }
-    },
-    resume: () => Promise.reject(new Error('fork test sources are live')),
-    createFromData: async (ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> => {
-      const session = prepareStoredSession(ctx, data, { mode: options.mode })
+    async start(ownerCtx, request) {
+      if (request.kind !== 'data') throw new Error('expected a forked Session')
+      const { data } = request
+      const session = prepareStoredSession(ctx, data, { mode: 'create' })
       ctx.effect(function* () {
         yield ctx.sessions.enter(session)
         ctx.sessions.announce(session)
       }, 'fork-test.createFromData()')
       const agent = {} as Agent
       Object.assign(agent, { id: session.id, session, status: 'idle', ctx: ownerCtx })
-      await options.setup?.(ownerCtx, agent)
+      await request.setup?.(ownerCtx, agent)
       await registerTestAgent(ctx, agent)
       return { agent, dispose: () => data.close() }
     },

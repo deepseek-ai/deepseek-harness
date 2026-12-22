@@ -3,6 +3,8 @@
       name: '@deepseek-ai/dsh-experimental-worktree'
     - id: tool-worktree
       name: '@deepseek-ai/dsh-experimental-tool-worktree'
+    - id: worktree-ui
+      name: '@deepseek-ai/dsh-client-ui-worktree'
     - id: forge
       name: '@deepseek-ai/dsh-experimental-forge'
     - id: forge-github

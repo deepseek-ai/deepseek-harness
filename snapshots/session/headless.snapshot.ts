@@ -924,7 +924,7 @@ function verifyNoMcpServers(log: string, ptc: boolean): void {
   for (const prompt of prompts) {
     expect(prompt).not.toMatch(/\bMCP\b|mcp__/)
     expect(prompt).not.toMatch(/list_mcp_resources|list_mcp_resource_templates|read_mcp_resource/)
-    if (ptc) expect(prompt).toContain('declare const tools:')
+    if (ptc) expect(prompt).toContain('tools.bash: (args:')
   }
 }
 
