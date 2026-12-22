@@ -315,7 +315,9 @@ it('honors a channel saved between the startup read and lock acquisition', async
   await file.saveUpdates({ channel: 'nightly', channelUnlocked: true })
   vi.spyOn(file, 'read').mockResolvedValueOnce(before)
   await file.initialize('develop')
-  expect(JSON.parse(await readFile(file.path, 'utf8')).updates).toEqual({ channel: 'nightly', channelUnlocked: true })
+  expect(await file.read()).toMatchObject({
+    kind: 'ready', document: { version: '1', updates: { channel: 'nightly', channelUnlocked: true } },
+  })
 })
 
 it('keeps preferences and the effective channel after a failed write and retries at startup', async () => {
@@ -330,5 +332,7 @@ it('keeps preferences and the effective channel after a failed write and retries
     kind: 'ready', channel: 'develop', unlocked: true,
   })
   await readDesktopSettings(root, 'develop')
-  expect(JSON.parse(await readFile(file.path, 'utf8')).updates).toEqual({ channel: 'develop', channelUnlocked: true })
+  expect(await file.read()).toMatchObject({
+    kind: 'ready', document: { version: '1', linuxTrayEnabled: false, updates: { channel: 'develop', channelUnlocked: true } },
+  })
 })
