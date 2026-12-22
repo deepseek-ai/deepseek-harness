@@ -20,9 +20,9 @@ import WorkspaceRegistry, {
   WorkspaceSessionDeleteFailedError,
   WorkspaceSessionDeleteOriginError,
   WorkspaceSessionDeleteUnsupportedError,
+  WorkspaceSessionReleaseTimeoutError,
   WorkspaceUnknownSessionError,
   type WorkspaceDomainState,
-  type WorkspaceId,
   type WorkspaceRecord,
 } from '../src/index.ts'
 import { collectDeletionSet } from '../src/deletion.ts'
@@ -250,33 +250,32 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(storedRecords(result.pool)[0]?.sessionIds).toEqual(['fork', 'other'])
     expect(result.registry.archivedSessionIds).toEqual([])
     expect(result.registry.pinnedSessionIds).toEqual(['other'])
-    expect(storedState(result.pool).pendingDeletion).toBeUndefined()
     // The deleted root is no longer known, even through the header index.
     await expect(result.registry.deleteSession(id('root'))).rejects.toBeInstanceOf(WorkspaceUnknownSessionError)
     await expect(result.registry.pinSession(id('root'))).rejects.toBeInstanceOf(WorkspaceUnknownSessionError)
   })
 
-  it('writes the marker and archives the members after releasing and locking them', async () => {
-    const dir = await makeDir('marker')
+  it('writes no registry state until the stored history is removed', async () => {
+    const dir = await makeDir('no-state')
     const persistence = new FakePersistence([header('root', dir), header('kid', dir, { parent: 'root', origin: 'side' })])
     const result = await harness({ persistence })
     await result.registry.archiveSession(id('kid'))
-    const seen: Array<WorkspaceDomainState['pendingDeletion']> = []
-    result.ctx.on('workspace/session-release', () => {
-      // The release window changes no durable state and blocks nothing.
-      expect(storedState(result.pool).pendingDeletion).toBeUndefined()
-      expect(result.registry.archivedSessionIds).toEqual(['kid'])
-      expect(result.registry.isSessionBlocked(id('root'))).toBe(false)
-      expect(result.registry.isSessionBlocked(id('kid'))).toBe(true)
-    })
-    result.ctx.on('workspace/session-deleting', () => {
-      seen.push(storedState(result.pool).pendingDeletion)
-      expect(result.registry.archivedSessionIds).toEqual(['kid', 'root'])
-      expect(result.registry.isSessionBlocked(id('root'))).toBe(true)
-    })
+    await result.registry.pinSession(id('root'))
+    const before = storedState(result.pool)
+    const seen: Array<{ readonly unchanged: boolean; readonly archived: readonly SessionId[] }> = []
+    const look = (): void => {
+      seen.push({ unchanged: storedState(result.pool) === before, archived: result.registry.archivedSessionIds })
+    }
+    result.ctx.on('workspace/session-release', look)
+    result.ctx.on('workspace/session-deleting', look)
+
     await result.registry.deleteSession(id('root'))
-    expect(seen).toEqual([{ sessionIds: ['root', 'kid'], unarchivedSessionIds: ['root'] }])
-    expect(result.registry.isSessionBlocked(id('root'))).toBe(false)
+    expect(seen).toEqual([
+      { unchanged: true, archived: ['kid'] },
+      { unchanged: true, archived: ['kid'] },
+    ])
+    expect(result.registry.archivedSessionIds).toEqual([])
+    expect(result.registry.pinnedSessionIds).toEqual([])
   })
 
   it('refuses an unknown root, a subagent root, and an unsupported backend without writing', async () => {
@@ -343,25 +342,24 @@ describe('WorkspaceRegistry.deleteSession', () => {
     await expect(refused).rejects.toBeInstanceOf(SessionAlreadyOwnedError)
     expect(storedState(result.pool)).toBe(before)
     expect(result.registry.pinnedSessionIds).toEqual(['root'])
-    expect(result.registry.isSessionBlocked(id('root'))).toBe(false)
     expect(result.events).toEqual(['release:root,agent'])
     expect(persistence.stored.size).toBe(2)
     expect(persistence.reserved.size).toBe(0)
   })
 
-  it('refuses a live-only root that disappears before the marker is written', async () => {
+  it('refuses a live-only root that ends during its release', async () => {
     const dir = await makeDir('vanished')
     const persistence = new FakePersistence([])
     const result = await harness({ persistence })
     // A Session that went live after startup is known only through the live store.
     result.live.set(id('live'), { header: header('live', dir) })
     result.ctx.on('workspace/session-release', () => { result.live.delete(id('live')) })
+    const before = storedState(result.pool)
 
     await expect(result.registry.deleteSession(id('live'))).rejects.toBeInstanceOf(WorkspaceUnknownSessionError)
-    expect(storedState(result.pool).pendingDeletion).toBeUndefined()
+    expect(storedState(result.pool)).toBe(before)
     expect(result.events).toEqual(['release:live'])
     expect(persistence.reserved.size).toBe(0)
-    expect(result.registry.isSessionBlocked(id('live'))).toBe(false)
   })
 
   it('deletes without asking activity providers or dispatching archive stop and follow-up', async () => {
@@ -388,7 +386,7 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(result.warn).toHaveBeenCalledWith(expect.stringContaining('owner exploded'))
   })
 
-  it('fails after a release timeout, restores the survivors, and frees the deletion chain', async () => {
+  it('fails after a release timeout without writing and frees the deletion chain', async () => {
     const dir = await makeDir('timeout')
     const persistence = new FakePersistence([
       header('stuck', dir),
@@ -407,13 +405,19 @@ describe('WorkspaceRegistry.deleteSession', () => {
       })
     })
 
+    const before = storedState(result.pool)
     const failed = result.registry.deleteSession(id('stuck'))
-    await expect(failed).rejects.toThrow('releasing session(s) stuck, kid did not finish within 20 ms')
+    await expect(failed).rejects.toBeInstanceOf(WorkspaceSessionReleaseTimeoutError)
+    await expect(failed).rejects.toMatchObject({
+      message: "cannot delete session 'stuck': releasing session(s) stuck, kid did not finish within 20 ms",
+      sessionId: 'stuck',
+      sessionIds: ['stuck', 'kid'],
+      timeoutMs: 20,
+    })
     // No registry state was written: the pin, the archive set, and the deletion chain stay as they were.
+    expect(storedState(result.pool)).toBe(before)
     expect(result.registry.archivedSessionIds).toEqual(['kid'])
     expect(result.registry.pinnedSessionIds).toEqual(['stuck'])
-    expect(result.registry.isSessionBlocked(id('stuck'))).toBe(false)
-    expect(storedState(result.pool).pendingDeletion).toBeUndefined()
     expect(workspace.sessionIds).toEqual(['kid', 'next', 'stuck'])
     expect(persistence.stored.size).toBe(3)
     expect(persistence.reserved.size).toBe(0)
@@ -488,7 +492,7 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(result.events).toEqual(['release:root,kid'])
   })
 
-  it('finalizes a partial removal: deleted members leave, survivors return', async () => {
+  it('drops the removed members after a partial removal and keeps the survivors', async () => {
     const dir = await makeDir('partial')
     const persistence = new FakePersistence([header('root', dir), header('kid', dir, { parent: 'root', origin: 'side' })])
     // History is removed descendants first, so a failed root leaves the child gone.
@@ -537,59 +541,49 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(result.registry.archivedSessionIds).toEqual([])
   })
 
-  it('ignores unarchive and refuses pin while a deletion marker is present', async () => {
+  it('lets unarchive and pin run during the deletion and drops the deleted id afterwards', async () => {
     const dir = await makeDir('deleting-archive')
     const persistence = new FakePersistence([header('root', dir)])
     const result = await harness({ persistence })
     await result.registry.archiveSession(id('root'))
-    const pinFailures: unknown[] = []
     result.ctx.on('workspace/session-deleting', async ({ sessionIds }) => {
       if (!sessionIds.includes(id('root'))) return
       await result.registry.unarchiveSession(id('root'))
-      await result.registry.pinSession(id('root')).catch((error: unknown) => { pinFailures.push(error) })
+      await result.registry.pinSession(id('root'))
     })
 
     await expect(result.registry.deleteSession(id('root'))).resolves.toEqual(['root'])
-    expect(pinFailures[0]).toBeInstanceOf(WorkspaceUnknownSessionError)
-    // The deletion marker owned the archive and pin sets; neither keeps the id.
     expect(storedState(result.pool).archivedSessionIds).toEqual([])
     expect(storedState(result.pool).pinnedSessionIds).toEqual([])
   })
 
-  it('leaves the marker when finalization fails and finalizes it before the next deletion', async () => {
-    const dir = await makeDir('finalize-failure')
+  it('keeps the registry state when updating it after removal fails', async () => {
+    const dir = await makeDir('update-failure')
     const persistence = new FakePersistence([header('root', dir), header('other', dir)])
     const faults = { global: false }
     const result = await harness({ persistence, faults })
+    await result.registry.pinSession(id('root'))
     const arm = result.ctx.on('workspace/session-deleting', () => {
       faults.global = true
       arm()
     })
 
-    const failed = result.registry.deleteSession(id('root'))
-    await expect(failed).rejects.toMatchObject({
+    await expect(result.registry.deleteSession(id('root'))).rejects.toMatchObject({
       name: 'WorkspaceSessionDeleteFailedError',
       remainingSessionIds: ['root'],
       cause: new Error('global write exploded'),
     })
-    expect(storedState(result.pool).pendingDeletion).toEqual({ sessionIds: ['root'], unarchivedSessionIds: ['root'] })
-    // The leftover marker keeps owning the archive and pin sets until finalized.
-    await result.registry.unarchiveSession(id('root'))
-    expect(result.registry.archivedSessionIds).toEqual(['root'])
-    await expect(result.registry.pinSession(id('root'))).rejects.toBeInstanceOf(WorkspaceUnknownSessionError)
+    expect(persistence.stored.has(id('root'))).toBe(false)
+    // The failed write leaves the pin of the removed Session in place, and nothing announces it.
+    expect(storedState(result.pool).pinnedSessionIds).toEqual(['root'])
+    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual([])
 
     faults.global = false
-    result.ctx.on('workspace/session-release', ({ sessionIds }) => {
-      // The leftover marker was finalized before this deletion wrote its own.
-      expect(result.registry.archivedSessionIds).toEqual(sessionIds)
-    })
     await expect(result.registry.deleteSession(id('other'))).resolves.toEqual(['other'])
-    expect(storedState(result.pool).pendingDeletion).toBeUndefined()
-    // Finalizing the leftover marker announced the member it found gone.
-    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual(['deleted:root', 'deleted:other'])
+    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual(['deleted:other'])
   })
 
-  it('reports both a removal failure and a finalization failure', async () => {
+  it('reports both a removal failure and a registry update failure', async () => {
     const dir = await makeDir('double-failure')
     const persistence = new FakePersistence([header('root', dir)])
     persistence.deleteFailure = id('root')
@@ -627,38 +621,6 @@ describe('WorkspaceRegistry.deleteSession', () => {
     await expect(second).resolves.toEqual(['second'])
     expect(result.events.filter(event => event.startsWith('release:'))).toEqual(['release:first', 'release:second'])
     expect(result.registry.archivedSessionIds).toEqual(['bystander'])
-  })
-
-  it('finalizes a marker that a crash left behind when the registry starts', async () => {
-    const dir = await makeDir('startup')
-    const pool = new MemoryMediaPool()
-    const workspaceId = brandString<WorkspaceId>('00000000-0000-4000-8000-000000000001')
-    pool.versions.set('workspace', 2)
-    pool.media.set('workspace', {
-      tables: new Map([['workspaces', new Map<string, unknown>([[workspaceId, {
-        path: dir,
-        title: 'startup',
-        sessionIds: ['gone', 'kept', 'stays-archived'],
-        createdAt: '2026-12-01T00:00:00.000Z',
-        updatedAt: '2026-12-01T00:00:00.000Z',
-      }]])]]),
-      global: {
-        initialized: true,
-        workspaceIds: [workspaceId],
-        archivedSessionIds: ['stays-archived', 'gone', 'kept'],
-        pinnedSessionIds: [],
-        pendingDeletion: { sessionIds: ['gone', 'kept', 'stays-archived'], unarchivedSessionIds: ['gone', 'kept'] },
-      },
-    })
-    const persistence = new FakePersistence([header('kept', dir), header('stays-archived', dir)])
-    const result = await harness({ pool, persistence })
-
-    expect(result.registry.archivedSessionIds).toEqual(['stays-archived'])
-    expect(result.registry.get(workspaceId)?.sessionIds).toEqual(['kept', 'stays-archived'])
-    expect(storedRecords(pool)[0]?.sessionIds).toEqual(['kept', 'stays-archived'])
-    expect(storedState(pool).pendingDeletion).toBeUndefined()
-    expect(pool.versions.get('workspace')).toBe(3)
-    expect(result.events).toEqual([])
   })
 
   it('deletes from stored headers alone when no live Session store is composed', async () => {

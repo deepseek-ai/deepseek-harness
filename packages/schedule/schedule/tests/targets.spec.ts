@@ -70,7 +70,7 @@ async function placement(test: Awaited<ReturnType<typeof setup>>) {
     if (path === '/missing') throw new Error(`ENOENT: ${path}`)
     return path === '/work' ? { attachSession } : undefined
   })
-  test.ctx.provide('workspaceRegistry', { resolveByPath, archivedSessionIds: [], isSessionBlocked: () => false })
+  test.ctx.provide('workspaceRegistry', { resolveByPath, archivedSessionIds: [] })
   const title = (id: SessionId): string | undefined => test.ctx.sessionTitle.get(test.agents.get(id)!.session)?.title
   return { attachSession, resolveByPath, title }
 }
@@ -83,7 +83,7 @@ async function placement(test: Awaited<ReturnType<typeof setup>>) {
  */
 function archive(test: Awaited<ReturnType<typeof setup>>, ...sessionIds: SessionId[]): SessionId[] {
   const archived = [...sessionIds]
-  test.ctx.provide('workspaceRegistry', { archivedSessionIds: archived, isSessionBlocked: (sessionId: SessionId) => archived.includes(sessionId) })
+  test.ctx.provide('workspaceRegistry', { archivedSessionIds: archived })
   return archived
 }
 
