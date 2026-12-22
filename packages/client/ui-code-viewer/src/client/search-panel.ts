@@ -1,8 +1,8 @@
 /**
- * Find panel of the code viewer: one docked row of icon controls over CodeMirror's search state. Within the 1,000-match
- * count buffer it steps through the counted non-empty, non-overlapping matches directly; beyond `1000+` it delegates to
- * `@codemirror/search`'s `findNext` and `findPrevious`. The panel handles no keys itself; the viewer plugin forwards
- * its keys as `keys.ts` lists them.
+ * Find panel of the code viewer: one docked row of icon controls over CodeMirror's search state. Within the 10,000-match
+ * count buffer it steps through the counted non-empty, non-overlapping matches directly; once navigation steps outside
+ * that cached prefix in a `10000+` document it delegates to `@codemirror/search`'s `findNext` and `findPrevious`. The
+ * panel handles no keys itself; the viewer plugin forwards its keys as `keys.ts` lists them.
  */
 import { EditorSelection, type EditorState, type StateEffect } from '@codemirror/state'
 import { EditorView, type Command, type Panel, type ViewUpdate } from '@codemirror/view'
@@ -12,7 +12,7 @@ import {
 import type { IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Matches counted for the result label; a larger total shows as this limit followed by a plus sign. */
-const COUNT_LIMIT = 1000
+const COUNT_LIMIT = 10_000
 /** Context characters included on each side of an announced search match. */
 const ANNOUNCE_MARGIN = 30
 const SVG = 'http://www.w3.org/2000/svg'
@@ -179,21 +179,20 @@ class FindPanel implements Panel {
   }
 
   /**
-   * Move the main selection to the next or previous match, wrapping around document ends. Within {@link COUNT_LIMIT}
-   * matches this steps through {@link FindPanel.matches}; beyond {@link COUNT_LIMIT} it delegates to CodeMirror's
-   * `findNext` / `findPrevious`. Empty or invalid queries return `false` without reopening the panel or overwriting the
-   * query field.
+   * Move the main selection to the next or previous match, wrapping around document ends. Steps stay inside
+   * {@link FindPanel.matches} while the target lies within the cached prefix, and delegate to CodeMirror's `findNext` /
+   * `findPrevious` only after stepping past the cached prefix (or wrapping before the first match when {@link more} is
+   * set). Empty or invalid queries return `false` without reopening the panel or overwriting the query field.
    */
   step(direction: 1 | -1): boolean {
     const { matches, more, view } = this
     const [first] = matches
     if (!first) return false
-    if (more) return direction === 1 ? findNext(view) : findPrevious(view)
     const { state } = view
     const { from, to } = state.selection.main
-    let target: MatchRange
+    let target: MatchRange | undefined
     if (direction === 1) {
-      target = matches.find(match => match.from >= to) ?? first
+      target = matches.find(match => match.from >= to) ?? (more ? undefined : first)
     } else {
       let tail = first
       let before: MatchRange | undefined
@@ -201,8 +200,9 @@ class FindPanel implements Panel {
         tail = candidate
         if (candidate.to <= from) before = candidate
       }
-      target = before ?? tail
+      if (!more || from <= tail.to) target = before ?? (more ? undefined : tail)
     }
+    if (!target) return direction === 1 ? findNext(view) : findPrevious(view)
     const selection = EditorSelection.single(target.from, target.to)
     view.dispatch({
       selection,
