@@ -29,7 +29,6 @@ export interface AttachedStoreSourceOptions {
   readonly sessionHeaderBatch: number
   readonly refreshIntervalMs: number
   readonly activeSearchRefreshMs: number
-  readonly now?: () => number
 }
 
 /** Indexes a SQLite Session store through a read-only attach. */
@@ -39,7 +38,6 @@ export class AttachedStoreSource implements IndexSource {
   private readonly sessionHeaderBatch: number
   private readonly refreshIntervalMs: number
   private readonly activeSearchRefreshMs: number
-  private readonly now: () => number
   private sweptAt: number | undefined
 
   constructor(
@@ -54,7 +52,6 @@ export class AttachedStoreSource implements IndexSource {
     this.sessionHeaderBatch = options.sessionHeaderBatch
     this.refreshIntervalMs = options.refreshIntervalMs
     this.activeSearchRefreshMs = options.activeSearchRefreshMs
-    this.now = options.now ?? (() => Date.now())
   }
 
   tag(): string {
@@ -73,7 +70,7 @@ export class AttachedStoreSource implements IndexSource {
     if (this.restoredBatch() && this.restoredRemaining()) return Promise.resolve({ idle: false, complete: false })
     // Archived Segments are read once restored; until then the index lacks part of the stored history.
     if (this.forwardBatch()) return Promise.resolve({ idle: false, complete: false })
-    const now = this.now()
+    const now = Date.now()
     const sweepInterval = activeSearch && this.activeSearchRefreshMs > 0
       ? Math.min(this.refreshIntervalMs, this.activeSearchRefreshMs)
       : this.refreshIntervalMs

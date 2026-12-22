@@ -52,11 +52,11 @@ export interface PersistenceSourceOptions {
   /** Minimum time between full listings of stored Sessions after the first. */
   readonly refreshIntervalMs: number
   /** Shorter minimum interval between stoppable background listings triggered while a caller actively searches (`0` disables). */
-  readonly activeSearchRefreshMs?: number
+  readonly activeSearchRefreshMs: number
   /** Sessions one build slice reads before the next query may run. */
   readonly buildSessions: number
   /** Searchable live events one Session buffers in memory before falling back to persistence. */
-  readonly maxLiveBufferEvents?: number
+  readonly maxLiveBufferEvents: number
   /** Notified when a listing that ran behind a query found Sessions left to index. */
   readonly onPending: () => void
   /** Receives warnings about Sessions that could not be read. */
@@ -96,8 +96,8 @@ export class PersistenceSource implements IndexSource {
 
   constructor(private readonly extraction: ExtractionConfig, private readonly options: PersistenceSourceOptions) {
     this.indexedTypes = new Set(indexedEventTypes(extraction))
-    this.activeSearchRefreshMs = options.activeSearchRefreshMs ?? 5_000
-    this.maxLiveBufferEvents = options.maxLiveBufferEvents ?? 10_000
+    this.activeSearchRefreshMs = options.activeSearchRefreshMs
+    this.maxLiveBufferEvents = options.maxLiveBufferEvents
   }
 
   /**

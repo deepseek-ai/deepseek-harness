@@ -24,8 +24,8 @@ Status: implemented
 - **显式语义字段。** `SessionSearchField` 枚举 `title`、`prompt`、`response`、`thinking`、`tool-call` 与 `tool-result`，其中 `prompt` 是用户发送的文本；排除合成的用户上下文注入、请求头、原始流分片与结构边界标记。部署配置是否索引 `thinking` 与 `tool-result`，提供方通过 `capabilities()` 报告已索引的字段。
 - **支持全局、工作区与单会话范围及调用方传入的归档集合。** `SessionSearchQuery` 支持 `global` 与 `workspace`（`paths`）范围，以及 `includeSessionIds`、`excludeSessionIds` 和 `origins`。由于用户级会话归档存储在 `dsh-workspace` 而非会话持久化层中，通过传入 ID 集合即可在不耦合工作区存储的前提下支持未归档、仅已归档与全部会话视图。`searchSession()` 覆盖单会话内部事件检索。
 - **流式命中与 UTF-16 高亮区间。** `stream(query, options)` 分批产出按相关度排序的 `matches` 帧并以单帧 `done` 收尾，`search(query, options)` 为单次调用方收集该流。每个 `SessionSearchMatch` 携带长度受限的 `snippet` 及规范化后的 `[start, end)` UTF-16 码元 `highlights`，可直接用于界面切片高亮。
-- **物理加速与逻辑解耦并存。** 具体提供方自行管理索引生命周期，并自行选择读取会话的方式：通过 `ctx.sessionPersistence` 只读句柄与活跃会话事件，或通过只读 `ATTACH DATABASE` 连接结合单调递增的 `event_no` 游标与 `segment_paths` 读取 SQLite 存储。两种方式都不在 `ctx.sessionSearch` 上暴露持久化类型，也不给主事件提交事务增加写入延迟。默认缓存按存储来源与提取配置分开。来源和配置兼容的提供方可以在同一台主机上共用索引文件：索引实时事件的提供方会记录自身实例与进程号，另一个进程只要该进程仍在运行就保留这些事件，即使它读到的存储日志更短。
-- **以有界延迟覆盖完整索引。** 提供方从最新的会话开始按片建立索引，查询最多等待 `queryWaitMs` 取得下一片，然后用已索引的部分作答，在 `done` 帧上报告 `complete: false`，由调用方再次询问。单会话查询先索引它点名的会话中建立过程尚未读取的事件，只有当该会话仍有已存储事件暂时无法索引时才报告 `complete: false`。挂接 SQLite 存储时，索引前已归档的历史在恢复之前保持 `complete: false`；没有其他可读取的内容时索引停止，之后的每次查询都会检查是否有历史已恢复。任何部署都不会让首次搜索等待整个会话存储建完。
+- **物理加速与逻辑解耦并存。** 具体提供方自行管理索引生命周期，并自行选择读取会话的方式：通过 `ctx.sessionPersistence` 只读句柄与活跃会话事件，或通过只读 `ATTACH DATABASE` 连接结合单调递增的 `event_no` 游标与 `segment_paths` 读取 SQLite 存储。两种方式都不在 `ctx.sessionSearch` 上暴露持久化类型，也不给主事件提交事务增加写入延迟。
+- **以有界延迟覆盖完整索引。** 提供方从最新的会话开始按片建立索引，查询最多等待 `queryWaitMs` 取得下一片，然后用已索引的部分作答，在 `done` 帧上报告 `complete: false`，由调用方再次询问。任何部署都不会让首次搜索等待整个会话存储建完。
 - **折叠后的子串匹配。** SQLite 提供方匹配按码位经 NFKC 与完整大小写折叠后的文本中的任意子串。三个及以上码位的词由 trigram 倒排选出候选，一到两个字符的 CJK 词由 CJK 双字倒排选出候选，每个候选都对照其存储文本校验，因此词的片段、数字、标识符、CJK 文本与 emoji 无需语言列表即可匹配。变音符号仍然有效。
 
 [会话搜索子系统参考](../../../../docs/subsystems/session-search.zh.md)承载完整类型定义与生成的 Cordis API。

@@ -204,7 +204,7 @@ export function cjkGrams(folded: string): string {
  * @param compressFromBytes - minimum UTF-8 byte length compressed as a Zstandard frame; `0` stores plain text.
  * @returns the text, or its compressed UTF-8 bytes.
  */
-export function encodeStoredText(text: string, compressFromBytes = 2048): string | Uint8Array {
+export function encodeStoredText(text: string, compressFromBytes: number): string | Uint8Array {
   if (compressFromBytes === 0 || text.length * 3 < compressFromBytes) return text
   const bytes = Buffer.from(text, 'utf8')
   if (bytes.length < compressFromBytes) return text

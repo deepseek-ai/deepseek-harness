@@ -65,7 +65,7 @@ export class IndexWriter {
   constructor(
     private readonly db: DatabaseSync,
     private readonly folder: TextFolder,
-    private readonly compressFromBytes = 2048,
+    private readonly compressFromBytes: number,
   ) {}
 
   /**

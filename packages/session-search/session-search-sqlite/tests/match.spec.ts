@@ -44,11 +44,11 @@ describe('folding', () => {
   })
 
   it('compresses long stored text', () => {
-    expect(encodeStoredText('short')).toBe('short')
-    expect(encodeStoredText('é'.repeat(700))).toBe('é'.repeat(700))
+    expect(encodeStoredText('short', 2048)).toBe('short')
+    expect(encodeStoredText('é'.repeat(700), 2048)).toBe('é'.repeat(700))
     const repetitive = 'abc '.repeat(1000)
     expect(encodeStoredText(repetitive, 0)).toBe(repetitive)
-    const packed = encodeStoredText(repetitive)
+    const packed = encodeStoredText(repetitive, 2048)
     expect(packed).toBeInstanceOf(Uint8Array)
     expect(decodeStoredText(packed)).toBe(repetitive)
   })
@@ -153,7 +153,7 @@ describe('excerpts', () => {
     expect(excerpt('İstanbul', 'i̇st', 40)).toEqual({ snippet: 'İstanbul', highlights: [{ start: 0, end: 3 }] })
     expect(excerpt('abc', 'zz', 20)).toEqual({ snippet: 'abc', highlights: [] })
     // Overlapping and touching occurrences merge into one mark.
-    expect(excerpt('abcd xyz', 'bc abc cd xy z', 40).highlights).toEqual([{ start: 0, end: 4 }, { start: 5, end: 8 }])
+    expect(excerpt('abcd xyz', 'ab bc abc cd xy z', 40).highlights).toEqual([{ start: 0, end: 4 }, { start: 5, end: 8 }])
   })
 
   it('centers on the longest run of adjacent terms, not an earlier stray occurrence', () => {

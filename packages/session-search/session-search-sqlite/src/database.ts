@@ -7,7 +7,7 @@
 
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite'
 import { mkdir, open, stat } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { SessionSearchError } from '@deepseek-ai/dsh-session-search'
@@ -22,6 +22,21 @@ export const SESSION_SEARCH_SQLITE_APPLICATION_ID = 0x44534853
 
 /** SQLite `application_id` (`DSPC`) stamped by `@deepseek-ai/dsh-session-persistence-sqlite`. */
 const PERSISTENCE_SQLITE_APPLICATION_ID = 0x44535043
+
+/** Largest WAL or rollback journal SQLite keeps after a checkpoint or commit: 4 MiB. */
+const INDEX_JOURNAL_LIMIT_BYTES = 4 * 1024 * 1024
+
+/** WAL pages between automatic checkpoints: 256 pages of 16 KiB, so a checkpoint keeps the WAL near the journal limit. */
+const INDEX_WAL_AUTOCHECKPOINT_PAGES = 256
+
+/** Free pages below which the index keeps its free space for reuse: 256 pages, or 4 MiB. */
+const RECLAIM_MIN_FREE_PAGES = 256
+
+/** Share of the file that free pages must reach before the index returns them to the file system: one twentieth. */
+const RECLAIM_MIN_FREE_SHARE = 20
+
+/** Free pages one reclaim pass returns at most: 4 MiB, which takes about 16 ms, so a large deletion spreads over paced passes. */
+const RECLAIM_PAGES_PER_PASS = 256
 
 /** Supported SQLite journal modes for the derived search database. */
 export type SearchJournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
@@ -90,38 +105,37 @@ export async function openSearchDatabase(
   indexPath: string,
   journalMode: SearchJournalMode,
   sql: SearchSqlFiles,
-  persistencePath?: string,
-  busyTimeoutMs = 5_000,
+  persistencePath: string | undefined,
+  busyTimeoutMs: number,
 ): Promise<DatabaseSync> {
-  const resolvedSource = persistencePath === undefined ? undefined : resolve(persistencePath)
-  const resolvedIndex = indexPath === ':memory:' ? indexPath : resolve(indexPath)
-  if (resolvedSource !== undefined && !(await persistenceFileExists(resolvedSource))) {
+  if (persistencePath !== undefined && !(await persistenceFileExists(persistencePath))) {
     throw new SessionSearchError(
-      `SQLite session persistence database does not exist at "${resolvedSource}"`,
+      `SQLite session persistence database does not exist at "${persistencePath}"`,
       'SESSION_SEARCH_SOURCE_UNAVAILABLE',
     )
   }
-  if (resolvedIndex !== ':memory:') {
-    await mkdir(dirname(resolvedIndex), { recursive: true, mode: 0o700 })
-    await createOwnerOnlyFile(resolvedIndex)
+  if (indexPath !== ':memory:') {
+    await mkdir(dirname(indexPath), { recursive: true, mode: 0o700 })
+    await createOwnerOnlyFile(indexPath)
   }
   const { DatabaseSync } = await import('node:sqlite')
-  const db = new DatabaseSync(resolvedIndex)
+  const db = new DatabaseSync(indexPath)
   try {
-    db.exec(`PRAGMA page_size = 16384; PRAGMA busy_timeout = ${busyTimeoutMs};`)
+    // Incremental auto-vacuum applies to a new, empty index file; an existing file keeps the mode it was created with.
+    db.exec(`PRAGMA page_size = 16384; PRAGMA auto_vacuum = INCREMENTAL; PRAGMA busy_timeout = ${busyTimeoutMs};`)
     transaction(db, () => {
       const appId = readOne(db.prepare('PRAGMA application_id').get(), { application_id: 'int' }).application_id
       const version = readOne(db.prepare('PRAGMA user_version').get(), { user_version: 'int' }).user_version
       const tables = listUserTables(db, sql)
       if (appId !== 0 && appId !== SESSION_SEARCH_SQLITE_APPLICATION_ID) {
         throw new SessionSearchError(
-          `session-search index at "${resolvedIndex}" belongs to another SQLite application`,
+          `session-search index at "${indexPath}" belongs to another SQLite application`,
           'SESSION_SEARCH_INDEX_FAILED',
         )
       }
       if (appId === 0 && tables.length > 0) {
         throw new SessionSearchError(
-          `session-search index at "${resolvedIndex}" contains unrecognized non-empty tables`,
+          `session-search index at "${indexPath}" contains unrecognized non-empty tables`,
           'SESSION_SEARCH_INDEX_FAILED',
         )
       }
@@ -129,7 +143,7 @@ export async function openSearchDatabase(
         const unknown = tables.filter(name => !OWNED_TABLES.has(name))
         if (unknown.length > 0) {
           throw new SessionSearchError(
-            `session-search index at "${resolvedIndex}" contains foreign tables: ${unknown.join(', ')}`,
+            `session-search index at "${indexPath}" contains foreign tables: ${unknown.join(', ')}`,
             'SESSION_SEARCH_INDEX_FAILED',
           )
         }
@@ -145,10 +159,11 @@ export async function openSearchDatabase(
       }
     })
     db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}; PRAGMA synchronous = NORMAL;`)
+    db.exec(`PRAGMA journal_size_limit = ${INDEX_JOURNAL_LIMIT_BYTES}; PRAGMA wal_autocheckpoint = ${INDEX_WAL_AUTOCHECKPOINT_PAGES};`)
 
-    if (resolvedSource !== undefined) {
-      runStatement(db.prepare(sql.text('db/attach')), `${pathToFileURL(resolvedSource).href}?mode=ro`)
-      verifyAttachedPersistence(db, sql, resolvedSource)
+    if (persistencePath !== undefined) {
+      runStatement(db.prepare(sql.text('db/attach')), `${pathToFileURL(persistencePath).href}?mode=ro`)
+      verifyAttachedPersistence(db, sql, persistencePath)
     }
     return db
   } catch (error: unknown) {
@@ -193,6 +208,30 @@ export function transaction<T>(db: DatabaseSync, body: () => T): T {
     db.exec('ROLLBACK')
     throw error
   }
+}
+
+/**
+ * Return free pages to the file system after deletions, such as forgotten Sessions or a narrower field
+ * configuration. The index keeps a small free list for reuse; once free pages reach both
+ * {@link RECLAIM_MIN_FREE_PAGES} and one {@link RECLAIM_MIN_FREE_SHARE}th of the file, one call returns at most
+ * {@link RECLAIM_PAGES_PER_PASS} of them, so a batch deletion is reclaimed in short paced passes instead of one
+ * full rewrite. An index created before incremental auto-vacuum keeps its free pages for reuse.
+ * Call it outside a transaction.
+ * @param db - open search database.
+ * @returns whether enough free pages remain for another pass.
+ */
+export function reclaimFreePages(db: DatabaseSync): boolean {
+  if (!reclaimable(db)) return false
+  db.exec(`PRAGMA incremental_vacuum(${RECLAIM_PAGES_PER_PASS})`)
+  return reclaimable(db)
+}
+
+function reclaimable(db: DatabaseSync): boolean {
+  // An index without incremental auto-vacuum cannot return pages; its free list stays for reuse.
+  if (readOne(db.prepare('PRAGMA auto_vacuum').get(), { auto_vacuum: 'int' }).auto_vacuum !== 2) return false
+  const free = readOne(db.prepare('PRAGMA freelist_count').get(), { freelist_count: 'int' }).freelist_count
+  const pages = readOne(db.prepare('PRAGMA page_count').get(), { page_count: 'int' }).page_count
+  return free >= RECLAIM_MIN_FREE_PAGES && free * RECLAIM_MIN_FREE_SHARE >= pages
 }
 
 /**

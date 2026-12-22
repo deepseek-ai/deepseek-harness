@@ -23,14 +23,16 @@ async function indexed(persistence: SessionPersistence, buildSessions: number, i
   const source = new PersistenceSource(EXTRACTION, {
     persistence,
     refreshIntervalMs: 10,
+    activeSearchRefreshMs: 5_000,
     buildSessions,
+    maxLiveBufferEvents: 10_000,
     onPending: () => undefined,
     logger: { warn: () => undefined },
     now: () => clock.now,
   })
-  const db = await openSearchDatabase(indexPath, 'delete', new SearchSqlFiles())
+  const db = await openSearchDatabase(indexPath, 'delete', new SearchSqlFiles(), undefined, 5_000)
   onTestFinished(() => { db.close() })
-  source.attach(db, new IndexWriter(db, new TextFolder()))
+  source.attach(db, new IndexWriter(db, new TextFolder(), 2048))
   const sessions = (): string[] => readRows(db.prepare('SELECT session_id FROM sessions ORDER BY session_id').all(), { session_id: 'text' })
     .map(row => row.session_id)
   const seqs = (sessionId: string): number[] => readRows(db.prepare(`SELECT d.seq FROM docs AS d JOIN sessions AS s ON s.session_key = d.owner
@@ -346,7 +348,7 @@ describe('persistence source', () => {
     await source.settled()
 
     // A flush notification arriving while list() is in flight prevents a stale listing from evicting that Session.
-    source.attach(db, new IndexWriter(db, new TextFolder()))
+    source.attach(db, new IndexWriter(db, new TextFolder(), 2048))
     source.flushed([SessionId('mid-list')])
     await source.update(stopped)
     vi.spyOn(persistence, 'list').mockImplementationOnce(async () => {

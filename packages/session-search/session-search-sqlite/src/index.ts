@@ -26,7 +26,7 @@ import SessionSearchService, {
   type SessionSearchWithinQuery,
   type SessionSearchWithinResult,
 } from '@deepseek-ai/dsh-session-search'
-import { openSearchDatabase, rebuildDerivedTables, runStatement, transaction, type SearchJournalMode } from './database.ts'
+import { openSearchDatabase, rebuildDerivedTables, reclaimFreePages, runStatement, transaction, type SearchJournalMode } from './database.ts'
 import type { ExtractionConfig } from './extract.ts'
 import { defaultIndexPath } from './index-path.ts'
 import { compileQuery } from './match.ts'
@@ -447,7 +447,15 @@ export class SqliteSessionSearch extends SessionSearchService {
     const index = this.index
     if (this.updating !== undefined && index !== undefined && !index.current()) index.stopped = true
     this.updating ??= this.track(this.using(async index => ({
-      ...await this.writing(index, () => index.source.update(() => this.closed || index.stopped, activeSearch)), index,
+      ...await this.writing(index, async () => {
+        const progress = await index.source.update(() => this.closed || index.stopped, activeSearch)
+        // Space freed by forgotten Sessions returns to the file system once the update has nothing left to write,
+        // one short pass per paced background slice.
+        if (progress.idle && !this.closed && !index.stopped && reclaimFreePages(index.db)) {
+          this.scheduleBackground('query', this.resolved.backgroundPauseMs)
+        }
+        return progress
+      }), index,
     })).finally(() => { this.updating = undefined }))
     return this.updating
   }
