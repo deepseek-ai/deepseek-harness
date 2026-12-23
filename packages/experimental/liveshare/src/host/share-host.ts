@@ -645,9 +645,13 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
     reconcileSourceAccess: (sessionId) => { sourceAccess.reconcileSessionAccess(sessionId) },
   })
   new LiveshareShares(ctx, operations)
-  // Permanent deletion stops or narrows the shares that serve the deleted Sessions and removes their fork records.
-  ctx.on('workspace/session-deleting', async ({ sessionIds, signal }) => {
-    await forgetDeletedSessions({ ownerShares, operations, forks }, sessionIds, signal)
+  // A settled permanent deletion stops or narrows the shares that serve its deleted Sessions and removes their fork records.
+  ctx.on('workspace/session-deleting', ({ settled }) => {
+    void settled.then(async ({ deleted }) => {
+      if (deleted.length > 0) await forgetDeletedSessions({ ownerShares, operations, forks }, deleted)
+    }).catch((error: unknown) => {
+      ctx.logger.warn(`liveshare: deleted Session clean-up failed: ${String(error)}`)
+    })
   })
   registerOwnerHttpRoutes({
     connection,

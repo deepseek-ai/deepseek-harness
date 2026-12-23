@@ -56,7 +56,7 @@ The plugin injects `storageDomain`, `sessionData`, and `sessions`. The generated
 
 Three mandatory points always write: session creation persists the seed-derived cut, `turn/end` persists the value that listing reads want, and session disposal persists the final live cut. Between them, the configured count and interval throttles write as events accumulate. Every write atomically replaces the session's complete record through the domain write chain; a failure logs a warning and keeps the cache stale, and the next write self-heals.
 
-Permanently deleting a Session removes its record on `workspace/session-deleting` in one batch on the same write chain. The detach write that releasing the Session's live Agent queued lands before that batch, so no checkpoint of a deleted Session survives.
+Once a permanent deletion announced by `workspace/session-deleting` settles, the cache removes the records of its `deleted` members in one batch on the same write chain; `remaining` members keep theirs. The detach write that releasing the Session's live Agent queued lands before that batch, so no checkpoint of a deleted Session survives. A failed removal is logged as a warning.
 
 ### Reading cached values
 

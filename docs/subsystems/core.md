@@ -880,18 +880,6 @@ enter(agent: Agent): () => void
 async announce(agent: Agent, source: SessionStartSource, signal?: AbortSignal): Promise<void>
 
 /**
- * Drain subagent descendants and dispose a set of owned {@link AgentHandle}s,
- * collecting every drain and disposal failure so that one failure never leaves
- * another Agent disposed only partially.
- * @param handles - owned handles to release; the caller forgets its references to them.
- * @param drainDescendants - optional subagent drain that runs once over every Agent while the Agents are still live.
- * @param failureMessage - message of the thrown aggregate error.
- * @returns resolution once every handle is disposed, or immediately for an empty list.
- * @throws {AggregateError} grouping the drain and disposal failures; every handle is still disposed.
- */
-async release( handles: readonly AgentHandle[], drainDescendants?: (agents: readonly Agent[]) => Promise<void>, failureMessage: string = 'releasing Agents failed', ): Promise<void>
-
-/**
  * Look up a live agent.
  * @param id - the shared agent/session id to look up.
  * @returns the agent, or undefined when no live agent has that id.

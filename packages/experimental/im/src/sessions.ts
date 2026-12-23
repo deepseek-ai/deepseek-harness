@@ -156,11 +156,11 @@ export class ImSessionHost implements ImSessions {
   private disposed = false
 
   constructor(readonly ctx: Context, readonly config: ImConfig, readonly deps: ImSessionHostDeps) {
-    ctx.on('workspace/session-release', async ({ sessionIds }) => {
+    ctx.on('workspace/session-deleting', async ({ sessionIds, settled }) => {
+      void settled.then(({ deleted }) => this.resetDeleted(deleted)).catch((error: unknown) => {
+        this.ctx.logger.warn('IM could not reset deleted Sessions: %s', error)
+      })
       await this.releaseDeleted(sessionIds)
-    })
-    ctx.on('workspace/session-deleted', async ({ sessionIds }) => {
-      await this.resetDeleted(sessionIds)
     })
   }
 
@@ -183,11 +183,11 @@ export class ImSessionHost implements ImSessions {
   }
 
   /**
-   * Reset every key whose current generation runs a Session that the Workspace confirmed permanently deleted, so the
+   * Reset every key whose current generation runs a Session that a settled Workspace deletion removed, so the
    * next message opens a fresh Session instead of reopening the deleted one. A generation another reset already
    * advanced is left alone. Every key is attempted even when another fails.
    * @param sessionIds - Sessions the Workspace deleted.
-   * @returns A promise that rejects with an `AggregateError` of every failed reset.
+   * @returns A promise that rejects with an `AggregateError` of every failed reset, which the caller logs.
    */
   private async resetDeleted(sessionIds: readonly SessionId[]): Promise<void> {
     const records = sessionIds.flatMap((sessionId) => {
@@ -200,7 +200,7 @@ export class ImSessionHost implements ImSessions {
     const failures: unknown[] = []
     for (const result of results) if (result.status === 'rejected') failures.push(result.reason)
     if (failures.length > 0) {
-      throw /* plain-error: Groups independent reset failures; the Workspace registry only logs them. */ new AggregateError(
+      throw /* plain-error: Groups independent reset failures; the deletion listener logs them. */ new AggregateError(
         failures, 'IM could not reset deleted Sessions',
       )
     }

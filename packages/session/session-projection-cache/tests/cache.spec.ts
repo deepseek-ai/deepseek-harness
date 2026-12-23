@@ -1019,27 +1019,32 @@ describe('SessionProjectionCache permanent deletion', () => {
     mark(session, ['gone'])
     // Releasing the live Session queues its detach write; the deletion lands after it.
     await owner.dispose()
+    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
     await ctx.parallel('workspace/session-deleting', {
-      sessionIds: [deleted, brandString<SessionId>('never-cached')],
-      signal: new AbortController().signal,
+      sessionIds: [deleted, brandString<SessionId>('never-cached'), kept],
+      settled: settled.promise,
     })
-    expect(await storedRecord(root, deleted)).toBeUndefined()
+    expect(await storedRecord(root, deleted)).toBeDefined()
+    settled.resolve({ deleted: [deleted, brandString<SessionId>('never-cached')], remaining: [kept] })
+    await vi.waitFor(async () => { expect(await storedRecord(root, deleted)).toBeUndefined() })
     expect(cache.checkpointRowsForHeader(session.header)).toBeUndefined()
     expect(await storedRecord(root, kept)).toBeDefined()
     expect(cache.checkpointRowsForHeader(other.header)).toBeDefined()
   })
 
-  it('keeps the records when the deletion stops waiting before the listener runs', async () => {
-    const { ctx, root } = await harness()
-    const kept = brandString<SessionId>('kept')
-    const created = whenWritten(ctx, kept)
-    const { session } = await ownedSession(ctx, kept)
-    await created
-    mark(session, ['kept'])
+  it('logs a failed record removal without rejecting and skips a deletion that removed nothing', async () => {
+    const { ctx, cache } = await harness()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     await ctx.parallel('workspace/session-deleting', {
-      sessionIds: [kept],
-      signal: AbortSignal.abort(),
+      sessionIds: [brandString<SessionId>('kept')],
+      settled: Promise.resolve({ deleted: [], remaining: [brandString<SessionId>('kept')] }),
     })
-    expect(await storedRecord(root, kept)).toBeDefined()
+    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
+    await ctx.parallel('workspace/session-deleting', { sessionIds: [brandString<SessionId>('gone')], settled: settled.promise })
+    const internals: { requireTable(): unknown } = cache as never
+    vi.spyOn(internals, 'requireTable').mockImplementation(() => { throw new Error('domain closed') })
+    settled.resolve({ deleted: [brandString<SessionId>('gone')], remaining: [] })
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('domain closed')) })
+    expect(warn).toHaveBeenCalledOnce()
   })
 })

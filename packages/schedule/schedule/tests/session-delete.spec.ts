@@ -1,5 +1,6 @@
 /** Schedule clean-up for permanently deleted Sessions. @module */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Context } from '@deepseek-ai/cordis'
 import { SESSION_FORMAT_VERSION, type SessionHeader, type SessionId } from '@deepseek-ai/dsh-session'
 import type {
   SessionDeletionReservation,
@@ -69,7 +70,12 @@ class DeletionPersistence {
   }
 }
 
-describe('workspace/session-deleted', () => {
+/** Dispatch a deletion that has already settled with `deleted` gone. */
+async function settledDeletion(ctx: Context, deleted: readonly SessionId[]): Promise<void> {
+  await ctx.parallel('workspace/session-deleting', { sessionIds: deleted, settled: Promise.resolve({ deleted, remaining: [] }) })
+}
+
+describe('workspace/session-deleting', () => {
   it('removes tasks that deliver to a deleted Session and drops deleted reservations without notifying', async () => {
     const gone = sid('gone')
     const kept = sid('kept')
@@ -91,10 +97,10 @@ describe('workspace/session-deleted', () => {
     const changed = vi.fn()
     test.ctx.on('schedule/changed', changed)
 
-    await test.ctx.parallel('workspace/session-deleted', { sessionIds: [gone, sid('unrelated')] })
+    await settledDeletion(test.ctx, [gone, sid('unrelated')])
 
     const table = taskTable(test.ctx)
-    expect([...table.keys()].sort()).toEqual(['fresh-elsewhere', 'fresh-idle', 'fresh-reserved', 'other'])
+    await vi.waitFor(() => { expect([...table.keys()].sort()).toEqual(['fresh-elsewhere', 'fresh-idle', 'fresh-reserved', 'other']) })
     expect(table.get(brandString<ScheduleId>('fresh-reserved'))?.pendingDelivery).toBeUndefined()
     expect(table.get(brandString<ScheduleId>('fresh-elsewhere'))?.pendingDelivery).toEqual({ targetSessionId: kept })
     expect(changed).toHaveBeenCalled()
@@ -109,7 +115,13 @@ describe('workspace/session-deleted', () => {
     tests.push(test)
     const changed = vi.fn()
     test.ctx.on('schedule/changed', changed)
-    await test.ctx.parallel('workspace/session-deleted', { sessionIds: [sid('gone')] })
+    await settledDeletion(test.ctx, [sid('gone')])
+    // A deletion that left its only member in place removes nothing.
+    await test.ctx.parallel('workspace/session-deleting', {
+      sessionIds: [sid('kept')], settled: Promise.resolve({ deleted: [], remaining: [sid('kept')] }),
+    })
+    // A management call queues behind the clean-up, so the clean-up has run once it returns.
+    expect(await test.service.deleteInactive()).toEqual({ deleted: 0 })
     expect([...taskTable(test.ctx).keys()]).toEqual(['other'])
     expect(changed).not.toHaveBeenCalled()
   })
@@ -155,8 +167,10 @@ describe('workspace/session-deleted', () => {
     tests.push(test)
     const warn = vi.spyOn(test.ctx.logger, 'warn').mockImplementation(() => undefined)
 
-    await expect(test.ctx.parallel('workspace/session-deleted', { sessionIds: [gone] }))
-      .rejects.toBeInstanceOf(AggregateError)
+    await settledDeletion(test.ctx, [gone])
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('removing the tasks of deleted Sessions failed'))
+    })
     expect([...taskTable(test.ctx).keys()]).toEqual(['active'])
 
     // A queued slot retries the batch before its own work; a second refusal keeps the Session queued.
@@ -288,7 +302,7 @@ describe('workspace/session-deleted', () => {
   it('withdraws the listener with the plugin', async () => {
     const test = await harness()
     tests.push(test)
-    const listeners = () => test.ctx.events._hooks['workspace/session-deleted']?.length ?? 0
+    const listeners = () => test.ctx.events._hooks['workspace/session-deleting']?.length ?? 0
     const armed = listeners()
     await test.fiber.dispose()
     expect(listeners()).toBe(armed - 1)
