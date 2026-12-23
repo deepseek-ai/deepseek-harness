@@ -2,12 +2,15 @@
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { boot, initProfile, loadProfileDirectory, readProfilePatches, readProfileManifest, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import Hmr from '@deepseek-ai/dsh-hmr'
 import PluginManager from '@deepseek-ai/dsh-plugin-manager'
+import { listedInPlugins } from '@deepseek-ai/dsh-plugin-manager/catalog'
+import { CONNECTOR_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import Sessions from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -30,32 +33,39 @@ class Model extends LlmAdapter {
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.requests.push(options)
     yield { type: 'block-start', index: 0, blockType: 'text' }
-    yield { type: 'text-delta', index: 0, text: 'Continuing the requested search.' }
-    yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Continuing the requested search.' } }
+    yield { type: 'text-delta', index: 0, text: 'Continuing the requested task.' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Continuing the requested task.' } }
     yield { type: 'finish', reason: { kind: 'stop' } }
   }
 }
 
-/** The shipped optional plugin the cards enable; the installation provides it switched off. */
-const SEARCH = '@deepseek-ai/dsh-experimental-session-search'
+/** A shipped optional plugin that Plugins lists, so the cards enable it; the installation provides it switched off. */
+const VOICE_INPUT = '@deepseek-ai/dsh-experimental-voice-input-bundle'
+/** The manifest of the installation that `dsh` ships, whose dependencies hold every optional plugin. */
+const SHIPPED = fileURLToPath(new URL('../../../../apps/cli/package.json', import.meta.url))
 
 /**
- * Boot a profile whose base bundle composes the real services, with {@link SEARCH} in the installation and `connector`,
- * when given, as a profile dependency that is switched off.
+ * Boot a profile whose base bundle composes the real services, with {@link VOICE_INPUT} in the installation and `connector`,
+ * when given, as a profile dependency that is switched off. `installAnchor` names another installation's manifest.
  */
-async function bootProfile(connector?: string) {
+async function bootProfile({ connector, installAnchor, profileName = 'test' }: {
+  connector?: string
+  installAnchor?: string
+  profileName?: string
+} = {}) {
   const home = await mkdtemp(join(tmpdir(), 'dsh-recommendations-'))
   let owner: Context | undefined
   onTestFinished(async () => { await owner?.fiber.dispose(); await rm(home, { recursive: true, force: true }) })
-  const dir = join(home, 'profiles', 'test')
-  const anchor = join(home, 'package.json')
-  await writeFile(anchor, JSON.stringify({ name: 'installation', dependencies: { [SEARCH]: '1.0.0' } }))
+  const dir = join(home, 'profiles', profileName)
+  const fixtureAnchor = join(home, 'package.json')
+  await writeFile(fixtureAnchor, JSON.stringify({ name: 'installation', dependencies: { [VOICE_INPUT]: '1.0.0' } }))
+  const anchor = installAnchor ?? fixtureAnchor
   initProfile(dir, ['fixture-base'])
   async function bundle(root: string, name: string, patch: string) {
     const path = join(root, 'node_modules', name)
     await mkdir(path, { recursive: true })
     await writeFile(join(path, 'package.json'), JSON.stringify({
-      name, version: '1.0.0', description: 'Find previous conversations',
+      name, version: '1.0.0', description: 'Dictate messages',
       dsh: { bundle: { patch: './cordis.patch.yml' } },
     }))
     await writeFile(join(path, 'cordis.patch.yml'), patch)
@@ -67,7 +77,7 @@ async function bootProfile(connector?: string) {
     await writeFile(join(path, 'plugin.mjs'), `export function apply(ctx) { ctx.provide(${JSON.stringify(service)}, true) }\n`)
   }
   await bundle(dir, 'fixture-base', await readFile(new URL('./fixtures/cordis.yml', import.meta.url), 'utf8'))
-  await probe(home, SEARCH, 'recommendation-probe', 'recommendationProbe')
+  await probe(home, VOICE_INPUT, 'recommendation-probe', 'recommendationProbe')
   if (connector !== undefined) {
     // Bundle directories resolve from the installation first, where this copy then stands in for the workspace's own
     // connector package; declaring it in the profile makes it an installed bundle whose selection stays off.
@@ -78,7 +88,7 @@ async function bootProfile(connector?: string) {
   }
   await writeFile(join(dir, 'cordis.yml'), '[]\n')
   const profile: ProfileContext = {
-    name: 'test', dir, home, cwd: home, patchPath: join(dir, 'cordis.patch.yml'), installAnchor: anchor,
+    name: profileName, dir, home, cwd: home, patchPath: join(dir, 'cordis.patch.yml'), installAnchor: anchor,
     startedBundles: loadProfileDirectory('test', dir, anchor).layers.map(layer => layer.packageName),
     overlayPaths: [], telemetryDisabledEnv: undefined,
   }
@@ -101,11 +111,11 @@ async function bootProfile(connector?: string) {
 
 it.each(['normal', 'consumer-unload'] as const)('enables through the real Loader/HMR queue: %s', async (scenario) => {
   const { ctx, dir } = await bootProfile()
-  const name = SEARCH
+  const name = VOICE_INPUT
   const model = new Model()
   ctx.llm.registerAdapter(['mock'], model)
   const agent = await ctx.agentLoop.create(brandString<SessionId>('recommendation-live'), { provider: 'mock', model: 'test' })
-  const cardId = logProposal(ctx, agent, 'card-live', { title: 'Session search', brief: 'Search saved conversations', details: { name } })
+  const cardId = logProposal(ctx, agent, 'card-live', { title: 'Voice input', brief: 'Dictate a message', details: { name } })
   expect((await ctx.skills.list()).map(skill => skill.name)).toContain('official-plugins')
   expect(readProfileManifest('test', dir).dsh?.profile?.bundles).not.toContain(name)
   if (scenario === 'consumer-unload') {
@@ -152,11 +162,24 @@ it.each(['normal', 'consumer-unload'] as const)('enables through the real Loader
 
 it('composes the skill\'s catalog entry from the real profile, and again after a Plugin Manager change', async () => {
   const linear = '@deepseek-ai/dsh-linear'
-  const { ctx } = await bootProfile(linear)
+  const { ctx } = await bootProfile({ connector: linear })
   const entry = async () => (await ctx.skills.list()).find(skill => skill.name === 'official-plugins')?.description
   // Linear is installed and switched off, so a card could still offer it beside the six connectors the profile lacks.
   expect(await entry()).toContain('; or a task needs Feishu, WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs or Linear. ')
   expect((await ctx.pluginManager.setBundleEnabled(linear, true)).application).toBe('applied')
   expect([...ctx.loader.entries()].find(item => item.options.id === 'connector-probe')?.fiber).toBeDefined()
   expect(await entry()).toContain('; or a task needs Feishu, WeCom, DingTalk, Tencent Meeting, Notion or Tencent Docs. ')
+})
+
+it.each([
+  ['desktop', true],
+  ['web', false],
+])('catalogs from the shipped installation exactly the plugins that Plugins lists: %s', async (profileName, desktop) => {
+  const { ctx } = await bootProfile({ installAnchor: SHIPPED, profileName })
+  const connectors: readonly string[] = CONNECTOR_BUNDLES
+  const shipped = (await ctx.pluginManager.listBundles()).filter(bundle => bundle.optional)
+  const skill = await ctx.skills.get('official-plugins')
+  const catalog = JSON.parse(skill!.content.split('## Official plugins\n\n')[1]!) as { name: string }[]
+  expect(catalog.map(entry => entry.name).filter(item => !connectors.includes(item)))
+    .toEqual(shipped.filter(bundle => listedInPlugins(bundle, desktop)).map(bundle => bundle.name))
 })

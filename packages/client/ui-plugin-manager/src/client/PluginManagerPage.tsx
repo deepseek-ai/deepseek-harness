@@ -26,7 +26,8 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
   GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore, SlotFactoryMap,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { CONNECTOR_BUNDLES, DESKTOP_ONLY_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import { CONNECTOR_BUNDLES, EXTENSION_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import { listedInPlugins } from '@deepseek-ai/dsh-plugin-manager/catalog'
 import { localizedValues, TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 // Type-only: the `useMediaQuery` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
@@ -1754,10 +1755,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const noticeLine = state.notice === null || state.notice.kind === 'refresh-failed' ? null : noticeText(state.notice, t)
 
   const desktop = 'dshDesktop' in globalThis
-  const listed = useMemo(() => state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name)
-    && (desktop || !DESKTOP_ONLY_BUNDLES.has(pkg.name))
-    && (pkg.listedByDefault !== false || pkg.enabled || pkg.installed || rowsRunning(pkg))
-    && (pkg.installed || pkg.official || pkg.error !== undefined)), [state.packages, desktop])
+  const listed = useMemo(() => state.packages.filter(pkg =>
+    listedInPlugins({ ...pkg, enabled: pkg.enabled || rowsRunning(pkg) }, desktop)), [state.packages, desktop])
   const listedByName = useMemo(() => new Map(listed.map(pkg => [pkg.name, pkg])), [listed])
   const ownedBySections = useMemo(
     () => new Set(sections.flatMap(section => section.snapshot.ownedPackages ?? [])),

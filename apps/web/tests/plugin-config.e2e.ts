@@ -115,7 +115,7 @@ describe('web e2e: plugin configuration pages', () => {
     expect(await expand.getAttribute('aria-expanded')).toBe('true')
     expect(await expand.textContent()).toBe('收起')
     // The expanded experimental group omits desktop-only bundles in Web and shipped bundles whose own rows do not run
-    // (the visibility rule lives in ui-plugin-manager), while keeping installed and built-in groups visible.
+    // (the rule is `listedInPlugins` in dsh-plugin-manager), while keeping installed and built-in groups visible.
     const bundles = await scaffold.ctx.pluginManager.listBundles()
     expect(await extensions.locator('[data-plugin-package]').count())
       .toBe(bundles.filter(bundle => !HIDDEN_BUNDLES.has(bundle.name)

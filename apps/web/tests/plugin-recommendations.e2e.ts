@@ -3,8 +3,10 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Page } from 'playwright'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { CONNECTOR_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
+import type {} from '@deepseek-ai/dsh-skill'
 import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   fixtureUserPrompts, launchWebScaffold, watchConsole, type WebScaffold,
@@ -94,5 +96,33 @@ describe('official plugin recommendation in a conversation', () => {
     if (scaffold.mode === 'replay') await assertFixtureInventory(directory, [
       'session.v4.jsonl', 'offered.expected.md', 'dismissed.expected.md',
     ])
+  })
+
+  it('names for the model only plugins that have an entry in Plugins', async () => {
+    // The conversation above narrows the listing to its one plugin; the catalogs and the page read the whole one here.
+    restoreCatalog?.()
+    const connectors: readonly string[] = CONNECTOR_BUNDLES
+    const cataloged: Record<string, string[]> = {}
+    for (const [skill, heading] of [
+      ['official-plugins', '## Official plugins'], ['personalized-pages', '## Existing capabilities to check against this page plan'],
+    ] as const) {
+      const definition = await scaffold.ctx.skills.get(skill)
+      const entries = JSON.parse(definition!.content.split(`${heading}\n\n`)[1]!) as { name: string }[]
+      // A connector the profile lacks is installed from its card, so Plugins lists it only afterwards.
+      cataloged[skill] = entries.map(entry => entry.name).filter(name => !connectors.includes(name))
+      expect(cataloged[skill]).toContain(voiceBundle)
+    }
+    const plugins = await newEnglishPage(browser)
+    onTestFinished(() => plugins.close())
+    const tripwire = watchConsole(plugins)
+    await plugins.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await plugins.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
+    const experimental = plugins.locator('[data-plugin-panel] [data-mine-group="experimental"]')
+    await experimental.getByRole('button', { name: /^Show \d+ more$/ }).click()
+    const listed = await plugins.locator('[data-plugin-panel] [data-plugin-package]')
+      .evaluateAll(rows => rows.map(row => row.getAttribute('data-plugin-package')))
+    for (const names of Object.values(cataloged)) expect(names.filter(name => !listed.includes(name))).toEqual([])
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
   })
 })
