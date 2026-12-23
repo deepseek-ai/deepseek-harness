@@ -36,11 +36,8 @@ import css from './WorkspaceBrowser.module.css'
 
 /** Pause between the latest keystroke and a Host content-search request. */
 const SEARCH_DEBOUNCE_MS = 150
-/** `session.search` wire bound, measured in JavaScript UTF-16 code units. */
+/** `session.searchStream` wire bound, measured in JavaScript UTF-16 code units. */
 const SEARCH_QUERY_MAX_CODE_UNITS = 500
-/** Fallback retry pauses before Host-synced Config arrives. */
-const DEFAULT_SEARCH_RETRY_MS = 2000
-const DEFAULT_SEARCH_RETRY_MAX_MS = 30_000
 /** Non-blank Session rows visible per Workspace while no Session raises its watermark. */
 const SESSION_WATERMARK_BASE = 5
 /** Highest watermark that attention-bearing Sessions raise automatically; Show more and search reveals may exceed it. */
@@ -95,7 +92,7 @@ function raiseWatermarks(
   return raised
 }
 
-/** Keep controlled input and RPC payload inside the session.search wire contract. */
+/** Keep controlled input and RPC payload inside the session.searchStream wire contract. */
 function sanitizeSearchQuery(value: string): string {
   const withoutNul = value.replaceAll('\0', '')
   if (withoutNul.length <= SEARCH_QUERY_MAX_CODE_UNITS) return withoutNul
@@ -918,7 +915,7 @@ function SearchResults({
         {!skeleton && results.items.length === 0 && currentRemote.status === 'unavailable' && (
           <div className={css.empty}>{t('search.metadataOnly')}</div>
         )}
-        {!skeleton && results.items.length === 0 && currentRemote.status === 'ready' && (
+        {!skeleton && results.items.length === 0 && (currentRemote.status === 'ready' || currentRemote.status === 'error') && (
           <div className={css.empty}>{t('search.noMatches')}</div>
         )}
       </div>
@@ -970,8 +967,8 @@ export function WorkspaceBrowser({
   t,
 }: WorkspaceBrowserProps) {
   const home = useHostInfo(info => info.home)
-  const searchRetryMs = useSearchRetryMs(ms => ms ?? DEFAULT_SEARCH_RETRY_MS)
-  const searchRetryMaxMs = useSearchRetryMaxMs(ms => ms ?? DEFAULT_SEARCH_RETRY_MAX_MS)
+  const searchRetryMs = useSearchRetryMs(ms => ms)
+  const searchRetryMaxMs = useSearchRetryMaxMs(ms => ms)
   const shortcuts = useShortcuts(rows => rows)
   const searchShortcut = shortcuts.find(row => row.id === 'session.search')
   const addShortcut = shortcuts.find(row => row.id === 'workspace.add')
@@ -1280,13 +1277,16 @@ export function WorkspaceBrowser({
       return true
     }
     let timer = 0
-    let retryDelay = Math.min(searchRetryMs, searchRetryMaxMs)
+    // An incomplete search repeats only once the synced pauses arrive, which reruns this effect.
+    const retry = searchRetryMs === undefined || searchRetryMaxMs === undefined
+      ? undefined
+      : { delay: Math.min(searchRetryMs, searchRetryMaxMs), max: searchRetryMaxMs }
     const schedule = (refresh: boolean, delay: number): void => {
       timer = window.setTimeout(() => {
         run(refresh).then((complete) => {
-          if (complete || controller.signal.aborted) return
-          schedule(true, retryDelay)
-          retryDelay = Math.min(retryDelay * 2, searchRetryMaxMs)
+          if (complete || controller.signal.aborted || retry === undefined) return
+          schedule(true, retry.delay)
+          retry.delay = Math.min(retry.delay * 2, retry.max)
         }, () => {
           if (controller.signal.aborted) return
           setRemoteSearch(previous => ({

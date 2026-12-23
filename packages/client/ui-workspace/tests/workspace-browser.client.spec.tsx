@@ -1999,6 +1999,24 @@ describe('WorkspaceBrowser', () => {
     }
   })
 
+  it('says no sessions match when Host search fails and nothing matches locally', async () => {
+    vi.useFakeTimers()
+    try {
+      const held = heldSearchStream()
+      mount({ searchSessions: vi.fn(() => held.stream) })
+      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'absent' } })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150)
+        held.fail(new Error('index unavailable'))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(screen.getByText('无匹配会话')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('aborts a superseded request and ignores its stale result', async () => {
     vi.useFakeTimers()
     try {
@@ -2128,11 +2146,30 @@ describe('WorkspaceBrowser', () => {
       }
       expect(calls).toEqual([1, 2, 3, 4, 5, 6])
       expect(searchSessions).toHaveBeenCalledTimes(7)
-      mount({
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('repeats an incomplete search only after the synced pauses arrive', async () => {
+    vi.useFakeTimers()
+    try {
+      const searchSessions = vi.fn(async function* (): AsyncGenerator<SessionSearchFrame> {
+        yield { type: 'done', hasMore: false, available: true, complete: false }
+      })
+      const b = mount({
         searchSessions,
         useSearchRetryMs: selector => selector(undefined),
         useSearchRetryMaxMs: selector => selector(undefined),
       })
+      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      await act(async () => { await vi.advanceTimersByTimeAsync(150 + 60_000) })
+      expect(searchSessions).toHaveBeenCalledOnce()
+      rerender(b, { useSearchRetryMs: selector => selector(1000), useSearchRetryMaxMs: selector => selector(30_000) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(150) })
+      expect(searchSessions).toHaveBeenCalledTimes(2)
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+      expect(searchSessions).toHaveBeenCalledTimes(3)
     } finally {
       vi.useRealTimers()
     }
