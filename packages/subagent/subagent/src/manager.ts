@@ -180,7 +180,7 @@ export class SubagentManager {
     installSubagentArchiveAdmission(ctx, (agent) => {
       const activation = this.resident.get(agent.id)
       return activation !== undefined && activationAgent(activation) === agent ? activation.ancestors : undefined
-    }, session => host.identityOf(session))
+    }, session => host.identityOf(session), sessionIds => this.disposeStopped(sessionIds))
     ctx.on('agent/disposed', ({ agent }) => {
       this.closingRoots.delete(agent)
       const activation = this.resident.get(agent.id)
@@ -307,9 +307,34 @@ export class SubagentManager {
   async drainDescendants(parents: readonly Agent[]): Promise<void> {
     const roots = new Set(parents.filter(root => this.ctx.agents.get(root.id) === root && this.rootOf(root) === root))
     for (const root of roots) this.closingRoots.add(root)
-    const pending = [...this.materializations].filter(item => roots.has(item.root))
+    await this.disposeScoped(item => roots.has(item.root), item => roots.has(item.root))
+  }
+
+  /**
+   * Dispose the resident activations that are, or descend from, a stopped
+   * Session, and abort the materializations under a stopped tree root.
+   * Admission stays open, so a stopped Session that remains live can start
+   * children again.
+   * @param sessionIds - the Sessions `workspace/session-stop` stops.
+   * @returns resolution once every selected activation is disposed and every aborted materialization settled.
+   * @throws {SubagentError} `ACTIVATION_TEARDOWN_FAILED` after every disposal settles.
+   */
+  async disposeStopped(sessionIds: readonly SessionId[]): Promise<void> {
+    const stopped = new Set(sessionIds)
+    await this.disposeScoped(
+      item => stopped.has(item.root.id),
+      (item, id) => stopped.has(id) || item.ancestors.some(ancestor => stopped.has(ancestor)),
+    )
+  }
+
+  /** Abort the selected materializations, dispose the selected resident activations, and wait for both. */
+  private async disposeScoped(
+    materializing: (item: Materialization) => boolean,
+    resident: (item: Activation, id: SessionId) => boolean,
+  ): Promise<void> {
+    const pending = [...this.materializations].filter(materializing)
     for (const item of pending) item.controller.abort()
-    const targets = [...this.resident.values()].filter(item => roots.has(item.root))
+    const targets = [...this.resident].flatMap(([id, item]) => resident(item, id) ? [item] : [])
     const disposal = this.disposeRoots(targets, 'scoped activation(s)')
     const [disposed] = await Promise.allSettled([disposal, ...pending.map(item => item.settled)])
     if (disposed.status === 'rejected') throw disposed.reason

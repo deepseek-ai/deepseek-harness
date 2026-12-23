@@ -18,15 +18,15 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 
 **Steps.** The registry checks the root and the backend and computes the deletion set. Then:
 
-1. `workspace/session-deleting`, the only deletion event, asks the holders of live Agents to drain their subagents and dispose them and lets owners read what their clean-up needs, with a `deleteReleaseTimeoutMs` limit (default 3 seconds); a timeout throws `WorkspaceSessionReleaseTimeoutError`.
+1. `workspace/session-stop`, the archive stop event, is dispatched once with every member: providers stop the members' work, holders of live Agents drain their subagents and dispose them, and owners record what their clean-up needs, with a `deleteReleaseTimeoutMs` limit (default 3 seconds); a timeout throws `WorkspaceSessionReleaseTimeoutError`.
 2. The registry takes a persistence deletion reservation (the cross-process write lock) for every member; a member another process still owns throws `SessionAlreadyOwnedError`. Either refusal ends the deletion without writing registry state.
 3. The reservations remove the stored history, descendants first; the JSONL backend renames the Session directory before removing it.
 4. After success or a removal failure, deleted members leave the header index, their Workspace accounts, and the archive and pin sets, and surviving members keep their registry state.
-5. The event's `settled` promise resolves with the `deleted` and `remaining` members on every path after step 1, refusals included.
+5. `workspace/session-deleted`, the only deletion-specific event, announces the members that are gone, once and without being awaited; a deletion that removes no member announces nothing.
 
 **Persistence seam.** `SessionPersistence` gains `capabilities()` and `reserveDeletion(id)`. The JSONL backend implements deletion; the SQLite backend reports `delete: false` and refuses reservations until it implements deletion.
 
-**Owners.** The API Session Controller keeps the handles of the Agents it creates or resumes, so it can release them; IM disposes its Agent too. Owners do their clean-up after `settled`, for `deleted` members only: schedules delete the tasks that target a member without notifying any Session; the projection cache and LiveShare remove their records; Git worktrees remove the worktrees whose paths the listener read in step 1; IM resets its binding; and the Session Controller emits the existing `api-session/removed`. The client hides the members locally from the confirmation until the deletion settles and shows them again when it fails.
+**Owners.** The API Session Controller keeps the handles of the Agents it creates or resumes, so it can release them; IM disposes its Agent too. The stop already deleted the active tasks that target a member, without notifying any Session. Owners do their clean-up on `workspace/session-deleted`, for the gone members only: Schedule forgets their remaining task rows; the projection cache and LiveShare remove their records; Git worktrees remove the worktrees whose paths the listener recorded in step 1; IM resets its binding; and the Session Controller emits the existing `api-session/removed`. The client hides the members locally from the confirmation until the deletion settles and shows them again when it fails.
 
 **No admission block.** The registry writes no state while a deletion runs, and admission gates keep reading the archive set only. A deletion takes a few seconds at most, so a fork, resume, or message that starts for a member in that window is treated as unexpected: it can make the deletion fail, and a side conversation forked from a member keeps the source's history.
 
@@ -34,13 +34,13 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 
 ## Alternatives considered
 
-**One event per deletion phase.** Separate release, clean-up, and announcement events would each have a natural payload, but every owner would have to learn several deletion concepts and handle each one. One event before the write locks, whose payload carries the outcome, gives each owner one listener and keeps clean-up away from members that survive a failure. The cost is that owner clean-up is not awaited and runs after the stored history is gone, so an owner that needs a log reads it in its listener.
+**Deletion-specific release and outcome events.** A separate release event before the write locks, or one event whose payload settles with the outcome, would keep archive and deletion apart, but every owner would have to learn a deletion concept that differs from archive only in its timeout. Reusing the stop event leaves owners two concepts: stop, shared by archive and deletion, and deleted, for deletion only. The cost is that owner clean-up is not awaited and runs after the stored history is gone, so an owner that needs a log records what it needs on stop.
 
 **Record the deletion in a durable marker.** A marker written at the start could block admission for the whole deletion, let the Host tell clients which Sessions to hide, and let the next start finish a deletion that a crash interrupted. Once every write lock is held, removal rarely fails, while the marker needs a storage version change, a finalization path at start, and a wire frame. A failure usually comes from the state at that moment, so letting the user retry is simpler; a backend with transactional removal can make removal atomic instead.
 
 **Block admission in memory.** A member set held in memory during the deletion would refuse forks and resumes in the release window, but it covers this process only and adds a second admission source next to the archive set. The window lasts a few seconds, so it is not worth the extra state.
 
-**Stop work through the archive stop event.** `workspace/session-stop` makes the Schedule plugin hard-delete active tasks and notify the other Sessions involved. Deletion must notify no Session, and a failed deletion must not lose reminders. Disposing the Agent already stops the turn, subagents, and owned jobs, and the archive gates block scheduled deliveries, so deletion needs no stop step and the archive path stays unchanged.
+**Keep deletion off the archive stop event.** Deletion could dispose Agents without dispatching `workspace/session-stop`, so that a failed deletion keeps its reminders. A stop that also releases its holders is harmless for archive, since owners resume Agents on demand, and the Schedule stop sends no change notice, so a deleted Session notifies no other Session. A failed deletion loses its reminders, which the user chose to delete anyway.
 
 **Probe the write lock before releasing.** A read-only probe cannot tell this process's own Agent from another process. Releasing the local holders first and then taking the real reservation tests ownership in one step.
 
@@ -63,9 +63,9 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 ## Risks
 
 - A failed deletion does not undo its effects: stopped turns and cancelled jobs stay stopped.
-- After a release timeout the disposal continues in the background; until it ends the Session reappears but cannot be opened, and a reminder that falls due is delivered to the disposing Agent and lost.
+- After a release timeout the disposal continues in the background; until it ends the Session reappears but cannot be opened, and its stopped reminders are gone.
 - A Session released before a later failure leaves the client list until the page reloads, because the protocol does not resend a released Session's list item.
-- Owner clean-up runs after the deletion settles and is not awaited; its failures are reported by the owner only and can leave orphaned records, including scheduled tasks that later recreate a Session with the deleted id.
+- Owner clean-up runs after the history removal and is not awaited; the registry only logs its failures, which can leave orphaned records.
 - The deletion set is computed once; a subagent created by a running turn after that stays on disk.
-- A crash during a deletion is not recovered: removed members keep their archive and pin entries, and the deletion never settles, so owners do not clean up for them and rely on their own checks.
+- A crash during a deletion is not recovered: removed members keep their archive and pin entries, and no deletion is announced, so owners do not clean up for them and rely on their own checks.
 - Copies of the content outside the Session, listed above, remain, and the GUI does not say so.
