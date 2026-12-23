@@ -4691,17 +4691,10 @@ export interface Config {
 - `source`: [`packages/session-search/session-search-sqlite/src/index.ts`](../packages/session-search/session-search-sqlite/src/index.ts)
 
 ```ts config-catalog
-/** Index location and source, field selection, ranking weights, and result bounds of the search provider. */
+/** Index location, field selection, ranking weights, result bounds, and indexing pace of the search provider. */
 export interface Config {
   /**
-   * Read Sessions through `ctx.sessionPersistence` (`persistence`) or attach a SQLite
-   * Session store (`sqlite-store`). Defaults to `persistence`.
-   */
-  source?: SearchSource
-  /** Path of the SQLite Session store (`<root>/.segments/sessions.sqlite`); required for, and only allowed with, `sqlite-store`. */
-  persistencePath?: string
-  /**
-   * Disposable index file (distinct from `persistencePath`) or `:memory:`.
+   * Disposable index file or `:memory:`.
    * Omission shares a cache by store and extraction settings, or uses memory for an unidentified store.
    */
   indexPath?: string
@@ -4739,10 +4732,6 @@ export interface Config {
    * at least `candidateLimit`. Defaults to 65536.
    */
   candidateDepth?: number
-  /** Stored events indexed per transaction while catching up with a SQLite store. Defaults to 250. */
-  indexBatchEvents?: number
-  /** Session headers registered per transaction when catching up with an attached SQLite store. Defaults to 500. */
-  sessionHeaderBatch?: number
   /** Minimum milliseconds between fallback full-store reconciliations triggered by queries after startup. Defaults to 86400000. */
   refreshIntervalMs?: number
   /**
@@ -4777,9 +4766,6 @@ export interface Config {
   /** Milliseconds SQLite waits on a concurrent index lock before failing. Defaults to 5000. */
   busyTimeoutMs?: number
 }
-
-/** Where the index reads Sessions from. */
-export type SearchSource = 'persistence' | 'sqlite-store'
 
 /** Supported SQLite journal modes for the derived search database. */
 export type SearchJournalMode = 'wal' | 'delete' | 'truncate' | 'persist'

@@ -1,9 +1,8 @@
 /**
- * Semantic field extraction from Session event payloads, shared by both index sources.
+ * Semantic field extraction from Session event payloads.
  * @module @deepseek-ai/dsh-session-search-sqlite/extract
  */
 
-import { zstdDecompressSync } from 'node:zlib'
 import type { SessionSearchField } from '@deepseek-ai/dsh-session-search'
 import { cleanText } from './text.ts'
 
@@ -30,7 +29,7 @@ const INDEXED_EVENT_TYPES: readonly string[] = ['session/title', 'user/message',
 /**
  * Event types whose fields the configuration indexes: `tool/result` only when tool results are indexed.
  * @param config - field switches.
- * @returns the event types a source reads or buffers.
+ * @returns the event types whose live events the source buffers.
  */
 export function indexedEventTypes(config: ExtractionConfig): string[] {
   return INDEXED_EVENT_TYPES.filter(type => type !== 'tool/result' || config.indexToolResults)
@@ -57,24 +56,6 @@ export function truncateUtf8(text: string, maxBytes: number): string {
     end += ch.length
   }
   return text.slice(0, end)
-}
-
-/**
- * Decode a stored SQLite event `data` column (`codec = 0` JSON text or `codec = 1` Zstandard frame).
- * @param codec - stored row codec.
- * @param data - stored text or compressed bytes.
- * @returns parsed JSON payload, or `undefined` when undecodable.
- */
-export function decodeStoredEventData(codec: number, data: unknown): unknown {
-  try {
-    if (codec === 0 && typeof data === 'string') return JSON.parse(data)
-    if (codec === 1 && data instanceof Uint8Array) {
-      return JSON.parse(zstdDecompressSync(data).toString('utf8'))
-    }
-    return undefined
-  } catch (_corruptEventData) {
-    return undefined
-  }
 }
 
 /**

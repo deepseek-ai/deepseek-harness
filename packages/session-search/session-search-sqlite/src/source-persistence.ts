@@ -14,11 +14,10 @@ import { setImmediate as yieldToLoop } from 'node:timers/promises'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
-import { SessionSearchError } from '@deepseek-ai/dsh-session-search'
+import { SessionSearchError, type SessionSearchStreamFrame } from '@deepseek-ai/dsh-session-search'
 import { processRuns, runStatement, transaction } from './database.ts'
 import { extractEventFields, indexedEventTypes, type ExtractionConfig } from './extract.ts'
 import { readRow, readRows, type RowOf } from './rows.ts'
-import type { IndexProgress, IndexSource } from './source.ts'
 import type { SearchSqlFiles } from './sql.ts'
 import type { IndexWriter, IndexPath } from './writer.ts'
 
@@ -29,6 +28,19 @@ const STATE_ROW = {
   session_key: 'int', revision: 'text', stored_count: 'int', prefix_hash: 'text',
   header_hash: 'text', indexed_count: 'int', inherited: 'int', live_writer: 'text?',
 } as const
+
+/** What an update of the index left outstanding. */
+export interface IndexProgress {
+  /** Whether nothing more can be indexed now; background indexing stops until a later query updates again. */
+  readonly idle: boolean
+  /**
+   * Whether the index covers the whole stored history of every stored Session. History the source cannot read yet,
+   * such as an unreadable revision or live events persistence has not written, leaves it `false` even when idle.
+   */
+  readonly complete: boolean
+  /** Settled updates may still have unavailable history. */
+  readonly progress?: Extract<SessionSearchStreamFrame, { type: 'done' }>['progress']
+}
 
 /** Events of one live Session received since the last flush. */
 interface LiveBuffer {
@@ -66,8 +78,11 @@ export interface PersistenceSourceOptions {
   readonly now: () => number
 }
 
-/** Indexes Sessions read through `ctx.sessionPersistence` and live Session events. */
-export class PersistenceSource implements IndexSource {
+/**
+ * Indexes Sessions read through `ctx.sessionPersistence` and live Session events. The provider runs one
+ * `update` at a time; `ensure` may run while an update waits between its writes, so each write commits whole.
+ */
+export class PersistenceSource {
   private readonly sql: SearchSqlFiles
   private readonly live = new Map<SessionId, LiveBuffer>()
   /** Only buffers with unflushed events participate in update work. */
@@ -179,14 +194,13 @@ export class PersistenceSource implements IndexSource {
     if (this.live.delete(session.id)) this.dropped.add(session.id)
   }
 
-  tag(): string {
-    return 'persistence'
-  }
-
-  outdated(_eventCursor: number): boolean {
-    return false
-  }
-
+  /**
+   * Index one bounded slice of the outstanding work, newest Sessions first, so a
+   * query that runs before the build finishes still finds recent text.
+   * @param stopped - reports that the provider closed or replaced the index, so work ends before its next write.
+   * @param activeSearch - whether a caller is actively searching right now, allowing opportunistic out-of-band discovery.
+   * @returns what remains outstanding; a stopped update reports neither idle nor complete.
+   */
   async update(stopped: () => boolean, activeSearch = false): Promise<IndexProgress> {
     this.options.persistence.drainFlushed()
     await this.flush(stopped)
@@ -215,6 +229,13 @@ export class PersistenceSource implements IndexSource {
     return { idle, complete, progress: { state: idle ? 'failed' : 'indexing', counts } }
   }
 
+  /**
+   * Index the events of one Session that a single-Session query names and the index lacks, such as
+   * events the background build has not reached yet, so the query can read its whole history.
+   * @param sessionId - the Session to index.
+   * @returns whether the index now holds the Session's whole stored history; `false`
+   *   while some of its events cannot be read yet.
+   */
   ensure(sessionId: string): Promise<boolean> {
     const id = sessionId as SessionId
     return this.exclusive(async () => {
@@ -240,6 +261,7 @@ export class PersistenceSource implements IndexSource {
     this.listing?.abort.abort()
   }
 
+  /** Release the bound index and stop a running listing. */
   close(): void {
     this.cancelListing()
     this.index = undefined

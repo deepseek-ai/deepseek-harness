@@ -1,5 +1,5 @@
 /**
- * Index writes shared by both sources: Session headers, history paths, docs with
+ * Index writes: Session headers, history paths, docs with
  * their trigram postings, and each Session's latest title. Every method runs
  * synchronously inside the caller's transaction.
  * @module @deepseek-ai/dsh-session-search-sqlite/writer
@@ -74,12 +74,11 @@ export class IndexWriter {
   /**
    * Record a Session's header once; later calls keep the first header.
    * @param header - immutable header facts.
-   * @param key - storage key to use, or `undefined` to allocate one.
    * @returns the Session's key.
    */
-  addSession(header: IndexedSessionHeader, key?: number): number {
+  addSession(header: IndexedSessionHeader): number {
     runStatement(this.sql.prepare(this.db, 'index/add-session'),
-      key ?? null, header.sessionId, header.cwd, header.createdAt, header.origin, header.parentSession)
+      header.sessionId, header.cwd, header.createdAt, header.origin, header.parentSession)
     return (readRow(this.sql.prepare(this.db, 'index/session-key').get(header.sessionId),
       { session_key: 'int' }) as { session_key: number }).session_key
   }
@@ -103,16 +102,6 @@ export class IndexWriter {
   paths(sessionKey: number): IndexPath[] {
     return readRows(this.sql.prepare(this.db, 'index/session-paths').all(sessionKey),
       { owner: 'int', end_seq: 'int' }).map(row => ({ owner: row.owner, endSeq: row.end_seq }))
-  }
-
-  /**
-   * Report whether the index already holds an event's fields.
-   * @param owner - history owner the event belongs to.
-   * @param seq - event sequence within that history.
-   * @returns `true` when a doc exists for the event.
-   */
-  hasEvent(owner: number, seq: number): boolean {
-    return this.sql.prepare(this.db, 'index/has-event').get(owner, seq) !== undefined
   }
 
   /**
@@ -175,11 +164,8 @@ export class IndexWriter {
     for (const path of sharing) this.refreshTitle(path.session_key)
   }
 
-  /**
-   * Point a Session at its latest title doc along its paths.
-   * @param sessionKey - the Session.
-   */
-  refreshTitle(sessionKey: number): void {
+  /** Point a Session at its latest title doc along its paths. */
+  private refreshTitle(sessionKey: number): void {
     const latest = readRow(this.sql.prepare(this.db, 'index/latest-title').get(sessionKey), { doc_id: 'int' })
     if (latest === undefined) {
       runStatement(this.sql.prepare(this.db, 'index/delete-title'), sessionKey)

@@ -1,29 +1,15 @@
 /** Paths the other specs do not reach: on-demand indexing, truncated slices and build restarts. @module */
 import { describe, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { assistant, jsonlStore, sessionStore, turns } from './fixtures.ts'
+import { jsonlStore, turns } from './fixtures.ts'
 
 describe('source edge paths', () => {
   it('reports the Session named by a single-Session query as missing when the store does not hold it', async () => {
-    const store = await sessionStore()
-    store.session({ id: 'known' })
-    store.events('known', [{ seq: 0, type: 'assistant/message', data: assistant('lantern') }])
+    const store = await jsonlStore()
+    await store.store('known', turns(0, 'lantern'))
     const search = await store.mount()
     await expect(search.searchSession({ sessionId: SessionId('absent'), query: 'lantern' }))
       .rejects.toMatchObject({ code: 'SESSION_SEARCH_SESSION_NOT_FOUND' })
-  })
-
-  it('indexes a fork whose parent Session is not indexed yet as owning its inherited events', async () => {
-    const store = await sessionStore()
-    store.session({ id: 'parent', createdAt: 2000 })
-    store.events('parent', [{ seq: 0, type: 'assistant/message', data: assistant('parent lantern') }])
-    store.session({ id: 'fork', createdAt: 1500, forkOf: { session: 'parent', baseSeq: 1 }, parent: 'parent' })
-    store.events('fork', [{ seq: 1, type: 'assistant/message', data: assistant('fork lantern') }])
-    // The build reaches the fork before its parent, so the inherited event is indexed as the fork's own.
-    const search = await store.mount({ buildSessions: 1, queryWaitMs: 0 })
-    await search.search({ query: 'lantern' })
-    const fork = await search.searchSession({ sessionId: SessionId('fork'), query: 'lantern' })
-    expect(fork.items.map(item => item.seq).sort()).toEqual([0, 1])
   })
 
   it('marks a JSONL read failure incomplete until a targeted read recovers it', async () => {

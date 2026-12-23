@@ -32,7 +32,7 @@ async function indexed(persistence: SessionPersistence, buildSessions: number, i
     logger: { warn: () => undefined },
     now: () => clock.now,
   })
-  const db = await openSearchDatabase(indexPath, 'delete', sql, undefined, 5_000)
+  const db = await openSearchDatabase(indexPath, 'delete', sql, 5_000)
   onTestFinished(() => { db.close() })
   const writer = new IndexWriter(db, sql, new TextFolder(), 2048)
   source.attach(db, writer)

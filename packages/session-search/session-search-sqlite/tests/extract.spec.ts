@@ -1,20 +1,11 @@
 /** Field extraction from stored event payloads. @module */
-import { zstdCompressSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { decodeStoredEventData, extractEventFields, truncateUtf8 } from '../src/extract.ts'
+import { extractEventFields, truncateUtf8 } from '../src/extract.ts'
 
 const config = { indexThinking: true, indexToolResults: true, maxToolCallBytes: 0, maxToolResultBytes: 0, maxMessageBytes: 0 }
 const user = (content: unknown) => ({ source: { kind: 'user' }, content })
 
 describe('extraction', () => {
-  it('decodes stored payloads and tolerates damaged ones', () => {
-    expect(decodeStoredEventData(0, '{"a":1}')).toEqual({ a: 1 })
-    expect(decodeStoredEventData(1, zstdCompressSync(Buffer.from('{"b":2}')))).toEqual({ b: 2 })
-    expect(decodeStoredEventData(0, '{bad')).toBeUndefined()
-    expect(decodeStoredEventData(1, 'text')).toBeUndefined()
-    expect(decodeStoredEventData(255, 'x')).toBeUndefined()
-  })
-
   it('keeps only the searchable fields of each event type as stored text', () => {
     expect(extractEventFields('session/title', { title: 7 }, config)).toEqual([])
     expect(extractEventFields('session/title', { title: '  Plan\n\nA  ' }, config)).toEqual([{ field: 'title', text: 'Plan A' }])

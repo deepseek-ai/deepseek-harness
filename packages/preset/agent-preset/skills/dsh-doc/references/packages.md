@@ -482,7 +482,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
-| `@deepseek-ai/dsh-session-search-sqlite` | yes | SQLite FTS5 trigram session search over Sessions read through ctx.sessionPersistence or a read-only attached SQLite Session store, with folded substring matching and highlighted excerpts |
+| `@deepseek-ai/dsh-session-search-sqlite` | yes | SQLite FTS5 trigram session search over Sessions read through ctx.sessionPersistence, with folded substring matching and highlighted excerpts |
 
 ## settings
 

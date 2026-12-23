@@ -1,14 +1,12 @@
 /**
  * Search index lifecycle: owner-only file creation, an application-id guard
- * against clobbering other databases, schema initialization, and the optional
- * read-only URI `ATTACH` of a SQLite Session store.
+ * against clobbering other databases, and schema initialization.
  * @module @deepseek-ai/dsh-session-search-sqlite/database
  */
 
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite'
-import { mkdir, open, stat } from 'node:fs/promises'
+import { mkdir, open } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { SessionSearchError } from '@deepseek-ai/dsh-session-search'
 import { readOne, readRows } from './rows.ts'
@@ -19,9 +17,6 @@ const SESSION_SEARCH_SQLITE_SCHEMA_VERSION = 2
 
 /** SQLite `application_id` (`DSHS`) protecting canonical databases from derived resets. */
 export const SESSION_SEARCH_SQLITE_APPLICATION_ID = 0x44534853
-
-/** SQLite `application_id` (`DSPC`) stamped by `@deepseek-ai/dsh-session-persistence-sqlite`. */
-const PERSISTENCE_SQLITE_APPLICATION_ID = 0x44535043
 
 /** Largest WAL or rollback journal SQLite keeps after a checkpoint or commit: 4 MiB. */
 const INDEX_JOURNAL_LIMIT_BYTES = 4 * 1024 * 1024
@@ -58,30 +53,13 @@ const OWNED_TABLES = new Set([
   'cjk_fts_idx',
   'cjk_fts_docsize',
   'cjk_fts_config',
-  'pending_cold',
   'stored_sessions',
   'writers',
 ])
 
-const REQUIRED_PERSISTENCE_TABLES = ['events', 'segment_paths', 'segments', 'sessions'] as const
-
 async function createOwnerOnlyFile(path: string): Promise<void> {
   // Append mode creates a missing file with owner-only permissions and leaves an existing one unchanged.
   await (await open(path, 'a', 0o600)).close()
-}
-
-/**
- * Check whether the configured SQLite persistence database file currently exists.
- * @param persistencePath - resolved `sessions.sqlite` path.
- * @returns `true` when a regular file is reachable at the path.
- */
-async function persistenceFileExists(persistencePath: string): Promise<boolean> {
-  try {
-    return (await stat(persistencePath)).isFile()
-  } catch (_unreachable) {
-    // A missing file or an unreadable path both mean the store cannot be attached now.
-    return false
-  }
 }
 
 function listUserTables(db: DatabaseSync, sql: SearchSqlFiles): string[] {
@@ -93,27 +71,19 @@ function quoteIdentifier(name: string): string {
 }
 
 /**
- * Open and validate the search index, then attach `persistencePath` read-only as `persist` when given.
- * @param indexPath - dedicated index file path or `:memory:`; configuration resolution keeps it apart from `persistencePath`.
+ * Open and validate the search index.
+ * @param indexPath - dedicated index file path or `:memory:`.
  * @param journalMode - SQLite journal mode for the index.
  * @param sql - packaged SQL resource reader.
- * @param persistencePath - SQLite Session store to attach, if the source reads one.
  * @param busyTimeoutMs - milliseconds SQLite waits on a concurrent index lock before failing.
- * @returns initialized `DatabaseSync`, with `persist` attached read-only when `persistencePath` was given.
+ * @returns initialized `DatabaseSync`.
  */
 export async function openSearchDatabase(
   indexPath: string,
   journalMode: SearchJournalMode,
   sql: SearchSqlFiles,
-  persistencePath: string | undefined,
   busyTimeoutMs: number,
 ): Promise<DatabaseSync> {
-  if (persistencePath !== undefined && !(await persistenceFileExists(persistencePath))) {
-    throw new SessionSearchError(
-      `SQLite session persistence database does not exist at "${persistencePath}"`,
-      'SESSION_SEARCH_SOURCE_UNAVAILABLE',
-    )
-  }
   if (indexPath !== ':memory:') {
     await mkdir(dirname(indexPath), { recursive: true, mode: 0o700 })
     await createOwnerOnlyFile(indexPath)
@@ -160,11 +130,6 @@ export async function openSearchDatabase(
     })
     db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}; PRAGMA synchronous = NORMAL;`)
     db.exec(`PRAGMA journal_size_limit = ${INDEX_JOURNAL_LIMIT_BYTES}; PRAGMA wal_autocheckpoint = ${INDEX_WAL_AUTOCHECKPOINT_PAGES};`)
-
-    if (persistencePath !== undefined) {
-      runStatement(sql.prepare(db, 'db/attach'), `${pathToFileURL(persistencePath).href}?mode=ro`)
-      verifyAttachedPersistence(db, sql, persistencePath)
-    }
     return db
   } catch (error: unknown) {
     db.close()
@@ -232,7 +197,7 @@ function reclaimable(db: DatabaseSync): boolean {
 }
 
 /**
- * Drop and recreate every index table in place when the source or the
+ * Drop and recreate every index table in place when the Session store or the
  * field-indexing options change.
  * @param db - open search database.
  * @param sql - packaged SQL resource reader.
@@ -247,7 +212,7 @@ export function rebuildDerivedTables(db: DatabaseSync, sql: SearchSqlFiles): voi
 function assertNoWriters(db: DatabaseSync, sql: SearchSqlFiles): void {
   if (readRows(sql.prepare(db, 'db/writer-pids').all(), { pid: 'int' }).some(row => processRuns(row.pid))) {
     throw new SessionSearchError(
-      'another provider is using this index with a different source or extraction configuration; stop it or select another indexPath',
+      'another provider is using this index with a different Session store or extraction configuration; stop it or select another indexPath',
       'SESSION_SEARCH_INDEX_FAILED',
     )
   }
@@ -272,24 +237,5 @@ export function processRuns(pid: number): boolean {
     return true
   } catch (error: unknown) {
     return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
-function verifyAttachedPersistence(db: DatabaseSync, sql: SearchSqlFiles, sourcePath: string): void {
-  const sourceAppId = readOne(db.prepare('PRAGMA persist.application_id').get(), { application_id: 'int' }).application_id
-  if (sourceAppId !== PERSISTENCE_SQLITE_APPLICATION_ID) {
-    throw new SessionSearchError(
-      `attached database at "${sourcePath}" is not a SQLite session persistence store`,
-      'SESSION_SEARCH_SOURCE_UNAVAILABLE',
-    )
-  }
-  const present = new Set(readRows(sql.prepare(db, 'db/persistence-tables').all(), { name: 'text' }).map(row => row.name))
-  for (const required of REQUIRED_PERSISTENCE_TABLES) {
-    if (!present.has(required)) {
-      throw new SessionSearchError(
-        `attached SQLite session store at "${sourcePath}" is missing table "${required}"`,
-        'SESSION_SEARCH_SOURCE_UNAVAILABLE',
-      )
-    }
   }
 }

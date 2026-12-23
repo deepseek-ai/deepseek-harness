@@ -3,35 +3,32 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/session-search/session-search-sqlite/README.md
 /:
-  en: 6901a99d527b24cf
-  zh: 683f435bd24c522a
+  en: ce45d352de754b7b
+  zh: 5fa2ce18356e7aa0
 /deepseek-ai-dsh-session-search-sqlite:
   en: 6d7ed1a2625cb62f
   zh: 7ea1ca4e5ae7de0a
 /deepseek-ai-dsh-session-search-sqlite/summary:
-  en: e841dbc2f51345b8
-  zh: b1767726c8e516ac
+  en: aeada484ae2d655a
+  zh: 56a751fcaa932986
 /deepseek-ai-dsh-session-search-sqlite/table-of-contents:
   en: d152484eb41ac6b4
   zh: ee57fe62786d9e81
 /deepseek-ai-dsh-session-search-sqlite/use-this-package:
-  en: ea7cdfcbaf331f76
-  zh: 67d50a9a18943f7f
-/deepseek-ai-dsh-session-search-sqlite/use-this-package/choose-a-source:
-  en: bf0ba73ded1f3d78
-  zh: 93fa601928ade4ac
+  en: add7e87256478e76
+  zh: 033339e54a92bc6c
 /deepseek-ai-dsh-session-search-sqlite/use-this-package/minimal-configuration:
-  en: b545d57b04c33c72
-  zh: f4fd04bc013c0ffa
+  en: 49c01bd3d9cda24e
+  zh: bc8c67485fcbd75d
 /deepseek-ai-dsh-session-search-sqlite/use-this-package/write-queries:
   en: d5ff7e6fa78e6943
   zh: c279acc69678b4ea
 /deepseek-ai-dsh-session-search-sqlite/understand-the-implementation:
-  en: 796226c2e5f2b7fc
-  zh: 3a8a254de66081dc
+  en: 48515ea9f9c413c2
+  zh: 7613e8be88ba3905
 /deepseek-ai-dsh-session-search-sqlite/further-exploration:
-  en: a8c1bad4f58246fe
-  zh: 4776f90c972f9b61
+  en: d756d7940c8ff533
+  zh: 4fd14666b5e39a58
 /deepseek-ai-dsh-session-search-sqlite/model-experience:
   en: e4216c643cfb2ad0
   zh: 76546e2050900d6e
@@ -39,8 +36,8 @@
   en: ae8864ab29e778b1
   zh: c7eedca159378f8c
 /deepseek-ai-dsh-session-search-sqlite/known-limitations-and-deferred-work:
-  en: fd4416dd310f8c96
-  zh: 21038c1df5412707
+  en: 7135a196620c6035
+  zh: dec4f8f20ebf3f5a
 /deepseek-ai-dsh-session-search-sqlite/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

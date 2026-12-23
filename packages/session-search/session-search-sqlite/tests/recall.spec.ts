@@ -1,11 +1,11 @@
 /**
- * Recall of substring queries through both sources: the cases PR #2451 measured
+ * Recall of substring queries: the cases PR #2451 measured
  * against `unicode61` token matching, plus CJK, numbers, hyphens, identifiers,
  * paths, compatibility forms, and the folding limits this provider keeps.
  * @module
  */
 import { describe, expect, it } from 'vitest'
-import { assistant, ids, jsonlStore, sessionStore, turns } from './fixtures.ts'
+import { ids, jsonlStore, sqliteStore, turns } from './fixtures.ts'
 
 /** Stored text, query, and whether the query finds the text. */
 const CASES: ReadonlyArray<readonly [string, string, boolean]> = [
@@ -55,19 +55,11 @@ const CASES: ReadonlyArray<readonly [string, string, boolean]> = [
   ['run the\n\nbuild', '"the build"', true],
 ]
 
-describe.each(['sqlite-store', 'persistence'] as const)('substring recall through the %s source', (source) => {
+describe.each([['JSONL', jsonlStore], ['SQLite', sqliteStore]] as const)('substring recall over %s persistence', (_backend, open) => {
   it.each(CASES)('stored %j, query %j, found %s', async (text, query, found) => {
-    let search
-    if (source === 'sqlite-store') {
-      const store = await sessionStore()
-      store.session({ id: 'doc' })
-      store.events('doc', [{ seq: 0, type: 'assistant/message', data: assistant(text) }])
-      search = await store.mount()
-    } else {
-      const store = await jsonlStore()
-      await store.store('doc', turns(0, text))
-      search = await store.mount()
-    }
+    const store = await open()
+    await store.store('doc', turns(0, text))
+    const search = await store.mount()
     expect(await ids(search, { query })).toEqual(found ? ['doc'] : [])
     if (found) {
       const match = (await search.search({ query })).items[0]?.match

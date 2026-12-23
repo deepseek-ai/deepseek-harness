@@ -5,8 +5,7 @@
 CREATE TABLE IF NOT EXISTS search_meta (
   singleton   INTEGER PRIMARY KEY CHECK (singleton = 1),
   source_tag  TEXT NOT NULL,
-  options_key TEXT NOT NULL,
-  cursors     TEXT NOT NULL
+  options_key TEXT NOT NULL
 ) STRICT;
 
 -- Immutable header facts of each indexed Session.
@@ -67,13 +66,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS cjk_fts USING fts5(
   tokenize = 'unicode61 remove_diacritics 0'
 );
 
--- Source bookkeeping: Segments archived before indexing (SQLite store) and per-Session progress (persistence).
-CREATE TABLE IF NOT EXISTS pending_cold (
-  segment_id INTEGER PRIMARY KEY,
-  first_seq  INTEGER NOT NULL
-) STRICT;
-
--- `live_writer` names the instance whose live events took `indexed_count` past the stored log it last read.
+-- Per-Session progress against the persistence revision read last. `live_writer` names the instance whose live
+-- events took `indexed_count` past the stored log it last read.
 CREATE TABLE IF NOT EXISTS stored_sessions (
   session_key   INTEGER PRIMARY KEY,
   revision      TEXT NOT NULL,

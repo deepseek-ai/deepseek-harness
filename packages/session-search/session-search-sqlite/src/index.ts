@@ -1,17 +1,14 @@
 /**
  * SQLite FTS5 provider of `ctx.sessionSearch`. It keeps a disposable trigram
- * index in its own database file and fills it from one of two sources: Sessions
- * read through `ctx.sessionPersistence` (any persistence provider, including
- * JSONL), or a SQLite Session store attached read-only. Queries match folded
- * substrings, so CJK text, word fragments, numbers, and punctuation all match.
+ * index in its own database file and fills it from Sessions read through
+ * `ctx.sessionPersistence`, so it works with any persistence provider. Queries match
+ * folded substrings, so CJK text, word fragments, numbers, and punctuation all match.
  * @module @deepseek-ai/dsh-session-search-sqlite
  */
 
-import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Context, Service } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
@@ -37,9 +34,8 @@ import {
   type SearchQueryPlanConfig,
 } from './query-plan.ts'
 import { SessionSearcher, type SearchWeights } from './searcher.ts'
-import { AttachedStoreSource } from './source-attached.ts'
-import { PersistenceSource } from './source-persistence.ts'
-import { readMeta, type IndexProgress, type IndexSource } from './source.ts'
+import { readRow } from './rows.ts'
+import { PersistenceSource, type IndexProgress } from './source-persistence.ts'
 import { SearchSqlFiles } from './sql.ts'
 import { TEXT_FOLD_VERSION, TextFolder } from './text.ts'
 import { IndexWriter } from './writer.ts'
@@ -47,20 +43,10 @@ import { IndexWriter } from './writer.ts'
 export type { SearchJournalMode } from './database.ts'
 export type { SearchWeights } from './searcher.ts'
 
-/** Where the index reads Sessions from. */
-export type SearchSource = 'persistence' | 'sqlite-store'
-
-/** Index location and source, field selection, ranking weights, and result bounds of the search provider. */
+/** Index location, field selection, ranking weights, result bounds, and indexing pace of the search provider. */
 export interface Config {
   /**
-   * Read Sessions through `ctx.sessionPersistence` (`persistence`) or attach a SQLite
-   * Session store (`sqlite-store`). Defaults to `persistence`.
-   */
-  source?: SearchSource
-  /** Path of the SQLite Session store (`<root>/.segments/sessions.sqlite`); required for, and only allowed with, `sqlite-store`. */
-  persistencePath?: string
-  /**
-   * Disposable index file (distinct from `persistencePath`) or `:memory:`.
+   * Disposable index file or `:memory:`.
    * Omission shares a cache by store and extraction settings, or uses memory for an unidentified store.
    */
   indexPath?: string
@@ -98,10 +84,6 @@ export interface Config {
    * at least `candidateLimit`. Defaults to 65536.
    */
   candidateDepth?: number
-  /** Stored events indexed per transaction while catching up with a SQLite store. Defaults to 250. */
-  indexBatchEvents?: number
-  /** Session headers registered per transaction when catching up with an attached SQLite store. Defaults to 500. */
-  sessionHeaderBatch?: number
   /** Minimum milliseconds between fallback full-store reconciliations triggered by queries after startup. Defaults to 86400000. */
   refreshIntervalMs?: number
   /**
@@ -138,8 +120,6 @@ export interface Config {
 }
 
 interface ResolvedConfig extends SearchQueryPlanConfig {
-  readonly source: SearchSource
-  readonly persistencePath: string | undefined
   readonly indexPath: string | undefined
   readonly journalMode: SearchJournalMode
   readonly extraction: ExtractionConfig
@@ -148,8 +128,6 @@ interface ResolvedConfig extends SearchQueryPlanConfig {
   readonly candidateWindow: number
   readonly candidateLimit: number
   readonly candidateDepth: number
-  readonly indexBatchEvents: number
-  readonly sessionHeaderBatch: number
   readonly refreshIntervalMs: number
   readonly activeSearchRefreshMs: number
   readonly buildSessions: number
@@ -170,9 +148,8 @@ const weight = (value: number) => z.number().min(0).default(value)
 interface OpenIndex {
   readonly db: DatabaseSync
   readonly searcher: SessionSearcher
-  readonly source: IndexSource
-  readonly instance: string
-  /** Whether this connection still describes the configured source. */
+  readonly source: PersistenceSource
+  /** Whether this connection still describes the mounted persistence service. */
   readonly current: () => boolean
   /** Writes in flight, which a reopen settles before it rebuilds the index file. */
   readonly writes: Set<Promise<unknown>>
@@ -189,8 +166,6 @@ const UNSETTLED: Update = { idle: false, complete: false }
 /** SQLite FTS5 trigram provider of `ctx.sessionSearch`. */
 export class SqliteSessionSearch extends SessionSearchService {
   static Config: z<Config> = z.object({
-    source: z.union(['persistence', 'sqlite-store'] as const).default('persistence'),
-    persistencePath: z.string(),
     indexPath: z.string(),
     journalMode: z.union(['wal', 'delete', 'truncate', 'persist'] as const).default('wal'),
     indexThinking: z.boolean().default(true),
@@ -213,8 +188,6 @@ export class SqliteSessionSearch extends SessionSearchService {
     candidateWindow: z.natural().min(1).max(1_000_000).default(1024),
     candidateLimit: z.natural().min(1).max(10_000_000).default(4096),
     candidateDepth: z.natural().min(1).max(10_000_000).default(65_536),
-    indexBatchEvents: z.natural().min(1).max(1_000_000).default(250),
-    sessionHeaderBatch: z.natural().min(1).max(1_000_000).default(500),
     refreshIntervalMs: z.natural().max(604_800_000).default(86_400_000),
     activeSearchRefreshMs: z.natural().max(604_800_000).default(5_000),
     buildSessions: z.natural().min(1).max(10_000).default(2),
@@ -246,41 +219,33 @@ export class SqliteSessionSearch extends SessionSearchService {
     // Validate before the base constructor registers `ctx.sessionSearch`.
     super(validated(ctx, config))
     this.resolved = resolveConfig(config)
-    if (this.resolved.source === 'persistence') {
-      const fiber = ctx.inject(['sessionPersistence'], (child: Context) => {
-        const persistence = child.sessionPersistence
-        const source = new PersistenceSource(this.resolved.extraction, {
-          persistence,
-          sql: this.sql,
-          refreshIntervalMs: this.resolved.refreshIntervalMs,
-          activeSearchRefreshMs: this.resolved.activeSearchRefreshMs,
-          buildSessions: this.resolved.buildSessions,
-          maxLiveBufferEvents: this.resolved.maxLiveBufferEvents,
-          onPending: () => { this.background() },
-          logger: ctx.logger,
-          now: () => Date.now(),
-        })
-        this.binding = { persistence, source }
-        child.on('session/created', (session) => { if (!this.closed) source.created(session) })
-        child.on('session/event', (session, event) => { if (!this.closed) source.observe(session, event) })
-        child.on('session/disposed', (session) => { source.disposed(session) })
-        child.on('session-persistence/flush', (sessionIds) => { if (!this.closed) source.flushed(sessionIds) })
-        // Warmup waits for this binding: the service may start before persistence is mounted.
-        if (this.resolved.warmup && !this.closed) this.scheduleBackground('warmup', this.resolved.warmupDelayMs)
-        child.effect(() => () => {
-          /* v8 ignore next -- a replaced binding's disposer runs after its successor bound */
-          if (this.binding?.source === source) this.binding = undefined
-        }, 'sessionSearchSqlite.persistence')
+    const fiber = ctx.inject(['sessionPersistence'], (child: Context) => {
+      const persistence = child.sessionPersistence
+      const source = new PersistenceSource(this.resolved.extraction, {
+        persistence,
+        sql: this.sql,
+        refreshIntervalMs: this.resolved.refreshIntervalMs,
+        activeSearchRefreshMs: this.resolved.activeSearchRefreshMs,
+        buildSessions: this.resolved.buildSessions,
+        maxLiveBufferEvents: this.resolved.maxLiveBufferEvents,
+        onPending: () => { this.background() },
+        logger: ctx.logger,
+        now: () => Date.now(),
       })
-      ctx.effect(() => () => fiber.dispose(), 'sessionSearchSqlite.persistenceFiber')
-    }
+      this.binding = { persistence, source }
+      child.on('session/created', (session) => { if (!this.closed) source.created(session) })
+      child.on('session/event', (session, event) => { if (!this.closed) source.observe(session, event) })
+      child.on('session/disposed', (session) => { source.disposed(session) })
+      child.on('session-persistence/flush', (sessionIds) => { if (!this.closed) source.flushed(sessionIds) })
+      // Warmup waits for this binding: the service may start before persistence is mounted.
+      if (this.resolved.warmup && !this.closed) this.scheduleBackground('warmup', this.resolved.warmupDelayMs)
+      child.effect(() => () => {
+        /* v8 ignore next -- a replaced binding's disposer runs after its successor bound */
+        if (this.binding?.source === source) this.binding = undefined
+      }, 'sessionSearchSqlite.persistence')
+    })
+    ctx.effect(() => () => fiber.dispose(), 'sessionSearchSqlite.persistenceFiber')
     ctx.effect(() => () => this.close(), 'sessionSearchSqlite.close')
-  }
-
-  /** Begin indexing in the background when warmup is configured; failures are logged and retried by the next query. */
-  protected [Service.init](): void {
-    if (!this.resolved.warmup || !this.sourceReady()) return
-    this.scheduleBackground('warmup', this.resolved.warmupDelayMs)
   }
 
   /**
@@ -311,7 +276,7 @@ export class SqliteSessionSearch extends SessionSearchService {
     this.clearScheduled()
     const started = Date.now()
     this.update(false).then((progress) => {
-      // An idle source waits for a later query; archived history it cannot read yet does not keep it busy.
+      // An idle source waits for a later query; history it cannot read yet does not keep it busy.
       if (progress.idle || this.closed) return
       const elapsed = Math.max(0, Date.now() - started)
       const scaled = origin === 'warmup' ? Math.ceil(elapsed * this.resolved.warmupCooldownMultiplier) : 0
@@ -326,7 +291,7 @@ export class SqliteSessionSearch extends SessionSearchService {
 
   override capabilities(): SessionSearchCapabilities {
     return {
-      enabled: !this.closed && this.sourceReady(),
+      enabled: !this.closed && this.binding !== undefined,
       indexedFields: this.resolved.indexedFields,
       maxLimit: this.resolved.maxLimit,
     }
@@ -418,12 +383,6 @@ export class SqliteSessionSearch extends SessionSearchService {
     await this.retire()
   }
 
-  private sourceReady(): boolean {
-    return this.resolved.source === 'persistence'
-      ? this.binding !== undefined
-      : existsSync(this.resolved.persistencePath as string)
-  }
-
   /**
    * Index one slice and report what it left outstanding; the background build resumes after it while work remains.
    * Waits at most `queryWaitMs` for the slice so a large first build cannot hold a query.
@@ -503,52 +462,44 @@ export class SqliteSessionSearch extends SessionSearchService {
     const index = this.index
     if (index === undefined) return
     index.stopped = true
-    if (index.source instanceof PersistenceSource) index.source.cancelListing()
+    index.source.cancelListing()
     while (index.writes.size > 0) await Promise.allSettled([...index.writes])
-    if (index.source instanceof PersistenceSource) await index.source.settled()
+    await index.source.settled()
     index.source.close()
-    runStatement(this.sql.prepare(index.db, 'db/remove-writer'), index.instance)
+    runStatement(this.sql.prepare(index.db, 'db/remove-writer'), index.source.instance)
     index.db.close()
     this.index = undefined
   }
 
   private async open(): Promise<OpenIndex> {
-    const { persistencePath, journalMode, extraction, compressDocBytes, busyTimeoutMs } = this.resolved
-    const attached = this.resolved.source === 'sqlite-store'
+    const { journalMode, extraction, compressDocBytes, busyTimeoutMs } = this.resolved
     const binding = this.binding
-    if (!attached && binding === undefined) {
+    if (binding === undefined) {
       throw new SessionSearchError('no Session persistence service is mounted', 'SESSION_SEARCH_SOURCE_UNAVAILABLE')
     }
-    const file = attached ? fileIdentity(persistencePath as string) : undefined
-    const locator = attached ? JSON.stringify([persistencePath, file]) : binding?.persistence.persistenceId
+    const { persistence, source } = binding
     const optionsKey = JSON.stringify([TEXT_FOLD_VERSION, extraction, compressDocBytes])
-    const indexPath = this.resolved.indexPath ?? defaultIndexPath(this.resolved.source, locator, optionsKey)
-    const current = attached ? () => fileIdentity(persistencePath as string) === file : () => this.binding === binding
-    const db = await openSearchDatabase(indexPath, journalMode, this.sql, attached ? persistencePath : undefined, busyTimeoutMs)
+    const indexPath = this.resolved.indexPath ?? defaultIndexPath(persistence.persistenceId, optionsKey)
+    const current = (): boolean => this.binding === binding
+    const db = await openSearchDatabase(indexPath, journalMode, this.sql, busyTimeoutMs)
     try {
-      if ((attached && file === undefined) || !current()) {
+      if (!current()) {
         throw new SessionSearchError('the Session store changed while opening its index; search again', 'SESSION_SEARCH_INDEX_FAILED')
       }
       const writer = new IndexWriter(db, this.sql, this.folder, compressDocBytes)
-      const source = binding?.source ?? new AttachedStoreSource(db, this.sql, writer, extraction, {
-        batchEvents: this.resolved.indexBatchEvents,
-        sessionHeaderBatch: this.resolved.sessionHeaderBatch,
-        refreshIntervalMs: this.resolved.refreshIntervalMs,
-        activeSearchRefreshMs: this.resolved.activeSearchRefreshMs,
-      })
-      const instance = binding?.source.instance ?? randomUUID()
       const searcher = new SessionSearcher(db, this.sql, this.resolved, this.folder)
       transaction(db, () => {
-        const tag = JSON.stringify([source.tag(), file ?? locator ?? instance])
-        const meta = readMeta(db, this.sql)
-        if (meta === undefined || meta.sourceTag !== tag || meta.optionsKey !== optionsKey || source.outdated(meta.event)) {
+        // An index of another store, or with other extraction settings, is rebuilt; an unidentified store keeps a private index.
+        const tag = persistence.persistenceId ?? source.instance
+        const meta = readRow(this.sql.prepare(db, 'db/read-meta').get(), { source_tag: 'text', options_key: 'text' })
+        if (meta === undefined || meta.source_tag !== tag || meta.options_key !== optionsKey) {
           rebuildDerivedTables(db, this.sql)
           runStatement(this.sql.prepare(db, 'db/write-meta'), tag, optionsKey)
         }
-        runStatement(this.sql.prepare(db, 'db/add-writer'), instance, process.pid)
-        binding?.source.attach(db, writer)
+        runStatement(this.sql.prepare(db, 'db/add-writer'), source.instance, process.pid)
+        source.attach(db, writer)
       })
-      return { db, searcher, source, instance, current, writes: new Set(), stopped: false }
+      return { db, searcher, source, current, writes: new Set(), stopped: false }
     } catch (error: unknown) {
       db.close()
       throw error
@@ -615,15 +566,6 @@ async function untilAborted<T>(work: Promise<T>, signal: AbortSignal | undefined
   }
 }
 
-function fileIdentity(path: string): string | undefined {
-  try {
-    const { dev, ino, birthtimeNs } = statSync(path, { bigint: true })
-    return `${dev}:${ino}:${birthtimeNs}`
-  } catch (_unreachable) {
-    return undefined
-  }
-}
-
 /** Validate the configuration and pass the context through to the base constructor. */
 function validated(ctx: Context, config: Config): Context {
   resolveConfig(config)
@@ -631,7 +573,7 @@ function validated(ctx: Context, config: Config): Context {
 }
 
 function resolveConfig(config: Config): ResolvedConfig {
-  const parsed = SqliteSessionSearch.Config(config) as Required<Omit<Config, 'persistencePath' | 'indexPath'>> & Config & { weights: SearchWeights }
+  const parsed = SqliteSessionSearch.Config(config) as Required<Omit<Config, 'indexPath'>> & Config & { weights: SearchWeights }
   const extraction: ExtractionConfig = {
     indexThinking: parsed.indexThinking,
     indexToolResults: parsed.indexToolResults,
@@ -648,14 +590,8 @@ function resolveConfig(config: Config): ResolvedConfig {
   if (defaultFields.length === 0) fail('defaultFields selects no indexed field')
   if (parsed.defaultLimit > parsed.maxLimit) fail('defaultLimit exceeds maxLimit')
   if (parsed.candidateLimit > parsed.candidateDepth) fail('candidateLimit exceeds candidateDepth')
-  if (parsed.source === 'sqlite-store' && parsed.persistencePath === undefined) fail('source sqlite-store requires persistencePath')
-  if (parsed.source === 'persistence' && parsed.persistencePath !== undefined) fail('persistencePath applies only to source sqlite-store')
-  const persistencePath = parsed.persistencePath === undefined ? undefined : resolve(parsed.persistencePath)
   const indexPath = parsed.indexPath === undefined || parsed.indexPath === ':memory:' ? parsed.indexPath : resolve(parsed.indexPath)
-  if (persistencePath !== undefined && indexPath === persistencePath) fail('indexPath must differ from persistencePath')
   return {
-    source: parsed.source,
-    persistencePath,
     indexPath,
     journalMode: parsed.journalMode,
     extraction,
@@ -668,8 +604,6 @@ function resolveConfig(config: Config): ResolvedConfig {
     candidateWindow: parsed.candidateWindow,
     candidateLimit: parsed.candidateLimit,
     candidateDepth: parsed.candidateDepth,
-    indexBatchEvents: parsed.indexBatchEvents,
-    sessionHeaderBatch: parsed.sessionHeaderBatch,
     refreshIntervalMs: parsed.refreshIntervalMs,
     activeSearchRefreshMs: parsed.activeSearchRefreshMs,
     buildSessions: parsed.buildSessions,

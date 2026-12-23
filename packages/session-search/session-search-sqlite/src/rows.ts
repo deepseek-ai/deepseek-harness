@@ -1,13 +1,13 @@
 /**
- * Checked reads of SQLite result rows. Both databases are files another
- * process may have written, so every column is checked before use.
+ * Checked reads of SQLite result rows. The index is a file another process
+ * may have written, so every column is checked before use.
  * @module @deepseek-ai/dsh-session-search-sqlite/rows
  */
 
 import type { SQLOutputValue } from 'node:sqlite'
 import { SessionSearchError } from '@deepseek-ai/dsh-session-search'
 
-/** Column kinds: integers, nullable integers, reals, text, nullable text, and stored event payloads. */
+/** Column kinds: integers, nullable integers, reals, text, nullable text, and stored doc text. */
 export type ColumnKind = 'int' | 'int?' | 'real' | 'text' | 'text?' | 'payload'
 
 /** The TypeScript value one column kind reads as. */
@@ -86,11 +86,6 @@ export function readOne<S extends RowShape>(row: Record<string, SQLOutputValue> 
 export function readRows<S extends RowShape>(rows: Record<string, SQLOutputValue>[], shape: S): RowOf<S>[] {
   return rows.map(row => readOne(row, shape))
 }
-
-/** Columns of one stored event read for indexing. */
-export const EVENT_ROW = {
-  event_no: 'int', segment_id: 'int', seq: 'int', type: 'text', time: 'int', codec: 'int', data: 'payload',
-} as const satisfies RowShape
 
 /** Header facts of one indexed Session that search results report. */
 export const SESSION_ROW = {
