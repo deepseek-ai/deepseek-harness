@@ -124,6 +124,7 @@ export function Deliverables({
       useChangesDiff={useChangesDiff} loadChangesDiff={loadChangesDiff} openChangesReview={openChangesReview} />}
     {matched.presented.length > 0 && <div
       className={css.root}
+      data-turn-card
       data-after-changes={changes !== null || undefined}
     >
       {host === 'error' && <div className={css.hostStatus}>

@@ -51,7 +51,7 @@ Host 入口是函数插件。它的 `apply` 通过 `ctx.plugin` 组装内部的 
 
 保存的选择要等重启才生效时，决定数据带 `application: restart-required`；变更失败时带插件管理的 `errorCode`，Plugin Manager 拒绝变更但没有给出代码时带 `operation-error`；pnpm 因安装脚本停止安装时（包失败类型为 `build-blocked`），等待允许的安装脚本记在 `pendingBuilds` 里，其他失败不记录，因为任何一次运行失败后，Plugin Manager 都会列出 profile 里所有尚未决定的脚本。状态通知只报告 `application` 和 `errorCode`。
 
-已随安装提供、可选的官方插件，只要**插件**页会列出它，并且可读取、可写、无错误，就可以推荐，因为卡片的详情和之后的关闭都要用到它在那里的条目。Host 使用该页自己的规则 [`listedInPlugins`](../../boot/plugin-manager/README.zh.md#use-this-package)，profile 名为 `desktop` 时按桌面端处理。官方连接器也可以推荐：profile 未持有时安装它，已安装的同样要求可读取、可写且无错误。名字在用户操作时检查，而不是在模型提议时。Remote `describe(sessionId, cardId)` 返回卡片对应插件当前的标题、描述和启用状态，已安装的连接器另带 `connector: true`；profile 未持有的连接器返回 `installable`，并带连接器目录里所有随附语言的标题和描述；其他情况返回拒绝原因。
+已随安装提供、可选的官方插件，只要**插件**页会列出它，并且可读取、可写、无错误，就可以推荐，因为卡片的详情和之后的关闭都要用到它在那里的条目。Host 使用该页自己的规则 [`listedInPlugins`](../../boot/plugin-manager/README.zh.md#use-this-package)，profile 名为 `desktop` 时按桌面端处理。官方连接器也可以推荐：profile 未持有时安装它，已安装的同样要求可读取、可写且无错误。名字在用户操作时检查，而不是在模型提议时。Remote `describe(sessionId, cardId)` 返回卡片对应插件当前的标题、描述和启用状态，已安装的连接器另带 `connector: true`；profile 未持有的连接器返回 `installable`，并带连接器目录里所有随附语言的标题和描述；其他情况返回拒绝原因。连接器使用官方目录图标，其他插件有包图标时使用包图标。
 
 同一张卡上的并发操作共用一次执行；卸载时停止本地后续处理，不等待排在自身 HMR 卸载之后的 profile 变更。已接纳的变更由 Plugin Manager 负责完成；结果未确认的卡片再次点击时会重新检查 profile。安装状态由 profile 文件负责，卡片决定只记录历史结果。
 
