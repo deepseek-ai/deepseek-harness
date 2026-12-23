@@ -71,9 +71,9 @@
 /context/service-store-and-mixins:
   en: 9f7ca8a6a0f80512
   zh: 05e8cbc30e5709fc
-/context/service-store-and-mixins/ctx-get-name-strict:
-  en: c513386ddce81eff
-  zh: 4a5ff7d3aa8958ac
+/context/service-store-and-mixins/ctx-get-name:
+  en: 0b6298180538e895
+  zh: 85af4d30f048646d
 /context/service-store-and-mixins/ctx-set-name-value:
   en: e7d295ba5e5dacb9
   zh: e8df6641b91d1653

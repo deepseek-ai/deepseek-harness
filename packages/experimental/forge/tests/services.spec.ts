@@ -61,7 +61,7 @@ describe('forge sub-services', () => {
 
     await fiber.dispose()
 
-    expect(root.get('forge:status', false)).toBeUndefined()
-    expect(root.get('forge', false)).toBeUndefined()
+    expect(root.get('forge:status')).toBeUndefined()
+    expect(root.get('forge')).toBeUndefined()
   })
 })
