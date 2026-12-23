@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-package-manifest",
   "description": "Shared type declarations for package.json.dsh configuration fields",
-  "version": "0.3.0-rc.4",
+  "version": "0.3.0-rc.5",
   "publishConfig": {
     "access": "public"
   },

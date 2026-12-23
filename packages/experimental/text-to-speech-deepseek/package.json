@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-text-to-speech-deepseek",
   "description": "DeepSeek speech synthesis through the /v1/tools/tts API, authenticated by the DeepSeek account or API key",
-  "version": "0.3.0-rc.4",
+  "version": "0.3.0-rc.5",
   "publishConfig": {
     "access": "public"
   },
