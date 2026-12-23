@@ -18,8 +18,8 @@
   en: b40fa08b8ad55cca
   zh: f8765a6f199c8c7b
 /deepseek-ai-dsh-compaction-basic/use-this-package/what-you-get:
-  en: eb8e340061f72b98
-  zh: 327a51037b2d1adf
+  en: c0289842c870259f
+  zh: 01527dab8ef49168
 /deepseek-ai-dsh-compaction-basic/use-this-package/smallest-working-composition:
   en: 55c4f73f7c948dc1
   zh: f613283f2855a3c5
@@ -32,6 +32,9 @@
 /deepseek-ai-dsh-compaction-basic/use-this-package/when-the-summary-request-does-not-fit:
   en: e3896ed6c92c7b9c
   zh: 44d04151e0598c06
+/deepseek-ai-dsh-compaction-basic/use-this-package/when-a-reply-does-not-fit:
+  en: 834c25b2fb9fe059
+  zh: f6a366102abbd588
 /deepseek-ai-dsh-compaction-basic/use-this-package/switching-models:
   en: 76cfa7ba6d262c50
   zh: 24ddde61882abdf5
@@ -48,8 +51,8 @@
   en: 18097a5987564067
   zh: ed1bda515fa725b4
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/automatic-triggers-and-overflow-recovery:
-  en: 1e45f78f88200f3d
-  zh: 217a3070ac354f0b
+  en: 19e2a2a7ae261b88
+  zh: 3efb2b62066aad94
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/summarization-mechanics:
   en: 23b4f29ad2603fbb
   zh: 1bd35b1b9ecbc5d0
@@ -81,11 +84,11 @@
   en: 5e2e1ad74aab23bd
   zh: 222d72649e42cf88
 /deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/token-effect:
-  en: 457c3dc1fd423bf4
-  zh: 3f1ee15337f9bf70
+  en: 629f244f5ca4912e
+  zh: 1d340f86851eb7d2
 /deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/kv-cache-effect:
-  en: deb2dbfea107d17e
-  zh: 018b694a1ae6f85e
+  en: 2a66321bac5519fa
+  zh: 2de38c014363668f
 /deepseek-ai-dsh-compaction-basic/model-experience/auxiliary-summarizer-request:
   en: 7169bd02a7a6c396
   zh: 7c62e3d4a97c73f7
@@ -102,8 +105,8 @@
   en: af711a02cc321745
   zh: 5a19655f6212178c
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work:
-  en: 6b2631a153f518fd
-  zh: dd59c5d673cceb15
+  en: b235d058cc0bab39
+  zh: 12eb912c6ba644a5
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work/dev-note:
   en: d5606ebf7d0e1b56
   zh: 7309230458406034

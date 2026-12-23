@@ -688,3 +688,195 @@ describe('model-switch pressure before the step opens', () => {
     }
   })
 })
+
+const CONFIGURED_CAP = 4_000
+
+/** Cuts a conversation reply whenever its request arrives with a cap below the configured one. */
+class LoweredCapAdapter extends LlmAdapter {
+  readonly sentCaps: (number | undefined)[] = []
+  summaryRequests = 0
+
+  constructor(
+    private readonly contextWindow: number,
+    private readonly behavior: { summary?: 'fail'; retryMode?: 'normal' | 'always'; reply?: 'always-cut' | 'never-cut' },
+  ) {
+    super()
+  }
+
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    return Promise.resolve({ provider, id: model, name: model, context: { contextWindow: this.contextWindow } })
+  }
+
+  override providerRetryPolicy(_provider: string): ResolvedRetryPolicy {
+    return resolveRetryPolicy({
+      mode: this.behavior.retryMode ?? 'normal',
+      maxRetries: 1,
+      backoff: { initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 },
+    }, 'lowered cap test retryPolicy')
+  }
+
+  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    if (options.purpose === 'compaction') {
+      this.summaryRequests += 1
+      if (this.behavior.summary === 'fail') {
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'BAD_REQUEST', message: 'summary refused' } } }
+        return
+      }
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'RECOVERY CHECKPOINT' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+      return
+    }
+    this.sentCaps.push(options.maxTokens)
+    const cut = this.behavior.reply === 'always-cut'
+      || (this.behavior.reply !== 'never-cut' && options.maxTokens !== undefined && options.maxTokens < CONFIGURED_CAP)
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: cut ? 'partial reply' : 'whole reply' } }
+    yield { type: 'finish', reason: { kind: cut ? 'max-tokens' : 'stop' } }
+  }
+}
+
+describe('conversation output cap fitted to the context window', () => {
+  let fixtureCtx!: Context
+  beforeEach(async () => {
+    fixtureCtx = new Context()
+    await fixtureCtx.plugin(MemorySessionDataService)
+  })
+  afterEach(async () => {
+    await fixtureCtx.fiber.dispose()
+  })
+
+  /**
+   * One turn on a route whose window leaves less room than the configured
+   * 4,000-token cap but keeps the history below the compaction threshold:
+   * 6,600 tokens over the two seeded turns, 4,400 over an empty session.
+   */
+  async function turn(
+    name: string,
+    options: {
+      seeded: boolean
+      llmRetry?: boolean
+      behavior?: ConstructorParameters<typeof LoweredCapAdapter>[1]
+    },
+  ): Promise<{ ctx: Context; adapter: LoweredCapAdapter; agent: Agent; events: readonly SessionEvent[] }> {
+    const ctx = new Context()
+    const adapter = new LoweredCapAdapter(options.seeded ? 6_600 : 4_400, options.behavior ?? {})
+    await mountAgentLoopTestDependencies(ctx)
+    if (options.llmRetry === true) await ctx.plugin(LlmRetry)
+    await ctx.plugin(AgentLoop, {})
+    await ctx.plugin(TokenMeter)
+    ctx.llm.registerAdapter(['mock'], adapter)
+    await ctx.plugin(BasicCompactionEngine, {
+      headroomTokens: 0, thresholdRatio: 1, quoteTokens: 100, maxTokens: 64, maxOverflowRetries: 1,
+    })
+    const sessionId = brandString<SessionId>(name)
+    const agentOptions = { provider: 'mock', model: 'mock', maxTokens: CONFIGURED_CAP }
+    const { agent } = options.seeded
+      ? await ctx.agents.createFromData(
+        await ctx.sessionData.create(sessionId, undefined, { seed: await overflowHistorySeed(fixtureCtx) }),
+        { agentOptions },
+      )
+      : await ctx.agents.create({ sessionId, agentOptions })
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue from history' }], source: { kind: 'user' } }))
+    await agent.whenIdle()
+    return { ctx, adapter, agent, events: agent.session.snapshotEvents() }
+  }
+
+  /** Terminal finish reasons of the turn's model calls, in log order. */
+  function finishes(events: readonly SessionEvent[]): unknown[] {
+    return events.flatMap((event) => {
+      if (event.type !== 'assistant/attempt' && event.type !== 'assistant/message') return []
+      const last = event.data.stream.at(-1)
+      return last?.type === 'chunk' && last.chunk.type === 'finish' ? [{ type: event.type, reason: last.chunk.reason }] : []
+    })
+  }
+
+  it.each([
+    { name: 'without llm-retry', llmRetry: false, retryMode: 'normal' as const },
+    { name: 'with llm-retry in normal mode', llmRetry: true, retryMode: 'normal' as const },
+    { name: 'with llm-retry in always mode', llmRetry: true, retryMode: 'always' as const },
+  ])('compacts and regenerates a reply cut at the lowered cap $name', async ({ name, llmRetry, retryMode }) => {
+    const { ctx, adapter, agent, events } = await turn(`cut-recovered-${name.replaceAll(' ', '-')}`, {
+      seeded: true, llmRetry, behavior: { retryMode },
+    })
+    try {
+      const [lowered] = adapter.sentCaps
+      expect(lowered).toBeLessThan(CONFIGURED_CAP)
+      expect(adapter.sentCaps).toEqual([lowered, CONFIGURED_CAP])
+      expect(adapter.summaryRequests).toBe(1)
+      expect(finishes(events)).toEqual([
+        { type: 'assistant/attempt', reason: { kind: 'max-tokens', maxTokens: lowered } },
+        { type: 'assistant/message', reason: { kind: 'stop' } },
+      ])
+      // The cut attempt precedes the compaction that the regenerated reply follows.
+      expect(events.filter(event =>
+        event.type === 'assistant/attempt'
+        || event.type === 'compaction/start'
+        || event.type === 'compaction/end'
+        || (event.type === 'assistant/message' && event.data.turn === 3),
+      ).map(event => event.type)).toEqual(['assistant/attempt', 'compaction/start', 'compaction/end', 'assistant/message'])
+      // The lowered value reaches the adapter only: every logged header keeps the configured cap.
+      expect(new Set(events.filter(event => event.type === 'request/header').map(event => event.data.header.config.maxTokens)))
+        .toEqual(new Set([CONFIGURED_CAP]))
+      expect(events.some(event => event.type === 'llm/retry')).toBe(false)
+      expect(JSON.stringify(agent.session.deriveMessages())).not.toContain('partial reply')
+      expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('keeps a second cut reply after the one recovery', async () => {
+    const { ctx, adapter, events } = await turn('second-cut-kept', { seeded: true, behavior: { reply: 'always-cut' } })
+    try {
+      expect(adapter.sentCaps).toEqual([expect.any(Number), CONFIGURED_CAP])
+      expect(adapter.summaryRequests).toBe(1)
+      expect(finishes(events).map(finish => (finish as { reason: { kind: string } }).reason.kind)).toEqual(['max-tokens', 'max-tokens'])
+      expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it.each(['normal', 'always'] as const)('sends the request again once and keeps the cut reply when the summary fails under %s retry mode', async (retryMode) => {
+    const { ctx, adapter, events } = await turn(`summary-fails-${retryMode}`, {
+      seeded: true, llmRetry: true, behavior: { summary: 'fail', retryMode },
+    })
+    try {
+      const [lowered] = adapter.sentCaps
+      expect(lowered).toBeLessThan(CONFIGURED_CAP)
+      expect(adapter.sentCaps).toEqual([lowered, lowered])
+      expect(adapter.summaryRequests).toBe(1)
+      expect(events.find(event => event.type === 'compaction/end')?.data).toMatchObject({ error: 'summary refused' })
+      expect(finishes(events).map(finish => (finish as { reason: { kind: string } }).reason.kind)).toEqual(['max-tokens', 'max-tokens'])
+      expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('keeps a cut reply at once when no history can be compacted', async () => {
+    const { ctx, adapter, events } = await turn('nothing-to-compact', { seeded: false })
+    try {
+      expect(adapter.sentCaps).toEqual([expect.any(Number)])
+      expect(adapter.sentCaps[0]).toBeLessThan(CONFIGURED_CAP)
+      expect(adapter.summaryRequests).toBe(0)
+      expect(finishes(events)).toEqual([{ type: 'assistant/message', reason: { kind: 'max-tokens', maxTokens: adapter.sentCaps[0] } }])
+      expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('leaves a reply that ends within the lowered cap unchanged', async () => {
+    const { ctx, adapter, events } = await turn('reply-within-cap', { seeded: true, behavior: { reply: 'never-cut' } })
+    try {
+      expect(adapter.sentCaps).toEqual([expect.any(Number)])
+      expect(adapter.sentCaps[0]).toBeLessThan(CONFIGURED_CAP)
+      expect(finishes(events)).toEqual([{ type: 'assistant/message', reason: { kind: 'stop' } }])
+      expect(events.some(event => event.type === 'compaction/start')).toBe(false)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})
