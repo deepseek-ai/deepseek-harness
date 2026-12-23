@@ -44,38 +44,86 @@ function contentRight(node: Node, range: Range): number {
   return right
 }
 
+/** Quiet period after the last width change before a resized bubble is measured again. */
+const RESIZE_SETTLE_MS = 150
+
+function setGap(block: HTMLElement, gap: number): void {
+  const bubble = block.parentElement
+  if (bubble === null) return
+  const value = gap > 0 ? `${gap}px` : ''
+  if (bubble.style.marginLeft === value) return
+  bubble.style.marginLeft = value
+  block.style.marginRight = gap > 0 ? `-${gap}px` : ''
+}
+
 /**
- * Create one fitter whose ResizeObserver batches layout reads before any bubble is updated.
- * Text fragments and atomic inline boxes such as chips set the widest line; block boxes do not.
+ * Create one fitter for one owner's bubbles.
+ * A bubble is measured when it is first laid out. When its wrapping width later changes, as during a
+ * column or Sidebar resize, the fitter removes the shrink at once so no line is clipped, and measures
+ * again after the width has been stable for {@link RESIZE_SETTLE_MS}. Each measurement reads every
+ * pending bubble's layout before writing any margins. Text fragments and atomic inline boxes such as
+ * chips set the widest line; block boxes do not.
  * @returns A fitter for one owner's bubbles; the owner disposes it with its lifetime.
  */
 export function createBubbleLineFitter(): BubbleLineFitter {
   let observer: ResizeObserver | undefined
+  let settleTimer: ReturnType<typeof setTimeout> | undefined
+  const widths = new Map<HTMLElement, number>()
+  const resized = new Set<HTMLElement>()
+
+  const fit = (blocks: Iterable<HTMLElement>): void => {
+    const range = document.createRange()
+    const gaps = [...blocks].flatMap((block) => {
+      if (!block.isConnected) return []
+      const bounds = block.getBoundingClientRect()
+      const right = contentRight(block, range)
+      const used = Number.isFinite(right) ? right - bounds.left : bounds.width
+      widths.set(block, bounds.width)
+      return [{ block, gap: Math.max(0, Math.floor(bounds.width - used)) }]
+    })
+    for (const { block, gap } of gaps) setGap(block, gap)
+  }
+
+  const settle = (): void => {
+    settleTimer = undefined
+    const blocks = [...resized]
+    resized.clear()
+    fit(blocks)
+  }
+
   return {
     observe(block) {
       observer ??= new ResizeObserver((entries) => {
-        const range = document.createRange()
-        const measurements = entries.flatMap(({ target, contentRect }) => {
-          const bubble = target.parentElement
-          if (bubble === null) return []
-          const right = contentRight(target, range)
-          const used = Number.isFinite(right) ? right - target.getBoundingClientRect().left : contentRect.width
-          return [{ bubble, gap: Math.max(0, Math.floor(contentRect.width - used)) }]
-        })
-        for (const { bubble, gap } of measurements) {
-          if (gap > 0) bubble.style.setProperty('--user-line-gap', `${gap}px`)
-          else bubble.style.removeProperty('--user-line-gap')
+        const first: HTMLElement[] = []
+        for (const { target, contentRect } of entries) {
+          if (!(target instanceof HTMLElement)) continue
+          const width = widths.get(target)
+          if (width === undefined) first.push(target)
+          else if (Math.abs(width - contentRect.width) >= 0.5) {
+            setGap(target, 0)
+            resized.add(target)
+          }
         }
+        fit(first)
+        if (resized.size === 0) return
+        if (settleTimer !== undefined) clearTimeout(settleTimer)
+        settleTimer = setTimeout(settle, RESIZE_SETTLE_MS)
       })
       observer.observe(block)
       return () => {
         observer?.unobserve(block)
-        block.parentElement?.style.removeProperty('--user-line-gap')
+        widths.delete(block)
+        resized.delete(block)
+        setGap(block, 0)
       }
     },
     dispose() {
+      if (settleTimer !== undefined) clearTimeout(settleTimer)
+      settleTimer = undefined
       observer?.disconnect()
       observer = undefined
+      widths.clear()
+      resized.clear()
     },
   }
 }
@@ -92,7 +140,7 @@ export function UserMessageBubble({ className, lineFitter, children, ...props }:
   if (lineFitter === undefined) return <div {...props} className={clsx(css.bubble, className)}>{children}</div>
   return (
     <div {...props} className={clsx(css.bubble, css.fitted, className)}>
-      <div className={css.lines} ref={bindLines}>{children}</div>
+      <div ref={bindLines}>{children}</div>
     </div>
   )
 }

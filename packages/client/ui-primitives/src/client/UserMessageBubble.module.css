@@ -10,12 +10,8 @@
   word-break: break-word;
 }
 
-/* Keep the wrapping width unchanged as the bubble moves in from the left. */
+/* The fitter moves the bubble in from the left and extends the line block by the same amount, so
+ * the wrapping width stays unchanged; clipping hides that extension. */
 .fitted {
-  margin-left: var(--user-line-gap, 0px);
   overflow: clip;
-}
-
-.lines {
-  margin-right: calc(-1 * var(--user-line-gap, 0px));
 }
