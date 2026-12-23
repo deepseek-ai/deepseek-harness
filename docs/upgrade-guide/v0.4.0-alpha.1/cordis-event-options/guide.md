@@ -22,5 +22,5 @@ Affected: downstream plugins, extensions, scripts, and tests that pass `true` or
    - ctx.on('session/event', listener, false)
    + ctx.on('session/event', listener)
    ```
-2. Search plugin source, scripts, and tests for `ctx.on()` and `ctx.once()` calls with three arguments and make the third argument an object such as `{ prepend: true }` or `{ global: true }`.
+2. Search plugin source, scripts, and tests for `ctx.on()` and `ctx.once()` calls with three arguments; a boolean third argument must become `{ prepend: true }`.
 3. Run the plugin's typecheck and tests; TypeScript rejects a boolean third argument, and prepended listeners keep their order before ordinary listeners.
