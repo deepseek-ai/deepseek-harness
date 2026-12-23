@@ -50,9 +50,7 @@ kind: "package-reference"
 
 `indexConcurrency`（默认 `4`）限制注册表索引会话头部时同时进行的目录查询（`realpath` 与 `stat`）数量；每轮索引对每个不同的会话目录只解析一次。
 
-`deleteReleaseTimeoutMs`（默认 `3000`）是会话删除在获取写锁之前等待其 live 会话的持有方释放它们的时长；释放超过这个时长时，删除失败，注册表状态不变，会话保持可见。
-
-`deleteCleanupTimeoutMs`（默认 `10000`）是会话删除等待 `workspace/session-deleting` 监听器清理各所有者数据的时长；清理超过这个时长时中止信号置位并继续在后台执行，删除照常移除已存储的历史。
+`deleteReleaseTimeoutMs`（默认 `3000`）是会话删除在获取写锁之前等待 `workspace/session-deleting` 监听器释放其 live 会话的时长；监听器超过这个时长时，删除失败，注册表状态不变，会话保持可见。
 
 ### 创建与排序项目
 
@@ -116,7 +114,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 `workspace/session-archived` 在归档持久化并发出停止请求后，接纳可选的后续工作。它在注册表的写队列内派发，因此监听器只登记工作并返回；工作本身及其所需的无界 I/O 在之后执行。提供方负责取消、失败报告和释放；准入失败会记录日志，但不撤销归档。`workspace/session-unarchiving` 让提供方在移除归档标记前取消或结束后续工作。注册表不包含 Git 清理策略。
 
-`deleteSession(sessionId)` 永久删除一个会话，返回被删除的 id，root 排第一。删除集合从 root 沿 `parentSession` 出发，只进入 `origin` 为 `subagent` 或 `side` 的子会话（[src/deletion.ts](src/deletion.ts)）。删除在自己的串行链上逐个执行；只有最后的注册表更新进入注册表写队列，因此其他归档、置顶调用不会等待释放。获取写锁之前，调用对未知 root 以 `WorkspaceUnknownSessionError` 拒绝，对创建者仍然存在的子代理 root 以 `WorkspaceSessionDeleteOriginError` 拒绝，对 `capabilities().delete` 为 false 的后端以 `WorkspaceSessionDeleteUnsupportedError` 拒绝。它派发 `workspace/session-release`（parallel，最多等待 `deleteReleaseTimeoutMs`）请 live Agent 的持有方释放它们，然后为每个成员取得删除预留；释放超时抛出 `WorkspaceSessionReleaseTimeoutError`，成员仍被其他进程占用时抛出 `SessionAlreadyOwnedError`，两种情况都会释放已经取得的预留，并且不写注册表状态就结束删除。全部预留取得之后，注册表在预留持有期间派发 `workspace/session-deleting`（parallel，最多等待 `deleteCleanupTimeoutMs`），所有者仍可读取日志；等待到期时置位 `request.signal`，观察到中止的监听器不得再为后续失败可能保留的会话发起写入。删除之后，已不存在的成员在一次队列更新中从头部索引、所在 Workspace 的记账以及归档和置顶集合中移除；仍然存在的成员保留注册表状态。`workspace/session-deleted`（parallel，不等待）宣布已删除的成员，有其他成员存活时是其中一个子集。这些事件的监听器失败只记日志，不会使删除失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问活动提供方。删除运行期间注册表不写任何状态，因此读取归档集合的准入闸门不会挡住这些成员；某个成员释放后又开始的工作可能使删除失败。已存储历史按后代优先的顺序删除，因此某个子会话删除失败时 root 仍然存在，可以作为重试入口。取得预留之后的失败以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出仍然存在的成员。派发 `workspace/session-release` 之后的任何失败都会先释放预留，再派发 `workspace/session-delete-failed`（parallel，会等待），带上未确认已删除的成员，供持有方重新列出已释放的会话，然后才拒绝。被进程退出打断的删除不会恢复，也不会被宣布。
+`deleteSession(sessionId)` 永久删除一个会话，返回被删除的 id，root 排第一。删除集合从 root 沿 `parentSession` 出发，只进入 `origin` 为 `subagent` 或 `side` 的子会话（[src/deletion.ts](src/deletion.ts)）。删除在自己的串行链上逐个执行；只有最后的注册表更新进入注册表写队列，因此其他归档、置顶调用不会等待释放。获取写锁之前，调用对未知 root 以 `WorkspaceUnknownSessionError` 拒绝，对创建者仍然存在的子代理 root 以 `WorkspaceSessionDeleteOriginError` 拒绝，对 `capabilities().delete` 为 false 的后端以 `WorkspaceSessionDeleteUnsupportedError` 拒绝。它派发一次 `workspace/session-deleting`（parallel，最多等待 `deleteReleaseTimeoutMs`）：监听器释放自己持有的 live Agent，读取所需的所有者数据或日志，然后返回；超时抛出 `WorkspaceSessionReleaseTimeoutError`。注册表随后为每个成员取得删除预留；成员仍被其他进程占用时抛出 `SessionAlreadyOwnedError`，两种失败都会释放已经取得的预留，并且不写注册表状态就结束删除。删除之后，已不存在的成员在一次队列更新中从头部索引、所在 Workspace 的记账以及归档和置顶集合中移除；仍然存在的成员保留注册表状态。派发之后的每条路径（包括失败）都会以 `deleted` 和 `remaining` 解决这次派发的 `request.settled`，时机在预留释放之后、调用返回之前；监听器在挂在它上面的后续工作中删除 `deleted` 成员的所有者数据并恢复 `remaining` 成员，注册表不等待这些工作。监听器失败只记日志，不会使删除失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问活动提供方。删除运行期间注册表不写任何状态，因此读取归档集合的准入闸门不会挡住这些成员；某个成员释放后又开始的工作可能使删除失败。已存储历史按后代优先的顺序删除，因此某个子会话删除失败时 root 仍然存在，可以作为重试入口。取得预留之后的失败以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出仍然存在的成员。被进程退出打断的删除不会恢复，也不会解决，因此它的所有者清理不会执行。
 
 ### 源码地图
 
@@ -156,7 +154,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 - [Workspace 包映射](../README.zh.md)——本组唯一的包及其仓库位置。
 - [领域 KV 存储 Agent Note](../../../.agents/notes/implemented/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)——为什么项目记录使用领域数据形式。
 - [Workspace UI 产品流 Agent Note](../../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md)——首次启动如何从会话历史构建项目，以及 GUI 如何排序。
-- [永久删除会话 Agent Note](../../../.agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.zh.md)——删除为何按释放、预留、所有者清理、删除、注册表更新的顺序执行，以及哪些方案被否决。
+- [永久删除会话 Agent Note](../../../.agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.zh.md)——删除为何按一次准备事件、预留、删除、注册表更新、结算的顺序执行，以及哪些方案被否决。
 - [历史删除 Workspace 注册记录决策](../../../.agents/notes/archived/feature/2026-07-27-workspace-registration-deletion.md)——为什么移除项目绝不会删除其文件夹或会话。
 
 -----

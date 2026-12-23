@@ -161,18 +161,22 @@ export class SessionController extends TypertRemoteService {
     ctx.on('session/disposed', (session) => {
       ctx.emit('api-session/removed', session.id)
     })
-    // A Session deletion releases the Agents this controller holds; a completed
-    // deletion also removes Sessions that were never live from client lists,
-    // and a failed one lists the released Sessions that still exist again.
-    ctx.on('workspace/session-release', ({ sessionIds }) => this.agents.release(sessionIds))
-    ctx.on('workspace/session-delete-failed', async ({ sessionIds }) => {
-      const retained = new Set<SessionId>(sessionIds)
-      for (const summary of await this.listState.list()) {
-        if (retained.has(summary.sessionId)) ctx.emit('api-session/added', summary)
-      }
-    })
-    ctx.on('workspace/session-deleted', ({ sessionIds }) => {
-      for (const sessionId of sessionIds) ctx.emit('api-session/deleted', sessionId)
+    // A Session deletion releases the Agents this controller holds. Once it
+    // settles, its deleted members, including Sessions that were never live,
+    // leave client lists, and the released members that still exist are listed
+    // again.
+    ctx.on('workspace/session-deleting', ({ sessionIds, settled }) => {
+      void settled.then(async ({ deleted, remaining }) => {
+        for (const sessionId of deleted) ctx.emit('api-session/deleted', sessionId)
+        if (remaining.length === 0) return
+        const retained = new Set<SessionId>(remaining)
+        for (const summary of await this.listState.list()) {
+          if (retained.has(summary.sessionId)) ctx.emit('api-session/added', summary)
+        }
+      }).catch((error: unknown) => {
+        ctx.logger.warn(`session-controller: listing the Sessions of a failed deletion again failed: ${String(error)}`)
+      })
+      return this.agents.release(sessionIds)
     })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
       if (ctx.sessions.get(agent.id) === agent.session) {

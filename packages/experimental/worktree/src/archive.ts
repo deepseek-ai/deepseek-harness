@@ -99,14 +99,18 @@ export class WorktreeReclamation {
       await attempt.done
       this.attempts.delete(sessionId)
     })
-    ctx.on('workspace/session-deleting', async ({ sessionIds, signal }) => {
-      const task = this.reclaimDeleted(sessionIds, signal)
-      this.pending.add(task)
-      try {
+    // The checkouts are read while the logs exist and reclaimed once the deletion settles.
+    ctx.on('workspace/session-deleting', async ({ sessionIds, settled }) => {
+      const worktrees = await this.deletionWorktrees(sessionIds)
+      if (worktrees.size === 0) return
+      void settled.then(async ({ deleted }) => {
+        if (this.lifetime.signal.aborted) return
+        // reclaimDeleted() logs every failure, so the task never rejects.
+        const task = this.reclaimDeleted(worktrees, deleted)
+        this.pending.add(task)
         await task
-      } finally {
         this.pending.delete(task)
-      }
+      })
     })
     ctx.effect(() => async () => {
       this.lifetime.abort(new Error('worktree reclamation stopped'))
@@ -150,30 +154,48 @@ export class WorktreeReclamation {
   }
 
   /**
-   * Reclaim the checkouts of permanently deleted Sessions before their logs are removed, with the archive rules:
-   * nothing under `retainOnArchive`, each member's first own creation, and only a checkout that no Session outside the
-   * deletion set or the archive still uses. A member's earlier archive attempt settles first and is forgotten. A
-   * failure is logged per member and never rejects, so one checkout does not block another member's reclamation.
-   * Once `signal` is aborted the clean-up starts no further checkout removal.
+   * Read the first own creation of each member of a deletion set while its log still exists. A member whose log
+   * cannot be read is logged and skipped. Nothing is read under `retainOnArchive`.
+   * @returns the checkout of each member that created one.
    */
-  private async reclaimDeleted(sessionIds: readonly SessionId[], signal: AbortSignal): Promise<void> {
-    if (this.host.retainOnArchive()) return
+  private async deletionWorktrees(sessionIds: readonly SessionId[]): Promise<ReadonlyMap<SessionId, CreatedWorktree>> {
+    const worktrees = new Map<SessionId, CreatedWorktree>()
+    if (this.host.retainOnArchive()) return worktrees
     for (const sessionId of sessionIds) {
+      try {
+        const worktree = ownedOf((await this.projected(sessionId)).worktree)[0]?.worktree
+        if (worktree !== undefined) worktrees.set(sessionId, worktree)
+      } catch (error: unknown) {
+        this.ctx.logger.warn(
+          'Session %s is being deleted; reading its worktree failed and its checkout was retained: %s', sessionId, error,
+        )
+      }
+    }
+    return worktrees
+  }
+
+  /**
+   * Reclaim the checkouts of permanently deleted Sessions with the archive rules: each member's first own creation,
+   * and only a checkout that no Session outside the deleted members or the archive still uses. A member's earlier
+   * archive attempt settles first and is forgotten. A failure is logged per member and never rejects, so one checkout
+   * does not block another member's reclamation.
+   */
+  private async reclaimDeleted(worktrees: ReadonlyMap<SessionId, CreatedWorktree>, deleted: readonly SessionId[]): Promise<void> {
+    for (const sessionId of deleted) {
       await this.attempts.get(sessionId)?.done
       this.attempts.delete(sessionId)
-      let worktree: CreatedWorktree | undefined
+      const worktree = worktrees.get(sessionId)
+      if (worktree === undefined) continue
       try {
-        worktree = ownedOf((await this.projected(sessionId)).worktree)[0]?.worktree
-        if (worktree === undefined || !await this.unused(worktree, sessionIds)) continue
-        if (signal.aborted) continue
+        if (!await this.unused(worktree, deleted)) continue
         const attempt: Attempt = {
           worktree, revision: ++this.revision, status: 'scheduled', cancelled: false, done: Promise.resolve(),
         }
-        await this.remove(worktree, attempt, sessionIds)
+        await this.remove(worktree, attempt, deleted)
       } catch (error: unknown) {
         this.ctx.logger.warn(
-          'Session %s is being deleted; cleanup of its worktree %s failed and its branch was retained: %s',
-          sessionId, worktree?.path ?? '(unread)', error,
+          'Session %s was deleted; cleanup of its worktree %s failed and its branch was retained: %s',
+          sessionId, worktree.path, error,
         )
       }
     }

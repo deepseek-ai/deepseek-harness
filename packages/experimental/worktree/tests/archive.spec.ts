@@ -24,7 +24,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
-import type {} from '../src/archive.ts'
+import { WorktreeReclamation } from '../src/archive.ts'
 import WorktreeService from '../src/index.ts'
 import { CREATED_RECORD, worktreeProjection } from '../src/projection.ts'
 import { ENTERED_RECORD } from '../src/projection.ts'
@@ -579,17 +579,33 @@ describe('archive-triggered worktree cleanup', () => {
 })
 
 describe('deletion-triggered worktree cleanup', () => {
-  const deleting = (f: Fixture, ...sessions: Session[]) =>
-    f.ctx.parallel('workspace/session-deleting', {
+  /**
+   * Dispatch a deletion of `sessions` and settle it with `deleted`, every member by default, then wait until the
+   * reclamation the settlement started has finished.
+   */
+  const deleting = async (f: Fixture, sessions: readonly Session[], deleted: readonly Session[] = sessions) => {
+    // The reclamation runs detached from the dispatch; the spy exposes its completion.
+    const reclamation: { reclaimDeleted(): Promise<void> } = WorktreeReclamation.prototype as never
+    const reclaim = vi.spyOn(reclamation, 'reclaimDeleted')
+    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
+    await f.ctx.parallel('workspace/session-deleting', {
       sessionIds: sessions.map(session => session.id),
-      signal: new AbortController().signal,
+      settled: settled.promise,
     })
+    settled.resolve({
+      deleted: deleted.map(session => session.id),
+      remaining: sessions.filter(session => !deleted.includes(session)).map(session => session.id),
+    })
+    await settled.promise
+    await Promise.all(reclaim.mock.results.flatMap(result => result.type === 'return' ? [result.value] : []))
+    reclaim.mockRestore()
+  }
 
-  it('removes the checkout before the deletion continues and keeps its branch', async () => {
+  it('removes the checkout once the deletion settles and keeps its branch', async () => {
     const f = await fixture()
     const statuses: WorktreeCleanup['status'][] = []
     f.ctx.on('worktree/cleanup', ({ cleanup }) => { statuses.push(cleanup.status) })
-    await deleting(f, f.session)
+    await deleting(f, [f.session])
     await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
     await git(f.root, 'rev-parse', f.worktree.branch)
     // Deletion reports no archive attempt.
@@ -597,14 +613,20 @@ describe('deletion-triggered worktree cleanup', () => {
     expect(await f.ctx.worktrees.cleanupOf(f.session.id, null)).toBeNull()
   })
 
-  it('counts every member of the deletion set as leaving and retains a checkout an outside Session uses', async () => {
+  it('retains the checkout of a member the deletion did not remove', async () => {
+    const f = await fixture()
+    await deleting(f, [f.session], [])
+    await access(f.worktree.path)
+  })
+
+  it('counts every deleted member as leaving and retains a checkout an outside Session uses', async () => {
     const f = await fixture()
     const side = await createLiveSession(f.ctx, { id: brandString<SessionId>('side-member'), meta: { cwd: f.worktree.path } })
     const borrower = await createLiveSession(f.ctx, { id: brandString<SessionId>('outside'), meta: { cwd: f.worktree.path } })
-    await deleting(f, f.session, side)
+    await deleting(f, [f.session, side])
     await access(f.worktree.path)
     await f.ctx.workspaceRegistry.archiveSession(borrower.id)
-    await deleting(f, f.session, side)
+    await deleting(f, [f.session, side])
     await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
@@ -619,7 +641,7 @@ describe('deletion-triggered worktree cleanup', () => {
     })
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
     await entered.promise
-    const deleted = deleting(f, f.session)
+    const deleted = deleting(f, [f.session])
     release.resolve(undefined)
     await deleted
     expect(await f.ctx.worktrees.cleanupOf(f.session.id, null)).toBeNull()
@@ -631,9 +653,9 @@ describe('deletion-triggered worktree cleanup', () => {
     const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
     const plain = await createLiveSession(f.ctx, { id: brandString<SessionId>('plain'), meta: { cwd: f.root } })
     removeCheckout.mockRejectedValueOnce(new Error('checkout removal denied'))
-    await deleting(f, plain, f.session)
+    await deleting(f, [plain, f.session])
     expect(warning).toHaveBeenCalledOnce()
-    expect(String(warning.mock.calls[0]?.[0])).toContain('is being deleted')
+    expect(String(warning.mock.calls[0]?.[0])).toContain('was deleted')
     expect(warning.mock.calls[0]?.[2]).toBe(f.worktree.path)
     await access(f.worktree.path)
   })
@@ -641,29 +663,29 @@ describe('deletion-triggered worktree cleanup', () => {
   it('logs a member whose log cannot be read and continues with the rest', async () => {
     const f = await fixture()
     const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
-    await f.ctx.parallel('workspace/session-deleting', {
-      sessionIds: [brandString<SessionId>('missing'), f.session.id],
-      signal: new AbortController().signal,
-    })
+    const missing = { id: brandString<SessionId>('missing') } as Session
+    await deleting(f, [missing, f.session])
     expect(warning).toHaveBeenCalledOnce()
-    expect(warning.mock.calls[0]?.[2]).toBe('(unread)')
+    expect(String(warning.mock.calls[0]?.[0])).toContain('reading its worktree failed')
+    expect(warning.mock.calls[0]?.[1]).toBe('missing')
     await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  it('starts no checkout removal after the deletion stops waiting', async () => {
+  it('starts no checkout removal for a deletion that settles after the service stops', async () => {
     const f = await fixture()
-    const signal = new AbortController()
-    signal.abort()
-    await f.ctx.parallel('workspace/session-deleting', {
-      sessionIds: [f.session.id],
-      signal: signal.signal,
-    })
+    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
+    await f.ctx.parallel('workspace/session-deleting', { sessionIds: [f.session.id], settled: settled.promise })
+    await f.ctx.fiber.dispose()
+    settled.resolve({ deleted: [f.session.id], remaining: [] })
+    await settled.promise
+    await new Promise(resolve => setImmediate(resolve))
+    expect(removeCheckout).not.toHaveBeenCalled()
     await access(f.worktree.path)
   })
 
   it('retains every checkout while retainOnArchive is set', async () => {
     const f = await fixture({ retainOnArchive: true })
-    await deleting(f, f.session)
+    await deleting(f, [f.session])
     await access(f.worktree.path)
   })
 })

@@ -91,7 +91,7 @@ export class WebhookRuntime extends Service {
     ctx.on('agent/disposed', ({ agent }) => {
       this.created.delete(agent.id)
     })
-    ctx.on('workspace/session-release', ({ sessionIds }) => this.release(sessionIds))
+    ctx.on('workspace/session-deleting', ({ sessionIds }) => this.release(sessionIds))
     ctx.effect(() => async () => {
       this.closing = true
       /* v8 ignore next -- caller-owned registration effects normally dispose first; this covers provider-first unload. */
@@ -118,11 +118,18 @@ export class WebhookRuntime extends Service {
     for (const id of sessionIds) this.created.delete(id)
     const targets = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
     const subagents = this.selfCtx.get('subagents') as SubagentLifecycle | undefined
-    await this.selfCtx.agents.release(
-      targets,
-      subagents === undefined ? undefined : agents => subagents.drainDescendants(agents),
-      `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
-    )
+    // Each Agent drains its own descendants and is then disposed, whatever the drain did.
+    const failures = (await Promise.all(targets.map(async (handle) => {
+      const own: unknown[] = []
+      await subagents?.drainDescendants([handle.agent]).catch((error: unknown) => { own.push(error) })
+      await handle.dispose().catch((error: unknown) => { own.push(error) })
+      return own
+    }))).flat()
+    if (failures.length > 0) {
+      throw /* plain-error: Groups independent release failures; the deletion logs them. */ new AggregateError(
+        failures, `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
+      )
+    }
   }
 
   /**
