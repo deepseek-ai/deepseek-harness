@@ -33,7 +33,7 @@ Shipped profiles use the [JSONL](../session-persistence-jsonl/README.md) backend
 
 ### What the service provides
 
-A backend backed by a durable location exposes a `persistenceId` that identifies both the backend kind and its resolved storage location across instances and restarts. Derived caches use it to isolate their per-store cache files. It is not a revision: restoring or editing history can change the data without changing `persistenceId`. Ephemeral or in-memory backends omit it (`undefined`).
+A backend backed by a durable location exposes a `persistenceId` that identifies both the backend kind and its resolved storage location across instances and restarts. Derived caches use it to isolate their per-store cache files. It is not a revision: restoring or editing history can change the data without changing `persistenceId`. Revisions from `stat` and `list` compare across instances and restarts of the store a `persistenceId` names; without one, they compare only within one service instance. Ephemeral or in-memory backends omit it (`undefined`).
 
 With a backend mounted, five service methods address stored sessions:
 

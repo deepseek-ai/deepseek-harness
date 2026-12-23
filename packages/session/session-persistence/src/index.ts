@@ -342,12 +342,15 @@ export abstract class SessionPersistence extends Service {
    * Observe one stored session without reading its event log or taking
    * ownership.
    *
-   * The snapshot's `revision` is an opaque change token comparable only
-   * against revisions from the same service instance and session id: equal
-   * revisions may be treated as an unchanged log; unequal revisions promise
-   * nothing. Write-ownership churn does not change a revision. It exists for
-   * derived read-model caches keyed off `stat`/`list`; it plays no part in
-   * open, read, or resume.
+   * The snapshot's `revision` is an opaque change token for one session id:
+   * equal revisions may be treated as an unchanged log; unequal revisions
+   * promise nothing. Revisions compare across service instances and process
+   * restarts of the store that {@link SessionPersistence.persistenceId} names;
+   * a backend without a `persistenceId` compares them only within one service
+   * instance. Replacing the store's files, such as restoring a backup, can
+   * repeat an earlier revision for a different log. Write-ownership churn does
+   * not change a revision. It exists for derived read-model caches keyed off
+   * `stat`/`list`; it plays no part in open, read, or resume.
    * @param id - the stored session to observe.
    * @param options - optional cancellation.
    * @returns the snapshot, or `undefined` when the session does not exist.
