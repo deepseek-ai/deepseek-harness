@@ -582,9 +582,7 @@ export function runPersistenceContract(name: string, make: () => Promise<Contrac
     })
 
     it('stat and list agree on stable revisions that change after an append', async () => {
-      const { context, persistence, dispose } = await make()
-      const batches: (readonly SessionId[])[] = []
-      const off = context.on('session-persistence/flush', (ids) => { batches.push(ids) })
+      const { persistence, dispose } = await make()
       try {
         const m = meta('revisions', '/work')
         const writer = await persistence.create(m)
@@ -612,25 +610,34 @@ export function runPersistenceContract(name: string, make: () => Promise<Contrac
         await writer.close()
 
         expect(await persistence.stat(brandString<SessionId>('absent-stat'))).toBeUndefined()
-
-        // Direct handle writes coalesce into `session-persistence/flush` on the provider's Context.
-        const direct = await persistence.create(meta('direct-stored', '/work'))
-        await direct.flush()
-        await direct.append(oneTurnLog())
-        await direct.close()
-        persistence.drainFlushed()
-        expect(batches.flat()).toContain(brandString<SessionId>('direct-stored'))
-        // An unclosed write handle with buffered events drains and flushes its notification during provider dispose().
-        const unclosed = await persistence.create(meta('dispose-drained', '/work'))
-        await unclosed.append(oneTurnLog())
       } finally {
-        try {
-          await dispose()
-          expect(batches.flat()).toContain(brandString<SessionId>('dispose-drained'))
-        } finally {
-          off()
-        }
+        await dispose()
       }
+    })
+
+    it('reports stored writes through session-persistence/flush', async () => {
+      const { context, persistence, dispose } = await make()
+      const batches: (readonly SessionId[])[] = []
+      const off = context.on('session-persistence/flush', (ids) => { batches.push(ids) })
+      try {
+        try {
+          // Direct handle writes coalesce into `session-persistence/flush` on the provider's Context.
+          const direct = await persistence.create(meta('direct-stored', '/work'))
+          await direct.flush()
+          await direct.append(oneTurnLog())
+          await direct.close()
+          persistence.drainFlushed()
+          expect(batches.flat()).toContain(brandString<SessionId>('direct-stored'))
+          // A stored write still inside the coalescing window is reported when the provider is disposed.
+          const pending = await persistence.create(meta('dispose-drained', '/work'))
+          await pending.append(oneTurnLog())
+        } finally {
+          await dispose()
+        }
+      } finally {
+        off()
+      }
+      expect(batches.flat()).toContain(brandString<SessionId>('dispose-drained'))
     })
   })
 }
