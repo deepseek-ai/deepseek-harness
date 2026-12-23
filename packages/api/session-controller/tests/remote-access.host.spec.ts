@@ -1,8 +1,8 @@
 /**
  * Session Controller under non-owner callers: the Session resource kind it
  * registers and its default resolver, which supplies the identities of
- * `session/events` and `session/follow`, `session/list`, `session/search`, and
- * `session/control` called through a `global` role and filtered per Session
+ * `session/events` and `session/follow`, `session/list`, `session/searchStream`,
+ * and `session/control` called through a `global` role and filtered per Session
  * through `remoteAccess.allows()`, the caller recorded on prompt sources, and
  * `session/projections` admitted per Session through the Gateway.
  */
@@ -22,7 +22,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type SessionController from '../src/index.ts'
 import { ApiSessionList } from '../src/list.ts'
 import type {
-  SessionControlFrame, SessionRequestId, SessionSearchFrame, SessionSearchValue,
+  SessionControlFrame, SessionRequestId, SessionSearchFrame,
 } from '../src/types.ts'
 import { createSessionTestController } from './test-remote.ts'
 
@@ -47,11 +47,11 @@ const READER: RemoteAccessRole<'session'> = {
 const LIST_CALLS: RemoteAccessBinding = { role: LISTER, resource: { kind: 'global' } }
 const READS_SHARED: RemoteAccessBinding = { role: READER, resource: { kind: 'session', id: SHARED } }
 const SEARCH_CALLS: RemoteAccessBinding = {
-  role: { name: 'test:session-searcher', resource: 'global', actions: ['session/search'] },
+  role: { name: 'test:session-searcher', resource: 'global', actions: ['session/searchStream'] },
   resource: { kind: 'global' },
 }
 const SEARCHES_SHARED: RemoteAccessBinding = {
-  role: { name: 'test:session-search-reader', resource: 'session', actions: ['session/search'] },
+  role: { name: 'test:session-search-reader', resource: 'session', actions: ['session/searchStream'] },
   resource: { kind: 'session', id: SHARED },
 }
 
@@ -206,38 +206,9 @@ describe('Session Controller access', () => {
     expect(owner.items.map(item => item.sessionId).sort()).toEqual([PRIVATE, SHARED].sort())
   })
 
-  it('returns a non-owner only the session/search hits whose Session a Session role admits', async () => {
-    const { ctx, as } = await harness()
-    await ctx.plugin(TypertGatewayService)
-    guestPolicy(ctx, SEARCH_CALLS, SEARCHES_SHARED)
-    const hits: SessionSearchValue = {
-      items: [
-        { sessionId: PRIVATE, field: 'response', snippet: 'private hit', highlights: [] },
-        { sessionId: SHARED, field: 'response', snippet: 'shared hit', highlights: [] },
-      ],
-      hasMore: true,
-      available: true,
-      complete: true,
-    }
-    vi.spyOn(ApiSessionList.prototype, 'search').mockResolvedValue(hits)
-    await expect(guestCall(ctx, 'search', { request: { query: 'hit' } })).resolves.toEqual({
-      items: [{ sessionId: SHARED, field: 'response', snippet: 'shared hit', highlights: [] }],
-      hasMore: true,
-      available: true,
-      complete: true,
-    })
-    await expect(as(OWNER, 'search').sessionController.search({ query: 'hit' }, new AbortController().signal)).resolves.toEqual(hits)
-  })
-
   it('streams a non-owner only the session/searchStream hits whose Session a Session role admits', async () => {
     const { ctx, as } = await harness()
-    guestPolicy(ctx, {
-      role: { name: 'test:session-stream-searcher', resource: 'global', actions: ['session/searchStream'] },
-      resource: { kind: 'global' },
-    }, {
-      role: { name: 'test:session-stream-reader', resource: 'session', actions: ['session/searchStream'] },
-      resource: { kind: 'session', id: SHARED },
-    })
+    guestPolicy(ctx, SEARCH_CALLS, SEARCHES_SHARED)
     const frames: SessionSearchFrame[] = [
       { type: 'matches', items: [{ sessionId: PRIVATE, field: 'title', snippet: 'private hit', highlights: [] }] },
       {

@@ -128,7 +128,7 @@ export interface SessionSearchItem {
   readonly highlights: readonly SessionSearchHighlightSpan[]
 }
 
-/** Unary search bound and initial streamed search page size. */
+/** Hits requested for the first page of a streamed Session search. */
 export const SESSION_SEARCH_RESULT_LIMIT = 20
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -204,11 +204,6 @@ export interface SessionListValue {
   readonly items: readonly SessionSummary[]
 }
 
-/** Session search request. */
-export interface SessionSearchRequest {
-  readonly query: string
-}
-
 /** Which archived Sessions a streamed search returns. */
 export type SessionSearchArchived = 'exclude' | 'include' | 'only'
 
@@ -244,16 +239,6 @@ export type SessionSearchFrame =
     /** Index coverage state while `complete` is `false`; store-wide counts stay on the Host. */
     readonly progress?: Pick<NonNullable<Extract<SessionSearchStreamFrame, { type: 'done' }>['progress']>, 'state'>
   }
-
-/** Session search response value. */
-export interface SessionSearchValue {
-  readonly items: readonly SessionSearchItem[]
-  readonly hasMore: boolean
-  /** Whether this deployment has a full-text index; `false` returns no items and is not an error. */
-  readonly available: boolean
-  /** Whether the search covered every stored Session; `false` while the index is still being built. */
-  readonly complete: boolean
-}
 
 /** Request for a Session for a new conversation. */
 export interface SessionCreateRequest {

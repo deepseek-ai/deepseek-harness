@@ -4375,12 +4375,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'visible Session summaries ordered by activity.',
       },
       {
-        signature: '@Remote(\'search\') async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue>',
-        description: 'Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch` without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the bounded result before that filtering, and `available: false` reports a deployment without a search index.',
-        parameters: [{ name: 'request', description: 'search text; surrounding whitespace is ignored.' }, { name: 'signal', description: 'cancellation for the search.' }],
-        returns: 'authorized bounded Session search results.',
-      },
-      {
         signature: '@Remote({ mode: \'stream\' }) async *searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame>',
         description: 'Stream ranked Session search hits as the index finds them, without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the bounded result before that filtering.',
         parameters: [{ name: 'request', description: 'search text and archived-Session choice.' }, { name: 'signal', description: 'cancellation owned by the Remote stream carrier.' }],
@@ -12906,6 +12900,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionSearchQuery {\n    readonly query: string;\n    readonly scope?: SessionSearchScope;\n    readonly requireCwd?: boolean;\n    readonly fields?: readonly SessionSearchField[];\n    readonly includeSessionIds?: readonly SessionId[];\n    readonly excludeSessionIds?: readonly SessionId[];\n    readonly origins?: readonly (SessionOrigin | null)[];\n    readonly parentSessions?: readonly (SessionId | null)[];\n    readonly createdAt?: SessionSearchNumberRange;\n    readonly eventTime?: SessionSearchNumberRange;\n    readonly eventSeq?: {\n        readonly from?: SessionSeq;\n        readonly to?: SessionSeq;\n    };\n    readonly limit?: number;\n}',
   },
   {
+    name: 'SessionSearchRequest',
+    declaration: 'export interface SessionSearchRequest {\n    query: string;\n    sessionFilters?: readonly SessionResultFilter[];\n    eventFilters?: readonly SessionEventMetadataFilter[];\n    limit?: number;\n    cursor?: SessionSearchCursor;\n}',
+  },
+  {
     name: 'SessionSearchResult',
     declaration: 'export interface SessionSearchResult {\n    readonly items: readonly SessionSearchSessionHit[];\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n}',
   },
@@ -12924,10 +12922,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionSearchStreamRequest',
     declaration: 'export interface SessionSearchStreamRequest {\n    readonly query: string;\n    readonly archived?: SessionSearchArchived;\n    readonly expanded?: boolean;\n    readonly seen?: readonly SessionId[];\n    readonly continuation?: boolean;\n}',
-  },
-  {
-    name: 'SessionSearchValue',
-    declaration: 'export interface SessionSearchValue {\n    readonly items: readonly SessionSearchItem[];\n    readonly hasMore: boolean;\n    readonly available: boolean;\n    readonly complete: boolean;\n}',
   },
   {
     name: 'SessionSearchWithinQuery',

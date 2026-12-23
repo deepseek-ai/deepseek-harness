@@ -13,8 +13,8 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import { SESSION_SEARCH_RESULT_LIMIT } from './types.ts'
 import type {
-  SessionListMetadata, SessionProjectionHints, SessionSearchArchived, SessionSearchItem, SessionSearchFrame,
-  SessionSearchStreamRequest, SessionSearchValue, SessionSummary,
+  SessionListMetadata, SessionProjectionHints, SessionSearchArchived, SessionSearchFrame,
+  SessionSearchStreamRequest, SessionSummary,
 } from './types.ts'
 
 const SESSION_SEARCH_QUERY_MAX_CHARS = 500
@@ -145,24 +145,7 @@ export class ApiSessionList {
 
   /**
    * Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch`
-   * without activating any matching Session, collecting the complete bounded result.
-   * @param query - search text; surrounding whitespace is ignored.
-   * @param signal - cancellation for the search.
-   * @returns ranked bounded hits with highlighted excerpts and whether they cover every stored Session, or `available: false`
-   *   when no index serves this deployment.
-   */
-  async search(query: string, signal: AbortSignal): Promise<SessionSearchValue> {
-    const items: SessionSearchItem[] = []
-    for await (const frame of this.searchStream({ query, archived: 'include' }, signal)) {
-      if (frame.type === 'matches') items.push(...frame.items)
-      else return { items, hasMore: frame.hasMore, available: frame.available, complete: frame.complete }
-    }
-    /* v8 ignore next -- searchStream always ends with a done frame */
-    throw new RemoteError('gateway/internal', 'session search ended without a result', {})
-  }
-
-  /**
-   * Stream ranked search hits in the order the index ranks them, without activating any matching
+   * and stream ranked hits in the order the index ranks them, without activating any matching
    * Session. Subagent children, side conversations, and Sessions without a recorded working directory are not sidebar
    * rows, so the query excludes them before ranking; rewind children remain. The initial result and
    * expanded window are both capped by the provider's `maxLimit`.

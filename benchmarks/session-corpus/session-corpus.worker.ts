@@ -321,6 +321,20 @@ async function measureList(root: string, expected: number): Promise<ListReport> 
 /** Interval between completeness checks while the search index finishes its build. */
 const COMPLETE_POLL_MS = 100
 
+/** Read one streamed Session search to its `done` frame. */
+async function search(
+  controller: SessionController,
+  query: string,
+  signal: AbortSignal,
+): Promise<{ readonly items: number; readonly complete: boolean }> {
+  let items = 0
+  for await (const frame of controller.searchStream({ query, archived: 'include' }, signal)) {
+    if (frame.type === 'matches') items += frame.items.length
+    else return { items, complete: frame.complete }
+  }
+  throw new Error('Session search ended without a done frame')
+}
+
 async function measureSearch(root: string): Promise<SearchReport> {
   const started = performance.now()
   const cpuStarted = cpuMs()
@@ -329,21 +343,21 @@ async function measureSearch(root: string): Promise<SearchReport> {
     const booted = performance.now()
     const cpuBooted = cpuMs()
     const signal = new AbortController().signal
-    const first = await controller.search({ query: SEARCH_QUERIES[0] }, signal)
+    const first = await search(controller, SEARCH_QUERIES[0], signal)
     const firstDone = performance.now()
     const cpuFirstDone = cpuMs()
     // The build continues behind the first answer; poll until a search covers every stored Session.
     let complete = first.complete
     while (!complete) {
       await scheduler.wait(COMPLETE_POLL_MS)
-      complete = (await controller.search({ query: SEARCH_QUERIES[0] }, signal)).complete
+      complete = (await search(controller, SEARCH_QUERIES[0], signal)).complete
     }
     const completeDone = performance.now()
     const cpuCompleteDone = cpuMs()
-    const repeated = await controller.search({ query: SEARCH_QUERIES[1] }, signal)
+    const repeated = await search(controller, SEARCH_QUERIES[1], signal)
     const done = performance.now()
     const cpuDone = cpuMs()
-    if (repeated.items.length === 0) throw new Error('Session search over the complete index matched no synthetic Session')
+    if (repeated.items === 0) throw new Error('Session search over the complete index matched no synthetic Session')
     return {
       mode: 'search',
       bootMs: booted - started,
@@ -356,8 +370,8 @@ async function measureSearch(root: string): Promise<SearchReport> {
         completeMs: cpuCompleteDone - cpuFirstDone,
         repeatMs: cpuDone - cpuCompleteDone,
       },
-      firstItems: first.items.length,
-      repeatItems: repeated.items.length,
+      firstItems: first.items,
+      repeatItems: repeated.items,
       memory: await memory(),
     }
   } finally {

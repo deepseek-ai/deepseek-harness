@@ -47,10 +47,8 @@ import type {
   SessionRenameValue,
   SessionResumeQueueRequest,
   SessionResumeQueueValue,
-  SessionSearchRequest,
   SessionSearchFrame,
   SessionSearchStreamRequest,
-  SessionSearchValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
   SessionProjectionsRequest,
@@ -229,21 +227,6 @@ export class SessionController extends TypertRemoteService {
   async list(_request: SessionListRequest, signal: AbortSignal): Promise<SessionListValue> {
     const items = await this.listState.list(signal)
     return { items: items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })) }
-  }
-
-  /**
-   * Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch`
-   * without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore`
-   * describes the bounded result before that filtering, and `available: false` reports a deployment without a search
-   * index.
-   * @param request - search text; surrounding whitespace is ignored.
-   * @param signal - cancellation for the search.
-   * @returns authorized bounded Session search results.
-   */
-  @Remote('search')
-  async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue> {
-    const result = await this.listState.search(request.query, signal)
-    return { ...result, items: result.items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })) }
   }
 
   /**

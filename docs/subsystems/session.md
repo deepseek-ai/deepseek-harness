@@ -1285,17 +1285,6 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('list') async list(_request: SessionListRequest, signal: AbortSignal): Promise<SessionListValue>
 
 /**
- * Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch`
- * without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore`
- * describes the bounded result before that filtering, and `available: false` reports a deployment without a search
- * index.
- * @param request - search text; surrounding whitespace is ignored.
- * @param signal - cancellation for the search.
- * @returns authorized bounded Session search results.
- */
-@Remote('search') async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue>
-
-/**
  * Stream ranked Session search hits as the index finds them, without resuming an Agent. A
  * non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the
  * bounded result before that filtering.
@@ -1458,7 +1447,7 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
 @Remote({ mode: 'stream' }) async *control(signal: AbortSignal): AsyncIterable<SessionControlFrame>
 ```
 
-Types: [SessionId](core.md) · [SessionSearchRequest](session-query.md)
+Types: [SessionId](core.md)
 
 Source: [`packages/api/session-controller/src/index.ts`](../../packages/api/session-controller/src/index.ts)
 
