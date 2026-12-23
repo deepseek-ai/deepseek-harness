@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Users see one plugin recommendation below the completed answer, with a framed icon to the left of the plugin's localized name and description. The card uses the conversation's spacing above it. The background, border, padding and title size match presented file cards. The description uses 10 px text. Longer content can increase the card height. The 40 px frame holds a 30 px icon, matching component rows in Plugins. Missing or unreadable icons use the default plugin artwork. When plugin details are available, the whole card body highlights on hover. Clicking anywhere in the body outside the action buttons opens the details in Plugins without enabling the plugin or changing the Session. Installed connector cards open plugin details even when Connectors is off. Before installation, the card highlights and opens a preview only while Connectors is active. An uninstalled connector offers Install and enable and lists any install scripts pnpm blocked for approval. An enabled connector's card offers Connect account beside the plugin details unless dismissed or failed. Decisions and the details link survive reconnecting. A failed enable attempt shows a transient toast. The retry button remains when revisiting the card. Version conflicts and installation guidance stay on the card.
+Users can open plugin details, enable an official plugin, or install a recommended connector from a completed answer. An enabled connector can open account setup. When a connection drops, the card keeps its last known actions and checks availability again on reconnect. Installation approvals and version conflicts stay visible until the user can act on them.
 
 ## Table of Contents
 
@@ -24,6 +24,8 @@ Users see one plugin recommendation below the completed answer, with a framed ic
 
 <a id="use-this-package"></a>
 ## Use this package
+
+The card shows a 30 px icon in a 40 px frame, with default artwork when the icon is missing. The title and 10 px description use the file card typography. The summary has 8 px above it and 16 px below it, up to the divider on expanded cards. When details are available, hovering highlights the card and clicking outside its buttons opens details. Installed connectors open even when Connectors is off. An uninstalled connector requires Connectors to be active for preview. Dismissed and failed recommendations omit account setup. A failed enable attempt shows a toast and leaves the retry action on the card.
 
 The Web composition ([`dsh-web-app`](../../bundle/web-app/README.md)) mounts this package. This browser contribution has no configuration fields; it fills the shared [action card frame](../ui-action-cards/README.md) for `enable_official_plugin` cards.
 
