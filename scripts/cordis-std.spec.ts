@@ -21,7 +21,7 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-describe('Cordis std namespace (U6)', () => {
+describe('Cordis std namespace (U5)', () => {
   it('exposes std:timer and requires std:timer injection for its helpers', async () => {
     const root = new Context()
     await root.plugin(Timer)
