@@ -633,6 +633,16 @@ describe('job_list', () => {
     const bob = await fakeAgent(ctx, 'sess-bob')
     expect(text(await call(ctx, 'job_list', {}, bob))).toBe(`${startedId(ctx, 'test-task-1')} [test-task] running — open research`)
   })
+
+  it('omits attached foreground jobs until detached', async () => {
+    const { ctx } = await setup()
+    const alice = await fakeAgent(ctx, 'sess-alice')
+    const id = ctx.jobs.start({ ...producer({ owner: alice.id, label: 'ls' }).spec, attached: true })
+    expect(text(await call(ctx, 'job_list', {}, alice))).toBe('(no background jobs)')
+
+    ctx.jobs.detach(id, alice.id)
+    expect(text(await call(ctx, 'job_list', {}, alice))).toBe(`${id} [bash] running — ls`)
+  })
 })
 
 describe('job_kill', () => {

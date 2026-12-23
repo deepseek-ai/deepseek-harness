@@ -1,4 +1,4 @@
-/** Description, activity, and conversation comments: the `forge.discussion` service. */
+/** Description, activity, and conversation comments: the `forge:discussion` service. */
 
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
@@ -8,7 +8,7 @@ import type {
 } from './types.ts'
 
 /**
- * Description, activity, and conversation comments of a change request, provided as `forge.discussion` and read as
+ * Description, activity, and conversation comments of a change request, provided as `forge:discussion` and read as
  * `ctx.forge.discussion`.
  */
 export class ForgeDiscussionService extends Service {
@@ -17,7 +17,7 @@ export class ForgeDiscussionService extends Service {
    * @param core - state and provider calls shared with the other forge services.
    */
   constructor(ctx: Context, private readonly core: ForgeCore) {
-    super(ctx, 'forge.discussion')
+    super(ctx, 'forge:discussion')
   }
 
   /**

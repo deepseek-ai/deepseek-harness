@@ -153,6 +153,127 @@ test('generated source, catalogs and snapshots have distinct roles', () => {
   expect(role('docs/development.md')).toBe('docs')
 })
 
+test('release bumps stay together across locale, test support and other packages', (t) => {
+  const f = fixture()
+  t.onTestFinished(f.dispose)
+  const { commit, compare } = example(f)
+  const manifests = ['packages/client/locale', 'packages/test-support/client-runtime', 'packages/core/session', 'benchmarks']
+  const versions = (version: string) => Object.fromEntries(
+    manifests.map(folder => [folder + '/package.json', JSON.stringify({ version }) + '\n']),
+  )
+  const old = commit(versions('1.0.0'))
+  const report = compare(old, commit(versions('1.0.1')))
+  expect(report.files.map(f => f.role)).toEqual(['config', 'config', 'config', 'config'])
+  expect(report.repeated).toEqual([[0, 1, 2, 3]])
+})
+
+test('a dictionary-only change still reaches the public API through an unchanged entry', (t) => {
+  const f = fixture()
+  t.onTestFinished(f.dispose)
+  const { commit, compare } = example(f)
+  const dictionary = pkg + '/src/client/locales.ts'
+  const base = commit({
+    [entry]: "export * from './client/locales.ts'\n",
+    [dictionary]: "export type Key = 'accept'\n",
+  })
+  const report = compare(base, commit({ [dictionary]: "export type Key = 'accept' | 'reject'\n" }))
+  expect(report.files[0]?.role).toBe('locale')
+  expect(report.declarations).toMatchObject([{ name: 'Key', source: { file: 0, side: 'head', line: 1 } }])
+})
+
+test('SVG previews use the full committed image on each side, including lines outside the hunk', (t) => {
+  const f = fixture()
+  t.onTestFinished(f.dispose)
+  const { commit, compare } = example(f)
+  const svg = (color: string) => [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80">',
+    '<title>图标</title>', '<g>', '<g>', '<g>',
+    `<circle cx="40" cy="40" r="12" fill="${color}"/>`,
+    '</g>', '</g>', '</g>', '</svg>',
+  ].join('\n')
+  const blue = svg('blue')
+  const red = svg('red')
+  const base = commit({ 'icon.svg': blue })
+  const head = commit({ 'icon.svg': red })
+  f.add('icon.svg', svg('green'))
+  const patch = compare(base, head).files[0]!
+  expect(patch.hunks[0]?.oldStart).toBeGreaterThan(1)
+  expect(patch.svg).toEqual({ base: blue, head: red })
+  expect(compare(f.head, base).files[0]?.svg).toEqual({ head: blue })
+  expect(compare(head, f.head).files[0]?.svg).toEqual({ base: red })
+  f.git('mv', 'icon.svg', 'moved.SVG')
+  f.git('commit', '-qm', 'Rename image')
+  expect(compare(head, f.git('rev-parse', 'HEAD')).files[0]?.svg).toEqual({ head: red })
+})
+
+test('drivers retain test titles while their recorded output remains separate', (t) => {
+  const f = fixture()
+  t.onTestFinished(f.dispose)
+  const { commit, compare } = example(f)
+  const next = commit({
+    'apps/cli/tests/expected/example.expected.e2e.ts': "it('replays history', () => {})\n",
+    'apps/cli/tests/expected/example.expected.txt': 'history\n',
+  })
+  const report = compare(f.head, next)
+  expect(report.files.map(f => f.role)).toEqual(['tests', 'output'])
+  expect(report.cases.added).toMatchObject([{ title: 'replays history', source: { file: 0 } }])
+})
+
+test.each([
+  ['packages/client/locale/src/locale-settings.ts', 'code'],
+  ['packages/client/locale/src/locales/en.ts', 'locale'],
+  ['packages/client/locale/src/locales/index.ts', 'code'],
+  ['packages/client/locale/locale/zh.json', 'locale'],
+  ['packages/boot/plugin-manager/locale/tools/en.json', 'locale'],
+  ['apps/desktop/installer/locales/pt_BR.json', 'locale'],
+  ['packages/browser-use/extension/_locales/en/messages.json', 'locale'],
+  ['packages/client/ui-chat/src/client/locale.ts', 'locale'],
+  ['packages/client/ui-theme/src/styles/regular.woff2', 'media'],
+  ['apps/desktop/resources/sound.wav', 'media'],
+  ['apps/web/tests/fixtures/plugins/example/package.json', 'tests'],
+  ['apps/web/tests/fixtures/plugins/example/locale/en.json', 'tests'],
+  ['apps/web/tests/expected/preview.png', 'output'],
+  ['apps/web/tests/README.md', 'docs'],
+  ['apps/desktop/tests/windows-update-cua-helper.md', 'docs'],
+  ['apps/web/tests/fixtures/plugins/example/README.md', 'tests'],
+  ['packages/client/locale/src/index.ts', 'code'],
+  ['packages/client/locale/tsconfig.client.json', 'config'],
+  ['packages/client/locale/locale/en.json', 'locale'],
+  ['packages/client/ui-chat/src/client/assets/empty.svg', 'media'],
+  ['apps/web/tests/expected/view.expected.md', 'output'],
+  ['packages/experimental/ci-observer/Cargo.lock', 'generated'],
+  ['packages/experimental/ci-observer/src/observer/pulls/tests.rs', 'tests'],
+  ['apps/desktop/packaging/electron-focus-patch/stubs.s', 'code'],
+  ['packages/shared-texture/frame-forwarding/native/relay-transport.inc', 'code'],
+  ['packages/experimental/webworker-runtime/tests/fixtures/vfs-example/home/storages/schedule.json', 'generated'],
+  ['packages/test-support/client-runtime/tsconfig.json', 'config'],
+  ['packages/test-support/client-runtime/src/bootstrap.ts', 'tests'],
+  ['packages/util/deque/benchmarks/drain.ts', 'tests'],
+  ['apps/desktop/scripts/dev.ts', 'config'],
+  ['packages/experimental/inspector/skills/trace/scripts/captures.mjs', 'code'],
+  ['packages/computer-use/cua-animations/native/build.mjs', 'config'],
+  ['packages/computer-use/cua-animations/native/window-border/Border.metal', 'code'],
+  ['packages/computer-use/cua-animations/native/window-border/Border.hlsl', 'code'],
+  ['native/os/src/mac/layout_tests.rs', 'tests'],
+  ['packages/computer-use/cua-windows/native/desktop-tests/Program.cs', 'tests'],
+  ['packages/computer-use/cua-windows/native/desktop-tests/packages.lock.json', 'generated'],
+  ['packages/bundle/sdk-preset/presets/standard.patch.yml', 'generated'],
+  ['packages/bundle/web-app/presets/standard.patch.yml', 'config'],
+  ['api-report/core/session.md', 'generated'],
+  ['.agents/notes/archived/manifest.json', 'generated'],
+  ['vitest.expected.config.ts', 'config'],
+  ['vitest.e2e.config.ts', 'config'],
+  ['scripts/translation-prompt.expected.spec.ts', 'tests'],
+  ['scripts/snapshots/python-sdk-single-exe/minimal/result.json', 'output'],
+  ['snapshots/session/headless.snapshot.ts', 'tests'],
+  ['snapshots/session/example/cordis.snapshot.yml', 'tests'],
+  ['snapshots/session/example/session.1.v4.jsonl', 'output'],
+  ['snapshots/session/example/workspace/icon.svg', 'tests'],
+  ['snapshots/session/example/workspace.expected/package.json', 'output'],
+])('classifies %s as %s', (path, expected) => {
+  expect(role(path)).toBe(expected)
+})
+
 test('changing only the location of a shared snapshot manifest compares its referenced tool set', (t) => {
   const f = fixture()
   t.onTestFinished(f.dispose)

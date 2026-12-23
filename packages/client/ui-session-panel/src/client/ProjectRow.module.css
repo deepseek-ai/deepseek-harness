@@ -39,3 +39,50 @@
   padding: 0 4px;
   content: '·' / '';
 }
+
+/* [name] [badge]: a count of the other folders, or the state of an unavailable
+   folder, in the panel's badge. The name clips with an ellipsis before a badge
+   would wrap out of sight. */
+.counted {
+  flex-wrap: nowrap;
+}
+
+.badge {
+  flex: none;
+  margin-inline-start: 8px;
+}
+
+/* Other folders of the Workspace indent by 20px so their hover fill stays
+   clear of the tree line while their icons sit at 26px (20px + 6px inset).
+   One pseudo-element draws the trunk at 13px from the panel row's start edge
+   and turns across to the row's edge on the last folder. */
+.child[data-session-panel-row] {
+  margin-inline-start: 20px;
+  padding-inline-start: 6px;
+}
+
+.child::before {
+  position: absolute;
+  inset-inline-start: -7px;
+  top: 0;
+  bottom: 0;
+  border-inline-start: 1px solid var(--dsw-alias-border-l3);
+  pointer-events: none;
+  content: '';
+}
+
+/* On the last folder the trunk turns across at the row's middle and stops. */
+.child.last::before {
+  bottom: auto;
+  box-sizing: border-box;
+  width: 7px;
+  height: 14.5px;
+  border-block-end: 1px solid var(--dsw-alias-border-l3);
+  border-end-start-radius: var(--dsw-radius-xs);
+}
+
+/* A folder the Host does not have now: its icon turns to the warning triangle
+   in the warning color of the section's unavailable worktree row. */
+.gone [data-row-part='icon'] {
+  color: var(--dsw-alias-state-warn-primary);
+}

@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/session/session-environment/README.md
+/:
+  en: 561e43507659513a
+  zh: 0181c85afe185c50
+/deepseek-ai-dsh-session-environment:
+  en: 8a31f14ddf3fdfc5
+  zh: 238501823fbbb5eb
+/deepseek-ai-dsh-session-environment/summary:
+  en: afd3461e89f3fff9
+  zh: bfa34e7b648275d9
+/deepseek-ai-dsh-session-environment/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-session-environment/use-this-package:
+  en: 2c383854512d64a6
+  zh: 230af6dd14c8ad7d
+/deepseek-ai-dsh-session-environment/use-this-package/which-directories-a-session-may-use:
+  en: 107adb21402f8af0
+  zh: 080d4b7e3bcdbdbc
+/deepseek-ai-dsh-session-environment/use-this-package/when-the-directories-are-listed-and-inspected:
+  en: 47575e471b189484
+  zh: 38235a1cc1bc8625
+/deepseek-ai-dsh-session-environment/use-this-package/when-the-environment-is-recorded:
+  en: b451ad071ee0f52f
+  zh: f5c60b54b82224e4
+/deepseek-ai-dsh-session-environment/understand-the-implementation:
+  en: b78a479736e52930
+  zh: 28e15bd7b665b717
+/deepseek-ai-dsh-session-environment/further-exploration:
+  en: 6fed626797d65247
+  zh: 5dabe53d6092c932
+/deepseek-ai-dsh-session-environment/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-session-environment/model-experience/other-directories-of-a-session:
+  en: 52438215eb16d123
+  zh: e8aa76fce12054dc
+/deepseek-ai-dsh-session-environment/model-experience/other-directories-of-a-session/what-the-model-sees:
+  en: 09b80388d4c030df
+  zh: c906409aff47339b
+/deepseek-ai-dsh-session-environment/model-experience/other-directories-of-a-session/token-effect:
+  en: e7087f3435fa3c1f
+  zh: f3dead467c42cb31
+/deepseek-ai-dsh-session-environment/model-experience/other-directories-of-a-session/kv-cache-effect:
+  en: ddafa476135435ef
+  zh: 06d4761d27d9b9a7
+/deepseek-ai-dsh-session-environment/known-limitations-and-deferred-work:
+  en: e4848b4deb459ab1
+  zh: d5435c1d939e16ae
+/deepseek-ai-dsh-session-environment/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

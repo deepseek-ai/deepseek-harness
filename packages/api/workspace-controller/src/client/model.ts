@@ -5,6 +5,12 @@ import type {} from '@deepseek-ai/dsh-api-workspace-controller/remote'
 import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
 import type { RemoteFailure, RemoteResult, TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
 import type {
+  EnvironmentId,
+  EnvironmentResourcesCheckRequest,
+  EnvironmentResourcesCheckValue,
+  EnvironmentUpdateRequest,
+  EnvironmentValue,
+  EnvironmentView,
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
   WorkspaceArchiveAllSessionsRequest,
@@ -56,6 +62,10 @@ export interface WorkspaceFollowSink {
   replaceArchived(sessionIds: WorkspaceArchiveValue['archivedSessionIds']): void
   /** Replace the complete pinned Session set. */
   replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void
+  /** Merge one saved environment. */
+  upsertEnvironment(environment: EnvironmentView): void
+  /** Remove one saved environment. */
+  removeEnvironment(environmentId: EnvironmentId): void
 }
 
 /**
@@ -63,6 +73,9 @@ export interface WorkspaceFollowSink {
  */
 export class ClientWorkspaceModel implements WorkspaceFollowSink {
   private items: readonly WorkspaceView[] = []
+  private environments: readonly EnvironmentView[] = []
+  /** Host environment ids are never reused, so delayed data cannot resurrect a deleted environment. */
+  private readonly removedEnvironmentIds = new Set<EnvironmentId>()
   private archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds'] = []
   private pinnedSessionIds: WorkspacePinValue['pinnedSessionIds'] = []
   private state: WorkspaceSnapshot['state'] = 'loading'
@@ -81,6 +94,12 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   /** Host Workspace ids are never reused, so delayed data cannot resurrect a removed row. */
   private readonly removedIds = new Set<WorkspaceId>()
   private readonly listeners = new Set<() => void>()
+  /** Paths of the directory resources the latest check of each path found unavailable. */
+  private unavailableDirectories: ReadonlySet<string> = new Set()
+  /** Sequence of the check that last answered for a path, so an older answer that arrives late is not applied. */
+  private readonly directoryCheckedBy = new Map<string, number>()
+  private directoryCheckSeq = 0
+  private readonly unavailableListeners = new Set<() => void>()
   private snapshotCache: WorkspaceSnapshot
   private snapshotDirty = false
   private notificationPending = false
@@ -123,6 +142,41 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   async rename(workspaceId: WorkspaceId, title: string): Promise<RemoteResult<WorkspaceValue>> {
     const result = await this.remote.rename({ workspaceId, title })
     if (result.ok) this.upsert(result.value.workspace)
+    return result
+  }
+
+  /**
+   * Ask the Host which of the given resources are unavailable now and record the answer for each checked
+   * path. An answer changes nothing for a path that a later check already answered.
+   * @param input - resources to check.
+   * @returns generated Remote result; a failure leaves the recorded state as it was.
+   */
+  async checkResources(input: EnvironmentResourcesCheckRequest): Promise<RemoteResult<EnvironmentResourcesCheckValue>> {
+    const seq = ++this.directoryCheckSeq
+    const result = await this.remote.checkResources(input)
+    if (!result.ok) return result
+    const gone = new Set(result.value.unavailable.map(resource => resource.path))
+    const next = new Set(this.unavailableDirectories)
+    for (const { path } of input.resources) {
+      if ((this.directoryCheckedBy.get(path) ?? 0) > seq) continue
+      this.directoryCheckedBy.set(path, seq)
+      if (gone.has(path)) next.add(path)
+      else next.delete(path)
+    }
+    if (next.size === this.unavailableDirectories.size && [...next].every(path => this.unavailableDirectories.has(path))) return result
+    this.unavailableDirectories = next
+    notifySubscribers(this.unavailableListeners, '[workspace-controller]')
+    return result
+  }
+
+  /**
+   * Replace a saved environment's resources and merge the unary result immediately.
+   * @param input - environment identity and the complete new directory list, the main directory first.
+   * @returns generated Remote result.
+   */
+  async updateEnvironment(input: EnvironmentUpdateRequest): Promise<RemoteResult<EnvironmentValue>> {
+    const result = await this.remote.updateEnvironment(input)
+    if (result.ok) this.upsertEnvironment(result.value.environment)
     return result
   }
 
@@ -289,6 +343,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.archiveRequestSeq++
     this.pinRequestSeq++
     this.installViews(baseline.items)
+    this.environments = baseline.environments.filter(environment => !this.removedEnvironmentIds.has(environment.environmentId))
     this.installArchived(baseline.archivedSessionIds)
     this.installPinned(baseline.pinnedSessionIds)
     this.state = 'idle'
@@ -331,6 +386,34 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.installPinned(pinnedSessionIds)
   }
 
+  /**
+   * Merge one saved environment from a unary echo or the current follow
+   * generation; the newer of two projections of one environment stays.
+   * @param environment - Host projection of the environment.
+   */
+  upsertEnvironment(environment: EnvironmentView): void {
+    if (this.removedEnvironmentIds.has(environment.environmentId)) return
+    const index = this.environments.findIndex(row => row.environmentId === environment.environmentId)
+    const installed = this.environments[index]
+    if (installed !== undefined && Date.parse(environment.updatedAt) < Date.parse(installed.updatedAt)) return
+    this.environments = index === -1
+      ? [...this.environments, environment]
+      : this.environments.map((row, position) => position === index ? environment : row)
+    this.invalidate()
+  }
+
+  /**
+   * Remove one saved environment the current follow generation reports deleted.
+   * @param environmentId - deleted environment.
+   */
+  removeEnvironment(environmentId: EnvironmentId): void {
+    this.removedEnvironmentIds.add(environmentId)
+    const environments = this.environments.filter(row => row.environmentId !== environmentId)
+    if (environments.length === this.environments.length) return
+    this.environments = environments
+    this.invalidate()
+  }
+
   /** Keep the last complete projection visible while a lost carrier reconnects. */
   handleCarrierFailure(): void {
     this.state = 'loading'
@@ -347,6 +430,34 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.state = 'error'
     this.error = error
     this.invalidate()
+  }
+
+  /**
+   * Read the saved environments the Host delivered: the last baseline's, in
+   * its order, then each environment delivered since. The array keeps its
+   * identity until an environment is added, changed, or removed.
+   * @returns the current environment list.
+   */
+  getEnvironments(): readonly EnvironmentView[] {
+    return this.environments
+  }
+
+  /**
+   * Read the paths of the directory resources the latest checks found unavailable.
+   * @returns the set, which keeps its identity until a check changes it.
+   */
+  getUnavailableDirectories(): ReadonlySet<string> {
+    return this.unavailableDirectories
+  }
+
+  /**
+   * Subscribe to changes of the unavailable directories.
+   * @param listener - invalidation callback.
+   * @returns unsubscribe function.
+   */
+  subscribeUnavailableDirectories(listener: () => void): () => void {
+    this.unavailableListeners.add(listener)
+    return () => { this.unavailableListeners.delete(listener) }
   }
 
   /**

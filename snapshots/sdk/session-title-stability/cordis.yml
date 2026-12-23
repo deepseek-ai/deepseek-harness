@@ -8,5 +8,7 @@
         maxInputBytes: 4096
         maxOutputTokens: 32
         timeoutMs: 5000
-        provider: deepseek-official
-        model: deepseek-v4-flash
+
+- id: auxiliary-model-session-title
+  config:
+    model: { provider: deepseek-official, model: deepseek-v4-flash }

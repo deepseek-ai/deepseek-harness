@@ -30,7 +30,7 @@ kind: "package-reference"
 <a id="sub-services"></a>
 ## 子服务
 
-`ctx.uiSession` 的类型是 `UiSessionService`。以 Cordis 服务 `uiSession.x` 提供子服务 `x`、并以 `ctx.uiSession.x` 读取的包，把成员 `x` 声明合并进该接口；[`dsh-client-ui-session-status`](../ui-session-status/README.zh.md) 就以这种方式提供 `ctx.uiSession.sessionStatus`。
+`ctx.uiSession` 的类型是 `UiSessionService`。以 Cordis 服务 `uiSession:x` 提供子服务 `x`、并以 `ctx.uiSession.x` 读取的包，把成员 `x` 声明合并进该接口；[`dsh-client-ui-session-status`](../ui-session-status/README.zh.md) 就以这种方式提供 `ctx.uiSession.sessionStatus`。
 
 <a id="model-experience"></a>
 ## 模型体验

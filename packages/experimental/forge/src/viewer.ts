@@ -1,4 +1,4 @@
-/** Lists of the signed-in user's change requests: the `forge.viewer` service. */
+/** Lists of the signed-in user's change requests: the `forge:viewer` service. */
 
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
@@ -8,7 +8,7 @@ import type {
 } from './types.ts'
 
 /**
- * Lists of the signed-in user's change requests across repositories, provided as `forge.viewer` and read as
+ * Lists of the signed-in user's change requests across repositories, provided as `forge:viewer` and read as
  * `ctx.forge.viewer`.
  */
 export class ForgeViewerService extends Service {
@@ -17,7 +17,7 @@ export class ForgeViewerService extends Service {
    * @param core - state and provider calls shared with the other forge services.
    */
   constructor(ctx: Context, private readonly core: ForgeCore) {
-    super(ctx, 'forge.viewer')
+    super(ctx, 'forge:viewer')
   }
 
   /**

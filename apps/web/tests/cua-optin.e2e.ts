@@ -62,7 +62,8 @@ it.skipIf(process.platform !== 'darwin').each([
     const plugins = page.locator('[data-plugin-panel]')
     const card = plugins.locator('[data-mine-group="builtin"] [data-plugin-item="ui-cua"]')
     await card.waitFor()
-    let toggle = card.getByRole('switch', { name: '启用自动电脑操作', exact: true })
+    expect(await card.getByRole('switch').count()).toBe(0)
+    let toggle = plugins.locator('[data-plugin-item-detail="ui-cua"]').getByRole('switch', { name: '启用自动电脑操作', exact: true })
     const originalAgent = scaffold.ctx.agents.list()[0]!
     const ptcAgent = (await scaffold.ctx.agents.create({
       sessionId: brandString<SessionId>('cua-existing-ptc'),
@@ -81,6 +82,8 @@ it.skipIf(process.platform !== 'darwin').each([
     await card.getByRole('button', { name: '自动电脑操作', exact: true }).click()
     const itemDetail = plugins.locator('[data-plugin-item-detail="ui-cua"]')
     await itemDetail.waitFor()
+    const detailToggle = itemDetail.getByRole('switch', { name: '启用自动电脑操作', exact: true })
+    expect(await detailToggle.textContent()).toContain('启用插件')
     await card.hover()
     await toggle.click()
     await toggle.and(page.locator('[aria-checked="true"]')).waitFor()
@@ -152,20 +155,47 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(scaffold.ctx.agentPresets.composedPreset(fresh.ctx)).toBe('ptc')
     expect((await reachable(scaffold, fresh)).includes('cua')).toBe(true)
     const detail = itemDetail.locator('[data-detail-document]')
-    await detail.getByRole('img', { name: '允许智能体直接操作电脑上的应用程序。' }).waitFor()
+    const preview = detail.getByRole('img', { name: '允许智能体直接操作电脑上的应用程序。' })
+    await preview.waitFor()
+    const stage = preview.locator('..')
+    const corners = await stage.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return { radius: style.borderRadius, expected: style.getPropertyValue('--dsw-radius-xl').trim() }
+    })
+    expect(corners.radius).toBe(corners.expected)
     const guidance = plugins.locator('[data-cua-guidance]')
     await guidance.getByText(/请确保目标应用允许自动化操作，并注意操作风险/).waitFor()
     expect(await guidance.textContent()).not.toContain('helperPath')
     expect(await detail.textContent()).not.toContain('PTC')
-    toggle = itemDetail.getByRole('switch', { name: '启用自动电脑操作', exact: true })
+    toggle = detailToggle
+    expect(await toggle.textContent()).toContain('停用插件')
     const panel = page.locator('[data-cua-settings]')
     await expect.poll(() => panel.getAttribute('aria-busy')).toBe('false')
     for (const title of ['新会话默认模式', 'PTC 执行方式']) {
       expect(await panel.getByText(title, { exact: true }).count()).toBe(0)
     }
     if (!codingTools) {
-      for (const width of [1680, 390]) {
+      for (const width of [1680, 1024, 390]) {
         await page.setViewportSize({ width, height: 1000 })
+        const layout = await itemDetail.evaluate((element) => {
+          const identity = element.querySelector('[class*="identity"]')!.getBoundingClientRect()
+          const image = element.querySelector('[data-plugin-preview]')!.getBoundingClientRect()
+          const settings = element.querySelector('[data-cua-settings]')!.getBoundingClientRect()
+          return {
+            top: image.top - identity.top, horizontal: image.left - identity.right,
+            vertical: image.top - identity.bottom, aspect: image.width / image.height,
+            below: settings.top - image.bottom, fullWidth: image.width - element.clientWidth,
+          }
+        })
+        expect(layout.aspect).toBeCloseTo(16 / 9, 2)
+        expect(layout.below).toBeGreaterThanOrEqual(31)
+        if (width === 1680) {
+          expect(layout.top).toBeCloseTo(0, 0)
+          expect(layout.horizontal).toBeCloseTo(64, 0)
+        } else {
+          expect(layout.vertical).toBeCloseTo(24, 0)
+          expect(layout.fullWidth).toBeCloseTo(0, 0)
+        }
         for (const colorScheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme })
           await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(colorScheme === 'dark')

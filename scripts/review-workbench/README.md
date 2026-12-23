@@ -34,13 +34,23 @@ Choose a GitHub login under **Reviewer** to see that person's files. The file tr
 
 One file can appear for several reviewers. A rename uses both paths. The report omits the PR author when known. The selection changes only which patches you see. The HTML still contains the full diff, and the viewer neither requests reviews nor affects approval or merge requirements.
 
-Scroll through all matching patches in a file group. **Public API** and **Test titles** show the declarations or titles for every matching file. The file tree follows your reading position. Select a file to jump to it, or use the up and down arrows to move between files in tree order. The static preview opens all matching files by default.
+The sidebar hides empty file groups by default. Select **Show empty groups** to see them. **Public API** and **Test titles** show the declarations or titles for every matching file. The file tree follows your reading position. Select a file to jump to it, or use the up and down arrows to move between files in tree order.
+
+Within each file group and reviewer selection, the viewer shows one example of each repeated edit. Added and removed lines must match in order, including change boundaries. Surrounding context can differ. Select a path in the tree to reveal its patch, or use the duplicate checkbox to show all copies. Counts include collapsed files.
 
 A chain of folders with one visible subfolder per level shares a row such as `packages/client`. A file keeps its own row even when it is the only child. Use the folder controls to expand or collapse the tree without hiding changes in the reading pane.
 
+**Config & tooling** includes workspace manifests and build scripts. **Locale** includes language JSON files and TypeScript dictionary modules such as `locales.ts`. Their public exports still appear under **Public API**. **Media** groups images, audio, video and fonts. Test fixtures stay under **Tests**, including fixture manifests and media.
+
+The viewer renders SVG images from the Git revisions. Modified images show both sides. Expand **SVG source diff** to inspect the markup. The HTML embeds each distinct image once and loads no external image resources.
+
+**Tests** includes test drivers, replay setup and initial workspace files. **Expected output** includes recorded sessions, snapshot manifests and expected results. For example, a `*.expected.e2e.ts` test and its expected text appear in separate groups.
+
 File groups assign one role per path. Interface filters can overlap. **Public API** follows explicit TypeScript declarations, destructured bindings and local re-exports. Generated Typert exports link to the package entry point. In the interactive viewer, **View diff** opens the patch. In the static preview, **View context** expands a nearby excerpt. Check inferred types and runtime compatibility separately.
 
-**Tool schemas** compares the catalog, recorded tools, shared references and native operations. **Persistence** follows changed Session inventory nodes and matches decisions by root and digest. Source links identify candidates. The generator does not run plugins, migrations or tests. Repeated edits and literal test titles are syntax matches.
+**Tool schemas** compares the catalog, recorded tools, shared references and native operations. Source links identify candidates. The generator does not run plugins, migrations or tests. Repeated edits and literal test titles are syntax matches.
+
+**Persistence** shows added and removed properties once per matching pair of named Session objects. A property marked **Unchanged** has the same definition on both sides and changes on another object. Expand an event to inspect each field path and the inventory diff. Other changes, including unmatched union variants, appear directly under the affected root. A recorded decision links to the acknowledgement that matches the root and resulting digest.
 
 An **Incomplete analysis** banner identifies affected sections. Inspect the full patch when a source cannot be mapped. A zero means no matches in the inputs examined. Binary files show metadata only.
 

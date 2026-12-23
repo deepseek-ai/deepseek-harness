@@ -19,7 +19,7 @@ describe('storage helper failures', () => {
   it.each(stages)('classifies %s I/O failures before returning them to the consumer', async (stage) => {
     const b = await storageFixture(cleanups), original = await b.createSession(), storage = new TranslationStorage(b.ctx)
     let observed: unknown
-    const outcome = await storage.run(original.id, identity, new AbortController().signal, async (log) => {
+    const outcome = await storage.run(storage.capture(original.id, new AbortController().signal), identity, async (log) => {
       const seq = stage === 'result' ? await log.request(identity) : SessionSeq(0)
       vi.spyOn(b.ctx.sessionPersistence, 'open').mockRejectedValueOnce(new Error('private storage path or source'))
       try {
@@ -36,7 +36,7 @@ describe('storage helper failures', () => {
   it.each(stages)('classifies %s writer failures after its artifact is removed', async (stage) => {
     const b = await storageFixture(cleanups), original = await b.createSession(), storage = new TranslationStorage(b.ctx)
     let observed: unknown
-    const outcome = await storage.run(original.id, identity, new AbortController().signal, async (log) => {
+    const outcome = await storage.run(storage.capture(original.id, new AbortController().signal), identity, async (log) => {
       const seq = stage === 'result' ? await log.request(identity) : SessionSeq(0)
       await rm(original.file)
       try {
@@ -54,7 +54,7 @@ describe('storage helper failures', () => {
     const b = await storageFixture(cleanups), original = await b.createSession(), storage = new TranslationStorage(b.ctx)
     const caller = new AbortController(), reason = { canceled: true }
     let observed: unknown
-    const outcome = await storage.run(original.id, identity, caller.signal, async (log) => {
+    const outcome = await storage.run(storage.capture(original.id, caller.signal), identity, async (log) => {
       const seq = stage === 'result' ? await log.request(identity) : SessionSeq(0)
       caller.abort(reason)
       try {

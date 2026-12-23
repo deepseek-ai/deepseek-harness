@@ -235,7 +235,7 @@ describe('agent loop', () => {
     ctx.on('agent/assistant-stream', ({ agent: subject, frame }) => {
       if (subject === agent) frames.push(frame)
     })
-    ctx.on('agent/request-error', async () => ({ kind: 'retry' as const }))
+    ctx.on('agent/request-finish', async ({ reason }, next) => reason.kind === 'error' ? { kind: 'retry' as const } : next())
 
     send(agent, 'retry once')
     await waitForIdle(ctx, agent)
@@ -895,7 +895,8 @@ describe('agent loop', () => {
       const agent = await ctx.agentLoop.create(brandString<SessionId>('runtime-context-retry'), { provider: 'mock', model: 'mock' })
       send(agent, 'first')
       await agent.whenIdle()
-      ctx.on('agent/request-error', () => {
+      ctx.on('agent/request-finish', ({ reason }, next) => {
+        if (reason.kind !== 'error') return next()
         const retained = agent.session.snapshotEvents().findLast(event => event.type === 'user/message' && event.data.source.kind === 'runtime-context')
         if (retained === undefined) throw new Error('missing retained context')
         agent.session.append('user/message', createUserMessage({

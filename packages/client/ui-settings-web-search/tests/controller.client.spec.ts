@@ -792,7 +792,9 @@ describe('WebSearchCardController providers', () => {
       await vi.waitFor(() => { expect(b.state().providersFailed).toBe(true) })
       expect(b.state().search.options.map(option => option.id)).toEqual(['deepseek-search-api', 'deepseek-official', 'exa'])
       b.face.retryProviders()
+      expect(b.state().providersRetrying).toBe(true)
       await vi.waitFor(() => { expect(b.state().providersFailed).toBe(false) })
+      expect(b.state().providersRetrying).toBe(false)
       expect(b.credentials.listProviders).toHaveBeenCalledTimes(4)
     } finally { b.controller.dispose() }
   })

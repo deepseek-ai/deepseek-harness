@@ -304,6 +304,24 @@ describe('workspace-changes in a repository', () => {
     expect(await ctx.workspaceChanges.diff(session.id, announcedSeq(session), 2, signal)).toBeUndefined()
   })
 
+  it.each(['start', 'end'])('keeps file-tool changes when filter discovery fails at turn %s', async (phase) => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('filters'), meta: { cwd } })
+    const invalid = () => git(cwd, 'config', 'filter.a=b.required', 'true')
+    if (phase === 'start') invalid()
+    startTurn(session, 1)
+    await settle(ctx, session)
+    if (phase === 'end') invalid()
+    await mutate(ctx, session, 1, 'write', { file_path: 'y.txt', content: 'y\n' }, 'y.txt', () => writeFile(join(cwd, 'y.txt'), 'y\n'))
+    endTurn(session, 1)
+    await settle(ctx, session)
+    expect(changes(ctx, session)).toMatchObject([{ files: [{ display: 'y.txt', added: 1 }] }])
+    expect(changes(ctx, session)[0]?.snapshot).toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Git filters'))
+  })
+
   it('warns and skips the turn when its git work fails', async () => {
     const cwd = await repository()
     const { ctx } = await boot()

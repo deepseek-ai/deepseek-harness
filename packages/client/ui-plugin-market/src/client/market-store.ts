@@ -186,7 +186,7 @@ export class DiscoverController {
   private failed: () => void = () => {}
 
   /**
-   * @param ctx - the plugin context whose `remote.pluginMarket` namespace answers.
+   * @param ctx - the plugin context whose `remote:pluginMarket` namespace answers.
    * @param base - the application base URL that Host routes resolve against.
    */
   constructor(private readonly ctx: ClientContext, private readonly base: () => string) {}
@@ -304,7 +304,7 @@ export class DiscoverController {
 
   private async loadIndexes(): Promise<void> {
     const read = ++this.indexRead
-    if (this.state().status === 'idle') this.patch({ status: 'loading' })
+    if (this.state().status !== 'ready') this.patch({ status: 'loading' })
     const answer = await this.ctx.remote.pluginMarket.listIndexes()
     if (this.disposed || read !== this.indexRead) return
     if (!answer.ok) {

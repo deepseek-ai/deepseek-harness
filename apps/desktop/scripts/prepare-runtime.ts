@@ -28,7 +28,9 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
   const executable = preparedElectronExecutable(BUILD_PATHS.electron, platform)
-  return execFileSync(executable, ['-p', 'process.versions.node'], {
+  // A Windows host may not run the target CPU. The workspace Electron is the same release and embeds the same Node.
+  const probe = platform === 'win32' ? require('electron') as string : executable
+  return execFileSync(probe, ['-p', 'process.versions.node'], {
     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
   }).trim()
 }

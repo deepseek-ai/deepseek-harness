@@ -30,7 +30,7 @@ describe('forge sub-services', () => {
     const unlisted = Promise.withResolvers<() => unknown>()
 
     await ctx.plugin({
-      inject: ['forge', 'forge.status'],
+      inject: ['forge', 'forge:status'],
       apply(child: Context) {
         read.resolve(child.forge.status.latest(ref(1)) ?? 'no status yet')
         unlisted.resolve(() => child.forge.review)
@@ -38,7 +38,7 @@ describe('forge sub-services', () => {
     })
 
     await expect(read.promise).resolves.toBe('no status yet')
-    expect(await unlisted.promise).toThrow('cannot get property "forge.review" without inject')
+    expect(await unlisted.promise).toThrow('cannot get property "forge:review" without inject')
   })
 
   it('withdraws the sub-services with the registry', async () => {
@@ -48,7 +48,7 @@ describe('forge sub-services', () => {
     const fiber = root.plugin(ForgeService)
     await fiber
     await root.plugin({
-      inject: ['forge', 'forge.status'],
+      inject: ['forge', 'forge:status'],
       apply() {
         loaded.push('consumer')
       },
@@ -57,7 +57,7 @@ describe('forge sub-services', () => {
 
     await fiber.dispose()
 
-    expect(root.get('forge.status', false)).toBeUndefined()
+    expect(root.get('forge:status', false)).toBeUndefined()
     expect(root.get('forge', false)).toBeUndefined()
   })
 })

@@ -102,7 +102,7 @@ async function baseContext(
   // provide one: the second registration is rejected as a duplicate at <root>.
   new RemoteStub(ctx, remote.$on)
   await ctx.plugin({ apply(provider: Context) {
-    provider.provide('remote.schedule', (remote.schedule ?? {}) as never)
+    provider.provide('remote:schedule', (remote.schedule ?? {}) as never)
   } }).await()
   ctx.provide('uiWorkspace', { openSession: vi.fn(), startSession: vi.fn() } as never)
   ctx.provide('sidebarRightTabs', { register: sidebar.register } as never)
@@ -205,7 +205,7 @@ describe('ui-schedule browser half', () => {
 
   it('declares only the services used by registration', () => {
     expect(inject).toEqual([
-      'slots', 'locale', 'remote', 'remote.schedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
+      'slots', 'locale', 'remote', 'remote:schedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
       'workspaces', 'sidebarRightTabs', 'sidebarRight', 'remoteAccess',
     ])
   })
@@ -352,7 +352,7 @@ describe('ui-schedule browser half', () => {
     const list = vi.fn().mockResolvedValue({ ok: true, value: [] })
     const ctx = await baseContext({ schedule: { catalog: list }, $on: () => () => {} })
     declareHeader(ctx)
-    const fiber = ctx.plugin({ inject: inject.filter(key => key !== 'remote.schedule'), apply })
+    const fiber = ctx.plugin({ inject: inject.filter(key => key !== 'remote:schedule'), apply })
     await fiber.await()
     const entry = ctx.slots.entries('conversation.session.header.utilities')[0]!
     const face = injectedFace(entry, 'original' as never) as CatalogInjected

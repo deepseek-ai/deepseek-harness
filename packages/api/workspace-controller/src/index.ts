@@ -10,6 +10,11 @@ import { DirectoryPickerController } from './directory-picker.ts'
 import { WorkspaceFeed, workspaceView } from './feed.ts'
 import { defaultWorkspaceDirectory, validateDocumentsDirectory } from './default-directory.ts'
 import type {
+  EnvironmentId,
+  EnvironmentResourcesCheckRequest,
+  EnvironmentResourcesCheckValue,
+  EnvironmentUpdateRequest,
+  EnvironmentValue,
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
   WorkspaceArchiveAllSessionsRequest,
@@ -110,17 +115,47 @@ export class WorkspaceController extends TypertRemoteService {
         this.config.documentsDirectory, AbortSignal.any([signal, timeout]),
       )
     })
-    return workspace === undefined ? undefined : { workspace: workspaceView(workspace) }
+    return workspace === undefined ? undefined : { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments) }
   }
 
   /**
-   * Rename one Workspace to a unique non-blank title.
+   * Rename one Workspace to a non-blank title, which other Workspaces may also hold.
    * @param request - Workspace identity and proposed title.
    * @returns the updated Workspace projection.
    */
   @Remote('rename')
   rename(request: WorkspaceRenameRequest): Promise<WorkspaceValue> {
     return this.commands.rename(request)
+  }
+
+  /**
+   * Replace the resources of one saved environment with a complete list, the
+   * main directory first. Each resource names its `kind`; a directory is the
+   * only kind. An unknown environment is refused as
+   * `workspace/environment-not-found`, and a list that is empty, repeats a
+   * directory, or names a new entry that is not an existing directory as
+   * `workspace/environment-resources-invalid`.
+   * @param request - environment identity and the complete new resource list.
+   * @returns the stored environment after the change.
+   */
+  @Remote('updateEnvironment')
+  updateEnvironment(request: EnvironmentUpdateRequest): Promise<EnvironmentValue> {
+    return this.commands.updateEnvironment(request)
+  }
+
+  /**
+   * Report which of the given resources are unavailable on this Host now: a
+   * directory whose path does not resolve to an existing directory, by the
+   * rule a write applies to a new entry. The list need not be stored, so a
+   * caller can ask about the list a refused write named. The request names
+   * no Workspace, so the Host decides access on the `global` resource. The
+   * Host watches no directory: the answer describes the moment of the call.
+   * @param request - resources to check.
+   * @returns the unavailable ones, in the given order.
+   */
+  @Remote('checkResources')
+  checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue> {
+    return this.commands.checkResources(request)
   }
 
   /**
@@ -210,11 +245,20 @@ export class WorkspaceController extends TypertRemoteService {
   /**
    * Stream a complete Workspace baseline followed by ordered increments. A
    * non-owner receives only the Workspaces and Sessions `allows()` admits.
-   * When a delivered Workspace is no longer admitted at its next change or
-   * the next order change, the stream sends a `replace` frame with the
-   * complete filtered state instead of a `remove`, because a Client never
-   * resurrects a removed Workspace; a `remove` frame reports a deletion and
-   * reaches only a Client that received that Workspace.
+   * When a delivered Workspace is no longer admitted at its next change, the
+   * next change of its default environment, or the next order change, the
+   * stream sends a `replace` frame with the complete filtered state instead
+   * of a `remove`, because a Client never resurrects a removed Workspace; a
+   * `remove` frame reports a deletion and reaches only a Client that received
+   * that Workspace. A caller receives the default environments of the
+   * Workspaces delivered to it, in the baseline and in `replace` values, and
+   * an `environment` frame only for those it may still follow, so an
+   * environment changed after its Workspace was withdrawn from the caller is
+   * not sent; the owner is delivered every Workspace. The default environment
+   * of a Workspace this generation delivers for the first time precedes that
+   * Workspace's `upsert`, as stored when the Workspace change was committed.
+   * An `environmentRemoved` frame carries the id alone and reaches every
+   * caller, also one that never received the environment.
    * @param signal - generation cancellation.
    * @returns baseline followed by ordered Workspace increments.
    */
@@ -224,15 +268,20 @@ export class WorkspaceController extends TypertRemoteService {
     const visible = (workspaceId: WorkspaceId): boolean => access.allows({ kind: 'workspace', id: workspaceId })
     const sessions = (sessionIds: readonly SessionId[]): SessionId[] =>
       sessionIds.filter(sessionId => access.allows({ kind: 'session', id: sessionId }))
-    /** Workspaces this generation has delivered and not yet removed. */
-    const delivered = new Set<WorkspaceId>()
+    /**
+     * Workspaces this generation has delivered and not yet removed, each with its default environment;
+     * the caller receives only these environments.
+     */
+    const delivered = new Map<WorkspaceId, EnvironmentId>()
+    const environmentDelivered = (environmentId: EnvironmentId): boolean => [...delivered.values()].includes(environmentId)
     /** The admitted part of `value`; it becomes the delivered set. */
     const filtered = (value: WorkspaceBaseline): WorkspaceBaseline => {
       const items = value.items.filter(item => visible(item.workspaceId))
       delivered.clear()
-      for (const item of items) delivered.add(item.workspaceId)
+      for (const item of items) delivered.set(item.workspaceId, item.defaultEnvironmentId)
       return {
         items: items.map(item => ({ ...item, sessionIds: sessions(item.sessionIds) })),
+        environments: value.environments.filter(environment => environmentDelivered(environment.environmentId)),
         archivedSessionIds: sessions(value.archivedSessionIds),
         pinnedSessionIds: sessions(value.pinnedSessionIds),
       }
@@ -245,7 +294,10 @@ export class WorkspaceController extends TypertRemoteService {
         case 'upsert': {
           const workspaceId = frame.workspace.workspaceId
           if (visible(workspaceId)) {
-            delivered.add(workspaceId)
+            // The caller has not received the environment of a Workspace this generation delivers for the first time.
+            const introduced = !delivered.has(workspaceId)
+            delivered.set(workspaceId, frame.workspace.defaultEnvironmentId)
+            if (introduced) yield { type: 'environment', environment: frame.defaultEnv }
             yield { type: 'upsert', workspace: { ...frame.workspace, sessionIds: sessions(frame.workspace.sessionIds) } }
           } else if (delivered.has(workspaceId)) {
             yield { type: 'replace', value: filtered(this.feed.baseline()) }
@@ -254,6 +306,19 @@ export class WorkspaceController extends TypertRemoteService {
         }
         case 'remove':
           if (delivered.delete(frame.workspaceId)) yield frame
+          break
+        case 'environment': {
+          const holders = [...delivered].filter(([, environmentId]) => environmentId === frame.environment.environmentId)
+          if (holders.length === 0) break
+          // The new value belongs to the Workspaces that name the environment: one the caller may no longer follow
+          // withdraws with the whole state, before its own `upsert` arrives.
+          if (holders.every(([workspaceId]) => visible(workspaceId))) yield frame
+          else yield { type: 'replace', value: filtered(this.feed.baseline()) }
+          break
+        }
+        case 'environmentRemoved':
+          // The frame carries an opaque id only; a Client that never received the environment ignores it.
+          yield frame
           break
         case 'order':
           if (frame.workspaceIds.some(workspaceId => delivered.has(workspaceId) && !visible(workspaceId))) {

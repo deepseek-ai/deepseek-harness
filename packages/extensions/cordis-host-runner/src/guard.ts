@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-cordis-host-runner/guard
  */
 
-import { Context } from '@deepseek-ai/cordis'
+import { Context, normalizeServiceName } from '@deepseek-ai/cordis'
 import type { Plugin } from '@deepseek-ai/cordis'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { assertSupportedJsonSchema, defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
@@ -774,7 +774,8 @@ function guardedService(service: object, name: string, reportFailure: (error: Er
  * name-keyed map on the fiber before `apply` runs (`{ bash: null, tools: null }`),
  * so the gate just reads that map's keys. A host half may reach only the services
  * it declared — that is what lets cordis park it when a declared provider
- * goes away.
+ * goes away. Cordis normalizes those keys (P19), so a lookup normalizes the
+ * requested name the same way before comparing.
  */
 function declaredInjects(ctx: Context): Set<string> {
   return new Set(Object.keys(ctx.fiber.inject))
@@ -807,7 +808,7 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
   // is the façade's own API on either path.
   const readService = (name: string, requireDeclaration: boolean): unknown => {
     if (name === 'tools') return tools
-    if (requireDeclaration && !declared.has(name)) return denyRead(name)
+    if (requireDeclaration && !declared.has(normalizeServiceName(name))) return denyRead(name)
     const service = denyContext(ctx.get(name), name, reportFailure)
     if (service === null || (typeof service !== 'object' && typeof service !== 'function')) return service
     return guardedService(service, name, reportFailure)
@@ -845,7 +846,8 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
     // (whether or not currently live). Does not resolve/wrap — no throw.
     has: (_target, prop) => prop === 'tools' || prop === 'get'
       || (typeof prop === 'string'
-        && ((CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('timer'))) || declared.has(prop))),
+        && ((CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('timer')))
+          || declared.has(normalizeServiceName(prop)))),
   }) as Context
   /* jscpd:ignore-end */
 }

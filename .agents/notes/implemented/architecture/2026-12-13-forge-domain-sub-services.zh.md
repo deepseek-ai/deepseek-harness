@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-**`ctx.forge` 下的六个子服务。**`ctx.forge` 保留注册、家族描述、URL 映射、按 head 分支查找和就绪探测。针对单个变更请求的调用分在 `ctx.forge.status`、`actions`、`code`、`review`、`discussion` 与 `viewer` 上。每个子服务都是名为 `forge.status` 这样的 Cordis 服务，由 forge 插件在自己的 fiber 上创建，所以使用方在 `inject` 里列出 `forge` 和它调用的每个子服务。子服务不保存状态：六个子服务都调用同一个 `ForgeCore`，这是一个普通的类，保存已注册的提供方、监听和轮询循环。子服务把调用方的上下文传给 core，用于 effect、日志和事件，所以一个监听仍然随发起它的插件结束。
+**`ctx.forge` 下的六个子服务。**`ctx.forge` 保留注册、家族描述、URL 映射、按 head 分支查找和就绪探测。针对单个变更请求的调用分在 `ctx.forge.status`、`actions`、`code`、`review`、`discussion` 与 `viewer` 上。每个子服务都是名为 `forge:status` 这样的 Cordis 服务，由 forge 插件在自己的 fiber 上创建，所以使用方在 `inject` 里列出 `forge` 和它调用的每个子服务。子服务不保存状态：六个子服务都调用同一个 `ForgeCore`，这是一个普通的类，保存已注册的提供方、监听和轮询循环。子服务把调用方的上下文传给 core，用于 effect、日志和事件，所以一个监听仍然随发起它的插件结束。
 
 **每个域有一条依据。**`ctx.forge` 放不针对单个变更请求的调用。`status` 放轮询及其结果。`actions` 放对变更请求本身的修改，快照用一个能力字段声明其中每一项，例如 `canRerunChecks`、`canRequestReviews`、`branchUpdates` 或 `autoMerge`；`rerunChecks`、`requestReviews` 与 `reviewerCandidates` 因此属于 actions。`code` 读取仓库内容。`review` 放评审讨论、已提交的评审和已审阅标记，它们都在某个 head 提交上读写。`discussion` 放描述、动态和会话评论，它们不指向某个提交。`viewer` 放当前登录用户跨仓库的列表。`gh` 与 `glab` 的命令分组、GitHub 与 GitLab 的 REST 分类划的是同样的界线，只有一处不同：两家平台都把重跑放在 CI 读取旁边，所以这里 `fetchChecks` 与 `rerunChecks` 分在两个子服务里。
 
@@ -36,7 +36,7 @@ Status: implemented
 
 ## Consequences
 
-- 插件读取未在 `inject` 中列出的子服务时，在读取处抛错；[升级指南](../../../../docs/upgrade-guide/v0.3.0-rc.4/forge-service-domains/guide.zh.md)列出了第三方使用方和提供方要做的迁移。
+- 插件读取未在 `inject` 中列出的子服务时，在读取处抛错；[升级指南](../../../../docs/upgrade-guide/v0.4.0-alpha.1/forge-service-domains/guide.zh.md)列出了第三方使用方和提供方要做的迁移。
 - 轮询、分批、失败分类、事件、Config 键、错误消息和 Session 数据都不变。`forgePanel` Remote 的方法名不变。
 - 只实现一组中一半成员的提供方不再能通过编译；此前注册表把它当作没有这一组。
 - [Forge 子系统](../../../../docs/subsystems/forge.zh.md)说明每个子服务和提供方分组。

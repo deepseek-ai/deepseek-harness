@@ -1,4 +1,4 @@
-/** Reads of a change request's code: the `forge.code` service. */
+/** Reads of a change request's code: the `forge:code` service. */
 
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
@@ -9,7 +9,7 @@ import type {
 } from './types.ts'
 
 /**
- * Reads of a change request's code, provided as `forge.code` and read as `ctx.forge.code`: its diff, its commits,
+ * Reads of a change request's code, provided as `forge:code` and read as `ctx.forge.code`: its diff, its commits,
  * the changes between two commits, and the text of its files.
  */
 export class ForgeCodeService extends Service {
@@ -18,7 +18,7 @@ export class ForgeCodeService extends Service {
    * @param core - state and provider calls shared with the other forge services.
    */
   constructor(ctx: Context, private readonly core: ForgeCore) {
-    super(ctx, 'forge.code')
+    super(ctx, 'forge:code')
   }
 
   /**

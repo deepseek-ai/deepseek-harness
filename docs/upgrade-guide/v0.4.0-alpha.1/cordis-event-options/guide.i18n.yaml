@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.1/cordis-event-options/guide.md
+/:
+  en: ab28f2b916cd89cb
+  zh: 0623b7362b88e4ad
+/cordis-listener-options-take-an-eventoptions-object:
+  en: 6a0c4c2c65f0faa4
+  zh: 63ab4e92f83e2415
+/cordis-listener-options-take-an-eventoptions-object/change:
+  en: 47c73f7c77f64237
+  zh: e64858c5e335c135
+/cordis-listener-options-take-an-eventoptions-object/migration:
+  en: 78eacdd3ec026beb
+  zh: c7ed08241c80a284

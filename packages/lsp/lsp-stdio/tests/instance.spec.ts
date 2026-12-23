@@ -390,11 +390,21 @@ describe('LspInstance disposal', () => {
     // taskkill fallback, whose waitForExit observes only the direct server child.
     await ctx.plugin(LocalSubprocessRuntime)
     const marker = join(root, 'helper.pid')
-    const helper = 'process.on("SIGTERM",()=>{});setInterval(()=>{},1000);'
-    const script = 'const{spawn}=require("node:child_process");const{writeFileSync}=require("node:fs");'
-      + `const helper=spawn(process.execPath,["-e",${JSON.stringify(helper)}],{stdio:"ignore"});`
-      + `writeFileSync(${JSON.stringify(marker)},String(helper.pid));`
-      + RESPONDING_SERVER
+    // Keep the SIGTERM survivor single-threaded on POSIX. Older systemd versions can fail
+    // to signal a scope while enumerating the exiting threads of a Node helper (systemd/systemd#33084).
+    const helper = process.platform === 'win32'
+      ? [process.execPath, '-e', 'process.on("SIGTERM", () => {}); process.stdout.write("ready"); setInterval(() => {}, 1000)']
+      : ['/bin/sh', '-c', 'trap "" TERM; echo ready; exec sleep 600']
+    const script = `
+      const { spawn } = require('node:child_process')
+      const { writeFileSync } = require('node:fs')
+      const [command, ...args] = ${JSON.stringify(helper)}
+      const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'ignore'] })
+      child.stdout.once('data', () => {
+        writeFileSync(${JSON.stringify(marker)}, String(child.pid))
+        ${RESPONDING_SERVER}
+      })
+    `
     const instance = scriptInstance(
       script,
       { shutdownTimeoutMs: 100, killGraceMs: 100 },
@@ -402,15 +412,18 @@ describe('LspInstance disposal', () => {
     )
     await run(instance, 'goToDefinition')
     const helperPid = Number(await readFile(marker, 'utf8'))
-    let helperExited = false
-    try {
-      const first = instance.dispose()
+    const disposeAndCheck = async () => {
       await instance.dispose()
       expect(processAlive(helperPid)).toBe(false)
-      helperExited = true
-      await first
-    } finally {
-      if (!helperExited) {
+    }
+    try {
+      expect(processAlive(helperPid)).toBe(true)
+      const outcomes = await Promise.allSettled([disposeAndCheck(), disposeAndCheck()])
+      for (const outcome of outcomes) {
+        if (outcome.status === 'rejected') throw outcome.reason
+      }
+    } catch (failure) {
+      if (processAlive(helperPid)) {
         try {
           process.kill(helperPid, 'SIGKILL')
         } catch (error) {
@@ -418,6 +431,7 @@ describe('LspInstance disposal', () => {
         }
         await waitForProcessExit(helperPid, task.timeout)
       }
+      throw failure
     }
   })
 

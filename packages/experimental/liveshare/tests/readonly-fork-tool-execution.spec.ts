@@ -68,6 +68,7 @@ async function standInAgent(id: SessionId, cwd: string): Promise<Omit<Agent, 'ct
     status: 'idle',
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => {},
     cancel: () => {},

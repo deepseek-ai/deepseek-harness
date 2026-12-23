@@ -30,12 +30,12 @@ export { ForgeViewerService } from './viewer.ts'
 declare module '@deepseek-ai/cordis' {
   interface Context {
     forge: ForgeService
-    'forge.status': ForgeStatusService
-    'forge.actions': ForgeActionService
-    'forge.code': ForgeCodeService
-    'forge.review': ForgeReviewService
-    'forge.discussion': ForgeDiscussionService
-    'forge.viewer': ForgeViewerService
+    'forge:status': ForgeStatusService
+    'forge:actions': ForgeActionService
+    'forge:code': ForgeCodeService
+    'forge:review': ForgeReviewService
+    'forge:discussion': ForgeDiscussionService
+    'forge:viewer': ForgeViewerService
   }
   interface Events {
     /**
@@ -60,7 +60,7 @@ declare module '@deepseek-ai/cordis' {
 /**
  * Registry of forge providers, with the mapping between URLs and change requests and the probes of a host. One
  * provider serves one forge family on the hosts it lists. The operations on a change request are on the six domain
- * services below; a plugin injects `forge` and each domain service it reads, such as `forge.status`.
+ * services below; a plugin injects `forge` and each domain service it reads, such as `forge:status`.
  */
 export class ForgeService extends Service {
   /** Status polling of watched change requests. */

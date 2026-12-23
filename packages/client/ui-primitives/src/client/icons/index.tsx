@@ -114,6 +114,12 @@ export const IconBranchOutlineRegular = productIcon('branch-outline', 'regular')
 /** Medium IconBranchOutline artwork with a 1.3px stroke. */
 export const IconBranchOutlineMedium = productIcon('branch-outline', 'medium')
 
+/** Git branch in one-pixel strokes: a trunk between two nodes, and a second line that curves from its own node down to the trunk. */
+export const IconGitBranchOutlineRegular = productIcon('git-branch-outline', 'regular')
+
+/** Git branch in 1.3px strokes. */
+export const IconGitBranchOutlineMedium = productIcon('git-branch-outline', 'medium')
+
 /** Regular one-pixel IconChevronDownOutline artwork. */
 export const IconChevronDownOutlineRegular = productIcon('chevron-down-outline', 'regular')
 
@@ -734,6 +740,12 @@ export const IconQuoteOutlineRegular = productIcon('quote-outline', 'regular')
 
 /** Opening double quotation mark beside two short text lines above two full-width text lines in 1.3px strokes. */
 export const IconQuoteOutlineMedium = productIcon('quote-outline', 'medium')
+
+/** Isometric cube in one-pixel strokes, the mark of a Workspace's environment. */
+export const IconCubeOutlineRegular = productIcon('cube-outline', 'regular')
+
+/** Isometric cube in 1.3px strokes. */
+export const IconCubeOutlineMedium = productIcon('cube-outline', 'medium')
 
 /** Regular floppy-disk save action. */
 export const IconSaveOutlineRegular = productIcon('save-outline', 'regular')

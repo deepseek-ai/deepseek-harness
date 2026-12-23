@@ -1,0 +1,23 @@
+.feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.message {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.action {
+  flex: none;
+  color: var(--dsw-alias-label-primary);
+}
+
+button:disabled:has(.feedback) {
+  opacity: 1;
+  cursor: progress;
+}

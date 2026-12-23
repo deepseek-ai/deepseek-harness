@@ -37,7 +37,7 @@ function surfaceFor(kind: string): DirectoryFlowSurface | undefined {
   }
 }
 
-/** The unified definition and the three occupancies, each an effect of the calling fiber. */
+/** The unified definition and the four occupancies, each an effect of the calling fiber. */
 function* registrations(ctx: ClientContext, surface: DirectoryFlowSurface): Generator<() => void, void, void> {
   yield ctx.slots.registerFactory({
     name: 'directory.browser',
@@ -50,6 +50,8 @@ function* registrations(ctx: ClientContext, surface: DirectoryFlowSurface): Gene
     ctx.slots.register({ name: 'sidebar.workspaces.directoryFlow' }, DirectoryFlowOutlet))
   yield ctx.slots.inject('workspace.picker.directoryFlow', () =>
     ctx.slots.register({ name: 'workspace.picker.directoryFlow' }, DirectoryFlowOutlet))
+  yield ctx.slots.inject('workspace.dialogs.directoryFlow', () =>
+    ctx.slots.register({ name: 'workspace.dialogs.directoryFlow' }, DirectoryFlowOutlet))
 }
 
 /**

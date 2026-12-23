@@ -54,7 +54,7 @@ interface SessionWatch {
  * visible change requests through `ctx.forge`.
  */
 export class ForgeSessionService extends Service {
-  static inject = ['forge', 'forge.status', 'sessions', 'sessionProjections']
+  static inject = ['forge', 'forge:status', 'sessions', 'sessionProjections']
 
   static Config: z<Config> = z.object({
     discoveryTimeoutMs: z.number().default(30_000),

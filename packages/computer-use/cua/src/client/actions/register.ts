@@ -29,7 +29,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export function registerCuaActionRows(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }), 'cua-actions.dictionaries')
   const host = createSnapshotStore<CuaHostView>({ platform: null })
-  ctx.inject(['remote.pluginInventory'], (scope) => {
+  ctx.inject(['remote:pluginInventory'], (scope) => {
     let current = true
     scope.effect(() => () => { current = false })
     const read = async (): Promise<void> => {

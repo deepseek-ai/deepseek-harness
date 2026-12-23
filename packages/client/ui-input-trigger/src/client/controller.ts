@@ -21,19 +21,16 @@ import type {
   SubmitEnvelope, TriggerChar, TriggerGuard,
 } from '../types.ts'
 
-/** Token identity a dismissal sticks to: the same trigger, query, and span bounds. */
-interface DismissedHit {
-  readonly trigger: string
-  readonly query: string
-  readonly quoted: boolean
-  readonly start: number
-  readonly end: number
+/** A launcher targets the caret, not the typed token under it. */
+type DismissedHit = TriggerHit | { readonly launcher: TriggerHit['span'] }
+
+function sameCaret(span: TriggerHit['span'], caret: number, draftRev: number): boolean {
+  return span.draftRev === draftRev && span.start === caret && span.end === caret
 }
 
-/** Whether a tracked hit is the one the user just dismissed (same token, same query). */
-function dismissedHit(dismissed: DismissedHit, hit: TriggerHit): boolean {
-  return dismissed.trigger === hit.trigger && dismissed.query === hit.query && dismissed.quoted === hit.quoted
-    && dismissed.start === hit.span.start && dismissed.end === hit.span.end
+function sameToken(a: TriggerHit, b: TriggerHit): boolean {
+  return a.trigger === b.trigger && a.query === b.query && a.quoted === b.quoted
+    && a.span.start === b.span.start && a.span.end === b.span.end
 }
 
 /** Roster access the controller borrows from the root service (registration order preserved). */
@@ -89,12 +86,7 @@ export class InputTriggerController {
 
   /** The authoritative hit: single truth for span CAS material (menu snapshot never carries it alone). */
   private hit: TriggerHit | null = null
-  /**
-   * Identity of the hit whose menu the user dismissed. A dismissal means "not
-   * this one, not now": the same token with the same query keeps its menu
-   * closed, so restoring the caret after a dismissal cannot reopen it. Typing
-   * (a new query) or moving to another token clears it.
-   */
+  /** Focus restoration alone must not reopen a dismissed menu. */
   private dismissed: DismissedHit | null = null
   /** Whether the open menu was reached by a drill pick; cleared with the menu. */
   private drilled = false
@@ -116,7 +108,7 @@ export class InputTriggerController {
   }
 
   /**
-   * Feed a draft/caret change through trigger detection and drive the menu.
+   * Track typed triggers without replacing a launcher menu on focus restoration.
    * @param draft - full draft text.
    * @param caret - caret offset into `draft`.
    * @param guard - availability tier derived from the input phase.
@@ -126,15 +118,11 @@ export class InputTriggerController {
   track(draft: string, caret: number, guard: TriggerGuard, draftRev: number): void {
     if (this.disposed) return
     const launched = this.launcher.getSnapshot() !== null
+    // Focus can report the same caret repeatedly, even inside a typed trigger.
+    if (launched && guard.tier !== 'frozen' && this.hit && sameCaret(this.hit.span, caret, draftRev)) return
     this.clearLauncher()
     const raw = detectTrigger(draft, caret, guard)
     if (raw === null) {
-      // A launcher-opened menu is opened by a gesture, not by a typed token:
-      // the focus it takes to drive it with the keyboard re-tracks an empty
-      // draft right away, and that track must not close what the gesture
-      // opened. The launcher flag is cleared here, so this holds for that one
-      // follow-up track only; typing or picking takes over from there.
-      if (launched) return
       this.hit = null
       // A frozen-tier track is the submit gesture's own bookkeeping, not a new
       // intent from the user: a command submitted after a dismissal must not
@@ -145,23 +133,14 @@ export class InputTriggerController {
       return
     }
     const hit: TriggerHit = { ...raw, span: { ...raw.span, draftRev } }
-    // A launcher-opened menu is a fresh intent: the dismissal that closed the
-    // same token earlier must not silence it.
-    if (launched) this.dismissed = null
+    this.hit = hit
     if (this.dismissed !== null) {
-      if (!dismissedHit(this.dismissed, hit)) this.dismissed = null
-      else {
-        this.hit = hit
-        return
-      }
+      const dismissed = this.dismissed
+      if ('launcher' in dismissed ? sameCaret(dismissed.launcher, caret, draftRev) : sameToken(dismissed, hit)) return
+      this.dismissed = null
     }
     const prev = this.menu.getSnapshot()
-    const same = !launched && prev.open && prev.hit !== null
-      && prev.hit.trigger === hit.trigger && prev.hit.query === hit.query
-      && prev.hit.quoted === hit.quoted
-      && prev.hit.span.start === hit.span.start && prev.hit.span.end === hit.span.end
-    this.hit = hit
-    if (same) return
+    if (!launched && prev.open && prev.hit !== null && sameToken(prev.hit, hit)) return
     const roster = this.deps.roster.sources(hit.trigger)
     if (roster.length === 0) {
       this.stopFetch()
@@ -196,6 +175,7 @@ export class InputTriggerController {
       return
     }
     this.stopFetch()
+    this.dismissed = null
     this.hit = hit
     this.launcher.set(source)
     this.menu.set(seedGroups(this.menu.getSnapshot(), [match]))
@@ -638,9 +618,7 @@ export class InputTriggerController {
   /** Record the open menu's identity as dismissed, so a bare re-track cannot revive it. */
   private rememberDismissed(): void {
     const hit = this.hit
-    this.dismissed = hit === null ? null : {
-      trigger: hit.trigger, query: hit.query, quoted: hit.quoted, start: hit.span.start, end: hit.span.end,
-    }
+    this.dismissed = hit && this.launcher.getSnapshot() !== null ? { launcher: hit.span } : hit
   }
 
   private clearLauncher(): void {

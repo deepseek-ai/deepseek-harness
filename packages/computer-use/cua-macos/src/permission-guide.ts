@@ -75,8 +75,8 @@ const ru = {
   backLabel: 'Назад',
   finderLabel: 'Показать в Finder',
   unavailableMessage: 'Приложение недоступно. Снова включите Computer Use и повторите попытку.',
-  settingsMessage: 'Откройте Системные настройки > Конфиденциальность и безопасность > {permission}.',
-  accessibility: 'Доступность',
+  settingsMessage: 'Вручную откройте Системные настройки > Конфиденциальность и безопасность > {permission}.',
+  accessibility: 'Универсальный доступ',
   screenRecording: 'Запись экрана',
 } satisfies typeof en
 

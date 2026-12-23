@@ -71,7 +71,7 @@ async function fixture(allowed = true) {
   new TestRemote()
   const watch = vi.fn()
   const decide = vi.fn((): Promise<RemoteResult<void>> => Promise.resolve({ ok: true, value: undefined }))
-  ctx.provide('remote.sessionAutoResume', { watch, decide } as never)
+  ctx.provide('remote:sessionAutoResume', { watch, decide } as never)
   const openSession = vi.fn()
   ctx.provide('uiWorkspace', { openSession } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))

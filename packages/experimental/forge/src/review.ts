@@ -1,4 +1,4 @@
-/** Review threads, submitted reviews, and viewed marks: the `forge.review` service. */
+/** Review threads, submitted reviews, and viewed marks: the `forge:review` service. */
 
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
@@ -9,7 +9,7 @@ import type {
 } from './types.ts'
 
 /**
- * Review threads, submitted reviews, and viewed marks of a change request, provided as `forge.review` and read as
+ * Review threads, submitted reviews, and viewed marks of a change request, provided as `forge:review` and read as
  * `ctx.forge.review`. Reads and writes name the head commit the caller saw; a change the host accepted is announced
  * with `forge/review-changed`.
  */
@@ -19,7 +19,7 @@ export class ForgeReviewService extends Service {
    * @param core - state and provider calls shared with the other forge services.
    */
   constructor(ctx: Context, private readonly core: ForgeCore) {
-    super(ctx, 'forge.review')
+    super(ctx, 'forge:review')
   }
 
   /**

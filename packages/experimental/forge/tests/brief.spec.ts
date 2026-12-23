@@ -321,7 +321,7 @@ describe('forge brief watch', () => {
     const provider = briefProvider(1)
     const context = await setup(provider)
     const fiber = context.plugin({
-      inject: ['forge', 'forge.status'],
+      inject: ['forge', 'forge:status'],
       apply(child: Context) {
         child.forge.status.watchBrief(ref(1), () => {})
       },

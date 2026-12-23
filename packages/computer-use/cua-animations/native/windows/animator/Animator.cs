@@ -86,9 +86,10 @@ internal static class Animator
             Answer(instruction.Id);
             try
             {
-                if (instruction.Method == "configure") feedback.SetReducedMotion(instruction.ReducedMotion);
+                if (instruction.Method == "configure") feedback.Configure(instruction.ReducedMotion, instruction.DefaultHint, instruction.DefaultShortHint);
                 else if (instruction.Method == "watch") feedback.Watch(instruction.Watch, instruction.Owner, instruction.Window, instruction.Document);
                 else if (instruction.Method == "unwatch") feedback.Unwatch(instruction.Watch);
+                else if (instruction.Method == "hint") feedback.SetHint(instruction.Owner, instruction.HintText, instruction.HintShortText, instruction.Paused);
                 else if (instruction.Method == "clear") feedback.Clear(instruction.Owner);
                 else
                 {

@@ -1,0 +1,187 @@
+/* Edit workspace dialog: the shared Modal with this package's name field (the
+   Workspace dialogs' `.renameInput` geometry) and, under its label, the
+   Workspace's folder list. */
+
+.dialog {
+  width: min(480px, 100%);
+}
+
+.nameInput {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 7px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-lg);
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.nameInput:disabled {
+  color: var(--dsw-alias-label-dimmed);
+}
+
+.fieldLabel {
+  margin: 16px 0 6px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* What a folder change reaches, under the list a reader may change. */
+.hint {
+  margin: 8px 0 0;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.error {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* Folder list: one bordered group; rows and the add action are separated by
+   hairlines, and the group's corners clip their hover fills. */
+.folderList {
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-lg);
+}
+
+.folders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 6px 0 14px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.folderRow + .folderRow,
+.folders:not(:empty) + .addFolder {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.folderIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--dsw-alias-menu-icon);
+}
+
+/* [name] · [parent]: the name keeps its width and the parent clips at its end. */
+.folder {
+  display: flex;
+  flex: 1 1 0;
+  align-items: baseline;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.folderName {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folderParent {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+}
+
+.folderParent::before {
+  padding: 0 4px;
+  content: '·' / '';
+}
+
+/* A folder the Host does not have now. The badge takes the parent folder's
+   place; its capsule and tint are those of the Session panel's attention
+   badge, which marks the same folder there. The row's icon turns to the
+   warning triangle in the warning color of the panel's unavailable worktree
+   row. */
+.unavailable {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: 16px;
+  margin-inline-start: 8px;
+  padding: 0 5px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);
+  color: var(--dsw-alias-state-warn-label);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.folderRow[data-unavailable] .folderIcon {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.mainTag {
+  flex: none;
+  padding: 0 10px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.removeFolder {
+  flex: none;
+  padding: 0 7px;
+}
+
+.addFolder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.addFolder:disabled {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .addFolder:not(:disabled):hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.addFolder:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .nameInput {
+    font-size: 16px;
+  }
+}

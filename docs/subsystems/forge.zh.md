@@ -8,7 +8,7 @@
 
 一个提供方在其 `hosts` 列出的主机上服务一个 forge 家族，例如 `github`；任意两个已注册的提供方不能列出同一主机，因此每个远端和变更请求 URL 至多对应一个提供方。它把 Git 远端 URL 映射为仓库，把变更请求 URL 映射为引用，构造规范的变更请求 URL，按 head 分支查找打开状态的变更请求，并批量读取状态。`changeRequestKey` 从引用派生一个不区分大小写的键，因此 URL 拼写不同的监听方共享同一个轮询循环。
 
-`ctx.forge` 负责注册提供方、映射 URL、按 head 分支查找变更请求和探测就绪状态。针对单个变更请求的调用分在六个子服务里：`ctx.forge.status` 负责状态轮询与检查，`ctx.forge.actions` 负责对变更请求本身的修改，`ctx.forge.code` 负责 diff、提交与文件，`ctx.forge.review` 负责评审讨论、已提交的评审与已审阅标记，`ctx.forge.discussion` 负责描述、动态与会话评论，`ctx.forge.viewer` 负责当前登录用户的变更请求列表。插件在 `inject` 里列出 `forge` 和它调用的每个子服务，例如 `forge.status`。`ForgeProvider` 按同样的六个名字给成员分组。
+`ctx.forge` 负责注册提供方、映射 URL、按 head 分支查找变更请求和探测就绪状态。针对单个变更请求的调用分在六个子服务里：`ctx.forge.status` 负责状态轮询与检查，`ctx.forge.actions` 负责对变更请求本身的修改，`ctx.forge.code` 负责 diff、提交与文件，`ctx.forge.review` 负责评审讨论、已提交的评审与已审阅标记，`ctx.forge.discussion` 负责描述、动态与会话评论，`ctx.forge.viewer` 负责当前登录用户的变更请求列表。插件在 `inject` 里列出 `forge` 和它调用的每个子服务，例如 `forge:status`。`ForgeProvider` 按同样的六个名字给成员分组。
 
 ```ts type-equiv
 /** One repository on a code host, identified the way its provider addresses it. */
@@ -1870,7 +1870,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.forge` — `ForgeService`
 
-Registry of forge providers, with the mapping between URLs and change requests and the probes of a host. One provider serves one forge family on the hosts it lists. The operations on a change request are on the six domain services below; a plugin injects `forge` and each domain service it reads, such as `forge.status`.
+Registry of forge providers, with the mapping between URLs and change requests and the probes of a host. One provider serves one forge family on the hosts it lists. The operations on a change request are on the six domain services below; a plugin injects `forge` and each domain service it reads, such as `forge:status`.
 
 ```ts cordis-catalog
 /**
@@ -1942,7 +1942,7 @@ Source: [`packages/experimental/forge/src/index.ts`](../../packages/experimental
 
 ### `ctx.forge.actions` — `ForgeActionService`
 
-Changes to a change request itself, provided as `forge.actions` and read as `ctx.forge.actions`: its state, merge, automatic merge, head branch, failed checks, and requested reviewers.
+Changes to a change request itself, provided as `forge:actions` and read as `ctx.forge.actions`: its state, merge, automatic merge, head branch, failed checks, and requested reviewers.
 
 ```ts cordis-catalog
 /**
@@ -2036,7 +2036,7 @@ Source: [`packages/experimental/forge/src/actions.ts`](../../packages/experiment
 
 ### `ctx.forge.code` — `ForgeCodeService`
 
-Reads of a change request's code, provided as `forge.code` and read as `ctx.forge.code`: its diff, its commits, the changes between two commits, and the text of its files.
+Reads of a change request's code, provided as `forge:code` and read as `ctx.forge.code`: its diff, its commits, the changes between two commits, and the text of its files.
 
 ```ts cordis-catalog
 /**
@@ -2116,7 +2116,7 @@ Source: [`packages/experimental/forge/src/code.ts`](../../packages/experimental/
 
 ### `ctx.forge.discussion` — `ForgeDiscussionService`
 
-Description, activity, and conversation comments of a change request, provided as `forge.discussion` and read as `ctx.forge.discussion`.
+Description, activity, and conversation comments of a change request, provided as `forge:discussion` and read as `ctx.forge.discussion`.
 
 ```ts cordis-catalog
 /**
@@ -2154,7 +2154,7 @@ Source: [`packages/experimental/forge/src/discussion.ts`](../../packages/experim
 
 ### `ctx.forge.review` — `ForgeReviewService`
 
-Review threads, submitted reviews, and viewed marks of a change request, provided as `forge.review` and read as `ctx.forge.review`. Reads and writes name the head commit the caller saw; a change the host accepted is announced with `forge/review-changed`.
+Review threads, submitted reviews, and viewed marks of a change request, provided as `forge:review` and read as `ctx.forge.review`. Reads and writes name the head commit the caller saw; a change the host accepted is announced with `forge/review-changed`.
 
 ```ts cordis-catalog
 /**
@@ -2222,7 +2222,7 @@ Source: [`packages/experimental/forge/src/review.ts`](../../packages/experimenta
 
 ### `ctx.forge.status` — `ForgeStatusService`
 
-Status polling of watched change requests, provided as `forge.status` and read as `ctx.forge.status`. Watchers of one change request share a single polling loop, which reads its snapshot while a snapshot watcher remains and its brief otherwise. Each forge has at most one snapshot fetch and one brief fetch in flight; each batches every due change request of that forge at its level, and those past the midpoint of the wait after a status, so change requests that became due at different times come to share one fetch. A fetch calls a provider that names a batch size once per that many change requests of a host, and settles the results of each call when it returns.
+Status polling of watched change requests, provided as `forge:status` and read as `ctx.forge.status`. Watchers of one change request share a single polling loop, which reads its snapshot while a snapshot watcher remains and its brief otherwise. Each forge has at most one snapshot fetch and one brief fetch in flight; each batches every due change request of that forge at its level, and those past the midpoint of the wait after a status, so change requests that became due at different times come to share one fetch. A fetch calls a provider that names a batch size once per that many change requests of a host, and settles the results of each call when it returns.
 
 ```ts cordis-catalog
 /**
@@ -2294,7 +2294,7 @@ Source: [`packages/experimental/forge/src/status.ts`](../../packages/experimenta
 
 ### `ctx.forge.viewer` — `ForgeViewerService`
 
-Lists of the signed-in user's change requests across repositories, provided as `forge.viewer` and read as `ctx.forge.viewer`.
+Lists of the signed-in user's change requests across repositories, provided as `forge:viewer` and read as `ctx.forge.viewer`.
 
 ```ts cordis-catalog
 /**

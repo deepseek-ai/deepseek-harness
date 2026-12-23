@@ -103,7 +103,7 @@ type ControllerConfig = PanelConfig & {
  */
 export class ForgePanelController extends TypertRemoteService {
   static inject = [
-    'forge', 'forge.status', 'forge.actions', 'forge.code', 'forge.review', 'forge.discussion', 'forge.viewer',
+    'forge', 'forge:status', 'forge:actions', 'forge:code', 'forge:review', 'forge:discussion', 'forge:viewer',
     'forgeSession', 'sessionProjections', 'workingDirectory', 'fs', 'subprocess', 'sandbox', 'sandboxPolicy', 'agents',
   ]
 

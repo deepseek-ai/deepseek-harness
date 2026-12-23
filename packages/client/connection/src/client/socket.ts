@@ -8,12 +8,12 @@ export interface ConnectionWebSocketEventMap {
   readonly message: { readonly data: unknown }
 }
 
-/** Text WebSocket operations shared by the browser API and Node carriers. */
+/** WebSocket operations available to plugin channels. */
 export interface ConnectionWebSocket {
   /** Standard WebSocket state, from CONNECTING (0) through CLOSED (3). */
   readonly readyState: number
-  /** @param data - complete text frame to send. */
-  send(data: string): void
+  /** @param data - text or binary message to send. */
+  send(data: Parameters<WebSocket['send']>[0]): void
   /**
    * @param code - protocol close code.
    * @param reason - peer-facing close explanation.

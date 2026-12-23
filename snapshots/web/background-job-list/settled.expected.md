@@ -5,4 +5,4 @@
   - list:
     - listitem:
       - 'img "signal: SIGTERM; cancelled by the user"'
-      - text: for _ in $(seq 1 3000); do [ -e .background-job-list.release ] && break; sleep 0.2; done {{age}}
+      - text: Hold a background slot open {{age}}

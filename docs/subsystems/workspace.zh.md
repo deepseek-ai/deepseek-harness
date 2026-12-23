@@ -2,7 +2,7 @@
 
 [English](workspace.md) | 中文
 
-工作区（workspace）是用户工作目录的持久记录：一个建立在规范路径之上的稳定 id、一个显示标题，以及归属于它的会话的有序账本。该子系统是单个包（package）（[dsh-workspace](../../packages/workspace/workspace)，`ctx.workspaceRegistry`）——一项宿主侧可选能力，不属于 agent loop（智能体循环）主干，并且自身不增加模型可见内容（没有工具、没有提示词文本、没有会话事件）；可选的[列表工具](../../packages/session-query/tool-session-list)会把 Workspace ID、标题与路径提供给获准使用它们的模型。它通过[存储领域数据形式](storage.zh.md)存储自己的记录，并对照 [`SessionHeader.cwd`](persistence.zh.md#sessionheader--metadata-beside-the-log) 校验会话成员资格，因此 `storageDomain` 与 `sessionPersistence` 是必需的启动依赖：持久化这一依赖不可用时，插件保持 pending，而不是把这种不可用误当作空历史。设计记录：[领域 KV 存储 Agent Note（agent 决策记录）](../../.agents/notes/implemented/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)；引导与 GUI 顺序：[Workspace UI 产品流程 Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md)。
+工作区（workspace）是一组会话的持久分组：一个稳定 id、一个显示标题、归属于它的会话的有序账本，以及它的新会话起始所用的已保存环境。已保存环境是一组有序的资源，每个资源是本机上的一个目录；每个工作区恰好拥有一个环境，工作区记录把它记为默认环境，记录本身不记目录。该子系统是单个包（package）（[dsh-workspace](../../packages/workspace/workspace)，`ctx.workspaceRegistry`）——一项宿主侧可选能力，不属于 agent loop（智能体循环）主干，并且自身不增加模型可见内容（没有工具、没有提示词文本、没有会话事件）；可选的[列表工具](../../packages/session-query/tool-session-list)会把 Workspace ID、标题与主目录提供给获准使用它们的模型。它通过[存储领域数据形式](storage.zh.md)存储自己的记录，并且只列出确实存在的记账会话，因此 `storageDomain` 与 `sessionPersistence` 是必需的启动依赖：持久化这一依赖不可用时，插件保持 pending，而不是把这种不可用误当作空历史。设计记录：[领域 KV 存储 Agent Note（agent 决策记录）](../../.agents/notes/implemented/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)；环境与按 id 归属：[会话环境决策](../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.zh.md)；引导与 GUI 顺序：[Workspace UI 产品流程 Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md)。
 
 源码：[`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
 
@@ -10,13 +10,141 @@
 
 ```ts type-equiv
 /**
- * Identifies one workspace record. A generated uuid, never the path: path
- * normalization rewrites paths, and a reference anchor must stay stable.
+ * Identifies one workspace record. A generated uuid, never a directory: the
+ * record names no directory of its own, and a reference anchor must stay stable.
  */
 type WorkspaceId = Branded<'WorkspaceId'>
 ```
 
-`WorkspaceId` 是[品牌化 id](core.zh.md#branded-ids)。路径标识与之分离：`realpathNormalize`（`fs.realpath`；尾部斜杠、`..` 与符号链接全部解析）是唯一的一套唯一性规范——工作区路径以规范化形式存储，唯一性即规范路径的字符串相等（指向已被拥有目录的符号链接会与之冲突），attach 时的会话 cwd 检查也走同一套规范。
+`WorkspaceId` 是[品牌化 id](core.zh.md#branded-ids)。工作区没有路径标识：多个工作区可以让各自的会话从同一个目录开始。`realpathNormalize`（`fs.realpath`；尾部斜杠、`..` 与符号链接全部解析）是环境存储的每个资源路径和每次按路径查找所用的唯一规范。
+
+## 已保存环境
+
+已保存环境记录一个工作区的会话在哪里工作：一组有序的资源，并有自己的 id，第一个资源是主目录，工作区的新会话从这里开始。资源是某台主机上的一个目录；资源都在本机，记录里不存主机。每个工作区恰好拥有一个环境，即它的默认环境，由工作区的 `defaultEnvironmentId` 指明。这种一对一的归属由注册表的代码保证，不靠共用的键：它随每个工作区新建一个环境，也随工作区一起删除它，并且没有让两个工作区共用环境、让工作区改为指向另一个环境，或者单独创建、删除、列出环境的操作。跟随某个环境的会话在自己的日志里按 id 写明这个环境；目录留在这条记录里。
+
+```ts type-equiv
+/** Identifies one environment. A generated uuid; a Session log stores it as a plain string. */
+type EnvironmentId = Branded<'EnvironmentId'>
+```
+
+```ts type-equiv
+/**
+ * A directory of an environment. Every directory is on this machine, and
+ * the record stores no host.
+ */
+interface DirectoryResource {
+  /** Discriminant of a directory among the kinds of {@link EnvironmentResource}. */
+  readonly kind: 'dir'
+  /** Physical absolute directory: the `fs.realpath` of the path given when the resource was added. */
+  readonly path: string
+}
+```
+
+```ts type-equiv
+/**
+ * One resource of an environment, a union discriminated by `kind`. The only
+ * kind is a directory; a further kind joins the union as a member with its
+ * own `kind` and members, and stored directory records keep their meaning.
+ */
+type EnvironmentResource = DirectoryResource
+```
+
+```ts type-equiv
+/**
+ * One environment: an ordered list of resources. Exactly one workspace
+ * names it as its default environment; the registry creates it with that
+ * workspace and deletes it with that workspace. A Session that follows it
+ * names it by id in its own log and reads its directories from the
+ * registry. The value is an immutable snapshot; a write returns the next
+ * one.
+ */
+interface Environment {
+  /** Stable record id (generated uuid). */
+  readonly id: EnvironmentId
+
+  /**
+   * The resources, at least one. The first is the main directory, where a
+   * new Session starts; a later change of the order moves no existing
+   * Session. Directories may contain each other.
+   */
+  readonly resources: readonly [EnvironmentResource, ...EnvironmentResource[]]
+
+  /** ISO-8601 creation instant, stamped at create and never rewritten. */
+  readonly createdAt: string
+
+  /** ISO-8601 instant of the last durable change (create counts as one). */
+  readonly updatedAt: string
+}
+```
+
+`ctx.workspaceRegistry.environments` 是环境的存储入口：`get` 和 `require` 按 id 读取环境，`mainDirectory` 读取它的会话起始的目录，`setResources` 替换它的资源，没有创建、删除或列出环境的操作。它的写入在注册表的操作队列中运行，所以写入前的检查和写入本身不会与工作区的创建或删除交错。
+
+```ts type-equiv
+/**
+ * The environments of the registry (`ctx.workspaceRegistry.environments`).
+ * Reads are synchronous; a write resolves after durability and is ordered
+ * with the registry's workspace writes.
+ */
+interface EnvironmentStore {
+  /**
+   * Look up an environment by id.
+   * @param id - Environment id.
+   * @returns the current snapshot, or `undefined` when no record has the id.
+   */
+  get(id: EnvironmentId): Environment | undefined
+
+  /**
+   * Read an environment that must exist, such as the default environment of a workspace.
+   * @param id - Environment id.
+   * @returns the current snapshot.
+   * @throws `EnvironmentUnknownError` when no record has the id.
+   */
+  require(id: EnvironmentId): Environment
+
+  /**
+   * Read the main directory of an environment: the directory a new Session
+   * that follows it starts in. For where a workspace starts its Sessions,
+   * pass its `defaultEnvironmentId`. Readers that need this directory call this
+   * method and do not interpret the order of `resources` themselves.
+   * @param id - Environment id.
+   * @returns the physical absolute path of the main directory.
+   * @throws `EnvironmentUnknownError` when no record has the id.
+   */
+  mainDirectory(id: EnvironmentId): string
+
+  /**
+   * Replace the resource list of an environment. The write changes no
+   * Session log: one that follows the environment takes the new directories
+   * when its next turn starts. A directory the record already stores keeps
+   * its stored path without a filesystem check, so a list that still names a
+   * deleted directory stays valid; any other directory is resolved through
+   * `fs.realpath` and stored as that physical path, because the sandbox
+   * refuses a write root that passes through a symlink.
+   * @param id - Environment to change.
+   * @param resources - The complete new list, the main directory first. The `path` of a directory may be any
+   *   fully qualified spelling of it.
+   * @returns the stored environment after the change.
+   * @throws `EnvironmentUnknownError` when no record has the id.
+   * @throws `EnvironmentResourcesInvalidError` when the list is empty, repeats a directory, or names a new entry
+   *   that is not an existing directory. Nothing is written.
+   */
+  setResources(id: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<Environment>
+
+  /**
+   * Report which of the given resources are unavailable on this Host now: a
+   * directory whose path does not resolve to an existing directory, by the
+   * rule {@link setResources} applies to a new entry. The check reads the
+   * filesystem alone and no record, so it also answers for a list that is
+   * not stored. A stored directory can be among them, because a write does
+   * not check the directories a record already holds.
+   * @param resources - Resources to check.
+   * @returns the unavailable ones, in the given order.
+   */
+  unavailable(resources: readonly EnvironmentResource[]): Promise<EnvironmentResource[]>
+}
+```
+
+资源以物理路径存储，因为沙箱拒绝经由符号链接到达的可写根。id 没有对应记录时，`get` 返回 `undefined`，`require` 和 `mainDirectory` 抛出 `EnvironmentUnknownError`（错误码 `ENVIRONMENT_UNKNOWN`），`setResources` 以同一个错误拒绝。列表为空、目录重复，或者新条目不是现存目录时，`setResources` 以 `EnvironmentResourcesInvalidError`（错误码 `ENVIRONMENT_RESOURCES_INVALID`）拒绝；被拒绝的调用不写入任何内容。环境的改动不写任何会话：[会话环境插件](../../packages/session/session-environment/README.zh.md)在每个跟随它的会话下一轮开始时取用环境的目录，并且在给会话授权目录时去掉已经不存在的目录。
 
 ## 工作区实体
 
@@ -24,24 +152,28 @@ type WorkspaceId = Branded<'WorkspaceId'>
 
 ```ts type-equiv
 /**
- * One workspace: a stable id over an existing directory, a display title, and
- * an ordered candidate account of sessions. Membership validates header cwd
- * against the workspace path, but preserves an existing account when its
- * fully qualified cwd is missing. Consumers only see this interface; the
- * implementation stays private.
+ * One workspace: a stable id, a display title, an ordered account of
+ * Sessions, and the default environment new Sessions of the group start in. The
+ * record names no directory: a Session belongs to the workspace that accounts
+ * its id, whatever directory it works in. Consumers only see this interface;
+ * the implementation stays private.
  */
 interface Workspace {
   /** Stable record id (generated uuid). */
   readonly id: WorkspaceId
 
   /**
-   * Canonical directory path: the `fs.realpath` of the path given at create
-   * time (trailing slashes, `..`, and symlinks all resolved). Never rewritten
-   * afterwards, even when the directory disappears (see {@link status}).
+   * Identity of the default environment: the one this workspace owns and its
+   * new Sessions follow. It always names a stored environment, which
+   * `environments.require` reads; `environments.mainDirectory` gives the
+   * directory a new Session of this workspace starts in.
    */
-  readonly path: string
+  readonly defaultEnvironmentId: EnvironmentId
 
-  /** Display title. Defaults to the final path segment, or a filesystem root's own spelling; duplicates are allowed. */
+  /**
+   * Display title. Defaults to the final path segment of the directory the workspace was created for, or a
+   * filesystem root's own spelling; duplicates are allowed.
+   */
   readonly title: string
 
   /** ISO-8601 creation instant, stamped at create and never rewritten. */
@@ -51,15 +183,12 @@ interface Workspace {
   readonly updatedAt: string
 
   /**
-   * Header-validated sessions in manually owned order: a new session is
-   * prepended at attach, explicit reordering goes through
-   * `insertSessionBefore`, and activity never reorders. The durable candidate
-   * account is filtered synchronously: missing headers, invalid cwd values,
-   * and canonical cwd mismatches are never returned. A fully qualified cwd
-   * whose realpath or directory stat fails with ENOENT preserves an existing
-   * candidate, including a dangling symlink; other filesystem failures do not.
-   * A subsequent mutation prunes filtered candidates, not missing-directory
-   * candidates. This does not admit new sessions or recreate directories.
+   * Accounted Sessions in manually owned order: a new Session is prepended at
+   * attach, explicit reordering goes through `insertSessionBefore`, and
+   * activity never reorders. The durable account is filtered synchronously:
+   * an id whose Session header the registry has not indexed is never
+   * returned, and a subsequent mutation prunes it. A Session's directory
+   * decides nothing here.
    */
   readonly sessionIds: readonly SessionId[]
 
@@ -77,13 +206,12 @@ interface Workspace {
   setTitle(title: string): Promise<void>
 
   /**
-   * Prepend a session to this workspace's candidate account. An already
-   * accounted id resolves without writing, aside from the durable
-   * filtered-candidate prune every accepted mutation performs. A new id's
-   * live or persisted
-   * header cwd must resolve to an existing directory equal to {@link path};
-   * unknown ids, missing or invalid cwd values, and mismatches reject without
-   * writing.
+   * Prepend a session to this workspace's account. An already accounted id
+   * resolves without writing, aside from the durable filtered-candidate prune
+   * every accepted mutation performs. A new id must name a live or persisted
+   * Session that no other workspace accounts; an unknown id and an id another
+   * workspace accounts reject without writing. The Session's directory is not
+   * compared with anything.
    * @param sessionId - The session to record.
    * @returns resolution after durability.
    */
@@ -112,28 +240,28 @@ interface Workspace {
    * @returns resolution after durability.
    */
   detachSession(sessionId: SessionId): Promise<void>
-
-  /**
-   * Live directory check, uncached: whether {@link path} currently exists and
-   * is a directory. A missing directory never mutates the record — the
-   * directory may only be temporarily moved.
-   * @returns `'ok'` when the directory exists, `'missing-dir'` otherwise.
-   */
-  status(): Promise<'ok' | 'missing-dir'>
 }
 ```
 
-所有权的真源是记录中有序的 `sessionIds`，绝不从会话 cwd 派生。成员资格将记录的 header cwd 与工作区路径校验；已有候选的完全限定 cwd 在路径解析或目录 stat 时返回 `ENOENT`，仍保留其归属。这会保留目录缺失或符号链接失效时的记账关系，但不会接纳新会话。失败的写入会拒绝（`insertSessionBefore` 的账本错误以 `WorkspaceMoveInvalidError` 拒绝，存储失败以普通错误拒绝）；每次被接受的变更都盖上 `updatedAt` 时间戳，并持久修剪不再通过成员资格检查的候选项。
+所有权的真源是记录中有序的 `sessionIds`，绝不从会话的目录派生。`attachSession` 接受任何已存储或实时的会话，拒绝未知 id，并以 `WorkspaceSessionOwnedError` 拒绝已被另一个工作区记账的 id；`sessionIds` 列出注册表已索引其 header 的记账 id。失败的写入会拒绝（`insertSessionBefore` 的账本错误以 `WorkspaceMoveInvalidError` 拒绝，存储失败以普通错误拒绝）；每次被接受的变更都盖上 `updatedAt` 时间戳，并持久修剪没有已索引 header 的记账 id。`defaultEnvironmentId` 总是指向一个已存储的环境，`ctx.workspaceRegistry.environments.require(workspace.defaultEnvironmentId)` 读取它，它的第一个资源就是工作区的主目录：注册表先存工作区的环境、再存工作区记录，删除时先删工作区记录、再删环境，并在启动时遇到指向不存在的环境的工作区，或者与另一个工作区指向同一个环境的工作区，就报错。
 
 ## 注册表：`ctx.workspaceRegistry`
 
-`WorkspaceRegistry`（[签名](#ctxworkspaceregistry--workspaceregistry)）拥有注册与解析。`create(path, title?)` 要求完全限定路径并将其规范化，拒绝不存在的路径（原样传出原始 `ENOENT`）或非目录；当规范路径已被拥有时原样返回既有实体；否则创建一条标题为 `title ?? defaultWorkspaceTitle(path)` 的记录并前插到持久的注册表顺序中（不同规范路径可以共享同一显示标题，没有最终路径段时使用根路径拼写）。`get(id)` 与有序的 `list()` 是同步缓存读取；`resolveByPath(path)` 应用同一套完全限定 realpath 规范但不创建。`delete(id)` 只移除注册记录、顺序条目和会话账本——目录、用户文件、实时会话和已持久化日志一概不动，因此这些会话变为 Ungrouped（[参考](../../packages/workspace/workspace/README.zh.md)）；未知 id 返回 `false`。create 与 delete 会在其两次写入（记录 + 顺序）可能分叉之前先持久写入一个待定变更标记；启动时恰好解决被标记的那次变更——通过删除被标记的表行：这会补完被中断的 delete，并回滚被中断的 create（注册可以重建，因此回滚是安全方向）——而没有标记的顺序/表不一致则作为损坏大声失败。
+`WorkspaceRegistry`（[签名](#ctxworkspaceregistry--workspaceregistry)）拥有注册与解析。`create(path, title?)` 要求完全限定路径并将其规范化，拒绝不存在的路径（原样传出原始 `ENOENT`）或非目录；注册表顺序中已有工作区的默认环境以该目录为主目录时，原样返回其中第一个。否则以新生成的 id 存储一个只含该目录这一个资源的新环境，再创建一条用 `defaultEnvironmentId` 指向它、标题为 `title ?? defaultWorkspaceTitle(path)` 的记录并前插到持久的注册表顺序中（工作区可以共享同一显示标题，没有最终路径段时使用根路径拼写）。两个工作区可以有相同的主目录，因为 `environments.setResources` 接受任何现存目录作为第一个资源。`get(id)`、有序的 `list()` 和 `resolveBySession(sessionId)` 是同步缓存读取；`resolveByPath(path)` 应用同一套完全限定 realpath 规范但不创建，返回注册表顺序中第一个默认环境以该目录为主目录的工作区；`findByMainDirectory(path)` 按注册表顺序返回所有这样的工作区。`delete(id)` 移除注册记录、顺序条目、会话账本和工作区的默认环境——目录、用户文件、实时会话和已持久化日志一概不动，因此这些会话变为 Ungrouped（[参考](../../packages/workspace/workspace/README.zh.md)），跟随过该环境的会话保留自己的目录和日志里的这条记录，此后没有其余目录；未知 id 返回 `false`。create 与 delete 会在各自的写入可能分叉之前先持久写入一个待定变更标记：创建随后依次写入环境记录、工作区记录和注册表顺序，某次写入失败时两条记录都会回滚；删除先移除工作区记录，再移除它的环境。启动时恰好解决被标记的那次变更——通过删除被标记 id 的工作区记录，再删除所有没有工作区记录指向的环境记录：这会补完被中断的 delete，并回滚被中断的 create（注册可以重建，因此回滚是安全方向）——而没有标记的顺序/表不一致则作为损坏大声失败，工作区指向不存在的环境、两个工作区指向同一个环境时也一样。
 
-会话的 cwd 在创建时由创建者赋予，而不是由本注册表赋予——API 网关从所选工作区的 `path` 解析新会话的 cwd（回退到显式或默认 cwd），先创建会话使 cwd 落入其不可变的 [`SessionHeader`](persistence.zh.md#sessionheader--metadata-beside-the-log)，再调用 `attachSession`，后者会把已存储的 header cwd 与工作区路径重新校验一遍。首次成功启动时，注册表仅凭已持久化的 header（`id`、`cwd`、`createdAt`——绝不读事件正文）引导历史：把规范 cwd 有效的会话按目录分组为工作区，最新的排在最前；「已初始化」标记最后写入，因此被中断的引导可以安全续跑。引导只发生这一次：没有 cwd 的历史遗留会话保持 Ungrouped，此后创建的会话只能通过 `attachSession` 加入工作区。
+会话的 cwd 在创建时由创建者赋予，而不是由本注册表赋予——API 网关从所选工作区默认环境的主目录解析新会话的 cwd（回退到显式或默认 cwd），先创建会话使 cwd 落入其不可变的 [`SessionHeader`](persistence.zh.md#sessionheader--metadata-beside-the-log)，再调用 `attachSession`，后者只记账 id，不比较目录。会话之后跟随哪个环境，由[会话环境插件](../../packages/session/session-environment/README.zh.md)在会话下一轮的第一步记在会话自己的日志里。启动时，注册表先把存储域版本 2 的每条记录（那时工作区拥有一个目录）改写成一个只有一个资源的新环境，加一条用 `defaultEnvironmentId` 指向它、不含目录的工作区记录；第一次写入把存储域标记为版本 3，停在两次写入之间的改写会在下次启动时把两次写入都重做一遍。随后注册表删除所有没有工作区记录指向的环境记录；只有中途停下的创建、删除、版本 2 改写或历史引导会留下这样的记录。首次成功启动时，注册表仅凭已持久化的 header（`id`、`cwd`、`createdAt`——绝不读事件正文）引导历史：把 cwd 能解析为目录的会话按目录分组，每个目录一个工作区，最新的排在最前，每个新工作区都带一个只含该目录这一个资源的新环境；「已初始化」标记最后写入，因此被中断的引导可以安全续跑。引导只发生这一次，也是注册表唯一解析会话目录的地方：没有 cwd 的历史遗留会话保持 Ungrouped，此后创建的会话只能通过 `attachSession` 加入工作区。
 
 ## 默认工作区初始化
 
 控制器的 `initializeDefault` 不接受请求参数：它拥有固定目录名 `default-workspace`，解析 Documents 位置，并请求注册表执行一次初始化。注册表接收目录解析器，以所请求目录（而非规范路径）的最后一段作为初始标题，并将登记与持久化身份一起提交。语言不会传到 Host——浏览器消费方通过控制器的 `workspaceDisplayTitle` 为仍保留该自动标题的工作区加标签，因此只有屏幕上的名称跟随读者语言。[首次使用行为与配置](../../packages/api/workspace-controller/README.zh.md#first-use-workspace)说明复用和失败处理。
+
+## 经 Remote 访问环境
+
+控制器的[传输类型](../../packages/api/workspace-controller/src/types.ts)把环境作为独立的集合投影给 Client。`WorkspaceView.defaultEnvironmentId` 指明工作区拥有的环境，与 `path` 并列，`path` 是该环境的主目录。`EnvironmentView` 携带 `environmentId`、`resources`、`createdAt` 和 `updatedAt`；每个资源就是注册表存储的 `EnvironmentResource`，带有 `kind` 和物理路径 `path`，第一个资源是主目录。`WorkspaceBaseline.environments` 按 `items` 的顺序列出其中每个工作区的默认环境。follow 流有两种环境增量：`environment` 携带一个 `EnvironmentView`，`environmentRemoved` 携带被删除环境的 `environmentId`。
+
+`follow` 的调用方收到下发给它的那些工作区的默认环境：它的 baseline 和 `replace` 值只保留这些环境，`environment` 帧只在属于其中之一时放行。owner 收到每个工作区，因此收到每个环境。流的某一代第一次下发某个工作区时，该工作区的环境先于它的 `upsert` 到达。`environmentRemoved` 帧只携带 id，发给所有调用方。
+
+`updateEnvironment` 是环境唯一的 Remote 写入。`EnvironmentUpdateRequest`（`environmentId`、`resources`）经 `environments.setResources` 替换资源，返回 `EnvironmentValue`；写入携带的也是 `EnvironmentResource`，所以每项资源都写明 `kind`。控制器把 `EnvironmentUnknownError` 映射为 `workspace/environment-not-found`，把 `EnvironmentResourcesInvalidError` 映射为 `workspace/environment-resources-invalid`，后者的 details 原样带回请求的 `resources`。请求不指明工作区，所以 Host 在 `global` 资源上判定访问权限。在 Client 一侧，`ctx.workspaces.environments` 是已下发环境的可观察源，独立于 `WorkspaceSnapshot`，通过 `defaultEnvironmentId` 与工作区行关联；`ctx.workspaces.updateEnvironment(environmentId, resources)` 执行这次写入，失败时以携带 Host 失败信息的 `WorkspaceCommandError` 拒绝。`checkResources` 回答一份列表里哪些资源现在被 `environments.unavailable` 报告为不可用：`EnvironmentResourcesCheckRequest`（`resources`）返回 `EnvironmentResourcesCheckValue`（`unavailable`），列表是否已存储都可以，Host 同样在 `global` 资源上判定它。`ctx.workspaces.checkResources(resources)` 把每个被检查路径的答案记录到可观察源 `ctx.workspaces.unavailableDirectories`。帧的顺序和 Client 模型的合并规则见[控制器包](../../packages/api/workspace-controller/README.zh.md#environments)。
 
 ## 会话置顶
 
@@ -176,7 +304,7 @@ interface SessionActivity {
 
 ## 消费方
 
-[`dsh-workspace-controller`](../../packages/api/workspace-controller) 经 `ctx.workspaceRegistry` 向 GUI 客户端提供工作区 CRUD，[`dsh-session-controller`](../../packages/api/session-controller) 执行上文「先建会话再 attach」的流程。[dsh-agent-instructions](../../packages/context/agent-instructions) 尽管名字如此，却**不是**消费方：它在 agent 自己的 cwd 下发现 AGENTS.md 风格的指令文件，从不触碰 `ctx.workspaceRegistry`——两者共用的这个词指的是用户的工作目录，而非本注册表的实体。
+[`dsh-workspace-controller`](../../packages/api/workspace-controller) 经 `ctx.workspaceRegistry` 向 GUI 客户端提供工作区 CRUD 和环境资源的写入，[`dsh-session-controller`](../../packages/api/session-controller) 执行上文「先建会话再 attach」的流程。[dsh-agent-instructions](../../packages/context/agent-instructions) 尽管名字如此，却**不是**消费方：它在 agent 自己的 cwd 下发现 AGENTS.md 风格的指令文件，从不触碰 `ctx.workspaceRegistry`——两者共用的这个词指的是用户的工作目录，而非本注册表的实体。
 
 ## 桌面文件操作
 
@@ -434,11 +562,35 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('initializeDefault') async initializeDefault(signal: AbortSignal): Promise<WorkspaceValue | undefined>
 
 /**
- * Rename one Workspace to a unique non-blank title.
+ * Rename one Workspace to a non-blank title, which other Workspaces may also hold.
  * @param request - Workspace identity and proposed title.
  * @returns the updated Workspace projection.
  */
 @Remote('rename') rename(request: WorkspaceRenameRequest): Promise<WorkspaceValue>
+
+/**
+ * Replace the resources of one saved environment with a complete list, the
+ * main directory first. Each resource names its `kind`; a directory is the
+ * only kind. An unknown environment is refused as
+ * `workspace/environment-not-found`, and a list that is empty, repeats a
+ * directory, or names a new entry that is not an existing directory as
+ * `workspace/environment-resources-invalid`.
+ * @param request - environment identity and the complete new resource list.
+ * @returns the stored environment after the change.
+ */
+@Remote('updateEnvironment') updateEnvironment(request: EnvironmentUpdateRequest): Promise<EnvironmentValue>
+
+/**
+ * Report which of the given resources are unavailable on this Host now: a
+ * directory whose path does not resolve to an existing directory, by the
+ * rule a write applies to a new entry. The list need not be stored, so a
+ * caller can ask about the list a refused write named. The request names
+ * no Workspace, so the Host decides access on the `global` resource. The
+ * Host watches no directory: the answer describes the moment of the call.
+ * @param request - resources to check.
+ * @returns the unavailable ones, in the given order.
+ */
+@Remote('checkResources') checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue>
 
 /**
  * Remove one Workspace registration while retaining files and Sessions.
@@ -501,11 +653,20 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 /**
  * Stream a complete Workspace baseline followed by ordered increments. A
  * non-owner receives only the Workspaces and Sessions `allows()` admits.
- * When a delivered Workspace is no longer admitted at its next change or
- * the next order change, the stream sends a `replace` frame with the
- * complete filtered state instead of a `remove`, because a Client never
- * resurrects a removed Workspace; a `remove` frame reports a deletion and
- * reaches only a Client that received that Workspace.
+ * When a delivered Workspace is no longer admitted at its next change, the
+ * next change of its default environment, or the next order change, the
+ * stream sends a `replace` frame with the complete filtered state instead
+ * of a `remove`, because a Client never resurrects a removed Workspace; a
+ * `remove` frame reports a deletion and reaches only a Client that received
+ * that Workspace. A caller receives the default environments of the
+ * Workspaces delivered to it, in the baseline and in `replace` values, and
+ * an `environment` frame only for those it may still follow, so an
+ * environment changed after its Workspace was withdrawn from the caller is
+ * not sent; the owner is delivered every Workspace. The default environment
+ * of a Workspace this generation delivers for the first time precedes that
+ * Workspace's `upsert`, as stored when the Workspace change was committed.
+ * An `environmentRemoved` frame carries the id alone and reaches every
+ * caller, also one that never received the environment.
  * @param signal - generation cancellation.
  * @returns baseline followed by ordered Workspace increments.
  */
@@ -608,17 +769,18 @@ Source: [`packages/api/workspace-files/src/index.ts`](../../packages/api/workspa
 
 ### `ctx.workspaceRegistry` — `WorkspaceRegistry`
 
-Durable workspace registry. Startup waits for `sessionPersistence`, builds one canonical-cwd header index, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.
+Durable workspace registry. Startup waits for `sessionPersistence`, gives every version 2 record a default environment, indexes the stored Session headers, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.
 
 ```ts cordis-catalog
 /**
- * Create or reuse a workspace for an existing directory. The fully qualified
- * path is canonicalized through `fs.realpath`; a relative, nonexistent, or
- * non-directory path rejects. Repeated calls for the same canonical path
- * return the existing entity without changing its title.
- * A newly created workspace is prepended to the durable registry order.
- * Different canonical paths may share a display title.
- * @param path - Existing directory to own, in a fully qualified path spelling.
+ * Create a workspace for an existing directory, or return the first one in
+ * registry order whose default environment has that directory as its main
+ * directory. The fully qualified path is canonicalized through
+ * `fs.realpath`; a relative, nonexistent, or non-directory path rejects. A
+ * returned existing workspace keeps its title. A new workspace gets a new
+ * environment of its own whose only resource is the directory, and is
+ * prepended to the durable registry order.
+ * @param path - Existing directory new Sessions start in, in a fully qualified path spelling.
  * @param title - Display title used only when a new record is created.
  * @returns the existing or newly durable workspace.
  */
@@ -632,7 +794,8 @@ async create(path: string, title?: string): Promise<Workspace>
  * eligible creation, inside the registry mutation queue. Missing directories
  * are created recursively before registration, and the initial title is the
  * requested directory's own final segment — not the canonical one, so a
- * symlink at that path does not retitle the Workspace after its target.
+ * symlink at that path does not retitle the Workspace after its target. The
+ * directory becomes the only resource of the Workspace's default environment.
  * After resolution, caller cancellation does not roll back creation or registration.
  * @returns the initialized Workspace, or undefined when automatic creation is ineligible.
  */
@@ -648,16 +811,19 @@ get(id: WorkspaceId): Workspace | undefined
 /**
  * Synchronous workspace projection in durable registry order. Every
  * entity's `sessionIds` getter is already filtered by the startup/live
- * canonical-cwd header index; this method performs no persistence reads.
+ * header index; this method performs no persistence reads.
  * @returns a fresh ordered array of workspace entities.
  */
 list(): Workspace[]
 
 /**
- * Delete one workspace registration while retaining its directory and every
- * session log. The durable order is updated before the table deletion; a
- * failed table write restores the prior order and keeps the entity
- * published. Unknown ids are an idempotent no-op for domain callers.
+ * Delete one workspace registration and its environment while retaining
+ * every directory and every session log. A Session that followed the
+ * environment keeps its own directory and the record in its log, and has
+ * no other directory from then on. The durable order is updated before
+ * the table deletion; a failed table write restores the prior order and
+ * keeps the entity published. Unknown ids are an idempotent no-op for
+ * domain callers.
  * @param id - Workspace registration to remove.
  * @returns `true` when a record was deleted, `false` when it was unknown.
  */
@@ -738,13 +904,30 @@ pinSession(sessionId: SessionId): Promise<void>
 unpinSession(sessionId: SessionId): Promise<void>
 
 /**
- * Resolve by canonical directory path without creating or mutating a
- * workspace. A missing path rejects during `realpath`; an existing unowned
- * directory returns `undefined`.
+ * Find the workspace new Sessions in a directory belong to, without creating
+ * or mutating anything. A missing path rejects during `realpath`.
  * @param path - Existing directory path in a fully qualified spelling.
- * @returns the workspace owning the canonical path, when one exists.
+ * @returns the first workspace in registry order whose default environment has the canonical path as its
+ *   main directory, or `undefined` when none has.
  */
 async resolveByPath(path: string): Promise<Workspace | undefined>
+
+/**
+ * Find every workspace that starts in a directory, without creating or mutating anything. Several
+ * workspaces may start in one directory, so a caller that needs exactly one decides what several mean.
+ * A missing path rejects during `realpath`.
+ * @param path - Existing directory path in a fully qualified spelling.
+ * @returns the workspaces, in registry order, whose default environment has the canonical path as its
+ *   main directory; empty when none has.
+ */
+async findByMainDirectory(path: string): Promise<readonly Workspace[]>
+
+/**
+ * Find the workspace that accounts a Session, without persistence reads.
+ * @param sessionId - Session id.
+ * @returns the owning workspace, or `undefined` when no workspace accounts the id.
+ */
+resolveBySession(sessionId: SessionId): Workspace | undefined
 ```
 
 Types: [SessionId](core.zh.md)

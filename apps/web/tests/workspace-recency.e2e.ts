@@ -21,8 +21,21 @@ describe('web e2e: workspace recency', () => {
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
   let socket: WebSocketRoute
-  let holdWorkspace = false
-  let releaseWorkspace: (() => void) | undefined
+  let holdWorkspace: { release?: () => void } | undefined
+
+  async function withWorkspaceHeld(reconnect: () => Promise<unknown>, check: () => Promise<void>): Promise<void> {
+    holdWorkspace = {}
+    try {
+      await reconnect()
+      // Neither socket closure nor page load guarantees delivery of the new workspace baseline.
+      await expect.poll(() => holdWorkspace?.release, { timeout: 30_000 }).toBeDefined()
+      await check()
+    } finally {
+      const release = holdWorkspace.release
+      holdWorkspace = undefined
+      release?.()
+    }
+  }
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({})
@@ -54,7 +67,7 @@ describe('web e2e: workspace recency', () => {
         if (holdWorkspace && frame.type === 'item' && frame.value?.type === 'baseline'
           && frame.value.value?.archivedSessionIds !== undefined) {
           heldStream = frame.streamId
-          releaseWorkspace = () => {
+          holdWorkspace.release = () => {
             heldStream = undefined
             for (const buffered of pending.splice(0)) route.send(buffered)
           }
@@ -82,8 +95,9 @@ describe('web e2e: workspace recency', () => {
     await scaffold?.close()
   })
 
-  it('pauses current recency in Manual, preserves drags on reload, and resets on Last updated', async () => {
-    onTestFailed(() => saveFailureShot(page, 'web-e2e-workspace-recency'))
+  it('preserves manual order across reconnects and reloads, resets by recency, and forks above the source', async () => {
+    let failureShot = 'web-e2e-workspace-recency'
+    onTestFailed(() => saveFailureShot(page, failureShot))
     const titles = () => page.locator('[role="treeitem"]:not([aria-expanded]) [class*="title"]').allTextContents()
     const pick = async (name: string): Promise<void> => {
       await page.getByRole('button', { name: 'View options' }).click()
@@ -126,25 +140,22 @@ describe('web e2e: workspace recency', () => {
     await pick('WorkSpace')
     await pick('Manual')
     const reconnectWarningStart = tripwire.warnings.length
-    holdWorkspace = true
-    await socket.close()
-    await expect.poll(() => releaseWorkspace !== undefined).toBe(true)
     const workspaceTitle = basename(scaffold.workspaceCwd)
-    // Session titles can fall back to the workspace name while reconnect projections reload.
-    await page.locator('[role="treeitem"][aria-expanded]')
-      .filter({ has: page.getByText(workspaceTitle, { exact: true }) }).hover()
-    await page.getByRole('button', { name: `New session in ${workspaceTitle}` }).click()
-    await pick('In one list')
-    await expect.poll(titles).toEqual(['New Session', ...TITLES])
-    await expect.poll(() => page.evaluate(() => {
-      const { sessionId } = JSON.parse(localStorage.getItem('dsh.sessions.current')!) as { sessionId: string }
-      const { sessionOrderByAccount } = JSON.parse(localStorage.getItem('dsh.workspace.view.v5')!) as {
-        sessionOrderByAccount: Record<string, string[]>
-      }
-      return sessionOrderByAccount.__flat_session_order__?.[0] === sessionId
-    })).toBe(true)
-    holdWorkspace = false
-    releaseWorkspace!()
+    await withWorkspaceHeld(() => socket.close(), async () => {
+      // Session titles can fall back to the workspace name while reconnect projections reload.
+      await page.locator('[role="treeitem"][aria-expanded]')
+        .filter({ has: page.getByText(workspaceTitle, { exact: true }) }).hover()
+      await page.getByRole('button', { name: `New session in ${workspaceTitle}` }).click()
+      await pick('In one list')
+      await expect.poll(titles).toEqual(['New Session', ...TITLES])
+      await expect.poll(() => page.evaluate(() => {
+        const { sessionId } = JSON.parse(localStorage.getItem('dsh.sessions.current')!) as { sessionId: string }
+        const { sessionOrderByAccount } = JSON.parse(localStorage.getItem('dsh.workspace.view.v5')!) as {
+          sessionOrderByAccount: Record<string, string[]>
+        }
+        return sessionOrderByAccount.__flat_session_order__?.[0] === sessionId
+      })).toBe(true)
+    })
     await pick('WorkSpace')
     acknowledgeReloadConnectionLoss(tripwire, reconnectWarningStart)
     await expect.poll(titles).toEqual(['New Session', ...TITLES])
@@ -162,17 +173,9 @@ describe('web e2e: workspace recency', () => {
     expect(restoredRowKeys).toHaveLength(4)
     const workspaceRow = page.getByRole('treeitem').filter({ has: page.getByText(workspaceTitle, { exact: true }) })
     // Document load does not restore the Workspace stream or the selected blank Session. Hold the baseline to exercise that gap.
-    const releaseHeldWorkspace = (): void => { releaseWorkspace?.() }
-    releaseWorkspace = undefined
-    holdWorkspace = true
-    try {
-      await page.reload({ waitUntil: 'load' })
-      await expect.poll(() => releaseWorkspace !== undefined, { timeout: 30_000 }).toBe(true)
+    await withWorkspaceHeld(() => page.reload({ waitUntil: 'load' }), async () => {
       expect(await workspaceRow.count()).toBe(0)
-    } finally {
-      holdWorkspace = false
-      releaseHeldWorkspace()
-    }
+    })
     await workspaceRow.waitFor({ state: 'visible', timeout: 30_000 })
     for (const rowKey of restoredRowKeys) {
       await page.locator(`[data-row-key="${rowKey}"]`).waitFor({ state: 'visible', timeout: 30_000 })
@@ -185,25 +188,14 @@ describe('web e2e: workspace recency', () => {
     await expect.poll(titles).toEqual(['New Session', ...TITLES])
     await pick('Manual')
     await expect.poll(titles).toEqual(['New Session', ...TITLES])
-    expect(tripwire.pageErrors).toEqual([])
-    expect(tripwire.warnings).toEqual([])
-  })
 
-  it('places a Manual fork directly above its source', async () => {
-    onTestFailed(() => saveFailureShot(page, 'web-e2e-workspace-recency-fork'))
-    const titles = () => page.locator('[role="treeitem"]:not([aria-expanded]) [class*="title"]').allTextContents()
-    await expect.poll(titles).toEqual(['New Session', ...TITLES])
-    const source = page.getByRole('treeitem').filter({ has: page.getByText(TITLES[1]!, { exact: true }) })
-    await source.click({ button: 'right' })
+    failureShot = 'web-e2e-workspace-recency-fork'
+    const forkSource = page.getByRole('treeitem').filter({ has: page.getByText(TITLES[1]!, { exact: true }) })
+    await forkSource.click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Fork session' }).click()
     const forked = `${TITLES[1]!} (1)`
     await expect.poll(titles).toEqual(['New Session', TITLES[0], forked, TITLES[1], TITLES[2]])
-    await page.getByRole('button', { name: 'View options' }).hover()
-    await expect.poll(() => page.getByRole('button', { name: /^Session actions for / }).count()).toBe(0)
-    await compareOrRefreshGolden(
-      join(SNAPSHOT_DIR, 'manual-fork.expected.md'),
-      await captureStableAria(page, '[role="tree"][aria-label="Sessions"]', scaffold.workspaceCwd), MODE,
-    )
+    await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'manual-fork.expected.md'), await captureSidebar(), MODE)
     await assertFixtureInventory(SNAPSHOT_DIR, ['sidebar.expected.md', 'manual-blank.expected.md', 'manual-fork.expected.md'])
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

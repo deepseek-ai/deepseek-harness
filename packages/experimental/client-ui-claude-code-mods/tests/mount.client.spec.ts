@@ -67,7 +67,7 @@ async function fixture() {
   const pressBand = vi.fn(async (_sessionId: SessionId, generation: number, actionId: string) => actionId === 'a0'
     ? { ok: true as const, value: { generation: generation + 1, tree: null } satisfies SurfaceSnapshot }
     : { ok: false as const, error: new RemoteError('gateway/bad-request', `no action ${actionId}`, {}) })
-  ctx.provide('remote.claudeCodeMods', { watchBand, pressBand })
+  ctx.provide('remote:claudeCodeMods', { watchBand, pressBand })
   ctx.provide('locale', new LocaleRuntime(ctx))
   const warn = vi.fn()
   ctx.logger.warn = warn as never
@@ -130,7 +130,7 @@ it('withdraws the Remote mount when the registration fails', async () => {
     async $mount() { return unmount }
   }
   new Remote()
-  ctx.provide('remote.claudeCodeMods', { watchBand: vi.fn(), pressBand: vi.fn() })
+  ctx.provide('remote:claudeCodeMods', { watchBand: vi.fn(), pressBand: vi.fn() })
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
   vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot failed') })

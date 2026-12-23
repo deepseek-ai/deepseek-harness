@@ -37,11 +37,11 @@ export type {
 } from './SubagentReadOnlyComposer.tsx'
 
 /**
- * Required services for subagent presentation and navigation. `uiSession.sessionStatus` provides the
+ * Required services for subagent presentation and navigation. `uiSession:sessionStatus` provides the
  * `useSessionStatus` hook the lineage header and the activity source read from, so the plugin unloads and
  * reloads with it.
  */
-export const inject = ['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight', 'uiSession', 'uiSession.sessionStatus']
+export const inject = ['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight', 'uiSession', 'uiSession:sessionStatus']
 
 /** Claim the composer when the child mode does not allow follow-ups. */
 function selectReadOnlySubagent(owner: ComposerChainProps): SubagentReadOnlyMatch | null {

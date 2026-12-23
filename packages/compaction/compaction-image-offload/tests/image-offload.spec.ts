@@ -271,8 +271,8 @@ describe('compaction-image-offload', () => {
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('offload-required'), { provider: 'mock', model: 'mock' })
     const delegated: string[] = []
-    ctx.on('agent/request-error', ({ failure }, next) => {
-      delegated.push(failure.code)
+    ctx.on('agent/request-finish', ({ reason }, next) => {
+      if (reason.kind === 'error') delegated.push(reason.failure.code)
       return next()
     })
 
@@ -445,8 +445,8 @@ describe('compaction-image-offload', () => {
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('offload-other-failure'), { provider: 'mock', model: 'mock' })
     const delegated: string[] = []
-    ctx.on('agent/request-error', ({ failure }, next) => {
-      delegated.push(failure.code)
+    ctx.on('agent/request-finish', ({ reason }, next) => {
+      if (reason.kind === 'error') delegated.push(reason.failure.code)
       return next()
     })
     agent.followup(createUserMessage({ content: [image('a')], source: { kind: 'user' } }))
@@ -460,8 +460,8 @@ describe('compaction-image-offload', () => {
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('offload-exhausted'), { provider: 'mock', model: 'mock' })
     const delegated: string[] = []
-    ctx.on('agent/request-error', ({ failure }, next) => {
-      delegated.push(failure.code)
+    ctx.on('agent/request-finish', ({ reason }, next) => {
+      if (reason.kind === 'error') delegated.push(reason.failure.code)
       return next()
     })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'no images' }], source: { kind: 'user' } }))

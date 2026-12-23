@@ -1070,7 +1070,8 @@ function renderEvent(e: EventEntry, onPage: string, linkedTypePages: Readonly<Re
 /** Render one harness service entry onto its owning page. */
 function renderService(s: ServiceEntry, onPage: string, linkedTypePages: Readonly<Record<string, string>>): string[] {
   const kind = s.abstract ? ' (abstract seam)' : ''
-  const out = [...anchorFor(`ctx.${s.key} — ${s.type}${kind}`), `### \`ctx.${s.key}\` — \`${s.type}\`${kind}`, '']
+  const access = `ctx.${s.key.replaceAll(':', '.')}`
+  const out = [...anchorFor(`${access} — ${s.type}${kind}`), `### \`${access}\` — \`${s.type}\`${kind}`, '']
   if (s.doc) out.push(s.doc, '')
   const methods = s.methods.filter(member => member.kind !== 'property')
   if (methods.length) {

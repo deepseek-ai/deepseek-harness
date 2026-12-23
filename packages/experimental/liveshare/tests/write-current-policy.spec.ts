@@ -58,7 +58,7 @@ async function standInAgent(id: SessionId, cwd: string): Promise<Omit<Agent, 'ct
       nextTurn: [], nextStep: [], clear: unsupported, append: unsupported,
       prepend: unsupported, replace: unsupported, remove: unsupported, splice: unsupported,
     },
-    send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel: () => {},
+    send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel: () => {},
     whenIdle: () => Promise.resolve(),
     runMaintenance: task => task(new AbortController().signal),
   }
@@ -156,7 +156,7 @@ function intentBarrier() {
     entered.resolve(undefined)
     await released.promise
     return next()
-  }, true)
+  }, { prepend: true })
   return { entered: entered.promise, release: () => { released.resolve(undefined) }, dispose }
 }
 

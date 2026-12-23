@@ -38,8 +38,8 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  denied: 'Auto review отклонила этот вызов.',
-  deniedWithReason: (reason: string): string => `Auto review отклонила этот вызов: ${reason}`,
+  denied: 'Автопроверка отклонила этот вызов.',
+  deniedWithReason: (reason: string): string => `Автопроверка отклонила этот вызов: ${reason}`,
 } satisfies typeof en
 
 /** Portuguese dictionary, checked against the English keys. */

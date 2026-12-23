@@ -51,7 +51,8 @@ describe('web e2e: the slash menu follows plugin switches', () => {
     const card = panel.locator(`[data-plugin-package="${BUNDLE}"]`)
     await card.waitFor({ timeout: 10_000 })
     await card.hover()
-    toggle = card.getByRole('switch')
+    await card.getByRole('button').first().click()
+    toggle = panel.locator(`[data-plugin-detail="${BUNDLE}"]`).getByRole('switch').first()
     await toggle.waitFor({ timeout: 10_000 })
   }, 120_000)
 

@@ -1,4 +1,4 @@
-/** Status polling of watched change requests: the `forge.status` service. */
+/** Status polling of watched change requests: the `forge:status` service. */
 
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
@@ -13,7 +13,7 @@ import type {
 } from './types.ts'
 
 /**
- * Status polling of watched change requests, provided as `forge.status` and read as `ctx.forge.status`. Watchers of
+ * Status polling of watched change requests, provided as `forge:status` and read as `ctx.forge.status`. Watchers of
  * one change request share a single polling loop, which reads its snapshot while a snapshot watcher remains and its
  * brief otherwise. Each forge has at most one snapshot fetch and one brief fetch in flight; each batches every due
  * change request of that forge at its level, and those past the midpoint of the wait after a status, so change
@@ -26,7 +26,7 @@ export class ForgeStatusService extends Service {
    * @param core - state and provider calls shared with the other forge services.
    */
   constructor(ctx: Context, private readonly core: ForgeCore) {
-    super(ctx, 'forge.status')
+    super(ctx, 'forge:status')
   }
 
   /**

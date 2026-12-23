@@ -16,7 +16,7 @@ The internal `TimeSource` passes actual wall-clock milliseconds to one asynchron
 <a id="durable-tasks"></a>
 ## Durable tasks
 
-The plugin README owns the current [v2 task schema, v1 defaults, and persisted JSON example](../../packages/schedule/schedule/README.md#storage-format). The domain retains its name, routing, and whole-unit layout. All seven timing kinds remain authoritative; normalization preserves committed occurrences and does not convert Cron into RRULE.
+The plugin README owns the current [v3 task schema, defaults for earlier versions, and persisted JSON example](../../packages/schedule/schedule/README.md#storage-format). The domain retains its name, routing, and whole-unit layout. All seven timing kinds remain authoritative; normalization preserves committed occurrences and does not convert Cron into RRULE.
 
 Malformed storage, invalid rows, mismatched task keys, and unsupported versions reject before tasks activate. Failed opening leaves the medium unchanged. An absent file starts empty. Missing target Sessions remain visible in management; reading a task never activates its Session.
 
@@ -90,7 +90,7 @@ Custom RRULE text retains its `DTSTART` zone. The model-facing tools continue to
 | `new_once` | Reserve a Session id before first delivery, create that exact Session when needed, then store `session` and reuse it. Retries and restart keep the reservation. |
 | `new` | Create a Session per delivery. Persist `pendingDelivery.targetSessionId` before creation so a failed attempt retries the same Session. |
 
-An omitted creation target defaults to `new_once`. Adding or replacing a `new` or `new_once` target requires the embedding's Session creation provider. SDK compositions without it reject those requests with `invalid_rule` before saving; existing `session` targets remain available. Creation values `cwd` and `agentPreset` are optional and use Host defaults. A created Session joins the Workspace registered at its directory, if any, and takes the task title while untitled; `new` adds its creation minute in the rule's zone. Join or rename failures are logged without blocking delivery.
+An omitted creation target defaults to `new_once`. Adding or replacing a `new` or `new_once` target requires the embedding's Session creation provider. SDK compositions without it reject those requests with `invalid_rule` before saving; existing `session` targets remain available. Creation values are optional and use Host defaults: `agentPreset`, and at most one of `workspaceId` and `cwd`. A target that names a Workspace by `workspaceId` creates its Session in the main directory of that Workspace's environment, and the Session belongs to that Workspace; arming rejects an id that no Workspace has with `invalid_rule`, and a delivery fails with `workspace/not-found` after the Workspace was deleted, creating no Session and leaving the task due. A created Session that the Workspace cannot account fails the delivery too, with `session/workspace-attach-failed`: it keeps its reserved identity, and a later attempt attaches it before sending. `cwd` is the directory of a Session that belongs to no Workspace; no Workspace is looked up by it. A created Session takes the task title while untitled; `new` adds its creation minute in the rule's zone. A rename failure is logged without blocking delivery.
 
 <a id="task-management"></a>
 ## Task management

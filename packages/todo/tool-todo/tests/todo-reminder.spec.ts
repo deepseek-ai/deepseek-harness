@@ -146,6 +146,7 @@ function sessionAgent(
     ctx: agentCtx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => { throw new Error('todo reminder must enter the current pre-step decision') },
     cancel() {},

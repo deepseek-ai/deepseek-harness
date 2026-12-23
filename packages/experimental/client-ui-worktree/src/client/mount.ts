@@ -226,7 +226,7 @@ function registerUi(ctx: Context): void {
  */
 export async function mountWorktreeUi(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.worktreeUi', ...inject.slice(1)], registerUi)
+  const ui = ctx.inject(['remote:worktreeUi', ...inject.slice(1)], registerUi)
   try {
     await ui
   } catch (error) {

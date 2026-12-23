@@ -24,6 +24,8 @@ afterEach(async () => {
 async function boot(root: string, endpoint = 'https://example.test/config', withAccount = false) {
   const ctx = new Context()
   contexts.push(ctx)
+  const changed = vi.fn<(change: StorageDomain.DomainChanged) => void>()
+  ctx.on('domain/changed', changed)
   ctx.baseUrl = pathToFileURL(root).href + '/'
   if (withAccount) ctx.provide('deepseekAccount', { getDeviceIdentity: async () => ({ userId: 'abc' }) })
   await ctx.plugin(Loader)
@@ -41,6 +43,18 @@ async function boot(root: string, endpoint = 'https://example.test/config', with
   ].join('\n'))
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
+  return { ctx, changed }
+}
+
+async function bootAndWaitForSave(root: string, revision: string) {
+  const { ctx, changed } = await boot(root)
+  // Polling current.json can block its replacement on Windows. The domain emits the put after the backend writes it.
+  await vi.waitFor(() => {
+    expect(changed).toHaveBeenCalledWith(expect.objectContaining({
+      domain: 'remote_config', table: 'snapshots', key: 'current', operation: 'put',
+    }))
+  })
+  expect(ctx.remoteConfig.get()).toMatchObject({ source: 'remote', configuration: { revision } })
   return ctx
 }
 
@@ -48,16 +62,15 @@ it('loads through YAML, persists to the storage root and restores while offline 
   const root = await mkdtemp(join(tmpdir(), 'dsh-remote-config-'))
   roots.push(root)
   vi.stubGlobal('fetch', async () => new Response('schema_version: 1\nrevision: loader\nfeatures:\n  recommended_update_channel: develop\n'))
-  const first = await boot(root)
-  await vi.waitFor(() =>{  expect(first.get('remoteConfig')?.get().source).toBe('remote') })
-  await vi.waitFor(async () =>{  expect(await readFile(join(root, 'storages/remote_config/snapshots/current.json'), 'utf8')).toContain('loader') })
+  const first = await bootAndWaitForSave(root, 'loader')
+  expect(await readFile(join(root, 'storages/remote_config/snapshots/current.json'), 'utf8')).toContain('loader')
   const observed = vi.fn()
   const unsubscribe = first.remoteConfig.subscribe(observed)
   expect(observed).toHaveBeenCalledWith(first.remoteConfig.get())
   unsubscribe()
   await first.fiber.dispose()
   vi.stubGlobal('fetch', async () => { throw new Error('offline') })
-  const second = await boot(root)
+  const { ctx: second } = await boot(root)
   await vi.waitFor(() =>{  expect(second.get('remoteConfig')?.get()).toMatchObject({
     source: 'cache', configuration: { revision: 'loader' }, features: { recommended_update_channel: 'develop' },
   }) })
@@ -75,14 +88,14 @@ it.each([
   await mkdir(directory, { recursive: true })
   await writeFile(file, damaged)
   vi.stubGlobal('fetch', async () => new Response('schema_version: 1\nrevision: recovered\nfeatures: {}'))
-  const online = await boot(root)
-  await vi.waitFor(async () => { expect(await readFile(file, 'utf8')).toContain('recovered') })
+  const online = await bootAndWaitForSave(root, 'recovered')
+  expect(await readFile(file, 'utf8')).toContain('recovered')
   const backup = (await readdir(directory)).find(name => name.startsWith('current.json.bak.'))
   expect(Boolean(backup)).toBe(backedUp)
   if (backup) expect(await readFile(join(directory, backup), 'utf8')).toBe(damaged)
   await online.fiber.dispose()
   vi.stubGlobal('fetch', async () => { throw new Error('offline') })
-  const offline = await boot(root)
+  const { ctx: offline } = await boot(root)
   await vi.waitFor(() => { expect(offline.remoteConfig.get()).toMatchObject({ source: 'cache', configuration: { revision: 'recovered' } }) })
 })
 

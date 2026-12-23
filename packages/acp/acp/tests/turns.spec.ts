@@ -623,7 +623,7 @@ describe('ACP prompt lifecycle', () => {
     harness = await makeBridgeHarness({ script: [errorResponse('transient boom'), textResponse('recovered')] })
     // A recovery policy: schedule one retry for the failed request.
     let retried = false
-    harness.ctx.on('agent/request-error', async () => {
+    harness.ctx.on('agent/request-finish', async () => {
       if (!retried) {
         retried = true
         return { kind: 'retry' }
@@ -1002,7 +1002,7 @@ describe('ACP prompt lifecycle', () => {
   it('a failed turn with no retry still rejects', async () => {
     harness = await makeBridgeHarness({ script: [errorResponse('terminal boom')] })
     let offered = 0
-    harness.ctx.on('agent/request-error', async () => { offered += 1 })
+    harness.ctx.on('agent/request-finish', async () => { offered += 1 })
     const sessionId = await newSession(harness)
     await expect(harness.client.prompt({ sessionId, prompt: [{ type: 'text', text: 'go' }] }))
       .rejects.toThrow(/turn failed: terminal boom/)

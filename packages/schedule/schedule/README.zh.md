@@ -68,7 +68,7 @@ Schedule 拥有任务存储与投递。Agent 工具和 Web UI 使用同一管理
 
 RRULE 时间规则使用 `{ kind: "rrule", rrule: "DTSTART:…\nRRULE:…" }`。模型工具引导使用 RRULE；Web 自定义编辑器也接受带显式时区的五字段 Cron。标题必填、去除首尾空白后至多 120 字符；指令不能为空。
 
-`session` 目标复用已有、未归档且非委派的 Session；未加载目标通过只读头部的 `SessionPersistence.stat()` 校验，不激活会话或回放历史。默认 `new_once` 预留一个 Session id，首次投递创建后复用。`new` 目标每次投递新建 Session。两种新建目标启用时均需要 Session 创建提供方。可选的 `create` 值选择目录和 preset；省略时使用宿主默认值。[执行目标](../../../docs/subsystems/schedule.zh.md#delivery-targets)说明创建、命名、复用和归档准入。
+`session` 目标复用已有、未归档且非委派的 Session；未加载目标通过只读头部的 `SessionPersistence.stat()` 校验，不激活会话或回放历史。默认 `new_once` 预留一个 Session id，首次投递创建后复用。`new` 目标每次投递新建 Session。两种新建目标启用时均需要 Session 创建提供方。可选的 `create` 值选择 Workspace 或目录，以及 preset；省略时使用宿主默认值。[执行目标](../../../docs/subsystems/schedule.zh.md#delivery-targets)说明创建、命名、复用和归档准入。
 
 `edit({ id, action: "update", patch, expectedUpdatedAt? }, actorSessionId?, signal?)` 修改 `title`、`prompt`、`timing`、`target` 或 `active`；`action: "delete"` 删除任务。版本不匹配返回 `schedule_conflict`；`null` 比较存储版本字段缺失的情况。等价编辑保留已提交发生时点，并写入当前行格式。暂停保留任务；恢复计算下一个未来发生时点。
 
@@ -79,15 +79,15 @@ RRULE 时间规则使用 `{ kind: "rrule", rrule: "DTSTART:…\nRRULE:…" }`。
 <a id="storage-format"></a>
 ### 存储格式与升级
 
-`schedule` 领域声明 `version: 2, compatibleVersions: [1]`，使用配置的后端和整单元布局。JSON 使用 `<DSH_HOME>/storages/schedule.json`。SQLite 将下述完整任务以 JSON 文本存入 `u_schedule_tasks.value`，并将其 id 存入主键列 `key`。物理 schema 版本 **1**（`PRAGMA user_version`）与原有表保持不变；只有 `units.version` 中的 `schedule` 行在首次成功写入时改为 **2**。无需 SQL DDL 迁移。
+`schedule` 领域声明 `version: 3, compatibleVersions: [1, 2]`，使用配置的后端和整单元布局。JSON 使用 `<DSH_HOME>/storages/schedule.json`。SQLite 将下述完整任务以 JSON 文本存入 `u_schedule_tasks.value`，并将其 id 存入主键列 `key`。物理 schema 版本 **1**（`PRAGMA user_version`）与原有表保持不变；只有 `units.version` 中的 `schedule` 行在首次成功写入时改为 **3**。无需 SQL DDL 迁移。
 
 Schedule 在 Host 打开时将全部任务载入内存并校验。任务查找、按活动状态/到期时间/目标筛选、排序、分页与历史查询均使用该内存。SQLite 不查询 JSON 内部，也不维护独立的时间、状态或目标列；其任务操作只有首次全表读取及按键写入/删除。分页限制响应，不限制载入的已存行数。任务解码器约束下述 JSON 字段；SQLite 将 `value` 视为不透明文本。
 
-当前 JSON 任务使用以下封套；表键必须等于 `record.id`：
+当前 JSON 任务使用以下封套；表键必须等于 `record.id`。这个存储域没有声明全局值，所以 `global` 为 `null`：
 
 ```json
 {
-  "unit": { "name": "schedule", "version": 2 },
+  "unit": { "name": "schedule", "version": 3 },
   "global": null,
   "tables": { "tasks": { "deploy-check": {
     "record": {
@@ -109,18 +109,18 @@ Schedule 在 Host 打开时将全部任务载入内存并校验。任务查找�
 | 任务成员 | 含义与读取默认值 |
 |---|---|
 | `record` | 必需的公共字段与所选类型的全部且仅有字段，定义见下文。七种类型均保持一等支持。 |
-| `target` | 已有 `session`、预留后复用的 `new_once`，或每次投递新建的 `new`。缺失时，已有顶层 `sessionId` 提供原目的地；两者都缺失时，确定性预留 `new_once` 目的地。显式目标忽略旧绑定。 |
+| `target` | 已有 `session`、预留后复用的 `new_once`，或每次投递新建的 `new`。缺失时，已有顶层 `sessionId` 提供原目的地；两者都缺失时，确定性预留 `new_once` 目的地。显式目标忽略旧绑定。`new_once` 或 `new` 目标带有 `create`：可选的 `agentPreset`，以及按 `kind` 区分的 `destination`：`workspace` 带 `workspaceId`（所创建 Session 的起始位置和归属的 Workspace），`directory` 带 `cwd`（不属于任何 Workspace 的 Session 的目录），`default` 表示 Host 项目目录。v3 之前写入的行没有 `destination`；它可选的 `cwd` 指代当时在该目录注册的 Workspace。管理 API 对这些形式一律报告并接受 `workspaceId` 或 `cwd`。 |
 | `status` | `active`、`paused` 或 `ended`；省略表示 `active`，旧 `inactive` 表示 `ended`。 |
 | `involvedSessionIds` | 通知目的地；省略时从可复用或预留目标开始，`new` 则使用 `[]`。 |
 | `createdAt`、`updatedAt` | 可选的已知时间戳。未知历史值保持缺失。 |
 | `lastDelivery`、`deliveryHistory` | 可选的回执和历史。缺失历史时暴露最新回执，并标记更早记录不可用；不编造已存指令快照或目的地。[已保存投递](../../../docs/subsystems/schedule.zh.md#saved-delivery-records)定义回执字段和保留规则。 |
 | `pendingDelivery` | 为逐次新建 Session 的投递，在创建前保存的可选 `{ targetSessionId }` 预留。 |
 
-当前写入器保存显式目标、状态、涉及 Session 和历史，省略顶层 `sessionId`，并在时间戳未知时保持缺失。两个版本通过可选字段与默认值解码为同一任务类型，无需行级版本。已有时间类型和已提交发生时点保持不变。以 `DTSTART` 开始的自定义文本选择 RRULE；其他文本选择带所选时区的 Cron，由 Host 校验。模型创建和编辑工具只暴露 RRULE；用户标签仅显示自定义。
+当前写入器保存显式目标、状态、涉及 Session 和历史，省略顶层 `sessionId`，并在时间戳未知时保持缺失。所有版本通过可选字段与默认值解码为同一任务类型，无需行级版本。已有时间类型和已提交发生时点保持不变。以 `DTSTART` 开始的自定义文本选择 RRULE；其他文本选择带所选时区的 Cron，由 Host 校验。模型创建和编辑工具只暴露 RRULE；用户标签仅显示自定义。
 
 #### 时间记录字段
 
-每条 v2 `record` 包含下列五个公共字段，以及 `kind` 选定的全部且仅有字段。解码器拒绝缺失或多余字段。已存字段使用 camelCase；管理输入中的 `after_seconds`、`every_seconds`、`time_zone` 不会以这些名称存储。
+每条当前 `record` 包含下列五个公共字段，以及 `kind` 选定的全部且仅有字段。解码器拒绝缺失或多余字段。已存字段使用 camelCase；管理输入中的 `after_seconds`、`every_seconds`、`time_zone` 不会以这些名称存储。
 
 | 公共字段 | 已存值 |
 |---|---|
@@ -153,22 +153,24 @@ Schedule 在 Host 打开时将全部任务载入内存并校验。任务查找�
 
 #### 已存任务何时升级
 
-`compatibleVersions: [1]` 同时接受 v1 和 v2，再由当前任务解码器逐行验证并在内存中规范化。无需单独的迁移命令。未知版本在任务激活前拒绝；无效输入不改变已存字节。
+`compatibleVersions: [1, 2]` 同时接受 v1、v2 和 v3，再由当前任务解码器逐行验证并在内存中规范化。无需单独的迁移命令。未知版本在任务激活前拒绝；无效输入不改变已存字节。
 
 | 操作 | 持久化影响 |
 |---|---|
 | 打开、目录或查看 | Host 打开时解码一次；后续读取使用已规范化内存。不写文件，也不激活 Session。 |
-| 保存/编辑，包括等价保存 | 将被编辑行写为当前格式，并原子地将单元标记为 v2。未改动行保留原字段。 |
+| 保存/编辑，包括等价保存 | 将被编辑行写为当前格式，并原子地将单元标记为 v3。未改动行保留原字段。 |
 | 触发或立即执行 | 正常投递提交会写入当前任务状态，包括目的地预留和回执。没有额外迁移扫描。 |
+| 每次 Host 启动后的第一次投递扫描，前提是挂载了 Workspace 注册表 | v3 之前写入的 `new_once` 或 `new` 目标用 `create.cwd` 里的目录指代它的 Workspace。这样的行逐条判断：目录恰好是一个 Workspace 的起始目录的行，会被改写成 `workspace` 目标。没有 Workspace 或有多个 Workspace 从该目录开始、或无法检查的目录，保持原样，并在下一次 Host 启动时再查。没有可改写的行时不写存储。写入失败会记录日志，并在下一次投递之前重做。Host 可能在 Workspace 注册表就绪之前就开始一次扫描：这时投递这样的行会按目录创建 Session，并在 Session 存在之后把它挂到该目录所指代的 Workspace 上，所以 Session 仍然属于那个 Workspace。 |
+| 创建或编辑时指定目录 | 该行存入 `directory` 目标，它不指代任何 Workspace，也不会被拿去查找；其他行不变。编辑时重复目录里报告的目标会保留已存的值，所以 v3 之前写入的目录仍然指代它的 Workspace。 |
 | 删除 | 通过同一持久 API 移除行；成功写入使用当前单元版本。 |
 
 规范化遍历任务及保留回执，不枚举错过的发生时点，也不解析 Session。打开成本随已存数据增长。SQLite 写入一行，首次版本更新与数据处于同一事务；JSON 原子地重新发布整个单元，因此写入成本随文件增长。查看任务不会增加 I/O。成功编辑和投递本就执行所需写入，规范化不额外写入。
 
 #### 未来版本
 
-兼容的 v3 使用 `version: 3, compatibleVersions: [1, 2]`，扩展此解码器和默认规则，并在编辑或投递时写入当前行。保持一个任务类型和管理 API。无需启动脚本或 v1→v2→v3 转换链。当前单元版本戳下可包含未改动旧行，因此在全部受影响行重写并验证之前保留其解码逻辑。若相同已存字段具有不同含义，应使用显式判别字段或可恢复的完整升级。目前存储领域没有不兼容值迁移执行器；Session 日志迁移与 SQLite 物理布局版本各有拥有方。参阅共享的[领域版本策略](../../../docs/subsystems/storage.zh.md#domain-versioning)。
+兼容的 v4 使用 `version: 4, compatibleVersions: [1, 2, 3]`，扩展此解码器和默认规则，并在编辑或投递时写入当前行。保持一个任务类型和管理 API。无需启动脚本或逐版本转换链。当前单元版本戳下可包含未改动旧行，因此在全部受影响行重写并验证之前保留其解码逻辑。若相同已存字段具有不同含义，应使用显式判别字段或可恢复的完整升级。目前存储领域没有不兼容值迁移执行器；Session 日志迁移与 SQLite 物理布局版本各有拥有方。参阅共享的[领域版本策略](../../../docs/subsystems/storage.zh.md#domain-versioning)。
 
-v2 写入后，v1 程序会拒绝该存储。无效或有歧义的回执会被拒绝，而非编造历史目的地。
+v3 写入后，v1 和 v2 程序会拒绝该存储。无效或有歧义的回执会被拒绝，而非编造历史目的地。
 
 ### 调度与生命周期
 

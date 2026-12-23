@@ -581,7 +581,7 @@ describe('forge watch', () => {
     provider.results.set(key, snapshot(ref(1), { checksRollup: 'pending' }))
     const context = await setup(provider)
     const fiber = context.plugin({
-      inject: ['forge', 'forge.status'],
+      inject: ['forge', 'forge:status'],
       apply(child: Context) {
         child.forge.status.watch(ref(1), () => {})
       },

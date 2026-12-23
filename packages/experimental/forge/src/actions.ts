@@ -1,4 +1,4 @@
-/** Changes to a change request itself: the `forge.actions` service. */
+/** Changes to a change request itself: the `forge:actions` service. */
 
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
@@ -9,7 +9,7 @@ import type {
 } from './types.ts'
 
 /**
- * Changes to a change request itself, provided as `forge.actions` and read as `ctx.forge.actions`: its state, merge,
+ * Changes to a change request itself, provided as `forge:actions` and read as `ctx.forge.actions`: its state, merge,
  * automatic merge, head branch, failed checks, and requested reviewers.
  */
 export class ForgeActionService extends Service {
@@ -18,7 +18,7 @@ export class ForgeActionService extends Service {
    * @param core - state and provider calls shared with the other forge services.
    */
   constructor(ctx: Context, private readonly core: ForgeCore) {
-    super(ctx, 'forge.actions')
+    super(ctx, 'forge:actions')
   }
 
   /**

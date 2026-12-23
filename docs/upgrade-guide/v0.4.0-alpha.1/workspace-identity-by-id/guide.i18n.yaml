@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.1/workspace-identity-by-id/guide.md
+/:
+  en: 4faccc6d6347be75
+  zh: 157933d641e82f2c
+/schedules-and-webhook-rules-name-a-workspace-by-id:
+  en: 14867f3986b17b8c
+  zh: 2a08b4b06e76e46a
+/schedules-and-webhook-rules-name-a-workspace-by-id/change:
+  en: 1aa0e83875b846fd
+  zh: d012f50826aa296a
+/schedules-and-webhook-rules-name-a-workspace-by-id/migration:
+  en: 8c2ad6dfb42bc07b
+  zh: 86df976f1f411326

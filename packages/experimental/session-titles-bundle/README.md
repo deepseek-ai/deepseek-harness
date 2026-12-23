@@ -25,7 +25,7 @@ Generate experimental session titles from the conversation's eligible human prom
 <a id="use-this-package"></a>
 ## Use this package
 
-In Web or Desktop, open Plugins and enable **Conversation-following titles** in Official. Switch it off to remove its profile layer.
+In Web or Desktop, open **Plugins** and enable **Conversation-following titles**. Switching the plugin off restores the first-message strategy. Both strategies share the model and reasoning effort configured in the [`auxiliary-model-session-title` entry](../../llm/auxiliary-model/README.md).
 
 The switch changes the title provider for existing and new Sessions. Eligible human prompts or explicit refresh trigger title requests; the model is asked to keep an existing generated title exactly while it still describes the main topic or task. Automatic updates preserve user-pinned titles. Agent tool catalogs remain unchanged.
 

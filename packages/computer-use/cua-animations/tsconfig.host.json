@@ -1,7 +1,7 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "src", "outDir": "lib/types", "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo" },
-  "include": ["src/index.ts", "src/animator.ts", "src/cue.ts"],
+  "include": ["src/index.ts", "src/animator.ts", "src/cue.ts", "src/locales.ts"],
   "references": [
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
@@ -11,6 +11,7 @@
     { "path": "../cua/tsconfig.host.json" },
     { "path": "../app-cast/tsconfig.host.json" },
     { "path": "../../core/agent" },
+    { "path": "../../settings/settings" },
     { "path": "../../subprocess/subprocess" }
   ]
 }

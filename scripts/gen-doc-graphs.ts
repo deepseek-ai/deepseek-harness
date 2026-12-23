@@ -278,7 +278,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Applies source policy and shared HTTP request dispatch; credential verification belongs to ConnectionAuthentication, and API adapters register endpoints and streams.',
   },
   {
-    key: 'connection.authentication',
+    key: 'connection:authentication',
     pkg: 'client-connection',
     title: 'Connection authentication provider registry',
     mode: 'seam',
@@ -296,7 +296,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Providers map remote and change request URLs, look up change requests by head branch, and read status in batches; watchers of one change request share one polling loop.',
   },
   {
-    key: 'forge.status',
+    key: 'forge:status',
     pkg: 'experimental-forge',
     title: 'Change request status polling',
     mode: 'service',
@@ -304,7 +304,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Watches snapshots and briefs through the polling loop the forge registry shares among watchers, and reads complete checks on demand.',
   },
   {
-    key: 'forge.actions',
+    key: 'forge:actions',
     pkg: 'experimental-forge',
     title: 'Change request actions',
     mode: 'service',
@@ -312,7 +312,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Delegates changes to a change request itself, such as marking ready, merging, branch updates, check reruns, and review requests, to its provider and polls the change request afterwards.',
   },
   {
-    key: 'forge.code',
+    key: 'forge:code',
     pkg: 'experimental-forge',
     title: 'Change request code reads',
     mode: 'service',
@@ -320,7 +320,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Reads diffs, commits, comparisons, merge bases, and file texts of a change request through its provider.',
   },
   {
-    key: 'forge.review',
+    key: 'forge:review',
     pkg: 'experimental-forge',
     title: 'Change request reviews',
     mode: 'service',
@@ -328,7 +328,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Reads and writes review threads, submits reviews, and keeps viewed marks through the provider, announcing each accepted change.',
   },
   {
-    key: 'forge.discussion',
+    key: 'forge:discussion',
     pkg: 'experimental-forge',
     title: 'Change request discussion',
     mode: 'service',
@@ -336,7 +336,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Reads the description and activity of a change request and adds conversation comments through its provider.',
   },
   {
-    key: 'forge.viewer',
+    key: 'forge:viewer',
     pkg: 'experimental-forge',
     title: 'Signed-in user change request lists',
     mode: 'service',
@@ -950,6 +950,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Reads the default ModelSelection from volatile Config and saves selections through the profile editor.',
   },
   {
+    key: 'auxiliaryModel',
+    pkg: 'auxiliary-model',
+    title: 'Auxiliary model selection',
+    mode: 'core',
+    consumers: ['session-title-llm', 'experimental-translator', 'experimental-auto-review', 'timeline'],
+    note: 'Selects a model and reasoning effort for each active task from profile settings.',
+  },
+  {
     key: 'agentLoop',
     pkg: 'agent-loop',
     title: 'Concrete loop driver',
@@ -1097,7 +1105,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     mode: 'seam',
     implementations: ['compaction-basic'],
     consumers: ['compaction-basic'],
-    note: 'The basic backend consumes post-step pressure and request-error recovery events; there is no model-facing compact tool.',
+    note: 'The basic backend consumes post-step pressure and failed-request recovery events; there is no model-facing compact tool.',
   },
   {
     key: 'subagents',
@@ -1334,7 +1342,7 @@ function renderCapabilitySeams(pkgs: Pkg[], services: readonly ServiceEntry[]): 
     const svc = nodeId('svc', role.key)
     const owner = nodeId('pkg', role.pkg)
     addNode(owner, role.pkg)
-    addNode(svc, `ctx.${role.key}<br/>${role.title}`)
+    addNode(svc, `ctx.${role.key.replaceAll(':', '.')}<br/>${role.title}`)
     addEdge(owner, svc)
     for (const impl of role.implementations ?? []) {
       addNode(nodeId('pkg', impl), impl)
@@ -1352,7 +1360,7 @@ function renderCapabilitySeams(pkgs: Pkg[], services: readonly ServiceEntry[]): 
   lines.push(...nodes.values(), ...[...edges].sort(), ...[...companionEdges].sort())
   lines.push('```', '', '| ctx key | Role | Owner | Implementations | Direct consumers | Companion plugins | Note |', '| --- | --- | --- | --- | --- | --- | --- |')
   for (const role of SERVICE_ROLES) {
-    lines.push(`| \`ctx.${role.key}\` | \`${role.mode}\` | ${pkgLink(pkgsByShort.get(role.pkg), role.pkg)} | ${pkgList(role.implementations, pkgsByShort)} | ${pkgList(role.consumers, pkgsByShort)} | ${pkgList(role.companions, pkgsByShort)} | ${tableCell(role.note)} |`)
+    lines.push(`| \`ctx.${role.key.replaceAll(':', '.')}\` | \`${role.mode}\` | ${pkgLink(pkgsByShort.get(role.pkg), role.pkg)} | ${pkgList(role.implementations, pkgsByShort)} | ${pkgList(role.consumers, pkgsByShort)} | ${pkgList(role.companions, pkgsByShort)} | ${tableCell(role.note)} |`)
   }
   lines.push('', ...maintenanceFooter(maintenance))
   return lines.join('\n')
@@ -1933,13 +1941,21 @@ function renderLifecycle(): string {
     `  Driver->>LLM: bound prepared call through ${mermaidCode('llm/stream')} waterfall`,
     '  LLM-->>Driver: StreamChunk*',
     `  Driver-->>SDK: ${mermaidCode('agent/assistant-stream')} chunk*`,
-    '  alt final adapter or terminal in-band request failure',
+    '  opt final adapter or terminal in-band request failure',
     `    Driver->>Session: ${mermaidCode('assistant/attempt')}`,
     `    Driver-->>SDK: ${mermaidCode('agent/assistant-stream')} committed end`,
-    `    Driver->>Hooks: ${mermaidCode('agent/request-error')} waterfall`,
-    '    Hooks-->>Driver: return retry action or preserve the original error',
+    '  end',
+    `  Driver->>Hooks: ${mermaidCode('agent/request-finish')} waterfall`,
+    '  Hooks-->>Driver: return retry action or keep the default outcome',
+    '  alt listener returned retry',
+    '    opt attempt did not fail',
+    `      Driver->>Session: ${mermaidCode('assistant/attempt')}`,
+    `      Driver-->>SDK: ${mermaidCode('agent/assistant-stream')} committed end`,
+    '    end',
     '    Note over Driver,LLM: retry in the open step: prepare and reconcile the same rendered assembly without repeating pre-step or users',
-    '  else model request succeeded',
+    '  else failed request without retry',
+    '    Driver-->>Driver: the original failure ends the step',
+    '  else reply kept',
     `  Driver->>Session: ${mermaidCode('assistant/message')}`,
     `  Driver-->>SDK: ${mermaidCode('agent/assistant-stream')} committed end`,
     '  Driver->>Tools: classify pending call by executionMode',
@@ -1970,9 +1986,9 @@ function renderLifecycle(): string {
     `  Driver-->>SDK: ${mermaidCode('agent/status')} idle`,
     '```',
     '',
-    'The `assistant/message` event records every successful provider call, including content-less and `max-tokens` finishes, and embeds the exact compact timed stream. Empty content stays out of derived history. A failed, retried, cancelled, or stream-error attempt that reaches settlement without a surface message records its stream as `assistant/attempt`. Live `agent/assistant-stream` chunk frames are transient; replay reads either durable settlement, and a hard process loss before settlement leaves no durable attempt stream.',
+    'The `assistant/message` event records every successful provider call that no `agent/request-finish` listener retries, including content-less and `max-tokens` finishes, and embeds the exact compact timed stream. Empty content stays out of derived history. A failed, retried, cancelled, or stream-error attempt that reaches settlement without a surface message records its stream as `assistant/attempt`. Live `agent/assistant-stream` chunk frames are transient; replay reads either durable settlement, and a hard process loss before settlement leaves no durable attempt stream.',
     '',
-    '`dsh-compaction-basic` uses `agent/pre-step` for pressure before request derivation and `agent/request-error` only for canonical context overflow. Once either trigger qualifies, optional tool-result pruning runs before summary selection. Recovery runs within the open step and retries only when pruning or summarization advances the surface replacement generation; otherwise the original request error remains authoritative. Each retry prepares its call and reconciles the retained rendered assembly before request derivation, without repeating assembly, pre-step, or user admission.',
+    '`dsh-compaction-basic` uses `agent/pre-step` for pressure before request derivation and `agent/request-finish` only for canonical context overflow. Once either trigger qualifies, optional tool-result pruning runs before summary selection. Recovery runs within the open step and retries only when pruning or summarization advances the surface replacement generation; otherwise the original request error remains authoritative. Each retry prepares its call and reconciles the retained rendered assembly before request derivation, without repeating assembly, pre-step, or user admission.',
     '',
     'The returned `agent/pre-step` decision is authoritative; listeners wrapping `next()` preserve downstream messages and `startsRequestSeries` unless replacement is intentional. Steering and injected context pass through the same waterfall after a later claim operation takes their next-step batch.',
     '',

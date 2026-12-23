@@ -10,7 +10,7 @@ English | [中文](2026-12-13-forge-domain-sub-services.zh.md)
 
 ## Decision
 
-**Six sub-services under `ctx.forge`.** `ctx.forge` keeps registration, the family description, URL mapping, the head-branch lookup, and readiness. The calls on one change request sit on `ctx.forge.status`, `actions`, `code`, `review`, `discussion`, and `viewer`. Each is a Cordis service named `forge.status` and so on, created by the forge plugin on its own fiber, so a consumer lists `forge` and each sub-service it calls in `inject`. The sub-services hold no state: all six call one `ForgeCore`, a plain class with the registered providers, the watches, and the polling loop. A sub-service passes the calling context to the core for effects, logs, and events, so a watch still ends with the plugin that asked for it.
+**Six sub-services under `ctx.forge`.** `ctx.forge` keeps registration, the family description, URL mapping, the head-branch lookup, and readiness. The calls on one change request sit on `ctx.forge.status`, `actions`, `code`, `review`, `discussion`, and `viewer`. Each is a Cordis service named `forge:status` and so on, created by the forge plugin on its own fiber, so a consumer lists `forge` and each sub-service it calls in `inject`. The sub-services hold no state: all six call one `ForgeCore`, a plain class with the registered providers, the watches, and the polling loop. A sub-service passes the calling context to the core for effects, logs, and events, so a watch still ends with the plugin that asked for it.
 
 **Each domain has one criterion.** `ctx.forge` holds what does not name one change request. `status` holds polling and its results. `actions` holds the changes to the change request itself, each of which a snapshot announces with a capability field such as `canRerunChecks`, `canRequestReviews`, `branchUpdates`, or `autoMerge`; `rerunChecks`, `requestReviews`, and `reviewerCandidates` are therefore actions. `code` reads repository content. `review` holds review threads, submitted reviews, and viewed marks, all read and written at one head commit. `discussion` holds the description, activity, and conversation comments, which name no commit. `viewer` holds the signed-in user's lists across repositories. The command groups of `gh` and `glab` and the GitHub and GitLab REST categories draw the same lines, except that both hosts put a rerun beside the CI reads, so `fetchChecks` and `rerunChecks` are in different sub-services here.
 
@@ -36,7 +36,7 @@ English | [中文](2026-12-13-forge-domain-sub-services.zh.md)
 
 ## Consequences
 
-- A plugin that reads a sub-service it does not list in `inject` throws at that read; the [upgrade guide](../../../../docs/upgrade-guide/v0.3.0-rc.4/forge-service-domains/guide.md) lists the moves for third-party consumers and providers.
+- A plugin that reads a sub-service it does not list in `inject` throws at that read; the [upgrade guide](../../../../docs/upgrade-guide/v0.4.0-alpha.1/forge-service-domains/guide.md) lists the moves for third-party consumers and providers.
 - Polling, batching, failure classification, events, Config keys, error messages, and Session data are unchanged. The `forgePanel` Remote keeps its method names.
 - A provider that had half of a set no longer compiles; before, the registry treated it as having none of the set.
 - [Forge subsystem](../../../../docs/subsystems/forge.md) describes each sub-service and provider group.

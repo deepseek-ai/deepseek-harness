@@ -277,14 +277,14 @@ describe('projection registration compatibility', () => {
       apply(inner) {
         void inner.sessionProjections.register(definition)
         void inner.sessionProjections.register({ ...definition, stateVersion: 2 })
-        inner.provide('legacy-failed-provider', {})
+        inner.provide('legacyFailedProvider', {})
       },
     })
     const error = await reported.promise
     expect(String(error)).toContain('already registered at stateVersion 1')
     expect(errorLog).toHaveBeenCalledOnce()
     expect(owner.state).toBe(FiberState.ACTIVE)
-    expect(ctx.get('legacy-failed-provider')).toBeDefined()
+    expect(ctx.get('legacyFailedProvider')).toBeDefined()
     expect(ctx.sessionProjections.getProjections(session).values).toEqual({ 'test/legacy': 0 })
   })
 

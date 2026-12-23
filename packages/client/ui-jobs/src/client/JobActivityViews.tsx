@@ -131,13 +131,13 @@ export function jobActivities(
     return {
       id: String(job.id),
       status: activityStatusOf(job),
-      text: job.label,
+      text: job.description ?? job.label,
       time: live ? job.startedAt : (job.finishedAt ?? job.startedAt),
       weight: live ? undefined : 0,
       action: isObservable(job) ? { kind: 'expand' } : undefined,
       onStop: job.status === 'running' && mayKill ? stopHandler(job.id) : undefined,
       details: {
-        title: jobTitleOf(job.kind, t),
+        title: job.description ?? jobTitleOf(job.kind, t),
         statusText: stateLabel,
         usage: durationMs === undefined ? undefined : { durationMs },
       },

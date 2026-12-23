@@ -258,7 +258,7 @@ describe('structured tool error propagation (the runtime-validation Agent Note, 
   })
 })
 
-describe('request-error action edges', () => {
+describe('request-finish action edges', () => {
   it('ignores a retry action returned after the turn was aborted', async () => {
     const { LlmError } = await import('@deepseek-ai/dsh-llm')
     const adapter = new MockAdapter([
@@ -267,7 +267,7 @@ describe('request-error action edges', () => {
     ])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('retry-after-cancel'), { provider: 'mock', model: 'mock' })
-    ctx.on('agent/request-error', async ({ agent: subject }) => {
+    ctx.on('agent/request-finish', async ({ agent: subject }) => {
       subject.cancel({ kind: 'user' })
       return { kind: 'retry' }
     })
@@ -288,7 +288,7 @@ describe('request-error action edges', () => {
     ])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('retry-raced'), { provider: 'mock', model: 'mock' })
-    ctx.on('agent/request-error', async ({ agent: subject, signal }, next) => {
+    ctx.on('agent/request-finish', async ({ agent: subject, signal }, next) => {
       await next()
       subject.cancel({ kind: 'user' })
       expect(signal.aborted).toBe(true)
@@ -310,9 +310,12 @@ describe('stream failure edges', () => {
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('stream-no-facts'), { provider: 'mock', model: 'mock' })
     let recoveries = 0
-    ctx.on('agent/request-error', async () => { recoveries += 1 })
+    ctx.on('agent/request-finish', async ({ reason }, next) => {
+      if (reason.kind === 'error') recoveries += 1
+      return next()
+    })
     // A pre-commit durable-settlement veto is not an adapter-boundary failure,
-    // so it is not offered to request recovery.
+    // so it is not offered as a failed finish.
     let vetoed = false
     ctx.on('internal/dispatch', (_mode, name, args) => {
       if (name !== 'session/event') return
@@ -445,7 +448,7 @@ describe('recovery without a retry action', () => {
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('recovery-no-retry'), { provider: 'mock', model: 'mock' })
     let recoveries = 0
-    ctx.on('agent/request-error', async () => { recoveries += 1 })
+    ctx.on('agent/request-finish', async () => { recoveries += 1 })
 
     send(agent, 'go')
     await agent.whenIdle()

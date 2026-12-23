@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { access, chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import type {} from '@deepseek-ai/dsh-experimental-forge-session'
@@ -1715,6 +1715,12 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   const checkoutName = checkout.getByText(branch, { exact: true })
   await checkoutName.waitFor({ timeout: 20_000 })
   await checkout.getByText('工作树 · 基于 release', { exact: true }).waitFor()
+  // The folder row keeps naming the folder the Session was created in, while the checkout row names the worktree.
+  const mainFolder = panel.locator('[data-session-panel-project]')
+  expect(await mainFolder.count()).toBe(1)
+  expect(await mainFolder.getByText(basename(project), { exact: true }).count()).toBe(1)
+  expect(await mainFolder.getByText(abbreviateHomePath(dirname(project), homedir()), { exact: true }).count()).toBe(1)
+  expect(await mainFolder.getByText(branch, { exact: true }).count()).toBe(0)
   await checkoutName.hover()
   await page.getByRole('tooltip').filter({ hasText: `工作树（基于 release）：${abbreviateHomePath(directory, homedir())}` }).waitFor()
   await page.mouse.move(0, 0)
@@ -2643,6 +2649,8 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   // of notes.txt below it up; the positions this test measures for a drag hold only after that.
   await file.locator('[data-forge-diff-gap]').waitFor({ state: 'detached', timeout: 20_000 })
 
+  // The press that opened the view left the pointer where the panel's button was, which is over a diff row now.
+  await page.mouse.move(0, 0)
   // The plus appears only on the hovered side of the hovered row, for the code as for the line number.
   expect(await plus('R3').isVisible()).toBe(false)
   await code(3).hover()

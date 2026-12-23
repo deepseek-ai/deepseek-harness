@@ -52,7 +52,7 @@ async function fixture(plan: () => Promise<unknown>, fail = false) {
     yield { pcm: 'AAAA' }
   }
   const sample = vi.fn((_request: object, _signal: AbortSignal) => audio())
-  ctx.provide('remote.readAloud', { plan, synthesize, configure, sample })
+  ctx.provide('remote:readAloud', { plan, synthesize, configure, sample })
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
