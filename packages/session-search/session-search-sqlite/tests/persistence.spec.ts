@@ -1,6 +1,7 @@
 /** Indexing Sessions read through `ctx.sessionPersistence` (JSONL) and live Session events. @module */
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { setTimeout } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -281,6 +282,35 @@ describe('persistence source', () => {
     await writer.close()
     const elsewhere = await s.mount({}, moved)
     expect(await ids(elsewhere, { query: 'alpha' })).toEqual(['z'])
+  })
+
+  it('resumes the background build after a single-Session query takes over a pending warmup slice', async () => {
+    const s = await jsonlStore()
+    const all = Array.from({ length: 6 }, (_, index) => `s${index}`)
+    for (const id of all) await s.store(id, turns(0, `${id} harbor`))
+    // Each read takes 50 ms, so warmup rests at least a second after each slice while queries resume without a pause.
+    const persistence = s.ctx.sessionPersistence
+    const open = persistence.open.bind(persistence)
+    vi.spyOn(persistence, 'open').mockImplementation(async (id, access, options) => {
+      await setTimeout(50)
+      return open(id, access, options)
+    })
+    const indexed = (): number => {
+      const index = new DatabaseSync(join(s.root, 'index.sqlite'), { readOnly: true })
+      try {
+        return index.prepare('SELECT count(*) AS n FROM sessions').get()?.n as number
+      } finally {
+        index.close()
+      }
+    }
+    const search = await s.mount({
+      warmup: true, warmupDelayMs: 0, warmupCooldownMultiplier: 20, maxWarmupPauseMs: 60_000, backgroundPauseMs: 0,
+      buildSessions: 1, activeSearchRefreshMs: 0,
+    })
+    await vi.waitFor(() => { expect(indexed()).toBe(1) })
+    await setTimeout(20)
+    expect((await search.searchSession({ sessionId: SessionId('s0'), query: 'harbor' })).items).toHaveLength(1)
+    await vi.waitFor(() => { expect(indexed()).toBe(all.length) }, { timeout: 2_000 })
   })
 
   it('reports search unavailable without a persistence service and logs failed background listings', async () => {

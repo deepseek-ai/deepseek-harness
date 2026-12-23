@@ -347,7 +347,6 @@ export class SqliteSessionSearch extends SessionSearchService {
       progress = await this.ready(signal, !options?.continuation)
       index = await this.acquire()
     } while (progress.index !== undefined && progress.index !== index)
-    if (!progress.idle) this.background()
     const batches = index.searcher.sessions(spec, compiled, predicate, options?.preferContentExcerpt)
     for (;;) {
       assertNotAborted(signal)
@@ -425,7 +424,7 @@ export class SqliteSessionSearch extends SessionSearchService {
   }
 
   /**
-   * Index one slice and report what it left outstanding.
+   * Index one slice and report what it left outstanding; the background build resumes after it while work remains.
    * Waits at most `queryWaitMs` for the slice so a large first build cannot hold a query.
    * @param signal - optional cancellation.
    * @param discover - allow an opportunistic listing for a new search, not each page or retry.
@@ -434,8 +433,11 @@ export class SqliteSessionSearch extends SessionSearchService {
   private async ready(signal: AbortSignal | undefined, discover = true): Promise<Update> {
     this.assertOpen()
     assertNotAborted(signal)
+    // The query's slice replaces a pending background slice, so the build resumes from here, also when the query
+    // stops waiting or is cancelled; a failure is the query's to report.
     this.clearScheduled()
     const work = this.update(discover).catch(indexFailure)
+    work.then((progress) => { if (!progress.idle) this.background() }, () => undefined)
     const timer = new Promise<Update>((resolve) => {
       const handle = setTimeout(() => { resolve(UNSETTLED) }, this.resolved.queryWaitMs)
       handle.unref()
