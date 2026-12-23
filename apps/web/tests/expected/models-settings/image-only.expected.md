@@ -88,10 +88,7 @@
   - button "添加模型提供商"
   - region "辅助模型":
     - heading "辅助模型" [level=3]
-    - paragraph: 自动模式按配置档中的顺序选用首个可用模型。都不可用时使用主模型。如需单独配置任务，请打开对应插件的设置。
+    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
     - text: 默认辅助模型
-    - combobox "默认辅助模型":
-      - option "自动" [selected]
-    - combobox "默认辅助模型 · 推理等级" [disabled]:
-      - option "默认" [selected]
-    - status: 更改模型设置后立即保存。
+    - button "默认辅助模型": 自动
+    - button "默认辅助模型 · 推理等级" [disabled]: 默认

@@ -26,16 +26,8 @@
     - heading "模型" [level=3]
     - paragraph: 辅助模型在「设置 → 模型」中指定。主模型跟随当前对话，推理等级按默认主模型预览。实际模型不支持所选等级时，任务会失败。
     - text: 翻译
-    - combobox "翻译":
-      - option "使用辅助模型" [selected]
-      - option "使用主模型"
-    - combobox "翻译 · 推理等级":
-      - option "默认（Off）" [selected]
-      - option "Off"
-      - option "Low"
-      - option "High"
-      - option "Max"
-    - status: 更改模型设置后立即保存。
+    - button "翻译": 使用辅助模型
+    - button "翻译 · 推理等级": 默认（Off）
   - heading "包含的组件" [level=4]
   - text: 共 2 个
   - list:
