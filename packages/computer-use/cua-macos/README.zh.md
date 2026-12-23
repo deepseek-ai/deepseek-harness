@@ -106,7 +106,11 @@ inputGap:
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-cua-macos)列出全部字段。原生工具调用使用 `{method, params}`，模型可以看到每个方法的完整参数定义。`getApp` 返回每个面向应用的操作所需的 `appHandle`，`app.getWindow(windowId)` 返回负责截图和指针输入的对象。
 
-`pressKey(key, modifiers?)` 按下并松开一个键。使用快捷键时单独传入修饰键，例如 `pressKey('a', ['command'])`。单独调用 `pressKey('shift')` 时，按下事件带有 Shift 标志，释放事件清除该标志。`+` 和 `plus` 都会发送 Shift 和等号。`pressKey`、`click` 和 `drag` 都接受修饰键 `command`、`shift`、`option`/`alt`、`control`/`ctrl` 和 `fn`。只有 `pressKey` 的修饰键参数还接受 `command` 的别名 `cmd`。按键名由平台定义；数字键盘名称（`KP_0` 到 `KP_9`、`KP_Enter` 和数字键盘运算键）保留独立的物理键码。`typeText` 发送字面文本，包括其中的换行和制表符。短按使用 App 对象上的 `pressKey`。
+`pressKey(key, modifiers?)` 按下并松开一个键。使用快捷键时单独传入修饰键，例如 `pressKey('a', ['command'])`。单独调用 `pressKey('shift')` 时，按下事件带有 Shift 标志，释放事件清除该标志。传入美式键盘布局中需要按 Shift 输入的符号（例如 `+`、`?` 或 `~`）时，会发送 Shift 和该符号所在的键；`plus` 表示 `+`。`sendKeyEvent` 拒绝这些按键名；应把 `shift` 和对应的不带 Shift 的键作为独立事件分别发送。`pressKey`、`click` 和 `drag` 都接受修饰键 `command`、`shift`、`option`/`alt`、`control`/`ctrl` 和 `fn`。只有 `pressKey` 的修饰键参数还接受 `command` 的别名 `cmd`。`typeText` 发送字面文本，包括其中的换行和制表符。短按使用 App 对象上的 `pressKey`。
+
+各平台独立确定按键的推荐名和别名。一个平台接受的名称在另一个平台上可能不可用，也可能指向不同的键。例如，`Delete` 在 macOS 上表示退格键 `Backspace`，在 Windows 上表示向前删除键 `ForwardDelete`。
+
+[macOS 按键名](native/Sources/CuaNative/KeyChord.swift)不区分大小写。按住的键用推荐名记录。小键盘数字键推荐用 `Numpad0` 到 `Numpad9`。例如，`KP_1`、`Keypad1` 和 `KP1` 都记为 `Numpad1`。小键盘加号用 `NumpadAdd` 或 `KP_Add`。左方向键推荐用 `ArrowLeft`，也接受 `Left` 和 `Left_Arrow`。向上翻页用 `PageUp` 或 `Page_Up`，减号用 `-` 或 `minus`。
 
 长按时调用 `app.sendKeyEvent('w', 'down')`。显式键盘和鼠标按下会跨程序、跨回合保持，直到显式 up 按保存的目标释放。成功结束的程序通过 system reminder 报告剩余持有输入，包括目标和实际输入方式。程序失败、用户取消、断连、重置和销毁按实际派发顺序的反序统一释放所属键盘键和鼠标按钮。完整的 `pressKey`、`typeText`、`click` 和 `drag` 保持操作内及时清理。
 
@@ -335,6 +339,7 @@ CUA 工具可见时会增加固定参数定义和指导文本。直接调用原�
 - 对其他桌面上台前调度侧栏中的窗口，`show()` 通过私有 SkyLight 进程函数短暂把该窗口设为键盘焦点窗口并提到最前，程序坞随之把其显示器切到窗口所在桌面，台前调度展开窗口；随后用同样方式把原焦点窗口提回最前。只有原焦点窗口所在的显示器会切回原桌面，其他显示器停留在窗口所在桌面。辅助功能通常不暴露其他桌面的窗口，读取其树会返回 `WINDOW_ON_OTHER_SPACE`。
 - 系统鼠标拖动的每一步都必须命中所选窗口。同一应用中拦截鼠标的弹窗也会中断手势。检查窗口和投递事件的耗时会计入实际拖动时间。默认路径只在鼠标事件上记录修饰键，读取系统键盘状态的应用可能无法识别；`useSystemInput: true` 会发送系统键盘按下和松开事件。
 - 后台输入依赖私有 SkyLight 符号，macOS 升级可能使其不可用，需在目标系统版本验证。
+- 表示字符的按键名使用美式键盘布局的键码。目标应用使用其他布局时，同一个键可能输入不同的字符；输入字面文本时使用 `typeText`。
 - 实测 Blender Unicode 输入曾出现分派成功但界面未显示文本，后台 AppKit 的 Command+A 曾未选中全文。输入后必须检查应用状态；工具返回成功只表示已分派。
 - 源码构建默认使用 `ad-hoc`，二进制变化后可能需要重新授权。[开发者固定身份](../../../.agents/skills/dsh-cua-macos-signing/SKILL.md)保存在 DSH home 之外；删除 DSH home 只删除选择它的配置，不删除证书和私钥。正式分发应以固定 Developer ID 签名并完成公证；构建命令支持 `--identity` 指定签名身份，安装版保留分发时的签名。[权限页面](../cua/README.zh.md)提供 helper 授权入口和目标应用许可撤销。
 - 发布打包不自动验证 GUI 启动、helper 身份或退出清理。发布维护者可在发布前，在已登录桌面的 Mac 上执行[分发 smoke](native/README.zh.md#build-and-service)；打包成功不能证明这些运行行为已通过验收。
