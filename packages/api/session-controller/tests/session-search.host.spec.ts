@@ -23,6 +23,7 @@ import SessionSearchService, {
   type SessionSearchStreamFrame,
 } from '@deepseek-ai/dsh-session-search'
 import SqliteSessionSearch from '@deepseek-ai/dsh-session-search-sqlite'
+import type { SessionSearchStreamRequest } from '../src/types.ts'
 import { createSessionTestRemote } from './test-remote.ts'
 
 const defaults = { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' }
@@ -158,6 +159,13 @@ describe('session.searchStream', () => {
     const cancelled = await withStub(() => new SessionSearchError('stopped', 'SESSION_SEARCH_ABORTED'))
     await expect(collect(cancelled.remote.searchStream({ query: 'x' }))).rejects.toMatchObject({ code: 'gateway/cancelled' })
     await expect(collect(failed.remote.searchStream({ query: '' }))).rejects.toMatchObject({ code: 'gateway/bad-request' })
+  })
+
+  it('rejects an archived choice other than exclude, include, or only', async () => {
+    const { remote, stub } = await withStub(() => [])
+    const archived = 'all' as SessionSearchStreamRequest['archived']
+    await expect(collect(remote.searchStream({ query: 'x', archived }))).rejects.toMatchObject({ code: 'gateway/bad-request' })
+    expect(stub.queries).toEqual([])
   })
 
   it('stops reading when the caller aborts between batches', async () => {

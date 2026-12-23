@@ -13,11 +13,12 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import { SESSION_SEARCH_RESULT_LIMIT } from './types.ts'
 import type {
-  SessionListMetadata, SessionProjectionHints, SessionSearchItem, SessionSearchFrame,
+  SessionListMetadata, SessionProjectionHints, SessionSearchArchived, SessionSearchItem, SessionSearchFrame,
   SessionSearchStreamRequest, SessionSearchValue, SessionSummary,
 } from './types.ts'
 
 const SESSION_SEARCH_QUERY_MAX_CHARS = 500
+const SESSION_SEARCH_ARCHIVED: ReadonlySet<unknown> = new Set<SessionSearchArchived>(['exclude', 'include', 'only'])
 
 const imageLimitsSchema = z.object({
   maxImageBytes: z.number().int().positive(),
@@ -171,6 +172,10 @@ export class ApiSessionList {
    */
   async *searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
     const query = normalizeSearchQuery(request.query)
+    const choice = request.archived ?? 'exclude'
+    if (!SESSION_SEARCH_ARCHIVED.has(choice)) {
+      throw new RemoteError('gateway/bad-request', 'session search archived must be exclude, include, or only', {})
+    }
     signal.throwIfAborted()
     const service = this.ctx.get('sessionSearch')
     if (service === undefined || !service.capabilities().enabled) {
@@ -178,7 +183,6 @@ export class ApiSessionList {
       return
     }
     const archived = this.ctx.workspaceRegistry.archivedSessionIds
-    const choice = request.archived ?? 'exclude'
     const bound = request.expanded === true ? this.searchExpandedLimit : SESSION_SEARCH_RESULT_LIMIT
     let excluded = choice === 'exclude' ? archived : undefined
     if (request.seen?.length) excluded = [...(excluded ?? []), ...request.seen]
