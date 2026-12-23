@@ -126,7 +126,7 @@ export interface ChangeRequestSnapshot {
   readonly draft: boolean
   /**
    * The changes of state the signed-in user can ask the host for now, which follow the state and the user's rights; a
-   * merged change request has none. Omitted by a provider without {@link ForgeProvider.changeState}.
+   * merged change request has none. Omitted by a provider without {@link ForgeActionProvider.changeState}.
    */
   readonly stateChanges?: readonly ChangeRequestStateChange[]
   /** Author login, or null when the host hides it. */

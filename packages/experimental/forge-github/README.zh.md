@@ -46,7 +46,7 @@ kind: "package-reference"
 
 每次快照读取按每页最多 100 个统计评审讨论，直到已统计 `maxReviewThreads`（默认 1,000）个为止；第一页之后每读一页多一次 GraphQL 查询。讨论更多的 pull request 设置 `threadsTruncated`，其 `unresolvedThreads` 只统计已读取的讨论。讨论分页失败或游标不前进时，该 pull request 的状态读取失败，同批其他 pull request 不受影响；不发布不完整的计数。
 
-未完成的检查运行（check run），以及结论已过期、缺失或无法识别的已完成运行，均映射为 `pending`。其他已完成的检查映射为 `success`、`failure`（失败、超时、启动失败或需要操作）、`cancelled`、`skipped` 或 `neutral`。已取消的检查使汇总保持未通过状态。检查运行保留其开始与完成时间。提交状态上下文把 `SUCCESS` 映射为 `success`，把 `FAILURE` 与 `ERROR` 映射为 `failure`，其余状态均映射为 `pending`，且不带时间。GraphQL 的 `NOT_FOUND` 错误转为 `not-found` 失败。响应不含 GraphQL data 或 errors 时（包括 HTTP 错误 JSON），使用 stderr 的首条诊断或响应体的 message。认证诊断转为 `unauthenticated`；超出输出大小上限的检查分页转为 `too-large`；GraphQL 的 `RATE_LIMITED` 错误或提到限流的诊断转为 `rate-limited`；其他失败转为 `unavailable`。head 查找在拒绝时保留相同诊断。
+未完成的检查运行（check run），以及结论已过期、缺失或无法识别的已完成运行，均映射为 `pending`。其他已完成的检查映射为 `success`、`failure`（失败、超时、启动失败或需要操作）、`cancelled`、`skipped` 或 `neutral`。已取消的检查使汇总保持未通过状态。检查运行保留其开始与完成时间。提交状态上下文把 `SUCCESS` 映射为 `success`，把 `FAILURE` 与 `ERROR` 映射为 `failure`，其余状态均映射为 `pending`，且不带时间。GraphQL 的 `NOT_FOUND` 错误转为 `not-found` 失败。响应不含 GraphQL data 或 errors 时（包括 HTTP 错误 JSON），使用 stderr 的首条诊断或响应体的 message。认证诊断转为 `unauthenticated`；超出输出大小上限的检查分页转为 `too-large`；GraphQL 的 `RATE_LIMITED` 错误或提到限流的诊断转为 `rate-limited`；其他失败转为 `unavailable`。head 查找按同样的分类返回失败，并保留相同诊断。
 
 pull request 处于打开状态、不是草稿、GitHub 报告其合并状态为 `CLEAN`、`HAS_HOOKS` 或 `UNSTABLE`，且已登录用户具有 write、maintain 或 admin 权限时，`mergeReady` 为真。`mergeMethods` 列出仓库允许的压缩合并、合并提交与变基合并方式，用户默认的合并方式排在最前。标记为可评审运行 `gh pr ready <number> --repo <host>/<owner>/<name>`。`changeState` 对 `ready` 运行同一条命令，对 `draft` 运行 `gh pr ready --undo`，对 `close` 运行 `gh pr close`（保留 head 分支），对 `reopen` 运行 `gh pr reopen`；快照的 `stateChanges` 取自 GitHub 的 `viewerCanUpdate`（草稿标记）、`viewerCanClose` 和 `viewerCanReopen`。合并经 `gh api` 调用 `PUT repos/<owner>/<name>/pulls/<number>/merge`，带上合并方式与预期的 head SHA，因此有新提交到达后 GitHub 会拒绝，报告为 `stale`。与 `gh pr merge` 不同，它从不启用自动合并、从不加入合并队列，也从不删除 head 分支。被拒绝的操作报告 GitHub 的原因，提到身份验证的诊断转为 `unauthenticated`。
 
@@ -126,7 +126,7 @@ pull request 处于打开状态、不是草稿、GitHub 报告其合并状态为
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **宿主需要 GitHub CLI**——必须安装 `gh` 并为每个已配置主机登录；环境变量中的令牌不会被转发。`ghCommand` 指向的可执行文件不存在时，每次读取都以 `tool-missing` 失败，就绪状态也是 `tool-missing`；其他启动失败为 `unavailable`，带原因，不带命令参数。不在 `hosts` 中的主机永远不会被读取，包括配置变更后保留的引用。状态读取为这些引用返回 `unavailable`；head 查找会在启动 `gh` 前拒绝。
+- **宿主需要 GitHub CLI**——必须安装 `gh` 并为每个已配置主机登录；环境变量中的令牌不会被转发。`ghCommand` 指向的可执行文件不存在时，每次读取都以 `tool-missing` 失败，就绪状态也是 `tool-missing`；其他启动失败为 `unavailable`，带原因，不带命令参数。不在 `hosts` 中的主机永远不会被读取，包括配置变更后保留的引用。状态读取为这些引用返回 `unavailable`；head 查找会在启动 `gh` 前返回 `unavailable`。
 - **评审讨论上限**——每次状态读取每个 pull request 最多统计、每次评审读取最多读取 `maxReviewThreads` 个评审讨论；超出时 `unresolvedThreads` 只是下限，由 `threadsTruncated` 标出，评审读取的结果标记为 `truncated`。
 - **调用时限**——一个快照查询和它的 pull request 的续页，在 `ctx.forge` 的同一个 `fetchTimeoutMs` 时限内运行；评审讨论很多的 pull request 可能让它所在的查询超过该时限，这时该查询里最多 `snapshotBatchSize` 个 pull request 都报告 `unavailable`，而不只是讨论很多的那个。
 - **简报的检查结果**——简报报告 GitHub 的检查汇总状态，检查列表完整的快照则自行得出结果；同一个 pull request 的两个结果不一致时，没有机制去对齐它们。

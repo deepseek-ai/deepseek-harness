@@ -13,12 +13,13 @@ import type {
 } from './types.ts'
 
 /**
- * Status polling of watched change requests, provided as `forge:status` and read as `ctx.forge.status`. Watchers of
- * one change request share a single polling loop, which reads its snapshot while a snapshot watcher remains and its
- * brief otherwise. Each forge has at most one snapshot fetch and one brief fetch in flight; each batches every due
- * change request of that forge at its level, and those past the midpoint of the wait after a status, so change
- * requests that became due at different times come to share one fetch. A fetch calls a provider that names a batch
- * size once per that many change requests of a host, and settles the results of each call when it returns.
+ * Status polling of watched change requests, provided as `forge:status`; a plugin that lists `forge` and `forge:status`
+ * in `inject` reads it as `ctx.forge.status`. Watchers of one change request share a single polling loop, which reads
+ * its snapshot while a snapshot watcher remains and its brief otherwise. Each forge has at most one snapshot fetch and
+ * one brief fetch in flight; each batches every due change request of that forge at its level, and those past the
+ * midpoint of the wait after a status, so change requests that became due at different times come to share one fetch. A
+ * fetch calls a provider that names a batch size once per that many change requests of a host, and settles the results
+ * of each call when it returns.
  */
 export class ForgeStatusService extends Service {
   /**
@@ -134,7 +135,8 @@ export class ForgeStatusService extends Service {
    * @param ref - change request served by a registered provider.
    * @param signal - cancellation of the detail view.
    * @returns a complete snapshot or the provider's failure; unsupported providers return unavailable.
-   * @throws on cancellation, provider disposal, or expiry of this read's own `fetchTimeoutMs` deadline.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge; also on
+   * cancellation, provider disposal, or expiry of this read's own `fetchTimeoutMs` deadline.
    */
   async fetchChecks(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure> {
     using timeout = deadline(signal, this.core.config.fetchTimeoutMs, 'FORGE_FETCH_TIMEOUT')

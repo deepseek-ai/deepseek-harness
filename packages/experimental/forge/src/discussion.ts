@@ -8,8 +8,8 @@ import type {
 } from './types.ts'
 
 /**
- * Description, activity, and conversation comments of a change request, provided as `forge:discussion` and read as
- * `ctx.forge.discussion`.
+ * Description, activity, and conversation comments of a change request, provided as `forge:discussion`; a plugin that
+ * lists `forge` and `forge:discussion` in `inject` reads it as `ctx.forge.discussion`.
  */
 export class ForgeDiscussionService extends Service {
   /**
@@ -25,7 +25,8 @@ export class ForgeDiscussionService extends Service {
    * @param ref - change request served by a registered provider.
    * @param signal - cancellation of the read.
    * @returns the description, or why the host did not provide it; `unsupported` when the provider reads no descriptions.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async readDescription(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -38,7 +39,8 @@ export class ForgeDiscussionService extends Service {
    * @param ref - change request served by a registered provider.
    * @param signal - cancellation of the read.
    * @returns the activity, or why the host did not provide it; `unsupported` when the provider reads no activity.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async readActivity(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestActivity | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -52,7 +54,8 @@ export class ForgeDiscussionService extends Service {
    * @param body - Markdown source of the comment.
    * @param signal - cancellation of the request.
    * @returns undefined once the host saved the comment, or why it did not; a provider that adds no comments fails.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async addComment(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     return await this.core.act(ref, signal, provider => provider.discussion?.addComment?.bind(provider.discussion), 'adds no comments',

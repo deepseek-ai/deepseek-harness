@@ -95,7 +95,7 @@ type ControllerConfig = PanelConfig & {
  * Serves the forge panel. Following a Session inspects the checkout of its
  * current directory using the Session's permissions and execution world, recognizes the
  * code host of the upstream remote or `origin`, probes sign-in for that host,
- * and polls the Session's bound change requests through `ctx.forge` until the
+ * and polls the Session's bound change requests through `ctx.forge.status` until the
  * last follower of that Session leaves. An optional `ctx.worktrees` names the
  * worktree the Session started in: the panel shows its base and whether its
  * directory is gone, the `branch` scope forks where it started, and
@@ -399,8 +399,8 @@ export class ForgePanelController extends TypertRemoteService {
 
   /**
    * Stream one change request the review page shows in full: its latest polling result first, then each later result
-   * and each review change `forge/review-changed` announces for it. The change request is polled through `ctx.forge`
-   * while the stream lasts. Review page reads and actions name a change request by URL and need no Session binding, so
+   * and each review change `forge/review-changed` announces for it. The change request is polled through
+   * `ctx.forge.status` while the stream lasts. Review page reads and actions name a change request by URL and need no Session binding, so
    * only callers that may use the Host's code host credentials reach them.
    * @param url - web URL of the change request.
    * @param signal - ends the stream.
@@ -1131,8 +1131,8 @@ export class ForgePanelController extends TypertRemoteService {
   /**
    * Read the signed-in user's viewed marks on the files of a change request of a Session, which the host keeps for the
    * whole change request. Marks read at the same head are kept in memory and returned until they are `reviewRefreshMs`
-   * old or `maxCachedReviewBytes` evicts them; a mark saved through `ctx.forge` at that head replaces the kept state
-   * of its file, so the read after a save costs no request.
+   * old or `maxCachedReviewBytes` evicts them; a mark saved through `ctx.forge.review.setViewed` at that head replaces
+   * the kept state of its file, so the read after a save costs no request.
    * @param session - Session the change request is bound to.
    * @param url - binding URL of the change request.
    * @param headSha - head commit of the shown diff; marks read at another head are refused.

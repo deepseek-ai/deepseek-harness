@@ -9,9 +9,9 @@ import type {
 } from './types.ts'
 
 /**
- * Review threads, submitted reviews, and viewed marks of a change request, provided as `forge:review` and read as
- * `ctx.forge.review`. Reads and writes name the head commit the caller saw; a change the host accepted is announced
- * with `forge/review-changed`.
+ * Review threads, submitted reviews, and viewed marks of a change request, provided as `forge:review`; a plugin that
+ * lists `forge` and `forge:review` in `inject` reads it as `ctx.forge.review`. Reads and writes name the head commit
+ * the caller saw; a change the host accepted is announced with `forge/review-changed`.
  */
 export class ForgeReviewService extends Service {
   /**
@@ -29,7 +29,8 @@ export class ForgeReviewService extends Service {
    * @param headSha - head commit the threads must be read at, usually the head of the displayed diff.
    * @param signal - cancellation of the read.
    * @returns the threads read at `headSha`, or why the host did not provide them; `unsupported` when the provider cannot read reviews.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async read(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure> {
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -48,7 +49,8 @@ export class ForgeReviewService extends Service {
    * @param signal - cancellation of the write.
    * @returns whether the host took the write; `unsupported` when the provider cannot write reviews, and `unknown` when the
    * outcome must be checked on the host before the write is tried again.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async write(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult> {
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -85,7 +87,8 @@ export class ForgeReviewService extends Service {
    * @param signal - cancellation of the read.
    * @returns the marks read at `headSha`, why the host did not provide them, or undefined when the provider keeps no
    * viewed marks.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async viewedFiles(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeViewedFiles | ForgeFailure | undefined> {
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -103,7 +106,8 @@ export class ForgeReviewService extends Service {
    * @param request - the file, its mark, and the head commit the user saw.
    * @param signal - cancellation of the request.
    * @returns undefined once the host saved the mark, or why it did not; a provider that keeps no viewed marks fails.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async setViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const failure = await this.core.invoke(this.core.registration(ref.repository.forge), signal,

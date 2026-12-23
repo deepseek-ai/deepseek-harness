@@ -232,7 +232,7 @@ export class ForgeService extends Service {
    * Build the canonical web URL of a change request.
    * @param ref - change request served by a registered provider.
    * @returns the provider's canonical URL.
-   * @throws when no provider serves the change request's forge.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge.
    */
   changeRequestUrl(ref: ChangeRequestRef): string {
     return this.core.provider(ref.repository.forge).changeRequestUrl(ref)
@@ -244,7 +244,7 @@ export class ForgeService extends Service {
    * @param branch - head branch name on the host.
    * @param signal - cancellation for the lookup.
    * @returns matching change requests, newest first as the provider reports them, or the provider's failure.
-   * @throws when no provider serves the repository's forge.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the repository's forge.
    */
   async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure> {
     return await this.core.invoke(this.core.registration(repository.forge), signal,
@@ -257,7 +257,7 @@ export class ForgeService extends Service {
    * @param repository - forge family of a registered provider and the host to probe; a repository names both.
    * @param signal - cancellation for the probe.
    * @returns the provider's readiness for the host.
-   * @throws when no provider serves the forge.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the forge.
    */
   async readiness(repository: Pick<ForgeRepository, 'forge' | 'host'>, signal: AbortSignal): Promise<ForgeReadiness> {
     for (;;) {

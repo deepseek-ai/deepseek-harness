@@ -51,7 +51,7 @@ interface SessionWatch {
  * result, and when a caller reports the branch a Session works on, the
  * service looks up open change requests whose head is that branch and
  * records the unbound ones as discovered. Watching a Session polls its
- * visible change requests through `ctx.forge`.
+ * visible change requests through `ctx.forge.status`.
  */
 export class ForgeSessionService extends Service {
   static inject = ['forge', 'forge:status', 'sessions', 'sessionProjections']
@@ -190,7 +190,7 @@ export class ForgeSessionService extends Service {
   /**
    * Watch a Session's visible change requests as an effect on the calling
    * fiber. Every visible change request that a provider recognizes is polled
-   * for its snapshot through `ctx.forge` while the Session has a watcher. Listeners receive the
+   * for its snapshot through `ctx.forge.status` while the Session has a watcher. Listeners receive the
    * complete list after each later binding or provider change, or polling result; read the
    * current list with {@link changeRequests}. Listeners must not throw; a
    * thrown error is logged and skipped.

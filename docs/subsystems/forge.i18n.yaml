@@ -4,10 +4,10 @@
 #   pnpm run verify-translation-pairing --write docs/subsystems/forge.md
 /forges:
   en: 23bf7ed7b67f6a55
-  zh: f58b191e36c428e2
+  zh: d335e92b303cb814
 /forges/providers-and-change-requests:
-  en: ea94ddf8ff139e15
-  zh: 673b2ddf83127720
+  en: 17df56a94427c3ab
+  zh: a3c1a002837431c8
 /forges/status-polling:
   en: e16d0c4c60753bae
   zh: 5c44d983ead1b217
@@ -33,8 +33,8 @@
   en: 32873cffabc44658
   zh: cabcf2906944dee3
 /forges/panel/review-page:
-  en: 448638e48cdccd95
-  zh: cd522d20704e979c
+  en: 6b4f50444f2fe924
+  zh: c2937afe64ec2aee
 /forges/extension-api:
   en: b131bf86905e604a
   zh: 2d5010c8acb867ef

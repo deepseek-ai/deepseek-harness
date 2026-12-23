@@ -8,8 +8,8 @@ import type {
 } from './types.ts'
 
 /**
- * Lists of the signed-in user's change requests across repositories, provided as `forge:viewer` and read as
- * `ctx.forge.viewer`.
+ * Lists of the signed-in user's change requests across repositories, provided as `forge:viewer`; a plugin that lists
+ * `forge` and `forge:viewer` in `inject` reads it as `ctx.forge.viewer`.
  */
 export class ForgeViewerService extends Service {
   /**
@@ -40,7 +40,8 @@ export class ForgeViewerService extends Service {
    * @param query - host, list, state, order, repository, author, and limit of the read.
    * @param signal - cancellation of the read.
    * @returns the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.
-   * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves `forge`, or with `signal.reason` when it
+   * aborts.
    */
   async list(forge: string, query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure> {
     return await this.core.invoke(this.core.registration(forge), signal, (provider, operation) => {
@@ -55,7 +56,8 @@ export class ForgeViewerService extends Service {
    * @param host - lowercase host name the provider lists on.
    * @param signal - cancellation of the read.
    * @returns the count of each list, or why the host did not provide them; `unsupported` when the provider does not list on `host`.
-   * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves `forge`, or with `signal.reason` when it
+   * aborts.
    */
   async count(forge: string, host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure> {
     return await this.core.invoke(this.core.registration(forge), signal, (provider, operation) => {

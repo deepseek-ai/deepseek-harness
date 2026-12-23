@@ -9,8 +9,9 @@ import type {
 } from './types.ts'
 
 /**
- * Changes to a change request itself, provided as `forge:actions` and read as `ctx.forge.actions`: its state, merge,
- * automatic merge, head branch, failed checks, and requested reviewers.
+ * Changes to a change request itself: its state, merge, automatic merge, head branch, failed checks, and requested
+ * reviewers. Provided as `forge:actions`; a plugin that lists `forge` and `forge:actions` in `inject` reads it as
+ * `ctx.forge.actions`.
  */
 export class ForgeActionService extends Service {
   /**
@@ -26,7 +27,8 @@ export class ForgeActionService extends Service {
    * @param ref - change request served by a registered provider.
    * @param signal - cancellation of the request.
    * @returns undefined once the host accepted the change, or why it did not.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const failure = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -41,7 +43,8 @@ export class ForgeActionService extends Service {
    * @param change - the change of state to ask the host for.
    * @param signal - cancellation of the request.
    * @returns undefined once the host accepted the change, or why it did not; a provider that changes no state fails.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     return await this.core.act(ref, signal, provider => provider.actions.changeState?.bind(provider.actions), 'changes no state',
@@ -55,7 +58,8 @@ export class ForgeActionService extends Service {
    * @param request - merge method and the head commit the user confirmed.
    * @param signal - cancellation of the request.
    * @returns undefined once the host merged it, or why it did not.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const failure = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -71,7 +75,8 @@ export class ForgeActionService extends Service {
    * @param request - on with the merge method and the head commit the user confirmed, or off.
    * @param signal - cancellation of the request.
    * @returns undefined once the host accepted it, or why it did not; a provider that sets no automatic merge fails.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async setAutoMerge(
     ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal,
@@ -87,7 +92,8 @@ export class ForgeActionService extends Service {
    * @param request - update method and the head commit the user confirmed.
    * @param signal - cancellation of the request.
    * @returns undefined once the host accepted the update, or why it did not; a provider that updates no branches fails.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async updateBranch(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     return await this.core.act(ref, signal, provider => provider.actions.updateBranch?.bind(provider.actions), 'updates no branches',
@@ -101,7 +107,8 @@ export class ForgeActionService extends Service {
    * @param request - the head commit whose checks the user saw.
    * @param signal - cancellation of the request.
    * @returns undefined once the host accepted the rerun, or why it did not; a provider that reruns no checks fails.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async rerunChecks(ref: ChangeRequestRef, request: ForgeRerunRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     return await this.core.act(ref, signal, provider => provider.actions.rerunChecks?.bind(provider.actions), 'reruns no checks',
@@ -114,7 +121,8 @@ export class ForgeActionService extends Service {
    * @param request - the reviewers to ask.
    * @param signal - cancellation of the request.
    * @returns undefined once the host accepted the request, or why it did not; a provider that requests no reviews fails.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async requestReviews(
     ref: ChangeRequestRef, request: ForgeReviewersRequest, signal: AbortSignal,
@@ -131,7 +139,8 @@ export class ForgeActionService extends Service {
    * @param signal - cancellation of the read.
    * @returns the accounts, the host's suggestions first, or why the host did not list them; a provider that requests no
    * reviews returns `unsupported`.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async reviewerCandidates(
     ref: ChangeRequestRef, query: string, signal: AbortSignal,

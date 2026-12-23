@@ -9,8 +9,9 @@ import type {
 } from './types.ts'
 
 /**
- * Reads of a change request's code, provided as `forge:code` and read as `ctx.forge.code`: its diff, its commits,
- * the changes between two commits, and the text of its files.
+ * Reads of a change request's code: its diff, its commits, the changes between two commits, and the text of its
+ * files. Provided as `forge:code`; a plugin that lists `forge` and `forge:code` in `inject` reads it as
+ * `ctx.forge.code`.
  */
 export class ForgeCodeService extends Service {
   /**
@@ -32,7 +33,8 @@ export class ForgeCodeService extends Service {
    * @param headSha - head commit the patch must describe, usually the head of the latest status.
    * @param signal - cancellation of the read.
    * @returns one unified patch with `a/` and `b/` path prefixes, or why the host did not provide it at `headSha`.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async diff(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<string | ForgeFailure> {
     const latest = this.core.watches.get(changeRequestKey(ref))?.latest
@@ -48,7 +50,8 @@ export class ForgeCodeService extends Service {
    * @param ref - change request served by a registered provider.
    * @param signal - cancellation of the read.
    * @returns the commits, why the host did not provide them, or undefined when the provider does not read commits.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async commits(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeCommitList | ForgeFailure | undefined> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -64,7 +67,8 @@ export class ForgeCodeService extends Service {
    * @param signal - cancellation of the read.
    * @returns one unified patch with `a/` and `b/` path prefixes, or why the host did not provide it; a provider that
    * does not read commits returns `unavailable`.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async compare(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -82,7 +86,8 @@ export class ForgeCodeService extends Service {
    * @param signal - cancellation of the read.
    * @returns the merge base's full object name, or why the host did not provide it; `unsupported` when the provider
    * cannot name merge bases.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async mergeBase(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -97,7 +102,8 @@ export class ForgeCodeService extends Service {
    * @param path - path relative to the repository root.
    * @param signal - cancellation of the read.
    * @returns the text, or why the host did not provide it.
-   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge, or with
+   * `signal.reason` when it aborts.
    */
   async fileText(ref: ChangeRequestRef, commit: string, path: string, signal: AbortSignal): Promise<string | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
@@ -110,7 +116,7 @@ export class ForgeCodeService extends Service {
    * @param commit - commit object name.
    * @param path - path relative to the repository root.
    * @returns the provider's URL.
-   * @throws when no provider serves the change request's forge.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge.
    */
   fileUrl(ref: ChangeRequestRef, commit: string, path: string): string {
     return this.core.provider(ref.repository.forge).code.fileUrl(ref, commit, path)
