@@ -11,10 +11,8 @@ import { HoverCardGroup, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/c
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type { RowDragProps } from '../src/client/rows/Rows.tsx'
-import {
-  ProjectRowItem as ProjectRowItemComponent, SearchResultItem as SearchResultItemComponent,
-  SessionNodeItem as SessionNodeItemComponent,
-} from '../src/client/rows/Rows.tsx'
+import { ProjectRowItem as ProjectRowItemComponent, SessionNodeItem as SessionNodeItemComponent } from '../src/client/rows/Rows.tsx'
+import { SearchResultItem as SearchResultItemComponent } from '../src/client/rows/SearchResultItem.tsx'
 import type { GroupNode, SearchResultNode, SessionNode } from '../src/client/tree.ts'
 import { en, zh } from '../src/client/locales.ts'
 import rowCss from '../src/client/rows/Rows.module.css'
