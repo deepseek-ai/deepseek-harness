@@ -569,13 +569,13 @@ describe('persistence source', () => {
     expect(await ids(search, { query: 'imported lantern' })).toEqual([])
     expect(listings).not.toHaveBeenCalled()
   })
-  it('indexes a Session longer than the event budget across slices and answers from its indexed part between them', async () => {
+  it('indexes a Session longer than the slice time across slices and answers from its indexed part between them', async () => {
     const s = await jsonlStore()
-    // Ten turns of six events: each reply \`beacon <n>\` sits at seq 6n + 3.
+    // Ten turns of six events: each reply `beacon <n>` sits at seq 6n + 3.
     await s.store('long', turns(0, ...Array.from({ length: 10 }, (_, turn) => `beacon ${turn}`)))
     await s.store('newer', turns(0, 'beacon newer'), { createdAt: 2000 })
     const reads = vi.spyOn(s.ctx.sessionPersistence, 'open')
-    // The first slice runs; later slices wait until the gate opens.
+    // The first ten slices run; later slices wait until the gate opens.
     // oxlint-disable-next-line typescript/unbound-method -- Forwarded with the source as receiver.
     const update = PersistenceSource.prototype.update
     const gate = Promise.withResolvers<undefined>()
@@ -583,20 +583,22 @@ describe('persistence source', () => {
     const slices: Promise<unknown>[] = []
     vi.spyOn(PersistenceSource.prototype, 'update').mockImplementation(function (this: PersistenceSource, stopped, activeSearch) {
       const run = () => update.call(this, stopped, activeSearch)
-      const slice = slices.length === 0 ? run() : gate.promise.then(run)
+      const slice = slices.length < 10 ? run() : gate.promise.then(run)
       slices.push(slice)
       return slice
     })
-    const search = await s.mount({ buildEvents: 24, queryWaitMs: 0 })
+    // A zero slice time indexes one event per slice.
+    const search = await s.mount({ buildSliceMs: 0, queryWaitMs: 0 })
     await search.search({ query: 'beacon' })
-    await slices[0]
-    // The first slice read \`newer\` whole and the first 18 events of \`long\`.
-    expect(await search.search({ query: 'beacon 2' })).toMatchObject({ items: [{ sessionId: 'long' }], complete: false })
-    expect(await search.search({ query: 'beacon 3' })).toMatchObject({ items: [], complete: false })
+    await vi.waitFor(() => { expect(slices.length).toBeGreaterThan(10) })
+    await Promise.all(slices.slice(0, 10))
+    // The first ten slices read the six events of `newer` and the first four of `long`.
+    expect(await search.search({ query: 'beacon 0' })).toMatchObject({ items: [{ sessionId: 'long' }], complete: false })
+    expect(await search.search({ query: 'beacon 1' })).toMatchObject({ items: [], complete: false })
     gate.resolve(undefined)
     await vi.waitFor(async () => { expect((await search.search({ query: 'beacon 9' })).complete).toBe(true) })
     expect(await ids(search, { query: 'beacon 9' })).toEqual(['long'])
-    expect(slices.length).toBeGreaterThanOrEqual(3)
+    expect(slices.length).toBeGreaterThanOrEqual(66)
     // Each later slice continued the log the first one read.
     expect(reads.mock.calls.filter(([id]) => id === 'long')).toHaveLength(1)
 

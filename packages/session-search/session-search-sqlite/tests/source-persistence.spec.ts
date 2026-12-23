@@ -17,9 +17,9 @@ const EXTRACTION = {
 }
 const stopped = (): boolean => false
 
-/** A persistence source over an in-memory index whose clock the spec advances. */
-async function indexed(persistence: SessionPersistence, buildSessions: number, indexPath = ':memory:', buildEvents = 500) {
-  const clock = { now: 0 }
+/** A persistence source over an in-memory index whose clock the spec advances, or that advances `step` on each read. */
+async function indexed(persistence: SessionPersistence, buildSessions: number, indexPath = ':memory:', buildSliceMs = 50) {
+  const clock = { now: 0, step: 0 }
   const sql = new SearchSqlFiles()
   const source = new PersistenceSource(EXTRACTION, {
     persistence,
@@ -27,11 +27,11 @@ async function indexed(persistence: SessionPersistence, buildSessions: number, i
     refreshIntervalMs: 10,
     activeSearchRefreshMs: 5_000,
     buildSessions,
-    buildEvents,
+    buildSliceMs,
     maxLiveBufferEvents: 10_000,
     onPending: () => undefined,
     logger: { warn: () => undefined },
-    now: () => clock.now,
+    now: () => (clock.now += clock.step),
   })
   const db = await openSearchDatabase(indexPath, 'delete', sql, 5_000)
   onTestFinished(() => { db.close() })
@@ -432,12 +432,28 @@ describe('persistence source', () => {
     const s = await jsonlStore()
     await s.store('long', turns(0, 'alpha', 'bravo', 'charlie', 'delta'))
     const persistence = s.ctx.sessionPersistence
-    const { source, sessions, seqs } = await indexed(persistence, 1, ':memory:', 12)
-    expect(await source.update(stopped)).toMatchObject({ idle: false, complete: false })
-    expect(seqs('long')).toEqual([2, 3, 8, 9])
+    // A zero budget indexes one event per update.
+    const { source, sessions, seqs } = await indexed(persistence, 1, ':memory:', 0)
+    for (let slice = 0; slice < 4; slice += 1) {
+      expect(await source.update(stopped)).toMatchObject({ idle: false, complete: false })
+    }
+    expect(seqs('long')).toEqual([2, 3])
     vi.spyOn(persistence, 'stat').mockResolvedValueOnce(undefined)
     source.flushed([SessionId('long')])
     expect(await source.update(stopped)).toEqual({ idle: true, complete: true })
     expect(sessions()).toEqual([])
+  })
+
+  it('shares the indexing time of one update across the Sessions it reads and stops after the event that spent it', async () => {
+    const s = await jsonlStore()
+    // Each turn holds six events, with its prompt at seq 6n + 2 and its reply at 6n + 3.
+    await s.store('long', turns(0, 'alpha', 'bravo', 'charlie', 'delta'))
+    await s.store('newer', turns(0, 'echo'), { createdAt: 2000 })
+    const { source, clock, seqs } = await indexed(s.ctx.sessionPersistence, 2, ':memory:', 24)
+    // Every clock read advances 1 ms: indexing `newer` took 7 ms, which leaves 17 events of `long` in this update.
+    clock.step = 1
+    expect(await source.update(stopped)).toMatchObject({ idle: false, complete: false })
+    expect(seqs('newer')).toEqual([2, 3])
+    expect(seqs('long')).toEqual([2, 3, 8, 9, 14, 15])
   })
 })

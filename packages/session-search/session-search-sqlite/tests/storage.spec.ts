@@ -35,7 +35,7 @@ describe('index file size', () => {
     // Enough text that the freed pages need more than one reclaim pass.
     const all = Array.from({ length: 48 }, (_, i) => `s${String(i).padStart(2, '0')}`)
     for (const id of all) await s.store(id, bulky(id))
-    const search = await s.mount({ buildSessions: 64, buildEvents: 10_000 })
+    const search = await s.mount({ buildSessions: 64, buildSliceMs: 60_000 })
     expect(await ids(search, { query: 'reply', limit: 100 })).toHaveLength(all.length)
     const path = join(s.root, 'index.sqlite')
     const built = pragma(path, 'page_count')

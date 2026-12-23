@@ -201,7 +201,7 @@ describe('index lifecycle', () => {
     // 3,000 events indexed one per slice.
     await s.store('big', turns(0, ...Array.from({ length: 500 }, (_, turn) => `tok${turn}`)))
     // No pacing pause: the case measures slice recursion, not the warmup CPU limit.
-    const search = await s.mount({ indexPath: ':memory:', buildEvents: 1, backgroundPauseMs: 0, warmupCooldownMultiplier: 0, queryWaitMs: 0 })
+    const search = await s.mount({ indexPath: ':memory:', buildSliceMs: 0, backgroundPauseMs: 0, warmupCooldownMultiplier: 0, queryWaitMs: 0 })
     await search.search({ query: 'tok0' })
     await vi.waitFor(async () => {
       expect(await search.search({ query: 'tok499' })).toMatchObject({ items: [{ sessionId: 'big' }], complete: true })
