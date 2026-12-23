@@ -1019,32 +1019,18 @@ describe('SessionProjectionCache permanent deletion', () => {
     mark(session, ['gone'])
     // Releasing the live Session queues its detach write; the deletion lands after it.
     await owner.dispose()
-    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
-    await ctx.parallel('workspace/session-deleting', {
-      sessionIds: [deleted, brandString<SessionId>('never-cached'), kept],
-      settled: settled.promise,
-    })
-    expect(await storedRecord(root, deleted)).toBeDefined()
-    settled.resolve({ deleted: [deleted, brandString<SessionId>('never-cached')], remaining: [kept] })
-    await vi.waitFor(async () => { expect(await storedRecord(root, deleted)).toBeUndefined() })
+    await ctx.parallel('workspace/session-deleted', { sessionIds: [deleted, brandString<SessionId>('never-cached')] })
+    expect(await storedRecord(root, deleted)).toBeUndefined()
     expect(cache.checkpointRowsForHeader(session.header)).toBeUndefined()
     expect(await storedRecord(root, kept)).toBeDefined()
     expect(cache.checkpointRowsForHeader(other.header)).toBeDefined()
   })
 
-  it('logs a failed record removal without rejecting and skips a deletion that removed nothing', async () => {
+  it('rejects the announcement when the record removal fails', async () => {
     const { ctx, cache } = await harness()
-    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    await ctx.parallel('workspace/session-deleting', {
-      sessionIds: [brandString<SessionId>('kept')],
-      settled: Promise.resolve({ deleted: [], remaining: [brandString<SessionId>('kept')] }),
-    })
-    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
-    await ctx.parallel('workspace/session-deleting', { sessionIds: [brandString<SessionId>('gone')], settled: settled.promise })
     const internals: { requireTable(): unknown } = cache as never
     vi.spyOn(internals, 'requireTable').mockImplementation(() => { throw new Error('domain closed') })
-    settled.resolve({ deleted: [brandString<SessionId>('gone')], remaining: [] })
-    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('domain closed')) })
-    expect(warn).toHaveBeenCalledOnce()
+    await expect(ctx.parallel('workspace/session-deleted', { sessionIds: [brandString<SessionId>('gone')] }))
+      .rejects.toThrow()
   })
 })

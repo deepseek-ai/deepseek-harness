@@ -156,28 +156,24 @@ export class ImSessionHost implements ImSessions {
   private disposed = false
 
   constructor(readonly ctx: Context, readonly config: ImConfig, readonly deps: ImSessionHostDeps) {
-    ctx.on('workspace/session-deleting', async ({ sessionIds, settled }) => {
-      void settled.then(({ deleted }) => this.resetDeleted(deleted)).catch((error: unknown) => {
-        this.ctx.logger.warn('IM could not reset deleted Sessions: %s', error)
-      })
-      await this.releaseDeleted(sessionIds)
-    })
+    ctx.on('workspace/session-stop', ({ sessionIds }) => this.releaseStopped(sessionIds))
+    ctx.on('workspace/session-deleted', ({ sessionIds }) => this.resetDeleted(sessionIds))
   }
 
   /**
-   * Release the Agents this host holds for Sessions about to be permanently deleted, without advancing any key:
-   * the deletion can still fail, in which case the key must keep pointing at its Session. Every Agent is attempted
-   * even when another fails.
-   * @param sessionIds - Sessions the Workspace is releasing.
+   * Release the Agents this host holds for stopped Sessions, without advancing any key: an archived Session stays
+   * bound and resumes on its next message, and a deletion can still fail, in which case the key must keep pointing
+   * at its Session. Every Agent is attempted even when another fails.
+   * @param sessionIds - Sessions the Workspace is stopping.
    * @returns A promise that rejects with an `AggregateError` of every failed release.
    */
-  private async releaseDeleted(sessionIds: readonly SessionId[]): Promise<void> {
+  private async releaseStopped(sessionIds: readonly SessionId[]): Promise<void> {
     const results = await Promise.allSettled(sessionIds.map(sessionId => this.deps.agents.dispose(sessionId)))
     const failures: unknown[] = []
     for (const result of results) if (result.status === 'rejected') failures.push(result.reason)
     if (failures.length > 0) {
       throw /* plain-error: Groups independent release failures; the Workspace registry only logs them. */ new AggregateError(
-        failures, 'IM could not release deleted Sessions',
+        failures, 'IM could not release stopped Sessions',
       )
     }
   }
@@ -187,7 +183,7 @@ export class ImSessionHost implements ImSessions {
    * next message opens a fresh Session instead of reopening the deleted one. A generation another reset already
    * advanced is left alone. Every key is attempted even when another fails.
    * @param sessionIds - Sessions the Workspace deleted.
-   * @returns A promise that rejects with an `AggregateError` of every failed reset, which the caller logs.
+   * @returns A promise that rejects with an `AggregateError` of every failed reset, which the Workspace registry logs.
    */
   private async resetDeleted(sessionIds: readonly SessionId[]): Promise<void> {
     const records = sessionIds.flatMap((sessionId) => {
@@ -200,7 +196,7 @@ export class ImSessionHost implements ImSessions {
     const failures: unknown[] = []
     for (const result of results) if (result.status === 'rejected') failures.push(result.reason)
     if (failures.length > 0) {
-      throw /* plain-error: Groups independent reset failures; the deletion listener logs them. */ new AggregateError(
+      throw /* plain-error: Groups independent reset failures; the Workspace registry only logs them. */ new AggregateError(
         failures, 'IM could not reset deleted Sessions',
       )
     }
