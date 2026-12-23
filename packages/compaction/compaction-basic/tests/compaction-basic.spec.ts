@@ -1065,7 +1065,7 @@ describe('pressure measurement and retention', () => {
     expect(compact.calls).toHaveLength(2)
   })
 
-  it('still prunes tool results while summary requests are paused', async () => {
+  it('skips the pressure check while summary requests are paused', async () => {
     const ctx = createContext()
     onTestFinished(() => ctx.fiber.dispose())
     new ToolResultPruner(ctx, { thresholdChars: 200, headChars: 60, tailChars: 40 })
@@ -1074,21 +1074,13 @@ describe('pressure measurement and retention', () => {
     const owner = agent(session, MODEL)
     compact.error = new Error('summary unavailable')
     await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).rejects.toThrow('summary unavailable')
-    const pruned = session.snapshotEvents().filter(event => event.type === 'compaction/prune').length
-    session.append('tool/result', {
-      turn: 2,
-      step: 1,
-      message: createToolResultMessage({
-        callId: brandString<ToolCallId>('second'),
-        content: [{ type: 'text', text: 'Y'.repeat(3_000) }],
-        isError: false,
-      }),
-    }, { surfaceOp: 'append' })
 
+    const resolveModelInfo = vi.spyOn(ctx.llm, 'resolveModelInfo')
     await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).resolves.toBeNull()
 
+    expect(resolveModelInfo).not.toHaveBeenCalled()
     expect(compact.calls).toHaveLength(1)
-    expect(session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(pruned + 1)
+    expect(session.surface.replaceGeneration).toBe(0)
   })
 
   it('does not count a cancelled attempt or a pressure configuration error as a failure', async () => {
@@ -1853,7 +1845,7 @@ describe('pressure measurement and retention', () => {
   })
 })
 
-describe('optional model-free tool-result pruning', () => {
+describe('pressure compaction with the tool-result pruner mounted', () => {
 
   const pruneConfig = { thresholdChars: 100, headChars: 20, tailChars: 10 }
 
@@ -1876,28 +1868,9 @@ describe('optional model-free tool-result pruning', () => {
     expect(session.surface.replaceGeneration).toBe(0)
   })
 
-  it('skips LLM summarization when pruning alone clears pressure', async () => {
-    const ctx = createContext(1_000)
-    void new ToolResultPruner(ctx, pruneConfig)
-    const compact = new TestCompactionEngine(ctx, {
-      headroomTokens: 0,
-      maxTokens: 8192,
-      auto: false,
-      thresholdRatio: 0.5,
-      quoteTokens: 50,
-    })
-    const session = await oversizedToolResult(ctx)
-
-    expect(ctx.tokenMeter.measure(session).totalTokens).toBeGreaterThanOrEqual(500)
-    expect(await compactIfNeeded(compact, session)).toBeNull()
-    expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(500)
-    expect(compact.calls).toHaveLength(0)
-    expect(session.surface.replaceGeneration).toBe(1)
-  })
-
-  it('summarizes the pruned surface when pruning is insufficient', async () => {
-    const ctx = createContext(2_000)
-    void new ToolResultPruner(ctx, pruneConfig)
+  it('summarizes tool results as written when pressure qualifies', async () => {
+    const ctx = createContext(4_000)
+    const prune = new ToolResultPruner(ctx, pruneConfig)
     const compact = new TestCompactionEngine(ctx, {
       headroomTokens: 0,
       maxTokens: 8192,
@@ -1906,11 +1879,13 @@ describe('optional model-free tool-result pruning', () => {
       quoteTokens: 50,
     })
     const session = await toolConversation(ctx)
+    const pruneSession = vi.spyOn(prune, 'pruneSession')
 
     expect(await compactIfNeeded(compact, session)).not.toBeNull()
+    expect(pruneSession).not.toHaveBeenCalled()
     expect(compact.calls).toHaveLength(1)
-    expect(summarizedText(compact.calls[0]!.input)).toContain('tool result middle pruned')
-    expect(summarizedText(compact.calls[0]!.input)).not.toContain('result 1 '.repeat(300))
+    expect(summarizedText(compact.calls[0]!.input)).toContain('result 1 '.repeat(300))
+    expect(summarizedText(compact.calls[0]!.input)).not.toContain('tool result middle pruned')
   })
 
   it('retains the original compaction-basic behavior without the optional plugin', async () => {

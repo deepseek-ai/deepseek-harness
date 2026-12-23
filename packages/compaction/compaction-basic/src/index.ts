@@ -378,9 +378,9 @@ export class BasicCompactionEngine extends CompactionEngine {
   /**
    * Step-boundary pressure on the routed model. After `maxPressureFailures`
    * consecutive failures, or one failure because the summary request does not
-   * fit the context window, only the model-free pass runs, until a compaction
-   * commits or the route changes. A failed attempt counts even when its own
-   * compaction committed.
+   * fit the context window, the check is skipped until a compaction commits
+   * or the route changes. A failed attempt counts even when its own compaction
+   * committed.
    */
   private async compactStepPressure(
     agent: Agent,
@@ -391,8 +391,9 @@ export class BasicCompactionEngine extends CompactionEngine {
     const recorded = this.pressureFailures.get(agent)
     const failures = recorded?.target === target ? recorded.count : 0
     const maxFailures = resolveTargetPolicy(this.config, header.config).maxPressureFailures
+    if (failures >= maxFailures) return null
     try {
-      return await this.compactPressure(agent, header, signal, false, failures >= maxFailures)
+      return await this.compactPressure(agent, header, signal, false)
     } catch (error: unknown) {
       if (!(error instanceof TargetPressureConfigError) && !signal.aborted) {
         const tooLarge = isSummarySizeFailure(error)
@@ -413,20 +414,18 @@ export class BasicCompactionEngine extends CompactionEngine {
 
   /**
    * Price the proposed header; switch checks require history below its
-   * threshold, and a paused step stops after the model-free pass.
+   * threshold.
    */
   private async compactPressure(
     agent: Agent,
     header: EpochHeader,
     signal: AbortSignal,
     requireBelowThreshold: boolean,
-    summaryPaused = false,
   ): Promise<CompactionResult | null> {
     const target = header.config
     const policy = resolveTargetPolicy(this.config, target)
     const meter = this.ctx.tokenMeter
     let measurement = meter.measure(agent.session, header)
-    const prune = this.ctx.get('toolResultPruner')
     const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal)
     assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
     const targetKey = `${target.provider}/${target.model}`
@@ -443,15 +442,6 @@ export class BasicCompactionEngine extends CompactionEngine {
       reservedCompletionTokens(header, info.defaultMaxTokens),
     )
     if (measurement.totalTokens < spec.thresholdTokens) return null
-
-    // Once pressure qualifies, land the model-free pass before choosing a
-    // summary range, then remeasure through the singleton replay fold.
-    if (prune !== undefined) {
-      prune.pruneSession(agent.session)
-      measurement = meter.measure(agent.session, header)
-    }
-    if (measurement.totalTokens < spec.thresholdTokens) return null
-    if (summaryPaused) return null
 
     const range = selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
     if (range === null) {

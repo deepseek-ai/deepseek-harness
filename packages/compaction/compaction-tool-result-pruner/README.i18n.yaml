@@ -9,8 +9,8 @@
   en: d1e83d1d335479f8
   zh: 747c5b2af42365a3
 /deepseek-ai-dsh-compaction-tool-result-pruner/summary:
-  en: a711510ce8293003
-  zh: 0150d10c05bc2e59
+  en: e7f46f65124f07e8
+  zh: 1d5bcf7cb72ae8f2
 /deepseek-ai-dsh-compaction-tool-result-pruner/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,8 +18,8 @@
   en: 03aed6a1e84dad5f
   zh: e9a62ff6294041a6
 /deepseek-ai-dsh-compaction-tool-result-pruner/use-this-package/smallest-working-composition:
-  en: 55eadf840a54d2f8
-  zh: cc6bf82f58058c7b
+  en: f6385428e3259d0b
+  zh: 7210200561c8cb3c
 /deepseek-ai-dsh-compaction-tool-result-pruner/use-this-package/what-gets-trimmed:
   en: a5cb5c94edcd91e3
   zh: ed95adc91d11bbda
@@ -27,8 +27,8 @@
   en: 9a357040ff261f6e
   zh: 7434bb64ca9bd094
 /deepseek-ai-dsh-compaction-tool-result-pruner/use-this-package/when-trimming-runs:
-  en: d72e0074faebe148
-  zh: dfb484a385a7ebbf
+  en: 110901c65bc9ff24
+  zh: 9a7d572a31814266
 /deepseek-ai-dsh-compaction-tool-result-pruner/understand-the-implementation:
   en: 57aaa53880042873
   zh: 667f54624411c37d
@@ -42,8 +42,8 @@
   en: 4544e91902960a0e
   zh: 0b07cb7e3d96267b
 /deepseek-ai-dsh-compaction-tool-result-pruner/further-exploration:
-  en: 3253e154e7610bbd
-  zh: ba28c7411fd5c8bb
+  en: eef1a8539e6232d1
+  zh: 6de15d22adcb83c2
 /deepseek-ai-dsh-compaction-tool-result-pruner/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -51,17 +51,17 @@
   en: 0b0dfb7ec1bf906f
   zh: 68f70bde796751cd
 /deepseek-ai-dsh-compaction-tool-result-pruner/model-experience/pruned-tool-result/what-the-model-sees:
-  en: 8514b5a6586bd65d
-  zh: 2a0648bea6cb81b6
+  en: 26f82229cf75f2a5
+  zh: f42d5a859ca62ce0
 /deepseek-ai-dsh-compaction-tool-result-pruner/model-experience/pruned-tool-result/token-effect:
-  en: 7dcf8188826b39dc
-  zh: a83c23deb7fdf262
+  en: b1818718ca817c8d
+  zh: b7232772de509dfb
 /deepseek-ai-dsh-compaction-tool-result-pruner/model-experience/pruned-tool-result/kv-cache-effect:
-  en: aac7de507412ba39
-  zh: bdd8f391ad9c9a81
+  en: cee6b53414673441
+  zh: b77443ae3b496266
 /deepseek-ai-dsh-compaction-tool-result-pruner/known-limitations-and-deferred-work:
-  en: 2a7be98dc032e9bc
-  zh: d6710b1130722d12
+  en: bd04850f507d740e
+  zh: d085fe9af08fbe6a
 /deepseek-ai-dsh-compaction-tool-result-pruner/known-limitations-and-deferred-work/dev-note:
   en: 19120c19286532da
   zh: 49187f1e83b31007
