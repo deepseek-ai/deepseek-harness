@@ -619,6 +619,7 @@ flowchart LR
   svc_attachments --> pkg_llm_pi_ai
   svc_attachments --> pkg_tool_fs
   svc_authorization --> pkg_llm_pi_ai
+  svc_auxiliaryModel --> pkg_api_settings_controller
   svc_auxiliaryModel --> pkg_experimental_auto_review
   svc_auxiliaryModel --> pkg_experimental_translator
   svc_auxiliaryModel --> pkg_session_title_llm
@@ -919,7 +920,7 @@ flowchart LR
 | `ctx.upstreamSkills` | `service` | [`upstream-skills`](../packages/connector/upstream-skills) | - | - | - | 保存每个 CLI 应用插件注册的内容：从厂商 GitHub 仓库下载其入口技能索引的固定上游文件，校验并缓存，文件就位后通过 `ctx.skills` 列出入口技能。 |
 | `ctx.agents` | `core` | [`agent`](../packages/core/agent) | - | [`agent-loop`](../packages/core/agent-loop), [`acp`](../packages/acp/acp), [`subagent`](../packages/subagent/subagent) | - | 拥有实时 Agent 句柄、创建／恢复工厂 seam，以及进程本地的发起方传播。 |
 | `ctx.agentDefaultModel` | `core` | [`agent-default-model`](../packages/core/agent-default-model) | - | [`api-session-controller`](../packages/api/session-controller), [`headless`](../packages/bundle/headless) | - | Reads the default ModelSelection from volatile Config and saves selections through the profile editor. |
-| `ctx.auxiliaryModel` | `core` | [`auxiliary-model`](../packages/llm/auxiliary-model) | - | [`session-title-llm`](../packages/session/session-title-llm), [`experimental-translator`](../packages/experimental/translator), [`experimental-auto-review`](../packages/experimental/auto-review), [`timeline`](../packages/experimental/timeline) | - | 按配置档设置为每项活跃任务选择模型和推理等级。 |
+| `ctx.auxiliaryModel` | `core` | [`auxiliary-model`](../packages/llm/auxiliary-model) | - | [`api-settings-controller`](../packages/api/settings-controller), [`session-title-llm`](../packages/session/session-title-llm), [`experimental-translator`](../packages/experimental/translator), [`experimental-auto-review`](../packages/experimental/auto-review), [`timeline`](../packages/experimental/timeline) | - | 按配置档设置为每项活跃任务选择模型和推理等级。 |
 | `ctx.agentLoop` | `bundle` | [`agent-loop`](../packages/core/agent-loop) | - | [`base`](../packages/bundle/base), [`sdk-minimal`](../packages/bundle/sdk-minimal) | - | 唯一的具体循环插件；扩展包依赖 dsh-agent 的事件和服务，而不依赖此包。 |
 | `ctx.mcpManager` | `core` | [`mcp-manager`](../packages/mcp/mcp-manager) | - | - | - | 依据自身 volatile servers 配置对账 mcp-client 实例，聚合它们的连接状态，并向管理界面提供 restart 与 probe。 |
 | `ctx.mcpClientHost` | `service` | [`mcp-client`](../packages/mcp/mcp-client) | - | [`mcp-manager`](../packages/mcp/mcp-manager) | - | 管理器创建它来校验、挂载、探测和授权服务器，此外不使用 mcp-client 的任何值；其服务器运行在管理器之下。 |

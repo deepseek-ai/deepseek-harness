@@ -32,4 +32,4 @@ The settings loader validates each plugin before activation. A retired Timeline 
        reasoningEffort: 'off'
    ```
 
-4. Run `dsh web --dump-config` to check explicit overrides. The dump omits schema defaults. If `auxiliary-model` has no `config.model`, it uses `automatic` at request time. For model translation, set **Translation service** to **Selected model** and save. Reusing a paid translation requires the same provider, model, output limit and explicit `off` effort. Omitting the effort can trigger a new paid request.
+4. Run `dsh web --dump-config` to check explicit overrides. The dump omits schema defaults. If `auxiliary-model` has no `config.model`, it uses `automatic` at request time. Verify the default in **Settings → Models** and each task in **Plugins**. For model translation, set **Translation service** to **Selected model** and save. Reusing a paid translation requires the same provider, model, output limit and explicit `off` effort. Omitting the effort can trigger a new paid request.
