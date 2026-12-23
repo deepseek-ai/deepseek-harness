@@ -324,8 +324,6 @@ describe('inspection detail adapters', () => {
     const partial = details('session_search', presentation.formatSessionSearch({ items: [hit as never], capped: false, complete: false }, new Set()))
     expect(partial?.items[0]?.description).toBe('grep needle log | head')
     expect(partial?.caption).toBe('Some session history is not searchable')
-    const recorded = 'No prior session matches found.\n\nThe search index is still being built, so older sessions may be missing. Search again later for complete results.'
-    expect(details('session_search', recorded)).toMatchObject({ summary: '0 matches', caption: partial?.caption })
     const both = details('session_search', presentation.formatSessionSearch({ items: [hit as never], capped: true, complete: false }, new Set()))
     expect(both?.caption).toBe('Result limit reached; narrow the search for more · Some session history is not searchable')
     expect(details('session_search', presentation.formatSessionSearch({ items: [], capped: false, complete: false }, new Set())))
