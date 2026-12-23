@@ -73,10 +73,10 @@ pnpm run typecheck
 这些 program 可以用三种可互换的 TypeScript 编译器编译和做类型检查：`typescript6` 是 `typescript` 依赖里的 JavaScript 编译器；`typescript7` 是官方的原生编译器，冷跑 `typecheck` 或 `build` 时比 `typescript6` 快四到五倍；`tsrs` 即 [tsrs](https://github.com/oxc-project/tsrs)，是 TypeScript 7 的 Rust 移植，速度更快，内存约为 `typescript6` 的一半。会编译的命令按下面三条规则判断，最先满足的那条决定所用的编译器：
 
 1. `DSH_TYPESCRIPT_COMPILER` 指定编译器，在任何机器上都有效。取值不是这三个名字时，命令在任何步骤开始之前就报错。
-2. `DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER=1` 是实验开关：CI 机器（`CI=true`）用 `typescript7`，其他机器用 `tsrs`。未设置或为空表示关闭；其他取值同样在任何步骤开始之前报错，第一个变量已经指定编译器时也不例外。
-3. 两个变量都没有设置时，每台机器都用 `typescript6` 编译。
+2. `DSH_LEGACY_TYPESCRIPT_COMPILER=1` 是 legacy 开关：任何机器都用 `typescript6`。未设置或为空表示关闭；其他取值同样在任何步骤开始之前报错，第一个变量已经指定编译器时也不例外。
+3. 两个变量都没有设置时，CI 机器（`CI=true`）用 `typescript7` 编译，其他机器用 `tsrs`。
 
-这项选择对每条会编译的命令生效，包括 `typecheck`、`build`、`dev:web`、pre-push 钩子和包脚本。有两个门禁始终用 `typescript6` 编译：`verify-node-next-types` 和 `pnpm run check:windows-wine`。门禁、Typert、测试和编辑器导入的编译器 API 不受影响，它始终来自 `typescript` 依赖，即 TypeScript 6。在 CI 中，仓库变量 `DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER` 就是实验开关，所有工作流一起切换。决定、机制和测量数据见[编译器 Agent Note](../.agents/notes/implemented/process/2026-11-28-typescript-7-native-compiler.zh.md)。
+这项选择对每条会编译的命令生效，包括 `typecheck`、`build`、`dev:web`、pre-push 钩子和包脚本。有两个门禁始终用 `typescript6` 编译：`verify-node-next-types` 和 `pnpm run check:windows-wine`。门禁、Typert、测试和编辑器导入的编译器 API 不受影响，它始终来自 `typescript` 依赖，即 TypeScript 6。在 CI 中，仓库变量 `DSH_LEGACY_TYPESCRIPT_COMPILER` 就是 legacy 开关，所有工作流一起切换。决定、机制和测量数据见[编译器 Agent Note](../.agents/notes/implemented/process/2026-11-28-typescript-7-native-compiler.zh.md)。
 
 启动编译器只能经过编译器入口 [`scripts/typescript-compiler.ts`](../scripts/typescript-compiler.ts)。命令文本写 `tsc-compat`，参数与 `tsc` 相同：包脚本里写 `tsc-compat -b tsconfig.client.json`，终端、工作流、钩子和 shell 脚本里写 `pnpm exec tsc-compat -b tsconfig.client.json`；仓库脚本则导入这个模块。`pnpm run hygiene` 的 `verify-typescript-compiler` 检查项会拒绝其他启动方式，因为裸的 `tsc` 用哪个 TypeScript 大版本编译，取决于执行它的是哪个包的脚本。
 
@@ -225,7 +225,7 @@ pnpm run start:desktop   # launch built Desktop artifacts
 pnpm run dev:desktop     # build, then launch Desktop
 ```
 
-Web 命令后面的参数会传给 `dsh web`，例如 `pnpm run dev:web --no-open --port 3081`；`dev:web` 还接受 `--skip-build` 复用现有产物树，以及 `--no-serve` 只运行重建 watcher、配合别处启动的服务器。`dev:web` 这条脚本自带 `--poll[=ms]`，它把 tsdown 与 vite 的 watcher 切换为轮询，编译器的 watcher 只有用 `typescript6` 时才轮询：在不投递文件事件的挂载上，原生编译器只会输出一次 `lib/types`，所以在那里请用默认的 `typescript6` 编译。如果 `typescript7` 在 watch 模式下把未跟踪的 `.js`、`.d.ts` 或 map 文件留在某个包的 `src` 目录里，直接删除即可。要测试 [Client 包隔离](../packages/client/modules/README.zh.md#script-isolated-packages)，每个 Loader 条目传一次 `--isolate <entry-id>[:mode]`。只写条目 id 时使用 `script`；`--isolate=ui-schedule:style` 仅限制样式作用域，`scriptandstyle` 同时启用脚本和样式隔离。临时 overlay 作为最后一个 `--patch` 传入；找不到条目时会记录 `patch: entry "<id>" not found`，不应用该补丁。Web 与 Desktop 命令都使用正常的 Harness home；[Desktop README](../apps/desktop/README.zh.md) 说明 Desktop 何时继续使用本地开发 home。根目录 `Makefile` 以 `make web`、`make dev-web`、`make desktop`、`make dev-desktop` 和 `make build` 命名同一套命令；`ARGS='--no-open'` 用于转发参数。
+Web 命令后面的参数会传给 `dsh web`，例如 `pnpm run dev:web --no-open --port 3081`；`dev:web` 还接受 `--skip-build` 复用现有产物树，以及 `--no-serve` 只运行重建 watcher、配合别处启动的服务器。`dev:web` 这条脚本自带 `--poll[=ms]`，它把 tsdown 与 vite 的 watcher 切换为轮询，编译器的 watcher 只有用 `typescript6` 时才轮询：在不投递文件事件的挂载上，原生编译器只会输出一次 `lib/types`，所以在那里请设置 `DSH_LEGACY_TYPESCRIPT_COMPILER=1`。如果 `typescript7` 在 watch 模式下把未跟踪的 `.js`、`.d.ts` 或 map 文件留在某个包的 `src` 目录里，直接删除即可。要测试 [Client 包隔离](../packages/client/modules/README.zh.md#script-isolated-packages)，每个 Loader 条目传一次 `--isolate <entry-id>[:mode]`。只写条目 id 时使用 `script`；`--isolate=ui-schedule:style` 仅限制样式作用域，`scriptandstyle` 同时启用脚本和样式隔离。临时 overlay 作为最后一个 `--patch` 传入；找不到条目时会记录 `patch: entry "<id>" not found`，不应用该补丁。Web 与 Desktop 命令都使用正常的 Harness home；[Desktop README](../apps/desktop/README.zh.md) 说明 Desktop 何时继续使用本地开发 home。根目录 `Makefile` 以 `make web`、`make dev-web`、`make desktop`、`make dev-desktop` 和 `make build` 命名同一套命令；`ARGS='--no-open'` 用于转发参数。
 
 `pnpm dsh`、`start:web` 和 `dev:web` 以 `--heapsnapshot-near-heap-limit=1` 和 `--report-on-fatalerror` 启动源码启动器。进程耗尽 V8 堆时，会在堆接近上限时写入一个 `Heap.*.heapsnapshot`，并在中止时写入一份 `report.*.json` 诊断报告；两者都位于仓库根目录，并已被 Git 忽略。为数 GB 的堆写入快照会阻塞进程数十秒，需要堆之外的空闲内存，占用的磁盘空间与堆大小相当；可在 Chrome DevTools 的 Memory 面板中打开。两个文件都包含进程内存，其中有 `DEEPSEEK_API_KEY` 等凭据和会话内容，因此只应保存在可信机器上，不要附加到 Issue 或聊天中。
 

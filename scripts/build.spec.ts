@@ -68,13 +68,13 @@ describe('repository build CLI', () => {
   })
 
   it.each([
-    [{}, 'typescript7', 'typescript6'],
-    [{ CI: 'true' }, 'typescript7', 'typescript6'],
-    [{ DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: '1', CI: 'true' }, 'typescript6', 'typescript7'],
-    [{ DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: '1' }, 'typescript6', 'tsrs'],
-    [{ CI: 'true', DSH_TYPESCRIPT_COMPILER: 'typescript7' }, 'typescript6', 'typescript7'],
-    [{ DSH_TYPESCRIPT_COMPILER: 'tsrs' }, 'typescript6', 'tsrs'],
-    [{ DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: '1', DSH_TYPESCRIPT_COMPILER: 'typescript6' }, 'typescript7', 'typescript6'],
+    [{}, 'typescript6', 'tsrs'],
+    [{ CI: 'true' }, 'typescript6', 'typescript7'],
+    [{ DSH_LEGACY_TYPESCRIPT_COMPILER: '1', CI: 'true' }, 'typescript7', 'typescript6'],
+    [{ DSH_LEGACY_TYPESCRIPT_COMPILER: '1' }, 'typescript7', 'typescript6'],
+    [{ DSH_TYPESCRIPT_COMPILER: 'typescript7' }, 'typescript6', 'typescript7'],
+    [{ CI: 'true', DSH_TYPESCRIPT_COMPILER: 'typescript6' }, 'typescript7', 'typescript6'],
+    [{ DSH_LEGACY_TYPESCRIPT_COMPILER: '1', DSH_TYPESCRIPT_COMPILER: 'tsrs' }, 'typescript6', 'tsrs'],
   ] as const)('cross-checks the build of %j with %s', (selection, expected, builds) => {
     const env: NodeJS.ProcessEnv = { ...selection }
     const { compiler, description } = buildCompiler(true, env)
@@ -85,23 +85,23 @@ describe('repository build CLI', () => {
   })
 
   it.each([
-    [{}, 'typescript6', ''],
-    [{ CI: 'true' }, 'typescript6', ''],
-    [{ DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: '1' }, 'tsrs', ' (DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER=1)'],
-    [{ DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: '1', CI: 'true' }, 'typescript7', ' (DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER=1)'],
-    [{ DSH_TYPESCRIPT_COMPILER: 'tsrs' }, 'tsrs', ''],
-    [{ DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: '1', CI: 'true', DSH_TYPESCRIPT_COMPILER: 'typescript6' }, 'typescript6', ''],
+    [{}, 'tsrs', ''],
+    [{ CI: 'true' }, 'typescript7', ''],
+    [{ DSH_LEGACY_TYPESCRIPT_COMPILER: '1' }, 'typescript6', ' (DSH_LEGACY_TYPESCRIPT_COMPILER=1)'],
+    [{ DSH_LEGACY_TYPESCRIPT_COMPILER: '1', CI: 'true' }, 'typescript6', ' (DSH_LEGACY_TYPESCRIPT_COMPILER=1)'],
+    [{ DSH_TYPESCRIPT_COMPILER: 'typescript6' }, 'typescript6', ''],
+    [{ DSH_LEGACY_TYPESCRIPT_COMPILER: '1', CI: 'true', DSH_TYPESCRIPT_COMPILER: 'tsrs' }, 'tsrs', ''],
   ] as const)('resolves %j to %s for a build, with the start-line note %j', (selection, expected, selectedBy) => {
     const env: NodeJS.ProcessEnv = { ...selection }
     expect(buildCompiler(false, env)).toEqual({ compiler: expected, description: `${describeCompiler(expected)}${selectedBy}` })
     expect(env.DSH_TYPESCRIPT_COMPILER).toBe(expected)
   })
 
-  it.each([false, true])('resolves no compiler for an unknown name or an experimental switch value other than 1 (cross-check %j)', (crossCheck) => {
+  it.each([false, true])('resolves no compiler for an unknown name or a legacy switch value other than 1 (cross-check %j)', (crossCheck) => {
     expect(() => buildCompiler(crossCheck, { DSH_TYPESCRIPT_COMPILER: 'ts6' })).toThrow('names no compiler')
-    const misconfigured: NodeJS.ProcessEnv = { DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: 'true', DSH_TYPESCRIPT_COMPILER: 'typescript6' }
-    expect(() => buildCompiler(crossCheck, misconfigured)).toThrow('DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER must be 1 when set, got "true"')
-    expect(misconfigured.DSH_TYPESCRIPT_COMPILER).toBe('typescript6')
+    const misconfigured: NodeJS.ProcessEnv = { DSH_LEGACY_TYPESCRIPT_COMPILER: 'true', DSH_TYPESCRIPT_COMPILER: 'typescript7' }
+    expect(() => buildCompiler(crossCheck, misconfigured)).toThrow('DSH_LEGACY_TYPESCRIPT_COMPILER must be 1 when set, got "true"')
+    expect(misconfigured.DSH_TYPESCRIPT_COMPILER).toBe('typescript7')
   })
 
   it.each([

@@ -240,9 +240,9 @@ function pnpmGate(
  * @param crossCheck - Use the official compiler of the other TypeScript major than the one that builds in
  *   this environment, as the `crossCheck` column of the [implementation table](./typescript-compiler.ts) names it.
  * @param env - Environment of this process; receives the name of the returned compiler.
- * @returns The compiler, and its description for the start line: with the experimental switch when the switch
+ * @returns The compiler, and its description for the start line: with the legacy switch when the switch
  *   selected it, or with the compiler that builds when this is a cross-check.
- * @throws If the environment names no known compiler or sets the experimental switch to a value other than `1`.
+ * @throws If the environment names no known compiler or sets the legacy switch to a value other than `1`.
  */
 export function buildCompiler(
   crossCheck: boolean,
