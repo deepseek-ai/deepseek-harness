@@ -120,7 +120,7 @@ kind: "package-reference"
 | [`src/activation.ts`](src/activation.ts) | 执行期记录、容量槽、子级锁与本地输出捕获 |
 | [`src/continuation-messages.ts`](src/continuation-messages.ts) | agent 消息、返回指引与结算通知 |
 | [`src/types.ts`](src/types.ts) | 公开的请求、结果与提供方约定 |
-| [`src/descriptor.ts`](src/descriptor.ts) | 版本化的 `subagent/descriptor` 会话事件词汇 |
+| [`src/descriptor.ts`](src/descriptor.ts) | 版本化的 `subagent/descriptor` 事件类型，以及对已存储描述记录的严格 Zod 校验 |
 | [`src/catalog.ts`](src/catalog.ts) | parent 自有的 `subagent/catalog` 事件与分块 host projection |
 | [`src/child-agent.ts`](src/child-agent.ts) | 子级组装、委派策略、深度辅助函数 |
 | [`src/model-selection.ts`](src/model-selection.ts) | 初始选择要求，以及从子级模型投影兼容恢复 |
