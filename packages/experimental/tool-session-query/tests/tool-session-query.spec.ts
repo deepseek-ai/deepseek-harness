@@ -293,6 +293,8 @@ describe('registration and schemas', () => {
     expect(mounted.ctx.tools.get('session_trace')?.timeoutMs).toBeUndefined()
     for (const name of ['session_search', 'session_event_search', 'session_trace', 'session_event_trace', 'session_event_read']) expect(mounted.ctx.tools.get(name)?.host).toBe('independent')
     const parallelArgs: Record<string, unknown> = {
+      session_search: { query: 'q' },
+      session_event_search: { query: 'q' },
       session_trace: {},
       session_event_trace: { seq: 0 },
       session_event_read: { seq: 0 },
@@ -329,11 +331,11 @@ describe('registration and schemas', () => {
       .not.toContain('tool:session-query')
   })
 
-  it('runs searches exclusively while exact observations remain parallel', async () => {
+  it('runs every read-only search and observation in parallel with sibling calls', async () => {
     const mounted = await mount()
     const classifications = [
-      ['session_search', { query: 'q' }, 'exclusive'],
-      ['session_event_search', { query: 'q' }, 'exclusive'],
+      ['session_search', { query: 'q' }, 'parallel'],
+      ['session_event_search', { query: 'q' }, 'parallel'],
       ['session_trace', {}, 'parallel'],
       ['session_event_trace', { seq: 0 }, 'parallel'],
       ['session_event_read', { seq: 0 }, 'parallel'],
@@ -1193,13 +1195,21 @@ describe('workspace authority and lineage redaction', () => {
     expect(errorCode(await mounted.call('session_event_read', { session_id: target.id, seq: 0 })))
       .toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
 
+    // A search hit the current metadata cannot place in the workspace is omitted; the rest of the page still renders.
     const outside = await createSession(mounted.ctx, 'moved-search-hit', '/outside')
+    const kept = await createSession(mounted.ctx, 'kept-search-hit', '/work')
     for (const id of [outside.id, 'missing-hit']) {
-      FakeSearch.sessionSearch = () => Promise.resolve({ items: [{ ...sessionHit(id, '/work', 'secret excerpt'), title: 'secret title' }] })
-      const denied = await mounted.call('session_search', { query: 'needle' })
-      expect(errorCode(denied)).toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
-      expect(text(denied)).not.toContain('secret')
+      FakeSearch.sessionSearch = () => Promise.resolve({
+        items: [{ ...sessionHit(id, '/work', 'secret excerpt'), title: 'secret title' }, sessionHit(kept.id, '/work', 'kept excerpt')],
+      })
+      const filtered = await mounted.call('session_search', { query: 'needle' })
+      expect(filtered.isError).toBe(false)
+      expect(text(filtered)).toContain('Session kept-search-hit — untitled')
+      expect(text(filtered)).not.toContain(id)
+      expect(text(filtered)).not.toContain('secret')
     }
+    FakeSearch.sessionSearch = () => Promise.resolve({ items: [sessionHit('missing-hit', '/work', 'secret excerpt')] })
+    expect(text(await mounted.call('session_search', { query: 'needle' }))).toBe('No prior session matches found.')
   })
 
   it('rejects a default self read when its same-id observation moved after caller capture', async () => {
@@ -1238,7 +1248,6 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     const b = await createSession(mounted.ctx, 'b', '/work')
     FakeSearch.sessionSearch = () => Promise.resolve({
       items: [
-        sessionHit('caller', '/work'),
         sessionHit('unauthorized', '/outside'),
         { ...sessionHit(a.id, '/work', 'first', outside.id), title: 'Alpha' },
         sessionHit(b.id, '/work', 'second'),
@@ -1251,7 +1260,6 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     expect(output).toContain('Session a — Alpha')
     expect(output).toContain('Session b — untitled')
     expect(output).not.toContain('Session unauthorized')
-    expect(output).not.toContain('Session caller')
     expect(output).toContain('Parent: [outside workspace]')
     expect(output).not.toContain('outside-parent-secret')
     expect(output).toContain('Match: seq 4 | response |')

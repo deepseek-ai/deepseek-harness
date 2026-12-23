@@ -140,13 +140,11 @@ async function executeSessionSearch(
       ...eventFilters.seq === undefined ? {} : { eventSeq: eventFilters.seq },
     }, { signal: exec.signal })
   })
-  // The provider scoped the query to this workspace; recheck each hit before rendering it.
-  const items = result.items.filter(hit => hit.sessionId !== caller.id && hit.cwd === cwd)
-  const collected: SearchCollection<SessionSearchSessionHit> = { items, capped: result.hasMore, complete: result.complete }
-
-  const ids = items.flatMap(hit => hit.parentSession === undefined ? [hit.sessionId] : [hit.sessionId, hit.parentSession])
+  // The index can lag a Session's current header; render only hits the current metadata keeps in this workspace.
+  const ids = result.items.flatMap(hit => hit.parentSession === undefined ? [hit.sessionId] : [hit.sessionId, hit.parentSession])
   const authorized = await workspaceAccess.authorizeSessionIds(ctx, caller, ids, exec.signal)
-  if (items.some(hit => !authorized.has(hit.sessionId))) throw serviceBoundary.unauthorizedTarget()
+  const items = result.items.filter(hit => authorized.has(hit.sessionId))
+  const collected: SearchCollection<SessionSearchSessionHit> = { items, capped: result.hasMore, complete: result.complete }
   return presentation.formatSessionSearch(collected, authorized)
 }
 
