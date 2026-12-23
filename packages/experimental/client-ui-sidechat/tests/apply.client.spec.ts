@@ -156,7 +156,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   } as never)
   const statusStore = createSnapshotStore<SessionStatusSnapshot>(new Map())
   ctx.provide('uiSession', { sessionStatus: statusStore } as never)
-  ctx.provide('uiSession.sessionStatus', statusStore as never)
+  ctx.provide('uiSession:sessionStatus', statusStore as never)
   const unregisterActivity = vi.fn()
   const register = vi.fn<SessionPanelActivities['register']>(() => unregisterActivity)
   ctx.provide('sessionPanelActivities', { register } as never)

@@ -1,0 +1,17 @@
+- heading "@fixture/missing-bundle" [level=3]
+- text: 未运行 未安装
+- group:
+  - status: 无法读取或解析此插件
+  - text: 收起详情
+  - paragraph: "dsh: cannot resolve profile bundle \"@fixture/missing-bundle\" from the dsh installation or {{home}}/profiles/scaffold; run 'dsh plugin --profile scaffold install' if its dependency is not installed"
+- button "安装 @fixture/missing-bundle" [disabled]: 安装插件
+- status
+- switch "启用 @fixture/missing-bundle" [checked]: 停用插件
+- button "更多"
+- complementary:
+  - heading "版本信息" [level=4]
+  - term: 代码来源
+  - definition: 未安装
+  - term: 包名
+  - definition:
+    - code: "@fixture/missing-bundle"

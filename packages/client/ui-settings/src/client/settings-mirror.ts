@@ -72,7 +72,7 @@ export class SettingsDescribeMirror implements SettingsDescribeFace {
   private generation = 0
 
   /**
-   * @param ctx - the providing plugin's context, whose `remote.settings`
+   * @param ctx - the providing plugin's context, whose `remote:settings`
    * namespace answers the describe read.
    */
   constructor(private readonly ctx: ClientContext) {

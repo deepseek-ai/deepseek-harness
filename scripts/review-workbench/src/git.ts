@@ -5,7 +5,7 @@ import { posix } from 'node:path'
 import { lineRows } from './lines.ts'
 import { isUtf8 } from 'node:buffer'
 import { commandOptions } from './process.ts'
-import { decision, inventory, manifest, scenario, sourceFile, toolArtifact } from './paths.ts'
+import { decision, inventory, manifest, scenario, sourceFile, sourceRole, svgFile, toolArtifact } from './paths.ts'
 import { objectId } from './github.ts'
 import type { Patch, Role, Hunk } from './types.ts'
 
@@ -36,35 +36,76 @@ function common(dir: string) {
   return realpathSync(run(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).toString().trim())
 }
 
-/**
- * Assign one file group independently of semantic filters.
- * @param p - Repository-relative path.
- * @returns Primary file group.
- */
-export function role(p: string): Role {
-  if (p.startsWith('snapshots/') || /\/(expected|__snapshots__)\//.test(p) || p.includes('.expected.'))
-    return 'output'
-  if (
+const previewHome = 'packages/experimental/webworker-runtime/tests/fixtures/vfs-example/home/'
+
+function generated(p: string): boolean {
+  if (p.startsWith(previewHome)) {
+    const file = p.slice(previewHome.length)
+    return /^(?:sessions\/--dsh-workspace--\/[^/]+\/session\.v\d+\.jsonl|storages\/[^/]+\.json)$/.test(file)
+  }
+  return (
     /^(THIRD_PARTY_NOTICES\.md|docs\/(cli-help[^/]*|cordis-api\/[^/]+|agent-lifecycle)(\.zh)?\.md)$/.test(p) ||
     /^packages\/(core\/session\/src\/known-event-types|session\/session-format-catalog\/src\/generated)\.ts$/.test(p) ||
     /\.i18n\.yaml$|^packages\/.*\/(api|slot)-catalog\.ts$/.test(p) ||
     /^docs\/(persistence-schema\.json|(.+-)?(config|tool|persistence)-catalog\.)/.test(p) ||
     /^docs\/(event-producer-consumer\.|module-graph\.|dependency-catalog\.json)/.test(p) ||
     /^docs\/persistence-changes\/.+\.schema\.json|\/native\/protocol\.schema\.json$/.test(p) ||
-    /\.generated\.|^pnpm-lock\.yaml$|\/dsh-doc\/references\/packages\.md$|\/generated-remote-stub\.ts$/.test(p)
+    /\.generated\.|\/dsh-doc\/references\/packages\.md$|\/generated-remote-stub\.ts$/.test(p) ||
+    /(^|\/)(pnpm-lock\.yaml|packages\.lock\.json|package-lock\.json|Cargo\.lock|uv\.lock)$/.test(p) ||
+    /^api-report\/[^/]+\/[^/]+\.md$/.test(p) ||
+    p === '.agents/notes/archived/manifest.json' ||
+    /^packages\/bundle\/sdk-preset\/presets\/[^/]+\.patch\.yml$/.test(p)
   )
-    return 'generated'
-  if (
-    /(^|\/)(tests?|__tests__|__fixtures__|fixtures|testdata|e2e|benchmarks|test-support)(\/|$)/.test(p) ||
-    /\.(spec|test|e2e|bench)\.|(^|\/)test_[^/]+\.py$|_test\.(go|py)$/.test(p)
-  )
+}
+
+const testDriver = /\.(?:spec|test|e2e|bench|snapshot)\.[cm]?[jt]sx?$/
+const testData = /(^|\/)(?:__fixtures__|fixtures|testdata|__mocks__)\//
+const testDir = /(^|\/)(?:tests?|Tests|__tests__|desktop-tests|e2e|fuzz)\//
+const buildScript = /^(?:apps\/[^/]+|packages\/[^/]+\/[^/]+|native\/[^/]+)\/scripts\//
+const languageFile = /(?:^|\/)locales?\/(?:[^/]+\/)?[a-z]{2}(?:[-_][a-zA-Z0-9]+)*\.json$/
+const media = /\.(?:avif|bmp|gif|icns|ico|jpe?g|png|svg|webp|mp3|ogg|wav|mp4|webm|otf|ttf|woff2?)$/i
+
+function dictionary(p: string, name: string): boolean {
+  if (languageFile.test(p) || /\/_locales\/[^/]+\/messages\.json$/.test(p)) return true
+  if (/(?:^|-)locales?\.ts$/.test(name)) return true
+  return p.includes('/locales/') && name.endsWith('.ts') && name !== 'index.ts'
+}
+
+/**
+ * Assign one file group independently of semantic filters. Test inputs can
+ * include entire packages, while test-support workspaces have real manifests.
+ * @param p - Repository-relative Git path.
+ * @returns Primary file group.
+ */
+export function role(p: string): Role {
+  const name = posix.basename(p)
+  if (p.startsWith('snapshots/')) {
+    if (p === 'snapshots/AGENTS.md') return 'docs'
+    if (/^snapshots\/[^/]+\/[^/]+\/workspace\//.test(p)) return 'tests'
+    if (scenario.test(p) || /^session(?:\.\d+)?(?:\.v\d+)?\.jsonl$/.test(name) ||
+      name.includes('.expected.') || p.includes('/workspace.expected/')) return 'output'
     return 'tests'
-  if (/^(packages|apps)\/.*\/SKILL\.md$/.test(p)) return 'code'
-  if (/\.(md|mdx|rst|txt)$|^docs\/|^\.agents\/notes\/|\/docs\//.test(p)) return 'docs'
-  if (/^(scripts|\.github|\.agents)\/|(^|\/)(tsconfig[^/]*|.*\.config)\.[^/]+$/.test(p)) return 'config'
-  const code = /\.(?:[mc]?[jt]sx?|css|scss|vue|svelte|c|cc|h|hpp|cxx|cpp|cs|m|mm|rs|py|swift|sql|kt|java|go|rb|zig|html)$|\/locale\//.test(
-    p,
-  )
+  }
+  if (/^vitest\.[^/]+\.ts$/.test(p) || p === '.pnpmfile.cjs') return 'config'
+  if (/(^|\/)(workspace\.expected|__snapshots__)\//.test(p) || name.endsWith('.snap')) return 'output'
+  // The expected-output suite stores executable *.expected.e2e.ts files alongside its baselines.
+  if (testDriver.test(name)) return 'tests'
+  if (/(^|\/)expected\//.test(p) || /(^|\.)expected\./.test(name) || /^scripts\/snapshots\/.*\.jsonl?$/.test(p)) return 'output'
+  if (generated(p)) return 'generated'
+  if (testData.test(p)) return 'tests'
+  if (/^(packages|apps)\/.*\/SKILL\.md$/.test(p) && !testDir.test(p)) return 'code'
+  if (/\.(md|mdx|rst)$/.test(name)) return 'docs'
+  if (testDir.test(p) || /^test_.+\.py$|^conftest\.py$|_test\.(go|py)$|(?:^|_)tests?\.rs$|^test_support\.rs$/.test(name))
+    return 'tests'
+  if (manifest.test(p) || /^(?:tsconfig[^/]*\.json|.*\.config\.[^/]+|tsdown\.[^/]+\.ts)$/.test(name)) return 'config'
+  if (/(^|\/)(benchmarks|test-support)\//.test(p)) return 'tests'
+  if (media.test(name)) return 'media'
+  if (/\.txt$|^docs\/|^\.agents\/notes\/|\/docs\//.test(p)) return 'docs'
+  if (/^(scripts|\.github|\.agents)\//.test(p) || buildScript.test(p) ||
+    /\/native\/(?:[^/]+\/)*scripts\/|\/native\/build\.mjs$/.test(p) || name === 'build.rs') return 'config'
+  if (dictionary(p, name)) return 'locale'
+  const code = sourceFile.test(name) ||
+    /\.(?:css|scss|vue|svelte|c|cc|h|hpp|cxx|cpp|inc|cs|m|mm|rs|py|swift|sql|kt|java|go|rb|zig|html|s|S|hlsl|metal)$/.test(name)
   return code ? 'code' : 'config'
 }
 function parsePatch(text: string, file: Patch) {
@@ -300,10 +341,10 @@ export function sourcePaths(files: Patch[], index: Map<string, string>, side: 'b
   for (const f of files) {
     if (f.binary) continue
     const p = side === 'base' ? f.oldPath : f.path
-    if (sourceFile.test(p) || manifest.test(p) || toolArtifact(p) ||
+    if (sourceFile.test(p) || svgFile.test(p) || manifest.test(p) || toolArtifact(p) ||
       p === inventory || decision.test(p) || scenario.test(p)) paths.add(p)
     if (p.endsWith('/package.json')) packages.add(posix.dirname(p))
-    if (f.role === 'code' && p.includes('/src/')) packages.add(p.slice(0, p.indexOf('/src/')))
+    if (sourceRole(f.role) && p.includes('/src/')) packages.add(p.slice(0, p.indexOf('/src/')))
   }
   for (const p of index.keys()) {
     if (packages.has(posix.dirname(p)) && posix.basename(p) === 'package.json') paths.add(p)

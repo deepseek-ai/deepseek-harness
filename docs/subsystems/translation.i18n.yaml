@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/translation.md
 /text-translation:
-  en: fe10b0616f7bc164
-  zh: 84a392a62efdaab9
+  en: 9d2cd5ab489eae8a
+  zh: cbd952de5ae08345
 /text-translation/requests-and-results:
-  en: 485abf6107c73e68
-  zh: 78a274d488274035
+  en: 771d20047967e351
+  zh: 376ac5f232062bdc
 /text-translation/failures-and-data-handling:
-  en: 436e55e924e3ad1e
-  zh: c8548fda1e86b078
+  en: 1723e5ee14ce6883
+  zh: 1d18eaed9939c52c
 /text-translation/persistent-translations:
-  en: 40d175fbe66fd4cd
-  zh: bff18511a8d386e9
+  en: d25dfeb49ef75752
+  zh: 891cf397ff278842
 /text-translation/reasoning-display:
-  en: aaf7d361b682fe4a
-  zh: 485e89bdb063665e
+  en: d005f9382ace0209
+  zh: 2d27318ed7087a05

@@ -1,6 +1,7 @@
 /** Host-driven integration over an isolated Client fixture. */
 
 import { createServer, type Server } from 'node:http'
+import { connect } from 'node:net'
 import { createContext, runInContext } from 'node:vm'
 import { WebSocketServer } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -130,6 +131,28 @@ describe('experimental Inspector real Worker', () => {
     }
     cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
     expect((await cdp.call('Runtime.enable')).error).toBeUndefined()
+  })
+
+  it('keeps the Worker running when the peer of a rejected upgrade resets its connection', async () => {
+    inspector = await startInspector({ port: 0, captureFetch: false, profileStalls: false })
+    const target = new URL(inspector.endpoint.webSocketDebuggerUrl)
+    const failure = vi.spyOn(console, 'error')
+    try {
+      for (const path of [`${target.pathname}?clientSourceId=`, '/ingest']) {
+        const socket = connect(Number(target.port), target.hostname)
+        socket.on('error', (error) => { void error /* The reset below is the tested input. */ })
+        await new Promise<void>((resolve) => { socket.once('connect', resolve) })
+        socket.write(`GET ${path} HTTP/1.1\r\nHost: ${target.host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`)
+        const status = await new Promise<string>((resolve) => { socket.once('data', (data: Buffer) => { resolve(data.toString('latin1')) }) })
+        expect(status).toMatch(/^HTTP\/1\.1 40[03] /)
+        socket.resetAndDestroy()
+      }
+      cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
+      expect((await cdp.call('Runtime.enable')).error).toBeUndefined()
+      expect(failure.mock.calls.flat().join(' ')).not.toContain('Worker stopped unexpectedly')
+    } finally {
+      failure.mockRestore()
+    }
   })
 
   it('switches between Host and Client contexts and routes Client RemoteObjects', async () => {

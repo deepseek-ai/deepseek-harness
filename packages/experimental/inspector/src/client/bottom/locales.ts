@@ -85,11 +85,11 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  title: 'NodeJS инспектор',
+  title: 'Инспектор NodeJS',
   toggle: 'Переключить инспектор NodeJS',
   close: 'Свернуть',
-  resize: 'Изменение размера панели инспектора NodeJS',
-  frameTitle: 'NodeJS инспектор',
+  resize: 'Изменить размер панели инспектора NodeJS',
+  frameTitle: 'Инспектор NodeJS',
   tabsLabel: 'Представления инструментов разработчика',
   tabError: 'Не удалось отобразить эту вкладку.',
   panelError: 'Не удалось отобразить эту панель.',

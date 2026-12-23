@@ -2,7 +2,7 @@
 /**
  * Browser half of the adaptive directory picker over the production slot
  * runtime: the boot advertisement selects the provider Factory inside the
- * unified `directory.browser`, ordinary occupants fill the three workspace
+ * unified `directory.browser`, ordinary occupants fill the four workspace
  * holes, and the actual dialog or chooser driver runs through the owner
  * conversation the hole passes in.
  */
@@ -24,6 +24,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 const HOLES = [
   'conversation.hero.workspace.directoryFlow', 'sidebar.workspaces.directoryFlow', 'workspace.picker.directoryFlow',
+  'workspace.dialogs.directoryFlow',
 ] as const
 const HOME = '/home/u'
 const homeListing: DirectoryListing = {
@@ -72,7 +73,7 @@ describe('adaptive directory picker client half', () => {
     expect(inject).toEqual(['slots', 'remoteAccess'])
   })
 
-  it('maps a browse advertisement to the in-app dialog through the unified Factory in all three holes', async () => {
+  it('maps a browse advertisement to the in-app dialog through the unified Factory in all four holes', async () => {
     const { runtime, pickDirectory, listDirectory } = await bench({ kind: 'browse' })
     await declareHoles(runtime)
     expect(runtime.slots.snapshot(FLOW)).toMatchObject([{ type: 'factory', name: 'directory.browser', scope: 'root' }])
@@ -80,14 +81,14 @@ describe('adaptive directory picker client half', () => {
 
     runtime.renderSlot(HOLES[0], owner())
     await runtime.flush()
-    expect(screen.getAllByRole('heading', { name: '选择工作区目录' })).toHaveLength(1)
+    expect(screen.getAllByRole('heading', { name: '选择文件夹' })).toHaveLength(1)
     expect(listDirectory).toHaveBeenCalled()
     expect(pickDirectory).not.toHaveBeenCalled()
 
     for (const [index, hole] of HOLES.slice(1).entries()) {
       runtime.renderSlot(hole, owner())
       await runtime.flush()
-      expect(screen.getAllByRole('heading', { name: '选择工作区目录' })).toHaveLength(index + 2)
+      expect(screen.getAllByRole('heading', { name: '选择文件夹' })).toHaveLength(index + 2)
     }
   })
 
@@ -102,8 +103,34 @@ describe('adaptive directory picker client half', () => {
     await runtime.flush()
     expect(pickDirectory).toHaveBeenCalledOnce()
     expect(props.onPicked).toHaveBeenCalledWith('/tmp/picked')
-    expect(screen.queryByRole('heading', { name: '选择工作区目录' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '选择文件夹' })).toBeNull()
     expect(listDirectory).not.toHaveBeenCalled()
+  })
+
+  it('runs the native chooser from the hole of the Edit workspace dialog and reports the picked path', async () => {
+    const { runtime, pickDirectory } = await bench({ kind: 'native' })
+    await declareHoles(runtime)
+    const props = owner()
+    runtime.renderSlot('workspace.dialogs.directoryFlow', props)
+    await runtime.flush()
+    expect(pickDirectory).toHaveBeenCalledOnce()
+    expect(props.onPicked).toHaveBeenCalledExactlyOnceWith('/tmp/picked')
+    expect(props.onCancel).not.toHaveBeenCalled()
+    expect(props.onError).not.toHaveBeenCalled()
+  })
+
+  it('opens the in-app dialog in the hole of the Edit workspace dialog once its owner asks', async () => {
+    const { runtime, pickDirectory, listDirectory } = await bench({ kind: 'browse' })
+    await declareHoles(runtime)
+    // A closed flow draws nothing; the dialog opens with the owner's request.
+    const flow = runtime.renderSlot('workspace.dialogs.directoryFlow', owner({ open: false }))
+    await runtime.flush()
+    expect(screen.queryByRole('heading', { name: '选择文件夹' })).toBeNull()
+    flow.update(owner())
+    await runtime.flush()
+    expect(screen.getAllByRole('heading', { name: '选择文件夹' })).toHaveLength(1)
+    expect(listDirectory).toHaveBeenCalled()
+    expect(pickDirectory).not.toHaveBeenCalled()
   })
 
   it('prefers the local desktop bridge over the Host chooser on a native advertisement', async () => {

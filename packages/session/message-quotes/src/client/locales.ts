@@ -38,7 +38,7 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  'quote.add': 'Текст цитаты',
+  'quote.add': 'Цитировать текст',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */

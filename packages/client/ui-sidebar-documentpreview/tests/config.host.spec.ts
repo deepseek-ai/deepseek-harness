@@ -16,6 +16,11 @@ it('resolves each limit object to the shared defaults and rejects out-of-range l
   expect(() => host.Config({ excel: { timeoutMs: 2_147_483_648 } })).toThrow()
 })
 
+it('accepts legacy newFilePreview values and keeps the old default', () => {
+  expect(host.Config({}).newFilePreview.get()).toBe(false)
+  for (const newFilePreview of [true, false]) expect(host.Config({ newFilePreview }).newFilePreview.get()).toBe(newFilePreview)
+})
+
 it('activates without Host behavior', async () => {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })

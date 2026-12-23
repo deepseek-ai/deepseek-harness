@@ -28,7 +28,7 @@ declare module '@deepseek-ai/cordis' {
 const SETTINGS_NAMESPACE = 'action-cards'
 
 /** Required services (cordis fiber inject). */
-export const inject = ['slots', 'locale', 'remote', 'remote.actionCards', 'configForms']
+export const inject = ['slots', 'locale', 'remote', 'remote:actionCards', 'configForms']
 
 /**
  * Provide the body registry and register the UI for the plugin lifetime.

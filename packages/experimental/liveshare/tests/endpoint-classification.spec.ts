@@ -38,4 +38,17 @@ describe('owner-only namespaces', () => {
     expect(presets).not.toHaveLength(0)
     for (const [endpoint, classOf] of presets) expect(classOf, endpoint).toBe('owner-only')
   })
+
+  it('classifies every Workspace endpoint except the follow stream as owner-only', () => {
+    const { 'workspace/follow': follow, ...writes } = Object.fromEntries(
+      Object.entries(VIEWER_ENDPOINT_CLASSES).filter(([endpoint]) => endpoint.startsWith('workspace/')),
+    )
+    // A reader follows the Workspaces that hold a Session it can see and changes nothing in them. The writes
+    // regroup the owner's Sessions and replace the directories new Sessions start in, and the folder check
+    // answers whether any path on the owner's machine is a directory, so a row classified as reader-* here
+    // would hand that reach to every reader.
+    expect(follow).toBe('reader-workspace-read')
+    expect(writes).toMatchObject({ 'workspace/updateEnvironment': 'owner-only', 'workspace/checkResources': 'owner-only' })
+    for (const [endpoint, classOf] of Object.entries(writes)) expect(classOf, endpoint).toBe('owner-only')
+  })
 })

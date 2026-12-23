@@ -25,7 +25,7 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用此包
 
-在 Web 或 Desktop 中打开插件页，在官方分组启用 **随对话更新的标题**。关闭后移除其配置层。
+在 Web 或 Desktop 中打开**插件**，启用**随对话更新的标题**。关闭插件后恢复根据首条消息生成标题的策略。两种策略共用 [`auxiliary-model-session-title` 配置项](../../llm/auxiliary-model/README.zh.md)中配置的模型和推理等级。
 
 开关会更改已有和新建 Session 的标题提供方。符合条件的用户提示词或显式刷新会触发标题请求；模型被要求在已有生成标题仍能描述主要主题或任务时逐字保留它。自动更新不会覆盖用户固定的标题。智能体的工具目录保持不变。
 

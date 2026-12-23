@@ -48,7 +48,7 @@ async function fixture(fail = false) {
   }
   new Remote()
   const list = vi.fn<Context['remote']['pluginInventory']['list']>()
-  await ctx.plugin((scope) => { scope.provide('remote.pluginInventory', { list }) })
+  await ctx.plugin((scope) => { scope.provide('remote:pluginInventory', { list }) })
   const preference = createSnapshotStore({ value: { enabled: true } })
   const setBlocked = vi.fn(async (_field: string, _value: boolean) => true)
   const getForm = vi.fn(() => ({ ...preference, set: setBlocked }))
@@ -72,7 +72,7 @@ async function fixture(fail = false) {
     send: vi.fn(), end: vi.fn(), dispose: vi.fn(),
   }) satisfies RemoteStreamHandle<readonly CuaSessionApp[], never>
   const sessionApps = vi.fn<Context['remote']['cuaAccess']['sessionApps']>(makeStream(async function* () { yield [] }))
-  ctx.provide('remote.cuaAccess', {
+  ctx.provide('remote:cuaAccess', {
     systemInputConfiguration: vi.fn(async () => ({ ok: true as const, value: { blocked: false, writable: true } })),
     setSystemInputBlocked: vi.fn(),
     previewAvailable: vi.fn(async () => ({ ok: true as const, value: true })),
@@ -83,6 +83,7 @@ async function fixture(fail = false) {
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
+    'plugins.item.preview': { kind: 'keyed', scope: 'root' },
     'plugins.item.control': { kind: 'keyed', scope: 'root' },
     'plugins.item': { kind: 'list', scope: 'root' }, 'shell.overlay': { kind: 'list', scope: 'root' },
     'conversation.composer': { kind: 'chain', scope: 'session' },
@@ -264,9 +265,9 @@ it('labels the built-in item, follows the active locale, opens its page, and ski
     const label = item.options.label
     assert(typeof label === 'function')
     expect(label()).toBe('Computer use')
-    const settings = item.inject!()
-    assert(typeof settings.chinese === 'function')
-    const chinese = settings.chinese as () => boolean
+    const preview = f.ctx.slots.entries('plugins.item.preview')[0]!.inject!()
+    assert(typeof preview.chinese === 'function')
+    const chinese = preview.chinese as () => boolean
     expect(chinese()).toBe(false)
     const control = f.ctx.slots.entries('plugins.item.control')[0]!.inject!()
     assert(typeof control.openDetails === 'function')

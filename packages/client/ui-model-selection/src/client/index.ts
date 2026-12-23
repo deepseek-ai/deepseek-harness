@@ -101,7 +101,7 @@ const NS = 'model'
  * Required services: the contribution registry, the seat's slot registry, locale, the service's own faces, and the
  * `uiResponsive` owner of the seat's `useMobile` prop.
  */
-export const inject = ['commandUi', 'locale', 'sessions', 'slots', 'remote', 'remote.session', 'remote.models', 'remote.subagents', 'uiResponsive']
+export const inject = ['commandUi', 'locale', 'sessions', 'slots', 'remote', 'remote:session', 'remote:models', 'remote:subagents', 'uiResponsive']
 
 /**
  * Client plugin body: mount ModelDirectoryResolver, register the `model` dictionaries,

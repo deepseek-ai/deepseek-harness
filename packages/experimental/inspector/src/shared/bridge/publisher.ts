@@ -4,7 +4,11 @@ import type { StallProfileSummary } from '../stalls.ts'
 import type { InspectorJsonValue } from '../json.ts'
 import type { InspectorQuery, InspectorQueryRequester, InspectorQueryResultFor } from './messages/query/commands.ts'
 
-/** Transport-independent observation publisher. */
+/**
+ * Transport-independent observation publisher.
+ * The source can close without its producers' involvement, such as after a Worker failure, so every call after close is
+ * discarded without an error.
+ */
 export interface InspectorPublisher {
   /** Publish one validated observation. */
   publish(topic: string, payload: InspectorJsonValue, monotonicMs?: number): void

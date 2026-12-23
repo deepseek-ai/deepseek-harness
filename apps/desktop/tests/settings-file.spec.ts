@@ -298,3 +298,41 @@ it('discards historical unlock eligibility on any first versioned write', async 
     version: '1', updates: { channel: 'stable', allowTestAuthPopupWindow: false },
   })
 })
+
+it.each([{}, { version: '1' }])('persists a missing channel across package changes for %j', async (version) => {
+  const { root, file } = await fixture(JSON.stringify({ ...version, extra: 1, updates: { future: true } }))
+  await readDesktopSettings(root, 'develop')
+  const saved = await readFile(file.path, 'utf8')
+  expect(JSON.parse(saved)).toEqual({ version: '1', extra: 1, updates: { future: true, channel: 'develop' } })
+  await readDesktopSettings(root, 'stable')
+  expect(await readFile(file.path, 'utf8')).toBe(saved)
+  expect(await new DesktopUpdateSettings(root, 'stable').load()).toMatchObject({ channel: 'develop' })
+})
+
+it('honors a channel saved between the startup read and lock acquisition', async () => {
+  const { file } = await fixture('{"version":"1"}')
+  const before = await file.read()
+  await file.saveUpdates({ channel: 'nightly', channelUnlocked: true })
+  vi.spyOn(file, 'read').mockResolvedValueOnce(before)
+  await file.initialize('develop')
+  expect(await file.read()).toMatchObject({
+    kind: 'ready', document: { version: '1', updates: { channel: 'nightly', channelUnlocked: true } },
+  })
+})
+
+it('keeps preferences and the effective channel after a failed write and retries at startup', async () => {
+  const raw = '{"version":"1","linuxTrayEnabled":false,"updates":{"channelUnlocked":true}}'
+  const { root, file } = await fixture(raw)
+  vi.spyOn(atomic, 'writeFileAtomic').mockRejectedValueOnce(new Error('read-only'))
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  expect((await readDesktopSettings(root, 'develop')).linuxTrayEnabled).toBe(false)
+  expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(file.path), expect.any(Error))
+  expect(await readFile(file.path, 'utf8')).toBe(raw)
+  expect(await new DesktopUpdateSettings(root, 'develop').load()).toMatchObject({
+    kind: 'ready', channel: 'develop', unlocked: true,
+  })
+  await readDesktopSettings(root, 'develop')
+  expect(await file.read()).toMatchObject({
+    kind: 'ready', document: { version: '1', linuxTrayEnabled: false, updates: { channel: 'develop', channelUnlocked: true } },
+  })
+})

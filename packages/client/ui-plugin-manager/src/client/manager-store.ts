@@ -407,12 +407,8 @@ export function failedChange(change: PluginUpdateResult['result']): boolean {
 export interface PluginManagerState {
   /** `unavailable` when the Host runs without a managed profile; `error` keeps the last packages. */
   readonly status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable'
-  /**
-   * Manual refresh feedback: `refreshing` until reads settle and the 400 ms minimum elapses;
-   * `failed` after a failed refresh without cached inventory; otherwise `idle`, including
-   * cached refresh failures reported by toast. Background reads do not start the spinner.
-   */
-  readonly refreshStatus: 'idle' | 'refreshing' | 'failed'
+  /** Manual refresh stays busy for at least 400 ms. Retrying an existing read error preserves its sidebar action on failure. */
+  readonly refreshStatus: 'idle' | 'refreshing' | 'retrying'
   /**
    * What a manual refresh is waiting for: its reads, then the version check of the `current`th of `total` registry
    * packages; `null` outside a manual refresh and once its reads and checks settled.
@@ -716,7 +712,7 @@ export class PluginManagerController {
   })
 
   /**
-   * @param ctx - the tab plugin's context, whose `remote.pluginManager` and `remote.pluginInventory` namespaces answer.
+   * @param ctx - the tab plugin's context, whose `remote:pluginManager` and `remote:pluginInventory` namespaces answer.
    */
   constructor(
     private readonly ctx: ClientContext,
@@ -847,7 +843,7 @@ export class PluginManagerController {
       setEnabled: (packageName, enabled) => {
         const pkg = this.getSnapshot().packages.find(pkg => pkg.name === packageName)
         if (enabled && pkg?.availability === 'missing' && pkg.installTarget !== undefined) {
-          this.openCatalogInstall(pkg, pkg.installTarget, true, resolveText)
+          this.prepareCatalogInstall(pkg, pkg.installTarget, true, resolveText)
           return
         }
         void this.run(packageName, { packageName, action: enabled ? 'enable' : 'disable' }, async () => {
@@ -860,22 +856,7 @@ export class PluginManagerController {
         const pkg = this.getSnapshot().packages.find(pkg => pkg.name === packageName)
         const target = pkg?.installTarget
         if (pkg === undefined || target === undefined || pkg.availability === 'installation') return
-        if (!pkg.installed) {
-          this.openCatalogInstall(pkg, target, pkg.enabled, resolveText)
-          return
-        }
-        // An installed package is removed before another version is installed. Without HMR a running bundle stays
-        // installed, and the installation over it waits for the restart.
-        void this.run(packageName, { packageName, action: 'uninstall' }, async () => {
-          const removed = await this.ctx.remote.pluginManager.removeBundle(packageName)
-          if (removed.ok && removed.value.error?.code === 'stop-profile') {
-            this.openCatalogInstall(pkg, target, pkg.enabled, resolveText)
-            return
-          }
-          // A failed removal throws; without HMR a removal waits for the restart, and the installation follows it.
-          this.applied(removed, packageName)
-          this.openCatalogInstall(pkg, target, pkg.enabled, resolveText)
-        })
+        this.prepareCatalogInstall(pkg, target, pkg.enabled, resolveText)
       },
       uninstall: (packageName) => {
         this.pendingConfirm = () => this.run(packageName, { packageName, action: 'uninstall' }, async () => {
@@ -1140,10 +1121,11 @@ export class PluginManagerController {
    * without clearing cached cards; a failed read checks nothing.
    */
   private async refresh(): Promise<void> {
-    if (this.disposed || this.getSnapshot().refreshStatus === 'refreshing') return
+    const { status, refreshStatus } = this.getSnapshot()
+    if (this.disposed || refreshStatus !== 'idle') return
     const startedAt = Date.now()
     this.patch({
-      refreshStatus: 'refreshing',
+      refreshStatus: status === 'error' ? 'retrying' : 'refreshing',
       refreshProgress: { phase: 'loading' },
       ...this.getSnapshot().notice?.kind === 'refresh-failed' ? { notice: null } : {},
     })
@@ -1165,10 +1147,16 @@ export class PluginManagerController {
   /** Publish refresh feedback only before disposal. */
   private settleRefresh(): void {
     if (this.disposed) return
-    const failed = this.getSnapshot().status === 'error'
-    this.patch(failed && this.hasCachedInventory
-      ? { status: 'ready', refreshStatus: 'idle', notice: { kind: 'refresh-failed', seq: ++this.noticeSeq } }
-      : { refreshStatus: failed ? 'failed' : 'idle' })
+    const { status, refreshStatus } = this.getSnapshot()
+    if (status === 'error') {
+      this.patch({
+        status: this.hasCachedInventory && refreshStatus !== 'retrying' ? 'ready' : 'error',
+        refreshStatus: 'idle',
+        notice: { kind: 'refresh-failed', seq: ++this.noticeSeq },
+      })
+    } else {
+      this.patch({ refreshStatus: 'idle' })
+    }
   }
 
   private async read(): Promise<void> {
@@ -1198,7 +1186,6 @@ export class PluginManagerController {
         this.hasCachedInventory = true
         this.patch({
           status: 'ready',
-          refreshStatus: this.getSnapshot().refreshStatus === 'refreshing' ? 'refreshing' : 'idle',
           packages: sortPackages(bundles.value.map(bundle => packageView(bundle, plugins.value))),
         })
         this.dropStaleVersions()
@@ -1228,6 +1215,25 @@ export class PluginManagerController {
   /** Whether a settlement arrives too late to matter: the store is disposed, or the dialog moved on. */
   private gone(signal: AbortSignal): boolean {
     return this.disposed || signal.aborted
+  }
+
+  /** Remove an existing dependency before installation; a startup-only running copy is replaced over its files. */
+  private prepareCatalogInstall(
+    pkg: PackageView, target: NonNullable<BundleInfo['installTarget']>, enabled: boolean, resolveText: PluginManagerFace['resolveText'],
+  ): void {
+    if (!pkg.installed) {
+      this.openCatalogInstall(pkg, target, enabled, resolveText)
+      return
+    }
+    void this.run(pkg.name, { packageName: pkg.name, action: 'uninstall' }, async () => {
+      const removed = await this.ctx.remote.pluginManager.removeBundle(pkg.name)
+      if (removed.ok && removed.value.error?.code === 'stop-profile') {
+        this.openCatalogInstall(pkg, target, enabled, resolveText)
+        return
+      }
+      this.applied(removed, pkg.name)
+      this.openCatalogInstall(pkg, target, enabled, resolveText)
+    })
   }
 
   /** Reuse the install dialog with an exact catalog target and an explicit selection outcome. */

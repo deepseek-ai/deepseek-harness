@@ -115,7 +115,7 @@ bundle 只能列出自己包内的 patch 文件，所以 `presets/` 下的文件
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **会重启 agent loop 的重载会终止连接上已有的 Session**——实时重载会重启配置发生变化的插件，以及所有依赖它的插件。其中包含 agent loop 时（例如修改 `system-prompt.includeHarnessIdentity` 之后），进行中的回合以 aborted 结束，之后对这些 Session 的请求以 [`session agent was disposed outside the server`](../../sdk/server/README.zh.md) 失败。之后新建的 Session 可以正常使用，原有的 Session 在运行时重启后才能恢复。用启动 patch 把 `hmr` 配置项设为 `disabled: true`，可以像 `sdk` profile 那样让配置在进程存续期间保持不变。
+- **会重启 agent loop 的重载会终止连接上已有的 Session**——实时重载会重启配置发生变化的插件，以及所有依赖它的插件。其中包含 agent loop 时（例如 profile 的修改停用或移除了 agent loop 所依赖的配置项之后），进行中的回合以 aborted 结束，之后对这些 Session 的请求以 [`session agent was disposed outside the server`](../../sdk/server/README.zh.md) 失败。之后新建的 Session 可以正常使用，原有的 Session 在运行时重启后才能恢复。用启动 patch 把 `hmr` 配置项设为 `disabled: true`，可以像 `sdk` profile 那样让配置在进程存续期间保持不变。
 - **每个进程一个默认值**——SDK 协议不携带 preset 选择；一个进程创建的每个 Session 都挂载 registry 默认值。
 - **不能按 id 给子配置项打 patch**——启动 patch 要重写其 preset 声明的整个 `config`。
 - **只包含随发行版交付的声明**——Web profile 通过自身 patch 或已安装 bundle 添加的 preset 不属于本 profile；请用启动 patch 添加。

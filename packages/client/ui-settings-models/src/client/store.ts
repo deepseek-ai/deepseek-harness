@@ -230,8 +230,8 @@ export class ModelsSettingsStore {
   private readonly pendingLoads = new Set<PromiseWithResolvers<void>>()
 
   /**
-   * @param ctx - the page plugin's context, whose `remote.llm` and
-   * `remote.credentials` namespaces carry the directory and credential reads.
+   * @param ctx - the page plugin's context, whose `remote:llm` and
+   * `remote:credentials` namespaces carry the directory and credential reads.
    * @param schema - settings-owned schema and immutable path operations.
    * @param describeFace - the shared mirror's describe face (namespace views and writability).
    */

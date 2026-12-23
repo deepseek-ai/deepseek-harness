@@ -133,6 +133,8 @@ it('reports a failed connector state read with a retry button until the state re
   expect(screen.getByRole('alert').textContent).toContain(en.loadFailed)
   fireEvent.click(screen.getByRole('button', { name: en.retry }))
   expect(actions.retry).toHaveBeenCalledOnce()
+  set({ status: 'loading', connectors: {} })
+  expect(screen.getByRole('alert').textContent).toContain(en.loadFailed)
   set({ status: 'ready', connectors: {} })
   expect(screen.queryByRole('alert')).toBeNull()
 })

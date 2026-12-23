@@ -99,6 +99,7 @@ async function uploadHarness(
     ctx,
     steer: vi.fn((message: UserMessage) => { accept('next-step', message) }),
     followup,
+    wake: vi.fn(),
     cancel: vi.fn(),
   } satisfies Agent
   agent.ctx = createScope(ctx, agent).ctx

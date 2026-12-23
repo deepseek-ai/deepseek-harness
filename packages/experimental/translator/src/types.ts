@@ -4,11 +4,8 @@ import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 /** Anonymous browser endpoint selected for one translation. */
 export type AnonymousTranslationProvider = 'google' | 'bing'
 
-/** Explicit native DeepSeek credential route selected for paid translation. */
-export type PaidTranslationProvider = 'deepseek-account' | 'deepseek-official'
-
-/** Explicit anonymous endpoint or native paid model route. */
-export type TranslationProvider = AnonymousTranslationProvider | PaidTranslationProvider
+/** Anonymous endpoint or the shared auxiliary model. */
+export type TranslationProvider = AnonymousTranslationProvider | 'llm'
 
 /** Text and provider-supported language tags supplied by a consumer. */
 export interface TranslationRequest {
@@ -39,19 +36,19 @@ interface TranslationSpecFields {
 /** Fully resolved anonymous endpoint request. */
 export interface AnonymousTranslationSpec extends TranslationSpecFields { readonly provider: AnonymousTranslationProvider }
 
-/** Fully resolved native request with its required durable Session identity. */
-export interface PaidTranslationSpec extends TranslationSpecFields {
-  readonly provider: PaidTranslationProvider
-  /** Existing durable Session; required before paid request admission. */
+/** Fully resolved auxiliary-model request with its required durable Session identity. */
+export interface LlmTranslationSpec extends TranslationSpecFields {
+  readonly provider: 'llm'
+  /** Existing durable Session; required before model request admission. */
   readonly sessionId: SessionId
 }
 
 /** Fully resolved routing and language choices for one provider request. */
-export type TranslationSpec = AnonymousTranslationSpec | PaidTranslationSpec
+export type TranslationSpec = AnonymousTranslationSpec | LlmTranslationSpec
 
 /** Provider-independent identity of one reusable translation. */
 export interface TranslationIdentity {
-  /** Explicit provider route; results from different providers remain distinct. */
+  /** Resolved provider route; results from different providers remain distinct. */
   readonly provider: string
   /** Exact submitted source fragment. */
   readonly text: string
@@ -87,7 +84,7 @@ declare module '@deepseek-ai/dsh-session/types' {
 }
 
 /** Failures distinct from caller cancellation and service disposal. */
-export type TranslationErrorCode = 'TRANSLATION_TEXT_LIMIT' | 'TRANSLATION_HTTP_ERROR'
+export type TranslationErrorCode = 'TRANSLATION_INVALID_CONFIG' | 'TRANSLATION_TEXT_LIMIT' | 'TRANSLATION_HTTP_ERROR'
   | 'TRANSLATION_INVALID_RESPONSE' | 'TRANSLATION_RESPONSE_LIMIT' | 'TRANSLATION_REQUEST_FAILED' | 'TRANSLATION_TIMEOUT'
   | 'TRANSLATION_SESSION_REQUIRED' | 'TRANSLATION_SESSION_INACTIVE' | 'TRANSLATION_STORAGE_ERROR'
   | 'TRANSLATION_UNAVAILABLE'

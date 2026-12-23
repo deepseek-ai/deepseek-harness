@@ -114,7 +114,7 @@ export async function agentIn(
     : await createLiveSession(ctx, { id: id, meta: { cwd } })
   const agent: Agent = {
     id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(), inbox: unsupportedInbox(),
-    send() {}, followup() {}, steer() {}, inject() {}, cancel() {},
+    send() {}, followup() {}, steer() {}, inject() {}, wake() {}, cancel() {},
     whenIdle: async () => {}, runMaintenance: task => task(new AbortController().signal),
   }
   return { agent, register: () => registerTestAgent(ctx, agent) }

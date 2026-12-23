@@ -16,7 +16,7 @@ Schedule 在修改 FIFO 内检查准入，确认 Session 收件箱 flush 及持�
 <a id="durable-tasks"></a>
 ## 持久任务
 
-插件 README 拥有当前 [v2 任务 schema、v1 默认值与持久 JSON 示例](../../packages/schedule/schedule/README.zh.md#storage-format)。领域保留名称、路由和整单元布局。七种时间类型均保持权威性；规范化保留已提交发生时点，不将 Cron 转为 RRULE。
+插件 README 拥有当前 [v3 任务 schema、更早版本的默认值与持久 JSON 示例](../../packages/schedule/schedule/README.zh.md#storage-format)。领域保留名称、路由和整单元布局。七种时间类型均保持权威性；规范化保留已提交发生时点，不将 Cron 转为 RRULE。
 
 损坏的存储、无效行、与任务身份不一致的键及不支持的版本在任务激活前拒绝。打开失败不改变介质。文件不存在时从空域开始。目标 Session 缺失的任务仍在管理界面中可见；读取任务从不激活其 Session。
 
@@ -90,7 +90,7 @@ RRULE 接受有界的 RFC 5545 子集，以共享的 [`rrule.ts` 解析器](../.
 | `new_once` | 首次投递前预留 Session id，需要时创建该 Session，然后保存为 `session` 并复用。重试和重启保留该预留标识。 |
 | `new` | 每次投递创建 Session。创建前持久化 `pendingDelivery.targetSessionId`，使失败尝试重用同一 Session。 |
 
-创建时省略目标则默认 `new_once`。新增或替换 `new`、`new_once` 目标需要嵌入环境提供 Session 创建能力。SDK 组合缺少该能力时，在保存前以 `invalid_rule` 拒绝这些请求；已有 `session` 目标仍可使用。创建值 `cwd` 和 `agentPreset` 可省略，使用 Host 默认值。创建的 Session 会加入其目录已注册的 Workspace（如有），且尚无标题时使用任务标题；`new` 另加该规则时区中的创建分钟。加入或重命名失败会记录日志，但不阻断投递。
+创建时省略目标则默认 `new_once`。新增或替换 `new`、`new_once` 目标需要嵌入环境提供 Session 创建能力。SDK 组合缺少该能力时，在保存前以 `invalid_rule` 拒绝这些请求；已有 `session` 目标仍可使用。创建值都可省略，使用 Host 默认值：`agentPreset`，以及至多其一的 `workspaceId` 和 `cwd`。用 `workspaceId` 指定 Workspace 的目标，在该 Workspace 环境的主目录里创建 Session，Session 属于该 Workspace；启用任务时，没有 Workspace 使用该 id 会以 `invalid_rule` 拒绝；Workspace 被删除之后，投递以 `workspace/not-found` 失败，不创建 Session，任务保持到期。Session 已创建但 Workspace 无法把它记到名下时，投递同样失败，错误为 `session/workspace-attach-failed`：Session 保留预留的身份，之后的投递先把它挂上再发送。`cwd` 是不属于任何 Workspace 的 Session 的目录，不会用它查找 Workspace。创建的 Session 在尚无标题时使用任务标题；`new` 另加该规则时区中的创建分钟。重命名失败会记录日志，但不阻断投递。
 
 <a id="task-management"></a>
 ## 任务管理

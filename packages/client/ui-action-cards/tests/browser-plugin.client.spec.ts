@@ -37,7 +37,7 @@ it('binds actions to the displayed session, serves registered bodies and removes
   } }, (_props: { renderSlot?: unknown }) => null)
   const act = vi.fn().mockResolvedValue({ ok: true, value: { status: 'accepted' } })
   ctx.provide('remote', { actionCards: { act } })
-  ctx.provide('remote.actionCards', { act })
+  ctx.provide('remote:actionCards', { act })
   ctx.provide('configForms', settingsForms().service)
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
@@ -98,7 +98,7 @@ it('adds the card switch to General settings while the Host serves action-cards,
     'settings.general.group.display.item': { kind: 'list', scope: 'root' },
   } }, (_props: { renderSlot?: unknown }) => null)
   ctx.provide('remote', { actionCards: { act: vi.fn() } })
-  ctx.provide('remote.actionCards', { act: vi.fn() })
+  ctx.provide('remote:actionCards', { act: vi.fn() })
   ctx.provide('locale', new LocaleRuntime(ctx))
   const { form, service: configForms } = settingsForms()
   ctx.provide('configForms', configForms)

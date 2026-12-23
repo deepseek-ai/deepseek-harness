@@ -84,10 +84,10 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   waiting: 'Ожидание одобрения',
-  'detail.aria': 'Детали утверждения',
+  'detail.aria': 'Подробности одобрения',
   escalation: 'Инструмент {toolName} запрашивает привилегированное выполнение',
   reject: 'Отклонить',
-  rejectCountdown: 'Отклонить ({seconds}s)',
+  rejectCountdown: 'Отклонить ({seconds} с)',
   allow: 'Разрешить',
   allowOnce: 'Разрешить один раз',
   rememberChoice: 'Запомнить мой выбор',

@@ -35,7 +35,7 @@ async function bench() {
   ctx.provide('remote', {
     $mount: async (contribution: unknown) => {
       mounted.push(contribution)
-      ctx.provide('remote.liveshareShares', shares as never)
+      ctx.provide('remote:liveshareShares', shares as never)
       return async () => {}
     },
     liveshareShares: shares,

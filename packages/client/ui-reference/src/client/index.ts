@@ -41,8 +41,8 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 
 /** Required services: the trigger registry, the Remote namespaces, and the copy. */
 export const inject = [
-  'inputTriggers', 'locale', 'sessions', 'remote', 'remote.fileReferences',
-  'remote.sessionReferenceResolver', 'remote.workspaceFiles', 'sidebarRight', 'slots', 'uiConversation',
+  'inputTriggers', 'locale', 'sessions', 'remote', 'remote:fileReferences',
+  'remote:sessionReferenceResolver', 'remote:workspaceFiles', 'sidebarRight', 'slots', 'uiConversation',
 ]
 
 /**

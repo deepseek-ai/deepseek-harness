@@ -228,7 +228,7 @@ async function mounted(initial?: Baseline): Promise<{
     apply: async (pluginCtx: Context) => { dispose = await mountAccess(pluginCtx, contribution, initial) },
   })
   // The generated namespace arrives after the mount, as `$mount` provides it.
-  ctx.provide('remote.remoteAccess', remote.remoteAccess as never)
+  ctx.provide('remote:remoteAccess', remote.remoteAccess as never)
   await vi.waitFor(() => { expect(stream).toBeDefined() })
   return {
     ctx,

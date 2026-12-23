@@ -60,7 +60,8 @@ export function bundleDocumentImage(props: BundleDetailSectionProps): BundleDocu
  */
 export function bundleDocumentHasOverview(props: BundleDetailSectionProps, hasHeroPreview: boolean): boolean {
   const state = props.details[bundleDetailKey(props.name, props.version, props.language)]
-  if (state === undefined || state.status === 'loading') return false
+  if (state === undefined) return false
+  if (state.status === 'loading') return state.retrying === true
   if (state.status === 'error') return true
   if (state.detail.status !== 'found') return false
   if (hasHeroPreview && bundleDocumentImage(props) !== undefined) return false

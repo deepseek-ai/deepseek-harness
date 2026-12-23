@@ -51,7 +51,7 @@ async function fixture(fail = false, navigation = true) {
   const prepare = vi.fn(async () => ({ ok: true, value: {} }))
   const cancelPreparation = vi.fn(async () => ({ ok: true, value: {} }))
   const transcribe = vi.fn(async () => ({ ok: true, value: {} }))
-  ctx.provide('remote.speech', { configure, prepare, cancelPreparation, transcribe })
+  ctx.provide('remote:speech', { configure, prepare, cancelPreparation, transcribe })
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {

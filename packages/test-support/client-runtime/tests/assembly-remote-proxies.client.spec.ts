@@ -19,8 +19,8 @@ async function drain(source: AsyncIterable<unknown>): Promise<unknown[]> {
 describe('remoteNamespacesOf', () => {
   it('collects remote.<ns> injects in both inject forms plus the namespaces of registered endpoints, skipping Gateway-internal ones', () => {
     const modules = new Map<string, ClientPluginModule>([
-      ['a', { apply() {}, inject: ['slots', 'remote.settings', 'remote', 'remote.remoteConnection'] }],
-      ['b', { apply() {}, inject: { 'remote.session': { required: true }, connection: { required: false } } }],
+      ['a', { apply() {}, inject: ['slots', 'remote:settings', 'remote', 'remote:remoteConnection'] }],
+      ['b', { apply() {}, inject: { 'remote:session': { required: true }, connection: { required: false } } }],
       ['c', { apply() {} }],
     ])
     const mock = RemoteMock.create().unary('goals/create', ok({ id: 'g' })).stream('workspace/follow', openStream())

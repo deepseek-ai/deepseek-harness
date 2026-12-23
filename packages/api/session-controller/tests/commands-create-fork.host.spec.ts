@@ -96,12 +96,13 @@ describe('Session creation failures', () => {
     const failed = await baseContext()
     const workspace = {
       id: 'workspace-1' as WorkspaceId,
-      path: '/workspace',
+      defaultEnvironmentId: 'environment-1',
       attachSession: () => Promise.reject(new Error('read-only workspace')),
-    } as unknown as Workspace
+    }
     failed.provide('workspaceRegistry', {
       get: () => workspace,
       list: () => [workspace],
+      environments: { mainDirectory: () => '/workspace' },
     } as never)
     const failedController = new SessionCommandController(
       failed,
@@ -113,6 +114,28 @@ describe('Session creation failures', () => {
       workspaceId: workspace.id,
     }), 'session/workspace-attach-failed')
     await failed.fiber.dispose()
+  })
+
+  it('creates a Workspace Session in the main directory of the default environment and attaches it', async () => {
+    const ctx = await baseContext()
+    const attachSession = vi.fn<Workspace['attachSession']>(() => Promise.resolve())
+    const workspace = {
+      id: 'workspace-1' as WorkspaceId,
+      defaultEnvironmentId: 'environment-1',
+      attachSession,
+    }
+    const mainDirectory = vi.fn(() => '/environment/main')
+    ctx.provide('workspaceRegistry', { get: () => workspace, environments: { mainDirectory } } as never)
+    const createSession = vi.fn(publishedSession(ctx, brandString<SessionId>('placed-session')))
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx, { createSession }), '/default')
+
+    await expect(controller.create({ workspaceId: workspace.id })).resolves.toEqual({ sessionId: 'placed-session' })
+
+    expect(mainDirectory).toHaveBeenCalledExactlyOnceWith('environment-1')
+    expect(createSession.mock.calls[0]?.[0].cwd).toBe('/environment/main')
+    expect(ctx.sessions.get(brandString<SessionId>('placed-session'))?.header.cwd).toBe('/environment/main')
+    expect(attachSession).toHaveBeenCalledExactlyOnceWith('placed-session')
+    await ctx.fiber.dispose()
   })
 
   it.each([

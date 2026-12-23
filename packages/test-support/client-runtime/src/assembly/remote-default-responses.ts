@@ -15,6 +15,8 @@ export const remoteDefaultResponses: RemoteTable = {
     'session/list': ok({ items: [] }),
     // ui-workspace startup with no entries; first-use initialization is ineligible.
     'workspace/initializeDefault': ok(undefined),
+    // The Session panel's folder rows ask on mount; nothing is unavailable unless a case says so.
+    'workspace/checkResources': ok({ unavailable: [] }),
     // ui-settings `mirror.ensure()` at apply and again on `connection/reset`.
     'settings/describe': ok({ writable: true, hasDocument: false, namespaces: [] }),
     // remote-connection reads the advertised address when its settings section registers.
@@ -67,7 +69,9 @@ export const remoteDefaultResponses: RemoteTable = {
     // ui-settings-account shares the account snapshot across settings and the sidebar menu.
     'account/watch': openStream([{ type: 'snapshot', state: { status: 'signed-out', attempt: null, links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' } } }]),
     // api-workspace-controller client `apply`: the follow stream's opening baseline, then open.
-    'workspace/follow': openStream([{ type: 'baseline', value: { items: [], archivedSessionIds: [], pinnedSessionIds: [] } }]),
+    'workspace/follow': openStream([{
+      type: 'baseline', value: { items: [], environments: [], archivedSessionIds: [], pinnedSessionIds: [] },
+    }]),
     // api-remote-access client `mountAccess`: the owner's access snapshot, then open.
     'remoteAccess/follow': openStream([{ type: 'baseline', owner: true }]),
     // ui-sidebar-terminal header entry `agent-terminals`: the displayed Session's terminal roster, then open.

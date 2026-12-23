@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-exec-host",
   "description": "Workspaces of folders on registered execution hosts, whose Sessions run their tool calls there",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.0-alpha.1",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"

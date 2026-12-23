@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -27,8 +27,8 @@ vi.mock('../scripts/native-package-builds.mjs', () => ({
   nativeBuildEnvironment: vi.fn((arch: string, environment: NodeJS.ProcessEnv) => ({ ...environment, VSCMD_ARG_TGT_ARCH: arch })),
 }))
 
-const buildHelper = '--dir packages/computer-use/cua-windows run build:native:x64'
-const buildCaptureHelper = '--dir packages/computer-use/app-cast run build:native --arch x64'
+const buildHelper = (arch: string) => `--dir packages/computer-use/cua-windows run build:native:${arch}`
+const buildCaptureHelper = (arch: string) => `--dir packages/computer-use/app-cast run build:native --arch ${arch}`
 
 // Keep the real orchestration and manifest reads; this suite owns no release directories or subprocesses.
 vi.mock('node:fs', async importOriginal => ({
@@ -75,24 +75,31 @@ it('builds the official Linux AppImage and records its selected feed after smoke
     expect.stringContaining('feeds/linux-x64/'))
 })
 
-it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons before package and runtime preparation in every signing mode', async (target) => {
+it.each([
+  ['mac-arm64', 'darwin', 'arm64', 'arm64'], ['mac-x64', 'darwin', 'arm64', 'x64'],
+  ['win-x64', 'win32', 'x64', 'x64'], ['win-arm64', 'win32', 'x64', 'arm64'],
+] as const)('builds %s native addons before package and runtime preparation in every signing mode', async (target, platform, host, arch) => {
   for (const mode of [undefined, '--unsigned', '--prepare-only']) {
     const { run, stages } = supervisor()
-    const invocation = parseDesktopPackageInvocation([target, ...(mode === undefined ? [] : [mode])],
-      target === 'win-x64' ? 'win32' : 'darwin', target === 'win-x64' ? 'x64' : 'arm64')
+    const invocation = parseDesktopPackageInvocation([target, ...(mode === undefined ? [] : [mode])], platform, host)
     await packageTarget(invocation, environment, run)
-    const native = `run build:native --arch ${invocation.target.arch}`
+    const native = `run build:native --arch ${arch}`
     expect(stages.filter(stage => stage.startsWith('run build'))).toEqual([
       mode === '--unsigned' ? 'run build --profile local' : 'run build:official', native,
     ])
     const pack = mode === '--unsigned' ? 'exec tsx apps/desktop/scripts/pack-local-packages.ts' : 'run release:pack'
     const packIndex = stages.findIndex(stage => stage.startsWith(pack))
     expect(stages.indexOf(native)).toBeLessThan(packIndex)
-    if (target === 'win-x64') {
-      expect(stages.slice(0, packIndex)).toEqual(expect.arrayContaining([buildHelper, buildCaptureHelper]))
-      const capture = run.run.mock.calls.find(([stage]) => stage === buildCaptureHelper)!
-      expect(capture[3].env).toMatchObject({ VSCMD_ARG_TGT_ARCH: 'x64' })
+    if (platform === 'win32') {
+      const captureStage = buildCaptureHelper(arch)
+      expect(stages.slice(0, packIndex)).toEqual(expect.arrayContaining([buildHelper(arch), captureStage]))
+      const capture = run.run.mock.calls.find(([stage]) => stage === captureStage)!
+      expect(capture[3].env).toMatchObject({ VSCMD_ARG_TGT_ARCH: arch })
       expect(capture[3].env).not.toHaveProperty('DSH_DESKTOP_WINDOWS_TOKEN_PIN')
+      // Helpers built earlier for the other CPU must not reach this package.
+      for (const provider of ['cua-windows', 'app-cast']) {
+        expect(rmSync).toHaveBeenCalledWith(resolve(import.meta.dirname, '../../../packages/computer-use', provider, 'native/bin'), { recursive: true, force: true })
+      }
     } else {
       expect(stages.some(stage => stage.startsWith('--dir packages/experimental/'))).toBe(false)
     }
@@ -240,7 +247,7 @@ it('initializes shared storage only after acquiring the preflight stage lock', a
   await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run)
 })
 
-it.each(['preflight:windows-signing', 'run build:official', 'run build:native --arch x64', buildHelper, buildCaptureHelper, 'run sign:primary-runtime', 'run prepare:dsh --defer-runtime-smoke', 'run sign:primary-runtime --dsh',
+it.each(['preflight:windows-signing', 'run build:official', 'run build:native --arch x64', buildHelper('x64'), buildCaptureHelper('x64'), 'run sign:primary-runtime', 'run prepare:dsh --defer-runtime-smoke', 'run sign:primary-runtime --dsh',
   'exec tsx scripts/smoke-packaged-runtime.ts',
   'exec electron-builder --config electron-builder.config.mjs --win --x64 --publish never'])
 ('never continues or records a release after %s fails', async (failure) => {

@@ -3,7 +3,7 @@ import { EventsService } from './events.ts'
 import { LoggerService } from './logger.ts'
 import { ReflectService } from './reflect.ts'
 import { RegistryService, type InjectKey } from './registry.ts'
-import { getTraceable, symbols } from './utils.ts'
+import { getTraceable, normalizeServiceName, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
 
 /**
@@ -124,6 +124,7 @@ export class Context {
    * @returns a child context whose `name` service resolves in the new scope.
    */
   isolate(name: string, label?: symbol) {
+    name = normalizeServiceName(name)
     const shadow = Object.create(this[symbols.isolate])
     shadow[name] = label ?? Symbol(name)
     return this.extend({ [symbols.isolate]: shadow })
@@ -145,6 +146,7 @@ export class Context {
   intercept<K extends InjectKey>(name: K, config: Context[K] extends { [symbols.metadata]: infer T } ? T : never): this
   intercept(name: string, config: any): this
   intercept(name: string, config: any) {
+    name = normalizeServiceName(name)
     const intercept = Object.create(this[symbols.intercept])
     intercept[name] = config
     return this.extend({ [symbols.intercept]: intercept })

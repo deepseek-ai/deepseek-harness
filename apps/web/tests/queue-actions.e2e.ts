@@ -302,8 +302,11 @@ describe('web e2e: queue row actions', () => {
     await expect.poll(() => page.getByRole('button', { name: 'Remove queued message' }).count())
       .toBe(2)
 
-    // The disabled Send button must dismiss the active Stop tooltip without mouseleave.
-    await expect.poll(() => page.getByRole('tooltip').count()).toBe(0)
+    // The Stop tooltip must not outlive Stop. A click dismisses it; after a keyboard Stop the
+    // still-hovered primary button shows the Resume queue tooltip instead.
+    await expect.poll(() => page.getByRole('tooltip', { name: 'Stop generating Esc Esc', exact: true }).count()).toBe(0)
+    if (method === 'button') await expect.poll(() => page.getByRole('tooltip').count()).toBe(0)
+    else await page.getByRole('tooltip', { name: 'Resume queue', exact: true }).waitFor()
     const preservedSnapshot = await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(PRESERVED_EXPECTED, preservedSnapshot, MODE)
     const expanded = await captureExpandedTurnProcessAria(

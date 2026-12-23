@@ -3,7 +3,7 @@
 - paragraph: Registry description for the fixture bundle.
 - status
 - switch "Enable @fixture/bundle": Enable
-- button "Uninstall @fixture/bundle": Uninstall
+- button "More"
 - tablist "@fixture/bundle":
   - tab "Settings" [selected]
   - tab "Overview"
