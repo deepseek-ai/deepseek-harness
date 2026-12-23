@@ -500,6 +500,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
           toggleCommandMenu: undefined,
           stop: undefined,
           retry: undefined,
+          resumeQueue: undefined,
           hooks: {
             stopShortcut,
             busyEnter: submissionPolicy.busyEnter,
@@ -580,6 +581,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
           },
         stop: () => { stop(sessionId) },
         retry: (failureSeq) => { inputHub.retry(sessionId, failureSeq) },
+        resumeQueue: () => scopedConversation(sessions, sessionId).resumeQueue(),
         hooks: {
           stopShortcut,
           busyEnter: submissionPolicy.busyEnter,
