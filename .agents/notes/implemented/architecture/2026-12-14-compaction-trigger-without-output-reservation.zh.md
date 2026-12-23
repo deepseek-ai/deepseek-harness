@@ -53,6 +53,6 @@ Status: implemented
 - 路由的输出上限不改变它的触发阈值，窗口不大于输出上限加余量的路由也有触发阈值。
 - 接近触发阈值的请求通常以调低后的输出上限发送；回复被这个上限截断时，要为被截断的尝试、一次摘要请求和新的回复付费。
 - 触发阈值处窗口的空闲部分更小，所以偏低的输入估算或单个很大的步骤会更早到达提供方的上限；这些请求由溢出恢复处理。
-- 由小 `headroomTokens` 决定触发阈值的配置会在首次使用时失败，直到它的 `maxTokens` 或 `minSummaryTokens` 放得进这部分空间；换算方法见[升级指南](../../../../docs/upgrade-guide/v0.3.0-rc.4/compaction-pressure-trigger/guide.zh.md)。
+- 由小 `headroomTokens` 决定触发阈值的配置会在首次使用时失败，直到它的 `maxTokens` 或 `minSummaryTokens` 放得进这部分空间；换算方法见[升级指南](../../../../docs/upgrade-guide/v0.4.0-alpha.1/compaction-pressure-trigger/guide.zh.md)。
 
 本记录取代已归档的[路由模型上下文与压缩策略 Agent Note](../../archived/architecture/2026-07-20-routed-model-context-and-compaction-policy.md) 中的触发阈值公式、其默认值，以及触发阈值为输出预留留出空间这一影响。路由容量、目标策略解析、引用与保留预算以及压力失败处理在该记录中是当时的决策，现状见[包 README](../../../../packages/compaction/compaction-basic/README.zh.md)。
