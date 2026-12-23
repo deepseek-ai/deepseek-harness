@@ -22,9 +22,9 @@ In `@deepseek-ai/dsh-experimental-forge`, the calls on one change request move f
 
 `ForgeProvider` groups its members under the same six names, with the same renames in `review` and `viewer`. Members that only work together form one nested group: `status.briefs`, `actions.reviewers`, `code.history`, and `review.viewed`. The registry calls each method on its group, so `this` inside a method is the group.
 
-`findByHead`, on the provider and on `ctx.forge`, resolves to a `ForgeFailure` where it rejected for an unserved host, a refusal, or an unreadable answer. Invalid arguments and a forge without a provider throw `ForgeError`, which carries a `code`; the messages are unchanged.
+`ForgeProvider.findByHead` and `ctx.forge.findByHead` resolve to a `ForgeFailure` where they rejected for an unserved host, a refusal, or an unreadable answer. A forge without a provider and some invalid arguments throw `ForgeError`, which carries a `code`; other invalid arguments still throw a plain `Error`. Messages are unchanged.
 
-A third-party plugin is affected when it calls one of the moved methods, implements `ForgeProvider`, or calls `findByHead`. The `forgePanel` Remote keeps its method names.
+A third-party plugin is affected when it calls a moved method or `findByHead`, or implements `ForgeProvider`. The `forgePanel` Remote keeps its method names.
 
 ## Migration
 
@@ -62,4 +62,4 @@ A third-party plugin is affected when it calls one of the moved methods, impleme
    }
    ```
 
-5. Run your typecheck, then load the plugin with the forge bundle and confirm that a bound change request shows its status and review threads.
+5. Run your typecheck, then load the plugin with the forge bundle and confirm a bound change request shows its status and review threads.
