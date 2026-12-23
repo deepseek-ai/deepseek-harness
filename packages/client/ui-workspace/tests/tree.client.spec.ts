@@ -821,8 +821,33 @@ describe('deriveSearchResults', () => {
     const index = sessionSearchIndex(list(...rows), [], noArchive, 'default')
     const pair = matchSessionMetadata(index, '搜索 结果')
     expect([pair?.literal, pair?.partial].map(group => group?.map(row => row.id))).toEqual([[sid('adjacent')], [sid('scattered')]])
-    // One term is its own phrase wherever it occurs.
-    expect(matchSessionMetadata(index, '搜索')?.partial).toEqual([])
+  })
+
+  it('leads with a one-word query only where it is a whole word', () => {
+    const titles = { inside: 'Prefetch scripts', word: 'Fetch retry', body: 'Startup error' }
+    const rows = Object.entries(titles).map(([id, title], i) => ({ ...summary(id, i + 1), title, displayTitle: title }))
+    const result = searchResults(list(...rows), [], 'fetch', noArchive, 'default', noAttention, {
+      items: [{ sessionId: sid('body'), field: 'prompt', snippet: 'fetch failed', highlights: [] }], hasMore: false,
+    }, 10)
+    expect(result.items.map(item => item.id)).toEqual([sid('word'), sid('body'), sid('inside')])
+  })
+
+  it('classifies accented and full-width titles on the folded text the index matched', () => {
+    const titles = { accented: 'Café notes', wide: 'abc report', body: 'Startup error' }
+    const rows = Object.entries(titles).map(([id, title], i) => ({ ...summary(id, i + 1), title, displayTitle: title }))
+    const host = { items: [{ sessionId: sid('body'), field: 'prompt' as const, snippet: 'cafe notes abc', highlights: [] }], hasMore: false }
+    const order = (query: string) => searchResults(list(...rows), [], query, noArchive, 'default', noAttention, host, 10)
+      .items.map(item => item.id)
+    expect(order('cafe notes')).toEqual([sid('accented'), sid('body')])
+    expect(order('ＡＢＣ')).toEqual([sid('wide'), sid('body')])
+  })
+
+  it('ranks every row a query of only combining marks returns after the Host hits', () => {
+    const rows = [{ ...summary('title', 1), title: 'Notes', displayTitle: 'Notes' }, summary('body', 2)]
+    const result = searchResults(list(...rows), [], '\u0301', noArchive, 'default', noAttention, {
+      items: [{ sessionId: sid('body'), field: 'prompt', snippet: 'notes', highlights: [] }], hasMore: false,
+    }, 10)
+    expect(result.items.map(item => item.id)).toEqual([sid('body'), sid('title')])
   })
 
   it('keeps the first body excerpt even when local metadata matches', () => {

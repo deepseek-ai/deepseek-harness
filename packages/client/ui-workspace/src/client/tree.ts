@@ -11,7 +11,7 @@ import type {
   SessionStatusSnapshot,
 } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
+import { foldText, TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { listedWorkingDirectory, workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 
@@ -583,7 +583,7 @@ export function sessionSearchIndex(
 
 interface MetadataMatches {
   readonly index: SidebarIndex
-  /** Literal matches whose terms form an in-order phrase, then those whose terms are all whole words; they lead the list. */
+  /** Literal matches whose several terms form an in-order phrase, then those whose terms are all whole words; they lead the list. */
   readonly literal: readonly SessionSummary[]
   /** Literal matches with some term only inside a longer word; they follow the Host hits. */
   readonly partial: readonly SessionSummary[]
@@ -644,11 +644,14 @@ export function matchSessionMetadata(index: SidebarIndex, query: string): Metada
   const fuzzy: SessionSummary[] = []
   const trimmed = query.trim()
   if (!trimmed) return undefined
-  const terms = trimmed.toLowerCase().split(/\s+/u)
+  // Tiers compare the folded text the index matched, so case, width, and diacritics never demote a literal hit.
+  // A term made only of combining marks folds to nothing and constrains nothing, as in the index.
+  const terms = trimmed.split(/\s+/u).map(foldText).filter(term => term !== '')
   for (const summary of index.text.search(trimmed)) {
-    const keys = [sessionTitle(summary), index.labelOf(summary), summary.id].map(key => key.toLowerCase())
-    if (!terms.every(term => keys.some(key => key.includes(term)))) fuzzy.push(summary)
-    else if (keys.some(key => phrase(key, terms))) phrases.push(summary)
+    const keys = [sessionTitle(summary), index.labelOf(summary), summary.id].map(foldText)
+    if (terms.length === 0 || !terms.every(term => keys.some(key => key.includes(term)))) fuzzy.push(summary)
+    // One term alone is no phrase; it leads only as a whole word.
+    else if (terms.length > 1 && keys.some(key => phrase(key, terms))) phrases.push(summary)
     else if (terms.every(term => keys.some(key => wholeWord(key, term)))) words.push(summary)
     else partial.push(summary)
   }
