@@ -152,7 +152,7 @@ kind: "package-reference"
 
 压力策略从拥有持久路由的适配器解析容量。容量缺失、输出预留与余量耗尽窗口，或尾部预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
 
-`LlmRuntime` 会在请求发送时按窗口剩余空间临时调低接近填满上下文窗口的请求的输出上限，同时保持已记录的 `config.maxTokens` 不变（[LLM 服务](../../llm/llm/README.zh.md#failures-and-recovery)）。`auto: true` 时，请求以 `max-tokens` 结束且按 `ctx.tokenMeter.measure(agent.session).totalTokens` 与上下文窗口计算的 `fittedRequestCap` 低于 `config.maxTokens`、路由策略还剩一次溢出重试、且 `selectCompactableRange` 找到范围时，`agent/request-finish` 监听器计入这次重试，并返回带 `beforeResend` 回调的 `retry`，压缩在该回调里执行。循环把被截断的回复记为 `assistant/attempt`，执行压缩，然后重发请求，压缩抛错或未改变 surface 时也照样重发；取消仍会结束该步骤。
+`LlmRuntime` 会在请求发送时按窗口剩余空间临时调低接近填满上下文窗口的请求的输出上限，同时保持已记录的 `config.maxTokens` 不变（[LLM 服务](../../llm/llm/README.zh.md#failures-and-recovery)）。`auto: true` 时，请求以 `max-tokens` 结束且结束原因以 `maxTokens` 带有被调低后的上限、路由策略还剩一次溢出重试、且 `selectCompactableRange` 找到范围时，`agent/request-finish` 监听器计入这次重试，并返回带 `beforeResend` 回调的 `retry`，压缩在该回调里执行。循环把被截断的回复记为 `assistant/attempt`，执行压缩，然后重发请求，压缩抛错或未改变 surface 时也照样重发；取消仍会结束该步骤。
 
 ### 摘要机制
 

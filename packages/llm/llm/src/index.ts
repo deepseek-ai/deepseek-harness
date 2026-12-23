@@ -57,7 +57,6 @@ export * from './retry-policy.ts'
 export { BlockAssembler } from './assembler.ts'
 export { callConfigEquals, isAgentLoopRequest, markAgentLoopRequest } from './call-config.ts'
 export type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults, LlmCallControls } from './call-config.ts'
-export { estimateRequestInputTokens, fitOutputCap, fittedRequestCap } from './output-cap.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -1074,6 +1073,8 @@ export class LlmRuntime extends TypertRemoteService {
     prepared?: PreparedDispatch,
   ): AsyncGenerator<StreamChunk> {
     let iterator: AsyncIterator<StreamChunk>
+    // The output cap sent to the adapter when it is below the request's.
+    let lowered: number | undefined
     try {
       const registration = prepared?.registration ?? this.registration(options.provider)
       const adapter = registration.adapter
@@ -1127,6 +1128,7 @@ export class LlmRuntime extends TypertRemoteService {
       if (maxTokens !== undefined && projectedOptions.maxTokens !== undefined && maxTokens < projectedOptions.maxTokens) {
         projectedOptions = { ...projectedOptions, maxTokens }
         if (Object.isFrozen(resolvedOptions)) Object.freeze(projectedOptions)
+        lowered = maxTokens
       }
       const stream = dispatch(this.forAdapter(projectedOptions, adapter))
       iterator = stream[Symbol.asyncIterator]()
@@ -1155,7 +1157,10 @@ export class LlmRuntime extends TypertRemoteService {
         }
         // End the adapter-owned try before yielding: consumer/middleware
         // failures resumed into this generator must remain thrown.
-        yield item.value
+        const chunk = item.value
+        yield lowered !== undefined && chunk.type === 'finish' && chunk.reason.kind === 'max-tokens'
+          ? { ...chunk, reason: { ...chunk.reason, maxTokens: lowered } }
+          : chunk
       }
     } finally {
       if (!completed) {

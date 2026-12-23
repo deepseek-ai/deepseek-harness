@@ -1,7 +1,10 @@
 /** Unit tests for fitted output caps in {@link @deepseek-ai/dsh-llm}. */
 
 import { describe, expect, it } from 'vitest'
-import { createSystemMessage, createUserMessage, estimateRequestInputTokens, fitOutputCap, fittedRequestCap } from '../src/index.ts'
+import { Context } from '@deepseek-ai/cordis'
+import LlmRuntime, { createSystemMessage, createUserMessage, LlmAdapter } from '../src/index.ts'
+import type { FinishReason, GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '../src/index.ts'
+import { estimateRequestInputTokens, fitOutputCap, fittedRequestCap } from '../src/output-cap.ts'
 
 describe('fittedRequestCap', () => {
   it.each([
@@ -32,5 +35,65 @@ describe('fitOutputCap', () => {
     expect(inputTokens).toBeGreaterThan(1_000)
     expect(fitOutputCap({ system: 'outer', messages, tools, maxTokens: 3_000 }, 4_000))
       .toBe(fittedRequestCap(3_000, 4_000, inputTokens))
+  })
+})
+
+/** Finishes every reply with one reason on a route with a 10,000-token context window. */
+class FinishingAdapter extends LlmAdapter {
+  readonly sentCaps: (number | undefined)[] = []
+
+  constructor(private readonly reason: FinishReason) {
+    super()
+  }
+
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    return Promise.resolve({ provider, id: model, name: model, context: { contextWindow: 10_000 } })
+  }
+
+  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    this.sentCaps.push(options.maxTokens)
+    yield { type: 'finish', reason: this.reason }
+  }
+}
+
+describe('LlmRuntime output cap', () => {
+  /** Stream one request of about `inputTokens` estimated input and return the adapter and the finish reason. */
+  async function finish(
+    reason: FinishReason,
+    inputTokens: number,
+  ): Promise<{ adapter: FinishingAdapter; reason: FinishReason | undefined }> {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new FinishingAdapter(reason)
+    ctx.llm.registerAdapter(['fitted'], adapter)
+    try {
+      let finished: FinishReason | undefined
+      const messages = [createUserMessage({ content: [{ type: 'text', text: 'a'.repeat(inputTokens * 4) }], source: { kind: 'user' } })]
+      for await (const chunk of ctx.llm.stream({ provider: 'fitted', model: 'fitted', messages, maxTokens: 4_000 })) {
+        if (chunk.type === 'finish') finished = chunk.reason
+      }
+      return { adapter, reason: finished }
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }
+
+  it('reports the lowered cap on a reply cut at it', async () => {
+    const { adapter, reason } = await finish({ kind: 'max-tokens' }, 8_000)
+    const [lowered] = adapter.sentCaps
+    expect(lowered).toBeLessThan(4_000)
+    expect(reason).toEqual({ kind: 'max-tokens', maxTokens: lowered })
+  })
+
+  it('leaves a reply cut at the request cap without a reported cap', async () => {
+    const { adapter, reason } = await finish({ kind: 'max-tokens' }, 1_000)
+    expect(adapter.sentCaps).toEqual([4_000])
+    expect(reason).toEqual({ kind: 'max-tokens' })
+  })
+
+  it('leaves a reply that ends within the lowered cap unchanged', async () => {
+    const { adapter, reason } = await finish({ kind: 'stop' }, 8_000)
+    expect(adapter.sentCaps[0]).toBeLessThan(4_000)
+    expect(reason).toEqual({ kind: 'stop' })
   })
 })

@@ -805,7 +805,7 @@ describe('conversation output cap fitted to the context window', () => {
       expect(adapter.sentCaps).toEqual([lowered, CONFIGURED_CAP])
       expect(adapter.summaryRequests).toBe(1)
       expect(finishes(events)).toEqual([
-        { type: 'assistant/attempt', reason: { kind: 'max-tokens' } },
+        { type: 'assistant/attempt', reason: { kind: 'max-tokens', maxTokens: lowered } },
         { type: 'assistant/message', reason: { kind: 'stop' } },
       ])
       // The cut attempt precedes the compaction that the regenerated reply follows.
@@ -861,7 +861,7 @@ describe('conversation output cap fitted to the context window', () => {
       expect(adapter.sentCaps).toEqual([expect.any(Number)])
       expect(adapter.sentCaps[0]).toBeLessThan(CONFIGURED_CAP)
       expect(adapter.summaryRequests).toBe(0)
-      expect(finishes(events)).toEqual([{ type: 'assistant/message', reason: { kind: 'max-tokens' } }])
+      expect(finishes(events)).toEqual([{ type: 'assistant/message', reason: { kind: 'max-tokens', maxTokens: adapter.sentCaps[0] } }])
       expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } })
     } finally {
       await ctx.fiber.dispose()
