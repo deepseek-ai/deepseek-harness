@@ -285,6 +285,34 @@ describe('persistence source', () => {
     expect(await ids(elsewhere, { query: 'alpha' })).toEqual(['z'])
   })
 
+  it('skips a live Session whose stored log cannot be read instead of failing cross-Session queries', async () => {
+    const s = await jsonlStore()
+    await s.store('a', turns(0, 'alpha'))
+    await s.store('broken', turns(0, 'stored bravo'))
+    const warnings: string[] = []
+    s.ctx.logger.exporter({ export: (message) => { warnings.push(JSON.stringify(message)) } })
+    const search = await s.mount()
+    expect(await ids(search, { query: 'alpha' })).toEqual(['a'])
+    const open = s.ctx.sessionPersistence.open.bind(s.ctx.sessionPersistence)
+    const reads = vi.spyOn(s.ctx.sessionPersistence, 'open').mockImplementation(async (id, access, options) => {
+      if (id === 'broken' && access === 'read') throw new Error('stored relationships are invalid')
+      return open(id, access, options)
+    })
+    // The store changes behind the index, so the live flush must read the whole log again.
+    await s.append('broken', turns(6, 'stored charlie'))
+    s.emit(s.live('broken'), ...turns(12, 'live delta'))
+    const first = await search.search({ query: 'alpha' })
+    expect(first.items.map(hit => hit.sessionId)).toEqual(['a'])
+    expect(first.complete).toBe(false)
+    expect(warnings.join('\n')).toContain('session search skipped Session broken')
+    // The same revision is not read again.
+    const failedReads = () => reads.mock.calls.filter(([id, access]) => id === 'broken' && access === 'read').length
+    const attempts = failedReads()
+    s.emit(s.live('broken'), ...turns(18, 'live echo'))
+    expect((await search.search({ query: 'alpha' })).complete).toBe(false)
+    expect(failedReads()).toBe(attempts)
+  })
+
   it('resumes the background build after a single-Session query takes over a pending warmup slice', async () => {
     const s = await jsonlStore()
     const all = Array.from({ length: 6 }, (_, index) => `s${index}`)

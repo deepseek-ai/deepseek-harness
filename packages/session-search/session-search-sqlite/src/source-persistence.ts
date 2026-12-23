@@ -433,7 +433,8 @@ export class PersistenceSource {
   /**
    * Read a live Session's stored history. While persistence has not yet written the
    * events between the index and the buffer, the buffer waits for a later flush.
-   * @returns the confirmed progress, or `undefined` for a Session the store does not hold.
+   * @returns the confirmed progress, or `undefined` for a Session the store does not hold or could not read; an
+   *   unreadable Session is skipped like one in a listing, so it fails no query.
    */
   private async readMissing(id: SessionId): Promise<RowOf<typeof STATE_ROW> | undefined> {
     const snapshot = await this.fromStore(persistence => persistence.stat(id))
@@ -447,7 +448,13 @@ export class PersistenceSource {
     }
     const state = this.state(id)
     if (!this.storedChanged(snapshot, state)) return state
-    await this.readWhole(snapshot.header, snapshot.revision)
+    if (this.failed.get(id) === snapshot.revision) return undefined
+    try {
+      await this.readWhole(snapshot.header, snapshot.revision)
+    } catch (error: unknown) {
+      this.skipUnreadable(id, snapshot.revision, error)
+      return undefined
+    }
     return this.state(id)
   }
 
@@ -552,14 +559,23 @@ export class PersistenceSource {
       budget.events -= count
       return whole
     } catch (error: unknown) {
-      if (!(error instanceof SessionSearchError) || error.code !== 'SESSION_SEARCH_SOURCE_UNAVAILABLE') throw error
-      this.options.logger.warn(`session search skipped Session ${id}, which could not be read: ${errorMessage(error)}`)
-      this.pointRead(id, true)
-      this.known.add(id)
-      this.outstanding.add(id)
-      this.failed.set(id, snapshot.revision)
+      this.skipUnreadable(id, snapshot.revision, error)
       return true
     }
+  }
+
+  /**
+   * Record a Session whose stored log could not be read as unindexed at that revision, so queries report incomplete
+   * coverage instead of failing and the same revision is not read again.
+   * @throws The error itself unless it is `SESSION_SEARCH_SOURCE_UNAVAILABLE`.
+   */
+  private skipUnreadable(id: SessionId, revision: string, error: unknown): void {
+    if (!(error instanceof SessionSearchError) || error.code !== 'SESSION_SEARCH_SOURCE_UNAVAILABLE') throw error
+    this.options.logger.warn(`session search skipped Session ${id}, which could not be read: ${errorMessage(error)}`)
+    this.pointRead(id, true)
+    this.known.add(id)
+    this.outstanding.add(id)
+    this.failed.set(id, revision)
   }
 
   /** Drop Sessions the store no longer lists, such as after the profile moved its Session root. */
