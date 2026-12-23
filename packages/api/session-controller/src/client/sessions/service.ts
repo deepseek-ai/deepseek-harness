@@ -255,9 +255,9 @@ class ClientSessionReference implements SessionReference {
 /** Host catalog and local reference allocator; view selection remains outside the Controller. */
 export class ClientSessions implements ISessions {
   /**
-   * The wire schema's own result bound, re-exposed for presentation plugins as
-   * injected data. Not per-connection state: the `session.search` response
-   * schema caps `items` at this constant, so every transport (fixture included)
+   * The first `session.searchStream` page size, re-exposed for presentation
+   * plugins as injected data. Not per-connection state: the Host requests at
+   * most this many hits for that page, so every transport (fixture included)
    * reports the same number.
    */
   readonly searchResultLimit = SESSION_SEARCH_RESULT_LIMIT
@@ -383,7 +383,7 @@ export class ClientSessions implements ISessions {
   /**
    * Stream ranked content search hits from the Host's index. Results stay request-local; the
    * list snapshot remains the metadata authority.
-   * @param request - search text and archived-Session choice.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation for a superseded search.
    * @returns `matches` batches followed by one `done` frame.
    */

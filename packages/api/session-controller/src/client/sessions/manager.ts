@@ -459,7 +459,7 @@ export class SessionManager {
   /**
    * Stream ranked content search hits as the Host's index finds them, without adding transient
    * query state to the list snapshot.
-   * @param request - search text and archived-Session choice.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation for a superseded search; it closes the Remote stream.
    * @returns `matches` batches followed by one `done` frame; a transport or Host failure rejects iteration.
    */

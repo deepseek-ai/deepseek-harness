@@ -234,7 +234,10 @@ export type SessionSearchFrame =
     readonly hasMore: boolean
     /** Whether this deployment has a full-text index; `false` sends no matches and is not an error. */
     readonly available: boolean
-    /** Whether the search covered every stored Session; `false` while the index is still being built. */
+    /**
+     * Whether the search covered every stored Session; `false` while some stored history is not indexed, such as during
+     * the build or while archived history awaits restoration.
+     */
     readonly complete: boolean
     /** Index coverage state while `complete` is `false`; store-wide counts stay on the Host. */
     readonly progress?: Pick<NonNullable<Extract<SessionSearchStreamFrame, { type: 'done' }>['progress']>, 'state'>

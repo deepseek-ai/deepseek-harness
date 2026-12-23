@@ -344,7 +344,7 @@ export class TestSessions implements ISessions {
     args: unknown[]
   }[] = []
 
-  /** The wire schema's `session.search` result bound (production parity). */
+  /** The first `session.searchStream` page size (production parity). */
   readonly searchResultLimit = SESSION_SEARCH_RESULT_LIMIT
 
   /** Replaceable search behavior (see {@link TestSessions.stubSearch}). */
@@ -716,7 +716,7 @@ export class TestSessions implements ISessions {
    * empty result: content ranking is Host behavior, so a scenario that asserts
    * hits declares them through {@link TestSessions.stubSearch}. Each hit arrives
    * in its own `matches` frame, as a streaming Host may deliver them.
-   * @param request - search text and archived-Session choice.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation for a superseded search (recorded and forwarded).
    * @returns the stubbed or empty result, then a `done` frame.
    */

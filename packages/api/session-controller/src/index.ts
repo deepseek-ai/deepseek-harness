@@ -233,7 +233,7 @@ export class SessionController extends TypertRemoteService {
    * Stream ranked Session search hits as the index finds them, without resuming an Agent. A
    * non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the
    * bounded result before that filtering.
-   * @param request - search text and archived-Session choice.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation owned by the Remote stream carrier.
    * @returns authorized `matches` batches followed by one `done` frame.
    */

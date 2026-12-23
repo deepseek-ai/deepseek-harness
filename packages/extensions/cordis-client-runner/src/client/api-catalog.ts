@@ -209,7 +209,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame>',
         description: 'Stream ranked content search hits from the Host\'s index. Results stay request-local; the list snapshot remains the metadata authority.',
-        parameters: [{ name: 'request', description: 'search text and archived-Session choice.' }, { name: 'signal', description: 'cancellation for a superseded search; it closes the Remote stream.' }],
+        parameters: [{ name: 'request', description: 'search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.' }, { name: 'signal', description: 'cancellation for a superseded search; it closes the Remote stream.' }],
         returns: '`matches` batches followed by one `done` frame; a transport or Host failure rejects iteration.',
       },
       {

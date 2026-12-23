@@ -90,8 +90,8 @@ export interface ISessions {
    */
   retainInfo(id: SessionId): ObservableSnapshot<SessionRetainInfo>
   /**
-   * The `session.search` result bound the wire schema fixes, exposed to
-   * presentation as injected data. Not per-connection state: every transport
+   * The number of hits the first `session.searchStream` page requests, exposed
+   * to presentation as injected data. Not per-connection state: every transport
    * (fixture included) reports the same number.
    */
   readonly searchResultLimit: number
@@ -130,7 +130,7 @@ export interface ISessions {
   /**
    * Stream ranked content search hits from the Host's index. Results stay request-local; the list
    * snapshot remains the metadata authority.
-   * @param request - search text and archived-Session choice.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation for a superseded search; it closes the Remote stream.
    * @returns `matches` batches followed by one `done` frame; a transport or Host failure rejects iteration.
    */

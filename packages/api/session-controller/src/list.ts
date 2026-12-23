@@ -149,7 +149,7 @@ export class ApiSessionList {
    * Session. Subagent children, side conversations, and Sessions without a recorded working directory are not sidebar
    * rows, so the query excludes them before ranking; rewind children remain. The initial result and
    * expanded window are both capped by the provider's `maxLimit`.
-   * @param request - search text and archived-Session choice.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation for the search; aborting stops reading further batches.
    * @returns `matches` batches followed by one `done` frame.
    */
