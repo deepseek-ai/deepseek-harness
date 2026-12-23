@@ -208,7 +208,7 @@ describe('Cordis tree inspection', () => {
   it('marks snapshots truncated when a Context ancestry exceeds the traversal limit', async () => {
     const root = new Context()
     let context = root
-    for (let depth = 0; depth < 102; depth++) context = context.isolate(`depth-${String(depth)}`)
+    for (let depth = 0; depth < 102; depth++) context = context.isolate(`depth_${String(depth)}`)
     const fiber = context.plugin({ name: 'deep-child', apply() {} })
     await fiber.await()
     const collector = new CordisTreeCollector(root, { maxNodes: 1_000, maxBytes: 1024 * 1024 })

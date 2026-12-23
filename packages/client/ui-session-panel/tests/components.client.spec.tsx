@@ -8,15 +8,22 @@ import { Tooltip, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/cl
 import { SlotTestRuntime, bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
+import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { EnvironmentSection } from '../src/client/EnvironmentSection.tsx'
 import { PanelDetails, type PanelDetailsRenderProps } from '../src/client/PanelDetails.tsx'
 import { PanelFold } from '../src/client/PanelFold.tsx'
+import { ProjectEnvironmentRow } from '../src/client/ProjectEnvironmentRow.tsx'
+import environmentRowStyles from '../src/client/ProjectEnvironmentRow.module.css'
 import { ProjectRow } from '../src/client/ProjectRow.tsx'
 import { SessionPanel } from '../src/client/SessionPanel.tsx'
 import panelStyles from '../src/client/SessionPanel.module.css'
+import folderRowStyles from '../src/client/ProjectRow.module.css'
 import { SessionPanelToggle } from '../src/client/SessionPanelToggle.tsx'
 import type {
-  EnvironmentSectionProps, ProjectRowProps, SessionPanelActivityItemActionsOwnerProps, SessionPanelActivityItemsBySession,
+  EnvironmentSectionProps, ProjectEnvironmentRowProps, ProjectRowProps,
+  SessionPanelActivityItemActionsOwnerProps, SessionPanelActivityItemsBySession,
   SessionIsland, SessionIslandPart,
   SessionPanelDockable, SessionPanelProbes, SessionPanelProps, SessionPanelSection, SessionPanelSectionOwnerProps,
   SessionPanelToggleProps, SessionPanelVisibility,
@@ -1001,27 +1008,59 @@ describe('EnvironmentSection', () => {
   })
 })
 
+/**
+ * Install the package's stylesheets the way a page with a hovering pointer applies them, in the given order.
+ * Vitest supplies the CSS Module class names but does not install their stylesheets in jsdom, and jsdom
+ * applies no media query that names a feature, so the hover query is replaced by one that always matches.
+ * @param sheets - each stylesheet's file under `src/client` with its class-name map.
+ */
+function installStyles(sheets: readonly (readonly [file: string, classes: Record<string, string>])[]): void {
+  for (const [file, classes] of sheets) {
+    const sheet = document.createElement('style')
+    sheet.textContent = readFileSync(resolve(import.meta.dirname, '../src/client', file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replaceAll('@media (hover: hover)', '@media all')
+      .replace(/'[^']*'|"[^"]*"|\.([a-zA-Z][\w-]*)/g, (token, local: string | undefined) =>
+        local === undefined ? token : `.${classes[local]}`)
+    document.head.append(sheet)
+    onTestFinished(() => { sheet.remove() })
+  }
+}
+
 describe('ProjectRow', () => {
   function rowProps(over: {
-    workingDirectory?: string | null
+    /** What the working directory projection answers: `null` records none, `undefined` has not arrived. */
+    workingDirectory?: string | null | undefined
     workspacePath?: string
     cwd?: string
     home?: string
+    /** Folders of the listing Workspace's environment, the main folder first; none delivers no environment. */
+    folders?: readonly string[]
+    /** Folders the Host last reported unavailable; none unless a case names them. */
+    unavailable?: readonly string[]
+    /** Whether the reader may ask the Host about folders, as the owner may unless a case refuses. */
+    mayCheck?: boolean
   }, open = vi.fn()) {
+    const checkFolders = vi.fn<ProjectRowProps['checkFolders']>()
     const renderFactorySlot = vi.fn((_name: string, input: { label: string }) => <button type="button">{input.label}</button>)
     const props = {
       sessionId: SID,
       useProjection: (key: string) => key === 'workingDirectory' ? over.workingDirectory : undefined,
       useWorkspaces: selectorOf({
-        items: over.workspacePath === undefined ? [] : [{ path: over.workspacePath, sessionIds: [SID] }],
+        items: over.workspacePath === undefined ? [] : [{ path: over.workspacePath, sessionIds: [SID], defaultEnvironmentId: 'env-1' }],
       }),
+      useEnvironments: selectorOf(over.folders === undefined
+        ? []
+        : [{ environmentId: 'env-other', resources: [{ kind: 'dir', path: '/srv/unrelated' }] }, { environmentId: 'env-1', resources: over.folders.map(path => ({ kind: 'dir', path })) }]),
       useSessions: selectorOf({ byId: over.cwd === undefined ? {} : { [SID]: { cwd: over.cwd } } }),
       useHost: selectorOf({ home: over.home, isLoopback: true }),
+      useUnavailableDirectories: selectorOf<ReadonlySet<string>>(new Set(over.unavailable ?? [])),
+      useRemoteAccess: (action: string) => action === 'workspace/checkResources' && over.mayCheck !== false,
       useContextMenu: contextMenuHook(open),
       renderFactorySlot,
+      checkFolders,
       t,
     } as ProjectRowProps
-    return { props, renderFactorySlot, open }
+    return { props, renderFactorySlot, open, checkFolders }
   }
 
   function folderOf(container: HTMLElement): { name: string | null; parent: string | null } {
@@ -1030,27 +1069,29 @@ describe('ProjectRow', () => {
     return { name: name?.textContent ?? null, parent: parent?.textContent ?? null }
   }
 
-  it('shows the working directory as its name and parent folder, with the label and full path in the tooltip', () => {
+  it('shows the folder the Session was created in as its name and parent folder, with the label and full path in the tooltip', () => {
     const { props, renderFactorySlot } = rowProps({
-      workingDirectory: '/Users/me/projects/app/.worktrees/fix',
       cwd: '/Users/me/projects/app',
-      workspacePath: '/Users/me/projects/app',
+      workingDirectory: '/Users/me/projects/app/.worktrees/fix',
+      workspacePath: '/Users/me/projects/moved',
       home: '/Users/me',
     })
     const view = render(<ProjectRow {...props} />)
-    expect(folderOf(view.container)).toEqual({ name: 'fix', parent: '~/projects/app/.worktrees' })
+    // A Session that moved to a worktree still names the folder it started from, in one row.
+    expect(view.container.querySelectorAll('[data-session-panel-row]')).toHaveLength(1)
+    expect(folderOf(view.container)).toEqual({ name: 'app', parent: '~/projects' })
     fireEvent.keyDown(document.body, { key: 'Tab' })
     fireEvent.focus(view.container.querySelector('[data-session-panel-project] [tabindex="0"]') as HTMLElement)
-    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('工作目录\n~/projects/app/.worktrees/fix')
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('主目录\n~/projects/app')
     fireEvent.blur(view.container.querySelector('[data-session-panel-project] [tabindex="0"]') as HTMLElement)
     expect(tooltipAfterHover(view.container.querySelector('[data-session-panel-project] [tabindex="0"]') as HTMLElement))
       .toEqual({ early: false, at500: true })
-    expect(renderFactorySlot).toHaveBeenCalledWith('contextMenu.button', expect.objectContaining({
-      target: { kind: 'directory', value: { sessionId: SID, path: '/Users/me/projects/app/.worktrees/fix' } },
-      label: '工作目录操作',
+    expect(renderFactorySlot).toHaveBeenCalledExactlyOnceWith('contextMenu.button', expect.objectContaining({
+      target: { kind: 'directory', value: { sessionId: SID, path: '/Users/me/projects/app' } },
+      label: '主目录操作',
     }))
     expect(renderFactorySlot.mock.calls[0]?.[1]).not.toHaveProperty('size')
-    expect(screen.getByRole('button', { name: '工作目录操作' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '主目录操作' })).toBeTruthy()
   })
 
   it('marks its parts for the panel\'s row rules: icon and folder in the body, then the More button as the row menu', () => {
@@ -1063,29 +1104,456 @@ describe('ProjectRow', () => {
     expect([...body.children].map(part => part.getAttribute('data-row-part'))).toEqual(['icon', 'content'])
     expect(body.children[0]?.getAttribute('aria-hidden')).toBe('true')
     expect(body.children[1]?.textContent).toBe('app/srv')
-    expect(menu.querySelector('button')?.textContent).toBe('工作目录操作')
+    expect(menu.querySelector('button')?.textContent).toBe('主目录操作')
   })
 
-  it('falls back to the directory the Session was created in and opens the directory menu on right-click', () => {
-    const { props, open } = rowProps({ cwd: '/srv/app', workspacePath: '/srv' })
+  it('falls back to the current working directory while the Session list holds no directory, and opens its menu on right-click', () => {
+    const { props, open } = rowProps({ workingDirectory: '/srv/app', workspacePath: '/srv' })
     const view = render(<ProjectRow {...props} />)
     expect(folderOf(view.container)).toEqual({ name: 'app', parent: '/srv' })
     fireEvent.contextMenu(view.container.querySelector('[data-session-panel-project]') as HTMLElement)
     expect(open).toHaveBeenCalledWith({ kind: 'directory', value: { sessionId: SID, path: '/srv/app' } }, expect.anything())
   })
 
-  it('falls back to the listing Workspace when no directory is recorded, keeping a root parent and omitting an absent one', () => {
-    const atRoot = render(<ProjectRow {...rowProps({ workingDirectory: null, workspacePath: '/srv' }).props} />)
-    expect(folderOf(atRoot.container)).toEqual({ name: 'srv', parent: '/' })
-    atRoot.unmount()
-    const atHome = render(<ProjectRow {...rowProps({ workingDirectory: '/Users/me', home: '/Users/me' }).props} />)
-    expect(folderOf(atHome.container)).toEqual({ name: '~', parent: null })
+  it.each([
+    ['records no working directory', null],
+    ['has not delivered the working directory', undefined],
+  ] as const)('falls back to the listing Workspace when the log %s, keeping a root parent', (_case, workingDirectory) => {
+    const view = render(<ProjectRow {...rowProps({ workingDirectory, workspacePath: '/srv' }).props} />)
+    expect(folderOf(view.container)).toEqual({ name: 'srv', parent: '/' })
+  })
+
+  it('names the account home as ~ without a parent', () => {
+    const view = render(<ProjectRow {...rowProps({ cwd: '/Users/me', home: '/Users/me' }).props} />)
+    expect(folderOf(view.container)).toEqual({ name: '~', parent: null })
   })
 
   it('renders nothing before the Session directory is known', () => {
     const { props } = rowProps({})
     const view = render(<ProjectRow {...props} />)
     expect(view.container.innerHTML).toBe('')
+  })
+
+  describe('with other folders in the Workspace\'s environment', () => {
+    const several = { cwd: '/Users/me/projects/app', workspacePath: '/Users/me/projects/app', home: '/Users/me' }
+    const folders = ['/Users/me/projects/app', '/Users/me/projects/api', '/srv/shared']
+    const rowsOf = (container: HTMLElement): HTMLElement[] => [...container.querySelectorAll<HTMLElement>('[data-session-panel-row]')]
+    const mainButton = (container: HTMLElement): HTMLElement => container.querySelector('[data-session-panel-project] > button[data-row-part="body"]') as HTMLElement
+
+    it('shows their count in place of the parent folder, in a row that is one button', () => {
+      const view = render(<ProjectRow {...rowProps({ ...several, folders }).props} />)
+      expect(rowsOf(view.container)).toHaveLength(1)
+      const [row] = rowsOf(view.container) as [HTMLElement]
+      // The button is the tab stop; the row keeps the context menu and stays out of the tab order.
+      expect(row.getAttribute('tabindex')).toBe('-1')
+      expect([...row.children].map(part => `${part.tagName}:${part.getAttribute('data-row-part')}`)).toEqual(['BUTTON:body', 'SPAN:menu'])
+      const button = mainButton(view.container)
+      expect(button.getAttribute('aria-expanded')).toBe('false')
+      expect(button.getAttribute('aria-label')).toBe('主目录 app，另有 2 个目录')
+      expect([...button.querySelector('[data-row-part="content"]')!.firstElementChild!.children].map(part => part.textContent)).toEqual(['app', '+2'])
+      // The tooltip is the button's: its hit area covers the row.
+      fireEvent.keyDown(document.body, { key: 'Tab' })
+      fireEvent.focus(button)
+      expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('主目录\n~/projects/app')
+    })
+
+    it('lists them as indented rows once clicked, each with its own tooltip and directory menu, and hides them on the next click', () => {
+      const { props, renderFactorySlot, open } = rowProps({ ...several, folders })
+      const view = render(<ProjectRow {...props} />)
+      fireEvent.click(mainButton(view.container))
+      expect(mainButton(view.container).getAttribute('aria-expanded')).toBe('true')
+      const [, api, shared] = rowsOf(view.container) as [HTMLElement, HTMLElement, HTMLElement]
+      expect(rowsOf(view.container)).toHaveLength(3)
+      for (const child of [api, shared]) {
+        expect(child.hasAttribute('data-session-panel-folder')).toBe(true)
+        expect(child.hasAttribute('data-session-panel-project')).toBe(false)
+        expect(child.className).not.toBe('')
+        expect([...child.children].map(part => `${part.tagName}:${part.getAttribute('data-row-part')}`)).toEqual(['SPAN:body', 'SPAN:menu'])
+      }
+      const texts = (row: HTMLElement): (string | null)[] => [...row.querySelector('[tabindex="0"]')!.children].map(part => part.textContent)
+      expect(texts(api)).toEqual(['api', '~/projects'])
+      expect(texts(shared)).toEqual(['shared', '/srv'])
+      expect(renderFactorySlot.mock.calls.map(([, input]) => input)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ target: { kind: 'directory', value: { sessionId: SID, path: '/Users/me/projects/app' } }, label: '主目录操作' }),
+        expect.objectContaining({ target: { kind: 'directory', value: { sessionId: SID, path: '/Users/me/projects/api' } }, label: 'api 操作' }),
+        expect.objectContaining({ target: { kind: 'directory', value: { sessionId: SID, path: '/srv/shared' } }, label: 'shared 操作' }),
+      ]))
+      fireEvent.keyDown(document.body, { key: 'Tab' })
+      fireEvent.focus(api.querySelector('[tabindex="0"]') as HTMLElement)
+      expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('目录\n~/projects/api')
+      fireEvent.contextMenu(shared)
+      expect(open).toHaveBeenLastCalledWith({ kind: 'directory', value: { sessionId: SID, path: '/srv/shared' } }, expect.anything())
+      fireEvent.contextMenu(rowsOf(view.container)[0] as HTMLElement)
+      expect(open).toHaveBeenLastCalledWith({ kind: 'directory', value: { sessionId: SID, path: '/Users/me/projects/app' } }, expect.anything())
+      fireEvent.click(mainButton(view.container))
+      expect(rowsOf(view.container)).toHaveLength(1)
+      expect(mainButton(view.container).getAttribute('aria-expanded')).toBe('false')
+    })
+
+    it('counts every folder but the Session\'s main folder, also when the environment no longer lists that folder', () => {
+      const view = render(<ProjectRow {...rowProps({ cwd: '/srv/old', workspacePath: '/srv/a', folders: ['/srv/a', '/srv/b'] }).props} />)
+      expect(mainButton(view.container).textContent).toBe('old+2')
+      fireEvent.click(mainButton(view.container))
+      expect(rowsOf(view.container).slice(1).map(row => row.querySelector('[tabindex="0"]')?.firstElementChild?.textContent)).toEqual(['a', 'b'])
+    })
+
+    it('keeps the one-folder row when the environment holds the main folder alone, or is not delivered', () => {
+      const alone = render(<ProjectRow {...rowProps({ ...several, folders: ['/Users/me/projects/app'] }).props} />)
+      expect(folderOf(alone.container)).toEqual({ name: 'app', parent: '~/projects' })
+      expect(alone.container.querySelector('button[data-row-part="body"]')).toBeNull()
+      alone.unmount()
+      const missing = render(<ProjectRow {...rowProps(several).props} />)
+      expect(folderOf(missing.container)).toEqual({ name: 'app', parent: '~/projects' })
+    })
+
+    it('starts collapsed again when it mounts anew', () => {
+      const { props } = rowProps({ ...several, folders })
+      const first = render(<ProjectRow {...props} />)
+      fireEvent.click(mainButton(first.container))
+      expect(rowsOf(first.container)).toHaveLength(3)
+      first.unmount()
+      const second = render(<ProjectRow {...props} />)
+      expect(rowsOf(second.container)).toHaveLength(1)
+    })
+
+    it('names the count, the other folders and their More buttons in the reader\'s language', () => {
+      const { props } = rowProps({ cwd: '/srv/app', workspacePath: '/srv/app', folders: ['/srv/app', '/srv/api'] })
+      const view = render(<ProjectRow {...props} t={makeTranslate(en) as ProjectRowProps['t']} />)
+      expect(mainButton(view.container).getAttribute('aria-label')).toBe('Main folder app, and 1 more')
+      fireEvent.click(mainButton(view.container))
+      expect(screen.getByRole('button', { name: 'Actions for api' })).toBeTruthy()
+      fireEvent.keyDown(document.body, { key: 'Tab' })
+      fireEvent.focus(view.container.querySelector('[data-session-panel-folder] [tabindex="0"]') as HTMLElement)
+      expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('Folder\n/srv/api')
+    })
+  })
+
+  describe('a folder the Host does not have', () => {
+    const TAG = '不可用'
+    const WARNING = 'dsw-icon-warning-triangle-outline-regular'
+    const FOLDER = 'dsw-icon-folder-close-regular'
+    const dirs = (...paths: string[]) => paths.map(path => ({ kind: 'dir', path }))
+    const several = { cwd: '/Users/me/projects/app', workspacePath: '/Users/me/projects/app', home: '/Users/me' }
+    const folders = ['/Users/me/projects/app', '/Users/me/projects/api', '/srv/shared']
+    const rowsOf = (container: HTMLElement): HTMLElement[] => [...container.querySelectorAll<HTMLElement>('[data-session-panel-row]')]
+    const mainButton = (container: HTMLElement): HTMLElement => container.querySelector('[data-session-panel-project] > button[data-row-part="body"]') as HTMLElement
+    /** One row as a reader sees it: whether it is marked, its glyph, and its texts in order. */
+    const shownOf = (row: HTMLElement) => ({
+      marked: row.hasAttribute('data-unavailable'),
+      icon: row.querySelector('[data-row-part="icon"] svg')?.getAttribute('data-icon'),
+      texts: [...row.querySelector('[data-row-part="content"]')!.firstElementChild!.children].map(part => part.textContent),
+    })
+    const tooltipOf = (anchor: HTMLElement): string | null => {
+      fireEvent.keyDown(document.body, { key: 'Tab' })
+      fireEvent.focus(anchor)
+      const text = screen.getByRole('tooltip', { hidden: true }).textContent
+      fireEvent.blur(anchor)
+      return text
+    }
+
+    it('asks the Host about the shown folders when the rows mount, when their list changes, and when the window comes back to the front', () => {
+      const { props, checkFolders } = rowProps({ ...several, folders })
+      const view = render(<ProjectRow {...props} />)
+      // Every shown folder is asked about, also the ones behind the collapsed count.
+      expect(checkFolders.mock.calls).toEqual([[dirs(...folders)]])
+      fireEvent.focus(window)
+      expect(checkFolders.mock.calls).toEqual([[dirs(...folders)], [dirs(...folders)]])
+      // Expanding shows no new folder, so it asks nothing.
+      fireEvent.click(mainButton(view.container))
+      expect(checkFolders).toHaveBeenCalledTimes(2)
+      view.rerender(<ProjectRow {...rowProps({ ...several, folders: folders.slice(0, 2) }).props} checkFolders={checkFolders} />)
+      expect(checkFolders).toHaveBeenLastCalledWith(dirs(...folders.slice(0, 2)))
+      expect(checkFolders).toHaveBeenCalledTimes(3)
+      // The listener leaves with the rows.
+      view.unmount()
+      fireEvent.focus(window)
+      expect(checkFolders).toHaveBeenCalledTimes(3)
+    })
+
+    it('asks about the main folder alone when the Workspace has no other folder, and about nothing before the directory is known', () => {
+      const alone = rowProps({ cwd: '/srv/app' })
+      render(<ProjectRow {...alone.props} />).unmount()
+      expect(alone.checkFolders.mock.calls).toEqual([[dirs('/srv/app')]])
+      const unknown = rowProps({})
+      render(<ProjectRow {...unknown.props} />)
+      fireEvent.focus(window)
+      expect(unknown.checkFolders).not.toHaveBeenCalled()
+    })
+
+    it('asks nothing for a reader who may not ask the Host about folders', () => {
+      const { props, checkFolders } = rowProps({ ...several, folders, mayCheck: false })
+      render(<ProjectRow {...props} />)
+      fireEvent.focus(window)
+      expect(checkFolders).not.toHaveBeenCalled()
+    })
+
+    it('marks an unavailable main folder: the warning glyph, a tag in place of the parent folder, and the state in the tooltip', () => {
+      const view = render(<ProjectRow {...rowProps({ ...several, unavailable: [several.cwd] }).props} />)
+      const [row] = rowsOf(view.container) as [HTMLElement]
+      expect(shownOf(row)).toEqual({ marked: true, icon: WARNING, texts: ['app', TAG] })
+      expect(tooltipOf(row.querySelector('[tabindex="0"]') as HTMLElement)).toBe('主目录不可用\n~/projects/app')
+      // The row keeps its directory menu.
+      expect(screen.getByRole('button', { name: '主目录操作' })).toBeTruthy()
+      view.unmount()
+      const available = render(<ProjectRow {...rowProps(several).props} />)
+      expect(shownOf(rowsOf(available.container)[0] as HTMLElement)).toEqual({ marked: false, icon: FOLDER, texts: ['app', '~/projects'] })
+    })
+
+    it('puts the tag of an unavailable main folder before the count, and reads it as the button\'s description', () => {
+      const view = render(<ProjectRow {...rowProps({ ...several, folders, unavailable: [several.cwd] }).props} />)
+      const [row] = rowsOf(view.container) as [HTMLElement]
+      expect(shownOf(row)).toEqual({ marked: true, icon: WARNING, texts: ['app', TAG, '+2'] })
+      const button = mainButton(view.container)
+      expect(button.getAttribute('aria-label')).toBe('主目录 app，另有 2 个目录')
+      expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe(TAG)
+      expect(tooltipOf(button)).toBe('主目录不可用\n~/projects/app')
+      // The other folders are not marked for it.
+      fireEvent.click(button)
+      expect(rowsOf(view.container).slice(1).map(shownOf)).toEqual([
+        { marked: false, icon: FOLDER, texts: ['api', '~/projects'] },
+        { marked: false, icon: FOLDER, texts: ['shared', '/srv'] },
+      ])
+    })
+
+    /** Whether an element carries a class of a stylesheet; a CSS Module types its class names as optional. */
+    const has = (element: Element, name: string | undefined): boolean => name !== undefined && element.classList.contains(name)
+    /** The tone of one of the panel's badges, or `none` for an element that is not such a badge. */
+    const toneOf = (element: Element): 'attention' | 'total' | 'none' => {
+      if (!has(element, panelStyles.badge)) return 'none'
+      if (has(element, panelStyles.badgeAttention)) return 'attention'
+      return has(element, panelStyles.badgeTotal) ? 'total' : 'none'
+    }
+    /** The count badge of the main folder row: its text, its tone, and whether it is marked as asking for attention. */
+    const countOf = (container: HTMLElement) => {
+      const badge = container.querySelector('[data-session-panel-project] [data-folder-badge="count"]') as HTMLElement
+      return { text: badge.textContent, attention: badge.hasAttribute('data-attention'), tone: toneOf(badge) }
+    }
+
+    it('opens the list and turns the count to the attention badge while another folder is unavailable', () => {
+      const view = render(<ProjectRow {...rowProps({ ...several, folders, unavailable: ['/srv/shared'] }).props} />)
+      // Nobody pressed the row: the list is open because one of the other folders is unavailable.
+      const [row, api, shared] = rowsOf(view.container) as [HTMLElement, HTMLElement, HTMLElement]
+      expect(rowsOf(view.container)).toHaveLength(3)
+      expect(mainButton(view.container).getAttribute('aria-expanded')).toBe('true')
+      // The main folder itself is available; its count says that another folder is not, also in the button's name.
+      expect(shownOf(row)).toEqual({ marked: false, icon: FOLDER, texts: ['app', '+2'] })
+      expect(countOf(view.container)).toEqual({ text: '+2', attention: true, tone: 'attention' })
+      expect(mainButton(view.container).getAttribute('aria-label')).toBe('主目录 app，另有 2 个目录，其中 1 个不可用')
+      expect(mainButton(view.container).hasAttribute('aria-describedby')).toBe(false)
+      expect(tooltipOf(mainButton(view.container))).toBe('主目录\n~/projects/app')
+      expect(shownOf(api)).toEqual({ marked: false, icon: FOLDER, texts: ['api', '~/projects'] })
+      expect(shownOf(shared)).toEqual({ marked: true, icon: WARNING, texts: ['shared', TAG] })
+      expect(toneOf(shared.querySelector('[data-folder-badge="unavailable"]')!)).toBe('attention')
+      expect(tooltipOf(shared.querySelector('[tabindex="0"]') as HTMLElement)).toBe('目录不可用\n/srv/shared')
+      // An unavailable folder keeps its directory menu.
+      expect(screen.getByRole('button', { name: 'shared 操作' })).toBeTruthy()
+      // The reader closes the list: the count still asks for attention.
+      fireEvent.click(mainButton(view.container))
+      expect(rowsOf(view.container)).toHaveLength(1)
+      expect(countOf(view.container).attention).toBe(true)
+    })
+
+    it('follows the Host\'s answers until the reader presses the row, and the reader\'s choice from then on', () => {
+      const shownWith = (unavailable: readonly string[]) => <ProjectRow {...rowProps({ ...several, folders, unavailable }).props} />
+      const view = render(shownWith([]))
+      expect(rowsOf(view.container)).toHaveLength(1)
+      expect(countOf(view.container)).toMatchObject({ attention: false, tone: 'total' })
+      // The answer arrives after the rows mounted and opens the list; the folder returns and it closes.
+      view.rerender(shownWith(['/srv/shared']))
+      expect(rowsOf(view.container)).toHaveLength(3)
+      view.rerender(shownWith([]))
+      expect(rowsOf(view.container)).toHaveLength(1)
+      expect(mainButton(view.container).getAttribute('aria-label')).toBe('主目录 app，另有 2 个目录')
+      // The reader opens it and then closes it: no later answer moves it.
+      fireEvent.click(mainButton(view.container))
+      expect(rowsOf(view.container)).toHaveLength(3)
+      fireEvent.click(mainButton(view.container))
+      view.rerender(shownWith(['/srv/shared', '/Users/me/projects/api']))
+      expect(rowsOf(view.container)).toHaveLength(1)
+      expect(countOf(view.container).attention).toBe(true)
+      expect(mainButton(view.container).getAttribute('aria-label')).toBe('主目录 app，另有 2 个目录，其中 2 个不可用')
+      // Rows that mount anew follow the answers again.
+      view.unmount()
+      const again = render(shownWith(['/srv/shared']))
+      expect(rowsOf(again.container)).toHaveLength(3)
+    })
+
+    it('keeps the count plain and the list closed while only the main folder is unavailable', () => {
+      const view = render(<ProjectRow {...rowProps({ ...several, folders, unavailable: [several.cwd] }).props} />)
+      expect(rowsOf(view.container)).toHaveLength(1)
+      expect(countOf(view.container)).toEqual({ text: '+2', attention: false, tone: 'total' })
+      expect(mainButton(view.container).getAttribute('aria-label')).toBe('主目录 app，另有 2 个目录')
+    })
+
+    it('draws the other folders on a tree line that ends at the last one', () => {
+      const view = render(<ProjectRow {...rowProps({ ...several, folders }).props} />)
+      fireEvent.click(mainButton(view.container))
+      const [main, api, shared] = rowsOf(view.container) as [HTMLElement, HTMLElement, HTMLElement]
+      expect(has(main, folderRowStyles.child)).toBe(false)
+      expect([api, shared].map(row => has(row, folderRowStyles.child))).toEqual([true, true])
+      expect([api, shared].map(row => has(row, folderRowStyles.last))).toEqual([false, true])
+      // A single other folder is both the first and the last.
+      view.unmount()
+      const one = render(<ProjectRow {...rowProps({ ...several, folders: folders.slice(0, 2) }).props} />)
+      fireEvent.click(mainButton(one.container))
+      expect(has(rowsOf(one.container)[1] as HTMLElement, folderRowStyles.last)).toBe(true)
+    })
+
+    it('names the tag and the state in the reader\'s language', () => {
+      const { props } = rowProps({ cwd: '/srv/app', workspacePath: '/srv/app', folders: ['/srv/app', '/srv/api'], unavailable: ['/srv/app', '/srv/api'] })
+      const view = render(<ProjectRow {...props} t={makeTranslate(en) as ProjectRowProps['t']} />)
+      expect(shownOf(rowsOf(view.container)[0] as HTMLElement).texts).toEqual(['app', 'Unavailable', '+1'])
+      expect(mainButton(view.container).getAttribute('aria-label')).toBe('Main folder app, and 1 more, 1 unavailable')
+      expect(tooltipOf(mainButton(view.container))).toBe('Main folder unavailable\n/srv/app')
+      const api = rowsOf(view.container)[1] as HTMLElement
+      expect(shownOf(api).texts).toEqual(['api', 'Unavailable'])
+      expect(tooltipOf(api.querySelector('[tabindex="0"]') as HTMLElement)).toBe('Folder unavailable\n/srv/api')
+    })
+  })
+
+  it('names the row and its More button in the reader\'s language', () => {
+    const { props } = rowProps({ cwd: '/srv/app' })
+    const view = render(<ProjectRow {...props} t={makeTranslate(en) as ProjectRowProps['t']} />)
+    expect(screen.getByRole('button', { name: 'Main folder actions' })).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    fireEvent.focus(view.container.querySelector('[data-session-panel-project] [tabindex="0"]') as HTMLElement)
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('Main folder\n/srv/app')
+  })
+})
+
+describe('ProjectEnvironmentRow', () => {
+  const wid = (id: string) => id as WorkspaceId
+  const translate = makeTranslate(zh, commonZh) as ProjectEnvironmentRowProps['t']
+
+  /**
+   * Props of the row for the test Session.
+   * @param listedIn - id and stored title of the Workspace that lists the Session; undefined when none does.
+   * @param renamable - whether the reader may rename a Workspace, as the owner may unless a case refuses.
+   */
+  function environmentProps(listedIn: { id: string; title: string } | undefined, renamable = true) {
+    const editProject = vi.fn<ProjectEnvironmentRowProps['editProject']>()
+    const useWorkspaceAccess = vi.fn<ProjectEnvironmentRowProps['useWorkspaceAccess']>(() => renamable)
+    const props = {
+      sessionId: SID,
+      useWorkspaces: selectorOf({
+        items: [
+          { workspaceId: wid('other'), title: 'Other', sessionIds: ['session-2' as SessionId] },
+          ...listedIn === undefined
+            ? []
+            : [{ workspaceId: wid(listedIn.id), title: listedIn.title, sessionIds: ['session-3' as SessionId, SID] }],
+        ],
+      }),
+      useWorkspaceAccess,
+      editProject,
+      t: translate,
+    } as ProjectEnvironmentRowProps
+    return { props, editProject, useWorkspaceAccess }
+  }
+  const nameOf = (container: HTMLElement): HTMLElement | null =>
+    container.querySelector<HTMLElement>('[data-session-panel-environment] [tabindex="0"]')
+
+  it('names the Workspace that lists the Session, with the label and the name in the tooltip', () => {
+    const view = render(<ProjectEnvironmentRow {...environmentProps({ id: 'w1', title: 'Backend services' }).props} />)
+    const name = nameOf(view.container)!
+    expect(name.textContent).toBe('Backend services')
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    fireEvent.focus(name)
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('工作区环境\nBackend services')
+    fireEvent.blur(name)
+    expect(tooltipAfterHover(name)).toEqual({ early: false, at500: true })
+  })
+
+  it('names an automatically titled Workspace in the reader\'s language, and any other title verbatim', () => {
+    const firstUse = environmentProps({ id: 'w1', title: 'default-workspace' })
+    const view = render(<ProjectEnvironmentRow {...firstUse.props} />)
+    expect(nameOf(view.container)?.textContent).toBe('默认工作区')
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    fireEvent.focus(nameOf(view.container)!)
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('工作区环境\n默认工作区')
+    fireEvent.blur(nameOf(view.container)!)
+    view.rerender(<ProjectEnvironmentRow {...firstUse.props} t={makeTranslate(en, commonEn)} />)
+    expect(nameOf(view.container)?.textContent).toBe('Default workspace')
+    expect(screen.getByRole('button', { name: 'Edit workspace' })).toBeTruthy()
+    fireEvent.focus(nameOf(view.container)!)
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('Workspace environment\nDefault workspace')
+    view.rerender(<ProjectEnvironmentRow {...environmentProps({ id: 'w1', title: 'default-workspace backup' }).props} />)
+    expect(nameOf(view.container)?.textContent).toBe('default-workspace backup')
+  })
+
+  it('marks its parts for the panel\'s row rules: cube icon and name in the body, then the edit button as the row menu', () => {
+    const view = render(<ProjectEnvironmentRow {...environmentProps({ id: 'w1', title: 'Alpha' }).props} />)
+    const row = view.container.querySelector('[data-session-panel-row]') as HTMLElement
+    expect(row.hasAttribute('data-session-panel-environment')).toBe(true)
+    expect([...row.children].map(part => part.getAttribute('data-row-part'))).toEqual(['body', 'menu'])
+    const [body, menu] = [...row.children] as [HTMLElement, HTMLElement]
+    expect(body.tagName).toBe('SPAN')
+    expect([...body.children].map(part => part.getAttribute('data-row-part'))).toEqual(['icon', 'content'])
+    expect(body.children[0]?.getAttribute('aria-hidden')).toBe('true')
+    expect(body.children[0]?.querySelector('svg')).not.toBeNull()
+    expect(body.children[1]?.textContent).toBe('Alpha')
+    expect(menu.querySelectorAll('button')).toHaveLength(1)
+  })
+
+  it('opens the Edit workspace dialog of that Workspace from its edit button, which explains itself after 500ms of hover', () => {
+    const { props, editProject, useWorkspaceAccess } = environmentProps({ id: 'w1', title: 'Alpha' })
+    render(<ProjectEnvironmentRow {...props} />)
+    const edit = screen.getByRole('button', { name: '编辑工作区' })
+    expect(edit.getAttribute('type')).toBe('button')
+    expect(edit.querySelector('svg')).not.toBeNull()
+    // The Host decides the dialog's save on that Workspace: its rename is the answer asked for.
+    expect(useWorkspaceAccess).toHaveBeenCalledWith('w1', 'workspace/rename')
+    fireEvent.click(edit)
+    expect(editProject).toHaveBeenCalledExactlyOnceWith('w1')
+    expect(tooltipAfterHover(edit)).toEqual({ early: false, at500: true })
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('编辑工作区')
+  })
+
+  it('names the Workspace without an edit button for a reader who may not rename the Workspace', () => {
+    const { props, editProject } = environmentProps({ id: 'w1', title: 'Alpha' }, false)
+    const view = render(<ProjectEnvironmentRow {...props} />)
+    const row = view.container.querySelector('[data-session-panel-row]') as HTMLElement
+    // The menu part and its button are absent, not disabled.
+    expect([...row.children].map(part => part.getAttribute('data-row-part'))).toEqual(['body'])
+    expect(row.textContent).toBe('Alpha')
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(editProject).not.toHaveBeenCalled()
+  })
+
+  it('renders nothing for a Session no Workspace lists, without asking for access', () => {
+    const { props, useWorkspaceAccess } = environmentProps(undefined)
+    const view = render(<ProjectEnvironmentRow {...props} />)
+    expect(view.container.innerHTML).toBe('')
+    expect(useWorkspaceAccess).not.toHaveBeenCalled()
+  })
+
+  it('follows a rename of the Workspace and the Session to the Workspace that lists it', () => {
+    const view = render(<ProjectEnvironmentRow {...environmentProps({ id: 'w1', title: 'Alpha' }).props} />)
+    view.rerender(<ProjectEnvironmentRow {...environmentProps({ id: 'w1', title: 'Renamed' }).props} />)
+    expect(nameOf(view.container)?.textContent).toBe('Renamed')
+    const moved = environmentProps({ id: 'w2', title: 'Beta' })
+    view.rerender(<ProjectEnvironmentRow {...moved.props} />)
+    expect(nameOf(view.container)?.textContent).toBe('Beta')
+    fireEvent.click(screen.getByRole('button', { name: '编辑工作区' }))
+    expect(moved.editProject).toHaveBeenCalledExactlyOnceWith('w2')
+    view.rerender(<ProjectEnvironmentRow {...environmentProps(undefined).props} />)
+    expect(view.container.innerHTML).toBe('')
+  })
+
+  it('keeps its edit button shown on a hovering device, where the main folder row hides its More button until hover or focus', () => {
+    // The panel's stylesheet comes first, as the plugin's bundle installs it.
+    installStyles([['SessionPanel.module.css', panelStyles], ['ProjectEnvironmentRow.module.css', environmentRowStyles]])
+    const view = render(
+      <aside className={panelStyles.panel}>
+        <ProjectEnvironmentRow {...environmentProps({ id: 'w1', title: 'Alpha' }).props} />
+        <div data-session-panel-row="" data-session-panel-project="">
+          <span data-row-part="body">app</span>
+          <span data-row-part="menu"><button type="button">More</button></span>
+        </div>
+      </aside>,
+    )
+    const menuOf = (row: string): HTMLElement => view.container.querySelector<HTMLElement>(`[${row}] > [data-row-part="menu"]`)!
+    expect(getComputedStyle(menuOf('data-session-panel-environment')).opacity).toBe('1')
+    expect(getComputedStyle(menuOf('data-session-panel-project')).opacity).toBe('0')
   })
 })
 

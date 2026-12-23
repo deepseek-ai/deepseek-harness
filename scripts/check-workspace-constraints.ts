@@ -194,6 +194,13 @@ export function readWorkspaceManifests(repositoryRoot: string): WorkspaceManifes
   }))
 }
 
+/** Independently mountable Loader entries and their module filenames. */
+const loaderRows = new Map([
+  ['@deepseek-ai/dsh-auxiliary-model', { subpath: 'slot', entry: 'slot' }],
+  ['@deepseek-ai/dsh-llm-pi-ai', { subpath: 'provider', entry: 'provider-row' }],
+  ['@deepseek-ai/dsh-mcp-manager', { subpath: 'server', entry: 'server-row' }],
+])
+
 const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // Tools entry points share error classes and invocation stages through runtime chunks.
   '@deepseek-ai/dsh-tools': ['lib/pipeline.js', 'lib/shared-*.js'],
@@ -217,6 +224,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   ],
   // Owned Worker bundles import this public bootstrap before their business entry.
   '@deepseek-ai/dsh-app-boot': ['lib/worker/profile-resolution-bootstrap.js'],
+  '@deepseek-ai/dsh-client-ui-code-viewer': ['lib/client.*.js'],
   '@deepseek-ai/dsh-client-ui-primitives': ['lib/client.*.js'],
   // The providing row publishes one chunk file per module id its entry registration provides.
   '@deepseek-ai/dsh-client-ui-react': ['lib/client.*.js'],
@@ -252,10 +260,6 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // The Web Host mounts the default-off settings owner independently of the
   // delegation-tool instances.
   '@deepseek-ai/dsh-tool-subagent': ['lib/model-selection-settings.js'],
-  // A provider row is a separate Loader entry of the adapter package.
-  '@deepseek-ai/dsh-llm-pi-ai': ['lib/provider-row.js'],
-  // A server row is a separate Loader entry of the manager package.
-  '@deepseek-ai/dsh-mcp-manager': ['lib/server-row.js'],
   // The JSONL backend resolves its private verification Worker relative to
   // import.meta.url; it is shipped without a public package subpath.
   '@deepseek-ai/dsh-session-persistence-jsonl': ['lib/worker.cjs'],
@@ -347,8 +351,10 @@ export function expectedDshPackageFiles(manifest: PackageManifest, detailFiles: 
   const browserClient = exportDefault(manifest, './client')
   const bundle = manifest.dsh?.bundle
   const bundleFiles = bundle === undefined ? [] : bundlePatchFiles(bundle).map(file => file.replace(/^\.\//, ''))
+  const row = loaderRows.get(manifest.name ?? '')
   const extras = [
     ...bundleFiles,
+    ...row ? [`lib/${row.entry}.js`] : [],
     ...(manifest.name ? packageFileExtras[manifest.name] ?? [] : []),
   ]
   const targets = (value: ExportTarget | undefined): string[] => typeof value === 'string' ? [value]
@@ -636,20 +642,18 @@ export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): st
       && !hasExportPair(manifest, './pipeline', './lib/types/pipeline.d.ts', './lib/pipeline.js')) {
       errors.push(`${label}: exports["./pipeline"] must expose lib/types/pipeline.d.ts and lib/pipeline.js`)
     }
-    if (manifest.name === '@deepseek-ai/dsh-llm-pi-ai') {
-      if (!hasExportPair(manifest, './provider', './lib/types/provider-row.d.ts', './lib/provider-row.js')) {
-        errors.push(`${label}: exports["./provider"] must expose lib/types/provider-row.d.ts and lib/provider-row.js`)
+    const row = loaderRows.get(manifest.name)
+    if (row) {
+      const key = `./${row.subpath}`
+      const types = `lib/types/${row.entry}.d.ts`
+      const runtime = `lib/${row.entry}.js`
+      if (!hasExportPair(manifest, key, `./${types}`, `./${runtime}`)) {
+        errors.push(`${label}: exports["${key}"] must expose ${types} and ${runtime}`)
       }
-      if (manifest.exports?.['./provider/locale/*.json'] !== './locale/provider/*.json') {
-        errors.push(`${label}: exports["./provider/locale/*.json"] must be "./locale/provider/*.json"`)
-      }
-    }
-    if (manifest.name === '@deepseek-ai/dsh-mcp-manager') {
-      if (!hasExportPair(manifest, './server', './lib/types/server-row.d.ts', './lib/server-row.js')) {
-        errors.push(`${label}: exports["./server"] must expose lib/types/server-row.d.ts and lib/server-row.js`)
-      }
-      if (manifest.exports?.['./server/locale/*.json'] !== './locale/server/*.json') {
-        errors.push(`${label}: exports["./server/locale/*.json"] must be "./locale/server/*.json"`)
+      const locale = `${key}/locale/*.json`
+      const target = `./locale/${row.subpath}/*.json`
+      if (manifest.exports?.[locale] !== target) {
+        errors.push(`${label}: exports["${locale}"] must be "${target}"`)
       }
     }
     const expectedFiles = expectedDshPackageFiles(manifest, detailDocumentFiles(join(root, dir)))

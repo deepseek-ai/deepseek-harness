@@ -16,7 +16,7 @@ That arrangement made the default Token implementation part of the generic conne
 
 ### Independent authentication and equal Providers
 
-ConnectionAuthentication is an independent Service in the Connection package, registered as `connection.authentication` and accessed through `ctx.connection.authentication`. It owns credential-verifier registration and selection. Connection retains request-source policy, Peer creation, and RPC/Fetch operations; WebServer enforces route admission and supplies the selected Peer to handlers. Gateway and RemoteAccess authorize operations using that Peer.
+ConnectionAuthentication is an independent Service in the Connection package, registered as `connection:authentication` and accessed through `ctx.connection.authentication`. It owns credential-verifier registration and selection. Connection retains request-source policy, Peer creation, and RPC/Fetch operations; WebServer enforces route admission and supplies the selected Peer to handlers. Gateway and RemoteAccess authorize operations using that Peer.
 
 An AuthenticationProvider synchronously returns an existing live Peer or `undefined`. ConnectionAuthentication tries Providers in actual registration order and accepts the first live result. An ordinary refusal or ended Peer permits a later Provider to succeed; an exception also permits later success. With no success, ordinary refusal returns401 and a verification failure returns503. Request cancellation stops admission. This is one selection pass, not a priority or privilege ranking between credential kinds.
 

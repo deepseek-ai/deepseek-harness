@@ -236,13 +236,13 @@ describe('translation storage guards', () => {
   it('preserves request metadata, ignores unrelated records, and reuses matching success', async () => {
     const b = await storageFixture(cleanups), original = await b.createSession(), storage = new TranslationStorage(b.ctx)
     const request = { ...identity, metadata: { model: 'owned-model', maxTokens: 12 } }
-    await storage.run(original.id, identity, new AbortController().signal, async (log) => {
+    await storage.run(storage.capture(original.id, new AbortController().signal), identity, async (log) => {
       const seq = await log.request(request); await log.result(seq, 'Retained result'); return 'Retained result'
     })
     const saved = await b.readEvents(original.id)
     await appendFile(original.file, JSON.stringify({ type: 'plugin:other/unrelated', seq: saved.length, time: Date.now(),
       data: { opaque: true }, ignorable: true }) + '\n')
-    const cached = await storage.run(original.id, identity, new AbortController().signal, async () => { throw new Error('Cached translation must skip provider dispatch') })
+    const cached = await storage.run(storage.capture(original.id, new AbortController().signal), identity, async () => { throw new Error('Cached translation must skip provider dispatch') })
     expect(cached).toBe('Retained result')
     expect(requests(await b.readEvents(original.id))[0]?.data).toEqual(request)
     expect(b.requests).toEqual([])

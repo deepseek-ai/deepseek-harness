@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Translate expanded reasoning into the interface language or another chosen language. Enable Reasoning translation on the Web or Desktop Plugins page; shipped profiles leave it disabled. Bing is the default provider, and Google is available in the bundle settings. Original reasoning remains available and stays unchanged in the Session and model input.
+Translate expanded reasoning into the interface language or another chosen language. Enable **Machine translation of reasoning** on the Web or Desktop Plugins page; shipped profiles leave it disabled. Bing is the default. The bundle settings also offer Google and Selected model. Original reasoning remains available and stays unchanged in the Session and model input.
 
 ## Table of Contents
 
@@ -25,11 +25,11 @@ Translate expanded reasoning into the interface language or another chosen langu
 <a id="use-this-package"></a>
 ## Use this package
 
-Open Plugins and enable Reasoning translation in the Official group. Open its details to select a translation service and target language. `auto` follows the interface language; an explicit language code such as `zh`, `en`, or `ja` overrides it. Save applies the preferences.
+In **Plugins**, enable **Machine translation of reasoning**. On its **Settings** tab, select a translation service and target language. Use `auto` to follow the interface language or enter a language code such as `zh`, `en` or `ja`. Save the service and language together.
 
 Expand a Think row to start translation. The row translates completed paragraphs and request-sized prefixes of long streaming paragraphs while retaining the unfinished tail. View original in the translation toolbar switches the expanded body to the source; View translation switches it back. A failed translation leaves the original visible and offers Retry. Disabling the bundle removes its controls and cancels pending calls. Successful translations remain saved in the Session and are reused when the same request is reopened, the page reloads, or the Host restarts.
 
-The selected service receives the expanded reasoning, which can contain private code and conversation details. Google and Bing send source text in POST request bodies. Bing and Google require no additional login or API key, but neither anonymous endpoint guarantees availability or free quotas. Eligible native `deepseek-flash` routes appear as explicit paid choices using the configured DeepSeek Account or Official API credentials. Each uncached fragment issues one independent query with thinking disabled. Reopening reuses saved results; changing provider, language, source or recipe may require another billed query. The model ID is matched without a version number, and pi-ai routes are excluded. Provider failure never sends the text to another service automatically.
+The selected service receives the expanded reasoning, which can contain private code and conversation details. Google and Bing send source text in POST request bodies. Bing and Google require no additional login or API key, but neither anonymous endpoint guarantees availability or free quotas. **Selected model** uses the shared auxiliary model unless you [configure `auxiliary-model-translation`](../../llm/auxiliary-model/README.md#use-this-package) in your profile’s `cordis.patch.yml`. Each uncached fragment sends one independent request and may incur provider charges. Reopening reuses saved results; changing model, language, source, or recipe may require another request. Provider failure never sends the text to another service automatically.
 
 -----
 
@@ -55,11 +55,11 @@ The bundle patch inserts `translator` and `cot-translation`, selecting Bing and 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through optional independent paid Flash requests and normal Session activation on cache misses; the translator owns translation prompts, and the Session's preset owns startup context.
+Indirectly, through optional independent auxiliary-model requests and normal Session activation on cache misses; the translator owns translation prompts, and the Session's preset owns startup context.
 
 #### KV Cache effect
 
-Translation records leave original reasoning intact; normal Session activation and optional paid queries have the cache effects described by the [GUI consumer](../client-ui-cot-translation/README.md#model-experience).
+Translation records leave original reasoning intact; normal Session activation and optional model queries have the cache effects described by the [GUI consumer](../client-ui-cot-translation/README.md#model-experience).
 
 ## Known Limitations and Deferred Work
 

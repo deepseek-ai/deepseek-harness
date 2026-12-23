@@ -8,5 +8,5 @@ export const LANGUAGE_PREFERENCE_PATTERN = /^(?:auto|[a-zA-Z]{2,8}(?:-[a-zA-Z0-9
 
 /** Explicit provider choices accepted by Host configuration and browser drafts. */
 export const PROVIDER_PREFERENCES = [
-  'bing', 'google', 'deepseek-account', 'deepseek-official',
+  'bing', 'google', 'llm',
 ] as const satisfies readonly TranslationProvider[]

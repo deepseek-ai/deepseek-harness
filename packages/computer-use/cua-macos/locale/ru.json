@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "macOS Computer Use поставщик",
-    "description": "Предоставьте собственные приложения и окна macOS для общей службы Computer Use."
+    "title": "Провайдер Computer Use для macOS",
+    "description": "Предоставляет нативные приложения и окна macOS общей службе Computer Use."
   }
 }

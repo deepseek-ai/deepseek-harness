@@ -29,8 +29,4 @@ describe('WebSearchCard stylesheet', () => {
   it('sets the settings below the provider menu on a gray panel', () => {
     expect(page).toMatch(/\.panel \{[^}]*background: var\(--dsw-alias-bg-module-platform\);/)
   })
-
-  it('colors the provider list notice with the error state token', () => {
-    expect(page).toMatch(/\.notice \{[^}]*color: var\(--dsw-alias-state-error-primary\);/)
-  })
 })

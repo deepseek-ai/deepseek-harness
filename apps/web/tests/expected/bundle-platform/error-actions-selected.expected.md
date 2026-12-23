@@ -1,0 +1,6 @@
+- heading "host-platform-only" [level=3]
+- text: v1.0.0 未运行
+- status: 此插件不支持当前操作系统，仅支持 freebsd
+- status
+- switch "启用 host-platform-only" [checked]: 停用插件
+- button "卸载 host-platform-only": 卸载

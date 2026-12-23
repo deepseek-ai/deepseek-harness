@@ -60,7 +60,8 @@ final class KeyboardInput {
     func keyDown(_ name: String, app: String, useSystemInput: Bool = false,
                  preparePost: (Int32) -> (() -> Void)? = { _ in nil }, recipient: () throws -> ProcessIdentity) throws {
         let owner = HeldInputs.Owner(connection: connection, app: app)
-        let code = try Self.keyCode(name)
+        let preferred = try KeyChord.normalizeKey(name)
+        let code = try Self.physicalCode(preferred)
         let source = try CGEventSource.agentInput()
         let down = try Self.keyEvent(source: source, code: code, down: true, flags: [])
         try checkCancellation()
@@ -76,7 +77,7 @@ final class KeyboardInput {
         try NativePlatform.verify(target)
         let report = try prepare(target.pid)
         if useSystemInput { try system.requireReleased([code]) }
-        try held.keyDown(owner: owner, recipient: target, name: name, code: code, flag: Self.namedModifier(name)?.flag ?? [],
+        try held.keyDown(owner: owner, recipient: target, name: preferred, code: code, flag: Self.namedModifier(preferred)?.flag ?? [],
                          down: down, up: up, system: useSystemInput, report: report, checkCancellation: checkCancellation,
                          post: { [postProcess, system, simulation, connection] event in
                              if useSystemInput { system.post(event) } else { postProcess(event, target.pid) }
@@ -108,11 +109,10 @@ final class KeyboardInput {
     /// Prepare every event of a chord and refuse keys that are held, before anything is sent.
     func resolvePress(_ name: String, modifiers: [String], to pid: Int32, useSystemInput: Bool = false) throws -> KeyPress {
         try checkCancellation()
-        var chord = try modifiers.map(Self.modifier)
-        let isPlus = name == "+" || name.lowercased() == "plus"
-        if isPlus { chord.append(try Self.modifier("shift")) }
-        let code = try Self.keyCode(isPlus ? "=" : name)
-        chord.append(Key(keyCode: code, flag: Self.namedModifier(name)?.flag ?? []))
+        let press = try KeyChord(name, modifiers: modifiers)
+        var chord = press.modifiers.map(Self.modifier)
+        let code = try Self.physicalCode(press.key)
+        chord.append(Key(keyCode: code, flag: Self.namedModifier(press.key)?.flag ?? []))
         let alreadyHeld = held.snapshot(pid: pid, system: useSystemInput)
         guard alreadyHeld[code] == nil else {
             throw RequestParameters.invalid("Key '\(name)' is already held for this target. Use pressKey after the holder releases it.")
@@ -234,76 +234,76 @@ final class KeyboardInput {
     }
 
     private static func namedModifier(_ name: String) -> Key? {
-        switch name.lowercased() {
-        case "command", "cmd": return Key(keyCode: 55, flag: .maskCommand)
-        case "shift": return Key(keyCode: 56, flag: .maskShift)
-        case "option", "alt": return Key(keyCode: 58, flag: .maskAlternate)
-        case "control", "ctrl": return Key(keyCode: 59, flag: .maskControl)
-        case "fn": return Key(keyCode: 63, flag: .maskSecondaryFn)
-        default: return nil
-        }
+        KeyChord.Modifier(rawValue: name).map(modifier)
     }
 
-    private static func modifier(_ name: String) throws -> Key {
-        guard let modifier = namedModifier(name) else {
-            throw NativeFailure(code: "INVALID_ARGUMENT", message: "Unsupported key modifier: \(name)")
+    private static func modifier(_ name: KeyChord.Modifier) -> Key {
+        switch name {
+        case .command: return Key(keyCode: 55, flag: .maskCommand)
+        case .shift: return Key(keyCode: 56, flag: .maskShift)
+        case .alt: return Key(keyCode: 58, flag: .maskAlternate)
+        case .ctrl: return Key(keyCode: 59, flag: .maskControl)
+        case .fn: return Key(keyCode: 63, flag: .maskSecondaryFn)
         }
-        return modifier
     }
 
     static func modifierFlags(_ names: [String]) throws -> CGEventFlags {
-        try names.reduce(into: CGEventFlags()) { flags, name in flags.formUnion(try modifier(name).flag) }
+        try names.reduce(into: CGEventFlags()) { flags, name in flags.formUnion(modifier(try KeyChord.normalizeModifier(name)).flag) }
     }
 
-    static func keyCode(_ key: String) throws -> CGKeyCode {
-        if let modifier = namedModifier(key) { return modifier.keyCode }
-        switch key.lowercased() {
-        case "kp_0": return 82
-        case "kp_1": return 83
-        case "kp_2": return 84
-        case "kp_3": return 85
-        case "kp_4": return 86
-        case "kp_5": return 87
-        case "kp_6": return 88
-        case "kp_7": return 89
-        case "kp_8": return 91
-        case "kp_9": return 92
-        case "kp_decimal": return 65
-        case "kp_separator": return 95
-        case "kp_multiply": return 67
-        case "kp_add": return 69
-        case "kp_clear": return 71
-        case "kp_divide": return 75
-        case "kp_enter": return 76
-        case "kp_subtract": return 78
-        case "kp_equal": return 81
-        case "return", "enter": return 36
-        case "tab": return 48
-        case "space": return 49
-        case "delete", "backspace": return 51
-        case "escape", "esc": return 53
-        case "capslock": return 57
-        case "home": return 115
-        case "pageup": return 116
-        case "del", "forward_delete": return 117
-        case "end": return 119
-        case "pagedown": return 121
-        case "left", "left_arrow": return 123
-        case "right", "right_arrow": return 124
-        case "down", "down_arrow": return 125
-        case "up", "up_arrow": return 126
-        case "f1": return 122
-        case "f2": return 120
-        case "f3": return 99
-        case "f4": return 118
-        case "f5": return 96
-        case "f6": return 97
-        case "f7": return 98
-        case "f8": return 100
-        case "f9": return 101
-        case "f10": return 109
-        case "f11": return 103
-        case "f12": return 111
+    static func keyCode(_ name: String) throws -> CGKeyCode {
+        try physicalCode(KeyChord.normalizeKey(name))
+    }
+
+    private static func physicalCode(_ name: String) throws -> CGKeyCode {
+        if let modifier = namedModifier(name) { return modifier.keyCode }
+        switch name {
+        case "Numpad0": return 82
+        case "Numpad1": return 83
+        case "Numpad2": return 84
+        case "Numpad3": return 85
+        case "Numpad4": return 86
+        case "Numpad5": return 87
+        case "Numpad6": return 88
+        case "Numpad7": return 89
+        case "Numpad8": return 91
+        case "Numpad9": return 92
+        case "NumpadDecimal": return 65
+        case "KP_Separator": return 95
+        case "NumpadMultiply": return 67
+        case "NumpadAdd": return 69
+        case "KP_Clear": return 71
+        case "NumpadDivide": return 75
+        case "NumpadEnter": return 76
+        case "NumpadSubtract": return 78
+        case "NumpadEqual": return 81
+        case "Enter": return 36
+        case "Tab": return 48
+        case "Space": return 49
+        case "Backspace": return 51
+        case "Escape": return 53
+        case "CapsLock": return 57
+        case "Home": return 115
+        case "PageUp": return 116
+        case "ForwardDelete": return 117
+        case "End": return 119
+        case "PageDown": return 121
+        case "ArrowLeft": return 123
+        case "ArrowRight": return 124
+        case "ArrowDown": return 125
+        case "ArrowUp": return 126
+        case "F1": return 122
+        case "F2": return 120
+        case "F3": return 99
+        case "F4": return 118
+        case "F5": return 96
+        case "F6": return 97
+        case "F7": return 98
+        case "F8": return 100
+        case "F9": return 101
+        case "F10": return 109
+        case "F11": return 103
+        case "F12": return 111
         case "a": return 0
         case "s": return 1
         case "d": return 2
@@ -351,7 +351,7 @@ final class KeyboardInput {
         case "m": return 46
         case ".": return 47
         case "`": return 50
-        default: throw RequestParameters.invalid("Unknown key name: \(key)")
+        default: throw RequestParameters.invalid("Unknown key name: \(name)")
         }
     }
 }

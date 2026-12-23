@@ -82,7 +82,7 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   ctx.provide('slots', slots as never)
   ctx.provide('locale', locale as never)
   ctx.provide('remote', { workspaceFiles: { read, readBytes } } as never)
-  ctx.provide('remote.workspaceFiles', { read, readBytes } as never)
+  ctx.provide('remote:workspaceFiles', { read, readBytes } as never)
   const fiber = ctx.plugin({ inject: [...inject], apply }, syncedConfig<DocumentPreviewConfig>(values))
   onTestFinished(async () => { await fiber.dispose() })
   await fiber.await()
@@ -113,7 +113,7 @@ describe('ui-sidebar-documentpreview apply', () => {
       ['sidebar.right.tab.document.office.pdf.action', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office', 'sidebarPdf', PdfPageNoticeAction],
       ['sidebar.right.tab.document', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel', 'sidebarExcel', LazyExcelBody],
       ['sidebar.right.tab.document.office.spreadsheet', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office', 'sidebarExcel', LazyExcelBody],
-      ['sidebar.right.tab.document', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code', 'sidebarCodePreview', CodeBody],
+      ['sidebar.right.tab.document', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code', undefined, CodeBody],
       ['sidebar.right.pane.tab', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction', 'documentMarkdown', SummaryPreview],
       ['sidebar.right.pane.tab.title', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction', 'documentMarkdown', SummaryTitle],
     ])
@@ -123,6 +123,13 @@ describe('ui-sidebar-documentpreview apply', () => {
     ])
     expect(registered[0]?.store).toBeDefined()
     expect(typeof registered[0]?.inject).toBe('function')
+  })
+
+  it.each([true, false])('registers only the code body with legacy newFilePreview=%s', async (newFilePreview) => {
+    const { registered } = await boot({ newFilePreview })
+    expect(registered.filter(entry => entry.key === '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code')
+      .map(entry => entry.component)).toEqual([CodeBody])
+    expect(registered.some(entry => entry.name === 'settings.general.group.display.item')).toBe(false)
   })
 
   it('hands the synced Excel limits to the spreadsheet body, and the schema defaults while none arrived', async () => {

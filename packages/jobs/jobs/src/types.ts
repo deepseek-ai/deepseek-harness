@@ -187,6 +187,11 @@ export interface JobSpec {
   /** One-line model-facing label (the command; the delegation description). */
   label: string
   /**
+   * Optional human-readable description shown as the UI heading when present
+   * (falling back to {@link label} when omitted or blank).
+   */
+  description?: string
+  /**
    * Owning session. Access is fenced by it, and the owner's live Agent must be
    * the one currently registered under that id: its disposal cancels and
    * awaits the job. Omitting the owner creates an unowned job, open to any
@@ -195,6 +200,12 @@ export interface JobSpec {
   owner?: SessionId
   /** Creating tool invocation, retained in the durable lifecycle records. */
   toolCall?: JobToolCall
+  /**
+   * True when a foreground caller registers this job at start only so a
+   * timeout can promote it via {@link JobRegistry.detach}. Attached jobs stay
+   * out of the UI roster and model `job_list` until detached.
+   */
+  attached?: boolean
   /**
    * Optional UTF-8 byte cap for each complete model-facing completion notice or
    * output read, including controller status metadata. Independent of ring
@@ -259,8 +270,8 @@ export type JobSettleCause = 'producer' | 'kill' | 'teardown'
  */
 export type JobEvent =
   | {
-    /** Registration commit, progress line change, stopping transition, or removal from the visible set. */
-    readonly type: 'registered' | 'progress' | 'stopping' | 'removed'
+    /** Registration, progress, stopping, foreground detachment, or removal commit. */
+    readonly type: 'registered' | 'progress' | 'stopping' | 'detached' | 'removed'
     readonly job: JobView
   }
   | {

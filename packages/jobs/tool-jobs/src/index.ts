@@ -545,7 +545,7 @@ export function apply(ctx: Context, config: Config): void {
       }],
     },
     execute(_args, exec) {
-      const jobs = ctx.jobs.list(exec.agent?.id)
+      const jobs = ctx.jobs.list(exec.agent?.id).filter(job => !job.attached)
       return Promise.resolve(jobs.map(publicJob))
     },
     presentCall: () => presentJobCall('List background jobs', 'read'),

@@ -7,7 +7,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { decodeScheduleRecord } from './domain.ts'
-import type { ScheduleDeliveryRecord, ScheduleId, ScheduleRecord, ScheduleTarget } from './types.ts'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { ScheduleDeliveryRecord, ScheduleId, ScheduleRecord, ScheduleSessionCreateSpec, ScheduleTarget } from './types.ts'
 
 const recordSchema = z.unknown().transform((value, context): ScheduleRecord => {
   try {
@@ -44,10 +45,128 @@ const deliveryHistorySchema = z.object({
   message: 'Delivery history message identities must be unique within a task',
 })
 
-const createSpecSchema = z.object({
-  cwd: z.string().min(1).exactOptional(),
-  agentPreset: z.string().min(1).exactOptional(),
-}).strict()
+/** Where the Session of a creating target starts, and which Workspace it belongs to. */
+export type ScheduleDestination =
+  | {
+    /** The Session starts in the main directory of this Workspace's environment and belongs to the Workspace. */
+    readonly kind: 'workspace'
+    /** The Workspace; a delivery fails while no Workspace has this id. */
+    readonly workspaceId: WorkspaceId
+  }
+  | {
+    /** The Session starts in this directory and belongs to no Workspace. */
+    readonly kind: 'directory'
+    /** The directory. */
+    readonly cwd: string
+  }
+  | {
+    /** The Session starts in the Host project directory and belongs to no Workspace. */
+    readonly kind: 'default'
+  }
+
+/**
+ * Creation values of a `new_once` or `new` target as the store holds them. Version 3 writes `destination`. A row
+ * of version 1 or 2 holds none: its `cwd` names the Workspace that was registered at that directory, and the row
+ * keeps that form until `adoptWorkspaceTargets` finds exactly one Workspace that starts there.
+ */
+export type ScheduleStoredCreate =
+  | {
+    /** Where the created Session starts. */
+    readonly destination: ScheduleDestination
+    /** Agent preset of the created Session; omission uses the default preset. */
+    readonly agentPreset?: string
+  }
+  | {
+    /** Directory written before version 3; absent for a row that named none. */
+    readonly cwd?: string
+    /** Agent preset of the created Session; omission uses the default preset. */
+    readonly agentPreset?: string
+  }
+
+/** Delivery destination as the store holds it; {@link publicTarget} gives the value the management API reports. */
+export type ScheduleStoredTarget =
+  | {
+    /** Every occurrence goes to one existing Session. */
+    readonly kind: 'session'
+    /** Session that receives each delivery. */
+    readonly sessionId: SessionId
+  }
+  | {
+    /** The first delivery creates one Session; later deliveries go to that Session. */
+    readonly kind: 'new_once'
+    /** Reserved at creation; the first delivery creates it. */
+    readonly sessionId: SessionId
+    /** Values used to create the reserved Session. */
+    readonly create: ScheduleStoredCreate
+  }
+  | {
+    /** Every delivery creates a Session. */
+    readonly kind: 'new'
+    /** Values used to create each Session. */
+    readonly create: ScheduleStoredCreate
+  }
+
+const destinationSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('workspace'), workspaceId: z.string().min(1).transform(brandString<WorkspaceId>) }).strict(),
+  z.object({ kind: z.literal('directory'), cwd: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('default') }).strict(),
+])
+
+const createSpecSchema = z.union([
+  z.object({ destination: destinationSchema, agentPreset: z.string().min(1).exactOptional() }).strict(),
+  z.object({ cwd: z.string().min(1).exactOptional(), agentPreset: z.string().min(1).exactOptional() }).strict(),
+])
+
+/**
+ * The directory of a creation value written before version 3, which still names the Workspace that starts there.
+ * @param create - Stored creation values.
+ * @returns the directory, or undefined for a version 3 value and for an earlier one that named no directory.
+ */
+export function legacyDirectoryOf(create: ScheduleStoredCreate): string | undefined {
+  return 'destination' in create ? undefined : create.cwd
+}
+
+/**
+ * Read where a stored creation value starts its Session. A directory written before version 3 reads as a
+ * directory: its Session starts there, and {@link legacyDirectoryOf} tells that it still names a Workspace.
+ * @param create - Stored creation values.
+ * @returns the destination.
+ */
+export function destinationOf(create: ScheduleStoredCreate): ScheduleDestination {
+  if ('destination' in create) return create.destination
+  if (create.cwd === undefined) return { kind: 'default' }
+  return { kind: 'directory', cwd: create.cwd }
+}
+
+/**
+ * Give the creation values the management API reports for a stored value.
+ * @param create - Stored creation values.
+ * @returns `workspaceId`, `cwd`, or neither, with the Agent preset when one is stored.
+ */
+export function createSpecOf(create: ScheduleStoredCreate): ScheduleSessionCreateSpec {
+  const destination = destinationOf(create)
+  const preset = create.agentPreset === undefined ? {} : { agentPreset: create.agentPreset }
+  switch (destination.kind) {
+    case 'workspace': return { workspaceId: destination.workspaceId, ...preset }
+    case 'directory': return { cwd: destination.cwd, ...preset }
+    case 'default': return preset
+    /* v8 ignore next 4 -- the cases cover every destination kind. */
+    default: {
+      const unreachable: never = destination
+      throw /* plain-error: static exhaustiveness guard of a closed same-process union */ new Error(`schedule: unknown destination ${String(unreachable)}`)
+    }
+  }
+}
+
+/**
+ * Give the destination the management API reports for a stored one.
+ * @param target - Stored destination.
+ * @returns the same destination with public creation values.
+ */
+export function publicTarget(target: ScheduleStoredTarget): ScheduleTarget {
+  if (target.kind === 'session') return target
+  return { ...target, create: createSpecOf(target.create) }
+}
 
 const targetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('session'), sessionId: sessionIdSchema }).strict(),
@@ -61,7 +180,7 @@ function defaultSessionId(id: ScheduleId): SessionId {
 }
 
 /**
- * Version-2 task schema accepting version-1 rows. New metadata is optional on disk. An explicit target
+ * Version-3 task schema accepting version-1 and version-2 rows. New metadata is optional on disk. An explicit target
  * ignores the former Session binding; a missing target uses that binding or a stable create-once destination.
  * Normal decoding does not write. The next edit or delivery writes this current shape without `sessionId`.
  */
@@ -82,7 +201,7 @@ export const scheduleTaskSchema = z.object({
     context.addIssue({ code: 'custom', path: ['sessionId'], message: 'A missing target requires a valid stored Session binding' })
     return z.NEVER
   }
-  const target: ScheduleTarget = savedTarget === undefined
+  const target: ScheduleStoredTarget = savedTarget === undefined
     ? binding?.success === true
       ? { kind: 'session', sessionId: binding.data }
       : { kind: 'new_once', sessionId: defaultSessionId(task.record.id), create: {} }
@@ -131,8 +250,12 @@ export const scheduleTaskSchema = z.object({
 /** Persistent task value; a delivery receipt does not record model execution completion. */
 export type ScheduleTask = z.infer<typeof scheduleTaskSchema>
 
-/** Authoritative Host tasks retain their domain, backend routing, and envelope; v2 also reads v1 without startup writes. */
+/**
+ * Authoritative Host tasks retain their domain, backend routing, and envelope. Version 3 stores the destination of
+ * a creation target by kind and also reads versions 1 and 2, whose directory targets keep their form until a
+ * Workspace is found for them. Opening and decoding write nothing.
+ */
 export const scheduleDomain = defineDomain({
-  name: 'schedule', version: 2, compatibleVersions: [1],
+  name: 'schedule', version: 3, compatibleVersions: [1, 2],
   tables: { tasks: domainTable<ScheduleId, ScheduleTask>(scheduleTaskSchema) },
 })

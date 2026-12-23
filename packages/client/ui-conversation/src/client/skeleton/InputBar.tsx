@@ -39,7 +39,7 @@ export type InputBarProps = ComposerBarProps<keyof typeof inputBarChildren>
 export const InputBar = memo(function InputBar({
   useSession, useInput, inputActions, keyboard, addFiles, removeAttachment, resolveDraftAttachments,
   retryFileUpload, registerFileIntake,
-  toggleCommandMenu, stop, retry, t,
+  toggleCommandMenu, stop, retry, resumeQueue, t,
   renderSlot, renderSlotChain, useBusyEnter, useFileUploads, useNotices, useLexicon, useMenuLauncher, useStopShortcut,
   useAccess, useMobile, useDocumentPortal,
   useProjection, sessionId, variant, occurrence, disabled: inert = false, blocked,
@@ -58,10 +58,12 @@ export const InputBar = memo(function InputBar({
   const promptDenied = useAccess('session/prompt') === false
   const cancelDenied = useAccess('session/cancel') === false
   const uploadDenied = useAccess('fileUploads/upload') === false
+  const resumeQueueDenied = useAccess('session/resumeQueue') === false
   const stopAction = cancelDenied ? undefined : stop
   void useLexicon // hook seat stays bound by the inject compartment; text-ref decoration rides the shell's editor transforms
   const commandMenuOpen = useMenuLauncher(source => source === 'command')
   const [activity, setActivity] = useState(false)
+  const [resumingQueue, setResumingQueue] = useState(false)
   useEffect(() => { setActivity(false) }, [sessionId])
   const promptError = useSession(s => s.promptError) ?? null
   const running = useSession(s => s.running) ?? false
@@ -359,13 +361,16 @@ export const InputBar = memo(function InputBar({
   const primaryRetries = !running && subagent === null && empty && retryableFailure !== undefined
     && !pendingHumanInput && historyOpen && !submissionPending && !disabled && input.queue.length === 0
     && input.phase === 'plain' && retry !== undefined
+  const primaryResumesQueue = !running && steeringAvailable && empty && !disabled && !machineBusy
+    && input.phase === 'plain' && input.queue.length > 0 && resumeQueue !== undefined && !resumeQueueDenied
+  const primaryContinues = primaryRetries || primaryResumesQueue
   // Disabled native buttons may omit mouseleave; their tooltip must close from state.
   const primaryDisabled = primaryStops ? stopAction === undefined
-    : (!primaryRetries && empty) || disabled || machineBusy || uploadsPending
+    : (!primaryContinues && empty) || disabled || machineBusy || uploadsPending || (primaryResumesQueue && resumingQueue)
   const interruptible = running && steeringAvailable && sending
   const primarySubmitMode = resolveSubmitMode(busyEnter, running, 'enter', steeringAvailable)
   const plainMessageDraft = !empty && input?.phase === 'plain' && !draft.trimStart().startsWith('/')
-  const primaryLabel = primaryStops
+  const labelWithoutResume = primaryStops
     ? t('input.stop')
     : sending
       ? t('input.sending')
@@ -374,9 +379,23 @@ export const InputBar = memo(function InputBar({
         : running && steeringAvailable && !disabled && !uploadsPending && plainMessageDraft
           ? t(primarySubmitMode === 'steer' ? 'input.send.steer' : 'input.send.queue')
           : t('input.send')
+  const primaryLabel = primaryResumesQueue ? t('queue.resume') : labelWithoutResume
+  // Resuming a queue needs session/resumeQueue, which primaryResumesQueue already requires.
+  const sendDenied = promptDenied && !primaryResumesQueue
   const onPrimary = (): void => {
     if (primaryStops) {
       stopAction?.()
+      return
+    }
+    if (primaryResumesQueue) {
+      /* v8 ignore next -- defensive: the primary button is disabled while a queue resume is in flight. */
+      if (resumingQueue) return
+      setResumingQueue(true)
+      void resumeQueue().catch(() => {
+        showToast(t('queue.resumeFailed'))
+      }).finally(() => {
+        setResumingQueue(false)
+      })
       return
     }
     if (primaryRetries) {
@@ -544,7 +563,7 @@ export const InputBar = memo(function InputBar({
                 </button>
               </Tooltip>
             )}
-            {(primaryStops ? cancelDenied : promptDenied) ? null : (
+            {(primaryStops ? cancelDenied : sendDenied) ? null : (
               <Tooltip label={primaryStops ? t('input.stop') : primaryLabel} shortcutKeys={primaryStops ? stopKeys : undefined} side="top" delayMs={500} disabled={primaryDisabled} portal>
                 <button
                   type="button"
@@ -565,7 +584,7 @@ export const InputBar = memo(function InputBar({
                       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
                       <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                     </svg>
-                  ) : primaryRetries ? (
+                  ) : primaryContinues ? (
                     <IconTriangleRightFillRegular size={16} className={css.continueIcon} />
                   ) : (
                     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>

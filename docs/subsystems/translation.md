@@ -2,33 +2,33 @@
 
 English | [中文](translation.zh.md)
 
-The experimental [translator](../../packages/experimental/translator/README.md) translates text through anonymous browser endpoints or explicitly selected paid native Flash routes. Consumers own display, scheduling, and Session activation; Session-bound requests retain reusable results through an active Session writer.
+The experimental [translator](../../packages/experimental/translator/README.md) translates text through anonymous browser endpoints or a selected model. Consumers own display, scheduling, and Session activation; Session-bound requests retain reusable results through an active Session writer.
 
 ## Requests and results
 
-`TranslationProvider` selects `bing`, `google`, `deepseek-account` or `deepseek-official`. `TranslationRequest` supplies `text`, `targetLanguage`, and optional `sourceLanguage`, `provider` and branded `sessionId`. `resolve()` captures explicit routing in `TranslationSpec`: the configured provider defaults to Bing and omitted source language uses automatic detection. Common Chinese locale tags map to the selected provider's language codes. `translate()` returns plain text from the resolved provider.
+`TranslationProvider` selects `bing`, `google` or `llm`. `TranslationRequest` supplies `text`, `targetLanguage`, and optional `sourceLanguage`, `provider` and branded `sessionId`. `resolve()` captures explicit routing in `TranslationSpec`: the configured provider defaults to Bing and omitted source language uses automatic detection. Common Chinese locale tags map to the selected provider's language codes. `translate()` returns plain text from the resolved provider.
 
 The service exposes its configured `maxTextChars`, measured in UTF-16 code units. Consumers split longer inputs before requesting translation. Each call bounds the response bytes and includes the response-body read in its deadline. Caller cancellation and service disposal abort accepted requests; disposal waits for them to settle.
 
 ## Failures and data handling
 
-`TranslationError` carries a `TranslationErrorCode` distinguishing text limits, HTTP failures, invalid responses, response limits, owned deadlines, and request failures. `TRANSLATION_SESSION_REQUIRED` rejects a missing persistence backend or Session; `TRANSLATION_SESSION_INACTIVE` rejects an uncached inactive Session before provider dispatch; `TRANSLATION_STORAGE_ERROR` rejects invalid saved records or failed durability. Provider diagnostics omit submitted text and response bodies. Failed calls do not select another provider. Responses are validated as external JSON and redirects are rejected.
+`TranslationError` carries a `TranslationErrorCode` distinguishing text limits, HTTP failures, invalid responses, response limits, owned deadlines, and request failures. `TRANSLATION_SESSION_REQUIRED` rejects a missing persistence backend or Session; `TRANSLATION_SESSION_INACTIVE` rejects an uncached inactive Session before dispatching translation; `TRANSLATION_STORAGE_ERROR` rejects invalid saved records or failed durability. Provider diagnostics omit submitted text and response bodies. Failed calls do not select another provider. Anonymous translation validates JSON responses and rejects redirects.
 
-`TRANSLATION_UNAVAILABLE` rejects a missing active built-in owner or registered route, unconfigured credentials, absent exact `deepseek-flash` catalog membership, an owner, model-configuration (Official `models` or Account `modelOverrides`), or Official credential-reference change before dispatch, provider withdrawal, or a prepared call whose reasoning effort is not `off`. A native `finish` with reason `error` maps to `TRANSLATION_REQUEST_FAILED`; a missing or other non-`stop` finish maps to `TRANSLATION_INVALID_RESPONSE`.
+`TRANSLATION_UNAVAILABLE` indicates a missing model service or failed model selection. Preparation failures and streams that end with `error` yield `TRANSLATION_REQUEST_FAILED`. A missing finish, any other non-`stop` finish, a tool call or empty text yields `TRANSLATION_INVALID_RESPONSE`.
 
 Google receives source text in a form POST body; Bing receives it in a JSON POST body. Both are remote services. Their anonymous endpoints provide no supported developer availability or quota guarantee. Regional connectivity must be verified on the user's network.
 
 ## Persistent translations
 
-Session-bound calls use `plugin:translator/request` and `plugin:translator/result` for every provider. Requests retain exact source, language tags, selected provider and recipe identity; a successful result references its request sequence. Optional request metadata holds provider-specific details without changing these record types. The translator checkpoints requests before external dispatch and completed results before returning them. Read-only cache lookup precedes provider work and needs no live Session; failures and incomplete attempts do not supply reusable text. New records use the active Session's existing writer. The translator opens no write handle and does not activate a Session. Translation records preserve the original events and model input. Anonymous calls without a Session stay stateless; paid routes require a Session. Experimental record retention across future format migrations is best-effort.
+Session-bound calls use `plugin:translator/request` and `plugin:translator/result` for every provider. Requests retain exact source, language tags, selected provider and recipe identity; a successful result references its request sequence. Optional request metadata holds provider-specific details without changing these record types. The translator checkpoints requests before external dispatch and completed results before returning them. Read-only cache lookup precedes translation dispatch and needs no live Session; failures and incomplete attempts do not supply reusable text. New records use the active Session's existing writer. The translator opens no write handle and does not activate a Session. Translation records preserve the original events and model input. Anonymous calls without a Session stay stateless; model translation requires a Session. Experimental record retention across future format migrations is best-effort.
 
-Paid cache misses require an active built-in Account or Official owner, configured credentials and exact `deepseek-flash` catalog membership; names and version labels are irrelevant, and pi-ai is excluded. Each miss prepares a separate text-only query with thinking off. Its exact config, system and unique user fragment occupy optional `metadata.modelRequest` in the same request record. Saved results are read before this admission, so missing credentials do not invalidate existing translations. Native request extensions receive no main Session identity and cannot upload its full log.
+The `llm` option resolves the provider, model and reasoning preference through the `translation` slot of the [auxiliary model service](../../packages/llm/auxiliary-model/README.md) before cache lookup. Each miss sends the translation instruction and one source fragment. The request record stores the effective configuration, system instruction and user message in `metadata.modelRequest`. Model requests omit the main Session ID, conversation history and tools.
 
 ## Reasoning display
 
-The [optional bundle](../../packages/experimental/cot-translation-bundle/README.md) composes the translator with the [GUI consumer](../../packages/experimental/client-ui-cot-translation/README.md). Its `cotTranslation` Remote serves authenticated browser calls. When a Session is inactive and has no saved result, the Host joins normal Session controller activation and retries once. Activation retains normal preset hooks, resume markers, and interrupted-turn repair; cancellation stops the caller's wait and prevents a later translation call without cancelling shared activation. Bundle settings select a translation service and target language; `auto` follows the active interface language.
+The [optional bundle](../../packages/experimental/cot-translation-bundle/README.md) composes the translator with the [GUI consumer](../../packages/experimental/client-ui-cot-translation/README.md). Its `cotTranslation` Remote serves authenticated browser calls. The Host joins normal Session controller activation and retries once only when the translator reports `TRANSLATION_SESSION_INACTIVE` for a supplied Session. Model selection failures do not trigger activation. Activation retains normal preset hooks, resume markers, and interrupted-turn repair. Cancellation stops the caller's wait and prevents a later translation call without cancelling shared activation. Bundle settings select a translation service and target language. `auto` follows the active interface language.
 
-`CotTranslationPreferences` contains the accepted provider and target language. `CotTranslationSnapshot` pairs these preferences with the translator's current `maxTextChars` and eligible provider IDs. The browser reads this Host snapshot before registering translation controls, including when local settings storage is unavailable. Accepted settings updates and reconnects refresh both values; a changed request limit cancels and splits the expanded text again.
+`CotTranslationPreferences` contains the accepted provider and target language. `CotTranslationSnapshot` pairs these preferences with the translator's current `maxTextChars` and available provider IDs. `availableProviders()` includes `llm` whenever the LLM service is mounted. Model selection and request preparation check access when a translation is requested. The browser reads the Host snapshot before registering translation controls, even when local settings storage is unavailable. Accepted settings updates, adapter changes and reconnects refresh the snapshot. A changed request limit cancels and splits the expanded text again.
 
 The GUI registers in the session-scoped `conversation.chat.reasoning.body` single Slot, replacing Chat's default entry. Both entries reuse the official `conversation.chat.reasoning.content` Factory; the translation wrapper selects display text, owns its toolbar and view state, and supplies its localized labels without duplicating Markdown rendering. While enabled, the GUI translates completed paragraphs and request-sized prefixes of long streaming paragraphs only after expansion, and restores completed results from the current Session. Its local cache only optimizes that disclosure. The unfinished tail remains original. Original remains accessible. Closing the disclosure, switching provider or language, and unloading cancel outstanding calls and exclude late results. Provider failure preserves the original and requires an explicit retry; translated text never replaces original Session events or model input.
 
@@ -50,7 +50,7 @@ Optional reasoning translation delegates Session-bound storage to the translator
 /**
  * Read accepted translation preferences and the current request limit without sending text.
  * @param signal - browser query cancellation or Remote contribution withdrawal.
- * @returns authoritative preferences, eligible routes, and maximum UTF-16 text length per request.
+ * @returns authoritative preferences, mounted translation mechanisms, and maximum UTF-16 text length per request.
  */
 @Remote async limits(signal: AbortSignal): Promise<CotTranslationSnapshot>
 
@@ -59,8 +59,9 @@ Optional reasoning translation delegates Session-bound storage to the translator
  * @param request - original text and Session identity supplied by the Client; provider and explicit
  * target language match accepted preferences, while auto uses the browser locale.
  * @param signal - browser cancellation or Remote contribution withdrawal.
- * @returns translated text; an uncached inactive Session joins ordinary GUI activation before retry.
- * Failures omit the source and provider response. Cancellation stops this caller's wait, not shared activation.
+ * @returns translated text. Only `TRANSLATION_SESSION_INACTIVE` for a supplied Session triggers
+ * ordinary GUI activation and one retry. Failures omit the source and provider response.
+ * Cancellation stops this caller's wait while shared activation may continue.
  */
 @Remote async translate(request: TranslationRequest, signal: AbortSignal): Promise<string>
 ```
@@ -75,11 +76,11 @@ One Host service with explicit routing, cancellation and quiescent unload.
 
 ```ts cordis-catalog
 /**
- * Inspect eligible native routes without inference; saved results remain readable for unavailable routes.
+ * Inspect mounted translation mechanisms without model discovery or inference.
  * @param signal - optional caller cancellation, combined with service disposal.
- * @returns anonymous choices followed by eligible explicitly selected paid routes.
+ * @returns anonymous choices and Selected model when the LLM service is mounted.
  */
-async availableProviders(signal?: AbortSignal): Promise<readonly TranslationProvider[]>
+availableProviders(signal?: AbortSignal): Promise<readonly TranslationProvider[]>
 
 /**
  * Resolve provider and source-language defaults without sending text.

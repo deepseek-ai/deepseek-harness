@@ -103,3 +103,31 @@ it('keeps the handshake and the Session while a sandbox policy edit reloads the 
   expect(await session.getWorkingDirectory()).toBe(cwd)
   expect((await session.run('second')).finalResponse).toBe('done')
 })
+
+it('applies identity, runtime-context and tool-order edits to a running Session without restarting a plugin', async (test) => {
+  const { harness, requests, statuses, profilePatch } = await fixture(test)
+  const session = harness.session('switches')
+  expect((await session.run('first')).finalResponse).toBe('done')
+  const before = (await statuses()).length
+  const firstTool = (): unknown => z.object({ name: z.string() }).parse(requests.at(-1)!.tools[0]).name
+  expect(firstTool()).not.toBe('read')
+
+  await writeFile(profilePatch, [
+    '- id: system-prompt',
+    '  config:',
+    '    personaPrefix: You are a coding agent powered by the {{model}} model.',
+    '    includeHarnessIdentity: false',
+    '    includeRuntimeContext: false',
+    "    toolOrder: ['read', '<unlisted-tools>']",
+    '',
+  ].join('\n'))
+
+  // Each poll runs another turn on the same connection; the edit has applied once a request orders the tools anew.
+  await expect.poll(async () => {
+    expect((await session.run('next')).finalResponse).toBe('done')
+    return firstTool()
+  }, { timeout: 30_000, interval: 250 }).toBe('read')
+  expect(requests.at(-1)!.system).toBe(`${requests[0]!.system}\n\nThe earlier instructions from harness:identity no longer apply.`)
+  const unloaded = (await statuses()).slice(before).filter(status => status.state === UNLOADING).map(status => status.name)
+  for (const name of ['SystemPrompt', 'ToolsService', 'AgentLoop', 'sdk-jsonrpc-server']) expect(unloaded).not.toContain(name)
+})

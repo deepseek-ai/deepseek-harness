@@ -303,7 +303,7 @@ async function base() {
     hostReadiness: vi.fn(async (_forge: string, _host: string, _signal: AbortSignal): Read<ForgeReadiness> =>
       ({ ok: true, value: { state: 'ready', message: null, signIn: null } })),
   }
-  ctx.provide('remote.forgePanel', forgePanel)
+  ctx.provide('remote:forgePanel', forgePanel)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const unregisterTab = vi.fn()
   const sidebarRightTabs = { register: vi.fn((_type: SidebarRightTabDefinition) => unregisterTab) }

@@ -304,6 +304,7 @@ describe('SubagentRuntime', () => {
         model: new AgentModel(() => projection.stateOf(session), session, options),
         inbox: unsupportedInbox(),
         cancel() {}, whenIdle: async () => {}, runMaintenance: unused,
+        wake: () => {},
         send: unused, followup: unused, steer: unused, inject: unused,
       }
     }
@@ -595,6 +596,8 @@ describe('subagent descriptors', () => {
     expect(foldSubagentDescriptor([event(current), event(historical)])).toEqual(current)
     expect(foldSubagentDescriptor([event({ ...historical, toolFilter: { deny: ['bash'] } })]))
       .toMatchObject({ toolFilter: { deny: ['bash'] } })
+    const restricted = { ...historical, toolFilter: { allow: [], deny: ['bash'] } }
+    expect(foldSubagentDescriptor([event(restricted)])).toStrictEqual(restricted)
     expect(foldSubagentDescriptor([event({ ...current, version: SUBAGENT_DESCRIPTOR_VERSION + 1 }), event(historical)]))
       .toBeUndefined()
   })
@@ -685,6 +688,27 @@ describe('subagent descriptors', () => {
       label: 'l',
       toolFilter: { except: ['bash'] },
     }, 'toolFilter has unknown field "except"'],
+    ['unknown filter field before invalid list items', {
+      version: SUBAGENT_DESCRIPTOR_VERSION,
+      mode: 'continuable',
+      provider: 'spawn',
+      label: 'child',
+      toolFilter: { allow: [2], extra: true },
+    }, 'toolFilter has unknown field "extra"'],
+    ['unknown payload field before an unknown filter field', {
+      version: SUBAGENT_DESCRIPTOR_VERSION,
+      mode: 'continuable',
+      provider: 'spawn',
+      label: 'child',
+      extra: true,
+      toolFilter: { except: true },
+    }, 'payload has unknown field "extra"'],
+    ['missing label before an unknown filter field', {
+      version: SUBAGENT_DESCRIPTOR_VERSION,
+      mode: 'continuable',
+      provider: 'spawn',
+      toolFilter: { except: true },
+    }, 'label must be a string'],
     ['empty tool filter', {
       version: SUBAGENT_DESCRIPTOR_VERSION,
       mode: 'continuable',
@@ -707,7 +731,9 @@ describe('subagent descriptors', () => {
       toolFilter: { deny: [7] },
     }, 'toolFilter.deny must be an array of strings'],
   ])('rejects a malformed persisted descriptor: %s', (_case, data, detail) => {
-    expect(() => foldSubagentDescriptor([event(data)])).toThrow(detail)
+    expect(() => foldSubagentDescriptor([event(data)])).toThrow(expect.objectContaining({
+      code: 'NOT_RESUMABLE', message: `persisted subagent descriptor ${detail}`,
+    }))
   })
 })
 

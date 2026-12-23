@@ -263,6 +263,36 @@ function galleryCalls(): GalleryCall[] {
       args: { command: VFS_EXAMPLE_WRAPPED_COMMAND, description: 'Show wrapped command and first-line status' },
       result: 'preview command fixture\nwrap complete\n[exit code: 0]',
     },
+    // One-shot shell results record their absolute working directory. The two `pwsh` calls below
+    // omit the description; the last two calls outlived their timeout and continue as background jobs.
+    {
+      id: 'preview-pwsh',
+      name: 'pwsh',
+      args: { command: "Write-Output 'preview ready'" },
+      result: 'preview ready\n',
+      meta: { cwd: WORKSPACE },
+    },
+    {
+      id: 'preview-pwsh-failed',
+      name: 'pwsh',
+      args: { command: "Write-Output 'preview failed'; exit 3" },
+      result: 'preview failed\n[exit code: 3]',
+      meta: { cwd: WORKSPACE },
+    },
+    {
+      id: 'preview-bash-promoted',
+      name: 'bash',
+      args: { description: 'Wait beyond the timeout', command: 'sleep 600', timeoutMs: 1000 },
+      result: '[still running after 1000ms; moved to background job bash-7]',
+      meta: { cwd: WORKSPACE },
+    },
+    {
+      id: 'preview-pwsh-promoted',
+      name: 'pwsh',
+      args: { command: "Write-Output 'watching'; Start-Sleep 600", timeoutMs: 1000 },
+      result: 'watching\n[still running after 1000ms; moved to background job pwsh-8]',
+      meta: { cwd: WORKSPACE },
+    },
     {
       id: 'preview-glob',
       name: 'glob',

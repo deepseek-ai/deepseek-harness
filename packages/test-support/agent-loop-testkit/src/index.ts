@@ -99,7 +99,7 @@ export async function scopedAgent(ctx: Context, session: Session, options: Agent
   const value: Agent = {
     id: session.id, options, session, model: unsupportedModel(), inbox: unsupportedInbox(), status: 'idle',
     get ctx(): Context { return scoped },
-    followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
+    followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, wake: () => {}, cancel() {},
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }

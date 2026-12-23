@@ -28,7 +28,7 @@ export class HostBridgePublisher implements InspectorStatePublisher {
   }
 
   setState(topic: string, payload: InspectorJsonValue, monotonicMs = performance.now()): void {
-    if (this.closed) throw new Error('inspector: Host source is closed')
+    if (this.closed) return
     this.records.setState(topic, payload, monotonicMs)
     this.scheduleFlush()
   }
@@ -62,7 +62,7 @@ export class HostBridgePublisher implements InspectorStatePublisher {
     this.scheduleFlush()
   }
 
-  /** Send at most one final batch, discard later queued observations, and reject publication. */
+  /** Send at most one final batch and discard queued and later observations. */
   close(): void {
     if (this.closed) return
     this.flush()

@@ -123,6 +123,8 @@ export class InspectorEndpoint {
   }
 
   private handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
+    // Node removes the server's socket error listener before `upgrade`; an unhandled peer reset would end the Worker.
+    socket.on('error', () => { socket.destroy() })
     let url: URL
     try {
       url = new URL(request.url ?? '/', 'http://inspector.invalid')

@@ -494,12 +494,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -526,12 +528,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -559,12 +563,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -591,12 +597,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -623,12 +631,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -654,12 +664,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -687,12 +699,14 @@ tools.schedule_create: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -748,12 +762,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -780,12 +796,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -813,12 +831,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -845,12 +865,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -877,12 +899,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -908,12 +932,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -941,12 +967,14 @@ tools.schedule_edit: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1002,12 +1030,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1034,12 +1064,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1067,12 +1099,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1099,12 +1133,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1131,12 +1167,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1162,12 +1200,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1195,12 +1235,14 @@ tools.schedule_list: (args: {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1247,12 +1289,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1279,12 +1323,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1312,12 +1358,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1344,12 +1392,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1376,12 +1426,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1407,12 +1459,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
@@ -1440,12 +1494,14 @@ tools.schedule_view: (args: {
     kind: "new_once";
     sessionId: string;
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };
   } | {
     kind: "new";
     create: {
+      workspaceId?: string;
       cwd?: string;
       agentPreset?: string;
     };

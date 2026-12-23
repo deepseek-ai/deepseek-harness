@@ -47,7 +47,7 @@ async function mountFace() {
   ctx.provide('remote', {
     $mount: async () => {
       mounts += 1
-      ctx.provide('remote.liveshareShares', shares as never)
+      ctx.provide('remote:liveshareShares', shares as never)
       return async () => {}
     },
     liveshareShares: shares,

@@ -48,6 +48,7 @@ The group covers durable storage (Session data service, persistence seam, backen
 |---|---|---|
 | [`session-projection/`](session-projection/README.md) | Defines and drives projection units that fold committed events into whole current values | `ctx.sessionProjections` |
 | [`working-directory/`](working-directory/README.md) | Owns each Session's effective execution directory and user-context changes | `ctx.workingDirectory` |
+| [`session-environment/`](session-environment/README.md) | Records the saved environment a Session follows, keeps the Session's other directories in step with it, grants `workspace-write` under them, and lists them for the model | registers on `ctx.sandboxPolicy`, `ctx.sessionProjections`, and `ctx.systemPrompt` |
 | [`session-projection-cache/`](session-projection-cache/README.md) | Persists projection checkpoints so cold reads skip full log loads | `ctx.sessionProjectionCache` |
 | [`session-stats/`](session-stats/README.md) | Serves whole-log conversation counts and wall times through the `sessionStats` unit | registers on `ctx.sessionProjections` |
 | [`session-turn-outline/`](session-turn-outline/README.md) | Serves the whole-log turn outline (turn, `turn/start` seq, prompt preview) through the `turnOutline` unit | registers on `ctx.sessionProjections` |

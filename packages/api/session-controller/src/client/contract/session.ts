@@ -121,6 +121,12 @@ export interface ISession {
    */
   updateQueue(itemId: MessageId, action: QueueAction): Promise<RemoteResult<{ accepted: true }>>
   /**
+   * Wake an idle Agent to consume already-pending queued messages in original
+   * order without inserting a new prompt.
+   * @returns acceptance, or a business/transport error.
+   */
+  resumeQueue(): Promise<RemoteResult<{ accepted: true }>>
+  /**
    * Cancel the running turn. Pending queued work remains and resumes in FIFO
    * order after the Host reaches cancellation quiescence.
    * @returns acceptance, or the business error.

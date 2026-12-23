@@ -1,0 +1,1 @@
+A directory inside the main folder, which the workspace root already covers.

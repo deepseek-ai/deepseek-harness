@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Visor de código",
+    "description": "Muestra código fuente de solo lectura con resaltado de sintaxis, búsqueda en archivo y controles de copia."
+  }
+}

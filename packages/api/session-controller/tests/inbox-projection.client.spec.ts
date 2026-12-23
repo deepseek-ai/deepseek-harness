@@ -169,4 +169,17 @@ describe('queue operation transport', () => {
     })
     expect(session.projections.faceOf('inbox').getSnapshot()).toBe(initial)
   })
+
+  it('forwards resumeQueue to the Host without mutating local projections', async ({ remote }) => {
+    remote.session.resumeQueue.mockResolvedValue(ok({ accepted: true }))
+    const manager = makeManager(remote)
+    const pending = message('pending', 'preserved')
+    const initial = { 'next-turn': [pending], 'next-step': [] }
+    manager.handleControlFrame(inboxFrame(initial))
+    const session = manager.get(SID)
+
+    await expect(session.resumeQueue()).resolves.toEqual({ ok: true, value: { accepted: true } })
+    expect(remote.session.resumeQueue).toHaveBeenCalledExactlyOnceWith({ sessionId: SID })
+    expect(session.projections.faceOf('inbox').getSnapshot()).toBe(initial)
+  })
 })

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-directory-picker-browse/README.md
 /:
-  en: 57fb7fb86cc5f759
-  zh: 99cb18c53691e04d
+  en: 28e9cbc795eb3365
+  zh: e566f2cee00841de
 /deepseek-ai-dsh-client-ui-directory-picker-browse:
   en: d866390164091176
   zh: a6272e2f828456ec
 /deepseek-ai-dsh-client-ui-directory-picker-browse/summary:
-  en: c9cadaeebe74dfce
-  zh: 105ff845f69240bd
+  en: b43ff7d5be038bca
+  zh: fd503492a412421a
 /deepseek-ai-dsh-client-ui-directory-picker-browse/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb

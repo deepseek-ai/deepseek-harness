@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Directorios del entorno de la sesión",
+    "description": "Mantiene los demás directorios de una sesión al día con el entorno guardado que sigue, permite que workspace-write modifique archivos en ellos y los enumera para el modelo."
+  }
+}

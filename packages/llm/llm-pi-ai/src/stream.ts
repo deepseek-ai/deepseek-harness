@@ -94,6 +94,8 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   // pi-ai gives the same Gemini stop this wording when OpenRouter relays it as a completed turn without visible output.
   if (status === undefined && /returned an empty response/i.test(message)) return EMPTY_RESPONSE_CODE
   if (status === undefined && /^Throttling error:/i.test(message)) return 'RATE_LIMIT'
+  // Claude 5.6 and later end a generation that cannot match a strict schema with this stop; the request is valid.
+  if (status === undefined && /schema_enforcement_failed/i.test(message)) return 'SERVER'
   return transportCode(message) ?? 'PI_AI_ERROR'
 }
 

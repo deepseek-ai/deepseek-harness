@@ -232,6 +232,7 @@
       "items": [
         {
           "workspaceId": "fx-ws-fixture",
+          "defaultEnvironmentId": "fx-env-fixture",
           "path": "/tmp/fixture",
           "title": "fixture",
           "sessionIds": [
@@ -244,9 +245,32 @@
         },
         {
           "workspaceId": "fx-ws-home",
+          "defaultEnvironmentId": "fx-env-home",
           "path": "/home/fixture/Documents/project",
           "title": "project",
           "sessionIds": [],
+          "createdAt": "2026-09-13T03:02:55.884Z",
+          "updatedAt": "2026-09-13T03:02:55.884Z"
+        }
+      ],
+      "environments": [
+        {
+          "environmentId": "fx-env-fixture",
+          "resources": [
+            {
+              "path": "/tmp/fixture"
+            }
+          ],
+          "createdAt": "2026-09-13T03:02:55.884Z",
+          "updatedAt": "2026-09-13T03:02:55.884Z"
+        },
+        {
+          "environmentId": "fx-env-home",
+          "resources": [
+            {
+              "path": "/home/fixture/Documents/project"
+            }
+          ],
           "createdAt": "2026-09-13T03:02:55.884Z",
           "updatedAt": "2026-09-13T03:02:55.884Z"
         }

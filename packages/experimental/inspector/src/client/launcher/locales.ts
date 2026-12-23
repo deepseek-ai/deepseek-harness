@@ -103,8 +103,8 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  launcher: 'Инспектор NodeJS и записи CPU Host',
-  launcherUnread: 'Инспектор NodeJS и записи CPU Host, {count} не просмотрено',
+  launcher: 'Инспектор NodeJS и записи CPU хоста',
+  launcherUnread: 'Инспектор NodeJS и записи CPU хоста, не просмотрено: {count}',
   heading: 'Записанные зависания',
   empty: 'Нет записанных зависаний',
   loading: 'Загрузка записей',

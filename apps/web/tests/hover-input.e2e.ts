@@ -79,7 +79,7 @@ it.each([false, true])('keeps workspace and archived search actions reachable wi
   expect(await menu.isVisible()).toBe(hasTouch)
   if (!hasTouch) await project.hover()
   await activate(menu)
-  await page.getByRole('menuitem', { name: 'Rename', exact: true }).waitFor()
+  await page.getByRole('menuitem', { name: 'Edit workspace…', exact: true }).waitFor()
   await page.keyboard.press('Escape')
   if (!hasTouch) await project.hover()
   await activate(page.getByRole('button', { name: 'New session in workspace', exact: true }))

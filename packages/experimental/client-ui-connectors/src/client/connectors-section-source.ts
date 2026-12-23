@@ -20,7 +20,7 @@ interface CreationActions {
 /** Handle that publishes the Connectors workspace section and attaches/detaches custom MCP servers dynamically. */
 export interface ConnectorsSectionSource {
   readonly observable: HostObservable<PluginSectionSnapshot>
-  /** Attach or detach the custom MCP servers controller as `remote.connectors` and `remote.mcpManager` appear or leave. */
+  /** Attach or detach the custom MCP servers controller as `remote:connectors` and `remote:mcpManager` appear or leave. */
   setCustomServers(controller: CustomServersController | undefined, face?: CustomServersFace, actions?: CreationActions): void
 }
 

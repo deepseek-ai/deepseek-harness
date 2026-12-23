@@ -39,13 +39,14 @@ export function defaultWorkspaceTitle(
 /**
  * Canonicalize a fully qualified directory path via `fs.realpath`: trailing
  * slashes, `..` segments, and symlinks are all resolved. This is the ONE
- * uniqueness canon of the package — workspace paths are stored canonicalized,
- * uniqueness is string equality of canonicalized paths (a symlink to an
- * existing workspace's directory collides), and attach-time session `cwd`
- * checks go through the same canon. Relative paths reject before `realpath` can
- * resolve them from the Host cwd or current Windows drive. A path that does not
- * exist rejects with the original `ENOENT` — this is `create`'s reject path (a
- * workspace must point at an existing directory).
+ * directory canon of the package: environment resources are stored
+ * canonicalized, and `create` and `resolveByPath` find the workspaces that
+ * start in a directory by string equality of canonicalized paths. Several
+ * workspaces may start in one directory, and membership compares no
+ * directory. Relative paths reject before `realpath` can resolve them from the
+ * Host cwd or current Windows drive. A path that does not exist rejects with
+ * the original `ENOENT` — this is `create`'s reject path (a workspace must
+ * start in an existing directory).
  * @param path - The path to canonicalize.
  * @returns the canonical absolute path.
  */

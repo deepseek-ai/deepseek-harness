@@ -47,7 +47,7 @@ export type {
 /** Required services (cordis fiber inject). */
 export const inject = [
   'commandUi', 'connection', 'sessions', 'slots', 'locale', 'remote',
-  'remote.permissionPresets', 'remote.settings',
+  'remote:permissionPresets', 'remote:settings',
   'configForms', 'settingsSchema',
 ]
 

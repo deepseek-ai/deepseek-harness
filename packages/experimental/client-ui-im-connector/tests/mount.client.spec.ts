@@ -34,18 +34,18 @@ async function fixture(options: { failChoices?: boolean } = {}) {
 
     async $mount(value: TypertRemoteContribution) {
       expect(value).toBe(contribution)
-      const withdraw = ctx.provide('remote.imConnector', remote.face as never)
+      const withdraw = ctx.provide('remote:imConnector', remote.face as never)
       return async () => { withdraw(); await unmount() }
     }
   }
   new TestRemote()
   const failure = { ok: false as const, error: new RemoteError('imConnector/unavailable', 'absent', {}) }
-  ctx.provide('remote.agentPresets', {
+  ctx.provide('remote:agentPresets', {
     list: async () => options.failChoices === true ? failure : {
       ok: true, value: { presets: [{ id: 'im', isDefault: false }, { id: 'named', isDefault: true, name: 'Named' }, { id: 'bad', isDefault: false, broken: 'x' }] },
     },
   } as never)
-  ctx.provide('remote.models', {
+  ctx.provide('remote:models', {
     catalog: async () => options.failChoices === true ? failure : {
       ok: true, value: { default: { provider: 'p', model: 'm' }, routableProviders: ['p'], failures: [],
         groups: [{ id: 'p', name: 'Provider', models: [{ id: 'm', name: 'Model', description: 'x' }] }] },

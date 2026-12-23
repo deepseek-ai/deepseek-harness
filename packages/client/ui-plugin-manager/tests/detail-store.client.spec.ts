@@ -47,7 +47,9 @@ it('reports failures by reason, reads again on retry, and settles a retried key 
   let first: (value: Answer<BundleDetail>) => void = () => {}
   manager.readBundleDetail.mockImplementationOnce(() => new Promise((resolve) => { first = resolve }))
   controller.retry('a', '1.0.0', 'en', false)
+  expect(state('a', '1.0.0', 'en')).toEqual({ status: 'loading', retrying: true })
   controller.retry('a', '1.0.0', 'en', false)
+  expect(state('a', '1.0.0', 'en')).toEqual({ status: 'loading', retrying: true })
   await vi.waitFor(() => { expect(state('a', '1.0.0', 'en')).toEqual({ status: 'ready', detail: FOUND }) })
   first({ ok: true, value: { status: 'none' } })
   await flush()

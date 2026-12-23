@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-host-directory-picker-auto` 每次 Host 面激活时选择一种目录拾取交互（正常启动只激活一次）。在该次激活中，Host 面采样 Host 处境，并把匹配的 native 或 browse 后端作为内存 Loader 条目挂载。它把这一选择以一个结构化全局量的形式通告给每个渲染出的页面。随后它的浏览器面在两个常驻注册的 surface Factory 之间做出选择，并通过统一的 `directory.browser` 填充 `ui-workspace` 的三个 directory-flow slot。不新增任何目录选择请求。该选择在本次激活内固定；Host 面之后再次激活会重新采样，而已打开的页面保留自己收到的通告。
+`dsh-host-directory-picker-auto` 每次 Host 面激活时选择一种目录拾取交互（正常启动只激活一次）。在该次激活中，Host 面采样 Host 处境，并把匹配的 native 或 browse 后端作为内存 Loader 条目挂载。它把这一选择以一个结构化全局量的形式通告给每个渲染出的页面。随后它的浏览器面在两个常驻注册的 surface Factory 之间做出选择，并通过统一的 `directory.browser` 填充 `ui-workspace` 的四个 directory-flow slot。不新增任何目录选择请求。该选择在本次激活内固定；Host 面之后再次激活会重新采样，而已打开的页面保留自己收到的通告。
 
 ## 目录
 
@@ -41,7 +41,7 @@ kind: "package-reference"
 
 - 在激活时同步读取通告；
 - 注册统一 Factory `directory.browser`，其定义把每个 occurrence 转发给 `directory.browser.web` 或 `directory.browser.native`；
-- 向 `conversation.hero.workspace.directoryFlow`、`sidebar.workspaces.directoryFlow`、`workspace.picker.directoryFlow` 各注册一个普通占用组件，使 `ui-workspace` 恰在流程可用时显示添加工作区的入口。
+- 向 `conversation.hero.workspace.directoryFlow`、`sidebar.workspaces.directoryFlow`、`workspace.picker.directoryFlow`、`workspace.dialogs.directoryFlow` 各注册一个普通占用组件，使 `ui-workspace` 恰在流程可用时显示添加工作区和添加文件夹的入口。
 
 没有通告或未知 kind 时所有 slot 保持为空，而两个 provider Factory 仍然注册。访问行为按 provider 各自保持不变：browse 对所有 Peer 占 slot；native 只在当前 Peer 可以调用 `directoryPicker/pick` 时占 slot。
 

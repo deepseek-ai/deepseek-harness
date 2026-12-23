@@ -46,6 +46,7 @@ async function liveAgent(ctx: Context, session: Session, initial: AgentStatus): 
     ctx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => {},
     cancel: (cause, options) => { cancels.push([cause, options]) },

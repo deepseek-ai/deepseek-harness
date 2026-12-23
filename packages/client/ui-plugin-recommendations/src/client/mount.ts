@@ -15,7 +15,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Services the body needs; the shared card plugin provides `actionCards`. */
-export const inject = ['locale', 'remote', 'remote.pluginRecommendations', 'actionCards']
+export const inject = ['locale', 'remote', 'remote:pluginRecommendations', 'actionCards']
 
 /** Register the copy for the plugin lifetime, and the card body while the Plugins page can open.
  * @param ctx - Client plugin context.

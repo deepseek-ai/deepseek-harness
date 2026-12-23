@@ -52,7 +52,7 @@ async function fixture(failRegistration = false) {
   remote.remote.appCast.retry.mockResolvedValue(ok(undefined))
   const openItem = vi.fn()
   ctx.provide('pluginNavigation', { openItem, openList: vi.fn() })
-  ctx.provide('remote.appCast', remote.remote.appCast)
+  ctx.provide('remote:appCast', remote.remote.appCast)
   const generation = createSnapshotStore<ConnectionGeneration | undefined>(generationOf(1))
   ctx.provide('connection', { generation } as Partial<ConnectionHandle> as ConnectionHandle)
   const mounted = createSnapshotStore<SessionId | undefined>(first)

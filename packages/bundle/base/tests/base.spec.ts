@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { evaluate } from '@deepseek-ai/cordis-plugin-loader'
 
 describe('dsh-base bundle', () => {
@@ -52,6 +52,26 @@ describe('dsh-base bundle', () => {
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-fetch-http')
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-deepseek-api')
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-search-deepseek')
+  })
+
+  it('keeps each auxiliary task preference when separate bundles override different rows', () => {
+    const base = parseEntryYaml(readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')) as PatchOptions[]
+    const title = { model: 'primary', reasoningEffort: 'off' }
+    const translation = { model: { provider: 'translator', model: 'small' } }
+    const shared = { model: 'automatic', reasoningEffort: 'low' }
+    const { data: entries } = applyEntryPatches([], [
+      ...base,
+      { id: 'auxiliary-model-session-title', config: title },
+      { id: 'auxiliary-model-translation', config: translation },
+      { id: 'auxiliary-model', config: shared },
+    ])
+    const row = (id: string) => entries.find(entry => entry.id === id)
+    expect(row('auxiliary-model')?.config).toEqual(shared)
+    const name = '@deepseek-ai/dsh-auxiliary-model/slot'
+    expect(row('auxiliary-model-session-title')).toMatchObject({ name, config: title })
+    expect(row('auxiliary-model-translation')).toMatchObject({ name, config: translation })
+    expect(row('auxiliary-model-timeline-report')?.name).toBe(name)
+    expect(row('auxiliary-model-auto-review')?.name).toBe(name)
   })
 
   it('gates each shell stack by platform with a symmetric disabled expression', () => {
