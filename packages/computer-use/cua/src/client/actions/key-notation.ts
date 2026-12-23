@@ -45,7 +45,6 @@ const SHARED_KEYS: Readonly<Record<string, string>> = {
 const PLATFORM_KEYS: Readonly<Record<CuaKeyPlatform, Readonly<Record<string, string>>>> = {
   macos: {
     return: 'Return', enter: 'Return', delete: 'Delete', backspace: 'Delete', del: 'Forward Delete', forward_delete: 'Forward Delete',
-    forwarddelete: 'Forward Delete', page_up: 'Page Up', page_down: 'Page Down', minus: '-',
   },
   windows: { return: 'Enter', enter: 'Enter', delete: 'Delete', forwarddelete: 'Delete', backspace: 'Backspace' },
 }
@@ -90,12 +89,6 @@ export function keyName(name: string, platform: CuaKeyPlatform): string {
   const modifier = MODIFIERS[key]
   if (modifier !== undefined) return MODIFIER_NAMES[platform][modifier]
   if (/^f\d{1,2}$/u.test(key)) return key.toUpperCase()
-  if (platform === 'macos') {
-    const digit = /^(?:numpad|keypad|kp)(\d)$/u.exec(key)?.[1]
-    if (digit !== undefined) return `${KEYPAD} ${digit}`
-    const operator = /^numpad(enter|add|subtract|multiply|divide|decimal|equal)$/u.exec(key)?.[1]
-    if (operator !== undefined) return `${KEYPAD} ${KEYPAD_KEYS[operator]}`
-  }
   if (key.startsWith('kp_')) {
     const keypad = key.slice('kp_'.length)
     return `${KEYPAD} ${KEYPAD_KEYS[keypad] ?? capitalize(keypad)}`
