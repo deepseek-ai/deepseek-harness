@@ -24,6 +24,7 @@ llm 组提供 harness 的模型调用能力：一个提供方无关的服务，�
 
 | 包 | 职责 | ctx key |
 |---|---|---|
+| [`auxiliary-model/`](auxiliary-model/README.zh.md) | 为每项辅助任务选择模型和推理等级 | `ctx.auxiliaryModel` |
 | [`llm/`](llm/README.zh.md) | 通过已注册的提供方适配器流式发起一次模型调用，并共享 harness 的消息、块与分片词汇 | `ctx.llm` |
 | [`llm-deepseek/`](llm-deepseek/README.zh.md) | 共享 Messages 协议、请求配置与模型能力 | — |
 | [`llm-deepseek-api-key/`](llm-deepseek-api-key/README.zh.md) | API key 鉴权与 official 模型发现 | `ctx.llm` |

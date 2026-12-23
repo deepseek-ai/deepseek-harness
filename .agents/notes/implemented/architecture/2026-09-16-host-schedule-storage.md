@@ -4,7 +4,7 @@ Status: implemented
 
 English | [中文](2026-09-16-host-schedule-storage.zh.md)
 
-This note remains current for Host authority, whole-unit durability, and saved inbox receipts. [Typed rule storage](../../../../packages/schedule/schedule/README.md) and [Session targets](../../../../docs/subsystems/schedule.md) replace its original management and target contracts.
+This note remains current for Host authority, whole-unit durability, and saved inbox receipts. [Typed rule storage](../../../../packages/schedule/schedule/README.md) and [Session targets](../../../../docs/subsystems/schedule.md) replace its original management and target contracts. [Workspace identity by id](2026-12-07-session-environment-profiles.md) moves the domain to version 3, which reads versions 1 and 2, and lets a creation target name its workspace by id.
 
 ## Problem
 

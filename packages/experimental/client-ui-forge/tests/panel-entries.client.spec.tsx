@@ -482,6 +482,7 @@ describe('CheckoutRow', () => {
     // The kind trails the branch name, and the More button is the row menu.
     expect(rowParts(element)).toBe('body(icon content) trailing menu')
     expect(element.querySelector('[data-row-part="icon"]')?.getAttribute('aria-hidden')).toBe('true')
+    expect(element.querySelector('[data-row-part="icon"] [data-icon]')?.getAttribute('data-icon')).toBe('dsw-icon-git-branch-outline-regular')
     expect(element.querySelector('[data-row-part="trailing"]')?.textContent).toBe(en['checkout.project'])
     expect(element.querySelector('[data-row-part="menu"]')?.textContent).toBe(en['checkout.projectActions'])
     vi.useFakeTimers()

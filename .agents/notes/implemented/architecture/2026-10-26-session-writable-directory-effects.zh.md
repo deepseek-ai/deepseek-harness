@@ -4,6 +4,8 @@ Status: implemented
 
 [English](2026-10-26-session-writable-directory-effects.md) | 中文
 
+下文对无效额外路径的拒绝，针对的是调用方登记的目录。[`dsh-session-environment`](2026-12-07-session-environment-profiles.zh.md) 只登记已保存环境里在自身物理路径下存在的目录，并向模型列出同样的目录，所以它不会请求无效的授权。下文的决策仍然有效。
+
 ## 问题
 
 记忆插件需要允许 agent 在工作区之外写入，同时不向所有 Session 授予相同目录。部署级根目录无法表达只为一个 Session 启用的插件，或随插件卸载而结束的授权。

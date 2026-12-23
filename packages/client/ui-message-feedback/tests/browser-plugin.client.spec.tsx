@@ -68,8 +68,8 @@ async function bench(options: { recordResult?: unknown; recordCarrier?: unknown 
     },
   }
   new RemoteService(ctx)
-  ctx.provide('remote.messageFeedback', messageFeedback)
-  ctx.provide('remote.sessionFeedback', sessionFeedback)
+  ctx.provide('remote:messageFeedback', messageFeedback)
+  ctx.provide('remote:sessionFeedback', sessionFeedback)
   // Retained client scope stand-in: settles immediately and hands over the mocked binding.
   ctx.provide('sessions', {
     using: async (_target: unknown, _options: unknown, operation: (reference: unknown) => Promise<unknown>) =>

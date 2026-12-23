@@ -8,6 +8,7 @@ it.each([
   ...['arm64', 'x64'].flatMap(arch => ['.dmg', '-update.zip', '-metadata.zip'].map(suffix =>
     [`macos-${arch}-unnotarized-debug-1.0.0-42-2${suffix}`, '跳过了公证'])),
   ['windows-x64-unsigned-1.0.0-42-2.zip', '未签名'],
+  ['windows-arm64-unsigned-1.0.0-42-2.zip', '未签名'],
   ['windows-x64-unsigned-1.0.0-42-2', '未签名'],
 ])('rejects %s from paginated artifact metadata with rebuilding instructions', (name, reason) => {
   const paths: string[] = []

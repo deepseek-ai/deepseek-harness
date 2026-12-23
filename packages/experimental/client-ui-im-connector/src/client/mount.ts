@@ -20,13 +20,13 @@ import { ImBotsModel, type DispatchChoiceReaders, type ImBotsStreamOpener } from
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 
 /**
- * Services the plugin needs before it mounts its Remote. `remote.imConnector` is absent here: mounting the generated
+ * Services the plugin needs before it mounts its Remote. `remote:imConnector` is absent here: mounting the generated
  * contribution is what provides it.
  */
 export const inject = ['remote', 'slots', 'locale']
 
 /** Services the surfaces need once the Remote is mounted; the preset roster and model catalog fill the dispatcher choices. */
-export const PAGE_INJECT = ['remote.imConnector', 'remote.agentPresets', 'remote.models', 'slots', 'locale', 'layout']
+export const PAGE_INJECT = ['remote:imConnector', 'remote:agentPresets', 'remote:models', 'slots', 'locale', 'layout']
 
 /** Package name of the IM bundle whose Plugins page shows the summary. */
 export const IM_BUNDLE = '@deepseek-ai/dsh-im-bundle'

@@ -135,7 +135,7 @@
   margin: 2px;
 }
 
-.body:has([data-code-preview]) {
+.body:has([data-code-viewer]) {
   display: flex;
   flex-direction: column;
   overflow: hidden;

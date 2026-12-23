@@ -200,6 +200,7 @@ export function sessionAgent(ctx: Context, session: Session): TestAgent {
     followup(message) { agent.send(message, 'next-turn', true) },
     steer(message) { agent.send(message, 'next-step', true) },
     inject(message) { agent.send(message, 'next-step', false) },
+    wake() { if (inbox.nextTurn.length + inbox.nextStep.length > 0) wake() },
     cancel(cause, options = {}) {
       if (options.keepInbox !== true) inbox.clear()
       if (maintenance === undefined) return

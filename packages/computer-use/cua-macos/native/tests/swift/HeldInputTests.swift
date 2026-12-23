@@ -98,6 +98,21 @@ func mixedInputsReleaseInDispatchOrder(_ system: Bool, _ systemKey: Bool) throws
     try held.release(connection: owner.connection)
 }
 
+@Test func keypadHoldReportsItsPreferredNameAndReleasesByAlias() throws {
+    let held = HeldInputs()
+    let connection = UUID()
+    let target = try NativePlatform.identity(getpid())
+    var events: [CGEvent] = []
+    let input = KeyboardInput(post: { event, _ in events.append(event) }, textEventInterval: 0, held: held, connection: connection)
+    try input.keyDown("KP_1", app: "editor", recipient: { target })
+    #expect(try held.held(connection: connection) == .array([
+        .object(["kind": .string("key"), "key": .string("Numpad1"), "appHandle": .string("editor"), "mode": .string("application")]),
+    ]))
+    #expect(try input.keyUp("Keypad1", app: "editor", recipientIfUnheld: { target }))
+    #expect(try held.held(connection: connection) == .array([]))
+    #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [83, 83])
+}
+
 @Test func explicitReleaseRepeatAndRepressKeepOnlyTheLatestPress() throws {
     let held = HeldInputs()
     let connection = UUID()

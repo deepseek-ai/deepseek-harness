@@ -9,9 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../util/brand"
-    },
-    {
       "path": "../../../vendor/cordis"
     },
     {
@@ -27,31 +24,19 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-data"
+    },
+    {
       "path": "../../core/session-store"
     },
     {
       "path": "../../session/session-persistence"
     },
     {
-      "path": "../../../vendor/loader"
-    },
-    {
       "path": "../../llm/llm"
     },
     {
-      "path": "../../llm/llm-deepseek"
-    },
-    {
-      "path": "../../llm/llm-deepseek-api-key"
-    },
-    {
-      "path": "../../llm/llm-deepseek-account"
-    },
-    {
-      "path": "../../credentials/credentials"
-    },
-    {
-      "path": "../../util/launch-environment"
+      "path": "../../llm/auxiliary-model"
     }
   ]
 }

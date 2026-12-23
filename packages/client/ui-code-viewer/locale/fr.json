@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Visionneuse de code",
+    "description": "Affiche du code source en lecture seule avec coloration syntaxique, recherche dans le fichier et contrôles de copie."
+  }
+}

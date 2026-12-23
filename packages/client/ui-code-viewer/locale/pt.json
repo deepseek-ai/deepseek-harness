@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Visualizador de código",
+    "description": "Exibe código-fonte somente leitura com realce de sintaxe, pesquisa no arquivo e controles de cópia."
+  }
+}

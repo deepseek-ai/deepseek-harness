@@ -6,7 +6,7 @@
 
 import { useCallback, useState, type ReactNode } from 'react'
 import {
-  Button, IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, StateDot,
+  Button, IconGitBranchOutlineRegular, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -216,7 +216,7 @@ function CreationCard({ creation, open: openRequest, prefix, prefixChoice, stop,
     <div className={css.dock} data-forge-creation={running ? creation.phase : creation.state}>
       <section className={css.card} aria-label={title} aria-busy={running}>
         <div className={css.header}>
-          <IconBranchOutlineRegular size={14} className={css.glyph} />
+          <IconGitBranchOutlineRegular size={14} className={css.glyph} />
           <span className={css.title}>{title}</span>
           {creation.branch !== null && <span className={css.branch}>{creation.branch}</span>}
         </div>
@@ -286,7 +286,7 @@ function MissingCard({ created, missing, restoration, waiting, restore, leave, t
       <div className={css.dock} data-forge-missing="" data-forge-restoration={phase}>
         <section className={css.card} aria-label={t('restoration.title')} aria-busy={true}>
           <div className={css.header}>
-            <IconBranchOutlineRegular size={14} className={css.glyph} />
+            <IconGitBranchOutlineRegular size={14} className={css.glyph} />
             <span className={css.title}>{t('restoration.title')}</span>
             <span className={css.branch}>{created.branch}</span>
           </div>
@@ -299,7 +299,7 @@ function MissingCard({ created, missing, restoration, waiting, restore, leave, t
     <div className={css.dock} data-forge-missing="">
       <section className={css.card} aria-label={t('missing.title')}>
         <div className={css.header}>
-          <IconBranchOutlineRegular size={14} className={css.warning} />
+          <IconGitBranchOutlineRegular size={14} className={css.warning} />
           <span className={css.title}>{t('missing.title')}</span>
           <span className={css.branch}>{created.branch}</span>
         </div>

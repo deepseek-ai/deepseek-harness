@@ -9,6 +9,7 @@ import {
   createEveryScheduleRecord,
   createWeeklyScheduleRecord,
 } from '../src/domain.ts'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import type { ScheduleId } from '../src/types.ts'
 import { createRRuleScheduleRecord } from '../src/domain.ts'
 import { scheduleDomain, scheduleTaskSchema } from '../src/storage.ts'
@@ -176,6 +177,25 @@ it('keeps a pending per-run Session identity across descriptive edits and drops 
   expect(test.createSession).toHaveBeenLastCalledWith({ sessionId: expect.any(String) as string, cwd: '/other' })
 })
 
+it.each(['new_once', 'new'] as const)('stores a %s target that names an existing Workspace and rejects one that names none', async (kind) => {
+  const test = await setup()
+  const project = brandString<WorkspaceId>('project')
+  const request = (workspaceId: WorkspaceId) => ({
+    title: 'Placed', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind, create: { workspaceId } },
+  } as const)
+  // Without a Workspace registry no Workspace exists.
+  await expect(test.service.remoteCreate(request(project))).rejects.toMatchObject({
+    code: 'schedule/input-invalid', message: 'target project "project" does not exist.', details: { code: 'invalid_rule' },
+  })
+  test.ctx.provide('workspaceRegistry', { get: (id: WorkspaceId) => id === project ? { id } : undefined, archivedSessionIds: [] })
+  await expect(test.service.remoteCreate(request(brandString<WorkspaceId>('gone')))).rejects.toMatchObject({
+    code: 'schedule/input-invalid', message: 'target project "gone" does not exist.',
+  })
+  const created = await test.service.remoteCreate(request(project))
+  expect(created.target).toMatchObject({ kind, create: { workspaceId: project } })
+  expect((await test.service.list({})).total).toBe(1)
+})
+
 it('rejects a missing designated Session before storing the task', async () => {
   const test = await setup()
   const target = { kind: 'session', sessionId: brandString<SessionId>('missing') } as const
@@ -330,7 +350,9 @@ it('rejects invalid rules, empty creation values, empty updates, and pagination 
   })).rejects.toMatchObject({
     code: 'schedule/input-invalid', message: expect.stringContaining('explicit TZID') as string, details: { code: 'invalid_rule' },
   })
-  for (const create of [{ cwd: '' }, { agentPreset: '' }]) {
+  const project = brandString<WorkspaceId>('project')
+  // A creation target names a Workspace or a directory, never both.
+  for (const create of [{ cwd: '' }, { agentPreset: '' }, { workspaceId: brandString<WorkspaceId>('') }, { workspaceId: project, cwd: '/other' }]) {
     await expect(service.remoteCreate({ title: 'Empty', prompt: 'Empty', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'new_once', create } }))
       .rejects.toMatchObject({ code: 'schedule/input-invalid', details: { code: 'invalid_rule' } })
   }

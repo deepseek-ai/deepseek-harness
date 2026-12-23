@@ -55,7 +55,7 @@ export function TranslationBody(props: TranslationBodyProps) {
       <Button className={css.viewToggle} size="sm" variant="ghost" disabled={state.failed}
         onClick={onToggleView}>{actionLabel}</Button>
       {state.pending && <span role="status" aria-label={t('translating')}><IconLoadingOutlineRegular size={14} className={css.spinner} /></span>}
-      {state.failed && <><span className={css.failure} role="status">{t('failed')}</span>
+      {state.failed && <><span className={css.failure} role="status">{t(preferences.provider === 'llm' ? 'modelFailed' : 'failed')}</span>
         <Button size="sm" variant="ghost" onClick={onRetry}>{t('retry')}</Button></>}
     </div>
     {renderFactorySlot('conversation.chat.reasoning.content', { text: showOriginal ? text : state.text, running, labels })}

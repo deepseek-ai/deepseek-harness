@@ -34,7 +34,7 @@ it('offers sign-in or local setup when a signed-out user enables the voice plugi
   await dialog.waitFor({ state: 'hidden' })
   expect(await toggle.getAttribute('aria-checked')).toBe('true')
   const card = page.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-voice-input-bundle"]')
-  expect(await card.getByRole('status').textContent()).toBe('')
+  expect(await card.getAttribute('data-enabled')).toBe('true')
   await toggle.click()
   await detail.getByRole('switch', { name: 'Enable Voice input', exact: true, checked: false }).click()
   await dialog.getByRole('button', { name: 'Download local model', exact: true }).click()

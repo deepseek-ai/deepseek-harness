@@ -84,6 +84,10 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+.headingRow + .actions {
+  padding-block-start: 16px;
+}
+
 .actions {
   --plugin-action-height: 36px;
   display: flex;
@@ -92,7 +96,27 @@
   gap: 10px;
 }
 
+/* Error notices share one spacing value after the heading or description and before the controls. */
+.identity[data-has-error] {
+  --plugin-error-gap: 16px;
+}
+
+.identity[data-has-error] > .actions {
+  padding-block-start: 0;
+  row-gap: var(--plugin-error-gap);
+}
+
+.identity[data-has-error] > .headingRow[data-no-description],
+.identity[data-has-error] > .description {
+  margin-block-end: var(--plugin-error-gap);
+}
+
+.identity[data-has-error] > .description {
+  text-box-trim: trim-end;
+}
+
 .actions > button,
+.actions .actionControl,
 .actions .secondaryActions button,
 .actions .slotActions button {
   box-sizing: border-box;
@@ -104,6 +128,11 @@
   padding: 0 12px;
   font-size: 13px;
   line-height: 20px;
+}
+
+.moreAction {
+  width: var(--plugin-action-height);
+  padding: 0;
 }
 
 @media (pointer: coarse) {
@@ -170,7 +199,7 @@
   width: fit-content;
   max-width: 100%;
   height: 38px;
-  gap: 24px;
+  gap: 28px;
   padding: 0;
   margin: 0;
   border-radius: 0;
@@ -361,21 +390,16 @@
 }
 
 .previewMissing {
-  padding: 20px;
-  font-size: 13px;
-  line-height: 1.6;
-  text-align: center;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--dsw-alias-bg-skeleton);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .shellNotice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 16px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
-  overflow-wrap: anywhere;
+  margin-block-end: 16px;
 }
 
 .shellFactsArea {

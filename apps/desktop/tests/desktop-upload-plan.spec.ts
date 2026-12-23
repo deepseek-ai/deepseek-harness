@@ -263,6 +263,23 @@ describe('desktop upload plan', () => {
       .toMatchFileSnapshot(`./expected/test-release-upload-${target}.json`)
   })
 
+  it('publishes the ARM64 installer and its update feed under win-arm64', async () => {
+    const plan = await createDesktopUploadPlan('win-arm64', await fixture('win-arm64'))
+    const prefix = `dsh-desk/${RELEASE_ID}`
+    const installer = `${prefix}/bin/win-arm64/deepseek-harness-1.2.3-win-arm64.exe`
+    const feed = plan.artifacts.find(file => file.channelMetadata)!
+    expect(feed.key).toBe(`${prefix}/feeds/win-arm64/nightly.yml`)
+    expect(load(feed.contents!)).toMatchObject({ files: [{ url: `${TEST_ORIGIN}/${installer}` }] })
+    expect(plan.artifacts.map(file => file.key)).toContain(installer)
+  })
+
+  it('rejects an x64 completion record copied into an ARM64 release', async () => {
+    const arm = await fixture('win-arm64')
+    const intel = await fixture('win-x64')
+    await writeFile(join(arm.artifactsRoot, 'win-arm64-release.json'), await readFile(join(intel.artifactsRoot, 'win-x64-release.json')))
+    await expect(createDesktopUploadPlan('win-arm64', arm)).rejects.toThrow(/does not match/u)
+  })
+
   it('rejects a changed or missing release ID before uploading a completed package', async () => {
     const paths = await fixture('mac-arm64')
     await expect(createDesktopUploadPlan('mac-arm64', {

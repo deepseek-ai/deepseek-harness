@@ -172,14 +172,44 @@ describe('Subagent model selection fields', () => {
     expect(actions.toggleModel).toHaveBeenCalledWith('alpha\0deep')
   })
 
+  it('keeps a fast catalog recovery in the open picker for the minimum spinner duration', () => {
+    vi.useFakeTimers()
+    try {
+      const { actions, models } = renderSubagent({}, { catalogStatus: 'error' })
+      expect(screen.queryByText(en.subagentModelSelectionLoadFailed)).toBeNull()
+      fireEvent.click(screen.getByLabelText(en.subagentDefaultModel))
+      fireEvent.click(screen.getByText(en.subagentModelSelectionRetry))
+      expect(actions.retryCatalog).toHaveBeenCalledOnce()
+      expect(actions.selectDefault).not.toHaveBeenCalled()
+      act(() => { models.set({ ...models.getSnapshot(), catalogStatus: 'loading' }) })
+      expect(screen.getAllByRole('status')).toHaveLength(1)
+      const loading = screen.getByRole('status', { name: en.subagentModelSelectionLoading })
+      expect(within(loading).getByText(en.subagentModelSelectionLoadFailed)).toBeTruthy()
+      expect(loading.querySelector('[data-state="ongoing"]')).not.toBeNull()
+      act(() => { models.set({ ...models.getSnapshot(), catalogStatus: 'ready' }) })
+      act(() => { vi.advanceTimersByTime(799) })
+      expect(screen.getByRole('status', { name: en.subagentModelSelectionLoading })).toBeTruthy()
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(screen.getByRole('menuitem', { name: en.subagentDefaultModelInherit })).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('renders directory progress, failures, unavailable routes, and validation', () => {
     renderSubagentModelSelection({ enabled: true, catalogStatus: 'loading', invalid: true })
     expect(screen.getByText(en.subagentModelSelectionLoading)).toBeTruthy()
-    expect(screen.getByText(en.subagentModelSelectionRequired)).toBeTruthy()
+    expect(screen.queryByText(en.subagentModelSelectionRequired)).toBeNull()
 
     cleanup()
-    const errorActions = renderSubagentModelSelection({ enabled: true, catalogStatus: 'error' })
-    fireEvent.click(screen.getByRole('button', { name: en.subagentModelSelectionRetry }))
+    const errorActions = renderSubagentModelSelection({ enabled: true, catalogStatus: 'error', invalid: true })
+    fireEvent.click(screen.getByLabelText(en.subagentDefaultModel))
+    expect(screen.getByText(en.subagentModelSelectionLoadFailed)).toBeTruthy()
+    expect(screen.queryByText(en.subagentModelSelectionRequired)).toBeNull()
+    fireEvent.click(within(screen.getByRole('menu')).getByText(en.subagentModelSelectionRetry))
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    expect(screen.queryByText(en.subagentModelSelectionLoadFailed)).toBeNull()
     expect(errorActions.retryCatalog).toHaveBeenCalledOnce()
 
     cleanup()
@@ -202,8 +232,14 @@ describe('Subagent model selection fields', () => {
     expect(screen.getByText(en.subagentModelSelectionUnavailableGroup)).toBeTruthy()
 
     cleanup()
-    renderSubagentModelSelection({ enabled: true, catalogStatus: 'ready' })
+    renderSubagentModelSelection({ enabled: true, catalogStatus: 'ready', invalid: true })
+    expect(screen.getByText(en.subagentModelSelectionRequired)).toBeTruthy()
     expect(screen.getByText(en.subagentModelSelectionEmpty)).toBeTruthy()
+  })
+
+  it('shows a partial catalog notice for the default model when agent selection is off', () => {
+    renderSubagentModelSelection({ enabled: false, catalogStatus: 'ready', catalogPartial: true })
+    expect(screen.getByText(en.subagentModelSelectionPartial)).toBeTruthy()
   })
 
   it('distinguishes a stale draft from a rejected save', () => {

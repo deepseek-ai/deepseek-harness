@@ -222,16 +222,15 @@ it('lists official connectors in the Installed workspace section, switches an in
 
   const feishu = connectorsSection.locator(`[data-plugin-package="${FEISHU}"]`)
   await feishu.waitFor()
-  await feishu.hover()
-  const feishuSwitch = (checked: boolean) => feishu.getByRole('switch', { checked })
+  await feishu.getByRole('button', { name: '飞书', exact: true }).click()
+  const detail = panel.locator(`[data-plugin-detail="${FEISHU}"]`)
+  const feishuSwitch = (checked: boolean) => detail.getByRole('switch', { name: '启用 飞书', exact: true, checked })
   await feishuSwitch(true).waitFor()
   await feishuSwitch(true).click()
   await feishuSwitch(false).waitFor()
   await feishuSwitch(false).click()
   await feishuSwitch(true).waitFor()
-  // Selecting an installed connector opens its standard bundle detail page.
-  await feishu.getByRole('button', { name: '飞书', exact: true }).click()
-  await panel.locator(`[data-plugin-detail="${FEISHU}"]`).waitFor()
+  await detail.waitFor()
   await panel.locator('[data-package-info]').waitFor()
 
   // Selecting an uninstalled official connector shows its lightweight detail with its packed 16:9 feature preview and Install button.
@@ -273,8 +272,8 @@ it('lists official connectors in the Installed workspace section, switches an in
 
   // Switching the Connectors bundle off removes only the section: the connectors stay installed in the Installed group.
   const connectorBundle = panel.locator(`[data-plugin-package="${BUNDLE}"]`)
-  await connectorBundle.hover()
-  await connectorBundle.getByRole('switch').click()
+  await connectorBundle.getByRole('button').click()
+  await panel.locator(`[data-plugin-detail="${BUNDLE}"]`).getByRole('switch').first().click()
   await connectorsSection.waitFor({ state: 'detached' })
   expect(await panel.locator(`[data-mine-group="installed"] [data-plugin-package="${FEISHU}"]`).count()).toBe(1)
   expect(await panel.locator(`[data-mine-group="installed"] [data-plugin-package="${WECOM}"]`).count()).toBe(1)

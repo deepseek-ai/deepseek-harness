@@ -81,7 +81,7 @@ export const de: Record<ActionCardKey, string> = {
 
 /** Russian card frame, fallback and settings copy. */
 export const ru: Record<ActionCardKey, string> = {
-  expandBrief: 'Показать больше', collapseBrief: 'Показать меньше',
+  expandBrief: 'Показать больше', collapseBrief: 'Свернуть',
   dismiss: 'Не сейчас', dismissed: 'Отклонено',
   unavailable: 'Это действие недоступно. Проверьте плагин в разделе «Плагины».',
   transport: 'Не удалось подтвердить результат. Переподключитесь и проверьте карточку перед повторной попыткой.',

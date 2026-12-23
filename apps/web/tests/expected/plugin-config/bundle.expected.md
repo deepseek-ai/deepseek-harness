@@ -2,7 +2,7 @@
 - text: v0.0.1 夹具标签
 - status
 - switch "启用 @fixture/live-client" [checked]: 停用插件
-- button "卸载 @fixture/live-client": 卸载
+- button "更多"
 - button "夹具操作"
 - tablist "@fixture/live-client":
   - tab "设置" [selected]

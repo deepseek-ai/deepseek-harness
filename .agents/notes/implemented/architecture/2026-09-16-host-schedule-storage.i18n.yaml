@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-09-16-host-schedule-storage.md
 /agent-note-host-owned-scheduled-messages:
-  en: 826bf131a7b1545e
-  zh: 10b6dc42a3ebe971
+  en: 08cf079938a43c46
+  zh: 7978546ff831d38b
 /agent-note-host-owned-scheduled-messages/problem:
   en: 2c774d05ae75784f
   zh: 619ba7f281b13233

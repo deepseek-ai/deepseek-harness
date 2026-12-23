@@ -5,6 +5,7 @@
         defaultProvider: auto
         autoOrder: [deepseek-asr, sensevoice-local]
     - id: speech-to-text-sensevoice
+      disabled: !!js process.platform === 'win32' && process.arch === 'arm64'
       name: '@deepseek-ai/dsh-experimental-speech-to-text-sensevoice'
       config:
         dataRoot: !!js dshHomePath('speech-to-text', 'sensevoice')

@@ -58,6 +58,7 @@ async function stubAgent(ctx: Context, rawId: string, presetScope?: ScopeKey): P
     followup: () => {},
     steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
     inject: () => {},
+    wake: () => {},
     cancel() {},
     runMaintenance: <T>(job: (signal: AbortSignal) => Promise<T>) => job(new AbortController().signal),
     whenIdle() { return Promise.resolve() },
@@ -1695,5 +1696,40 @@ describe('owned job Session lifecycle records', () => {
       append.mockRestore()
       warn.mockRestore()
     }
+  })
+
+  it('tracks attached foreground state and promotes via detach', async () => {
+    const alice = await liveAgent(ctx, 'detach-alice')
+    const bob = await liveAgent(ctx, 'detach-bob')
+    const seen: Array<{ type: string; attached: true | undefined }> = []
+    ctx.jobs.events.subscribe({ owners: 'all' }, (event) => {
+      if (event.type !== 'output') seen.push({ type: event.type, attached: event.job.attached })
+    })
+
+    const p = producer({ owner: alice, cancel: () => { p.settle({ status: 'killed' }) } })
+    const id = ctx.jobs.start({ ...p.spec, attached: true })
+    expect(ctx.jobs.get(id, alice.id).attached).toBe(true)
+    expect(() => { ctx.jobs.detach(id, bob.id) }).toThrow(expect.objectContaining(jobError('JOB_FOREIGN_SESSION')))
+    expect(() => { ctx.jobs.detach(brandString<JobId>('bash-missing'), alice.id) })
+      .toThrow(expect.objectContaining(jobError('JOB_NOT_FOUND')))
+
+    ctx.jobs.detach(id, alice.id)
+    expect(ctx.jobs.get(id, alice.id).attached).toBeUndefined()
+    // Second detach is an idempotent no-op and emits no duplicate event.
+    ctx.jobs.detach(id, alice.id)
+    expect(seen).toEqual([
+      { type: 'registered', attached: true },
+      { type: 'detached', attached: undefined },
+    ])
+  })
+
+  it('projects a trimmed description when non-empty and omits blank ones', () => {
+    const described = producer({ cancel: () => { described.settle({ status: 'killed' }) } })
+    const idWithDesc = ctx.jobs.start({ ...described.spec, description: '  Build workspace packages  ' })
+    expect(ctx.jobs.get(idWithDesc).description).toBe('Build workspace packages')
+
+    const blank = producer({ cancel: () => { blank.settle({ status: 'killed' }) } })
+    const idBlank = ctx.jobs.start({ ...blank.spec, description: '   ' })
+    expect(ctx.jobs.get(idBlank).description).toBeUndefined()
   })
 })

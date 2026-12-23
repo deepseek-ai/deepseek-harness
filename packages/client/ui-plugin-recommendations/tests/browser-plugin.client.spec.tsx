@@ -25,7 +25,7 @@ function fixture() {
   const describe = vi.fn().mockResolvedValue({ ok: true, value: { status: 'available', title: { en: 'Session search' },
     description: { en: 'Search past conversations' }, enabled: false } })
   ctx.provide('remote', { pluginRecommendations: { describe } })
-  ctx.provide('remote.pluginRecommendations', { describe })
+  ctx.provide('remote:pluginRecommendations', { describe })
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   return { ctx, unregister, register, describe, locale }

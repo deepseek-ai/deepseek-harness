@@ -63,7 +63,7 @@ it('withdraws registrations with their plugin scope while retaining a separately
   const { ctx, connection, authentication } = setup()
   const peer = connection.createPeer({ principal: { kind: 'owner' } })
   const plugin = ctx.plugin({
-    inject: ['connection', 'connection.authentication'],
+    inject: ['connection', 'connection:authentication'],
     apply(scope: Context) {
       scope.connection.authentication.register({ authenticate: () => peer })
     },
@@ -107,7 +107,7 @@ it('rejects new work after the Connection owner unloads', async () => {
   const plugin = ctx.plugin((owner) => { new ConnectionAuthentication(owner); new HostConnectionService(owner, []) })
   await plugin.await()
   const connection = ctx.get('connection') as HostConnectionService
-  const authentication = ctx['connection.authentication']
+  const authentication = ctx['connection:authentication']
   const peer = connection.createPeer({ principal: { kind: 'owner' } })
   authentication.register({ authenticate: () => peer })
   await plugin.dispose()
@@ -133,7 +133,7 @@ it('authenticates without a Connection transport or source policy', () => {
   const authentication = new ConnectionAuthentication(ctx)
   const peer = new Peer(ctx, { principal: { kind: 'owner' } })
   authentication.register({ authenticate: () => peer })
-  expect(authentication.name).toBe('connection.authentication')
+  expect(authentication.name).toBe('connection:authentication')
   expect(ctx.get('connectionAuthentication')).toBeUndefined()
   expect(ctx.get('connection')).toBeUndefined()
   expect(authentication.authenticate({ headers: {} })).toEqual({ peer })
@@ -144,7 +144,7 @@ it('refuses admission when its service owner is disposed inside verification', a
   roots.push(ctx)
   const plugin = ctx.plugin(ConnectionAuthentication)
   await plugin.await()
-  const authentication = ctx['connection.authentication']
+  const authentication = ctx['connection:authentication']
   const peer = new Peer(ctx, { principal: { kind: 'owner' } })
   let disposed: Promise<void> | undefined
   authentication.register({ authenticate() {
@@ -162,13 +162,13 @@ it('withdraws a dependent Connection before its authentication service leaves', 
   const service = ctx.plugin(ConnectionAuthentication)
   await service.await()
   const consumer = ctx.plugin({
-    inject: ['connection.authentication'],
+    inject: ['connection:authentication'],
     apply(owner: Context) { new HostConnectionService(owner, []) },
   })
   await consumer.await()
   const connection = ctx.connection
   const peer = new Peer(ctx, { principal: { kind: 'owner' } })
-  ctx['connection.authentication'].register({ authenticate: () => peer })
+  ctx['connection:authentication'].register({ authenticate: () => peer })
   expect(connection.admit(request)).toEqual({ peer })
   await service.dispose()
   expect(ctx.get('connection')).toBeUndefined()

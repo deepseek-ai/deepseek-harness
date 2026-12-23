@@ -17,7 +17,6 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import {
   assertSubagentMaxDepth,
   delegationDepthOf,
-  parentAgentOptionsForDelegation,
   SubagentError,
 } from '@deepseek-ai/dsh-subagent'
 import type { SubagentProvider } from '@deepseek-ai/dsh-subagent'
@@ -295,7 +294,7 @@ export function apply(ctx: Context, config: Config): void {
           ? ctx.get('subagentModelSelection')?.allowedRoutes()
           : undefined
         const modelSelectionPolicy = routes === undefined ? undefined : { routes }
-        const parentOptions = parentAgentOptionsForDelegation(parent)
+        const parentSelection = parent.model.current()
         const requiresRoutePreflight = hasDelegationModelRequest(modelRequest)
           || hasConfiguredLlmSelection(config.agentOptions)
           || settingsRoute !== undefined
@@ -310,7 +309,7 @@ export function apply(ctx: Context, config: Config): void {
           modelRequest,
           modelSelectionEnabled,
           modelSelectionPolicy,
-          parentOptions,
+          parentSelection,
         )
         if (subagentProvider.continuable !== true && requiresRoutePreflight) {
           const llm = ctx.get('llm')
@@ -321,7 +320,7 @@ export function apply(ctx: Context, config: Config): void {
             && settingsRoute === undefined
           await preflightChildLlmRoute(
             llm,
-            parentOptions,
+            parentSelection,
             requestedChildAgentOptions,
             exec.signal,
             inheritParentReasoningEffort,

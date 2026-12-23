@@ -1,5 +1,5 @@
 ---
-description: "应用内目录浏览表面：directory.browser.web Component Factory 的提供者，即工作区目录流程使用的 Miller 分栏「选择工作区目录」对话框。"
+description: "应用内目录浏览表面：directory.browser.web Component Factory 的提供者，即工作区目录流程使用的 Miller 分栏「选择文件夹」对话框。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包以可复用的 Component Factory `directory.browser.web` 形式提供 Web GUI 的应用内目录浏览表面：一个「选择工作区目录」对话框，通过 Host 列出、导航并创建文件夹，不涉及任何操作系统选择框。web-app 名册在每个浏览器里注册该 Factory，与 Host 挂载了哪个后端无关；由 [`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.zh.md) 的浏览器半部选中它并填充 `ui-workspace` 声明的三个目录流程 slot。当浏览器为远程或进程内、没有本地操作系统选择器时选择 browse 交互；本地部署可优先选择 [`-native`](../ui-directory-picker-native/README.zh.md)。
+本包以可复用的 Component Factory `directory.browser.web` 形式提供 Web GUI 的应用内目录浏览表面：一个「选择文件夹」对话框，通过 Host 列出、导航并创建文件夹，不涉及任何操作系统选择框。web-app 名册在每个浏览器里注册该 Factory，与 Host 挂载了哪个后端无关；由 [`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.zh.md) 的浏览器半部选中它并填充 `ui-workspace` 声明的四个目录流程 slot。当浏览器为远程或进程内、没有本地操作系统选择器时选择 browse 交互；本地部署可优先选择 [`-native`](../ui-directory-picker-native/README.zh.md)。
 
 ## 目录
 

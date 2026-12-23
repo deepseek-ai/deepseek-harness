@@ -183,7 +183,7 @@ declare module '@deepseek-ai/cordis' {
 
 /**
  * Type of `ctx.uiSession`: the {@link UiSession} service plus the sub-services other Client packages provide beneath
- * it. A package declares its sub-service `x`, provided as the Cordis service `uiSession.x` and read as
+ * it. A package declares its sub-service `x`, provided as the Cordis service `uiSession:x` and read as
  * `ctx.uiSession.x`, by merging a member into this interface; Typert analysis rejects members merged into the class.
  */
 export interface UiSessionService extends UiSession {}

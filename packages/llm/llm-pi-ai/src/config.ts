@@ -17,6 +17,7 @@ import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import {
   CACHE_CONTROL_FORMATS,
   CHAT_TEMPLATE_VARS,
+  GOOGLE_THINKING_CONFIGS,
   MAX_TOKENS_FIELDS,
   MODALITIES,
   PiAiCatalogError,
@@ -319,6 +320,8 @@ const compatProfile: z<PiAiCompatProfile> = z.object({
   vllmPriority: z.number().step(1),
   supportsMaxOutputTokens: z.boolean(),
   supportsStrictMode: z.boolean(),
+  thinkingConfig: z.union(GOOGLE_THINKING_CONFIGS),
+  requiresToolCallId: z.boolean(),
   cacheControlFormat: z.union(CACHE_CONTROL_FORMATS),
   promptCacheKeyMode: z.union(PROMPT_CACHE_KEY_MODES),
   supportsLongCacheRetention: z.boolean(),

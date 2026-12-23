@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.1/agent-carrier/guide.md
+/:
+  en: 4d5b86df627c39a6
+  zh: 8a3993671daa58ae
+/replace-agentcarrier-agent-with-scopetarget-agent-agent:
+  en: 7077468981f09bf5
+  zh: 82dda5c5b8e85efa
+/replace-agentcarrier-agent-with-scopetarget-agent-agent/change:
+  en: ce8d64ad8cd7ee2f
+  zh: 4add4b7cde9c5ed8
+/replace-agentcarrier-agent-with-scopetarget-agent-agent/migration:
+  en: 0351934b6e55b758
+  zh: 1b01587081970d4a

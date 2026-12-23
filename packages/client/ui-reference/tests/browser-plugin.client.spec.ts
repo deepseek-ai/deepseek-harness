@@ -127,9 +127,9 @@ async function bench(
     }
   }
   new RemoteService(ctx)
-  ctx.provide('remote.fileReferences', { list: files })
-  ctx.provide('remote.sessionReferenceResolver', { candidates: sessions })
-  ctx.provide('remote.workspaceFiles', { stat })
+  ctx.provide('remote:fileReferences', { list: files })
+  ctx.provide('remote:sessionReferenceResolver', { candidates: sessions })
+  ctx.provide('remote:workspaceFiles', { stat })
   ctx.provide('locale', new LocaleRuntime(ctx))
   const sessionStore = new TestSessions(async (action) => { await action() }, ctx)
   onTestFinished(async () => {
@@ -159,8 +159,8 @@ function injectedPresence(ctx: Context, key: 'file' | 'folder'): (id: SessionId)
 describe('apply', () => {
   it('declares its services and releases the @ reference registration on disposal', async () => {
     expect(inject).toEqual([
-      'inputTriggers', 'locale', 'sessions', 'remote', 'remote.fileReferences',
-      'remote.sessionReferenceResolver', 'remote.workspaceFiles', 'sidebarRight', 'slots', 'uiConversation',
+      'inputTriggers', 'locale', 'sessions', 'remote', 'remote:fileReferences',
+      'remote:sessionReferenceResolver', 'remote:workspaceFiles', 'sidebarRight', 'slots', 'uiConversation',
     ])
     const { fiber } = await bench()
     let registered: InputTriggerSource | undefined
@@ -181,9 +181,9 @@ describe('apply', () => {
       }
     }
     new RemoteService(ctx)
-    ctx.provide('remote.fileReferences', { list: () => Promise.resolve({ ok: true, value: [] }) })
-    ctx.provide('remote.sessionReferenceResolver', { candidates: () => Promise.resolve({ ok: true, value: [] }) })
-    ctx.provide('remote.workspaceFiles', { stat: vi.fn() })
+    ctx.provide('remote:fileReferences', { list: () => Promise.resolve({ ok: true, value: [] }) })
+    ctx.provide('remote:sessionReferenceResolver', { candidates: () => Promise.resolve({ ok: true, value: [] }) })
+    ctx.provide('remote:workspaceFiles', { stat: vi.fn() })
     ctx.provide('locale', new LocaleRuntime(ctx))
     const sessions = new TestSessions(async (action) => { await action() }, ctx)
     onTestFinished(() => sessions.disposeScopes())

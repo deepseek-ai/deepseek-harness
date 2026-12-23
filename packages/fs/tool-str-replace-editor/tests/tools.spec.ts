@@ -46,6 +46,7 @@ async function agent(ctx: Context, cwd: string): Promise<Agent> {
     ctx: scope.ctx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
     inject: () => {},
     cancel() {},

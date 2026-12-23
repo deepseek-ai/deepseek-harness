@@ -86,4 +86,29 @@ describe('streamJobRows', () => {
     const refused = streamJobRows(ctx.jobs, { sessionId: 'nobody' as never }, ROWS, aborted.signal)[Symbol.asyncIterator]()
     await expect(refused.next()).rejects.toThrow()
   })
+
+  it('omits attached foreground jobs until they detach', async () => {
+    const ctx = await harness()
+    const alice = await registerAgent(ctx, 'alice')
+    const attached = startJob(ctx, { label: 'foreground', owner: alice.id, attached: true })
+    const abort = new AbortController()
+    const iterator = streamJobRows(ctx.jobs, { sessionId: alice.id }, ROWS, abort.signal)[Symbol.asyncIterator]()
+    expect((await next(iterator))?.jobs).toEqual([])
+
+    // Attached lifecycle commits never wake the roster stream.
+    const pending = next(iterator)
+    const quick = startJob(ctx, { label: 'quick', owner: alice.id, attached: true })
+    quick.progress('working')
+    await quick.settle({ status: 'completed', detail: 'exit code: 0' })
+    ctx.jobs.remove(quick.id, alice.id)
+    expect(await Promise.race([pending.then(() => 'frame'), wait(20).then(() => 'quiet')])).toBe('quiet')
+
+    ctx.jobs.detach(attached.id, alice.id)
+    const promoted = await pending
+    expect(promoted?.jobs.map(job => job.label)).toEqual(['foreground'])
+    expect(promoted?.jobs[0]?.attached).toBeUndefined()
+
+    abort.abort()
+    expect(await next(iterator)).toBeUndefined()
+  })
 })

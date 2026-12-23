@@ -47,7 +47,7 @@ describe('TestRemote', () => {
     const remote = new TestRemote(ctx, { credentials })
 
     expect((remote as unknown as { credentials: unknown }).credentials).toBe(credentials)
-    expect(ctx.get('remote.credentials')).toBe(credentials)
+    expect(ctx.get('remote:credentials')).toBe(credentials)
     await ctx.fiber.dispose()
   })
 

@@ -225,7 +225,8 @@ describe('web e2e: lists another package fills around a workspace', () => {
     await page.getByRole('treeitem').filter({ hasText: 'added-by-the-action' }).waitFor()
     // The fixture's mark starts the control's accessible name, so the control is found by its own label.
     await page.locator('button[aria-label="Choose workspace"]').getByText('added-by-the-action', { exact: true }).waitFor()
-    expect(scaffold.ctx.workspaceRegistry.list().map(workspace => workspace.path)).toContain(directory)
+    const registry = scaffold.ctx.workspaceRegistry
+    expect(registry.list().map(workspace => registry.environments.mainDirectory(workspace.defaultEnvironmentId))).toContain(directory)
 
     // A directory that does not exist fails in the header's folder-error dialog, which offers no retry for it.
     await page.evaluate((path) => {

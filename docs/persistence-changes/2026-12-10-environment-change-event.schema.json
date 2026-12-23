@@ -1,0 +1,15 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:environment/change","kind":"event","event":"environment/change","surface":false,"digest":"720aefd2d82ed70bd3a7093188afe277772270dfebdf9b7fe7d4b01403965fda"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "4b14c0cbc4add70f": {"kind":"literal","value":"environment/change"},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "720aefd2d82ed70b": {"kind":"object","properties":[{"name":"data","type":"eb73b0e0e79fa212","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"4b14c0cbc4add70f","optional":false}],"indices":[]},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "eb73b0e0e79fa212": {"kind":"object","properties":[{"name":"id","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]}
+  }
+}

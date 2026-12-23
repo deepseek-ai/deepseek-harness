@@ -9,7 +9,7 @@ import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environ
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold, readPersistedEvents,
-  seedSession, watchConsole, webSnapshotMode, type WebScaffold,
+  seedSession, watchConsole, webSnapshotMode, workspaceMainDirectory, type WebScaffold,
 } from './scaffold.ts'
 import { connectFreshWorkspace } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -131,10 +131,10 @@ describe.skipIf(mode === 'record')('web e2e: workspace shortcuts', () => {
 
     await bind('Add workspace')
     await page.keyboard.press('Meta+Shift+Comma')
-    const picker = page.getByRole('dialog', { name: 'Select Workspace Directory', exact: true })
+    const picker = page.getByRole('dialog', { name: 'Select folder', exact: true })
     await picker.waitFor()
     await page.keyboard.press('Meta+Shift+Comma')
-    expect(await page.getByRole('dialog', { name: 'Select Workspace Directory', exact: true }).count()).toBe(1)
+    expect(await page.getByRole('dialog', { name: 'Select folder', exact: true }).count()).toBe(1)
     await picker.getByRole('button', { name: 'Edit path', exact: true }).click()
     await picker.getByRole('textbox', { name: 'Edit path', exact: true }).fill(join(scaffold.workspaceCwd, 'keyboard-project'))
     await page.keyboard.press('Enter')
@@ -143,10 +143,10 @@ describe.skipIf(mode === 'record')('web e2e: workspace shortcuts', () => {
     await expect.poll(() => scaffold.ctx.workspaceRegistry.resolveByPath(join(scaffold.workspaceCwd, 'keyboard-project'))).toBeDefined()
     const workspace = (await scaffold.ctx.workspaceRegistry.resolveByPath(join(scaffold.workspaceCwd, 'keyboard-project')))!
 
-    const workspaceLabel = basename(workspace.path)
+    const workspaceLabel = basename(workspaceMainDirectory(scaffold, workspace))
     const workspaceRow = page.locator('[role="treeitem"][aria-expanded]')
       .filter({ has: page.getByText(workspaceLabel, { exact: true }) })
-    const details = page.getByRole('button', { name: `Copy: ${workspace.path}`, exact: true })
+    const details = page.getByRole('button', { name: `Copy: ${workspaceMainDirectory(scaffold, workspace)}`, exact: true })
     await workspaceRow.getByText(workspaceLabel, { exact: true }).hover()
     await details.waitFor()
     await workspaceRow.getByRole('button', { name: `New session in ${workspaceLabel}`, exact: true }).hover()
@@ -176,7 +176,7 @@ describe.skipIf(mode === 'record')('web e2e: workspace shortcuts', () => {
 
     await bind('Open locally')
     await page.keyboard.press('Meta+Shift+Comma')
-    await expect.poll(() => launched).toEqual([{ app: 'vscode', path: workspace.path }])
+    await expect.poll(() => launched).toEqual([{ app: 'vscode', path: workspaceMainDirectory(scaffold, workspace) }])
 
     await page.keyboard.press('Meta+Alt+P')
     const files = page.locator('[data-files-page]')
@@ -189,16 +189,16 @@ describe.skipIf(mode === 'record')('web e2e: workspace shortcuts', () => {
       .toEqual(['reload', 'search', 'open'])
     await opener.getByRole('button', { name: 'Open in VS Code', exact: true }).click()
     await expect.poll(() => launched).toEqual([
-      { app: 'vscode', path: workspace.path }, { app: 'vscode', path: workspace.path },
+      { app: 'vscode', path: workspaceMainDirectory(scaffold, workspace) }, { app: 'vscode', path: workspaceMainDirectory(scaffold, workspace) },
     ])
     await opener.getByRole('button', { name: 'More ways to open', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Finder', exact: true }).click()
-    await expect.poll(() => launched.at(-1)).toEqual({ app: 'finder', path: workspace.path })
+    await expect.poll(() => launched.at(-1)).toEqual({ app: 'finder', path: workspaceMainDirectory(scaffold, workspace) })
     await opener.getByRole('button', { name: 'Open in Finder', exact: true }).waitFor()
     await page.keyboard.press('Meta+Shift+Comma')
     await expect.poll(() => launched).toEqual([
-      { app: 'vscode', path: workspace.path }, { app: 'vscode', path: workspace.path },
-      { app: 'finder', path: workspace.path }, { app: 'finder', path: workspace.path },
+      { app: 'vscode', path: workspaceMainDirectory(scaffold, workspace) }, { app: 'vscode', path: workspaceMainDirectory(scaffold, workspace) },
+      { app: 'finder', path: workspaceMainDirectory(scaffold, workspace) }, { app: 'finder', path: workspaceMainDirectory(scaffold, workspace) },
     ])
     await expect.poll(() => opener.getAttribute('data-state')).toBe('idle')
     await compareOrRefreshGolden(join(root, 'files-open.expected.md'),

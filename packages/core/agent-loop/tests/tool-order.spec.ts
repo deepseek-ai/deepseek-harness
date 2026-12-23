@@ -15,7 +15,6 @@ import type { EpochHeader, SessionEvent, SessionId } from '@deepseek-ai/dsh-sess
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionStore, { canonicalHeader } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt, { TOOL_ORDER_REST } from '@deepseek-ai/dsh-system-prompt'
-import type { Config as SystemPromptConfig } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
@@ -25,7 +24,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-async function harness(adapter: MockAdapter, toolOrder?: SystemPromptConfig['toolOrder']) {
+async function harness(adapter: MockAdapter, toolOrder?: string[]) {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
@@ -63,7 +62,7 @@ function registerNamed(ctx: Context, name: string) {
 }
 
 /** Run one text-only turn and return the harness context + agent. */
-async function runTurn(registrationOrder: string[], toolOrder?: SystemPromptConfig['toolOrder']) {
+async function runTurn(registrationOrder: string[], toolOrder?: string[]) {
   const adapter = new MockAdapter([textResponse('done')])
   const ctx = await harness(adapter, toolOrder)
   for (const name of registrationOrder) registerNamed(ctx, name)

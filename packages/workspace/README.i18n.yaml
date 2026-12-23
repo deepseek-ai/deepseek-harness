@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/workspace/README.md
 /:
-  en: 79b8272a8456d63f
-  zh: f3882bd5e142ef5c
+  en: 92245bbd723cc982
+  zh: cc2f445db50e14ae
 /packages-workspace:
   en: 18277b1abbfdb875
   zh: 81bc5f86ae94de79
 /packages-workspace/summary:
-  en: 0a47673229612c3d
-  zh: a57b8789d68c85f6
+  en: 7ff2f3514b150b2a
+  zh: 61b805e8bd0c3a2f
 /packages-workspace/table-of-contents:
   en: 1eb35b015a6c423f
   zh: a8a3dceee2c9e943
 /packages-workspace/packages:
-  en: 35dfc3e7873380fa
-  zh: fa48b9976a592a27
+  en: 08818317bc8fe867
+  zh: f6b0197736e9a535
 /packages-workspace/related-documentation:
   en: ed93a9dd43de7653
   zh: a6975e611df8e24c

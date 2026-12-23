@@ -56,10 +56,10 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  band: 'Claude Code моды',
-  pressing: 'Работаю…',
-  'press.failed': 'Кнопка не удалась: {message}',
-  'press.stale': 'Эта кнопка принадлежала более раннему рисунку; группа обновилась',
+  band: 'Моды Claude Code',
+  pressing: 'Обработка…',
+  'press.failed': 'Не удалось выполнить действие кнопки: {message}',
+  'press.stale': 'Эта кнопка относилась к более ранней отрисовке; панель обновилась',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */

@@ -1,18 +1,18 @@
-/** Copy of the Select Workspace Directory dialog. */
+/** Copy of the Select folder dialog. */
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'directory-browser'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** Select Workspace Directory dialog copy. */
+    /** Select folder dialog copy. */
     'directory-browser': DirectoryBrowserLocaleKey
   }
 }
 
 /** Simplified Chinese dictionary and key source of truth. */
 export const zh = {
-  'browser.title': '选择工作区目录',
+  'browser.title': '选择文件夹',
   'browser.home': '主目录',
   'browser.newFolder': '新建文件夹',
   'browser.folderName': '文件夹名称',
@@ -32,7 +32,7 @@ export type DirectoryBrowserLocaleKey = keyof typeof zh
 
 /** English dictionary. */
 export const en: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Select Workspace Directory',
+  'browser.title': 'Select folder',
   'browser.home': 'Home',
   'browser.newFolder': 'New folder',
   'browser.folderName': 'Folder name',
@@ -49,7 +49,7 @@ export const en: Record<DirectoryBrowserLocaleKey, string> = {
 
 /** Japanese dictionary. */
 export const ja: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'ワークスペースディレクトリを選択',
+  'browser.title': 'フォルダーを選択',
   'browser.home': 'ホーム',
   'browser.newFolder': '新しいフォルダ',
   'browser.folderName': 'フォルダ名',
@@ -66,7 +66,7 @@ export const ja: Record<DirectoryBrowserLocaleKey, string> = {
 
 /** Spanish dictionary. */
 export const es: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Seleccionar carpeta de trabajo',
+  'browser.title': 'Seleccionar carpeta',
   'browser.home': 'Inicio',
   'browser.newFolder': 'Nueva carpeta',
   'browser.folderName': 'Nombre de la carpeta',
@@ -83,7 +83,7 @@ export const es: Record<DirectoryBrowserLocaleKey, string> = {
 
 /** French dictionary. */
 export const fr: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Choisir le dossier de travail',
+  'browser.title': 'Choisir un dossier',
   'browser.home': 'Dossier personnel',
   'browser.newFolder': 'Nouveau dossier',
   'browser.folderName': 'Nom du dossier',
@@ -100,7 +100,7 @@ export const fr: Record<DirectoryBrowserLocaleKey, string> = {
 
 /** German dictionary. */
 export const de: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Arbeitsverzeichnis auswählen',
+  'browser.title': 'Ordner auswählen',
   'browser.home': 'Persönlicher Ordner',
   'browser.newFolder': 'Neuer Ordner',
   'browser.folderName': 'Ordnername',
@@ -117,11 +117,11 @@ export const de: Record<DirectoryBrowserLocaleKey, string> = {
 
 /** Russian dictionary. */
 export const ru: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Выбрать рабочую папку',
+  'browser.title': 'Выбор папки',
   'browser.home': 'Домашняя папка',
   'browser.newFolder': 'Новая папка',
   'browser.folderName': 'Имя папки',
-  'browser.createIn': 'Новая папка в «{name}»',
+  'browser.createIn': 'Расположение новой папки: «{name}»',
   'browser.untitledFolder': 'Папка без названия',
   'browser.create': 'Создать',
   'browser.cancel': 'Отмена',
@@ -129,12 +129,12 @@ export const ru: Record<DirectoryBrowserLocaleKey, string> = {
   'browser.editPath': 'Изменить путь',
   'browser.loading': 'Загрузка…',
   'browser.truncated': 'Папок слишком много; показана только начальная часть списка.',
-  'browser.showHidden': 'Показать скрытые файлы',
+  'browser.showHidden': 'Показывать скрытые файлы',
 }
 
 /** Portuguese dictionary. */
 export const pt: Record<DirectoryBrowserLocaleKey, string> = {
-  'browser.title': 'Selecionar pasta de trabalho',
+  'browser.title': 'Selecionar pasta',
   'browser.home': 'Pasta pessoal',
   'browser.newFolder': 'Nova pasta',
   'browser.folderName': 'Nome da pasta',

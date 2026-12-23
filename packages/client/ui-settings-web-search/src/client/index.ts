@@ -40,7 +40,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export const NS = 'settings.webSearch'
 
 /** Required services (cordis fiber inject). */
-export const inject = ['slots', 'locale', 'remote', 'remote.credentials', 'remote.web', 'configForms']
+export const inject = ['slots', 'locale', 'remote', 'remote:credentials', 'remote:web', 'configForms']
 
 /**
  * Mount the web search and fetch settings page while the Host serves the `web` namespace.

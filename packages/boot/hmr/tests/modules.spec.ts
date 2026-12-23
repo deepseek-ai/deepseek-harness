@@ -153,11 +153,11 @@ it('reactivates a source-replaced consumer after provider and consumer configura
   const { ctx, module, imports, reload } = await fixture()
   const mounted: string[] = []
   const provider = module('provider.mjs', { apply(ctx: Context, config: { revision: number }) {
-    ctx.provide('test.revision', config.revision)
+    ctx.provide('test:revision', config.revision)
   } })
-  const before = { inject: ['test.revision'], apply() {} }
-  const after = { inject: ['test.revision'], apply(ctx: Context, config: { value: string }) {
-    mounted.push(`${config.value}:${ctx.get('test.revision')}`)
+  const before = { inject: ['test:revision'], apply() {} }
+  const after = { inject: ['test:revision'], apply(ctx: Context, config: { value: string }) {
+    mounted.push(`${config.value}:${ctx.get('test:revision')}`)
   } }
   const consumer = module('consumer.mjs', before)
   const providerEntry = ctx.loader.resolve(await ctx.loader.create({ name: provider.url, config: { revision: 1 } }))

@@ -51,7 +51,7 @@ kind: "package-reference"
 | `personaSuffix` | `''` | 全局 `deployment:persona-suffix` 模板，顺序为 `10200`，位于第一方指导之后 |
 | `toolOrder` | — | 显式面向模型工具顺序，含一个 `'<unlisted-tools>'` 其余项标记 |
 
-`personaPrefix` 与 `personaSuffix` 在每次组装时读取。仅改动这两个字段的配置更新不会重新挂载插件，所有注册保持不变，Session 以普通的段更新收到新文本。改动其他字段会重新挂载插件，所有贡献方重新注册。
+每个字段都在每次组装时读取，因此配置更新不会重新挂载插件，所有注册保持不变。Session 以普通的段更新收到改动后的 `personaPrefix` 或 `personaSuffix`。`includeHarnessIdentity` 变为 false 时，已收到身份段的 Session 会被告知该段不再适用，服务以关闭状态启动时，之前运行中留下的 Session 也是如此；变为 true 时，Session 收到身份段。`includeRuntimeContext` 从下一次组装或上下文刷新起生效。改动后的 `toolOrder` 随运行中 Session 的下一个请求头记入日志：每次请求都声明完整工具列表的路由从该请求起发送新顺序，在请求序列内保持声明不变的路由沿用该序列开始时的顺序。含重复名称或缺少其余项标记的更新会记入日志，运行中的顺序保持不变；`null` 表示没有配置顺序；指定了未注册工具的顺序会使每次组装失败，直到它被改正。
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-system-prompt)是每个受支持字段的穷尽式真源。没有恰好一个其余项或存在重复项的 `toolOrder` 列表会在加载时失败。执行 `assemble()` 时，列出的每个名称都必须由正在组装的作用域自身或继承的注册与引入提供，或由该作用域的根注册表声明；其他名称会使该次组装被拒绝，因此没有任何注册的名称会使每次组装都被拒绝。`run_code` 只由 PTC 根注册表声明，因此列出它会使原生根注册表下的组装被拒绝。作用域未声明的已知名称（因为限制隐藏了它，或 PTC 根注册表在程序中绑定它）不会出现在该作用域的顺序中。
 

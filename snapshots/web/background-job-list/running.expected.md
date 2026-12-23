@@ -4,7 +4,7 @@
   - text: 1 total
   - list:
     - listitem:
-      - button "running for _ in $(seq 1 3000); do [ -e .background-job-list.release ] && break; sleep 0.2; done {{duration}}":
+      - button "running Hold a background slot open {{duration}}":
         - img "running"
-        - text: for _ in $(seq 1 3000); do [ -e .background-job-list.release ] && break; sleep 0.2; done {{duration}}
-      - button "Stop for _ in $(seq 1 3000); do [ -e .background-job-list.release ] && break; sleep 0.2; done"
+        - text: Hold a background slot open {{duration}}
+      - button "Stop Hold a background slot open"
