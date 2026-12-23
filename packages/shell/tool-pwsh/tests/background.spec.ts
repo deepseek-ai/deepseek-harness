@@ -158,6 +158,20 @@ describe('background pwsh output', () => {
     expect(jobs.get(job!.id).detail).toBe('exit code: 0')
   })
 
+  it('omits job description when a background pwsh call omits description', async () => {
+    const { ctx, pwsh } = await setup()
+    const scripted = observableProcess({ stdout: { text: 'ok\n' }, stderr: { text: '' } })
+    pwsh.backgroundHandler = () => scripted.proc
+
+    await call(ctx, { command: 'Write-Output ok', run_in_background: true })
+    const job = ctx.jobs.list()[0]
+    expect(job).toBeDefined()
+    expect(job?.label).toBe('Write-Output ok')
+    expect(job?.description).toBeUndefined()
+    scripted.finish()
+    await until(() => ctx.jobs.get(job!.id).status === 'completed' ? true : undefined)
+  })
+
   it('a failing reader warns once and never fakes a terminal state onto the running job', async () => {
     const { ctx, pwsh } = await setup()
     const warn = vi.fn()
