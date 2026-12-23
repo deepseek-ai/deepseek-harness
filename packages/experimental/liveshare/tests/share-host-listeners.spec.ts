@@ -510,40 +510,16 @@ describe('agent pre-step gate', () => {
 })
 
 describe('Session deletion listener', () => {
-  it('changes nothing for a deletion that removed no member and logs a clean-up that fails', async () => {
-    const state = stateFile({ shares: [stored()] })
-    const mounted = await mount({ state })
-    const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => {})
-    const kept = Promise.withResolvers<{ readonly deleted: readonly string[]; readonly remaining: readonly string[] }>()
-    const failing = Promise.withResolvers<{ readonly deleted: readonly string[]; readonly remaining: readonly string[] }>()
-    await mounted.ctx.parallel('workspace/session-deleting', { sessionIds: ['session-1'] as never, settled: kept.promise as never })
-    await mounted.ctx.parallel('workspace/session-deleting', { sessionIds: ['session-1'] as never, settled: failing.promise as never })
-    kept.resolve({ deleted: [], remaining: ['session-1'] })
-    await kept.promise
-    expect((JSON.parse(readFileSync(state.file, 'utf8')) as { shares: unknown[] }).shares).toHaveLength(1)
-    await mounted.ctx.fiber.dispose()
-    failing.resolve({ deleted: ['session-1'], remaining: [] })
-    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('liveshare: deleted Session clean-up failed')) })
-  })
-
   it('stops the share of a deleted source and removes the deleted child from the fork registry', async () => {
     const state = stateFile({
       shares: [stored(), stored({ shareId: 'share-2', sessionId: 'session-2' })],
       forks: [forkRecord(), forkRecord({ childSessionId: 'child-2', shareId: 'share-2', sourceSessionId: 'session-2' })],
     })
     const mounted = await mount({ state })
-    const settled = Promise.withResolvers<{ readonly deleted: readonly string[]; readonly remaining: readonly string[] }>()
-    await mounted.ctx.parallel('workspace/session-deleting', {
-      sessionIds: ['session-1', 'child-2', 'session-2'] as never,
-      settled: settled.promise as never,
-    })
-    // Nothing changes until the deletion settles, and the surviving member keeps its share.
-    expect((JSON.parse(readFileSync(state.file, 'utf8')) as { shares: unknown[] }).shares).toHaveLength(2)
-    settled.resolve({ deleted: ['session-1', 'child-2'], remaining: ['session-2'] })
-    await vi.waitFor(() => {
-      const owner = JSON.parse(readFileSync(state.file, 'utf8')) as { shares: { shareId: string }[] }
-      expect(owner.shares.map(entry => entry.shareId)).toEqual(['share-2'])
-    })
+    // Only the announced members lose their records; session-2 survived the deletion and keeps its share.
+    await mounted.ctx.parallel('workspace/session-deleted', { sessionIds: ['session-1', 'child-2'] as never })
+    const owner = JSON.parse(readFileSync(state.file, 'utf8')) as { shares: { shareId: string }[] }
+    expect(owner.shares.map(entry => entry.shareId)).toEqual(['share-2'])
     const forks = JSON.parse(readFileSync(state.forkFile, 'utf8')) as { forks: { childSessionId: string; revokedAt?: string }[] }
     expect(forks.forks.map(entry => entry.childSessionId)).toEqual(['child-1'])
     expect(forks.forks[0]?.revokedAt).toBeDefined()

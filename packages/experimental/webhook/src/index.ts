@@ -91,7 +91,7 @@ export class WebhookRuntime extends Service {
     ctx.on('agent/disposed', ({ agent }) => {
       this.created.delete(agent.id)
     })
-    ctx.on('workspace/session-deleting', ({ sessionIds }) => this.release(sessionIds))
+    ctx.on('workspace/session-stop', ({ sessionIds }) => this.release(sessionIds))
     ctx.effect(() => async () => {
       this.closing = true
       /* v8 ignore next -- caller-owned registration effects normally dispose first; this covers provider-first unload. */
@@ -102,10 +102,10 @@ export class WebhookRuntime extends Service {
   }
 
   /**
-   * Release the Agents this runtime holds for Sessions being deleted: wait for
+   * Release the Agents this runtime holds for stopped Sessions: wait for
    * creations in flight, drain each Agent's subagent descendants while it is
    * still live, and dispose it, which closes its write handle.
-   * @param sessionIds - the deletion set.
+   * @param sessionIds - the stopped Sessions.
    * @returns resolution once every held Agent is disposed.
    * @throws {AggregateError} naming the drain and disposal failures; every Agent is still disposed.
    */

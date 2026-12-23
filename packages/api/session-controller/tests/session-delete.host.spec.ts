@@ -152,7 +152,7 @@ describe('ApiSessionAgentController.release', () => {
 })
 
 describe('SessionController deletion listeners', () => {
-  it('releases held Agents on workspace/session-deleting and removes the deleted Sessions from lists once it settles', async () => {
+  it('releases held Agents on workspace/session-stop and removes the deleted Sessions from lists on workspace/session-deleted', async () => {
     const { ctx } = await harness({ controller: false })
     const release = vi.spyOn(ApiSessionAgentController.prototype, 'release')
     await createSessionTestController(ctx, {
@@ -164,12 +164,11 @@ describe('SessionController deletion listeners', () => {
     ctx.on('api-session/removed', (sessionId) => { removed.push(sessionId) })
     ctx.on('api-session/deleted', (sessionId) => { deleted.push(sessionId) })
 
-    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
-    await ctx.parallel('workspace/session-deleting', { sessionIds: [id('cold'), id('child'), id('kept')], settled: settled.promise })
+    await ctx.parallel('workspace/session-stop', { sessionIds: [id('cold'), id('child'), id('kept')] })
     expect(release).toHaveBeenCalledWith([id('cold'), id('child'), id('kept')])
     expect(deleted).toEqual([])
-    settled.resolve({ deleted: [id('cold'), id('child')], remaining: [id('kept')] })
-    await vi.waitFor(() => { expect(deleted).toEqual(['cold', 'child']) })
+    await ctx.parallel('workspace/session-deleted', { sessionIds: [id('cold'), id('child')] })
+    expect(deleted).toEqual(['cold', 'child'])
     expect(removed).toEqual([])
   })
 })

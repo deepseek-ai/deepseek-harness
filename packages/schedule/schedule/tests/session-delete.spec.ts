@@ -70,12 +70,12 @@ class DeletionPersistence {
   }
 }
 
-/** Dispatch a deletion that has already settled with `deleted` gone. */
-async function settledDeletion(ctx: Context, deleted: readonly SessionId[]): Promise<void> {
-  await ctx.parallel('workspace/session-deleting', { sessionIds: deleted, settled: Promise.resolve({ deleted, remaining: [] }) })
+/** Announce `deleted` as gone, as the Workspace registry does after a deletion. */
+async function announceDeletion(ctx: Context, deleted: readonly SessionId[]): Promise<void> {
+  await ctx.parallel('workspace/session-deleted', { sessionIds: deleted })
 }
 
-describe('workspace/session-deleting', () => {
+describe('workspace/session-deleted', () => {
   it('removes tasks that deliver to a deleted Session and drops deleted reservations without notifying', async () => {
     const gone = sid('gone')
     const kept = sid('kept')
@@ -97,7 +97,7 @@ describe('workspace/session-deleting', () => {
     const changed = vi.fn()
     test.ctx.on('schedule/changed', changed)
 
-    await settledDeletion(test.ctx, [gone, sid('unrelated')])
+    await announceDeletion(test.ctx, [gone, sid('unrelated')])
 
     const table = taskTable(test.ctx)
     await vi.waitFor(() => { expect([...table.keys()].sort()).toEqual(['fresh-elsewhere', 'fresh-idle', 'fresh-reserved', 'other']) })
@@ -115,26 +115,23 @@ describe('workspace/session-deleting', () => {
     tests.push(test)
     const changed = vi.fn()
     test.ctx.on('schedule/changed', changed)
-    await settledDeletion(test.ctx, [sid('gone')])
-    // A deletion that left its only member in place removes nothing.
-    await test.ctx.parallel('workspace/session-deleting', {
-      sessionIds: [sid('kept')], settled: Promise.resolve({ deleted: [], remaining: [sid('kept')] }),
-    })
+    await announceDeletion(test.ctx, [sid('gone')])
     // A management call queues behind the clean-up, so the clean-up has run once it returns.
     expect(await test.service.deleteInactive()).toEqual({ deleted: 0 })
     expect([...taskTable(test.ctx).keys()]).toEqual(['other'])
     expect(changed).not.toHaveBeenCalled()
   })
 
-  it('keeps a survivor\'s tasks through a failed deletion, then removes them on the retry', async () => {
+  it('stops active tasks of every member, keeps a survivor\'s paused tasks through a failed deletion, and removes them on the retry', async () => {
     const root = sid('root')
     const child = sid('child')
     const persistence = new DeletionPersistence([storedHeader('root'), storedHeader('child', root)])
     const test = await harness({
       persistence,
       beforeService: (_ctx, facility) => seedTasks(facility, [
-        boundTask(root, rule('root-task')),
-        boundTask(child, rule('child-task')),
+        boundTask(root, rule('root-active')),
+        boundTask(root, rule('root-task'), { status: 'paused' }),
+        boundTask(child, rule('child-task'), { status: 'paused' }),
       ]),
     })
     tests.push(test)
@@ -142,7 +139,7 @@ describe('workspace/session-deleting', () => {
 
     await expect(test.ctx.workspaceRegistry.deleteSession(root))
       .rejects.toBeInstanceOf(WorkspaceSessionDeleteFailedError)
-    // The child's removal succeeded, so the deletion announces only that member.
+    // The stop removed the active task; the child's removal succeeded, so the deletion announces only that member.
     await vi.waitFor(() => { expect([...taskTable(test.ctx).keys()]).toEqual(['root-task']) })
 
     persistence.failing = false
@@ -167,10 +164,7 @@ describe('workspace/session-deleting', () => {
     tests.push(test)
     const warn = vi.spyOn(test.ctx.logger, 'warn').mockImplementation(() => undefined)
 
-    await settledDeletion(test.ctx, [gone])
-    await vi.waitFor(() => {
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('removing the tasks of deleted Sessions failed'))
-    })
+    await expect(announceDeletion(test.ctx, [gone])).rejects.toThrow()
     expect([...taskTable(test.ctx).keys()]).toEqual(['active'])
 
     // A queued slot retries the batch before its own work; a second refusal keeps the Session queued.
@@ -302,7 +296,7 @@ describe('workspace/session-deleting', () => {
   it('withdraws the listener with the plugin', async () => {
     const test = await harness()
     tests.push(test)
-    const listeners = () => test.ctx.events._hooks['workspace/session-deleting']?.length ?? 0
+    const listeners = () => test.ctx.events._hooks['workspace/session-deleted']?.length ?? 0
     const armed = listeners()
     await test.fiber.dispose()
     expect(listeners()).toBe(armed - 1)

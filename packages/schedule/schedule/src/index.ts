@@ -364,12 +364,8 @@ export class ScheduleService extends TypertRemoteService {
       const stop = ctx.on('workspace/session-stop', async ({ sessionIds }) => {
         await this.stopSessionTasks(sessionIds)
       })
-      const deleted = ctx.on('workspace/session-deleting', ({ settled }) => {
-        void settled.then(async ({ deleted: sessionIds }) => {
-          if (sessionIds.length > 0) await this.forgetDeletedSessions(sessionIds)
-        }).catch((error: unknown) => {
-          this.ctx.logger.warn(`schedule: removing the tasks of deleted Sessions failed: ${String(error)}`)
-        })
+      const deleted = ctx.on('workspace/session-deleted', async ({ sessionIds }) => {
+        await this.forgetDeletedSessions(sessionIds)
       })
       return () => {
         deleted()
@@ -822,8 +818,8 @@ export class ScheduleService extends TypertRemoteService {
    * Forget permanently deleted Sessions inside the queue the tools use, without notifying any Session.
    *
    * A failed batch keeps the Sessions in {@link pendingForget}, which the next queue slot retries, and rethrows so
-   * the deletion announcement reports it.
-   * @param sessionIds - Sessions being deleted.
+   * the Workspace registry logs it.
+   * @param sessionIds - Sessions the Workspace deleted.
    */
   private async forgetDeletedSessions(sessionIds: readonly SessionId[]): Promise<void> {
     await this.serialize(async () => {

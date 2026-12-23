@@ -397,48 +397,45 @@ describe('stop', () => {
   })
 })
 
-/** Dispatch a deletion of `sessionIds` whose outcome the test settles. */
-function deleting(harness: SessionsHarness, sessionIds: readonly SessionId[]) {
-  const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
-  const dispatched = harness.ctx.parallel('workspace/session-deleting', { sessionIds, settled: settled.promise })
-  return { dispatched, settle: settled.resolve }
+/** Dispatch the Workspace stop of `sessionIds`. */
+function stopping(harness: SessionsHarness, sessionIds: readonly SessionId[]): Promise<void> {
+  return harness.ctx.parallel('workspace/session-stop', { sessionIds })
 }
 
-describe('Session deletion release', () => {
-  it('releases the Agents of Sessions being deleted without advancing their keys', async () => {
+/** Dispatch the Workspace announcement that `sessionIds` are deleted. */
+function deleted(harness: SessionsHarness, sessionIds: readonly SessionId[]): Promise<void> {
+  return harness.ctx.parallel('workspace/session-deleted', { sessionIds })
+}
+
+describe('Session stop release and deletion reset', () => {
+  it('releases the Agents of stopped Sessions without advancing their keys', async () => {
     const harness = await booted()
     const deleted = await harness.host.ensure(spec())
     const kept = await harness.host.ensure(spec({ key: 'task:kept', owner: 'tasks', chat: undefined }))
     await harness.host.agent(deleted.sessionId)
 
-    const deletion = deleting(harness, [deleted.sessionId, SessionId('elsewhere')])
-    await deletion.dispatched
+    await stopping(harness, [deleted.sessionId, SessionId('elsewhere')])
 
     expect(harness.resets).toEqual([])
     expect(harness.ctx.agents.get(deleted.sessionId)).toBeUndefined()
     expect(harness.host.get(deleted.key)).toEqual(deleted)
     expect(harness.host.get(kept.key)).toBe(kept)
-
-    // A deletion that leaves the Session in place keeps its key.
-    deletion.settle({ deleted: [], remaining: [deleted.sessionId, SessionId('elsewhere')] })
-    await new Promise(resolve => setImmediate(resolve))
-    expect(harness.resets).toEqual([])
   })
 
-  it('drains subagent descendants before releasing a deleted Session Agent', async () => {
+  it('drains subagent descendants before releasing a stopped Session Agent', async () => {
     const harness = await booted()
     const drainDescendants = vi.fn(() => Promise.resolve())
     harness.ctx.provide('subagents', { drainDescendants })
     const record = await harness.host.ensure(spec())
     const agent = await harness.host.agent(record.sessionId)
 
-    await deleting(harness, [record.sessionId]).dispatched
+    await stopping(harness, [record.sessionId])
 
     expect(drainDescendants).toHaveBeenCalledWith([agent])
     expect(harness.ctx.agents.get(record.sessionId)).toBeUndefined()
   })
 
-  it('disposes a deleted Session Agent whose drain failed and reports both failures', async () => {
+  it('disposes a stopped Session Agent whose drain failed and reports both failures', async () => {
     const harness = await booted()
     harness.ctx.provide('subagents', { drainDescendants: vi.fn(() => Promise.reject(new Error('drain offline'))) })
     const record = await harness.host.ensure(spec())
@@ -468,7 +465,7 @@ describe('Session deletion release', () => {
     const second = await harness.host.ensure(spec({ key: 'task:second', owner: 'tasks', chat: undefined }))
     vi.spyOn(harness.agents, 'dispose').mockRejectedValueOnce(new Error('release offline'))
 
-    const failure: unknown = await deleting(harness, [first.sessionId, second.sessionId]).dispatched
+    const failure: unknown = await stopping(harness, [first.sessionId, second.sessionId])
       .catch((error: unknown) => error)
 
     if (!(failure instanceof AggregateError)) throw new Error('expected the listener failure')
@@ -477,42 +474,36 @@ describe('Session deletion release', () => {
     expect(inner.errors.map(String)).toEqual(['Error: release offline'])
   })
 
-  it('resets the key whose current Session was confirmed deleted and leaves other keys alone', async () => {
+  it('resets the key whose current Session was deleted and leaves other keys alone', async () => {
     const harness = await booted()
-    const deleted = await harness.host.ensure(spec())
+    const gone = await harness.host.ensure(spec())
     const kept = await harness.host.ensure(spec({ key: 'task:kept', owner: 'tasks', chat: undefined }))
-    await harness.host.agent(deleted.sessionId)
+    await harness.host.agent(gone.sessionId)
 
-    const deletion = deleting(harness, [deleted.sessionId, SessionId('elsewhere')])
-    await deletion.dispatched
-    deletion.settle({ deleted: [deleted.sessionId, SessionId('elsewhere')], remaining: [] })
+    await stopping(harness, [gone.sessionId, SessionId('elsewhere')])
+    await deleted(harness, [gone.sessionId, SessionId('elsewhere')])
 
-    await vi.waitFor(() => {
-      expect(harness.resets.map(entry => [entry.record.sessionId, entry.reason]))
-        .toEqual([[deleted.sessionId, SESSION_DELETED_RESET_REASON]])
-    })
-    expect(harness.ctx.agents.get(deleted.sessionId)).toBeUndefined()
-    expect(harness.host.get(deleted.key)?.generation).toBe(1)
+    expect(harness.resets.map(entry => [entry.record.sessionId, entry.reason]))
+      .toEqual([[gone.sessionId, SESSION_DELETED_RESET_REASON]])
+    expect(harness.ctx.agents.get(gone.sessionId)).toBeUndefined()
+    expect(harness.host.get(gone.key)?.generation).toBe(1)
     expect(harness.host.get(kept.key)).toBe(kept)
   })
 
-  it('attempts every key and logs the failed resets together', async () => {
+  it('attempts every key and reports the failed resets together', async () => {
     const harness = await booted()
     const first = await harness.host.ensure(spec())
     const second = await harness.host.ensure(spec({ key: 'task:second', owner: 'tasks', chat: undefined }))
     vi.spyOn(harness.host, 'reset').mockRejectedValueOnce(new Error('reset offline'))
-    const warn = vi.spyOn(harness.ctx.logger, 'warn').mockImplementation(() => {})
 
-    const deletion = deleting(harness, [first.sessionId, second.sessionId])
-    await deletion.dispatched
-    deletion.settle({ deleted: [first.sessionId, second.sessionId], remaining: [] })
+    const failure: unknown = await deleted(harness, [first.sessionId, second.sessionId])
+      .catch((error: unknown) => error)
 
-    await vi.waitFor(() => {
-      expect(warn).toHaveBeenCalledWith('IM could not reset deleted Sessions: %s', expect.any(AggregateError))
-    })
-    const logged: unknown = warn.mock.calls[0]?.[1]
-    if (!(logged instanceof AggregateError)) throw new Error('expected the IM aggregate failure')
-    expect(logged.errors.map(String)).toEqual(['Error: reset offline'])
+    if (!(failure instanceof AggregateError)) throw new Error('expected the listener failure')
+    const inner: unknown = failure.errors[0]
+    if (!(inner instanceof AggregateError)) throw new Error('expected the IM aggregate failure')
+    expect(inner.message).toBe('IM could not reset deleted Sessions')
+    expect(inner.errors.map(String)).toEqual(['Error: reset offline'])
     expect(harness.host.get(second.key)?.generation).toBe(1)
   })
 })

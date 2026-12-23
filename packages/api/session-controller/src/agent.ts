@@ -251,12 +251,12 @@ export class ApiSessionAgentController {
   }
 
   /**
-   * Release the Agents this controller holds for Sessions being deleted. Waits
+   * Release the Agents this controller holds for stopped Sessions. Waits
    * for creations and resumes of those Sessions that are in flight, forgets the
    * handles, drains each Agent's subagent descendants while the Agent is still
    * live, and then disposes it, which stops its turn, cancels its owned
    * background work, and closes its write handle.
-   * @param sessionIds - the deletion set.
+   * @param sessionIds - the stopped Sessions.
    * @returns resolution once every held Agent is disposed.
    * @throws {AggregateError} naming the drain and disposal failures; every Agent is still disposed.
    */
@@ -278,7 +278,7 @@ export class ApiSessionAgentController {
       if (result.status === 'rejected') failures.push(result.reason)
     }
     if (failures.length > 0) {
-      throw /* plain-error: Groups independent release failures; the deletion logs them. */ new AggregateError(
+      throw /* plain-error: Groups independent release failures; the Workspace registry logs them. */ new AggregateError(
         failures, `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
       )
     }
@@ -370,7 +370,7 @@ export class ApiSessionAgentController {
   }
 
   /**
-   * Run one operation against a Session id after that id's earlier claims settle, so a deletion's `release()`
+   * Run one operation against a Session id after that id's earlier claims settle, so a stop's `release()`
    * waits for every in-flight creation and resume of the id it deletes.
    * @param sessionId - Session identity whose operations serialize.
    * @param operation - work admitted after earlier claims of the same id settle.
