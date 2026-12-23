@@ -43,7 +43,7 @@ class StubSessionSearchService extends SessionSearchService {
 
   override async searchSession(
     query: SessionSearchWithinQuery,
-    options?: SessionSearchOptions,
+    options?: Pick<SessionSearchOptions, 'signal'>,
   ): Promise<SessionSearchWithinResult> {
     options?.signal?.throwIfAborted()
     return {
@@ -64,32 +64,36 @@ class StubSessionSearchService extends SessionSearchService {
 }
 
 describe('SessionSearchService', () => {
-  it('registers on ctx.sessionSearch and collects streamed frames in search()', async () => {
-    const hitA: SessionSearchSessionHit = {
-      sessionId: SessionId('s-1'),
-      title: 'Sqlite design',
-      cwd: '/work/app',
-      createdAt: 100,
-      match: {
-        field: 'title',
-        seq: SessionSeq(0),
-        time: 100,
-        snippet: 'Sqlite design',
-        highlights: [{ start: 0, end: 6 }],
-      },
-    }
-    const hitB: SessionSearchSessionHit = {
-      sessionId: SessionId('s-2'),
-      createdAt: 200,
-      match: {
-        field: 'response',
-        seq: SessionSeq(3),
-        time: 250,
-        snippet: 'Sqlite FTS5 response',
-        highlights: [{ start: 0, end: 6 }],
-      },
-    }
+  const hitA: SessionSearchSessionHit = {
+    sessionId: SessionId('s-1'),
+    title: 'Sqlite design',
+    cwd: '/work/app',
+    createdAt: 100,
+    match: {
+      field: 'title',
+      seq: SessionSeq(0),
+      time: 100,
+      snippet: 'Sqlite design',
+      highlights: [{ start: 0, end: 6 }],
+    },
+  }
+  const hitB: SessionSearchSessionHit = {
+    sessionId: SessionId('s-2'),
+    createdAt: 200,
+    match: {
+      field: 'response',
+      seq: SessionSeq(3),
+      time: 250,
+      snippet: 'Sqlite FTS5 response',
+      highlights: [{ start: 0, end: 6 }],
+    },
+  }
 
+  it('lists every semantic field in canonical display order', () => {
+    expect(SESSION_SEARCH_FIELDS).toEqual(['title', 'prompt', 'response', 'thinking', 'tool-call', 'tool-result'])
+  })
+
+  it('registers on ctx.sessionSearch and collects streamed frames in search()', async () => {
     const root = new Context()
     const fiber = await root.plugin(StubSessionSearchService, [
       { type: 'matches', items: [hitA] },
@@ -111,6 +115,25 @@ describe('SessionSearchService', () => {
       await fiber.dispose()
     }
     expect(root.get('sessionSearch')).toBeUndefined()
+  })
+
+  it('returns at the first done frame in search() and ignores later frames', async () => {
+    const root = new Context()
+    const fiber = await root.plugin(StubSessionSearchService, [
+      { type: 'matches', items: [hitA] },
+      { type: 'done', hasMore: true, complete: false },
+      { type: 'matches', items: [hitB] },
+      { type: 'done', hasMore: false, complete: true },
+    ])
+    try {
+      await expect(root.sessionSearch.search({ query: 'Sqlite' })).resolves.toEqual({
+        items: [hitA],
+        hasMore: true,
+        complete: false,
+      })
+    } finally {
+      await fiber.dispose()
+    }
   })
 
   it('rejects with SESSION_SEARCH_INDEX_FAILED when a stream ends without a done frame', async () => {

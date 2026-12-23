@@ -297,15 +297,16 @@ abstract capabilities(): SessionSearchCapabilities
  * Stream ranked cross-session or workspace-scoped search hits in bounded batches,
  * ending with one `done` frame.
  * @param query - search text, scope, field selection, session filters, and result limit.
- * @param options - optional cooperative cancellation.
+ * @param options - cancellation signal, content-excerpt preference, and continuation flag.
  * @returns ordered stream of `matches` batches followed by one terminal `done` frame.
  */
 abstract stream( query: SessionSearchQuery, options?: SessionSearchOptions, ): AsyncIterable<SessionSearchStreamFrame>
 
 /**
- * Collect the streamed cross-session or workspace-scoped hits into one bounded result, in arrival order.
+ * Collect the streamed cross-session or workspace-scoped hits into one bounded result, in arrival order,
+ * and stop reading the stream at its first `done` frame.
  * @param query - search text, scope, field selection, session filters, and result limit.
- * @param options - optional cooperative cancellation.
+ * @param options - cancellation signal, content-excerpt preference, and continuation flag, passed to {@link stream}.
  * @returns collected session hits with the `hasMore` and `complete` indicators.
  */
 async search( query: SessionSearchQuery, options?: SessionSearchOptions, ): Promise<SessionSearchResult>
@@ -313,10 +314,10 @@ async search( query: SessionSearchQuery, options?: SessionSearchOptions, ): Prom
 /**
  * Search semantic fields within one session and return ranked highlighted matches.
  * @param query - target session identity, search text, field selection, and bounds.
- * @param options - optional cooperative cancellation.
+ * @param options - cancellation signal.
  * @returns target session metadata and ranked field matches.
  */
-abstract searchSession( query: SessionSearchWithinQuery, options?: SessionSearchOptions, ): Promise<SessionSearchWithinResult>
+abstract searchSession( query: SessionSearchWithinQuery, options?: Pick<SessionSearchOptions, 'signal'>, ): Promise<SessionSearchWithinResult>
 ```
 
 Source: [`packages/session-search/session-search/src/index.ts`](../../packages/session-search/session-search/src/index.ts)

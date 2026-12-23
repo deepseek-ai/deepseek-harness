@@ -24,15 +24,21 @@ import type {
 
 export type * from './types.ts'
 
+/**
+ * Every semantic field in canonical display order. The `Record` key type fails compilation when
+ * `SessionSearchField` gains or loses a member that this list does not.
+ */
+const SESSION_SEARCH_FIELD_GATE: Record<SessionSearchField, true> = {
+  'title': true,
+  'prompt': true,
+  'response': true,
+  'thinking': true,
+  'tool-call': true,
+  'tool-result': true,
+}
+
 /** Every semantic field known to the session-search contract, in canonical display order. */
-export const SESSION_SEARCH_FIELDS: readonly SessionSearchField[] = [
-  'title',
-  'prompt',
-  'response',
-  'thinking',
-  'tool-call',
-  'tool-result',
-]
+export const SESSION_SEARCH_FIELDS = Object.keys(SESSION_SEARCH_FIELD_GATE) as readonly SessionSearchField[]
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -81,7 +87,7 @@ export abstract class SessionSearchService extends Service {
    * Stream ranked cross-session or workspace-scoped search hits in bounded batches,
    * ending with one `done` frame.
    * @param query - search text, scope, field selection, session filters, and result limit.
-   * @param options - optional cooperative cancellation.
+   * @param options - cancellation signal, content-excerpt preference, and continuation flag.
    * @returns ordered stream of `matches` batches followed by one terminal `done` frame.
    */
   abstract stream(
@@ -90,9 +96,10 @@ export abstract class SessionSearchService extends Service {
   ): AsyncIterable<SessionSearchStreamFrame>
 
   /**
-   * Collect the streamed cross-session or workspace-scoped hits into one bounded result, in arrival order.
+   * Collect the streamed cross-session or workspace-scoped hits into one bounded result, in arrival order,
+   * and stop reading the stream at its first `done` frame.
    * @param query - search text, scope, field selection, session filters, and result limit.
-   * @param options - optional cooperative cancellation.
+   * @param options - cancellation signal, content-excerpt preference, and continuation flag, passed to {@link stream}.
    * @returns collected session hits with the `hasMore` and `complete` indicators.
    */
   async search(
@@ -100,36 +107,28 @@ export abstract class SessionSearchService extends Service {
     options?: SessionSearchOptions,
   ): Promise<SessionSearchResult> {
     const items: SessionSearchSessionHit[] = []
-    let hasMore = false
-    let complete = true
-    let sawDone = false
     for await (const frame of this.stream(query, options)) {
       if (frame.type === 'matches') {
         items.push(...frame.items)
       } else {
-        hasMore = frame.hasMore
-        complete = frame.complete
-        sawDone = true
+        return { items, hasMore: frame.hasMore, complete: frame.complete }
       }
     }
-    if (!sawDone) {
-      throw new SessionSearchError(
-        'session search stream ended without a terminal done frame',
-        'SESSION_SEARCH_INDEX_FAILED',
-      )
-    }
-    return { items, hasMore, complete }
+    throw new SessionSearchError(
+      'session search stream ended without a terminal done frame',
+      'SESSION_SEARCH_INDEX_FAILED',
+    )
   }
 
   /**
    * Search semantic fields within one session and return ranked highlighted matches.
    * @param query - target session identity, search text, field selection, and bounds.
-   * @param options - optional cooperative cancellation.
+   * @param options - cancellation signal.
    * @returns target session metadata and ranked field matches.
    */
   abstract searchSession(
     query: SessionSearchWithinQuery,
-    options?: SessionSearchOptions,
+    options?: Pick<SessionSearchOptions, 'signal'>,
   ): Promise<SessionSearchWithinResult>
 }
 
