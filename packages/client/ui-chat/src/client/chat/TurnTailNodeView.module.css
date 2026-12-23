@@ -5,9 +5,10 @@
 }
 
 /* Only participating groups share spacing. An action card opts in through its body. */
-.root:has(> [data-slot] > [data-slot-item] [data-turn-card]):not(
-  :has(> [data-slot] > [data-slot-item] > :not([data-turn-card], [data-action-card]))
-):not(:has(> [data-slot] > [data-slot-item] > [data-action-card] > :not([data-turn-card]))) {
+.root:has(> [data-slot] > [data-slot-item] [data-turn-card]):not(:has(
+  > [data-slot] > [data-slot-item] > :not([data-turn-card], [data-action-card]),
+  > [data-slot] > [data-slot-item] > [data-action-card] > :not([data-turn-card])
+)) {
   gap: 10px;
   --turn-card-offset: 0px;
   --turn-actions-offset: 10px;
