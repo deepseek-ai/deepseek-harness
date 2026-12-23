@@ -963,6 +963,8 @@ describe('mapStopReason / mapUsage', () => {
     ['OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', 'stop.MALFORMED_RESPONSE', EMPTY_RESPONSE_CODE],
     ['Provider stopped with: MALFORMED_FUNCTION_CALL', 'MALFORMED_FUNCTION_CALL', 'PI_AI_ERROR'],
     ['Throttling error: Too many tokens, please wait before trying again.', undefined, 'RATE_LIMIT'],
+    // Claude 5.6 and later could not match a strict tool schema or output format.
+    ['Claude\'s output did not match a strict schema (schema_enforcement_failed); the request can be sent again', 'schema_enforcement_failed', 'SERVER'],
     // A Responses `response.failed` event, a Responses `error` event, and a Chat Completions SSE error.
     ['upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
     ['Error Code upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
