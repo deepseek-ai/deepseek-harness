@@ -101,13 +101,13 @@ function harness(options: StackOptions = {}) {
   return { ctx, runtime, createdId: createdId.promise, disposed, drained }
 }
 
-/** Announce a permanent deletion, as the Workspace registry does. */
+/** Stop Sessions, as the Workspace registry does for archive and deletion. */
 function release(ctx: Context, sessionIds: readonly SessionId[]): Promise<void> {
-  return ctx.parallel('workspace/session-deleting', { sessionIds, settled: new Promise<never>(() => {}) })
+  return ctx.parallel('workspace/session-stop', { sessionIds })
 }
 
-describe('WebhookRuntime deletion release', () => {
-  it('drains and disposes the Agent of a deleted Session once', async () => {
+describe('WebhookRuntime stop release', () => {
+  it('drains and disposes the Agent of a stopped Session once', async () => {
     const fixture = harness()
     fixture.runtime.dispatch(delivery())
     const sessionId = await fixture.createdId

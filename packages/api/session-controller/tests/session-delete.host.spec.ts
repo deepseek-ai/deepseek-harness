@@ -12,7 +12,7 @@ import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiSessionAgentController } from '../src/agent.ts'
-import { createSessionTestController, installSessionReadTestServices, mountTestPersistence, storeSession } from './test-remote.ts'
+import { createSessionTestController, installSessionReadTestServices, mountTestPersistence } from './test-remote.ts'
 
 const roots: Context[] = []
 
@@ -152,7 +152,7 @@ describe('ApiSessionAgentController.release', () => {
 })
 
 describe('SessionController deletion listeners', () => {
-  it('releases held Agents on workspace/session-deleting and removes the deleted Sessions from lists once it settles', async () => {
+  it('releases held Agents on workspace/session-stop and removes the deleted Sessions from lists on workspace/session-deleted', async () => {
     const { ctx } = await harness({ controller: false })
     const release = vi.spyOn(ApiSessionAgentController.prototype, 'release')
     await createSessionTestController(ctx, {
@@ -164,63 +164,11 @@ describe('SessionController deletion listeners', () => {
     ctx.on('api-session/removed', (sessionId) => { removed.push(sessionId) })
     ctx.on('api-session/deleted', (sessionId) => { deleted.push(sessionId) })
 
-    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
-    await ctx.parallel('workspace/session-deleting', { sessionIds: [id('cold'), id('child'), id('kept')], settled: settled.promise })
+    await ctx.parallel('workspace/session-stop', { sessionIds: [id('cold'), id('child'), id('kept')] })
     expect(release).toHaveBeenCalledWith([id('cold'), id('child'), id('kept')])
     expect(deleted).toEqual([])
-    settled.resolve({ deleted: [id('cold'), id('child')], remaining: [id('kept')] })
-    await vi.waitFor(() => { expect(deleted).toEqual(['cold', 'child']) })
+    await ctx.parallel('workspace/session-deleted', { sessionIds: [id('cold'), id('child')] })
+    expect(deleted).toEqual(['cold', 'child'])
     expect(removed).toEqual([])
-  })
-
-  it('lists nothing again after a deletion that removed every member', async () => {
-    const { ctx } = await harness({ controller: false })
-    const controller = await createSessionTestController(ctx, {
-      defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
-      cwd: '/workspace',
-    })
-    const internals: { readonly listState: { list(): Promise<unknown> } } = controller as never
-    const list = vi.spyOn(internals.listState, 'list')
-    const deleted: SessionId[] = []
-    ctx.on('api-session/deleted', (sessionId) => { deleted.push(sessionId) })
-
-    await ctx.parallel('workspace/session-deleting', {
-      sessionIds: [id('gone')], settled: Promise.resolve({ deleted: [id('gone')], remaining: [] }),
-    })
-    await vi.waitFor(() => { expect(deleted).toEqual(['gone']) })
-    expect(list).not.toHaveBeenCalled()
-  })
-
-  it('lists the released Sessions that still exist again after a failed deletion', async () => {
-    const { ctx } = await harness({ controller: false })
-    await createSessionTestController(ctx, {
-      defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
-      cwd: '/workspace',
-    })
-    await storeSession(ctx, header('kept'))
-    await storeSession(ctx, header('other'))
-    const added: SessionId[] = []
-    ctx.on('api-session/added', (summary) => { added.push(summary.sessionId) })
-
-    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
-    await ctx.parallel('workspace/session-deleting', { sessionIds: [id('kept'), id('gone')], settled: settled.promise })
-    settled.resolve({ deleted: [], remaining: [id('kept'), id('gone')] })
-    await vi.waitFor(() => { expect(added).toEqual(['kept']) })
-  })
-
-  it('logs a failure to list the Sessions of a failed deletion again', async () => {
-    const { ctx } = await harness({ controller: false })
-    const controller = await createSessionTestController(ctx, {
-      defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
-      cwd: '/workspace',
-    })
-    const internals: { readonly listState: { list(): Promise<unknown> } } = controller as never
-    vi.spyOn(internals.listState, 'list').mockRejectedValueOnce(new Error('listing offline'))
-    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-
-    await ctx.parallel('workspace/session-deleting', {
-      sessionIds: [id('kept')], settled: Promise.resolve({ deleted: [], remaining: [id('kept')] }),
-    })
-    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('listing offline')) })
   })
 })

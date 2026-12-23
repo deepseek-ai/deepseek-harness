@@ -161,22 +161,12 @@ export class SessionController extends TypertRemoteService {
     ctx.on('session/disposed', (session) => {
       ctx.emit('api-session/removed', session.id)
     })
-    // A Session deletion releases the Agents this controller holds. Once it
-    // settles, its deleted members, including Sessions that were never live,
-    // leave client lists, and the released members that still exist are listed
-    // again.
-    ctx.on('workspace/session-deleting', ({ sessionIds, settled }) => {
-      void settled.then(async ({ deleted, remaining }) => {
-        for (const sessionId of deleted) ctx.emit('api-session/deleted', sessionId)
-        if (remaining.length === 0) return
-        const retained = new Set<SessionId>(remaining)
-        for (const summary of await this.listState.list()) {
-          if (retained.has(summary.sessionId)) ctx.emit('api-session/added', summary)
-        }
-      }).catch((error: unknown) => {
-        ctx.logger.warn(`session-controller: listing the Sessions of a failed deletion again failed: ${String(error)}`)
-      })
-      return this.agents.release(sessionIds)
+    // A stop, for archive or deletion, releases the Agents this controller
+    // holds; a later open resumes them. Deleted members, including Sessions
+    // that were never live, leave client lists.
+    ctx.on('workspace/session-stop', ({ sessionIds }) => this.agents.release(sessionIds))
+    ctx.on('workspace/session-deleted', ({ sessionIds }) => {
+      for (const sessionId of sessionIds) ctx.emit('api-session/deleted', sessionId)
     })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
       if (ctx.sessions.get(agent.id) === agent.session) {

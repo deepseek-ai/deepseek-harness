@@ -66,6 +66,8 @@ export class WorktreeReclamation {
   private readonly attempts = new Map<SessionId, Attempt>()
   private readonly removing = new Map<string, Promise<void>>()
   private readonly pending = new Set<Promise<unknown>>()
+  /** Checkouts read on `workspace/session-stop`, keyed by member; members of one stop share one map. */
+  private readonly stopped = new Map<SessionId, ReadonlyMap<SessionId, CreatedWorktree>>()
   private readonly lifetime = new AbortController()
   private revision = 0
 
@@ -99,24 +101,30 @@ export class WorktreeReclamation {
       await attempt.done
       this.attempts.delete(sessionId)
     })
-    // The checkouts are read while the logs exist and reclaimed once the deletion settles.
-    ctx.on('workspace/session-deleting', async ({ sessionIds, settled }) => {
-      const worktrees = await this.deletionWorktrees(sessionIds)
-      if (worktrees.size === 0) return
-      void settled.then(async ({ deleted }) => {
-        if (this.lifetime.signal.aborted) return
-        // reclaimDeleted() logs every failure, so the task never rejects.
-        const task = this.reclaimDeleted(worktrees, deleted)
-        this.pending.add(task)
-        await task
-        this.pending.delete(task)
-      })
+    // The checkouts are read on stop, while the logs exist, and reclaimed once the deletion announces its members.
+    ctx.on('workspace/session-stop', async ({ sessionIds }) => {
+      const worktrees = await this.stoppedWorktrees(sessionIds)
+      for (const sessionId of sessionIds) this.stopped.set(sessionId, worktrees)
+    })
+    ctx.on('workspace/session-deleted', async ({ sessionIds }) => {
+      const worktrees = new Map<SessionId, CreatedWorktree>()
+      for (const stop of new Set(sessionIds.flatMap(id => this.stopped.get(id) ?? []))) {
+        for (const [id, worktree] of stop) worktrees.set(id, worktree)
+        // Members of the same stop that were not deleted only lose their record.
+        for (const [id, record] of this.stopped) if (record === stop) this.stopped.delete(id)
+      }
+      // reclaimDeleted() logs every failure, so the task never rejects; the drain awaits it.
+      const task = this.reclaimDeleted(worktrees, sessionIds)
+      this.pending.add(task)
+      await task
+      this.pending.delete(task)
     })
     ctx.effect(() => async () => {
       this.lifetime.abort(new Error('worktree reclamation stopped'))
       for (const attempt of this.attempts.values()) attempt.cancelled = true
       await Promise.allSettled(this.pending)
       this.attempts.clear()
+      this.stopped.clear()
     }, 'worktree: drain archive cleanup')
   }
 
@@ -154,11 +162,11 @@ export class WorktreeReclamation {
   }
 
   /**
-   * Read the first own creation of each member of a deletion set while its log still exists. A member whose log
-   * cannot be read is logged and skipped. Nothing is read under `retainOnArchive`.
+   * Read the first own creation of each stopped Session while its log still exists, for a deletion that may follow.
+   * A member whose log cannot be read is logged and skipped. Nothing is read under `retainOnArchive`.
    * @returns the checkout of each member that created one.
    */
-  private async deletionWorktrees(sessionIds: readonly SessionId[]): Promise<ReadonlyMap<SessionId, CreatedWorktree>> {
+  private async stoppedWorktrees(sessionIds: readonly SessionId[]): Promise<ReadonlyMap<SessionId, CreatedWorktree>> {
     const worktrees = new Map<SessionId, CreatedWorktree>()
     if (this.host.retainOnArchive()) return worktrees
     for (const sessionId of sessionIds) {
@@ -167,7 +175,7 @@ export class WorktreeReclamation {
         if (worktree !== undefined) worktrees.set(sessionId, worktree)
       } catch (error: unknown) {
         this.ctx.logger.warn(
-          'Session %s is being deleted; reading its worktree failed and its checkout was retained: %s', sessionId, error,
+          'Session %s was stopped; reading its worktree failed and a deletion retains its checkout: %s', sessionId, error,
         )
       }
     }

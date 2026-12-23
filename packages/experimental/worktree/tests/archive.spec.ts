@@ -24,10 +24,11 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
-import { WorktreeReclamation } from '../src/archive.ts'
 import WorktreeService from '../src/index.ts'
 import { CREATED_RECORD, worktreeProjection } from '../src/projection.ts'
 import { ENTERED_RECORD } from '../src/projection.ts'
+// Declares the 'worktree/cleanup' event.
+import type {} from '../src/archive.ts'
 import type { WorktreeCleanup } from '../src/index.ts'
 import * as removal from '../src/removal.ts'
 import { git, repository, UnusedSandbox } from './harness.ts'
@@ -580,28 +581,15 @@ describe('archive-triggered worktree cleanup', () => {
 
 describe('deletion-triggered worktree cleanup', () => {
   /**
-   * Dispatch a deletion of `sessions` and settle it with `deleted`, every member by default, then wait until the
-   * reclamation the settlement started has finished.
+   * Stop `sessions` and announce `deleted`, every member by default, as the Workspace registry does for one
+   * deletion; an empty `deleted` announces nothing.
    */
   const deleting = async (f: Fixture, sessions: readonly Session[], deleted: readonly Session[] = sessions) => {
-    // The reclamation runs detached from the dispatch; the spy exposes its completion.
-    const reclamation: { reclaimDeleted(): Promise<void> } = WorktreeReclamation.prototype as never
-    const reclaim = vi.spyOn(reclamation, 'reclaimDeleted')
-    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
-    await f.ctx.parallel('workspace/session-deleting', {
-      sessionIds: sessions.map(session => session.id),
-      settled: settled.promise,
-    })
-    settled.resolve({
-      deleted: deleted.map(session => session.id),
-      remaining: sessions.filter(session => !deleted.includes(session)).map(session => session.id),
-    })
-    await settled.promise
-    await Promise.all(reclaim.mock.results.flatMap(result => result.type === 'return' ? [result.value] : []))
-    reclaim.mockRestore()
+    await f.ctx.parallel('workspace/session-stop', { sessionIds: sessions.map(session => session.id) })
+    if (deleted.length > 0) await f.ctx.parallel('workspace/session-deleted', { sessionIds: deleted.map(session => session.id) })
   }
 
-  it('removes the checkout once the deletion settles and keeps its branch', async () => {
+  it('removes the checkout once the deletion announces its member and keeps its branch', async () => {
     const f = await fixture()
     const statuses: WorktreeCleanup['status'][] = []
     f.ctx.on('worktree/cleanup', ({ cleanup }) => { statuses.push(cleanup.status) })
@@ -613,9 +601,17 @@ describe('deletion-triggered worktree cleanup', () => {
     expect(await f.ctx.worktrees.cleanupOf(f.session.id, null)).toBeNull()
   })
 
-  it('retains the checkout of a member the deletion did not remove', async () => {
+  it('retains the checkout of a member the deletion did not remove and drops its record', async () => {
     const f = await fixture()
+    const side = await createLiveSession(f.ctx, { id: brandString<SessionId>('side-member'), meta: { cwd: f.root } })
     await deleting(f, [f.session], [])
+    await access(f.worktree.path)
+    // Deleting another Session alone leaves the record of an earlier stop in place.
+    await deleting(f, [side])
+    await access(f.worktree.path)
+    // A partial deletion that removes only another member of the same stop drops the survivor's record.
+    await deleting(f, [f.session, side], [side])
+    await f.ctx.parallel('workspace/session-deleted', { sessionIds: [f.session.id] })
     await access(f.worktree.path)
   })
 
@@ -671,14 +667,11 @@ describe('deletion-triggered worktree cleanup', () => {
     await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  it('starts no checkout removal for a deletion that settles after the service stops', async () => {
+  it('starts no checkout removal for a deletion announced after the service stops', async () => {
     const f = await fixture()
-    const settled = Promise.withResolvers<{ readonly deleted: readonly SessionId[]; readonly remaining: readonly SessionId[] }>()
-    await f.ctx.parallel('workspace/session-deleting', { sessionIds: [f.session.id], settled: settled.promise })
+    await f.ctx.parallel('workspace/session-stop', { sessionIds: [f.session.id] })
     await f.ctx.fiber.dispose()
-    settled.resolve({ deleted: [f.session.id], remaining: [] })
-    await settled.promise
-    await new Promise(resolve => setImmediate(resolve))
+    await f.ctx.parallel('workspace/session-deleted', { sessionIds: [f.session.id] })
     expect(removeCheckout).not.toHaveBeenCalled()
     await access(f.worktree.path)
   })
