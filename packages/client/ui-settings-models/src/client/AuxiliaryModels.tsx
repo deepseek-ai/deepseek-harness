@@ -92,7 +92,7 @@ function PreferenceMenu({ label, value, items, busy, disabled, hint, onSelect }:
 }) {
   const [open, setOpen] = useState(false)
   const valueId = useId()
-  const close = useCallback(() => setOpen(false), [])
+  const close = useCallback(() => { setOpen(false) }, [])
   const select = useCallback((key: string) => {
     close()
     if (key !== value) onSelect(key)
@@ -106,7 +106,7 @@ function PreferenceMenu({ label, value, items, busy, disabled, hint, onSelect }:
   portal autoFocus align="end" minWidthFromAnchor onSelect={select}
   anchor={<button type="button" className={css.preferenceTrigger} value={value} disabled={disabled}
     aria-label={label} aria-describedby={valueId} aria-busy={busy} aria-haspopup="menu" aria-expanded={open}
-    onClick={() => setOpen(!open)}>
+    onClick={() => { setOpen(!open) }}>
     <span id={valueId}>{selected && !('type' in selected) && selected.label}</span>
     <IconChevronDownOutlineRegular />
   </button>}
