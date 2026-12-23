@@ -144,7 +144,7 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   editor: 'Код',
-  loading: 'Отрисовка документа...',
+  loading: 'Отрисовка документа…',
   copy: 'Копировать',
   copied: 'Скопировано',
   copyFailed: 'Не удалось скопировать. Повторите попытку.',

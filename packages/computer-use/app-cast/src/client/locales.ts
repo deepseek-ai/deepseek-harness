@@ -92,13 +92,13 @@ export const pt: Record<AppCastKey, string> = {
 export const ru: Record<AppCastKey, string> = {
   title: 'Трансляция приложения',
   active: 'В работе',
-  close: 'Закрыть {name}',
+  close: 'Закрыть: {name}',
   openPermissions: 'Открыть разрешения',
   retry: 'Повторить',
-  failureScreenRecordingRequired: 'Разрешите DSH Computer Use запись экрана, чтобы показывать окна',
-  failureUnavailable: 'Живой просмотр недоступен в этом Desktop',
-  failureCapture: 'Не удалось запустить просмотр',
-  failureDisplay: 'Не удалось показать изображение просмотра',
+  failureScreenRecordingRequired: 'Разрешите DSH Computer Use запись экрана, чтобы показывать предпросмотр окон',
+  failureUnavailable: 'Предпросмотр в реальном времени недоступен в этом Desktop',
+  failureCapture: 'Не удалось запустить предпросмотр',
+  failureDisplay: 'Не удалось показать изображение предпросмотра',
 }
 
 /**
