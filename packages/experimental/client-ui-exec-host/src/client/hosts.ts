@@ -39,7 +39,7 @@ export class ExecHostList {
   private readonly stream: RemoteStream<readonly ExecHostOptionHost[]>
   private readonly following: Promise<void>
 
-  /** @param ctx - the plugin context whose `remote.execHostOption` namespace answers. */
+  /** @param ctx - the plugin context whose `remote:execHostOption` namespace answers. */
   constructor(private readonly ctx: ClientContext) {
     this.stream = ctx.remote.$stream<readonly ExecHostOptionHost[]>({
       name: 'Execution hosts',

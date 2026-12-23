@@ -33,7 +33,7 @@ const ACTION_ID = 'exec-host.add'
  * Register the action "Add a folder on another machine" in the sidebar header while the Host lists at least one
  * execution host. With no host listed the plugin registers none, so the header is exactly what it is without this
  * plugin. The header's own "Add workspace" and its directory flow are never touched.
- * @param ctx - the browser plugin context, whose `remote.execHostOption` namespace is mounted.
+ * @param ctx - the browser plugin context, whose `remote:execHostOption` namespace is mounted.
  * @param hosts - the listed execution hosts.
  */
 function offerRemoteWorkspaces(ctx: Context, hosts: SnapshotStore<readonly ExecHostOptionHost[]>): void {
@@ -77,7 +77,7 @@ function offerRemoteWorkspaces(ctx: Context, hosts: SnapshotStore<readonly ExecH
 /**
  * Register the header action, the mark of the New Session workspace control, and the row of the Session panel's
  * Environment section for this plugin's lifetime, with one host list for the page, which all three read.
- * @param ctx - the browser plugin context, whose `remote.execHostOption` namespace is mounted.
+ * @param ctx - the browser plugin context, whose `remote:execHostOption` namespace is mounted.
  */
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'execHost: dictionaries')
@@ -105,7 +105,7 @@ function registerUi(ctx: Context): void {
  */
 export async function mountExecHost(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.execHostOption', 'slots', 'locale'], registerUi)
+  const ui = ctx.inject(['remote:execHostOption', 'slots', 'locale'], registerUi)
   try {
     await ui
   } catch (error) {

@@ -186,7 +186,7 @@ export class DiscoverController {
   private failed: () => void = () => {}
 
   /**
-   * @param ctx - the plugin context whose `remote.pluginMarket` namespace answers.
+   * @param ctx - the plugin context whose `remote:pluginMarket` namespace answers.
    * @param base - the application base URL that Host routes resolve against.
    */
   constructor(private readonly ctx: ClientContext, private readonly base: () => string) {}

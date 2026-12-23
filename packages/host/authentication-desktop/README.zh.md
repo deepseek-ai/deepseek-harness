@@ -25,7 +25,7 @@ Desktop 可以使用私有凭据访问 Host，无需浏览器 Token 交换。凭
 <a id="use-this-package"></a>
 ## 使用
 
-Desktop 启动 owner 收到父进程的私有凭据后，通过 Cordis 挂载插件。它注入 `connection` 创建 Peer，通过 `connection.authentication` 注册 Provider；Connection 插件提供这两个服务。配置仅在内存中交付，而非写入 profile 或设置文件。
+Desktop 启动 owner 收到父进程的私有凭据后，通过 Cordis 挂载插件。它注入 `connection` 创建 Peer，通过 `connection:authentication` 注册 Provider；Connection 插件提供这两个服务。配置仅在内存中交付，而非写入 profile 或设置文件。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|

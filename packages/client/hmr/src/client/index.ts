@@ -60,7 +60,7 @@ interface PluginEventSinks {
 function followPluginEvents(ctx: Context, sinks: PluginEventSinks): () => Promise<void> {
   // `$mount` registered the namespace as its own service; only this plugin mounts it, so it is read by name rather
   // than through a declared injection.
-  const namespace = ctx.get('remote.pluginEvents') as PluginEventsNamespace | undefined
+  const namespace = ctx.get('remote:pluginEvents') as PluginEventsNamespace | undefined
   if (namespace === undefined) throw new Error('client-hmr: the mounted pluginEvents namespace is not registered')
   const stream = ctx.remote.$stream<PluginsEventFrame>({
     name: 'Plugin events',

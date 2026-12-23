@@ -76,7 +76,7 @@ async function* openPresence(ctx: Context, signal: AbortSignal) {
  */
 export async function apply(ctx: Context): Promise<void> {
   await ctx.remote.$mount(deviceHubRemote)
-  ctx.inject(['remote.deviceHub'], (scope) => {
+  ctx.inject(['remote:deviceHub'], (scope) => {
     const remote = scope.remote.deviceHub
     const connection = scope.get('connection') as ConnectionHandle
     if (connection.interactions === 'answer') {

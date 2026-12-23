@@ -41,7 +41,7 @@ async function pluginClient(mock: RemoteMock, start: () => Promise<TestClient>, 
   return start()
 }
 
-/** Boot the Gateway client with the Workspace command answers registered, so `remote.workspace` is provided. */
+/** Boot the Gateway client with the Workspace command answers registered, so `remote:workspace` is provided. */
 async function gatewayClient(mock: RemoteMock, start: () => Promise<TestClient>): Promise<{ remote: ClientRemote; client: TestClient }> {
   mock.load(workspaceWorld)
   const client = await start()

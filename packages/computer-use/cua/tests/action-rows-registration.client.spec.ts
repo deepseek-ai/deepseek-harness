@@ -60,7 +60,7 @@ it('follows the enabled native provider for the keyboard notation and keeps the 
   try {
     const list = vi.fn<Context['remote']['pluginInventory']['list']>()
       .mockResolvedValue({ ok: true, value: { entries: [provider('mcp', true), provider('windows', false), provider('macos', true)] } })
-    await ctx.plugin((scope) => { scope.provide('remote.pluginInventory', { list }) })
+    await ctx.plugin((scope) => { scope.provide('remote:pluginInventory', { list }) })
     const fiber = ctx.plugin({ inject: ['remote', 'slots', 'locale'], apply: registerCuaActionRows })
     await fiber
     const host = hostOf(ctx)
@@ -92,7 +92,7 @@ it('uses plain key names when no native provider is enabled', async () => {
   try {
     const list = vi.fn<Context['remote']['pluginInventory']['list']>()
       .mockResolvedValue({ ok: true, value: { entries: [provider('mcp', true), provider('macos', false)] } })
-    await ctx.plugin((scope) => { scope.provide('remote.pluginInventory', { list }) })
+    await ctx.plugin((scope) => { scope.provide('remote:pluginInventory', { list }) })
     await ctx.plugin({ inject: ['remote', 'slots', 'locale'], apply: registerCuaActionRows })
     await vi.waitFor(() => { expect(list).toHaveBeenCalledOnce() })
     await Promise.resolve()

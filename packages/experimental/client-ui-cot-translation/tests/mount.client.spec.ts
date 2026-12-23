@@ -36,7 +36,7 @@ async function fixture(failure = false, preferences: CotTranslationPreferences =
   const limits = vi.fn<(signal: AbortSignal) => Promise<RemoteResult<CotTranslationSnapshot>>>(async () => failure ? { ok: false, error: new RemoteError('cotTranslation/failed', 'limits unavailable', {}) }
     : { ok: true, value: catalog })
   const translate = vi.fn(async () => ({ ok: true, value: 'translated' }))
-  ctx.provide('remote.cotTranslation', { limits, translate } as never)
+  ctx.provide('remote:cotTranslation', { limits, translate } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const scope = stubConfigForm<CotTranslationPreferences>()
   ctx.provide('configForms', { get: (name: string) => { expect(name).toBe('cot-translation'); return scope.scope } } as never)

@@ -46,7 +46,7 @@ export class BundleDetailController {
   private disposed = false
 
   /**
-   * @param ctx - the page plugin's context, whose `remote.pluginManager` namespace answers.
+   * @param ctx - the page plugin's context, whose `remote:pluginManager` namespace answers.
    * @param base - the application base URL that Host routes resolve against.
    */
   constructor(private readonly ctx: ClientContext, private readonly base: () => string) {}

@@ -58,8 +58,8 @@ function harness() {
   ctx.provide('remoteAccess', {
     whenAccess: (_action: string, callback: () => () => unknown) => { revoke.push(callback()); return () => {} },
   } as never)
-  // `$mount` provides the generated namespace as its own service under `remote.pluginEvents`.
-  const provideNamespace = (): void => { ctx.provide('remote.pluginEvents', pluginEvents as never) }
+  // `$mount` provides the generated namespace as its own service under `remote:pluginEvents`.
+  const provideNamespace = (): void => { ctx.provide('remote:pluginEvents', pluginEvents as never) }
   return { ctx, sync, reload, stream, unmount, opened, follow, revoke, provideNamespace }
 }
 

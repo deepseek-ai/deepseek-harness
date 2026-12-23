@@ -58,7 +58,7 @@ export async function apply(ctx: Context): Promise<void> {
       return result
     }
   }
-  ctx.inject(['remote.deviceHub'], (scope) => {
+  ctx.inject(['remote:deviceHub'], (scope) => {
     scope.remoteAccess.whenAccess('deviceHub/list', function* () {
       yield scope.locale.register('remoteDevices', deviceLocales)
       const operations = new DeviceOperations({ requestLogout: checkOnFailure(scope.remote.deviceHub.requestLogout) })
@@ -78,7 +78,7 @@ export async function apply(ctx: Context): Promise<void> {
     })
   })
   const t = ctx.locale.bind('remoteConnection')
-  ctx.inject(['remote.remoteConnection'], (scope) => {
+  ctx.inject(['remote:remoteConnection'], (scope) => {
     const remote = scope.remote.remoteConnection
     const { generation } = scope.get('connection') as ConnectionHandle
     const controller = new RemoteConnectionController({

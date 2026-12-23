@@ -5,7 +5,7 @@
  * @see [Lifecycle boundaries](../../README.md#lifecycle-boundaries)
  */
 
-import { Context } from '@deepseek-ai/cordis'
+import { Context, normalizeServiceName } from '@deepseek-ai/cordis'
 import type { DynamicCordisPackage } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
@@ -200,7 +200,7 @@ export function dynamicCordisContext(ctx: Context, env: DynamicCordisGuardEnv): 
     )
   }
   const readService = (name: string, requireDeclaration: boolean): unknown => {
-    if (requireDeclaration && !declared.has(name)) return denyRead(name)
+    if (requireDeclaration && !declared.has(normalizeServiceName(name))) return denyRead(name)
     const service = denyContext(ctx.get(name), name, env)
     if (service === null || (typeof service !== 'object' && typeof service !== 'function')) return service
     if (name === 'slots') return guardedSlots(service as SlotRegistry, env)
@@ -226,7 +226,8 @@ export function dynamicCordisContext(ctx: Context, env: DynamicCordisGuardEnv): 
     },
     has: (_target, prop) => prop === 'get'
       || (typeof prop === 'string'
-        && ((CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('timer'))) || declared.has(prop))),
+        && ((CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('timer')))
+          || declared.has(normalizeServiceName(prop)))),
   }) as Context
 }
 
