@@ -27,6 +27,7 @@ const MARGIN_ROOM_SHARE = 4
 /** Smallest output cap a request is lowered to. */
 const MIN_REQUEST_TOKENS = 1_024
 
+/* jscpd:ignore-start -- same heuristic as dsh-token-meter's estimate.ts; that package depends on this one */
 /** Price content blocks under the fixed density heuristic. */
 function estimateContent(blocks: readonly ContentBlock[]): number {
   let tokens = 0
@@ -64,6 +65,7 @@ function estimateSystemMessage(message: Message): number {
   }
   return characters === 0 ? 0 : Math.ceil(characters / CHARS_PER_TOKEN) + ROLE_OVERHEAD
 }
+/* jscpd:ignore-end */
 
 /**
  * Heuristically estimate the input tokens of a request from its system prompt,
@@ -80,7 +82,7 @@ export function estimateRequestInputTokens(
   }
   for (const message of options.messages) {
     if (message.role === 'system') {
-      tokens += estimateSystemMessage(message as Message)
+      tokens += estimateSystemMessage(message)
     } else {
       tokens += estimateContent(message.content) + ROLE_OVERHEAD
     }

@@ -2,7 +2,9 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { createSystemMessage, createUserMessage, LlmAdapter } from '../src/index.ts'
+import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import LlmRuntime, { createMessage, createSystemMessage, createUserMessage, LlmAdapter } from '../src/index.ts'
 import type { FinishReason, GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '../src/index.ts'
 import { estimateRequestInputTokens, fitOutputCap, fittedRequestCap } from '../src/output-cap.ts'
 
@@ -35,6 +37,43 @@ describe('fitOutputCap', () => {
     expect(inputTokens).toBeGreaterThan(1_000)
     expect(fitOutputCap({ system: 'outer', messages, tools, maxTokens: 3_000 }, 4_000))
       .toBe(fittedRequestCap(3_000, 4_000, inputTokens))
+  })
+})
+
+describe('estimateRequestInputTokens', () => {
+  it('prices a system message as its trimmed text joined by blank lines, without per-block overhead', () => {
+    const system = createMessage({
+      role: 'system',
+      content: [{ type: 'text', text: ' abcd ' }, { type: 'text', text: ' ' }, { type: 'text', text: 'efgh' }],
+      source: { kind: 'system-prompt' },
+    })
+    expect(estimateRequestInputTokens({ messages: [system] })).toBe(Math.ceil('abcd\n\nefgh'.length / 4) + 4)
+  })
+
+  it('prices a system message without text to zero', () => {
+    expect(estimateRequestInputTokens({ messages: [createSystemMessage('')] })).toBe(0)
+  })
+
+  it('prices an image by the JSON length of its reference, without the offload mark', () => {
+    const attachment = {
+      attachmentId: brandString<AttachmentId>(`sha256:${'a'.repeat(64)}`),
+      mediaType: 'image/png',
+      bytes: 1,
+      width: 1,
+      height: 1,
+    } as const
+    const user = createUserMessage({ content: [{ type: 'image', attachment, offloaded: true }], source: { kind: 'user' } })
+    expect(estimateRequestInputTokens({ messages: [user] }))
+      .toBe(Math.ceil(JSON.stringify({ type: 'image', attachment }).length / 4) + 4 + 4)
+  })
+
+  it('prices a block outside text, reasoning, tool calls, and images by its JSON length', () => {
+    const block = { type: 'tool-removal', toolName: 'read' } as const
+    const json = Math.ceil(JSON.stringify(block).length / 4)
+    const system = createMessage({ role: 'system', content: [block], source: { kind: 'system-prompt' } })
+    expect(estimateRequestInputTokens({ messages: [system] })).toBe(json + 4)
+    const user = createUserMessage({ content: [block], source: { kind: 'user' } })
+    expect(estimateRequestInputTokens({ messages: [user] })).toBe(json + 4 + 4)
   })
 })
 
