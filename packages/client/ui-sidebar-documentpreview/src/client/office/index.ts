@@ -85,7 +85,7 @@ export function apply(ctx: Context, config: OfficeLimits): void {
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document.office.pdf.action', () => ctx.slots.register({
     name: 'sidebar.right.tab.document.office.pdf.action', key: id, locale: 'sidebarPdf', store: pdfPresentation.store,
   }, PdfPageNoticeAction)))
-  ctx.inject(['remote', 'remote.officeKit', 'remote.workspaceFiles'], (scope) => {
+  ctx.inject(['remote', 'remote:officeKit', 'remote:workspaceFiles'], (scope) => {
     const convert: ReadOfficeBytes = async (file, signal, priority) => {
       signal.throwIfAborted()
       const result = await scope.remote.officeKit.render(file.sessionId, file.path, priority, signal)

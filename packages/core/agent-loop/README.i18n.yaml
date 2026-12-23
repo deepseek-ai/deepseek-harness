@@ -18,8 +18,8 @@
   en: 8f9d9f9f06269178
   zh: d125c4b52252aedf
 /deepseek-ai-dsh-agent-loop/use-this-package/create-or-resume-agents:
-  en: 1c60807faa31d531
-  zh: c6111cc486de9e36
+  en: 7b9ee885e4f9dc8d
+  zh: a9bee1c05f1212fa
 /deepseek-ai-dsh-agent-loop/use-this-package/what-a-step-does:
   en: 4e474a90c26b30a1
   zh: 8b3204189d95737e
@@ -27,26 +27,26 @@
   en: ce7e776e9d516bdb
   zh: 59d2751743db7795
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/design-concept:
-  en: 6e6fc214c114232c
-  zh: be1f5b17785481eb
+  en: 4f198f5c1574eff6
+  zh: 440aadca0d990930
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/request-headers-and-adapter-defaults:
   en: 21547fd3591f1ff7
   zh: 80b622e5a0827505
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/source-map:
-  en: 0be721916f34dc20
-  zh: 923d0f71bcbe77e5
+  en: 3a851a85389fca78
+  zh: 5aa8f9c1dd335604
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/creation-and-teardown:
-  en: 9dbd604809cda7d7
-  zh: 7066d252b541d55a
+  en: 466445c5dc8700e3
+  zh: ee5f0c8279c21aca
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/persistence-integration:
-  en: 42f6c928045e48d0
-  zh: 54f7aeb6eb89f8fb
+  en: 5c2874b31ed450a9
+  zh: b4715c6b3c32cfaf
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/turn-and-step-flow:
   en: 19076901aef1df5a
   zh: 1adfa1ae24767abe
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/failure-and-cancellation:
-  en: 4f0c03f8e8919e6f
-  zh: a12b74184d3e443a
+  en: 75ff05121224fed8
+  zh: 75dade979c64c121
 /deepseek-ai-dsh-agent-loop/further-exploration:
   en: 7ac519f8e635acbc
   zh: 975e514915dc6c9f

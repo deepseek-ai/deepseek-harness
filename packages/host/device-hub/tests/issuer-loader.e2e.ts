@@ -29,7 +29,7 @@ it('binds the Bearer issuer’s Peer to its sensor and withdraws the binding on 
   const token = randomUUID()
   const id = brandString<DeviceId>(randomUUID())
   const issuer = {
-    inject: ['connection', 'connection.authentication', 'deviceHub'],
+    inject: ['connection', 'connection:authentication', 'deviceHub'],
     apply(scope: Context) {
       let peer: Connection.PeerScope | undefined
       scope.connection.authentication.register({

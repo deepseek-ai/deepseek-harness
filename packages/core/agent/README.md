@@ -29,11 +29,13 @@ Mount `dsh-agent` with `dsh-session-projection`: it provides `ctx.agents`, the `
 
 ### Create or resume an agent
 
-`ctx.agents.create()` builds a fresh agent and session under one identity; `ctx.agents.resume()` loads a persisted session and rebuilds the agent on it. Both delegate to the registered factory and return an `AgentHandle` — the only object that can tear that agent down. See [`AgentFactory`](src/index.ts) for publication and failure-cleanup timing. `get(id)` and `list()` find live agents. The [subagent service](../../subagent/subagent/README.md) owns delegated execution and runtime tree membership.
+`ctx.agents.create()` generates one ID for the new Agent and Session. Pass `sessionId` to choose the ID. To reopen a stored Session, call `ctx.agents.resume({ resumeSessionId })`. Each returns an `AgentHandle` whose `dispose()` tears down that exact Agent. `get(id)` and `list()` find live Agents. The [subagent service](../../subagent/subagent/README.md) owns delegated execution and runtime tree membership.
 
-`seed` carries the complete constructor history. A fork additionally passes `parentSource: { sessionId, endSeq }`: the parent whose stored events the first `endSeq` seed events reproduce, as a live log or a persistence read returned them. The [loop's creation lifecycle](../agent-loop/README.md#understand-the-implementation) owns seed validation, storage, and cancellation.
+For an import, await `ctx.sessionData.create(sessionId, meta, { seed, signal })`. For a fork, await `parent.session.readonlyView().fork(childId, { at, meta, signal })`. Pass the writable result to `ctx.agents.createFromData(data, { agentOptions, setup, signal })`. The second argument is optional.
 
-`ctx.agents.createFromData(data, { mode })` builds an agent on writable Session data that the caller acquired from `ctx.sessionData` and that no Session was constructed from. The registry owns `data` from the call on; the factory closes it on every failure and at agent teardown. `mode` decides three things. With `create`, for new data, the Session appends its construction markers, stores them with the seed immediately before publication, and the agent is announced as `startup`. With `restore`, for opened stored data, the Session appends the resume marker, stores it before initialization unless the caller's signal is already aborted, and the agent is announced as `resume`. With an already-aborted signal, the loop still constructs the Session and any required in-memory marker, skips flushing, and closes the data before rejecting cancellation.
+The registry sets `request.kind` to `'create'`, `'data'` or `'resume'` and calls [`AgentFactory.start`](src/index.ts). Shared `AgentStartOptions` carry `agentOptions`, `setup` and `signal`. Creation announces `startup` and reopening announces `resume`. See the [migration guide](../../../docs/upgrade-guide/v0.3.0-rc.4/agent-factory-start/guide.md) for arguments rejected with `AGENT_INVALID_OPTIONS`.
+
+You own the data until you call `createFromData`. If you skip that call, close the data yourself. After the call, the registry and factory handle cleanup even if the signal has already aborted or no factory is registered. [Cancellation while obtaining data](../session-data/README.md#use-this-package) uses the signal you pass to `create` or `fork`.
 
 ```text
 const handle = await ctx.agents.create({
@@ -59,7 +61,7 @@ For scoped switch notices, call `installModelSelection(agentCtx)` from `dsh-agen
 
 ### Drive an agent's conversation
 
-The handle's methods route identified user-role messages into the agent's inbox. `followup()` queues an ordinary next-turn prompt and wakes the driver; `steer()` submits next-step input and wakes it; `inject()` adds model-facing context without waking the driver, so it lands in the next admitted step. `cancel(cause)` aborts the active activity and, unless `keepInbox` is set, clears pending work; `whenIdle()` resolves after the whole agent reaches quiescence. A queue-write failure during cancellation still aborts active work and propagates to the caller.
+The handle's methods route identified user-role messages into the agent's inbox. `followup()` queues an ordinary next-turn prompt and wakes the driver; `steer()` submits next-step input and wakes it; `inject()` adds model-facing context without waking the driver, so it lands in the next admitted step. `wake()` wakes the driver to consume already-pending inbox input in order without inserting a new message, latching behind an active maintenance task or aborting turn and acting as a no-op when the inbox is empty or the agent is disposed. `cancel(cause)` aborts the active activity and, unless `keepInbox` is set, clears pending work; `whenIdle()` resolves after the whole agent reaches quiescence. A queue-write failure during cancellation still aborts active work and propagates to the caller.
 
 ```text
 handle.agent.followup({
@@ -81,7 +83,9 @@ await handle.agent.whenIdle()
 
 `agent/request` is deprecated and retained for existing listeners. Do not add new listeners. Provider, model, and optional explicit reasoning effort are fixed at step preparation; listeners must preserve all three, including an absent effort. `AgentOptions.maxTokens` sets the output cap. Other per-request control overrides have no replacement API. See the [migration guide](../../../docs/upgrade-guide/v0.2.1-alpha.4/session-model-selection/guide.md) for affected callers.
 
-The `agent/*` events let plugins act on live work without depending on the loop package. `agent/pre-step` can reject a proposed step or replace the messages entering it; `agent/request-error` lets a listener retry a failed model request; `agent/turn-stopping` runs before an otherwise completed turn closes and can steer to keep it open. `agent/assistant-stream` carries one process-local Assistant attempt's ordered start, transient chunk, and end frames. Start names the attempt's turn and step, chunk indexes are dense from zero, and `end.index` is the next chunk position. The loop commits the complete compact stream as one `assistant/message` or `assistant/attempt` before a committed end frame, so the live event remains presentation data rather than the replay source. `agent/status`, `agent/created`, and `agent/disposed` drive UI and coordination state, and the per-message `agent/inbox/*` notifications keep inbox projections in sync. Exact signatures, dispatch modes, and payload contracts live in the generated region of the [core subsystem page](../../../docs/subsystems/core.md#cordis-surface).
+Use `agentEvents(ctx, agent)` to dispatch events in the Agent’s scope. For direct Cordis calls such as `ctx.bail`, pass `scopeTarget(agent, agent)` from [`dsh-scope`](../scope/README.md) as the first argument.
+
+The `agent/*` events let plugins act on live work without depending on the loop package. `agent/pre-step` can reject a proposed step or replace the messages entering it; `agent/request-finish` lets a listener retry a finished model request, failed or not; `agent/turn-stopping` runs before an otherwise completed turn closes and can steer to keep it open. `agent/assistant-stream` carries one process-local Assistant attempt's ordered start, transient chunk, and end frames. Start names the attempt's turn and step, chunk indexes are dense from zero, and `end.index` is the next chunk position. The loop commits the complete compact stream as one `assistant/message` or `assistant/attempt` before a committed end frame, so the live event remains presentation data rather than the replay source. `agent/status`, `agent/created`, and `agent/disposed` drive UI and coordination state, and the per-message `agent/inbox/*` notifications keep inbox projections in sync. Exact signatures, dispatch modes, and payload contracts live in the generated region of the [core subsystem page](../../../docs/subsystems/core.md#cordis-surface).
 
 -----
 
@@ -115,7 +119,7 @@ The package is built on one separation: the public `Agent` surface and registry 
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `AgentRegistry`, factory slot, initiator scope, `CreateAgentOptions`/`ResumeAgentOptions` |
+| [`src/index.ts`](src/index.ts) | Plugin entry: `AgentRegistry`, factory slot, initiator scope, `AgentStartOptions` and `AgentStartRequest` |
 | [`src/runtime-types.ts`](src/runtime-types.ts) | `Agent`, structural `Inbox`, `AgentStatus`, and the `agent/*` event declarations |
 | [`src/types.ts`](src/types.ts) | `AgentOptions`, cancellation causes, and inbox projection vocabulary |
 | [`src/dispatch.ts`](src/dispatch.ts) | `agentEvents` fused dispatcher and `assembleContextFor(agent)` |

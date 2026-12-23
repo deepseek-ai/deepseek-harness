@@ -224,6 +224,84 @@ describe('Agent.cancel()', () => {
     expect(adapter.requests).toHaveLength(3)
   })
 
+  it('wake() consumes preserved queued work in order without inserting an extra user message', async () => {
+    const adapter = new MockAdapter([
+      'hang',
+      textResponse('first preserved'),
+      textResponse('second preserved'),
+    ])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('wake-preserved-order'), { provider: 'mock', model: 'mock' })
+
+    // No-op when idle with empty inbox.
+    agent.wake()
+    expect(agent.status).toBe('idle')
+    expect(adapter.requests).toHaveLength(0)
+
+    send(agent, 'active')
+    await new Promise(resolve => setTimeout(resolve, 30))
+    send(agent, 'Q1')
+    send(agent, 'Q2')
+    // Safe no-op while already running normally.
+    agent.wake()
+    agent.cancel({ kind: 'user' }, { keepInbox: true })
+    await agent.whenIdle()
+
+    expect(userTexts(agent)).toEqual(['active'])
+    expect(agent.inbox.nextTurn).toHaveLength(2)
+
+    const idle = waitForIdle(ctx, agent)
+    agent.wake()
+    await idle
+    expect(userTexts(agent)).toEqual(['active', 'Q1', 'Q2'])
+    expect(agent.inbox.nextTurn).toHaveLength(0)
+    expect(adapter.requests).toHaveLength(3)
+  })
+
+  it('wake() latches behind an aborting turn or maintenance task and is ignored after disposal', async () => {
+    const adapter = new MockAdapter([
+      'hang-slow',
+      textResponse('after abort'),
+      textResponse('after maintenance'),
+    ])
+    const ctx = await harness(adapter)
+    const handle = await ctx.agents.create({
+      sessionId: brandString<SessionId>('wake-latch-and-dispose'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    const { agent } = handle
+
+    // Latch across an aborting turn's convergence window.
+    send(agent, 'active')
+    await new Promise(resolve => setTimeout(resolve, 30))
+    send(agent, 'preserved-abort')
+    agent.cancel({ kind: 'user' }, { keepInbox: true })
+    agent.wake()
+    await agent.whenIdle()
+    expect(userTexts(agent)).toEqual(['active', 'preserved-abort'])
+    expect(agent.inbox.nextTurn).toHaveLength(0)
+
+    // Latch across an active maintenance task.
+    const releaseMaintenance = Promise.withResolvers<undefined>()
+    const maintenanceDone = agent.runMaintenance(async () => {
+      agent.inbox.append('next-turn', createUserMessage({ content: [{ type: 'text', text: 'after-maint' }], source: { kind: 'user' } }))
+      agent.wake()
+      await releaseMaintenance.promise
+    })
+    expect(adapter.requests).toHaveLength(2)
+    releaseMaintenance.resolve(undefined)
+    await maintenanceDone
+    await agent.whenIdle()
+    expect(userTexts(agent)).toEqual(['active', 'preserved-abort', 'after-maint'])
+    expect(adapter.requests).toHaveLength(3)
+
+    // No-op after disposal begins even when inbox has pending work.
+    agent.inbox.append('next-turn', createUserMessage({ content: [{ type: 'text', text: 'post-dispose' }], source: { kind: 'user' } }))
+    await handle.dispose()
+    agent.wake()
+    expect(adapter.requests).toHaveLength(3)
+  })
+
   it('cancel({ keepInbox: true }) latches a waking send landing in the abort-to-idle window', async () => {
     const adapter = new MockAdapter(['hang', textResponse('B reply')])
     const ctx = await harness(adapter)
@@ -733,9 +811,9 @@ describe('Agent.cancel()', () => {
     ]])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('recovery-cancel'), { provider: 'mock', model: 'mock' })
-    // Cancellation lands while agent/request-error is in flight — the window
+    // Cancellation lands while agent/request-finish is in flight — the window
     // dsh-llm-retry opens when its backoff waits after appending llm/retry.
-    ctx.on('agent/request-error', async ({ agent: subject }) => {
+    ctx.on('agent/request-finish', async ({ agent: subject }) => {
       if (subject === agent) subject.cancel({ kind: 'user' })
     })
 
@@ -760,7 +838,7 @@ describe('Agent.cancel()', () => {
     ])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('retry-discards-content'), { provider: 'mock', model: 'mock' })
-    ctx.on('agent/request-error', async () => ({ kind: 'retry' as const }))
+    ctx.on('agent/request-finish', async ({ reason }, next) => reason.kind === 'error' ? { kind: 'retry' as const } : next())
 
     send(agent, 'go')
     await waitForIdle(ctx, agent)

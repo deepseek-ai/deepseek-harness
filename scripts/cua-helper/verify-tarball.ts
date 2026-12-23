@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { extract } from 'tar'
-import { verifyCuaHelperPayload } from './payload.ts'
+import { CUA_ARCHITECTURES, verifyCuaHelperPayload } from './payload.ts'
 
 /**
  * Verify both helper applications in the exact provider tarball being published.
@@ -19,6 +19,6 @@ export async function verifyCuaHelperTarball(tarball: string, expected: { source
         || !('type' in entry) || !['File', 'Directory'].includes(entry.type)) throw new Error(`Invalid CUA package entry: ${path}`)
       return true
     } })
-    verifyCuaHelperPayload(join(root, 'package'), expected)
+    verifyCuaHelperPayload(join(root, 'package'), { ...expected, architectures: CUA_ARCHITECTURES })
   } finally { rmSync(root, { recursive: true, force: true }) }
 }

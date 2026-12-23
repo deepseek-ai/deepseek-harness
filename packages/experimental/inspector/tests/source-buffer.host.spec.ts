@@ -195,4 +195,23 @@ describe('Inspector source buffer', () => {
       channel.port2.close()
     }
   })
+
+  it('discards Host observations and state published after the source closes', async () => {
+    const channel = new MessageChannel()
+    const messages: unknown[] = []
+    channel.port2.on('message', (message) => { messages.push(message) })
+    channel.port2.start()
+    const options = { topics: ['*'], maxQueuedRecords: 2, maxQueuedBytes: 32_768, maxRecordsPerFrame: 1, maxFrameBytes: 32_768 }
+    const publisher = new HostBridgePublisher(channel.port1, source, options)
+    try {
+      publisher.close()
+      publisher.publish('test/event', { ordinal: 1 })
+      publisher.setState(CORDIS_TREE_TOPIC, { ordinal: 2 })
+      await new Promise<void>((resolve) => { setImmediate(resolve) })
+      expect(messages).toEqual([])
+    } finally {
+      channel.port1.close()
+      channel.port2.close()
+    }
+  })
 })

@@ -81,6 +81,7 @@ async function bench(options: {
   describeGate?: Promise<undefined>
   presets?: AgentPresetRow[]
   developerToolsEnabled?: boolean
+  labelRefused?: boolean
 } = {}) {
   const ctx = new Context()
   // The host's answer, mutable so a spec can move the default the way the
@@ -176,6 +177,13 @@ async function bench(options: {
       calls.push(`composed:${agentId}`)
       return Promise.resolve({ ok: true as const, value: options.composed ?? null })
     },
+    label: (agentId: SessionId) => {
+      calls.push(`label:${agentId}`)
+      if (options.labelRefused === true) {
+        return Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'label unavailable', {}) })
+      }
+      return Promise.resolve({ ok: true as const, value: { id: 'ptc', name: 'My workflow' } })
+    },
     select: (_agentId: SessionId, agentPreset: string) => {
       calls.push(`select:${agentPreset}`)
       return Promise.resolve(options.selectGate).then(() => options.selectRefused === true
@@ -183,7 +191,7 @@ async function bench(options: {
         : { ok: true as const, value: options.selectResult ?? agentPreset })
     },
   }
-  ctx.provide('remote.agentPresets', agentPresets as never)
+  ctx.provide('remote:agentPresets', agentPresets as never)
   Object.assign(remote, { agentPresets })
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
   if (options.describeGate === undefined) {
@@ -225,6 +233,12 @@ function declareConversation(slots: SlotRegistry): () => void {
       'conversation.session.header.actions': { kind: 'list', scope: 'session' },
     },
   } as never, () => null)
+}
+
+/** The header label's injected face from the declared slot registry. */
+function headerLabelInjected(slots: SlotRegistry): AgentPresetLabelInjected {
+  return (slots.entries('conversation.session.header.actions')[0]!
+    .inject as unknown as () => AgentPresetLabelInjected)()
 }
 
 /** Whether one slot entry's injected values are the preset chip's face. */
@@ -373,7 +387,7 @@ describe('ui-agent-preset apply', () => {
 
   it('declares the services it uses', () => {
     expect(inject).toEqual([
-      'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive',
+      'slots', 'sessions', 'locale', 'remote', 'remote:agentPresets', 'remote:settings', 'configForms', 'uiResponsive',
     ])
   })
 
@@ -1128,19 +1142,34 @@ describe('ui-agent-preset apply', () => {
 
 
   it('loads the header label from the shared roster store', async () => {
-    const { ctx, slots } = await bench()
+    const { ctx, slots, calls } = await bench()
     declareRoot(slots)
     declareConversation(slots)
     ctx.provide('conversation', {} as never)
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
     await ctx.plugin({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
-    const label = (slots.entries('conversation.session.header.actions')[0]!
-      .inject as unknown as () => AgentPresetLabelInjected)()
+    const label = headerLabelInjected(slots)
 
     await label.load()
 
     expect(label.hooks.agentPresets.getSnapshot().options).toEqual([{ id: 'standard' }])
+    expect(await label.readLabel(brandString<SessionId>('s1'))).toEqual({ id: 'ptc', name: 'My workflow' })
+    expect(calls).toContain('label:s1')
+  })
+
+  it('returns no session label when the Host refuses its scoped read', async () => {
+    const { ctx, slots, calls } = await bench({ labelRefused: true })
+    declareRoot(slots)
+    declareConversation(slots)
+    ctx.provide('conversation', {} as never)
+    ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
+    ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
+    await ctx.plugin({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    const label = headerLabelInjected(slots)
+
+    expect(await label.readLabel(brandString<SessionId>('s1'))).toBeNull()
+    expect(calls).toContain('label:s1')
   })
 
   it('stages the creator preset and starts a session from the section', async () => {

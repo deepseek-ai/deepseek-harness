@@ -13,7 +13,7 @@ import type { ClientPluginModule } from './roster.ts'
 /** The assembly row the proxies stand in for; its generated clients exist only in built `lib/`. */
 export const REMOTES_PACKAGE = '@deepseek-ai/dsh-api-remotes'
 
-const PREFIX = 'remote.'
+const PREFIX = 'remote:'
 
 /** Namespaces a roster package mounts through its own generated Remote client; a proxy would collide with that mount. */
 const SELF_MOUNTED_NAMESPACES: Readonly<Record<string, string>> = {
@@ -23,7 +23,7 @@ const SELF_MOUNTED_NAMESPACES: Readonly<Record<string, string>> = {
 }
 
 /**
- * Namespaces to provide: every `remote.<ns>` a roster module injects, plus the
+ * Namespaces to provide: every `remote:<ns>` a roster module injects, plus the
  * namespace of every endpoint the mock has a rule for, except a namespace that
  * a roster package mounts itself.
  * @param modules - loaded roster modules keyed by package name.

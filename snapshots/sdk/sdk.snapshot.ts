@@ -1574,7 +1574,8 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
           source: { ...(initialMessages[0]?.source as JsonObject), reset: true },
         })
         expect(continuationMessages[0]?.id).not.toBe(initialMessages[0]?.id)
-        expect(summaryMessages.slice(0, -1)).toEqual(initialMessages)
+        expect(summaryMessages.slice(0, -2)).toEqual(initialMessages)
+        expect(summaryMessages.at(-2)).toMatchObject({ role: 'assistant', content: [{ type: 'text', text: 'SDK_COMPACT_READY' }] })
         expect(summaryMessages.at(-1)).toMatchObject({ role: 'user', content: [{
           type: 'text', text: expect.stringContaining('CONTEXT CHECKPOINT COMPACTION'),
         }] })
@@ -1583,7 +1584,9 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         const texts = continuationBlocks.flatMap(block => block.type === 'text' ? [block.text] : [])
         expect(texts).not.toContain('/compact')
         expect(texts).not.toContain(done?.data.text)
-        expect(texts).toContain('SDK_COMPACT_READY')
+        // The checkpoint replaces the reply and quotes it as recent dialogue.
+        expect(texts).not.toContain('SDK_COMPACT_READY')
+        expect(texts.join('\n')).toContain('[Assistant] SDK_COMPACT_READY')
       }
       if (scenario.name === 'ptc-cancel' || scenario.name === 'ptc-cancel-scoped') {
         const events = results.flatMap(result => result.events)

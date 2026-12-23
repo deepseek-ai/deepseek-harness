@@ -12,7 +12,7 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import {
-  isSpilledShellCall, localizeTerminalCardModel, terminalCardModel, terminalFailed, terminalExitLabel,
+  isStatuslessShellCall, localizeTerminalCardModel, terminalCardModel, terminalFailed, terminalExitLabel,
 } from '../src/client/tool/models/terminal-card-model.ts'
 import { GenericToolCard, type GenericToolCardProps } from '../src/client/tool/toolviews/GenericToolCard.tsx'
 import { BashRow } from '../src/client/tool/toolviews/bash-sample.tsx'
@@ -48,6 +48,9 @@ const ARGS = '{"command":"ls -la","description":"List files"}'
 const shellArgs = (over: Record<string, unknown> = {}): string => JSON.stringify({
   command: 'ls -la', description: 'List files', ...over,
 })
+
+/** The text a one-shot shell tool returns when a foreground command outlives its timeout. */
+const PROMOTED = 'partial\n[still running after 120000ms; moved to background job bash-7]'
 
 const running = (over?: Partial<StartedToolCall>): StartedToolCall => {
   const argsRaw = over?.argsRaw ?? ARGS
@@ -232,24 +235,30 @@ describe('terminalCardModel', () => {
     expect(terminalCardModel(settled({ ...done, isError: true }))).toBeNull()
   })
 
-  it('recognizes a one-shot Bash result without a description by its recorded cwd', () => {
+  it.each([
+    ['bash', '/work'],
+    ['pwsh', 'C:\\work'],
+  ])('recognizes a one-shot %s result without a description by its recorded cwd', (name, cwd) => {
     const argsRaw = JSON.stringify({ command: 'exit 3' })
     const block = settled({
-      call: { name: 'bash', argsRaw }, meta: { cwd: '/work' },
+      call: { name, argsRaw }, meta: { cwd },
       content: [{ type: 'text', text: 'failed\n[exit code: 3]' }],
     })
-    expect(terminalCardModel(block)?.card).toMatchObject({ cwd: '/work', output: 'failed', exitCode: 3 })
+    expect(terminalCardModel(block)?.card).toMatchObject({ cwd, output: 'failed', exitCode: 3 })
     expect(terminalCardModel({ ...block, parentCallId: 'parent' })?.card.exitCode).toBe(3)
     expect(terminalCardModel({ ...block, meta: { cwd: 'relative' } })).toBeNull()
   })
 
-  it('shows a background Bash result without a description as a job acknowledgement', () => {
+  it.each([
+    ['bash', '/work'],
+    ['pwsh', 'C:\\work'],
+  ])('shows a background %s result without a description as a job acknowledgement', (name, cwd) => {
     const argsRaw = JSON.stringify({ command: 'pwd', run_in_background: true })
     const block = settled({
-      call: { name: 'bash', argsRaw }, meta: { cwd: '/work' },
-      content: [{ type: 'text', text: 'started background job bash-1' }],
+      call: { name, argsRaw }, meta: { cwd },
+      content: [{ type: 'text', text: `started background job ${name}-1` }],
     })
-    expect(terminalCardModel(block)?.card).toEqual({ cwd: '/work', running: false, background: true })
+    expect(terminalCardModel(block)?.card).toEqual({ cwd, running: false, background: true })
   })
 
   it('preserves persistent-shell running cards and settled generic output', () => {
@@ -321,6 +330,38 @@ describe('terminalCardModel', () => {
     }))).not.toBeNull()
   })
 
+  it.each(['bash', 'pwsh'])('does not infer %s exit status from a command moved to a background job', (name) => {
+    for (const parentCallId of [undefined, 'parent']) {
+      for (const argsRaw of [ARGS, JSON.stringify({ command: 'ls -la' })]) {
+        for (const text of [
+          PROMOTED,
+          PROMOTED.slice(PROMOTED.indexOf('[')),
+          '[still running after 1500.5ms; moved to background job pwsh-0123456789abcdef]',
+        ]) {
+          const block = settled({
+            ...parentCallId === undefined ? {} : { parentCallId },
+            call: { name, argsRaw }, meta: { cwd: '/work' },
+            content: [{ type: 'text', text }],
+          })
+          expect(isStatuslessShellCall(block)).toBe(true)
+          expect(terminalCardModel(block)).toBeNull()
+        }
+      }
+    }
+    const earlierLine = settled({
+      call: { name, argsRaw: ARGS },
+      content: [{ type: 'text', text: `${PROMOTED}\nordinary output` }],
+    })
+    expect(isStatuslessShellCall(earlierLine)).toBe(false)
+    expect(terminalCardModel(earlierLine)?.card.exitCode).toBe(0)
+    const launch = settled({
+      call: { name, argsRaw: shellArgs({ run_in_background: true }) },
+      content: [{ type: 'text', text: PROMOTED }],
+    })
+    expect(isStatuslessShellCall(launch)).toBe(false)
+    expect(terminalCardModel(launch)?.card).toMatchObject({ running: false, background: true })
+  })
+
   describe.each(['bash', 'pwsh'])('%s results bounded by the spill policy', (name) => {
     const spillReference = {
       locator: brandString<SpillLocator>('/spill/shell.txt'),
@@ -342,7 +383,7 @@ describe('terminalCardModel', () => {
 
       it.each(outcomes)('classifies $outcome', ({ text, spilled }) => {
         const block = settled({ ...parent, call: { name, argsRaw: ARGS }, content: [{ type: 'text', text }] })
-        expect(isSpilledShellCall(block)).toBe(spilled)
+        expect(isStatuslessShellCall(block)).toBe(spilled)
         if (spilled) {
           expect(terminalCardModel(block)).toBeNull()
         } else {
@@ -553,6 +594,32 @@ describe('chat row terminal body', () => {
     expect(view.getByText('退出码 2').previousElementSibling?.textContent).toBe('List files')
     expect(view.container.querySelector('[class*="_errorSummary_"]')).toBeNull()
   })
+
+  it('shows a one-shot pwsh result without a description as a terminal with its exit status', () => {
+    const view = render(<GenericToolCard {...ownerProps(settled({
+      call: { name: 'pwsh', argsRaw: JSON.stringify({ command: 'Get-ChildItem' }) }, meta: { cwd: 'C:\\work' },
+      content: [{ type: 'text', text: 'boom\n[exit code: 2]' }],
+    }))} toolName="pwsh" />)
+    expect(view.container.querySelector('[data-state]')?.getAttribute('data-state')).toBe('error')
+    expect(view.getByText('退出码 2').previousElementSibling?.textContent).toBe('Get-ChildItem')
+    toggleRow(view)
+    expect(view.container.querySelector('[data-terminal]')).not.toBeNull()
+    expect(view.getByText('boom', RAW)).toBeTruthy()
+    expect(view.queryByText(/"command"/)).toBeNull()
+  })
+
+  it.each([ARGS, JSON.stringify({ command: 'ls -la' })])('shows a pwsh command moved to a background job without a completion state: %s', (argsRaw) => {
+    const view = render(<GenericToolCard {...ownerProps(settled({
+      call: { name: 'pwsh', argsRaw }, meta: { cwd: 'C:\\work' },
+      content: [{ type: 'text', text: PROMOTED }],
+    }))} toolName="pwsh" />)
+    expect(view.container.querySelector('[data-state]')?.getAttribute('data-state')).toBe('ok')
+    toggleRow(view)
+    expect(view.container.querySelector('[data-terminal]')).toBeNull()
+    expect(view.queryByText(t('terminal.done'))).toBeNull()
+    expect(view.getByText(/"command": "ls -la"/)).toBeTruthy()
+    expect(view.getByText(PROMOTED, RAW)).toBeTruthy()
+  })
 })
 
 describe('BashRow terminal card', () => {
@@ -647,6 +714,20 @@ describe('BashRow terminal card', () => {
     expect(view.container.querySelector('[class*="_ioText_"][data-error]')).toBeNull()
     expect(view.container.querySelectorAll('[class*="_ioText_"]')[1]?.textContent)
       .toBe('a.ts  b.ts\nc.ts  d.ts\n')
+  })
+
+  it.each([ARGS, JSON.stringify({ command: 'ls -la' })])('expands a command moved to a background job without a completion state: %s', (argsRaw) => {
+    const view = render(<BashRow {...rowProps(settled({
+      call: { name: 'bash', argsRaw }, meta: { cwd: '/work' },
+      content: [{ type: 'text', text: PROMOTED }],
+    }))} />)
+    expect(view.container.querySelector('[data-variant="bash"]')?.getAttribute('data-state')).toBe('ok')
+    const row = view.container.querySelector('[data-sample="bash"] [data-disclosure-row]')!
+    expect(row.getAttribute('role')).toBe('button')
+    fireEvent.click(row)
+    expect(view.container.querySelector('[data-terminal]')).toBeNull()
+    expect(view.queryByText(t('terminal.done'))).toBeNull()
+    expect(view.getByText(PROMOTED, RAW)).toBeTruthy()
   })
 
   it('expands a spilled child result without a successful terminal indicator', () => {

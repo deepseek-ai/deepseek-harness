@@ -36,14 +36,10 @@ async function fixture() {
 it('releases child storage when the creation setup fails', async () => {
   const { ctx, parent, remote } = await fixture()
   const failure = new Error('child setup failed')
-  let childId: SessionIdType | undefined
   // oxlint-disable-next-line typescript/unbound-method -- Called with the consumer-traced registry below.
   const createFromData = AgentRegistry.prototype.createFromData
   const storedCreate = vi.spyOn(ctx.sessionPersistence, 'create')
-  const created = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(async function (this: AgentRegistry, data, options) {
-    childId = data.header.id
-    expect(storedCreate.mock.calls.at(-1)?.[1]?.parentSource).toMatchObject({ sessionId: parent.id, endSeq: parent.session.seq })
-    expect(await data.readEvents()).toEqual([...parent.session.snapshotEvents(), expect.objectContaining({ type: 'session/end-seed', seq: parent.session.seq })])
+  const created = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(function (this: AgentRegistry, data, options) {
     return createFromData.call(this, data, { ...options, setup: () => { throw failure } })
   })
   onTestFinished(() => { created.mockRestore() })
@@ -54,9 +50,18 @@ it('releases child storage when the creation setup fails', async () => {
   expect(result.error.message).toContain(failure.message)
   expect(created).toHaveBeenCalledOnce()
   expect(ctx.agents.list().map(agent => agent.id)).toEqual([parent.id])
+  const childId = storedCreate.mock.calls[0]?.[0].id
   if (childId === undefined) throw new Error('Expected fork identity')
+  expect(storedCreate.mock.calls[0]?.[1]?.parentSource).toMatchObject({ sessionId: parent.id, endSeq: parent.session.seq })
   const stored = await ctx.sessionPersistence.open(childId, 'write')
-  await stored.close()
+  try {
+    expect((await stored.read()).events).toEqual([
+      ...await parent.session.readEvents(),
+      expect.objectContaining({ type: 'session/end-seed', seq: parent.session.seq }),
+    ])
+  } finally {
+    await stored.close()
+  }
 })
 
 it('publishes the identity of the Session data handed to the creation factory', async () => {

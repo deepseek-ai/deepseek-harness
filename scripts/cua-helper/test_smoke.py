@@ -1,13 +1,63 @@
-"""Smoke command failures retain native diagnostics without performing desktop operations."""
+"""Check the distribution smoke protocol and diagnostics without launching a desktop helper."""
 from contextlib import redirect_stderr
 import io
 import json
+import socket
 import subprocess
 import sys
 import unittest
 from unittest.mock import patch
 
 import smoke
+
+
+class SmokeSession(unittest.TestCase):
+    def setUp(self):
+        self.permissions = {"accessibility": False, "screenRecording": True}
+        self.capabilities = {"permissions": self.permissions, "sessionLocked": None}
+        self.status = {"platform": "darwin", "launchApplication": {"name": "DSH Computer Use.app"}, **self.permissions}
+
+    def exchange(self):
+        replies = [
+            {"type": "ready", "pid": 123},
+            {"id": "getCapabilities", "result": self.capabilities},
+            {"id": "permissionStatus", "result": self.status},
+        ]
+        client, helper = socket.socketpair()
+        with client, helper:
+            client.settimeout(5)
+            helper.settimeout(5)
+            helper.sendall(b"".join((json.dumps(reply) + "\n").encode() for reply in replies))
+            helper.shutdown(socket.SHUT_WR)
+            smoke.check_session(client, "fixture", 123, "DSH Computer Use.app")
+            with helper.makefile("rb") as requests:
+                return [json.loads(line) for line in requests]
+
+    def test_handshake_and_native_queries_accept_denied_permissions_and_unknown_lock_state(self):
+        hello, capabilities, status = self.exchange()
+        self.assertEqual(hello["type"], "hello")
+        self.assertEqual(hello["protocol"], 1)
+        self.assertEqual(hello["runtimeKey"], "fixture")
+        self.assertEqual(hello["config"]["recentActivityWindowMs"], 30000)
+        self.assertEqual(capabilities, {"id": "getCapabilities", "method": "getCapabilities", "params": {}})
+        self.assertEqual(status, {"id": "permissionStatus", "method": "permissionStatus", "params": {}})
+
+    def test_accepts_known_lock_states(self):
+        for locked in (True, False):
+            with self.subTest(locked=locked):
+                self.capabilities["sessionLocked"] = locked
+                self.exchange()
+
+    def test_rejects_invalid_native_fields(self):
+        for result, field, value in [
+            (self.permissions, "accessibility", 1),
+            (self.capabilities, "sessionLocked", 0),
+            (self.status, "platform", "win32"),
+            (self.status, "screenRecording", "false"),
+            (self.status["launchApplication"], "name", "Other.app"),
+        ]:
+            with self.subTest(field=field), patch.dict(result, {field: value}), self.assertRaises(AssertionError):
+                self.exchange()
 
 
 class SmokeDiagnostics(unittest.TestCase):

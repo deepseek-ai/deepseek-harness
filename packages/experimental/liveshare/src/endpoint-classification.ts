@@ -65,6 +65,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/follow': 'reader-session-read', // the page follows a visible Session
   'session/projections': 'reader-session-read', // the page reads visible Session projections
   'skills/list': 'reader-session-read', // the page lists the skills of a visible Session
+  'agentPresets/label': 'reader-session-read', // the page labels a visible Session's preset
   'session/events': 'reader-session-read', // the page reads the event history of a visible Session
   'session/observeEvent': 'reader-session-read', // the page follows one visible Session's events
   'session/observeProjections': 'reader-session-read', // the page follows visible Session projections
@@ -115,6 +116,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/search': 'owner-only', // owner searches across Sessions
   'session/selectModel': 'owner-only', // owner selects a Session model
   'session/updateQueue': 'owner-only', // owner edits queued input
+  'session/resumeQueue': 'owner-only', // owner resumes queued input
   'desktopFiles/applications': 'owner-only', // owner lists a Host file's desktop applications
   'sessionStatus/follow': 'owner-only', // owner reading reminders
   'sessionStatus/mark': 'owner-only', // owner reading reminders

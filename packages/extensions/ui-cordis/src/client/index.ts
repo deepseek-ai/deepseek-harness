@@ -35,7 +35,7 @@ export type { CordisKey } from './locales.ts'
 
 /** Required services for historical cards, the panel, and Remote lifecycle actions. */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.dynamicCordisRunner', 'dynamicCordisRunner',
+  'slots', 'locale', 'remote', 'remote:dynamicCordisRunner', 'dynamicCordisRunner',
 ]
 
 /** Mount every Cordis browser surface over the shared Host inventory. */

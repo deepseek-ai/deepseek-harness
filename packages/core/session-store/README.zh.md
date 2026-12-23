@@ -73,6 +73,7 @@ const session = ctx.sessions.prepare(data, { mode: 'create' })
 | `appendPluginRecord`、`pluginRecordOf` | [写入与读取实验性插件记录](#write-experimental-plugin-records) |
 | `foldSurface` | 在完整事件日志上回放 `surfaceOp` 标记与消息投影 |
 | `canonicalHeader`、`headerEquals` | 规范化并比较请求头 |
+| `Session.readRequestHeader(data)` | 从 Session 数据中读取最新的规范请求头。首次请求前返回 `null`，状态不可用时返回 `undefined`。 |
 | `validateSessionLog` | 不构造 Session 而[校验头部及其事件](#validate-a-log) |
 
 包内 `src/request-header.ts` 还声明 `Session.requestHeader()` 与 `Session.requestContext()` 按 key 读取的请求头状态定义与路由元数据状态定义，`src/tool-history.ts` 声明 `Session.toolHistory()` 按 key 读取的工具历史状态定义；Store 把三者都注册到 `sessionData`；它们不从包根导出。
@@ -148,9 +149,9 @@ session.deriveMessages()         // the derived model history
 
 ### 派生会话的 fork
 
-`writable` 或只读 Session 数据上的 `data.fork(childId, { at, meta? })` 通过该数据上下文的 `sessionData` 服务创建可写子数据。`at` 是必填的包含端点源事件序号：子数据继承 `[0..at]`，获得带标记的继承事件，并以 fork 工具结果及 step/turn 结束事件关闭开放尾部。共享的父前缀止于 `at + 1`，即子数据的 `inheritedEventCount`；对只读数据，位于或超过 `persistedEventCount` 的切点未被存储，以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝。
+`writable` 或只读 Session 数据上的 `data.fork(childId, { at, meta?, signal? })` 通过该数据上下文的 `sessionData` 服务创建可写子数据。`at` 是必填的包含端点源事件序号：子数据继承 `[0..at]`，获得带标记的继承事件，并以 fork 工具结果及 step/turn 结束事件关闭开放尾部。共享的父前缀止于 `at + 1`，即子数据的 `inheritedEventCount`；对只读数据，位于或超过 `persistedEventCount` 的切点未被存储，以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝。
 
-把子数据交给 `ctx.agents.createFromData(child, options)`，或通过 `ctx.sessions.prepare(child, { mode: 'create' })`、`await child.flush()`、`enter` 与 `announce` 发布；数据归调用方所有，并在 teardown 后关闭。非法边界会从 `@deepseek-ai/dsh-session` 抛出错误码为 `INVALID_BOUNDARY` 的 `SessionForkError`；未实现 fork 的数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
+要启动 Agent，调用 `ctx.agents.createFromData(child, options)`。自行管理子会话时，通过 `ctx.sessions.prepare(child, { mode: 'create' })`、`await child.flush()`、`enter` 与 `announce` 发布；数据归调用方所有，并在 teardown 后关闭。非法边界会从 `@deepseek-ai/dsh-session` 抛出错误码为 `INVALID_BOUNDARY` 的 `SessionForkError`；未实现 fork 的数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
 
 `SessionHeader.isSeeded` 报告是否存在 fork 历史，而不暴露位置整数。`Session.inheritedEventCount` 保留精确校验过的 `SessionLogOffset`；`ownEvents()` 返回该切点及之后的事件，`isOwnSeq(seq)` 只接受实际存在的子级位置。
 
@@ -259,7 +260,7 @@ session.deriveMessages()         // the derived model history
 
 这些限制说明会话存储何时需要特别留意。它们是当前包约束，不是任务积压。
 
-- **通过 Session 数据 fork** — fork 使用实时 Session 视图或只读数据上的 `data.fork(childId, { at, meta? })`，因此要求已挂载 `sessionData` 服务。Fork 只关闭开放尾部，不修复先前已关闭步骤中缺失的结果。
+- **通过 Session 数据 fork** — fork 使用实时 Session 视图或只读数据上的 `data.fork(childId, { at, meta?, signal? })`，因此要求已挂载 `sessionData` 服务。Fork 只关闭开放尾部，不修复先前已关闭步骤中缺失的结果。
 - **fork 之外没有会话树**：基于分支会话的 pi 风格条目树被推迟，除非消费方需要超越基于边界的 forking 的能力。
 - **`appendPluginRecord` 要求传入本包的类**：它的参数类型是 `interface Session`，却通过类的私有方法提交记录，且不做运行时类型检查，因此只实现该接口的对象会以 `TypeError` 失败。
 

@@ -37,6 +37,7 @@ async function stubAgent(ctx: Context, rawId: string, overrides: Partial<Agent> 
     followup: () => {},
     steer: () => {},
     inject: () => {},
+    wake: () => {},
     cancel() {},
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),

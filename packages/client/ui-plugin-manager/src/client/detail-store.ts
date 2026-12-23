@@ -9,7 +9,7 @@ export type BundleDetailFailure = 'too-large' | 'network' | 'denied' | 'git-unav
 
 /** One bundle detail read. */
 export type BundleDetailState =
-  | { readonly status: 'loading' }
+  | { readonly status: 'loading'; readonly retrying?: boolean }
   | { readonly status: 'ready'; readonly detail: BundleDetail }
   | { readonly status: 'error'; readonly failure: BundleDetailFailure }
 
@@ -46,7 +46,7 @@ export class BundleDetailController {
   private disposed = false
 
   /**
-   * @param ctx - the page plugin's context, whose `remote.pluginManager` namespace answers.
+   * @param ctx - the page plugin's context, whose `remote:pluginManager` namespace answers.
    * @param base - the application base URL that Host routes resolve against.
    */
   constructor(private readonly ctx: ClientContext, private readonly base: () => string) {}
@@ -103,7 +103,11 @@ export class BundleDetailController {
     const key = bundleDetailKey(name, version, language)
     const read = ++this.sequence
     this.reads.set(key, read)
-    if (this.store.getSnapshot()[key]?.status !== 'ready') this.publish(key, { status: 'loading' })
+    const previous = this.store.getSnapshot()[key]
+    if (previous?.status !== 'ready') {
+      const retrying = previous?.status === 'error' || previous?.retrying === true
+      this.publish(key, retrying ? { status: 'loading', retrying } : { status: 'loading' })
+    }
     // The remote is captured before any wait: the plugin's context may be disposed while the comparison runs.
     const { remote } = this.ctx
     const current = (): boolean => !this.disposed && this.reads.get(key) === read

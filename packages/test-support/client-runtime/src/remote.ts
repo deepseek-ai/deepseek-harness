@@ -43,7 +43,7 @@ export class TestRemote {
 
   /**
    * Register the double as `ctx.remote`, plus one service per scripted
-   * namespace so a plugin injecting `remote.<name>` also unparks.
+   * namespace so a plugin injecting `remote:<name>` also unparks.
    * @param ctx - the spec's root Context.
    * @param namespaces - scripted namespace faces reached as `ctx.remote.<name>`.
    */
@@ -74,7 +74,7 @@ export class TestRemote {
 
   private installNamespaces(namespaces: Readonly<Record<string, object>>): void {
     Object.assign(this, namespaces)
-    for (const [name, face] of Object.entries(namespaces)) this.ctx.provide(`remote.${name}`, face)
+    for (const [name, face] of Object.entries(namespaces)) this.ctx.provide(`remote:${name}`, face)
   }
 
   /**

@@ -48,7 +48,7 @@ Inside an already-running plugin, `ctx.inspector.stalls.list()` provides structu
 4. Prefer hotspots repeated across relevant captures. Check the current code and revision before concluding an old trace identifies a current defect.
 5. For implementation, follow `dsh-speed-up-perf` when available: generate non-sensitive representative inputs, measure the same production path before and after, preserve behavior, and include a regression or negative control. Do not add production exports solely to benchmark them.
 
-The user can also open a capture from the floating capture button at the lower right of the Web app, which loads it into the bottom NodeJS Inspector panel's Performance view.
+The user can also open a capture from the floating capture button at the right edge of the Web app, by default at the lower right, which loads it into the bottom NodeJS Inspector panel's Performance view.
 
 ## Report a conclusion the evidence supports
 

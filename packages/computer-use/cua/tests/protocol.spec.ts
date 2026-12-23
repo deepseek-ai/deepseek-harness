@@ -1,7 +1,8 @@
 /** Model-authored operation JSON cannot supply host configuration or bypass retained identities. */
 import { expect, it } from 'vitest'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { CapabilitiesResult, NativeScreenshotResult, Request, ScreenshotResult, ShowResult, StateResult, SystemInputRequest, WindowsResult } from '../src/protocol.ts'
+import { COMMON_GUIDANCE } from '../src/guidance.ts'
+import { CapabilitiesResult, MouseMotionRequest, NativeScreenshotResult, Request, ScreenshotResult, ShowResult, StateResult, SystemInputRequest, WindowsResult } from '../src/protocol.ts'
 
 it('preserves opaque window IDs in requests and results', () => {
   const windowId = 'window-main'
@@ -107,7 +108,7 @@ it.each([
   { mouseButton: undefined }, { mouseButton: 'back' },
   { direction: undefined }, { direction: 'press' },
   { appHandle: undefined }, { windowId: undefined },
-  { x: 1 }, { y: 2 }, { relative: true }, { elementId: '0' }, { snapshotId: 'snapshot' },
+  { x: 1 }, { y: 2 }, { normalized: true }, { elementId: '0' }, { snapshotId: 'snapshot' },
   { modifiers: [] }, { useSystemInput: 'yes' },
 ])('rejects invalid mouse-button event parameters %j', (invalid) => {
   const params = { appHandle: 'app', windowId: '23', mouseButton: 'left', direction: 'down', ...invalid }
@@ -119,7 +120,7 @@ it.each([
 it.each([
   { appHandle: 'app', snapshotId: 'snapshot', elementId: '0' },
   { appHandle: 'app', windowId: '23', x: 1, y: 2 },
-  { appHandle: 'app', windowId: '23', x: 1, y: 2, relative: true },
+  { appHandle: 'app', windowId: '23', x: 1, y: 2, normalized: true },
 ])('validates optional per-press hold duration for %j', (params) => {
   for (const holdMs of [0, 1, 800, 5000, 7000]) {
     const request = { method: 'click', params: { ...params, holdMs } }
@@ -255,8 +256,33 @@ it('requires a setValue value and rejects unknown parameters', () => {
   ]) expect(Request.safeParse({ method: 'setValue', params: invalid }).success).toBe(false)
 })
 
+it('describes signed movement once in both the object API and raw tool', () => {
+  const description = 'Use signed 32-bit integers for [dx, dy]. Positive x moves right and positive y moves down. Using moveBy and normalized together is not supported.'
+  expect(MouseMotionRequest.shape.params.shape.moveBy.description).toBe(description)
+  const move = COMMON_GUIDANCE.split('\n').find(line => line.startsWith('- mouseMove('))
+  expect(move).toContain('With moveBy: true, no screenshot or accessibility tree is required. ' + description)
+  expect(move?.match(/\[dx, dy\]/g)).toHaveLength(1)
+})
+
+it('admits signed motion independently of system input', () => {
+  const params = { appHandle: 'a', windowId: '1', moveBy: true, x: -2147483648, y: 2147483647 }
+  const request = { method: 'mouseMove', params }
+  for (const schema of [Request, SystemInputRequest]) {
+    expect(schema.parse(request)).toEqual(request)
+    for (const extra of [{ normalized: true }, { relative: true }, { elementId: '0' }, { snapshotId: 's' },
+      { moveBy: 'yes' }, { x: -2147483649 }, { y: 2147483648 }, { x: 0.5 }]) {
+      expect(schema.safeParse({ ...request, params: { ...params, ...extra } }).success).toBe(false)
+    }
+  }
+  for (const useSystemInput of [true, false]) {
+    const routed = { ...request, params: { ...params, useSystemInput } }
+    expect(Request.safeParse(routed).success).toBe(false)
+    expect(SystemInputRequest.parse(routed)).toEqual(routed)
+  }
+})
+
 it.each(['click', 'mouseMove', 'scroll', 'drag'])('validates 0–999 integer coordinates for %s', (method) => {
-  const params = { appHandle: 'app', windowId: '7', relative: true,
+  const params = { appHandle: 'app', windowId: '7', normalized: true,
     ...method === 'drag' ? { fromX: 0, fromY: 0, toX: 999, toY: 999 } : { x: 0, y: 999 },
     ...method === 'scroll' ? { deltaLinesX: 0, deltaLinesY: -1 } : {},
   }
@@ -265,7 +291,7 @@ it.each(['click', 'mouseMove', 'scroll', 'drag'])('validates 0–999 integer coo
     for (const value of [-1, 1000, 0.5]) {
       expect(Request.safeParse({ method, params: { ...params, [field]: value } }).success).toBe(false)
     }
-    expect(Request.safeParse({ method, params: { ...params, relative: false, [field]: 1000 } }).success).toBe(true)
+    expect(Request.safeParse({ method, params: { ...params, normalized: false, [field]: 1000 } }).success).toBe(true)
   }
 })
 
@@ -316,7 +342,7 @@ it('requires keyboard scopes', () => {
 it.each<[string, Record<string, number | boolean>]>([
   ['mouseMove', { x: 0, y: 0 }],
   ['drag', { fromX: 1, fromY: 2, toX: 3, toY: 4 }],
-  ['drag', { relative: true, fromX: 1, fromY: 2, toX: 3, toY: 4 }],
+  ['drag', { normalized: true, fromX: 1, fromY: 2, toX: 3, toY: 4 }],
 ])('admits %s system-pointer control only for supporting providers', (method, points) => {
   const target = { appHandle: 'app', windowId: '1', ...points }
   const request = { method, params: { ...target, useSystemInput: true } }

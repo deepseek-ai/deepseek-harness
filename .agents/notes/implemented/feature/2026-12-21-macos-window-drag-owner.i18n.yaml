@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-21-macos-window-drag-owner.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-21-macos-window-drag-owner.md
+/agent-note-which-held-button-owns-a-macos-window-drag:
+  en: 6017b5ed34961485
+  zh: e969d9be74b288d6
+/agent-note-which-held-button-owns-a-macos-window-drag/problem:
+  en: 9d41d03c6e77ba72
+  zh: 8388867344dbd132
+/agent-note-which-held-button-owns-a-macos-window-drag/decision:
+  en: 87a739eb7897bc9b
+  zh: 599e86ac2543ebeb
+/agent-note-which-held-button-owns-a-macos-window-drag/alternatives-considered:
+  en: fe85aceafcfeb2ce
+  zh: e70a8f1e6df7e597
+/agent-note-which-held-button-owns-a-macos-window-drag/consequences:
+  en: 274cb04ed431c6f3
+  zh: c387d4eea76542e2

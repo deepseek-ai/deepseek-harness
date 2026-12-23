@@ -49,6 +49,8 @@ import type {
   SessionPromptValue,
   SessionRenameRequest,
   SessionRenameValue,
+  SessionResumeQueueRequest,
+  SessionResumeQueueValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
   SessionUpdateQueueRequest,
@@ -100,6 +102,7 @@ export class SessionCommandController {
   }>()
 
   private continuation!: ProjectionHandle<ContinuationState>
+  private readonly lifetime = new AbortController()
 
   /** Register complete-history empty-prompt eligibility. @returns when command admission is ready. */
   async initialize(): Promise<void> {
@@ -115,7 +118,9 @@ export class SessionCommandController {
     private readonly ctx: Context,
     private readonly agents: ApiSessionAgentController,
     private readonly defaultCwd: string,
-  ) {}
+  ) {
+    ctx.effect(() => () => { this.lifetime.abort() }, 'sessionController.fork')
+  }
 
   /**
    * Create one ordinary Session for a new conversation, reusing the named
@@ -302,16 +307,18 @@ export class SessionCommandController {
     const childId = brandString<SessionId>(`session-${randomUUID()}`)
     const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
     try {
+      const agents = this.ctx.agents
+      const agentOptions = this.agents.agentOptions()
       const child = await source.data.fork(childId, {
         at: boundary,
+        signal: this.lifetime.signal,
         meta: {
           ...chosen.meta,
           ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
         },
       })
-      await this.ctx.agents.createFromData(child, {
-        mode: 'create',
-        agentOptions: this.agents.agentOptions(),
+      await agents.createFromData(child, {
+        agentOptions,
         setup: async (agentCtx, agent) => {
           await chosen.beforePresetMount?.(agentCtx, agent)
           await composition.setup(agentCtx, agent)
@@ -498,16 +505,7 @@ export class SessionCommandController {
       }
       agent = found.agent
     }
-    if (hasApiSessionSubagentOwner(agent.session)) {
-      const snapshot = this.ctx.sessionProjections.getProjections(agent.session, ['subagent'])
-      // A stopped subagent unit fails the ownership check as its own fold did.
-      if ('error' in snapshot) throw snapshot.error
-      const identity = snapshot.values.subagent
-      if (identity?.mode !== 'continuable'
-        || !agent.session.isOwnSeq(identity.seq)) {
-        throw apiSessionSubagentOwnershipError(request.sessionId)
-      }
-    }
+    this.assertQueueMutable(agent, request.sessionId)
     const nextTurn = agent.inbox.nextTurn.find(message => message.id === request.itemId)
     const nextStep = agent.inbox.nextStep.find(message => message.id === request.itemId)
     const located = nextTurn === undefined
@@ -544,6 +542,36 @@ export class SessionCommandController {
         assertNever(request.action, 'queue action')
     }
     return { accepted: true }
+  }
+
+  /**
+   * Wake an idle Agent to consume its already-pending inbox in original order,
+   * restoring an ordinary cold Agent when needed.
+   * @param request - Session whose pending inbox should resume.
+   * @returns acknowledgement that queue resumption was admitted.
+   */
+  async resumeQueue(request: SessionResumeQueueRequest): Promise<SessionResumeQueueValue> {
+    let agent = this.ctx.agents.get(request.sessionId)
+    if (agent === undefined) {
+      const found = await this.agents.resolveAgent(request.sessionId)
+      if ('error' in found) throw found.error
+      agent = found.agent
+    }
+    this.assertQueueMutable(agent, request.sessionId)
+    agent.wake()
+    return { accepted: true }
+  }
+
+  /** Enforce the queue-mutation ownership fence (ordinary sessions and live own-suffix continuable children). */
+  private assertQueueMutable(agent: Agent, sessionId: SessionId): void {
+    if (!hasApiSessionSubagentOwner(agent.session)) return
+    const snapshot = this.ctx.sessionProjections.getProjections(agent.session, ['subagent'])
+    // A stopped subagent unit fails the ownership check as its own fold did.
+    if ('error' in snapshot) throw snapshot.error
+    const identity = snapshot.values.subagent
+    if (identity?.mode !== 'continuable' || !agent.session.isOwnSeq(identity.seq)) {
+      throw apiSessionSubagentOwnershipError(sessionId)
+    }
   }
 
   /**

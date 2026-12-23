@@ -15,7 +15,7 @@ export type { AccountNotificationsInjected, AccountNotificationsProps } from './
 const ABSENT_POLL_INTERVAL_MS = 600_000
 
 /** Services used for notification lifecycle and presentation. */
-export const inject = ['slots', 'locale', 'remote', 'remote.account', 'accountUi']
+export const inject = ['slots', 'locale', 'remote', 'remote:account', 'accountUi']
 
 /**
  * @param ctx - client plugin context sharing the account owner's existing state stream.

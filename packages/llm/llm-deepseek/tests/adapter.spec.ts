@@ -19,7 +19,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
-import LlmRuntime, { createAssistantMessage, createDeveloperMessage, createSystemMessage, createToolResultMessage, createUserMessage, LlmError, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createAssistantMessage, createDeveloperMessage, createSystemMessage, createToolResultMessage, createUserMessage, lastAssistantStreamChunk, LlmError, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import LocalCredentials from '@deepseek-ai/dsh-credentials-local'
@@ -285,6 +285,7 @@ describe('direct Messages HTTP', () => {
     const stopped = Promise.withResolvers<undefined>()
     const http = await endpoint((response) => {
       response.once('close', () => { stopped.resolve(undefined) })
+      response.setHeader('x-ds-trace-id', 'trace-idle')
       response.write(sse(textEvents.slice(0, 2)))
     })
     // Advance the idle clock after the response is readable, independently of connection setup time.
@@ -292,7 +293,7 @@ describe('direct Messages HTTP', () => {
     const stream = adapter({ baseURL: http.url, streamIdleTimeoutMs: 30 }).stream(options())[Symbol.asyncIterator]()
     try {
       expect((await stream.next()).value).toMatchObject({ type: 'block-start' })
-      const rejected = expect(stream.next()).rejects.toMatchObject({ code: 'TIMEOUT' })
+      const rejected = expect(stream.next()).rejects.toMatchObject({ code: 'TIMEOUT', failure: { traceId: 'trace-idle' } })
       await vi.advanceTimersByTimeAsync(30)
       await rejected
       await stopped.promise
@@ -330,6 +331,114 @@ describe('direct Messages HTTP', () => {
   it('rejects a successful response with no readable body', async () => {
     vi.stubGlobal('fetch', async () => new Response(null, { status: 200 }))
     await expect(chunks(adapter().stream(options()))).rejects.toMatchObject({ code: 'EMPTY_RESPONSE' })
+  })
+
+  it('reports the request and trace identifiers of a completed response on its finish chunk, each only when the response carries it', async () => {
+    const http = await endpoint((response, count) => {
+      if (count === 1) response.setHeader('x-ds-request-id', 'request-1')
+      if (count <= 2) response.setHeader('x-ds-trace-id', `trace-${String(count)}`)
+      if (count === 3) response.setHeader('x-request-id', 'gateway-3')
+      response.end(sse(textEvents))
+    })
+    const llm = adapter({ baseURL: http.url })
+    const finish = async () => (await chunks(llm.stream(options()))).at(-1)
+    expect(await finish()).toMatchObject({ type: 'finish', reason: { kind: 'stop' }, requestId: 'request-1', traceId: 'trace-1' })
+    const traceOnly = await finish()
+    expect(traceOnly).toMatchObject({ type: 'finish', traceId: 'trace-2' })
+    expect(traceOnly).not.toHaveProperty('requestId')
+    const gatewayOnly = await finish()
+    expect(gatewayOnly).toMatchObject({ type: 'finish', requestId: 'gateway-3' })
+    expect(gatewayOnly).not.toHaveProperty('traceId')
+    const neither = await finish()
+    expect(neither).not.toHaveProperty('requestId')
+    expect(neither).not.toHaveProperty('traceId')
+  })
+
+  it.each([
+    ['an in-band provider error', [...textEvents.slice(0, 2), { type: 'error', error: { type: 'overloaded_error', message: 'busy' } }], 'SERVER'],
+    ['a body that ends before message_stop', textEvents.slice(0, 2), 'STREAM_CLOSED'],
+  ])('reports the response identifiers on %s', async (_case, events, code) => {
+    const http = await endpoint((response) => {
+      response.setHeader('x-ds-request-id', 'request-late')
+      response.setHeader('x-ds-trace-id', 'trace-late')
+      response.end(sse(events))
+    })
+    await expect(chunks(adapter({ baseURL: http.url }).stream(options()))).rejects.toMatchObject({
+      code, failure: { code, requestId: 'request-late', traceId: 'trace-late' },
+    })
+  })
+
+  it('reports the identifiers of an error response whose provider message is empty', async () => {
+    const http = await endpoint((response) => {
+      response.writeHead(503, { 'x-ds-request-id': 'request-empty', 'x-ds-trace-id': 'trace-empty' })
+      response.end(JSON.stringify({ error: { message: '' } }))
+    })
+    await expect(chunks(adapter({ baseURL: http.url }).stream(options()))).rejects.toMatchObject({
+      failure: { requestId: 'request-empty', traceId: 'trace-empty' },
+    })
+  })
+
+  it('reports the identifiers when credential handling of a rejected response outlasts the idle limit', async () => {
+    const http = await endpoint((response) => {
+      response.writeHead(401, { 'x-ds-request-id': 'request-auth', 'x-ds-trace-id': 'trace-auth' })
+      response.end(JSON.stringify({ error: { type: 'authentication_error', message: 'invalid token' } }))
+    })
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<unknown>()
+    // Advance the idle clock after credential handling started, independently of connection setup time.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stream = adapter({ baseURL: http.url, streamIdleTimeoutMs: 30 }, {
+      resolveAuth: () => Promise.resolve({
+        headers: { 'x-api-key': 'test-key' },
+        onRequestError: (error) => {
+          entered.resolve(undefined)
+          return release.promise.then(() => error)
+        },
+      }),
+    }).stream(options())[Symbol.asyncIterator]()
+    try {
+      const rejected = expect(stream.next()).rejects.toMatchObject({
+        code: 'TIMEOUT', failure: { requestId: 'request-auth', traceId: 'trace-auth' },
+      })
+      await entered.promise
+      await vi.advanceTimersByTimeAsync(30)
+      await rejected
+    } finally {
+      vi.useRealTimers()
+      release.resolve(undefined)
+      await stream.return?.()
+    }
+  })
+
+  it('reports the identifiers of an error response whose body stalls', async () => {
+    const stopped = Promise.withResolvers<undefined>()
+    const http = await endpoint((response) => {
+      response.once('close', () => { stopped.resolve(undefined) })
+      response.writeHead(503, { 'x-ds-request-id': 'request-stalled', 'x-ds-trace-id': 'trace-stalled' })
+      response.write('{"error":')
+    })
+    const responded = Promise.withResolvers<undefined>()
+    const send = globalThis.fetch
+    vi.stubGlobal('fetch', async (...request: Parameters<typeof fetch>) => {
+      const response = await send(...request)
+      responded.resolve(undefined)
+      return response
+    })
+    // Advance the idle clock after the response headers arrived, independently of connection setup time.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stream = adapter({ baseURL: http.url, streamIdleTimeoutMs: 30 }).stream(options())[Symbol.asyncIterator]()
+    try {
+      const rejected = expect(stream.next()).rejects.toMatchObject({
+        code: 'TIMEOUT', failure: { requestId: 'request-stalled', traceId: 'trace-stalled' },
+      })
+      await responded.promise
+      await vi.advanceTimersByTimeAsync(30)
+      await rejected
+      await stopped.promise
+    } finally {
+      vi.useRealTimers()
+      await stream.return?.()
+    }
   })
 })
 
@@ -491,6 +600,18 @@ describe('Cordis provider composition', () => {
     expect(http.requests.map(request => [request.path, request.body.max_tokens])).toEqual([['/anthropic/v1/messages', 100_000]])
   })
 
+  it('logs the response identifiers in the finish record of the assistant message', async () => {
+    const { ctx } = await boot((response) => {
+      response.setHeader('x-ds-request-id', 'request-turn')
+      response.setHeader('x-ds-trace-id', 'trace-turn')
+      response.end(sse(textEvents))
+    })
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('response-identifier'), { provider: 'deepseek-official', model: MODEL })
+    await send(agent, 'hello')
+    const logged = agent.session.snapshotEvents().filter(event => event.type === 'assistant/message')
+    expect(logged.map(event => lastAssistantStreamChunk(event.data.stream, 'finish'))).toMatchObject([{ requestId: 'request-turn', traceId: 'trace-turn' }])
+  })
+
   it('does not remove account credentials for HTTP 403', async () => {
     const { ctx } = await boot((response) => {
       response.writeHead(403)
@@ -525,8 +646,12 @@ describe('Cordis provider composition', () => {
     expect(agent.session.snapshotEvents().filter(event => event.type === 'system/message')).toHaveLength(count)
     prompt = ''
     await send(agent, 'clear')
-    const { agent: resumed } = await ctx.agents.create({ sessionId: brandString<SessionId>('prompt-resume'), agentOptions,
-      seed: [...agent.session.snapshotEvents()] })
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('prompt-resume'),
+      undefined,
+      { seed: [...agent.session.snapshotEvents()] },
+    )
+    const { agent: resumed } = await ctx.agents.createFromData(data, { agentOptions })
     await send(resumed, 'resume cleared')
     prompt = 'restored prompt'
     await send(resumed, 'restore')
@@ -567,7 +692,8 @@ describe('Cordis provider composition', () => {
     const saved = JSON.stringify(seed)
     await ctx.settings.update(Messages.name, { models: [{ id: MODEL, ...inHistory ? { systemPromptUpdate: 'in-history' } : {} }] })
     await send(agent, 'switch')
-    const { agent: resumed } = await ctx.agents.create({ sessionId: brandString<SessionId>('switch-resume'), agentOptions: agentOptions, seed })
+    const data = await ctx.sessionData.create(brandString<SessionId>('switch-resume'), undefined, { seed })
+    const { agent: resumed } = await ctx.agents.createFromData(data, { agentOptions })
     await send(resumed, 'resume')
     for (const request of http.requests.slice(2)) {
       expect(request.path).toBe('/anthropic/v1/messages')

@@ -29,13 +29,11 @@
     - text: When to Collapse Work Details Choose when to automatically collapse work details
     - button "On completion"
     - text: Replies After Collapse Choose which assistant replies stay visible when work details collapse
-    - button "Final answer only"
+    - button "All replies"
     - text: Show coding view Shows trajectory, code diffs, and all Agent presets
     - switch "Show coding view" [checked]
     - text: Performance & usage Choose how much performance and usage information to show
     - button "Detailed"
-    - text: Enable new file preview
-    - switch "Enable new file preview"
   - region "Interaction and shortcuts":
     - heading "Interaction and shortcuts" [level=3]
     - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior

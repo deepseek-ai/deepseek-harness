@@ -75,12 +75,6 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-.failure {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
 .notice {
   display: flex;
   align-items: flex-start;

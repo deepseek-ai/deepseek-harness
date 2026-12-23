@@ -80,7 +80,7 @@ const TIMING_POLICIES = {
  * Resolve a stable policy for one detail mode, collapse timing, and folded-reply choice.
  * @param mode - persisted work-details mode.
  * @param collapseTiming - persisted timing; defaults to immediate completion folding.
- * @param foldedReplies - persisted folded-reply choice; defaults to keeping only the final answer visible.
+ * @param foldedReplies - persisted folded-reply choice; defaults to keeping every reply visible.
  * @returns the same policy object for the same choices.
  */
 export function presentationPolicyFor(

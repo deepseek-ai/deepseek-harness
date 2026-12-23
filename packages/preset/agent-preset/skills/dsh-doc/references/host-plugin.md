@@ -30,13 +30,21 @@ To declare the DSH versions the bundle supports in `engines.dsh`, read `referenc
 
 ## Display metadata, detail document, and icon
 
-Plugin Manager and Settings read `meta.title` and `meta.description` from exported locale JSON and an icon from exported resources without activating plugins. The bundle's page in Plugin Manager shows the detail document that `meta.detail` names, otherwise the package README. Complete this checklist before installation:
+Plugin Manager and Settings read `meta.title` and `meta.description` from exported locale JSON and an icon from exported resources without activating plugins. The plugin detail page shows the document named by `meta.detail`, or the package README if no locale in the fallback chain specifies one.
 
-- Write a recognizable title and a description of the capability in `locale/en.json` under `meta.title` and `meta.description`. Add the same fields for the user's language and other supported locales, such as `locale/zh.json`; do not leave template copy unrelated to the delivered plugin. Write English titles and other UI labels in sentence case: capitalize only the first word and proper nouns, as in `Git worktrees`.
-- For the bundle's detail page, keep functionality, usage, and essential limitations in `meta.description`; follow `references/plugin-details.md` for an optional single-image document, locale paths, packaging, and verification. State only behavior you implemented and verified. The page omits raw HTML and renders relative links as plain text. A malformed `meta.detail`, a missing named file, or a document exceeding `pluginManager.detailMaxBytes` (1 MiB by default) makes the detail section show the failure with **Retry** instead of falling back to the README.
-- Create an original icon or use artwork whose license permits redistribution, retaining any required attribution. Read `references/artwork.md` before drawing or revising an icon.
-- Export `./locale/*.json` and `./icon`; retain existing runtime exports. Keep the patch, locales, the detail document's directory, icon, and every runtime file in `files`, updating it whenever you add modules or assets. For a packed or published bundle, verify the actual packed file list. Local directory installation links the checkout instead, so check the files directly; `files` does not filter a linked directory.
-- Check that the icon is a valid image of the declared format and satisfies the path and size limits below. An accepted filename alone does not establish that its bytes render.
+Before listing a third-party plugin on the plugin market, consider these recommendations.
+
+- **Package names and identifiers.** Avoid using or imitating `@deepseek`, `@deepseek-ai`, `@deepseek-harness`, or other identifiers that suggest an official release.
+- **Title and description.** Use plain text for the `name` and `description` fields in `package.json` and the `meta.title` and `meta.description` fields in locale JSON files. Avoid external links, images, audio, video, or embedded markup in these fields.
+- **Detail content.** Use `meta.detail` to provide a packaged Markdown guide that explains how to use the plugin in DSH. Leave installation steps in the README. Avoid contact or promotional details such as WeChat IDs, QQ groups, phone numbers, and Telegram handles. Limit external links and avoid remote images, audio, and video.
+- **Dependency delivery.** Minimize extra downloads from `dependencies`, `optionalDependencies`, and automatically installed `peerDependencies`. You can bundle third-party code into one file or use `bundleDependencies` (also spelled `bundledDependencies`). In the latter case, keep the corresponding `dependencies` entries. Keep Host-provided peers external.
+
+Complete this checklist before installation:
+
+- In `locale/en.json` and other supported locales, including the user's language, replace template text with a recognizable `meta.title` and summarize verified features, usage, and essential limitations in `meta.description`. Write English titles and other UI labels in sentence case, as in `Git worktrees`.
+- For bundles delivered by this skill, follow `references/plugin-details.md` for the optional single-image preview, locale paths, packaging, and verification. The page omits raw HTML and renders relative links as plain text. A malformed `meta.detail`, a missing detail file, or a document exceeding `pluginManager.detailMaxBytes` (default 1 MiB) shows an error with **Retry** without falling back to the README.
+- **Icon.** Create an original icon or use artwork whose license permits redistribution, retaining any required attribution. Read `references/artwork.md` before drawing or revising an icon. Verify that the icon renders in the declared format (SVG, PNG, JPEG, or WebP) and is at most 256 KiB. Absolute paths, URLs, and paths or symlinks outside the package are rejected.
+- Export `./locale/*.json` and `./icon`. Retain existing runtime exports. Include the patch, locales, detail directory, icon, and runtime files in `files`. Verify the packed contents. For linked local directories, check the files directly. `files` does not filter them.
 
 For example, the locale file contains:
 
@@ -51,11 +59,11 @@ For example, the locale file contains:
 }
 ```
 
-A package-root plugin may instead declare a top-level `icon` in `package.json`; it takes priority over `./icon` and is a path relative to the manifest directory. A subpath plugin such as `my-plugins/search` is not a package and never reads a `package.json`; it exports `./search/locale/*.json` and `./search/icon` instead. Icons may be SVG, PNG, JPEG, or WebP up to 256 KiB and must stay inside the package; absolute paths, URLs, and symlinks leaving it are rejected. Missing fields of a package-root plugin fall back to `package.json` `name` and `description`, and missing images use the panel's default artwork; malformed metadata produces a diagnostic and keeps the valid text.
+A package-root plugin's `icon` in `package.json` takes priority over `./icon` and is relative to the manifest directory. Missing titles and descriptions fall back to `name` and `description` when the manifest is accessible. If you use `exports`, expose `./package.json` for this fallback. A subpath such as `my-plugins/search` exports `./search/locale/*.json` and `./search/icon` and never reads the manifest. Missing icons use default artwork. Icon errors produce a diagnostic and preserve valid text.
 
-After installation, verify the intended title, description, and detail document in bundle details and plugin rows, plus the rendered icons, in English and the user's locale where supplied. Check for metadata diagnostics and unintended fallbacks, and that each plugin row shows its own exported icon or, when it has none, the generic artwork. Without browser control, inspect the installed resources and report that rendered display remains unverified; do not claim visual success from installation alone.
+After installation, check the title, description, details, and icons in English and the user's locale. Check bundle details and plugin rows for diagnostics and unintended fallbacks. Each row shows its own icon or generic artwork. Without browser control, inspect installed resources and report the display as unverified.
 
-An existing plugin's metadata may remain unchanged when it still describes the requested result. A disposable test fixture or an explicitly requested metadata-free package may omit resources, but explain each omission in the delivery report. A Host-only or configuration-only bundle still has a visible inventory entry; neither is an exception by itself.
+Keep existing metadata if it still fits. Disposable fixtures and explicitly requested metadata-free packages may omit resources. Explain omissions in the delivery report. Host-only and configuration-only bundles still appear in the inventory and do not qualify on that basis alone.
 
 ## Host plugin export forms
 

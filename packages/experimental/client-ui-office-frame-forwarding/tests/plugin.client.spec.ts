@@ -130,7 +130,7 @@ function fixture(
   const wire = fakeFrameForwarding()
   if (frames) ctx.provide('frameForwarding', wire.client as never)
   ctx.provide('remote', remote as never)
-  ctx.provide('remote.officePreview', namespace as never)
+  ctx.provide('remote:officePreview', namespace as never)
   ctx.provide('slots', (failingSlots ? { inject: () => { throw new Error('slots unavailable') }, register }
     : { inject: vi.fn((_name: string, mount: () => () => void) => mount()), register }) as never)
   ctx.provide('locale', { register: vi.fn(() => removeLocale) } as never)

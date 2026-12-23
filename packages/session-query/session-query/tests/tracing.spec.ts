@@ -110,6 +110,8 @@ class TracePersistence extends SessionPersistence {
 
   // Appends are durable on resolution here; nothing buffers, so the service-wide flush is a no-op.
   async flush(): Promise<void> {}
+  capabilities(): { readonly delete: boolean } { return { delete: false } }
+  reserveDeletion(): Promise<never> { return Promise.reject(new Error('test persistence does not delete sessions')) }
 
   open(id: SessionIdType, access: SessionAccess): Promise<SessionHandle> {
     const entry = TracePersistence.entries.get(id)

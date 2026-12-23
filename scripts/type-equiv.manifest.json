@@ -214,7 +214,12 @@
     },
     {
       "doc": "docs/subsystems/core.md",
-      "symbol": "RequestErrorAction",
+      "symbol": "RequestFinishAction",
+      "source": "packages/core/agent/src/runtime-types.ts"
+    },
+    {
+      "doc": "docs/subsystems/core.md",
+      "symbol": "RequestFinishPayload",
       "source": "packages/core/agent/src/runtime-types.ts"
     },
     {
@@ -574,6 +579,11 @@
       "doc": "docs/subsystems/session.md",
       "symbol": "CheckSessionLogResult",
       "source": "packages/core/session/src/validation.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "SessionForkOptions",
+      "source": "packages/core/session-data/src/data.ts"
     },
     {
       "doc": "docs/subsystems/session.md",
@@ -2222,6 +2232,16 @@
       "doc": "docs/subsystems/session-projection.md",
       "symbol": "ProjectionEventChangeListener",
       "source": "packages/session/session-projection/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/core.md",
+      "symbol": "AgentStartRequest",
+      "source": "packages/core/agent/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/core.md",
+      "symbol": "AgentFactory",
+      "source": "packages/core/agent/src/index.ts"
     },
     {
       "doc": "docs/subsystems/core.md",

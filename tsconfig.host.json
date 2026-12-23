@@ -203,6 +203,7 @@
     { "path": "./packages/client/file-upload/tsconfig.host.json" },
     { "path": "./packages/host/device-hub/tsconfig.host.json" },
     { "path": "./packages/client/remote-connection/tsconfig.host.json" },
+    { "path": "./packages/llm/auxiliary-model" },
     { "path": "./packages/llm/llm" },
     { "path": "./packages/llm/deepseek-llm-api-extensions" },
     { "path": "./packages/llm/token-meter" },

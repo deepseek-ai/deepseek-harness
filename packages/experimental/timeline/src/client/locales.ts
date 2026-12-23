@@ -120,7 +120,7 @@ export const en = {
   progressReports: 'Timed reports',
   reportsEnabled: 'Generate timed reports',
   reportsEnabledHint:
-    'Reports are written in the background by the session’s model and use extra tokens. Saved reports stay available when this is off.',
+    'The report model receives conversation context and uses extra tokens. Saved reports stay available when this is off.',
   reportsDisabled: 'Timed reports are off. Turn them on in Timeline settings on the plugin page.',
   reminderIterations: 'Task update reminder',
   iterations: 'iterations',
@@ -157,8 +157,7 @@ export const en = {
   addLevel: 'Add level',
   removeLevel: 'Delete level',
   prompt: 'Report instructions',
-  basePromptHint:
-    'Keep progress short and useful. Summaries run in the background with the session’s provider and model.',
+  basePromptHint: 'Describe what to emphasize in reports at every level.',
   rollupPromptHint:
     'Optional additions to the global prompt. The first level uses task context; higher levels use child summaries.',
   resetPrompt: 'Restore default',
@@ -345,7 +344,7 @@ export const zh: Record<TimelineKey, string> = {
   taskPromptHint: '智能体写任务标题、说明和进展时会参考这段要求',
   progressReports: '定时报告',
   reportsEnabled: '生成定时报告',
-  reportsEnabledHint: '开启后会用当前会话的模型在后台额外生成报告，会消耗额度。关闭后仍可查看已生成的报告',
+  reportsEnabledHint: '报告模型会接收对话上下文，消耗额外 token。关闭后仍可查看已生成的报告。',
   reportsDisabled: '定时报告已关闭，可在插件详情页的时间线设置里重新开启',
   reminderIterations: '提醒智能体更新进度',
   iterations: '步',
@@ -381,7 +380,7 @@ export const zh: Record<TimelineKey, string> = {
   addLevel: '添加层级',
   removeLevel: '删除层级',
   prompt: '报告要求',
-  basePromptHint: '这段要求决定报告侧重什么。报告在后台使用当前会话的提供商和模型生成',
+  basePromptHint: '说明各层级的报告应重点关注哪些内容',
   rollupPromptHint: '可选。第 1 层根据对话内容写报告，更高层根据下一层的报告写',
   resetPrompt: '恢复默认',
   invalidSettings: '间隔须至少一分钟、逐层递增，且不超过七天（第 1 层最多一天）。所有层级的报告要求须为 1–32,768 字符',
@@ -562,7 +561,8 @@ export const ja: Record<TimelineKey, string> = {
   taskPromptHint: 'タスク名、説明、詳しい進捗の書き方を、タスク記述ツールの説明に追加します。',
   progressReports: '定期レポート',
   reportsEnabled: '定期レポートを生成',
-  reportsEnabledHint: 'オフにしても保存済みのレポートを確認できます。',
+  reportsEnabledHint:
+    'レポート用のモデルは会話のコンテキストを受け取り、追加のトークンを消費します。オフにしても保存済みのレポートを確認できます。',
   reportsDisabled: '定期レポートはオフです。再開するにはタイムライン設定でオンにしてください。',
   reminderIterations: 'タスク更新のリマインダー',
   iterations: '反復',
@@ -600,8 +600,7 @@ export const ja: Record<TimelineKey, string> = {
   addLevel: '階層を追加',
   removeLevel: '階層を削除',
   prompt: '要約プロンプト',
-  basePromptHint:
-    '進捗を短く、役立つ内容にします。現在のセッションのプロバイダーとモデルでバックグラウンド実行します。',
+  basePromptHint: 'すべての階層のレポートで重視する内容を指定します。',
   rollupPromptHint:
     '共通のプロンプトへの追加指示です。最初の階層はタスクの文脈、上位階層は子レポートを使います。',
   resetPrompt: '初期値に戻す',
@@ -789,7 +788,8 @@ export const es: Record<TimelineKey, string> = {
     'Controla títulos, descripciones y progreso detallado mediante la descripción de la herramienta de tareas.',
   progressReports: 'Informes periódicos',
   reportsEnabled: 'Generar informes periódicos',
-  reportsEnabledHint: 'Los informes guardados siguen disponibles al desactivar esta opción.',
+  reportsEnabledHint:
+    'El modelo de informes recibe el contexto de la conversación y consume tokens adicionales. Los informes guardados siguen disponibles al desactivar esta opción.',
   reportsDisabled:
     'Los informes periódicos están desactivados. Actívalos en los ajustes de Cronología para reanudarlos.',
   reminderIterations: 'Recordatorio de actualización',
@@ -828,8 +828,7 @@ export const es: Record<TimelineKey, string> = {
   addLevel: 'Añadir nivel',
   removeLevel: 'Eliminar nivel',
   prompt: 'Mensaje de resumen',
-  basePromptHint:
-    'Mantén el progreso breve y útil. Los resúmenes usan el proveedor y el modelo de la sesión en segundo plano.',
+  basePromptHint: 'Indica qué destacar en los informes de todos los niveles.',
   rollupPromptHint:
     'Instrucciones opcionales que se suman al mensaje global. El primer nivel usa el contexto de la tarea; los superiores usan resúmenes anteriores.',
   resetPrompt: 'Restaurar valores predeterminados',
@@ -1022,7 +1021,8 @@ export const fr: Record<TimelineKey, string> = {
     'Définit les titres, descriptions et détails de progression dans la description de l’outil de rédaction des tâches.',
   progressReports: 'Rapports périodiques',
   reportsEnabled: 'Générer des rapports périodiques',
-  reportsEnabledHint: 'Les rapports enregistrés restent accessibles si cette option est désactivée.',
+  reportsEnabledHint:
+    'Le modèle de rapport reçoit le contexte de la conversation et consomme des jetons supplémentaires. Les rapports enregistrés restent accessibles si cette option est désactivée.',
   reportsDisabled:
     'Les rapports périodiques sont désactivés. Pour les reprendre, activez-les dans les paramètres de Chronologie.',
   reminderIterations: 'Rappel de mise à jour',
@@ -1061,8 +1061,7 @@ export const fr: Record<TimelineKey, string> = {
   addLevel: 'Ajouter un niveau',
   removeLevel: 'Supprimer le niveau',
   prompt: 'Message de résumé',
-  basePromptHint:
-    'Gardez les résumés courts et utiles. Ils utilisent le fournisseur et le modèle de la session en arrière-plan.',
+  basePromptHint: 'Indiquez les points à souligner dans les rapports de tous les niveaux.',
   rollupPromptHint:
     'Ajouts facultatifs au message global. Le premier niveau utilise le contexte de la tâche ; les autres utilisent les résumés enfants.',
   resetPrompt: 'Rétablir les valeurs par défaut',
@@ -1253,7 +1252,8 @@ export const de: Record<TimelineKey, string> = {
     'Bestimmt Titel, Beschreibungen und Fortschrittsdetails über die Beschreibung des Aufgabenwerkzeugs.',
   progressReports: 'Intervallberichte',
   reportsEnabled: 'Regelmäßige Berichte erstellen',
-  reportsEnabledHint: 'Gespeicherte Berichte bleiben auch bei deaktivierter Option verfügbar.',
+  reportsEnabledHint:
+    'Das Berichtsmodell erhält den Gesprächskontext und verbraucht zusätzliche Tokens. Gespeicherte Berichte bleiben auch bei deaktivierter Option verfügbar.',
   reportsDisabled:
     'Regelmäßige Berichte sind deaktiviert. Aktiviere sie in den Einstellungen für den Zeitverlauf.',
   reminderIterations: 'Erinnerung zur Aktualisierung',
@@ -1293,8 +1293,7 @@ export const de: Record<TimelineKey, string> = {
   addLevel: 'Ebene hinzufügen',
   removeLevel: 'Ebene löschen',
   prompt: 'Zusammenfassungs-Prompt',
-  basePromptHint:
-    'Halten Sie Berichte kurz und nützlich. Sie nutzen Anbieter und Modell der Sitzung im Hintergrund.',
+  basePromptHint: 'Geben Sie an, was die Berichte auf allen Ebenen hervorheben sollen.',
   rollupPromptHint:
     'Optionale Ergänzungen zum globalen Prompt. Die erste Ebene nutzt den Aufgabenkontext, höhere Ebenen die untergeordneten Berichte.',
   resetPrompt: 'Standard wiederherstellen',
@@ -1486,7 +1485,8 @@ export const ru: Record<TimelineKey, string> = {
     'Задаёт заголовки, описания и подробности прогресса. Добавляется в описание инструмента для задач.',
   progressReports: 'Периодические отчёты',
   reportsEnabled: 'Создавать периодические отчёты',
-  reportsEnabledHint: 'При отключении сохранённые отчёты остаются доступными.',
+  reportsEnabledHint:
+    'Модель для отчётов получает контекст беседы и расходует дополнительные токены. При отключении сохранённые отчёты остаются доступными.',
   reportsDisabled:
     'Периодические отчёты отключены. Чтобы возобновить их, включите отчёты в настройках хронологии.',
   reminderIterations: 'Напоминание об обновлении',
@@ -1525,8 +1525,7 @@ export const ru: Record<TimelineKey, string> = {
   addLevel: 'Добавить уровень',
   removeLevel: 'Удалить уровень',
   prompt: 'Запрос для сводки',
-  basePromptHint:
-    'Сводки должны быть краткими и полезными. Они создаются в фоне с поставщиком и моделью текущего сеанса.',
+  basePromptHint: 'Укажите, на чём сделать акцент в отчётах всех уровней.',
   rollupPromptHint:
     'Дополнения к общему запросу. Первый уровень использует контекст задачи, верхние — дочерние сводки.',
   resetPrompt: 'Восстановить по умолчанию',
@@ -1712,7 +1711,8 @@ export const pt: Record<TimelineKey, string> = {
   taskPromptHint: 'Define títulos, descrições e detalhes do progresso na descrição da ferramenta de tarefas.',
   progressReports: 'Relatórios periódicos',
   reportsEnabled: 'Gerar relatórios periódicos',
-  reportsEnabledHint: 'Os relatórios salvos continuam disponíveis quando esta opção está desativada.',
+  reportsEnabledHint:
+    'O modelo de relatórios recebe o contexto da conversa e usa tokens adicionais. Os relatórios salvos continuam disponíveis quando esta opção está desativada.',
   reportsDisabled:
     'Os relatórios periódicos estão desativados. Ative-os nas configurações da Linha do tempo para retomá-los.',
   reminderIterations: 'Lembrete de atualização',
@@ -1751,8 +1751,7 @@ export const pt: Record<TimelineKey, string> = {
   addLevel: 'Adicionar nível',
   removeLevel: 'Excluir nível',
   prompt: 'Prompt de resumo',
-  basePromptHint:
-    'Mantenha os resumos curtos e úteis. Eles usam o provedor e o modelo da sessão em segundo plano.',
+  basePromptHint: 'Indique o que destacar nos relatórios de todos os níveis.',
   rollupPromptHint:
     'Adições opcionais ao prompt global. O primeiro nível usa o contexto da tarefa; os superiores usam os resumos filhos.',
   resetPrompt: 'Restaurar padrão',

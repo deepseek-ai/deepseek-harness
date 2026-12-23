@@ -31,7 +31,7 @@ kind: "package-reference"
   name: '@deepseek-ai/dsh-deepseek-chat-import'
 ```
 
-Host 半包注入 `typert`、`connection`、`agents`、`sessionData`、`sessionPersistence` 和 `workspaceRegistry`，因此只有挂载了存储后端和 Agent factory 时才会运行导入，并在挂载了 `attachments` 与 `deepseekAccount` 时读取它们。浏览器半包注入 `remote`、`slots`、`locale` 和 `sessions`，挂载了 `accountUi`、`accountSignIn` 与 `remote.account` 时读取它们，注册一个 order 为 92 的 `settings.general.group.data.item` 行，位于[“数据管理”分组](../../client/ui-settings-general/README.zh.md#the-general-section)中 Session Log 上传行之后。只有 owner 能导入：两条导入路由只接受 owner Peer，`limits()` 拒绝其他所有 principal，该行也只对能调用 `deepseekChatImport/limits` 的 Peer 渲染。
+Host 半包注入 `typert`、`connection`、`agents`、`sessionData`、`sessionPersistence` 和 `workspaceRegistry`，因此只有挂载了存储后端和 Agent factory 时才会运行导入，并在挂载了 `attachments` 与 `deepseekAccount` 时读取它们。浏览器半包注入 `remote`、`slots`、`locale` 和 `sessions`，挂载了 `accountUi`、`accountSignIn` 与 `remote:account` 时读取它们，注册一个 order 为 92 的 `settings.general.group.data.item` 行，位于[“数据管理”分组](../../client/ui-settings-general/README.zh.md#the-general-section)中 Session Log 上传行之后。只有 owner 能导入：两条导入路由只接受 owner Peer，`limits()` 拒绝其他所有 principal，该行也只对能调用 `deepseekChatImport/limits` 的 Peer 渲染。
 
 ### 导入会话导出
 
@@ -137,7 +137,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 写入
 
-导入为每个会话创建一个短暂的 Agent，一次只处理一个会话。索引选出会话后，对暂存压缩包的第一遍扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在读到会话时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `validateSessionLog()` 做与 live 会话相同的种子校验；`sessionData.create(header, { seed })` 创建已存储会话的数据，`agents.createFromData(data, { mode: 'create' })` 把它交给 Agent factory：factory 经已挂载后端写入 header 与事件，进入并宣告会话，并在随后立即 dispose 句柄时关闭数据。然后 `attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志以会话构造对非空数据追加的 `session/end-seed` 结尾。导入在会话之间让出事件循环。每个 Agent 的 `session/created` 写入投影检查点，因此冷列表行立刻带标题；浏览器仍在每次尝试后调用 `sessions.refresh()`。
+导入为每个会话创建一个短暂的 Agent，一次只处理一个会话。索引选出会话后，对暂存压缩包的第一遍扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在读到会话时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `validateSessionLog()` 对初始历史执行与在线会话相同的校验。导入器等待 `sessionData.create(header, { seed, signal })` 返回，再把数据交给 `agents.createFromData(data, { signal })`。工厂经已挂载后端写入 header 与事件，进入并宣告会话，并在随后立即 dispose 句柄时关闭数据。然后 `attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志以会话构造对非空数据追加的 `session/end-seed` 结尾。导入在会话之间让出事件循环。每个 Agent 的 `session/created` 写入投影检查点，因此冷列表行立刻带标题；浏览器仍在每次尝试后调用 `sessions.refresh()`。
 
 </details>
 

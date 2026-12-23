@@ -13,11 +13,11 @@ import type {
   AgentCancelCause,
   AgentFactory,
   AgentStatus,
-  CreateAgentFromDataOptions,
+  AgentStartRequest,
   CreateAgentOptions,
-  ResumeAgentOptions,
 } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 
 /**
  * Create writable full-function Session data through the mounted `sessionData`
@@ -51,6 +51,7 @@ async function stubAgent(ctx: Context, rawId: string, overrides: Partial<Agent> 
     ctx: agentCtx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
     inject: () => {},
     cancel() {},
@@ -334,28 +335,131 @@ describe('explicit cancellation contract', () => {
 })
 
 describe('AgentRegistry factory seam', () => {
+  function identity(request: AgentStartRequest): SessionId {
+    switch (request.kind) {
+      case 'create':
+      case 'resume': return request.sessionId
+      case 'data': return request.data.header.id
+      default: return assertNever(request)
+    }
+  }
+
   function stubFactory(ctx: Context) {
-    const calls: {
-      create: Array<{ ownerCtx: Context; options: CreateAgentOptions }>
-      resume: Array<{ ownerCtx: Context; options: ResumeAgentOptions }>
-      fromData: Array<{ ownerCtx: Context; data: SessionData; options: CreateAgentFromDataOptions }>
-    } = { create: [], resume: [], fromData: [] }
+    const calls: Array<{ ownerCtx: Context; request: AgentStartRequest }> = []
     const factory: AgentFactory = {
-      async createAgent(ownerCtx, options) {
-        calls.create.push({ ownerCtx, options })
-        return { agent: await stubAgent(ctx, options.sessionId), dispose: () => Promise.resolve() }
-      },
-      async resume(ownerCtx, options) {
-        calls.resume.push({ ownerCtx, options })
-        return { agent: await stubAgent(ctx, options.resumeSessionId), dispose: () => Promise.resolve() }
-      },
-      async createFromData(ownerCtx, data, options) {
-        calls.fromData.push({ ownerCtx, data, options })
-        return { agent: await stubAgent(ctx, data.header.id), dispose: () => Promise.resolve() }
+      async start(ownerCtx, request) {
+        calls.push({ ownerCtx, request })
+        return { agent: await stubAgent(ctx, identity(request)), dispose: () => Promise.resolve() }
       },
     }
     return { factory, calls }
   }
+
+  async function registry() {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    const { factory, calls } = stubFactory(ctx)
+    ctx.agents.setFactory(factory)
+    return { ctx, calls }
+  }
+
+  it('requires a single Session source matching the factory request kind', () => {
+    type Mixed = { sessionId: SessionId; data: SessionData }
+    expectTypeOf<Mixed & { kind: 'create' }>().not.toExtend<AgentStartRequest>()
+    expectTypeOf<Mixed & { kind: 'resume' }>().not.toExtend<AgentStartRequest>()
+    expectTypeOf<Mixed & { kind: 'data' }>().not.toExtend<AgentStartRequest>()
+    expectTypeOf<{ kind: 'resume'; resumeSessionId: SessionId }>().not.toExtend<AgentStartRequest>()
+    expectTypeOf<{ sessionId: SessionId }>().not.toExtend<AgentStartRequest>()
+  })
+
+  it('assigns a fresh ID for each unnamed Session', async () => {
+    const { ctx, calls } = await registry()
+    const a = await ctx.agents.create()
+    const b = await ctx.agents.create({})
+    expect(a.agent.id).not.toBe(b.agent.id)
+    expect(calls.map(call => call.request)).toEqual([
+      { kind: 'create', sessionId: a.agent.id },
+      { kind: 'create', sessionId: b.agent.id },
+    ])
+    expectTypeOf<keyof CreateAgentOptions>().toEqualTypeOf<'sessionId' | 'meta' | 'agentOptions' | 'setup' | 'signal'>()
+  })
+
+  it('preserves inherited setup and live plugin options without forwarding another Session source', async () => {
+    const { ctx, calls } = await registry()
+    const sessionId = brandString<SessionId>('child')
+    const depth = vi.fn(() => 2)
+    class Settings {
+      readonly maxTokens = 100
+      get subagentDepth() { return depth() }
+    }
+    const agentOptions = new Settings()
+    const read = vi.fn(() => agentOptions)
+    const setup = vi.fn()
+    const data = await serviceData(ctx, 'other')
+    class Request {
+      readonly data = data
+      readonly resumeSessionId = brandString<SessionId>('other')
+      get sessionId() { return sessionId }
+      get agentOptions() { return read() }
+      get setup() { return setup }
+    }
+    const request = new Request()
+    const created = await ctx.agents.create(request)
+    expect(created.agent.id).toBe(sessionId)
+    expect(read).toHaveBeenCalledOnce()
+    expect(depth).not.toHaveBeenCalled()
+    expect(calls[0]?.request.agentOptions).toBe(agentOptions)
+    expect(calls[0]?.request.setup).toBe(setup)
+    expect(calls[0]?.request).not.toHaveProperty('data')
+    expect(calls[0]?.request).not.toHaveProperty('resumeSessionId')
+  })
+
+  it.each([
+    { seed: [{ type: 'turn/start', seq: 0, time: 0, data: { turn: 1 } }] },
+    { meta: { cwd: '/work', isSeeded: true } },
+    { inheritedEventCount: 1 },
+    { parentSource: { sessionId: 'parent', endSeq: 1 } },
+  ])('refuses to discard history from a legacy create call with %j', async (fields) => {
+    const { ctx, calls } = await registry()
+    const request = { sessionId: brandString<SessionId>('old'), ...fields }
+    await expect(ctx.agents.create(request)).rejects.toMatchObject({ code: 'AGENT_INVALID_OPTIONS' })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('accepts empty history and legacy create mode but closes data rejected for restore', async () => {
+    const { ctx, calls } = await registry()
+    const empty = { meta: { cwd: '/work', isSeeded: false }, seed: [], inheritedEventCount: 0 }
+    await ctx.agents.create(empty)
+    const data = await serviceData(ctx, 'imported')
+    const options = { mode: 'create', agentOptions: { maxTokens: 256 } }
+    await ctx.agents.createFromData(data, options)
+    expect(calls[1]?.request).toEqual({ kind: 'data', data, agentOptions: options.agentOptions })
+    const restore = { ...options, mode: 'restore' }
+    const rejected = await serviceData(ctx, 'rejected')
+    const close = vi.spyOn(rejected, 'close')
+    await expect(ctx.agents.createFromData(rejected, restore))
+      .rejects.toMatchObject({ code: 'AGENT_INVALID_OPTIONS', message: expect.stringContaining('ctx.agents.resume') as string })
+    expect(close).toHaveBeenCalledOnce()
+    expect(calls).toHaveLength(2)
+  })
+
+  it.each(['throw', 'reject'])('reports the restore migration when the rejected writer fails to close (%s)', async (failure) => {
+    const { ctx, calls } = await registry()
+    const data = await serviceData(ctx, 'legacy')
+    const close = vi.spyOn(data, 'close')
+    const error = new Error('close failed')
+    if (failure === 'throw') close.mockImplementationOnce(() => { throw error })
+    else close.mockRejectedValueOnce(error)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    const legacy = { mode: 'restore', signal: new AbortController().signal }
+    await expect(ctx.agents.createFromData(data, legacy)).rejects.toMatchObject({ code: 'AGENT_INVALID_OPTIONS' })
+    expect(close).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('close failed'))
+    expect(calls).toHaveLength(0)
+  })
 
   it('requires a factory and delegates through the calling context', async () => {
     const ctx = new Context()
@@ -363,35 +467,27 @@ describe('AgentRegistry factory seam', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('s') })).rejects.toThrow(/no agent factory/)
+    const rejected = await serviceData(ctx, 'no-factory')
+    const close = vi.spyOn(rejected, 'close')
+    await expect(ctx.agents.createFromData(rejected)).rejects.toThrow(/no agent factory/)
+    expect(close).toHaveBeenCalledOnce()
+    const data = await serviceData(ctx, 'data-s')
     const { factory, calls } = stubFactory(ctx)
     ctx.agents.setFactory(factory)
-    const data = await serviceData(ctx, 'data-s')
 
     let callerFiber: Context['fiber'] | undefined
     await ctx.plugin(Object.assign(async (inner: Context) => {
       callerFiber = inner.fiber
       await inner.agents.create({ sessionId: brandString<SessionId>('create-s') })
       await inner.agents.resume({ resumeSessionId: brandString<SessionId>('resume-s') })
-      await inner.agents.createFromData(data, { mode: 'restore' })
+      await inner.agents.createFromData(data)
     }, { inject: ['agents'] }))
-    expect(calls.create[0]?.ownerCtx.fiber).toBe(callerFiber)
-    expect(calls.resume[0]?.ownerCtx.fiber).toBe(callerFiber)
-    expect(calls.fromData).toHaveLength(1)
-    expect(calls.fromData[0]?.ownerCtx.fiber).toBe(callerFiber)
-    expect(calls.fromData[0]?.data).toBe(data)
-    expect(calls.fromData[0]?.options).toEqual({ mode: 'restore' })
-  })
-
-  it('closes handed-over data when no factory is registered', async () => {
-    const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    // The Registry takes ownership of handed-over data and closes it on this failure, so the test registers no cleanup of its own.
-    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('orphan-s')))
-    const close = vi.spyOn(data, 'close').mockRejectedValue(new Error('close failed'))
-    await expect(ctx.agents.createFromData(data, { mode: 'create' })).rejects.toThrow(/no agent factory/)
-    expect(close).toHaveBeenCalledOnce()
+    expect(calls.map(call => call.ownerCtx.fiber)).toEqual([callerFiber, callerFiber, callerFiber])
+    expect(calls.map(call => call.request)).toEqual([
+      { kind: 'create', sessionId: 'create-s' },
+      { kind: 'resume', sessionId: 'resume-s' },
+      { kind: 'data', data },
+    ])
   })
 
   it('rejects a second factory and clears the slot with its owner (HMR)', async () => {
@@ -425,17 +521,10 @@ describe('AgentRegistry factory seam', () => {
         if (calls === undefined) throw new Error('factory receiver was not canonicalized')
         return calls
       }
-      async createAgent(_ownerCtx: Context, options: CreateAgentOptions) {
-        this.calls().push('create')
-        return { agent: await stubAgent(ctx, options.sessionId), dispose: () => Promise.resolve() }
-      }
-      async resume(_ownerCtx: Context, options: ResumeAgentOptions) {
-        this.calls().push('resume')
-        return { agent: await stubAgent(ctx, options.resumeSessionId), dispose: () => Promise.resolve() }
-      }
-      async createFromData(_ownerCtx: Context, data: SessionData) {
-        this.calls().push('createFromData')
-        return { agent: await stubAgent(ctx, data.header.id), dispose: () => Promise.resolve() }
+      async start(_ownerCtx: Context, request: AgentStartRequest) {
+        const id = identity(request)
+        this.calls().push(id)
+        return { agent: await stubAgent(ctx, id), dispose: () => Promise.resolve() }
       }
     }
     await ctx.plugin(TracedFactory)
@@ -443,8 +532,8 @@ describe('AgentRegistry factory seam', () => {
     ctx.agents.setFactory(traced)
     await ctx.agents.create({ sessionId: brandString<SessionId>('create-s') })
     await ctx.agents.resume({ resumeSessionId: brandString<SessionId>('resume-s') })
-    await ctx.agents.createFromData(await serviceData(ctx, 'data-s'), { mode: 'create' })
+    await ctx.agents.createFromData(await serviceData(ctx, 'data-s'))
     const raw = (traced as unknown as { [symbols.original]?: TracedFactory })[symbols.original]
-    expect(states.get(raw!)).toEqual(['create', 'resume', 'createFromData'])
+    expect(states.get(raw!)).toEqual(['create-s', 'resume-s', 'data-s'])
   })
 })

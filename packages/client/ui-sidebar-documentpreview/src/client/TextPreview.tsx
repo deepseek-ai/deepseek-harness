@@ -97,6 +97,7 @@ export function TextPreview({
   }, [set, selected?.id])
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const [scrollport, setScrollport] = useState<HTMLElement | null>(null)
+  const [scrollportRevision, setScrollportRevision] = useState(0)
   const navigationRef = useRef<DocumentScrollNavigation | undefined>(undefined)
   const storedScrollTopRef = useRef(0)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -120,6 +121,7 @@ export function TextPreview({
   const bindScrollport = useCallback((scrollport: HTMLElement | null, owned?: DocumentScrollNavigation): void => {
     const next = scrollport ?? bodyRef.current
     setScrollport(next)
+    setScrollportRevision(revision => revision + 1)
     navigationRef.current = owned
     if (owned !== undefined) owned.restoreScroll(storedScrollTopRef.current)
     else if (next !== null) next.scrollTop = storedScrollTopRef.current
@@ -190,7 +192,7 @@ export function TextPreview({
     if (navigationRef.current === undefined) actions.scrolled(tab.id, body.scrollTop)
   }, [
     navigation.revision, line, loadedThrough, current?.eof, current?.loading, current?.failure, started,
-    selected?.id, mode, file, canRead, meta.value?.version, scrollport,
+    selected?.id, mode, file, canRead, meta.value?.version, scrollport, scrollportRevision,
   ])
 
   const rendererReload = useCallback((): void => {

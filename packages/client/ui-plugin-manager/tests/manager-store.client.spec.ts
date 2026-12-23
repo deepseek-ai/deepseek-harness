@@ -309,7 +309,7 @@ describe('PluginManagerController', () => {
     expect(state().notice).toBeNull()
   })
 
-  it.each(['refused', 'rejected'] as const)('keeps a %s first refresh failure inline without a toast', async (failure) => {
+  it.each(['refused', 'rejected'] as const)('reports a %s first refresh failure by toast and keeps the inventory error', async (failure) => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
     const listBundles = failure === 'refused'
@@ -318,8 +318,27 @@ describe('PluginManagerController', () => {
     const { face, state } = bench({ listBundles })
     face.refresh()
     await vi.advanceTimersByTimeAsync(400)
-    expect(state().refreshStatus).toBe('failed')
-    expect(state()).toMatchObject({ status: 'error', packages: [], notice: null })
+    expect(state()).toMatchObject({ status: 'error', refreshStatus: 'idle', packages: [], notice: { kind: 'refresh-failed' } })
+  })
+
+  it('preserves a failed background read through a failed retry even with cached cards', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { plugins, face, state, controller } = bench()
+    await controller.load()
+    const cached = state().packages
+    plugins.listBundles.mockResolvedValueOnce(refused('gateway/internal', 'offline'))
+    await controller.load()
+    plugins.listBundles.mockResolvedValueOnce(refused('gateway/internal', 'offline'))
+    face.refresh()
+    face.refresh()
+    await vi.advanceTimersByTimeAsync(399)
+    expect(state()).toMatchObject({ status: 'error', refreshStatus: 'retrying', notice: null })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(state()).toMatchObject({ status: 'error', refreshStatus: 'idle', packages: cached, notice: { kind: 'refresh-failed', seq: 1 } })
+    face.refresh()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(state()).toMatchObject({ status: 'ready', refreshStatus: 'idle', notice: null })
   })
 
   it('treats an empty successful inventory as cached for refresh failures', async () => {
@@ -347,8 +366,7 @@ describe('PluginManagerController', () => {
     plugins.listBundles.mockResolvedValueOnce(refused('gateway/internal', 'offline'))
     face.refresh()
     await vi.advanceTimersByTimeAsync(400)
-    expect(state().refreshStatus).toBe('failed')
-    expect(state()).toMatchObject({ status: 'error', packages: [], notice: null })
+    expect(state()).toMatchObject({ status: 'error', refreshStatus: 'idle', packages: [], notice: { kind: 'refresh-failed' } })
   })
 
   it('preserves unrelated notices when a manual refresh starts and succeeds', async () => {
@@ -377,13 +395,14 @@ describe('PluginManagerController', () => {
     })
     face.refresh()
     await vi.advanceTimersByTimeAsync(400)
-    expect(state().refreshStatus).toBe('failed')
+    expect(state().notice?.kind).toBe('refresh-failed')
+    face.dismissNotice()
     const gate = deferred<ReturnType<typeof ok<BundleInfo[]>>>()
     plugins.listBundles.mockReturnValueOnce(gate.promise)
     const loading = controller.load()
     await vi.advanceTimersByTimeAsync(0)
     expect(plugins.listBundles).toHaveBeenCalledTimes(2)
-    expect(state().refreshStatus).toBe('failed')
+    expect(state()).toMatchObject({ status: 'error', refreshStatus: 'idle', notice: null })
     gate.resolve(ok([BUNDLE]))
     await loading
     expect(state()).toMatchObject({ status: 'ready', refreshStatus: 'idle', notice: null })
@@ -2047,6 +2066,38 @@ it('installs an absent Official entry directly at the host target and enables it
   expect(state().install.subject).toMatchObject({ selection: true, saveExact: true, version: '2.0.0' })
 })
 
+it.each(['registry', 'source'] as const)('repairs a missing installed catalog package before enabling it from %s', async (mode) => {
+  const spec = mode === 'source' ? 'link:/workspace/subagent-codex' : CATALOG.installTarget!.spec
+  const entry: BundleInfo = { ...CATALOG, installed: true, removable: true,
+    installTarget: { spec, version: '2.0.0' }, error: { code: 'operation-error', diagnostic: 'package files are missing' } }
+  const removal = deferred<ReturnType<typeof ok<ChangeResult>>>()
+  const { controller, plugins, face, state } = bench({ listBundles: vi.fn().mockResolvedValue(ok([entry])),
+    removeBundle: vi.fn(() => removal.promise) })
+  onTestFinished(() => { removal.resolve(ok(APPLIED)) })
+  await controller.load()
+  face.setEnabled(entry.name, true)
+  expect(plugins.removeBundle).toHaveBeenCalledExactlyOnceWith(entry.name)
+  expect(plugins.installBundle).not.toHaveBeenCalled()
+  expect(state().busy).toContain(entry.name)
+  removal.resolve(ok(APPLIED))
+  await vi.waitFor(() => { expect(plugins.installBundle).toHaveBeenCalledOnce() })
+  expect(plugins.installBundle).toHaveBeenCalledWith(spec, expect.objectContaining({ enabled: true,
+    ...mode === 'registry' ? { saveExact: true } : {},
+  }))
+  expect(state().install.subject?.selection).toBe(true)
+})
+
+it('does not install a missing catalog package after its removal was refused', async () => {
+  const entry: BundleInfo = { ...CATALOG, installed: true, removable: true, error: { code: 'operation-error' } }
+  const { controller, plugins, face, state } = bench({ listBundles: vi.fn().mockResolvedValue(ok([entry])),
+    removeBundle: vi.fn().mockResolvedValue(ok({ ...APPLIED, changed: false, application: 'failed', error: { code: 'not-removable' } })),
+  })
+  await controller.load()
+  face.setEnabled(entry.name, true)
+  await vi.waitFor(() => { expect(state().notice).toMatchObject({ kind: 'failed', error: { code: 'not-removable' } }) })
+  expect(plugins.installBundle).not.toHaveBeenCalled()
+})
+
 it('uses the localized bundle title as the confirmed install label when catalog metadata provides one', async () => {
   const titled: BundleInfo = { ...CATALOG, meta: { title: { en: 'Codex Subagent', zh: 'Codex 子智能体' } } }
   const { controller, plugins, face, state } = bench({ listBundles: vi.fn().mockResolvedValue(ok([titled])) })
@@ -2434,7 +2485,7 @@ describe('version checks and updates', () => {
     const listBundles = vi.fn(() => Promise.resolve(refused('gateway/internal', 'offline')))
     const { face, state } = bench({ listVersions, listBundles })
     face.refresh()
-    await vi.waitFor(() => { expect(state().refreshStatus).toBe('failed') })
+    await vi.waitFor(() => { expect(state().notice?.kind).toBe('refresh-failed') })
     expect(state().refreshProgress).toBeNull()
     expect(listVersions).not.toHaveBeenCalled()
   })

@@ -2054,7 +2054,6 @@
     "de1e6a0f3b2d90edcedbe9da25819ac50310ff57e07211543182880862acb044": 1
   },
   "packages/compaction/compaction-basic/src/index.ts": {
-    "69617ad6eb8e2256393766665fd058dfddbde7c510499c644b318050b4a60a8a": 1,
     "816d15bf0c57d5528178e5a26fa502f1e3e3a4cbf9e7b31d43573134321d8f6a": 1
   },
   "packages/compaction/compaction-basic/src/region.ts": {
@@ -3276,9 +3275,6 @@
   "packages/experimental/inspector/src/client/bridge/dispatcher.ts": {
     "bcfc6a8705e88575aa1c4960799b89cd2d9fea6b68e50a217cfbc109e7de42a0": 1
   },
-  "packages/experimental/inspector/src/client/bridge/publisher.ts": {
-    "2f3e4985dc58e975e20839d128f63b7f49e54d96de2c564b201fae034775b07e": 1
-  },
   "packages/experimental/inspector/src/client/bridge/rpc.ts": {
     "333140eb68694dac1b323fac74e9ca9e69373bfe206ba6927a3a2770a9d3d9c6": 1
   },
@@ -3327,8 +3323,7 @@
     "fc40901e8fd9675b3f381a1a4c9d10d024837525a09c225467c5034d67e47afa": 1
   },
   "packages/experimental/inspector/src/host/bridge/publisher.ts": {
-    "21a5d9bf471ddc408b3625550b86ef0bd5fa06630e9c4f1ee32855230c5780f7": 1,
-    "7fa9f851565b06a0cc5fe4bb232a35953f5ef65fff8d6ee47e0d43bf9426afa2": 1
+    "21a5d9bf471ddc408b3625550b86ef0bd5fa06630e9c4f1ee32855230c5780f7": 1
   },
   "packages/experimental/inspector/src/host/cdp/console.ts": {
     "60b012a8bb9fefcb53a719ae5f6f69e1dbc3b12e5f2aa03fb0f398f29ae90d46": 1
@@ -5258,7 +5253,6 @@
     "14351dc1e03b7cb886f10011681809f1986b8f23ff09da5aaf3b6f2533a7e82a": 1,
     "43a32d4e7a274ac5e400cdad7a942d77b831c57972f88f039f2b810f96afe240": 1,
     "44a8bed6e0418d78a597c5997d8624fb90d7c10d4bd4c2befcc5776d8aa63d7f": 1,
-    "45df779e49affc50e88e4c6131f70b0fb956dc9afbd43f8e7e0ce7ccf9b341db": 1,
     "485c16fd39eac9289390a765430b9ad2d56fc965336f9bcc890ced59c06aedd0": 1,
     "4caa5b2a2b6cb2b3d74e3e54d2a1d617a925864d407edc05cc829201a9c807bd": 1,
     "5af7b1a95a8a9edc8fe6e878e61e4a31a6fa2c6d1b6fffb9770bc8f015abdbc1": 1,

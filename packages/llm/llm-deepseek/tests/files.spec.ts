@@ -138,6 +138,17 @@ describe('Messages Files requests', () => {
     expect(h.ensureUploaded).toHaveBeenCalledTimes(4)
   })
 
+  it('does not report the identifiers of a rejected response on the request that replaces it', async () => {
+    const stale = new Response(JSON.stringify({ error: { type: 'invalid_request_error', message: 'file-a expired' } }), {
+      status: 400, headers: { 'x-ds-request-id': 'request-stale', 'x-ds-trace-id': 'trace-stale' },
+    })
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(stale).mockRejectedValueOnce(new TypeError('network down'))
+    vi.stubGlobal('fetch', fetchImpl)
+    const h = harness()
+    await expect(chunks(h.adapter.stream(request()))).rejects.toHaveProperty('failure', { message: 'DeepSeek Messages transport failed', code: 'TRANSPORT' })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
   it('invalidates all referenced mappings when the provider identifies no particular stale id, then fails after one retry', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => rejected('file id not found'))
     vi.stubGlobal('fetch', fetchImpl)

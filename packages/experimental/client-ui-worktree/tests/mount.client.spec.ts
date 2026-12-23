@@ -105,7 +105,7 @@ async function base() {
     restoreWorktree: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     continueInProject: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
   }
-  ctx.provide('remote.worktreeUi', worktreeUi)
+  ctx.provide('remote:worktreeUi', worktreeUi)
   ctx.provide('locale', new LocaleRuntime(ctx))
   ctx.locale.setLocale('en')
   const scopes = new Map<SessionId, ReturnType<Context['plugin']>>()
@@ -423,29 +423,43 @@ describe('mountWorktreeUi option actions', () => {
     await f.dispose()
   })
 
-  it('asks the Host to read a Session\'s checkout again, once at a time for each Session, also after a failed call', async () => {
+  it('reads each Session\'s checkout one read at a time and runs a refresh requested during a read after it', async () => {
     const f = await fixture()
     const first = Promise.withResolvers<RemoteResult<WorktreeUiState | null>>()
     const second = Promise.withResolvers<RemoteResult<WorktreeUiState | null>>()
-    f.worktreeUi.revisit.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const queuedRead = Promise.withResolvers<RemoteResult<WorktreeUiState | null>>()
+    f.worktreeUi.revisit
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+      .mockReturnValueOnce(queuedRead.promise)
     const option = f.toggle(S1)
 
     option.refresh()
     option.refresh()
     f.toggle(S2).refresh()
     expect(f.worktreeUi.revisit.mock.calls).toEqual([[S1], [S2]])
+
     first.resolve({ ok: true, value: null })
     await settle()
-    option.refresh()
     expect(f.worktreeUi.revisit.mock.calls).toEqual([[S1], [S2], [S1]])
-    f.worktreeUi.revisit.mockRejectedValueOnce(new Error('transport closed'))
+
+    queuedRead.reject(new Error('transport closed'))
+    await settle()
     second.resolve({ ok: true, value: null })
     await settle()
-    f.toggle(S2).refresh()
+    option.refresh()
+    expect(f.worktreeUi.revisit.mock.calls).toEqual([[S1], [S2], [S1], [S1]])
     await settle()
-    f.toggle(S2).refresh()
 
-    expect(f.worktreeUi.revisit.mock.calls).toEqual([[S1], [S2], [S1], [S2], [S2]])
+    const failing = Promise.withResolvers<RemoteResult<WorktreeUiState | null>>()
+    f.worktreeUi.revisit.mockReturnValueOnce(failing.promise)
+    const other = f.toggle(S2)
+    other.refresh()
+    other.refresh()
+    expect(f.worktreeUi.revisit.mock.calls).toEqual([[S1], [S2], [S1], [S1], [S2]])
+    failing.reject(new Error('transport closed'))
+    await settle()
+    expect(f.worktreeUi.revisit.mock.calls).toEqual([[S1], [S2], [S1], [S1], [S2], [S2]])
     expect(f.notice()).toBeNull()
     await f.dispose()
   })

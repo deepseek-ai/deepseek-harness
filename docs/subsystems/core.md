@@ -14,14 +14,14 @@ See [`packages/core/README.md`](../../packages/core/README.md) for the complete 
 
 ## Creation and ownership
 
-Consumers create agents through `ctx.agents` — `create()` builds a fresh session and agent under one caller-supplied `SessionId`, `resume()` loads a persisted session first. Creation returns the owner's handle:
+Use `ctx.agents.create()` for a fresh Session, `ctx.agents.createFromData(data)` to start an Agent on new, imported or forked data, and `ctx.agents.resume({ resumeSessionId })` to reopen a persisted Session. Each returns an owned handle.
 
 Source: [`packages/core/agent/src/index.ts`](../../packages/core/agent/src/index.ts)
 
 ```ts type-equiv
 /**
- * An owned agent plus its disposer, returned by {@link AgentRegistry.create} /
- * {@link AgentRegistry.resume}. The disposer is a CAPABILITY: among consumers,
+ * An owned agent plus its disposer, returned by {@link AgentRegistry.create},
+ * {@link AgentRegistry.createFromData} or {@link AgentRegistry.resume}. Among consumers,
  * only the holder can tear this agent down. The registered factory provider is
  * also a structural owner because the scoped agent depends on that provider's
  * service API; provider unload stops and drains every live handle it made.
@@ -38,9 +38,52 @@ interface AgentHandle {
 }
 ```
 
-`CreateAgentOptions` carries the shared identity and everything a fresh agent needs before publication: session metadata (`meta` — validated `cwd`, fork lineage, the `isSeeded` marker, origin classification, delegation depth, and `agentPreset`), the exact fork cut in sibling field `inheritedEventCount`, an optional `seed` history and, for a fork, the `parentSource` it shares the first `endSeq` seed events with, per-agent `AgentOptions`, a creation-only cancellation `signal`, and `setup`. `ResumeAgentOptions` is the persisted-identity counterpart: `resumeSessionId`, `agentOptions`, `signal`, and `setup`. The `setup` callback (`AgentSetup`) receives `(agentCtx, agent)` after Session store entry and completed `session/created`, before Agent registration: the context owns scoped registrations, while the explicit Agent supplies the exact child Session without a reverse property on the Context. Everything registered through `agentCtx` exists before `agent/created` and the first prompt assembly. Setup may return a synchronous commit invoked immediately before publication; a setup rejection, commit throw, or owner disposal unwinds the transaction, removes the Session, and preserves restored pending input and already stored events.
+All three methods share `AgentStartOptions`. Its fields `agentOptions`, `setup` and the startup-only `signal` are optional. `createFromData` uses these options directly. `ResumeAgentOptions` also requires `resumeSessionId`.
 
-`AgentFactory` is the creation interface behind the registry: the loop registers a plain factory via `ctx.agents.setFactory()` whose methods delegate to its private creation paths, so consumers use `ctx.agents` without depending on the concrete loop package. The registry passes creation options and the caller Context to the factory; the caller Context owns the returned handle's lifetime. The only creation method on `AgentLoop`'s public service API is `create(id, options, meta)`, a convenience that delegates to `ctx.agents.create()`. The exact `create`/`resume` signatures and rollback contracts are in the [generated section](#ctxagents--agentregistry) below.
+`CreateAgentOptions` adds optional `sessionId` and `meta` fields. The registry generates a shared Agent and Session ID when `sessionId` is omitted. All fields of `meta` are optional, including `cwd`, `agentPreset`, `parentSession`, `origin` and `delegationDepth`. `parentSession` identifies the direct creator of a subagent Session or the source of a side conversation or rewind child.
+
+`setup(agentCtx, agent)` runs after `session/created` and before Agent registration. Its scoped contributions are available during `agent/created` and the first prompt assembly. Setup can return a synchronous commit invoked immediately before publication. Setup rejection, commit failure or owner disposal unwinds the scope and removes the Session, preserving restored pending input and already stored events.
+
+The loop registers `AgentFactory.start(ownerCtx, request)` through `ctx.agents.setFactory()`. The registry sets `request.kind` and passes the ID in `request.sessionId` for both `create` and `resume`. For `data`, the factory takes ownership of `request.data` and reads the ID from its header. Both `create` and `data` announce `startup`. Only `resume` reopens a persisted Session and announces `resume`. See the [registry reference](#ctxagents--agentregistry) for the public methods.
+
+```ts type-equiv
+/** One resolved Session source and the caller's setup, Agent options and cancellation signal. */
+type AgentStartRequest =
+  | (CreateAgentOptions & {
+    readonly kind: 'create'
+    readonly sessionId: SessionId
+    readonly data?: never
+  })
+  | (AgentStartOptions & {
+    readonly kind: 'data'
+    readonly data: SessionData
+    readonly sessionId?: never
+  })
+  | (AgentStartOptions & {
+    readonly kind: 'resume'
+    readonly sessionId: SessionId
+    readonly data?: never
+  })
+```
+
+```ts type-equiv
+/** The driver registers its factory with {@link AgentRegistry.setFactory}. */
+interface AgentFactory {
+  /**
+   * Create an empty Session, accept writable data or reopen a persisted Session.
+   * Enter and announce the Session, await setup and commit, then publish the Agent
+   * and await serial `agent/created` listeners before driving queued work.
+   * On failure pair each started announcement with disposal and unwind the scope.
+   * For `data`, take ownership of the supplied writer on entry. For `create` and
+   * `resume`, pass caller, owner and factory cancellation to the data service.
+   * Close the writer on failure or teardown and report close failures.
+   * @param ownerCtx - caller context that owns setup and the live handle. Factory unload also drains its handles.
+   * @param request - exactly one Session source and the caller's initialization settings.
+   * @returns the owned handle after both announcements complete.
+   */
+  start(ownerCtx: Context, request: AgentStartRequest): Promise<AgentHandle>
+}
+```
 
 ## The agent handle
 
@@ -94,6 +137,14 @@ interface Agent {
    * @returns the task promise.
    */
   runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>
+
+  /**
+   * Wake the driver to consume already-pending inbox input in order without
+   * inserting a new message. Latches behind an active maintenance task or
+   * aborting turn so pending work runs once the agent converges to idle;
+   * no-op when the inbox is empty or the agent is disposed.
+   */
+  wake(): void
 
   /**
    * Route identified input to an inbox boundary and optionally wake the driver.
@@ -388,11 +439,44 @@ type PreStepDecision =
   }
 ```
 
-`agent/request-error` runs after a failed model step closes and before its turn closes. Listeners can repair durable state or await policy work while the failed turn's signal is still live. A handling listener returns `{ kind: 'retry' }` without calling `next()`; the default `undefined` leaves the failure terminal.
+`agent/request-finish` runs after each model-request attempt finishes, whatever its finish reason, and before its turn closes. A failed attempt (`error` or `aborted`) is already logged as `assistant/attempt`; any other attempt is logged only after the listeners return. The payload describes the attempt: the request's call config, its `agent/assistant-stream` id, the usage the adapter reported, and when the loop sent the request and finished reading its stream. Listeners can repair durable state or await policy work while the turn's signal is still live. A listener returns `{ kind: 'retry' }` without calling `next()` to discard the attempt and send the step's request again, and calls `next()` for every finish reason it does not handle. With `beforeResend` on the action, the loop logs the discarded attempt, awaits the callback, and then sends the request again; Session changes that the resent request depends on, such as a compaction, go there when the attempt did not fail, and a rejection fails the turn. With the default `undefined`, a failure stays terminal and any other attempt becomes the step's assistant message. When the turn is cancelled while listeners run for an attempt that did not fail, the loop keeps its text and reasoning as an interrupted `assistant/message`; when a listener throws, the loop logs that attempt as `assistant/attempt` and the turn fails with the listener's error.
 
 ```ts type-equiv
-/** Action returned by a listener that owns model-request recovery. */
-type RequestErrorAction = { kind: 'retry' } | undefined
+/**
+ * Action returned by a listener that decides what follows one finished model-request attempt.
+ * With `beforeResend`, the loop logs the discarded attempt, awaits the callback, and then
+ * sends the request again; a rejection fails the turn. The callback does not run once the
+ * turn is cancelled.
+ */
+type RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined
+```
+
+```ts type-equiv
+/** One finished model-request attempt, as `agent/request-finish` listeners receive it. */
+interface RequestFinishPayload {
+  /** The agent whose request finished. */
+  agent: Agent
+  /** The turn containing the request. */
+  turn: number
+  /** The step containing the finished attempt. */
+  step: number
+  /** The attempt's id in `agent/assistant-stream` frames. */
+  attemptId: LlmAttemptId
+  /** The call config the loop sent the request with, as logged in its `request/header`. */
+  config: Readonly<LlmCallConfig>
+  /** The finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary. */
+  reason: FinishReason
+  /** The usage the adapter reported for the attempt; absent when it reported none. */
+  usage?: Readonly<TokenUsage>
+  /** When the loop handed the request to the `llm` service, in epoch milliseconds. */
+  startTime: number
+  /** When the loop finished reading the response stream, in epoch milliseconds; never before `startTime`. */
+  endTime: number
+  /** The policy of the adapter registration that served the request. */
+  retryPolicy: ResolvedRetryPolicy | undefined
+  /** The turn abort signal. */
+  signal: AbortSignal
+}
 ```
 
 `agent/pre-step` is the only waterfall listener chain before request derivation. `agent/turn-stopping` runs when a turn has no tool or steering continuation, before one final steering drain.
@@ -534,7 +618,7 @@ Concrete agent driver service that registers its creation factory on `ctx.agents
 /**
  * Create an agent and session under one caller-supplied identity, owned by
  * the accessing fiber. Delegates to `ctx.agents.create()`. When a persistence
- * backend is mounted, the session's durable identity and any seed are stored
+ * backend is mounted, the session's durable identity is stored
  * before publication.
  * @param id - shared agent/session identity.
  * @param options - concrete loop options.
@@ -622,6 +706,12 @@ composedPreset(ctx: Context): string | undefined
  * @returns Its preset id, or null when no preset composes it.
  */
 @Remote('composed') remoteComposedPreset(agent: Agent): Promise<string | null>
+
+/** Read the display metadata for the preset a Session records.
+ * @param agent Target Agent.
+ * @returns The recorded preset's display source, or null when none is recorded or its definition is unavailable.
+ */
+@Remote('label') remoteLabel(agent: Agent): PresetDisplaySource | null
 
 /** Read a service supplied inside an Agent's isolated preset group.
  * @param agent Agent whose composition is queried.
@@ -738,7 +828,7 @@ withoutInitiator<T>(operation: () => T): T
  * passes the caller's traced context as `ownerCtx`, so ownership follows the
  * caller without stacking proxy layers. Throws if a factory is already
  * registered. Returns the disposer; on dispose the factory slot is cleared.
- * @param factory - the loop-owned factory {@link create}/{@link resume} delegate to.
+ * @param factory - the loop-owned factory for {@link create}, {@link createFromData} and {@link resume}.
  * @returns the disposer that clears the factory slot. The exact
  *   Cordis effect disposer (single-shot): composite (generator) effects may
  *   yield it directly — exact identity nests the teardown in order.
@@ -746,32 +836,29 @@ withoutInitiator<T>(operation: () => T): T
 setFactory(factory: AgentFactory): () => void
 
 /**
- * Create and publish a new agent through the registered factory. Rejects if
- * no factory is registered or creation/setup fails. The resolved
- * {@link AgentHandle} lets the owner tear down exactly this agent.
- * @param options - shared identity, session seed/metadata, and agent options.
- * @returns the handle after setup, rollback-covered publication, and loop start complete.
+ * Start an empty Session and announce `startup`. The registry assigns an ID when omitted.
+ * @param options - identity, metadata, Agent options, setup and cancellation.
+ * @returns the caller-owned Agent handle after publication.
+ * @throws `AGENT_INVALID_OPTIONS` for history inputs that require writable Session data.
  */
-async create(options: CreateAgentOptions): Promise<AgentHandle>
+async create(options: CreateAgentOptions = {}): Promise<AgentHandle>
 
 /**
- * Load a persisted session and resume an agent on it through the registered
- * factory. Rejects if no factory is registered; the factory rejects if
- * session persistence is not configured or persistence/setup fails.
- * @param options - persisted identity, configuration, and setup.
- * @returns the handle after setup, rollback-covered publication, and loop start complete.
+ * Open a persisted Session for writing and announce `resume`.
+ * @param options - persisted identity, Agent options, setup and cancellation.
+ * @returns the caller-owned Agent handle after publication.
  */
 async resume(options: ResumeAgentOptions): Promise<AgentHandle>
 
 /**
- * Create an agent on already acquired Session data through the registered
- * factory. The registry owns `data` from the call on and closes it when no
- * factory is registered.
- * @param data - writable Session data that no Session was constructed from.
- * @param options - mode, configuration, setup, and cancellation.
- * @returns the handle after setup, rollback-covered publication, and loop start complete.
+ * Start an Agent on new, imported or forked data and announce `startup`.
+ * Ownership transfers on entry, even when startup fails or no factory is registered.
+ * @param data - writable data that has not been used to construct a Session.
+ * @param options - Agent options, setup and cancellation.
+ * @returns the caller-owned Agent handle after publication.
+ * @throws `AGENT_INVALID_OPTIONS` for the former `restore` mode. Use {@link resume} for stored Sessions.
  */
-async createFromData(data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>
+async createFromData(data: SessionData, options: AgentStartOptions = {}): Promise<AgentHandle>
 
 /**
  * Insert an already-constructed agent without announcing it. This is the
@@ -1010,32 +1097,36 @@ Types: [Scoped](scope.md) · [UserMessage](session.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 
-<a id="agentrequest-error--waterfall"></a>
+<a id="agentrequest-finish--waterfall"></a>
 
-#### `agent/request-error` — waterfall
+#### `agent/request-finish` — waterfall
 
-Handle one failed model-request attempt before the loop retries or closes its step. A listener returns `{ kind: 'retry' }` without calling `next()` when it owns recovery, or calls `next()` to delegate. The default `undefined` leaves the failure terminal.
+Decide what follows one finished model-request attempt, whatever its finish reason. A listener returns `{ kind: 'retry' }` without calling `next()` to make the loop discard the attempt and send the step's request again, or calls `next()` to delegate. Session changes that the resent request depends on, such as a compaction, go in the action's `beforeResend` when the attempt did not fail, so that the log keeps the discarded attempt ahead of them. With the default `undefined`, a failed attempt (`error` or `aborted`) ends the step with its failure and any other attempt becomes the step's assistant message. A failed attempt is already logged as `assistant/attempt` when listeners run; any other attempt is logged only after they return. Until then, cancelling the turn keeps its text and reasoning as an interrupted `assistant/message`, and a listener that throws makes the loop log it as `assistant/attempt` and fail the turn with that error.
 
 ```ts cordis-catalog
 /**
- * Handle one failed model-request attempt before the loop retries or closes
- * its step. A listener returns `{ kind: 'retry' }` without calling `next()`
- * when it owns recovery, or calls `next()` to delegate. The default
- * `undefined` leaves the failure terminal.
- * @param payload.agent - the agent whose request failed.
- * @param payload.turn - the turn containing the failed request.
- * @param payload.step - the step containing the failed request attempt.
- * @param payload.provider - the provider selected for the failed request.
- * @param payload.failure - serializable facts normalized at the final adapter boundary.
- * @param payload.retryPolicy - the policy of the adapter registration that served the failed request.
- * @param payload.signal - the turn abort signal.
+ * Decide what follows one finished model-request attempt, whatever its
+ * finish reason. A listener returns `{ kind: 'retry' }` without calling
+ * `next()` to make the loop discard the attempt and send the step's request
+ * again, or calls `next()` to delegate. Session changes that the resent
+ * request depends on, such as a compaction, go in the action's
+ * `beforeResend` when the attempt did not fail, so that the log keeps the
+ * discarded attempt ahead of them. With the default `undefined`, a
+ * failed attempt (`error` or `aborted`) ends the step with its failure and
+ * any other attempt becomes the step's assistant message. A failed attempt
+ * is already logged as `assistant/attempt` when listeners run; any other
+ * attempt is logged only after they return. Until then, cancelling the turn
+ * keeps its text and reasoning as an interrupted `assistant/message`, and a
+ * listener that throws makes the loop log it as `assistant/attempt` and
+ * fail the turn with that error.
+ * @param payload - the finished attempt and the turn abort signal.
  * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
  * @mode waterfall
  */
-'agent/request-error'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; failure: LlmFailure; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestErrorAction>): Promise<RequestErrorAction>
+'agent/request-finish'(this: Scoped<Agent>, payload: RequestFinishPayload, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
 ```
 
-Types: [LlmFailure](llm-streaming.md) · [ResolvedRetryPolicy](llm-streaming.md) · [Scoped](scope.md)
+Types: [Scoped](scope.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 

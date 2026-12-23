@@ -768,6 +768,13 @@ declare class Session implements SessionInterface {
       ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []
     ): SessionEvent<T>;
   /**
+     * Read the latest canonical request header without opening a live Session.
+     * @param data - the Session data whose registered state holds the header.
+     * @returns a borrowed read-only header, null before the first request, or undefined when the state is unavailable.
+     * @throws The recorded failure if the header state could not be restored or updated.
+     */
+  static readRequestHeader(data: ReadonlySessionData): Readonly<EpochHeader> | null | undefined;
+  /**
      * The {@link EpochHeader} in force after the log's last header event — the
      * header the NEXT request will be compared against — or undefined before
      * the first `request/header` snapshot. Read from the `requestHeader` state
@@ -810,9 +817,9 @@ Everything else (`turn/*`, `step/*`, `assistant/attempt`, plugin-owned `llm/retr
 
 ## Fork through Session data
 
-`data.fork(childId, { at, meta? })` creates writable child data through the `sessionData` service of the data's context. `at` is a required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. A cut at or beyond `persistedEventCount` is not stored and is rejected, so the inherited cut and the prefix shared with the source are both `at + 1`. `buildForkCreation` computes the child header, seed, inherited cut, and `parentSource` bounds used by the provider.
+`data.fork(childId, { at, meta?, signal? })` creates writable child data through the `sessionData` service of the data's context. `at` is a required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. A cut at or beyond `persistedEventCount` is not stored and is rejected, so the inherited cut and the prefix shared with the source are both `at + 1`. `buildForkCreation` computes the child header, seed, inherited cut, and `parentSource` bounds used by the provider.
 
-Publish the child through `ctx.agents.createFromData`, or run the low-level lifecycle with `ctx.sessions.prepare`, `await childData.flush()`, `enter`, and `announce`. A boundary outside the log throws `SessionForkError` with code `INVALID_BOUNDARY`; array data, which does not implement fork, rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
+Start the child with `ctx.agents.createFromData(childData, { signal })`, or run the low-level lifecycle with `ctx.sessions.prepare`, `await childData.flush()`, `enter`, and `announce`. A boundary outside the log throws `SessionForkError` with code `INVALID_BOUNDARY`; array data, which does not implement fork, rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
 
 `SessionHeader.isSeeded` reports fork history without exposing a positional integer. `Session.inheritedEventCount` keeps the exact checked cut; `ownEvents()` returns events at and after it, and `isOwnSeq(seq)` accepts only an existing child-owned position.
 
@@ -908,6 +915,18 @@ interface CheckSessionLogResult {
 ```
 
 ```ts type-equiv
+/** Inputs of {@link ReadonlySessionData.fork}. */
+interface SessionForkOptions {
+  /** Inclusive fork point: the child inherits events `[0..at]`. */
+  readonly at: SessionSeq
+  /** Child header fields; omitted `cwd` inherits the source header's cwd. */
+  readonly meta?: SessionForkMeta
+  /** Cancellation forwarded to child storage. */
+  readonly signal?: AbortSignal
+}
+```
+
+```ts type-equiv
 /** Read-only access to one Session's header, inherited cut, and events. */
 interface ReadonlySessionData {
   /** Validated, deeply frozen header. */
@@ -970,10 +989,12 @@ interface ReadonlySessionData {
    * child binds that same service. The shared parent prefix ends at `at + 1`,
    * which is also the child's `inheritedEventCount`. The child inherits the
    * source header's `cwd` unless `options.meta.cwd` overrides it; other header
-   * fields come only from `options.meta`.
+   * fields come only from `options.meta`. The service forwards `options.signal`
+   * to storage. Cancellation rejects with the signal's reason and the service
+   * closes any late writer. History already committed to storage remains.
    * @param childId - identity of the new child Session.
-   * @param options - fork point and child header fields.
-   * @returns writable child data owned by the caller until handed to `agents.createFromData`.
+   * @param options - fork point, child header fields, and optional cancellation signal.
+   * @returns writable child data. Pass it to `agents.createFromData` or close it when finished.
    * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not a stored event of this data:
    *   it lies beyond the log, or at or beyond {@link ReadonlySessionData.persistedEventCount}, where data
    *   opened for reading holds interrupted-turn closers that storage does not.
@@ -1059,7 +1080,7 @@ interface SessionStateDefinition<K extends string, S> {
 }
 ```
 
-`fork(childId, { at, meta })` creates writable child data through the `sessionData` service that created the data, with this data as the parent source and events `[0..at]` as the inherited prefix. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`. The fork rejects with `SessionForkError` code `INVALID_BOUNDARY` when `at` is not a stored event of the data, which includes a cut at or beyond `persistedEventCount`, where data opened for reading holds interrupted-turn closers that storage does not, and with `SESSION_DATA_SERVICE_UNAVAILABLE` from array data, which does not implement fork, or when the bound service has expired with its plugin, before anything is stored. `ctx.agents.createFromData(data, { mode })` builds an agent on the child data.
+`fork(childId, { at, meta, signal })` creates writable child data through the `sessionData` service that created the data, with this data as the parent source and events `[0..at]` as the inherited prefix. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`. The fork rejects with `SessionForkError` code `INVALID_BOUNDARY` when `at` is not a stored event of the data, which includes a cut at or beyond `persistedEventCount`, where data opened for reading holds interrupted-turn closers that storage does not, and with `SESSION_DATA_SERVICE_UNAVAILABLE` from array data, which does not implement fork, or when the bound service has expired with its plugin, before anything is stored.
 
 <a id="why-a-turn-ended-turnendreasonmap"></a>
 
@@ -1340,6 +1361,13 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
 @Remote('updateQueue') updateQueue(request: SessionUpdateQueueRequest): Promise<SessionUpdateQueueValue>
 
 /**
+ * Wake an idle Agent to consume its already-pending inbox in original order, resuming a cold Agent first.
+ * @param request - target Session.
+ * @returns acknowledgement that queue resumption was admitted.
+ */
+@Remote('resumeQueue') resumeQueue(request: SessionResumeQueueRequest): Promise<SessionResumeQueueValue>
+
+/**
  * Cancel one active Agent turn without dropping its pending inbox.
  * @param request - Session whose active Agent turn is cancelled.
  * @returns acknowledgement that cancellation was requested.
@@ -1477,6 +1505,8 @@ getStatesFromCache( _header: SessionHeader, _keys?: SessionStateKeySelection, _o
 
 /**
  * Validate a new Session's header and seed and create its storage.
+ * Cancellation rejects with the signal's reason without waiting for storage.
+ * The service closes any late writer. Its ID may remain occupied until then.
  * @param header - complete new header supplied by the caller.
  * @param options - seed, inherited cut, fork parent, and cancellation.
  * @returns writable data owned by the caller, not yet used to construct a Session.

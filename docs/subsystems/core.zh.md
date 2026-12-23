@@ -16,14 +16,14 @@
 
 ## 创建与所有权
 
-消费方通过 `ctx.agents` 创建 agent——`create()` 在一个调用方提供的 `SessionId` 下构建全新会话与 agent，`resume()` 先加载持久会话。创建返回归属所有者的句柄：
+用 `ctx.agents.create()` 新建 Session，调用 `ctx.agents.createFromData(data)` 接管新建、导入或 fork 得到的可写数据并启动 Agent，用 `ctx.agents.resume({ resumeSessionId })` 重新打开已存储的 Session。三者都返回由调用方持有的句柄。
 
 源码：[`packages/core/agent/src/index.ts`](../../packages/core/agent/src/index.ts)
 
 ```ts type-equiv
 /**
- * An owned agent plus its disposer, returned by {@link AgentRegistry.create} /
- * {@link AgentRegistry.resume}. The disposer is a CAPABILITY: among consumers,
+ * An owned agent plus its disposer, returned by {@link AgentRegistry.create},
+ * {@link AgentRegistry.createFromData} or {@link AgentRegistry.resume}. Among consumers,
  * only the holder can tear this agent down. The registered factory provider is
  * also a structural owner because the scoped agent depends on that provider's
  * service API; provider unload stops and drains every live handle it made.
@@ -40,9 +40,52 @@ interface AgentHandle {
 }
 ```
 
-`CreateAgentOptions` 携带共享标识以及新 agent 发布前所需的一切：会话元数据（`meta`——已校验的 `cwd`、fork 谱系、`isSeeded` 标记、来源分类、委派深度与 `agentPreset`）、同级字段 `inheritedEventCount` 所表示的精确 fork cut、可选的 `seed` 历史，以及 fork 时与之共享前 `endSeq` 条 seed 事件的 `parentSource` 父会话、按 agent 的 `AgentOptions`、仅创建期有效的取消 `signal`，以及 `setup`。`ResumeAgentOptions` 是持久标识的对应项：`resumeSessionId`、`agentOptions`、`signal` 与 `setup`。`setup` 回调（`AgentSetup`）在 Session 入库且 `session/created` 完成后、Agent 注册前接收 `(agentCtx, agent)`：上下文拥有作用域注册，显式 Agent 提供确切的子 Session，Context 无需反向属性。凡经 `agentCtx` 注册的内容都先于 `agent/created` 与第一次提示词组装存在。Setup 可以返回在发布前一刻调用的同步 commit；setup 拒绝、commit 抛出或所有者 dispose（资源释放）都会撤销事务并移除 Session，同时保留恢复出的待处理输入及已存储事件。
+三个入口共用 `AgentStartOptions`，其中 `agentOptions`、`setup` 和仅在启动期间生效的 `signal` 均可省略。`createFromData` 直接使用这些选项。`ResumeAgentOptions` 还要求传入 `resumeSessionId`。
 
-`AgentFactory` 是注册表背后的创建接口：循环通过 `ctx.agents.setFactory()` 注册一个普通工厂，其方法委托给包内私有的创建路径，因此消费方使用 `ctx.agents` 时无需依赖具体循环包。注册表把创建选项和调用方 Context 传给工厂；调用方 Context 拥有返回句柄的生命周期。`AgentLoop` 公开服务 API 上唯一的创建方法是 `create(id, options, meta)`，即委托给 `ctx.agents.create()` 的便捷入口。确切的 `create`/`resume` 签名及回滚约定见下方[生成区块](#ctxagents--agentregistry)。
+`CreateAgentOptions` 另有两个可选字段 `sessionId` 和 `meta`。省略 `sessionId` 时，注册表生成 Agent 和 Session 共用的 ID。`meta` 中的 `cwd`、`agentPreset`、`parentSession`、`origin` 和 `delegationDepth` 均可省略。`parentSession` 标识子 Agent 的直接创建者或侧对话、回退后子会话的来源 Session。
+
+`setup(agentCtx, agent)` 在 `session/created` 完成后、Agent 注册前执行。通过该作用域注册的能力在 `agent/created` 和首次组装提示词时可用。setup 可返回同步提交函数，在发布前立即调用。setup 失败、提交抛错或所有者释放时，循环会清理作用域并移除 Session，保留已恢复的待处理输入和已存储的事件。
+
+循环通过 `ctx.agents.setFactory()` 注册 `AgentFactory.start(ownerCtx, request)`。注册表根据入口设置 `request.kind`。`create` 和 `resume` 均通过 `request.sessionId` 传入 ID。在 `data` 分支中，工厂接管 `request.data`，从其 header 中读取 ID。`create` 和 `data` 均发出 `startup` 通知。只有 `resume` 重新打开已存储的 Session 并发出 `resume` 通知。公开方法见[注册表参考](#ctxagents--agentregistry)。
+
+```ts type-equiv
+/** One resolved Session source and the caller's setup, Agent options and cancellation signal. */
+type AgentStartRequest =
+  | (CreateAgentOptions & {
+    readonly kind: 'create'
+    readonly sessionId: SessionId
+    readonly data?: never
+  })
+  | (AgentStartOptions & {
+    readonly kind: 'data'
+    readonly data: SessionData
+    readonly sessionId?: never
+  })
+  | (AgentStartOptions & {
+    readonly kind: 'resume'
+    readonly sessionId: SessionId
+    readonly data?: never
+  })
+```
+
+```ts type-equiv
+/** The driver registers its factory with {@link AgentRegistry.setFactory}. */
+interface AgentFactory {
+  /**
+   * Create an empty Session, accept writable data or reopen a persisted Session.
+   * Enter and announce the Session, await setup and commit, then publish the Agent
+   * and await serial `agent/created` listeners before driving queued work.
+   * On failure pair each started announcement with disposal and unwind the scope.
+   * For `data`, take ownership of the supplied writer on entry. For `create` and
+   * `resume`, pass caller, owner and factory cancellation to the data service.
+   * Close the writer on failure or teardown and report close failures.
+   * @param ownerCtx - caller context that owns setup and the live handle. Factory unload also drains its handles.
+   * @param request - exactly one Session source and the caller's initialization settings.
+   * @returns the owned handle after both announcements complete.
+   */
+  start(ownerCtx: Context, request: AgentStartRequest): Promise<AgentHandle>
+}
+```
 
 <a id="the-agent-handle"></a>
 
@@ -98,6 +141,14 @@ interface Agent {
    * @returns the task promise.
    */
   runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>
+
+  /**
+   * Wake the driver to consume already-pending inbox input in order without
+   * inserting a new message. Latches behind an active maintenance task or
+   * aborting turn so pending work runs once the agent converges to idle;
+   * no-op when the inbox is empty or the agent is disposed.
+   */
+  wake(): void
 
   /**
    * Route identified input to an inbox boundary and optionally wake the driver.
@@ -396,11 +447,44 @@ type PreStepDecision =
   }
 ```
 
-`agent/request-error` 在失败的模型步骤关闭之后、其轮次关闭之前运行。listener 可以在失败轮次的 signal 仍然存活时修复持久状态或 await 策略工作。处理该错误的 listener 返回 `{ kind: 'retry' }` 且不调用 `next()`；默认的 `undefined` 会让失败保持终态。
+`agent/request-finish` 在每次模型请求尝试结束之后、其轮次关闭之前运行，不论结束原因。失败的尝试（`error` 或 `aborted`）此时已记为 `assistant/attempt`；其他尝试要等 listener 返回后才写入日志。payload 描述这次尝试：请求的调用配置、它在 `agent/assistant-stream` 中的 id、适配器报告的用量，以及 loop 发出请求和读完其流的时刻。listener 可以在轮次的 signal 仍然存活时修复持久状态或 await 策略工作。listener 返回 `{ kind: 'retry' }` 且不调用 `next()`，即丢弃这次尝试并重发该步骤的请求；对自己不处理的结束原因则调用 `next()`。动作带 `beforeResend` 时，loop 先把被丢弃的尝试写入日志，等待该回调，再重发请求；尝试未失败时，重发请求所依赖的 Session 变更（例如压缩）放在这里，回调 reject 则轮次失败。默认的 `undefined` 会让失败保持终态，让其他尝试成为该步骤的助手消息。listener 处理未失败的尝试期间轮次被取消时，loop 把其文本与推理保留为一条中断的 `assistant/message`；listener 抛出时，loop 把该尝试记为 `assistant/attempt`，轮次以 listener 的错误失败。
 
 ```ts type-equiv
-/** Action returned by a listener that owns model-request recovery. */
-type RequestErrorAction = { kind: 'retry' } | undefined
+/**
+ * Action returned by a listener that decides what follows one finished model-request attempt.
+ * With `beforeResend`, the loop logs the discarded attempt, awaits the callback, and then
+ * sends the request again; a rejection fails the turn. The callback does not run once the
+ * turn is cancelled.
+ */
+type RequestFinishAction = { kind: 'retry'; beforeResend?: () => Promise<void> } | undefined
+```
+
+```ts type-equiv
+/** One finished model-request attempt, as `agent/request-finish` listeners receive it. */
+interface RequestFinishPayload {
+  /** The agent whose request finished. */
+  agent: Agent
+  /** The turn containing the request. */
+  turn: number
+  /** The step containing the finished attempt. */
+  step: number
+  /** The attempt's id in `agent/assistant-stream` frames. */
+  attemptId: LlmAttemptId
+  /** The call config the loop sent the request with, as logged in its `request/header`. */
+  config: Readonly<LlmCallConfig>
+  /** The finish reason; `error` and `aborted` carry the failure normalized at the final adapter boundary. */
+  reason: FinishReason
+  /** The usage the adapter reported for the attempt; absent when it reported none. */
+  usage?: Readonly<TokenUsage>
+  /** When the loop handed the request to the `llm` service, in epoch milliseconds. */
+  startTime: number
+  /** When the loop finished reading the response stream, in epoch milliseconds; never before `startTime`. */
+  endTime: number
+  /** The policy of the adapter registration that served the request. */
+  retryPolicy: ResolvedRetryPolicy | undefined
+  /** The turn abort signal. */
+  signal: AbortSignal
+}
 ```
 
 `agent/pre-step` 是请求推导前唯一的 waterfall（瀑布式）监听器链。`agent/turn-stopping` 在轮次没有工具或 steering（中途引导）后续时运行，先于最后一次 steering 排空。
@@ -546,7 +630,7 @@ Concrete agent driver service that registers its creation factory on `ctx.agents
 /**
  * Create an agent and session under one caller-supplied identity, owned by
  * the accessing fiber. Delegates to `ctx.agents.create()`. When a persistence
- * backend is mounted, the session's durable identity and any seed are stored
+ * backend is mounted, the session's durable identity is stored
  * before publication.
  * @param id - shared agent/session identity.
  * @param options - concrete loop options.
@@ -634,6 +718,12 @@ composedPreset(ctx: Context): string | undefined
  * @returns Its preset id, or null when no preset composes it.
  */
 @Remote('composed') remoteComposedPreset(agent: Agent): Promise<string | null>
+
+/** Read the display metadata for the preset a Session records.
+ * @param agent Target Agent.
+ * @returns The recorded preset's display source, or null when none is recorded or its definition is unavailable.
+ */
+@Remote('label') remoteLabel(agent: Agent): PresetDisplaySource | null
 
 /** Read a service supplied inside an Agent's isolated preset group.
  * @param agent Agent whose composition is queried.
@@ -750,7 +840,7 @@ withoutInitiator<T>(operation: () => T): T
  * passes the caller's traced context as `ownerCtx`, so ownership follows the
  * caller without stacking proxy layers. Throws if a factory is already
  * registered. Returns the disposer; on dispose the factory slot is cleared.
- * @param factory - the loop-owned factory {@link create}/{@link resume} delegate to.
+ * @param factory - the loop-owned factory for {@link create}, {@link createFromData} and {@link resume}.
  * @returns the disposer that clears the factory slot. The exact
  *   Cordis effect disposer (single-shot): composite (generator) effects may
  *   yield it directly — exact identity nests the teardown in order.
@@ -758,32 +848,29 @@ withoutInitiator<T>(operation: () => T): T
 setFactory(factory: AgentFactory): () => void
 
 /**
- * Create and publish a new agent through the registered factory. Rejects if
- * no factory is registered or creation/setup fails. The resolved
- * {@link AgentHandle} lets the owner tear down exactly this agent.
- * @param options - shared identity, session seed/metadata, and agent options.
- * @returns the handle after setup, rollback-covered publication, and loop start complete.
+ * Start an empty Session and announce `startup`. The registry assigns an ID when omitted.
+ * @param options - identity, metadata, Agent options, setup and cancellation.
+ * @returns the caller-owned Agent handle after publication.
+ * @throws `AGENT_INVALID_OPTIONS` for history inputs that require writable Session data.
  */
-async create(options: CreateAgentOptions): Promise<AgentHandle>
+async create(options: CreateAgentOptions = {}): Promise<AgentHandle>
 
 /**
- * Load a persisted session and resume an agent on it through the registered
- * factory. Rejects if no factory is registered; the factory rejects if
- * session persistence is not configured or persistence/setup fails.
- * @param options - persisted identity, configuration, and setup.
- * @returns the handle after setup, rollback-covered publication, and loop start complete.
+ * Open a persisted Session for writing and announce `resume`.
+ * @param options - persisted identity, Agent options, setup and cancellation.
+ * @returns the caller-owned Agent handle after publication.
  */
 async resume(options: ResumeAgentOptions): Promise<AgentHandle>
 
 /**
- * Create an agent on already acquired Session data through the registered
- * factory. The registry owns `data` from the call on and closes it when no
- * factory is registered.
- * @param data - writable Session data that no Session was constructed from.
- * @param options - mode, configuration, setup, and cancellation.
- * @returns the handle after setup, rollback-covered publication, and loop start complete.
+ * Start an Agent on new, imported or forked data and announce `startup`.
+ * Ownership transfers on entry, even when startup fails or no factory is registered.
+ * @param data - writable data that has not been used to construct a Session.
+ * @param options - Agent options, setup and cancellation.
+ * @returns the caller-owned Agent handle after publication.
+ * @throws `AGENT_INVALID_OPTIONS` for the former `restore` mode. Use {@link resume} for stored Sessions.
  */
-async createFromData(data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>
+async createFromData(data: SessionData, options: AgentStartOptions = {}): Promise<AgentHandle>
 
 /**
  * Insert an already-constructed agent without announcing it. This is the
@@ -1022,32 +1109,36 @@ Types: [Scoped](scope.zh.md) · [UserMessage](session.zh.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 
-<a id="agentrequest-error--waterfall"></a>
+<a id="agentrequest-finish--waterfall"></a>
 
-#### `agent/request-error` — waterfall
+#### `agent/request-finish` — waterfall
 
-Handle one failed model-request attempt before the loop retries or closes its step. A listener returns `{ kind: 'retry' }` without calling `next()` when it owns recovery, or calls `next()` to delegate. The default `undefined` leaves the failure terminal.
+Decide what follows one finished model-request attempt, whatever its finish reason. A listener returns `{ kind: 'retry' }` without calling `next()` to make the loop discard the attempt and send the step's request again, or calls `next()` to delegate. Session changes that the resent request depends on, such as a compaction, go in the action's `beforeResend` when the attempt did not fail, so that the log keeps the discarded attempt ahead of them. With the default `undefined`, a failed attempt (`error` or `aborted`) ends the step with its failure and any other attempt becomes the step's assistant message. A failed attempt is already logged as `assistant/attempt` when listeners run; any other attempt is logged only after they return. Until then, cancelling the turn keeps its text and reasoning as an interrupted `assistant/message`, and a listener that throws makes the loop log it as `assistant/attempt` and fail the turn with that error.
 
 ```ts cordis-catalog
 /**
- * Handle one failed model-request attempt before the loop retries or closes
- * its step. A listener returns `{ kind: 'retry' }` without calling `next()`
- * when it owns recovery, or calls `next()` to delegate. The default
- * `undefined` leaves the failure terminal.
- * @param payload.agent - the agent whose request failed.
- * @param payload.turn - the turn containing the failed request.
- * @param payload.step - the step containing the failed request attempt.
- * @param payload.provider - the provider selected for the failed request.
- * @param payload.failure - serializable facts normalized at the final adapter boundary.
- * @param payload.retryPolicy - the policy of the adapter registration that served the failed request.
- * @param payload.signal - the turn abort signal.
+ * Decide what follows one finished model-request attempt, whatever its
+ * finish reason. A listener returns `{ kind: 'retry' }` without calling
+ * `next()` to make the loop discard the attempt and send the step's request
+ * again, or calls `next()` to delegate. Session changes that the resent
+ * request depends on, such as a compaction, go in the action's
+ * `beforeResend` when the attempt did not fail, so that the log keeps the
+ * discarded attempt ahead of them. With the default `undefined`, a
+ * failed attempt (`error` or `aborted`) ends the step with its failure and
+ * any other attempt becomes the step's assistant message. A failed attempt
+ * is already logged as `assistant/attempt` when listeners run; any other
+ * attempt is logged only after they return. Until then, cancelling the turn
+ * keeps its text and reasoning as an interrupted `assistant/message`, and a
+ * listener that throws makes the loop log it as `assistant/attempt` and
+ * fail the turn with that error.
+ * @param payload - the finished attempt and the turn abort signal.
  * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
  * @mode waterfall
  */
-'agent/request-error'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; failure: LlmFailure; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestErrorAction>): Promise<RequestErrorAction>
+'agent/request-finish'(this: Scoped<Agent>, payload: RequestFinishPayload, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
 ```
 
-Types: [LlmFailure](llm-streaming.zh.md) · [ResolvedRetryPolicy](llm-streaming.zh.md) · [Scoped](scope.zh.md)
+Types: [Scoped](scope.zh.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 

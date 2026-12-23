@@ -32,7 +32,7 @@ describe('accepted translation write settlement', () => {
     })
     const stat = vi.spyOn(b.ctx.sessionPersistence, 'stat')
     const writes: { settled?: Promise<unknown> } = {}
-    const first = storage.run(original.id, identity, new AbortController().signal, async (log) => {
+    const first = storage.run(storage.capture(original.id, new AbortController().signal), identity, async (log) => {
       const seq = await log.request(identity), writing = log.result(seq, 'Saved translation')
       writes.settled = writing.catch((error: unknown) => error)
       return await Promise.race([writing.then(() => 'Saved translation'), deadline.promise])
@@ -45,11 +45,11 @@ describe('accepted translation write settlement', () => {
       await rejected
       let retrySettled = false
       const dispatch = vi.fn(async () => 'Unexpected second provider call')
-      const retry = storage.run(original.id, identity, new AbortController().signal, dispatch)
+      const retry = storage.run(storage.capture(original.id, new AbortController().signal), identity, dispatch)
       pending.push(retry)
       void retry.then(() => { retrySettled = true }, () => { retrySettled = true })
       const otherIdentity = { ...identity, text: 'other source' }
-      expect(await storage.run(original.id, otherIdentity, new AbortController().signal, async (log) => {
+      expect(await storage.run(storage.capture(original.id, new AbortController().signal), otherIdentity, async (log) => {
         const seq = await log.request(otherIdentity)
         await log.result(seq, 'Other translation')
         return 'Other translation'
@@ -83,7 +83,7 @@ describe('accepted translation write settlement', () => {
       if (++flushes === 2) { entered.resolve(undefined); await release.promise }
       return flushed
     })
-    const first = storage.run(original.id, identity, new AbortController().signal, async (log) => {
+    const first = storage.run(storage.capture(original.id, new AbortController().signal), identity, async (log) => {
       const seq = await log.request(identity)
       return await Promise.race([log.result(seq, 'Saved translation').then(() => 'Saved translation'), deadline.promise])
     })

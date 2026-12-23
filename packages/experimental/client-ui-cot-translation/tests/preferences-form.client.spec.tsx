@@ -93,12 +93,12 @@ it('reports provider overrides, rejects an invalid draft, and resets to the inhe
 })
 
 
-it('offers both version-free paid routes only when eligible and keeps selection staged until Save', async () => {
+it('offers the shared auxiliary model choice when mounted and keeps selection staged until Save', async () => {
   const scope = stubConfigForm<CotTranslationPreferences>()
   scope.publish({ status: 'ready', value: { provider: 'bing', targetLanguage: 'auto' },
     base: { provider: 'bing', targetLanguage: 'auto' }, user: {}, writable: true, revision: 4 })
   const form = new TranslationPreferencesForm(scope.scope), { hooks, ...actions } = form.inject()
-  const availability = createSnapshotStore<readonly TranslationProvider[]>(['bing', 'google', 'deepseek-account', 'deepseek-official'])
+  const availability = createSnapshotStore<readonly TranslationProvider[]>(['bing', 'google', 'llm'])
   const refreshProviders = vi.fn(), t: TranslationSettingsProps['t'] = makeTranslate(en)
   const props = { view: 'page' as const, ...actions, useTranslationForm: bindSnapshotSelector(hooks.translationForm),
     useAvailableProviders: bindSnapshotSelector(availability), refreshProviders, t } as TranslationSettingsProps
@@ -106,31 +106,28 @@ it('offers both version-free paid routes only when eligible and keeps selection 
   try {
     expect(refreshProviders).toHaveBeenCalledOnce()
     expect(view.getByLabelText(en.provider)).toHaveProperty('value', 'bing')
-    expect(view.getByRole('option', { name: en.deepseekAccount })).toBeTruthy()
-    expect(view.getByRole('option', { name: en.deepseekOfficial })).toBeTruthy()
-    expect(en.deepseekAccount).not.toMatch(/v?4\.1/)
+    expect(view.getByRole('option', { name: en.selectedModel })).toBeTruthy()
     expect(view.getByText(en.anonymousNotice)).toBeTruthy()
-    expect(view.queryByText(en.paidNotice)).toBeNull()
-    fireEvent.change(view.getByLabelText(en.provider), { target: { value: 'deepseek-account' } })
-    expect(view.getByText(en.paidNotice)).toBeTruthy()
-    expect(en.paidNotice).toContain('Each uncached fragment sends a separate paid')
-    expect(en.paidNotice).toContain('Reopening reasoning reuses saved results')
-    expect(zh.paidNotice).toContain('每个未缓存片段')
-    expect(zh.paidNotice).toContain('重新展开会复用已保存的译文')
+    expect(view.queryByText(en.modelNotice)).toBeNull()
+    fireEvent.change(view.getByLabelText(en.provider), { target: { value: 'llm' } })
+    expect(view.getByText(en.modelNotice)).toBeTruthy()
+    expect(view.getByText(en.privacy)).toBeTruthy()
+    expect(view.queryByText(/billing account|Automatic prefers/)).toBeNull()
+    expect(en.modelNotice).toContain('Each uncached fragment is sent separately to the configured translation model and may incur provider charges')
+    expect(en.modelNotice).toContain('Reopening reasoning reuses saved results')
+    expect(zh.modelNotice).toContain('每个未缓存片段都会单独发送给配置的翻译模型，模型提供商可能收取费用')
+    expect(zh.modelNotice).toContain('重新展开会复用已保存的译文')
     expect(view.queryByText(en.anonymousNotice)).toBeNull()
     expect(scope.mutate).not.toHaveBeenCalled()
     fireEvent.click(view.getByRole('button', { name: en.save }))
-    await vi.waitFor(() => { expect(scope.mutate).toHaveBeenCalledWith([{ op: 'set', path: ['provider'], value: 'deepseek-account' }], 4) })
-    fireEvent.change(view.getByLabelText(en.provider), { target: { value: 'deepseek-official' } })
-    expect(hooks.translationForm.getSnapshot().invalid).toBe(false)
-    expect(view.getByText(en.paidNotice)).toBeTruthy()
+    await vi.waitFor(() => { expect(scope.mutate).toHaveBeenCalledWith([{ op: 'set', path: ['provider'], value: 'llm' }], 4) })
   } finally { view.unmount(); form.dispose() }
 })
 
-it('keeps an unavailable paid choice disabled and offers repair or an explicit reset without selecting a free fallback', () => {
+it('keeps an unavailable model choice disabled and offers repair or an explicit reset without selecting a free fallback', () => {
   const scope = stubConfigForm<CotTranslationPreferences>()
-  scope.publish({ status: 'ready', value: { provider: 'deepseek-official', targetLanguage: 'auto' },
-    base: { provider: 'bing', targetLanguage: 'auto' }, user: { provider: 'deepseek-official' }, writable: true, revision: 6 })
+  scope.publish({ status: 'ready', value: { provider: 'llm', targetLanguage: 'auto' },
+    base: { provider: 'bing', targetLanguage: 'auto' }, user: { provider: 'llm' }, writable: true, revision: 6 })
   const form = new TranslationPreferencesForm(scope.scope), { hooks, ...actions } = form.inject()
   const availability = createSnapshotStore<readonly TranslationProvider[]>(['bing', 'google'])
   const t: TranslationSettingsProps['t'] = makeTranslate(en)
@@ -138,17 +135,18 @@ it('keeps an unavailable paid choice disabled and offers repair or an explicit r
     useAvailableProviders: bindSnapshotSelector(availability), refreshProviders: vi.fn(), t } as TranslationSettingsProps
   const view = render(<TranslationSettings {...props} />)
   try {
-    expect(view.getByLabelText(en.provider)).toHaveProperty('value', 'deepseek-official')
-    const selected = view.getByRole('option', { name: `${en.deepseekOfficial} — unavailable` })
+    expect(view.getByLabelText(en.provider)).toHaveProperty('value', 'llm')
+    const selected = view.getByRole('option', { name: `${en.selectedModel} — unavailable` })
     expect(selected).toHaveProperty('disabled', true)
-    expect(view.queryByRole('option', { name: en.deepseekAccount })).toBeNull()
-    expect(view.getByText(en.providerUnavailable)).toBeTruthy()
-    expect(view.getByText(en.paidNotice)).toBeTruthy()
+    expect(view.queryByRole('option', { name: en.selectedModel })).toBeNull()
+    expect(view.getByRole('status').textContent).toContain('The model service is disabled. Choose Bing or Google, or enable the model service.')
+    expect(view.getByText(en.modelNotice)).toBeTruthy()
     expect(scope.mutate).not.toHaveBeenCalled()
-    act(() => { availability.set(['bing', 'google', 'deepseek-official']) })
-    expect(view.getByLabelText(en.provider)).toHaveProperty('value', 'deepseek-official')
-    expect(view.getByRole('option', { name: en.deepseekOfficial })).toHaveProperty('disabled', false)
+    act(() => { availability.set(['bing', 'google', 'llm']) })
+    expect(view.getByLabelText(en.provider)).toHaveProperty('value', 'llm')
+    expect(view.getByRole('option', { name: en.selectedModel })).toHaveProperty('disabled', false)
     expect(view.queryByText(en.providerUnavailable)).toBeNull()
+    expect(view.getByText(en.modelNotice)).toBeTruthy()
     expect(scope.mutate).not.toHaveBeenCalled()
     fireEvent.click(view.getByRole('button', { name: en.reset }))
     expect(view.getByLabelText(en.provider)).toHaveProperty('value', 'bing')

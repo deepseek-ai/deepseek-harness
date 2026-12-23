@@ -153,17 +153,17 @@ describe('volatile Loader updates', () => {
   it('resolves pending updates and creates fresh references after dependency replacement', async () => {
     const ctx = await runtimeContext()
     const configs: ReturnType<typeof Config>[] = []
-    const consumer = await mountEntry(ctx, { Config, inject: ['volatile-test-provider'], apply(_ctx: Context, config: ReturnType<typeof Config>) {
+    const consumer = await mountEntry(ctx, { Config, inject: ['volatileTestProvider'], apply(_ctx: Context, config: ReturnType<typeof Config>) {
       configs.push(config)
     } }, {})
     await update(consumer, { title: 'pending' })
-    const provider = await ctx.plugin({ apply(owner: Context) { owner.provide('volatile-test-provider', {}) } })
+    const provider = await ctx.plugin({ apply(owner: Context) { owner.provide('volatileTestProvider', {}) } })
     await consumer.await()
     expect(configs[0]!.title.get()).toBe('pending')
     await update(consumer, { title: 'live' })
     await provider.dispose()
     const before = configs[0]!.title
-    await ctx.plugin({ apply(owner: Context) { owner.provide('volatile-test-provider', {}) } })
+    await ctx.plugin({ apply(owner: Context) { owner.provide('volatileTestProvider', {}) } })
     await consumer.await()
     expect(configs).toHaveLength(2)
     expect(configs[1]!.title.get()).toBe('live')
@@ -388,25 +388,25 @@ it.each([true, false])('keeps old references untouched when isolation replaces a
   const ctx = await runtimeContext()
   const configs: ReturnType<typeof Config>[] = []
   const notifications = vi.fn()
-  ctx.loader.builtins.provider = { apply(owner: Context) { owner.provide('volatile-isolated-service', {}) } }
+  ctx.loader.builtins.provider = { apply(owner: Context) { owner.provide('volatileIsolatedService', {}) } }
   ctx.loader.builtins.consumer = {
-    inject: ['volatile-isolated-service'], Config,
+    inject: ['volatileIsolatedService'], Config,
     apply(owner: Context, config: ReturnType<typeof Config>) {
       configs.push(config)
       owner.on('loader/volatile-update', notifications)
     },
   }
   const provider = (realm: string) => ctx.loader.create({
-    name: 'cordis:provider', isolate: { 'volatile-isolated-service': realm },
+    name: 'cordis:provider', isolate: { 'volatileIsolatedService': realm },
   })
   await provider('a')
   if (available) await provider('b')
   const id = await ctx.loader.create({
-    name: 'cordis:consumer', isolate: { 'volatile-isolated-service': 'a' }, config: { title: 'old' },
+    name: 'cordis:consumer', isolate: { 'volatileIsolatedService': 'a' }, config: { title: 'old' },
   })
   await ctx.loader.await()
   const original = configs[0]!
-  await ctx.loader.resolve(id).update({ isolate: { 'volatile-isolated-service': 'b' }, config: { title: 'new' } })
+  await ctx.loader.resolve(id).update({ isolate: { 'volatileIsolatedService': 'b' }, config: { title: 'new' } })
   await ctx.loader.await()
   expect(configs).toHaveLength(available ? 2 : 1)
   expect(original.title.get()).toBe('old')
@@ -493,12 +493,12 @@ it.each([false, true])('retains raw expression edits for dependency restoration 
   const ctx = await runtimeContext()
   const schema = z.object({ value: volatile ? z.string().volatile() : z.string() })
   const values: unknown[] = []
-  const provide = (a: string, b: string) => ctx.plugin({ apply(owner: Context) { owner.provide('volatile-expression-source', { a, b }) } })
+  const provide = (a: string, b: string) => ctx.plugin({ apply(owner: Context) { owner.provide('volatileExpressionSource', { a, b }) } })
   const provider = await provide('same', 'same')
-  const fiber = await mountEntry(ctx, { Config: schema, inject: ['volatile-expression-source'], apply(_owner: Context, config: ReturnType<typeof schema>) {
+  const fiber = await mountEntry(ctx, { Config: schema, inject: ['volatileExpressionSource'], apply(_owner: Context, config: ReturnType<typeof schema>) {
     values.push(typeof config.value === 'string' ? config.value : config.value.get())
-  } }, { value: { __jsExpr: "ctx.get('volatile-expression-source').a" } })
-  const raw = { value: { __jsExpr: "ctx.get('volatile-expression-source').b" } }
+  } }, { value: { __jsExpr: "ctx.get('volatileExpressionSource').a" } })
+  const raw = { value: { __jsExpr: "ctx.get('volatileExpressionSource').b" } }
   await fiber.entry!.update({ config: raw })
   await fiber.await()
   expect(values).toEqual(volatile ? ['same'] : ['same', 'same'])
@@ -512,15 +512,15 @@ it.each([false, true])('retains raw expression edits for dependency restoration 
 it('remounts when changed expressions resolve to ordinary values different from the live config', async () => {
   const ctx = await runtimeContext()
   const source = { a: 'initial', b: 'initial' }
-  ctx.provide('volatile-expression-source', source)
+  ctx.provide('volatileExpressionSource', source)
   const configs: ReturnType<typeof Config>[] = []
   const events = vi.fn()
   const fiber = await mountEntry(ctx, { Config, apply(owner: Context, config: ReturnType<typeof Config>) {
     configs.push(config)
     owner.on('loader/volatile-update', events)
-  } }, { fixed: { __jsExpr: "ctx.get('volatile-expression-source').a" }, title: 'old' })
+  } }, { fixed: { __jsExpr: "ctx.get('volatileExpressionSource').a" }, title: 'old' })
   source.a = source.b = 'changed'
-  await update(fiber, { fixed: { __jsExpr: "ctx.get('volatile-expression-source').b" }, title: 'new' })
+  await update(fiber, { fixed: { __jsExpr: "ctx.get('volatileExpressionSource').b" }, title: 'new' })
   expect(configs).toHaveLength(2)
   expect(configs[0]!.title.get()).toBe('old')
   expect(configs[1]!.fixed).toBe('changed')
@@ -531,7 +531,7 @@ it('remounts when changed expressions resolve to ordinary values different from 
 it('compares ordinary URL transforms by value and remounts when an expression result changes', async () => {
   const ctx = await runtimeContext()
   const source = { value: 'initial' }
-  ctx.provide('volatile-transform-source', source)
+  ctx.provide('volatileTransformSource', source)
   const schema = z.object({
     url: z.transform(z.string(), value => new URL(value), true),
     fixed: z.string(),
@@ -539,7 +539,7 @@ it('compares ordinary URL transforms by value and remounts when an expression re
   })
   const events = vi.fn()
   const mount = vi.fn(function (owner: Context) { owner.on('loader/volatile-update', events) })
-  const fixed = { __jsExpr: "ctx.get('volatile-transform-source').value" }
+  const fixed = { __jsExpr: "ctx.get('volatileTransformSource').value" }
   const raw = { url: 'https://example.com/', fixed, live: 'old' }
   const fiber = await mountEntry(ctx, { Config: schema, apply: mount }, raw)
   const current = fiber.effectiveConfig as ReturnType<typeof schema>
@@ -564,11 +564,11 @@ it('compares ordinary URL transforms by value and remounts when an expression re
 it('remounts when an ordinary parent expression removes a live reference path', async () => {
   const ctx = await runtimeContext()
   const source: { block: { value: string } | undefined } = { block: { value: 'old' } }
-  ctx.provide('volatile-path-source', source)
+  ctx.provide('volatilePathSource', source)
   const schema = z.object({ block: z.object({ value: z.string().volatile() }).extra('default', undefined), live: z.string().volatile() })
   const events = vi.fn()
   const mount = vi.fn(function (owner: Context) { owner.on('loader/volatile-update', events) })
-  const raw = { block: { __jsExpr: "ctx.get('volatile-path-source').block" }, live: 'old' }
+  const raw = { block: { __jsExpr: "ctx.get('volatilePathSource').block" }, live: 'old' }
   const fiber = await mountEntry(ctx, { Config: schema, apply: mount }, raw)
   const current = fiber.effectiveConfig as ReturnType<typeof schema>
   source.block = undefined

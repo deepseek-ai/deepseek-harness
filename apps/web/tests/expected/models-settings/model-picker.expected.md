@@ -6,6 +6,9 @@
   - button "取消全选"
   - list:
     - listitem:
+      - checkbox "DeepSeek-Flash" [checked]
+      - text: DeepSeek-Flash
+    - listitem:
       - checkbox "MiniMax-M2.7" [checked]
       - text: MiniMax-M2.7
     - listitem:
@@ -20,5 +23,8 @@
     - listitem:
       - checkbox "MiniMax-M4" [checked]
       - text: MiniMax-M4
+    - listitem:
+      - checkbox "MiniMax-M4-Highspeed" [checked]
+      - text: MiniMax-M4-Highspeed
   - button "取消"
   - button "更新列表"

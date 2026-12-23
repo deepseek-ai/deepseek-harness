@@ -30,7 +30,7 @@ async function fakeAgent(ctx: Context, rawId: string): Promise<Agent> {
     status: 'idle',
     ctx: scope.ctx,
     send: () => {},
-    followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
+    followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel() {},
     runMaintenance: job => job(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
@@ -240,71 +240,77 @@ describe('tool-terminal foreground API', () => {
       }
     })
     const sdk = renderToolsSdk(schemas)
-    const outputMapStart = sdk.indexOf('interface ToolOutputMap')
-    const outputMapEnd = sdk.indexOf('\n\ntype ToolName', outputMapStart)
+    const outputs = schemas
+      .map(schema => schema.name)
+      .sort()
+      .map((name) => {
+        const start = sdk.indexOf(`Available \`run_code\` tool \`${name}\`:\n`)
+        const arrow = sdk.indexOf('=> Promise<', start)
+        const end = sdk.indexOf('\n```', arrow)
+        return `${name}: ${sdk.slice(arrow + '=> Promise<'.length, end - 1)}`
+      })
+      .join('\n')
 
-    expect(sdk.slice(outputMapStart, outputMapEnd)).toMatchInlineSnapshot(`
-      "interface ToolOutputMap {
-        terminal_close: {
-          sessionId: string;
-          outcome: "closed" | "already-closing";
-        };
-        terminal_list: ({
-          sessionId: string;
-          name?: string;
-          type: string;
-          pid?: number;
-          status: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          control?: "agent" | "user";
-        })[];
-        terminal_open: {
-          sessionId: string;
-          name?: string;
-          type: string;
-          pid?: number;
-          status: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          control?: "agent" | "user";
-          motd: string;
-        };
-        terminal_read: {
-          text: string;
-          totalLines: number;
-          lineBegin: number;
-          lineEnd: number;
-          truncated: boolean;
-        };
-        terminal_send: {
-          kind: "background";
-          jobId: string;
+    expect(outputs).toMatchInlineSnapshot(`
+      "terminal_close: {
+        sessionId: string;
+        outcome: "closed" | "already-closing";
+      }
+      terminal_list: ({
+        sessionId: string;
+        name?: string;
+        type: string;
+        pid?: number;
+        status: {
+          kind: "running";
         } | {
-          kind: "foreground";
-          viewport: string;
-          waitReason: "stdin_read" | "inferred_idle" | "timeout" | "session_exit";
-          sessionStatus: {
-            kind: "running";
-          } | {
-            kind: "exited";
-            exitCode: number | null;
-            signal: string | null;
-          };
-          truncated: boolean;
+          kind: "exited";
+          exitCode: number | null;
+          signal: string | null;
         };
-        terminal_signal: {
-          delivered: true;
-          targetPgid: number;
+        control?: "agent" | "user";
+      })[]
+      terminal_open: {
+        sessionId: string;
+        name?: string;
+        type: string;
+        pid?: number;
+        status: {
+          kind: "running";
+        } | {
+          kind: "exited";
+          exitCode: number | null;
+          signal: string | null;
         };
+        control?: "agent" | "user";
+        motd: string;
+      }
+      terminal_read: {
+        text: string;
+        totalLines: number;
+        lineBegin: number;
+        lineEnd: number;
+        truncated: boolean;
+      }
+      terminal_send: {
+        kind: "background";
+        jobId: string;
+      } | {
+        kind: "foreground";
+        viewport: string;
+        waitReason: "stdin_read" | "inferred_idle" | "timeout" | "session_exit";
+        sessionStatus: {
+          kind: "running";
+        } | {
+          kind: "exited";
+          exitCode: number | null;
+          signal: string | null;
+        };
+        truncated: boolean;
+      }
+      terminal_signal: {
+        delivered: true;
+        targetPgid: number;
       }"
     `)
   })
