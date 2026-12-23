@@ -3059,9 +3059,6 @@
     "d8296c2a2fe9a34d057a4b0ef5e79377f182ea7e187d7a12c5b02e703dea843b": 1,
     "df335f707be30f9333ecc111c09f29e2f56a46cade55a453d8268124ef49b48e": 1
   },
-  "packages/experimental/forge-github/src/compare.ts": {
-    "9592c96b44fa701ab5eb583321f8594a2948029c2e67b98582a64f7c4cf6fbf4": 1
-  },
   "packages/experimental/forge-github/src/gh.ts": {
     "4a1ca28c98e52694c05920449f4eaf7384b33453a3d0ea3df88999524d624f01": 1,
     "5b105ad391e47270b86019df10d3109e65b7b4c2ad521c0ab75eba5b20b4ce69": 1,
@@ -3073,20 +3070,8 @@
     "7d9222a50aaf93b896f18f682376e725910d5c3c272fb1d130a0046f9d70622e": 1,
     "d5b0b961af72356cc6cb2cf39441d7e0c281c4f1360089aa06a8b8dce379d429": 1
   },
-  "packages/experimental/forge-github/src/overview.ts": {
-    "768ddf51732106996ad2ba12e41f946b10e1928cea8da103b2421830a0290182": 1,
-    "e64ee0e18e2ee9c4341439902e6d3ea08bd6b091e532eda043b0f8abbb81e686": 1
-  },
   "packages/experimental/forge-github/src/review.ts": {
     "d1c0979e81447685a3aab698f9c7be89bcf9e244b28a6a684a636ee8107506d2": 1
-  },
-  "packages/experimental/forge-github/src/urls.ts": {
-    "6a5efbc7a1a64f39db74e980e54e32697ea9fd604da476b19d7983e07a511abf": 1,
-    "740e9ee4151a27e8e591774f1c726787cd64d5714605c5685d5aa4125affa3d6": 1
-  },
-  "packages/experimental/forge-github/src/viewed.ts": {
-    "768ddf51732106996ad2ba12e41f946b10e1928cea8da103b2421830a0290182": 1,
-    "e64ee0e18e2ee9c4341439902e6d3ea08bd6b091e532eda043b0f8abbb81e686": 1
   },
   "packages/experimental/forge-gitlab/src/glab.ts": {
     "1faa98e12d88ab2a5aae32b20225e044dc1ac48635da87ce0ae204cd6e1c74ca": 1,
@@ -3097,10 +3082,6 @@
     "449b7eaf43660da8e9c7b8430b13d5b478aba4af0413d8978a98ab0ebd8cca10": 1,
     "a46ca21c8ac3ea0ba9af42c3f190254103d5e2f55b92d9ddab05b8ea5662ca6b": 1,
     "c4fe2972ad5253943f43fff8b0d30d2abd31a5b5d06648b393195d9652009dec": 1
-  },
-  "packages/experimental/forge-gitlab/src/urls.ts": {
-    "3b820707a77db0d4c2cd439a3104cd875b45783ecd9d529fcecc208510363e7e": 1,
-    "941e656fdb429c5621f4abb03ceb86ea17614b37f0dd02024cd78d9962702208": 1
   },
   "packages/experimental/forge-session/src/commands.ts": {
     "317d02fca8a4b72c65e5be9190c12d675292e834ae186766f470d6c567a72c39": 1,
