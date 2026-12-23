@@ -10,7 +10,7 @@ import {
 } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
-import type { SessionSearchField } from '@deepseek-ai/dsh-session-search'
+import { SESSION_SEARCH_FIELDS, type SessionSearchField } from '@deepseek-ai/dsh-session-search'
 
 interface SessionSearchArgs {
   query: string
@@ -28,7 +28,7 @@ interface SessionSearchArgs {
 
 const fieldsParameter = {
   type: 'array',
-  items: { type: 'string', enum: ['title', 'prompt', 'response', 'thinking', 'tool-call', 'tool-result'] },
+  items: { type: 'string', enum: SESSION_SEARCH_FIELDS },
   description: 'Fields to search: session titles, user prompts, assistant responses, assistant thinking, tool calls, or tool results. Omit for the default fields. A field this deployment does not index is skipped; asking only for unindexed fields is an error that lists the indexed ones.',
 } as const
 
