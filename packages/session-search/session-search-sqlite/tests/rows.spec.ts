@@ -1,6 +1,8 @@
 /** Checked reads of SQLite rows. @module */
 import { describe, expect, it } from 'vitest'
+import { SESSION_SEARCH_FIELDS } from '@deepseek-ai/dsh-session-search'
 import { readOne, readRow, readRows } from '../src/rows.ts'
+import { fieldCode, fieldOfCode } from '../src/writer.ts'
 
 describe('row checks', () => {
   it('reads well-typed columns', () => {
@@ -25,5 +27,10 @@ describe('row checks', () => {
 
   it('rejects a missing required row', () => {
     expect(() => readOne(undefined, { a: 'int' })).toThrow(expect.objectContaining({ code: 'SESSION_SEARCH_INDEX_FAILED' }))
+  })
+
+  it('reads every stored field code back and rejects an unknown one', () => {
+    expect(SESSION_SEARCH_FIELDS.map(field => fieldOfCode(fieldCode(field)))).toEqual(SESSION_SEARCH_FIELDS)
+    expect(() => fieldOfCode(SESSION_SEARCH_FIELDS.length)).toThrow(expect.objectContaining({ code: 'SESSION_SEARCH_INDEX_FAILED' }))
   })
 })

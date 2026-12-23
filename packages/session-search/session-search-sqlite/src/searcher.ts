@@ -10,7 +10,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type {
-  SessionSearchField,
   SessionSearchNumberRange,
   SessionSearchMatch,
   SessionSearchSessionHit,
@@ -216,7 +215,7 @@ export class SessionSearcher {
     return rows.map(row => ({
       seq: SessionSeq(row.seq),
       time: row.time,
-      field: fieldOfCode(row.field) as SessionSearchField,
+      field: fieldOfCode(row.field),
       ...buildExcerpt(decodeStoredText(row.text), query.terms, this.config.snippetChars, this.folder),
     }))
   }
@@ -304,7 +303,7 @@ export class SessionSearcher {
       createdAt: session.created_at,
       ...(session.parent_session === null ? {} : { parentSession: SessionId(session.parent_session) }),
       match: {
-        field: fieldOfCode(best.field) as SessionSearchField,
+        field: fieldOfCode(best.field),
         seq: SessionSeq(best.seq),
         time: best.time,
         ...buildExcerpt(bestText, query.terms, this.config.snippetChars, this.folder),

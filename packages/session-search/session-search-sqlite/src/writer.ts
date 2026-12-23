@@ -6,7 +6,7 @@
  */
 
 import type { DatabaseSync } from 'node:sqlite'
-import type { SessionSearchField } from '@deepseek-ai/dsh-session-search'
+import { SessionSearchError, type SessionSearchField } from '@deepseek-ai/dsh-session-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { runStatement } from './database.ts'
 import type { ExtractedEventFields } from './extract.ts'
@@ -38,10 +38,13 @@ const FIELDS_BY_CODE: readonly SessionSearchField[] = ['title', 'prompt', 'respo
 /**
  * Read a stored field code back.
  * @param code - `docs.field` value.
- * @returns the field, or `undefined` for an unknown code.
+ * @returns the field.
+ * @throws {SessionSearchError} `SESSION_SEARCH_INDEX_FAILED` for a code no field stores.
  */
-export function fieldOfCode(code: number): SessionSearchField | undefined {
-  return FIELDS_BY_CODE[code]
+export function fieldOfCode(code: number): SessionSearchField {
+  const field = FIELDS_BY_CODE[code]
+  if (field === undefined) throw new SessionSearchError(`unknown field code ${code} in the session search index`, 'SESSION_SEARCH_INDEX_FAILED')
+  return field
 }
 
 /** Header facts of one indexed Session. */
