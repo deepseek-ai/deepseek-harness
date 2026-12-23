@@ -115,10 +115,10 @@ export class WorkspaceSessionDeleteUnsupportedError extends /* plain-error: Rout
 }
 
 /**
- * A deleteSession request could not release every live holder of the
- * deletion set within `deleteReleaseTimeoutMs`. Nothing was written; the
- * release keeps running in the background, so a retry can succeed once it
- * finishes.
+ * A deleteSession request waited `deleteReleaseTimeoutMs` for the
+ * `workspace/session-deleting` listeners to release the deletion set's live
+ * holders. Nothing was written; the release keeps running in the background,
+ * so a retry can succeed once it finishes.
  */
 export class WorkspaceSessionReleaseTimeoutError extends /* plain-error: Routed by class like the archive errors. */ Error {
   /**
@@ -136,8 +136,8 @@ export class WorkspaceSessionReleaseTimeoutError extends /* plain-error: Routed 
  * A deletion failed after it held every member's write lock: stored history
  * could not be removed, or removing the deleted members from the registry
  * failed. Members that still exist keep their registry state; members already
- * removed from session persistence stay removed. Work stopped by the release
- * and owner clean-up already performed are not undone.
+ * removed from session persistence stay removed. Work that
+ * `workspace/session-deleting` listeners stopped is not restarted.
  */
 export class WorkspaceSessionDeleteFailedError extends /* plain-error: Routed by class like the archive errors. */ Error {
   /**
@@ -204,21 +204,29 @@ export interface ArchiveSessionOptions {
   readonly stopActivity?: boolean
 }
 
-/** The Sessions one permanent deletion removes, root first. */
-export interface SessionDeletionRequest {
-  readonly sessionIds: readonly SessionId[]
+/** How one permanent deletion ended for each member of its deletion set. */
+export interface SessionDeletionOutcome {
+  /** Members gone from session persistence and from the registry, root first. */
+  readonly deleted: readonly SessionId[]
+  /**
+   * Members the deletion did not remove, root first: the whole set when the
+   * deletion stopped before removing stored history or when updating the
+   * registry failed, otherwise the members that still exist.
+   */
+  readonly remaining: readonly SessionId[]
 }
 
 /** One `workspace/session-deleting` dispatch. */
-export interface SessionCleanupRequest extends SessionDeletionRequest {
+export interface SessionDeletionRequest {
+  /** The Sessions the deletion removes, root first. */
+  readonly sessionIds: readonly SessionId[]
   /**
-   * Aborted when the registry stops waiting for this dispatch, which is the
-   * deletion's cleanup timeout. A listener that observes the abort must not
-   * start new writes: the deletion goes on to remove the stored history, and
-   * a member that survives a later failure must not lose owner data written
-   * after the registry stopped waiting.
+   * Resolves once the deletion has settled, after its write locks are
+   * released and before `deleteSession` returns; it never rejects. It cannot
+   * resolve while the registry still waits for the dispatch, so a listener
+   * must not await it before returning.
    */
-  readonly signal: AbortSignal
+  readonly settled: Promise<SessionDeletionOutcome>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -273,61 +281,35 @@ declare module '@deepseek-ai/cordis' {
      */
     'workspace/session-unarchiving'(request: SessionActivityRequest): Promise<void> | void
     /**
-     * Release every live holder of the Sessions being deleted. Dispatched
-     * before their write locks are taken and before any registry state is
-     * written; the registry does not block admission of the members, so work
-     * started for a member after its release can make the deletion fail. A
-     * listener that holds an Agent for a member drains its subagent
+     * Prepare the Sessions of one permanent deletion. Dispatched once per
+     * deletion, before any write lock is taken or registry state is written.
+     * A listener that holds an Agent for a member drains its subagent
      * descendants and disposes it, which stops the turn, cancels owned
-     * background work, and closes the write handle. The registry waits for the
-     * listeners up to `deleteReleaseTimeoutMs`; after the timeout the deletion
-     * fails with `WorkspaceSessionReleaseTimeoutError` without changing
-     * registry state, and the release continues in the background. A rejection is logged and does not fail
-     * the deletion by itself; a holder that is still open makes taking the
-     * write lock fail.
-     * @param request - the deletion set.
+     * background work, and closes the write handle; a listener that needs
+     * owner data or Session logs to clean up reads them before returning.
+     * Owner data is removed only for `deleted` members after
+     * `request.settled`, and `remaining` members keep theirs. The registry
+     * waits for the listeners up to `deleteReleaseTimeoutMs`; after the
+     * timeout the deletion fails with `WorkspaceSessionReleaseTimeoutError`
+     * and the listeners continue in the background. A rejection is logged and
+     * does not fail the deletion by itself; a holder that is still open makes
+     * taking the write lock fail. The registry does not block admission of
+     * the members, so work started for a member after its release can make
+     * the deletion fail. Work chained on `request.settled` is not awaited and
+     * reports its own failures; a process exit before the deletion settles
+     * leaves it undone.
+     * @param request - the deletion set and its outcome.
      * @mode parallel
      */
-    'workspace/session-release'(request: SessionDeletionRequest): Promise<void> | void
-    /**
-     * Remove owner data that refers to the Sessions being deleted, such as
-     * scheduled tasks or cached projections. Dispatched while the registry
-     * holds every member's write lock and before stored history is removed,
-     * so listeners can still read the Session logs. The registry waits up to
-     * `deleteCleanupTimeoutMs` and then aborts `request.signal`; a cleanup
-     * that outlives the timeout keeps running while the deletion removes the
-     * stored history, so a listener that observes the abort must not start
-     * new writes and a later result must stay idempotent against an
-     * already-removed Session. A deletion that fails later may be retried,
-     * so listeners must be idempotent. A rejection is logged and does not
-     * fail the deletion.
-     * @param request - the deletion set and its cancellation signal.
-     * @mode parallel
-     */
-    'workspace/session-deleting'(request: SessionCleanupRequest): Promise<void> | void
-    /**
-     * Announce the members of a deletion set that are gone from session
-     * persistence and from the registry. Dispatched once per deletion with
-     * that subset, so a deletion that leaves members behind still announces
-     * the members it did remove; not dispatched when no member is gone. A
-     * deletion interrupted by a process exit announces nothing. The registry
-     * does not await listeners before resolving the deletion; a rejection is
-     * logged.
-     * @param request - the deleted Sessions.
-     * @mode parallel
-     */
-    'workspace/session-deleted'(request: SessionDeletionRequest): Promise<void> | void
+    'workspace/session-deleting'(request: SessionDeletionRequest): Promise<void> | void
   }
 }
 
 /** Default maximum Session cwd resolutions in flight while indexing headers. */
 const DEFAULT_INDEX_CONCURRENCY = 4
 
-/** Default wait for `workspace/session-release` listeners during a deletion. */
-const DEFAULT_DELETE_RELEASE_TIMEOUT_MS = 3_000
-
 /** Default wait for `workspace/session-deleting` listeners during a deletion. */
-const DEFAULT_DELETE_CLEANUP_TIMEOUT_MS = 10_000
+const DEFAULT_DELETE_RELEASE_TIMEOUT_MS = 3_000
 
 /** Workspace registry deployment policy. */
 export interface Config {
@@ -337,16 +319,10 @@ export interface Config {
    */
   readonly indexConcurrency?: number
   /**
-   * Milliseconds a Session deletion waits for the `workspace/session-release`
+   * Milliseconds a Session deletion waits for the `workspace/session-deleting`
    * listeners before it fails. Defaults to 3000.
    */
   readonly deleteReleaseTimeoutMs?: number
-  /**
-   * Milliseconds a Session deletion waits for the `workspace/session-deleting`
-   * listeners before it removes the stored history without them. Defaults to
-   * 10000.
-   */
-  readonly deleteCleanupTimeoutMs?: number
 }
 
 interface BootstrapGroup {
@@ -403,7 +379,6 @@ export class WorkspaceRegistry extends Service {
   static Config: z<Config, Required<Config>> = z.object({
     indexConcurrency: z.natural().min(1).default(DEFAULT_INDEX_CONCURRENCY),
     deleteReleaseTimeoutMs: z.natural().min(1).default(DEFAULT_DELETE_RELEASE_TIMEOUT_MS),
-    deleteCleanupTimeoutMs: z.natural().min(1).default(DEFAULT_DELETE_CLEANUP_TIMEOUT_MS),
   })
 
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
@@ -412,7 +387,6 @@ export class WorkspaceRegistry extends Service {
   /** Bounds Session cwd resolutions across concurrent header indexing. */
   private readonly indexLimit: LimitFunction
   private readonly deleteReleaseTimeoutMs: number
-  private readonly deleteCleanupTimeoutMs: number
   private readonly entities = new Map<WorkspaceId, WorkspaceEntity>()
   private readonly headers = new Map<SessionId, SessionHeader>()
   private readonly sessionPaths = new Map<SessionId, string>()
@@ -450,7 +424,6 @@ export class WorkspaceRegistry extends Service {
     const resolved = WorkspaceRegistry.Config(config)
     this.indexLimit = pLimit(resolved.indexConcurrency)
     this.deleteReleaseTimeoutMs = resolved.deleteReleaseTimeoutMs
-    this.deleteCleanupTimeoutMs = resolved.deleteCleanupTimeoutMs
   }
 
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
@@ -779,16 +752,16 @@ export class WorkspaceRegistry extends Service {
    *
    * Before anything is written the root must exist and must not be a
    * subagent whose creator still exists and session persistence must support
-   * deletion. The registry dispatches `workspace/session-release`, waits up to
-   * `deleteReleaseTimeoutMs`, and then takes each member's write lock; a
-   * release that does not finish in time or a member still owned by another
+   * deletion. The registry dispatches `workspace/session-deleting`, waits up
+   * to `deleteReleaseTimeoutMs`, and then takes each member's write lock; a
+   * dispatch that does not finish in time or a member still owned by another
    * process refuses the deletion before any state changes. With every lock
-   * held it dispatches `workspace/session-deleting` and removes the stored
-   * history, descendants first. It then checks which members are gone and
-   * removes those from the header index, their Workspace accounts, and the
-   * archive and pin sets; members that still exist keep their registry state.
-   * `workspace/session-deleted` announces the gone members, which is a subset
-   * of the set when some member survives. The registry writes no state while
+   * held it removes the stored history, descendants first. It then checks
+   * which members are gone and removes those from the header index, their
+   * Workspace accounts, and the archive and pin sets; members that still
+   * exist keep their registry state. The dispatch's `settled` promise
+   * resolves with the gone and remaining members on every path after the
+   * dispatch, failures included. The registry writes no state while
    * the deletion runs, so admission is not blocked, and a crash mid-deletion
    * is not recovered. The deletion dispatches neither `workspace/session-stop`
    * nor `workspace/session-archived`, and asks no
@@ -820,14 +793,17 @@ export class WorkspaceRegistry extends Service {
       ...await this.listStoredHeaders(),
       ...(this.ctx.get('sessions')?.list() ?? []).map(session => session.header),
     ])
+    const settled = Promise.withResolvers<SessionDeletionOutcome>()
+    let outcome: SessionDeletionOutcome = { deleted: [], remaining: sessionIds }
     let reservations: SessionDeletionReservation[] = []
     try {
-      reservations = await this.acquireDeletionReservations(rootId, sessionIds)
+      reservations = await this.acquireDeletionReservations(rootId, { sessionIds, settled: settled.promise })
       // A live-only root can end during its release; nothing is left to delete.
       if (!(await this.sessionKnown(rootId))) throw new WorkspaceUnknownSessionError(rootId, 'delete')
       let failure: { readonly cause: unknown } | undefined
       try {
-        await this.removeDeletionSet(reservations, sessionIds)
+        // Descendants go first: a failed child leaves the root as the retry entry.
+        for (const reservation of [...reservations].reverse()) await reservation.delete()
       } catch (error: unknown) {
         failure = { cause: error }
       }
@@ -835,7 +811,7 @@ export class WorkspaceRegistry extends Service {
       try {
         const forgotten = await this.enqueueOperation(() => this.forgetDeletedSessions(sessionIds))
         remaining = forgotten.remaining
-        this.announceDeletion(forgotten.gone)
+        outcome = { deleted: forgotten.gone, remaining }
       } catch (error: unknown) {
         throw new WorkspaceSessionDeleteFailedError(rootId, sessionIds, failure === undefined
           ? error
@@ -850,19 +826,21 @@ export class WorkspaceRegistry extends Service {
       return sessionIds
     } finally {
       await this.releaseReservations(reservations)
+      settled.resolve(outcome)
     }
   }
 
   /**
-   * Release the live holders and take every member's write lock. A release
-   * timeout or a lock held by another process throws; every reservation
-   * already taken is released first.
+   * Dispatch `workspace/session-deleting` and take every member's write lock.
+   * A dispatch timeout or a lock held by another process throws; every
+   * reservation already taken is released first.
    */
   private async acquireDeletionReservations(
     rootId: SessionId,
-    sessionIds: readonly SessionId[],
+    request: SessionDeletionRequest,
   ): Promise<SessionDeletionReservation[]> {
-    await this.releaseDeletionSet(rootId, { sessionIds })
+    await this.dispatchDeleting(rootId, request)
+    const { sessionIds } = request
     const persistence = this.ctx.sessionPersistence
     const reservations: SessionDeletionReservation[] = []
     try {
@@ -885,62 +863,13 @@ export class WorkspaceRegistry extends Service {
     }
   }
 
-  /** Dispatch `workspace/session-deleted` for the members confirmed gone. */
-  private announceDeletion(gone: readonly SessionId[]): void {
-    if (gone.length === 0) return
-    this.ctx.parallel('workspace/session-deleted', { sessionIds: gone }).catch((error: unknown) => {
-      this.logListenerFailures(error, `announcing the deletion of session(s) ${gone.join(', ')} failed`)
-    })
-  }
-
-  /** Clean owner data under the held reservations and remove stored history. */
-  private async removeDeletionSet(
-    reservations: readonly SessionDeletionReservation[],
-    sessionIds: readonly SessionId[],
-  ): Promise<void> {
-    await this.cleanDeletionSet(sessionIds)
-    // Descendants go first: a failed child leaves the root as the retry entry.
-    for (const reservation of [...reservations].reverse()) await reservation.delete()
-  }
-
   /**
    * Dispatch `workspace/session-deleting` and wait for it up to the configured
-   * timeout. Listener failures are logged, and a cleanup that outlives the
-   * timeout keeps running with its signal aborted: the deletion removes the
-   * stored history anyway, so a later result must stay idempotent against an
-   * already-removed Session and must not write on behalf of one that survives.
-   */
-  private async cleanDeletionSet(sessionIds: readonly SessionId[]): Promise<void> {
-    const abort = new AbortController()
-    const request: SessionCleanupRequest = { sessionIds, signal: abort.signal }
-    const cleaned = this.ctx.parallel('workspace/session-deleting', request).then(() => true, (error: unknown) => {
-      this.logListenerFailures(error, `cleaning owner data of deleted session(s) ${sessionIds.join(', ')} failed`)
-      return true
-    })
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timedOut = new Promise<false>((resolve) => {
-      timer = setTimeout(() => { resolve(false) }, this.deleteCleanupTimeoutMs)
-    })
-    try {
-      if (!(await Promise.race([cleaned, timedOut]))) {
-        abort.abort()
-        this.ctx.logger.warn(
-          `workspace: cleaning owner data of deleted session(s) ${sessionIds.join(', ')} `
-          + `did not finish within ${String(this.deleteCleanupTimeoutMs)} ms; the deletion continues without it`,
-        )
-      }
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-
-  /**
-   * Dispatch `workspace/session-release` and wait for it up to the configured
-   * timeout. A release that outlives the timeout keeps running; its failures
+   * timeout. A dispatch that outlives the timeout keeps running; its failures
    * are logged whenever they settle.
    */
-  private async releaseDeletionSet(rootId: SessionId, request: SessionDeletionRequest): Promise<void> {
-    const released = this.ctx.parallel('workspace/session-release', request).then(() => true, (error: unknown) => {
+  private async dispatchDeleting(rootId: SessionId, request: SessionDeletionRequest): Promise<void> {
+    const released = this.ctx.parallel('workspace/session-deleting', request).then(() => true, (error: unknown) => {
       this.logListenerFailures(error, `releasing deleted session(s) ${request.sessionIds.join(', ')} failed`)
       return true
     })
