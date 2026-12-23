@@ -519,6 +519,26 @@ describe('Auxiliary models', () => {
     expect(bundle.container.textContent).toBe('')
   })
 
+  it('closes the menu without clearing the reasoning level when the selected model is chosen again', async () => {
+    const { mutate } = await mount({}, undefined, titleRow({ model: 'primary', reasoningEffort: 'high' }))
+    change('Title', en.auxiliaryPrimary)
+    expect(field('Title').getAttribute('aria-expanded')).toBe('false')
+    expect(field('Title · Reasoning levels').value).toBe('high')
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it('keeps an open model menu closed after a catalog refresh disables the picker', async () => {
+    const { source } = await mount({})
+    fireEvent.click(field('Review'))
+    expect(screen.getByRole('menu')).toBeTruthy()
+    act(() => { source.set({ status: 'loading', value: options, error: null }) })
+    expect(field('Review').disabled).toBe(true)
+    expect(screen.queryByRole('menu')).toBeNull()
+    act(() => { source.set({ status: 'ready', value: options, error: null }) })
+    expect(field('Review').disabled).toBe(false)
+    expect(field('Review').getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('uses each declared policy, joins effort options by model and clears the old level on a model change', async () => {
     const { mutate } = await mount({ model: 'automatic', reasoningEffort: 'low' })
     expect(field(en.auxiliaryDefaultModel).value).toBe('automatic')

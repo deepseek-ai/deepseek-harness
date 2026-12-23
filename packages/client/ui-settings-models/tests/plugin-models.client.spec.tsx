@@ -59,7 +59,7 @@ it('hides task controls while their own settings rows are absent', () => {
   view.rerender(<PluginModels {...props} view="page" taskId="session-title" />)
   expect(view.container.textContent).toBe('')
   act(() => { settings.set(profile) })
-  expect(screen.getByLabelText('Titles')).toBeTruthy()
+  expect(screen.getByRole('button', { name: en.sessionTitleModel }).getAttribute('aria-haspopup')).toBe('menu')
 })
 
 it('offers Retry on active bundles when the first catalog read fails', async () => {
@@ -76,9 +76,9 @@ it('offers Retry on active bundles when the first catalog read fails', async () 
   fireEvent.click(screen.getByRole('button', { name: en.retry }))
   expect(reload).toHaveBeenCalledOnce()
   act(() => { source.set({ value: null, error: null, status: 'loading' }) })
-  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Reports' })).toBeNull()
   act(() => { source.set({ value: catalog, error: null, status: 'ready' }) })
-  const model = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Reports' })
+  const model = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Reports' })
   expect(model().disabled).toBe(true)
   await act(async () => { pending.resolve(null) })
   expect(model().disabled).toBe(false)
@@ -91,21 +91,21 @@ it('reports failed reads for known tasks without enabling stale choices', () => 
   expect(screen.queryByRole('alert')).toBeNull()
   view.rerender(<PluginModels {...props} subject={bundle()} />)
   expect(screen.getByRole('alert').textContent).toContain(en.loadFailed)
-  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Reports' })).toBeNull()
   act(() => { source.set({ value: catalog, status: 'loading', error: null }) })
-  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Reports' }).disabled).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reports' }).disabled).toBe(true)
   act(() => {
     source.set({ value: catalog, status: 'ready', error: null })
     settings.set({ ...profile, error: 'settings offline' })
   })
   expect(screen.getByRole('alert').textContent).toContain(en.auxiliarySettingsFailed)
-  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Reports' })).toBeNull()
   act(() => { settings.set({ status: 'idle', view: undefined, error: 'no profile' }) })
   view.rerender(<PluginModels {...props} view="page" taskId="session-title" />)
   expect(screen.getByRole('alert').textContent).toContain(en.auxiliarySettingsFailed)
   expect(screen.getByRole('button', { name: en.retry })).toBeTruthy()
   act(() => { settings.set(profile) })
-  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Titles' }).disabled).toBe(false)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: en.sessionTitleModel }).disabled).toBe(false)
 })
 
 it('keeps a way to retry when both first reads fail', async () => {
@@ -121,7 +121,7 @@ it('keeps a way to retry when both first reads fail', async () => {
     return null
   })
   fireEvent.click(screen.getByRole('button', { name: en.retry }))
-  await screen.findByRole('combobox', { name: 'Reports' })
+  await screen.findByRole('button', { name: 'Reports' })
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
@@ -135,7 +135,7 @@ it('explains read-only deployments on plugin pages and distinguishes temporary l
     settings.set({ ...profile, view: { ...profile.view, writable: false } })
   })
   expect(screen.getByText(en.readOnly)).toBeTruthy()
-  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Reports' }).disabled).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reports' }).disabled).toBe(true)
 })
 
 it('shows the active task’s data or permission notice on its plugin page', () => {
