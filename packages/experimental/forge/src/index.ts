@@ -29,7 +29,7 @@ export { ForgeViewerService } from './viewer.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    forge: ForgeServices
+    forge: ForgeService
     'forge.status': ForgeStatusService
     'forge.actions': ForgeActionService
     'forge.code': ForgeCodeService
@@ -58,30 +58,24 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /**
- * Type of `ctx.forge`: the {@link ForgeService} registry plus the domain services the forge plugin provides beneath
- * it. A plugin injects `forge` and each domain service it reads, such as `forge.status`.
- */
-export interface ForgeServices extends ForgeService {
-  /** Status polling of watched change requests. */
-  readonly status: ForgeStatusService
-  /** Changes to a change request itself. */
-  readonly actions: ForgeActionService
-  /** Reads of a change request's code. */
-  readonly code: ForgeCodeService
-  /** Review threads, submitted reviews, and viewed marks. */
-  readonly review: ForgeReviewService
-  /** Description, activity, and conversation comments. */
-  readonly discussion: ForgeDiscussionService
-  /** Lists of the signed-in user's change requests. */
-  readonly viewer: ForgeViewerService
-}
-
-/**
  * Registry of forge providers, with the mapping between URLs and change requests and the probes of a host. One
- * provider serves one forge family on the hosts it lists. The operations on a change request are on the domain
- * services {@link ForgeServices} names.
+ * provider serves one forge family on the hosts it lists. The operations on a change request are on the six domain
+ * services below; a plugin injects `forge` and each domain service it reads, such as `forge.status`.
  */
 export class ForgeService extends Service {
+  /** Status polling of watched change requests. */
+  declare readonly status: ForgeStatusService
+  /** Changes to a change request itself. */
+  declare readonly actions: ForgeActionService
+  /** Reads of a change request's code. */
+  declare readonly code: ForgeCodeService
+  /** Review threads, submitted reviews, and viewed marks. */
+  declare readonly review: ForgeReviewService
+  /** Description, activity, and conversation comments. */
+  declare readonly discussion: ForgeDiscussionService
+  /** Lists of the signed-in user's change requests. */
+  declare readonly viewer: ForgeViewerService
+
   static Config: z<Config> = z.object({
     activeIntervalMs: z.number().default(15_000),
     idleIntervalMs: z.number().default(60_000),

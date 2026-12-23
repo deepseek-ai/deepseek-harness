@@ -1789,38 +1789,84 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'forge',
-    summary: 'Type of `ctx.forge`: the ForgeService registry plus the domain services the forge plugin provides beneath it.',
-    description: 'Type of `ctx.forge`: the ForgeService registry plus the domain services the forge plugin provides beneath it. A plugin injects `forge` and each domain service it reads, such as `forge.status`.',
+    summary: 'Registry of forge providers, with the mapping between URLs and change requests and the probes of a host.',
+    description: 'Registry of forge providers, with the mapping between URLs and change requests and the probes of a host. One provider serves one forge family on the hosts it lists. The operations on a change request are on the six domain services below; a plugin injects `forge` and each domain service it reads, such as `forge.status`.',
     methods: [
       {
-        signature: 'readonly status: ForgeStatusService',
+        signature: 'declare readonly status: ForgeStatusService',
         description: 'Status polling of watched change requests.',
         parameters: [],
       },
       {
-        signature: 'readonly actions: ForgeActionService',
+        signature: 'declare readonly actions: ForgeActionService',
         description: 'Changes to a change request itself.',
         parameters: [],
       },
       {
-        signature: 'readonly code: ForgeCodeService',
+        signature: 'declare readonly code: ForgeCodeService',
         description: 'Reads of a change request\'s code.',
         parameters: [],
       },
       {
-        signature: 'readonly review: ForgeReviewService',
+        signature: 'declare readonly review: ForgeReviewService',
         description: 'Review threads, submitted reviews, and viewed marks.',
         parameters: [],
       },
       {
-        signature: 'readonly discussion: ForgeDiscussionService',
+        signature: 'declare readonly discussion: ForgeDiscussionService',
         description: 'Description, activity, and conversation comments.',
         parameters: [],
       },
       {
-        signature: 'readonly viewer: ForgeViewerService',
+        signature: 'declare readonly viewer: ForgeViewerService',
         description: 'Lists of the signed-in user\'s change requests.',
         parameters: [],
+      },
+      {
+        signature: 'register(provider: ForgeProvider): ForgeRegistrationHandle',
+        description: 'Register the provider of one forge family as an effect on the calling fiber. Watches of that forge receive an `unavailable` failure when the registration ends. Unregistering cancels and awaits its in-flight calls; results from the withdrawn registration are discarded.',
+        parameters: [{ name: 'provider', description: 'provider to serve `provider.forge` on `provider.hosts`.' }],
+        returns: 'the disposer that unregisters the provider and waits for its calls to finish, carrying {@link ForgeRegistrationHandle.replace}.',
+        throws: ['when another provider already serves the same forge or one of the same hosts, compared without case, and when the provider names a batch size that is not a positive safe integer.'],
+      },
+      {
+        signature: 'describe(forge: string): ForgeDescription | undefined',
+        description: 'Name a forge family and its change requests for readers.',
+        parameters: [{ name: 'forge', description: 'forge family name, such as `github`.' }],
+        returns: 'the registered provider\'s description, or undefined when no provider serves the family.',
+      },
+      {
+        signature: 'repositoryFromRemote(url: string): ForgeRepository | undefined',
+        description: 'Map a Git remote URL to a repository through the provider that serves its host.',
+        parameters: [{ name: 'url', description: 'fetch or push URL as Git reports it.' }],
+        returns: 'the repository, or undefined when no provider serves the URL.',
+      },
+      {
+        signature: 'changeRequestFromUrl(url: string): ChangeRequestRef | undefined',
+        description: 'Map a change request web URL through the provider that serves its host.',
+        parameters: [{ name: 'url', description: 'web URL of a pull or merge request.' }],
+        returns: 'the change request, or undefined when no provider serves the URL.',
+      },
+      {
+        signature: 'changeRequestUrl(ref: ChangeRequestRef): string',
+        description: 'Build the canonical web URL of a change request.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }],
+        returns: 'the provider\'s canonical URL.',
+        throws: ['when no provider serves the change request\'s forge.'],
+      },
+      {
+        signature: 'async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure>',
+        description: 'Find open change requests whose head is `branch`, excluding the default branch and forks.',
+        parameters: [{ name: 'repository', description: 'repository served by a registered provider.' }, { name: 'branch', description: 'head branch name on the host.' }, { name: 'signal', description: 'cancellation for the lookup.' }],
+        returns: 'matching change requests, newest first as the provider reports them, or the provider\'s failure.',
+        throws: ['when no provider serves the repository\'s forge.'],
+      },
+      {
+        signature: 'async readiness(repository: Pick<ForgeRepository, \'forge\' | \'host\'>, signal: AbortSignal): Promise<ForgeReadiness>',
+        description: 'Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives no answer; its successor is probed instead.',
+        parameters: [{ name: 'repository', description: 'forge family of a registered provider and the host to probe; a repository names both.' }, { name: 'signal', description: 'cancellation for the probe.' }],
+        returns: 'the provider\'s readiness for the host.',
+        throws: ['when no provider serves the forge.'],
       },
     ],
   },
@@ -9569,6 +9615,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeRegisteredLens',
     declaration: 'export interface ForgeRegisteredLens {\n    readonly id: string;\n    readonly version: string;\n}',
+  },
+  {
+    name: 'ForgeRegistrationHandle',
+    declaration: 'export interface ForgeRegistrationHandle {\n    (): Promise<void>;\n    replace(provider: ForgeProvider): void;\n}',
   },
   {
     name: 'ForgeRepository',

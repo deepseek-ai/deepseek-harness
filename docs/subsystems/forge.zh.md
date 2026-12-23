@@ -1866,11 +1866,75 @@ interface ForgeAnnotationSource {
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
-<a id="ctxforge--forgeservices"></a>
+<a id="ctxforge--forgeservice"></a>
 
-### `ctx.forge` — `ForgeServices`
+### `ctx.forge` — `ForgeService`
 
-Type of `ctx.forge`: the ForgeService registry plus the domain services the forge plugin provides beneath it. A plugin injects `forge` and each domain service it reads, such as `forge.status`.
+Registry of forge providers, with the mapping between URLs and change requests and the probes of a host. One provider serves one forge family on the hosts it lists. The operations on a change request are on the six domain services below; a plugin injects `forge` and each domain service it reads, such as `forge.status`.
+
+```ts cordis-catalog
+/**
+ * Register the provider of one forge family as an effect on the calling
+ * fiber. Watches of that forge receive an `unavailable` failure when the
+ * registration ends. Unregistering cancels and awaits its in-flight calls;
+ * results from the withdrawn registration are discarded.
+ * @param provider - provider to serve `provider.forge` on `provider.hosts`.
+ * @returns the disposer that unregisters the provider and waits for its calls to finish, carrying
+ *   {@link ForgeRegistrationHandle.replace}.
+ * @throws when another provider already serves the same forge or one of the same hosts, compared without case, and
+ * when the provider names a batch size that is not a positive safe integer.
+ */
+register(provider: ForgeProvider): ForgeRegistrationHandle
+
+/**
+ * Name a forge family and its change requests for readers.
+ * @param forge - forge family name, such as `github`.
+ * @returns the registered provider's description, or undefined when no provider serves the family.
+ */
+describe(forge: string): ForgeDescription | undefined
+
+/**
+ * Map a Git remote URL to a repository through the provider that serves its host.
+ * @param url - fetch or push URL as Git reports it.
+ * @returns the repository, or undefined when no provider serves the URL.
+ */
+repositoryFromRemote(url: string): ForgeRepository | undefined
+
+/**
+ * Map a change request web URL through the provider that serves its host.
+ * @param url - web URL of a pull or merge request.
+ * @returns the change request, or undefined when no provider serves the URL.
+ */
+changeRequestFromUrl(url: string): ChangeRequestRef | undefined
+
+/**
+ * Build the canonical web URL of a change request.
+ * @param ref - change request served by a registered provider.
+ * @returns the provider's canonical URL.
+ * @throws when no provider serves the change request's forge.
+ */
+changeRequestUrl(ref: ChangeRequestRef): string
+
+/**
+ * Find open change requests whose head is `branch`, excluding the default branch and forks.
+ * @param repository - repository served by a registered provider.
+ * @param branch - head branch name on the host.
+ * @param signal - cancellation for the lookup.
+ * @returns matching change requests, newest first as the provider reports them, or the provider's failure.
+ * @throws when no provider serves the repository's forge.
+ */
+async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure>
+
+/**
+ * Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives
+ * no answer; its successor is probed instead.
+ * @param repository - forge family of a registered provider and the host to probe; a repository names both.
+ * @param signal - cancellation for the probe.
+ * @returns the provider's readiness for the host.
+ * @throws when no provider serves the forge.
+ */
+async readiness(repository: Pick<ForgeRepository, 'forge' | 'host'>, signal: AbortSignal): Promise<ForgeReadiness>
+```
 
 Source: [`packages/experimental/forge/src/index.ts`](../../packages/experimental/forge/src/index.ts)
 
