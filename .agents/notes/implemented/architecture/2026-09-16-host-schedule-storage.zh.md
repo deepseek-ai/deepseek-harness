@@ -4,7 +4,7 @@ Status: implemented
 
 [English](2026-09-16-host-schedule-storage.md) | 中文
 
-本 note 仍拥有宿主权威来源、整单元持久性和已保存收件箱回执。[带类型规则存储](../../../../packages/schedule/schedule/README.zh.md)和 [Session 目标](../../../../docs/subsystems/schedule.zh.md)替代原管理与目标契约。
+本 note 仍拥有宿主权威来源、整单元持久性和已保存收件箱回执。[带类型规则存储](../../../../packages/schedule/schedule/README.zh.md)和 [Session 目标](../../../../docs/subsystems/schedule.zh.md)替代原管理与目标契约。[按 id 标识工作区](2026-12-07-session-environment-profiles.zh.md)把存储域升到版本 3（可读取版本 1 和 2），并让创建目标用 id 指定工作区。
 
 ## Problem
 

@@ -1,6 +1,7 @@
 /** Provider-neutral webhook deliveries, rules, and Session requests. */
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import type { WebhookDeliveryId, WebhookRuleId, WebhookSourceId } from './brand.ts'
 export type { WebhookDeliveryId, WebhookRuleId, WebhookSourceId } from './brand.ts'
 
@@ -37,8 +38,16 @@ export interface WebhookModelSelection {
 
 /** The sole runtime action: create and prompt one root Session. */
 export interface WebhookSessionRequest {
-  /** Existing local directory to resolve or create as a Web Workspace. */
-  readonly workspacePath: string
+  /**
+   * Workspace the Session belongs to; the Session starts in the main directory of that Workspace's environment.
+   * A request names its Workspace by this id or by `workspacePath`, not both.
+   */
+  readonly workspaceId?: WorkspaceId
+  /**
+   * Existing local directory. The Session belongs to the one Workspace that starts there, which is created when
+   * none does. The request fails when several Workspaces start there; `workspaceId` names one of them.
+   */
+  readonly workspacePath?: string
   /** Explicit Session title. */
   readonly title: string
   /** Non-empty initial text prompt. */

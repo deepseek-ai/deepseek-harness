@@ -2545,13 +2545,12 @@ describe('WorkspaceBrowser', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: '重命名' }).disabled).toBe(true)
     fireEvent.change(input, { target: { value: '   ' } })
     expect(screen.getByRole<HTMLButtonElement>('button', { name: '重命名' }).disabled).toBe(true)
-    // A duplicate of another workspace's title shows the inline conflict.
+    // The title of another workspace is accepted: workspaces are told apart by id, not by title.
     fireEvent.change(input, { target: { value: ' Beta ' } })
-    expect(screen.getByRole('alert').textContent).toBe('已存在名为“Beta”的工作区。')
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: '重命名' }).disabled).toBe(true)
-    fireEvent.change(input, { target: { value: 'Gamma' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '重命名' }).disabled).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: '重命名' }))
-    expect(renameWorkspace).toHaveBeenCalledWith(wid('alpha'), 'Gamma')
+    expect(renameWorkspace).toHaveBeenCalledWith(wid('alpha'), 'Beta')
     // While renaming: input disabled, close blocked, Enter ignored.
     expect(input.disabled).toBe(true)
     fireEvent.keyDown(document, { key: 'Escape' })

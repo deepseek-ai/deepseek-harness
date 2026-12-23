@@ -141,7 +141,8 @@ export class SessionCommandController {
         })
       }
     }
-    const cwd = workspace?.path ?? request.cwd ?? this.defaultCwd
+    let cwd = request.cwd ?? this.defaultCwd
+    if (workspace !== undefined) cwd = this.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
     let created: ApiSessionCreated
     try {
       created = await this.agents.createSession({

@@ -17,7 +17,11 @@ export type { DirectoryEntry, DirectoryListing } from '@deepseek-ai/dsh-host-dir
 /** One durable Workspace projected for browser consumers. */
 export interface WorkspaceView {
   readonly workspaceId: WorkspaceId
-  /** Canonical host directory path. */
+  /**
+   * Main folder of the Workspace's default environment: the physical host directory its new Sessions start in.
+   * It changes when the environment's resources change, and several Workspaces can have the same one;
+   * `workspaceId` is what identifies a Workspace.
+   */
   readonly path: string
   /** User-visible title. */
   readonly title: string
@@ -25,7 +29,7 @@ export interface WorkspaceView {
   readonly sessionIds: readonly SessionId[]
   /** ISO-8601 creation instant. */
   readonly createdAt: string
-  /** ISO-8601 last-mutation instant. */
+  /** ISO-8601 instant of the last change to the Workspace record or to its default environment, whichever is later. */
   readonly updatedAt: string
 }
 
@@ -33,8 +37,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The requested directory cannot back a Workspace. */
     'workspace/invalid-path': { readonly path: string }
-    /** Another Workspace already uses the requested name. */
-    'workspace/name-conflict': { readonly name: string }
     /**
      * The Session still has running work — its own turn, a subagent, a
      * background job, or an active schedule — so archiving was refused

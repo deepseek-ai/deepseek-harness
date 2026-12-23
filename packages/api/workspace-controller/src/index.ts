@@ -110,11 +110,11 @@ export class WorkspaceController extends TypertRemoteService {
         this.config.documentsDirectory, AbortSignal.any([signal, timeout]),
       )
     })
-    return workspace === undefined ? undefined : { workspace: workspaceView(workspace) }
+    return workspace === undefined ? undefined : { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments) }
   }
 
   /**
-   * Rename one Workspace to a unique non-blank title.
+   * Rename one Workspace to a non-blank title, which other Workspaces may also hold.
    * @param request - Workspace identity and proposed title.
    * @returns the updated Workspace projection.
    */

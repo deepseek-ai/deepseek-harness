@@ -53,10 +53,10 @@ export class WorkspaceCommands {
       try {
         const existing = await this.ctx.workspaceRegistry.resolveByPath(request.path)
         if (existing !== undefined) {
-          return { workspace: workspaceView(existing), created: false }
+          return { workspace: workspaceView(existing, this.ctx.workspaceRegistry.environments), created: false }
         }
         const workspace = await this.ctx.workspaceRegistry.create(request.path)
-        return { workspace: workspaceView(workspace), created: true }
+        return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments), created: true }
       } catch (error) {
         if (remoteErrorOf(error) !== undefined) throw error
         throw new RemoteError(
@@ -70,7 +70,7 @@ export class WorkspaceCommands {
   }
 
   /**
-   * Rename one Workspace after serializing title ownership checks.
+   * Rename one Workspace. Other Workspaces may hold the same title; a Workspace is identified by its id.
    * @param request - Workspace identity and proposed title.
    * @returns the updated Workspace projection.
    */
@@ -81,18 +81,8 @@ export class WorkspaceCommands {
     }
     return this.enqueue(async () => {
       const workspace = this.requireWorkspace(request.workspaceId)
-      if (title !== workspace.title) {
-        if (this.ctx.workspaceRegistry.list().some(candidate =>
-          candidate.id !== workspace.id && candidate.title === title)) {
-          throw new RemoteError(
-            'workspace/name-conflict',
-            `Workspace name '${title}' is already in use`,
-            { name: title },
-          )
-        }
-        await workspace.setTitle(title)
-      }
-      return { workspace: workspaceView(workspace) }
+      if (title !== workspace.title) await workspace.setTitle(title)
+      return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments) }
     })
   }
 
@@ -154,7 +144,7 @@ export class WorkspaceCommands {
         { cause: error },
       )
     }
-    return { workspace: workspaceView(workspace) }
+    return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments) }
   }
 
   /**

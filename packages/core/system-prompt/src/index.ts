@@ -231,6 +231,8 @@ export type PromptSectionOrderName = keyof typeof SECTION_ORDERS
 
 const CONTEXT_ORDERS = {
   WORKING_DIRECTORY: 100,
+  // 101 is taken by the execution host context, which places itself by an offset from the working directory.
+  OTHER_DIRECTORIES: 105,
   SANDBOX_POLICY: 110,
   APPROVAL_POLICY: 115,
   SUBAGENT_DELEGATION: 120,

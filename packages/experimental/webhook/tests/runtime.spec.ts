@@ -233,12 +233,10 @@ describe('WebhookRuntime', () => {
       acquireScope: async () => ({ key: {}, [Symbol.asyncDispose]: async () => {} }),
       mount: async (_agentCtx: unknown, id: string) => ({ id }),
     } as never)
+    const workspace = { defaultEnvironmentId: 'environment-1', attachSession, detachSession: async () => {} }
     ctx.provide('workspaceRegistry', {
-      create: async () => ({
-        path: '/workspace',
-        attachSession,
-        detachSession: async () => {},
-      }),
+      findByMainDirectory: async () => [workspace],
+      environments: { mainDirectory: () => '/workspace' },
     } as never)
     ctx.provide('sessionTitle', { rename: () => ({}) } as never)
     ctx.provide('agents', {

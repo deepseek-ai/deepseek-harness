@@ -5,7 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { Deque } from '@deepseek-ai/dsh-deque'
 import type { DomainChanged } from '@deepseek-ai/dsh-storage-domain'
-import type { Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
+import type { EnvironmentId, EnvironmentStore, Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
 import {
   workspaceDomainState,
   workspaceRecord,
@@ -22,28 +22,38 @@ type WorkspaceFeedFrame = Exclude<WorkspaceFollowFrame, { readonly type: 'replac
 /**
  * Project one authoritative Workspace entity into its Remote value.
  * @param workspace - authoritative registry entity.
+ * @param environments - the registry's environments, which hold the Workspace's main directory.
  * @returns detached Workspace projection for Remote consumers.
  */
-export function workspaceView(workspace: Workspace): WorkspaceView {
+export function workspaceView(workspace: Workspace, environments: EnvironmentStore): WorkspaceView {
   return {
     workspaceId: workspace.id,
-    path: workspace.path,
+    path: environments.mainDirectory(workspace.defaultEnvironmentId),
     title: workspace.title,
     sessionIds: [...workspace.sessionIds],
     createdAt: workspace.createdAt,
-    updatedAt: workspace.updatedAt,
+    updatedAt: viewUpdatedAt(workspace.updatedAt, environments, workspace.defaultEnvironmentId),
   }
 }
 
-function changedWorkspaceView(workspaceId: string, value: unknown): WorkspaceView {
-  const record: WorkspaceRecord = workspaceRecord.parse(value)
+/**
+ * The later of a Workspace record's last change and its environment's. A view shows both records, and a client
+ * keeps the newer of two views by this instant, so a view from before an environment change must compare as older.
+ */
+function viewUpdatedAt(updatedAt: string, environments: EnvironmentStore, environmentId: EnvironmentId): string {
+  const environment = environments.require(environmentId).updatedAt
+  return Date.parse(environment) > Date.parse(updatedAt) ? environment : updatedAt
+}
+
+/** Project a committed record that the registry entity does not hold yet. */
+function changedWorkspaceView(workspaceId: string, record: WorkspaceRecord, environments: EnvironmentStore): WorkspaceView {
   return {
     workspaceId: brandString<WorkspaceId>(workspaceId),
-    path: record.path,
+    path: environments.mainDirectory(record.defaultEnvironmentId),
     title: record.title,
     sessionIds: [...record.sessionIds],
     createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
+    updatedAt: viewUpdatedAt(record.updatedAt, environments, record.defaultEnvironmentId),
   }
 }
 
@@ -74,8 +84,9 @@ export class WorkspaceFeed {
    * @returns all active Workspaces plus archived and pinned Session identities.
    */
   baseline(): WorkspaceBaseline {
+    const { environments } = this.ctx.workspaceRegistry
     return {
-      items: this.ctx.workspaceRegistry.list().map(workspaceView),
+      items: this.ctx.workspaceRegistry.list().map(workspace => workspaceView(workspace, environments)),
       archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
       pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds],
     }
@@ -113,7 +124,7 @@ export class WorkspaceFeed {
           throw new Error(`committed Workspace registry references missing Workspace "${id}"`)
         }
         this.knownIds.add(id)
-        this.publish({ type: 'upsert', workspace: workspaceView(workspace) })
+        this.publish({ type: 'upsert', workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments) })
       }
       this.order = nextOrder
       if (orderChanged) this.publish({ type: 'order', workspaceIds: [...state.workspaceIds] })
@@ -129,6 +140,16 @@ export class WorkspaceFeed {
       }
       return
     }
+    if (change.table === 'environments') {
+      // A changed environment can move the main directory of the Workspace that names it. The registry stores a
+      // new Workspace's environment before the Workspace itself, and that write finds no listed Workspace.
+      if (change.operation !== 'put') return
+      const { environments } = this.ctx.workspaceRegistry
+      for (const workspace of this.ctx.workspaceRegistry.list()) {
+        if (workspace.defaultEnvironmentId === change.key) this.publish({ type: 'upsert', workspace: workspaceView(workspace, environments) })
+      }
+      return
+    }
     if (change.table !== 'workspaces') return
     if (change.operation === 'deleted') {
       if (!this.knownIds.delete(change.key)) return
@@ -136,10 +157,8 @@ export class WorkspaceFeed {
       return
     }
     if (!this.knownIds.has(change.key)) return
-    this.publish({
-      type: 'upsert',
-      workspace: changedWorkspaceView(change.key, change.value),
-    })
+    const record = workspaceRecord.parse(change.value)
+    this.publish({ type: 'upsert', workspace: changedWorkspaceView(change.key, record, this.ctx.workspaceRegistry.environments) })
   }
 
   private publish(frame: Exclude<WorkspaceFeedFrame, { readonly type: 'baseline' }>): void {

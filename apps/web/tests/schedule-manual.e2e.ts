@@ -3,7 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Locator } from 'playwright'
 import { expect, it } from 'vitest'
 import type { ScheduleTiming } from '@deepseek-ai/dsh-schedule/client'
-import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
+import {
+  captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, workspaceMainDirectory,
+} from './scaffold.ts'
 import { revealNavigationDrawer, writeComposerDraft } from './support.ts'
 
 it.each([
@@ -294,7 +296,8 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     await expect.poll(() => workspace.textContent()).toContain('默认工作区')
     await page.keyboard.press('Escape')
     // The workspace menu states each directory, so the default workspace names its folder.
-    const defaultPath = scaffold.ctx.workspaceRegistry.list()[0]?.path
+    const [firstWorkspace] = scaffold.ctx.workspaceRegistry.list()
+    const defaultPath = firstWorkspace === undefined ? undefined : workspaceMainDirectory(scaffold, firstWorkspace)
     if (defaultPath === undefined) throw new Error('first use did not register the default workspace')
     await workspace.click()
     await page.getByRole('menuitem').getByTitle(defaultPath, { exact: true }).waitFor()
@@ -308,7 +311,8 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     await detail.getByText('待创建', { exact: true }).waitFor()
     const task = (await scaffold.ctx.schedule.catalog()).find(task => task.title === 'AI 新闻简报')
     if (task === undefined || task.target.kind !== 'new_once') throw new Error('manual task was not created with the reusable target')
-    expect(task.target.create.cwd).toBe(defaultPath)
+    // The task names the Workspace by id; its directory is read from the Workspace at each delivery.
+    expect(task.target.create).toEqual({ workspaceId: firstWorkspace?.id })
     expect(await detail.getByRole('button', { name: '保存修改', exact: true }).isDisabled()).toBe(true)
     await detail.getByRole('textbox', { name: '内容', exact: true }).fill('整理过去 24 小时的 AI 新闻，附原文链接，按重要性排序。')
     expect(await detail.getByRole('button', { name: '暂停任务', exact: true }).isDisabled()).toBe(true)

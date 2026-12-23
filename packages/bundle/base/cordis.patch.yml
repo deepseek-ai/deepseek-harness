@@ -278,6 +278,11 @@
         mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'
         workspaceRoot: !!js process.cwd()
 
+    # Where a workspace registry is mounted, the row records the saved environment a Session follows at the
+    # first step of a turn, and makes that environment's other directories writable and model-visible.
+    - id: session-environment
+      name: '@deepseek-ai/dsh-session-environment'
+
     - id: bash-sandbox
       name: '@deepseek-ai/dsh-bash-sandbox'
       disabled: !!js process.platform === 'win32'

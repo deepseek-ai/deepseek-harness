@@ -18,8 +18,8 @@
       - cell "{{time}}"
       - cell "1":
         - button "1"
-    - 'row "6 Collapse children step/start 1/1 {{time}} turn: 1 · step: 1"':
-      - cell "6"
+    - 'row "7 Collapse children step/start 1/1 {{time}} turn: 1 · step: 1"':
+      - cell "7"
       - cell "Collapse children step/start":
         - button "Collapse children" [expanded]: ▾
         - button "step/start"
@@ -27,14 +27,6 @@
       - cell "{{time}}"
       - 'cell "turn: 1 · step: 1"':
         - 'button "turn: 1 · step: 1"'
-    - 'row "8 user/message {{time}} data: content: [1] · source: {…} · role: user · id: {{uuid}} · surfaceOp: append"':
-      - cell "8"
-      - cell "user/message":
-        - button "user/message"
-      - cell
-      - cell "{{time}}"
-      - 'cell "data: content: [1] · source: {…} · role: user · id: {{uuid}} · surfaceOp: append"':
-        - 'button "data: content: [1] · source: {…} · role: user · id: {{uuid}} · surfaceOp: append"'
     - 'row "9 user/message {{time}} data: content: [1] · source: {…} · role: user · id: {{uuid}} · surfaceOp: append"':
       - cell "9"
       - cell "user/message":
@@ -53,6 +45,14 @@
         - 'button "data: content: [1] · source: {…} · role: user · id: {{uuid}} · surfaceOp: append"'
     - 'row "11 user/message {{time}} data: content: [1] · source: {…} · role: user · id: {{uuid}} · surfaceOp: append"':
       - cell "11"
+      - cell "user/message":
+        - button "user/message"
+      - cell
+      - cell "{{time}}"
+      - 'cell "data: content: [1] · source: {…} · role: user · id: {{uuid}} · surfaceOp: append"':
+        - 'button "data: content: [1] · source: {…} · role: user · id: {{uuid}} · surfaceOp: append"'
+    - 'row "12 user/message {{time}} data: content: [1] · source: {…} · role: user · id: {{uuid}} · surfaceOp: append"':
+      - cell "12"
       - cell "user/message":
         - button "user/message"
       - cell

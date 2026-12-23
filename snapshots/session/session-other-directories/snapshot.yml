@@ -1,0 +1,12 @@
+version: 1
+scenario: session-other-directories
+profile: headless
+composition: session-other-directories
+recording: authored
+platform: posix
+header:
+  class: session-other-directories
+  pin: true
+  systemPromptSource: text-turn
+  toolSchemasSource: text-turn
+permission: workspace-write

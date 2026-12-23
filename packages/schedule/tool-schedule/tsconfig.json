@@ -31,6 +31,9 @@
     },
     {
       "path": "../../preset/agent-preset-registry"
+    },
+    {
+      "path": "../../workspace/workspace"
     }
   ]
 }

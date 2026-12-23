@@ -143,7 +143,7 @@ describe('WorkspaceController commands', () => {
     })
   })
 
-  it('maps invalid paths, blank names, conflicts, and unknown ids to stable failures', async () => {
+  it('maps invalid paths, blank names, and unknown ids to stable failures, and accepts a title that another workspace holds', async () => {
     const { controller, root } = await harness()
     const first = await controller.create({ path: stageDir(root, 'first') })
     const second = await controller.create({ path: stageDir(root, 'second') })
@@ -156,8 +156,9 @@ describe('WorkspaceController commands', () => {
     await expect(controller.rename({ workspaceId: first.workspace.workspaceId, title: '  ' }))
       .rejects.toMatchObject({ code: 'gateway/bad-request' })
     await controller.rename({ workspaceId: first.workspace.workspaceId, title: 'occupied' })
+    // Titles are not identities: a second Workspace takes a title that another one holds.
     await expect(controller.rename({ workspaceId: second.workspace.workspaceId, title: ' occupied ' }))
-      .rejects.toMatchObject({ code: 'workspace/name-conflict' })
+      .resolves.toMatchObject({ workspace: { workspaceId: second.workspace.workspaceId, title: 'occupied' } })
     await expect(controller.delete({ workspaceId: 'missing' as WorkspaceId }))
       .rejects.toMatchObject({ code: 'workspace/not-found' })
   })
@@ -394,6 +395,61 @@ describe('WorkspaceController follow', () => {
     }).toThrow(expect.objectContaining({
       errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('references missing Workspace "missing"') })]),
     }))
+  })
+
+  it('rejects a committed Workspace record that names a missing environment', async () => {
+    const { ctx, root } = await harness()
+    const existing = await ctx.workspaceRegistry.create(stageDir(root, 'existing'))
+
+    // The registry refuses to store such a record, so the commit is announced directly.
+    expect(() => {
+      ctx.emit('domain/changed', {
+        domain: 'workspace',
+        table: 'workspaces',
+        key: existing.id,
+        operation: 'put',
+        value: {
+          title: existing.title,
+          defaultEnvironmentId: 'missing-environment',
+          sessionIds: [],
+          createdAt: existing.createdAt,
+          updatedAt: existing.updatedAt,
+        },
+      })
+    }).toThrow(expect.objectContaining({
+      errors: [expect.objectContaining({ code: 'ENVIRONMENT_UNKNOWN', environmentId: 'missing-environment' })],
+    }))
+  })
+
+  it('publishes the new main directory of the Workspace whose environment changed and nothing for another', async () => {
+    const { controller, ctx, root } = await harness()
+    const firstPath = stageDir(root, 'first')
+    const first = await ctx.workspaceRegistry.create(firstPath)
+    const otherPath = stageDir(root, 'other')
+    const other = await ctx.workspaceRegistry.create(otherPath)
+    const abort = new AbortController()
+    const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
+    await nextFrame(iterator)
+
+    const moved = stageDir(root, 'moved')
+    // The environment changes at a later instant than the Workspace record did.
+    await new Promise(resolve => setTimeout(resolve, 5))
+    const environment = await ctx.workspaceRegistry.environments.setResources(
+      first.defaultEnvironmentId, [{ kind: 'dir', path: moved }, { kind: 'dir', path: firstPath }],
+    )
+    // The view carries the environment's later instant, so a client keeps it over a view from before the change.
+    expect(Date.parse(environment.updatedAt)).toBeGreaterThan(Date.parse(first.updatedAt))
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert', workspace: { workspaceId: first.id, path: moved, updatedAt: environment.updatedAt },
+    })
+    // The next frame is this later change, so the environment change published nothing for the other Workspace.
+    await controller.rename({ workspaceId: other.id, title: 'still elsewhere' })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert', workspace: { workspaceId: other.id, title: 'still elsewhere', path: otherPath },
+    })
+
+    abort.abort()
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
   })
 
   it('starts a fresh feed with existing pins and follows their removal', async () => {

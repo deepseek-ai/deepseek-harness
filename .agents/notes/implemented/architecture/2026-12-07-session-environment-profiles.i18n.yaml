@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-07-session-environment-profiles.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md
+/agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id:
+  en: c66276d6666d704e
+  zh: 1973c19ca67fd086
+/agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/problem:
+  en: 888b9aba5ecb2814
+  zh: a0e1c34ef401b462
+/agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/decision:
+  en: bbc20687d36b1bd8
+  zh: 7ebb8cc255e36b5c
+/agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/decision/a-workspace-owns-one-environment:
+  en: eb890b4bd81b54e7
+  zh: 2390b5eec5501f09
+/agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/decision/the-session-log-names-the-environment-grants-are-registered-each-time:
+  en: d2a0754ecae1923c
+  zh: 5e669eabd8f89e48
+/agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/decision/environments-reach-sessions-at-turn-start:
+  en: e9c7a9ea34618a44
+  zh: c2eb5bec97b9d00c
+/agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/alternatives-considered:
+  en: a06b743de10208e9
+  zh: 98b7321892faf388
+/agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/consequences:
+  en: 65fd1b5c3119f95d
+  zh: 7f31a09189e27b35

@@ -16,8 +16,8 @@ const WORKER_TIMEOUT_MS = 120_000
  * Every Session has its own directory, and every project directory holds at least one Session.
  */
 const LIST_READDIR_LIMIT = 1 + PROJECTS + SESSIONS
-/** One `realpath` per distinct Session cwd; every project directory is a distinct cwd. */
-const BOOT_REALPATH_LIMIT = PROJECTS
+/** One `realpath` per distinct Session cwd while the first startup groups history; every project directory is a distinct cwd. */
+const BOOTSTRAP_REALPATH_LIMIT = PROJECTS
 const CASE = {
   id: `session-corpus/workspace-startup-${String(SESSIONS)}`,
   measures: `Cold sessionPersistence.list() and Workspace registry startup over ${SESSIONS.toLocaleString('en-US')} header-only Sessions in ${PROJECTS} project directories.`,
@@ -25,6 +25,7 @@ const CASE = {
 } as const
 
 let root: string
+let seeded: SeedReport
 
 async function run<Report extends WorkspaceStartupReport>(mode: Report['mode']): Promise<Report> {
   const outcome = await runBuiltBenchmarkWorker<Report>({ worker: WORKER, args: [root, mode], timeoutMs: WORKER_TIMEOUT_MS })
@@ -37,7 +38,7 @@ async function run<Report extends WorkspaceStartupReport>(mode: Report['mode']):
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-workspace-startup-bench-'))
-  const seeded = await run<SeedReport>('seed')
+  seeded = await run<SeedReport>('seed')
   expect(seeded).toMatchObject({ sessions: SESSIONS, projects: PROJECTS, workspaces: PROJECTS })
 }, WORKER_TIMEOUT_MS + 30_000)
 
@@ -47,10 +48,10 @@ afterAll(async () => {
 })
 
 // One fresh process per endpoint: the gate asserts deterministic call counts, and the timings carry no budget.
-it('lists and indexes the corpus with one directory read per directory and one realpath per cwd', async () => {
+it('lists the corpus with one directory read per directory, groups it with one realpath per cwd, and restarts without resolving a cwd', async () => {
   const list = await run<ListReport>('list')
   const boot = await run<BootReport>('boot')
-  console.log(JSON.stringify({ benchmark: CASE.id, list, boot, limits: { LIST_READDIR_LIMIT, BOOT_REALPATH_LIMIT },
+  console.log(JSON.stringify({ benchmark: CASE.id, bootstrap: seeded.calls, list, boot, limits: { LIST_READDIR_LIMIT, BOOTSTRAP_REALPATH_LIMIT },
     environment: { node: process.version, platform: process.platform, arch: process.arch, cpu: cpus()[0]?.model, parallelism: availableParallelism() } }))
   recordTimings(CASE, {
     coldListMs: { ms: list.listMs, cpuMs: list.listCpuMs },
@@ -63,7 +64,9 @@ it('lists and indexes the corpus with one directory read per directory and one r
   expect(boot).toMatchObject({ workspaces: PROJECTS, members: SESSIONS })
   expect(list.calls.readdir).toBeLessThanOrEqual(LIST_READDIR_LIMIT)
   expect(boot.calls.readdir).toBeLessThanOrEqual(LIST_READDIR_LIMIT)
-  expect(boot.calls.realpath).toBeLessThanOrEqual(BOOT_REALPATH_LIMIT)
-  // Sequential resolution leaves startup waiting on one filesystem round trip per cwd.
-  expect(boot.calls.maxRealpathInFlight).toBeGreaterThan(1)
+  expect(seeded.calls.realpath).toBeLessThanOrEqual(BOOTSTRAP_REALPATH_LIMIT)
+  // Sequential resolution leaves the first startup waiting on one filesystem round trip per cwd.
+  expect(seeded.calls.maxRealpathInFlight).toBeGreaterThan(1)
+  // Membership is by Session id, so an initialized registry reads no Session directory.
+  expect(boot.calls.realpath).toBe(0)
 }, 2 * WORKER_TIMEOUT_MS)

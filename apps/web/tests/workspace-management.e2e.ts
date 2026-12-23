@@ -2,8 +2,8 @@
 // composed directory dialog (its own New folder affordance is the product's
 // one creation route), the dialog's path editor walking the panes with the
 // typed draft, same-basename directory adoption, the rename round
-// trip over the real wire (workspace.rename RPC + durable registry), the
-// duplicate-name pre-check, the
+// trip over the real wire (workspace.rename RPC + durable registry), a rename
+// to a title that another workspace holds, the
 // flat "In one list" and opt-in Workspace tree views with persisted grouping, the session
 // hover card and row action menu, and the session archive round trip (row
 // menu → workspace.archiveSession RPC → durable global set → row hidden
@@ -23,7 +23,7 @@ import { Session } from '@deepseek-ai/dsh-session-store'
 import { logPath } from '../../../packages/session/session-persistence-jsonl/src/format.ts'
 import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
-  launchWebScaffold, readPersistedEvents, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
+  launchWebScaffold, readPersistedEvents, seedSession, watchConsole, webSnapshotMode, workspaceMainDirectory, type WebScaffold,
 } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -186,7 +186,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     expect(tripwire.pageErrors).toEqual([])
   }, 90_000)
 
-  it('renames a workspace over the wire with a duplicate-name pre-check', async () => {
+  it('renames a workspace over the wire to a title that another workspace holds, then to a title of its own', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-ws-rename'))
     const alphaRow = page.locator('[role="treeitem"]').filter({ hasText: 'alpha-ws' }).first()
     await clickHoverAction(alphaRow, 'Workspace actions for alpha-ws')
@@ -194,20 +194,34 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     const dialog = page.getByRole('dialog', { name: 'Rename workspace' })
     await dialog.waitFor({ timeout: 10_000 })
     const input = dialog.getByLabel('Workspace name')
-    // Client pre-check: a name colliding with another live workspace raises
-    // the inline alert and blocks the primary button before any wire call.
+    // Workspaces are told apart by id: the title of another live workspace raises
+    // no alert and leaves the primary button enabled.
     await input.fill('beta-ws')
-    await expect.poll(() => dialog.getByRole('alert').count(), { timeout: 5_000 }).toBe(1)
-    expect(await dialog.getByRole('button', { name: 'Rename' }).isDisabled()).toBe(true)
-    // A fresh name goes through workspace.rename to the durable registry.
-    await input.fill('gamma-ws')
-    await expect.poll(() => dialog.getByRole('alert').count(), { timeout: 5_000 }).toBe(0)
+    await expect.poll(() => dialog.getByRole('button', { name: 'Rename' }).isDisabled(), { timeout: 5_000 }).toBe(false)
+    expect(await dialog.getByRole('alert').count()).toBe(0)
+    const registry = scaffold.ctx.workspaceRegistry
+    const renamedId = registry.list().find(workspace => workspace.title === 'alpha-ws')!.id
+    await dialog.getByRole('button', { name: 'Rename' }).click()
+    await expect.poll(() => page.getByRole('dialog', { name: 'Rename workspace' }).count(), { timeout: 10_000 }).toBe(0)
+    // Two rows now carry the title, in the page and in the durable registry.
+    const sameTitleActions = page.locator('button[aria-label="Workspace actions for beta-ws"]')
+    await expect.poll(() => sameTitleActions.count(), { timeout: 10_000 }).toBe(2)
+    const sameTitle = registry.list().filter(workspace => workspace.title === 'beta-ws')
+    expect(sameTitle).toHaveLength(2)
+    // The later cases look this workspace up by its own title, so it takes a fresh one through workspace.rename.
+    // Rows keep the registry order, which tells the two same-titled rows apart.
+    const renamedRow = page.locator('[role="treeitem"]').filter({ has: sameTitleActions })
+      .nth(sameTitle.findIndex(workspace => workspace.id === renamedId))
+    await clickHoverAction(renamedRow, 'Workspace actions for beta-ws')
+    await page.getByRole('menuitem', { name: 'Rename' }).click()
+    await dialog.waitFor({ timeout: 10_000 })
+    await dialog.getByLabel('Workspace name').fill('gamma-ws')
     await dialog.getByRole('button', { name: 'Rename' }).click()
     await expect.poll(() => page.getByRole('dialog', { name: 'Rename workspace' }).count(), { timeout: 10_000 }).toBe(0)
     await expect.poll(() => page.getByText('gamma-ws', { exact: true }).count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
     expect(await page.getByText('alpha-ws', { exact: true }).count()).toBe(0)
     // Host durability, then reload: the projection is rebuilt from the wire.
-    expect(scaffold.ctx.workspaceRegistry.list().map(workspace => workspace.title)).toContain('gamma-ws')
+    expect(registry.get(renamedId)?.title).toBe('gamma-ws')
     const warningStart = tripwire.warnings.length
     await page.reload({ waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
@@ -406,7 +420,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     const fresh = scaffold.ctx.workspaceRegistry.list().find(workspace => workspace.title === title)
     expect(fresh?.id).toBeDefined()
     expect(fresh?.id).not.toBe(oldWorkspace.id)
-    expect(fresh?.path).toBe(join(scaffold.workspaceCwd, title))
+    expect(fresh === undefined ? undefined : workspaceMainDirectory(scaffold, fresh)).toBe(join(scaffold.workspaceCwd, title))
     expect(transientErrors).toEqual([])
     expect(consoleErrors).toEqual([])
     expect(tripwire.pageErrors).toEqual([])
@@ -926,7 +940,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
 
     const matchingWorkspaces = scaffold.ctx.workspaceRegistry.list()
       .filter(workspace => workspace.title === 'xx')
-    expect(matchingWorkspaces.map(workspace => workspace.path).sort())
+    expect(matchingWorkspaces.map(workspace => workspaceMainDirectory(scaffold, workspace)).sort())
       .toEqual([firstPath, secondPath].sort())
     await expect.poll(
       () => page.locator('button[aria-label="Workspace actions for xx"]').count(),
@@ -1182,7 +1196,7 @@ it('web e2e: finds a workspace beyond the picker scroll cap and opens a new Sess
   await search.waitFor({ state: 'hidden' })
   await trigger.getByText(target.title, { exact: true }).waitFor()
   await expect.poll(() => target.sessionIds).toHaveLength(1)
-  expect(scaffold.ctx.sessions.get(target.sessionIds[0]!)?.header.cwd).toBe(target.path)
+  expect(scaffold.ctx.sessions.get(target.sessionIds[0]!)?.header.cwd).toBe(workspaceMainDirectory(scaffold, target))
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })
