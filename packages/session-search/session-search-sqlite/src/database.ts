@@ -121,7 +121,7 @@ export async function openSearchDatabase(
   const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(indexPath)
   try {
-    // Incremental auto-vacuum applies to a new, empty index file; an existing file keeps the mode it was created with.
+    // SQLite accepts an auto-vacuum mode only before the first table exists, so it precedes the schema.
     db.exec(`PRAGMA page_size = 16384; PRAGMA auto_vacuum = INCREMENTAL; PRAGMA busy_timeout = ${busyTimeoutMs};`)
     transaction(db, () => {
       const appId = readOne(db.prepare('PRAGMA application_id').get(), { application_id: 'int' }).application_id
@@ -215,8 +215,7 @@ export function transaction<T>(db: DatabaseSync, body: () => T): T {
  * configuration. The index keeps a small free list for reuse; once free pages reach both
  * {@link RECLAIM_MIN_FREE_PAGES} and one {@link RECLAIM_MIN_FREE_SHARE}th of the file, one call returns at most
  * {@link RECLAIM_PAGES_PER_PASS} of them, so a batch deletion is reclaimed in short paced passes instead of one
- * full rewrite. An index created before incremental auto-vacuum keeps its free pages for reuse.
- * Call it outside a transaction.
+ * full rewrite. Call it outside a transaction.
  * @param db - open search database.
  * @returns whether enough free pages remain for another pass.
  */
@@ -227,8 +226,6 @@ export function reclaimFreePages(db: DatabaseSync): boolean {
 }
 
 function reclaimable(db: DatabaseSync): boolean {
-  // An index without incremental auto-vacuum cannot return pages; its free list stays for reuse.
-  if (readOne(db.prepare('PRAGMA auto_vacuum').get(), { auto_vacuum: 'int' }).auto_vacuum !== 2) return false
   const free = readOne(db.prepare('PRAGMA freelist_count').get(), { freelist_count: 'int' }).freelist_count
   const pages = readOne(db.prepare('PRAGMA page_count').get(), { page_count: 'int' }).page_count
   return free >= RECLAIM_MIN_FREE_PAGES && free * RECLAIM_MIN_FREE_SHARE >= pages
