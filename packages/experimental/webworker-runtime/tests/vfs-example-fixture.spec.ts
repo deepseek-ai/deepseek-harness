@@ -197,8 +197,24 @@ describe('WebWorker preview VFS example', () => {
 
     const tools = events.flatMap(event => event.type === 'tool/call' ? [event.data.name] : [])
     expect(new Set(tools)).toEqual(new Set([
-      'read', 'write', 'bash', 'glob', 'grep', 'web_search', 'todo_write', 'subagent', 'subagent_fork',
+      'read', 'write', 'bash', 'pwsh', 'glob', 'grep', 'web_search', 'todo_write', 'subagent', 'subagent_fork',
     ]))
+    // The shell samples: pwsh calls without a description, and foreground commands moved to background jobs.
+    const shellCalls = events.flatMap(event => event.type === 'tool/call' && /^preview-(pwsh|bash-promoted)/u.test(event.data.callId)
+      ? [{ id: event.data.callId, described: 'description' in (JSON.parse(event.data.arguments) as object) }] : [])
+    expect(shellCalls).toEqual([
+      { id: 'preview-pwsh', described: false }, { id: 'preview-pwsh-failed', described: false },
+      { id: 'preview-bash-promoted', described: true }, { id: 'preview-pwsh-promoted', described: false },
+    ])
+    const shellResults = events.flatMap(event => event.type === 'tool/result'
+      && shellCalls.some(call => call.id === event.data.message.toolCallId) ? [event.data] : [])
+    expect(shellResults.map(result => result.meta)).toEqual(shellResults.map(() => ({ cwd: '/dsh/workspace' })))
+    expect(shellResults.map(result => result.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''))).toEqual([
+      'preview ready\n',
+      'preview failed\n[exit code: 3]',
+      '[still running after 1000ms; moved to background job bash-7]',
+      'watching\n[still running after 1000ms; moved to background job pwsh-8]',
+    ])
     expect(events.some(event => event.type === 'todo/write')).toBe(true)
     expect(events.some(event => event.type === 'tool/result' && event.data.message.isError === true)).toBe(true)
   })
