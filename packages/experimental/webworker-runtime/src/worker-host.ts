@@ -407,9 +407,9 @@ function deferLazyArchives(vfs: MemoryVfs, manifest: ImageManifest, root: string
  * @returns Effective boot patches, the profile context, and the launch environment snapshot.
  * @throws When the image names no installation manifest to anchor bundle resolution.
  */
-function prepareProfile(
+export function prepareProfile(
   appBoot: AppBootFace,
-  vfs: MemoryVfs,
+  vfs: Pick<MemoryVfs, 'writeFileSync'>,
   manifest: ImageManifest,
   root: string,
   env: Readonly<Record<string, string>>,
