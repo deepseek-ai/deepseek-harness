@@ -7,15 +7,15 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionHandle, SessionAccess } from './handle.ts'
 import type { SessionLocation } from './errors.ts'
-import type { SessionPersistenceId, SessionPersistenceRevision } from './revision.ts'
+import type { SessionPersistenceRevision } from './revision.ts'
 
 // Re-export the metadata vocabulary so Consumers import it from the Service Definition.
 export type { SessionHeader } from '@deepseek-ai/dsh-session'
 export { SessionPersistenceRevision } from './revision.ts'
-export type { SessionPersistenceId } from './revision.ts'
 export type {
   SessionAccess,
   SessionHandle,
@@ -197,6 +197,12 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/**
+ * Stable, provider-qualified identity of a logical persistence store across
+ * service instances and process restarts.
+ */
+export type SessionPersistenceId = Branded<'SessionPersistenceId'>
+
 /** Coalescing window (200 ms = 5 Hz max) for `session-persistence/flush` emissions. */
 const SESSION_PERSISTENCE_FLUSH_INTERVAL_MS = 200
 
@@ -230,12 +236,12 @@ export abstract class SessionPersistence extends Service {
 
   /**
    * @param ctx - plugin context.
-   * @param location - backend location (`{ kind, path }`) of the logical store, when known.
+   * @param store - backend kind and absolute root of the logical store, when known.
    */
-  constructor(ctx: Context, location?: SessionLocation) {
+  constructor(ctx: Context, store?: { readonly kind: string; readonly root: string }) {
     super(ctx, 'sessionPersistence')
     // Backends pass an absolute root, so equal stores yield equal identities.
-    this.persistenceId = location === undefined ? undefined : JSON.stringify([location.kind, location.path]) as SessionPersistenceId
+    this.persistenceId = store === undefined ? undefined : JSON.stringify([store.kind, store.root]) as SessionPersistenceId
     ctx.effect(() => () => { this.drainFlushed() }, 'sessionPersistence.flushNotifications')
   }
 

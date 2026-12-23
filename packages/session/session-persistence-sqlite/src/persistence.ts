@@ -55,8 +55,9 @@ export class SqliteSessionPersistence extends SessionPersistence {
   private readonly publishedRoutes = new Set<SessionId>()
   constructor(ctx: Context, owner: Context, config: Config,
     jsonl: JsonlBackend) {
-    super(ctx, { kind: 'sqlite', path: resolve(config.root) })
-    this.rootPath = resolve(config.root)
+    const rootPath = resolve(config.root)
+    super(ctx, { kind: 'sqlite', root: rootPath })
+    this.rootPath = rootPath
     this.listLimit = pLimit(config.listConcurrency ?? 3)
     this.directory = join(this.rootPath, '.segments')
     const sql = new SqlFiles()

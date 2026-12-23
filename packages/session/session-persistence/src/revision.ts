@@ -3,12 +3,6 @@
 import type { Branded } from '@deepseek-ai/dsh-brand'
 
 /**
- * Stable, provider-qualified identity of a logical persistence store across
- * service instances and process restarts.
- */
-export type SessionPersistenceId = Branded<'SessionPersistenceId'>
-
-/**
  * Backend-owned token that identifies both one storage source and one revision
  * of a persisted session log.
  */

@@ -356,7 +356,7 @@ describe('error vocabulary', () => {
 
 describe('session-persistence/flush coalescing', () => {
   class ProbePersistence extends SessionPersistence {
-    constructor(ctx: Context, located = true) { super(ctx, located ? { kind: 'probe', path: '/store' } : undefined) }
+    constructor(ctx: Context, located = true) { super(ctx, located ? { kind: 'probe', root: '/store' } : undefined) }
     notify(id: string): void { this.notifyFlushed(brandString<SessionId>(id)) }
     override create(): Promise<never> { return Promise.reject(new Error('unused')) }
     override open(): Promise<never> { return Promise.reject(new Error('unused')) }
