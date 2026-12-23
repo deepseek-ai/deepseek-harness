@@ -106,7 +106,11 @@ inputGap:
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-cua-macos)列出全部字段。原生工具调用使用 `{method, params}`，模型可以看到每个方法的完整参数定义。`getApp` 返回每个面向应用的操作所需的 `appHandle`，`app.getWindow(windowId)` 返回负责截图和指针输入的对象。
 
-`pressKey(key, modifiers?)` 按下并松开一个键。使用快捷键时单独传入修饰键，例如 `pressKey('a', ['command'])`。单独调用 `pressKey('shift')` 时，按下事件带有 Shift 标志，释放事件清除该标志。传入美式键盘布局中需要按 Shift 输入的符号（例如 `+`、`?` 或 `~`）时，会发送 Shift 和该符号所在的键；`plus` 表示 `+`。`sendKeyEvent` 拒绝这些按键名；应把 `shift` 和对应的不带 Shift 的键作为独立事件分别发送。`pressKey`、`click` 和 `drag` 都接受修饰键 `command`、`shift`、`option`/`alt`、`control`/`ctrl` 和 `fn`。只有 `pressKey` 的修饰键参数还接受 `command` 的别名 `cmd`。[按键名](native/Sources/CuaNative/KeyChord.swift)不区分大小写。按住的键用推荐名记录。小键盘数字键推荐用 `Numpad0` 到 `Numpad9`。例如，`KP_1`、`Keypad1` 和 `KP1` 都记为 `Numpad1`。小键盘加号用 `NumpadAdd` 或 `KP_Add`。左方向键推荐用 `ArrowLeft`，也接受 `Left` 和 `Left_Arrow`。向上翻页用 `PageUp` 或 `Page_Up`，减号用 `-` 或 `minus`。macOS 上的 `Delete` 表示退格键 `Backspace`，向前删除用 `ForwardDelete`。`typeText` 发送字面文本，包括其中的换行和制表符。短按使用 App 对象上的 `pressKey`。
+`pressKey(key, modifiers?)` 按下并松开一个键。使用快捷键时单独传入修饰键，例如 `pressKey('a', ['command'])`。单独调用 `pressKey('shift')` 时，按下事件带有 Shift 标志，释放事件清除该标志。传入美式键盘布局中需要按 Shift 输入的符号（例如 `+`、`?` 或 `~`）时，会发送 Shift 和该符号所在的键；`plus` 表示 `+`。`sendKeyEvent` 拒绝这些按键名；应把 `shift` 和对应的不带 Shift 的键作为独立事件分别发送。`pressKey`、`click` 和 `drag` 都接受修饰键 `command`、`shift`、`option`/`alt`、`control`/`ctrl` 和 `fn`。只有 `pressKey` 的修饰键参数还接受 `command` 的别名 `cmd`。`typeText` 发送字面文本，包括其中的换行和制表符。短按使用 App 对象上的 `pressKey`。
+
+各平台独立确定按键的推荐名和别名。一个平台接受的名称在另一个平台上可能不可用，也可能指向不同的键。例如，`Delete` 在 macOS 上表示退格键 `Backspace`，在 Windows 上表示向前删除键 `ForwardDelete`。
+
+[macOS 按键名](native/Sources/CuaNative/KeyChord.swift)不区分大小写。按住的键用推荐名记录。小键盘数字键推荐用 `Numpad0` 到 `Numpad9`。例如，`KP_1`、`Keypad1` 和 `KP1` 都记为 `Numpad1`。小键盘加号用 `NumpadAdd` 或 `KP_Add`。左方向键推荐用 `ArrowLeft`，也接受 `Left` 和 `Left_Arrow`。向上翻页用 `PageUp` 或 `Page_Up`，减号用 `-` 或 `minus`。
 
 长按时调用 `app.sendKeyEvent('w', 'down')`。显式键盘和鼠标按下会跨程序、跨回合保持，直到显式 up 按保存的目标释放。成功结束的程序通过 system reminder 报告剩余持有输入，包括目标和实际输入方式。程序失败、用户取消、断连、重置和销毁按实际派发顺序的反序统一释放所属键盘键和鼠标按钮。完整的 `pressKey`、`typeText`、`click` 和 `drag` 保持操作内及时清理。
 
