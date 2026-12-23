@@ -26,7 +26,7 @@ Each package README describes its role in the session-search capability seam:
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`session-search/`](session-search/README.md) | Standalone session full-text search service contract, streamed frame types, and highlight span helpers | `ctx.sessionSearch` |
+| [`session-search/`](session-search/README.md) | Standalone session full-text search service contract, streamed frame types, and highlight span types | `ctx.sessionSearch` |
 
 <a id="related-documentation"></a>
 ## Related documentation

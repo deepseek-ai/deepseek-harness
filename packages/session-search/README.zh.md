@@ -26,7 +26,7 @@ kind: "package-group"
 
 | 包 | 职责 | ctx 键 |
 |---|---|---|
-| [`session-search/`](session-search/README.zh.md) | 独立的会话全文搜索服务约定、流式帧类型与高亮区间辅助函数 | `ctx.sessionSearch` |
+| [`session-search/`](session-search/README.zh.md) | 独立的会话全文搜索服务约定、流式帧类型与高亮区间类型 | `ctx.sessionSearch` |
 
 <a id="related-documentation"></a>
 ## 相关文档

@@ -891,13 +891,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'readonly authentication: ConnectionAuthentication',
-        description: 'Credential verifier sub-service; consumers inject `connection.authentication`.',
+        description: 'Credential verifier sub-service; consumers inject `connection:authentication`.',
         parameters: [],
       },
     ],
   },
   {
-    key: 'connection.authentication',
+    key: 'connection:authentication',
     summary: 'Credential verifier registry whose registrations belong to the calling plugin.',
     description: 'Credential verifier registry whose registrations belong to the calling plugin.',
     methods: [
@@ -3159,6 +3159,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'projection at settlement or timeout.',
       },
       {
+        signature: 'abstract detach(id: JobId, caller?: SessionId): void',
+        description: 'Promote an attached foreground job into the background roster and announce `detached`. No-op when the job is already detached. Throws for an unknown or foreign job.',
+        parameters: [{ name: 'id', description: 'job to detach.' }, { name: 'caller', description: 'detaching session checked against the owner.' }],
+      },
+      {
         signature: 'abstract remove(id: JobId, caller?: SessionId): void',
         description: 'Drop one settled job\'s record from the visible set and announce `removed`. For a caller that collected the terminal state through its own wait and never handed the id to the model, such as a shell tool\'s foreground call. Throws for a job that is still live, unknown, or foreign.',
         parameters: [{ name: 'id', description: 'settled job to drop.' }, { name: 'caller', description: 'removing session checked against the owner.' }],
@@ -4434,6 +4439,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Mutate one still-pending queue occurrence, resuming a cold Agent first.',
         parameters: [{ name: 'request', description: 'Session, queue item, and requested mutation.' }],
         returns: 'acknowledgement that the queue mutation was applied.',
+      },
+      {
+        signature: '@Remote(\'resumeQueue\') resumeQueue(request: SessionResumeQueueRequest): Promise<SessionResumeQueueValue>',
+        description: 'Wake an idle Agent to consume its already-pending inbox in original order, resuming a cold Agent first.',
+        parameters: [{ name: 'request', description: 'target Session.' }],
+        returns: 'acknowledgement that queue resumption was admitted.',
       },
       {
         signature: '@Remote(\'cancel\') cancel(request: SessionCancelRequest): SessionCancelValue',
@@ -10505,7 +10516,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'JobEvent',
-    declaration: 'export type JobEvent = {\n    readonly type: \'registered\' | \'progress\' | \'stopping\' | \'removed\';\n    readonly job: JobView;\n} | {\n    readonly type: \'settled\';\n    readonly job: JobView;\n    readonly cause: JobSettleCause;\n    readonly awaited: boolean;\n} | {\n    readonly type: \'output\';\n    readonly id: JobId;\n    readonly owner?: SessionId;\n    readonly total: number;\n};',
+    declaration: 'export type JobEvent = {\n    readonly type: \'registered\' | \'progress\' | \'stopping\' | \'detached\' | \'removed\';\n    readonly job: JobView;\n} | {\n    readonly type: \'settled\';\n    readonly job: JobView;\n    readonly cause: JobSettleCause;\n    readonly awaited: boolean;\n} | {\n    readonly type: \'output\';\n    readonly id: JobId;\n    readonly owner?: SessionId;\n    readonly total: number;\n};',
   },
   {
     name: 'JobEventFilter',
@@ -10589,7 +10600,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'JobSpec',
-    declaration: 'export interface JobSpec {\n    kind: JobKind;\n    label: string;\n    owner?: SessionId;\n    toolCall?: JobToolCall;\n    outputLimitBytes?: number;\n    output?: readonly JobOutputSource[];\n    run(job: JobHandle): JobHooks;\n}',
+    declaration: 'export interface JobSpec {\n    kind: JobKind;\n    label: string;\n    description?: string;\n    owner?: SessionId;\n    toolCall?: JobToolCall;\n    attached?: boolean;\n    outputLimitBytes?: number;\n    output?: readonly JobOutputSource[];\n    run(job: JobHandle): JobHooks;\n}',
   },
   {
     name: 'JobStatus',
@@ -10601,7 +10612,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'JobView',
-    declaration: 'export interface JobView {\n    readonly id: JobId;\n    readonly kind: string;\n    readonly label: string;\n    readonly owner?: SessionId;\n    readonly outputLimitBytes?: number;\n    readonly status: JobStatus;\n    readonly progress?: string;\n    readonly detail?: string;\n    readonly exitCode?: number;\n    readonly startedAt: number;\n    readonly finishedAt?: number;\n    readonly output: {\n        readonly total: number;\n        readonly earliest: number;\n        readonly spillPaths?: readonly string[];\n    };\n}',
+    declaration: 'export interface JobView {\n    readonly id: JobId;\n    readonly kind: string;\n    readonly label: string;\n    readonly description?: string;\n    readonly owner?: SessionId;\n    readonly outputLimitBytes?: number;\n    readonly status: JobStatus;\n    readonly attached?: true;\n    readonly progress?: string;\n    readonly detail?: string;\n    readonly exitCode?: number;\n    readonly startedAt: number;\n    readonly finishedAt?: number;\n    readonly output: {\n        readonly total: number;\n        readonly earliest: number;\n        readonly spillPaths?: readonly string[];\n    };\n}',
   },
   {
     name: 'JsonSchemaNode',
@@ -11377,7 +11388,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PiAiCompatProfile',
-    declaration: 'export interface PiAiCompatProfile {\n    supportsStore?: boolean;\n    supportsDeveloperRole?: boolean;\n    supportsReasoningEffort?: boolean;\n    supportsUsageInStreaming?: boolean;\n    supportsFinishReason?: boolean;\n    maxTokensField?: NonNullable<OpenAICompletionsCompat[\'maxTokensField\']>;\n    requiresToolResultName?: boolean;\n    requiresAssistantAfterToolResult?: boolean;\n    requiresNonNullAssistantContent?: boolean;\n    requiresToolsWithToolHistory?: boolean;\n    requiresThinkingAsText?: boolean;\n    requiresReasoningContentOnAssistantMessages?: boolean;\n    thinkingFormat?: PiAiThinkingFormat;\n    chatTemplateKwargs?: Record<string, PiAiChatTemplateKwarg>;\n    chatTemplateArgs?: Record<string, PiAiChatTemplateKwarg>;\n    supportsThinkingTokenBudget?: boolean;\n    thinkingTokenBudgetField?: PiAiThinkingTokenBudgetField;\n    vllmPriority?: number;\n    supportsMaxOutputTokens?: boolean;\n    supportsStrictMode?: boolean;\n    cacheControlFormat?: NonNullable<OpenAICompletionsCompat[\'cacheControlFormat\']>;\n    promptCacheKeyMode?: PiAiPromptCacheKeyMode;\n    supportsLongCacheRetention?: boolean;\n    supportsEagerToolInputStreaming?: boolean;\n    supportsCacheControlOnTools?: boolean;\n    supportsTemperature?: boolean;\n    forceAdaptiveThinking?: boolean;\n    allowEmptySignature?: boolean;\n    supportsStrictTools?: boolean;\n    supportsMessageThreads?: boolean;\n    supportsMidConvoSystemMessages?: boolean;\n    supportsMidConvoToolChanges?: boolean;\n}',
+    declaration: 'export interface PiAiCompatProfile {\n    supportsStore?: boolean;\n    supportsDeveloperRole?: boolean;\n    supportsReasoningEffort?: boolean;\n    supportsUsageInStreaming?: boolean;\n    supportsFinishReason?: boolean;\n    maxTokensField?: NonNullable<OpenAICompletionsCompat[\'maxTokensField\']>;\n    requiresToolResultName?: boolean;\n    requiresAssistantAfterToolResult?: boolean;\n    requiresNonNullAssistantContent?: boolean;\n    requiresToolsWithToolHistory?: boolean;\n    requiresThinkingAsText?: boolean;\n    requiresReasoningContentOnAssistantMessages?: boolean;\n    thinkingFormat?: PiAiThinkingFormat;\n    chatTemplateKwargs?: Record<string, PiAiChatTemplateKwarg>;\n    chatTemplateArgs?: Record<string, PiAiChatTemplateKwarg>;\n    supportsThinkingTokenBudget?: boolean;\n    thinkingTokenBudgetField?: PiAiThinkingTokenBudgetField;\n    vllmPriority?: number;\n    supportsMaxOutputTokens?: boolean;\n    supportsStrictMode?: boolean;\n    thinkingConfig?: PiAiGoogleThinkingConfig;\n    requiresToolCallId?: boolean;\n    cacheControlFormat?: NonNullable<OpenAICompletionsCompat[\'cacheControlFormat\']>;\n    promptCacheKeyMode?: PiAiPromptCacheKeyMode;\n    supportsLongCacheRetention?: boolean;\n    supportsEagerToolInputStreaming?: boolean;\n    supportsCacheControlOnTools?: boolean;\n    supportsTemperature?: boolean;\n    forceAdaptiveThinking?: boolean;\n    allowEmptySignature?: boolean;\n    supportsStrictTools?: boolean;\n    supportsMessageThreads?: boolean;\n    supportsMidConvoSystemMessage /* …truncated — full shape in source */',
+  },
+  {
+    name: 'PiAiGoogleThinkingConfig',
+    declaration: 'export type PiAiGoogleThinkingConfig = NonNullable<GoogleCompat[\'thinkingConfig\']>;',
   },
   {
     name: 'PiAiModality',
@@ -12826,6 +12841,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionResultRange',
     declaration: 'export interface SessionResultRange {\n    from?: number;\n    to?: number;\n}',
+  },
+  {
+    name: 'SessionResumeQueueRequest',
+    declaration: 'export interface SessionResumeQueueRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'SessionResumeQueueValue',
+    declaration: 'export interface SessionResumeQueueValue {\n    readonly accepted: true;\n}',
   },
   {
     name: 'SessionSearchCapabilities',

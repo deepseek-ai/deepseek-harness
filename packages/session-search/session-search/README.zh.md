@@ -47,7 +47,7 @@ kind: "package-reference"
 <details>
 <summary>实现内部机制——点击展开</summary>
 
-本包将纯协议安全类型与 Cordis 服务类分离，使浏览器与协议层可以在没有运行时依赖的情况下导入 `@deepseek-ai/dsh-session-search/types`。`SessionSearchService` 注册在 `ctx.sessionSearch` 下，并把 `search()` 实现为抽象生成器 `stream()` 之上的轻量收集器，保证单次调用与流式调用观察到完全一致的排序与终止帧 `done` 语义。
+本包将纯协议安全类型与 Cordis 服务类分离，使浏览器与协议层可以在没有运行时依赖的情况下导入 `@deepseek-ai/dsh-session-search/types`。`SessionSearchService` 注册在 `ctx.sessionSearch` 下，并把 `search()` 实现为抽象生成器 `stream()` 之上的轻量收集器，保证单次调用与流式调用观察到相同的排序、`hasMore` 与 `complete`。
 
 | 源码 | 职责 |
 |---|---|

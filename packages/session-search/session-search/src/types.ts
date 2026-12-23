@@ -38,7 +38,7 @@ export type SessionSearchErrorCode =
   /** The store the provider reads Sessions from is missing or unreadable. */
   | 'SESSION_SEARCH_SOURCE_UNAVAILABLE'
 
-/** Inclusive range over non-negative safe integers such as event sequences or Unix epoch milliseconds. */
+/** Inclusive range over non-negative safe integers such as Unix epoch milliseconds. */
 export interface SessionSearchNumberRange {
   /** Inclusive lower bound; omitted means unbounded below. */
   readonly from?: number
@@ -92,7 +92,6 @@ export interface SessionSearchSessionHit {
   /** Highlighted match chosen when the session is emitted. Later batches do not revise it. */
   readonly match: SessionSearchMatch
 }
-
 
 /** Cross-session or workspace-scoped search request. */
 export interface SessionSearchQuery {
@@ -218,7 +217,10 @@ export interface SessionSearchOptions {
   readonly signal?: AbortSignal
   /** Prefer a matching non-title excerpt for each cross-session hit without changing its rank. */
   readonly preferContentExcerpt?: boolean
-  /** Reuse discovery for a continuation or automatic refresh of the same search. */
+  /**
+   * Marks a later page or an automatic retry of the same search. The provider may then skip re-listing the store for
+   * new Sessions.
+   */
   readonly continuation?: boolean
 }
 

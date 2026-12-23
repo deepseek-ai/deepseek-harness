@@ -48,7 +48,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /**
- * Typed failure raised by `ctx.sessionSearch` implementations, helpers, and consumers.
+ * Typed failure raised by `ctx.sessionSearch` implementations and consumers.
  */
 export class SessionSearchError extends HarnessError {
   override readonly code: SessionSearchErrorCode

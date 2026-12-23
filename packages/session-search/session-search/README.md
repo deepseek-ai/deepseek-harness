@@ -47,7 +47,7 @@ A `done` frame separates `hasMore` (additional matches) from `complete` (full hi
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The package separates pure wire-safe vocabulary from the Cordis service class so browser and protocol layers can import `@deepseek-ai/dsh-session-search/types` with zero runtime dependencies. `SessionSearchService` registers under `ctx.sessionSearch` and implements `search()` as a thin collector over the abstract `stream()` generator, guaranteeing that unary and streaming callers observe identical ranking and terminal `done` semantics.
+The package separates pure wire-safe vocabulary from the Cordis service class so browser and protocol layers can import `@deepseek-ai/dsh-session-search/types` with zero runtime dependencies. `SessionSearchService` registers under `ctx.sessionSearch` and implements `search()` as a thin collector over the abstract `stream()` generator, guaranteeing that unary and streaming callers observe the same ranking, `hasMore`, and `complete`.
 
 | Source | Role |
 |---|---|
