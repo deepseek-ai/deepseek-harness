@@ -4,6 +4,11 @@ import Foundation
 
 /// Process-directed text and chords, with explicit system delivery for keystrokes and held keys.
 final class KeyboardInput {
+    private struct Key {
+        let keyCode: CGKeyCode
+        let flag: CGEventFlags
+    }
+
     private let connection: UUID
     private let held: HeldInputs
     private let postProcess: (CGEvent, Int32) -> Void
@@ -55,8 +60,8 @@ final class KeyboardInput {
     func keyDown(_ name: String, app: String, useSystemInput: Bool = false,
                  preparePost: (Int32) -> (() -> Void)? = { _ in nil }, recipient: () throws -> ProcessIdentity) throws {
         let owner = HeldInputs.Owner(connection: connection, app: app)
-        let key = try KeyNames.key(name)
-        let code = key.code
+        let preferred = try KeyChord.normalizeKey(name)
+        let code = try Self.physicalCode(preferred)
         let source = try CGEventSource.agentInput()
         let down = try Self.keyEvent(source: source, code: code, down: true, flags: [])
         try checkCancellation()
@@ -72,7 +77,7 @@ final class KeyboardInput {
         try NativePlatform.verify(target)
         let report = try prepare(target.pid)
         if useSystemInput { try system.requireReleased([code]) }
-        try held.keyDown(owner: owner, recipient: target, name: key.name, code: code, flag: key.flag,
+        try held.keyDown(owner: owner, recipient: target, name: preferred, code: code, flag: Self.namedModifier(preferred)?.flag ?? [],
                          down: down, up: up, system: useSystemInput, report: report, checkCancellation: checkCancellation,
                          post: { [postProcess, system, simulation, connection] event in
                              if useSystemInput { system.post(event) } else { postProcess(event, target.pid) }
@@ -104,13 +109,12 @@ final class KeyboardInput {
     /// Prepare every event of a chord and refuse keys that are held, before anything is sent.
     func resolvePress(_ name: String, modifiers: [String], to pid: Int32, useSystemInput: Bool = false) throws -> KeyPress {
         try checkCancellation()
-        var chord = try modifiers.map(KeyNames.modifier)
-        let unshifted = KeyNames.shiftedKeys[name.lowercased()]
-        if unshifted != nil { chord.append(try KeyNames.modifier("shift")) }
-        let main = try KeyNames.key(unshifted ?? name)
-        chord.append(main)
+        let press = try KeyChord(name, modifiers: modifiers)
+        var chord = press.modifiers.map(Self.modifier)
+        let code = try Self.physicalCode(press.key)
+        chord.append(Key(keyCode: code, flag: Self.namedModifier(press.key)?.flag ?? []))
         let alreadyHeld = held.snapshot(pid: pid, system: useSystemInput)
-        guard alreadyHeld[main.code] == nil else {
+        guard alreadyHeld[code] == nil else {
             throw RequestParameters.invalid("Key '\(name)' is already held for this target. Use pressKey after the holder releases it.")
         }
         var selected = Set(alreadyHeld.keys)
@@ -118,12 +122,12 @@ final class KeyboardInput {
         var events: [(down: CGEvent, up: CGEvent)] = []
         let source = try CGEventSource.agentInput()
         for key in chord {
-            guard selected.insert(key.code).inserted else { continue }
+            guard selected.insert(key.keyCode).inserted else { continue }
             let releasedFlags = flags
             flags.formUnion(key.flag)
             events.append((
-                down: try Self.keyEvent(source: source, code: key.code, down: true, flags: flags),
-                up: try Self.keyEvent(source: source, code: key.code, down: false, flags: releasedFlags)
+                down: try Self.keyEvent(source: source, code: key.keyCode, down: true, flags: flags),
+                up: try Self.keyEvent(source: source, code: key.keyCode, down: false, flags: releasedFlags)
             ))
         }
         if useSystemInput {
@@ -229,11 +233,125 @@ final class KeyboardInput {
         return event
     }
 
+    private static func namedModifier(_ name: String) -> Key? {
+        KeyChord.Modifier(rawValue: name).map(modifier)
+    }
+
+    private static func modifier(_ name: KeyChord.Modifier) -> Key {
+        switch name {
+        case .command: return Key(keyCode: 55, flag: .maskCommand)
+        case .shift: return Key(keyCode: 56, flag: .maskShift)
+        case .alt: return Key(keyCode: 58, flag: .maskAlternate)
+        case .ctrl: return Key(keyCode: 59, flag: .maskControl)
+        case .fn: return Key(keyCode: 63, flag: .maskSecondaryFn)
+        }
+    }
+
     static func modifierFlags(_ names: [String]) throws -> CGEventFlags {
-        try names.reduce(into: CGEventFlags()) { flags, name in flags.formUnion(try KeyNames.modifier(name).flag) }
+        try names.reduce(into: CGEventFlags()) { flags, name in flags.formUnion(modifier(try KeyChord.normalizeModifier(name)).flag) }
     }
 
     static func keyCode(_ name: String) throws -> CGKeyCode {
-        try KeyNames.key(name).code
+        try physicalCode(KeyChord.normalizeKey(name))
+    }
+
+    private static func physicalCode(_ name: String) throws -> CGKeyCode {
+        if let modifier = namedModifier(name) { return modifier.keyCode }
+        switch name {
+        case "Numpad0": return 82
+        case "Numpad1": return 83
+        case "Numpad2": return 84
+        case "Numpad3": return 85
+        case "Numpad4": return 86
+        case "Numpad5": return 87
+        case "Numpad6": return 88
+        case "Numpad7": return 89
+        case "Numpad8": return 91
+        case "Numpad9": return 92
+        case "NumpadDecimal": return 65
+        case "KP_Separator": return 95
+        case "NumpadMultiply": return 67
+        case "NumpadAdd": return 69
+        case "KP_Clear": return 71
+        case "NumpadDivide": return 75
+        case "NumpadEnter": return 76
+        case "NumpadSubtract": return 78
+        case "NumpadEqual": return 81
+        case "Enter": return 36
+        case "Tab": return 48
+        case "Space": return 49
+        case "Backspace": return 51
+        case "Escape": return 53
+        case "CapsLock": return 57
+        case "Home": return 115
+        case "PageUp": return 116
+        case "ForwardDelete": return 117
+        case "End": return 119
+        case "PageDown": return 121
+        case "ArrowLeft": return 123
+        case "ArrowRight": return 124
+        case "ArrowDown": return 125
+        case "ArrowUp": return 126
+        case "F1": return 122
+        case "F2": return 120
+        case "F3": return 99
+        case "F4": return 118
+        case "F5": return 96
+        case "F6": return 97
+        case "F7": return 98
+        case "F8": return 100
+        case "F9": return 101
+        case "F10": return 109
+        case "F11": return 103
+        case "F12": return 111
+        case "a": return 0
+        case "s": return 1
+        case "d": return 2
+        case "f": return 3
+        case "h": return 4
+        case "g": return 5
+        case "z": return 6
+        case "x": return 7
+        case "c": return 8
+        case "v": return 9
+        case "b": return 11
+        case "q": return 12
+        case "w": return 13
+        case "e": return 14
+        case "r": return 15
+        case "y": return 16
+        case "t": return 17
+        case "1": return 18
+        case "2": return 19
+        case "3": return 20
+        case "4": return 21
+        case "6": return 22
+        case "5": return 23
+        case "=": return 24
+        case "9": return 25
+        case "7": return 26
+        case "-": return 27
+        case "8": return 28
+        case "0": return 29
+        case "]": return 30
+        case "o": return 31
+        case "u": return 32
+        case "[": return 33
+        case "i": return 34
+        case "p": return 35
+        case "l": return 37
+        case "j": return 38
+        case "'": return 39
+        case "k": return 40
+        case ";": return 41
+        case "\\": return 42
+        case ",": return 43
+        case "/": return 44
+        case "n": return 45
+        case "m": return 46
+        case ".": return 47
+        case "`": return 50
+        default: throw RequestParameters.invalid("Unknown key name: \(name)")
+        }
     }
 }

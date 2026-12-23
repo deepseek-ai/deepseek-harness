@@ -17,21 +17,31 @@ func keypadKeysRetainTheirPhysicalIdentity(_ key: String, _ code: UInt16) throws
     #expect(throws: NativeFailure.self) { try KeyboardInput.modifierFlags(["unsupported"]) }
 }
 
-@Test(arguments: [("Numpad1", "KP_1"), ("numpad_0", "KP_0"), ("Keypad7", "KP_7"), ("KP9", "KP_9"),
-                  ("NumpadAdd", "KP_Add"), ("NumpadDecimal", "KP_Decimal"), ("NumpadEnter", "KP_Enter"),
-                  ("KP_Plus", "KP_Add"), ("KP_Minus", "KP_Subtract"), ("KP_Period", "KP_Decimal"),
-                  ("ArrowLeft", "Left"), ("ArrowRight", "Right"), ("ArrowUp", "Up"), ("ArrowDown", "Down"),
-                  ("Page_Up", "PageUp"), ("Page_Down", "PageDown"), ("minus", "-"),
-                  ("Delete", "Backspace"), ("Forward_Delete", "ForwardDelete")])
-func aliasNamesTheSameKey(_ alias: String, _ name: String) throws {
-    let key = try KeyNames.key(alias)
-    let other = try KeyNames.key(name)
-    #expect(key.name == other.name)
-    #expect(key.code == other.code)
+@Test(arguments: 0...9)
+func keypadDigitAliases(_ digit: Int) throws {
+    let preferred = "Numpad\(digit)"
+    let code = try KeyboardInput.keyCode(preferred)
+    for alias in ["KP_\(digit)", "Keypad\(digit)", "KP\(digit)"] {
+        #expect(try KeyChord.normalizeKey(alias) == preferred)
+        #expect(try KeyboardInput.keyCode(alias) == code)
+    }
+}
+
+@Test(arguments: [("KP_Add", "NumpadAdd"), ("KP_Decimal", "NumpadDecimal"), ("KP_Enter", "NumpadEnter"),
+                  ("KP_Subtract", "NumpadSubtract"), ("KP_Multiply", "NumpadMultiply"), ("KP_Divide", "NumpadDivide"),
+                  ("KP_Equal", "NumpadEqual"), ("left", "ArrowLeft"), ("Right", "ArrowRight"),
+                  ("Up", "ArrowUp"), ("DOWN_ARROW", "ArrowDown"), ("Page_Up", "PageUp"), ("page_down", "PageDown"),
+                  ("minus", "-"), ("Delete", "Backspace"), ("Forward_Delete", "ForwardDelete")])
+func aliasNamesTheSameKey(_ alias: String, _ preferred: String) throws {
+    #expect(try KeyChord.normalizeKey(alias) == preferred)
+    #expect(try KeyboardInput.keyCode(alias) == KeyboardInput.keyCode(preferred))
 }
 
 @Test(arguments: [
     ("Numpad", "Unknown key name: Numpad"), ("KP", "Unknown key name: KP"), ("NumpadHome", "Unknown key name: NumpadHome"),
+    ("Numpad_1", "Unknown key name: Numpad_1"), ("Keypad_1", "Unknown key name: Keypad_1"),
+    ("KeypadAdd", "Unknown key name: KeypadAdd"), ("KPAdd", "Unknown key name: KPAdd"),
+    ("NumpadPlus", "Unknown key name: NumpadPlus"), ("KP_Period", "Unknown key name: KP_Period"),
     ("?", "Key '?' needs Shift. Send shift and '/' as separate key events, or use pressKey."),
     ("Plus", "Key 'Plus' needs Shift. Send shift and '=' as separate key events, or use pressKey."),
 ])

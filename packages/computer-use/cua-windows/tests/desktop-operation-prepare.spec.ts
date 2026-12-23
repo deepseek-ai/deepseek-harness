@@ -119,7 +119,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect(prepared).toHaveLength(2)
     expect(await command('inspect')).toMatchObject({ clicks: 1, text: 'prepared' })
 
-    // A read, a window operation, each key press and a key release send one prepare frame without pointer input.
+    // A read, a window operation, a key press and a key release each send one prepare frame without pointer input.
     // None of them waits: every request settles while its observer is still running.
     const frames: NativePrepare[] = []
     const held: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -127,12 +127,9 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await request('listWindows', { appHandle }, unsettled)
     await request('getState', { appHandle, windowId, maxElements: 500, maxDepth: 20 }, unsettled)
     expect(await request('pressKey', { appHandle, windowId, key: 'End' }, unsettled)).toMatchObject({ dispatched: true })
-    expect(await request('pressKey', { appHandle, windowId, key: 'Page_Down' }, unsettled)).toMatchObject({ dispatched: true })
-    expect(await request('sendKeyEvent', { appHandle, windowId, key: 'Control', direction: 'down' }, unsettled)).toMatchObject({ dispatched: true })
-    expect(await client.request('getHeldInputs', {}, signal)).toMatchObject([{ key: 'ctrl' }])
-    expect(await request('sendKeyEvent', { appHandle, windowId, key: 'ctrl', direction: 'up' }, unsettled)).toMatchObject({ dispatched: true })
-    expect(await client.request('getHeldInputs', {}, signal)).toEqual([])
-    expect(frames).toEqual([{}, {}, {}, {}, {}, {}])
+    expect(await request('sendKeyEvent', { appHandle, windowId, key: 'shift', direction: 'down' }, unsettled)).toMatchObject({ dispatched: true })
+    expect(await request('sendKeyEvent', { appHandle, windowId, key: 'shift', direction: 'up' }, unsettled)).toMatchObject({ dispatched: true })
+    expect(frames).toEqual([{}, {}, {}, {}, {}])
     held.resolve()
 
     // A show names its window before it acts, and a show or an activation needs a window of the application. Each

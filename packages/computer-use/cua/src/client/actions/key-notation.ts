@@ -31,8 +31,8 @@ const MODIFIER_ORDER: Readonly<Record<CuaKeyPlatform, readonly Modifier[]>> = {
 /** Keys both keyboards label the same way, by every spelling a provider accepts. */
 const SHARED_KEYS: Readonly<Record<string, string>> = {
   tab: 'Tab', space: 'Space', escape: 'Esc', esc: 'Esc', capslock: 'Caps Lock', home: 'Home', end: 'End',
-  pageup: 'Page Up', page_up: 'Page Up', pagedown: 'Page Down', page_down: 'Page Down', insert: 'Insert',
-  numlock: 'Num Lock', scrolllock: 'Scroll Lock', printscreen: 'Print Screen', plus: '+', minus: '-',
+  pageup: 'Page Up', pagedown: 'Page Down', insert: 'Insert', numlock: 'Num Lock', scrolllock: 'Scroll Lock',
+  printscreen: 'Print Screen', plus: '+',
   left: '←', left_arrow: '←', arrowleft: '←', right: '→', right_arrow: '→', arrowright: '→',
   up: '↑', up_arrow: '↑', arrowup: '↑', down: '↓', down_arrow: '↓', arrowdown: '↓',
 }
@@ -44,16 +44,14 @@ const SHARED_KEYS: Readonly<Record<string, string>> = {
  */
 const PLATFORM_KEYS: Readonly<Record<CuaKeyPlatform, Readonly<Record<string, string>>>> = {
   macos: {
-    return: 'Return', enter: 'Return', delete: 'Delete', backspace: 'Delete', del: 'Forward Delete', forward_delete: 'Forward Delete', forwarddelete: 'Forward Delete',
+    return: 'Return', enter: 'Return', delete: 'Delete', backspace: 'Delete', del: 'Forward Delete', forward_delete: 'Forward Delete',
+    forwarddelete: 'Forward Delete', page_up: 'Page Up', page_down: 'Page Down', minus: '-',
   },
   windows: { return: 'Enter', enter: 'Enter', delete: 'Delete', forwarddelete: 'Delete', backspace: 'Backspace' },
 }
 
 /** Numeric-keypad keys follow this word, to tell them from the main keys of the same name. */
 const KEYPAD = 'Numpad'
-
-/** A numeric-keypad key by every prefix a provider accepts, with or without the underscore. */
-const KEYPAD_NAME = /^(?:numpad|keypad|kp)_?(.+)$/u
 
 const KEYPAD_KEYS: Readonly<Record<string, string>> = {
   enter: 'Enter', add: '+', plus: '+', subtract: '-', minus: '-', multiply: '*', divide: '/', decimal: '.', period: '.',
@@ -92,8 +90,16 @@ export function keyName(name: string, platform: CuaKeyPlatform): string {
   const modifier = MODIFIERS[key]
   if (modifier !== undefined) return MODIFIER_NAMES[platform][modifier]
   if (/^f\d{1,2}$/u.test(key)) return key.toUpperCase()
-  const keypad = KEYPAD_NAME.exec(key)?.[1]
-  if (keypad !== undefined) return `${KEYPAD} ${KEYPAD_KEYS[keypad] ?? capitalize(keypad)}`
+  if (platform === 'macos') {
+    const digit = /^(?:numpad|keypad|kp)(\d)$/u.exec(key)?.[1]
+    if (digit !== undefined) return `${KEYPAD} ${digit}`
+    const operator = /^numpad(enter|add|subtract|multiply|divide|decimal|equal)$/u.exec(key)?.[1]
+    if (operator !== undefined) return `${KEYPAD} ${KEYPAD_KEYS[operator]}`
+  }
+  if (key.startsWith('kp_')) {
+    const keypad = key.slice('kp_'.length)
+    return `${KEYPAD} ${KEYPAD_KEYS[keypad] ?? capitalize(keypad)}`
+  }
   return PLATFORM_KEYS[platform][key] ?? SHARED_KEYS[key] ?? capitalize(name)
 }
 

@@ -24,7 +24,6 @@
     <Compile Include="../entry/DesktopExecutor.InputGap.cs" Link="DesktopExecutor.InputGap.cs" />
     <Compile Include="../entry/InputGap.cs" Link="InputGap.cs" />
     <Compile Include="../entry/WindowActivity.cs" Link="WindowActivity.cs" />
-    <Compile Include="../entry/KeyNames.cs" Link="KeyNames.cs" />
     <Compile Include="../entry/HeldInputs.cs" Link="HeldInputs.cs" />
     <Compile Include="../entry/OperationPrepare.cs" Link="OperationPrepare.cs" />
 	<Compile Include="../entry/SharedJob.cs" Link="SharedJob.cs" />
