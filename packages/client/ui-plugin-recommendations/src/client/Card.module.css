@@ -13,6 +13,7 @@
 @media (hover: hover) {
   [data-action-card]:has(> .body .details):hover { background: var(--dsw-alias-card-fill-hover); }
 }
+[data-action-card]:has(> .body > .summary:only-child) { padding-bottom: 16px; }
 .body { flex: 1; min-width: 0; }
 .summary { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
 .summary > button, .actions > button { position: relative; height: auto; min-height: 28px; padding-block: 5px; overflow-wrap: anywhere; }
