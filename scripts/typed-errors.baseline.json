@@ -3275,9 +3275,6 @@
   "packages/experimental/inspector/src/client/bridge/dispatcher.ts": {
     "bcfc6a8705e88575aa1c4960799b89cd2d9fea6b68e50a217cfbc109e7de42a0": 1
   },
-  "packages/experimental/inspector/src/client/bridge/publisher.ts": {
-    "2f3e4985dc58e975e20839d128f63b7f49e54d96de2c564b201fae034775b07e": 1
-  },
   "packages/experimental/inspector/src/client/bridge/rpc.ts": {
     "333140eb68694dac1b323fac74e9ca9e69373bfe206ba6927a3a2770a9d3d9c6": 1
   },
@@ -3326,8 +3323,7 @@
     "fc40901e8fd9675b3f381a1a4c9d10d024837525a09c225467c5034d67e47afa": 1
   },
   "packages/experimental/inspector/src/host/bridge/publisher.ts": {
-    "21a5d9bf471ddc408b3625550b86ef0bd5fa06630e9c4f1ee32855230c5780f7": 1,
-    "7fa9f851565b06a0cc5fe4bb232a35953f5ef65fff8d6ee47e0d43bf9426afa2": 1
+    "21a5d9bf471ddc408b3625550b86ef0bd5fa06630e9c4f1ee32855230c5780f7": 1
   },
   "packages/experimental/inspector/src/host/cdp/console.ts": {
     "60b012a8bb9fefcb53a719ae5f6f69e1dbc3b12e5f2aa03fb0f398f29ae90d46": 1
