@@ -63,7 +63,7 @@ export interface CuaConfig {
    * Set this field in Cordis configuration files. It is absent from settings forms and changes reload the provider.
    */
   offerSkill: boolean
-  /** Disclose full CUA API guidance through a runtime `cua` skill when `skills` and `skill` are available. */
+  /** Disclose full CUA API guidance through the `computer-use` runtime skill when `offerSkill`, `skills`, and `skill` are available. */
   progressiveDisclosure: boolean
   /** Dedicated persistent program limits, independent of the profile's PTC runtime. */
   standaloneRunCode: CuaStandaloneRunCodeConfig
@@ -319,8 +319,10 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       yield installCuaRuntime(ctx, config, backend, native, access, backend.capabilities.systemInput === true && !blocked())
     }
   }, 'dsh-cua.provider')
-  // Providers also run without a skill registry; outside the runtime above, the skill survives system-input changes.
-  if (config.offerSkill) ctx.inject(['skills'], registerComputerUseSkill)
+  // When agentPreset is false with progressiveDisclosure on, mountCuaSkill owns the global `computer-use` registration.
+  if (config.offerSkill && (config.agentPreset !== false || !config.progressiveDisclosure)) {
+    ctx.inject(['skills'], registerComputerUseSkill)
+  }
   return native
 }
 

@@ -14,6 +14,13 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import type { CuaConfig } from './index.ts'
 import type { CuaScreenshotTargetConfig } from './config.ts'
 import { CUA_PROMPT_SECTION_NAME } from './guidance.ts'
+import {
+  COMPUTER_USE_DISCLOSURE_DESCRIPTION,
+  COMPUTER_USE_SKILL_DESCRIPTION,
+  COMPUTER_USE_SKILL_NAME,
+  COMPUTER_USE_SKILL_PROVIDER,
+  readComputerUseRules,
+} from './skill.ts'
 
 const programDescription = 'Run a TypeScript program to observe and operate desktop applications. '
   + 'The global cua object is ready to use; retain application and window objects across calls. '
@@ -71,29 +78,34 @@ export function fixedScreenshotTarget(configured: CuaScreenshotTargetConfig, ima
   }
 }
 
-const CUA_SKILL_NAME = 'cua'
-const CUA_SKILL_PROVIDER = 'dsh-cua'
 const CUA_SKILL_RANK = 250
-const CUA_SKILL_DESCRIPTION = 'API reference, platform guidance, and operating rules for observing and operating native desktop applications with CUA.'
 
-function registerCuaSkill(ctx: Context, getContent: () => string): () => void {
+function registerComputerUseProvider(
+  ctx: Context,
+  rules: string,
+  getApiGuidance: () => string,
+  isDisclosing: () => boolean,
+  fallbackToRules: boolean,
+): () => void {
   return ctx.skills.registerProvider((): SkillProvider => ({
-    name: CUA_SKILL_PROVIDER,
-    list: () => Promise.resolve([{
-      name: CUA_SKILL_NAME,
-      description: CUA_SKILL_DESCRIPTION,
-      invocation: { modelInvocable: true, userInvocable: false },
-      provider: CUA_SKILL_PROVIDER,
-      source: 'runtime',
-      rank: CUA_SKILL_RANK,
-      locator: CUA_SKILL_NAME,
-    } satisfies SkillCandidate]),
+    name: COMPUTER_USE_SKILL_PROVIDER,
+    list: () => {
+      const disclosing = isDisclosing()
+      if (!disclosing && !fallbackToRules) return Promise.resolve([])
+      return Promise.resolve([{
+        name: COMPUTER_USE_SKILL_NAME,
+        description: disclosing ? COMPUTER_USE_DISCLOSURE_DESCRIPTION : COMPUTER_USE_SKILL_DESCRIPTION,
+        invocation: { modelInvocable: true, userInvocable: true },
+        provider: COMPUTER_USE_SKILL_PROVIDER,
+        source: 'runtime',
+        rank: CUA_SKILL_RANK,
+        locator: COMPUTER_USE_SKILL_NAME,
+      } satisfies SkillCandidate])
+    },
     get: (entry) => {
       const { rank: _rank, locator: _locator, ...summary } = entry
-      return Promise.resolve({
-        ...summary,
-        content: getContent(),
-      })
+      const content = isDisclosing() ? `${rules}\n\n${getApiGuidance().trim()}` : rules
+      return Promise.resolve({ ...summary, content })
     },
   }))
 }
@@ -134,9 +146,9 @@ var cua = connectCua(() => tools.cua);
 \`\`\``
   }
   const canDisclose = (scope: Context, target?: ScopeKey): boolean =>
-    config.progressiveDisclosure && scope.get('skills') !== undefined && scope.tools.getRegistration('skill', target) !== undefined
+    config.offerSkill && config.progressiveDisclosure && scope.get('skills') !== undefined && scope.tools.getRegistration('skill', target) !== undefined
   const skillCallHint = (scope: Context, target?: ScopeKey): string =>
-    scope.tools.get('skill', target) !== undefined ? 'skill({ name: "cua" })' : 'inspect(await tools.skill({ name: "cua" }))'
+    scope.tools.get('skill', target) !== undefined ? 'skill({ name: "computer-use" })' : 'inspect(await tools.skill({ name: "computer-use" }))'
   const rawInstructions = (scope: Context): PromptSection => ({
     ...prompt,
     interpolate: false,
@@ -144,8 +156,8 @@ var cua = connectCua(() => tools.cua);
       const target = agent ?? assembleScope
       if (!canDisclose(scope, target)) return rawText()
       return scope.tools.get('skill', target) !== undefined
-        ? 'Use cua to observe and operate native applications. The cua API reference and platform rules are NOT in this prompt; before using cua, you MUST call skill({ name: "cua" }) to load them.'
-        : 'Use cua inside run_code to observe and operate native applications. The cua API reference, bridge initialization, and platform rules are NOT in this prompt; before using cua, you MUST call inspect(await tools.skill({ name: "cua" })) to load them.'
+        ? 'Use cua to observe and operate native applications. The cua API reference and platform rules are NOT in this prompt; before using cua, you MUST call skill({ name: "computer-use" }) to load them.'
+        : 'Use cua inside run_code to observe and operate native applications. The cua API reference, bridge initialization, and platform rules are NOT in this prompt; before using cua, you MUST call inspect(await tools.skill({ name: "computer-use" })) to load them.'
     },
   })
   const programInstructions = (scope: Context): PromptSection => ({
@@ -158,17 +170,24 @@ var cua = connectCua(() => tools.cua);
         : programGuidance
     },
   })
-  const mountCuaSkill = (scope: Context, getContent: () => string): Fiber | undefined => {
-    if (!config.progressiveDisclosure) return undefined
+  const mountCuaSkill = (scope: Context, getContent: () => string, agent?: Agent): Fiber | undefined => {
+    if (!config.offerSkill || !config.progressiveDisclosure) return undefined
     return scope.inject(['skills'], (skillCtx) => {
-      skillCtx.effect(() => registerCuaSkill(skillCtx, getContent), 'cua.skill')
+      const computerUseRules = readComputerUseRules()
+      skillCtx.effect(() => registerComputerUseProvider(
+        skillCtx,
+        computerUseRules,
+        getContent,
+        () => canDisclose(scope, agent),
+        agent === undefined,
+      ), 'cua.skill')
       skillCtx.on('system-prompt/assemble', async (_assembly, context, next) => {
         const nextAssembly = await next()
         if (!canDisclose(scope, context.agent)) return nextAssembly
         const targetScope = context.agent ?? context.scope
         const listed = await skillCtx.skills.list(targetScope === undefined ? {} : { scope: targetScope })
-        const resolved = listed.find(summary => summary.name === CUA_SKILL_NAME)
-        if (resolved?.provider === CUA_SKILL_PROVIDER && resolved.invocation.modelInvocable) return nextAssembly
+        const resolved = listed.find(summary => summary.name === COMPUTER_USE_SKILL_NAME)
+        if (resolved?.provider === COMPUTER_USE_SKILL_PROVIDER && resolved.invocation.modelInvocable) return nextAssembly
         return {
           ...nextAssembly,
           sections: nextAssembly.sections.map(section =>
@@ -216,7 +235,7 @@ var cua = connectCua(() => tools.cua);
         entry = active
         scopes.set(agent, active)
         scope.ctx.effect(() => () => { scopes.delete(agent) }, 'cua.agent-tools')
-        mountCuaSkill(scope.ctx, () => active.skillContent())
+        mountCuaSkill(scope.ctx, () => active.skillContent(), agent)
       } else {
         entry.skillContent = skillContent
       }

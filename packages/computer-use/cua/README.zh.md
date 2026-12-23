@@ -130,7 +130,7 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
     offerSkill: false
 ```
 
-默认情况下 `progressiveDisclosure` 为 `true`：当挂载了 skill 注册表（`skills`）、Agent 可见 `skill` 工具（直接调用或在 `run_code` 内通过 `tools.skill` 调用），且 `cua` 解析为本提供方的模型可调用 skill 时，系统提示词仅保留简短的加载指引，提示先调用 `skill({ name: "cua" })` 按需获取完整 API 参考、bridge 初始化与平台规则。在提供方配置中将 `progressiveDisclosure` 设为 `false` 即可恢复在系统提示词中全量内联。
+默认情况下 `progressiveDisclosure` 为 `true`：当 `offerSkill` 为 `true`、挂载了 skill 注册表（`skills`）、Agent 可见 `skill` 工具（直接调用或在 `run_code` 内通过 `tools.skill` 调用），且 `computer-use` 解析为本提供方的模型可调用 skill 时，系统提示词仅保留简短的加载指引，提示先调用 `skill({ name: "computer-use" })` 按需获取完整 API 参考、bridge 初始化与平台规则。在提供方配置中将 `progressiveDisclosure` 设为 `false` 即可恢复在系统提示词中全量内联。
 
 -----
 
@@ -220,7 +220,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 #### 模型可见内容
 
-原生提供方的 `offerSkill` 为 `true` 且已挂载 skill 注册表时，[`dsh-tool-skill`](../../skill/tool-skill/README.zh.md) 会在会话的 skill 目录中列出 `computer-use`。简介要求模型在调用任何 CUA 工具前读完整份规则，包括查询可用能力之前。无法读取时，模型应停止使用 CUA。调用 `skill(computer-use)` 会返回[随包提供的规则](assets/computer-use.md)，用户自己的消息中出现 `/computer-use` 时会注入同一份规则。规则说明如何在后台操作、何时切换焦点或申请系统输入、如何处理失败、何时请求确认，以及如何保护隐私和汇报结果。当 `progressiveDisclosure` 为 `true`（默认）时，CUA 还会按 Agent 作用域（或 `agentPreset: false` 时在全局）注册仅限模型调用的运行时 `cua` skill（`modelInvocable: true`、`userInvocable: false`），按需返回完整的 API 参考、PTC bridge 初始化代码与平台规则；若 `progressiveDisclosure` 为 `false`、未挂载 `skills`、当前作用域缺少 `skill` 工具，或同名 skill 覆盖 `cua` / 禁用模型调用，系统提示词会自动回退为全量内联 CUA 指引。
+原生提供方的 `offerSkill` 为 `true` 且已挂载 skill 注册表时，[`dsh-tool-skill`](../../skill/tool-skill/README.zh.md) 会在会话的 skill 目录中列出 `computer-use`。简介要求模型在调用任何 CUA 工具前读完整份规则，包括查询可用能力之前。无法读取时，模型应停止使用 CUA。调用 `skill(computer-use)` 会返回[随包提供的规则](assets/computer-use.md)，用户自己的消息中出现 `/computer-use` 时会注入同一份规则。规则说明如何在后台操作、何时切换焦点或申请系统输入、如何处理失败、何时请求确认，以及如何保护隐私和汇报结果。当 `progressiveDisclosure` 为 `true`（默认）且当前作用域可用 `skill` 工具时，提供方会按 Agent 作用域（或 `agentPreset: false` 时在全局）动态把完整 API 参考、PTC bridge 初始化代码与平台规则拼接到 `computer-use` 正文，不再内联到系统提示词；若 `progressiveDisclosure` 或 `offerSkill` 为 `false`、未挂载 `skills`、当前作用域缺少 `skill` 工具，或同名 skill 覆盖 `computer-use` / 禁用模型调用，系统提示词会自动回退为全量内联 CUA 指引。
 
 ##### 目录描述（原文）
 

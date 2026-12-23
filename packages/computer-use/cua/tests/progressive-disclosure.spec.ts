@@ -1,4 +1,5 @@
 /** Skill-based progressive disclosure for CUA guidance and runtime fallback behavior. */
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -17,6 +18,9 @@ import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { expect, it, onTestFinished } from 'vitest'
 import { CuaConfig, installCua } from '../src/index.ts'
 import { CUA_PROMPT_SECTION_NAME } from '../src/guidance.ts'
+import { COMPUTER_USE_DISCLOSURE_DESCRIPTION } from '../src/skill.ts'
+
+const COMPUTER_USE_RULES = readFileSync(new URL('../assets/computer-use.md', import.meta.url), 'utf8').trimEnd()
 
 const RAW_GUIDANCE = 'Fixture CUA raw guidance'
 const PROGRAM_GUIDANCE = 'Fixture CUA program guidance'
@@ -78,44 +82,46 @@ async function cuaPromptText(ctx: Context, scope?: Context['agents'] extends { g
   return assembly.sections.find(section => section.name === CUA_PROMPT_SECTION_NAME)?.text
 }
 
-it('discloses raw PTC and program CUA guidance 1:1 through the runtime cua skill by default', async () => {
+it('discloses raw PTC and program CUA guidance 1:1 through the unified computer-use skill by default', async () => {
   const { ctx, create } = await setup()
   ctx.provide('ptcRuntime', { programFormat: 'function-body', retainsState: true })
   await ctx.plugin(provider, {})
 
   const ptcHandle = await create('cua-ptc', 'ptc')
   const rawSection = await cuaPromptText(ctx, ptcHandle.agent)
-  expect(rawSection).toContain('skill({ name: "cua" })')
+  expect(rawSection).toContain('skill({ name: "computer-use" })')
   expect(rawSection).not.toContain('tools.skill')
   expect(rawSection).not.toContain(RAW_GUIDANCE)
+  expect(await ctx.skills.get('cua', { scope: ptcHandle.agent })).toBeUndefined()
 
-  const rawSkill = await ctx.skills.get('cua', { scope: ptcHandle.agent })
+  const rawSkill = await ctx.skills.get('computer-use', { scope: ptcHandle.agent })
   expect(rawSkill).toBeDefined()
-  expect(rawSkill?.invocation).toEqual({ modelInvocable: true, userInvocable: false })
+  expect(rawSkill?.description).toBe(COMPUTER_USE_DISCLOSURE_DESCRIPTION)
+  expect(rawSkill?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
   expect(rawSkill?.source).toBe('runtime')
+  expect(rawSkill?.content).toContain(COMPUTER_USE_RULES)
   expect(rawSkill?.content).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
   expect(rawSkill?.content).toContain('connectCua(() => tools.cua)')
 
   const stdHandle = await create('cua-std', 'standard')
   const programSection = await cuaPromptText(ctx, stdHandle.agent)
   expect(programSection).toContain('cua_run_code')
-  expect(programSection).toContain('skill({ name: "cua" })')
+  expect(programSection).toContain('skill({ name: "computer-use" })')
   expect(programSection).not.toContain(PROGRAM_GUIDANCE)
 
-  const programSkill = await ctx.skills.get('cua', { scope: stdHandle.agent })
-  expect(programSkill?.content).toBe(EXPECTED_PROGRAM_TEXT)
+  const programSkill = await ctx.skills.get('computer-use', { scope: stdHandle.agent })
+  expect(programSkill?.content).toBe(`${COMPUTER_USE_RULES}\n\n${EXPECTED_PROGRAM_TEXT}`)
 
   await ctx.agentPresets.select(ptcHandle.agent, 'standard')
   expect(await cuaPromptText(ctx, ptcHandle.agent)).toContain('cua_run_code')
-  expect((await ctx.skills.get('cua', { scope: ptcHandle.agent }))?.content).toBe(EXPECTED_PROGRAM_TEXT)
+  expect((await ctx.skills.get('computer-use', { scope: ptcHandle.agent }))?.content).toBe(`${COMPUTER_USE_RULES}\n\n${EXPECTED_PROGRAM_TEXT}`)
 
   await ctx.agentPresets.select(ptcHandle.agent, 'ptc')
-  expect(await cuaPromptText(ctx, ptcHandle.agent)).toContain('skill({ name: "cua" })')
-  expect((await ctx.skills.get('cua', { scope: ptcHandle.agent }))?.content).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  expect(await cuaPromptText(ctx, ptcHandle.agent)).toContain('skill({ name: "computer-use" })')
+  expect((await ctx.skills.get('computer-use', { scope: ptcHandle.agent }))?.content).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
 
   await ptcHandle.dispose()
-  expect(await ctx.skills.get('cua', { scope: ptcHandle.agent })).toBeUndefined()
-  expect((await ctx.skills.get('cua', { scope: stdHandle.agent }))?.content).toBe(EXPECTED_PROGRAM_TEXT)
+  expect((await ctx.skills.get('computer-use', { scope: stdHandle.agent }))?.content).toBe(`${COMPUTER_USE_RULES}\n\n${EXPECTED_PROGRAM_TEXT}`)
 })
 
 it('falls back to full inline guidance when skills service or skill tool is unavailable', async () => {
@@ -123,6 +129,7 @@ it('falls back to full inline guidance when skills service or skill tool is unav
   await withoutSkillTool.ctx.plugin(provider, {})
   const noToolHandle = await withoutSkillTool.create('no-skill-tool', 'ptc')
   expect(await cuaPromptText(withoutSkillTool.ctx, noToolHandle.agent)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  expect((await withoutSkillTool.ctx.skills.get('computer-use', { scope: noToolHandle.agent }))?.content).toBe(COMPUTER_USE_RULES)
 
   const withoutSkills = await setup({ withSkills: false, withSkillTool: false })
   await withoutSkills.ctx.plugin(provider, {})
@@ -130,13 +137,19 @@ it('falls back to full inline guidance when skills service or skill tool is unav
   expect(await cuaPromptText(withoutSkills.ctx, noServiceHandle.agent)).toBe(EXPECTED_PROGRAM_TEXT)
 })
 
-it('keeps full inline guidance and skips skill registration when progressiveDisclosure is false', async () => {
+it('keeps full inline guidance when progressiveDisclosure or offerSkill is false', async () => {
   const { ctx, create } = await setup()
   await ctx.plugin(provider, { progressiveDisclosure: false })
 
   const handle = await create('inline-cua', 'ptc')
   expect(await cuaPromptText(ctx, handle.agent)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
-  expect(await ctx.skills.get('cua', { scope: handle.agent })).toBeUndefined()
+  expect((await ctx.skills.get('computer-use', { scope: handle.agent }))?.content).toBe(COMPUTER_USE_RULES)
+
+  const noOffer = await setup()
+  await noOffer.ctx.plugin(provider, { offerSkill: false })
+  const noOfferHandle = await noOffer.create('no-offer-cua', 'ptc')
+  expect(await cuaPromptText(noOffer.ctx, noOfferHandle.agent)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  expect(await noOffer.ctx.skills.get('computer-use', { scope: noOfferHandle.agent })).toBeUndefined()
 })
 
 it('supports global agentPreset: false registration and cleans up the runtime skill on unload', async () => {
@@ -145,12 +158,15 @@ it('supports global agentPreset: false registration and cleans up the runtime sk
   const mounted = await ctx.plugin(provider, { agentPreset: false })
 
   const prompt = await cuaPromptText(ctx)
-  expect(prompt).toContain('skill({ name: "cua" })')
+  expect(prompt).toContain('skill({ name: "computer-use" })')
   expect(prompt).not.toContain('tools.skill')
-  expect((await ctx.skills.get('cua'))?.content).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  expect(await ctx.skills.get('cua')).toBeUndefined()
+  const globalSkill = await ctx.skills.get('computer-use')
+  expect(globalSkill?.content).toContain(COMPUTER_USE_RULES)
+  expect(globalSkill?.content).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
 
   await mounted.dispose()
-  expect(await ctx.skills.get('cua')).toBeUndefined()
+  expect(await ctx.skills.get('computer-use')).toBeUndefined()
 })
 
 it('discloses via tools.skill when PtcToolRegistry replaces the top-level tool root', async () => {
@@ -168,7 +184,7 @@ it('discloses via tools.skill when PtcToolRegistry replaces the top-level tool r
   const toolStep = ToolStep.capture(withSkill.ctx.tools, ptcHandle.agent)
   const assembly = await withSkill.ctx.systemPrompt.assemble({ scope: ptcHandle.agent, toolStep })
   const section = assembly.sections.find(item => item.name === CUA_PROMPT_SECTION_NAME)?.text
-  expect(section).toContain('inspect(await tools.skill({ name: "cua" }))')
+  expect(section).toContain('inspect(await tools.skill({ name: "computer-use" }))')
   expect(section).not.toContain(RAW_GUIDANCE)
 
   const withoutSkill = await setup({ withSkillTool: false })
@@ -187,21 +203,21 @@ it('discloses via tools.skill when PtcToolRegistry replaces the top-level tool r
   expect(fallbackSection).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
 })
 
-it('falls back to inline guidance when another skill shadows cua or disables model invocation', async () => {
+it('falls back to inline guidance when another skill shadows computer-use or disables model invocation', async () => {
   const { ctx } = await setup()
   await ctx.plugin(provider, { agentPreset: false })
-  expect(await cuaPromptText(ctx)).toContain('skill({ name: "cua" })')
+  expect(await cuaPromptText(ctx)).toContain('skill({ name: "computer-use" })')
 
   const removeShadow = ctx.skills.registerProvider(() => ({
     name: 'workspace',
     list: () => Promise.resolve([{
-      name: 'cua',
+      name: 'computer-use',
       description: 'Shadowed CUA skill.',
       invocation: { modelInvocable: false, userInvocable: true },
       provider: 'workspace',
       source: 'project',
       rank: 100,
-      locator: 'cua',
+      locator: 'computer-use',
     }]),
     get: entry => Promise.resolve({ ...entry, content: 'shadowed' }),
   }))
@@ -211,18 +227,18 @@ it('falls back to inline guidance when another skill shadows cua or disables mod
   const removeForeign = ctx.skills.registerProvider(() => ({
     name: 'workspace',
     list: () => Promise.resolve([{
-      name: 'cua',
+      name: 'computer-use',
       description: 'Foreign CUA skill.',
       invocation: { modelInvocable: true, userInvocable: false },
       provider: 'workspace',
       source: 'project',
       rank: 100,
-      locator: 'cua',
+      locator: 'computer-use',
     }]),
     get: entry => Promise.resolve({ ...entry, content: 'foreign' }),
   }))
   expect(await cuaPromptText(ctx)).toContain(RAW_GUIDANCE)
 
   removeForeign()
-  expect(await cuaPromptText(ctx)).toContain('skill({ name: "cua" })')
+  expect(await cuaPromptText(ctx)).toContain('skill({ name: "computer-use" })')
 })
