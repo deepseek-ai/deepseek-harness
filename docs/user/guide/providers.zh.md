@@ -261,6 +261,7 @@ Pi-ai 的 `input` 接受 `text` 和 `image`，且只作用于该模型。显式�
 - **`off` 无法让 DeepSeek 模型停止思考**：在 `openai-completions` 上，留空的 `off` 不发送任何推理字段，默认思考的端点就继续思考。请在模型或路由上设置 `compat.thinkingFormat: deepseek`。
 - **网关后的 Claude 模型在 skill 或插件添加工具后，以 thinking `signature` 无效拒绝请求**：路由在 `tools` 中发送了变化后的工具列表，端点拒绝在此前列表下生成的 thinking 块。网关转发 Anthropic 的 `tool_addition` 块和 `inline-tools-2026-09-15` beta 时，在路由或模型上设置 `compat.supportsMidConvoSystemMessages: true` 和 `compat.supportsMidConvoToolChanges: true`。此后工具列表保持不变，每次变化在后续消息中发送。
 - **内置 Anthropic 提供商后面的网关在工具变化后拒绝 `tool_addition` 或 `tool_removal`**：已安装目录声明该模型接受历史中的工具变化，而网关不转发它们。在路由上设置 `compat.supportsMidConvoToolChanges: false`；此后路由在每次请求中发送当前工具列表。
+- **自定义路由上的 Gemini 3 或更新模型不按所选推理等级思考**：对于已安装目录未收录的模型，pi-ai 根据模型 ID 识别 Gemini 版本。遇到无法识别的 ID（例如 `gemini-helium`），它会按 Gemini 2.5 的请求形式发送 token 预算，且不带工具调用 ID。在模型上设置 `compat.thinkingConfig: level` 和 `compat.requiresToolCallId: true`。
 - **某个 compat 开关因没有值而被拒绝**：冒号后什么都没写。给它一个值，或删掉该键以沿用已安装 catalog 的值。
 - **图片在发送前被拒绝**：该模型未声明图片模态。请给自定义提供商的模型加上 `input: [text, image]`；在 DeepSeek 自身的路由上，请从配置的目录中选择支持图片的条目（默认为 `deepseek-flash`），并确认网关提供该模型且支持图片输入。
 - **提供商提示图片尺寸超限。** 在 `cordis.patch.yml` 的 pi-ai 提供商配置中，将 `requestImageMaxDimension` 设为端点对宽度和高度都接受的像素上限。省略该设置时，宽高分别采用模型目录中的上限，缺失的上限默认为 2000 像素。
