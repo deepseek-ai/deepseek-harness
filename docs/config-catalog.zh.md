@@ -5314,10 +5314,17 @@ export interface Config {
 ```ts config-catalog
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
 export interface Config {
-  /** Include the fixed DeepSeek Harness identity before the deployment persona (default true). */
-  includeHarnessIdentity?: boolean
-  /** Include optional runtime-context snapshots in model history (default true); required context remains. */
-  includeRuntimeContext?: boolean
+  /**
+   * Include the fixed DeepSeek Harness identity before the deployment persona (default true). Each assembly reads the
+   * current value, as for {@link Config.personaPrefix}: a Session that received the identity is told that it no longer
+   * applies once the value turns false.
+   */
+  includeHarnessIdentity: Volatile<boolean>
+  /**
+   * Include optional runtime-context snapshots in model history (default true); required context remains. Each
+   * assembly and each context refresh reads the current value, and a configuration update keeps the plugin mounted.
+   */
+  includeRuntimeContext: Volatile<boolean>
   /**
    * Deployment-wide persona prefix template before first-party guidance. A section
    * named {@link PERSONA_PREFIX_SECTION} can override it; `{{variable}}` references are strict.
@@ -5336,9 +5343,12 @@ export interface Config {
    * Invalid fields fail at load. At assembly each listed name must be offered
    * by the scope's own or inherited contributions or declared by its root, and
    * any other name fails the assembly; a known name the scope does not declare
-   * is absent from its order. Omitted means lexicographic order.
+   * is absent from its order. Omitted or `null` means lexicographic order. Each
+   * assembly reads the current value, as for {@link Config.personaPrefix}; an
+   * update with a duplicate name or without the rest entry is logged and the
+   * running order stays.
    */
-  toolOrder?: string[]
+  toolOrder: Volatile<string[] | null | undefined>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-system-prompt -->
