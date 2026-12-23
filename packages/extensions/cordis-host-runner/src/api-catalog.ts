@@ -6872,6 +6872,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'payload', description: '.message - the inserted message. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
   },
   {
+    name: 'agent/paused',
+    mode: 'emit',
+    signature: '\'agent/paused\'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId }): void',
+    summary: 'One blocking wait began on a live agent (for example, awaiting an approval decision or user answer during a turn or maintenance run).',
+    description: 'One blocking wait began on a live agent (for example, awaiting an approval decision or user answer during a turn or maintenance run). Multiple waits may overlap concurrently; each is paired by `agent/resumed` with the same `id` when that wait settles, aborts, or expires.',
+    parameters: [{ name: 'payload', description: '.id - unique identity of this pause, paired with `agent/resumed`. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
+  },
+  {
     name: 'agent/pre-step',
     mode: 'waterfall',
     signature: '\'agent/pre-step\'(this: Scoped<Agent>, payload: { agent: Agent; messages: UserMessage[]; turn: number; step: number; signal: AbortSignal; modelSelection: Readonly<ModelSelection> }, next: () => Promise<PreStepDecision>): Promise<PreStepDecision>',
@@ -6886,6 +6894,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Decide what follows one finished model-request attempt, whatever its finish reason.',
     description: 'Decide what follows one finished model-request attempt, whatever its finish reason. A listener returns `{ kind: \'retry\' }` without calling `next()` to make the loop discard the attempt and send the step\'s request again, or calls `next()` to delegate. Session changes that the resent request depends on, such as a compaction, go in the action\'s `beforeResend` when the attempt did not fail, so that the log keeps the discarded attempt ahead of them. With the default `undefined`, a failed attempt (`error` or `aborted`) ends the step with its failure and any other attempt becomes the step\'s assistant message. A failed attempt is already logged as `assistant/attempt` when listeners run; any other attempt is logged only after they return. Until then, cancelling the turn keeps its text and reasoning as an interrupted `assistant/message`, and a listener that throws makes the loop log it as `assistant/attempt` and fail the turn with that error.',
     parameters: [{ name: 'payload', description: 'the finished attempt and the turn abort signal. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
+  },
+  {
+    name: 'agent/resumed',
+    mode: 'emit',
+    signature: '\'agent/resumed\'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId; cancelled?: boolean }): void',
+    summary: 'One blocking wait previously announced by `agent/paused` ended (settled, aborted, or timed out).',
+    description: 'One blocking wait previously announced by `agent/paused` ended (settled, aborted, or timed out). Other overlapping waits on the same agent may still be active.',
+    parameters: [{ name: 'payload', description: '.cancelled - true when the wait ended because its cancellation signal aborted. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
   },
   {
     name: 'agent/status',
@@ -7826,6 +7842,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AgentOptions',
     declaration: 'export interface AgentOptions {\n    provider?: string;\n    model?: string;\n    reasoningEffort?: ReasoningEffortId | undefined;\n    maxTokens?: number;\n}',
+  },
+  {
+    name: 'AgentPauseId',
+    declaration: 'export type AgentPauseId = Branded<\'AgentPauseId\'>;',
   },
   {
     name: 'AgentPreset',

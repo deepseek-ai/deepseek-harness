@@ -84,7 +84,7 @@ struct GpuBorderTests {
     /// A border laid out to `grid` whose first frame has started and is held until `engine.release()`.
     @MainActor private static func heldBorder(_ grid: BorderGrid) async throws -> (engine: HeldBake, border: WindowBorder) {
         let engine = try HeldBake(gpu: makeGPU())
-        let border = WindowBorder { grid, _, bands in await engine.bake(grid, readable(bands)) }
+        let border = WindowBorder { grid, _, _, bands in await engine.bake(grid, readable(bands)) }
         border.layout(grid, animated: false)
         try await eventually(within: 4) { await engine.started }
         return (engine, border)
@@ -122,7 +122,7 @@ struct GpuBorderTests {
     }
 
     @MainActor @Test func hidingAHiddenBorderKeepsItsBandLayers() throws {
-        let border = WindowBorder { _, _, _ in nil }
+        let border = WindowBorder { _, _, _, _ in nil }
         let bands = try #require(border.layer.sublayers)
         border.layout(nil, animated: false)
         #expect(zip(try #require(border.layer.sublayers), bands).allSatisfy { $0 === $1 })
@@ -147,7 +147,7 @@ struct GpuBorderTests {
 
     @MainActor @Test func failedGPUDoesNotInstallOrScheduleReplacementPixels() async throws {
         let calls = Counter()
-        let border = WindowBorder { _, _, _ in await calls.fail() }
+        let border = WindowBorder { _, _, _, _ in await calls.fail() }
         border.layout(BorderGrid(size: CGSize(width: 400, height: 200), scale: 1, radius: 8), animated: false)
         try await Self.eventually(within: 2) { await calls.value > 0 }
         border.layout(BorderGrid(size: CGSize(width: 420, height: 200), scale: 2, radius: 16), animated: false)
@@ -168,7 +168,7 @@ struct GpuBorderTests {
 
     @MainActor @Test func entranceRedrawsEveryFrameUntilItSettles() async throws {
         let frames = Frames()
-        let border = WindowBorder { grid, seconds, _ in await frames.draw(grid, seconds) }
+        let border = WindowBorder { grid, seconds, blend, _ in await frames.draw(grid, seconds, blend) }
         let grid = BorderGrid(size: CGSize(width: 400, height: 200), scale: 2, radius: 16)
         border.layout(grid, animated: true)
         #expect(!border.layer.isHidden)
@@ -186,7 +186,7 @@ struct GpuBorderTests {
 
     @MainActor @Test func reappearingBorderReplaysTheEntrance() async throws {
         let frames = Frames()
-        let border = WindowBorder { grid, seconds, _ in await frames.draw(grid, seconds) }
+        let border = WindowBorder { grid, seconds, blend, _ in await frames.draw(grid, seconds, blend) }
         let grid = BorderGrid(size: CGSize(width: 400, height: 200), scale: 2, radius: 16)
         border.layout(grid, animated: false)
         try await Self.eventually(within: 20) { border.installed == grid }
@@ -206,7 +206,7 @@ struct GpuBorderTests {
 
     @MainActor @Test func frozenBorderStretchesItsFrameAndResumesWithoutAnEntrance() async throws {
         let frames = Frames()
-        let border = WindowBorder { grid, seconds, _ in await frames.draw(grid, seconds) }
+        let border = WindowBorder { grid, seconds, blend, _ in await frames.draw(grid, seconds, blend) }
         let grid = BorderGrid(size: CGSize(width: 400, height: 200), scale: 2, radius: 16)
         let wider = BorderGrid(size: CGSize(width: 520, height: 200), scale: 2, radius: 16)
         border.layout(grid, animated: true)
@@ -227,7 +227,7 @@ struct GpuBorderTests {
 
     @MainActor @Test func reducedMotionEndsAnActiveEntranceOnTheSameGrid() async throws {
         let frames = Frames()
-        let border = WindowBorder { grid, seconds, _ in await frames.draw(grid, seconds) }
+        let border = WindowBorder { grid, seconds, blend, _ in await frames.draw(grid, seconds, blend) }
         let grid = BorderGrid(size: CGSize(width: 400, height: 200), scale: 2, radius: 16)
         border.layout(grid, animated: true)
         try await Self.eventually(within: 20) { await frames.drawn.count >= 1 }
@@ -241,10 +241,80 @@ struct GpuBorderTests {
         border.layout(nil, animated: false)
     }
 
+    @MainActor @Test func togglingPausedBlendsPaletteWithoutReplayingEntranceAndSnapsInStaticMode() async throws {
+        let frames = Frames()
+        let border = WindowBorder { grid, seconds, blend, _ in await frames.draw(grid, seconds, blend) }
+        let running = BorderGrid(size: CGSize(width: 400, height: 200), scale: 2, radius: 16, paused: false)
+        let paused = BorderGrid(size: CGSize(width: 400, height: 200), scale: 2, radius: 16, paused: true)
+        #expect(paused.banded(96).paused)
+
+        border.layout(running, animated: false)
+        try await Self.eventually(within: 4) { border.installed == running && border.installedBlend == 0 }
+        #expect(await frames.drawn.count == 1)
+
+        // Switching to paused while animated smoothly blends from 0 to 1 over ~250 ms without replaying the entrance.
+        border.layout(paused, animated: true)
+        try await Self.eventually(within: 4) { border.installed == paused && border.installedBlend == 1 }
+        let afterPause = await frames.drawn
+        let toPaused = afterPause.dropFirst(1)
+        #expect(toPaused.count >= 2)
+        #expect(toPaused.allSatisfy { $0.grid == paused && $0.seconds == BorderLighting.entrance })
+        #expect(zip(toPaused, toPaused.dropFirst()).allSatisfy { $0.blend <= $1.blend })
+        #expect(toPaused.first!.blend < 1 && toPaused.last!.blend == 1)
+
+        // Switching back to running while animated smoothly blends from 1 back to 0.
+        let countBeforeResume = afterPause.count
+        border.layout(running, animated: true)
+        try await Self.eventually(within: 4) { border.installed == running && border.installedBlend == 0 }
+        let afterResume = await frames.drawn
+        let toRunning = afterResume.dropFirst(countBeforeResume)
+        #expect(toRunning.count >= 2)
+        #expect(toRunning.allSatisfy { $0.grid == running && $0.seconds == BorderLighting.entrance })
+        #expect(zip(toRunning, toRunning.dropFirst()).allSatisfy { $0.blend >= $1.blend })
+        #expect(toRunning.first!.blend > 0 && toRunning.last!.blend == 0)
+
+        // In static (reduced-motion) mode, toggling paused snaps immediately in one frame.
+        let countBeforeStatic = afterResume.count
+        border.layout(paused, animated: false)
+        try await Self.eventually(within: 4) { border.installed == paused && border.installedBlend == 1 }
+        let afterStatic = await frames.drawn
+        #expect(afterStatic.count == countBeforeStatic + 1)
+        #expect(afterStatic.last?.blend == 1)
+        border.layout(nil, animated: false)
+    }
+
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+    func pausedBorderBlendsBetweenCobaltAndNeutralCoolMistGrayWithSameAlpha() async throws {
+        let gpu = try Self.makeGPU()
+        let grid = BorderGrid(size: CGSize(width: 400, height: 200), scale: 1, radius: 16, paused: false)
+        let runningFrame = try #require(await gpu.render(grid, seconds: BorderLighting.entrance, blendRatio: 0, bands: Self.readable()))
+        let midpointFrame = try #require(await gpu.render(grid, seconds: BorderLighting.entrance, blendRatio: 0.5, bands: Self.readable()))
+        let pausedFrame = try #require(await gpu.render(grid, seconds: BorderLighting.entrance, blendRatio: 1, bands: Self.readable()))
+        let runBytes = copyRGBA(runningFrame.drawables[0])
+        let midBytes = copyRGBA(midpointFrame.drawables[0])
+        let pauseBytes = copyRGBA(pausedFrame.drawables[0])
+        // Inspect the brightest opaque/near-opaque pixel along the border band.
+        var best = -1
+        var bestAlpha: UInt8 = 0
+        for i in stride(from: 0, to: runBytes.count, by: 4) where runBytes[i + 3] > bestAlpha {
+            bestAlpha = runBytes[i + 3]
+            best = i
+        }
+        try #require(best >= 0 && bestAlpha > 128)
+        let runChroma = Int(runBytes[best + 2]) - Int(runBytes[best])
+        let midChroma = Int(midBytes[best + 2]) - Int(midBytes[best])
+        let pauseChroma = Int(pauseBytes[best + 2]) - Int(pauseBytes[best])
+        #expect(runChroma > 80)
+        #expect(pauseChroma >= 0 && pauseChroma <= 20)
+        #expect(midChroma > pauseChroma + 20 && midChroma < runChroma - 20)
+        #expect(abs(Int(runBytes[best + 3]) - Int(pauseBytes[best + 3])) <= 1)
+        #expect(abs(Int(runBytes[best + 3]) - Int(midBytes[best + 3])) <= 1)
+    }
+
     private actor Frames {
-        var drawn: [(grid: BorderGrid, seconds: Double)] = []
-        func draw(_ grid: BorderGrid, _ seconds: Double) -> BorderFrame {
-            drawn.append((grid, seconds))
+        var drawn: [(grid: BorderGrid, seconds: Double, blend: Float)] = []
+        func draw(_ grid: BorderGrid, _ seconds: Double, _ blend: Float) -> BorderFrame {
+            drawn.append((grid, seconds, blend))
             return BorderFrame(drawables: [])
         }
     }
