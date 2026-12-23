@@ -1674,6 +1674,7 @@ describe('WorkspaceBrowser', () => {
       Object.defineProperties(seat, { clientHeight: { value: 300 }, scrollHeight: { value: 900 } })
       fireEvent.scroll(seat, { target: { scrollTop: 500 } })
       expect(searchSessions).toHaveBeenCalledTimes(1)
+      // The page requested at the bottom hides More until it arrives, so a second scroll requests nothing.
       fireEvent.scroll(seat, { target: { scrollTop: 600 } })
       fireEvent.scroll(seat, { target: { scrollTop: 600 } })
       expect(screen.getAllByRole('treeitem')).toHaveLength(20)
@@ -1692,6 +1693,40 @@ describe('WorkspaceBrowser', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(150) })
       expect(screen.getAllByRole('treeitem')).toHaveLength(20)
       expect(searchSessions).toHaveBeenLastCalledWith({ query: 'other', archived: 'exclude' }, expect.any(AbortSignal))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves a first page that shows More without scrolling until the list area scrolls', async () => {
+    vi.useFakeTimers()
+    try {
+      const rows = Array.from({ length: 40 }, (_, i) => summary(`id-${i}`, i + 1))
+      const searchSessions = vi.fn(({ expanded }: { expanded?: boolean }) => searchStream(
+        rows.slice(expanded ? 20 : 0, expanded ? 40 : 20).map(row => contentHit(row.id, 'needle')), !expanded,
+      ))
+      mount({ useSessions: hook(sessionState(rows)), searchSessions })
+      fireEvent.change(screen.getByPlaceholderText('搜索会话'), { target: { value: 'needle' } })
+      await act(async () => { await vi.advanceTimersByTimeAsync(150) })
+      expect(screen.getByRole('button', { name: '更多' })).toBeTruthy()
+      // The whole first page fits, so the unscrolled list area already shows its bottom.
+      const seat = screen.getByRole('tree').closest('[data-sidebar-list-area]')!
+      Object.defineProperties(seat, { clientHeight: { value: 900, configurable: true }, scrollHeight: { value: 900, configurable: true } })
+      fireEvent.scroll(seat, { target: { scrollTop: 0 } })
+      expect(screen.getAllByRole('treeitem')).toHaveLength(20)
+      expect(searchSessions).toHaveBeenCalledTimes(1)
+      Object.defineProperty(seat, 'scrollHeight', { value: 940 })
+      // Focus scrolls More into view at the bottom; that scroll leaves the next page to an activation.
+      const more = screen.getByRole('button', { name: '更多' })
+      act(() => { more.focus() })
+      fireEvent.scroll(seat, { target: { scrollTop: 40 } })
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(searchSessions).toHaveBeenCalledTimes(1)
+      act(() => { more.blur() })
+      fireEvent.scroll(seat, { target: { scrollTop: 40 } })
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(searchSessions).toHaveBeenCalledTimes(2)
+      expect(screen.getAllByRole('treeitem')).toHaveLength(40)
     } finally {
       vi.useRealTimers()
     }

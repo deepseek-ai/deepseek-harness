@@ -4,7 +4,7 @@
  * @see [Header actions](../../../README.md#header-actions)
  */
 import {
-  type ComponentProps, type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState,
+  type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react'
 import clsx from 'clsx'
 import { WorkspaceDialogs } from './WorkspaceDialogs.tsx'
@@ -822,7 +822,6 @@ function SearchResults({
   query,
   remote,
   resultLimit,
-  moreRef,
   showMore,
   usePanelInfo,
   useSessionAccess,
@@ -841,7 +840,7 @@ function SearchResults({
   query: string
   remote: RemoteSearchState
   resultLimit: number
-  moreRef: RefObject<HTMLButtonElement | null>
+  /** Reveal the next page; activating More or scrolling the list area to its bottom calls this. */
   showMore: () => void
 }) {
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
@@ -882,6 +881,23 @@ function SearchResults({
   const currentId = panelActive
     ? undefined
     : currentRowSessionId(list)
+  const more = useRef<HTMLButtonElement>(null)
+  const moreShown = !loading && results.hasMore
+  // Scrolling the list area to its bottom reveals the next page. Only a scroll counts, so More that shows on a short
+  // first page waits for an activation. Focusing More scrolls it just into view, which can reach the bottom, so no
+  // scroll loads a page while More has focus; its activation does.
+  useEffect(() => {
+    if (!moreShown) return
+    const area = more.current?.closest('[data-sidebar-list-area]')
+    /* v8 ignore next -- React attaches More before this effect runs, and search results render inside the list area. */
+    if (area == null) return
+    const reachBottom = (): void => {
+      if (area.ownerDocument.activeElement === more.current) return
+      if (area.scrollTop > 0 && Math.ceil(area.scrollTop + area.clientHeight) >= area.scrollHeight) showMore()
+    }
+    area.addEventListener('scroll', reachBottom, { passive: true })
+    return () => { area.removeEventListener('scroll', reachBottom) }
+  }, [moreShown, showMore])
 
   return (
     <div className={clsx(css.treeBody, css.wide)}>
@@ -903,8 +919,8 @@ function SearchResults({
             />
           ))}
         </div>
-        {!loading && results.hasMore ? (
-          <button ref={moreRef} type="button" className={css.searchMore} aria-label={t('search.more')} onClick={showMore}>
+        {moreShown ? (
+          <button ref={more} type="button" className={css.searchMore} aria-label={t('search.more')} onClick={showMore}>
             <span className={css.skeletonPulse}>{skeleton}</span>
           </button>
         ) : skeleton && (
@@ -1216,7 +1232,6 @@ export function WorkspaceBrowser({
   // The Host filters archived Sessions when the search starts, so a changed archive set searches again unless
   // archived Sessions are included either way.
   const searchedArchive = archivedSearch === 'include' ? undefined : archivedSessionIds
-  const moreRef = useRef<HTMLButtonElement | null>(null)
   const scope = useMemo(() => ({ normalizedQuery, archivedSearch, searchedArchive, collapsed }),
     [normalizedQuery, archivedSearch, searchedArchive, collapsed])
   const [page, setPage] = useState<{
@@ -1470,9 +1485,6 @@ export function WorkspaceBrowser({
         ref={wide ? bindScrollerRef : undefined}
         className={css.listArea}
         data-sidebar-list-area=""
-        onScroll={({ currentTarget: seat }) => {
-          if (moreRef.current && seat.scrollTop > 0 && Math.ceil(seat.scrollTop + seat.clientHeight) >= seat.scrollHeight) showMore()
-        }}
       >
         {wide && normalizedQuery !== '' && (
           <SearchResults
@@ -1488,7 +1500,6 @@ export function WorkspaceBrowser({
             query={normalizedQuery}
             remote={remoteSearch}
             resultLimit={page.limit}
-            moreRef={moreRef}
             showMore={showMore}
             renderSlot={renderSlot}
             home={home}
