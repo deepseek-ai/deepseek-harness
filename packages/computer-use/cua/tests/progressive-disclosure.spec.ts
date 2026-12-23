@@ -18,7 +18,7 @@ import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { expect, it, onTestFinished } from 'vitest'
 import { CuaConfig, installCua } from '../src/index.ts'
 import { CUA_PROMPT_SECTION_NAME } from '../src/guidance.ts'
-import { COMPUTER_USE_DISCLOSURE_DESCRIPTION } from '../src/skill.ts'
+import { COMPUTER_USE_API_ONLY_DESCRIPTION, COMPUTER_USE_DISCLOSURE_DESCRIPTION } from '../src/skill.ts'
 
 const COMPUTER_USE_RULES = readFileSync(new URL('../assets/computer-use.md', import.meta.url), 'utf8').trimEnd()
 
@@ -137,19 +137,32 @@ it('falls back to full inline guidance when skills service or skill tool is unav
   expect(await cuaPromptText(withoutSkills.ctx, noServiceHandle.agent)).toBe(EXPECTED_PROGRAM_TEXT)
 })
 
-it('keeps full inline guidance when progressiveDisclosure or offerSkill is false', async () => {
-  const { ctx, create } = await setup()
-  await ctx.plugin(provider, { progressiveDisclosure: false })
+it('supports all combinations of progressiveDisclosure and offerSkill', async () => {
+  const inlineWithRules = await setup()
+  await inlineWithRules.ctx.plugin(provider, { progressiveDisclosure: false, offerSkill: true })
+  const inlineRulesHandle = await inlineWithRules.create('inline-rules', 'ptc')
+  expect(await cuaPromptText(inlineWithRules.ctx, inlineRulesHandle.agent)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  const rulesOnly = await inlineWithRules.ctx.skills.get('computer-use', { scope: inlineRulesHandle.agent })
+  expect(rulesOnly?.content).toBe(COMPUTER_USE_RULES)
+  expect(rulesOnly?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
 
-  const handle = await create('inline-cua', 'ptc')
-  expect(await cuaPromptText(ctx, handle.agent)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
-  expect((await ctx.skills.get('computer-use', { scope: handle.agent }))?.content).toBe(COMPUTER_USE_RULES)
+  const apiOnlySkill = await setup()
+  apiOnlySkill.ctx.provide('ptcRuntime', { programFormat: 'function-body', retainsState: true })
+  await apiOnlySkill.ctx.plugin(provider, { progressiveDisclosure: true, offerSkill: false })
+  const apiOnlyHandle = await apiOnlySkill.create('api-only-skill', 'ptc')
+  expect(await cuaPromptText(apiOnlySkill.ctx, apiOnlyHandle.agent)).toContain('skill({ name: "computer-use" })')
+  expect(await cuaPromptText(apiOnlySkill.ctx, apiOnlyHandle.agent)).not.toContain(RAW_GUIDANCE)
+  const disclosedApiOnly = await apiOnlySkill.ctx.skills.get('computer-use', { scope: apiOnlyHandle.agent })
+  expect(disclosedApiOnly?.description).toBe(COMPUTER_USE_API_ONLY_DESCRIPTION)
+  expect(disclosedApiOnly?.invocation).toEqual({ modelInvocable: true, userInvocable: false })
+  expect(disclosedApiOnly?.content).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  expect(disclosedApiOnly?.content).not.toContain(COMPUTER_USE_RULES)
 
-  const noOffer = await setup()
-  await noOffer.ctx.plugin(provider, { offerSkill: false })
-  const noOfferHandle = await noOffer.create('no-offer-cua', 'ptc')
-  expect(await cuaPromptText(noOffer.ctx, noOfferHandle.agent)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
-  expect(await noOffer.ctx.skills.get('computer-use', { scope: noOfferHandle.agent })).toBeUndefined()
+  const inlineNoSkill = await setup()
+  await inlineNoSkill.ctx.plugin(provider, { progressiveDisclosure: false, offerSkill: false })
+  const noSkillHandle = await inlineNoSkill.create('inline-no-skill', 'ptc')
+  expect(await cuaPromptText(inlineNoSkill.ctx, noSkillHandle.agent)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  expect(await inlineNoSkill.ctx.skills.get('computer-use', { scope: noSkillHandle.agent })).toBeUndefined()
 })
 
 it('supports global agentPreset: false registration and cleans up the runtime skill on unload', async () => {

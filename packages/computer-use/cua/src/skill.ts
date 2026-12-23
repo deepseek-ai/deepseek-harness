@@ -10,7 +10,9 @@ export const COMPUTER_USE_SKILL_NAME = 'computer-use'
 export const COMPUTER_USE_SKILL_PROVIDER = 'dsh-cua'
 /** Rules-only skill description used when full API guidance is inlined in the system prompt. */
 export const COMPUTER_USE_SKILL_DESCRIPTION = 'MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua.'
-/** Combined skill description used when API guidance is progressively disclosed via `computer-use`. */
+/** API-only skill description used when progressive disclosure is active with `offerSkill: false`. */
+export const COMPUTER_USE_API_ONLY_DESCRIPTION = 'API reference, initialization, and platform rules for observing and operating native desktop applications with CUA.'
+/** Combined skill description used when both behavioral rules and API guidance are disclosed via `computer-use`. */
 export const COMPUTER_USE_DISCLOSURE_DESCRIPTION = 'MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy, as well as the CUA API reference, initialization, and platform rules. If this skill cannot be read, stop before using cua.'
 
 /**

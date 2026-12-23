@@ -15,6 +15,7 @@ import type { CuaConfig } from './index.ts'
 import type { CuaScreenshotTargetConfig } from './config.ts'
 import { CUA_PROMPT_SECTION_NAME } from './guidance.ts'
 import {
+  COMPUTER_USE_API_ONLY_DESCRIPTION,
   COMPUTER_USE_DISCLOSURE_DESCRIPTION,
   COMPUTER_USE_SKILL_DESCRIPTION,
   COMPUTER_USE_SKILL_NAME,
@@ -82,20 +83,24 @@ const CUA_SKILL_RANK = 250
 
 function registerComputerUseProvider(
   ctx: Context,
-  rules: string,
+  rules: string | undefined,
   getApiGuidance: () => string,
   isDisclosing: () => boolean,
   fallbackToRules: boolean,
 ): () => void {
+  const includeRules = rules !== undefined
   return ctx.skills.registerProvider((): SkillProvider => ({
     name: COMPUTER_USE_SKILL_PROVIDER,
     list: () => {
       const disclosing = isDisclosing()
-      if (!disclosing && !fallbackToRules) return Promise.resolve([])
+      if (!disclosing && (!fallbackToRules || !includeRules)) return Promise.resolve([])
+      const description = disclosing
+        ? (includeRules ? COMPUTER_USE_DISCLOSURE_DESCRIPTION : COMPUTER_USE_API_ONLY_DESCRIPTION)
+        : COMPUTER_USE_SKILL_DESCRIPTION
       return Promise.resolve([{
         name: COMPUTER_USE_SKILL_NAME,
-        description: disclosing ? COMPUTER_USE_DISCLOSURE_DESCRIPTION : COMPUTER_USE_SKILL_DESCRIPTION,
-        invocation: { modelInvocable: true, userInvocable: true },
+        description,
+        invocation: { modelInvocable: true, userInvocable: includeRules },
         provider: COMPUTER_USE_SKILL_PROVIDER,
         source: 'runtime',
         rank: CUA_SKILL_RANK,
@@ -104,7 +109,9 @@ function registerComputerUseProvider(
     },
     get: (entry) => {
       const { rank: _rank, locator: _locator, ...summary } = entry
-      const content = isDisclosing() ? `${rules}\n\n${getApiGuidance().trim()}` : rules
+      const content = isDisclosing()
+        ? (rules !== undefined ? `${rules}\n\n${getApiGuidance().trim()}` : getApiGuidance().trim())
+        : (rules ?? '')
       return Promise.resolve({ ...summary, content })
     },
   }))
@@ -146,7 +153,7 @@ var cua = connectCua(() => tools.cua);
 \`\`\``
   }
   const canDisclose = (scope: Context, target?: ScopeKey): boolean =>
-    config.offerSkill && config.progressiveDisclosure && scope.get('skills') !== undefined && scope.tools.getRegistration('skill', target) !== undefined
+    config.progressiveDisclosure && scope.get('skills') !== undefined && scope.tools.getRegistration('skill', target) !== undefined
   const skillCallHint = (scope: Context, target?: ScopeKey): string =>
     scope.tools.get('skill', target) !== undefined ? 'skill({ name: "computer-use" })' : 'inspect(await tools.skill({ name: "computer-use" }))'
   const rawInstructions = (scope: Context): PromptSection => ({
@@ -171,9 +178,9 @@ var cua = connectCua(() => tools.cua);
     },
   })
   const mountCuaSkill = (scope: Context, getContent: () => string, agent?: Agent): Fiber | undefined => {
-    if (!config.offerSkill || !config.progressiveDisclosure) return undefined
+    if (!config.progressiveDisclosure) return undefined
     return scope.inject(['skills'], (skillCtx) => {
-      const computerUseRules = readComputerUseRules()
+      const computerUseRules = config.offerSkill ? readComputerUseRules() : undefined
       skillCtx.effect(() => registerComputerUseProvider(
         skillCtx,
         computerUseRules,
