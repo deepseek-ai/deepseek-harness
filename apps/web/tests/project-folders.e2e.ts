@@ -521,28 +521,36 @@ describe.skipIf(MODE === 'record')('web e2e: Workspace folders', () => {
       await expect.poll(() => rowKinds(section), WAIT).toEqual(['project', 'folder', 'folder'])
       const otherFolder = section.locator('[data-session-panel-folder]')
       expect(await otherFolder.getByText('docs', { exact: true }).count()).toBe(1)
-      // The other folder hangs off a tree line: the trunk runs under the centre of the main folder's icon, the
-      // branch turns to the other folder's icon, and that icon is indented less than the main folder's name.
+      // The other folder hangs off a tree line: the trunk runs under the main folder's icon outside the
+      // indented child row, turns to meet the last child row's start edge, and its icon stays left of the main folder's name.
       const tree = await section.evaluate((node) => {
         const main = node.querySelector('[data-session-panel-project]')!
         const other = node.querySelector('[data-session-panel-folder]')!
         const left = (element: Element): number => element.getBoundingClientRect().left - main.getBoundingClientRect().left
         const mainIcon = main.querySelector('[data-row-part="icon"]')!
         const branch = getComputedStyle(other, '::before')
+        const otherRow = left(other)
+        const trunk = otherRow + Number.parseFloat(branch.left)
         return {
-          mainIconCentre: left(mainIcon) + mainIcon.getBoundingClientRect().width / 2,
+          mainIconLeft: left(mainIcon),
+          mainIconRight: left(mainIcon) + mainIcon.getBoundingClientRect().width,
           mainName: left(main.querySelector('[data-row-part="content"]')!),
+          otherRow,
           otherIcon: left(other.querySelector('[data-row-part="icon"]')!),
-          trunk: Number.parseFloat(branch.left), branchEnd: Number.parseFloat(branch.left) + Number.parseFloat(branch.width),
+          trunk,
+          branchEnd: trunk + Number.parseFloat(branch.width),
           line: branch.borderInlineStartWidth,
-          // The only other folder is the last one: no trunk goes on below it.
-          trunkBelow: getComputedStyle(other, '::after').content,
+          turn: branch.borderBlockEndWidth,
+          // One pseudo-element draws the trunk and the final turn; no ::after is used.
+          after: getComputedStyle(other, '::after').content,
         }
       })
-      expect(tree.trunk).toBeCloseTo(tree.mainIconCentre, 1)
+      expect(tree.trunk).toBeGreaterThan(tree.mainIconLeft)
+      expect(tree.trunk).toBeLessThan(tree.mainIconRight)
+      expect(tree.branchEnd).toBeCloseTo(tree.otherRow, 1)
       expect(tree.branchEnd).toBeLessThan(tree.otherIcon)
       expect(tree.otherIcon).toBeLessThan(tree.mainName)
-      expect(tree).toMatchObject({ line: '1px', trunkBelow: 'none' })
+      expect(tree).toMatchObject({ line: '1px', turn: '1px', after: 'none' })
       expect(await expand.getAttribute('aria-expanded')).toBe('true')
       // The Edit workspace button shows without its row being hovered.
       await page.mouse.move(5, 5)

@@ -20,6 +20,8 @@ const conversationRootCss = readFileSync(
 ).replace(/\/\*[\s\S]*?\*\//g, ' ')
 const environmentRowCss = readFileSync(fileURLToPath(new URL('../src/client/ProjectEnvironmentRow.module.css', import.meta.url)), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, ' ')
+const projectRowCss = readFileSync(fileURLToPath(new URL('../src/client/ProjectRow.module.css', import.meta.url)), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, ' ')
 
 /** The selector as a pattern that accepts any whitespace around its commas. */
 const selectorPattern = (selector: string): string =>
@@ -483,5 +485,37 @@ describe('ProjectEnvironmentRow.module.css edit button', () => {
     // the specificity of one class; the row attribute and the class outrank it whatever the stylesheet order.
     const hover = [...css.matchAll(/@media \(hover: hover\) \{([\s\S]*?)\n\}/g)].map(block => block[1]).join('\n')
     expect(hover).toMatch(/\n\s*\.panel :where\(\[data-session-panel-row\] > \[data-row-part='menu'\]\) \{\s*opacity: 0;\s*\}/)
+  })
+})
+
+describe('ProjectRow.module.css tree line', () => {
+  const projectRule = (selector: string): Record<string, string> => {
+    const match = new RegExp(`(?:^|[{}])\\s*${selectorPattern(selector)}\\s*\\{([^{}]*)\\}`).exec(projectRowCss)
+    if (match === null) throw new Error(`ProjectRow.module.css has no \`${selector}\` rule`)
+    return parseBlock(match[1] ?? '')
+  }
+
+  it('indents child rows beside a single ::before trunk that turns across only on the last folder', () => {
+    expect(projectRule('.child[data-session-panel-row]')).toEqual({
+      'margin-inline-start': '20px',
+      'padding-inline-start': '6px',
+    })
+    expect(projectRule('.child::before')).toMatchObject({
+      'position': 'absolute',
+      'inset-inline-start': '-7px',
+      'top': '0',
+      'bottom': '0',
+      'border-inline-start': '1px solid var(--dsw-alias-border-l3)',
+      'pointer-events': 'none',
+    })
+    expect(projectRule('.child.last::before')).toEqual({
+      'bottom': 'auto',
+      'box-sizing': 'border-box',
+      'width': '7px',
+      'height': '14.5px',
+      'border-block-end': '1px solid var(--dsw-alias-border-l3)',
+      'border-end-start-radius': 'var(--dsw-radius-xs)',
+    })
+    expect(projectRowCss).not.toContain('::after')
   })
 })
