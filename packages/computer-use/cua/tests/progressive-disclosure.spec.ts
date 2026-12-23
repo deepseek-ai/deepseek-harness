@@ -110,18 +110,18 @@ it('discloses raw PTC and program CUA guidance 1:1 through the unified computer-
   expect(programSection).not.toContain(PROGRAM_GUIDANCE)
 
   const programSkill = await ctx.skills.get('computer-use', { scope: stdHandle.agent })
-  expect(programSkill?.content).toBe(`${COMPUTER_USE_RULES}\n\n# CUA API reference and platform rules\n\n${EXPECTED_PROGRAM_TEXT}`)
+  expect(programSkill?.content).toBe(`# CUA API reference and platform rules\n\n${EXPECTED_PROGRAM_TEXT}\n\n${COMPUTER_USE_RULES}`)
 
   await ctx.agentPresets.select(ptcHandle.agent, 'standard')
   expect(await cuaPromptText(ctx, ptcHandle.agent)).toContain('cua_run_code')
-  expect((await ctx.skills.get('computer-use', { scope: ptcHandle.agent }))?.content).toBe(`${COMPUTER_USE_RULES}\n\n# CUA API reference and platform rules\n\n${EXPECTED_PROGRAM_TEXT}`)
+  expect((await ctx.skills.get('computer-use', { scope: ptcHandle.agent }))?.content).toBe(`# CUA API reference and platform rules\n\n${EXPECTED_PROGRAM_TEXT}\n\n${COMPUTER_USE_RULES}`)
 
   await ctx.agentPresets.select(ptcHandle.agent, 'ptc')
   expect(await cuaPromptText(ctx, ptcHandle.agent)).toContain('skill({ name: "computer-use" })')
   expect((await ctx.skills.get('computer-use', { scope: ptcHandle.agent }))?.content).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
 
   await ptcHandle.dispose()
-  expect((await ctx.skills.get('computer-use', { scope: stdHandle.agent }))?.content).toBe(`${COMPUTER_USE_RULES}\n\n# CUA API reference and platform rules\n\n${EXPECTED_PROGRAM_TEXT}`)
+  expect((await ctx.skills.get('computer-use', { scope: stdHandle.agent }))?.content).toBe(`# CUA API reference and platform rules\n\n${EXPECTED_PROGRAM_TEXT}\n\n${COMPUTER_USE_RULES}`)
 })
 
 it('falls back to full inline guidance when skills service or skill tool is unavailable', async () => {
