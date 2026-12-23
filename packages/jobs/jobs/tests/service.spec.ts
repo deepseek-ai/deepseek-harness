@@ -70,6 +70,8 @@ class StubJobRegistry extends JobRegistry {
     return Promise.resolve(this.view(id, caller))
   }
 
+  detach(_id: JobId, _caller?: SessionId): void {}
+
   remove(_id: JobId, _caller?: SessionId): void {}
 
   attachController(_name: string): () => void {
