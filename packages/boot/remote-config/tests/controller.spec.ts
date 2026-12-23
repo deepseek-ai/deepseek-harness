@@ -167,23 +167,38 @@ it('waits for request settlement and discards a late success after disposal', as
   expect(cache.close).toHaveBeenCalledOnce()
 })
 
-it('finishes an in-flight save before closing the cache and completing shutdown', async () => {
-  const started = Promise.withResolvers<undefined>()
-  const release = Promise.withResolvers<undefined>()
+it('finishes an in-flight save before closing the cache and waits for close before stopping', async () => {
+  const saveStarted = Promise.withResolvers<undefined>()
+  const finishSave = Promise.withResolvers<undefined>()
+  const closeStarted = Promise.withResolvers<undefined>()
+  const finishClose = Promise.withResolvers<undefined>()
   const order: string[] = []
   const { controller, cache } = setup(async () => ({ kind: 'success', configuration }))
   cache.save.mockImplementationOnce(async () => {
-    started.resolve(undefined)
-    await release.promise
+    saveStarted.resolve(undefined)
+    await finishSave.promise
     order.push('saved')
   })
-  cache.close.mockImplementationOnce(async () => { order.push('closed') })
+  cache.close.mockImplementationOnce(async () => {
+    order.push('closing')
+    closeStarted.resolve(undefined)
+    await finishClose.promise
+    order.push('closed')
+  })
 
-  await started.promise
+  await saveStarted.promise
   const stopping = controller.stop().then(() => { order.push('stopped') })
-  release.resolve(undefined)
-  await stopping
-  expect(order).toEqual(['saved', 'closed', 'stopped'])
+  finishSave.resolve(undefined)
+  try {
+    await Promise.race([closeStarted.promise, stopping])
+    // Keep close pending across a turn so a detached close would let stop settle.
+    await new Promise<void>((resolve) => { setImmediate(resolve) })
+    expect(order).toEqual(['saved', 'closing'])
+  } finally {
+    finishClose.resolve(undefined)
+    await stopping
+  }
+  expect(order).toEqual(['saved', 'closing', 'closed', 'stopped'])
 })
 
 it('waits for cache loading during disposal without starting a request', async () => {
