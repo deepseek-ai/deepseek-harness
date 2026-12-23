@@ -3,7 +3,7 @@
  * stable error vocabulary.
  */
 
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
@@ -403,6 +403,29 @@ describe('session-persistence/flush coalescing', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('contains rejected asynchronous observers without an unhandled rejection', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    onTestFinished(() => { process.off('unhandledRejection', unhandled) })
+    const ctx = new Context()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const batches: (readonly SessionId[])[] = []
+    // oxlint-disable-next-line typescript/no-misused-promises -- deliberate rejection exercises notification containment
+    ctx.on('session-persistence/flush', () => Promise.reject(new Error('async observer failure')))
+    ctx.on('session-persistence/flush', (ids) => { batches.push(ids) })
+    let probe!: ProbePersistence
+    const fiber = await ctx.plugin({ name: 'probe-persistence', apply(inner: Context) { probe = new ProbePersistence(inner) } })
+    probe.notify('a')
+    probe.drainFlushed()
+    expect(batches).toEqual([['a']])
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith('session-persistence/flush listener rejected: Error: async observer failure')
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    expect(unhandled).not.toHaveBeenCalled()
+    await fiber.dispose()
   })
 
   it('records nothing and opens no window while no observer listens', async () => {

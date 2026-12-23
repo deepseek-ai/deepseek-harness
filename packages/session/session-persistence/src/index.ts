@@ -197,8 +197,6 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-type FlushListener = (sessionIds: readonly SessionId[]) => unknown
-
 /** Coalescing window (200 ms = 5 Hz max) for `session-persistence/flush` emissions. */
 const SESSION_PERSISTENCE_FLUSH_INTERVAL_MS = 200
 
@@ -274,10 +272,12 @@ export abstract class SessionPersistence extends Service {
     if (this.flushedIds.size === 0) return
     const batch = [...this.flushedIds]
     this.flushedIds.clear()
-    const callbacks = [...this.ctx.events.dispatch('emit', ['session-persistence/flush', batch])] as FlushListener[]
-    for (const callback of callbacks) {
+    for (const callback of this.ctx.events.dispatch('emit', ['session-persistence/flush', batch])) {
       try {
-        callback(batch)
+        const returned: unknown = callback(batch)
+        void Promise.resolve(returned).catch((error: unknown) => {
+          this.ctx.logger.warn(`session-persistence/flush listener rejected: ${String(error)}`)
+        })
       } catch (error: unknown) {
         this.ctx.logger.warn(`session-persistence/flush listener threw: ${String(error)}`)
       }
