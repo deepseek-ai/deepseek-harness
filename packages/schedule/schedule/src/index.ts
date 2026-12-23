@@ -364,8 +364,12 @@ export class ScheduleService extends TypertRemoteService {
       const stop = ctx.on('workspace/session-stop', async ({ sessionId }) => {
         await this.stopSessionTasks(sessionId)
       })
-      const deleted = ctx.on('workspace/session-deleted', async ({ sessionIds }) => {
-        await this.forgetDeletedSessions(sessionIds)
+      const deleted = ctx.on('workspace/session-deleting', ({ settled }) => {
+        void settled.then(async ({ deleted: sessionIds }) => {
+          if (sessionIds.length > 0) await this.forgetDeletedSessions(sessionIds)
+        }).catch((error: unknown) => {
+          this.ctx.logger.warn(`schedule: removing the tasks of deleted Sessions failed: ${String(error)}`)
+        })
       })
       return () => {
         deleted()

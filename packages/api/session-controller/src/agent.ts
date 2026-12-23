@@ -270,12 +270,18 @@ export class ApiSessionAgentController {
       this.handles.delete(id)
       targets.push(handle)
     }
-    const subagents = this.ctx.get('subagents')
-    await this.ctx.agents.release(
-      targets,
-      subagents === undefined ? undefined : agents => subagents.drainDescendants(agents),
-      `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
-    )
+    if (targets.length === 0) return
+    const failures: unknown[] = []
+    await this.ctx.get('subagents')?.drainDescendants(targets.map(handle => handle.agent))
+      .catch((error: unknown) => { failures.push(error) })
+    for (const result of await Promise.allSettled(targets.map(handle => handle.dispose()))) {
+      if (result.status === 'rejected') failures.push(result.reason)
+    }
+    if (failures.length > 0) {
+      throw /* plain-error: Groups independent release failures; the deletion logs them. */ new AggregateError(
+        failures, `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
+      )
+    }
   }
 
   /**

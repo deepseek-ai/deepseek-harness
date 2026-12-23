@@ -68,12 +68,14 @@ export class ImAgentHost {
       this.handles.delete(sessionId)
       // Subagent descendants live in their own owner contexts and outlive the root Agent's disposal, so a caller
       // that is about to delete the session tree must see them gone before it releases the root's write handle.
-      const subagents = this.ctx.get('subagents')
-      await this.ctx.agents.release(
-        [handle],
-        subagents === undefined ? undefined : agents => subagents.drainDescendants(agents),
-        `disposing the IM session ${sessionId} failed`,
-      )
+      const failures: unknown[] = []
+      await this.ctx.get('subagents')?.drainDescendants([handle.agent]).catch((error: unknown) => { failures.push(error) })
+      await handle.dispose().catch((error: unknown) => { failures.push(error) })
+      if (failures.length > 0) {
+        throw /* plain-error: Groups the drain and disposal failures of one IM session. */ new AggregateError(
+          failures, `disposing the IM session ${sessionId} failed`,
+        )
+      }
     })
   }
 

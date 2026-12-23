@@ -1,7 +1,6 @@
 /** Agent release for permanently deleted webhook Sessions. */
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import AgentRegistry from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-workspace'
@@ -73,8 +72,6 @@ function harness(options: StackOptions = {}) {
     },
   } as never)
   ctx.provide('agents', {
-    // Reuses the registry's own teardown so the release under test is the shipped one.
-    release: AgentRegistry.prototype.release,
     create: async (request: { sessionId: SessionId }) => {
       createdId.resolve(request.sessionId)
       await options.createGate
@@ -106,7 +103,7 @@ function harness(options: StackOptions = {}) {
 
 /** Announce a permanent deletion, as the Workspace registry does. */
 function release(ctx: Context, sessionIds: readonly SessionId[]): Promise<void> {
-  return ctx.parallel('workspace/session-release', { sessionIds })
+  return ctx.parallel('workspace/session-deleting', { sessionIds, settled: new Promise<never>(() => {}) })
 }
 
 describe('WebhookRuntime deletion release', () => {

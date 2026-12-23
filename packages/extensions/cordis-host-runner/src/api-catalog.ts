@@ -346,13 +346,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['if `agent` is not the exact live registry entry for its id, or its creation announcement already began (including a reentrant call from a creation listener).'],
       },
       {
-        signature: 'async release( handles: readonly AgentHandle[], drainDescendants?: (agents: readonly Agent[]) => Promise<void>, failureMessage: string = \'releasing Agents failed\', ): Promise<void>',
-        description: 'Drain subagent descendants and dispose a set of owned AgentHandles, collecting every drain and disposal failure so that one failure never leaves another Agent disposed only partially.',
-        parameters: [{ name: 'handles', description: 'owned handles to release; the caller forgets its references to them.' }, { name: 'drainDescendants', description: 'optional subagent drain that runs once over every Agent while the Agents are still live.' }, { name: 'failureMessage', description: 'message of the thrown aggregate error.' }],
-        returns: 'resolution once every handle is disposed, or immediately for an empty list.',
-        throws: ['{AggregateError} grouping the drain and disposal failures; every handle is still disposed.'],
-      },
-      {
         signature: 'get(id: SessionId): Agent | undefined',
         description: 'Look up a live agent.',
         parameters: [{ name: 'id', description: 'the shared agent/session id to look up.' }],
@@ -4625,7 +4618,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'sessionProjectionCache',
     summary: 'The persisted projection cache service.',
-    description: 'The persisted projection cache service. Opens the `session_projcache` domain at init, checkpoints live sessions on a throttled write-behind (count/interval triggers from Config) plus three mandatory points — session creation, `turn/end`, and session disposal (the live-to-cold moment) — and serves the stored rows of a session id to the `sessionData` provider. `workspace/session-deleting` removes the records of permanently deleted Sessions. Every durable write is fail-soft: failures log a warning and the cache self-heals on the next write.',
+    description: 'The persisted projection cache service. Opens the `session_projcache` domain at init, checkpoints live sessions on a throttled write-behind (count/interval triggers from Config) plus three mandatory points — session creation, `turn/end`, and session disposal (the live-to-cold moment) — and serves the stored rows of a session id to the `sessionData` provider. A settled `workspace/session-deleting` removes the records of permanently deleted Sessions. Every durable write is fail-soft: failures log a warning and the cache self-heals on the next write.',
     methods: [
       {
         signature: 'checkpointRowsFor(data: ReadonlySessionData): CheckpointRows | undefined',
