@@ -349,14 +349,23 @@ describe('registration', () => {
   it.each([
     ['foreground-only', setup],
     ['job-backed', setupWithJobs],
-  ] as const)('requests description before command in the %s schema', async (_mode, setupContext) => {
-    const { ctx } = await setupContext()
+  ] as const)('requires description before command in the %s schema but runs without it', async (_mode, setupContext) => {
+    const { ctx, bash } = await setupContext()
     try {
       const schema = ctx.tools.getAll().find(tool => tool.name === 'pwsh')!
       expect(Object.keys(schema.parameters.properties as Record<string, unknown>).slice(0, 2))
         .toEqual(['description', 'command'])
       expect(schema.parameters).toHaveProperty('required', ['description', 'command'])
       expect(schema.description).toContain('Provide `description` before `command` in the arguments.')
+
+      bash.handler = () => runResult('ok')
+      const args = { command: 'Write-Output ok' }
+      const result = await call(ctx, 'pwsh', args)
+      expect(text(result)).toBe('ok')
+      expect(bash.requests.map(request => request.command)).toEqual([args.command])
+      const pwsh = ctx.tools.get('pwsh')!
+      expect(pwsh.presentCall?.(args)).toStrictEqual({ card: 'terminal', title: args.command })
+      expect(pwsh.presentResult?.(args, result)).toEqual({ card: 'terminal', output: 'ok', exitCode: 0 })
     } finally {
       await ctx.fiber.dispose()
     }
@@ -418,6 +427,18 @@ describe('registration', () => {
 })
 
 describe('argument validation', () => {
+  it.each([
+    [{ description: 'd' }, /missing required property "command"/],
+    [{ command: 'Write-Output hi', description: null }, /"description" must be a string/],
+    [{ command: 'Write-Output hi', description: 7 }, /"description" must be a string/],
+  ])('rejects a missing command or a non-string description: %j', async (args, message) => {
+    const { ctx, bash } = await setup()
+    const result = await call(ctx, 'pwsh', args)
+    expect(result.isError).toBe(true)
+    expect(text(result)).toMatch(message)
+    expect(bash.requests).toEqual([])
+  })
+
   it('rejects a blank command or description and a non-positive timeoutMs', async () => {
     const { ctx } = await setup()
     expect(text(await call(ctx, 'pwsh', { command: '  ', description: 'd' }))).toContain('expected a non-empty string')
@@ -651,12 +672,14 @@ describe('sandbox escalation through ctx.approval', () => {
     expect(schema.description).toContain('In both confined modes, programs cannot open named pipes')
     expect(schema.description).toContain('fails with EPERM')
 
-    for (const args of [
-      { command: 'Write-Output ok', description: 'd', sandbox_permissions: 'workspace-write' },
-      { command: 'Write-Output ok', description: 'd', justification: 'why' },
-      { command: 'Write-Output ok', description: 'd', sandbox_permissions: 'workspace-write', justification: ' ' },
-    ]) {
-      expect((await call(ctx, 'pwsh', args)).isError).toBe(true)
+    for (const [args, message] of [
+      [{ command: 'Write-Output ok', sandbox_permissions: 'workspace-write' }, 'sandbox_permissions requires a justification'],
+      [{ command: 'Write-Output ok', description: 'd', justification: 'why' }, 'justification is only valid together with sandbox_permissions'],
+      [{ command: 'Write-Output ok', description: 'd', sandbox_permissions: 'workspace-write', justification: ' ' }, 'invalid justification: expected a non-empty sentence'],
+    ] as const) {
+      const result = await call(ctx, 'pwsh', args)
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain(message)
     }
   })
 
@@ -1049,6 +1072,17 @@ describe('UI presentation', () => {
       rawInput: 'Start-Sleep -Seconds 60',
       content: [{ type: 'text', text: 'long wait' }],
     })
+  })
+
+  it('shows a background command without a description block when omitted', async () => {
+    const { ctx } = await setupWithJobs()
+    expect(ctx.tools.get('pwsh')?.presentCall?.({ command: 'Get-Process', run_in_background: true }))
+      .toStrictEqual({ card: 'generic', title: 'Get-Process', kind: 'execute', rawInput: 'Get-Process' })
+  })
+
+  it('presentCall returns undefined for a missing command', async () => {
+    const { ctx } = await setup()
+    expect(ctx.tools.get('pwsh')?.presentCall?.({ description: 'List processes' })).toBeUndefined()
   })
 
   it('presentResult: a non-zero exit and a signal kill parse into exitCode / signal', async () => {
