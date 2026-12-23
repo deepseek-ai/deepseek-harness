@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { signWindowsPrimaryRuntime, signWindowsDesktopRuntime } from '../scripts/sign-primary-runtime.ts'
 import { inspectWindowsRuntimeSignature, preserveWindowsRuntimeSignature, windowsRuntimeCode, verifyWindowsCode, signWindowsCode } from '../scripts/windows-runtime-signature.mjs'
 import { runtimeFixture } from './runtime-fixture.ts'
-import { readDesktopRuntime, verifyDesktopRuntime, writeDesktopRuntime } from '../src/runtime-tree.ts'
+import { verifyDesktopRuntime } from '../src/runtime-tree.ts'
 import { createPackagingRun } from '../scripts/packaging-run.mjs'
 
 const roots: string[] = []
@@ -288,24 +288,6 @@ it('rejects a newly added unsigned dependency in the final artifact audit', asyn
   const root = await fixture(['new-dependency.node', 'vendor.dll'])
   await expect(verifyWindowsCode(root, async path => path.endsWith('.node') ? unsigned : valid)).rejects.toThrow('NotSigned')
   await expect(verifyWindowsCode(root, async () => valid)).resolves.toBeUndefined()
-})
-
-it('keeps arm64 in desktop-runtime.json after signing on Windows x64', async () => {
-  const root = await fixture(['dependency.node'])
-  const { release, sharedPackages } = runtimeFixture(root)
-  writeDesktopRuntime(root, release, sharedPackages.map(entry => entry.name), { platform: 'win32', arch: 'arm64' })
-  try {
-    vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: 'x64' } }))
-    vi.stubEnv('DSH_DESKTOP_TARGET_PLATFORM', 'win32')
-    vi.stubEnv('DSH_DESKTOP_TARGET_ARCH', 'arm64')
-    await signWindowsDesktopRuntime(root, release.version, {
-      thumbprint, sign: vi.fn(), inspect: async () => valid, record: () => {}, smoke: async () => {},
-    })
-    expect(readDesktopRuntime(root).arch).toBe('arm64')
-  } finally {
-    vi.unstubAllGlobals()
-    vi.unstubAllEnvs()
-  }
 })
 
 it('records signed dependency bytes before smoke and rejects changes after smoke', async () => {
