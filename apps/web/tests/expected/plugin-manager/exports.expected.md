@@ -3,7 +3,7 @@
 - paragraph: Registry description for the fixture bundle.
 - status
 - switch "启用 @fixture/bundle": 启用插件
-- button "卸载 @fixture/bundle": 卸载
+- button "更多"
 - tablist "@fixture/bundle":
   - tab "设置" [selected]
   - tab "概述"

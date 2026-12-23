@@ -3,35 +3,35 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/client-ui-forge/README.md
 /:
-  en: 27cf01b13f177106
-  zh: c4b56ad7dfe7b1c7
+  en: 78c9dffb64191950
+  zh: 2784e419d2100f2e
 /deepseek-ai-dsh-experimental-client-ui-forge:
   en: 8ca3d802a44c6fd1
   zh: 2723c9e28ecea7f7
 /deepseek-ai-dsh-experimental-client-ui-forge/summary:
-  en: 0f41644693170a1b
-  zh: d54b0fc08c83878f
+  en: 596983c6e0edd7f4
+  zh: 94ee089b4fad140b
 /deepseek-ai-dsh-experimental-client-ui-forge/table-of-contents:
   en: d152484eb41ac6b4
   zh: 2f8a621b991260a1
 /deepseek-ai-dsh-experimental-client-ui-forge/use-this-package:
-  en: e0101fe490cde61d
-  zh: 8e3cafb473b0c504
+  en: febaa8e64c73cdda
+  zh: ef7ffc0dffa03546
 /deepseek-ai-dsh-experimental-client-ui-forge/understand-the-implementation:
-  en: a20177e51cb81cdc
-  zh: d29b7e22afbef11d
+  en: f778cae177527387
+  zh: a03703e7924e06c7
 /deepseek-ai-dsh-experimental-client-ui-forge/further-exploration:
-  en: fa4d8c579ffc49ff
-  zh: 5856ed7469e4585b
+  en: e99661cda4018ad1
+  zh: 8fe5717da0ed5af9
 /deepseek-ai-dsh-experimental-client-ui-forge/model-experience:
-  en: f2db51bebc11ef18
-  zh: 590cf656940ccc4f
+  en: 34d727d7d35699e6
+  zh: 030ec149494557f5
 /deepseek-ai-dsh-experimental-client-ui-forge/model-experience/kv-cache-effect:
-  en: 9c8cb9380515e753
-  zh: 8f5438c438dea62e
+  en: 5cf862b933df67da
+  zh: 596d542a7b1e77f7
 /deepseek-ai-dsh-experimental-client-ui-forge/known-limitations-and-deferred-work:
-  en: eff7bb2dbe7119df
-  zh: 5415bbb0ee69f2eb
+  en: 8229a431f8fc7118
+  zh: 6f787fad0645fe81
 /deepseek-ai-dsh-experimental-client-ui-forge/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

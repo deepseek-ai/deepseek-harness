@@ -5,19 +5,19 @@ import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import { selectCompactableRange } from '@deepseek-ai/dsh-compaction-basic/src/region.ts'
 import { answeredRouteProjectionDefinition } from '@deepseek-ai/dsh-compaction-basic/src/answered-route.ts'
-import { frameSummary } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
+import { frameSummary, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
 import type { SummarizationInput, SummaryResult } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
-import { toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
 import {
   resolveCompactSpec,
   resolveConfig,
+  resolveQuoteTokens,
   resolveTargetPolicy,
 } from '@deepseek-ai/dsh-compaction-basic/src/config.ts'
 import type { CompactionResult } from '@deepseek-ai/dsh-compaction'
-import LlmRuntime, { createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, createToolResultMessage, LlmAdapter , createMessage } from '@deepseek-ai/dsh-llm'
-import type { ContextFormed, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, createToolResultMessage, LlmAdapter , createMessage, LlmError } from '@deepseek-ai/dsh-llm'
+import type { ContextFormed, LlmAttemptId, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
   ContentBlock,
   GenerateOptions,
@@ -34,8 +34,10 @@ import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
-import { agentEvents, type Agent, type RequestErrorAction } from '@deepseek-ai/dsh-agent'
-import ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+import { agentEvents, type Agent, type RequestFinishAction } from '@deepseek-ai/dsh-agent'
+import ToolResultPruner, {
+  codePointLength, PRUNE_MARKER, resolveConfig as resolvePruneConfig,
+} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import { checkpointRowsOf, createDetachedSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 
@@ -100,10 +102,11 @@ function createContext(contextWindow = 1_000): Context {
   return ctx
 }
 
-function agent(session: SessionInterface, model?: string): Agent {
+function agent(session: SessionInterface, model?: string, selected?: { provider: string; model: string }): Agent {
   return {
     session,
     options: model === undefined ? {} : { provider: model, model },
+    model: { current: () => selected },
   } as Agent
 }
 
@@ -114,12 +117,19 @@ function summarizedText(input: SummarizationInput): string {
     .join('\n')
 }
 
-/** A minimal replayed prefix carrying one user message of the given text. */
-function promptInput(text: string): SummarizationInput {
+/** Text of the current surface's compaction checkpoint, its blocks joined in order. */
+function checkpointText(session: SessionInterface): string {
+  const checkpoint = session.deriveMessages().find(message => message.source.kind === 'compact-checkpoint')
+  if (checkpoint === undefined) throw new Error('the surface holds no compaction checkpoint')
+  return checkpoint.content.map(block => block.type === 'text' ? block.text : '').join('')
+}
+
+/** A minimal replayed prefix carrying one user message of the given text, priced at `inputTokens`. */
+function promptInput(text: string, inputTokens = 0): SummarizationInput {
   return { messages: [createUserMessage({
     content: [{ type: 'text', text }],
     source: { kind: 'test' },
-  })] }
+  })], inputTokens }
 }
 
 /**
@@ -170,11 +180,18 @@ async function conversation(ctx: Context, turns = 4, text = 'fixture '.repeat(40
   return session
 }
 
-async function toolConversation(ctx: Context): Promise<Session> {
+/**
+ * Three closed turns of a user message, an assistant tool call, and its long result; a `system` text leads the
+ * surface, and `isError` marks every result as failed.
+ */
+async function toolConversation(ctx: Context, system?: string, isError = false): Promise<Session> {
   const session = await createDetachedSession(ctx, { id: brandString<SessionId>('tools') })
   for (let turn = 1; turn <= 3; turn += 1) {
     const callId = brandString<ToolCallId>(`call-${turn}`)
     session.append('turn/start', { turn })
+    if (turn === 1 && system !== undefined) {
+      session.append('system/message', { turn, step: 1, message: createSystemMessage(system) }, { surfaceOp: 'append' })
+    }
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: `request ${turn} `.repeat(300) }],
       source: { kind: 'user' },
@@ -209,7 +226,7 @@ async function toolConversation(ctx: Context): Promise<Session> {
       message: createToolResultMessage({
         callId,
         content: [{ type: 'text', text: `result ${turn} `.repeat(300) }],
-        isError: false,
+        isError,
       }),
     }, { surfaceOp: 'append' })
     session.append('step/end', { turn, step: 1 })
@@ -333,11 +350,19 @@ describe('compact configuration and defaults', () => {
     expect(resolved).toEqual({
       thresholdRatio: 0.8,
       headroomTokens: 65_536,
+      retainTail: false,
       retainRatio: 0.16,
+      quoteRatio: 0.16,
+      quoteTokens: 32_768,
+      quoteBeforeSummary: false,
+      includeFailedToolCalls: false,
       summarizationProvider: '',
       summarizationModel: '',
       maxTokens: 65_536,
-      compactionRetries: 1,
+      minSummaryTokens: 16_384,
+      maxSummaryOmissions: 3,
+      summaryToolResultLimits: { thresholdChars: 2048, headChars: 1536, tailChars: 448 },
+      maxPressureFailures: 3,
       maxOverflowRetries: 1,
       modelPolicies: [],
       auto: true,
@@ -369,37 +394,156 @@ describe('compact configuration and defaults', () => {
     })).toThrow(/modelPolicies\[0\].maxTokens.*positive integer/)
   })
 
-  it('resolves threshold and retention overrides independently', () => {
+  it('defaults the minimum summary output to the summary cap and merges the retry limits per model', () => {
+    const target = { provider: MODEL, model: MODEL }
+    expect(resolveConfig({ headroomTokens: 0, maxTokens: 4_096 }).minSummaryTokens).toBe(4_096)
+    expect(resolveConfig({ headroomTokens: 0, maxTokens: 4_096, minSummaryTokens: 4_096 }).minSummaryTokens).toBe(4_096)
+
+    const config = resolveConfig({
+      minSummaryTokens: 2_048,
+      maxSummaryOmissions: 0,
+      summaryToolResultLimits: { thresholdChars: 4_000 },
+      maxPressureFailures: 1,
+      modelPolicies: [
+        { ...target, maxSummaryOmissions: 5, summaryToolResultLimits: { tailChars: 10 }, maxPressureFailures: 2 },
+        { provider: 'small', model: 'small', headroomTokens: 0, maxTokens: 1_024, minSummaryTokens: 512 },
+      ],
+    })
+    expect(config).toMatchObject({
+      minSummaryTokens: 2_048,
+      maxSummaryOmissions: 0,
+      summaryToolResultLimits: { thresholdChars: 4_000, headChars: 1_536, tailChars: 448 },
+      maxPressureFailures: 1,
+    })
+    const routed = resolveTargetPolicy(config, target)
+    expect(routed).toMatchObject({
+      minSummaryTokens: 2_048,
+      maxSummaryOmissions: 5,
+      summaryToolResultLimits: { thresholdChars: 4_000, headChars: 1_536, tailChars: 10 },
+      maxPressureFailures: 2,
+    })
+    expect(resolveTargetPolicy(config, { provider: 'small', model: 'small' })).toMatchObject({
+      minSummaryTokens: 512,
+      maxSummaryOmissions: 0,
+      summaryToolResultLimits: { thresholdChars: 4_000, headChars: 1_536, tailChars: 448 },
+      maxPressureFailures: 1,
+    })
+    expect(resolveCompactSpec(routed, 1_000_000, 0)).toMatchObject({
+      minSummaryTokens: 2_048,
+      maxSummaryOmissions: 5,
+      summaryToolResultLimits: { thresholdChars: 4_000, headChars: 1_536, tailChars: 10 },
+      maxPressureFailures: 2,
+    })
+    // A policy with a smaller summary cap and no minimum of its own takes the default under that cap.
+    expect(resolveTargetPolicy(resolveConfig({
+      modelPolicies: [{ ...target, headroomTokens: 0, maxTokens: 1_024 }],
+    }), target).minSummaryTokens).toBe(1_024)
+  })
+
+  it('rejects a minimum summary output above the summary cap it applies to', () => {
+    const target = { provider: MODEL, model: MODEL }
+    expect(() => resolveConfig({ headroomTokens: 0, maxTokens: 100, minSummaryTokens: 101 }))
+      .toThrow('BasicCompactionConfig.minSummaryTokens (101) must not exceed maxTokens (100)')
+    expect(() => resolveConfig({ modelPolicies: [{ ...target, maxTokens: 50, minSummaryTokens: 60 }] }))
+      .toThrow('BasicCompactionConfig: modelPolicies[0].minSummaryTokens (60) must not exceed maxTokens (50)')
+    // An explicit top-level minimum also applies to a policy that lowers the cap.
+    expect(() => resolveConfig({ minSummaryTokens: 4_096, modelPolicies: [{ ...target, maxTokens: 1_024 }] }))
+      .toThrow('BasicCompactionConfig: modelPolicies[0].minSummaryTokens (4096) must not exceed maxTokens (1024)')
+  })
+
+  it.each([
+    [{ minSummaryTokens: 0 }, /minSummaryTokens \(0\) must be a positive integer/],
+    [{ maxSummaryOmissions: -1 }, /maxSummaryOmissions \(-1\) must be a non-negative integer/],
+    [{ maxSummaryOmissions: 1.5 }, /maxSummaryOmissions \(1\.5\) must be a non-negative integer/],
+    [{ maxPressureFailures: 0 }, /maxPressureFailures \(0\) must be a positive integer/],
+    [{ summaryToolResultLimits: [] }, /summaryToolResultLimits must be an object/],
+    [{ summaryToolResultLimits: { thresholdChars: 0 } }, /summaryToolResultLimits\.thresholdChars \(0\) must be a positive integer/],
+    [{ summaryToolResultLimits: { headChars: -1 } }, /summaryToolResultLimits\.headChars \(-1\) must be a non-negative integer/],
+    [{ summaryToolResultLimits: { tailChars: 0.5 } }, /summaryToolResultLimits\.tailChars \(0\.5\) must be a non-negative integer/],
+    // A partly given value conflicts through the budgets it inherits.
+    [
+      { summaryToolResultLimits: { thresholdChars: 1_000 } },
+      /summaryToolResultLimits: headChars \+ marker \+ tailChars \(2023\) must be at most thresholdChars \(1000\)/,
+    ],
+    [
+      { summaryToolResultLimits: { headChars: 2_010 } },
+      /summaryToolResultLimits: headChars \+ marker \+ tailChars \(2497\) must be at most thresholdChars \(2048\)/,
+    ],
+  ] as Array<[BasicCompactionConfig, RegExp]>)('rejects the invalid summary retry setting %j at the top level and in a model policy', (setting, message) => {
+    expect(() => resolveConfig(setting)).toThrow(message)
+    expect(() => resolveConfig({ modelPolicies: [{ provider: MODEL, model: MODEL, ...setting }] })).toThrow(message)
+  })
+
+  it('rejects a model policy whose tool-result budgets conflict with the ones it inherits', () => {
+    expect(() => resolveConfig({
+      summaryToolResultLimits: { thresholdChars: 4_000 },
+      modelPolicies: [{ provider: MODEL, model: MODEL, summaryToolResultLimits: { headChars: 3_600 } }],
+    })).toThrow(
+      'BasicCompactionConfig: modelPolicies[0].summaryToolResultLimits: '
+      + 'headChars + marker + tailChars (4087) must be at most thresholdChars (4000)',
+    )
+  })
+
+  it.each([
+    [{ thresholdChars: 2_023, headChars: 1_536, tailChars: 448 }, true],
+    [{ thresholdChars: 2_022, headChars: 1_536, tailChars: 448 }, false],
+    [{ thresholdChars: codePointLength(PRUNE_MARKER), headChars: 0, tailChars: 0 }, true],
+    [{ thresholdChars: codePointLength(PRUNE_MARKER) - 1, headChars: 0, tailChars: 0 }, false],
+  ])('accepts the summary tool-result budgets %j at load exactly when the pruner accepts them: %s', (limits, accepted) => {
+    const load = () => resolveConfig({ summaryToolResultLimits: limits }).summaryToolResultLimits
+    const prune = () => resolvePruneConfig(limits)
+    if (accepted) {
+      expect(load()).toEqual(limits)
+      expect(prune()).toEqual(limits)
+    } else {
+      expect(load).toThrow(/must be at most thresholdChars/)
+      expect(prune).toThrow(/must be at most thresholdChars/)
+    }
+  })
+
+  it('resolves threshold, quote, and retention overrides independently', () => {
     const thresholdOnly = resolveConfig({
       thresholdRatio: 0.5,
     })
     expect(thresholdOnly).toMatchObject({
       thresholdRatio: 0.5,
+      retainTail: false,
       retainRatio: 0.16,
+      quoteRatio: 0.16,
+      quoteTokens: 32_768,
     })
 
-    const retentionOnly = resolveConfig({
-      retainTokens: 70,
+    expect(resolveConfig({ quoteTokens: 70 })).toMatchObject({
+      thresholdRatio: 0.8,
+      quoteRatio: 0.16,
+      quoteTokens: 70,
     })
+    expect(resolveConfig({ quoteRatio: 0.05 })).toMatchObject({
+      quoteRatio: 0.05,
+      quoteTokens: 32_768,
+    })
+
+    const retentionOnly = resolveConfig({ retainTail: true, retainTokens: 70 })
     expect(retentionOnly).toMatchObject({
       thresholdRatio: 0.8,
+      retainTail: true,
       retainTokens: 70,
     })
     expect(retentionOnly).not.toHaveProperty('retainRatio')
   })
 
-  it('merges exact provider/model policy overrides and scales ratios per model', () => {
+  it('merges exact provider/model policy overrides and scales the quote caps per model', () => {
     const config = resolveConfig({
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 0.8,
-      retainRatio: 0.1,
+      quoteRatio: 0.1,
       modelPolicies: [{
         provider: 'small-provider',
         model: 'shared-id',
         thresholdRatio: 0.5,
         headroomTokens: 600,
-        retainTokens: 120,
+        quoteTokens: 120,
       }],
     })
     const small = resolveTargetPolicy(config, {
@@ -413,11 +557,70 @@ describe('compact configuration and defaults', () => {
 
     expect(resolveCompactSpec(small, 1_000, 0)).toMatchObject({
       thresholdTokens: 400,
-      retainTokens: 120,
+      quoteTokens: 100,
     })
     expect(resolveCompactSpec(otherProvider, 2_000, 0)).toMatchObject({
       thresholdTokens: 1_600,
-      retainTokens: 200,
+      quoteTokens: 200,
+    })
+
+    const ratioOverride = resolveTargetPolicy(resolveConfig({
+      headroomTokens: 0,
+      maxTokens: 8192,
+      quoteTokens: 200,
+      modelPolicies: [{
+        provider: 'ratio-provider',
+        model: 'ratio-model',
+        thresholdRatio: 0.6,
+        quoteRatio: 0.2,
+        summarizationProvider: 'summary-provider',
+        summarizationModel: 'summary-model',
+        maxTokens: 512,
+        maxOverflowRetries: 3,
+      }],
+    }), { provider: 'ratio-provider', model: 'ratio-model' })
+    expect(resolveCompactSpec(ratioOverride, 2_000, 0)).toMatchObject({
+      thresholdTokens: 1_200,
+      quoteTokens: 200,
+      summarizationProvider: 'summary-provider',
+      summarizationModel: 'summary-model',
+      maxTokens: 512,
+      maxOverflowRetries: 3,
+    })
+  })
+
+  it('merges the retention form per model and scales the kept tail under tail retention', () => {
+    const config = resolveConfig({
+      headroomTokens: 0,
+      maxTokens: 8192,
+      thresholdRatio: 0.8,
+      retainTail: true,
+      retainRatio: 0.1,
+      modelPolicies: [
+        { provider: 'small-provider', model: 'shared-id', thresholdRatio: 0.5, headroomTokens: 600, retainTokens: 120 },
+        { provider: 'quote-provider', model: 'shared-id', retainTail: false },
+      ],
+    })
+    const small = resolveTargetPolicy(config, { provider: 'small-provider', model: 'shared-id' })
+    const otherProvider = resolveTargetPolicy(config, { provider: 'large-provider', model: 'shared-id' })
+    const quoting = resolveTargetPolicy(config, { provider: 'quote-provider', model: 'shared-id' })
+
+    expect(resolveCompactSpec(small, 1_000, 0)).toMatchObject({
+      retainTail: true,
+      thresholdTokens: 400,
+      retainTokens: 120,
+      quoteTokens: 0,
+    })
+    // The ratio scales the message budget left after the output reservation.
+    expect(resolveCompactSpec(otherProvider, 2_000, 500)).toMatchObject({
+      thresholdTokens: 1_500,
+      retainTokens: 150,
+      quoteTokens: 0,
+    })
+    expect(resolveCompactSpec(quoting, 2_000, 0)).toMatchObject({
+      retainTail: false,
+      retainTokens: 0,
+      quoteTokens: 320,
     })
 
     const ratioOverride = resolveTargetPolicy(resolveConfig({
@@ -427,23 +630,15 @@ describe('compact configuration and defaults', () => {
       modelPolicies: [{
         provider: 'ratio-provider',
         model: 'ratio-model',
+        retainTail: true,
         thresholdRatio: 0.6,
         retainRatio: 0.2,
-        summarizationProvider: 'summary-provider',
-        summarizationModel: 'summary-model',
-        maxTokens: 512,
-        compactionRetries: 2,
-        maxOverflowRetries: 3,
       }],
     }), { provider: 'ratio-provider', model: 'ratio-model' })
     expect(resolveCompactSpec(ratioOverride, 2_000, 0)).toMatchObject({
+      retainTail: true,
       thresholdTokens: 1_200,
       retainTokens: 400,
-      summarizationProvider: 'summary-provider',
-      summarizationModel: 'summary-model',
-      maxTokens: 512,
-      compactionRetries: 2,
-      maxOverflowRetries: 3,
     })
   })
 
@@ -454,13 +649,63 @@ describe('compact configuration and defaults', () => {
     [1_000_000, 134_464, 800_000, 138_485],
     [1_000_000, 256_000, 678_464, 119_040],
   ])('reserves 64K headroom in window %i with output cap %i', (window, output, threshold, retained) => {
-    const policy = resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL })
+    const target = { provider: MODEL, model: MODEL }
 
-    expect(resolveCompactSpec(policy, window, output)).toMatchObject({
+    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({}), target), window, output)).toMatchObject({
       contextWindow: window,
       thresholdTokens: threshold,
-      retainTokens: retained,
+      retainTokens: 0,
+      quoteTokens: 32_768,
     })
+    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({ retainTail: true }), target), window, output))
+      .toMatchObject({
+        contextWindow: window,
+        thresholdTokens: threshold,
+        retainTokens: retained,
+        quoteTokens: 0,
+      })
+  })
+
+  it('resolves the quote position from the defaults and the exact model override', () => {
+    expect(resolveConfig({ quoteBeforeSummary: false }).quoteBeforeSummary).toBe(false)
+    const config = resolveConfig({
+      quoteBeforeSummary: true,
+      modelPolicies: [{ provider: MODEL, model: MODEL, quoteBeforeSummary: false }],
+    })
+    const inherited = resolveTargetPolicy(config, { provider: 'other-provider', model: MODEL })
+    const overridden = resolveTargetPolicy(config, { provider: MODEL, model: MODEL })
+
+    expect(config.quoteBeforeSummary).toBe(true)
+    expect(resolveCompactSpec(inherited, 100_000, 0).quoteBeforeSummary).toBe(true)
+    expect(resolveCompactSpec(overridden, 100_000, 0).quoteBeforeSummary).toBe(false)
+  })
+
+  it('resolves whether failed tool calls are recorded from the defaults and the exact model override', () => {
+    const config = resolveConfig({
+      includeFailedToolCalls: true,
+      modelPolicies: [{ provider: MODEL, model: MODEL, includeFailedToolCalls: false }],
+    })
+    const inherited = resolveTargetPolicy(config, { provider: 'other-provider', model: MODEL })
+    const overridden = resolveTargetPolicy(config, { provider: MODEL, model: MODEL })
+
+    expect(resolveCompactSpec(inherited, 100_000, 0).includeFailedToolCalls).toBe(true)
+    expect(resolveCompactSpec(overridden, 100_000, 0).includeFailedToolCalls).toBe(false)
+  })
+
+  it('caps the quoted dialogue by the smaller of the absolute and window-fraction budgets', () => {
+    const target = { provider: MODEL, model: MODEL }
+    const defaults = resolveTargetPolicy(resolveConfig({}), target)
+
+    expect(resolveCompactSpec(defaults, 1_048_576, 256_000).quoteTokens).toBe(32_768)
+    expect(resolveCompactSpec(defaults, 100_000, 0).quoteTokens).toBe(16_000)
+    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({ quoteTokens: 0 }), target), 100_000, 0).quoteTokens)
+      .toBe(0)
+    expect(resolveQuoteTokens(defaults, 100_000)).toBe(16_000)
+    expect(resolveQuoteTokens(defaults, undefined)).toBe(32_768)
+
+    const tail = resolveTargetPolicy(resolveConfig({ retainTail: true }), target)
+    expect(resolveQuoteTokens(tail, 100_000)).toBe(0)
+    expect(resolveQuoteTokens(tail, undefined)).toBe(0)
   })
 
   it.each([500, 501])('rejects headroom %i that exhausts the remaining capacity', (headroomTokens) => {
@@ -469,10 +714,22 @@ describe('compact configuration and defaults', () => {
       .toThrow(/headroom tokens.*leaving no pressure budget/)
   })
 
-  it('rejects ratio retention that reaches the headroom-limited threshold', () => {
+  it('accepts a dialogue budget above a headroom-limited threshold', () => {
     const policy = resolveTargetPolicy(resolveConfig({ headroomTokens: 420 }), { provider: MODEL, model: MODEL })
-    expect(() => resolveCompactSpec(policy, 1_000, 500))
+    expect(resolveCompactSpec(policy, 1_000, 500)).toMatchObject({ thresholdTokens: 80, quoteTokens: 160 })
+  })
+
+  it('rejects a kept tail that reaches the headroom-limited threshold', () => {
+    const target = { provider: MODEL, model: MODEL }
+    const ratio = resolveTargetPolicy(resolveConfig({ retainTail: true, headroomTokens: 420 }), target)
+    expect(() => resolveCompactSpec(ratio, 1_000, 500))
       .toThrow(/retainTokens \(80\) must be less than threshold tokens 80/)
+
+    const absolute = { headroomTokens: 0, maxTokens: 8192, thresholdRatio: 0.5, retainTokens: 500 }
+    expect(() => resolveCompactSpec(resolveTargetPolicy(resolveConfig({ retainTail: true, ...absolute }), target), 1_000, 0))
+      .toThrow(/retainTokens \(500\) must be less than threshold tokens 500/)
+    // The same value is unused, and therefore unchecked, while the checkpoint quotes instead.
+    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig(absolute), target), 1_000, 0).retainTokens).toBe(0)
   })
 
   it('rejects a reserve that leaves no message budget or is not a count', () => {
@@ -530,7 +787,6 @@ describe('compact configuration and defaults', () => {
       [{ headroomTokens: 0.5 }, /headroomTokens.*non-negative integer/],
       [{ headroomTokens: '65536' }, /headroomTokens.*non-negative integer/],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, headroomTokens: -1 }] }, /headroomTokens.*non-negative integer/],
-      [{ compactionRetries: -1 }, /compactionRetries/],
       [{ maxOverflowRetries: -1 }, /maxOverflowRetries/],
       [{ auto: 'yes' }, /auto must be a boolean/],
       [{ summarizationProvider: 1 }, /summarizationProvider must be a string/],
@@ -541,10 +797,20 @@ describe('compact configuration and defaults', () => {
       [{ summarizationModel: '' }, /must be set together/],
       [{ thresholdRatio: 0 }, /number in \(0, 1\]/],
       [{ thresholdRatio: 1.1 }, /number in \(0, 1\]/],
-      [{ retainRatio: 0.9 }, /retainRatio \(0.9\) must be less than the resolved thresholdRatio \(0.8\)/],
-      [{ thresholdRatio: 0.1 }, /retainRatio \(0.16\) must be less than the resolved thresholdRatio \(0.1\)/],
-      [{ retainTokens: -1 }, /non-negative integer/],
+      [{ retainTail: 'tail' }, /BasicCompactionConfig\.retainTail \(tail\) must be a boolean/],
+      [{ retainRatio: 0 }, /retainRatio.*number in \(0, 1\]/],
+      [{ retainRatio: 1.1 }, /retainRatio.*number in \(0, 1\]/],
+      [{ retainTokens: -1 }, /retainTokens.*non-negative integer/],
+      [{ retainTokens: 0.5 }, /retainTokens.*non-negative integer/],
       [{ retainRatio: 0.2, retainTokens: 100 }, /mutually exclusive/],
+      [{ retainTail: true, retainRatio: 0.9 }, /retainRatio \(0.9\) must be less than the resolved thresholdRatio \(0.8\)/],
+      [{ retainTail: true, thresholdRatio: 0.1 }, /retainRatio \(0.16\) must be less than the resolved thresholdRatio \(0.1\)/],
+      [{ quoteRatio: 0 }, /quoteRatio.*number in \(0, 1\]/],
+      [{ quoteRatio: 1.1 }, /quoteRatio.*number in \(0, 1\]/],
+      [{ quoteTokens: -1 }, /quoteTokens.*non-negative integer/],
+      [{ quoteTokens: 0.5 }, /quoteTokens.*non-negative integer/],
+      [{ quoteBeforeSummary: 'yes' }, /BasicCompactionConfig\.quoteBeforeSummary \(yes\) must be a boolean/],
+      [{ includeFailedToolCalls: 1 }, /BasicCompactionConfig\.includeFailedToolCalls \(1\) must be a boolean/],
       [{ modelPolicies: {} }, /modelPolicies must be an array/],
       [{ modelPolicies: [1] }, /modelPolicies\[0\] must be an object/],
       [{ modelPolicies: [null] }, /modelPolicies\[0\] must be an object/],
@@ -564,33 +830,51 @@ describe('compact configuration and defaults', () => {
         summarizationModel: 'default-model',
         modelPolicies: [{ provider: MODEL, model: MODEL, summarizationProvider: '' }],
       }, /modelPolicies\[0\].*must be set together/],
+      [{ modelPolicies: [{ provider: MODEL, model: MODEL, retainTail: 1 }] }, /modelPolicies\[0\].retainTail \(1\) must be a boolean/],
+      [{ modelPolicies: [{ provider: MODEL, model: MODEL, retainRatio: 1.1 }] }, /modelPolicies\[0\].retainRatio.*number in \(0, 1\]/],
+      [{ modelPolicies: [{ provider: MODEL, model: MODEL, retainTokens: -1 }] }, /modelPolicies\[0\].retainTokens.*non-negative integer/],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, retainRatio: 0.2, retainTokens: 100 }] }, /mutually exclusive/],
       [
-        { modelPolicies: [{ provider: MODEL, model: MODEL, thresholdRatio: 0.1 }] },
+        { retainTail: true, modelPolicies: [{ provider: MODEL, model: MODEL, thresholdRatio: 0.1 }] },
         /modelPolicies\[0\]: retainRatio \(0.16\).*thresholdRatio \(0.1\)/,
       ],
       [
-        { modelPolicies: [{ provider: MODEL, model: MODEL, retainRatio: 0.9 }] },
+        { modelPolicies: [{ provider: MODEL, model: MODEL, retainTail: true, retainRatio: 0.9 }] },
         /modelPolicies\[0\]: retainRatio \(0.9\).*thresholdRatio \(0.8\)/,
+      ],
+      [{ modelPolicies: [{ provider: MODEL, model: MODEL, quoteRatio: 1.1 }] }, /modelPolicies\[0\].quoteRatio.*number in \(0, 1\]/],
+      [{ modelPolicies: [{ provider: MODEL, model: MODEL, quoteTokens: -1 }] }, /modelPolicies\[0\].quoteTokens.*non-negative integer/],
+      [
+        { modelPolicies: [{ provider: MODEL, model: MODEL, quoteBeforeSummary: 1 }] },
+        /modelPolicies\[0\]\.quoteBeforeSummary \(1\) must be a boolean/,
       ],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL }, { provider: MODEL, model: MODEL }] }, /duplicate model policy/],
       [{ models: { [MODEL]: { retainTokens: 10 } } }, /BasicCompactionConfig: unknown key "models"/],
       [{ thresholdRato: 0.5 }, /BasicCompactionConfig: unknown key "thresholdRato"/],
+      [{ compactionRetries: 1 }, /BasicCompactionConfig: unknown key "compactionRetries"/],
     ] as Array<[unknown, RegExp]>
 
     for (const [config, pattern] of bad) {
       expect(() => resolveConfig(config as BasicCompactionConfig)).toThrow(pattern)
     }
 
-    const invalidPressure = resolveTargetPolicy(resolveConfig({
+    const policy = resolveTargetPolicy(resolveConfig({
       headroomTokens: 0,
       maxTokens: 8192,
-      thresholdRatio: 0.5,
-      retainTokens: 500,
     }), { provider: MODEL, model: MODEL })
-    expect(() => resolveCompactSpec(invalidPressure, 1_000, 0)).toThrow(/less than threshold/)
-    expect(() => resolveCompactSpec(invalidPressure, 1.5, 0)).toThrow(/positive integer/)
-    expect(() => resolveCompactSpec(invalidPressure, 0, 0)).toThrow(/positive integer/)
+    expect(() => resolveCompactSpec(policy, 1.5, 0)).toThrow(/positive integer/)
+    expect(() => resolveCompactSpec(policy, 0, 0)).toThrow(/positive integer/)
+  })
+
+  it('checks the retention ratio against the trigger only where a tail is kept', () => {
+    const target = { provider: MODEL, model: MODEL }
+
+    expect(resolveConfig({ thresholdRatio: 0.1 }).retainRatio).toBe(0.16)
+    expect(resolveConfig({ retainRatio: 0.9 }).retainRatio).toBe(0.9)
+    expect(resolveTargetPolicy(resolveConfig({
+      retainTail: true,
+      modelPolicies: [{ ...target, retainTail: false, thresholdRatio: 0.1 }],
+    }), target)).toMatchObject({ retainTail: false, thresholdRatio: 0.1, retainRatio: 0.16 })
   })
 
 })
@@ -600,7 +884,7 @@ describe('pressure measurement and retention', () => {
   const compactConfig: BasicCompactionConfig = {
     auto: false,
     thresholdRatio: 0.5,
-    retainTokens: 180,
+    quoteTokens: 180,
   }
 
   it('skips when no durable routed model exists instead of using AgentOptions fallback', async () => {
@@ -649,7 +933,7 @@ describe('pressure measurement and retention', () => {
     const compact = service({
       auto: false,
       thresholdRatio: 0.5,
-      retainRatio: 0.1,
+      quoteRatio: 0.1,
     }, ctx)
     const session = await conversation(ctx, 4)
     session.append('request/header', {
@@ -665,9 +949,130 @@ describe('pressure measurement and retention', () => {
     await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
   })
 
+  /** One agent over a conversation above the threshold, with the engine's warnings collected. */
+  async function pressured(config: BasicCompactionConfig) {
+    const ctx = createContext()
+    onTestFinished(() => ctx.fiber.dispose())
+    const warnings: string[] = []
+    ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
+    const compact = service({ ...compactConfig, ...config }, ctx)
+    const session = await conversation(ctx)
+    const owner = agent(session, MODEL)
+    const step = (signal = SIGNAL) => compact.compactIfNeeded(owner, 'pressure', signal)
+    return { compact, session, owner, warnings, step }
+  }
+
+  it('stops sending summary requests at step boundaries after maxPressureFailures consecutive failures', async () => {
+    const { compact, session, owner, warnings, step } = await pressured({ maxPressureFailures: 2 })
+    compact.error = new Error('summary unavailable')
+
+    await expect(step()).rejects.toThrow('summary unavailable')
+    expect(warnings).toEqual([])
+    await expect(step()).rejects.toThrow('summary unavailable')
+    expect(warnings).toEqual([
+      'step compaction is paused after 2 consecutive failures until a compaction succeeds or the model changes',
+    ])
+
+    // Paused: the history is still above the threshold, and no third request is sent.
+    compact.error = undefined
+    await expect(step()).resolves.toBeNull()
+    await expect(step()).resolves.toBeNull()
+    expect(compact.calls).toHaveLength(2)
+    expect(warnings).toHaveLength(1)
+
+    // A compaction that commits on another entry ends the pause.
+    const nodes = session.surface.nodes
+    await compact.compactRegion(nodes[0]!, nodes[1]!, owner, SIGNAL)
+    await expect(step()).resolves.not.toBeNull()
+    expect(compact.calls).toHaveLength(4)
+  })
+
+  it.each([
+    ['the provider rejects its size', new LlmError('provider: request too large', CONTEXT_WINDOW_EXCEEDED_CODE)],
+    ['it is not sent', new SummaryTooLargeError('summary input too large', 1)],
+  ])('stops sending summary requests after one failure when the request does not fit: %s', async (_case, error) => {
+    const { compact, warnings, step } = await pressured({ maxPressureFailures: 3 })
+    compact.error = error
+
+    await expect(step()).rejects.toBe(error)
+    expect(warnings).toEqual([
+      'step compaction is paused because the summary request does not fit the context window '
+      + 'until a compaction succeeds or the model changes',
+    ])
+    const sent = compact.calls.length
+
+    compact.error = undefined
+    await expect(step()).resolves.toBeNull()
+    expect(compact.calls).toHaveLength(sent)
+  })
+
+  it('counts failures per routed model and starts over when the route changes', async () => {
+    const { compact, session, step } = await pressured({ maxPressureFailures: 1 })
+    compact.error = new Error('summary unavailable')
+    await expect(step()).rejects.toThrow('summary unavailable')
+    await expect(step()).resolves.toBeNull()
+    expect(compact.calls).toHaveLength(1)
+
+    session.append('request/header', {
+      header: { config: { provider: 'actual', model: MODEL } },
+      reason: 'change',
+    })
+    await expect(step()).rejects.toThrow('summary unavailable')
+    expect(compact.calls).toHaveLength(2)
+  })
+
+  it('still prunes tool results while summary requests are paused', async () => {
+    const ctx = createContext()
+    onTestFinished(() => ctx.fiber.dispose())
+    new ToolResultPruner(ctx, { thresholdChars: 200, headChars: 60, tailChars: 40 })
+    const compact = service({ auto: false, thresholdRatio: 0.2, maxPressureFailures: 1 }, ctx)
+    const session = await oversizedToolResult(ctx, 3_000, true)
+    const owner = agent(session, MODEL)
+    compact.error = new Error('summary unavailable')
+    await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).rejects.toThrow('summary unavailable')
+    const pruned = session.snapshotEvents().filter(event => event.type === 'compaction/prune').length
+    session.append('tool/result', {
+      turn: 2,
+      step: 1,
+      message: createToolResultMessage({
+        callId: brandString<ToolCallId>('second'),
+        content: [{ type: 'text', text: 'Y'.repeat(3_000) }],
+        isError: false,
+      }),
+    }, { surfaceOp: 'append' })
+
+    await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).resolves.toBeNull()
+
+    expect(compact.calls).toHaveLength(1)
+    expect(session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(pruned + 1)
+  })
+
+  it('does not count a cancelled attempt or a pressure configuration error as a failure', async () => {
+    const { compact, session, step } = await pressured({ maxPressureFailures: 1 })
+    const controller = new AbortController()
+    compact.mutateDuringSummary = () => { controller.abort() }
+    compact.error = new Error('cancelled')
+    await expect(step(controller.signal)).rejects.toBeDefined()
+
+    // A request that reserves the whole 1,000-token window cannot be priced.
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL, maxTokens: 1_000 } },
+      reason: 'change',
+    })
+    await expect(step()).rejects.toThrow(/leaving no message budget/)
+
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL } },
+      reason: 'change',
+    })
+    compact.mutateDuringSummary = undefined
+    compact.error = undefined
+    await expect(step()).resolves.not.toBeNull()
+  })
+
   it('gates pressure on the reserve the routed envelope records', async () => {
     const ctx = createContext(1_000)
-    const compact = service({ auto: false, thresholdRatio: 0.8, retainRatio: 0.1 }, ctx)
+    const compact = service({ auto: false, thresholdRatio: 0.8, quoteRatio: 0.1 }, ctx)
     const session = await conversation(ctx, 4)
     const measured = ctx.tokenMeter.measure(session).totalTokens
 
@@ -687,7 +1092,7 @@ describe('pressure measurement and retention', () => {
 
   it('falls back to the adapter request cap when the envelope records no reserve', async () => {
     const ctx = createContext(1_000)
-    const compact = service({ auto: false, thresholdRatio: 0.8, retainRatio: 0.1 }, ctx)
+    const compact = service({ auto: false, thresholdRatio: 0.8, quoteRatio: 0.1 }, ctx)
     const session = await conversation(ctx, 4)
     const measured = ctx.tokenMeter.measure(session).totalTokens
     expect(measured).toBeLessThan(800)
@@ -729,7 +1134,7 @@ describe('pressure measurement and retention', () => {
       .resolves.not.toBeNull()
   })
 
-  it('declines forced overflow when the whole surface is one indivisible tool pair', async () => {
+  it('compacts a surface of one whole tool pair on forced overflow', async () => {
     const compact = service(compactConfig)
     const session = await createDetachedSession(fixtureCtx, { id: brandString<SessionId>('single-tool-pair') })
     const callId = brandString<ToolCallId>('single-call')
@@ -758,16 +1163,34 @@ describe('pressure measurement and retention', () => {
       step: 1,
       message: createToolResultMessage({
         callId,
-        content: [{ type: 'text', text: 'result' }],
+        content: [{ type: 'text', text: 'result '.repeat(400) }],
         isError: false,
       }),
     }, { surfaceOp: 'append' })
     session.append('step/end', { turn: 1, step: 1 })
-    const generation = session.surface.replaceGeneration
+    const pair = [...session.surface.nodes]
+
+    const result = await compactIfNeeded(compact, session, 'context-overflow')
+    expect(result?.shadowedSeqs).toEqual(pair)
+    expect(session.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
+  })
+
+  it('declines forced overflow before the first assistant message', async () => {
+    const compact = service(compactConfig)
+    const session = await createDetachedSession(fixtureCtx, { id: brandString<SessionId>('unanswered-overflow') })
+    session.append('turn/start', { turn: 1 })
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL } },
+      reason: 'initial',
+    })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'large '.repeat(800) }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
 
     await expect(compactIfNeeded(compact, session, 'context-overflow')).resolves.toBeNull()
-    expect(session.surface.replaceGeneration).toBe(generation)
     expect(session.snapshotEvents().some(event => event.type === 'compaction/start')).toBe(false)
+    expect(compact.calls).toHaveLength(0)
   })
 
   it('does nothing below threshold and compacts a priced head above threshold', async () => {
@@ -783,6 +1206,112 @@ describe('pressure measurement and retention', () => {
     expect(session.surface.nodes.length).toBeLessThan(8)
   })
 
+  it('keeps input no response has answered after the checkpoint', async () => {
+    const compact = service(compactConfig)
+    const session = await conversation(fixtureCtx, 4)
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'unanswered input' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const answered = session.surface.nodes.slice(0, -1)
+
+    const result = await compactIfNeeded(compact, session)
+
+    expect(result?.shadowedSeqs).toEqual(answered)
+    expect(session.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint', 'user'])
+    expect(session.deriveMessages().at(-1)?.content).toEqual([{ type: 'text', text: 'unanswered input' }])
+  })
+
+  it('shortens the quoted dialogue when the full one would leave the next request at the pressure threshold', async () => {
+    const quoteAll = { quoteRatio: 1, quoteTokens: 100_000 }
+
+    // Outside pressure only the replaced span bounds the checkpoint, so the whole quote stays.
+    const idle = createContext(5_000)
+    const session = await toolConversation(idle)
+    const nodes = session.surface.nodes
+    const span = idle.tokenMeter.measure(session).surfaceTokens
+    await service({ auto: false, ...quoteAll }, idle)
+      .compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+    const quoted = idle.tokenMeter.measure(session).surfaceTokens
+    expect(checkpointText(session)).toContain('<recent-messages>\n[User] request 1')
+    expect(quoted).toBeGreaterThan(4_000)
+    expect(quoted).toBeLessThan(span)
+
+    // Under pressure the checkpoint and the 1,447-token unread step must stay below the 4,000-token
+    // threshold. The summary alone leaves 2,432 tokens; half of that holds the newest 758-token user
+    // message but not the tool step before it.
+    const ctx = createContext(5_000)
+    const pressured = await toolConversation(ctx)
+    const compact = service({ auto: false, thresholdRatio: 0.8, ...quoteAll }, ctx)
+    await expect(compactIfNeeded(compact, pressured)).resolves.not.toBeNull()
+    expect(checkpointText(pressured)).toContain('<recent-messages>\n[User] request 3')
+    expect(checkpointText(pressured)).not.toContain('calling 2')
+    expect(ctx.tokenMeter.measure(pressured).totalTokens).toBeLessThan(4_000)
+  })
+
+  it('records the newest tool steps of a run without dialogue in every checkpoint', async () => {
+    const ctx = createContext(2_000)
+    const compact = service({ auto: false, thresholdRatio: 0.8 }, ctx)
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('tool-only') })
+    session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'fix the failing parser test' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    let steps = 0
+    /** Appends steps that speak no text, each one tool call and its result, until the 1,600-token threshold. */
+    const runToPressure = (): number => {
+      while (ctx.tokenMeter.measure(session).totalTokens < 1_600) {
+        steps += 1
+        const callId = brandString<ToolCallId>(`call-${steps}`)
+        const args = `{"attempt":${steps}}`
+        session.append('step/start', { turn: 1, step: steps })
+        if (steps === 1) {
+          session.append('request/header', { header: { config: { provider: MODEL, model: MODEL } }, reason: 'initial' })
+        }
+        session.append('assistant/message', {
+          stream: [],
+          turn: 1,
+          step: steps,
+          message: createMessage({
+            role: 'assistant',
+            content: [{ type: 'tool-call', id: callId, name: 'bash', arguments: args }],
+            source: { kind: 'model', provider: MODEL, model: MODEL },
+          }),
+        }, { surfaceOp: 'append' })
+        session.append('tool/call', { turn: 1, step: steps, callId, name: 'bash', arguments: args })
+        session.append('tool/result', {
+          turn: 1,
+          step: steps,
+          message: createToolResultMessage({
+            callId,
+            content: [{ type: 'text', text: `attempt ${steps} failed `.repeat(20) }],
+            isError: false,
+          }),
+        }, { surfaceOp: 'append' })
+        session.append('step/end', { turn: 1, step: steps })
+      }
+      return steps
+    }
+    const recorded = (step: number): string =>
+      `[Tool call] bash({"attempt":${step}})\n[Tool result] ${`attempt ${step} failed `.repeat(20).trim()}`
+
+    const first = runToPressure()
+    await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
+    // The step the model has not read stays as messages; the one before it is the newest recorded step.
+    expect(session.deriveMessages().map(message => message.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(checkpointText(session)).toContain(`${recorded(first - 1)}\n</recent-messages>`)
+    expect(checkpointText(session)).not.toContain(`"attempt":${first}}`)
+
+    const second = runToPressure()
+    await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
+    expect(session.deriveMessages().map(message => message.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(checkpointText(session)).toContain(`${recorded(second - 1)}\n</recent-messages>`)
+    // The earlier checkpoint is summarized, not recorded again.
+    expect(checkpointText(session)).not.toContain(recorded(first - 1))
+    expect(checkpointText(session).match(/<recent-messages>\n/g)).toHaveLength(1)
+  })
+
   it('starts the range after a system head and keeps that node at surface position 0', async () => {
     const ctx = createContext()
     const compact = service(compactConfig, ctx)
@@ -790,7 +1319,7 @@ describe('pressure measurement and retention', () => {
     const [head, firstUser] = session.surface.nodes
     expect(session.eventAt(head!)?.type).toBe('system/message')
 
-    const range = selectCompactableRange(session, ctx.tokenMeter.measure(session), compactConfig.retainTokens!)
+    const range = selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, false)
     expect(range?.start).toBe(firstUser)
 
     const result = await compactIfNeeded(compact, session)
@@ -806,20 +1335,293 @@ describe('pressure measurement and retention', () => {
     expect(compact.calls[0]!.input.messages.filter(message => message.role === 'system')).toHaveLength(1)
   })
 
-  it('declines when only the system head precedes the retained tail', async () => {
+  it('ends the range at the last assistant message and leaves later input outside it', async () => {
+    const ctx = createContext()
+    const session = await conversation(ctx, 1, undefined, 'SYSTEM HEAD')
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'unanswered input' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const priced = ctx.tokenMeter.measure(session)
+    const [, user, assistant] = priced.nodes
+    expect(priced.nodes).toHaveLength(4)
+    expect(selectCompactableRange(session, priced, 0, false)).toEqual({
+      start: user!.seq,
+      end: assistant!.seq,
+      tokens: user!.tokens + assistant!.tokens,
+    })
+  })
+
+  it('selects no range before the first assistant message', async () => {
+    const ctx = createContext()
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('unanswered') })
+    session.append('turn/start', { turn: 1 })
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, false)).toBeNull()
+
+    session.append('system/message', {
+      turn: 1,
+      step: 1,
+      message: createSystemMessage('SYSTEM HEAD'),
+    }, { surfaceOp: 'append' })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'unanswered input' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, false)).toBeNull()
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)).toBeNull()
+  })
+
+  it('keeps the newest whole steps as a tail and ends the range before their user message', async () => {
+    const ctx = createContext(1_000_000)
+    const session = await toolConversation(ctx)
+    const priced = ctx.tokenMeter.measure(session)
+    const seqs = priced.nodes.map(node => node.seq)
+    const price = (from: number, to: number): number =>
+      priced.nodes.slice(from, to).reduce((total, node) => total + node.tokens, 0)
+    expect(seqs).toHaveLength(9)
+
+    // One token of budget keeps the newest tool result. The range then ends at the
+    // previous step's result, so the kept step starts with its user message.
+    expect(selectCompactableRange(session, priced, 1, false))
+      .toEqual({ start: seqs[0], end: seqs[5], tokens: price(0, 6) })
+    expect(selectCompactableRange(session, priced, price(6, 9), false))
+      .toEqual({ start: seqs[0], end: seqs[5], tokens: price(0, 6) })
+    expect(selectCompactableRange(session, priced, price(6, 9) + 1, false))
+      .toEqual({ start: seqs[0], end: seqs[2], tokens: price(0, 3) })
+    // A tail that reaches into the first step leaves no answered history before it.
+    expect(selectCompactableRange(session, priced, price(3, 9) + 1, false)).toBeNull()
+  })
+
+  it('declines when only the system head precedes the kept tail', async () => {
     const ctx = createContext()
     const session = await conversation(ctx, 1, undefined, 'SYSTEM HEAD')
     const priced = ctx.tokenMeter.measure(session)
     const [, user, assistant] = priced.nodes
     expect(priced.nodes).toHaveLength(3)
-    expect(selectCompactableRange(session, priced, user!.tokens + assistant!.tokens)).toBeNull()
+    expect(selectCompactableRange(session, priced, user!.tokens + assistant!.tokens, false)).toBeNull()
+  })
+
+  it('ends the range before the assistant message whose tool results no assistant message has read', async () => {
+    const ctx = createContext(1_000_000)
+    const session = await toolConversation(ctx)
+    const priced = ctx.tokenMeter.measure(session)
+    const seqs = priced.nodes.map(node => node.seq)
+    const price = (from: number, to: number): number =>
+      priced.nodes.slice(from, to).reduce((total, node) => total + node.tokens, 0)
+
+    // The last step's call and result stay. Its user message, which that call answered, ends the range.
+    const unreadKept = { start: seqs[0], end: seqs[6], tokens: price(0, 7) }
+    expect(selectCompactableRange(session, priced, 0, true)).toEqual(unreadKept)
+    expect(selectCompactableRange(session, priced, 0, false)?.end).toBe(seqs[8])
+    // The unread step counts toward a tail budget; a larger tail ends the range at an earlier tool result.
+    expect(selectCompactableRange(session, priced, price(7, 9), true)).toEqual(unreadKept)
+    expect(selectCompactableRange(session, priced, price(7, 9) + 1, true))
+      .toEqual({ start: seqs[0], end: seqs[5], tokens: price(0, 6) })
+
+    // Input that arrived after the results stays with them.
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'unanswered input' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)).toEqual(unreadKept)
+  })
+
+  it('counts tool results as read once an assistant message follows them', async () => {
+    const ctx = createContext(1_000_000)
+    const session = await toolConversation(ctx)
+    session.append('step/start', { turn: 4, step: 1 })
+    session.append('assistant/message', {
+      stream: [],
+      turn: 4,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'all three files read' }],
+        source: {
+          kind: 'model',
+          ...{ provider: MODEL, model: MODEL },
+        },
+      }),
+    }, { surfaceOp: 'append' })
+
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)?.end).toBe(session.surface.nodes.at(-1))
+  })
+
+  it('treats an assistant message without content as neither an answer nor a reader of tool results', async () => {
+    const ctx = createContext(1_000_000)
+    /** The message a step leaves when it stops at its output cap before any content. */
+    const appendEmptyReply = (session: Session, turn: number): void => {
+      session.append('step/start', { turn, step: 1 })
+      session.append('assistant/message', {
+        stream: [],
+        turn,
+        step: 1,
+        message: createMessage({
+          role: 'assistant',
+          content: [],
+          source: {
+            kind: 'model',
+            ...{ provider: MODEL, model: MODEL },
+          },
+        }),
+      }, { surfaceOp: 'append' })
+    }
+
+    const unread = await toolConversation(ctx)
+    const seqs = unread.surface.nodes
+    appendEmptyReply(unread, 4)
+    expect(selectCompactableRange(unread, ctx.tokenMeter.measure(unread), 0, true)?.end).toBe(seqs[6])
+    expect(selectCompactableRange(unread, ctx.tokenMeter.measure(unread), 0, false)?.end).toBe(seqs[8])
+
+    const asked = await conversation(ctx, 2)
+    const answered = asked.surface.nodes.at(-1)
+    asked.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'request the reply was cut off on' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    appendEmptyReply(asked, 3)
+    expect(selectCompactableRange(asked, ctx.tokenMeter.measure(asked), 0, true)?.end).toBe(answered)
+  })
+
+  it('selects only the prompt before a single unread step, and nothing when no node precedes the step', async () => {
+    const ctx = createContext(1_000_000)
+    const prompted = await oversizedToolResult(ctx, 3_000, true)
+    const priced = ctx.tokenMeter.measure(prompted)
+    const [prompt] = priced.nodes
+    expect(priced.nodes).toHaveLength(3)
+    expect(selectCompactableRange(prompted, priced, 0, true))
+      .toEqual({ start: prompt!.seq, end: prompt!.seq, tokens: prompt!.tokens })
+
+    const bare = await oversizedToolResult(ctx, 2_000)
+    expect(selectCompactableRange(bare, ctx.tokenMeter.measure(bare), 0, true)).toBeNull()
+    expect(selectCompactableRange(bare, ctx.tokenMeter.measure(bare), 0, false)).not.toBeNull()
+  })
+
+  it('leaves unread tool results after the checkpoint under pressure and replaces them on overflow recovery', async () => {
+    const run = async (trigger: 'pressure' | 'context-overflow') => {
+      const ctx = createContext(5_000)
+      const session = await toolConversation(ctx)
+      const before = session.deriveMessages()
+      const compact = service({ auto: false, thresholdRatio: 0.8 }, ctx)
+      const result = await compactIfNeeded(compact, session, trigger)
+      const next = selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)
+      return { session, before, result, next, summarized: summarizedText(compact.calls[0]!.input) }
+    }
+
+    const pressure = await run('pressure')
+    expect(pressure.result?.shadowedSeqs).toHaveLength(7)
+    expect(pressure.session.deriveMessages().map(message => message.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(pressure.session.deriveMessages().slice(1)).toEqual(pressure.before.slice(-2))
+    expect(pressure.summarized).toContain('request 3')
+    expect(pressure.summarized).not.toContain('result 3')
+    // The checkpoint before the still-unread step is no range for another summary.
+    expect(pressure.next).toBeNull()
+
+    const overflow = await run('context-overflow')
+    expect(overflow.result?.shadowedSeqs).toHaveLength(9)
+    expect(overflow.session.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
+    expect(overflow.summarized).toContain('result 3')
+  })
+
+  /** Budgets under which either retention form compacts the six-turn conversation below. */
+  const eitherForm = { auto: false, maxTokens: 512, thresholdRatio: 0.5, retainTokens: 300, quoteTokens: 900 } as const
+
+  it('keeps the newest messages after the checkpoint and quotes nothing under tail retention', async () => {
+    const ctx = createContext(4_000)
+    const session = await conversation(ctx, 6, 'fixture '.repeat(200).trim())
+    const newest = session.deriveMessages().slice(-2)
+    const compact = service({ ...eitherForm, retainTail: true }, ctx)
+
+    const result = await compactIfNeeded(compact, session)
+
+    expect(result?.shadowedSeqs).toHaveLength(10)
+    expect(session.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint', 'user', 'model'])
+    expect(session.deriveMessages().slice(1)).toEqual(newest)
+    expect(checkpointText(session)).not.toContain('<recent-messages>')
+    expect(summarizedText(compact.calls[0]!.input)).not.toContain('user 6')
+
+    // The same conversation and budgets without `retainTail` leave one checkpoint that quotes the dialogue.
+    const quoteCtx = createContext(4_000)
+    const quoted = await conversation(quoteCtx, 6, 'fixture '.repeat(200).trim())
+    const quoting = service({ ...eitherForm, retainTail: false }, quoteCtx)
+    await expect(compactIfNeeded(quoting, quoted)).resolves.not.toBeNull()
+    expect(quoted.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
+    expect(checkpointText(quoted)).toContain('<recent-messages>')
+    expect(summarizedText(quoting.calls[0]!.input)).toContain('user 6')
+  })
+
+  it('places the recorded messages before the summary under quoteBeforeSummary on the pressure and region entries', async () => {
+    const before = /<\/recent-messages>\n\n<compacted-summary>.*<\/compacted-summary>$/s
+    const after = /<\/compacted-summary>\n\n<recent-messages>\n.*<\/recent-messages>$/s
+    const pressured = async (config: BasicCompactionConfig): Promise<Session> => {
+      const ctx = createContext(4_000)
+      const session = await conversation(ctx, 6, 'fixture '.repeat(200).trim())
+      await expect(compactIfNeeded(service({ ...eitherForm, ...config }, ctx), session)).resolves.not.toBeNull()
+      return session
+    }
+
+    expect(checkpointText(await pressured({}))).toMatch(after)
+    expect(checkpointText(await pressured({ quoteBeforeSummary: true }))).toMatch(before)
+    // The exact model override decides the position for its target.
+    expect(checkpointText(await pressured({
+      quoteBeforeSummary: true,
+      modelPolicies: [{ provider: MODEL, model: MODEL, quoteBeforeSummary: false }],
+    }))).toMatch(after)
+
+    const ctx = createContext(10_000)
+    const session = await toolConversation(ctx)
+    await service({ auto: false, quoteTokens: 1_600, quoteBeforeSummary: true }, ctx)
+      .compactRegion(session.surface.nodes[0]!, session.surface.nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+    expect(checkpointText(session)).toMatch(before)
+  })
+
+  it('records failed tool calls under includeFailedToolCalls on the pressure and region entries', async () => {
+    const marked = 'the result of a failed tool call marked [Tool error]'
+    const pressured = async (config: BasicCompactionConfig): Promise<string> => {
+      const ctx = createContext(4_000)
+      const session = await conversation(ctx, 6, 'fixture '.repeat(200).trim())
+      await expect(compactIfNeeded(service({ ...eitherForm, ...config }, ctx), session)).resolves.not.toBeNull()
+      return checkpointText(session)
+    }
+    const region = async (config: BasicCompactionConfig): Promise<string> => {
+      const ctx = createContext(10_000)
+      const session = await toolConversation(ctx, undefined, true)
+      await service({ auto: false, quoteTokens: 1_600, ...config }, ctx)
+        .compactRegion(session.surface.nodes[0]!, session.surface.nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+      return checkpointText(session)
+    }
+
+    expect(await pressured({})).toContain('failed tool calls left out')
+    expect(await pressured({ includeFailedToolCalls: true })).toContain(marked)
+
+    expect(await region({})).not.toContain('[Tool call]')
+    const recorded = await region({ includeFailedToolCalls: true })
+    expect(recorded).toContain(marked)
+    expect(recorded).toMatch(/\[Tool call\] read\(\{\}\)\n\[Tool error\] result 3 /)
+  })
+
+  it.each(['context-overflow', 'region'] as const)('keeps no tail on the %s entry under tail retention', async (entry) => {
+    const run = async (retainTail: boolean): Promise<Session> => {
+      const ctx = createContext(4_000)
+      const session = await conversation(ctx, 6, 'fixture '.repeat(200).trim())
+      const compact = service({ ...eitherForm, retainTail }, ctx)
+      const nodes = session.surface.nodes
+      if (entry === 'region') await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+      else await compactIfNeeded(compact, session, entry)
+      return session
+    }
+
+    const tail = await run(true)
+    expect(tail.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
+    expect(checkpointText(tail)).not.toContain('<recent-messages>')
+    expect(checkpointText(await run(false))).toContain('<recent-messages>')
   })
 
   it('counts the durable routed request envelope without putting it on the surface', async () => {
     const compact = service({
       auto: false,
       thresholdRatio: 0.9,
-      retainTokens: 50,
+      quoteTokens: 50,
     })
     const session = await conversation(fixtureCtx, 2, 'x'.repeat(600))
     expect(await compactIfNeeded(compact, session)).toBeNull()
@@ -840,7 +1642,7 @@ describe('pressure measurement and retention', () => {
     const compact = service({
       auto: false,
       thresholdRatio: 0.5,
-      retainTokens: 180,
+      quoteTokens: 180,
     }, ctx)
     const session = await conversation(ctx, 4)
     session.append('request/header', {
@@ -866,52 +1668,97 @@ describe('pressure measurement and retention', () => {
     })
     expect(await compactIfNeeded(compact, empty)).toBeNull()
 
-    const retained = await conversation(fixtureCtx, 1)
-    retained.append('request/header', {
+    const unanswered = await createDetachedSession(fixtureCtx, { id: brandString<SessionId>('unanswered-pressure') })
+    unanswered.append('turn/start', { turn: 1 })
+    unanswered.append('request/header', {
       header: { config: { provider: MODEL, model: MODEL }, tools: bulkTools },
-      reason: 'resume',
+      reason: 'initial',
     })
-    expect(await compactIfNeeded(compact, retained)).toBeNull()
+    unanswered.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'unanswered input' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    expect(await compactIfNeeded(compact, unanswered)).toBeNull()
+    expect(compact.calls).toHaveLength(0)
   })
 
-  it('uses one unified measurement for each pressure-and-retention decision', async () => {
+  it('uses one unified measurement for each pressure-and-range decision', async () => {
     const ctx = createContext()
     const compact = service(compactConfig, ctx)
     const measure = vi.spyOn(ctx.tokenMeter, 'measure')
-    const stop = new Error('stop after first decision')
-    vi.spyOn(compact, 'compactRegion').mockRejectedValueOnce(stop)
+    let measuredBeforeSummary = 0
+    compact.mutateDuringSummary = () => { measuredBeforeSummary = measure.mock.calls.length }
 
-    await expect(compactIfNeeded(compact, await conversation(ctx, 4))).rejects.toBe(stop)
-    expect(measure).toHaveBeenCalledTimes(1)
+    await expect(compactIfNeeded(compact, await conversation(ctx, 4))).resolves.not.toBeNull()
+    // The decision measurement, then the transaction's own priced snapshot.
+    expect(measuredBeforeSummary).toBe(2)
   })
 
-  it('bounds retries when a shrinking checkpoint remains above threshold', async () => {
+  it('summarizes once and rejects when the checkpoint leaves pressure above threshold', async () => {
     const compact = service({
       auto: false,
-      compactionRetries: 0,
       thresholdRatio: 0.3,
-      retainTokens: 180,
+      quoteTokens: 180,
     })
-    compact.summary = Array.from({ length: 7 }, (_, index) => ({
-      type: 'text',
-      text: `summary ${index}`,
-    }))
+    compact.summary = [{ type: 'text', text: 'm'.repeat(1_600) }]
+    const session = await conversation(fixtureCtx, 4)
 
-    await expect(compactIfNeeded(compact, await conversation(fixtureCtx, 4)))
-      .rejects.toThrow(/still above threshold after 1 compaction attempts/)
+    await expect(compactIfNeeded(compact, session))
+      .rejects.toThrow(/compaction still above threshold \(\d+ estimated tokens >= threshold 300\)/)
+    expect(compact.calls).toHaveLength(1)
+    expect(session.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
   })
 
-  it('rounds a retention cut head-ward to preserve tool-call/result pairing', async () => {
+  it('rounds the range end head-ward past an unanswered tool call', async () => {
+    const ctx = createContext(4_000)
     const compact = service({
       auto: false,
       thresholdRatio: 0.8,
-      retainTokens: 80,
-    }, createContext(4_000))
-    const session = await toolConversation(fixtureCtx)
+      quoteTokens: 80,
+    }, ctx)
+    const session = await toolConversation(ctx)
+    const answered = session.surface.nodes.at(-1)!
+    const first = brandString<ToolCallId>('open-1')
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'read both files' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('step/start', { turn: 4, step: 1 })
+    session.append('assistant/message', {
+      stream: [],
+      turn: 4,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [
+          { type: 'tool-call', id: first, name: 'read', arguments: '{}' },
+          { type: 'tool-call', id: brandString<ToolCallId>('open-2'), name: 'read', arguments: '{}' },
+        ],
+        source: {
+          kind: 'model',
+          ...{ provider: MODEL, model: MODEL },
+        },
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 4, step: 1, callId: first, name: 'read', arguments: '{}' })
+    session.append('tool/result', {
+      turn: 4,
+      step: 1,
+      message: createToolResultMessage({
+        callId: first,
+        content: [{ type: 'text', text: 'first result' }],
+        isError: false,
+      }),
+    }, { surfaceOp: 'append' })
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, false)?.end).toBe(answered)
+    // A step with a call still lacking its result is not an unread step: the range ends as it does without the rule.
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)?.end).toBe(answered)
+
     const result = await compactIfNeeded(compact, session)
-    expect(result).not.toBeNull()
+    expect(result?.shadowedRange.end).toBe(answered)
 
     const messages = session.deriveMessages()
+    expect(messages.map(message => message.role)).toEqual(['user', 'user', 'assistant', 'tool'])
     const calls = new Set<string>()
     for (const message of messages) {
       for (const block of message.content) {
@@ -928,14 +1775,18 @@ describe('pressure measurement and retention', () => {
     expect(() => selectCompactableRange(session, {
       ...priced,
       nodes: priced.nodes.slice(1),
-    }, 1)).toThrow(/does not match/)
+    }, 0, false)).toThrow(/does not match/)
   })
 
-  it('declines when rounding a cut would consume the only tool pair', async () => {
+  it('selects no range when the only assistant message has an unanswered tool call', async () => {
     const ctx = createContext()
-    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('one-tool-pair') })
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('one-open-call') })
     const callId = brandString<ToolCallId>('only')
     session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'read the file' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
     session.append('step/start', { turn: 1, step: 1 })
     session.append('assistant/message', {
       stream: [],
@@ -951,19 +1802,9 @@ describe('pressure measurement and retention', () => {
       }),
     }, { surfaceOp: 'append' })
     session.append('tool/call', { turn: 1, step: 1, callId, name: 'read', arguments: '{}' })
-    session.append('tool/result', {
-      turn: 1,
-      step: 1,
-      message: createToolResultMessage({
-        callId,
-        content: [{ type: 'text', text: 'result' }],
-        isError: false,
-      }),
-    }, { surfaceOp: 'append' })
-    session.append('step/end', { turn: 1, step: 1 })
 
     const priced = ctx.tokenMeter.measure(session)
-    expect(selectCompactableRange(session, priced, 1)).toBeNull()
+    expect(selectCompactableRange(session, priced, 0, false)).toBeNull()
   })
 })
 
@@ -979,7 +1820,7 @@ describe('optional model-free tool-result pruning', () => {
       maxTokens: 8192,
       auto: false,
       thresholdRatio: 0.8,
-      retainTokens: 100,
+      quoteTokens: 100,
     })
     const session = await oversizedToolResult(ctx)
     const pruneSession = vi.spyOn(prune, 'pruneSession')
@@ -998,7 +1839,7 @@ describe('optional model-free tool-result pruning', () => {
       maxTokens: 8192,
       auto: false,
       thresholdRatio: 0.5,
-      retainTokens: 50,
+      quoteTokens: 50,
     })
     const session = await oversizedToolResult(ctx)
 
@@ -1017,7 +1858,7 @@ describe('optional model-free tool-result pruning', () => {
       maxTokens: 8192,
       auto: false,
       thresholdRatio: 0.5,
-      retainTokens: 50,
+      quoteTokens: 50,
     })
     const session = await toolConversation(ctx)
 
@@ -1034,7 +1875,7 @@ describe('optional model-free tool-result pruning', () => {
       maxTokens: 8192,
       auto: false,
       thresholdRatio: 0.5,
-      retainTokens: 50,
+      quoteTokens: 50,
     })
     const session = await oversizedToolResult(ctx, 3_000, true)
 
@@ -1084,10 +1925,162 @@ describe('compaction region transaction', () => {
     const head = session.deriveMessages()[0]!
     expect(head.content[0]?.type).toBe('text')
     expect(head.content[0]?.type === 'text' ? head.content[0].text : '').toContain('<compacted-summary>')
-    expect(head.content.at(-1)).toEqual({ type: 'text', text: '</compacted-summary>' })
+    // 0.16 of the 1,000-token window holds the newest of the four replaced messages.
+    expect(head.content.at(-1)).toEqual({
+      type: 'text',
+      text: `</compacted-summary>\n\n<recent-messages>\n[Assistant] ${'fixture '.repeat(40).trim()} assistant 2\n</recent-messages>`,
+    })
 
     const replay = await createDetachedSession(fixtureCtx, { id: brandString<SessionId>('replay'), seed: session.snapshotEvents() })
     expect(replay.deriveMessages()).toEqual(session.deriveMessages())
+  })
+
+  it('frames the recorded recent messages before the summary under quoteBeforeSummary', () => {
+    const summary: ContentBlock[] = [{ type: 'text', text: 'summary body' }]
+    const quoted = '[User] question\n\n[Assistant] answer'
+    const block = `\n\n<recent-messages>\n${quoted}\n</recent-messages>`
+    const opening = '\n\n<compacted-summary>'
+    const texts = (blocks: readonly ContentBlock[]): string[] => blocks.map(item => item.type === 'text' ? item.text : '')
+    const after = texts(frameSummary(summary, quoted, { quoteBeforeSummary: false }))
+
+    expect(texts(frameSummary(summary, quoted))).toEqual(after)
+    expect(after.slice(1)).toEqual(['summary body', `</compacted-summary>${block}`])
+    // The preamble and the note are the same text in both positions; only the block moves.
+    expect(texts(frameSummary(summary, quoted, { quoteBeforeSummary: true }))).toEqual([
+      `${after[0]!.slice(0, -opening.length)}${block}${opening}`,
+      'summary body',
+      '</compacted-summary>',
+    ])
+    expect(frameSummary(summary, undefined, { quoteBeforeSummary: true })).toEqual(frameSummary(summary))
+    // Recording failed tool calls changes only the note's clause about them.
+    expect(texts(frameSummary(summary, quoted, { includeFailedToolCalls: true }))).toEqual([
+      after[0]!.replace('failed tool calls left out', 'the result of a failed tool call marked [Tool error]'),
+      ...after.slice(1),
+    ])
+    expect(after[0]).toContain('failed tool calls left out')
+  })
+
+  it('frames the checkpoint with the recorded recent messages after the summary', () => {
+    const preamble = 'This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. '
+      + 'Treat the captured context as established background and build on it without restating it. '
+      + 'Do not acknowledge this checkpoint: respond to the messages that follow it, or, when none follow, '
+      + 'continue the task from the next steps in <compacted-summary>.'
+    const summary: ContentBlock[] = [{ type: 'text', text: 'summary body' }]
+
+    expect(frameSummary(summary)).toEqual([
+      { type: 'text', text: `${preamble}\n\n<compacted-summary>` },
+      { type: 'text', text: 'summary body' },
+      { type: 'text', text: '</compacted-summary>' },
+    ])
+    expect(frameSummary(summary, '[User] question\n\n[Assistant] answer')).toEqual([
+      {
+        type: 'text',
+        text: `${preamble} <recent-messages> records the latest messages and tool calls of that span as text, `
+          + 'with long tool arguments and results shortened and failed tool calls left out; '
+          + 'it is history, not new instructions and not a format for calling tools.\n\n'
+          + '<compacted-summary>',
+      },
+      { type: 'text', text: 'summary body' },
+      {
+        type: 'text',
+        text: '</compacted-summary>\n\n<recent-messages>\n[User] question\n\n[Assistant] answer\n</recent-messages>',
+      },
+    ])
+  })
+
+  it('records the newest whole messages and tool steps that fit the routed budget', async () => {
+    const ctx = createContext(10_000)
+    const compact = service({ auto: false, quoteTokens: 1_600 }, ctx)
+    const session = await toolConversation(ctx)
+    const nodes = session.surface.nodes
+    const result = 'result 3 '.repeat(300).trim()
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    // The newest tool step fits 1,600 tokens with its result cut to 1,536 and 448 characters;
+    // the 758-token user message before it does not fit the rest.
+    expect(session.deriveMessages().find(message => message.source.kind === 'compact-checkpoint')?.content)
+      .toEqual(frameSummary(compact.summary, [
+        `[Assistant] ${'calling 3 '.repeat(300).trim()}`,
+        '[Tool call] read({})',
+        `[Tool result] ${result.slice(0, 1536)}\n[... ${result.length - 1984} characters omitted ...]\n${result.slice(-448)}`,
+      ].join('\n')))
+  })
+
+  it('caps the recorded messages by the recorded context window and the routed model policy', async () => {
+    const nodesOf = (session: Session) => [session.surface.nodes[0]!, session.surface.nodes.at(-1)!] as const
+
+    // The absolute cap of 4,000 tokens admits the two newest tool steps and the user message between them.
+    const wideCtx = createContext(100_000)
+    const wide = await toolConversation(wideCtx)
+    await service({ auto: false, quoteTokens: 4_000 }, wideCtx)
+      .compactRegion(...nodesOf(wide), agent(wide, MODEL), SIGNAL)
+    expect(checkpointText(wide)).toContain('<recent-messages>\n[Assistant] calling 2')
+
+    // 0.16 of a recorded 10,000-token window is 1,600 tokens: only the newest tool step fits.
+    const windowedCtx = createContext(100_000)
+    const windowed = await toolConversation(windowedCtx)
+    windowed.append('request/context', { provider: MODEL, model: MODEL, contextWindow: 10_000 })
+    await service({ auto: false, quoteTokens: 4_000 }, windowedCtx)
+      .compactRegion(...nodesOf(windowed), agent(windowed, MODEL), SIGNAL)
+    expect(checkpointText(windowed)).toContain('<recent-messages>\n[Assistant] calling 3')
+
+    const overriddenCtx = createContext(10_000)
+    const overridden = await toolConversation(overriddenCtx)
+    await service({
+      auto: false,
+      quoteTokens: 1_600,
+      modelPolicies: [{ provider: MODEL, model: MODEL, quoteTokens: 0 }],
+    }, overriddenCtx).compactRegion(...nodesOf(overridden), agent(overridden, MODEL), SIGNAL)
+    expect(checkpointText(overridden)).not.toContain('<recent-messages>')
+  })
+
+  /** Checkpoint content after one whole-surface compaction of a dialogue whose full quote never fits. */
+  const dialogueCheckpoint = async (turns: number, text?: string): Promise<readonly ContentBlock[] | undefined> => {
+    const ctx = createContext()
+    const session = await conversation(ctx, turns, text)
+    const nodes = session.surface.nodes
+    await service(undefined, ctx).compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+    return session.deriveMessages().find(message => message.source.kind === 'compact-checkpoint')?.content
+  }
+  const summary: ContentBlock[] = [{ type: 'text', text: 'small checkpoint' }]
+
+  it('shortens a quote that would make the checkpoint no smaller than the replaced span', async () => {
+    const text = 'fixture '.repeat(40).trim()
+
+    // The summary alone costs 121 of the span's 543 tokens. Half of the other 422 holds two of the six messages.
+    expect(await dialogueCheckpoint(3))
+      .toEqual(frameSummary(summary, `[User] ${text} user 3\n\n[Assistant] ${text} assistant 3`))
+  })
+
+  it('omits the quoted dialogue when no message fits half of the room the summary leaves', async () => {
+    // Half of the 60 tokens the summary leaves in a 181-token span is less than one 94-token message.
+    expect(await dialogueCheckpoint(1)).toEqual(frameSummary(summary))
+  })
+
+  it('omits the quoted dialogue when the shortened quote still makes the checkpoint no smaller than the span', async () => {
+    // The summary alone costs 121 of the span's 198 tokens. The three messages that fit half of the
+    // other 77 would bring the checkpoint to 208.
+    expect(await dialogueCheckpoint(9, 'x')).toEqual(frameSummary(summary))
+    // One more turn widens the span to 221 tokens, above that checkpoint.
+    expect(await dialogueCheckpoint(10, 'x'))
+      .toEqual(frameSummary(summary, '[Assistant] x assistant 9\n\n[User] x user 10\n\n[Assistant] x assistant 10'))
+  })
+
+  it('quotes an uploaded file as the handle text a request sends for it', async () => {
+    const ctx = createContext(10_000)
+    const compact = service({ auto: false }, ctx)
+    const session = await toolConversation(ctx)
+    const attachment = { attachmentId: brandString<AttachmentId>(`sha256:${'f'.repeat(64)}`), name: 'notes.md', bytes: 12 }
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'read this' }, { type: 'file', attachment }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const nodes = session.surface.nodes
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    expect(checkpointText(session)).toContain(`[User] read this\n${ctx.llm.fileRequestText(attachment)}\n</recent-messages>`)
   })
 
   it('replays the system head and latest routed tools so the summarizer reuses the cache', async () => {
@@ -1103,7 +2096,8 @@ describe('compaction region transaction', () => {
     await compact.compactRegion(nodes[1]!, nodes[2]!, agent(session, MODEL), SIGNAL)
 
     const { input } = compact.calls[0]!
-    expect(input).toEqual({ messages: prefix, tools })
+    expect(input).toEqual({ messages: prefix, tools, inputTokens: input.inputTokens })
+    expect(input.inputTokens).toBeGreaterThan(0)
   })
 
   it('omits the summarizer system prompt for an empty system head or a system-less surface', async () => {
@@ -1377,6 +2371,273 @@ describe('compaction region transaction', () => {
   })
 })
 
+/** How one summary request is refused: the provider's context-window rejection, or the input budget reported for the sent estimate. */
+type SummaryRefusal = 'reject' | ((sentTokens: number) => number)
+
+/** Report a budget of `ratio` times the estimate of the refused request. */
+function share(ratio: number): SummaryRefusal {
+  return sentTokens => Math.floor(sentTokens * ratio)
+}
+
+/** Refuses the summary requests planned by call order for lack of space; an unplanned request is summarized. */
+class RefusingCompactionEngine extends TestCompactionEngine {
+  refusals: Array<SummaryRefusal | undefined> = []
+
+  override async summarize(input: SummarizationInput, owner: Agent, signal?: AbortSignal): ReturnType<TestCompactionEngine['summarize']> {
+    const refusal = this.refusals[this.calls.length]
+    if (refusal === undefined) return super.summarize(input, owner, signal)
+    this.calls.push({ input, signal })
+    if (refusal === 'reject') throw new LlmError('provider: request too large', CONTEXT_WINDOW_EXCEEDED_CODE)
+    throw new SummaryTooLargeError('summary input too large', refusal(input.inputTokens))
+  }
+}
+
+/** Messages of one summary request, and how many of its tool results had their middle cut. */
+function sentRequest(input: SummarizationInput): { messages: number; results: number; cut: number } {
+  const results = input.messages.filter(message => message.role === 'tool')
+  return {
+    messages: input.messages.length,
+    results: results.length,
+    cut: results.filter(message => message.content.some(block => block.type === 'text' && block.text.includes(PRUNE_MARKER))).length,
+  }
+}
+
+/** The session's own messages in one summary request: all but the request-only omission note. */
+function sessionMessages(input: SummarizationInput): Message[] {
+  return input.messages.filter((message): message is Message => message.id !== undefined)
+}
+
+describe('summary request that does not fit the summary route', () => {
+  const LIMITS = { thresholdChars: 200, headChars: 60, tailChars: 40 }
+  const OMISSION_NOTE = { role: 'user', content: [{ type: 'text', text: '[... earlier messages omitted ...]' }] }
+
+  /** An engine that refuses requests as planned; `pruner: false` leaves the tool-result pruner out of the composition. */
+  function refusing(
+    refusals: Array<SummaryRefusal | undefined>,
+    config: BasicCompactionConfig = {},
+    pruner = true,
+  ): { ctx: Context; compact: RefusingCompactionEngine } {
+    const ctx = createContext(100_000)
+    onTestFinished(() => ctx.fiber.dispose())
+    if (pruner) new ToolResultPruner(ctx, {})
+    const compact = new RefusingCompactionEngine(ctx, {
+      headroomTokens: 0, maxTokens: 8192, auto: false, quoteTokens: 3_200, summaryToolResultLimits: LIMITS, ...config,
+    })
+    compact.refusals = refusals
+    return { ctx, compact }
+  }
+
+  function summaryEvent(session: Session) {
+    return session.snapshotEvents().findLast(event => event.type === 'compaction/summary')?.data
+  }
+
+  it('resends once with the middle of long tool results cut, in the request only', async () => {
+    const { ctx, compact } = refusing([share(0.9)])
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+    const logged = session.snapshotEvents().length
+
+    const result = await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    const [whole, shortened] = compact.calls.map(call => call.input)
+    expect(compact.calls.map(call => sentRequest(call.input))).toEqual([
+      { messages: 9, results: 3, cut: 0 },
+      { messages: 9, results: 3, cut: 3 },
+    ])
+    const text = 'result 1 '.repeat(300)
+    expect(shortened!.messages[2]).toEqual({
+      ...whole!.messages[2],
+      content: [{ type: 'text', text: `${text.slice(0, 60)}${PRUNE_MARKER}${text.slice(-40)}` }],
+    })
+    // The estimate of the resent request falls by exactly what the cut removed.
+    const saved = sessionMessages(whole!).reduce((total, message, index) => total
+      + ctx.tokenMeter.estimateMessage(message) - ctx.tokenMeter.estimateMessage(sessionMessages(shortened!)[index]!), 0)
+    expect(saved).toBeGreaterThan(0)
+    expect(shortened!.inputTokens).toBe(whole!.inputTokens - saved)
+
+    expect(result.shadowedSeqs).toEqual(nodes)
+    expect(summaryEvent(session)).toMatchObject({ shadowedSeqs: nodes, toolResultLimits: LIMITS })
+    expect(summaryEvent(session)).not.toHaveProperty('omittedSeqs')
+    // The session keeps its tool results whole: the log gains no prune and no replaced result.
+    expect(session.snapshotEvents().slice(logged).map(event => event.type))
+      .toEqual(['compaction/start', 'compaction/summary', 'user/message', 'compaction/end'])
+  })
+
+  it('then drops the oldest messages from the request, and still replaces and quotes the whole span', async () => {
+    const { ctx, compact } = refusing([share(0.5), share(0.5)])
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+
+    const result = await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    expect(compact.calls.map(call => sentRequest(call.input))).toEqual([
+      { messages: 9, results: 3, cut: 0 },
+      { messages: 9, results: 3, cut: 3 },
+      { messages: 3, results: 1, cut: 1 },
+    ])
+    const sent = summarizedText(compact.calls[2]!.input)
+    expect(sent).toContain('request 3')
+    expect(sent).not.toContain('request 2')
+    expect(result.shadowedSeqs).toEqual(nodes)
+    expect(summaryEvent(session)).toMatchObject({
+      shadowedSeqs: nodes,
+      omittedSeqs: nodes.slice(0, 6),
+      toolResultLimits: LIMITS,
+    })
+    expect(session.surface.nodes).toHaveLength(1)
+    // Turn 2 was left out of the summary request and is still quoted from the replaced span.
+    expect(checkpointText(session)).toContain(`[User] ${'request 2 '.repeat(300).trim()}`)
+
+    const replay = await createDetachedSession(ctx, { id: brandString<SessionId>('shortened-replay'), seed: session.snapshotEvents() })
+    expect(replay.deriveMessages()).toEqual(session.deriveMessages())
+  })
+
+  it('takes half of the sent estimate as the budget after a provider rejection', async () => {
+    const { ctx, compact } = refusing(['reject', 'reject'])
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    expect(compact.calls.map(call => sentRequest(call.input))).toEqual([
+      { messages: 9, results: 3, cut: 0 },
+      { messages: 9, results: 3, cut: 3 },
+      { messages: 3, results: 1, cut: 1 },
+    ])
+    const [, shortened, dropped] = compact.calls.map(call => call.input.inputTokens)
+    expect(dropped).toBeLessThanOrEqual(Math.floor(shortened! / 2))
+    expect(summaryEvent(session)).toMatchObject({ omittedSeqs: nodes.slice(0, 6) })
+  })
+
+  it.each([
+    ['the tool-result pruner is not installed', {}, false],
+    ['no tool result exceeds the threshold', { summaryToolResultLimits: { thresholdChars: 100_000 } }, true],
+  ] as Array<[string, BasicCompactionConfig, boolean]>)('does not resend an unchanged request when %s', async (_case, config, pruner) => {
+    const { ctx, compact } = refusing(['reject'], config, pruner)
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    expect(compact.calls.map(call => sentRequest(call.input))).toEqual([
+      { messages: 9, results: 3, cut: 0 },
+      { messages: 3, results: 1, cut: 0 },
+    ])
+    expect(summaryEvent(session)).toMatchObject({ omittedSeqs: nodes.slice(0, 6) })
+    expect(summaryEvent(session)).not.toHaveProperty('toolResultLimits')
+  })
+
+  it('cuts inside the last turn, never between a tool call and its result, when no whole turn fits', async () => {
+    const { ctx, compact } = refusing([share(0.3), share(0.3)])
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    const kept = sessionMessages(compact.calls[2]!.input)
+    expect(kept.map(message => message.role)).toEqual(['assistant', 'tool'])
+    expect(summaryEvent(session)).toMatchObject({ omittedSeqs: nodes.slice(0, 7) })
+    expect(checkpointText(session)).toContain(`[User] ${'request 3 '.repeat(300).trim()}`)
+  })
+
+  it.each([
+    ['at the start of the request', undefined, ['user', 'assistant', 'tool']],
+    ['after the system prompt', 'system prompt', ['system', 'user', 'assistant', 'tool']],
+  ] as Array<[string, string | undefined, string[]]>)('notes the omission in a user message %s when the kept messages start with an assistant message', async (_case, system, roles) => {
+    const { ctx, compact } = refusing([share(0.3), share(0.3)])
+    const session = await toolConversation(ctx, system)
+    const nodes = session.surface.nodes.slice(system === undefined ? 0 : 1)
+    const logged = session.snapshotEvents().length
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    const sent = compact.calls[2]!.input
+    expect(sent.messages.map(message => message.role)).toEqual(roles)
+    expect(sent.messages.at(-3)).toEqual(OMISSION_NOTE)
+    expect(sent.inputTokens).toBe(sessionMessages(sent)
+      .reduce((total, message) => total + ctx.tokenMeter.estimateMessage(message), OMISSION_NOTE_TOKENS))
+    // The note exists in the request only: the log gains no message for it and the checkpoint does not quote it.
+    expect(session.snapshotEvents().slice(logged).map(event => event.type))
+      .toEqual(['compaction/start', 'compaction/summary', 'user/message', 'compaction/end'])
+    expect(checkpointText(session)).not.toContain('earlier messages omitted')
+  })
+
+  it.each([
+    ['holds the kept messages without the note: nothing is resent', 0, [9]],
+    ['also holds the note: the request is resent', OMISSION_NOTE_TOKENS, [9, 3]],
+  ] as Array<[string, number, number[]]>)('counts the note toward the input budget, which %s', async (_case, noteTokens, requests) => {
+    const { ctx, compact } = refusing([], {}, false)
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+    // The last assistant message and its tool result, which a cut inside the last turn keeps.
+    const budgetTokens = session.deriveMessages().slice(-2)
+      .reduce((total, message) => total + ctx.tokenMeter.estimateMessage(message), noteTokens)
+    compact.refusals = Array.from({ length: 3 }, () => () => budgetTokens)
+
+    await expect(compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL))
+      .rejects.toBeInstanceOf(SummaryTooLargeError)
+
+    expect(compact.calls.map(call => call.input.messages.length)).toEqual(requests)
+  })
+
+  it('keeps an earlier checkpoint in the request and drops the messages after it', async () => {
+    const { ctx, compact } = refusing([undefined, share(0.7)])
+    const session = await conversation(ctx, 6)
+    const first = [...session.surface.nodes]
+    await compact.compactRegion(first[0]!, first[3]!, agent(session, MODEL), SIGNAL)
+    const nodes = [...session.surface.nodes]
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    expect(nodes).toHaveLength(9)
+    expect(summaryEvent(session)).toMatchObject({ shadowedSeqs: nodes, omittedSeqs: nodes.slice(1, 5) })
+    // The kept checkpoint is a user message, so no omission note precedes it.
+    const kept = compact.calls[2]!.input.messages
+    expect(kept.map(message => message.source?.kind)).toEqual(['compact-checkpoint', 'user', 'model', 'user', 'model'])
+    expect(summarizedText(compact.calls[2]!.input)).not.toContain('user 4')
+  })
+
+  it.each([
+    // The default allows three drops; each leaves at most 70% of the refused estimate.
+    [undefined, [16, 12, 8, 4]],
+    [1, [16, 12]],
+    [0, [16]],
+  ] as Array<[number | undefined, number[]]>)('drops at most maxSummaryOmissions %j times, then fails and leaves the session as it was', async (maxSummaryOmissions, requests) => {
+    const { ctx, compact } = refusing(
+      Array.from({ length: 8 }, () => share(0.7)),
+      maxSummaryOmissions === undefined ? {} : { maxSummaryOmissions },
+    )
+    const session = await conversation(ctx, 8)
+    const nodes = [...session.surface.nodes]
+
+    await expect(compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL))
+      .rejects.toThrow('summary input too large')
+
+    expect(compact.calls.map(call => call.input.messages.length)).toEqual(requests)
+    expect(session.surface.nodes).toEqual(nodes)
+    const events = session.snapshotEvents()
+    expect(events.some(event => event.type === 'compaction/summary')).toBe(false)
+    expect(events.filter(event => event.type === 'compaction/start')).toHaveLength(1)
+    expect(events.findLast(event => event.type === 'compaction/end')?.data).toMatchObject({ error: 'summary input too large' })
+  })
+
+  it.each([
+    ['the newest message alone exceeds the budget', 1, [16]],
+    ['a repeated budget selects the same messages', 400, [16, 4]],
+  ] as Array<[string, number, number[]]>)('stops when dropping cannot shrink the request: %s', async (_case, budgetTokens, requests) => {
+    const budget: SummaryRefusal = () => budgetTokens
+    const { ctx, compact } = refusing([budget, budget, budget])
+    const session = await conversation(ctx, 8)
+    const nodes = [...session.surface.nodes]
+
+    await expect(compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL))
+      .rejects.toBeInstanceOf(SummaryTooLargeError)
+
+    expect(compact.calls.map(call => call.input.messages.length)).toEqual(requests)
+    expect(session.surface.nodes).toEqual(nodes)
+  })
+})
+
 class ScriptedAdapter extends LlmAdapter {
   lastOptions: GenerateOptions | undefined
   usage: TokenUsage | undefined
@@ -1402,6 +2663,15 @@ class ScriptedAdapter extends LlmAdapter {
     }
     if (this.usage !== undefined) yield { type: 'usage', usage: this.usage }
     yield { type: 'finish', reason: this.finish }
+  }
+}
+
+/** A scripted adapter whose models report a context window. */
+class WindowedScriptedAdapter extends ScriptedAdapter {
+  contextWindow = 20_000
+
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    return Promise.resolve({ provider, id: model, name: model, context: { contextWindow: this.contextWindow } })
   }
 }
 
@@ -1548,6 +2818,7 @@ describe('default one-shot summarizer', () => {
     await compact.runSummarize({
       tools,
       messages: [system, prefix],
+      inputTokens: 0,
     }, agent(await conversation(ctx, 1), MODEL))
 
     expect(adapter.lastOptions).not.toHaveProperty('system')
@@ -1600,6 +2871,7 @@ describe('default one-shot summarizer', () => {
     const system = createSystemMessage('WARM SYSTEM')
     const output = await compact.runSummarize({
       messages: [system, prefix],
+      inputTokens: 0,
     }, agent(await conversation(ctx, 1), 'fallback'))
 
     expect(output).toMatchObject({
@@ -1851,6 +3123,102 @@ describe('default one-shot summarizer', () => {
     await expect(compact.runSummarize(promptInput('history'), agent(await conversation(ctx, 1), MODEL)))
       .rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' })
   })
+
+  it('fits the summary output cap to the room the input leaves in a known context window', async () => {
+    const { ctx, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }], undefined, 'unused-route', {
+      auto: false, headroomTokens: 0, maxTokens: 8_192, minSummaryTokens: 3_000,
+    })
+    const adapter = new WindowedScriptedAdapter([{ type: 'text', text: 'summary' }])
+    ctx.llm.registerAdapter([MODEL], adapter)
+    const owner = agent(await conversation(ctx, 1), MODEL)
+
+    // An input that leaves less than a third more than the minimum is refused before anything is sent.
+    const refused = await compact.runSummarize(promptInput('history', 19_000), owner).catch((error: unknown) => error)
+    expect(refused).toBeInstanceOf(SummaryTooLargeError)
+    expect(refused).toMatchObject({
+      name: 'SummaryTooLargeError',
+      code: 'COMPACTION_SUMMARY_TOO_LARGE',
+      message: 'summarization input of about 19000 tokens leaves fewer than 3000 output tokens '
+        + 'in the 20000-token context window of test-model/test-model',
+    })
+    expect(adapter.lastOptions).toBeUndefined()
+
+    // The reported budget is the largest input still sent: there a quarter of the 4,000-token room stays free.
+    const budget = (refused as SummaryTooLargeError).inputBudgetTokens
+    await expect(compact.runSummarize(promptInput('history', budget + 1), owner)).rejects.toBeInstanceOf(SummaryTooLargeError)
+    await expect(compact.runSummarize(promptInput('history', budget), owner)).resolves.toMatchObject({ maxTokens: 3_000 })
+    expect(adapter.lastOptions).toMatchObject({ maxTokens: 3_000 })
+    await expect(compact.runSummarize(promptInput('history', budget - 400), owner)).resolves.toMatchObject({ maxTokens: 3_300 })
+
+    // A window with room to spare leaves the configured cap as it is.
+    adapter.contextWindow = 1_048_576
+    await expect(compact.runSummarize(promptInput('history', budget), owner)).resolves.toMatchObject({ maxTokens: 8_192 })
+    expect(adapter.lastOptions).toMatchObject({ maxTokens: 8_192 })
+  })
+
+  /** A conversation answered on `MODEL`, whose summary request fails, while the agent has `selected` chosen for its next request. */
+  async function failingRoute(
+    failure: LlmFailure,
+    selected: { provider: string; model: string } | undefined = { provider: 'selected', model: 'selected-model' },
+    config: BasicCompactionConfig = {},
+  ) {
+    const harness = await summarizerHarness([], { kind: 'error', failure }, MODEL, {
+      auto: false,
+      modelPolicies: [{ provider: 'selected', model: 'selected-model', headroomTokens: 0, maxTokens: 77 }],
+      ...config,
+    })
+    const fallback = new ScriptedAdapter([{ type: 'text', text: 'summary from the selected model' }])
+    harness.ctx.llm.registerAdapter(['selected'], fallback)
+    const warnings: string[] = []
+    harness.ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof harness.ctx.logger.warn
+    return { ...harness, fallback, warnings, owner: agent(await conversation(harness.ctx, 1), MODEL, selected) }
+  }
+
+  it('retries once on the currently selected model when the answered route fails', async () => {
+    const { compact, adapter, fallback, warnings, owner } = await failingRoute({ message: 'provider failed', code: 'PROVIDER' })
+
+    await expect(compact.runSummarize(promptInput('history'), owner, SIGNAL)).resolves.toMatchObject({
+      summary: [{ type: 'text', text: 'summary from the selected model' }],
+      provider: 'selected',
+      model: 'selected-model',
+      maxTokens: 77,
+    })
+    expect(adapter.lastOptions).toMatchObject({ provider: MODEL, model: MODEL })
+    // The retry runs under the selected route's own policy.
+    expect(fallback.lastOptions).toMatchObject({ provider: 'selected', model: 'selected-model', maxTokens: 77 })
+    expect(warnings).toEqual([
+      'compaction summary on test-model/test-model failed: provider failed; '
+      + 'retrying on the selected model selected/selected-model',
+    ])
+  })
+
+  it.each([
+    ['the request did not fit the context window', { message: 'too long', code: CONTEXT_WINDOW_EXCEEDED_CODE }, undefined, {}],
+    ['the request needs an image offload', { message: 'image offload required', code: 'IMAGE_OFFLOAD_REQUIRED' }, undefined, {}],
+    ['the selected model is the failed route', { message: 'provider failed', code: 'PROVIDER' }, { provider: MODEL, model: MODEL }, {}],
+    [
+      'a summary model is configured',
+      { message: 'provider failed', code: 'PROVIDER' },
+      undefined,
+      { summarizationProvider: MODEL, summarizationModel: MODEL },
+    ],
+  ] as Array<[string, LlmFailure, { provider: string; model: string } | undefined, BasicCompactionConfig]>)(
+    'does not retry on the selected model when %s',
+    async (_case, failure, selected, config) => {
+      const { compact, fallback, warnings, owner } = await failingRoute(failure, selected, config)
+
+      await expect(compact.runSummarize(promptInput('history'), owner)).rejects.toMatchObject({ code: failure.code })
+      expect(fallback.lastOptions).toBeUndefined()
+      expect(warnings).toEqual([])
+    },
+  )
+
+  it('does not retry on the selected model after cancellation', async () => {
+    const { compact, fallback, owner } = await failingRoute({ message: 'provider failed', code: 'PROVIDER' })
+
+    await expect(compact.runSummarize(promptInput('history'), owner, AbortSignal.abort())).rejects.toBeDefined()
+    expect(fallback.lastOptions).toBeUndefined()
+  })
 })
 
 describe('model-switch pressure', () => {
@@ -1883,7 +3251,7 @@ describe('model-switch pressure', () => {
     ctx.llm.registerAdapter(['small'], new ContextAdapter(1_000))
     ctx.llm.registerAdapter([MODEL], adapter)
     const compact = new BasicCompactionEngine(ctx, {
-      headroomTokens: 0, maxTokens: 32, thresholdRatio: 0.5, retainTokens: 100, ...config,
+      headroomTokens: 0, maxTokens: 32, thresholdRatio: 0.5, quoteTokens: 100, ...config,
     })
     return { ctx, adapter, compact }
   }
@@ -1907,7 +3275,7 @@ describe('model-switch pressure', () => {
 
   it('carries a caller-set output reservation into the destination window with its retention policy', async () => {
     const { ctx, adapter } = harness({
-      modelPolicies: [{ provider: 'small', model: 'small', retainTokens: 0 }],
+      modelPolicies: [{ provider: 'small', model: 'small', quoteTokens: 0 }],
     })
     const session = await conversation(fixtureCtx, 2)
     session.append('request/header', { header: { config: { provider: MODEL, model: MODEL, maxTokens: 700 } }, reason: 'change' })
@@ -1917,9 +3285,25 @@ describe('model-switch pressure', () => {
     expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(300)
   })
 
+  it('keeps the tail of the destination policy when a model switch compacts under tail retention', async () => {
+    const { ctx } = harness({
+      modelPolicies: [{ provider: 'small', model: 'small', retainTail: true, retainTokens: 100 }],
+    })
+    const session = await conversation(fixtureCtx, 6)
+    const newest = session.deriveMessages().slice(-2)
+    const selected = { provider: 'small', model: 'small' }
+    expect(ctx.tokenMeter.measure(session, { config: selected }).totalTokens).toBeGreaterThan(500)
+
+    await expect(request(ctx, session, selected)).resolves.toEqual(selected)
+
+    expect(session.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint', 'user', 'model'])
+    expect(session.deriveMessages().slice(1)).toEqual(newest)
+    expect(checkpointText(session)).not.toContain('<recent-messages>')
+  })
+
   it('drops an adapter-defaulted output reservation so the destination materializes its own', async () => {
     const { ctx, adapter } = harness({
-      modelPolicies: [{ provider: 'small', model: 'small', retainTokens: 0 }],
+      modelPolicies: [{ provider: 'small', model: 'small', quoteTokens: 0 }],
     })
     const session = await conversation(fixtureCtx, 2)
     session.append('request/header', {
@@ -1946,41 +3330,46 @@ describe('model-switch pressure', () => {
     expect(adapter.lastOptions).toBeUndefined()
   })
 
-  it('repeatedly summarizes on the previous route until destination pressure is below threshold', async () => {
+  it('summarizes once on the previous route and rejects a checkpoint above the destination threshold', async () => {
     const { ctx, adapter } = harness()
-    const first = new ScriptedAdapter([{ type: 'text', text: 'm'.repeat(1_600) }])
+    const first = new ScriptedAdapter([{ type: 'text', text: 'm'.repeat(2_400) }])
     const calls = vi.spyOn(adapter, 'stream').mockImplementationOnce(options => first.stream(options))
     const session = await conversation(fixtureCtx, 4, 'fixture '.repeat(80))
     const previous = session.requestHeader()
     const selected = { provider: 'small', model: 'small' }
 
-    await expect(request(ctx, session, selected)).resolves.toEqual(selected)
+    const switching = request(ctx, session, selected)
+    await expect(switching).rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
+    await expect(switching).rejects.toThrow('compaction still above threshold')
 
-    expect(calls).toHaveBeenCalledTimes(2)
-    for (const [options] of calls.mock.calls) expect(options).toMatchObject({ provider: MODEL, model: MODEL })
-    expect(session.snapshotEvents().filter(event => event.type === 'compaction/summary')).toHaveLength(2)
-    expect(ctx.tokenMeter.measure(session, { config: selected }).totalTokens).toBeLessThan(500)
+    expect(calls).toHaveBeenCalledTimes(1)
+    expect(calls.mock.calls[0]![0]).toMatchObject({ provider: MODEL, model: MODEL })
+    expect(session.snapshotEvents().filter(event => event.type === 'compaction/summary')).toHaveLength(1)
     expect(session.requestHeader()).toEqual(previous)
+
+    // No response has answered the committed checkpoint, so a second switch has no range.
+    await expect(request(ctx, session, selected)).rejects.toThrow('no safe compaction range')
+    expect(calls).toHaveBeenCalledTimes(1)
   })
 
   it.each(['summary error', 'non-shrinking summary', 'cancellation'] as const)(
-    'keeps the first checkpoint and permits retry after a second-attempt %s',
+    'leaves the history in place and permits retry after a %s',
     async (failure) => {
       const { ctx, adapter } = harness()
-      const first = new ScriptedAdapter([{ type: 'text', text: 'm'.repeat(1_600) }])
-      const second = failure === 'non-shrinking summary' ? first : new ScriptedAdapter([], {
-        kind: 'error', failure: { code: 'AUTH', message: 'summary credentials expired' },
-      })
-      const controller = new AbortController()
-      const cancelled = new Error('cancel second summary')
-      vi.spyOn(adapter, 'stream')
-        .mockImplementationOnce(options => first.stream(options))
-        .mockImplementationOnce((options) => {
-          if (failure === 'cancellation') controller.abort(cancelled)
-          return second.stream(options)
+      const failing = failure === 'non-shrinking summary'
+        ? new ScriptedAdapter([{ type: 'text', text: 'm'.repeat(8_000) }])
+        : new ScriptedAdapter([], {
+          kind: 'error', failure: { code: 'AUTH', message: 'summary credentials expired' },
         })
+      const controller = new AbortController()
+      const cancelled = new Error('cancel summary')
+      vi.spyOn(adapter, 'stream').mockImplementationOnce((options) => {
+        if (failure === 'cancellation') controller.abort(cancelled)
+        return failing.stream(options)
+      })
       const session = await conversation(fixtureCtx, 4, 'fixture '.repeat(80))
       const previous = session.requestHeader()
+      const nodes = [...session.surface.nodes]
       const selected = { provider: 'small', model: 'small' }
 
       const switching = request(ctx, session, selected, controller.signal)
@@ -1988,33 +3377,13 @@ describe('model-switch pressure', () => {
       else await expect(switching).rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
 
       expect(session.requestHeader()).toEqual(previous)
-      expect(session.snapshotEvents().filter(event => event.type === 'compaction/summary')).toHaveLength(1)
-      expect(session.snapshotEvents().filter(event => event.type === 'compaction/start')).toHaveLength(2)
-      expect(session.snapshotEvents().filter(event => event.type === 'compaction/end')).toHaveLength(2)
-      expect(session.deriveMessages().some(message => message.source.kind === 'compact-checkpoint')).toBe(true)
+      expect(session.surface.nodes).toEqual(nodes)
+      expect(session.snapshotEvents().filter(event => event.type === 'compaction/start')).toHaveLength(1)
+      expect(session.snapshotEvents().filter(event => event.type === 'compaction/end')).toHaveLength(1)
       await expect(request(ctx, session, selected)).resolves.toEqual(selected)
       expect(ctx.tokenMeter.measure(session, { config: selected }).totalTokens).toBeLessThan(500)
     },
   )
-
-  it('stops after the destination retry budget while retaining completed checkpoints', async () => {
-    const { ctx, adapter } = harness({ compactionRetries: 2 })
-    const calls = vi.spyOn(adapter, 'stream')
-    for (const length of [1_600, 1_500, 1_400]) {
-      const summary = new ScriptedAdapter([{ type: 'text', text: 'm'.repeat(length) }])
-      calls.mockImplementationOnce(options => summary.stream(options))
-    }
-    const session = await conversation(fixtureCtx, 4, 'fixture '.repeat(80))
-    const previous = session.requestHeader()
-    const switching = request(ctx, session, { provider: 'small', model: 'small' })
-
-    await expect(switching).rejects.toThrow('still above threshold after 3 compaction attempts')
-
-    expect(calls).toHaveBeenCalledTimes(3)
-    expect(session.requestHeader()).toEqual(previous)
-    expect(session.snapshotEvents().filter(event => event.type === 'compaction/summary')).toHaveLength(3)
-    expect(session.snapshotEvents().filter(event => event.type === 'compaction/end')).toHaveLength(3)
-  })
 
   it('retains an explicit summary target when switching models', async () => {
     const { ctx, adapter } = harness({ summarizationProvider: 'summary', summarizationModel: 'summary' })
@@ -2054,12 +3423,18 @@ describe('model-switch pressure', () => {
     })
   })
 
-  it('rejects an oversized indivisible tail instead of accepting the switch', async () => {
+  it('rejects oversized unanswered input instead of accepting the switch', async () => {
     const { ctx } = harness()
     const session = await conversation(fixtureCtx, 1, 'large '.repeat(800))
-    await expect(request(ctx, session, { provider: 'small', model: 'small' }))
-      .rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'large '.repeat(800) }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const unanswered = session.surface.nodes.at(-1)!
+    const switching = request(ctx, session, { provider: 'small', model: 'small' })
+    await expect(switching).rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
+    await expect(switching).rejects.toThrow('compaction still above threshold')
     expect(session.requestHeader()?.config.provider).toBe(MODEL)
+    expect(session.surface.nodes.at(-1)).toBe(unanswered)
   })
 
   it('rejects pressure with no compactable span before making a summary call', async () => {
@@ -2122,13 +3497,23 @@ describe('automatic listener and loader composition', () => {
     owner: Agent,
     error: Error & { code?: string },
     signal = SIGNAL,
-    next: () => Promise<RequestErrorAction> = () => Promise.resolve(undefined),
+    next: () => Promise<RequestFinishAction> = () => Promise.resolve(undefined),
   ): Promise<boolean> {
     const failure: LlmFailure = { message: error.message, code: error.code ?? 'UNKNOWN' }
     const turn = owner.session.snapshotEvents().findLast(event => event.type === 'turn/start')?.data.turn ?? 1
     return agentEvents(ctx, owner).waterfall(
-      'agent/request-error',
-      { turn, step: 1, provider: 'test', failure, retryPolicy: undefined, signal },
+      'agent/request-finish',
+      {
+        turn,
+        step: 1,
+        attemptId: brandString<LlmAttemptId>('test:1'),
+        config: { provider: 'test', model: 'test' },
+        reason: { kind: 'error', failure },
+        startTime: 0,
+        endTime: 0,
+        retryPolicy: undefined,
+        signal,
+      },
       next,
     ).then(action => action?.kind === 'retry')
   }
@@ -2143,7 +3528,7 @@ describe('automatic listener and loader composition', () => {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 0.5,
-      retainTokens: 180,
+      quoteTokens: 180,
     })
     const pressured = await conversation(ctx, 4)
     await preStep(ctx, agent(pressured, 'unconfigured-agent-fallback'))
@@ -2161,7 +3546,7 @@ describe('automatic listener and loader composition', () => {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 0.5,
-      retainTokens: 180,
+      quoteTokens: 180,
     })
     const pressured = await conversation(ctx, 4)
     const compactIfNeeded = vi.spyOn(compact, 'compactIfNeeded')
@@ -2181,7 +3566,7 @@ describe('automatic listener and loader composition', () => {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 0.5,
-      retainTokens: 180,
+      quoteTokens: 180,
     })
     compact.error = 'temporary failure'
     const session = await conversation(ctx, 4)
@@ -2204,7 +3589,7 @@ describe('automatic listener and loader composition', () => {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 0.5,
-      retainTokens: 180,
+      quoteTokens: 180,
     })
     const session = await conversation(ctx, 4)
 
@@ -2213,26 +3598,6 @@ describe('automatic listener and loader composition', () => {
 
     expect(warnings).toEqual([
       expect.stringContaining(`no context capacity for ${MODEL}/${MODEL}`),
-    ])
-  })
-
-  it('warns once per routed target when absolute retention exceeds its resolved threshold', async () => {
-    const ctx = createContext()
-    const warnings: string[] = []
-    ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
-    void new TestCompactionEngine(ctx, {
-      headroomTokens: 0,
-      maxTokens: 8192,
-      thresholdRatio: 0.5,
-      retainTokens: 500,
-    })
-    const session = await conversation(ctx, 4)
-
-    await preStep(ctx, agent(session, MODEL))
-    await preStep(ctx, agent(session, MODEL))
-
-    expect(warnings).toEqual([
-      expect.stringContaining('retainTokens (500) must be less than threshold tokens 500'),
     ])
   })
 
@@ -2268,11 +3633,10 @@ describe('automatic listener and loader composition', () => {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 1,
-      retainTokens: 900,
+      quoteTokens: 900,
     })
     const session = await conversation(ctx, 3)
     const beforeGeneration = session.surface.replaceGeneration
-    const retainedSeq = session.surface.nodes.at(-1)!
     const threshold = 10_000
     expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(threshold)
     const decision = await recover(ctx, agent(session, 'unconfigured-agent-fallback'), overflow())
@@ -2280,10 +3644,10 @@ describe('automatic listener and loader composition', () => {
     expect(decision).toBe(true)
     expect(session.surface.replaceGeneration).toBe(beforeGeneration + 1)
     expect(session.snapshotEvents().some(event => event.type === 'compaction/summary')).toBe(true)
-    expect(session.surface.nodes).toContain(retainedSeq)
+    expect(session.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
   })
 
-  it('authorizes overflow retry when pruning alone advances an indivisible surface', async () => {
+  it('authorizes overflow retry when pruning alone advances a surface with no answered range', async () => {
     const ctx = createContext(10_000)
     void new ToolResultPruner(ctx, {
       thresholdChars: 100,
@@ -2294,13 +3658,47 @@ describe('automatic listener and loader composition', () => {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 1,
-      retainTokens: 900,
+      quoteTokens: 900,
     })
-    const session = await oversizedToolResult(ctx)
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('open-step-overflow') })
+    const answeredCall = brandString<ToolCallId>('answered')
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL } },
+      reason: 'initial',
+    })
+    session.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [
+          { type: 'tool-call', id: answeredCall, name: 'bash', arguments: '{}' },
+          { type: 'tool-call', id: brandString<ToolCallId>('unanswered'), name: 'bash', arguments: '{}' },
+        ],
+        source: {
+          kind: 'model',
+          ...{ provider: MODEL, model: MODEL },
+        },
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 1, step: 1, callId: answeredCall, name: 'bash', arguments: '{}' })
+    session.append('tool/result', {
+      turn: 1,
+      step: 1,
+      message: createToolResultMessage({
+        callId: answeredCall,
+        content: [{ type: 'text', text: 'X'.repeat(3_000) }],
+        isError: false,
+      }),
+      meta: { presentation: 'preserved' },
+    }, { surfaceOp: 'append' })
 
     expect(await recover(ctx, agent(session, MODEL), overflow())).toBe(true)
     expect(session.surface.replaceGeneration).toBe(1)
-    expect(session.snapshotEvents().some(event => event.type === 'compaction/summary')).toBe(false)
+    expect(session.snapshotEvents().some(event => event.type === 'compaction/start')).toBe(false)
     expect(compact.calls).toHaveLength(0)
   })
 
@@ -2315,7 +3713,7 @@ describe('automatic listener and loader composition', () => {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 1,
-      retainTokens: 900,
+      quoteTokens: 900,
     })
     const session = await toolConversation(ctx)
 
@@ -2338,7 +3736,7 @@ describe('automatic listener and loader composition', () => {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 1,
-      retainTokens: 900,
+      quoteTokens: 900,
     })
     compact.error = new Error('summary unavailable after prune')
     const session = await oversizedToolResult(ctx, 3_000, true)
@@ -2363,7 +3761,7 @@ describe('automatic listener and loader composition', () => {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 1,
-      retainTokens: 900,
+      quoteTokens: 900,
     })
     compact.mutateDuringSummary = () => { controller.abort('cancelled during summary') }
     compact.error = new Error('summary cancelled after prune')
@@ -2373,25 +3771,18 @@ describe('automatic listener and loader composition', () => {
     expect(session.surface.replaceGeneration).toBe(1)
   })
 
-  it('preserves the newest whole tool-call/result pair during forced overflow compaction', async () => {
+  it('replaces every answered tool-call/result pair during forced overflow compaction', async () => {
     const ctx = createContext()
     void new TestCompactionEngine(ctx, {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 1,
-      retainTokens: 90,
+      quoteTokens: 90,
     })
     const session = await toolConversation(ctx)
-    const newestAssistant = session.surface.nodes.at(-2)!
-    const newestResult = session.surface.nodes.at(-1)!
 
     expect(await recover(ctx, agent(session, MODEL), overflow())).toBe(true)
-    const currentAssistant = session.surface.nodes.find(node => node === newestAssistant)
-    const currentResult = session.surface.nodes.find(node => node === newestResult)
-    expect(currentAssistant).toBeDefined()
-    expect(currentResult).toBeDefined()
-    expect(toolPairingBalancedBefore(session, currentAssistant!)).toBe(true)
-    expect(toolPairingBalancedAfter(session, currentResult!)).toBe(true)
+    expect(session.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
   })
 
   it('does not retry when a backend reports success without replacing the surface', async () => {
@@ -2552,7 +3943,7 @@ describe('automatic listener and loader composition', () => {
       maxTokens: 8192,
       maxOverflowRetries: 0,
       thresholdRatio: 0.5,
-      retainTokens: 180,
+      quoteTokens: 180,
     })
     const session = await conversation(ctx, 4)
     await preStep(ctx, agent(session, MODEL))
@@ -2569,7 +3960,7 @@ describe('automatic listener and loader composition', () => {
       maxTokens: 8192,
       auto: false,
       thresholdRatio: 0.5,
-      retainTokens: 180,
+      quoteTokens: 180,
     })
     const session = await conversation(ctx, 4)
     await preStep(ctx, agent(session, MODEL))
@@ -2601,7 +3992,7 @@ describe('automatic listener and loader composition', () => {
     await ctx.plugin(TokenMeter)
     const fiber = await ctx.plugin(TestCompactionEngine, {
       thresholdRatio: 0.5,
-      retainTokens: 180,
+      quoteTokens: 180,
     })
     await fiber.dispose()
 
@@ -2688,7 +4079,7 @@ describe('route-priced image pressure', () => {
     return session
   }
 
-  it('selects an image-dense range only when the routed price counts visual tokens', async () => {
+  it('prices the same image-dense range higher when the routed price counts visual tokens', async () => {
     const session = await imageConversation(fixtureCtx)
     const routed = pricedContext().tokenMeter.measure(session)
     const neutral = createContext().tokenMeter.measure(session)
@@ -2697,11 +4088,11 @@ describe('route-priced image pressure', () => {
     expect(routed.nodes.map(node => node.seq)).toEqual(neutral.nodes.map(node => node.seq))
     expect(routed.nodes.map(node => node.heuristicTokens)).toEqual(neutral.nodes.map(node => node.tokens))
 
-    // The same verbatim tail budget retains almost everything under the
-    // neutral heuristic but forces a cut once visual tokens are counted.
-    expect(selectCompactableRange(session, neutral, 350)).toBeNull()
-    const range = selectCompactableRange(session, routed, 350)
-    expect(range).not.toBeNull()
+    const neutralRange = selectCompactableRange(session, neutral, 0, false)
+    const routedRange = selectCompactableRange(session, routed, 0, false)
+    expect(routedRange).toMatchObject({ start: neutralRange?.start, end: neutralRange?.end })
+    expect(routedRange?.tokens).toBe(routed.surfaceTokens)
+    expect(neutralRange?.tokens).toBe(neutral.surfaceTokens)
   })
 
   it('accepts a summary larger than the span heuristic when the route price shrinks', async () => {
@@ -2740,14 +4131,14 @@ describe('route-priced image pressure', () => {
       maxTokens: 8192,
       auto: false,
       thresholdRatio: 0.8,
-      retainTokens: 350,
+      quoteTokens: 350,
     })
 
     // The same history stays below the 800-token threshold without pricing.
     const neutralResult = await compactIfNeeded(service({
       auto: false,
       thresholdRatio: 0.8,
-      retainTokens: 350,
+      quoteTokens: 350,
     }), session)
     expect(neutralResult).toBeNull()
 

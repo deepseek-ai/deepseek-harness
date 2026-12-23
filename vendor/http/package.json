@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/cordis-plugin-http",
   "description": "HTTP client service for Cordis",
-  "version": "1.6.2",
+  "version": "1.6.3-alpha.1",
   "type": "module",
   "files": [
     "lib/index.js",

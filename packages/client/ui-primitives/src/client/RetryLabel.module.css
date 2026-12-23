@@ -1,0 +1,12 @@
+.retry {
+  display: grid;
+  place-items: center;
+}
+
+.retry > * {
+  grid-area: 1 / 1;
+}
+
+.retry > span:first-child[aria-hidden='true'] {
+  visibility: hidden;
+}

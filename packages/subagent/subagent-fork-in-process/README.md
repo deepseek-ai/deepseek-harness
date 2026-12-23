@@ -79,7 +79,7 @@ This backend declares that its children inherit parent context. The subagent man
 
 ### Run flow
 
-The subagent manager captures the parent’s completed-turn prefix once at creation. `startActivation()` creates the child with that seed, and the subagent service composes the inherited preset and optional structured output. The provider advertises agent options, output, and depth capabilities; independent preset selection is unsupported.
+During `startActivation()`, the manager forks the parent through the last completed turn with `parent.session.readonlyView().fork(childId, { at, meta, signal })`. It passes the result to `agents.createFromData(data, options)`. If no turn has completed, it uses `agents.create` for a fresh child. The child inherits the parent's preset. The subagent service rejects an explicit `agentPreset`. The provider supports model overrides and a depth limit.
 
 ### Lifecycle binding
 
@@ -108,7 +108,7 @@ Read these pages when the package-level contract is not enough; they move from t
 
 #### What the model sees
 
-The child receives the parent's balanced completed-turn prefix, then the new task as a message from the parent agent: `Agent <parent name> sent a message: ` followed by the task content verbatim. It joins the parent's preset revision, which supplies persona and tools. Parent agent-local restrictions are not copied. An optional structured-output request adds a child-only tool; the parent's current in-flight turn is excluded.
+The child receives the parent's balanced completed-turn prefix, then the new task as a message from the parent agent: `Agent <parent name> sent a message: ` followed by the task content verbatim. It joins the parent's preset revision, which supplies persona and tools. Parent agent-local restrictions are not copied. The parent's current in-flight turn is excluded.
 
 #### Token effect
 
@@ -116,7 +116,7 @@ Forking duplicates retained completed history into the child's request, which th
 
 #### KV Cache effect
 
-The child may reuse the inherited byte-identical prefix under the same provider and model. Structured output, generated-SDK, route changes, or historical descriptor overrides on cold resume can invalidate reuse before inherited history; later child history is append-only. Continuable messaging adds no child-only system-prompt section or tool schema; the parent id and return guidance follow inherited history in the initial delegated task.
+The child may reuse the inherited byte-identical prefix under the same provider and model. Generated SDK differences, route changes, or historical descriptor overrides on cold resume can invalidate reuse before inherited history; later child history is append-only. Continuable messaging adds no child-only system-prompt section or tool schema; the parent id and return guidance follow inherited history in the initial delegated task.
 
 ### Parent tool result, indirectly
 
@@ -140,7 +140,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 These limits define when the backend is the wrong choice; they are current package constraints.
 
 - **The seed is a one-time snapshot** — the child sees the parent's completed turns as of the fork and nothing the parent logs afterwards; there is no live context sharing.
-- **Prefix reuse depends on matching request inputs** — parent and child messaging definitions match byte for byte; structured output, generated-SDK, route changes, or restored historical overrides can still break equality.
+- **Prefix reuse depends on matching request inputs** — parent and child messaging definitions match byte for byte; generated SDK differences, route changes, or restored historical overrides can still break equality.
 - **Shipped fork tools do not expose child LLM route selection** — they inherit the parent's provider and model so the copied history remains eligible for KV Cache reuse. Route selection stays disabled until a change can preserve reuse or expose a bounded recomputation cost.
 
 <a id="dev-note"></a>

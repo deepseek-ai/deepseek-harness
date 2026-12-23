@@ -3,7 +3,6 @@
 - paragraph: 智能体输出时，把展开的“思考”行翻译成你选择的语言，点击“查看原文”可切换回原文。
 - status
 - switch "启用 思考过程机器翻译" [checked]: 停用插件
-- button "卸载 思考过程机器翻译" [disabled]: 卸载
 - img "展开的思考行从英文翻译成中文，并显示“查看原文”按钮"
 - tablist "思考过程机器翻译":
   - tab "设置" [selected]
@@ -14,6 +13,7 @@
   - combobox "翻译服务":
     - option "Bing" [selected]
     - option "Google"
+    - option "所选模型"
   - text: 目标语言
   - textbox "目标语言":
     - /placeholder: ""

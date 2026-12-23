@@ -3,11 +3,10 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { Session, SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionData } from '@deepseek-ai/dsh-session-data'
+import type { Session, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
@@ -182,11 +181,20 @@ async function completedSession(
   return session
 }
 
-function resolvedHandle(ctx: Context, sessionId: SessionId): AgentHandle {
-  return {
-    agent: { id: sessionId, status: 'idle', ctx } as Agent,
-    dispose: () => Promise.resolve(),
-  }
+function captureForks(ctx: Context): SessionHeader[] {
+  const headers: SessionHeader[] = []
+  ctx.agents.setFactory({
+    async start(ownerCtx, request) {
+      if (request.kind !== 'data') throw new Error('expected a forked Session')
+      const { data } = request
+      const { header } = data
+      headers.push(header)
+      await data.close()
+      const agent = { id: header.id, status: 'idle', ctx: ownerCtx } as Agent
+      return { agent, dispose: () => Promise.resolve() }
+    },
+  })
+  return headers
 }
 
 describe('Session fork failures', () => {
@@ -254,12 +262,50 @@ describe('Session fork failures', () => {
     const creation = await baseContext()
     creation.provide('workspaceRegistry', { list: () => [] } as never)
     const source = await completedSession(creation, 'creation-source', '/workspace')
-    vi.spyOn(creation.agents, 'createFromData').mockRejectedValue(new Error('factory failed'))
+    const stored = vi.spyOn(creation.sessionData, 'create')
+    vi.spyOn(creation.agents, 'createFromData').mockImplementation(async (data) => {
+      await data.close()
+      throw new Error('factory failed')
+    })
     const creationController = new SessionCommandController(creation, controllerAgents(creation), '/default')
     await expect(creationController.fork({ sessionId: source.id })).rejects.toMatchObject({
       code: 'gateway/internal', message: 'failed to fork session "creation-source": Error: factory failed',
     })
+    expect(stored).toHaveBeenCalledOnce()
     await creation.fiber.dispose()
+  })
+
+  it('cancels a pending fork on controller disposal before handing data to the Agent registry', async () => {
+    const ctx = await baseContext()
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
+    const source = await completedSession(ctx, 'fork-source')
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
+      create: async () => {
+        entered.resolve(undefined)
+        await release.promise
+        throw new Error('storage cancelled')
+      },
+    }) as never)
+    const create = vi.spyOn(ctx.agents, 'createFromData')
+    let ownerCtx = ctx
+    const owner = await ctx.plugin(Object.assign((inner: Context) => { ownerCtx = inner }, {
+      inject: ['agents', 'sessionQuery', 'workspaceRegistry'],
+    }))
+    const controller = new SessionCommandController(ownerCtx, controllerAgents(ctx), '/default')
+    const starting = controller.fork({ sessionId: source.id })
+    try {
+      await Promise.race([entered.promise, starting])
+      const rejected = expectFailure(starting, 'gateway/internal')
+      await owner.dispose()
+      await rejected
+      expect(create).not.toHaveBeenCalled()
+    } finally {
+      release.resolve(undefined)
+      await Promise.allSettled([starting])
+      await ctx.fiber.dispose()
+    }
   })
 
   it('omits absent cwd and preset metadata before reporting Workspace attachment failure', async () => {
@@ -271,19 +317,13 @@ describe('Session fork failures', () => {
       attachSession: () => Promise.reject(new Error('workspace write failed')),
     } as unknown as Workspace
     ctx.provide('workspaceRegistry', { list: () => [workspace] } as never)
-    const create = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(
-      async (data: SessionData) => {
-        await data.close()
-        return resolvedHandle(ctx, data.header.id)
-      },
-    )
+    const headers = captureForks(ctx)
     const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
 
     await expectFailure(controller.fork({ sessionId: source.id }), 'session/workspace-attach-failed')
-    const data = create.mock.calls[0]?.[0]
-    if (data === undefined) throw new Error('Agent creation was not attempted')
-    expect(data.header).not.toHaveProperty('cwd')
-    expect(data.header).not.toHaveProperty('agentPreset')
+    expect(headers).toHaveLength(1)
+    expect(headers[0]).not.toHaveProperty('cwd')
+    expect(headers[0]).not.toHaveProperty('agentPreset')
     await ctx.fiber.dispose()
   })
 
@@ -311,21 +351,14 @@ describe('Session fork failures', () => {
     const ctx = await baseContext()
     ctx.provide('workspaceRegistry', { list: () => [] } as never)
     const source = await completedSession(ctx, 'preset-source', '/workspace')
-    const create = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(
-      async (data: SessionData) => {
-        await data.close()
-        return resolvedHandle(ctx, data.header.id)
-      },
-    )
+    const headers = captureForks(ctx)
     const controller = new SessionCommandController(ctx, controllerAgents(ctx, {
       composeAgent: () => Promise.resolve({ agentPreset: 'minimal', setup: () => {} }),
     }), '/default')
 
     const forked = await controller.fork({ sessionId: source.id })
     expect(forked.sessionId).toMatch(/^session-/)
-    const data = create.mock.calls[0]?.[0]
-    if (data === undefined) throw new Error('Agent creation was not attempted')
-    expect(data.header.agentPreset).toBe('minimal')
+    expect(headers).toMatchObject([{ id: forked.sessionId, agentPreset: 'minimal' }])
     await ctx.fiber.dispose()
   })
 })

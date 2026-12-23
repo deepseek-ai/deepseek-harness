@@ -188,7 +188,7 @@ These constraints apply when selecting this provider.
 - Processes of different builds must not write one database at the same time. An earlier build fails once a later one upgrades the schema. A derived table is caught up when a build that holds its derivation opens the database; if a process of a build without that derivation is still running then and appends afterwards, the rows of those events are missing until the table's version changes.
 - An open that meets another process's write lock, such as a running upgrade, blocks its process for the five-second busy timeout and then fails with `SESSION_STORAGE_LOCKED`, on every platform. SQLite releases its locks when a process exits, so a lock that outlives the timeout belongs to a live writer; replacing its file would leave that writer appending to bytes no Session reads. Close the other process and reopen.
 - Recovery moves a damaged database aside instead of deleting it, so a storage root keeps one full copy per recovery. Remove an `*.unreadable-*` file once its Sessions are no longer needed.
-- Sessions cannot be deleted, so storage shared between forks is never reclaimed.
+- Sessions cannot be deleted: forks share their parent's stored Segments, so one Session's rows cannot be removed alone. `capabilities()` reports `delete: false`, `reserveDeletion` rejects with `SESSION_DELETE_UNSUPPORTED`, and storage shared between forks is never reclaimed.
 - Restoring an archived Session commits all payloads in one transaction, so a partial restore cannot occur.
 - Full-text Session search needs a durable index `path`; with `:memory:` the index rebuilds at startup and reopens every indexed cold Session.
 - A new or rebuilt derived table cannot derive rows from archived payloads until those Sessions reopen.

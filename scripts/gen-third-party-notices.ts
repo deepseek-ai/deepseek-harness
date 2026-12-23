@@ -37,6 +37,7 @@ const DEV_ONLY_AREAS = [
   'packages/test-support/',
   'packages/test-support/client-runtime/',
   'website/',
+  'scripts/review-workbench/',
   'native/',
 ] as const
 

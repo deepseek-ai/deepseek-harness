@@ -35,10 +35,7 @@ async function navigationFixture(): Promise<string> {
 
 it('reveals unloaded source lines and restores their virtual viewport without stealing focus', async () => {
   const scaffold = await launchWebScaffold({
-    extraOverlayPath: [
-      fileURLToPath(new URL('../../../snapshots/web/document-preview/paging.patch.yml', import.meta.url)),
-      fileURLToPath(new URL('../../../packages/client/ui-sidebar-documentpreview/tests/fixtures/new-file-preview.patch.yml', import.meta.url)),
-    ],
+    extraOverlayPath: fileURLToPath(new URL('../../../snapshots/web/document-preview/paging.patch.yml', import.meta.url)),
   })
   let browser: Browser | undefined
   try {
@@ -56,9 +53,9 @@ it('reveals unloaded source lines and restores their virtual viewport without st
     await page.locator('[data-sidebar-right-guide-entry="files"]').click()
     const jump = page.getByRole('button', { name: 'SOURCE_TAIL', exact: true })
     await jump.click()
-    const preview = page.locator('[data-code-preview]')
+    const preview = page.locator('[data-code-viewer]')
     const viewport = preview.locator('.cm-scroller')
-    const target = preview.locator('[data-textpreview-mark="180"]')
+    const target = preview.locator('[data-code-viewer-mark="180"]')
     await target.waitFor()
     await expect.poll(() => target.evaluate((node) => {
       const row = node.getBoundingClientRect()
@@ -72,9 +69,9 @@ it('reveals unloaded source lines and restores their virtual viewport without st
     await page.locator('[data-dockkit-tab]').filter({ has: page.getByText('Files', { exact: true }) }).click()
     await page.locator('[data-files-entry="file"]').getByRole('button', { name: 'source.ts', exact: true }).click()
     await expect.poll(async () => Math.abs(await viewport.evaluate(node => node.scrollTop) - saved)).toBeLessThanOrEqual(1)
-    expect(await preview.locator('[data-textpreview-mark]').count()).toBe(0)
+    expect(await preview.locator('[data-code-viewer-mark]').count()).toBe(0)
     await page.getByRole('button', { name: 'SOURCE_START', exact: true }).click()
-    await preview.locator('[data-textpreview-mark="1"]').waitFor()
+    await preview.locator('[data-code-viewer-mark="1"]').waitFor()
     const wrap = page.locator('[data-textpreview-tool="wrap"]')
     await wrap.click()
     await expect.poll(() => viewport.evaluate(node => node.scrollWidth - node.clientWidth)).toBeGreaterThan(100)
@@ -88,7 +85,7 @@ it('reveals unloaded source lines and restores their virtual viewport without st
     expect(await find.evaluate(node => node === document.activeElement)).toBe(true)
     await expect.poll(() => preview.evaluate((node) => {
       const bounds = node.getBoundingClientRect()
-      return [...node.querySelectorAll('.cm-search input, .cm-search button, .cm-search label')].every((control) => {
+      return [...node.querySelectorAll('.cm-search input, .cm-search button, .cm-search [data-search-count]')].every((control) => {
         const box = control.getBoundingClientRect()
         return box.left >= bounds.left && box.right <= bounds.right && box.width > 0
       })

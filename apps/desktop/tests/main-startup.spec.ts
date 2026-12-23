@@ -173,7 +173,7 @@ const harness = await vi.hoisted(async () => {
     }
   }
   class FakeHost {
-    readonly updateTasks = vi.fn(async (_action: 'inspect' | 'lock' | 'unlock') => false)
+    readonly updateTasks = vi.fn(async (_action: 'inspect' | 'lock' | 'unlock'): Promise<'session' | 'background' | null> => null)
     readonly inspectQuit = vi.fn(async () => ({ activeTasks: false, scheduledTasks: false }))
     url = 'http://127.0.0.1:3080/'
     fetch = vi.fn(async () => Response.json({ hasApiKey: true, writable: true, localePreference: null, themePreference: 'system' }))
@@ -573,6 +573,8 @@ describe('desktop main startup', () => {
     'initializes a clean %s package with the %s channel', async (packaged, channel) => {
       harness.packageChannel = packaged
       await readyForUpdate()
+      const path = join(harness.app.getPath('userData'), 'desktop', 'settings.json')
+      expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ version: '1', updates: { channel } })
       expect(await invoke(DESKTOP_IPC.updatesChannelGet, 'app')).toMatchObject({ channel, unlocked: false })
     },
   )
@@ -2726,11 +2728,11 @@ describe('desktop main startup', () => {
     await expect(harness.prepareUpdate()).resolves.toBe(false)
     expect(process.env.APPIMAGE).toBe('/tmp/moved.AppImage')
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
-    host.updateTasks.mockResolvedValueOnce(false).mockImplementationOnce(async () => {
+    host.updateTasks.mockResolvedValueOnce(null).mockImplementationOnce(async () => {
       move('/tmp/locked.AppImage')
-      return true
+      throw new Error('Host unavailable')
     })
-    await expect(harness.prepareUpdate()).rejects.toThrow(/New tasks/u)
+    await expect(harness.prepareUpdate()).rejects.toThrow('Host unavailable')
     expect(adopt).toHaveBeenCalledTimes(1)
     move('/tmp/retry.AppImage')
     await vi.advanceTimersByTimeAsync(0)
@@ -2745,23 +2747,28 @@ describe('desktop main startup', () => {
     expect(host.stop).not.toHaveBeenCalled()
   })
 
-  it('rechecks admission after approval and rejects work that started during confirmation', async () => {
+  it('stops work started during restart confirmation without another prompt', async () => {
     const host = await readyForUpdate()
-    host.updateTasks.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    host.updateTasks.mockResolvedValueOnce(null).mockResolvedValueOnce('session')
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
-    await expect(harness.prepareUpdate()).rejects.toThrow(/New tasks/u)
-    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock']])
-    expect(host.stop).not.toHaveBeenCalled()
+    const preparing = harness.prepareUpdate()
+    await host.stopping.promise
+    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock']])
+    host.exited.resolve()
+    await expect(preparing).resolves.toBe(true)
   })
 
-  it('warns about active tasks and waits for a graceful Host exit after approval', async () => {
+  it.each([
+    ['session', 'Sessions in progress', 'Interrupt sessions and update'],
+    ['background', 'Background tasks still running', 'Continue update'],
+  ] as const)('warns about %s work and waits for a graceful Host exit after approval', async (work, message, primary) => {
     const host = await readyForUpdate()
-    host.updateTasks.mockResolvedValue(true)
+    host.updateTasks.mockResolvedValue(work)
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
     const preparing = harness.prepareUpdate()
     await host.stopping.promise
     expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'Tasks are still in progress', buttons: ['Stop tasks and update', 'Update later'],
+      message, buttons: [primary, 'Update later'],
     }))
     expect(host.stop).toHaveBeenCalledWith(true)
     host.exited.resolve()
@@ -2770,7 +2777,7 @@ describe('desktop main startup', () => {
 
   it('unlocks admission without stopping the Host when request draining fails', async () => {
     const host = await readyForUpdate()
-    host.updateTasks.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('task inspection timed out'))
+    host.updateTasks.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('task inspection timed out'))
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
     await expect(harness.prepareUpdate()).rejects.toThrow('task inspection timed out')
     expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock']])
@@ -2972,7 +2979,7 @@ describe('desktop main startup', () => {
     expect(fileDrag.install).toHaveBeenCalledTimes(2)
     const replacement = harness.hosts[1]!
     replacement.url = 'http://127.0.0.1:3099/?token=replacement'
-    if (mandatory) replacement.updateTasks.mockResolvedValue(true)
+    if (mandatory) replacement.updateTasks.mockResolvedValue('session')
     const retry = harness.prepareUpdate()
     expect(replacement.updateTasks).not.toHaveBeenCalled()
     replacement.ready.resolve()
@@ -3010,7 +3017,7 @@ describe('desktop main startup', () => {
     harness.publishUpdate({ phase: 'error', version: '1.0.1-nightly.1', failedOperation: 'install', message: 'Task teardown failed' })
     await restarted
     const replacement = harness.hosts[1]!
-    if (mandatory) replacement.updateTasks.mockResolvedValue(true)
+    if (mandatory) replacement.updateTasks.mockResolvedValue('session')
     const retry = harness.prepareUpdate()
     expect(replacement.updateTasks).not.toHaveBeenCalled()
     replacement.ready.resolve()

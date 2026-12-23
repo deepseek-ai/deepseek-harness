@@ -1,4 +1,7 @@
-/** Unified review and worktree opt-in through the shipped plugin manager, profile, and Loader. */
+/**
+ * Unified review and worktree opt-in through the shipped plugin manager, profile, and Loader, and the worktree rows
+ * without the forge rows.
+ */
 
 import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -10,6 +13,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-experimental-worktree'
 import type {} from '@deepseek-ai/dsh-experimental-client-ui-forge'
+import type {} from '@deepseek-ai/dsh-client-ui-worktree'
+import type { Page } from 'playwright'
 import { chromium } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
@@ -19,9 +24,16 @@ const BUNDLE = '@deepseek-ai/dsh-experimental-forge-bundle'
 const STANDALONE = '@deepseek-ai/dsh-experimental-tool-worktree'
 const exec = promisify(execFile)
 
-it('persists the unified review and worktree switch and retains checkouts after disabling', async () => {
+/**
+ * Launch the Web app with the in-page directory picker and the given overlays, connect a fresh Workspace, and run
+ * Git in its directory without the machine's configuration. The test's teardown closes the browser and the app.
+ * @param overlays - overlay files beside this spec, applied after the directory picker's.
+ * @param failureShot - name of the screenshot a failed test saves.
+ * @returns the app, the page with its console watch, the Workspace's Agent and directory, and the Git runner.
+ */
+async function openWorkspace(overlays: readonly string[], failureShot: string) {
   const scaffold = await launchWebScaffold({
-    extraOverlayPath: fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
+    extraOverlayPath: ['./pin-browse-picker.overlay.yml', ...overlays].map(overlay => fileURLToPath(new URL(overlay, import.meta.url))),
   })
   const browserPromise = chromium.launch()
   onTestFinished(async () => {
@@ -32,9 +44,9 @@ it('persists the unified review and worktree switch and retains checkouts after 
     }
   })
   const browser = await browserPromise
-  const page = await newEnglishPage(browser)
+  const page: Page = await newEnglishPage(browser)
   const tripwire = watchConsole(page)
-  onTestFailed(() => saveFailureShot(page, 'web-e2e-worktree-opt-in'))
+  onTestFailed(() => saveFailureShot(page, failureShot))
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
   await connectFreshWorkspace(page, scaffold.workspaceCwd)
@@ -49,6 +61,11 @@ it('persists the unified review and worktree switch and retains checkouts after 
       GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined,
     },
   })
+  return { scaffold, page, tripwire, agent, repository, git }
+}
+
+it('persists the unified review and worktree switch and retains checkouts after disabling', async () => {
+  const { scaffold, page, tripwire, agent, repository, git } = await openWorkspace([], 'web-e2e-worktree-opt-in')
   await git('init', '-b', 'main')
   await git('config', 'core.autocrlf', 'false')
   await writeFile(join(repository, 'retained.txt'), 'retained checkout\n')
@@ -58,7 +75,7 @@ it('persists the unified review and worktree switch and retains checkouts after 
 
   const tools = () => scaffold.ctx.tools.getAll(agent).map(tool => tool.name)
   const rows = () => [...scaffold.ctx.loader.entries()]
-    .filter(entry => ['worktree', 'tool-worktree'].includes(entry.options.id) && entry.fiber?.state === FiberState.ACTIVE)
+    .filter(entry => ['worktree', 'tool-worktree', 'worktree-ui'].includes(entry.options.id) && entry.fiber?.state === FiberState.ACTIVE)
   const selectedBundles = async (): Promise<string[]> => {
     const manifest = JSON.parse(await readFile(join(scaffold.harnessHome, 'profiles/scaffold/package.json'), 'utf8')) as {
       dsh: { profile: { bundles: string[] } }
@@ -84,16 +101,18 @@ it('persists the unified review and worktree switch and retains checkouts after 
   expect(rows()).toEqual([])
   expect(scaffold.ctx.get('worktrees')).toBeUndefined()
   expect(scaffold.ctx.get('forgePanel')).toBeUndefined()
+  expect(scaffold.ctx.get('worktreeUi')).toBeUndefined()
   expect(tools()).not.toContain('enter_worktree')
   expect(tools()).not.toContain('exit_worktree')
 
   await toggle.click()
-  await expect.poll(() => rows().length, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(2)
+  await expect.poll(() => rows().length, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(3)
   await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
   expect(await selectedBundles()).toContain(BUNDLE)
   expect(tools()).toContain('enter_worktree')
   expect(tools()).toContain('exit_worktree')
   expect(scaffold.ctx.get('forgePanel')).toBeDefined()
+  expect(scaffold.ctx.get('worktreeUi')).toBeDefined()
   const created = { path: join(repository, '.agents/worktrees/gui-opt-in'), baseCommit: (await git('rev-parse', 'HEAD')).stdout.trim() }
   const result = await scaffold.ctx.tools.execute({
     agent, signal: new AbortController().signal,
@@ -117,6 +136,7 @@ it('persists the unified review and worktree switch and retains checkouts after 
   expect(await selectedBundles()).not.toContain(BUNDLE)
   expect(scaffold.ctx.get('worktrees')).toBeUndefined()
   expect(scaffold.ctx.get('forgePanel')).toBeUndefined()
+  expect(scaffold.ctx.get('worktreeUi')).toBeUndefined()
   expect(tools()).not.toContain('enter_worktree')
   expect(tools()).not.toContain('exit_worktree')
   expect(await readFile(join(created.path, 'retained.txt'), 'utf8')).toBe('retained checkout\n')
@@ -125,9 +145,44 @@ it('persists the unified review and worktree switch and retains checkouts after 
 
   await page.reload({ waitUntil: 'load' })
   panel = await openPlugins()
+  await panel.locator(`[data-plugin-package="${BUNDLE}"]`).getByRole('button').click()
   await expect.poll(() => panel.getByRole('switch', { name: 'Enable Change requests & worktrees', exact: true })
     .getAttribute('aria-checked')).toBe('false')
   expect(tools()).not.toContain('enter_worktree')
   expect(await selectedBundles()).not.toContain(BUNDLE)
+  expect(tripwire.pageErrors).toEqual([])
+})
+
+it('offers the worktree option without the forge rows and requests the branch it shows after a read on window focus', async () => {
+  const { scaffold, page, tripwire, agent, repository, git } = await openWorkspace(['./worktree-only.overlay.yml'], 'web-e2e-worktree-only')
+  const commit = async (file: string): Promise<void> => {
+    await writeFile(join(repository, file), `${file}\n`)
+    await git('add', file)
+    await git('-c', 'user.name=Worktree fixture', '-c', 'user.email=worktree@example.invalid', '-c', 'commit.gpgSign=false',
+      'commit', '-m', file)
+  }
+
+  expect(scaffold.ctx.get('worktrees')).toBeDefined()
+  expect(scaffold.ctx.get('worktreeUi')).toBeDefined()
+  expect(scaffold.ctx.get('forgePanel')).toBeUndefined()
+  expect(scaffold.ctx.get('forge')).toBeUndefined()
+  // The directory becomes a checkout after the page opened it; the option reads it again when the window regains focus.
+  const option = page.locator('[data-forge-worktree]')
+  expect(await option.count()).toBe(0)
+  await git('init', '-b', 'main')
+  await git('config', 'core.autocrlf', 'false')
+  await commit('main.txt')
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
+  await option.getByText('main', { exact: true }).waitFor({ timeout: 20_000 })
+
+  // A branch switched outside the Session shows after the next read, and checking the option requests the branch it shows.
+  await git('checkout', '-b', 'other')
+  await commit('other.txt')
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
+  await option.getByText('other', { exact: true }).waitFor({ timeout: 20_000 })
+  await option.getByRole('checkbox', { name: 'New worktree', exact: true }).check()
+  await expect.poll(() => scaffold.ctx.worktrees.sessionState(agent.session).request, { timeout: 20_000 })
+    .toEqual({ from: 'refs/heads/other', name: null })
+  await option.getByRole('button', { name: 'From other', exact: true }).waitFor({ timeout: 20_000 })
   expect(tripwire.pageErrors).toEqual([])
 })

@@ -73,12 +73,15 @@ kind: "package-reference"
 | `DropZone` | 覆盖一个视口矩形的放置目标，用于从应用内部开始的拖拽；拖拽进行期间，owner 通过其文档 portal 渲染它。该区域只绘制其卡片：卡片四边各内缩 8px，显示 owner 的图形和本地化标签，并在指针位于该区域上方时取强调色。一次拖拽同一时刻只显示一张卡片：指针位于另一个区域上方时，区域隐藏自己的卡片，因此屏幕上的卡片指明在指针处松开会执行的操作。该区域取消 `dragenter`、`dragover` 和 `drop`，阻止其传播，并把 `dropEffect` 设为 `copy`，因此拖拽来源的文档级处理器收不到其中任何一个事件。`quiet` 只在指针下方显示卡片，用于卡片会遮住所覆盖内容的区域；`raised` 在矩形重叠处把该区域叠放在其他区域之上。区域元素带有 `data-drop-zone`，因此在 `dragstart` 时对页面做命中测试的 owner 可以略过已显示的区域。 |
 | `ImageLightbox` | 共享图片浮层，支持焦点恢复与 Esc 关闭。 |
 | `usePointerGrace` | 可取消的延迟关闭，让指针能够跨越触发控件与卡片间的空隙；卸载时清除待执行定时器。 |
+| `useRetryMenu` | 在展开的菜单中保留可用选项，并在底部显示重试进度。 |
+| `useRetryNotice` | 手动重试时保留提示，按钮原位转圈。再次失败时显示短暂提示。 |
+| `FailureNotice` | 灰底行内提示，可提供原位显示加载动画的重试按钮。可展开的诊断摘要单独显示在按钮上方。 |
 | `Toast` | 顶部居中的瞬时横幅，保持时长由所有者的 `holdMs` 决定。 |
 | `SettingsForm`、`SettingsValueField`、`SettingsSecretField` | 插件设置页的框架与控件：框架以 `labels` 接收文案，只在按钮点击时保存，卸载即丢弃；外层页面管理首部间距时，`flushStart` 去掉首个直接子元素的顶部内边距；值字段显示暂存文本以及已覆盖标签和重置；密文字段每次为空，请求浏览器不要自动填入已保存的密码，只报告是否已配置。 |
 | `SettingsFormModel`、`settingsNumberField`、`settingsTextField` | 这类页面背后基于设置 scope 的暂存编辑模型：草稿先暂存、保存时写入，字段是否被覆盖看用户层是否含有它，未落地的保存保留草稿。 |
 | `JsonTree`、`JsonBlock` | 只读 JSON 查看。 |
 | `MarkdownText`、`MarkdownDelegateProvider`、`CodeBlock`、`FenceCodeBlock`、`FenceMathBlock` | 不可信 GFM 与 TeX 数学、owner 委托的 HTTP(S) 导航与围栏渲染，以及高亮代码。`CodeBlock` 可通过 `lineNumbers` 开启行号；复制的源码不含行号栏，`contentRef` 则向需要把稳定源码包装节点用作滚动区的 owner 提供该节点。调用方提供自己的语言与复制工具栏时，设置 `showHeader={false}`。`diff` 与 `patch` 围栏按标记列划分行，按侧边栏文件 diff 的样式给新增、删除行上色，并按文件头写明的语言分别对该文件的删除侧与新增侧做语法高亮，因此源码 diff 保留语法颜色；标记列仍保留在复制的源码里。`CodeBlock.diff` 对任意 `lang` 强制开启（`true`）或关闭（`false`）这些行。`MarkdownDelegateProvider.renderCode` 按 `MarkdownDelegateFenceInfo` `{ lang, code, streaming, meta }`（`lang` 已转小写，`meta` 在存在时为 info string 其余部分）渲染每个带语言且有内容的围栏，包括 `math` 与 `diff` 围栏；无语言或无内容的围栏保留内置块。有 `renderCode` 时，每个这样的围栏渲染在一个块级外框里，由外框承担该围栏与相邻块之间的上下间距，外框内的代码块与展示公式不带外边距；没有 `renderCode` 时，围栏不加外框。`FenceCodeBlock` 把围栏正文渲染为代码块，可选 `diff` 开关；`FenceMathBlock` 把 `math` 围栏正文渲染为展示公式；二者即文档在没有 `renderCode` 时使用的内置块。 |
-| `DetailDocument`、`detailDocumentState`、`useDetailDocumentLabels` | 用于较长 Markdown 描述（例如插件的详细介绍文档）的区块，本身不带标题：加载期间显示三行骨架屏，随后显示文档、owner 提供的失败消息和重试，或在没有文档时不显示任何内容。文档高度超过 `min(560px, 60vh)` 时，在可通过键盘聚焦、由 owner 的标题命名的区域内滚动。文档中的原始 HTML 会被省略。相对链接保持为文本，只加载 owner 的 `images` 解析器接受的图片或绝对 HTTP(S) 地址的图片。`detailDocumentState` 把 owner 的读取结果映射为显示状态，`useDetailDocumentLabels` 根据翻译后的字符串构建引用稳定的标签。 |
+| `DetailDocument`、`detailDocumentState`、`useDetailDocumentLabels` | 用于较长 Markdown 描述（例如插件的详细介绍文档）的区块，本身不带标题：加载期间显示三行骨架屏，随后显示文档、带重试按钮的灰底错误提示，或在没有文档时不显示任何内容。文档高度超过 `min(560px, 60vh)` 时，在可通过键盘聚焦、由 owner 的标题命名的区域内滚动。文档中的原始 HTML 会被省略。相对链接保持为文本，只加载 owner 的 `images` 解析器接受的图片或绝对 HTTP(S) 地址的图片。`detailDocumentState` 把 owner 的读取结果映射为显示状态，`useDetailDocumentLabels` 根据翻译后的字符串构建引用稳定的标签。 |
 | `useClipboardCopy` | 复制当前文本并显示一秒成功反馈，阻止写入期间及成功反馈期间的重复操作，卸载时清除重置计时器；迟到的写入结果不会更新已卸载控件。 |
 | `UserMessageBubble` | 用户消息的背景、圆角、内容内边距、字体与纯文本换行规则。接收原生 div props；行对齐、宽度、内容和操作由调用方拥有。 |
 | `UserTextRun`、`ReferenceChip` | 不做解析的行内文本，以及业务已解析的引用标签或激活按钮。 |

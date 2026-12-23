@@ -33,6 +33,9 @@
       "path": "../../core/scope"
     },
     {
+      "path": "../../core/session-data"
+    },
+    {
       "path": "../../core/system-prompt"
     },
     {

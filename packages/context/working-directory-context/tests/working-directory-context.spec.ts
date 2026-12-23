@@ -125,11 +125,12 @@ describe('working-directory runtime context', () => {
       inject.mockRestore()
       warn.mockRestore()
     }
-    const restored = await f.ctx.agents.create({
-      sessionId: brandString<SessionId>('notice-failure-restored'),
-      seed: f.agent.session.snapshotEvents(),
-      meta: { cwd: f.root },
-    })
+    const data = await f.ctx.sessionData.create(
+      brandString<SessionId>('notice-failure-restored'),
+      { cwd: f.root },
+      { seed: f.agent.session.snapshotEvents() },
+    )
+    const restored = await f.ctx.agents.createFromData(data)
     try {
       expect(renderContextSnapshot(await f.ctx.systemPrompt.assemble({ agent: restored.agent, scope: restored.agent })))
         .toContain(line(child))

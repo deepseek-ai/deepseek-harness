@@ -48,16 +48,16 @@ describe('My Plugins workspace styles', () => {
   it('uses 14px search spacing and a fixed 44px desktop detail inset without a fixed hero height', () => {
     const hero = detail.match(/^\.hero\s*\{([^}]+)\}/m)?.[1]
     const content = mine.match(/^\.content\s*\{([^}]+)\}/m)?.[1]
-    const navigation = mine.match(/^\.navigation\s*\{([^}]+)\}/m)?.[1]
+    const searchHeader = mine.match(/^\.searchHeader\s*\{([^}]+)\}/m)?.[1]
     expect(hero).toContain('align-items: start;')
     expect(hero).toContain('gap: 32px 64px;')
     expect(hero).not.toMatch(/(?:min-|max-)?height\s*:/)
-    expect(mine).toContain('--mine-top-padding: 14px;')
+    expect(mine).toContain('--mine-search-padding: 14px;')
     expect(mine).toContain('--mine-start-inset: 10px;')
     expect(mine).toContain('--mine-search-edge-inset: 4px;')
     expect(content).toContain('padding: 44px 40px 40px;')
     expect(mine).toContain('.workspace[data-compact] .content {\n  padding: 20px var(--plugin-market-inset, 20px) 40px;')
-    expect(navigation).toContain('padding: var(--mine-top-padding)')
+    expect(searchHeader).toContain('padding-block: var(--mine-search-padding);')
   })
 
   it('uses a 16px title-only header inset without changing tabbed header spacing and keeps action gaps at 12px', () => {
@@ -82,13 +82,13 @@ describe('My Plugins workspace styles', () => {
 
   it('keeps symmetric sidebar insets while the scrollbar occupies the trailing inset', () => {
     const shell = mine.match(/^\.navigationShell\s*\{([^}]+)\}/m)?.[1]
-    const navigation = mine.match(/^\.navigation\s*\{([^}]+)\}/m)?.[1]
+    const list = mine.match(/^\.scrollList\s*\{([^}]+)\}/m)?.[1]
     const search = mine.match(/^\.searchField\s*\{([^}]+)\}/m)?.[1]
     const group = mine.match(/^\.group\s*\{([^}]+)\}/m)?.[1]
     expect(shell).toContain('padding-inline: var(--mine-start-inset);')
-    expect(navigation).toContain('margin-inline-end: calc(2px - var(--mine-start-inset));')
-    expect(navigation).toContain('calc(var(--mine-start-inset) - var(--dsh-scrollbar-width) - 2px)')
-    expect(navigation).toContain('scrollbar-gutter: stable;')
+    expect(list).toContain('margin-inline-end: calc(2px - var(--mine-start-inset));')
+    expect(list).toContain('calc(var(--mine-start-inset) - var(--dsh-scrollbar-width) - 2px)')
+    expect(list).toContain('scrollbar-gutter: stable;')
     expect(sessionSearch).toContain('calc(var(--dsh-sidebar-inline-padding) - var(--dsh-scrollbar-width) - 2px)')
     expect(search).toContain('width: calc(100% - 2 * var(--mine-search-edge-inset));')
     expect(group).toContain('width: 100%;')
@@ -241,11 +241,16 @@ describe('My Plugins workspace styles', () => {
     expect(macHead).not.toContain('frame-top-clearance')
   })
 
-  it('links the sticky sidebar navigation offset cleanly to the collapsing page header', () => {
+  it('sizes navigation and empty details from the plugin page below the header and divider', () => {
     expect(page).toContain('--plugin-page-content-max: 960px')
-    expect(mine).toContain('--mine-top-offset: var(--plugin-header-compact-height, 64px)')
+    expect(page).toContain('container: plugin-page / size;')
+    expect(page).toContain('min-height: var(--plugin-header-compact-height);')
+    expect(mine).toContain('--mine-top-offset: calc(var(--plugin-header-compact-height) + 1px)')
+    expect(mine).toContain('--mine-available-height: max(0px, calc(100cqh - var(--mine-top-offset)))')
     expect(mine).toContain('top: var(--mine-top-offset)')
-    expect(mine).toContain('height: max(0px, calc(100dvh - var(--mine-top-offset)))')
+    expect(mine).toContain('  height: var(--mine-available-height);')
+    expect(mine).toContain('min-height: var(--mine-available-height);')
+    expect(mine).not.toContain('100dvh')
     expect(mine).toContain('overflow-y: auto')
   })
 
@@ -285,13 +290,10 @@ describe('My Plugins workspace styles', () => {
     expect(detail).toContain('--plugin-action-height: 44px')
   })
 
-  it('truncates row titles before the toggle and keeps disabled toggles visible without an opaque mask', () => {
-    expect(mine).toContain('.entryRow[data-toggle]:hover .entryTitle')
-    expect(mine).toContain('.entryRow[data-toggle]:focus-within .entryTitle')
-    expect(mine).toContain('.entryRow[data-toggle-disabled] .entryTitle')
-    expect(mine).toContain('.entryRow[data-toggle-disabled] .rowToggle')
-    expect(mine).toContain('.entryRow[data-toggle-disabled] .updateDot')
-    expect(mine).not.toContain('--mine-row-overlay')
+  it('keeps navigation titles and update dots free of quick-switch overlays', () => {
+    expect(mine).not.toContain('.rowToggle')
+    expect(mine).not.toContain('[data-toggle]')
+    expect(mine).not.toContain('[data-toggle-disabled]')
   })
 
   it('uses unclipped underline top-level tabs and caps contributed tab content width', () => {

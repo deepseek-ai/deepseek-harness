@@ -82,6 +82,10 @@ The current-generation scanner applies the current codec owner’s structural ad
 
 Unloading the backend waits for the consumer unloads it triggers through `sessionPersistence` injection before removing live-event listeners and draining and closing remaining handles. Consumers must register cleanup in that injecting scope; unrelated scopes and explicit Session or handle closure have their own lifetimes. Programmatic mounting uses the plugin namespace (`import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'`) with `ctx.plugin`; access storage through `ctx.sessionPersistence`.
 
+### Deleting a session
+
+`capabilities()` reports `delete: true`. `reserveDeletion(id)` records an in-process write claim that refuses this process's write opens and creates of the id, then takes `session.lock`; a session without a directory takes only the claim. `reservation.delete()` renames the session directory within its project directory to `<encoded-id>~deleting-<token>`, which removes the session from every lookup in one step, releases the lock and claim, and removes the renamed directory with every generation and temporary file in it. Encoded ids never contain `~deleting-`, so listings skip such residue and remove it; a removal that fails is logged and retried by a later listing, including residue that a crash after the rename left behind. After taking the lock, `reserveDeletion` reads the selected log's header and refuses an id whose stored log names another session, which a case-insensitive filesystem can resolve into the same directory; an unreadable header still deletes, because removal is the repair path for damaged logs. Deletion reads no event, so deleting a historical-format parent never migrates its children, and forks keep their copied history.
+
 ### Reading the logs
 
 Materialized `stat` and `list` snapshots include the format catalog's header classification as `formatStatus`, alongside the translated logical `header`. They also include `location: { kind: 'jsonl', path }` for the selected physical generation. A read-only preparation leaves the selected historical version unchanged; the status becomes `current` after publication of the successor. Unmaterialized pending Sessions omit `formatStatus` and `location`.
@@ -123,6 +127,7 @@ The default artifact is a standard concatenation of independent Zstandard frames
 | [`src/migration-verifier.ts`](src/migration-verifier.ts) | Worker lifecycle for staged and competing-generation verification |
 | [`src/zstd.ts`](src/zstd.ts) | Zstandard frame compression, decoding, and frame scanning |
 | [`src/win32.ts`](src/win32.ts) | Windows write-through publish and directory creation |
+| [`src/deletion.ts`](src/deletion.ts) | Deletion reservations: rename to residue, release, and residue removal |
 
 </details>
 
@@ -166,7 +171,7 @@ These limits define when this backend is a poor fit or needs special operational
 - **Format migration preserves the configured encoding and supports only the catalogued chain** — this build migrates supported historical generations to the current format; changing compression requires a separate root, and retained predecessors do not provide automatic fallback or downgrade support.
 - **The flat-file storage layout does not load** — use a separate root or move pre-release artifacts into the project/session directory layout before loading.
 - **Compressed files are not directly line-readable** — use the backend to load them, or select `compression: 'none'` before writing a fresh root when external line readers are required.
-- **Nothing deletes session files** — logs accumulate under `root` until removed externally; the seam has no deletion API.
+- **Only explicit deletion removes session files** — logs accumulate under `root` until a caller deletes a session through `reserveDeletion`; nothing prunes by age or size.
 - **One live writer per session** — the write-handle claim excludes a second writer inside the owning backend instance, and a kernel lock (non-blocking `flock(2)` on `session.lock`; on Windows a named kernel semaphore derived from that path, with no filesystem footprint) excludes every other instance and process; the lock is taken at write-open of an existing artifact and, for a created session, only right before its first materializing write, so an unmaterialized session leaves no filesystem footprint. A crashed holder's lock dies with its process, so its session is writable again immediately, while a live-but-wedged holder blocks writers until its process exits (on POSIX, removing the lock file forfeits that exclusion; release itself never removes it). Advisory `flock` is unreliable on some network filesystems (NFSv3), and the Windows semaphore name is per login session.
 - **Concurrent root disposal is not ordered** — Cordis can remove already-disposing consumers from its registry before the provider can join their cleanup. Dependency ordering here covers consumer unloads triggered by removing this provider.
 - **POSIX materialization requires hard-link support** — first append uses `link()` so same-id races fail instead of overwriting a committed log; Windows uses write-through rename without replacement.

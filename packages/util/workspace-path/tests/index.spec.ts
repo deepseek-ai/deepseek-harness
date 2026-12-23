@@ -1,11 +1,30 @@
 import { describe, expect, it } from 'vitest'
 import {
-  abbreviateHomePath, fileAddressFor, isAbsoluteWorkspacePath, parseFileAddress, pathPartsOf, relativeDirectoryUnder,
-  relativePathUnder,
-  relativizeToCwd, resolveWorkspacePath, workspaceTitleOf,
+  abbreviateHomePath, fileAddressFor, isAbsoluteWorkspacePath, listedWorkingDirectory, parseFileAddress, pathPartsOf,
+  relativeDirectoryUnder, relativePathUnder, relativizeToCwd, resolveWorkspacePath, workspaceTitleOf,
 } from '@deepseek-ai/dsh-util-workspace-path'
 
 describe('Workspace path helpers', () => {
+  it('reads a listed directory from the row and falls back to the original project for a malformed projection', () => {
+    const byId = {
+      plain: { cwd: '/project' },
+      moved: { cwd: '/project', projectionValues: { workingDirectory: '/checkout' } },
+      malformed: { cwd: '/project', projectionValues: { workingDirectory: 123 } },
+      toString: { cwd: '/named' },
+    }
+    expect(listedWorkingDirectory({ byId }, 'plain')).toBe('/project')
+    expect(listedWorkingDirectory({ byId }, 'moved')).toBe('/checkout')
+    expect(listedWorkingDirectory({ byId }, 'malformed')).toBe('/project')
+    expect(listedWorkingDirectory({ byId }, 'toString')).toBe('/named')
+  })
+
+  it('finds no listed directory for an id without a row, including inherited property names', () => {
+    const byId: Record<string, { cwd?: string }> = { known: { cwd: '/project' } }
+    for (const id of ['unknown', 'toString', 'valueOf', 'constructor', '__proto__']) {
+      expect(listedWorkingDirectory({ byId }, id)).toBeUndefined()
+    }
+  })
+
   it('addresses a file by its absolute path when the path or the Session directory supplies one', () => {
     expect(fileAddressFor('s', '/w', 'src/a.ts')).toBe('dsh-resource://file/session/s//w/src/a.ts')
     expect(fileAddressFor('s', '/w/', './src/a.ts')).toBe('dsh-resource://file/session/s//w/src/a.ts')

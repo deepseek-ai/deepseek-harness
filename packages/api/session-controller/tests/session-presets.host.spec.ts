@@ -8,7 +8,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { Agent, AgentFactory } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentFactory, AgentSetup } from '@deepseek-ai/dsh-agent'
 import { createLiveSession, prepareStoredSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { buildSessionHeader, SESSION_FORMAT_VERSION, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
@@ -127,7 +127,7 @@ async function harness(options: HarnessOptions = {}) {
   const publish = async (
     session: Session,
     data: SessionData,
-    setup: Parameters<AgentFactory['createAgent']>[1]['setup'],
+    setup: AgentSetup | undefined,
   ): Promise<{ agent: Agent; dispose: () => Promise<void> }> => {
     const agent = stubAgent(session)
     ;(agent as { ctx?: Context }).ctx = ctx
@@ -152,14 +152,15 @@ async function harness(options: HarnessOptions = {}) {
     return { session, data }
   }
   const factory: AgentFactory = {
-    async createAgent(_ownerCtx, create) {
-      const data = await ctx.sessionData.create(buildSessionHeader(create.sessionId, create.meta === undefined ? {} : create.meta))
-      const session = prepareStoredSession(ctx, data, { mode: 'create' })
-      await data.flush()
-      return publish(session, data, create.setup)
-    },
-    async resume(_ownerCtx, resume) {
-      const id = resume.resumeSessionId
+    async start(_ownerCtx, request) {
+      if (request.kind === 'data') throw new Error('unexpected createFromData')
+      if (request.kind === 'create') {
+        const data = await ctx.sessionData.create(buildSessionHeader(request.sessionId, request.meta ?? {}))
+        const session = prepareStoredSession(ctx, data, { mode: 'create' })
+        await data.flush()
+        return publish(session, data, request.setup)
+      }
+      const id = request.sessionId
       if (options.held?.has(id) === true) {
         throw Object.assign(new Error(`session "${id}" is written by another owner`), { name: 'SessionAlreadyOwnedError' })
       }
@@ -183,9 +184,8 @@ async function harness(options: HarnessOptions = {}) {
       }
       resumed.push(id)
       const { session, data } = await reopen(id)
-      return publish(session, data, resume.setup)
+      return publish(session, data, request.setup)
     },
-    createFromData: () => Promise.reject(new Error('unexpected createFromData')),
   }
   ctx.agents.setFactory(factory)
   const remote = await createSessionTestRemote(ctx, {

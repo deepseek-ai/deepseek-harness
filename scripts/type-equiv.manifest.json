@@ -214,7 +214,12 @@
     },
     {
       "doc": "docs/subsystems/core.md",
-      "symbol": "RequestErrorAction",
+      "symbol": "RequestFinishAction",
+      "source": "packages/core/agent/src/runtime-types.ts"
+    },
+    {
+      "doc": "docs/subsystems/core.md",
+      "symbol": "RequestFinishPayload",
       "source": "packages/core/agent/src/runtime-types.ts"
     },
     {
@@ -574,6 +579,11 @@
       "doc": "docs/subsystems/session.md",
       "symbol": "CheckSessionLogResult",
       "source": "packages/core/session/src/validation.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "SessionForkOptions",
+      "source": "packages/core/session-data/src/data.ts"
     },
     {
       "doc": "docs/subsystems/session.md",
@@ -2200,6 +2210,16 @@
     },
     {
       "doc": "docs/subsystems/core.md",
+      "symbol": "AgentStartRequest",
+      "source": "packages/core/agent/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/core.md",
+      "symbol": "AgentFactory",
+      "source": "packages/core/agent/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/core.md",
       "symbol": "AgentHandle",
       "source": "packages/core/agent/src/index.ts"
     },
@@ -2745,6 +2765,101 @@
       "source": "packages/experimental/worktree/src/types.ts"
     },
     {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "SessionWorktree",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "SessionWorktreeRecord",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "SessionWorktreeRequest",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "SessionWorktreeBlocker",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "SessionWorktreeCreation",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "SessionWorktreeRestoration",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "SessionWorktreeFailure",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "SessionWorktreeWaiting",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "MissingSessionWorktree",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "SessionWorktreeState",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "WorktreeSource",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "WorktreeBaseBranch",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "WorktreeRemoteDefault",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "WorktreeRemoteBranches",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "WorktreeBases",
+      "source": "packages/experimental/worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "WorktreeUiCheckout",
+      "source": "packages/experimental/client-ui-worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "WorktreeUiBlocker",
+      "source": "packages/experimental/client-ui-worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "WorktreeUiWorktree",
+      "source": "packages/experimental/client-ui-worktree/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/worktrees.md",
+      "symbol": "WorktreeUiState",
+      "source": "packages/experimental/client-ui-worktree/src/types.ts"
+    },
+    {
       "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeReadiness",
       "source": "packages/experimental/forge/src/types.ts"
@@ -2791,51 +2906,6 @@
     },
     {
       "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeSessionWorktree",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "WorktreeRecord",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeWorktreeRequest",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeWorktreeBlocker",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeWorktreeCreation",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeWorktreeFailure",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeWorktreeWaiting",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeWorktreeRestoration",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeMissingWorktree",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
       "symbol": "ForgePanelWorktree",
       "source": "packages/experimental/client-ui-forge/src/types.ts"
     },
@@ -2847,21 +2917,6 @@
     {
       "doc": "docs/subsystems/forge.md",
       "symbol": "ForgePanelState",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeWorktreeBases",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeRemoteDefault",
-      "source": "packages/experimental/client-ui-forge/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/forge.md",
-      "symbol": "ForgeRemoteBranches",
       "source": "packages/experimental/client-ui-forge/src/types.ts"
     },
     {

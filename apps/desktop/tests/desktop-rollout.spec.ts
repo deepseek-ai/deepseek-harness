@@ -123,10 +123,16 @@ it.each(['missing', 'version', 'url', 'hash', 'size', 'policy', 'percentage', 'd
         if (scenario === 'unconfirmed' && reads === 3) mock.replace(null)
         return mock.api.read(key, channel)
       } }
-      await expect(rolloutDesktopRelease(f.plan, scenario === 'decrease' ? 5 : 30,
+      if (scenario === 'unconfirmed') vi.useFakeTimers()
+      const check = expect(rolloutDesktopRelease(f.plan, scenario === 'decrease' ? 5 : 30,
         { transport: api, record: mock.record })).rejects.toThrow()
+      if (scenario === 'unconfirmed') await vi.runAllTimersAsync()
+      await check
       expect(mock.writes).toHaveLength(scenario === 'unconfirmed' ? 1 : 0)
-    } finally { await rm(f.root, { recursive: true, force: true }) }
+    } finally {
+      if (scenario === 'unconfirmed') vi.useRealTimers()
+      await rm(f.root, { recursive: true, force: true })
+    }
   })
 
 it('rejects changed retained YAML before reading remote metadata', async () => {
@@ -482,4 +488,28 @@ it.each(['nightly', 'develop'] as const)('rejects a %s installer before website 
       DESKTOP_UPLOAD_WEBSITE: 'true',
     })).rejects.toThrow('installer must be built for stable')
   } finally { await rm(f.root, { recursive: true, force: true }) }
+})
+
+it('confirms a rollout after one stale GET without repeating the PUT', async () => {
+  const f = await fixture('win-x64', 'production', 'stable')
+  try {
+    const original = load(f.plan.expected) as Record<string, unknown>
+    const contents = dump({ ...original, stagingPercentage: 10 })
+    const mock = transport(contents)
+    const read = mock.api.read.bind(mock.api)
+    mock.api.read = async (key, channel) => {
+      const current = await read(key, channel)
+      return mock.reads.length === 3 ? { contents, ...digest(contents) } : current
+    }
+    vi.useFakeTimers()
+    const result = rolloutDesktopRelease(f.plan, 30, { transport: mock.api, record: mock.record })
+    await vi.runAllTimersAsync()
+    await result
+    expect(mock.reads).toHaveLength(4)
+    expect(mock.writes).toHaveLength(1)
+    expect(mock.events.map(event => event.type)).toEqual(['put-intent', 'put-verified'])
+  } finally {
+    vi.useRealTimers()
+    await rm(f.root, { recursive: true, force: true })
+  }
 })

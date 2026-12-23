@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/satori-element",
   "description": "Element Manipulation",
-  "version": "4.0.2",
+  "version": "4.0.3-alpha.1",
   "type": "module",
   "exports": {
     ".": {

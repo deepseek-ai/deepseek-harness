@@ -262,7 +262,7 @@ internal static class DesktopWindows
     internal static bool Eligible(nint window)
     {
         // EnumWindows yields top-level windows; the explicit Resolve path also checks the root ancestor.
-        if (Win32.GetAncestor(window, 2) != window) return false;
+        if (Win32.GetAncestor(window, Win32.GA_ROOT) != window) return false;
         var extended = (long)Win32.GetWindowLongPtr(window, -20);
         if ((extended & 0x80) != 0) return false;
         if (!Win32.IsWindowVisible(window)) return false;

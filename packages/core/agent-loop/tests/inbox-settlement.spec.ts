@@ -90,11 +90,12 @@ describe('inbox settlement over the loop', () => {
     // A cold read of the stored parent closes its open turn as interrupted inside the inherited prefix.
     const stored = parent.snapshotEvents()
     const repaired = [...stored, ...interruptedTurnClosers(stored)]
-    const handle = await ctx.agents.create({
-      sessionId: brandString<SessionId>('fork-child'),
-      seed: buildForkSeed(repaired, SessionSeq(repaired.length - 1)),
-      inheritedEventCount: SessionLogOffset(repaired.length),
-      meta: { isSeeded: true },
+    const seed = buildForkSeed(repaired, SessionSeq(repaired.length - 1))
+    const data = await ctx.sessionData.create(
+      brandString<SessionId>('fork-child'), { isSeeded: true },
+      { seed, inheritedEventCount: SessionLogOffset(repaired.length) },
+    )
+    const handle = await ctx.agents.createFromData(data, {
       agentOptions: { provider: 'mock', model: 'mock' },
     })
     onTestFinished(() => handle.dispose())

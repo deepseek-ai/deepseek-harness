@@ -46,7 +46,6 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
         phase = 'historical object verification and channel restoration'
         const outcome = await rollbackDesktopChannel(plan, values['expected-version']!, values.execute!, {
           transport: desktopPublishCos(plan, credentials), record: event => journal.record(event),
-          tag: async () => { throw new Error('desktop rollback never changes tags') },
         })
         process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`)
         complete = true

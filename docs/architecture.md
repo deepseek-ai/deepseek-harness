@@ -70,7 +70,7 @@ Events provide extension points in three domains.
 
 Subagent Activations own runtime tree membership.
 
-AgentLoop rolls back failed initialization and awaits serial `agent/created` before queued work; shutdown cancels and awaits active work despite queue-cleanup failures before releasing resources ([ordering](../packages/core/agent-loop/README.md#understand-the-implementation)).
+AgentLoop rolls back failed initialization and awaits serial `agent/created` listeners before running queued work. Shutdown cancels and drains live Agents even if queue cleanup fails. A cancelled startup can return before storage releases its writer ([ordering](../packages/core/agent-loop/README.md#creation-and-teardown)).
 
 Event matrix: `pnpm gen-doc-graphs --print=event-producer-consumer`.
 
@@ -95,6 +95,7 @@ turn/start
      derive and freeze model history from the log
      stream the bound prepared call -> llm/stream -> agent/assistant-stream start
        agent/assistant-stream chunk*
+       -> agent/request-finish (a failed attempt is logged first)   keep | retry
        assistant/message | assistant/attempt -> agent/assistant-stream end
      tool/call* -> tools/pre-execute -> tools/execute -> tools/post-execute -> tool/result*
      step/end
@@ -103,9 +104,9 @@ turn/start
 turn/end
 ```
 
-`turn/*`, `step/*`, `system/message`, `user/message`, `assistant/message`, `assistant/attempt`, and `tool/*` are durable session events; the rest are live extension points across three domains. `agent/assistant-stream` publishes process-local start, transient chunk, and end frames. The loop commits the complete compact stream as one message or log-only attempt before a committed end frame, and the Web Session-follow adapter is the live event's only remote consumer. `agent/pre-step`, `agent/request`, `llm/stream`, and the three `tools/*` events are waterfalls, whose listeners must call `next()` to delegate; `agent/turn-stopping` is serial and has no `next()`.
+`turn/*`, `step/*`, `system/message`, `user/message`, `assistant/message`, `assistant/attempt`, and `tool/*` are durable session events; the rest are live extension points across three domains. `agent/assistant-stream` publishes process-local start, transient chunk, and end frames. The loop commits the complete compact stream as one message or log-only attempt before a committed end frame, and the Web Session-follow adapter is the live event's only remote consumer. `agent/pre-step`, `agent/request`, `agent/request-finish`, `llm/stream`, and the three `tools/*` events are waterfalls, whose listeners must call `next()` to delegate; `agent/turn-stopping` is serial and has no `next()`.
 
-Creation, resume, and fork go through [`ctx.agents`](../packages/core/agent-loop/README.md#use-this-package), which delegates to the loop's registered factory; they use loop-owned `SessionData` from `ctx.sessionData` ([lifecycle](../packages/core/agent-loop/README.md#understand-the-implementation)); persistence backends drain open parent writers first. Setup follows SessionStore entry and `session/created`, before `agent/created`; closing events precede removal.
+Creation, import, fork and resume go through [`ctx.agents`](../packages/core/agent-loop/README.md#use-this-package). The registry passes a Session ID or writable `SessionData` to `AgentFactory.start`. The loop owns the data ([lifecycle](../packages/core/agent-loop/README.md#creation-and-teardown)). For a fork, persistence backends first drain any open parent writer. Setup follows SessionStore entry and `session/created`, before `agent/created`. Closing events precede removal.
 
 Injected context waits for a wake. The `inbox` projection tracks queues and [claims for unopened steps](../packages/core/agent-loop/README.md#returned-input) across Agent lifetimes.
 
@@ -164,7 +165,7 @@ New behavior attaches to a documented extension point. Changing the loop itself 
 | Add durable session state | extend `SessionEventMap`; render and replay from the log |
 | Generate session titles | register the sole `ctx.sessionTitle` provider |
 | Manage a same-session objective | use `ctx.goals`; continue through `agent/*` |
-| Fork at a turn boundary | `ctx.agents.create({ sessionId, source, inheritedEventCount, meta: { isSeeded: true } })` stores the supplied parent prefix and child events before publication |
+| Fork at a turn boundary | Await `parent.session.readonlyView().fork(childId, { at, meta, signal })` and pass the result to `ctx.agents.createFromData(child, { signal })`. |
 | Store sessions in a new backend | implement `SessionPersistence` (`create`/`open`/`stat`/`list`/`export`) over the shared handle scaffolding |
 | Scope a registration to one agent | use that agent's `agent.ctx` |
 

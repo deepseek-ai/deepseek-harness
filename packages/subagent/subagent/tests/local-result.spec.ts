@@ -9,7 +9,7 @@ import { AssistantOutputFold, finalAssistantOutput } from '../src/assistant-outp
 function activation(failureAt?: SessionLogOffset): LocalActivation {
   return {
     kind: 'local', output: new AssistantOutputFold(), work: undefined,
-    outputFailure: undefined, workFailure: undefined, structured: undefined, failureAt,
+    outputFailure: undefined, workFailure: undefined, failureAt,
   } as LocalActivation
 }
 

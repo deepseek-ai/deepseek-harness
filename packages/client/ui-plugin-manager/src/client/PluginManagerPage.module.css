@@ -11,7 +11,7 @@
   --plugin-page-content-max: 960px;
   --plugin-market-inset: 20px;
   --plugin-mine-row-inset: var(--dsh-sidebar-row-padding, 6px);
-  container: plugin-page / inline-size;
+  container: plugin-page / size;
   /* Every head row's top inset; the collapsed page bar narrows it. */
   --plugin-page-top-inset: 28px;
   --bundle-progress-size: 14px;
@@ -125,7 +125,7 @@
   align-items: center;
   gap: var(--plugin-header-action-gap);
   max-width: none;
-  min-height: 52px;
+  min-height: var(--plugin-header-compact-height);
   padding-block: 8px;
 }
 
@@ -261,20 +261,6 @@
   padding-top: 0;
 }
 
-.clientSyncFailure[data-full-width='true'] {
-  width: 100%;
-  max-width: none;
-  box-sizing: border-box;
-  padding: 12px var(--plugin-market-inset);
-}
-
-.workspaceError {
-  width: 100%;
-  max-width: none;
-  box-sizing: border-box;
-  padding: 16px var(--plugin-market-inset) 0;
-}
-
 .pageBody > [hidden] {
   display: none;
 }
@@ -366,6 +352,14 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.readError:not([data-client-sync-failure]) > [role='alert'] {
+  flex-basis: max-content;
+}
+
+.readError:not(:first-child) {
+  margin-block-start: var(--mine-group-gap);
+}
+
 /* A failure the page retries in place, with the geometry of `.approval`. */
 .failure {
   display: flex;
@@ -385,23 +379,6 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* The sentence, a wrapped retry, and the failure rows start at the same inline position. */
-.failureBody {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-/* The retry stays at the trailing edge until the sentence would be narrower than 240px, then moves under it. */
-.failureHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 4px 12px;
-}
-
 .failureText {
   flex: 1 1 240px;
   min-width: 0;
@@ -412,33 +389,17 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* The button has a fixed height, so its label stays on one line and the button keeps its own width. */
-.failureRetry {
-  flex: none;
-  white-space: nowrap;
-}
-
 .failureList {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin: 0;
-  padding: 0 0 4px;
+  padding: 8px 0 0;
   list-style: none;
-  font-size: 12px;
-  line-height: 18px;
-  overflow-wrap: anywhere;
 }
 
-.failureName {
+.failureList li > span {
   display: block;
-  font-weight: 500;
-  color: var(--dsw-alias-label-primary);
-}
-
-.failureMessage {
-  display: block;
-  color: var(--dsw-alias-label-secondary);
 }
 
 .statusWithDot {
@@ -874,6 +835,77 @@
   color: var(--dsw-alias-state-error-primary);
   overflow-wrap: anywhere;
   /* The Host's captured tail, when no output streamed, keeps its lines. */
+  white-space: pre-wrap;
+}
+
+
+.packageError {
+  flex-basis: 100%;
+  background: light-dark(var(--dsw-alias-interactive-bg-hover-danger), color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent));
+}
+
+.packageErrorDetails {
+  flex: 1;
+  min-width: 0;
+  /* Keep the summary's focus ring inside the disclosure's scrollable area. */
+  margin: -4px;
+  padding: 4px;
+}
+
+.packageErrorSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+/* Move the disclosure control below before the summary text needs to wrap beside it. */
+.packageErrorSummary > .failureText {
+  flex-basis: max-content;
+}
+
+.packageErrorSummary > .detailsToggle {
+  flex: none;
+}
+
+.packageErrorSummary::-webkit-details-marker {
+  display: none;
+}
+
+.packageErrorSummary:focus-visible {
+  border-radius: var(--dsw-radius-xs);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.packageErrorHide,
+.packageErrorDetails[open] .packageErrorShow {
+  display: none;
+}
+
+.packageErrorDetails[open] .packageErrorHide {
+  display: inline;
+}
+
+.packageErrorDetails[open] .detailsChevron {
+  transform: rotate(180deg);
+}
+
+.packageErrorBody {
+  max-block-size: 240px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-block-start: 6px;
+}
+
+.packageErrorDiagnostic {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
@@ -2587,4 +2619,23 @@ button.versionSummary:focus-visible {
   margin: 0;
   align-self: safe start;
   justify-self: safe start;
+}
+
+.failureTarget {
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.actionDiagnostic {
+  max-height: 40vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  padding: 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
 }

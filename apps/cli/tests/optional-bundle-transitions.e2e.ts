@@ -85,6 +85,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     await writeFile(join(directory, 'cordis.yml'), '[]\n')
     await writeFile(join(directory, 'cordis.patch.yml'), JSON.stringify([
       { id: 'agent-default-model', config: { provider: 'bundle-test', model: 'scripted' } },
+      { id: 'auxiliary-model-session-title', config: { model: 'primary' } },
     ]))
     const profile = app.loadProfileDirectory('bundle-test', directory, installAnchor)
     const profileContext: ProfileContext = {
@@ -329,6 +330,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     await turn(following.agent, 'Start a growing conversation.', [textResponse('ONE')])
     await expect.poll(() => titleRequests(following.agent).length).toBe(1)
     expect(titleRequests(following.agent)[0]?.data.titleProvider).toBe('session-title-all-prompts-llm')
+    expect(titleRequests(following.agent)[0]?.data.route).toEqual({ provider: 'bundle-test', model: 'scripted' })
     await expect.poll(() => ctx.sessionTitle.get(following.agent.session)?.source.kind).toBe('provider')
     const currentTitle = ctx.sessionTitle.get(following.agent.session)?.title
     const firstInput = titleRequests(following.agent)[0]?.data.messages[0]?.content[0]

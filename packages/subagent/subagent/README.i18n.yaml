@@ -42,8 +42,8 @@
   en: bf3175c2218a16dd
   zh: 4be9271efe71ddb7
 /deepseek-ai-dsh-subagent/use-this-package/failure-and-recovery:
-  en: c097c297e75f3bd4
-  zh: 0b09f2870ccc6a64
+  en: 2dff8f1cf84125ff
+  zh: 61e070b241236a66
 /deepseek-ai-dsh-subagent/understand-the-implementation:
   en: 74d91b364b23f88d
   zh: 19cc558105efe8df
@@ -51,11 +51,11 @@
   en: e6f77fc75a73b0ab
   zh: 7133698a3923e192
 /deepseek-ai-dsh-subagent/understand-the-implementation/source-map:
-  en: 17289276ca562fc5
-  zh: 510ca9109ec8b95d
-/deepseek-ai-dsh-subagent/understand-the-implementation/provider-declarations-and-structured-output:
-  en: e988208e512e591a
-  zh: 5ad56a11c529bbde
+  en: d25b56015e4b2192
+  zh: acecd3b4375ecfc9
+/deepseek-ai-dsh-subagent/understand-the-implementation/provider-declarations:
+  en: 96cd8991a9080ad7
+  zh: 524987c7dd66280b
 /deepseek-ai-dsh-subagent/understand-the-implementation/activation-settlement:
   en: fff718df7f441186
   zh: 34d46f8cdcc2ea15
@@ -87,8 +87,8 @@
   en: f7cec22ba9d3fb4f
   zh: 67b1d40f9b136f71
 /deepseek-ai-dsh-subagent/model-experience/settlement-notice/what-the-model-sees:
-  en: 2c737f83fc1ae9f5
-  zh: 50c2001eb567ca95
+  en: a511c6380d89fa50
+  zh: 54433918aec2329c
 /deepseek-ai-dsh-subagent/model-experience/settlement-notice/token-effect:
   en: 435e801179ee02c8
   zh: 72551f95c5ee7bca

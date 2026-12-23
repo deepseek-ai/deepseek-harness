@@ -52,7 +52,6 @@ export function bindSubagentActivation(
     work: undefined,
     outputFailure: undefined,
     workFailure: undefined,
-    structured: undefined,
     failureAt: undefined,
     poke: Promise.withResolvers(),
     omitClosingText: false,

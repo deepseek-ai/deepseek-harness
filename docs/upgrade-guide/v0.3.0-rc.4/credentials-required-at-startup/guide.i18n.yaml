@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/credentials-required-at-startup/guide.md
+/:
+  en: 7fa3a02fbca78247
+  zh: 2a7084edd7e3b824
+/the-credentials-entry-is-required-at-startup:
+  en: 9c7a03cc18a20e88
+  zh: 47f4ddee28c8bbd9
+/the-credentials-entry-is-required-at-startup/change:
+  en: a5dbb7cf47f982e2
+  zh: b3d46304e33ab0bc
+/the-credentials-entry-is-required-at-startup/migration:
+  en: 06d29ce5ec4237cf
+  zh: 39ddb282fdea9aad

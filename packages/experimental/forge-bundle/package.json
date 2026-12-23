@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-experimental-forge-bundle",
   "description": "Experimental change request panel and worktree option for Sessions in Git repositories",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.0-alpha.1",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -37,6 +37,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@deepseek-ai/dsh-client-ui-worktree": "workspace:*",
     "@deepseek-ai/dsh-experimental-client-ui-forge": "workspace:*",
     "@deepseek-ai/dsh-experimental-forge": "workspace:*",
     "@deepseek-ai/dsh-experimental-forge-github": "workspace:*",

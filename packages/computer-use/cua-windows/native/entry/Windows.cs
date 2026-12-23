@@ -195,7 +195,7 @@ internal static class Windows
 
     internal static WindowState? Focused(AppState app, WindowState[] windows)
     {
-        var foreground = Win32.GetAncestor(Win32.GetForegroundWindow(), 2);
+        var foreground = Win32.GetAncestor(Win32.GetForegroundWindow(), Win32.GA_ROOT);
         var front = windows.FirstOrDefault(window => window.Handle == foreground);
         if (front is not null) return front;
         var roots = new HashSet<nint>();
@@ -204,7 +204,7 @@ internal static class Windows
             var info = new Win32.GuiThreadInfo { Size = (uint)Marshal.SizeOf<Win32.GuiThreadInfo>() };
             if (Win32.GetGUIThreadInfo(thread, ref info))
             {
-                var focused = Win32.GetAncestor(info.Focus != 0 ? info.Focus : info.Active, 2);
+                var focused = Win32.GetAncestor(info.Focus != 0 ? info.Focus : info.Active, Win32.GA_ROOT);
                 if (focused != 0) roots.Add(focused);
             }
         }
@@ -268,7 +268,7 @@ internal static class Windows
         DesktopSession.RequireInteractive();
         target.Geometry(app, context);
         var foreground = Win32.GetForegroundWindow();
-        if (Win32.GetAncestor(foreground, 2) != target.Handle)
+        if (Win32.GetAncestor(foreground, Win32.GA_ROOT) != target.Handle)
             throw new NativeFailure("FOREGROUND_REQUIRED", "This input needs the target in front; explain why, explicitly activate or raise it, then observe again");
     }
 }

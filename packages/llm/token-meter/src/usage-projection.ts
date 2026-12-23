@@ -105,12 +105,13 @@ export type ContextPressureState = z.infer<typeof contextPressureStateSchema>
  * Token-meter's session projection unit.
  *
  * Each v2 Assistant settlement contributes the last usage sample embedded in
- * its stream. `llm/retry-started` closes the replacement slot so the retried
+ * its stream. `llm/retry-started`, or an `assistant/attempt` whose stream
+ * reached its `finish` chunk, closes the replacement slot so the step's next
  * attempt adds to the total.
  */
 export const tokenUsageProjectionDefinition = {
   key: 'tokenUsage',
-  stateVersion: 2,
+  stateVersion: 3,
   stateSchema: tokenUsageStateSchema,
   init: () => ({ totals: zeroBuckets(), last: null }),
   apply: (state, event) => {
@@ -133,11 +134,14 @@ export const tokenUsageProjectionDefinition = {
       && state.last.step === step
       ? state.last.buckets
       : undefined
-    if (previous !== undefined && bucketsEqual(previous, buckets)) return state
+    const last = event.type === 'assistant/attempt' && lastAssistantStreamChunk(event.data.stream, 'finish') !== undefined
+      ? null
+      : { turn, step, buckets }
+    if (previous !== undefined && bucketsEqual(previous, buckets)) return last === null ? { ...state, last } : state
 
     return {
       totals: addReplacing(state.totals, previous, buckets),
-      last: { turn, step, buckets },
+      last,
     }
   },
   wire: { viewSchema: projectionSchema, view: state => state.totals },

@@ -81,7 +81,7 @@ struct KeyboardActivity: Sendable {
     let report: @Sendable (ActivityTarget, String?, TextWindowUse?) -> Void
 }
 
-enum DriverOutcome: Sendable { case result(JSONValue), capture(CaptureTarget), foreground(ForegroundPlan), launch(ApplicationLaunch), paste(PastePlan), mouseMove(WindowRoute, WindowPoint), systemButtonDown(WindowRoute, CGMouseButton) }
+enum DriverOutcome: Sendable { case result(JSONValue), capture(CaptureTarget), foreground(ForegroundPlan), launch(ApplicationLaunch), paste(PastePlan), mouseMove(WindowRoute, SystemPointerMove), systemButtonDown(WindowRoute, CGMouseButton) }
 
 actor AXWorker {
     nonisolated let executor = NativeSerialExecutor()
@@ -128,19 +128,6 @@ actor AXWorker {
         let created = AXAccess(timeout: axTimeout, cancellation: cancellation)
         access = created
         return created
-    }
-    /// Validates a hover change without applying it, and returns the step that applies it.
-    private func resolveHover(_ element: AXUIElement?, windowID: UInt32, handle: String) throws -> () async throws -> DriverOutcome {
-        let hover = hovers[handle] ?? AXHover()
-        hovers[handle] = hover
-        guard let change = try hover.resolve(to: element, in: windowID, access: ax()) else {
-            throw NativeFailure(code: "HOVER_UNAVAILABLE", message: WindowPointerInput.hoverUnavailableMessage(
-                windowID: windowID, foundElement: element != nil, onCurrentSpace: WindowPointerInput.currentSpaceMembership(windowID)))
-        }
-        return {
-            try hover.apply(change, access: self.ax())
-            return .result(Self.mouseMoveResult(route: "accessibility", pointerMoved: false))
-        }
     }
     /// A restore can be cancelled during settlement after the application has accepted it.
     func showDispatched(_ process: ProcessIdentity, window: UInt32? = nil) async {
@@ -433,9 +420,12 @@ actor AXWorker {
         }
         if method != "screenshot" { try NativePlatform.requireAccessibility() }
         switch method {
-        case "setValue", "performAction", "invoke", "click", "mouseMove", "scroll", "drag":
-            return try await resolveInput(method, handle: handle, identity: identity, deadline: deadline, params: params,
-                                          catalog: catalog, pointerDown: pointerDown)
+        case "mouseMove":
+            return try await resolveMouseMove(handle, identity, params, deadline: deadline)
+        case "click":
+            return try await resolveClick(handle, identity, params, catalog: catalog, pointerDown: pointerDown)
+        case "setValue", "performAction", "invoke", "scroll", "drag":
+            return try await resolveInput(method, handle: handle, identity: identity, params: params, pointerDown: pointerDown)
         case "show":
             let shelf = try await StageManagerShelf.current()
             let show = try await resolveShow(params.optionalWindowID(), owner: identity, access: ax(), cancellation: cancellation,
@@ -447,6 +437,10 @@ actor AXWorker {
                 return .result(result)
             }
         case "activate":
+            if let id = try params.optionalWindowID() {
+                let window = try NativePlatform.ownedWindow(identity.pid, id)
+                _ = try SystemPointerInput.motionPoint(in: window.bounds)
+            }
             return ResolvedOperation { .foreground(ForegroundPlan(appHandle: handle, identity: identity)) }
         case "getState":
             let window = try params.optionalWindowID()
@@ -621,9 +615,152 @@ actor AXWorker {
         return .result(.object(state))
     }
 
+    private enum PointerDestination {
+        case element(AXUIElement, window: AXUIElement, id: UInt32)
+        case point(WindowRoute, WindowPoint, window: AXUIElement?)
+    }
+
+    private func resolvePointerTarget(_ handle: String, _ identity: ProcessIdentity, _ params: RequestParameters,
+                                      forClick: Bool, budget: inout AXChildRecoveryBudget) throws -> PointerDestination {
+        if params.contains("elementId") {
+            guard !params.contains("x"), !params.contains("y") else { throw RequestParameters.invalid("Element and coordinate targets cannot be combined") }
+            let requestedWindow = try params.optionalWindowID()
+            if let requestedWindow { try coordinateSnapshot(handle, params, requestedWindow) }
+            let selected = try element(handle, params)
+            let enclosing = try ax().enclosingWindow(selected)
+            if let requestedWindow, enclosing.id != requestedWindow {
+                throw NativeFailure(code: "STALE_SNAPSHOT", message: "Element belongs to window \(enclosing.id); select that window and read its tree")
+            }
+            if forClick { try ax().requireEnabled(selected) }
+            else { _ = try NativePlatform.ownedWindow(identity.pid, enclosing.id) }
+            return .element(selected, window: enclosing.element, id: enclosing.id)
+        }
+        let id = try params.windowID()
+        try coordinateSnapshot(handle, params, id)
+        let (window, node) = try observedCoordinateWindow(handle, identity, id, budget: &budget, forClick: forClick)
+        let route = WindowRoute(owner: identity, windowID: window.windowID, bounds: window.bounds)
+        let point = try params.point()
+        try WindowPointerInput.validate(point, in: route)
+        return .point(route, point, window: node)
+    }
+
+    /// Accessibility hover can use an element even when it has no pointer bounds.
+    private func pointerPosition(_ target: PointerDestination, owner: ProcessIdentity) throws -> (WindowRoute, WindowPoint, AXUIElement?) {
+        switch target {
+        case .point(let route, let point, let node):
+            return (route, point, node)
+        case .element(let selected, let node, let id):
+            guard let bounds = try ax().bounds(selected), bounds.width > 0, bounds.height > 0 else {
+                throw NativeFailure(code: "NATIVE_ERROR", message: "Element has no pointer bounds")
+            }
+            let window = try WindowGeometry.resolve(owner: owner, windowID: id) { try ax().bounds(node) }
+            let point = WindowPoint(x: bounds.x + bounds.width / 2 - window.bounds.x, y: bounds.y + bounds.height / 2 - window.bounds.y)
+            let route = WindowRoute(owner: owner, windowID: window.windowID, bounds: window.bounds)
+            try WindowPointerInput.validate(point, in: route)
+            return (route, point, node)
+        }
+    }
+
+    private func resolveMouseMove(_ handle: String, _ identity: ProcessIdentity, _ params: RequestParameters,
+                                  deadline: ContinuousClock.Instant) async throws -> ResolvedOperation {
+        var recovery = AXChildRecoveryBudget(maxElements: NativeProtocol.elementRange.upperBound, timeout: axTimeout)
+        let useSystemInput = try params.optionalBoolean("useSystemInput") ?? false
+        let owner = HeldInputs.Owner(connection: connectionID, app: handle)
+        if let delta = try params.mouseDelta() {
+            let id = try params.windowID()
+            let window = try ax().coordinateWindow(identity, id, budget: &recovery).window
+            let route = WindowRoute(owner: identity, windowID: id, bounds: window.bounds)
+            return try await resolveRelativeMove(delta, in: route, owner: owner, useSystemInput: useSystemInput)
+        }
+        let target = try resolvePointerTarget(handle, identity, params, forClick: false, budget: &recovery)
+        if useSystemInput {
+            let (route, point, _) = try pointerPosition(target, owner: identity)
+            return try await resolveSystemMove(.to(point), in: route, owner: owner)
+        }
+        return try await resolveHover(target, owner: identity, handle: handle, deadline: deadline)
+    }
+
+    private func resolveRelativeMove(_ delta: MouseDelta, in route: WindowRoute, owner: HeldInputs.Owner,
+                                     useSystemInput: Bool) async throws -> ResolvedOperation {
+        if useSystemInput { return try await resolveSystemMove(.by(delta), in: route, owner: owner) }
+        let pointer = inputs().1
+        return ResolvedOperation {
+            try pointer.moveBy(delta, owner: owner, in: route)
+            return .result(Self.mouseMoveResult(route: "window-message", pointerMoved: false))
+        }
+    }
+
+    private func resolveSystemMove(_ movement: SystemPointerMove, in route: WindowRoute, owner: HeldInputs.Owner) async throws -> ResolvedOperation {
+        try await SystemPointerInput.validateMove(held: heldInputs, owner: owner, in: route, movement: movement)
+        let pointer: PointerSource = switch movement {
+        case .to(let point): .point(route, point, .move)
+        case .by: .none
+        }
+        return ResolvedOperation(pointer: pointer) { .mouseMove(route, movement) }
+    }
+
+    private func resolveHover(_ target: PointerDestination, owner: ProcessIdentity, handle: String,
+                              deadline: ContinuousClock.Instant) async throws -> ResolvedOperation {
+        let element: AXUIElement?
+        let windowID: UInt32
+        let pointer: PointerSource
+        switch target {
+        case .element(let selected, _, let id):
+            element = selected
+            windowID = id
+            pointer = .element(selected, owner, .move)
+        case .point(let route, let point, _):
+            element = try await ax().hoverElement(at: point, in: route, deadline: deadline)
+            windowID = route.windowID
+            pointer = .point(route, point, .move)
+        }
+        let hover = hovers[handle] ?? AXHover()
+        hovers[handle] = hover
+        guard let change = try hover.resolve(to: element, in: windowID, access: ax()) else {
+            throw NativeFailure(code: "HOVER_UNAVAILABLE", message: WindowPointerInput.hoverUnavailableMessage(
+                windowID: windowID, foundElement: element != nil, onCurrentSpace: WindowPointerInput.currentSpaceMembership(windowID)))
+        }
+        return ResolvedOperation(pointer: pointer) {
+            try hover.apply(change, access: self.ax())
+            return .result(Self.mouseMoveResult(route: "accessibility", pointerMoved: false))
+        }
+    }
+
+    private func resolveClick(_ handle: String, _ identity: ProcessIdentity, _ params: RequestParameters,
+                              catalog: ApplicationCatalogSnapshot, pointerDown: (@MainActor @Sendable () -> Void)?) async throws -> ResolvedOperation {
+        var recovery = AXChildRecoveryBudget(maxElements: NativeProtocol.elementRange.upperBound, timeout: axTimeout)
+        let useSystemInput = try params.optionalBoolean("useSystemInput") ?? false
+        let holdMs = params.contains("holdMs") ? try params.integer("holdMs", in: 0...maxClickHoldMs) : nil
+        let button = try params.optionalString("mouseButton") ?? "left"
+        let count = params.contains("clickCount") ? try params.integer("clickCount", in: 1...2) : 1
+        guard button == "left" || (["right", "middle"].contains(button) && count == 1) else { throw RequestParameters.invalid("Unsupported mouse button or click count") }
+        let modifiers = try params.modifiers()
+        let target = try resolvePointerTarget(handle, identity, params, forClick: true, budget: &recovery)
+        let (route, point, node) = try pointerPosition(target, owner: identity)
+        let pressRoute = try resolveClickRoute(route, node: node, catalog: catalog, budget: &recovery)
+        let pointer = inputs().1
+        try await pointer.validatePress(in: pressRoute, at: point, button: button, modifiers: modifiers, useSystemInput: useSystemInput)
+        return ResolvedOperation(pointer: .point(route, point, .click(count: count, holdMs: holdMs ?? 0)), route: pressRoute) {
+            try await pointer.click(in: pressRoute, at: point, button: button, count: count, modifiers: modifiers, holdMs: holdMs,
+                                    useSystemInput: useSystemInput, pointerDown: pointerDown)
+            return .result(Self.actionResult)
+        }
+    }
+
+    private func resolveClickRoute(_ route: WindowRoute, node: AXUIElement?, catalog: ApplicationCatalogSnapshot,
+                                   budget: inout AXChildRecoveryBudget) throws -> WindowRoute {
+        guard let node, let panel = try ax().filePanelRecipient(node, owner: route.owner, catalog: catalog, budget: &budget) else { return route }
+        let serviceWindow = try NativePlatform.ownedWindow(panel.process.pid, panel.windowID)
+        guard serviceWindow.bounds == route.bounds else {
+            throw NativeFailure(code: "WINDOW_CHANGED", message: "File panel and its input window have different frames; read fresh window state")
+        }
+        try NativePlatform.verify(route.owner)
+        try NativePlatform.verify(panel.process)
+        return WindowRoute(owner: panel.process, windowID: panel.windowID, bounds: serviceWindow.bounds)
+    }
+
     // Each case makes every check that can fail before input is posted, and returns the step that posts it.
-    private func resolveInput(_ method: String, handle: String, identity: ProcessIdentity, deadline: ContinuousClock.Instant,
-                              params: RequestParameters, catalog: ApplicationCatalogSnapshot,
+    private func resolveInput(_ method: String, handle: String, identity: ProcessIdentity, params: RequestParameters,
                               pointerDown: (@MainActor @Sendable () -> Void)?) async throws -> ResolvedOperation {
         var recovery = AXChildRecoveryBudget(maxElements: NativeProtocol.elementRange.upperBound, timeout: axTimeout)
         func changing(_ change: AXAccess.ElementChange) -> () async throws -> DriverOutcome {
@@ -648,75 +785,6 @@ actor AXWorker {
             try ax().requireEnabled(selected)
             return ResolvedOperation(pointer: .element(selected, identity, .click(count: 1, holdMs: 0)),
                                      perform: changing(.perform(selected, action: action)))
-        case "click", "mouseMove":
-            let useSystemInput = try params.optionalBoolean("useSystemInput") ?? false
-            let holdMs = params.contains("holdMs") ? try params.integer("holdMs", in: 0...maxClickHoldMs) : nil
-            let button = try params.optionalString("mouseButton") ?? "left"
-            let count = params.contains("clickCount") ? try params.integer("clickCount", in: 1...2) : 1
-            guard button == "left" || (["right", "middle"].contains(button) && count == 1) else { throw RequestParameters.invalid("Unsupported mouse button or click count") }
-            let modifiers = try params.modifiers()
-            let window: WindowInfo
-            let point: WindowPoint
-            var elementWindow: AXUIElement?
-            if params.contains("elementId") {
-                guard !params.contains("x"), !params.contains("y") else { throw RequestParameters.invalid("Element and coordinate targets cannot be combined") }
-                let requestedWindow = try params.optionalWindowID()
-                if let requestedWindow { try coordinateSnapshot(handle, params, requestedWindow) }
-                let selected = try element(handle, params)
-                let enclosing = try ax().enclosingWindow(selected)
-                if let requestedWindow, enclosing.id != requestedWindow {
-                    throw NativeFailure(code: "STALE_SNAPSHOT", message: "Element belongs to window \(enclosing.id); select that window and read its tree")
-                }
-                if method == "mouseMove" {
-                    _ = try NativePlatform.ownedWindow(identity.pid, enclosing.id)
-                    if !useSystemInput {
-                        return ResolvedOperation(pointer: .element(selected, identity, .move),
-                                                 perform: try resolveHover(selected, windowID: enclosing.id, handle: handle))
-                    }
-                } else {
-                    try ax().requireEnabled(selected)
-                }
-                elementWindow = enclosing.element
-                guard let bounds = try ax().bounds(selected), bounds.width > 0, bounds.height > 0 else { throw NativeFailure(code: "NATIVE_ERROR", message: "Element has no pointer bounds") }
-                window = try WindowGeometry.resolve(owner: identity, windowID: enclosing.id) { try ax().bounds(enclosing.element) }
-                point = WindowPoint(x: bounds.x + bounds.width / 2 - window.bounds.x, y: bounds.y + bounds.height / 2 - window.bounds.y)
-            } else {
-                let id = try params.windowID()
-                try coordinateSnapshot(handle, params, id)
-                (window, elementWindow) = try observedCoordinateWindow(handle, identity, id, budget: &recovery, forClick: method == "click")
-                point = try params.point()
-            }
-            let route = WindowRoute(owner: identity, windowID: window.windowID, bounds: window.bounds)
-            try WindowPointerInput.validate(point, in: route)
-            if method == "mouseMove" {
-                if !useSystemInput {
-                    let hit = try await ax().hoverElement(at: point, in: route, deadline: deadline)
-                    return ResolvedOperation(pointer: .point(route, point, .move),
-                                             perform: try resolveHover(hit, windowID: window.windowID, handle: handle))
-                }
-                try await SystemPointerInput.validateMove(held: heldInputs, owner: .init(connection: connectionID, app: handle),
-                                                          in: route, at: point)
-                return ResolvedOperation(pointer: .point(route, point, .move)) { .mouseMove(route, point) }
-            }
-            var clickRoute = route
-            if let node = elementWindow,
-               let panel = try ax().filePanelRecipient(node, owner: identity, catalog: catalog, budget: &recovery) {
-                let serviceWindow = try NativePlatform.ownedWindow(panel.process.pid, panel.windowID)
-                guard serviceWindow.bounds == window.bounds else {
-                    throw NativeFailure(code: "WINDOW_CHANGED", message: "File panel and its input window have different frames; read fresh window state")
-                }
-                try NativePlatform.verify(identity)
-                try NativePlatform.verify(panel.process)
-                clickRoute = WindowRoute(owner: panel.process, windowID: panel.windowID, bounds: serviceWindow.bounds)
-            }
-            let pointer = inputs().1
-            let pressRoute = clickRoute
-            try await pointer.validatePress(in: pressRoute, at: point, button: button, modifiers: modifiers, useSystemInput: useSystemInput)
-            return ResolvedOperation(pointer: .point(route, point, .click(count: count, holdMs: holdMs ?? 0)), route: pressRoute) {
-                try await pointer.click(in: pressRoute, at: point, button: button, count: count, modifiers: modifiers, holdMs: holdMs,
-                                        useSystemInput: useSystemInput, pointerDown: pointerDown)
-                return .result(Self.actionResult)
-            }
         default:
             let id = try params.windowID()
             try coordinateSnapshot(handle, params, id)

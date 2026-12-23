@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The context group provides plugins that add model-visible context to each request without defining tools. Workspace instruction files become guidance, `@file` mentions offer path completion, other sessions can be referenced as bounded snapshots, and the model can see its working directory, the current time, and the agent's tmux location. The `dsh-base` bundle mounts `agent-instructions` and `working-directory-context`. The Standard preset and default SDK profile mount `progress-updates` to prompt brief progress reports. Workspace instructions and session references enter session history as user-role messages, so they persist, replay, and compact like other conversation content.
+The context group provides plugins that add model-visible context to each request without defining tools. Workspace instruction files become guidance, `@file` mentions offer path completion, other sessions can be referenced as bounded snapshots, and the model can see its working directory, the current time, and the agent's tmux location. The `dsh-base` bundle mounts `agent-instructions` and `working-directory-context`. The Standard, PTC, and Creator presets and the default SDK profile render `progress-updates` to prompt brief progress reports. Workspace instructions and session references enter session history as user-role messages, so they persist, replay, and compact like other conversation content.
 
 ## Table of Contents
 

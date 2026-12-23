@@ -3,7 +3,7 @@ import type { GhOutput, GhRunner } from '../src/gh.ts'
 import { DESCRIPTION_QUERY } from '../src/description.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
-import { pull } from './fixtures.ts'
+import { graphqlArgs, pull, requestOf, type GhCall } from './fixtures.ts'
 
 const signal = new AbortController().signal
 
@@ -12,9 +12,9 @@ const limits: GitHubLimits = {
   maxCommits: 250, maxViewedFiles: 3_000, maxViewerItems: 50,
 }
 
-function fakeGh(handler: (args: readonly string[]) => GhOutput): { run: GhRunner; calls: string[][] } {
-  const calls: string[][] = []
-  return { calls, run: async (args) => { calls.push([...args]); return handler(args) } }
+function fakeGh(handler: (args: readonly string[]) => GhOutput): { run: GhRunner; calls: GhCall[] } {
+  const calls: GhCall[] = []
+  return { calls, run: async (args, _signal, input) => { calls.push({ args: [...args], input }); return handler(args) } }
 }
 
 function output(stdout: unknown, exitCode = 0, stderr = ''): GhOutput {
@@ -65,8 +65,8 @@ describe('GitHub descriptions', () => {
 
     const result = await provider(gh.run).readDescription(pull(8149), signal)
 
-    expect(gh.calls).toEqual([['api', 'graphql', '--hostname', 'github.com', '-f', `query=${DESCRIPTION_QUERY}`, '-f', 'owner=octo',
-      '-f', 'name=demo', '-F', 'number=8149']])
+    expect(gh.calls.map(call => call.args)).toEqual([graphqlArgs('github.com')])
+    expect(requestOf(gh.calls[0]?.input)).toEqual({ query: DESCRIPTION_QUERY, variables: { owner: 'octo', name: 'demo', number: 8149 } })
     expect(result).toEqual({
       body,
       labels: [{ name: 'kind/feature', color: 'a2eeef' }, { name: 'area/web', color: null }],

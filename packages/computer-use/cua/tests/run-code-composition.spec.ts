@@ -158,8 +158,29 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
   }
 }
 
+function observeProgramProcesses(ctx: Context) {
+  // Windows can reuse a PID as soon as the program exits. Track each PTC process by its own handle.
+  const states: ('running' | 'exited' | 'failed')[] = []
+  const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
+  const observer = vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((spec) => {
+    const handle = spawn(spec)
+    if (spec.stdio.control === 'pipe') {
+      const index = states.length
+      states.push('running')
+      void handle.done.then(
+        () => { states[index] = 'exited' },
+        () => { states[index] = 'failed' },
+      )
+    }
+    return handle
+  })
+  onTestFinished(() => { observer.mockRestore() })
+  return states
+}
+
 it('presents the object API, retains raw bindings and CUA objects, and preserves guarded calls and screenshots', async () => {
   const { ctx, native, guarded, model, agent, provider, run } = await setup(programs)
+  const processes = observeProgramProcesses(ctx)
   expect(ctx.ptcRuntime.retainsState).toBe(false)
   expect(ctx.tools.get('cua', agent)).toBeUndefined()
   expect(ctx.tools.get('cua_run_code', agent)).toBeDefined()
@@ -203,20 +224,24 @@ it('presents the object API, retains raw bindings and CUA objects, and preserves
   expect(Buffer.from((await ctx.attachments.readImage(image.attachment)).data).toString('base64')).toBe(png)
   expect(JSON.stringify(agent.session.deriveMessages())).not.toContain(png)
 
+  expect(processes).toEqual(['running'])
   await provider.dispose()
+  expect(processes).toEqual(['exited'])
   expect(ctx.tools.getAll(agent).map(tool => tool.name)).toEqual(['outside_cua'])
   expect((await ctx.systemPrompt.assemble({ scope: agent })).sections.some(section => section.name === 'computer-use:dsh-cua')).toBe(false)
   expect(native.state).toEqual({ count: 2, openedChannels: 1, closedChannels: 1 })
-  expect(() => process.kill(first.pid, 0)).toThrow()
   expect(ctx.ptcRuntime.retainsState).toBe(false)
 })
 
 it.each(['direct', 'binding'] as const)('reacquires CUA handles in a fork through a %s entry while the parent retains its handles', async (entry) => {
   const { ctx, agent, model, run } = await setup(['var app = await cua.getApp("test.fixture")'])
   await run()
-  const { agent: child } = await ctx.agents.create({
-    sessionId: brandString<SessionId>('cua-child'), seed: agent.session.snapshotEvents(),
-    inheritedEventCount: agent.session.seq, meta: { isSeeded: true, cwd: agent.session.header.cwd! },
+  const data = await ctx.sessionData.create(
+    brandString<SessionId>('cua-child'),
+    { isSeeded: true, cwd: agent.session.header.cwd! },
+    { seed: agent.session.snapshotEvents(), inheritedEventCount: agent.session.seq },
+  )
+  const { agent: child } = await ctx.agents.createFromData(data, {
     setup: async (owner) => {
       if (entry === 'direct') await ctx.agentPresets.mount(owner, 'standard')
       else await owner.plugin(PtcToolRegistry)
@@ -297,9 +322,10 @@ it.each([
 
 it('releases one Agent program environment through ctx.cuaPrograms while keeping its application access', async () => {
   const { ctx, native, model, agent, run } = await setup([
-    'globalThis.visits = 1; var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); inspect(process.pid)',
-    'inspect(JSON.stringify(typeof win === "undefined" ? { fresh: true, visits: globalThis.visits ?? null, pid: process.pid } : { fresh: false, pid: process.pid }))',
+    'globalThis.visits = 1; var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7")',
+    'inspect(JSON.stringify({ fresh: typeof win === "undefined", visits: globalThis.visits ?? null }))',
   ])
+  const processes = observeProgramProcesses(ctx)
   const programs = ctx.get('cuaPrograms')
   if (programs === undefined) throw new Error('CUA provider did not publish ctx.cuaPrograms')
   // The caller holds the next program back until the release has settled: the second model request waits for it.
@@ -311,23 +337,26 @@ it('releases one Agent program environment through ctx.cuaPrograms while keeping
   })
   const completed = run()
   await firstSettled.promise
-  await programs.release(agent)
-  released.resolve()
-  await completed
+  try {
+    expect(processes).toEqual(['running'])
+    await programs.release(agent)
+    expect(processes).toEqual(['exited'])
+  } finally {
+    released.resolve()
+    await completed
+  }
+  expect(processes).toEqual(['exited', 'running'])
   const results = agent.session.deriveMessages().filter(message => message.role === 'tool')
   expect(results.map(result => result.isError)).toEqual([false, false])
-  const text = (index: number) => JSON.parse(results[index]!.content.filter(block => block.type === 'text').map(block => block.text).join('\n')) as Record<string, unknown>
   const reminders = model.requests.at(-1)!.messages.filter(message => message.role === 'user' && message.source?.kind === 'ptc-mode')
   expect(reminders).toHaveLength(1)
   expect(reminders[0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
-  const firstPid = z.number().int().positive().parse(text(0))
-  const second = text(1)
-  expect(second).toMatchObject({ fresh: true, visits: null })
-  expect(second.pid).not.toBe(firstPid)
-  expect(() => process.kill(firstPid, 0)).toThrow()
+  const second = results[1]!.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
+  expect(JSON.parse(second)).toEqual({ fresh: true, visits: null })
   // The native connection and its application grant survive; only the program process was replaced.
   expect(native.state).toMatchObject({ openedChannels: 1, closedChannels: 0 })
   await expect(programs.release(agent)).resolves.toBeUndefined()
+  expect(processes).toEqual(['exited', 'exited'])
 })
 
 it('fails a running program as aborted when its environment is released and starts the next program fresh', async () => {
@@ -374,9 +403,10 @@ it('recreates the automatic facade when its environment is rebuilt', async () =>
 
 it('settles an in-flight native call before releasing the provider connection and program process', async () => {
   const { ctx, native, agent, provider, run } = await setup([
-    'var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); await win.getAccessibilityTree(); inspect(process.pid)',
+    'var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); await win.getAccessibilityTree()',
     'await win.click("0")',
   ])
+  const processes = observeProgramProcesses(ctx)
   const started = native.holdNextClick()
   let nestedSignalAborted: boolean | undefined
   ctx.on('tools/result', (execution) => {
@@ -396,11 +426,10 @@ it('settles an in-flight native call before releasing the provider connection an
       throw new Error(`CUA turn ended before the held native click: ${JSON.stringify(results)}`)
     }),
   ])
-  const first = agent.session.deriveMessages().find(message => message.role === 'tool')
-  const pid = z.number().int().positive().parse(JSON.parse(first!.content.filter(block => block.type === 'text').map(block => block.text).join('\n')))
-  expect(() => process.kill(pid, 0)).not.toThrow()
+  expect(processes).toEqual(['running'])
   expect(native.state.count).toBe(0)
   await provider.dispose()
+  expect(processes).toEqual(['exited'])
   await completed
 
   expect(native.events).toEqual(['native-cancelled', 'subcall-settled', 'native-close'])
@@ -421,7 +450,6 @@ it('settles an in-flight native call before releasing the provider connection an
   expect(outer?.data).toMatchObject({ message: { isError: true },
     error: { name: 'CodeRunFailedError', code: 'CODE_RUN_FAILED' } })
   expect(agent.session.deriveMessages().filter(message => message.role === 'tool').map(message => message.isError)).toEqual([false, true])
-  expect(() => process.kill(pid, 0)).toThrow()
   expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
 })
 

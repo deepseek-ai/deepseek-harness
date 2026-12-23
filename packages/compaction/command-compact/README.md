@@ -66,7 +66,7 @@ The shipped `dsh` base mounts it beside the default backend, and the Web client 
 
 ### What happens to the conversation
 
-When the command succeeds, the selected older span is replaced by one summary and the recent history is untouched; the command reports the number of condensed items and estimated tokens. Prompts you submit while condensation runs are accepted and start only after it finishes — they are not lost or reordered. The command lifecycle is recorded in the session log but never enters model history.
+When the command succeeds, the answered history is replaced by one checkpoint that holds a summary and, unless the backend is set to `retainTail: true`, quotes the newest messages and tool calls as text. Tool results the model has not read yet, left by an interrupted turn, stay after the checkpoint with the assistant message that called them. The command reports the number of condensed items and estimated tokens. Prompts you submit while condensation runs are accepted and start only after it finishes — they are not lost or reordered. The command lifecycle is recorded in the session log but never enters model history.
 
 -----
 

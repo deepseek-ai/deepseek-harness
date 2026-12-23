@@ -7,11 +7,11 @@
  * read, behind one documented cast, so the specs exercise the components and
  * not the slot runtime.
  */
-import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import { sessionSnapshot, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 import { onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ResourceRegistry } from '../../resources/src/client/resources.ts'
-import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Mock } from 'vitest'
 import { act } from '@testing-library/react'
 import { createElement, useSyncExternalStore } from 'react'
@@ -20,7 +20,7 @@ import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-api-remotes/c
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceFileStat, WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
-import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store/client'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import { textFace } from '../src/client/face.ts'
@@ -29,6 +29,8 @@ import type { DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, Sessi
 import { createTextStore } from '../src/client/store.ts'
 import type { TextStore } from '../src/client/store.ts'
 import type { DocumentPreviewProps } from '../src/client/document/contract.ts'
+import type { CodeViewerInput } from '@deepseek-ai/dsh-client-ui-code-viewer/client'
+import { CodeViewer } from '@deepseek-ai/dsh-client-ui-code-viewer/src/client/CodeViewer.tsx'
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { textBodyDefinition } from '../src/client/text/index.ts'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
@@ -41,6 +43,23 @@ export function createResources(): ResourceRegistry {
   return new ResourceRegistry(ctx)
 }
 
+const noopRegisterEditor = () => () => {}
+const emptyFindShortcut: <T>(select: (value: undefined) => T) => T = select => select(undefined)
+const lightColorScheme: <T>(select: (value: 'light') => T) => T = select => select('light')
+const echoTranslate = (key: string): string => key
+
+/** Factory renderer mounting the real `CodeViewer` for `code.viewer` occurrences without keyboard or theme services. */
+export const codeViewerFactory: PropsRenderFactories['renderFactorySlot'] = (name, input) => {
+  if (name !== 'code.viewer') return createElement('div', { 'data-navigator-factory': name })
+  return createElement(CodeViewer, {
+    ...(input as CodeViewerInput),
+    registerEditor: noopRegisterEditor,
+    useFindShortcut: emptyFindShortcut,
+    useColorScheme: lightColorScheme,
+    t: echoTranslate,
+  })
+}
+
 /** Preserve the body-slot callback used by component fixtures. */
 export function documentSlots(body: BodySlot): TextPreviewProps['renderSlot'] {
   return (name: string, owner: unknown, options?: unknown) => name === 'sidebar.right.tab.document'
@@ -50,7 +69,7 @@ export function documentSlots(body: BodySlot): TextPreviewProps['renderSlot'] {
 
 export const TAB_ID = 'tab-1' as TabId
 export const SESSION = 's-1' as SessionId
-/** The directory the session works in, as `useSessions` reports it. */
+/** The directory the session works in, as `useProjection` reports it. */
 export const ROOT = '/host/project'
 /** The path relative to the session's workspace root, as the Host receives it. */
 export const PATH = 'work/notes.md'
@@ -163,17 +182,7 @@ export function harness(
   onTestFinished(() => { controller.abort() })
   const tabActions = { bindCommands: vi.fn(() => vi.fn()), openResource: vi.fn(), openTab: vi.fn(), close: vi.fn(), replace: vi.fn() }
   const browser = { registered: true, directory: ROOT as string | undefined }
-  /** A session list holding this one session at the scripted directory. */
-  const sessionsAt = (): SessionListState => ({
-    ids: browser.directory === undefined ? [] : [SESSION],
-    byId: browser.directory === undefined
-      ? {}
-      : { [SESSION]: { id: SESSION, displayTitle: 'notes.md', running: false, retainedBy: {}, blank: false, updatedAt: 0, cwd: browser.directory } },
-    phase: 'ready',
-    projectionsBySession: {},
-  })
-  // Annotated as the framework seat: an inferred generic hook would not overlap the props type.
-  const useSessions: SnapshotSelectorHook<SessionListState> = select => select(sessionsAt())
+  const useSession: SnapshotSelectorHook<SessionSnapshot> = select => select(sessionSnapshot(SESSION))
   const definitions = [textBodyDefinition(() => t('viewer.text'))]
   // The document slot renders the plain body; other positions mark their input.
   const renderSlot: TextPreviewProps['renderSlot'] = (key: string, owner: unknown, opts?: { hookContext?: unknown }) =>
@@ -207,7 +216,8 @@ export function harness(
     reloadAll: face.reloadAll,
     addResource: face.addResource, setResources: face.setResources,
     useDirectoryPreviews: (select: (registered: boolean) => unknown) => select(browser.registered),
-    useSessions,
+    useSession,
+    useProjection: (key: string) => key === 'workingDirectory' ? browser.directory : undefined,
     useDocumentPreviews: () => definitions,
     renderSlot,
     renderFactorySlot: (key: string) => createElement('div', { 'data-navigator-factory': key }),

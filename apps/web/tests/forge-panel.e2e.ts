@@ -1,7 +1,7 @@
 /** Worktree Sessions and the change request panel through the real optional bundle, a Git checkout, and a scripted GitHub CLI. */
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -61,13 +61,14 @@ const run = promisify(execFile)
  * to the repository and did not open either pull request, or no threads without it. `overview.json` replaces fields
  * of pull request 7, such as its checks and reviewers, and the viewer's
  * permission. Viewed marks start from `viewed.json`, keyed by path; reading
- * them fails while `viewed.unreadable` exists. Mutations, which arrive as
- * JSON on stdin, change what later reads report through `state.json`: replies,
+ * them fails while `viewed.unreadable` exists. Every GraphQL request arrives as
+ * JSON on stdin. Mutations change what later reads report through `state.json`: replies,
  * which join the pending review whenever one exists, resolution, comment edits and
  * deletions, the pending review of `lin` with its new threads, which a
  * submission publishes, viewed marks, which fail while `viewed.refused` exists,
  * review requests, and branch updates. Each mutation is appended to
- * `mutations.jsonl`, each REST rerun to `reruns.jsonl`, and every invocation to `calls.jsonl`.
+ * `mutations.jsonl`, each REST rerun to `reruns.jsonl`, every GraphQL request to `requests.jsonl`, and the arguments
+ * of every invocation to `calls.jsonl`.
  */
 const GH = `#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -183,8 +184,10 @@ const VIEWER = 'lin'
 const commentNode = (id, body, login, pending) => ({ id, state: pending ? 'PENDING' : 'SUBMITTED', createdAt: '2026-10-09T01:00:00Z',
   url: pending ? null : 'https://github.com/octo/demo/pull/7#discussion_' + id, body,
   viewerCanUpdate: login === VIEWER, viewerCanDelete: login === VIEWER, author: { __typename: 'User', login, avatarUrl: null } })
-if (args[0] === 'api' && args[1] === 'graphql' && args.includes('--input')) {
-  const { query, variables } = JSON.parse(readFileSync(0, 'utf8'))
+const request = args[0] === 'api' && args[1] === 'graphql' ? JSON.parse(readFileSync(0, 'utf8')) : undefined
+if (request !== undefined) appendFileSync(join(here, 'requests.jsonl'), JSON.stringify(request) + '\\n')
+if (request?.query.startsWith('mutation')) {
+  const { query, variables } = request
   const field = query.match(/\\{\\s*(\\w+)\\(input:/)[1]
   appendFileSync(join(here, 'mutations.jsonl'), JSON.stringify({ field, variables }) + '\\n')
   const current = review()
@@ -248,8 +251,8 @@ if (args[0] === 'api' && args[1] === 'graphql' && args.includes('--input')) {
   process.stdout.write(JSON.stringify({ data: { [field]: payload } }))
   process.exit(0)
 }
-if (args[0] === 'api' && args[1] === 'graphql') {
-  const query = args.find(arg => arg.startsWith('query=')).slice('query='.length)
+if (request !== undefined) {
+  const { query, variables } = request
   const check = (name, conclusion, completedAt, databaseId = 101) => ({
     __typename: 'CheckRun', id: 'check-' + databaseId, name, status: 'COMPLETED', conclusion, databaseId,
     detailsUrl: 'https://github.com/octo/demo/actions/runs/1', startedAt: '2026-10-09T00:00:00Z', completedAt,
@@ -293,7 +296,7 @@ if (args[0] === 'api' && args[1] === 'graphql') {
         authored: { issueCount: lists.authored.length }, involved: { issueCount: lists.involved.length } } }))
       process.exit(0)
     }
-    const q = args.find(arg => arg.startsWith('q=')).slice(2)
+    const q = variables.q
     const filter = q.includes('involves:@me') ? 'involved' : q.includes('review-requested:@me') ? 'review-requested' : 'authored'
     // A state other than open lists the numbers the fixture names under it; a pull request above 50 is by \`turtle\`,
     // a smaller number is created earlier, and a search for one author keeps that author's.
@@ -363,7 +366,7 @@ if (args[0] === 'api' && args[1] === 'graphql') {
     } } } } }))
     process.exit(0)
   }
-  const number = Number(args.find(arg => arg.startsWith('number='))?.slice('number='.length))
+  const number = Number(variables.number)
   if (query.includes('files(first: $first')) {
     if (existsSync(join(here, 'viewed.unreadable'))) {
       process.stdout.write(JSON.stringify({ data: null, errors: [{ message: readFileSync(join(here, 'viewed.unreadable'), 'utf8') }] }))
@@ -379,13 +382,13 @@ if (args[0] === 'api' && args[1] === 'graphql') {
     process.exit(0)
   }
   if (query.includes('user(login: $u0)')) {
-    const users = Object.fromEntries(args.flatMap(arg => /^u\\d+=/.test(arg) ? [[arg.split('=')[0], { id: 'user-' + arg.slice(arg.indexOf('=') + 1) }]] : []))
+    const users = Object.fromEntries(Object.entries(variables).flatMap(([name, login]) => /^u\\d+$/.test(name) ? [[name, { id: 'user-' + login }]] : []))
     process.stdout.write(JSON.stringify({ data: users }))
     process.exit(0)
   }
   if (query.includes('assignableUsers')) {
     const people = [['mona', 'Mona Lisa'], ['hubot', null], ['lin-reviewer', 'Lin']].map(([login, name]) => ({ login, name, avatarUrl: null }))
-    const search = args.find(arg => arg.startsWith('search=')).slice('search='.length)
+    const { search } = variables
     process.stdout.write(JSON.stringify({ data: { repository: {
       assignableUsers: { nodes: people.filter(person => person.login.includes(search)) },
       pullRequest: { author: { login: 'octo' }, suggestedReviewers: [{ reviewer: people[2] }] },
@@ -393,7 +396,6 @@ if (args[0] === 'api' && args[1] === 'graphql') {
     process.exit(0)
   }
   if (query.includes('viewer { login }')) {
-    const number = Number(args.find(arg => arg.startsWith('number=')).slice('number='.length))
     const current = review()
     const page = nodes => ({ pageInfo: { hasNextPage: false, endCursor: null }, nodes })
     const written = (thread, pending) => ({
@@ -419,10 +421,9 @@ if (args[0] === 'api' && args[1] === 'graphql') {
     process.exit(0)
   }
   if (query.includes('reviews(states: PENDING')) {
-    const number = Number(args.find(arg => arg.startsWith('number=')).slice('number='.length))
     const pending = review().pending
     // Every thread and comment the double serves belongs to the pull request it was read from.
-    const target = args.some(arg => arg.startsWith('target=')) ? { target: { pullRequest: { id: 'pull-' + number } } } : {}
+    const target = 'target' in variables ? { target: { pullRequest: { id: 'pull-' + number } } } : {}
     process.stdout.write(JSON.stringify({ data: { repository: { pullRequest: { id: 'pull-' + number, headRefOid: pulls[number].headRefOid,
       reviews: { nodes: pending === null ? [] : [{ id: pending.id, viewerDidAuthor: true }] } } }, ...target } }))
     process.exit(0)
@@ -595,6 +596,18 @@ interface PanelLaunch {
 
 /** A list of the Code review page. */
 type ReviewListName = 'review-requested' | 'authored' | 'involved'
+
+/** One GraphQL request the `gh` double received on standard input. */
+interface GhRequest {
+  readonly query: string
+  readonly variables: Readonly<Record<string, unknown>>
+}
+
+/** The GraphQL requests the `gh` double beside `root` received so far, oldest first. */
+async function ghRequests(root: string): Promise<GhRequest[]> {
+  const lines = (await readFile(join(root, 'requests.jsonl'), 'utf8')).split('\n').filter(line => line.length > 0)
+  return lines.map(line => JSON.parse(line) as GhRequest)
+}
 
 /**
  * A GitLab CLI double for the review page's lists on gitlab.com: user `lin` is asked to review merge request 12 of the
@@ -882,7 +895,7 @@ function panelRowLayout(row: Locator) {
 function worktreeRecords(events: readonly SessionEvent[]): unknown[] {
   return events.flatMap((event) => {
     const record = pluginRecordOf(event)
-    if (record?.type === 'plugin:client-ui-forge/worktree') return [record.data]
+    if (record?.type === 'plugin:worktree/request') return [record.data]
     if (record?.type === 'plugin:worktree/created') return [{ created: record.data }]
     return []
   })
@@ -1669,9 +1682,8 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   scaffold.ctx.forgeSession.track(session, PULL)
   expect(await sessionPanelToggle(page).getAttribute('aria-expanded')).toBe('false')
 
-  // The Session row marks the worktree and its change request's state, and its hover card names both.
+  // The Session row marks only its change request's state; its hover card names the worktree and the change request.
   const row = page.locator(`[data-row-key="session:${sessionId}"]`)
-  await row.getByRole('img', { name: '在自己的工作树中', exact: true }).waitFor({ timeout: 20_000 })
   await row.getByRole('img', { name: '变更请求状态：需要处理 · 检查失败', exact: true }).waitFor({ timeout: 20_000 })
   // A fresh page cannot retain the previous browser source's status values.
   await page.goto('about:blank')
@@ -1681,10 +1693,20 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   await row.hover()
   const rowHover = page.locator('[data-forge-session-hover]')
   await rowHover.getByText('#7 Add the pull request panel', { exact: true }).waitFor({ timeout: 20_000 })
+  // The worktree surfaces and the forge panel each add their own lines to the card, the worktree's first.
+  await compareOrRefreshGolden(join(EXPECTED, 'session-row-hover-worktree.expected.md'),
+    await captureStableAria(page, '[data-forge-session-hover-worktree]', scaffold.workspaceCwd, { replacements: [[branch, 'dsh-{{worktree}}']] }),
+    MODE)
   await compareOrRefreshGolden(join(EXPECTED, 'session-row-hover.expected.md'),
-    await captureStableAria(page, '[data-forge-session-hover]', scaffold.workspaceCwd, { replacements: [[branch, 'dsh-{{worktree}}']] }), MODE)
+    await captureStableAria(page, '[data-forge-session-hover]', scaffold.workspaceCwd), MODE)
+  expect(await page.locator('[data-forge-session-hover-worktree], [data-forge-session-hover]').evaluateAll(sections =>
+    sections.map(section => section.hasAttribute('data-forge-session-hover-worktree') ? 'worktree' : 'change requests')))
+    .toEqual(['worktree', 'change requests'])
   await page.mouse.move(0, 0)
   await rowHover.waitFor({ state: 'detached' })
+  // The card showed the worktree lines, so the list holds the worktree summary while the row carries no mark for it.
+  expect(await row.getByRole('img').evaluateAll(marks => marks.map(mark => mark.getAttribute('aria-label'))))
+    .toEqual(['变更请求状态：需要处理 · 检查失败'])
   // The Host's sign-in probe has answered once the panel state names a readiness, so a later probe would come from showing the panel.
   for await (const state of scaffold.ctx.forgePanel.follow(session, AbortSignal.timeout(20_000))) if (state.readiness !== null) break
   const probes = (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(line => line.startsWith('["auth"')).length
@@ -1707,7 +1729,7 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
       replacements: [[branch, 'dsh-{{worktree}}'], [abbreviateHomePath(scaffold.workspaceCwd, homedir()), '{{cwd}}']],
     }), MODE)
   const beforeChecks = (await readFile(join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[])
-  expect(beforeChecks.some(args => args.includes('id=rollup-7'))).toBe(false)
+  expect((await ghRequests(root)).some(request => request.variables.id === 'rollup-7')).toBe(false)
   // Showing the panel revisited it on the Host, which probes sign-in again only while the host is not ready.
   expect(beforeChecks.filter(args => args[0] === 'auth')).toHaveLength(probes)
   const checksRow = change.getByRole('button', { name: /^检查/ })
@@ -1716,8 +1738,7 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   // Failed checks are listed with the rerun; passed ones wait behind a toggle.
   await expect.poll(() => checks.getByRole('menuitem').allTextContents())
     .toEqual(['重跑失败项', expect.stringMatching(/^test/), '显示其余 1 项（通过、跳过）'])
-  const afterChecks = (await readFile(join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[])
-  expect(afterChecks.filter(args => args.includes('id=rollup-7'))).toHaveLength(1)
+  expect((await ghRequests(root)).filter(request => request.variables.id === 'rollup-7')).toHaveLength(1)
   await page.keyboard.press('Escape')
   await checks.waitFor({ state: 'detached' })
   expect(await checksRow.getAttribute('aria-expanded')).toBe('false')
@@ -1769,6 +1790,40 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   expect(tripwire.warnings).toEqual([])
 })
 
+it.skipIf(MODE === 'record')('sends the message that waited for a moved worktree once the worktree is back in place, without a restoration', async () => {
+  const { scaffold, page, tripwire } = await requestReleaseWorktree('web-e2e-forge-panel-returned', true)
+  const { settled } = await sendPrompt(page, scaffold)
+  const sessionId = await settled
+  await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+  const session = scaffold.ctx.sessions.get(sessionId)
+  if (session === undefined) throw new Error('The worktree Session must stay loaded')
+  const directory = scaffold.ctx.workingDirectory.get(session)
+  const turns = async (): Promise<number> => (await readPersistedEvents(scaffold, sessionId)).filter(event => event.type === 'turn/start').length
+
+  // Moved away outside the Session, as a rename in a file manager does, the worktree holds the next message.
+  await rename(directory, `${directory}-away`)
+  const composer = page.locator('[data-composer-input]').first()
+  await writeComposerDraft(page, composer, FOLLOW_UP)
+  await composer.press('Enter')
+  const missing = page.locator('[data-forge-missing]')
+  await missing.getByText('恢复工作树或在项目目录继续后，消息会接着发送', { exact: true }).waitFor()
+  expect(await turns()).toBe(1)
+
+  // Back in place, it needs no restoration: the next check of the shown panel lets the message go on. The panel
+  // revisits a Session at most once in ten seconds, so the window regains focus until a revisit has run.
+  await rename(`${directory}-away`, directory)
+  await showSessionPanel(page)
+  await expect.poll(async () => {
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
+    return await missing.count()
+  }, { timeout: 30_000, interval: 500 }).toBe(0)
+  await page.getByText(FOLLOW_UP_REPLY, { exact: true }).waitFor({ timeout: 20_000 })
+  expect(await turns()).toBe(2)
+  expect(scaffold.ctx.workingDirectory.get(session)).toBe(directory)
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
 it.skipIf(MODE === 'record')('creates the requested worktree for the first message, not for the notice an access mode change queues before it', async () => {
   const { scaffold, page, project, tripwire } = await requestReleaseWorktree('web-e2e-forge-panel-access-mode')
   await page.locator('button[aria-label^="访问模式"]').first().click()
@@ -1801,6 +1856,52 @@ it.skipIf(MODE === 'record')('creates the requested worktree for the first messa
   expect(queued('next-turn', 'user')).toBeGreaterThan(queued('next-step', 'user-approval'))
   expect(created).toBeGreaterThan(queued('next-turn', 'user'))
   expect(created).toBeLessThan(events.findIndex(event => event.type === 'turn/start'))
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
+it.skipIf(MODE === 'record')('starts the Session in a worktree when the first message is sent right after the option is checked', async () => {
+  const { scaffold, page, project, tripwire } = await launchPanel('web-e2e-forge-panel-check-then-send')
+  const option = page.locator('[data-forge-worktree]')
+  await option.waitFor({ timeout: 20_000 })
+  const [prompt] = fixtureUserPrompts(await readFile(FIXTURE, 'utf8'))
+  if (prompt === undefined) throw new Error('The borrowed scenario requires a user prompt')
+  const composer = page.locator('[data-composer-input]').first()
+  await writeComposerDraft(page, composer, prompt)
+  const settled = scaffold.whenTurnSettled()
+  // The Host's answer to the request stays away from the page until the Host has accepted the message, so the
+  // message is sent after the Host recorded the request and while the option still waits for that answer.
+  const recorded: PromiseWithResolvers<void> = Promise.withResolvers()
+  const accepted: PromiseWithResolvers<void> = Promise.withResolvers()
+  await page.route('**/api/worktreeUi/requestWorktree', async (route) => {
+    const response = await route.fetch()
+    recorded.resolve()
+    await accepted.promise
+    await route.fulfill({ response })
+  }, { times: 1 })
+
+  await option.getByRole('checkbox', { name: '新建工作树', exact: true }).check()
+  await recorded.promise
+  const prompted = page.waitForResponse('**/api/session/prompt')
+  await composer.press('Enter')
+  const envelope = await prompted
+    .then(response => response.json() as Promise<{ readonly result: unknown }>)
+    .finally(() => { accepted.resolve() })
+  expect(envelope.result).toMatchObject({ ok: true })
+
+  const sessionId = await settled
+  await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+  const session = scaffold.ctx.sessions.get(sessionId)
+  if (session === undefined) throw new Error('The worktree Session must stay loaded')
+  const directory = scaffold.ctx.workingDirectory.get(session)
+  const branch = basename(directory)
+  expect(directory).toBe(join(project, '.agents', 'worktrees', branch))
+  expect(await git(directory, 'rev-parse', 'HEAD')).toBe(await git(project, 'rev-parse', 'main'))
+  expect(worktreeRecords(await readPersistedEvents(scaffold, sessionId))).toEqual([
+    { action: 'request', from: 'refs/heads/main' },
+    { created: { path: directory, branch, baseCommit: await git(project, 'rev-parse', 'main'), repositoryRoot: project } },
+  ])
+  expect(await page.getByText('会话已开始，无法再改用工作树', { exact: true }).count()).toBe(0)
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })
@@ -2552,6 +2653,19 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   expect(await plus('L1').isVisible()).toBe(true)
   expect(await plus('R3').isVisible()).toBe(false)
 
+  // One plus serves every row and moves outside them, so crossing rows changes no row's boxes and runs no layout.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find(metric => metric.name === 'LayoutCount')!.value
+  await code(2).hover()
+  const laidOut = await layouts()
+  for (const line of [3, 4, 5, 6, 7, 8]) {
+    await code(line).hover()
+    expect(await plus(`R${line}`).isVisible()).toBe(true)
+  }
+  expect(await layouts() - laidOut).toBe(0)
+  await cdp.detach()
+
   // Playwright refuses a click on a covered point, so these prove the hovered number and first character stay reachable.
   await number('R3').hover()
   await number('R3').click()
@@ -2579,8 +2693,12 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   // The open editor leaves the hover plus for the next comment.
   await code(3).hover()
   expect(await plus('R3').isVisible()).toBe(true)
+  // The plus hides at the lines' origin: left below the editor, its box would keep the lines scrollable once the editor closes.
+  await code(9).hover()
+  expect(await plus('R9').isVisible()).toBe(true)
   await file.getByRole('button', { name: '取消', exact: true }).click()
   await file.getByRole('textbox').waitFor({ state: 'detached' })
+  expect(await file.locator('[data-review]').evaluate(lines => lines.scrollHeight - lines.clientHeight)).toBe(0)
 
   // The single-column layout keeps the same gesture on the line's own side.
   await view.getByRole('button', { name: '左右对比', exact: true }).click()
@@ -3286,10 +3404,9 @@ it.skipIf(MODE === 'record')('overlays the review threads of a change request an
     ? event.data.content.flatMap(block => block.type === 'text' && block.text.includes('## Review Thread') ? [block.text] : []) : [])
   expect(quotes).toHaveLength(1)
   await compareOrRefreshGolden(join(EXPECTED, 'review-thread-message.expected.md'), quotes.join('').trimEnd(), MODE)
-  const calls = (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(line => line.length > 0).map(line => JSON.parse(line) as string[])
-  const reads = calls.filter(args => args.some(arg => arg.startsWith('query=') && arg.includes('viewer { login }')))
+  const reads = (await ghRequests(root)).filter(request => request.query.includes('viewer { login }'))
   expect(reads.length).toBeGreaterThan(0)
-  expect(reads[0]).toEqual(expect.arrayContaining(['owner=octo', 'name=demo', 'number=7', 'first=100']))
+  expect(reads[0]?.variables).toEqual({ owner: 'octo', name: 'demo', number: 7, first: 100 })
   expect(tripwire.pageErrors).toEqual([])
 })
 
@@ -3393,8 +3510,7 @@ it.skipIf(MODE === 'record')('replies to, edits, deletes, and resolves review th
     { field: 'deletePullRequestReview', variables: { review: 'review-1' } },
   ])
   // Every write checked the head of pull request 7 first.
-  const calls = (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(line => line.length > 0).map(line => JSON.parse(line) as string[])
-  expect(calls.filter(args => args.some(arg => arg.startsWith('query=') && arg.includes('reviews(states: PENDING') && !arg.includes('viewer { login }'))))
+  expect((await ghRequests(root)).filter(({ query }) => query.includes('reviews(states: PENDING') && !query.includes('viewer { login }')))
     .toHaveLength(mutations.length - 1)
   expect(tripwire.pageErrors).toEqual([])
 })
@@ -3486,8 +3602,7 @@ it.skipIf(MODE === 'record')('reads and saves the viewed files of a change reque
   await expect.poll(() => progress.getAttribute('aria-valuetext')).toBe('已审阅 1 / 6')
   /** How many times the viewed marks and the review threads were read from the code host so far. */
   const reviewReads = async (): Promise<{ readonly marks: number; readonly threads: number }> => {
-    const queries = (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(line => line.length > 0)
-      .map(line => (JSON.parse(line) as string[]).find(arg => arg.startsWith('query=')) ?? '')
+    const queries = (await ghRequests(root)).map(request => request.query)
     return {
       marks: queries.filter(query => query.includes('files(first: $first')).length,
       threads: queries.filter(query => query.includes('reviewThreads(first: $first')).length,

@@ -186,6 +186,8 @@ class TestPersistence extends SessionPersistence {
 
   // The harness persists through its `session/flush` listener, so the provider-wide barrier has nothing buffered.
   async flush(): Promise<void> {}
+  capabilities(): { readonly delete: boolean } { return { delete: false } }
+  reserveDeletion(): Promise<never> { return Promise.reject(new Error('test persistence does not delete sessions')) }
 
   async open(id: SessionId, access: SessionAccess): Promise<SessionHandle> {
     this.openCalls.push(access)

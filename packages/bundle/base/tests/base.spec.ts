@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { evaluate } from '@deepseek-ai/cordis-plugin-loader'
 
 describe('dsh-base bundle', () => {
@@ -23,11 +23,16 @@ describe('dsh-base bundle', () => {
     const parsed = parseEntryYaml(readFileSync(resolve(root, manifest.dsh!.bundle!.patch!), 'utf8'))
     expect(Array.isArray(parsed)).toBe(true)
     // The base layer is one insert list over the empty profile root.
-    const rows = (parsed as { insert?: { id?: string; config?: Record<string, unknown>; disabled?: boolean }[] }[]).flatMap(
+    const rows = (parsed as { insert?: { id?: string; name?: string; config?: Record<string, unknown>; disabled?: boolean }[] }[]).flatMap(
       patch => patch.insert ?? [],
     )
     expect(rows.length).toBeGreaterThan(50)
     expect(rows.some(row => row.id === 'agent-loop')).toBe(true)
+    expect(rows.filter(row => row.name?.startsWith('@deepseek-ai/dsh-tool-registry-'))
+      .map(({ id, name, disabled = false }) => [id, name, disabled])).toEqual([
+      ['tool-registry-native', '@deepseek-ai/dsh-tool-registry-native', false],
+      ['tool-registry-ptc', '@deepseek-ai/dsh-tool-registry-ptc', true],
+    ])
     expect(rows.find(row => row.id === 'session-telemetry-otel')?.disabled).toBeUndefined()
     expect(rows.find(row => row.id === 'session-telemetry-otel')?.config?.['mode']).toBe('FEEDBACK_ONLY')
     expect(rows.find(row => row.id === 'hmr')).toMatchObject({
@@ -47,6 +52,26 @@ describe('dsh-base bundle', () => {
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-fetch-http')
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-deepseek-api')
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-search-deepseek')
+  })
+
+  it('keeps each auxiliary task preference when separate bundles override different rows', () => {
+    const base = parseEntryYaml(readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')) as PatchOptions[]
+    const title = { model: 'primary', reasoningEffort: 'off' }
+    const translation = { model: { provider: 'translator', model: 'small' } }
+    const shared = { model: 'automatic', reasoningEffort: 'low' }
+    const { data: entries } = applyEntryPatches([], [
+      ...base,
+      { id: 'auxiliary-model-session-title', config: title },
+      { id: 'auxiliary-model-translation', config: translation },
+      { id: 'auxiliary-model', config: shared },
+    ])
+    const row = (id: string) => entries.find(entry => entry.id === id)
+    expect(row('auxiliary-model')?.config).toEqual(shared)
+    const name = '@deepseek-ai/dsh-auxiliary-model/slot'
+    expect(row('auxiliary-model-session-title')).toMatchObject({ name, config: title })
+    expect(row('auxiliary-model-translation')).toMatchObject({ name, config: translation })
+    expect(row('auxiliary-model-timeline-report')?.name).toBe(name)
+    expect(row('auxiliary-model-auto-review')?.name).toBe(name)
   })
 
   it('gates each shell stack by platform with a symmetric disabled expression', () => {

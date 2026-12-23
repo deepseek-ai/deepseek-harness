@@ -192,6 +192,106 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     #expect(events == [.leftMouseDown, .rightMouseDown, .leftMouseUp, .rightMouseUp])
 }
 
+@Test func windowMotionTracksOnlyTheSelectedWindowsHold() throws {
+    let held = HeldInputs()
+    let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let route = WindowRoute(owner: try NativePlatform.identity(getpid()), windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
+    try held.moveWindow(owner: owner, route: route) { drag in #expect(drag == nil) }
+    let up = try pointer(.leftMouseUp)
+    up.location = CGPoint(x: 20, y: 32)
+    up.setIntegerValueField(.mouseEventNumber, value: 12)
+    try held.pointerDown(owner: owner, route: route, button: .left, system: false,
+                         down: pointer(.leftMouseDown), up: up, post: { _ in })
+    try held.moveWindow(owner: owner, route: route) { drag in
+        #expect(drag?.button == .left)
+        #expect(drag?.point.x == 20 && drag?.point.y == 32)
+        #expect(drag?.number == 12)
+    }
+    #expect(throws: NativeFailure.self) {
+        try held.moveWindow(owner: .init(connection: UUID(), app: owner.app), route: route) { _ in Issue.record("Foreign drag") }
+    }
+    #expect(try held.pointerUp(owner: owner, window: 7, button: .left))
+    try held.moveWindow(owner: owner, route: route) { drag in #expect(drag == nil) }
+}
+
+@Test func windowMotionFollowsTheEarliestButtonAcrossConnections() throws {
+    let held = HeldInputs()
+    let first = HeldInputs.Owner(connection: UUID(), app: "first")
+    let second = HeldInputs.Owner(connection: UUID(), app: "second")
+    let route = WindowRoute(owner: try NativePlatform.identity(getpid()), windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
+    try held.pointerDown(owner: first, route: route, button: .left, system: false,
+                         down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { _ in })
+    try held.pointerDown(owner: second, route: route, button: .right, system: false,
+                         down: pointer(.rightMouseDown, button: .right), up: pointer(.rightMouseUp, button: .right), post: { _ in })
+    #expect(throws: NativeFailure.self) {
+        try held.moveWindow(owner: second, route: route) { _ in Issue.record("A later hold took over the drag") }
+    }
+    try held.moveWindow(owner: first, route: route) { drag in #expect(drag?.button == .left) }
+    try held.release(connection: first.connection)
+    try held.moveWindow(owner: second, route: route) { drag in #expect(drag?.button == .right) }
+    try held.release(connection: second.connection)
+}
+
+@Test(arguments: [false, true])
+func windowMotionPinsReleaseOnlyAfterDispatch(_ cleanup: Bool) throws {
+    let held = HeldInputs()
+    let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let process = try NativePlatform.identity(getpid())
+    let route = WindowRoute(owner: process, windowID: 7, bounds: .init(x: 10, y: 20, width: 100, height: 100))
+    let moved = WindowRoute(owner: process, windowID: 7, bounds: .init(x: 60, y: 80, width: 10, height: 10))
+    var releases: [CGPoint] = []
+    for sent in [false, true] {
+        let up = try pointer(.leftMouseUp)
+        up.location = CGPoint(x: 30, y: 52)
+        try held.pointerDown(owner: owner, route: route, button: .left, system: false,
+                             down: pointer(.leftMouseDown), up: up, post: { _ in }, prepareRelease: { _, point in
+            releases.append(point.map { CGPoint(x: $0.x, y: $0.y) } ?? .zero)
+        })
+        if sent {
+            try held.moveWindow(owner: owner, route: moved) { drag in
+                #expect(drag?.point.x == 20 && drag?.point.y == 32)
+            }
+        } else {
+            #expect(throws: CancellationError.self) {
+                try held.moveWindow(owner: owner, route: moved) { _ in throw CancellationError() }
+            }
+        }
+        if cleanup { try held.release(connection: owner.connection) }
+        else { #expect(try held.pointerUp(owner: owner, window: route.windowID, button: .left)) }
+    }
+    #expect(releases == [.zero, CGPoint(x: 20, y: 32)])
+}
+
+@Test func signedMotionFollowsLeftButtonStateAtAFixedPointer() throws {
+    var events: [CGEvent] = []
+    let output = SystemInputEvents(deliver: { events.append($0) })
+    let held = HeldInputs(systemEvents: output)
+    let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let route = WindowRoute(owner: try NativePlatform.identity(getpid()), windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
+    let point = CGPoint(x: 40, y: 50)
+    func move() throws {
+        try held.moveSystem(owner: owner, route: route, screen: point, delta: .init(x: 125, y: -70), checkCancellation: {})
+    }
+    try move()
+    let up = try pointer(.leftMouseUp)
+    up.setIntegerValueField(.mouseEventNumber, value: 31)
+    try held.pointerDown(owner: owner, route: route, button: .left, system: true,
+                         down: pointer(.leftMouseDown), up: up, post: output.post)
+    try move()
+    try move()
+    #expect(up.location == point)
+    #expect(try held.pointerUp(owner: owner, window: 7, button: .left))
+    try move()
+    #expect(events.map(\.type) == [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseDragged, .leftMouseUp, .mouseMoved])
+    for event in events where event.type == .mouseMoved || event.type == .leftMouseDragged {
+        #expect(event.location == point)
+        #expect(event.getIntegerValueField(.mouseEventDeltaX) == 125)
+        #expect(event.getIntegerValueField(.mouseEventDeltaY) == -70)
+        #expect(event.getIntegerValueField(.mouseEventNumber) == (event.type == .leftMouseDragged ? 31 : 0))
+    }
+    #expect(try held.held(connection: owner.connection) == .array([]))
+}
+
 private enum KeyTransition: CaseIterable, Sendable {
     case down, repeatDown, up
 }
