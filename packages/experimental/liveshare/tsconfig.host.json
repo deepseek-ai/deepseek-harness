@@ -18,6 +18,7 @@
     { "path": "../../core/agent-default-model" },
     { "path": "../../core/scope" },
     { "path": "../../core/tools" },
+    { "path": "../../boot/plugin-manager" },
     { "path": "../../fs/fs" },
     { "path": "../../llm/llm" },
     { "path": "../../sandbox/sandbox" },
