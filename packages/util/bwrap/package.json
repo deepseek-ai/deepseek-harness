@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-util-bwrap",
   "description": "Bubblewrap argument builders and diagnostic constants for confining a command under a file-effect sandbox policy",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },
