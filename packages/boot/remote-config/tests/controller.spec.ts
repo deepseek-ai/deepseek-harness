@@ -8,7 +8,8 @@ import type { ConfigLogRecord } from '../src/logger.ts'
 const waits = vi.hoisted(() => [] as { ms: number; resolve: () => void; reject: (error: Error) => void }[])
 vi.mock('node:timers/promises', () => ({
   setTimeout: (ms: number, _value: undefined, { signal }: { signal: AbortSignal }) => new Promise<void>((resolve, reject) => {
-    const abort = () =>{  reject(new Error('cancelled')) }
+    signal.throwIfAborted()
+    const abort = () => { reject(new Error('cancelled')) }
     signal.addEventListener('abort', abort, { once: true })
     waits.push({ ms, reject, resolve: () => { signal.removeEventListener('abort', abort); resolve() } })
   }),
@@ -164,6 +165,25 @@ it('waits for request settlement and discards a late success after disposal', as
   expect(controller.get().source).toBe('default')
   expect(cache.save).not.toHaveBeenCalled()
   expect(cache.close).toHaveBeenCalledOnce()
+})
+
+it('finishes an in-flight save before closing the cache and completing shutdown', async () => {
+  const started = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const order: string[] = []
+  const { controller, cache } = setup(async () => ({ kind: 'success', configuration }))
+  cache.save.mockImplementationOnce(async () => {
+    started.resolve(undefined)
+    await release.promise
+    order.push('saved')
+  })
+  cache.close.mockImplementationOnce(async () => { order.push('closed') })
+
+  await started.promise
+  const stopping = controller.stop().then(() => { order.push('stopped') })
+  release.resolve(undefined)
+  await stopping
+  expect(order).toEqual(['saved', 'closed', 'stopped'])
 })
 
 it('waits for cache loading during disposal without starting a request', async () => {
