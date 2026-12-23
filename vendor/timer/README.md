@@ -1,6 +1,6 @@
 # @cordisjs/plugin-timer
 
-Disposal-aware timer service for Cordis.
+Disposal-aware timer service for Cordis. The service key is `std:timer`; plugins using its helpers declare `inject: ['std:timer']`.
 
 ## Usage
 

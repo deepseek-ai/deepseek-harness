@@ -32,7 +32,7 @@
   "@deepseek-ai/cordis": {
     "services": {
       "required": [
-        "timer"
+        "std:timer"
       ]
     },
     "description": {

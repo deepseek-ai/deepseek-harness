@@ -800,7 +800,7 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
     }
     return rejectGuard(reportFailure,
       `sandbox ctx does not expose "${prop}". Available: ctx.tools.register / ctx.on / ctx.provide / `
-      + 'the timer helpers after injecting timer, and any service you declared in inject. '
+      + 'the timer helpers after injecting std:timer, and any service you declared in inject. '
       + 'Framework internals (root, fiber, registry, extend, plugin, …) are withheld by design.',
     )
   }
@@ -830,7 +830,7 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
       // additionally require the Service declaration before Cordis resolves them.
       if (CTX_VERBS.has(prop)) {
         return (...args: unknown[]): unknown => {
-          if (TIMER_VERBS.has(prop) && !declared.has('timer')) return denyRead('timer')
+          if (TIMER_VERBS.has(prop) && !declared.has('std:timer')) return denyRead('std:timer')
           const method = ctx[prop as keyof Context]
           return Reflect.apply(method as (...a: unknown[]) => unknown, ctx, args)
         }
@@ -846,7 +846,7 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
     // (whether or not currently live). Does not resolve/wrap — no throw.
     has: (_target, prop) => prop === 'tools' || prop === 'get'
       || (typeof prop === 'string'
-        && ((CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('timer')))
+        && ((CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('std:timer')))
           || declared.has(normalizeServiceName(prop)))),
   }) as Context
   /* jscpd:ignore-end */

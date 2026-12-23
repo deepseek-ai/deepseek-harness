@@ -5466,6 +5466,43 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'std:timer',
+    summary: 'Disposable timer helpers mixed into Cordis contexts.',
+    description: 'Disposable timer helpers mixed into Cordis contexts.',
+    methods: [
+      {
+        signature: 'timeout(callback: () => void, delay: number): () => void',
+        description: 'Run a callback once and return its disposer.',
+        parameters: [],
+      },
+      {
+        signature: 'timeout(delay: number): Promise<void>',
+        description: 'Resolve after a delay; disposal rejects the pending promise.',
+        parameters: [],
+      },
+      {
+        signature: 'interval(callback: () => void, delay: number): () => void',
+        description: 'Run a callback repeatedly and return its disposer.',
+        parameters: [],
+      },
+      {
+        signature: 'interval<R = any>(delay: number): AsyncIterableIterator<void, R, void>',
+        description: 'Return an async iterator of timer ticks.',
+        parameters: [],
+      },
+      {
+        signature: 'throttle<F extends (...args: any[]) => any>(callback: F, delay: number, noTrailing?: boolean): ((...args: Parameters<F>) => void) & { dispose: () => void }',
+        description: 'Return a throttled function whose timer is disposed with the current fiber.',
+        parameters: [],
+      },
+      {
+        signature: 'debounce<F extends (...args: any[]) => any>(callback: F, delay: number): ((...args: Parameters<F>) => void) & { dispose: () => void }',
+        description: 'Return a debounced function whose timer is disposed with the current fiber.',
+        parameters: [],
+      },
+    ],
+  },
+  {
     key: 'storage',
     summary: 'The storage hub service.',
     description: 'The storage hub service. Backends register under `backend`; data forms mount under their `StorageForms` key and are reached as `ctx.storage.<form>`.',
@@ -5940,43 +5977,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Speak through exactly the resolved provider; no fallback sends text elsewhere. A stream nobody pulls holds no provider call: withdrawal aborts the provider\'s signal and joins only calls in flight.',
         parameters: [{ name: 'spec', description: 'resolved input; a withdrawn or replaced registration is rejected.' }, { name: 'signal', description: 'caller cancellation.' }],
         returns: 'the provider\'s audio; pulls after cancellation or withdrawal reject.',
-      },
-    ],
-  },
-  {
-    key: 'timer',
-    summary: 'Disposable timer helpers mixed into Cordis contexts.',
-    description: 'Disposable timer helpers mixed into Cordis contexts.',
-    methods: [
-      {
-        signature: 'timeout(callback: () => void, delay: number): () => void',
-        description: 'Run a callback once and return its disposer.',
-        parameters: [],
-      },
-      {
-        signature: 'timeout(delay: number): Promise<void>',
-        description: 'Resolve after a delay; disposal rejects the pending promise.',
-        parameters: [],
-      },
-      {
-        signature: 'interval(callback: () => void, delay: number): () => void',
-        description: 'Run a callback repeatedly and return its disposer.',
-        parameters: [],
-      },
-      {
-        signature: 'interval<R = any>(delay: number): AsyncIterableIterator<void, R, void>',
-        description: 'Return an async iterator of timer ticks.',
-        parameters: [],
-      },
-      {
-        signature: 'throttle<F extends (...args: any[]) => any>(callback: F, delay: number, noTrailing?: boolean): ((...args: Parameters<F>) => void) & { dispose: () => void }',
-        description: 'Return a throttled function whose timer is disposed with the current fiber.',
-        parameters: [],
-      },
-      {
-        signature: 'debounce<F extends (...args: any[]) => any>(callback: F, delay: number): ((...args: Parameters<F>) => void) & { dispose: () => void }',
-        description: 'Return a debounced function whose timer is disposed with the current fiber.',
-        parameters: [],
       },
     ],
   },
@@ -15039,7 +15039,7 @@ export const INHERITED_CTX_API: readonly InheritedApiEntry[] = [
   { name: 'ctx.get / ctx.set / ctx.provide / ctx.accessor / ctx.mixin', summary: 'Low-level service-store access and binding.' },
   { name: 'ctx.extend / ctx.isolate / ctx.intercept', summary: 'Derive a child context (scoped services / isolation / interception).' },
   { name: 'ctx[Context.root] / ctx.fiber / ctx.registry / ctx.reflect / ctx.events / ctx.logger', summary: 'Ambient handles onto the running context graph.' },
-  { name: 'ctx.timer (+ interval / timeout / throttle / debounce)', summary: 'Disposable timer helpers. The `timer` key is provided at runtime; the four supported helpers are mixed onto ctx directly (declared via Pick).' },
+  { name: 'ctx.std.timer (+ interval / timeout / throttle / debounce)', summary: 'Disposable timer helpers. The `std:timer` key is provided at runtime; the four supported helpers are mixed onto ctx directly (declared via Pick).' },
   { name: 'ctx.loader', summary: 'The config Loader that booted the app (present under the loader).' },
 ]
 

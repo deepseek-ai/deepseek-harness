@@ -201,12 +201,12 @@ describe('browser half', () => {
     vi.useFakeTimers()
     try {
       const bench = await boot(ctx)
-      expect(bench.ctx.timer).toBeInstanceOf(TimerService)
+      expect(bench.ctx.std.timer).toBeInstanceOf(TimerService)
       const timeout = vi.fn()
       const interval = vi.fn()
       const delayed = vi.fn()
       const consumer = bench.ctx.plugin({
-        inject: ['timer'],
+        inject: ['std:timer'],
         apply(ctx: Context) {
           ctx.timeout(timeout, 20)
           ctx.interval(interval, 20)
@@ -223,9 +223,9 @@ describe('browser half', () => {
       expect(interval).toHaveBeenCalledOnce()
       expect(delayed).not.toHaveBeenCalled()
       expect(vi.getTimerCount()).toBe(0)
-      expect(bench.ctx.timer).toBeInstanceOf(TimerService)
+      expect(bench.ctx.std.timer).toBeInstanceOf(TimerService)
       await bench.dispose()
-      expect(bench.ctx.get('timer')).toBeUndefined()
+      expect(bench.ctx.get('std:timer')).toBeUndefined()
       expect(bench.ctx.timeout).toBeUndefined()
     } finally {
       try {

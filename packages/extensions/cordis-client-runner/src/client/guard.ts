@@ -194,7 +194,7 @@ export function dynamicCordisContext(ctx: Context, env: DynamicCordisGuardEnv): 
       )
     }
     return rejectGuard(env,
-      `dynamic ctx does not expose "${prop}". Available: ctx.on / ctx.provide / timer helpers after injecting timer, and any service your `
+      `dynamic ctx does not expose "${prop}". Available: ctx.on / ctx.provide / timer helpers after injecting std:timer, and any service your `
       + 'returned plugin declared in inject (slots and theme are the usual UI seats). Framework internals are withheld '
       + 'by design.',
     )
@@ -214,7 +214,7 @@ export function dynamicCordisContext(ctx: Context, env: DynamicCordisGuardEnv): 
       // Lazy verb forwarder (host twin): resolve ctx[verb] only when called.
       if (CTX_VERBS.has(prop)) {
         return (...args: unknown[]): unknown => {
-          if (TIMER_VERBS.has(prop) && !declared.has('timer')) return denyRead('timer')
+          if (TIMER_VERBS.has(prop) && !declared.has('std:timer')) return denyRead('std:timer')
           const method = ctx[prop as keyof Context]
           return Reflect.apply(method as (...a: unknown[]) => unknown, ctx, args)
         }
@@ -226,7 +226,7 @@ export function dynamicCordisContext(ctx: Context, env: DynamicCordisGuardEnv): 
     },
     has: (_target, prop) => prop === 'get'
       || (typeof prop === 'string'
-        && ((CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('timer')))
+        && ((CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('std:timer')))
           || declared.has(normalizeServiceName(prop)))),
   }) as Context
 }

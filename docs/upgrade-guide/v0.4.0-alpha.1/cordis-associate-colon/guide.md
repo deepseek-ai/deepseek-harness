@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-Cordis now resolves associated child services with `:` instead of `.`, matching [cordiverse/cordis#383](https://github.com/cordiverse/cordis/pull/383) (without the `std` namespace). Built-in associated service keys change across three groups, while JavaScript property access on `ctx` keeps `.`:
+Cordis now resolves associated child services with `:` instead of `.`, matching the associated-service separator change in [cordiverse/cordis#383](https://github.com/cordiverse/cordis/pull/383). Built-in associated service keys change across three groups, while JavaScript property access on `ctx` keeps `.`:
 
 | Old service key | New service key | Unchanged property access |
 |---|---|---|
