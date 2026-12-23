@@ -87,10 +87,11 @@ async function withStub(answer: (query: SessionSearchQuery) => SessionSearchStre
 
 describe('session.search', () => {
   it('reports a deployment without a search index as an internal failure', async () => {
+    const unavailable = { ok: false, error: { code: 'gateway/internal', message: 'session search is unavailable: this deployment has no usable session search index' } }
     const remote = await createSessionTestRemote(await baseContext(), defaults)
-    await expect(remote.search({ query: 'anything' })).resolves.toMatchObject({ ok: false, error: { code: 'gateway/internal' } })
+    await expect(remote.search({ query: 'anything' })).resolves.toMatchObject(unavailable)
     const disabled = await withStub(() => [], false)
-    await expect(disabled.remote.search({ query: 'anything' })).resolves.toMatchObject({ ok: false, error: { code: 'gateway/internal' } })
+    await expect(disabled.remote.search({ query: 'anything' })).resolves.toMatchObject(unavailable)
     expect(disabled.stub.queries).toEqual([])
   })
 

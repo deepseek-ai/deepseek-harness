@@ -152,7 +152,7 @@ export class ApiSessionList {
     if (service === undefined || !service.capabilities().enabled) {
       throw new RemoteError(
         'gateway/internal',
-        'session search is unavailable: this deployment does not mount a session search index',
+        'session search is unavailable: this deployment has no usable session search index',
         {},
       )
     }
