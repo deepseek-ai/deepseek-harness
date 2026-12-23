@@ -246,13 +246,7 @@ export class SqliteSessionPersistence extends SessionPersistence {
     return [...entries.filter(entry => !known.has(entry.header.id)), ...segmented]
   }
 
-  async flush(): Promise<void> {
-    try {
-      await this.sqlite.flush()
-    } finally {
-      this.drainFlushed()
-    }
-  }
+  async flush(): Promise<void> { await this.sqlite.flush() }
 
   /**
    * Report that this backend cannot delete a Session.

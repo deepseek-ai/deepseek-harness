@@ -360,14 +360,14 @@ describe('session-persistence/flush coalescing', () => {
     notify(id: string): void { this.notifyFlushed(brandString<SessionId>(id)) }
     override create(): Promise<never> { return Promise.reject(new Error('unused')) }
     override open(): Promise<never> { return Promise.reject(new Error('unused')) }
-    override async flush(): Promise<void> { this.drainFlushed() }
+    override async flush(): Promise<void> {}
     override stat(): Promise<undefined> { return Promise.resolve(undefined) }
     override list(): Promise<readonly []> { return Promise.resolve([]) }
     override capabilities(): { readonly delete: boolean } { return { delete: false } }
     override reserveDeletion(): Promise<never> { return Promise.reject(new Error('unused')) }
   }
 
-  it('coalesces writes over the window, contains throwing observers, and drains on flush or teardown', async () => {
+  it('coalesces writes over the window, contains throwing observers, and drains on demand or teardown', async () => {
     vi.useFakeTimers()
     try {
       const ctx = new Context()
@@ -391,9 +391,9 @@ describe('session-persistence/flush coalescing', () => {
       expect(batches).toEqual([['a', 'b']])
       expect(warns.some(w => w.includes('sync observer failure'))).toBe(true)
 
-      // Explicit flush cancels the timer and drains immediately.
+      // An explicit drain cancels the timer and emits immediately.
       probe.notify('c')
-      await probe.flush()
+      probe.drainFlushed()
       expect(batches).toEqual([['a', 'b'], ['c']])
 
       // Teardown drains any remaining buffered IDs.
@@ -440,7 +440,7 @@ describe('session-persistence/flush coalescing', () => {
       expect(vi.getTimerCount()).toBe(0)
       const batches: (readonly SessionId[])[] = []
       ctx.on('session-persistence/flush', (ids) => { batches.push(ids) })
-      await probe.flush()
+      probe.drainFlushed()
       expect(batches).toEqual([])
       probe.notify('b')
       await fiber.dispose()

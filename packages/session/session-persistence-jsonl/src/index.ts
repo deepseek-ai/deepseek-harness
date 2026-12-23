@@ -658,12 +658,8 @@ export class JsonlSessionPersistence extends SessionPersistence {
    * contract.
    * @returns resolution once every write handle active at the call has flushed.
    */
-  async flush(): Promise<void> {
-    try {
-      await this.tracker.flushAll()
-    } finally {
-      this.drainFlushed()
-    }
+  flush(): Promise<void> {
+    return this.tracker.flushAll()
   }
 
   /**

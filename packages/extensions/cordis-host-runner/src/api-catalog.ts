@@ -7477,7 +7477,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     mode: 'emit',
     signature: '\'session-persistence/flush\'(sessionIds: readonly SessionId[]): void',
     summary: 'Coalesced notification that one or more Sessions\' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion).',
-    description: 'Coalesced notification that one or more Sessions\' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion). Emissions are batched over a coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()`, service-wide `flush()`, or service teardown. Derived indexes reconcile the reported Sessions by point `stat` without full-store listings.',
+    description: 'Coalesced notification that one or more Sessions\' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion). Emissions are batched over a coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()` or service teardown. Derived indexes reconcile the reported Sessions by point `stat` without full-store listings.',
     parameters: [{ name: 'sessionIds', description: 'deduplicated stored Session identities flushed in the window.' }],
   },
   {

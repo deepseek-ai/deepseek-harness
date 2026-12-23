@@ -486,16 +486,16 @@ Source: [`packages/session/session-persistence/src/index.ts`](../../packages/ses
 
 #### `session-persistence/flush` — emit
 
-Coalesced notification that one or more Sessions' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion). Emissions are batched over a coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()`, service-wide `flush()`, or service teardown. Derived indexes reconcile the reported Sessions by point `stat` without full-store listings.
+Coalesced notification that one or more Sessions' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion). Emissions are batched over a coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()` or service teardown. Derived indexes reconcile the reported Sessions by point `stat` without full-store listings.
 
 ```ts cordis-catalog
 /**
  * Coalesced notification that one or more Sessions' durable representations changed
  * in the mounted persistence backend (materialization, batch append, format or store
  * migration, cold-archive restoration, or deletion). Emissions are batched over a
- * coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()`,
- * service-wide `flush()`, or service teardown. Derived indexes reconcile the
- * reported Sessions by point `stat` without full-store listings.
+ * coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()`
+ * or service teardown. Derived indexes reconcile the reported Sessions by
+ * point `stat` without full-store listings.
  * @param sessionIds - deduplicated stored Session identities flushed in the window.
  * @mode emit
  */

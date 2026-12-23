@@ -618,7 +618,7 @@ export function runPersistenceContract(name: string, make: () => Promise<Contrac
         await direct.flush()
         await direct.append(oneTurnLog())
         await direct.close()
-        await persistence.flush()
+        persistence.drainFlushed()
         expect(batches.flat()).toContain(brandString<SessionId>('direct-stored'))
         // An unclosed write handle with buffered events drains and flushes its notification during provider dispose().
         const unclosed = await persistence.create(meta('dispose-drained', '/work'))
