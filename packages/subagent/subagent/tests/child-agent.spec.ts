@@ -48,6 +48,16 @@ describe('child Agent options', () => {
     })
   })
 
+  it('uses the requested output limit and the resolved depth after a parent model switch', async () => {
+    const parent = await parentAgent(await memoryContext())
+    parent.model.select({ provider: 'current-provider', model: 'current-model' })
+    const child = resolveChildAgentOptions(parent, { maxTokens: 256, subagentDepth: 99 }, 2)
+    expect(child).toStrictEqual({
+      provider: 'current-provider', model: 'current-model', maxTokens: 256, subagentDepth: 2,
+    })
+    expect(parent.options.maxTokens).toBe(512)
+  })
+
   it('clears parent effort through an explicit undefined override', async () => {
     const ctx = await memoryContext()
     const parent = await parentAgent(ctx)

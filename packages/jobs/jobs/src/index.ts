@@ -177,6 +177,15 @@ export abstract class JobRegistry extends Service {
   abstract wait(id: JobId, timeoutMs: number, caller?: SessionId, signal?: AbortSignal): Promise<JobView>
 
   /**
+   * Promote an attached foreground job into the background roster and announce
+   * `detached`. No-op when the job is already detached. Throws for an unknown
+   * or foreign job.
+   * @param id - job to detach.
+   * @param caller - detaching session checked against the owner.
+   */
+  abstract detach(id: JobId, caller?: SessionId): void
+
+  /**
    * Drop one settled job's record from the visible set and announce
    * `removed`. For a caller that collected the terminal state through its own
    * {@link wait} and never handed the id to the model, such as a shell tool's

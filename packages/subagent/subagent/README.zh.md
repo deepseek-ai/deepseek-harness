@@ -78,7 +78,7 @@ kind: "package-reference"
 <a id="child-model-choices"></a>
 ### 子级模型选择
 
-本地子级只捕获一次创建者的 `agent.model.current()` 选择，再应用配置和请求中的覆盖值。更改 provider 或 model 但未指定强度时，使用所选模型的默认强度。创建需要完整的 provider/model 选择。管理器在异步准备前捕获该选择，并在调用后端前校验显式模型覆盖；被拒绝的覆盖保留 `LlmError` 的名称、代码与消息。创建者后续切换不改变子级。
+本地子 Agent 从创建者的 `agent.model.current()` 继承当前模型，从 `agent.options.maxTokens` 继承输出上限。配置和请求中的覆盖值优先，管理器单独设置子 Agent 的委派深度。更改 provider 或 model 但未指定强度时，使用所选模型的默认强度。创建需要完整的 provider/model 选择。管理器在异步准备前捕获该选择，并在调用后端前校验显式模型覆盖；被拒绝的覆盖保留 `LlmError` 的名称、代码与消息。创建者后续切换不改变子级。
 
 在发布或接受初始输入前，管理器在任何继承的 fork 历史之后追加 descriptor 和子级自身的 `model/selection`。即使初始选择与创建者相同，也会记录。后续选择使用子级的 `agent.model`；descriptor 不记录模型字段。已经准备的步骤保持原模型，后续步骤和冷恢复使用子级已记录的选择。
 
@@ -120,7 +120,7 @@ kind: "package-reference"
 | [`src/activation.ts`](src/activation.ts) | 执行期记录、容量槽、子级锁与本地输出捕获 |
 | [`src/continuation-messages.ts`](src/continuation-messages.ts) | agent 消息、返回指引与结算通知 |
 | [`src/types.ts`](src/types.ts) | 公开的请求、结果与提供方约定 |
-| [`src/descriptor.ts`](src/descriptor.ts) | 版本化的 `subagent/descriptor` 会话事件词汇 |
+| [`src/descriptor.ts`](src/descriptor.ts) | 版本化的 `subagent/descriptor` 事件类型，以及对已存储描述记录的严格 Zod 校验 |
 | [`src/catalog.ts`](src/catalog.ts) | parent 自有的 `subagent/catalog` 事件与分块 host projection |
 | [`src/child-agent.ts`](src/child-agent.ts) | 子级组装、委派策略、深度辅助函数 |
 | [`src/model-selection.ts`](src/model-selection.ts) | 初始选择要求，以及从子级模型投影兼容恢复 |

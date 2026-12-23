@@ -6,7 +6,7 @@ import { vi, type Mock } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { EnvironmentId, WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { DispatchChoiceReaders, ImBotsStream, ImBotsStreamOpener, ImConnectorRemote } from '../src/client/model.ts'
 import type {
   ImBotId, ImBotReadinessView, ImBotView, ImConnectorSnapshot, ImProvisionFrame, ImProvisionStart,
@@ -146,7 +146,7 @@ export function fakeHost(initial: ImConnectorSnapshot = snapshot) {
 export function workspaceStore(items: readonly { path: string; title: string }[] = [{ path: '/repo', title: 'Repo' }]) {
   const snapshot: WorkspaceSnapshot = {
     items: items.map((item, index) => ({
-      workspaceId: brandString<WorkspaceId>(`ws-${String(index)}`), path: item.path, title: item.title, sessionIds: [],
+      workspaceId: brandString<WorkspaceId>(`ws-${String(index)}`), defaultEnvironmentId: brandString<EnvironmentId>(`env-${String(index)}`), path: item.path, title: item.title, sessionIds: [],
       createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
     })),
     archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,

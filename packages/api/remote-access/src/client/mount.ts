@@ -128,7 +128,7 @@ export async function mountAccess(
     keyedHooks: { remoteAccess: action => state.global(action) },
   } satisfies RootStandardSourceContribution)
   const unmount = await ctx.remote.$mount(contribution)
-  const follow = ctx.inject(['remote.remoteAccess'], (remoteCtx) => {
+  const follow = ctx.inject(['remote:remoteAccess'], (remoteCtx) => {
     const control = createAccessStream(remoteCtx.remote, state, remoteCtx.logger)
     control.start()
     remoteCtx.effect(() => async () => { await control.dispose() }, 'remote-access.client.follow')

@@ -136,6 +136,7 @@ describe('dsh-agent-loop-testkit', () => {
     first.steer(message('steer'))
     first.inject(message('inject'))
     first.send(message('send'), 'next-step', false)
+    first.wake()
     first.cancel({ kind: 'user' })
     await expect(first.runMaintenance(signal => Promise.resolve(signal.aborted))).resolves.toBe(false)
     await expect(first.whenIdle()).resolves.toBeUndefined()

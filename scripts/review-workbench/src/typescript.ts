@@ -3,7 +3,7 @@ import ts from 'typescript'
 import { posix } from 'node:path'
 import { changedLines } from './git.ts'
 import { difference, object, record } from './json.ts'
-import { sourceFile as tsPath } from './paths.ts'
+import { sourceFile as tsPath, sourceRole } from './paths.ts'
 import type { CaseTitle, Declaration, Patch, Ref, Report, Side, SourcePair, StorageMatch } from './types.ts'
 
 const print = ts.createPrinter({ removeComments: true })
@@ -256,7 +256,7 @@ function analyzeFile(
       }
     }
   }
-  if (f.role === 'code') {
+  if (sourceRole(f.role)) {
     for (const stmt of source.statements) {
       if (
         ts.isModuleDeclaration(stmt) &&
@@ -313,7 +313,7 @@ function analyzeFile(
       if (title && ts.isStringLiteralLike(title) && /^(it|test)(?:\.|\(|$)/.test(n.expression.getText(source)))
         titles.push({ title: title.text, source: { file, side, line: line(title) } })
     }
-    if (f.role === 'code') {
+    if (sourceRole(f.role)) {
       if (ts.isCallExpression(n)) {
         const fn = n.expression.getText(source).split('.').at(-1) ?? ''
         if (['defineDomain', 'defineStorageDomain', 'defineStorageTable'].includes(fn))
@@ -375,7 +375,7 @@ export function analyzeTypes(
       message: `${missing.size} typed entry paths could not be mapped to source: ${[...missing].join(', ')}`,
     })
   report.files.forEach((f, i) => {
-    if (f.binary || !['code', 'tests'].includes(f.role)) return
+    if (f.binary || (!sourceRole(f.role) && f.role !== 'tests')) return
     function readSide(side: Side) {
       const { program, visible, checker } = side === 'base' ? base : head
       const key = side === 'base' ? f.oldPath : f.path

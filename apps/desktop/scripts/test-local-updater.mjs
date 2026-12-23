@@ -12,7 +12,9 @@ let timedOut = false
 try {
   const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     !/KEY|SECRET|TOKEN|PASSWORD|^NODE_OPTIONS$|^ELECTRON_RUN_AS_NODE$/iu.test(name)))
-  const child = spawn(electron, [fileURLToPath(new URL('../tests/fixtures/local-updater.mjs', import.meta.url))], {
+  // The qualification captures real dialog surfaces even when another window covers the test window.
+  const fixture = fileURLToPath(new URL('../tests/fixtures/local-updater.mjs', import.meta.url))
+  const child = spawn(electron, ['--disable-backgrounding-occluded-windows', fixture], {
     env: { ...environment, DSH_LOCAL_UPDATE_TEST_ROOT: root }, stdio: 'inherit', windowsHide: true,
   })
   const timeout = setTimeout(() => { timedOut = true; child.kill() }, 120_000)

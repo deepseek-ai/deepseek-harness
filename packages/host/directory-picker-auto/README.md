@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-host-directory-picker-auto` chooses one directory-picking interaction each time its Host face activates, normally once per boot. In that activation the Host face samples the host's situation and mounts the matching native or browse backend as an in-memory Loader entry. It advertises that choice to every rendered page as one structured global. Its browser face then selects between two always-registered surface Factories and fills `ui-workspace`'s three directory-flow holes through the unified `directory.browser`. No picker request is added. That choice is fixed for the activation; a later Host-face activation samples again, while pages already open keep the advertisement they received.
+`dsh-host-directory-picker-auto` chooses one directory-picking interaction each time its Host face activates, normally once per boot. In that activation the Host face samples the host's situation and mounts the matching native or browse backend as an in-memory Loader entry. It advertises that choice to every rendered page as one structured global. Its browser face then selects between two always-registered surface Factories and fills `ui-workspace`'s four directory-flow holes through the unified `directory.browser`. No picker request is added. That choice is fixed for the activation; a later Host-face activation samples again, while pages already open keep the advertisement they received.
 
 ## Table of Contents
 
@@ -41,7 +41,7 @@ Both `ui-directory-picker-browse` and `ui-directory-picker-native` are rows of t
 
 - reads the advertisement synchronously during activation;
 - registers the unified Factory `directory.browser`, whose definition forwards each occurrence to `directory.browser.web` or `directory.browser.native`;
-- registers one ordinary occupant into each of `conversation.hero.workspace.directoryFlow`, `sidebar.workspaces.directoryFlow`, and `workspace.picker.directoryFlow`, so `ui-workspace` shows its add-workspace affordance exactly while the flow is available.
+- registers one ordinary occupant into each of `conversation.hero.workspace.directoryFlow`, `sidebar.workspaces.directoryFlow`, `workspace.picker.directoryFlow`, and `workspace.dialogs.directoryFlow`, so `ui-workspace` shows its add-workspace and add-folder affordances exactly while the flow is available.
 
 No advertisement or an unknown kind leaves every hole empty while both provider Factories stay registered. Access behavior is per provider and unchanged: browse occupies for every Peer; native occupies only while the current Peer may invoke `directoryPicker/pick`.
 

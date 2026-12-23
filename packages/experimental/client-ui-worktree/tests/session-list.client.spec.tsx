@@ -47,7 +47,10 @@ describe('SessionHoverWorktree', () => {
     const { props } = entry(created({ from }))
     const { container } = render(<SessionHoverWorktree {...props as SessionHoverWorktreeProps} />)
 
-    expect(container.querySelector('[data-forge-session-hover-worktree]')).not.toBeNull()
+    const section = container.querySelector('[data-forge-session-hover-worktree]')
+    expect(section).not.toBeNull()
+    // A worktree is one branch's own checkout, so its mark is the Git branch glyph.
+    expect(section?.querySelector('[data-icon]')?.getAttribute('data-icon')).toBe('dsw-icon-git-branch-outline-regular')
     screen.getByText('dsh/0a1b2c3d')
     screen.getByText(`Worktree · from ${shown}`)
   })

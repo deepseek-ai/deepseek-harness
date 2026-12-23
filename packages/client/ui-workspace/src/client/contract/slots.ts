@@ -1,7 +1,7 @@
 /**
- * Declares the browser, picker and reusable picker factory. Each owns a separate directory flow with the
- * same picker interface. Row extensions receive only Session identity because binding every listed Session
- * would activate and retain it.
+ * Declares the browser, picker, reusable picker factory and the Edit workspace dialog entry. Each owns a
+ * separate directory flow with the same picker interface. Row extensions receive only Session identity
+ * because binding every listed Session would activate and retain it.
  * @see [The directory-flow hole](../../../README.md#the-directory-flow-hole)
  */
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -16,7 +16,9 @@ import type { EmptyWorkspaceOwnerProps } from '@deepseek-ai/dsh-client-ui-conver
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionSearchResultItem } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
-import type { SessionActivity, WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type {
+  EnvironmentResource, EnvironmentView, SessionActivity, WorkspaceId, WorkspaceView,
+} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { WorkspaceShortcutState } from '../shortcuts.ts'
@@ -31,12 +33,11 @@ declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
   }
 }
 
-/** One request for the existing Workspace rename or delete dialog. */
+/** One request for the Workspace delete dialog. */
 export type WorkspaceActionRequest = {
-  readonly action: 'rename' | 'delete'
+  readonly action: 'delete'
   readonly workspaceId: WorkspaceId
   readonly displayTitle: string
-  readonly storedTitle: string
 }
 
 /**
@@ -186,6 +187,14 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      */
     'workspace.picker.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps }
     /**
+     * Directory-flow hole under the Edit workspace dialog (declared by that
+     * `shell.overlay` entry): the dialog's "Add folder" opens it. A
+     * directory-picker package registers the same occupant here as in the
+     * other directory-flow holes; while this hole is empty, the dialog offers
+     * no way to add a folder.
+     */
+    'workspace.dialogs.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps }
+    /**
      * Leading decoration of one Session row, in the 16px cell before the title
      * that the row's own state dot otherwise occupies. A higher-priority state
      * (a pending interaction, a new message, live activity) replaces the seat
@@ -278,11 +287,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-/** The three directory-flow holes; a flow package's client half registers its one component into each. */
+/** The directory-flow holes; a flow package's client half registers its one component into each. */
 export type DirectoryFlowSlotName =
   | 'conversation.hero.workspace.directoryFlow'
   | 'sidebar.workspaces.directoryFlow'
   | 'workspace.picker.directoryFlow'
+  | 'workspace.dialogs.directoryFlow'
 
 /**
  * Directory-picking share every trigger surface consumes. Occupancy rides the
@@ -355,8 +365,6 @@ export type WorkspaceBrowserInjected = {
   requestSessionRename: (sessionId: SessionId, currentTitle: string) => void
   /** Tell the user an archived row cannot be opened (a click on it). */
   notifyArchivedNotOpenable: () => void
-  /** Rename a Host Workspace (rejects on name conflict; resolves on durability). */
-  renameWorkspace: (workspaceId: WorkspaceId, title: string) => Promise<void>
   /** Delete only a Host Workspace registration; directory and Session logs remain. */
   deleteWorkspace: (workspaceId: WorkspaceId) => Promise<void>
   /**
@@ -593,6 +601,48 @@ export type WorkspacePickerInjected = DirectoryPickingInjected & {
   /** Adopt a picked host directory as a real Workspace before targeting a Session. */
   createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
 }
+
+/**
+ * Edit workspace dialog share: the pending request, its settlement, and the
+ * write the dialog confirms with.
+ */
+export type EditProjectDialogInjected = {
+  hooks: DirectoryPickingInjected['hooks'] & {
+    /** The Workspace whose dialog is asked for, until the entry settles the request. */
+    editProjectRequest: HostObservable<WorkspaceId | null>
+    /** Environments the Host delivered; a Workspace's folders are the resources of the one its `defaultEnvironmentId` names. */
+    environments: HostObservable<readonly EnvironmentView[]>
+    /** Fixed Host facts; the dialog abbreviates folders under the account home. */
+    hostInfo: HostObservable<RemoteHostFacts>
+    /** Paths of the folders the Host last reported unavailable: missing, or not a folder. */
+    unavailableDirectories: HostObservable<ReadonlySet<string>>
+  }
+  /** Consume or cancel the pending request. */
+  settleEditProject: () => void
+  /**
+   * Ask the Host which of the given folders are unavailable now. The answer arrives through the
+   * `unavailableDirectories` hook; a check the Host does not answer changes nothing.
+   */
+  checkFolders: (resources: readonly EnvironmentResource[]) => void
+  /**
+   * Save a Workspace's new name, the new resource list of its environment, or
+   * both; an omitted field stays. `resources` is the complete list, the main
+   * folder first. Resolves after the Host accepted every write and the local
+   * lists reflect them, and rejects with the failure the dialog shows.
+   */
+  saveProject: (
+    project: Pick<WorkspaceView, 'workspaceId' | 'defaultEnvironmentId'>,
+    change: { readonly title?: string; readonly resources?: readonly EnvironmentResource[] },
+  ) => Promise<void>
+}
+
+/** Props of the Edit workspace dialog entry in `shell.overlay`. */
+export type EditProjectDialogProps =
+  PropsRuntime<'shell.overlay'>
+  & PropsRenderSlots<'workspace.dialogs.directoryFlow'>
+  & PropsLocale<'workspace'>
+  & Omit<EditProjectDialogInjected, 'hooks'>
+  & PropsHooks<EditProjectDialogInjected['hooks']>
 
 /**
  * Full picker props: the owner share plus the creation callback and the

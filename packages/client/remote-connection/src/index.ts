@@ -69,7 +69,7 @@ type ResolvedConfig = Config & Required<Pick<Config, 'browserLogout' | 'logoutCl
 
 /** Owner-authorized browser login through QR codes, private links, or pairing requests. */
 export default class RemoteConnection extends TypertRemoteService {
-  static inject = ['connection', 'connection.authentication', 'credentials', 'webServer', 'webApp']
+  static inject = ['connection', 'connection:authentication', 'credentials', 'webServer', 'webApp']
   static Config: z<Partial<Omit<Config, 'pairing'>> & { pairing?: Partial<Config['pairing']> }, ResolvedConfig> = z.object({
     cookieMaxAgeDays: z.natural().min(1).default(30),
     browserLogout: z.union(['none', 'revoke']).default('revoke'),

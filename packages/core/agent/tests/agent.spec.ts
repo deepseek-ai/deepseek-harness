@@ -51,6 +51,7 @@ async function stubAgent(ctx: Context, rawId: string, overrides: Partial<Agent> 
     ctx: agentCtx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
     inject: () => {},
     cancel() {},

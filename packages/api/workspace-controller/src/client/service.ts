@@ -1,10 +1,11 @@
 /** React-free Client Workspace service and command facade. */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import type { WorkspaceView } from '../types.ts'
+import type { EnvironmentId, EnvironmentResource, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { EnvironmentView, WorkspaceView } from '../types.ts'
 import type { ClientWorkspaceModel, WorkspaceSnapshot } from './model.ts'
 
 /** Structured create failure for callers that distinguish Host business errors. */
@@ -32,6 +33,21 @@ export class WorkspaceArchiveError extends Error {
   }
 }
 
+/**
+ * A Workspace command the Host refused. `rpcError.code` is the Host's business
+ * code or a folded carrier failure, so a surface can explain the refusal in its
+ * own words instead of showing the message.
+ */
+export class WorkspaceCommandError extends HarnessError {
+  /**
+   * @param operation - the refused command, in the words of the message.
+   * @param rpcError - Host business or folded carrier failure.
+   */
+  constructor(operation: string, readonly rpcError: RemoteFailure) {
+    super(`workspace ${operation} failed: ${rpcError.code}: ${rpcError.message}`, 'WORKSPACE_COMMAND_REFUSED')
+  }
+}
+
 /** Bare observable source for the Workspace Controller snapshot. */
 export interface WorkspaceSource {
   /** Read the identity-stable current snapshot. */
@@ -44,16 +60,65 @@ export interface WorkspaceSource {
   subscribe(listener: () => void): () => void
 }
 
+/** Bare observable source for the saved environments the Host delivered. */
+export interface EnvironmentSource {
+  /** Read the current environments in delivery order; the array keeps its identity between changes. */
+  getSnapshot(): readonly EnvironmentView[]
+  /**
+   * Subscribe to environment changes.
+   * @param listener - invalidation callback.
+   * @returns unsubscribe function.
+   */
+  subscribe(listener: () => void): () => void
+}
+
+/** Bare observable source for the directory resources the Host last reported unavailable. */
+export interface UnavailableDirectorySource {
+  /** Read the paths the latest checks found unavailable; the set keeps its identity between changes. */
+  getSnapshot(): ReadonlySet<string>
+  /**
+   * Subscribe to changes of the set.
+   * @param listener - invalidation callback.
+   * @returns unsubscribe function.
+   */
+  subscribe(listener: () => void): () => void
+}
+
 /** Workspace Controller's Client service face. */
 export interface IWorkspaces {
   /** Host-authoritative Workspace rows, order, archive set, and follow lifecycle. */
   readonly list: WorkspaceSource
+  /**
+   * Host-authoritative saved environments, joined to a Workspace by its `defaultEnvironmentId`; empty until the
+   * follow stream's baseline arrives.
+   */
+  readonly environments: EnvironmentSource
   /**
    * Register an existing path as a Workspace.
    * @param input - Host create payload.
    * @returns the created or idempotently resolved Workspace.
    */
   create(input: { path: string }): Promise<WorkspaceView>
+  /**
+   * Replace the resources of a saved environment.
+   * @param environmentId - environment to change.
+   * @param resources - the complete new list of resources, the main directory first.
+   * @returns the stored environment after the change.
+   */
+  updateEnvironment(environmentId: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<EnvironmentView>
+  /**
+   * Paths of the directory resources that {@link checkResources} last found unavailable on the Host: missing, or
+   * not a directory. Empty until a check answers; the Host watches no directory, so a path leaves or joins the set
+   * only when a check names it.
+   */
+  readonly unavailableDirectories: UnavailableDirectorySource
+  /**
+   * Ask the Host which of the given resources are unavailable now, and record the answer in
+   * {@link unavailableDirectories} for every checked path. The list need not be stored in an environment.
+   * @param resources - resources to check.
+   * @returns whether the Host answered; a refused or failed check leaves the recorded state as it was.
+   */
+  checkResources(resources: readonly EnvironmentResource[]): Promise<boolean>
   /**
    * Initialize or reuse the default Workspace.
    * @param signal - caller lifetime.
@@ -126,6 +191,8 @@ export interface IWorkspaces {
 /** Owns the bare Workspace snapshot and Workspace-only commands. */
 export class WorkspaceController extends Service implements IWorkspaces {
   readonly list: WorkspaceSource
+  readonly environments: EnvironmentSource
+  readonly unavailableDirectories: UnavailableDirectorySource
 
   /**
    * @param ctx - Client root Context.
@@ -134,12 +201,30 @@ export class WorkspaceController extends Service implements IWorkspaces {
   constructor(ctx: Context, private readonly model: ClientWorkspaceModel) {
     super(ctx, 'workspaces')
     this.list = model
+    this.environments = {
+      getSnapshot: () => model.getEnvironments(),
+      subscribe: listener => model.subscribe(listener),
+    }
+    this.unavailableDirectories = {
+      getSnapshot: () => model.getUnavailableDirectories(),
+      subscribe: listener => model.subscribeUnavailableDirectories(listener),
+    }
   }
 
   async create(input: { path: string }): Promise<WorkspaceView> {
     const result = await this.model.create(input)
     if (!result.ok) throw new WorkspaceCreateError(result.error)
     return result.value.workspace
+  }
+
+  async updateEnvironment(environmentId: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<EnvironmentView> {
+    const result = await this.model.updateEnvironment({ environmentId, resources })
+    if (!result.ok) throw commandError('environment update', result.error)
+    return result.value.environment
+  }
+
+  async checkResources(resources: readonly EnvironmentResource[]): Promise<boolean> {
+    return (await this.model.checkResources({ resources })).ok
   }
 
   async initializeDefault(signal?: AbortSignal): Promise<WorkspaceView | undefined> {
@@ -201,6 +286,6 @@ export class WorkspaceController extends Service implements IWorkspaces {
   }
 }
 
-function commandError(operation: string, failure: RemoteFailure): Error {
-  return new Error(`workspace ${operation} failed: ${failure.code}: ${failure.message}`)
+function commandError(operation: string, failure: RemoteFailure): WorkspaceCommandError {
+  return new WorkspaceCommandError(operation, failure)
 }

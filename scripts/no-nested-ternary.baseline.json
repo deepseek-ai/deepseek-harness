@@ -41,9 +41,6 @@
   "apps/desktop-publisher/src/desktop-publish-qualification.mjs": {
     "2775d18dc22c7bf3a70bde76a26da0dfb1a4808b3db9cbcc71757183d24b5493": 1
   },
-  "apps/desktop-publisher/src/preflight-desktop-publish.mjs": {
-    "f7fe70b9c683c2a3b27dc0efde2d893ec206f0f802f1a909a1548a1ce062c021": 1
-  },
   "apps/desktop-publisher/tests/desktop-package-selection.spec.ts": {
     "2f654afea76f2965d885ea4f1e0993ff287015118b7072f94e33dc8695b07123": 1
   },
@@ -181,8 +178,7 @@
     "ec5be5ed41d78fd65ba7346d188ab86953f4b6dfa8279ca1d8abfcdda5dd8efa": 1
   },
   "apps/desktop/tests/retain-desktop-ci.spec.ts": {
-    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
-    "a1f60c513254a38c64af5b7fdcf874b050d63a9db48b8dc3ffea1fb008b48e71": 1
+    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1
   },
   "apps/desktop/tests/upload-with-credentials.spec.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 2,
@@ -3095,9 +3091,6 @@
     "76b1ae71385a799fec32596431c5f00a9c0f319bfbe89268502c02d0f6419384": 1,
     "ab65bb20cf8cc45bf586721e593744a7005305cbcdf03830a6ad25d9d6b0ae72": 1,
     "b7081a6fa4918c6283732bcc82f7a40858bc0cf9e426685d9db57278788d3661": 1
-  },
-  "scripts/primary-runtime/prepare.ts": {
-    "06b567daa92a1014eaa4b76c69cf0839c8569ccade3732b4bd331118872d8614": 1
   },
   "scripts/project-doc-site.ts": {
     "f14fe1e364de60fec871c12d11169108533d82ab7e9047028497be3e047f96fd": 1,

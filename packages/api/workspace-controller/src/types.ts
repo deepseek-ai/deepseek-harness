@@ -6,18 +6,35 @@
  */
 
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SessionActivity, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { EnvironmentId, EnvironmentResource, SessionActivity, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
-export type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+export type { DirectoryResource, EnvironmentId, EnvironmentResource, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 export type {
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap,
 } from '@deepseek-ai/dsh-workspace/types'
 export type { DirectoryEntry, DirectoryListing } from '@deepseek-ai/dsh-host-directory-picker/types'
 
+/** One saved environment projected for browser consumers. */
+export interface EnvironmentView {
+  readonly environmentId: EnvironmentId
+  /** The resources as the registry stores them, at least one; the first is the main directory, where a new Session starts. */
+  readonly resources: readonly EnvironmentResource[]
+  /** ISO-8601 creation instant. */
+  readonly createdAt: string
+  /** ISO-8601 last-mutation instant. */
+  readonly updatedAt: string
+}
+
 /** One durable Workspace projected for browser consumers. */
 export interface WorkspaceView {
   readonly workspaceId: WorkspaceId
-  /** Canonical host directory path. */
+  /** The saved environment the Workspace owns; new Sessions of the Workspace start in its main directory. */
+  readonly defaultEnvironmentId: EnvironmentId
+  /**
+   * Main folder of the Workspace's default environment: the physical host directory its new Sessions start in.
+   * It changes when the environment's resources change, and several Workspaces can have the same one;
+   * `workspaceId` is what identifies a Workspace.
+   */
   readonly path: string
   /** User-visible title. */
   readonly title: string
@@ -25,7 +42,7 @@ export interface WorkspaceView {
   readonly sessionIds: readonly SessionId[]
   /** ISO-8601 creation instant. */
   readonly createdAt: string
-  /** ISO-8601 last-mutation instant. */
+  /** ISO-8601 instant of the last change to the Workspace record or to its default environment, whichever is later. */
   readonly updatedAt: string
 }
 
@@ -33,8 +50,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The requested directory cannot back a Workspace. */
     'workspace/invalid-path': { readonly path: string }
-    /** Another Workspace already uses the requested name. */
-    'workspace/name-conflict': { readonly name: string }
     /**
      * The Session still has running work — its own turn, a subagent, a
      * background job, or an active schedule — so archiving was refused
@@ -62,6 +77,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly sessionId: SessionId
       readonly beforeSessionId?: SessionId
     }
+    /** No saved environment has that identity. */
+    'workspace/environment-not-found': { readonly environmentId: EnvironmentId }
+    /** The resource list is empty, repeats a directory, or names a new entry that is not an existing directory. */
+    'workspace/environment-resources-invalid': { readonly resources: readonly EnvironmentResource[] }
     /** The verb needs an interaction the composed backend does not serve. */
     'directory-picker/unavailable': { readonly capability: string }
     /** The target is not fully qualified, or the backend cannot list it. */
@@ -93,6 +112,32 @@ export interface WorkspaceRenameRequest {
 /** Workspace mutation returning the complete changed row. */
 export interface WorkspaceValue {
   readonly workspace: WorkspaceView
+}
+
+/** Replacement resource list of one saved environment. */
+export interface EnvironmentUpdateRequest {
+  readonly environmentId: EnvironmentId
+  /**
+   * The complete new list of resources, at least one, the main directory first. A directory's `path` is any
+   * fully qualified spelling of it; the stored record holds the physical path.
+   */
+  readonly resources: readonly EnvironmentResource[]
+}
+
+/** Environment mutation returning the complete changed record. */
+export interface EnvironmentValue {
+  readonly environment: EnvironmentView
+}
+
+/** Resources whose availability on the Host is asked for; the list need not be stored in any environment. */
+export interface EnvironmentResourcesCheckRequest {
+  readonly resources: readonly EnvironmentResource[]
+}
+
+/** Answer of one availability check. */
+export interface EnvironmentResourcesCheckValue {
+  /** The checked resources that are unavailable now, in the order they were given. */
+  readonly unavailable: readonly EnvironmentResource[]
 }
 
 /** Workspace registration deletion. */
@@ -175,6 +220,8 @@ export interface WorkspacePinValue {
 /** Complete reconnect baseline for Workspace browser state. */
 export interface WorkspaceBaseline {
   readonly items: readonly WorkspaceView[]
+  /** The default environment of each Workspace in `items`, in the same order. */
+  readonly environments: readonly EnvironmentView[]
   readonly archivedSessionIds: readonly SessionId[]
   /** Registry-global pin set, most recently pinned first. */
   readonly pinnedSessionIds: readonly SessionId[]
@@ -192,6 +239,8 @@ export type WorkspaceFollowIncrement =
   | { readonly type: 'order'; readonly workspaceIds: readonly WorkspaceId[] }
   | { readonly type: 'archived'; readonly archivedSessionIds: readonly SessionId[] }
   | { readonly type: 'pinned'; readonly pinnedSessionIds: readonly SessionId[] }
+  | { readonly type: 'environment'; readonly environment: EnvironmentView }
+  | { readonly type: 'environmentRemoved'; readonly environmentId: EnvironmentId }
 
 /** Workspace state stream; every generation starts with exactly one baseline. */
 export type WorkspaceFollowFrame =

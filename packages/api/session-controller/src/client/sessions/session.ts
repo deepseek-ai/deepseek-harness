@@ -355,6 +355,11 @@ export class Session implements SessionFace {
     return this.remote.session.updateQueue({ sessionId: this.sessionId, itemId, action })
   }
 
+  /** Wake an idle Agent to consume already-pending queued messages in original order. */
+  async resumeQueue(): Promise<RemoteResult<{ accepted: true }>> {
+    return this.remote.session.resumeQueue({ sessionId: this.sessionId })
+  }
+
   /**
    * Stop the active turn while the Host preserves pending inbox work; failures
    * land in promptError (same error-strip display slot). A subagent address

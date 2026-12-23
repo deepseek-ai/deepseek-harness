@@ -37,7 +37,7 @@
       "path": "../store"
     },
     {
-      "path": "../shortcuts/tsconfig.client.json"
+      "path": "../ui-code-viewer"
     },
     {
       "path": "../ui-dockkit"

@@ -3,6 +3,12 @@ import {
   ClientWorkspaceModel, type WorkspaceRemote,
 } from '../src/client/index.ts'
 import type {
+  EnvironmentId,
+  EnvironmentResourcesCheckRequest,
+  EnvironmentResourcesCheckValue,
+  EnvironmentUpdateRequest,
+  EnvironmentValue,
+  EnvironmentView,
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
   WorkspaceArchiveAllSessionsRequest,
@@ -27,9 +33,14 @@ import type {
 import { RemoteError, type RemoteFailure, type RemoteResult, type RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import { streamHandle } from '@deepseek-ai/dsh-remote-mock'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { DirectoryResource } from '@deepseek-ai/dsh-workspace/types'
+
+/** Directory resources of the given paths, in order. */
+const dirs = (...paths: string[]): DirectoryResource[] => paths.map(path => ({ kind: 'dir', path }))
 
 const sid = (id: string): SessionId => id as SessionId
 const wid = (id: string): WorkspaceId => id as WorkspaceId
+const eid = (id: string): EnvironmentId => id as EnvironmentId
 
 function workspace(
   id: string,
@@ -38,11 +49,26 @@ function workspace(
 ): WorkspaceView {
   return {
     workspaceId: wid(id),
+    defaultEnvironmentId: eid(`env-${id}`),
     path: `/w/${id}`,
     title: id,
     sessionIds,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt,
+  }
+}
+
+function environment(
+  id: string,
+  updatedAt = '2026-01-01T00:00:00.000Z',
+  overrides: Partial<EnvironmentView> = {},
+): EnvironmentView {
+  return {
+    environmentId: eid(id),
+    resources: [{ kind: 'dir', path: `/e/${id}` }],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt,
+    ...overrides,
   }
 }
 
@@ -77,6 +103,13 @@ class FakeWorkspaceRemote implements WorkspaceRemote {
     Promise.resolve(remoteOk({ workspace: workspace(request.path.split('/').pop() ?? 'workspace'), created: true }))
   onRename: (request: WorkspaceRenameRequest) => Promise<RemoteResult<WorkspaceValue>> = request =>
     Promise.resolve(remoteOk({ workspace: { ...workspace(String(request.workspaceId)), title: request.title } }))
+  onUpdateEnvironment: (request: EnvironmentUpdateRequest) => Promise<RemoteResult<EnvironmentValue>> = request =>
+    Promise.resolve(remoteOk({
+      environment: environment(String(request.environmentId), undefined, { resources: request.resources }),
+    }))
+  onCheckResources: (request: EnvironmentResourcesCheckRequest) => Promise<RemoteResult<EnvironmentResourcesCheckValue>> = () =>
+    Promise.resolve(remoteOk({ unavailable: [] }))
+
   onDelete: (_request: WorkspaceDeleteRequest) => Promise<RemoteResult<WorkspaceDeleteValue>> = () =>
     Promise.resolve(remoteOk({ deleted: true }))
   onInsertBefore: (
@@ -117,6 +150,16 @@ class FakeWorkspaceRemote implements WorkspaceRemote {
   rename(request: WorkspaceRenameRequest): Promise<RemoteResult<WorkspaceValue>> {
     this.record('rename', request)
     return this.onRename(request)
+  }
+
+  updateEnvironment(request: EnvironmentUpdateRequest): Promise<RemoteResult<EnvironmentValue>> {
+    this.record('updateEnvironment', request)
+    return this.onUpdateEnvironment(request)
+  }
+
+  checkResources(request: EnvironmentResourcesCheckRequest): Promise<RemoteResult<EnvironmentResourcesCheckValue>> {
+    this.record('checkResources', request)
+    return this.onCheckResources(request)
   }
 
   delete(request: WorkspaceDeleteRequest): Promise<RemoteResult<WorkspaceDeleteValue>> {
@@ -179,8 +222,9 @@ function baseline(
   items: readonly WorkspaceView[] = [],
   archivedSessionIds: readonly SessionId[] = [],
   pinnedSessionIds: readonly SessionId[] = [],
+  environments: readonly EnvironmentView[] = [],
 ): void {
-  model.replaceBaseline({ items, archivedSessionIds, pinnedSessionIds })
+  model.replaceBaseline({ items, environments, archivedSessionIds, pinnedSessionIds })
 }
 
 describe('ClientWorkspaceModel', () => {
@@ -604,5 +648,152 @@ describe('ClientWorkspaceModel', () => {
     expect(model.getSnapshot().items).toEqual([])
     model.removeView(wid('gone'))
     expect(model.getSnapshot().items).toEqual([])
+  })
+
+  it('installs the baseline environments and merges later ones, keeping the newer projection of each', () => {
+    const model = modelFor()
+    expect(model.getEnvironments()).toEqual([])
+    baseline(model, [], [], [], [environment('first'), environment('second', '2026-02-01T00:00:00.000Z')])
+    const installed = model.getEnvironments()
+    expect(installed.map(row => row.environmentId)).toEqual(['first', 'second'])
+    // The list keeps its identity while no environment changes.
+    model.upsertView(workspace('unrelated'))
+    model.upsertEnvironment(environment('second', '2026-01-15T00:00:00.000Z', { resources: [{ kind: 'dir', path: '/e/stale' }] }))
+    expect(model.getEnvironments()).toBe(installed)
+
+    model.upsertEnvironment(environment('third'))
+    model.upsertEnvironment(environment('first', '2026-03-01T00:00:00.000Z', { resources: [{ kind: 'dir', path: '/e/moved' }, { kind: 'dir', path: '/e/first' }] }))
+    expect(model.getEnvironments()).not.toBe(installed)
+    expect(model.getEnvironments()).toEqual([
+      environment('first', '2026-03-01T00:00:00.000Z', { resources: [{ kind: 'dir', path: '/e/moved' }, { kind: 'dir', path: '/e/first' }] }),
+      environment('second', '2026-02-01T00:00:00.000Z'),
+      environment('third'),
+    ])
+
+    baseline(model, [], [], [], [environment('fresh')])
+    expect(model.getEnvironments()).toEqual([environment('fresh')])
+  })
+
+  it('removes an environment and never installs it again from a later frame, reply, or baseline', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    baseline(model, [], [], [], [environment('gone'), environment('kept')])
+
+    model.removeEnvironment(eid('gone'))
+    expect(model.getEnvironments()).toEqual([environment('kept')])
+    const afterRemoval = model.getEnvironments()
+    model.removeEnvironment(eid('gone'))
+    model.upsertEnvironment(environment('gone', '2026-06-01T00:00:00.000Z'))
+    remote.onUpdateEnvironment = () => Promise.resolve(remoteOk({ environment: environment('gone', '2026-06-01T00:00:00.000Z') }))
+    await expect(model.updateEnvironment({ environmentId: eid('gone'), resources: dirs('/e/late') })).resolves.toMatchObject({ ok: true })
+    expect(model.getEnvironments()).toBe(afterRemoval)
+    baseline(model, [], [], [], [environment('gone'), environment('kept')])
+    expect(model.getEnvironments()).toEqual([environment('kept')])
+
+    // A removal that arrives before the environment itself still keeps it out.
+    model.removeEnvironment(eid('early'))
+    model.upsertEnvironment(environment('early'))
+    expect(model.getEnvironments()).toEqual([environment('kept')])
+  })
+
+  it('records, per checked path, whether the Host reported the directory unavailable', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    const listener = vi.fn()
+    const unsubscribe = model.subscribeUnavailableDirectories(listener)
+    const none = model.getUnavailableDirectories()
+    expect([...none]).toEqual([])
+
+    remote.onCheckResources = () => Promise.resolve(remoteOk({ unavailable: dirs('/e/gone') }))
+    await expect(model.checkResources({ resources: dirs('/e/kept', '/e/gone') })).resolves.toMatchObject({ ok: true })
+    expect(remote.calls).toContainEqual({ method: 'checkResources', request: { resources: dirs('/e/kept', '/e/gone') } })
+    expect([...model.getUnavailableDirectories()]).toEqual(['/e/gone'])
+    expect(listener).toHaveBeenCalledTimes(1)
+    // The same answer keeps the set's identity and notifies nobody.
+    const recorded = model.getUnavailableDirectories()
+    await model.checkResources({ resources: dirs('/e/gone') })
+    expect(model.getUnavailableDirectories()).toBe(recorded)
+    expect(listener).toHaveBeenCalledTimes(1)
+    // A check answers only for the paths it named: another path joins, the first stays.
+    remote.onCheckResources = () => Promise.resolve(remoteOk({ unavailable: dirs('/e/other') }))
+    await model.checkResources({ resources: dirs('/e/other') })
+    expect([...model.getUnavailableDirectories()].sort()).toEqual(['/e/gone', '/e/other'])
+    // A directory that is back leaves the set at the next check that names it.
+    remote.onCheckResources = () => Promise.resolve(remoteOk({ unavailable: [] }))
+    await model.checkResources({ resources: dirs('/e/gone') })
+    expect([...model.getUnavailableDirectories()]).toEqual(['/e/other'])
+    expect(listener).toHaveBeenCalledTimes(3)
+
+    // A check the Host does not answer changes nothing.
+    remote.onCheckResources = () => Promise.resolve(workspaceError(new RemoteError('gateway/internal', 'wire down', {})))
+    const before = model.getUnavailableDirectories()
+    await expect(model.checkResources({ resources: dirs('/e/other') })).resolves.toMatchObject({ ok: false })
+    expect(model.getUnavailableDirectories()).toBe(before)
+
+    // An older answer that arrives after a newer one does not overwrite it.
+    let answerOld: (result: RemoteResult<EnvironmentResourcesCheckValue>) => void = () => {}
+    remote.onCheckResources = () => new Promise((resolve) => { answerOld = resolve })
+    const old = model.checkResources({ resources: dirs('/e/late', '/e/only-old') })
+    remote.onCheckResources = () => Promise.resolve(remoteOk({ unavailable: [] }))
+    await model.checkResources({ resources: dirs('/e/late') })
+    answerOld(remoteOk({ unavailable: dirs('/e/late', '/e/only-old') }))
+    await old
+    expect([...model.getUnavailableDirectories()].sort()).toEqual(['/e/only-old', '/e/other'])
+
+    unsubscribe()
+    await model.checkResources({ resources: dirs('/e/only-old') })
+    expect([...model.getUnavailableDirectories()]).toEqual(['/e/other'])
+    expect(listener).toHaveBeenCalledTimes(4)
+  })
+
+  it('applies a resource replacement echo and leaves a refused one unapplied', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    baseline(model, [], [], [], [environment('kept'), environment('other')])
+
+    remote.onUpdateEnvironment = request => Promise.resolve(remoteOk({
+      environment: environment(String(request.environmentId), '2026-02-01T00:00:00.000Z', {
+        resources: request.resources,
+      }),
+    }))
+    await expect(model.updateEnvironment({ environmentId: eid('kept'), resources: dirs('/e/docs', '/e/kept') })).resolves.toMatchObject({ ok: true })
+    expect(remote.calls).toContainEqual({ method: 'updateEnvironment', request: { environmentId: 'kept', resources: dirs('/e/docs', '/e/kept') } })
+    expect(model.getEnvironments()).toEqual([
+      environment('kept', '2026-02-01T00:00:00.000Z', { resources: [{ kind: 'dir', path: '/e/docs' }, { kind: 'dir', path: '/e/kept' }] }),
+      environment('other'),
+    ])
+
+    remote.onUpdateEnvironment = () => Promise.resolve(workspaceError(
+      new RemoteError('workspace/environment-resources-invalid', 'not a directory', { resources: dirs('/missing') }),
+    ))
+    const afterUpdate = model.getEnvironments()
+    await expect(model.updateEnvironment({ environmentId: eid('kept'), resources: dirs('/missing') })).resolves.toMatchObject({
+      ok: false, error: { code: 'workspace/environment-resources-invalid', details: { resources: dirs('/missing') } },
+    })
+    expect(model.getEnvironments()).toBe(afterUpdate)
+  })
+
+  it('notifies subscribers when an environment is added, changed, or removed, and not for a no-op', async () => {
+    const model = modelFor()
+    baseline(model, [], [], [], [environment('one')])
+    await Promise.resolve()
+    const listener = vi.fn()
+    model.subscribe(listener)
+
+    model.upsertEnvironment(environment('two'))
+    await Promise.resolve()
+    expect(listener).toHaveBeenCalledTimes(1)
+    model.upsertEnvironment(environment('one', '2026-02-01T00:00:00.000Z', { resources: [{ kind: 'dir', path: '/e/moved' }] }))
+    await Promise.resolve()
+    expect(listener).toHaveBeenCalledTimes(2)
+    model.removeEnvironment(eid('two'))
+    await Promise.resolve()
+    expect(listener).toHaveBeenCalledTimes(3)
+
+    model.removeEnvironment(eid('two'))
+    model.removeEnvironment(eid('never-delivered'))
+    model.upsertEnvironment(environment('one', '2026-01-15T00:00:00.000Z'))
+    await Promise.resolve()
+    expect(listener).toHaveBeenCalledTimes(3)
   })
 })

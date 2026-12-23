@@ -30,12 +30,13 @@ export interface FsCalls {
   readonly maxRealpathInFlight: number
 }
 
-/** Seeding report. */
+/** Seeding report: the corpus and the filesystem calls of the registry startup that groups it into Workspaces. */
 export interface SeedReport {
   readonly mode: 'seed'
   readonly sessions: number
   readonly projects: number
   readonly workspaces: number
+  readonly calls: FsCalls
 }
 
 /** Cold `sessionPersistence.list()` in a fresh process. */
@@ -159,9 +160,12 @@ async function seed(root: string): Promise<SeedReport> {
   })
   const ctx = new Context()
   let workspaces: number
+  let calls: FsCalls
   try {
     await mountStorage(ctx, root)
+    takeCalls()
     await ctx.plugin(WorkspaceRegistry)
+    calls = takeCalls()
     workspaces = ctx.workspaceRegistry.list().length
   } finally {
     await ctx.fiber.dispose()
@@ -169,7 +173,7 @@ async function seed(root: string): Promise<SeedReport> {
   for (let project = EXISTING_PROJECTS; project < PROJECTS; project++) {
     await rm(projectDirectory(root, project), { recursive: true })
   }
-  return { mode: 'seed', sessions: headers.length, projects: PROJECTS, workspaces }
+  return { mode: 'seed', sessions: headers.length, projects: PROJECTS, workspaces, calls }
 }
 
 async function measureList(root: string): Promise<ListReport> {

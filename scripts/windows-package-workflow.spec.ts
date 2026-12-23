@@ -7,7 +7,7 @@ import yaml from 'js-yaml'
 import { expect, it } from 'vitest'
 
 const root = resolve(import.meta.dirname, '..')
-const workflow = yaml.load(readFileSync(resolve(root, '.github/workflows/windows-package.yml'), 'utf8')) as {
+interface Workflow {
   on: Record<string, { inputs: Record<string, { type?: string; required?: boolean; default?: string; description?: string }> }>
   permissions: Record<string, string>
   jobs: Record<string, {
@@ -27,10 +27,17 @@ const workflow = yaml.load(readFileSync(resolve(root, '.github/workflows/windows
     }>
   }>
 }
-const job = workflow.jobs.package!
 
-it('serializes Linux and Windows packaging jobs on the same host', () => {
-  const linux = yaml.load(readFileSync(resolve(root, '.github/workflows/linux-package.yml'), 'utf8')) as typeof workflow
+function windowsWorkflow(arch: string, filename: string) {
+  const workflow = yaml.load(readFileSync(resolve(root, '.github/workflows', filename), 'utf8')) as Workflow
+  return { arch, workflow, job: workflow.jobs.package! }
+}
+
+const x64 = windowsWorkflow('x64', 'windows-package.yml')
+const workflows = [x64, windowsWorkflow('arm64', 'windows-arm64-package.yml')]
+
+it.each(workflows)('Windows $arch: serializes Linux and Windows packaging jobs on the same host', ({ job }) => {
+  const linux = yaml.load(readFileSync(resolve(root, '.github/workflows/linux-package.yml'), 'utf8')) as Workflow
   expect(linux.jobs.package!.concurrency).toEqual(job.concurrency)
   expect(linux.jobs.package!['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'dsh-linux-package'])
   expect(Object.keys(linux.on)).toEqual(['workflow_dispatch'])
@@ -48,7 +55,7 @@ it.skipIf(process.platform !== 'win32')('resets only the allocated checkout with
     writeFileSync(resolve(external, 'keep.txt'), 'keep')
     symlinkSync(external, resolve(workspace, 'node_modules'), 'junction')
     const script = resolve(directory, 'reset.ps1')
-    writeFileSync(script, job.steps.find(step => step.name === 'Reset packaging checkout')!.run!)
+    writeFileSync(script, x64.job.steps.find(step => step.name === 'Reset packaging checkout')!.run!)
     const run = (target: string) => execFileSync('pwsh', ['-NoProfile', '-File', script], {
       cwd: directory,
       env: { ...process.env, RUNNER_WORKSPACE: parent, GITHUB_WORKSPACE: target },
@@ -68,10 +75,11 @@ it.skipIf(process.platform !== 'win32')('resets only the allocated checkout with
   }
 })
 
-it('routes manual packaging to the dedicated runner with explicit preset and signing selection', () => {
+it.each(workflows)('Windows $arch: routes manual packaging to the dedicated runner with explicit preset and signing selection', ({ job, workflow, arch }) => {
   expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
   expect(workflow.on.workflow_dispatch).toMatchObject({ inputs: { version_mode: { default: 'default', options: ['default', 'follow-dsh', 'build-number', 'manual'] } } })
   expect(workflow.jobs.package).not.toHaveProperty('name')
+  expect(job.env.DSH_DESKTOP_TARGET_ARCH).toBe(arch)
   expect(job['runs-on']).toBe('dsh-win-package-trial')
   expect(JSON.stringify(job.env)).not.toContain('runner.')
   expect(job.steps.find(step => step.name === 'Configure persistent pnpm store')?.env?.DSH_DESKTOP_PACKAGE_CACHE_DIR)
@@ -98,10 +106,10 @@ it('routes manual packaging to the dedicated runner with explicit preset and sig
     .toBe('${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}')
 })
 
-it('validates before building and passes the same mode and version to checks and packaging', () => {
+it.each(workflows)('Windows $arch: validates before building and passes the same mode and version to checks and packaging', ({ job, arch }) => {
   const settings = job.steps.find(step => step.id === 'settings')!
   expect(settings.env).toEqual({ PACKAGE_BUILD_VERSION: '${{ inputs.build_version }}' })
-  const commands = job.steps.filter(step => step.run?.includes('package:desktop:win:x64'))
+  const commands = job.steps.filter(step => step.run?.includes(`package:desktop:win:${arch}`))
   expect(commands).toHaveLength(2)
   expect(commands[0]!.run).toContain("'--check'")
   for (const step of commands) {
@@ -114,7 +122,7 @@ it('validates before building and passes the same mode and version to checks and
   expect(job.steps.some(step => step.run?.includes('.env.windows'))).toBe(false)
 })
 
-it('retains failure diagnostics and uploads only the selected successful installer', () => {
+it.each(workflows)('Windows $arch: retains failure diagnostics and uploads only the selected successful installer', ({ job, workflow, arch }) => {
   const uploads = job.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'))
   expect(uploads).toHaveLength(1)
   const archive = workflow.jobs['upload-artifact']!
@@ -122,13 +130,14 @@ it('retains failure diagnostics and uploads only the selected successful install
   expect(uploads[0]!.if).toBe("always() && steps.checkout.outcome == 'success'")
   expect(uploads[0]!.with).toMatchObject({
     path: '${{ github.workspace }}/apps/desktop/.desktop-build/packaging-runs/',
+    name: `windows-${arch}-package-logs-` + '${{ github.run_id }}-${{ github.run_attempt }}',
     'include-hidden-files': true,
   })
-  expect(archive.env.DESKTOP_ARCHIVE_NAME).toBe('windows-x64-${{ inputs.signing }}-${{ needs.package.outputs.version }}-${{ github.run_id }}-${{ needs.package.outputs.attempt }}.zip')
+  expect(archive.env.DESKTOP_ARCHIVE_NAME).toBe(`windows-${arch}-` + '${{ inputs.signing }}-${{ needs.package.outputs.version }}-${{ github.run_id }}-${{ needs.package.outputs.attempt }}.zip')
   expect(archival[0]!.with).toMatchObject({ path: '${{ steps.archive.outputs.path }}', 'if-no-files-found': 'error', archive: false, overwrite: true, name: '${{ env.DESKTOP_ARCHIVE_NAME }}' })
 })
 
-it('normalizes priority in the dependency and packaging shells before launching their children', () => {
+it.each(workflows)('Windows $arch: normalizes priority in the dependency and packaging shells before launching their children', ({ job }) => {
   const command = '& "$env:PACKAGE_CI_HELPERS/windows-packaging-priority.ps1" -BestEffort'
   expect(job.steps.find(entry => entry.name === 'Validate selected source and adapter support')!.run)
     .not.toContain('windows-packaging-priority.ps1')
@@ -144,8 +153,8 @@ it.skipIf(process.platform !== 'win32')('keeps the dependency store stable acros
     const workspace = resolve(directory, 'runner', 'repo')
     const packageCache = resolve(directory, 'tool-cache', 'desktop')
     const store = resolve(parse(directory).root, '.pnpm-store')
-    const step = job.steps.find(entry => entry.name === 'Configure persistent pnpm store')!
-    expect(job.steps.indexOf(step)).toBeLessThan(job.steps.findIndex(entry => entry.name === 'Install locked dependencies'))
+    const step = x64.job.steps.find(entry => entry.name === 'Configure persistent pnpm store')!
+    expect(x64.job.steps.indexOf(step)).toBeLessThan(x64.job.steps.findIndex(entry => entry.name === 'Install locked dependencies'))
     const script = resolve(directory, 'store.ps1')
     writeFileSync(script, "$ErrorActionPreference = 'Stop'\n" + step.run!)
     const outputs = ['first', 'second'].map((run) => {
@@ -182,7 +191,7 @@ it.skipIf(process.platform !== 'win32')('keeps the dependency store stable acros
   }
 })
 
-it('pins environment helpers to the workflow commit before selecting product source', () => {
+it.each(workflows)('Windows $arch: pins environment helpers to the workflow commit before selecting product source', ({ job }) => {
   const helper = job.steps.find(step => step.name === 'Checkout workflow helpers')!
   const stage = job.steps.find(step => step.name === 'Stage workflow helpers')!
   const source = job.steps.find(step => step.id === 'checkout')!
@@ -208,7 +217,7 @@ it.skipIf(process.platform !== 'win32')('stages helpers that remain usable when 
       writeFileSync(resolve(scripts, name), readFileSync(resolve(root, 'apps/desktop/scripts', name)))
     }
     const stage = resolve(directory, 'stage.ps1')
-    writeFileSync(stage, job.steps.find(step => step.name === 'Stage workflow helpers')!.run!)
+    writeFileSync(stage, x64.job.steps.find(step => step.name === 'Stage workflow helpers')!.run!)
     const env = { ...process.env, RUNNER_TEMP: temporary, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_ENV: resolve(directory, 'env') }
     execFileSync('pwsh', ['-NoProfile', '-File', stage], { cwd: source, env, stdio: 'pipe' })
     rmSync(scripts, { recursive: true })
@@ -223,7 +232,7 @@ it.skipIf(process.platform !== 'win32')('stages helpers that remain usable when 
   }
 })
 
-it('archives with native PowerShell and the persistent packaging store', () => {
+it.each(workflows)('Windows $arch: archives with native PowerShell and the persistent packaging store', ({ job, workflow }) => {
   const archival = workflow.jobs['upload-artifact']!
   expect(archival.defaults?.run.shell).toBe('pwsh')
   expect(archival.steps.find(step => step.name === 'Configure persistent pnpm store')?.run)

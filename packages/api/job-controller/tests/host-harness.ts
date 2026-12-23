@@ -34,6 +34,7 @@ export async function registerAgent(ctx: Context, rawId: string): Promise<Agent 
     ctx: scopeFiber.ctx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => {},
     cancel: () => {},
@@ -50,13 +51,14 @@ export async function registerAgent(ctx: Context, rawId: string): Promise<Agent 
  * handle's writers. A cancel settles the job as killed unless `slowStop`
  * keeps it stopping until the test settles it.
  */
-export function startJob(ctx: Context, options: { label?: string; owner?: SessionId; slowStop?: boolean } = {}) {
+export function startJob(ctx: Context, options: { label?: string; owner?: SessionId; slowStop?: boolean; attached?: boolean } = {}) {
   let settle!: (outcome: JobOutcome) => void
   let handle!: JobHandle
   const id = ctx.jobs.start({
     kind: 'bash',
     label: options.label ?? 'echo',
     ...options.owner !== undefined ? { owner: options.owner } : {},
+    ...options.attached === true ? { attached: true } : {},
     run: (job) => {
       handle = job
       return {

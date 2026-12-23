@@ -6,7 +6,10 @@ import { mkdirSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { chromium, type Browser, type Locator } from 'playwright'
 import { fixture, withReviewers } from './fixture.ts'
+import { retrySnapshot } from './snapshot.ts'
+import { Repository } from '../src/git.ts'
 import { render } from '../src/html.ts'
+import { buildReport } from '../src/report.ts'
 import type { Report } from '../src/types.ts'
 
 function paths(files: Locator) {
@@ -18,6 +21,7 @@ async function currentFile(tree: Locator, name: string) {
 }
 
 const sample = fixture()
+const artwork = 'packages/a/b/icon.svg'
 const supplied = process.argv.slice(2)
 const output = process.env.REVIEW_SCREENSHOTS
 let browser: Browser | undefined
@@ -34,9 +38,18 @@ try {
     // Give both analysis pages a second file without committing the fixture's dirty request.ts.
     const entry = 'packages/a/b/src/index.ts'
     const test = 'packages/a/b/tests/second.spec.ts'
+    const dictionary = 'packages/a/b/locale/en.json'
     sample.add(entry, "export type * from './request.ts'\nexport type Status = 'new'\n")
     sample.add(test, "test('second behavior', () => {})\n")
-    sample.git('add', entry, test)
+    sample.add(dictionary, '{"title":"Example"}\n')
+    sample.add(artwork, [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" id="fixture-art">',
+      '<script>window.unexpected = true</script>',
+      '<image href="https://example.invalid/asset.png"/>',
+      '<circle cx="32" cy="32" r="16" fill="blue"/>',
+      '</svg>',
+    ].join('\n'))
+    sample.git('add', entry, test, dictionary, artwork)
     sample.git('commit', '-qm', 'More source files')
     execFileSync(process.execPath, [
       fileURLToPath(new URL('../src/cli.ts', import.meta.url)),
@@ -87,6 +100,11 @@ try {
             const displayed = tab.locator('.entry > .patch > .filetop .path, .entry > .panel > .panelhead .path')
             const order = await files.evaluateAll(links => links.map(a => a.getAttribute('title')))
             assert.deepEqual(await displayed.allTextContents(), order, v + ' follows the tree')
+            const expand = tab.locator('#show-copies')
+            if (await expand.count()) {
+              assert(await displayed.filter({ visible: true }).count() < order.length)
+              await expand.check()
+            }
             assert.equal(await displayed.filter({ visible: true }).count(), order.length)
           }
           if (output) await tab.screenshot({ path: join(output, `${pr}-${v}-${width}.png`) })
@@ -102,6 +120,16 @@ try {
       const folder = tree.locator('summary[title="packages/a/b"]')
       const alpha = tree.locator('a[title="packages/a/b/src/alpha.ts"]')
       await folder.waitFor()
+      const generated = tab.locator('aside a[href="#123/generated"]')
+      const emptyToggle = tab.getByLabel('Show empty groups')
+      assert.equal(await generated.isVisible(), false)
+      await emptyToggle.check()
+      assert.equal(await generated.isVisible(), true)
+      await emptyToggle.uncheck()
+      const betaPatch = tab.locator('.patch:has(.filetop:has-text("beta.ts"))')
+      assert.equal(await betaPatch.isVisible(), false)
+      await tab.getByLabel('Show 1 duplicate patch').check()
+      assert(await betaPatch.isVisible())
       assert.equal(await folder.locator('.tree-name').textContent(), 'packages/a/b')
       assert.equal(await tree.locator('.tree-file').count(), payload.reports[0]?.files.length)
       await folder.press('Enter')
@@ -125,6 +153,25 @@ try {
       assert.equal(await tree.locator('details[open]').count(), 0)
       await tree.getByRole('button', { name: 'Expand all folders' }).click()
       await alpha.waitFor()
+      for (const [group, path] of [['locale', 'packages/a/b/locale/en.json'], ['media', 'packages/a/b/icon.svg']] as const) {
+        await tab.locator(`aside [href="#123/${group}"]`).click()
+        await tab.locator(`[data-view="#123/${group}"]`).waitFor()
+        assert.deepEqual(await paths(tree.locator('.tree-file')), [path])
+        assert.deepEqual(await tab.locator('.filetop .path').allTextContents(), [path])
+      }
+      const preview = tab.locator('.svg-comparison svg')
+      await preview.scrollIntoViewIfNeeded()
+      assert(await preview.evaluate(image => (image as SVGSVGElement).getBBox().width > 0))
+      assert.equal(await tab.locator('#fixture-art').count(), 0)
+      assert.equal(await tab.locator('.patch .line:visible').count(), 0)
+      await tab.getByText('SVG source diff', { exact: true }).click()
+      await tab.locator('.patch .line:visible').first().waitFor()
+      const imageIndex = payload.reports[0]?.files.findIndex(f => f.path === artwork)
+      assert(imageIndex !== undefined && imageIndex >= 0)
+      await tab.evaluate((index) => { location.hash = '#123/file/' + String(index) + '/h4' }, imageIndex)
+      await tab.locator('.sought:visible').waitFor()
+      assert.match(await tab.locator('.sought').innerText(), /circle/)
+      assert.equal(await tab.evaluate(() => 'unexpected' in window), false)
       await tab.locator('aside [href="#123/code"]').click()
       const compact = tab.locator('[data-view="#123/code"] summary[title="packages/a/b/src"]')
       await compact.waitFor()
@@ -132,6 +179,9 @@ try {
       assert.equal(await tree.locator('.tree-file').count(), 4)
       await tree.locator('a[title="packages/a/b/src/beta.ts"]').click()
       await currentFile(tree, 'beta.ts')
+      assert(await betaPatch.isVisible())
+      await tab.locator('#show-copies').uncheck()
+      assert.equal(await betaPatch.isVisible(), false)
       await tree.locator('.tree-file.current .delta').waitFor()
       await tab.locator('aside [href="#123/titles"]').click()
       await tab.locator('[data-view="#123/titles"] summary[title="packages/a/b/tests"]').waitFor()
@@ -230,10 +280,46 @@ try {
       await reviewer.selectOption('')
       await frame.locator('.file-tree [title="docs/renamed.md"]').waitFor()
       assert.deepEqual(await paths(scopedFiles), all)
+      const inventory = 'docs/persistence-schema.json'
+      function revision(added: boolean) {
+        sample.add(inventory, retrySnapshot(added))
+        sample.git('add', inventory)
+        sample.git('commit', '-qm', 'Record schema')
+        return sample.git('rev-parse', 'HEAD')
+      }
+      const base = revision(false)
+      const head = revision(true)
+      const schema = buildReport(new Repository(sample.dir), { ...report.pull, baseRefOid: base, headRefOid: head })
+      assert.deepEqual(schema.notices, [])
+      const changes = await render(selection, [schema], true)
+      await tab.goto('about:blank')
+      await tab.setContent(changes)
+      assert.equal(await tab.locator('.object-card').count(), 2)
+      assert.equal(await tab.locator('.property-line.add').count(), 3)
+      assert.match(await tab.locator('.property-line.context').innerText(), /id\?: string/)
+      const event = tab.locator('.event-row')
+      await event.locator('summary').first().press('Enter')
+      assert.equal(await event.locator('.event-path:visible').count(), 3)
+      await tab.getByText('Inventory diff', { exact: false }).click()
+      await tab.locator('.sought').waitFor()
+      await tab.getByText('Back to Persistence').click()
+      await event.waitFor()
       // GitHub Preview can display markup without executing the interactive reader.
       const plain = await browser.newPage({ javaScriptEnabled: false })
+      await plain.setContent(changes)
+      assert.equal(await plain.locator('.property-line.add:visible').count(), 3)
+      await plain.locator('.event-name').click()
+      assert.match(await plain.locator('.event-body').innerText(), /always/)
       await plain.setContent(embedded)
       assert.equal(embedded.includes('.embedded:has('), false)
+      await plain.locator('label[for="tab-locale"]').click()
+      assert.match(await plain.locator('.page-locale').innerText(), /en\.json/)
+      await plain.locator('label[for="tab-media"]').click()
+      assert.match(await plain.locator('.page-media').innerText(), /icon\.svg/)
+      const staticPreview = plain.locator('.page-media svg[role="img"]')
+      assert(await staticPreview.evaluate(image => (image as SVGSVGElement).getBBox().width > 0))
+      assert.equal(await plain.locator('.page-media pre:visible').count(), 0)
+      assert.equal(await plain.locator('#fixture-art').count(), 0)
       await plain.locator('label[for="tab-api"]').click()
       const branch = plain.locator('.page-api summary[title="packages/a/b/src"]')
       await branch.click()
@@ -246,6 +332,8 @@ try {
       assert.match(await plain.locator('.page-titles').innerText(), /second behavior/)
       const previewFiles = plain.locator('.preview-tree .tree-name[title]:visible')
       await plain.locator('label[for="tab-repeat"]').click()
+      assert.equal(await previewFiles.count(), 1)
+      await plain.locator('.page-repeat').getByText('Show 1 duplicate patch').click()
       assert.equal(await previewFiles.count(), 2)
       assert.equal(await plain.locator('.page-repeat .after:visible').count(), 2)
       await plain.locator('label[for="reviewer-1"]').click()
@@ -254,14 +342,19 @@ try {
       assert.match(await plain.locator('.page-code').innerText(), /title\?: string/)
       await plain.locator('label[for="reviewer-2"]').click()
       assert.deepEqual(await paths(previewFiles), bob)
+      assert.equal(await plain.locator('#preview-copies').isVisible(), false)
       await plain.locator('label[for="reviewer-unassigned"]').click()
       assert.deepEqual(await paths(previewFiles), unassigned)
       const empty = await render(selection, [{ ...report, reviewers: [] }], true)
       await plain.setContent(empty)
       await plain.locator('label[for="reviewer-unassigned"]').click()
+      assert.equal(await previewFiles.count(), all.length - 1)
+      await plain.locator('#preview-copies').check()
       assert.deepEqual(await paths(previewFiles), all)
       await plain.setContent(await render(selection, [report], true))
       await plain.locator('label[for="tab-all"]').click()
+      assert.equal(await previewFiles.count(), all.length - 1)
+      await plain.locator('#preview-copies').check()
       assert.deepEqual(await paths(previewFiles), all)
       await plain.close()
       await tab.goto('about:blank')

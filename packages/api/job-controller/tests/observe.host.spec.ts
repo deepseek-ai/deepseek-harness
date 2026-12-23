@@ -241,6 +241,7 @@ describe('JobController', () => {
       ctx,
       send: () => {},
       followup: () => {},
+      wake: () => {},
       steer: () => {},
       inject: () => {},
       cancel: () => {},

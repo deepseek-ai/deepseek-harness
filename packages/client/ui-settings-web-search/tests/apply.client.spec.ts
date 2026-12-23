@@ -53,7 +53,7 @@ describe('ui-settings-web-search apply', () => {
   })
 
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.credentials', 'remote.web', 'configForms'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote:credentials', 'remote:web', 'configForms'])
   })
 
   it('registers the page while the Host serves the web namespace, titled in the active locale', async () => {

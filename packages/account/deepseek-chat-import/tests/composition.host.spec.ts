@@ -173,10 +173,10 @@ async function boot(
     },
   })
   const workspace = await ctx.workspaceRegistry.create(workspacePath)
-  const post = (body: Uint8Array): Promise<Response> => {
+  const post = (body: Uint8Array, workspaceId: string = workspace.id): Promise<Response> => {
     const route = routes.get(UPLOAD_PATH)
     if (route === undefined) throw new Error('upload route is not registered')
-    return route.fetch(new Request(`http://127.0.0.1${UPLOAD_PATH}?workspaceId=${workspace.id}`, {
+    return route.fetch(new Request(`http://127.0.0.1${UPLOAD_PATH}?workspaceId=${workspaceId}`, {
       method: 'POST', body: new Uint8Array(body), headers: { 'content-type': 'application/octet-stream' },
     }))
   }
@@ -283,6 +283,9 @@ it('imports an uploaded archive through the registered route into a chosen Works
   }))).text()).rejects.toThrow('registry broken')
   expect(logged).toHaveBeenCalledWith('deepseek-chat-import: import failed', new Error('registry broken'))
   lookup.mockRestore()
+  // An id the registry holds no Workspace for is answered before the archive is read.
+  expect(await lines(await post(new Uint8Array(4097), 'unregistered')))
+    .toEqual([{ type: 'outcome', outcome: { ok: false, error: { reason: 'workspace-not-found', message: 'workspace unregistered does not exist' } } }])
   expect(await lines(await post(new Uint8Array(4097))))
     .toEqual([{ type: 'outcome', outcome: { ok: false, error: { reason: 'too-large', message: 'the archive exceeds 4096 bytes' } } }])
 

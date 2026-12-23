@@ -157,6 +157,18 @@ const PROMPT_CACHE_KEY_MODE_GATE: Record<PiAiPromptCacheKeyMode, true> = {
 /** The `prompt_cache_key` modes a profile may name. */
 export const PROMPT_CACHE_KEY_MODES = Object.keys(PROMPT_CACHE_KEY_MODE_GATE) as readonly PiAiPromptCacheKeyMode[]
 
+/** The thinking controls pi-ai sends to a Gemini model. */
+export type PiAiGoogleThinkingConfig = NonNullable<GoogleCompat['thinkingConfig']>
+
+/** Drift gate over {@link PiAiGoogleThinkingConfig}; a new upstream control fails compilation until named. */
+const GOOGLE_THINKING_CONFIG_GATE: Record<PiAiGoogleThinkingConfig, true> = {
+  level: true,
+  budget: true,
+}
+
+/** The Gemini thinking controls a profile may name. */
+export const GOOGLE_THINKING_CONFIGS = Object.keys(GOOGLE_THINKING_CONFIG_GATE) as readonly PiAiGoogleThinkingConfig[]
+
 /** The request-state placeholders a `chat_template_kwargs` value may name. */
 export type PiAiChatTemplateVar = Extract<ChatTemplateKwargValue, object>['$var']
 
@@ -349,6 +361,8 @@ const MISTRAL_COMPAT_GATE = {
 /** Disposition of every `GoogleCompat` field, which both Google protocols share. */
 const GOOGLE_COMPAT_GATE = {
   supportsStrictMode: 'offer',
+  thinkingConfig: 'offer',
+  requiresToolCallId: 'offer',
 } as const satisfies Record<keyof GoogleCompat, CompatDisposition>
 
 /**
@@ -488,10 +502,27 @@ export interface PiAiCompatProfile {
    * Whether the endpoint accepts strict tool schemas; `openai-completions`,
    * the three Responses protocols, `bedrock-converse-stream`,
    * `mistral-conversations`, `google-generative-ai`, `google-vertex`.
-   * Unset, the two Google protocols decide from the model id and
-   * `mistral-conversations` sends no strict tool.
+   * Unset keeps the installed catalog entry's value; without one, the two
+   * Google protocols decide from the model id and `mistral-conversations`
+   * sends no strict tool.
    */
   supportsStrictMode?: boolean
+  /**
+   * How a Gemini model takes its thinking setting: `level` sends
+   * `thinkingLevel` (Gemini 3 and later, Gemma 4) and `budget` sends
+   * `thinkingBudget` in tokens (Gemini 2.5). Unset keeps the installed catalog
+   * entry's value; without one, pi-ai decides from the model id and sends a
+   * budget to `gemini-helium`, whose id names no version.
+   * `google-generative-ai`, `google-vertex`.
+   */
+  thinkingConfig?: PiAiGoogleThinkingConfig
+  /**
+   * Whether function calls and their results must carry the tool call id, as
+   * Gemini 3 and later require. Unset keeps the installed catalog entry's
+   * value; without one, pi-ai decides from the version in the model id.
+   * `google-generative-ai`, `google-vertex`.
+   */
+  requiresToolCallId?: boolean
   /** Prompt-cache marker convention; `openai-completions`. */
   cacheControlFormat?: NonNullable<OpenAICompletionsCompat['cacheControlFormat']>
   /**
@@ -858,7 +889,9 @@ function resolveModelReasoning(
 }
 
 /** The compat block a materialized model carries, whichever protocol it speaks. */
-type ModelCompat = OpenAICompletionsCompat | OpenAIResponsesCompat | AnthropicMessagesCompat | BedrockCompat | MistralConversationsCompat
+type ModelCompat =
+  | OpenAICompletionsCompat | OpenAIResponsesCompat | AnthropicMessagesCompat
+  | BedrockCompat | MistralConversationsCompat | GoogleCompat
 
 /**
  * Model settings override route defaults and catalog values. Reject an incompatible model-specific

@@ -305,6 +305,16 @@ export interface SessionUpdateQueueValue {
   readonly accepted: true
 }
 
+/** Idle-queue resume request: wakes the Agent to consume existing pending inbox work in order. */
+export interface SessionResumeQueueRequest {
+  readonly sessionId: SessionId
+}
+
+/** Receipt after resuming an idle Agent's pending queue. */
+export interface SessionResumeQueueValue {
+  readonly accepted: true
+}
+
 /** Active-turn cancellation request. */
 export interface SessionCancelRequest {
   readonly sessionId: SessionId

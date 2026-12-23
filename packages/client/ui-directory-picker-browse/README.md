@@ -1,5 +1,5 @@
 ---
-description: "In-app directory-browsing surface: provider of the directory.browser.web Component Factory, the Miller-column Select Workspace Directory dialog used by workspace directory flows."
+description: "In-app directory-browsing surface: provider of the directory.browser.web Component Factory, the Miller-column Select folder dialog used by workspace directory flows."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package provides the in-app directory-browsing surface for the Web GUI as the reusable Component Factory `directory.browser.web`: a Select Workspace Directory dialog that lists, navigates, and creates folders through the Host, with no operating-system chooser involved. The web-app roster registers the Factory in every browser independently of which backend the Host mounted; [`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.md)'s browser half selects it and fills the three directory-flow holes declared by `ui-workspace`. Choose the browse interaction when the browser is remote or in-process and no local OS chooser exists; local deployments may prefer [`-native`](../ui-directory-picker-native/README.md).
+This package provides the in-app directory-browsing surface for the Web GUI as the reusable Component Factory `directory.browser.web`: a Select folder dialog that lists, navigates, and creates folders through the Host, with no operating-system chooser involved. The web-app roster registers the Factory in every browser independently of which backend the Host mounted; [`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.md)'s browser half selects it and fills the four directory-flow holes declared by `ui-workspace`. Choose the browse interaction when the browser is remote or in-process and no local OS chooser exists; local deployments may prefer [`-native`](../ui-directory-picker-native/README.md).
 
 ## Table of Contents
 

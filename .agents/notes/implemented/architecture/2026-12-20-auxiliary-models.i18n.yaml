@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-20-auxiliary-models.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-20-auxiliary-models.md
+/agent-note-independent-task-models-with-one-auxiliary-default:
+  en: d472842ddf063cde
+  zh: aed66c479580a4eb
+/agent-note-independent-task-models-with-one-auxiliary-default/problem:
+  en: 916e461bcbf110bd
+  zh: bc03d8d04e36e8b4
+/agent-note-independent-task-models-with-one-auxiliary-default/decision:
+  en: cc98e666eb424a0c
+  zh: 507974fa14be035d
+/agent-note-independent-task-models-with-one-auxiliary-default/alternatives-considered:
+  en: dd32f8e165590bc1
+  zh: 90d82c361ca2fdf1
+/agent-note-independent-task-models-with-one-auxiliary-default/consequences:
+  en: 6194fc3b216e6f49
+  zh: 2a3a5008bc7c8a9a

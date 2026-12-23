@@ -80,6 +80,7 @@ jobs:
       run:
         shell: pwsh
     env:
+      DSH_DESKTOP_TARGET_ARCH: x64
       PACKAGE_SOURCE_REF: ${{ inputs.source_ref }}
       # TODO: Remove this legacy source_ref mode mapping on 2027-01-04 with the parser aliases.
       PACKAGE_VERSION_MODE: ${{ inputs.version_mode == 'follow-dsh' && 'product' || inputs.version_mode == 'build-number' && 'auto' || inputs.version_mode }}
@@ -224,7 +225,7 @@ jobs:
         if: always() && steps.checkout.outcome == 'success'
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: windows-package-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: windows-x64-package-logs-${{ github.run_id }}-${{ github.run_attempt }}
           include-hidden-files: true
           path: ${{ github.workspace }}/apps/desktop/.desktop-build/packaging-runs/
           if-no-files-found: warn

@@ -42,7 +42,7 @@ function providePreview(ctx: Context) {
   ctx.provide('resources', { register: vi.fn(() => removeResources) })
   ctx.provide('sidebarRightTabs', { register: registerType })
   ctx.provide('sidebarRight', { openResourceIn, openResource, mounted })
-  ctx.provide('remote.session', {})
+  ctx.provide('remote:session', {})
   return { events, removeResources, removeType, registerType, openResourceIn, openResource, mounted, subagentAddress, chat, binding }
 }
 
@@ -67,7 +67,7 @@ async function bench() {
     Promise.resolve({ ok: true, value: { commandId: 'c1', result: { kind: 'success' as const } } }))
   const commandsRemote = { execute }
   ctx.provide('remote', { commands: commandsRemote })
-  ctx.provide('remote.commands', commandsRemote)
+  ctx.provide('remote:commands', commandsRemote)
   ctx.provide('locale', new LocaleRuntime(ctx))
   return { ctx, slots, execute, ...preview }
 }
@@ -144,7 +144,7 @@ describe('ui-plan browser apply', () => {
   })
 
   it('declares every service it binds', () => {
-    expect(inject).toEqual(['slots', 'remote', 'remote.commands', 'remote.session', 'sessions', 'locale', 'uiConversation', 'resources', 'sidebarRight', 'sidebarRightTabs'])
+    expect(inject).toEqual(['slots', 'remote', 'remote:commands', 'remote:session', 'sessions', 'locale', 'uiConversation', 'resources', 'sidebarRight', 'sidebarRightTabs'])
   })
 
   it('node-half apply is an intentional no-op', () => {
@@ -156,7 +156,7 @@ describe('ui-plan browser apply', () => {
     providePreview(ctx)
     await ctx.plugin(SlotRegistry).await()
     ctx.provide('remote', { commands: {} })
-    ctx.provide('remote.commands', {})
+    ctx.provide('remote:commands', {})
     ctx.provide('locale', new LocaleRuntime(ctx))
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()

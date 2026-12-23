@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular,
+  IconGitBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular,
   Menu, MenuItemButton, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -96,7 +96,7 @@ function BranchRowButton({ branch, remote, tag, selected, onPick }: {
   const ref = branch.ref
   const pick = useCallback((): void => { onPick(ref) }, [onPick, ref])
   return (
-    <MenuItemButton icon={<IconBranchOutlineRegular size={14} />} current={selected} onSelect={pick}>
+    <MenuItemButton icon={<IconGitBranchOutlineRegular size={14} />} current={selected} onSelect={pick}>
       <span className={css.option} data-forge-worktree-base={ref}>
         <span className={css.optionName}>
           {parts.prefix !== '' && <span className={css.remotePrefix}>{parts.prefix}</span>}
@@ -231,7 +231,7 @@ function CurrentBranchButton({ tip, text, requested }: {
     <Tooltip label={tip} side="bottom" portal openOnClick>
       <button type="button" className={css.current} aria-label={tip}
         data-forge-current-branch={requested ? undefined : ''} data-forge-base-branch={requested ? '' : undefined}>
-        <IconBranchOutlineRegular size={14} />
+        <IconGitBranchOutlineRegular size={14} />
         <span className={css.baseLabel}>{text}</span>
       </button>
     </Tooltip>

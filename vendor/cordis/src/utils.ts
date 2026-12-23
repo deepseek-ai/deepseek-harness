@@ -181,10 +181,13 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (typeof prop === 'symbol') {
         return Reflect.get(target, prop, receiver)
       }
-      // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo.bar']` are
-      // governed by the same def site
-      if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) {
-        return Reflect.get(ctx, `${tracker.associate}.${prop}`, withProp(ctx, symbols.receiver, receiver))
+      // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo:bar']` are
+      // governed by the same def site. The composed key normalizes like every other
+      // service-key surface, so a hand-written tracker whose `associate` still
+      // contains `.` reaches the entry `provide()` stored under `:` (P19).
+      const associated = tracker.associate && normalizeServiceName(`${tracker.associate}:${prop}`)
+      if (associated && useSite.reflect.props[associated]) {
+        return Reflect.get(ctx, associated, withProp(ctx, symbols.receiver, receiver))
       }
       let shadow: any, innerValue: any
       const desc = getPropertyDescriptor(target, prop)
@@ -211,8 +214,9 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (typeof prop === 'symbol') {
         return Reflect.set(target, prop, value, receiver)
       }
-      if (tracker.associate && useSite.reflect.props[`${tracker.associate}.${prop}`]) {
-        return Reflect.set(ctx, `${tracker.associate}.${prop}`, value, withProp(ctx, symbols.receiver, receiver))
+      const associated = tracker.associate && normalizeServiceName(`${tracker.associate}:${prop}`)
+      if (associated && useSite.reflect.props[associated]) {
+        return Reflect.set(ctx, associated, value, withProp(ctx, symbols.receiver, receiver))
       }
       const shadow = createShadow(useSite, target, tracker.property, receiver)
       return Reflect.set(target, prop, value, shadow)
@@ -294,4 +298,15 @@ export function composeError<T>(callback: (info: StackInfo) => T, getOuterStack 
 export function buildOuterStack(offset = 0) {
   const outerError = new Error()
   return () => outerError.stack!.split('\n').slice(3 + offset)
+}
+
+/**
+ * Normalize legacy dot-separated associated service names to colon-separated
+ * names (P19 transition compatibility).
+ * @param name - Service or context property name.
+ * @returns Normalized name using `:` as the associated service separator.
+ * @internal
+ */
+export function normalizeServiceName(name: string): string {
+  return name.includes('.') ? name.replaceAll('.', ':') : name
 }

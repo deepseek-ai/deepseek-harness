@@ -10,7 +10,7 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import {
-  Button, IconChevronDownOutlineRegular, Menu, SettingsForm, SettingsSecretField, SettingsValueField, Tag,
+  IconChevronDownOutlineRegular, Menu, type MenuRetry, useRetryMenu, SettingsForm, SettingsSecretField, SettingsValueField, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { formLabels, type WebSearchSettingsLocaleKey } from './locales.ts'
@@ -80,7 +80,7 @@ export function WebSearchCard(props: WebSearchCardProps) {
         <h4 id="plugin-config-web-search-section" className={styles.sectionTitle}>{t('searchSection')}</h4>
         <ProviderSelect id="plugin-config-web-search-provider" labelledBy="plugin-config-web-search-section" t={t}
           section={search} disabled={menuDisabled} field="searchProvider" onSelect={props.selectProvider}
-          providersFailed={state.providersFailed} onRetry={props.retryProviders}
+          providersFailed={state.providersFailed} providersRetrying={state.providersRetrying} onRetry={props.retryProviders}
           description={searchAuto ? t('searchAutoHint') : describe(search)}
           hint={search.kind === 'deepseek' || searchAuto
             ? <a className={styles.link} href={t('searchGuideUrl')} target="_blank" rel="noopener noreferrer">{t('searchGuide')}</a>
@@ -126,7 +126,7 @@ export function WebSearchCard(props: WebSearchCardProps) {
         <h4 id="plugin-config-web-fetch-section" className={styles.sectionTitle}>{t('fetchSection')}</h4>
         <ProviderSelect id="plugin-config-web-fetch-provider" labelledBy="plugin-config-web-fetch-section" t={t}
           section={fetch} disabled={menuDisabled} field="fetchProvider" onSelect={props.selectProvider}
-          providersFailed={state.providersFailed} onRetry={props.retryProviders}
+          providersFailed={state.providersFailed} providersRetrying={state.providersRetrying} onRetry={props.retryProviders}
           description={describe(fetch)} hint={fetch.kind === 'plugin' ? t('pluginProviderHint') : undefined} />
         {state.fetchBilling !== undefined && (
           <div className={styles.panel}>
@@ -154,6 +154,7 @@ function Dropdown(props: {
   id: string
   /** Id of the element whose text names the menu. */
   labelledBy: string
+  retry?: MenuRetry
   items: readonly { id: string; label: string }[]
   selectedId: string
   /** The label the button shows for the current value. */
@@ -174,6 +175,7 @@ function Dropdown(props: {
     setOpen(false)
     if (id !== selectedId) onSelect(id)
   }, [onSelect, selectedId])
+  const menu = useRetryMenu(props.items, selectEntry, props.retry)
   const anchor = (
     <button ref={trigger} id={props.id} type="button" className={styles.selector}
       aria-haspopup="menu" aria-expanded={shown} aria-labelledby={`${props.labelledBy} ${valueId}`} disabled={props.disabled}
@@ -186,9 +188,8 @@ function Dropdown(props: {
     <Menu
       open={shown}
       onClose={closeMenu}
-      items={props.items}
+      {...menu}
       selectedId={props.selectedId}
-      onSelect={selectEntry}
       portal
       autoFocus
       minWidthFromAnchor
@@ -254,22 +255,8 @@ function BillingField(props: {
 }
 
 /**
- * A notice that a list could not be read, with a retry.
- * @param props - the notice copy, the retry label, and the retry callback.
- * @returns the status line.
- */
-function ReadFailure(props: { message: string; retry: string; onRetry: () => void }) {
-  return (
-    <div className={styles.notice} role="status">
-      <span>{props.message}</span>
-      <Button variant="outline" size="sm" onClick={props.onRetry}>{props.retry}</Button>
-    </div>
-  )
-}
-
-/**
  * One section's provider menu, with the selected provider's description and
- * the page's own line about it below, and a notice with a retry while the provider list could not be read.
+ * the page's own line about it below, and a retry in the menu when the provider list could not be read.
  * @param props - the control id, the id of the section title naming it, the section state, the selection callback, and the list read state.
  * @returns the labelled menu.
  */
@@ -288,6 +275,7 @@ function ProviderSelect(props: {
   hint: ReactNode
   /** Whether the latest provider list read failed. */
   providersFailed: boolean
+  providersRetrying: boolean
   onRetry: WebSearchCardFace['retryProviders']
 }) {
   const { t, section, field, onSelect } = props
@@ -303,10 +291,12 @@ function ProviderSelect(props: {
     <div className={styles.field}>
       <Dropdown id={props.id} labelledBy={props.labelledBy} items={items} selectedId={section.selected}
         valueLabel={current === undefined ? t('providerAuto') : providerLabel(t, current)} disabled={props.disabled}
-        onSelect={selectProvider} />
+        onSelect={selectProvider} retry={{
+          failed: props.providersFailed, loading: props.providersRetrying, onRetry: props.onRetry,
+          message: t('providersFailed'), retryLabel: t('retry'), loadingLabel: t('providersLoading'),
+        }} />
       {props.description !== undefined && <p className={styles.hint}>{props.description}</p>}
       {props.hint !== undefined && <p className={styles.hint}>{props.hint}</p>}
-      {props.providersFailed && <ReadFailure message={t('providersFailed')} retry={t('retry')} onRetry={props.onRetry} />}
     </div>
   )
 }

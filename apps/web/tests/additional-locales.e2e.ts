@@ -77,7 +77,7 @@ const forgePreviews = [
   ['fr', 'fr-CA', 'Plugins', 'Une conversation liée à une pull request GitHub, avec vérifications, revues, différences de code et un arbre de travail isolé'],
   ['ja', 'ja-JP', 'プラグイン', 'GitHub のプルリクエストに関連付けられた会話、チェックとレビューの状況、コードの差分、独立したワークツリー'],
   ['pt', 'pt-BR', 'Plug-ins', 'Uma conversa vinculada a um pull request do GitHub, com verificações, revisões, diferenças de código e uma árvore de trabalho isolada'],
-  ['ru', 'ru-RU', 'Плагины', 'Беседа, связанная с pull request GitHub: проверки, рецензии, различия в коде и отдельное рабочее дерево'],
+  ['ru', 'ru-RU', 'Плагины', 'Диалог, связанный с пул-реквестом на GitHub: проверки, ревью, различия в коде и отдельное рабочее дерево'],
 ] as const
 
 it.each(forgePreviews)('reads the Forge preview in %s before activation', async (id, tag, plugins, alt) => {
@@ -96,7 +96,7 @@ it.each(forgePreviews)('reads the Forge preview in %s before activation', async 
   await expect.poll(() => page.locator('html').getAttribute('lang')).toBe(id)
   await page.getByRole('button', { name: plugins, exact: true }).click()
   const card = page.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-forge-bundle"]')
-  expect(await card.getByRole('switch').getAttribute('aria-checked')).toBe('false')
+  expect(await card.getByRole('switch').count()).toBe(0)
   await card.getByRole('button').click()
   const detail = page.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]')
   const image = detail.locator('[data-plugin-preview]').getByRole('img', { name: alt, exact: true })

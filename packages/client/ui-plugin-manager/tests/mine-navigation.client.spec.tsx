@@ -85,7 +85,7 @@ describe('Mine navigation', () => {
   it('hides idle scrollbars two seconds after leaving and cancels hiding on re-entry', () => {
     vi.useFakeTimers()
     const view = render(<MyPluginsWorkspace loading={false} hidden={false} compact={false} groups={groups} selected="a" onSelect={vi.fn()} t={t} />)
-    const list = screen.getByRole('navigation')
+    const list = screen.getByRole('navigation').querySelector('[data-quiet-bars]')!
     expect(list.hasAttribute('data-quiet-bars')).toBe(true)
     fireEvent.pointerEnter(list, { pointerType: 'touch' })
     expect(list.hasAttribute('data-quiet-bars')).toBe(true)

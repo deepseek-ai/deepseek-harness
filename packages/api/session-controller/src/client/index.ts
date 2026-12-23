@@ -110,9 +110,9 @@ export const inject = [
   'fileUpload',
   'typert',
   'remote',
-  'remote.commands',
-  'remote.session',
-  'remote.subagents',
+  'remote:commands',
+  'remote:session',
+  'remote:subagents',
 ]
 
 /**

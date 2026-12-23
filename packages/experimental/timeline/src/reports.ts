@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
+import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { newId, reportId } from './records.ts'
@@ -70,6 +71,13 @@ function rollupBatch(
  * @param owns - whether this installation owns the agent's planning tools.
  */
 export function installReports(ctx: Context, config: Config, storage: TimelineStorage, owns: OwnsAgent): void {
+  const slot = AuxiliaryModel.bindSlot(ctx, {
+    id: 'timeline-report', defaultModel: 'auxiliary', defaultEffort: 'inherit', notice: 'history',
+    label: {
+      en: 'Timeline reports', zh: '时间线报告', ja: 'タイムラインレポート', de: 'Zeitleistenberichte',
+      es: 'Informes de cronología', fr: 'Rapports chronologiques', pt: 'Relatórios da linha do tempo', ru: 'Отчёты хронологии',
+    },
+  })
   const work = new Map<Agent['session']['id'], Work>()
   const pending = new Set<Promise<Outcome>>()
   const disabled = new Error('Timeline interval reports disabled')
@@ -182,6 +190,7 @@ export function installReports(ctx: Context, config: Config, storage: TimelineSt
           ctx.llm,
           {
             draft: report,
+            slot,
             request: snapshot.request,
             previous: stateOf(entry).view.reports.findLast(
               item => item.level === 0 && item.end <= report.start,
@@ -249,7 +258,6 @@ export function installReports(ctx: Context, config: Config, storage: TimelineSt
         uiLanguage: config.uiLanguage,
         levelPrompts: config.levelPrompts,
         reportMaxTokens: config.reportMaxTokens,
-        ...(config.reportReasoningEffort === undefined ? {} : { reportReasoningEffort: config.reportReasoningEffort }),
         summaryPrompt: config.summaryPrompt,
         maxResponseBytes: config.maxResponseBytes,
       }

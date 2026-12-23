@@ -66,6 +66,7 @@ async function promptAgentFixture(ctx: Context, fields: Pick<Agent, 'id' | 'foll
     ctx: testContext(),
     send: () => {},
     steer: () => ({ outcome: Promise.resolve({ status: 'rejected' }) }),
+    wake: () => {},
     inject: () => {},
     cancel: () => {},
     runMaintenance: task => task(new AbortController().signal),

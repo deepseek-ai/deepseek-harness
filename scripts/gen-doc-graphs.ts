@@ -278,7 +278,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Applies source policy and shared HTTP request dispatch; credential verification belongs to ConnectionAuthentication, and API adapters register endpoints and streams.',
   },
   {
-    key: 'connection.authentication',
+    key: 'connection:authentication',
     pkg: 'client-connection',
     title: 'Connection authentication provider registry',
     mode: 'seam',
@@ -902,6 +902,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Reads the default ModelSelection from volatile Config and saves selections through the profile editor.',
   },
   {
+    key: 'auxiliaryModel',
+    pkg: 'auxiliary-model',
+    title: 'Auxiliary model selection',
+    mode: 'core',
+    consumers: ['session-title-llm', 'experimental-translator', 'experimental-auto-review', 'timeline'],
+    note: 'Selects a model and reasoning effort for each active task from profile settings.',
+  },
+  {
     key: 'agentLoop',
     pkg: 'agent-loop',
     title: 'Concrete loop driver',
@@ -1286,7 +1294,7 @@ function renderCapabilitySeams(pkgs: Pkg[], services: readonly ServiceEntry[]): 
     const svc = nodeId('svc', role.key)
     const owner = nodeId('pkg', role.pkg)
     addNode(owner, role.pkg)
-    addNode(svc, `ctx.${role.key}<br/>${role.title}`)
+    addNode(svc, `ctx.${role.key.replaceAll(':', '.')}<br/>${role.title}`)
     addEdge(owner, svc)
     for (const impl of role.implementations ?? []) {
       addNode(nodeId('pkg', impl), impl)
@@ -1304,7 +1312,7 @@ function renderCapabilitySeams(pkgs: Pkg[], services: readonly ServiceEntry[]): 
   lines.push(...nodes.values(), ...[...edges].sort(), ...[...companionEdges].sort())
   lines.push('```', '', '| ctx key | Role | Owner | Implementations | Direct consumers | Companion plugins | Note |', '| --- | --- | --- | --- | --- | --- | --- |')
   for (const role of SERVICE_ROLES) {
-    lines.push(`| \`ctx.${role.key}\` | \`${role.mode}\` | ${pkgLink(pkgsByShort.get(role.pkg), role.pkg)} | ${pkgList(role.implementations, pkgsByShort)} | ${pkgList(role.consumers, pkgsByShort)} | ${pkgList(role.companions, pkgsByShort)} | ${tableCell(role.note)} |`)
+    lines.push(`| \`ctx.${role.key.replaceAll(':', '.')}\` | \`${role.mode}\` | ${pkgLink(pkgsByShort.get(role.pkg), role.pkg)} | ${pkgList(role.implementations, pkgsByShort)} | ${pkgList(role.consumers, pkgsByShort)} | ${pkgList(role.companions, pkgsByShort)} | ${tableCell(role.note)} |`)
   }
   lines.push('', ...maintenanceFooter(maintenance))
   return lines.join('\n')

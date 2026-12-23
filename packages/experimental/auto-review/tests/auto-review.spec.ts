@@ -1,3 +1,6 @@
+import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
+import * as ModelSlot from '@deepseek-ai/dsh-auxiliary-model/slot'
+import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import { prepareStoredSession, createLiveSession, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -15,6 +18,7 @@ import LlmRuntime, {
   createToolResultMessage,
   createUserMessage,
   LlmAdapter,
+  ReasoningEffortId,
   type ToolCallId,
   type ContentBlock,
   type GenerateOptions,
@@ -293,6 +297,37 @@ async function until(predicate: () => boolean): Promise<void> {
 }
 
 describe('native review request', () => {
+  it.each([
+    { scenario: 'explicit reviewer', model: { provider: 'review', model: 'reviewer' }, reasoningEffort: 'high', allowed: true },
+    { scenario: 'shared reviewer', model: 'auxiliary', reasoningEffort: undefined, allowed: true },
+    { scenario: 'unavailable provider', model: { provider: 'missing', model: 'reviewer' }, reasoningEffort: 'high', allowed: false },
+    { scenario: 'unsupported primary model effort', model: 'primary', reasoningEffort: 'off', allowed: false },
+  ])('checks the $scenario before allowing a tool', async ({ model, reasoningEffort, allowed }) => {
+    const { ctx, adapter } = await harness([decisionChunks('{"risk":"low","decision":"allow"}')])
+    vi.spyOn(adapter, 'resolveModel').mockImplementation(async (provider, id) => ({
+      provider, id, name: 'Reviewer', reasoning: { efforts: [{ id: ReasoningEffortId('high'), name: 'High' }] },
+    }))
+    await ctx.plugin(AuxiliaryModel, { model: { provider: 'review', model: 'reviewer' }, reasoningEffort: 'high' })
+    await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-auto-review' }, { model, reasoningEffort })
+    const probe = registerProbe(ctx)
+    const { session, agent } = await autoSession(ctx, 'review-model')
+    appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
+    const callId = brandString<ToolCallId>('reviewed')
+    appendAssistant(session, [{ type: 'tool-call', id: callId, name: 'probe', arguments: '{}' }])
+    appendNativeCall(session, callId, 'probe', '{}')
+    const result = await executeToolFixture(ctx, {
+      signal: new AbortController().signal, callId, name: 'probe', arguments: {}, agent,
+    })
+    if (!allowed) {
+      expect(result).toMatchObject({ isError: true, error: { info: { code: 'AUTO_REVIEW_FAILED' } } })
+      expect(probe.runs()).toBe(0)
+      expect(adapter.requests).toHaveLength(0)
+    } else {
+      expect(adapter.requests[0]).toMatchObject({ provider: 'review', model: 'reviewer', reasoningEffort: 'high', temperature: 0 })
+      expect(probe.runs()).toBe(1)
+    }
+  })
+
   it('uses the latest route and exactly the filtered logged input', async () => {
     const { ctx, adapter } = await harness([
       reasoningDecisionChunks('{"risk":"low","decision":"allow"}'),
@@ -1003,13 +1038,13 @@ describe('native review request', () => {
       expect(displayReasons.at(-1)).toEqual(item.expectedReason === undefined
         ? { en: 'Auto review denied this call.', zh: 'Auto review 拒绝了此调用。', ja: '自動認可レビューがこの呼び出しを拒否しました。',
           es: 'Auto review ha denegado esta llamada.', fr: 'Auto review a refusé cet appel.',
-          de: 'Auto review hat diesen Aufruf abgelehnt.', ru: 'Auto review отклонила этот вызов.', pt: 'Auto review negou esta chamada.' }
+          de: 'Auto review hat diesen Aufruf abgelehnt.', ru: 'Автопроверка отклонила этот вызов.', pt: 'Auto review negou esta chamada.' }
         : { en: `Auto review denied this call: ${item.expectedReason}`, zh: `Auto review 拒绝了此调用：${item.expectedReason}`,
           ja: `自動認可レビューがこの呼び出しを拒否しました：${item.expectedReason}`,
           es: `Auto review ha denegado esta llamada: ${item.expectedReason}`,
           fr: `Auto review a refusé cet appel : ${item.expectedReason}`,
           de: `Auto review hat diesen Aufruf abgelehnt: ${item.expectedReason}`,
-          ru: `Auto review отклонила этот вызов: ${item.expectedReason}`,
+          ru: `Автопроверка отклонила этот вызов: ${item.expectedReason}`,
           pt: `Auto review negou esta chamada: ${item.expectedReason}` })
     }
 

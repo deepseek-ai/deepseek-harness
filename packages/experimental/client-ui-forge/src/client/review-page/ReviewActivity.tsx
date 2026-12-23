@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  Button, IconBranchOutlineRegular, IconCheckCircleOutlineRegular, IconChevronDownOutlineRegular, IconClockOutlineRegular,
+  Button, IconGitBranchOutlineRegular, IconCheckCircleOutlineRegular, IconChevronDownOutlineRegular, IconClockOutlineRegular,
   IconCloseCircleFillRegular, IconEditOutlineRegular, IconEyeOutlineRegular, IconUserOutlineRegular, MarkdownText, ShortcutKeys,
   type MarkdownLabels,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -270,7 +270,7 @@ function Event({ item, onOpenChanges, now, markdown, t }: {
     case 'ready-for-review': return line(<IconEyeOutlineRegular size={16} />, t('reviewPage.activity.readyForReview', { actor: ACTOR }))
     case 'converted-to-draft':
       return line(<ChangeRequestGlyph tone="draft" tinted={false} size={16} />, t('reviewPage.activity.convertedToDraft', { actor: ACTOR }))
-    case 'force-pushed': return line(<IconBranchOutlineRegular size={16} />, t('reviewPage.activity.forcePushed', { actor: ACTOR }))
+    case 'force-pushed': return line(<IconGitBranchOutlineRegular size={16} />, t('reviewPage.activity.forcePushed', { actor: ACTOR }))
     case 'auto-merge-enabled':
       return line(<IconCheckCircleOutlineRegular size={16} />, t('reviewPage.activity.autoMergeEnabled', { actor: ACTOR }))
     case 'auto-merge-disabled':

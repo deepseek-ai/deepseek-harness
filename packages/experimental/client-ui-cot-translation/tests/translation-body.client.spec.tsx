@@ -73,6 +73,19 @@ it('shows a generic failure with original text and retries only on the reader ac
   expect(view.getByRole('button', { name: 'View original' }).hasAttribute('disabled')).toBe(false)
 })
 
+it('keeps the original and suggests checking the translation model and credentials after a model failure', async () => {
+  const b = fixture()
+  b.preferences.set({ provider: 'llm', targetLanguage: 'auto' })
+  b.translate.mockRejectedValueOnce(new Error('private provider response'))
+  const view = render(<TranslationBody {...b.props} />)
+  await view.findByText(/Check your credentials and the translation model in cordis\.patch\.yml/)
+  expect(view.getByText('Original paragraph')).toBeTruthy()
+  expect(view.queryByText('private provider response')).toBeNull()
+  fireEvent.click(view.getByRole('button', { name: en.retry }))
+  await view.findByText('llm:zh:Original paragraph')
+  expect(view.queryByText(/cordis\.patch\.yml/)).toBeNull()
+})
+
 it('keeps the full original visible after a later paragraph fails and reuses completed translations on retry', async () => {
   const b = fixture('First\n\nSecond')
   b.translate.mockResolvedValueOnce('第一段').mockRejectedValueOnce(new Error('provider unavailable'))

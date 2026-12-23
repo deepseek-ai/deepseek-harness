@@ -63,13 +63,23 @@ func invalidShortcutPostsNoInput(_ key: String, _ modifiers: [String], _ message
     }
 }
 
-@Test(arguments: ["+", "plus"])
-func plusAlonePressesShiftEquals(_ alias: String) throws {
+@Test(arguments: [("+", 24), ("plus", 24), ("~", 50), ("!", 18), ("@", 19), ("#", 20), ("$", 21), ("%", 23), ("^", 22),
+                  ("&", 26), ("*", 28), ("(", 25), (")", 29), ("_", 27), ("{", 33), ("}", 30), ("|", 42), (":", 41),
+                  ("\"", 39), ("<", 43), (">", 47), ("?", 44)])
+func shiftedCharacterAlonePressesShiftAndItsKey(_ name: String, _ code: Int64) throws {
     var events: [CGEvent] = []
     let input = KeyboardInput(post: { event, _ in events.append(event) }, textEventInterval: 0)
-    try input.post(input.resolvePress(alias, modifiers: [], to: 42))
-    #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [56, 24, 24, 56])
+    try input.post(input.resolvePress(name, modifiers: [], to: 42))
+    #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [56, code, code, 56])
     #expect(events.map { $0.flags.contains(.maskShift) } == [true, true, true, false])
+}
+
+@Test func shiftedCharacterKeepsRequestedModifiersAndOneShift() throws {
+    var events: [CGEvent] = []
+    let input = KeyboardInput(post: { event, _ in events.append(event) }, textEventInterval: 0)
+    try input.post(input.resolvePress("~", modifiers: ["cmd"], to: 42))
+    try input.post(input.resolvePress("?", modifiers: ["shift"], to: 42))
+    #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [55, 56, 50, 50, 56, 55, 56, 44, 44, 56])
 }
 
 @Test func standaloneShiftSetsItsFlagOnlyWhileHeld() throws {

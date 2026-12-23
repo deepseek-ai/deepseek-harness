@@ -8,7 +8,7 @@ import type {
 import { SessionCreateError } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type {
-  IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
+  IWorkspaces, EnvironmentId, EnvironmentView, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { ClientRemote, DirectoryListing } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError, SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
@@ -25,9 +25,21 @@ import { en, zh } from '../src/client/locales.ts'
 import { createWorkspaceViewStore, FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
 import { UNGROUPED_KEY } from '../src/client/tree.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import type { DirectoryResource } from '@deepseek-ai/dsh-workspace/types'
+
+/** Directory resources of the given paths, in order. */
+const dirs = (...paths: string[]): DirectoryResource[] => paths.map(path => ({ kind: 'dir', path }))
 
 const sid = (id: string): SessionId => brandString<SessionId>(id)
 const wid = (id: string): WorkspaceId => id as WorkspaceId
+
+/** An environment as the Host delivers it; its first resource is the main folder. */
+function environment(id: string, paths: readonly string[]): EnvironmentView {
+  return {
+    environmentId: id as EnvironmentId, resources: dirs(...paths),
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  }
+}
 
 const contexts: Context[] = []
 
@@ -57,6 +69,7 @@ function workspace(
 ): WorkspaceView {
   return {
     workspaceId: wid(id),
+    defaultEnvironmentId: `env-${id}` as EnvironmentId,
     path: `/w/${id}`,
     title: id,
     sessionIds,
@@ -197,7 +210,12 @@ class FakeWorkspaces implements IWorkspaces {
   }
 
   readonly archiveAllSessions = vi.fn<IWorkspaces['archiveAllSessions']>(async () => [])
+  readonly environments: MutableSource<readonly EnvironmentView[]>
+  readonly unavailableDirectories = new MutableSource<ReadonlySet<string>>(new Set())
+
   declare readonly create: IWorkspaces['create']
+  declare readonly updateEnvironment: IWorkspaces['updateEnvironment']
+  declare readonly checkResources: IWorkspaces['checkResources']
   declare readonly rename: IWorkspaces['rename']
   declare readonly delete: IWorkspaces['delete']
   declare readonly insertBefore: IWorkspaces['insertBefore']
@@ -211,8 +229,9 @@ class FakeWorkspaces implements IWorkspaces {
     }))
   }
 
-  constructor(initial: WorkspaceSnapshot) {
+  constructor(initial: WorkspaceSnapshot, environments: readonly EnvironmentView[] = []) {
     this.list = new MutableSource(initial)
+    this.environments = new MutableSource(environments)
   }
 
   archiveSession(sessionId: SessionId): Promise<void> {
@@ -277,6 +296,8 @@ interface BenchOptions {
   readonly conversation?: boolean
   readonly configureWorkspaces?: (workspaces: FakeWorkspaces) => void
   readonly workspaces?: WorkspaceSnapshot
+  /** Environments the Host delivered; none unless a case names them. */
+  readonly environments?: readonly EnvironmentView[]
   readonly sessions?: SessionListState
   readonly configureSessions?: (sessions: FakeSessions) => void
 }
@@ -299,7 +320,7 @@ function bench(options: BenchOptions = {}) {
   ctx.provide('layout', layout)
   ctx.effect(() => () => { layout.dispose() })
   const directoryPicker = new FakeDirectoryPicker()
-  const workspaces = new FakeWorkspaces(options.workspaces ?? workspaceState([], [], 'pending'))
+  const workspaces = new FakeWorkspaces(options.workspaces ?? workspaceState([], [], 'pending'), options.environments)
   const sessions = new FakeSessions(options.sessions ?? sessionState([], 'pending'))
   options.configureWorkspaces?.(workspaces)
   options.configureSessions?.(sessions)
@@ -307,6 +328,7 @@ function bench(options: BenchOptions = {}) {
   const notify = vi.fn<(toast: RowToast) => void>()
   const status = new MutableSource<SessionStatusSnapshot>(new Map())
   ctx.provide('uiSession', { sessionStatus: status } as never)
+  const openEditProject = vi.fn<(workspaceId: WorkspaceId) => void>()
   const uiWorkspace = new UiWorkspaceService(
     ctx,
     directoryPicker.remote,
@@ -315,8 +337,12 @@ function bench(options: BenchOptions = {}) {
     view.actions,
     notify,
     createSnapshotStore<number | undefined>(10),
+    openEditProject,
   )
-  return { ctx, directoryPicker, sessions, uiWorkspace, workspaces, layout, selectPanel, view, notify, requestDraftInitialization, status }
+  return {
+    ctx, directoryPicker, sessions, uiWorkspace, workspaces, layout, selectPanel, view, notify, requestDraftInitialization, status,
+    openEditProject,
+  }
 }
 
 function lastOpening(open: MockInstance<UiWorkspaceService['openWorkspace']>): Promise<void> {
@@ -492,7 +518,7 @@ describe('UiWorkspaceService', () => {
     owner.provide('uiSession', { sessionStatus: b.status } as never)
     const uiWorkspace = new UiWorkspaceService(
       owner, b.directoryPicker.remote, b.workspaces, sessions, b.view.actions, b.notify,
-      createSnapshotStore<number | undefined>(10),
+      createSnapshotStore<number | undefined>(10), b.openEditProject,
     )
     uiWorkspace.openSession(sid('a'))
     const binding = sessions.binding('a')
@@ -1498,6 +1524,109 @@ describe('UiWorkspaceService', () => {
     ])
     earliest.resolve(sid('blank'))
     await expect(Promise.all([plain, creator, latest])).resolves.toEqual([sid('blank'), sid('blank'), sid('blank')])
+  })
+
+  it('asks the dialog entry for the Edit workspace dialog of one Workspace', () => {
+    const b = bench()
+    b.uiWorkspace.editProject(wid('a'))
+    expect(b.openEditProject).toHaveBeenCalledExactlyOnceWith(wid('a'))
+  })
+
+  it('names a reusable blank by the main folder the environment list holds, ahead of the Workspace row', async () => {
+    const options = {
+      sessions: sessionState([
+        summary('row-blank', { blank: true, cwd: '/w/a' }), summary('moved-blank', { blank: true, cwd: '/w/moved' }),
+      ], 'pending'),
+      // The Workspace row still carries the previous main folder.
+      workspaces: workspaceState([workspace('a', [sid('row-blank'), sid('moved-blank')])]),
+    } satisfies BenchOptions
+    const ahead = bench({ ...options, environments: [environment('env-a', ['/w/moved', '/w/a'])] })
+    await expect(ahead.uiWorkspace.connectWorkspace(wid('a'))).resolves.toBe(sid('moved-blank'))
+    expect(ahead.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('a'), sessionId: sid('moved-blank') })
+    // While the list does not hold the Workspace's environment, the row's path is the main folder.
+    const unlisted = bench({ ...options, environments: [environment('env-other', ['/w/moved'])] })
+    await expect(unlisted.uiWorkspace.connectWorkspace(wid('a'))).resolves.toBe(sid('row-blank'))
+    expect(unlisted.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('a'), sessionId: sid('row-blank') })
+  })
+
+  it('restores a saved blank only while it was created in the main folder the environment list holds', async () => {
+    persistSelection({ sessionId: sid('saved') })
+    const b = bench({
+      sessions: sessionState([summary('saved', { blank: true, cwd: '/w/a' })]),
+      workspaces: workspaceState([workspace('a', [sid('saved')])]),
+      environments: [environment('env-a', ['/w/moved', '/w/a'])],
+    })
+    await vi.waitFor(() => {
+      expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('created-a'), { source: 'mainView', facets: { conversation: true } })
+    })
+    // The Host refuses to reuse a blank from another directory than the request starts in, so the saved one is not named.
+    expect(b.sessions.create.mock.calls).toEqual([[{ workspaceId: wid('a') }]])
+  })
+
+  describe('realignBlank', () => {
+    /** Workspaces `a` (environment `env-a`, row path `/w/a`) and `b`; the main view shows the given Session. */
+    function realignBench(
+      shown: SessionSummary | undefined,
+      options: { readonly listedIn?: 'a' | 'b'; readonly open?: boolean; readonly environments?: readonly EnvironmentView[] } = {},
+    ) {
+      const members = shown === undefined ? [] : [shown.id]
+      const b = bench({
+        sessions: sessionState(shown === undefined ? [] : [shown], 'pending'),
+        workspaces: workspaceState([
+          workspace('a', options.listedIn === 'b' ? [] : members), workspace('b', options.listedIn === 'b' ? members : []),
+        ]),
+        environments: options.environments ?? [environment('env-a', ['/w/moved', '/w/a'])],
+      })
+      if (options.open !== false) b.uiWorkspace.openSession(shown?.id ?? sid('unlisted'))
+      b.sessions.retain.mockClear()
+      return b
+    }
+
+    it.each<[string, SessionSummary | undefined, Parameters<typeof realignBench>[1], string]>([
+      ['nothing is shown in the main view', summary('blank', { blank: true, cwd: '/w/a' }), { open: false }, 'a'],
+      ['the shown Session is not listed', undefined, {}, 'a'],
+      ['the shown Session is not blank', summary('history', { cwd: '/w/a' }), {}, 'a'],
+      ['another Workspace lists the shown blank', summary('blank', { blank: true, cwd: '/w/a' }), { listedIn: 'b' }, 'a'],
+      ['the Workspace is not listed', summary('blank', { blank: true, cwd: '/w/a' }), {}, 'gone'],
+      ['the shown blank was created in the main folder', summary('blank', { blank: true, cwd: '/w/moved' }), {}, 'a'],
+      ['the list holds no environment for the Workspace and the blank was created in the row\'s path', summary('blank', {
+        blank: true, cwd: '/w/a',
+      }), { environments: [] }, 'a'],
+    ])('keeps the New Session page when %s', async (_case, shown, options, workspaceId) => {
+      const b = realignBench(shown, options)
+      b.uiWorkspace.realignBlank(wid(workspaceId))
+      await setImmediate()
+      expect(b.sessions.create).not.toHaveBeenCalled()
+      expect(b.sessions.retain).not.toHaveBeenCalled()
+    })
+
+    it('opens a blank Session in the new main folder while the Workspace row still holds the previous path', async () => {
+      const b = realignBench(summary('blank', { blank: true, cwd: '/w/a' }))
+      b.uiWorkspace.realignBlank(wid('a'))
+      await vi.waitFor(() => {
+        expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('created-a'), { source: 'mainView', facets: { conversation: true } })
+      })
+      // The blank created in the previous main folder is not named for reuse.
+      expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('a') })
+    })
+
+    it('runs the replacement under the preset listed for the replaced blank', async () => {
+      const b = realignBench(summary('blank', { blank: true, cwd: '/w/a', projectionValues: { agentPreset: 'ptc' } }))
+      b.uiWorkspace.realignBlank(wid('a'))
+      await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
+      expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('a'), agentPreset: 'ptc' })
+    })
+
+    it('reports a failed replacement through the Workspace notice and the console', async () => {
+      const b = realignBench(summary('blank', { blank: true, cwd: '/w/a' }))
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const failure = new Error('host offline')
+      b.sessions.create.mockRejectedValueOnce(failure)
+      b.uiWorkspace.realignBlank(wid('a'))
+      await vi.waitFor(() => { expect(warning).toHaveBeenCalledExactlyOnceWith('new session realignment failed:', failure) })
+      expect(b.notify).toHaveBeenCalledExactlyOnceWith({ kind: 'createFailed', message: 'host offline' })
+      expect(b.sessions.retain).not.toHaveBeenCalled()
+    })
   })
 
   it.each(['workspace', 'panel'])('does not let saved blank restoration replace a later %s navigation', async (target) => {

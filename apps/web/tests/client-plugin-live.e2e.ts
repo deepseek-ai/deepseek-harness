@@ -352,6 +352,10 @@ it('keeps a failed client download local and retries without changing Host enabl
     const entryId = await scaffold.ctx.loader.create({ name: '@fixture/live-client' })
     const failure = page.locator('[data-client-sync-failure]')
     await failure.waitFor()
+    const summary = failure.getByRole('button', { name: '部分插件未同步', exact: true })
+    expect(await summary.getAttribute('aria-expanded')).toBe('false')
+    await summary.click()
+    await failure.getByText('@fixture/live-client', { exact: true }).waitFor()
     expect(scaffold.ctx.loader.resolve(entryId).fiber?.state).toBe(2)
     expect(await page.locator('[data-live-client]').count()).toBe(0)
     expect(scaffold.ctx.clientModules.graph().entries.some(row => row.id === '@fixture/live-client')).toBe(true)
@@ -386,19 +390,25 @@ it('keeps the sync failure retry label on one line inside its button at desktop 
     // The frame turns the docked sidebar into a drawer after the resize, so the page's width settles later.
     await expect.poll(() => retry.evaluate((button) => {
       const range = document.createRange()
-      range.selectNodeContents(button)
+      range.selectNodeContents(document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode()!)
       const label = [...range.getClientRects()]
       const box = button.getBoundingClientRect()
       const notice = button.closest('[data-client-sync-failure]')!
       const noticeBox = notice.getBoundingClientRect()
+      const summary = notice.querySelector('button[aria-expanded]')!.getBoundingClientRect()
+      const arrow = notice.querySelector('button[aria-expanded] svg')!.getBoundingClientRect()
       return {
+        retryBelowSummary: box.top > summary.bottom && box.left === summary.left,
+        arrowAtEnd: Math.abs(arrow.right - summary.right) < 1,
         labelLines: new Set(label.map(rect => Math.round(rect.top))).size,
         labelInsideButton: label.every(rect =>
           rect.top >= box.top && rect.bottom <= box.bottom && rect.left >= box.left && rect.right <= box.right),
         buttonInsideNotice: box.left >= noticeBox.left && box.right <= noticeBox.right,
         noticeOverflow: notice.scrollWidth - notice.clientWidth,
       }
-    }), { message: `viewport width ${width}` }).toEqual({ labelLines: 1, labelInsideButton: true, buttonInsideNotice: true, noticeOverflow: 0 })
+    }), { message: `viewport width ${width}` }).toEqual({
+      retryBelowSummary: true, arrowAtEnd: true, labelLines: 1, labelInsideButton: true, buttonInsideNotice: true, noticeOverflow: 0,
+    })
   }
 }, 90_000)
 
@@ -426,7 +436,7 @@ it('recovers an uncreated client entry with rebuilt factory code without navigat
     page.on('framenavigated', () => { navigations++ })
     const entryId = await scaffold.ctx.loader.create({ name: '@fixture/live-client' })
     const failure = page.locator('[data-client-sync-failure]')
-    await failure.getByText(/fixture r0 factory failed/).waitFor()
+    await failure.getByText(/fixture r0 factory failed/).waitFor({ state: 'attached' })
     const rebuilt = source.replace('动态插件已启用', '动态插件 r1 已启用').replace('Live plugin enabled', 'Live plugin r1 enabled')
     await writeFile(file, rebuilt)
     scaffold.ctx.clientModules.rebuilt('@fixture/live-client')
@@ -465,10 +475,11 @@ it('reports bootstrap rebuilds without remounting the settings page or navigatin
     await utimes(clientPath, originalStat.atime, new Date(originalStat.mtimeMs + 1_000))
     scaffold.ctx.clientModules.rebuilt('@deepseek-ai/dsh-client-modules')
     const failure = page.locator('[data-client-sync-failure]')
-    await failure.getByText(/replacing bootstrap module .* requires a page reload/).waitFor()
+    await failure.getByText(/replacing bootstrap module .* requires a page reload/).waitFor({ state: 'attached' })
     // The Settings dialog holding the draft covers the Plugins page, so the retry is dispatched to its button.
     await failure.getByRole('button', { name: '重试本页面同步' }).dispatchEvent('click')
-    await failure.getByText(/replacing bootstrap module .* requires a page reload/).waitFor()
+    await failure.getByText(/replacing bootstrap module .* requires a page reload/).waitFor({ state: 'attached' })
+    await failure.locator('button[aria-busy="false"]').waitFor()
     await compareOrRefreshGolden(join(EXPECTED, 'bootstrap-rebuild.expected.md'), await captureStableAria(page, '[data-client-sync-failure]', scaffold.workspaceCwd), webSnapshotMode())
     expect(await originalInput!.evaluate(input => input.isConnected)).toBe(true)
     expect(await draft.inputValue()).toBe('unfinished-draft')

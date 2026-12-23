@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Verzeichnisse der Sitzungsumgebung",
+    "description": "Hält die weiteren Verzeichnisse einer Sitzung mit der gespeicherten Umgebung abgeglichen, der sie folgt, erlaubt workspace-write das Ändern von Dateien darin und nennt sie dem Modell."
+  }
+}

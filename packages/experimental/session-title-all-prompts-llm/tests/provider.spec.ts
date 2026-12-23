@@ -1,3 +1,6 @@
+import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
+import * as ModelSlot from '@deepseek-ai/dsh-auxiliary-model/slot'
+import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished } from 'vitest'
@@ -65,15 +68,6 @@ const LLM_CONFIG = {
   maxInputBytes: 1_000,
   maxOutputTokens: 32,
   timeoutMs: 1_000,
-  provider: 'title-route',
-  model: 'title-model',
-} as const
-const INHERITED_LLM_CONFIG = {
-  targetWords: 5,
-  targetCjkCharacters: 10,
-  maxInputBytes: 1_000,
-  maxOutputTokens: 32,
-  timeoutMs: 1_000,
 } as const
 
 const SYSTEM_BASE = [
@@ -96,7 +90,7 @@ interface Harness {
 }
 
 async function harness(
-  config: typeof LLM_CONFIG | typeof INHERITED_LLM_CONFIG = LLM_CONFIG,
+  inherit = false,
   script: readonly StreamChunk[] = ALL_TITLE_SCRIPT,
   reasoningEfforts?: readonly string[],
 ): Promise<Harness> {
@@ -110,7 +104,13 @@ async function harness(
   await ctx.plugin(SessionTitleService, TITLE_CONFIG)
   const adapter = new RecordingAdapter(script, reasoningEfforts)
   ctx.llm.registerAdapter(['title-route'], adapter)
-  await ctx.plugin(providerPlugin, config)
+  if (!inherit) {
+    await ctx.plugin(AuxiliaryModel)
+    await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-session-title' }, {
+      model: { provider: 'title-route', model: 'title-model' },
+    })
+  }
+  await ctx.plugin(providerPlugin, LLM_CONFIG)
   return { ctx, adapter }
 }
 
@@ -193,7 +193,7 @@ describe('all-messages LLM title provider', () => {
     })
     seeded.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 
-    const { ctx, adapter } = await harness(INHERITED_LLM_CONFIG)
+    const { ctx, adapter } = await harness(true)
     const session = await createLiveSession(ctx, {
       id: brandString<SessionId>('all-plugin'),
       seed: seeded.snapshotEvents(),
@@ -237,6 +237,10 @@ describe('all-messages LLM title provider', () => {
     await ctx.plugin(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 1, maxTitleBytes: 80 })
     const adapter = new RecordingAdapter()
     ctx.llm.registerAdapter(['title-route'], adapter)
+    await ctx.plugin(AuxiliaryModel)
+    await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-session-title' }, {
+      model: { provider: 'title-route', model: 'title-model' },
+    })
     await ctx.plugin(providerPlugin, LLM_CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('absent-current-title') })
     const message = appendHumanPrompt(session, '番')
@@ -248,7 +252,7 @@ describe('all-messages LLM title provider', () => {
   })
 
   it('selects the route least supported reasoning effort for its own model calls', async () => {
-    const { ctx, adapter } = await harness(LLM_CONFIG, ALL_TITLE_SCRIPT, ['low', 'high'])
+    const { ctx, adapter } = await harness(false, ALL_TITLE_SCRIPT, ['low', 'high'])
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('all-floor-effort') })
     appendHumanPrompt(session, 'first prompt')
 
@@ -264,7 +268,7 @@ describe('all-messages LLM title provider', () => {
     [['Fix *args* handling'], 'Fix *args* handling'],
     [['*args'], '*args'],
   ])('takes the title from the first non-empty output line %j', async (deltas, title) => {
-    const { ctx } = await harness(LLM_CONFIG, [
+    const { ctx } = await harness(false, [
       { type: 'block-start', index: 0, blockType: 'text' },
       ...deltas.map((text): StreamChunk => ({ type: 'text-delta', index: 0, text })),
       { type: 'finish', reason: { kind: 'stop' } },
@@ -278,7 +282,7 @@ describe('all-messages LLM title provider', () => {
   })
 
   it('rejects tool-calls and max-tokens termination even when the blocks contain only text', async () => {
-    const toolCalls = await harness(LLM_CONFIG, [
+    const toolCalls = await harness(false, [
       { type: 'block-start', index: 0, blockType: 'text' },
       { type: 'text-delta', index: 0, text: 'Title from text' },
       { type: 'finish', reason: { kind: 'tool-calls' } },
@@ -287,7 +291,7 @@ describe('all-messages LLM title provider', () => {
     appendHumanPrompt(toolCallsSession, 'first prompt')
     await expect(toolCalls.ctx.sessionTitle.refresh(toolCallsSession)).rejects.toThrow(/output must contain text only/)
 
-    const maxTokens = await harness(LLM_CONFIG, [
+    const maxTokens = await harness(false, [
       { type: 'block-start', index: 0, blockType: 'text' },
       { type: 'text-delta', index: 0, text: 'Partial title' },
       { type: 'finish', reason: { kind: 'max-tokens' } },
@@ -298,7 +302,7 @@ describe('all-messages LLM title provider', () => {
   })
 
   it('rejects tool-call blocks and a successful response with no text', async () => {
-    const tool = await harness(LLM_CONFIG, [
+    const tool = await harness(false, [
       { type: 'block-start', index: 0, blockType: 'tool-call' },
       { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>('title-tool'), name: 'unexpected', argumentsDelta: '{}' },
       { type: 'finish', reason: { kind: 'stop' } },
@@ -307,7 +311,7 @@ describe('all-messages LLM title provider', () => {
     appendHumanPrompt(toolSession, 'first prompt')
     await expect(tool.ctx.sessionTitle.refresh(toolSession)).rejects.toThrow(/output must contain text only/)
 
-    const reasoning = await harness(LLM_CONFIG, [
+    const reasoning = await harness(false, [
       { type: 'block-start', index: 0, blockType: 'reasoning' },
       { type: 'reasoning-delta', index: 0, text: 'no final title' },
       { type: 'finish', reason: { kind: 'stop' } },
@@ -329,7 +333,7 @@ describe('all-messages LLM title provider', () => {
   })
 
   it('preserves an accepted title unchanged when the model returns it verbatim', async () => {
-    const { ctx, adapter } = await harness(LLM_CONFIG, [
+    const { ctx, adapter } = await harness(false, [
       { type: 'text-delta', index: 0, text: '阳台种番茄与罗勒' },
       { type: 'finish', reason: { kind: 'stop' } },
     ])

@@ -26,7 +26,7 @@ export async function verifyRetainedDesktopSignatures(
   }
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/KEY|SECRET|TOKEN|PASSWORD/iu.test(key)))
   const run = (command: string, args: string[]) => execFileSync(command, args, { env, encoding: 'utf8', timeout: 120_000, maxBuffer: 16 * 1024 * 1024 })
-  if (source.target === 'win-x64') {
+  if (source.target.startsWith('win-')) {
     if (process.platform !== 'win32' || source.qualification !== 'signed' || !config.windows) throw new Error('desktop publish: signed Windows package and signer configuration required on Windows')
     const installer = manifest.files.find(file => file.name.endsWith('.exe'))
     if (!installer) throw new Error('desktop publish: installer missing')

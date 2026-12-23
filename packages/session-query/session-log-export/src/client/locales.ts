@@ -114,20 +114,20 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  'menu.copyMarkdown': 'Скопировать сеанс как Markdown',
-  'menu.download': 'Скачать журнал сеанса',
+  'menu.copyMarkdown': 'Копировать сессию как Markdown',
+  'menu.download': 'Скачать журнал сессии',
   'menu.feedback': 'Обратная связь',
   'toast.copied': 'Сессия скопирована как Markdown.',
-  'toast.preparationFailed': 'Не удалось прочитать сеанс для копирования. Попробуйте еще раз.',
-  'toast.clipboardFailed': 'Не удалось записать в буфер обмена. Проверьте разрешение буфера обмена и повторите попытку.',
-  'dialog.session': 'Сеанс: {sessionId}',
-  'dialog.preparingTitle': 'Экспорт сеанса',
-  'dialog.preparingDescription': 'Подготовка ZIP-файла, содержащего выбранный сеанс, его подсеансы и вложения.',
-  'dialog.successTitle': 'Загрузка сеанса началась',
-  'dialog.successDescription': 'Браузер загружает ZIP-файл сеанса.',
-  'dialog.errorTitle': 'Экспорт сеанса не удался',
+  'toast.preparationFailed': 'Не удалось прочитать сессию для копирования. Попробуйте еще раз.',
+  'toast.clipboardFailed': 'Не удалось записать в буфер обмена. Проверьте разрешение на доступ к буферу обмена и повторите попытку.',
+  'dialog.session': 'Сессия: {sessionId}',
+  'dialog.preparingTitle': 'Экспорт сессии',
+  'dialog.preparingDescription': 'Подготовка ZIP-файла, содержащего выбранную сессию, ее дочерние сессии и вложения.',
+  'dialog.successTitle': 'Скачивание сессии началось',
+  'dialog.successDescription': 'Браузер скачивает ZIP-файл сессии.',
+  'dialog.errorTitle': 'Экспорт сессии не удался',
   'dialog.close': 'Закрыть',
-  'dialog.commandFailed': 'Не удалось начать экспорт сеанса.',
+  'dialog.commandFailed': 'Не удалось начать экспорт сессии.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */

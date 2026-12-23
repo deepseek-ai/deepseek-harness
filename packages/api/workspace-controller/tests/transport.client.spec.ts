@@ -18,9 +18,13 @@ import {
   WorkspaceCreateError,
   type WorkspaceFollowSink,
 } from '../src/client/index.ts'
-import type { WorkspaceFollowFrame, WorkspaceId } from '../src/types.ts'
-import { FOLLOW, baseline, err, followGenerations, workspace, workspaceWorld } from './remote/workspace.client.ts'
+import type { EnvironmentId, WorkspaceFollowFrame, WorkspaceId } from '../src/types.ts'
+import { FOLLOW, baseline, environment, err, followGenerations, workspace, workspaceWorld } from './remote/workspace.client.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import type { DirectoryResource } from '@deepseek-ai/dsh-workspace/types'
+
+/** Directory resources of the given paths, in order. */
+const dirs = (...paths: string[]): DirectoryResource[] => paths.map(path => ({ kind: 'dir', path }))
 
 const SELF = '@deepseek-ai/dsh-api-workspace-controller'
 /** The plugin as the web bundle composes it: itself plus the Gateway client, the Connection, and the Typert registry. */
@@ -34,6 +38,7 @@ const COLD_BOOT_TIMEOUT_MS = 60_000
 
 const wid = (id: string): WorkspaceId => id as WorkspaceId
 const sid = (id: string): SessionId => brandString<SessionId>(id)
+const eid = (id: string): EnvironmentId => brandString<EnvironmentId>(id)
 
 /** Boot the plugin with `follow` answering its state stream. */
 async function pluginClient(mock: RemoteMock, start: () => Promise<TestClient>, follow: StreamScript): Promise<TestClient> {
@@ -41,7 +46,7 @@ async function pluginClient(mock: RemoteMock, start: () => Promise<TestClient>, 
   return start()
 }
 
-/** Boot the Gateway client with the Workspace command answers registered, so `remote.workspace` is provided. */
+/** Boot the Gateway client with the Workspace command answers registered, so `remote:workspace` is provided. */
 async function gatewayClient(mock: RemoteMock, start: () => Promise<TestClient>): Promise<{ remote: ClientRemote; client: TestClient }> {
   mock.load(workspaceWorld)
   const client = await start()
@@ -61,6 +66,8 @@ function accepts(overrides: Partial<WorkspaceFollowSink> = {}): WorkspaceFollowS
     replaceOrder: ignore,
     replaceArchived: ignore,
     replacePinned: ignore,
+    upsertEnvironment: ignore,
+    removeEnvironment: ignore,
     ...overrides,
   }
 }
@@ -100,6 +107,30 @@ describe('Workspace Controller Client apply', () => {
     await vi.waitFor(() => {
       expect(client.ctx.workspaces.list.getSnapshot()).toMatchObject({ phase: 'ready', items: [{ workspaceId: 'mounted' }] })
     })
+  })
+
+  pluginTest('publishes the saved environments of the follow stream and their later changes', async ({ mock, start }) => {
+    const opening = baseline('mounted')
+    const client = await pluginClient(mock, start, openStream([
+      { type: 'baseline', value: { ...opening.value, environments: [environment('shop')] } },
+    ]))
+    const environments = client.ctx.workspaces.environments
+    const ids = (): string[] => environments.getSnapshot().map(row => row.environmentId)
+    await vi.waitFor(() => { expect(environments.getSnapshot()).toEqual([environment('shop')]) })
+    const listener = vi.fn()
+    const unsubscribe = environments.subscribe(listener)
+
+    mock.streams.push(FOLLOW, { type: 'environment', environment: environment('docs') })
+    await vi.waitFor(() => { expect(ids()).toEqual(['shop', 'docs']) })
+    await vi.waitFor(() => { expect(listener).toHaveBeenCalledTimes(1) })
+    mock.streams.push(FOLLOW, { type: 'environmentRemoved', environmentId: eid('shop') })
+    await vi.waitFor(() => { expect(ids()).toEqual(['docs']) })
+    await vi.waitFor(() => { expect(listener).toHaveBeenCalledTimes(2) })
+
+    unsubscribe()
+    mock.streams.push(FOLLOW, { type: 'environmentRemoved', environmentId: eid('docs') })
+    await vi.waitFor(() => { expect(ids()).toEqual([]) })
+    expect(listener).toHaveBeenCalledTimes(2)
   })
 
   pluginTest('publishes exhausted carrier retries as a gateway/internal error state', async ({ mock, start }) => {
@@ -157,6 +188,8 @@ describe('Workspace state stream', () => {
       { type: 'order', workspaceIds: [view.workspaceId] },
       { type: 'archived', archivedSessionIds: [sid('session-one')] },
       { type: 'pinned', pinnedSessionIds: [sid('session-two')] },
+      { type: 'environment', environment: environment('shop') },
+      { type: 'environmentRemoved', environmentId: eid('shop') },
     ]
     mock.stream(FOLLOW, openStream([opening, ...increments]))
     const replaceBaseline = vi.fn<WorkspaceFollowSink['replaceBaseline']>()
@@ -165,14 +198,18 @@ describe('Workspace state stream', () => {
     const replaceOrder = vi.fn<WorkspaceFollowSink['replaceOrder']>()
     const replaceArchived = vi.fn<WorkspaceFollowSink['replaceArchived']>()
     const replacePinned = vi.fn<WorkspaceFollowSink['replacePinned']>()
+    const upsertEnvironment = vi.fn<WorkspaceFollowSink['upsertEnvironment']>()
+    const removeEnvironment = vi.fn<WorkspaceFollowSink['removeEnvironment']>()
     const stream = createWorkspaceStateStream(remote, {
-      accept: accepts({ replaceBaseline, upsertView, removeView, replaceOrder, replaceArchived, replacePinned }),
+      accept: accepts({
+        replaceBaseline, upsertView, removeView, replaceOrder, replaceArchived, replacePinned, upsertEnvironment, removeEnvironment,
+      }),
       failed: vi.fn(),
     })
 
     stream.start()
     stream.start()
-    await vi.waitFor(() => { expect(replacePinned).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(removeEnvironment).toHaveBeenCalledOnce() })
 
     expect(replaceBaseline).toHaveBeenCalledWith(opening.value)
     expect(upsertView).toHaveBeenCalledWith(view)
@@ -180,6 +217,8 @@ describe('Workspace state stream', () => {
     expect(replaceOrder).toHaveBeenCalledWith([view.workspaceId])
     expect(replaceArchived).toHaveBeenCalledWith(['session-one'])
     expect(replacePinned).toHaveBeenCalledWith(['session-two'])
+    expect(upsertEnvironment).toHaveBeenCalledExactlyOnceWith(environment('shop'))
+    expect(removeEnvironment).toHaveBeenCalledExactlyOnceWith('shop')
     await stream.dispose()
     expect(streamStates(mock)).toEqual(['cancelled'])
   })
@@ -347,7 +386,7 @@ describe('WorkspaceController', () => {
   it('returns no Workspace when startup is ineligible without changing the list', async ({ mock, start }) => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)
-    model.replaceBaseline({ items: [], archivedSessionIds: [], pinnedSessionIds: [] })
+    model.replaceBaseline(baseline().value)
     const controller = new WorkspaceController(client.ctx, model)
     const before = model.getSnapshot()
     mock.remote.workspace.initializeDefault.mockResolvedValueOnce({ ok: true, value: undefined })
@@ -358,7 +397,7 @@ describe('WorkspaceController', () => {
   it('publishes the model source and exposes successful Workspace commands', async ({ mock, start }) => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)
-    model.replaceBaseline({ items: [workspace('one')], archivedSessionIds: [], pinnedSessionIds: [] })
+    model.replaceBaseline(baseline('one').value)
     const controller = new WorkspaceController(client.ctx, model)
 
     expect(controller.list).toBe(model)
@@ -388,6 +427,90 @@ describe('WorkspaceController', () => {
     expect(mock.log.requests('workspace/pinSession')).toEqual([{ sessionId: 'session' }])
     expect(mock.log.requests('workspace/unpinSession')).toEqual([{ sessionId: 'session' }])
     expect(mock.log.requests('workspace/delete')).toEqual([{ workspaceId: 'one' }])
+  })
+
+  it('publishes the saved environments and replaces the resources of one through the Host', async ({ mock, start }) => {
+    const { remote, client } = await gatewayClient(mock, start)
+    const model = new ClientWorkspaceModel(remote.workspace)
+    const controller = new WorkspaceController(client.ctx, model)
+    expect(client.ctx.workspaces.environments).toBe(controller.environments)
+    expect(controller.environments.getSnapshot()).toEqual([])
+    model.replaceBaseline({ ...baseline().value, environments: [environment('kept')] })
+    expect(controller.environments.getSnapshot()).toBe(model.getEnvironments())
+    // The baseline's own notification is delivered before the subscription starts.
+    await Promise.resolve()
+    const listener = vi.fn()
+    const unsubscribe = controller.environments.subscribe(listener)
+
+    mock.remote.workspace.updateEnvironment.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        environment: environment('kept', {
+          resources: [{ kind: 'dir', path: '/work/docs' }, { kind: 'dir', path: '/work/kept' }], updatedAt: '2026-02-01T00:00:00.000Z',
+        }),
+      },
+    })
+    await expect(controller.updateEnvironment(eid('kept'), dirs('/work/docs', '/work/kept')))
+      .resolves.toMatchObject({ environmentId: 'kept', resources: [{ kind: 'dir', path: '/work/docs' }, { kind: 'dir', path: '/work/kept' }] })
+    // The identity and the directory list cross the wire as one request object.
+    expect(mock.log.requests('workspace/updateEnvironment')).toEqual([{ environmentId: 'kept', resources: dirs('/work/docs', '/work/kept') }])
+    expect(controller.environments.getSnapshot()).toMatchObject([
+      { environmentId: 'kept', resources: [{ kind: 'dir', path: '/work/docs' }, { kind: 'dir', path: '/work/kept' }] },
+    ])
+    await Promise.resolve()
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    unsubscribe()
+    mock.remote.workspace.updateEnvironment.mockResolvedValueOnce({
+      ok: true, value: { environment: environment('kept', { resources: [{ kind: 'dir', path: '/work/kept' }], updatedAt: '2026-03-01T00:00:00.000Z' }) },
+    })
+    await controller.updateEnvironment(eid('kept'), dirs('/work/kept'))
+    await Promise.resolve()
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks the Host which folders are unavailable and serves the recorded answer as a source', async ({ mock, start }) => {
+    const { remote, client } = await gatewayClient(mock, start)
+    const controller = new WorkspaceController(client.ctx, new ClientWorkspaceModel(remote.workspace))
+    const listener = vi.fn()
+    const unsubscribe = controller.unavailableDirectories.subscribe(listener)
+    expect([...controller.unavailableDirectories.getSnapshot()]).toEqual([])
+
+    mock.remote.workspace.checkResources.mockResolvedValueOnce({ ok: true, value: { unavailable: dirs('/work/gone') } })
+    await expect(controller.checkResources(dirs('/work/kept', '/work/gone'))).resolves.toBe(true)
+    expect(mock.log.requests('workspace/checkResources')).toEqual([{ resources: dirs('/work/kept', '/work/gone') }])
+    expect([...controller.unavailableDirectories.getSnapshot()]).toEqual(['/work/gone'])
+    expect(listener).toHaveBeenCalledTimes(1)
+    // A check the Host fails to answer resolves false and keeps what was recorded.
+    mock.remote.workspace.checkResources.mockResolvedValueOnce(err(new RemoteError('gateway/internal', 'wire down', {})))
+    await expect(controller.checkResources(dirs('/work/gone'))).resolves.toBe(false)
+    expect([...controller.unavailableDirectories.getSnapshot()]).toEqual(['/work/gone'])
+    unsubscribe()
+  })
+
+  it('maps a refused resource replacement to the command facade error', async ({ mock, start }) => {
+    const { remote, client } = await gatewayClient(mock, start)
+    const model = new ClientWorkspaceModel(remote.workspace)
+    model.replaceBaseline({ ...baseline('one').value, environments: [environment('kept')] })
+    const controller = new WorkspaceController(client.ctx, model)
+    const environments = model.getEnvironments()
+
+    mock.remote.workspace.updateEnvironment.mockResolvedValueOnce(err(
+      new RemoteError('workspace/environment-not-found', 'no environment', { environmentId: eid('missing') }),
+    ))
+    await expect(controller.updateEnvironment(eid('missing'), dirs('/work/kept')))
+      .rejects.toThrow('workspace environment update failed: workspace/environment-not-found: no environment')
+    mock.remote.workspace.updateEnvironment.mockResolvedValueOnce(err(
+      new RemoteError('workspace/environment-resources-invalid', 'not a directory', { resources: dirs('/missing') }),
+    ))
+    await expect(controller.updateEnvironment(eid('kept'), dirs('/missing'))).rejects.toMatchObject({
+      name: 'WorkspaceCommandError',
+      code: 'WORKSPACE_COMMAND_REFUSED',
+      message: 'workspace environment update failed: workspace/environment-resources-invalid: not a directory',
+      rpcError: { code: 'workspace/environment-resources-invalid', details: { resources: dirs('/missing') } },
+    })
+
+    expect(model.getEnvironments()).toBe(environments)
   })
 
   it('maps generated business failures to the command facade errors', async ({ mock, start }) => {

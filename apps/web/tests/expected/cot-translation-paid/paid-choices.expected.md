@@ -3,19 +3,18 @@
 - paragraph: 智能体输出时，把展开的“思考”行翻译成你选择的语言，点击“查看原文”可切换回原文。
 - status
 - switch "启用 思考过程机器翻译" [checked]: 停用插件
-- button "卸载 思考过程机器翻译" [disabled]: 卸载
 - img "展开的思考行从英文翻译成中文，并显示“查看原文”按钮"
 - tablist "思考过程机器翻译":
   - tab "设置" [selected]
 - tabpanel "设置":
   - paragraph: 展开的思考内容会发送给所选翻译服务，可能包含私有代码或对话细节。
-  - paragraph: 每个未缓存片段都会通过所选账号或官方 API 凭据单独发送一次付费的 DeepSeek Flash 请求；重新展开会复用已保存的译文，更改服务、语言、原文或请求设置可能发送新的付费请求
+  - paragraph: 每个未缓存片段都会单独发送给配置的翻译模型，模型提供商可能收取费用。原文、语言、模型和请求设置相同时，重新展开会复用已保存的译文
   - text: 翻译服务 已覆盖
   - button "恢复默认"
   - combobox "翻译服务":
     - option "Bing"
     - option "Google"
-    - option "DeepSeek Flash · 账号（付费）" [selected]
+    - option "所选模型" [selected]
   - text: 目标语言 已覆盖
   - button "恢复默认"
   - textbox "目标语言":
