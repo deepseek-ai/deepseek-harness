@@ -171,29 +171,15 @@ export function PluginCardBody({
   useEffect(() => {
     if (name === undefined) return undefined
     let current = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    // The gateway can briefly lose the Remote during a reload. Only repeat the read, never the profile change.
-    const delays = attempt.recovering ? [400, 1000, 2000] : []
-    const receive = (value: RecommendationDetails | undefined) => {
-      if (!current) return
-      if (value === undefined || (value.status === 'refused' && value.reason === 'closing')) {
-        const delay = delays.shift()
-        if (delay !== undefined) {
-          timer = setTimeout(read, delay)
-          return
-        }
-      }
-      if (value !== undefined && value.status !== 'refused') catalog.set({ ...catalog.getSnapshot(), [name]: value })
-      setLookup(value ?? null)
-    }
-    function read() {
-      describe(sessionId, proposal.cardId).then(receive, () => receive(undefined))
-    }
-    read()
-    return () => {
-      current = false
-      clearTimeout(timer)
-    }
+    describe(sessionId, proposal.cardId).then(
+      (value) => {
+        if (!current) return
+        if (value !== undefined && value.status !== 'refused') catalog.set({ ...catalog.getSnapshot(), [name]: value })
+        setLookup(value ?? null)
+      },
+      () => { if (current) setLookup(null) },
+    )
+    return () => { current = false }
   }, [catalog, describe, sessionId, proposal.cardId, name, phase, attempt])
   // A refusal overrides the catalog. A missing reply leaves the last known presentation intact.
   const current = lookup?.status === 'refused' ? lookup : cached ?? lookup

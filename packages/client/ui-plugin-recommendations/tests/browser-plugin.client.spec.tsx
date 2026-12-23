@@ -92,6 +92,33 @@ it('registers the plugin body and its copy for the plugin lifetime and shares ca
   await failed.dispose()
 })
 
+it('refreshes only mounted recommendations on each connection reset', async () => {
+  const { ctx, register, describe, locale } = fixture()
+  ctx.provide('pluginNavigation', { openBundle: vi.fn() })
+  await ctx.plugin({ inject, apply })
+  await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
+  const { Body } = register.mock.calls[0]![0]
+  const card = (id: string) => render(<Body proposal={{
+    cardId: brandString<ActionCardId>(id), turn: 1, action: 'enable_official_plugin', title: 'Search', brief: '',
+    details: { name: 'official-search' },
+  }} decision={undefined} sessionId={brandString<SessionId>('session-one')} summary={null}
+  fallback={null} Folded={FoldedText} act={vi.fn()} t={locale.bind('pluginRecommendations')} />)
+  const reset = async () => {
+    describe.mockClear()
+    await act(async () => { ctx.emit('connection/reset') })
+    return describe.mock.calls.map(call => call[1])
+  }
+  const first = card('first')
+  const second = card('second')
+  expect(await reset()).toEqual(['first', 'second'])
+  first.unmount()
+  expect(await reset()).toEqual(['second'])
+  second.unmount()
+  expect(await reset()).toEqual([])
+  card('third')
+  expect(await reset()).toEqual(['third'])
+})
+
 it('registers the body only while the Plugins navigation is present', async () => {
   const { ctx, unregister, register } = fixture()
   await ctx.plugin({ inject, apply })

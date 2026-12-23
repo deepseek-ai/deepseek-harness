@@ -351,43 +351,23 @@ it.each([
   expect((await screen.findByRole('alert')).textContent).toBe(message)
 })
 
-it.each([true, false])('rechecks only the catalog after a reload refusal (recovered: %s)', async (recovered) => {
+it.each([true, false])('reads once after a reload refusal without replaying the action (recovered: %s)', async (recovered) => {
   const value = props(undefined, { ...connector, enabled: false })
   value.act.mockResolvedValue({ status: 'refused', reason: 'closing' })
-  value.describe.mockResolvedValueOnce({ ...connector, enabled: false }).mockResolvedValueOnce(undefined)
-    .mockResolvedValueOnce({ status: 'refused', reason: 'closing' }).mockResolvedValue(recovered ? connector : undefined)
   await shown(value)
+  const lookup = Promise.withResolvers<RecommendationDetails | undefined>()
+  value.describe.mockReturnValueOnce(lookup.promise)
   vi.useFakeTimers()
   try {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh.enable })) })
-    expect(value.reportFailure).toHaveBeenCalledWith('closing')
-    expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('button', { name: zh.enable }).hasAttribute('disabled')).toBe(true)
+    await act(async () => { lookup.resolve(recovered ? connector : undefined) })
     await act(async () => { await vi.runAllTimersAsync() })
-    expect(value.describe).toHaveBeenCalledTimes(recovered ? 4 : 5)
-    if (!recovered) {
-      expect(buttonLabels()).toContain(zh.enable)
-    }
+    expect(value.describe).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('alert')).toBeNull()
     expect(buttonLabels()).toContain(recovered ? zh.connect : zh.enable)
     expect(value.act).toHaveBeenCalledTimes(1)
-    expect(value.reportFailure).toHaveBeenCalledTimes(1)
-  } finally {
-    vi.useRealTimers()
-  }
-})
-
-it('stops checking for reload recovery when the card leaves the conversation', async () => {
-  const value = props()
-  value.act.mockResolvedValue({ status: 'refused', reason: 'closing' })
-  value.describe.mockResolvedValueOnce(available).mockRejectedValue(new Error('disconnected'))
-  const view = await shown(value)
-  vi.useFakeTimers()
-  try {
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh.enable })) })
-    view.unmount()
-    await vi.runAllTimersAsync()
-    expect(value.describe).toHaveBeenCalledTimes(2)
+    expect(value.reportFailure).toHaveBeenCalledExactlyOnceWith('closing')
   } finally {
     vi.useRealTimers()
   }

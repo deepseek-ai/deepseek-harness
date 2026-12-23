@@ -48,11 +48,25 @@ export function apply(ctx: Context): void {
     const subscribe = (listener: () => void) => scope.slots.subscribe('plugins.section.detail', listener)
     const getPreview = () => scope.slots.entries('plugins.section.detail').some(entry => entry.options.key === 'connectors')
       ? preview : undefined
+    // Share one Cordis listener while cards are mounted. Each lookup still belongs to its Session and card.
+    const refreshers = new Set<() => void>()
+    let unsubscribeReset: () => void
     const services: PluginCardServices = {
       useConnectorPreview: () => useSyncExternalStore(subscribe, getPreview),
       catalog,
       connected: () => connection.state.getSnapshot() === 'connected',
-      subscribeReset: listener => scope.on('connection/reset', listener),
+      subscribeReset(listener) {
+        refreshers.add(listener)
+        if (refreshers.size === 1) {
+          unsubscribeReset = scope.on('connection/reset', () => {
+            for (const refresh of refreshers) refresh()
+          })
+        }
+        return () => {
+          refreshers.delete(listener)
+          if (refreshers.size === 0) unsubscribeReset()
+        }
+      },
       reportFailure: (key) => { notice.set({ seq: ++seq, key }) },
       describe: async (sessionId, cardId) => {
         const result = await scope.remote.pluginRecommendations.describe(sessionId, cardId)
