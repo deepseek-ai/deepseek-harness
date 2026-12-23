@@ -3,7 +3,7 @@ import { GhOutputLimitError, type GhOutput, type GhRunner } from '../src/gh.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
 import { REVIEW_QUERY, REVIEW_THREADS_QUERY, THREAD_COMMENTS_QUERY } from '../src/threads.ts'
-import { demo, graphqlArgs, pull, requestOf, type GhCall, type GraphqlRequest } from './fixtures.ts'
+import { demo, graphqlArgs, invalidArgument, pull, requestOf, type GhCall, type GraphqlRequest } from './fixtures.ts'
 
 const head = 'c'.repeat(40)
 const older = 'a'.repeat(40)
@@ -348,7 +348,7 @@ describe('GitHub provider review threads', () => {
 
     await expect(provider(gh.run).review.read(pull(7, elsewhere), head, signal))
       .resolves.toEqual({ code: 'unavailable', message: 'forge-github: host "ghe.other.example" is not configured' })
-    await expect(provider(gh.run).review.read(pull(7), 'main', signal)).rejects.toThrow('forge-github: invalid head commit "main"')
+    await expect(provider(gh.run).review.read(pull(7), 'main', signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid head commit "main"')))
     expect(gh.calls).toEqual([])
   })
 })

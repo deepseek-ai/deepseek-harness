@@ -2,7 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ForgeService, { changeRequestKey } from '../src/index.ts'
 import type { ForgeReviewData, ForgeReviewWrite, ForgeThreadId } from '../src/types.ts'
-import { demo, FakeProvider, forgeContext, provide, ref, snapshot } from './fake-provider.ts'
+import { demo, FakeProvider, forgeContext, noProvider, provide, ref, snapshot } from './fake-provider.ts'
 
 let ctx: Context | undefined
 
@@ -87,15 +87,15 @@ describe('forge registry', () => {
     const elsewhere = { ...demo, forge: 'missing' }
     const signal = new AbortController().signal
 
-    expect(() => ctx!.forge.changeRequestUrl(ref(1, elsewhere))).toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.findByHead(elsewhere, 'topic', signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.readiness(elsewhere, signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.actions.markReady(ref(1, elsewhere), signal)).rejects.toThrow('forge: no provider is registered for "missing"')
+    expect(() => ctx!.forge.changeRequestUrl(ref(1, elsewhere))).toThrow(expect.objectContaining(noProvider('missing')))
+    await expect(ctx.forge.findByHead(elsewhere, 'topic', signal)).rejects.toThrow(expect.objectContaining(noProvider('missing')))
+    await expect(ctx.forge.readiness(elsewhere, signal)).rejects.toThrow(expect.objectContaining(noProvider('missing')))
+    await expect(ctx.forge.actions.markReady(ref(1, elsewhere), signal)).rejects.toThrow(expect.objectContaining(noProvider('missing')))
     await expect(ctx.forge.actions.merge(ref(1, elsewhere), { method: 'squash', headSha: 'a'.repeat(40) }, signal))
-      .rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.code.diff(ref(1, elsewhere), 'a'.repeat(40), signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.code.fileText(ref(1, elsewhere), 'a'.repeat(40), 'x', signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    expect(() => ctx!.forge.code.fileUrl(ref(1, elsewhere), 'a'.repeat(40), 'x')).toThrow('forge: no provider is registered for "missing"')
+      .rejects.toThrow(expect.objectContaining(noProvider('missing')))
+    await expect(ctx.forge.code.diff(ref(1, elsewhere), 'a'.repeat(40), signal)).rejects.toThrow(expect.objectContaining(noProvider('missing')))
+    await expect(ctx.forge.code.fileText(ref(1, elsewhere), 'a'.repeat(40), 'x', signal)).rejects.toThrow(expect.objectContaining(noProvider('missing')))
+    expect(() => ctx!.forge.code.fileUrl(ref(1, elsewhere), 'a'.repeat(40), 'x')).toThrow(expect.objectContaining(noProvider('missing')))
   })
 
   it('reads complete check details when supported without changing polling state', async () => {

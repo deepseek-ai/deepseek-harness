@@ -7,7 +7,7 @@ import {
   ADD_REVIEW_MUTATION, ADD_THREAD_MUTATION, DELETE_COMMENT_MUTATION, DELETE_REVIEW_MUTATION, EDIT_COMMENT_MUTATION, REPLY_MUTATION,
   RESOLVE_MUTATION, SUBMIT_REVIEW_MUTATION, UNRESOLVE_MUTATION, WRITE_CHECK_QUERY, WRITE_TARGET_CHECK_QUERY,
 } from '../src/review-writes.ts'
-import { demo, pull } from './fixtures.ts'
+import { demo, invalidArgument, pull } from './fixtures.ts'
 
 const head = 'c'.repeat(40)
 const pushed = 'd'.repeat(40)
@@ -289,7 +289,7 @@ describe('GitHub review writes', () => {
 
     await expect(provider(gh.run).review.write(pull(7, { ...demo, host: 'ghe.other.example' }), write, signal))
       .resolves.toEqual({ ok: false, code: 'failed', message: 'forge-github: host "ghe.other.example" is not configured' })
-    await expect(provider(gh.run).review.write(pull(7), { ...write, headSha: 'main' }, signal)).rejects.toThrow('forge-github: invalid head commit "main"')
+    await expect(provider(gh.run).review.write(pull(7), { ...write, headSha: 'main' }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid head commit "main"')))
     expect(gh.calls).toEqual([])
   })
 })

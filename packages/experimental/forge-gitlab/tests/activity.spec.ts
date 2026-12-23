@@ -4,7 +4,7 @@ import { ACTIVITY_QUERY, noteEntries, readActivity, withListedCommitNames } from
 import type { ActivityNote } from '../src/activity.ts'
 import { GitLabApi } from '../src/api.ts'
 import type { GlabOutput } from '../src/glab.ts'
-import { app, fakeGlab, HOST, json, merge, mrPath, output, sent, sha } from './fixtures.ts'
+import { app, fakeGlab, HOST, invalidArgument, json, merge, mrPath, output, sent, sha } from './fixtures.ts'
 
 const signal = new AbortController().signal
 
@@ -173,7 +173,7 @@ describe('GitLab activity reads', () => {
   it('rejects a project path GitLab cannot hold before any request', async () => {
     const { subject, calls } = gitlab(notesAnswer([]))
     await expect(readActivity(subject, merge(6, { ...app, name: 'a b' }), signal))
-      .rejects.toThrow('forge-gitlab: invalid project "group/sub/a b"')
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid project "group/sub/a b"')))
     expect(calls).toEqual([])
   })
 })

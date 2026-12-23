@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChangeRequestActivity, ChangeRequestDescription, ForgeViewerFilter, ForgeViewerList, ForgeViewerQuery } from '../src/types.ts'
-import { FakeProvider, forgeContext, provide, ref } from './fake-provider.ts'
+import { FakeProvider, forgeContext, noProvider, provide, ref } from './fake-provider.ts'
 
 let ctx: Context | undefined
 
@@ -78,7 +78,7 @@ describe('forge viewer lists', () => {
 
   it('rejects a viewer read for a forge without a provider', async () => {
     ctx = await forgeContext()
-    await expect(ctx.forge.viewer.list('missing', query, signal)).rejects.toThrow('no provider is registered for "missing"')
+    await expect(ctx.forge.viewer.list('missing', query, signal)).rejects.toThrow(expect.objectContaining(noProvider('missing')))
   })
 })
 

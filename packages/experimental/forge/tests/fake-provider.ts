@@ -1,7 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Fiber } from '@deepseek-ai/cordis'
 import ForgeService, { changeRequestKey } from '../src/index.ts'
-import type { Config } from '../src/index.ts'
+import type { Config, ForgeError } from '../src/index.ts'
 import type {
   ChangeRequestBrief, ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeActionProvider,
   ForgeBriefsProvider, ForgeCodeProvider, ForgeDiscussionProvider, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRepository,
@@ -199,4 +199,13 @@ export async function provide(ctx: Context, provider: ForgeProvider): Promise<Fi
   })
   await fiber
   return fiber
+}
+
+/**
+ * The fields of the `ForgeError` the registry throws for a forge family without a provider.
+ * @param forge - forge family the call named.
+ * @returns the fields for `expect.objectContaining`.
+ */
+export function noProvider(forge: string): Pick<ForgeError, 'name' | 'code' | 'message'> {
+  return { name: 'ForgeError', code: 'FORGE_PROVIDER_UNAVAILABLE', message: `forge: no provider is registered for "${forge}"` }
 }

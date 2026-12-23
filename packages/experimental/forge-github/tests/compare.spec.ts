@@ -1,7 +1,7 @@
 import type { ForgeFailure } from '@deepseek-ai/dsh-experimental-forge'
 import { describe, expect, it } from 'vitest'
 import { readComparison } from '../src/compare.ts'
-import { demo } from './fixtures.ts'
+import { demo, invalidArgument } from './fixtures.ts'
 
 const signal = new AbortController().signal
 const [base, head] = ['a'.repeat(40), 'b'.repeat(64)]
@@ -38,7 +38,7 @@ describe('compare read', () => {
   it.each([['base', 'main', head], ['head', base, 'HEAD']])('refuses a %s that is not a full commit object name before reading', async (_label, from, to) => {
     const calls: (readonly string[])[] = []
     await expect(readComparison(async (args) => { calls.push(args); return '' }, demo, from, to, signal))
-      .rejects.toThrow(`forge-github: invalid commit ${JSON.stringify(from === base ? to : from)}`)
+      .rejects.toThrow(expect.objectContaining(invalidArgument(`forge-github: invalid commit ${JSON.stringify(from === base ? to : from)}`)))
     expect(calls).toEqual([])
   })
 })

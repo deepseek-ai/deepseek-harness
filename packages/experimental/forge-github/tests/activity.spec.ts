@@ -4,7 +4,7 @@ import { GhTimeoutError, GhUnavailableError } from '../src/gh.ts'
 import type { GhOutput, GhRunner } from '../src/gh.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
-import { demo, graphqlArgs, pull, requestOf, type GhCall } from './fixtures.ts'
+import { demo, graphqlArgs, invalidArgument, pull, requestOf, type GhCall } from './fixtures.ts'
 
 const signal = new AbortController().signal
 
@@ -276,7 +276,7 @@ describe('GitHub comments', () => {
     await expect(subject.discussion.addComment(pull(7, { ...demo, host: 'other.example' }), 'Looks right', signal))
       .resolves.toEqual({ code: 'failed', message: 'forge-github: host "other.example" is not configured' })
     await expect(subject.discussion.addComment(pull(7, { ...demo, name: 'de/mo' }), 'Looks right', signal))
-      .rejects.toThrow('forge-github: invalid repository "octo/de/mo"')
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid repository "octo/de/mo"')))
     expect(gh.calls).toEqual([])
   })
 })

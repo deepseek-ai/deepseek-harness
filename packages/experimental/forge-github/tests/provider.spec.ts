@@ -7,7 +7,7 @@ import { CANDIDATES_QUERY, DISABLE_AUTO_MERGE_MUTATION, ENABLE_AUTO_MERGE_MUTATI
 import { VIEWED_QUERY } from '../src/viewed.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
-import { checkRun, demo, graphqlArgs, pull, pullRequestNode, queryOf, requestOf, threadPage, type GraphqlRequest } from './fixtures.ts'
+import { checkRun, demo, graphqlArgs, invalidArgument, pull, pullRequestNode, queryOf, requestOf, threadPage, type GraphqlRequest } from './fixtures.ts'
 
 const enterprise = { forge: 'github', host: 'ghe.corp.example', owner: 'team', name: 'svc' }
 const signal = new AbortController().signal
@@ -438,12 +438,12 @@ describe('GitHub provider snapshot queries', () => {
   })
 
   it.each([
-    ['in a later query of the same host', () => [...pulls(8), pull(9, { ...demo, owner: 'oc"to' })]],
-    ['on a later host', () => [pull(1), pull(2, { ...enterprise, owner: 'te"am' })]],
-  ])('rejects a reference it cannot inline %s before the first request', async (_, refs) => {
+    ['in a later query of the same host', () => [...pulls(8), pull(9, { ...demo, owner: 'oc"to' })], 'forge-github: invalid repository "oc\\"to/demo"'],
+    ['on a later host', () => [pull(1), pull(2, { ...enterprise, owner: 'te"am' })], 'forge-github: invalid repository "te\\"am/svc"'],
+  ])('rejects a reference it cannot inline %s before the first request', async (_, refs, message) => {
     const gh = fakeGh((_args, request) => answer(request))
 
-    await expect(provider(gh.run).status.fetch(refs(), signal)).rejects.toThrow('invalid repository')
+    await expect(provider(gh.run).status.fetch(refs(), signal)).rejects.toThrow(expect.objectContaining(invalidArgument(message)))
     expect(gh.calls).toEqual([])
   })
 })
@@ -586,9 +586,9 @@ describe('GitHub provider actions', () => {
     const gh = fakeGh(() => output(''))
     const subject = provider(gh.run)
 
-    await expect(subject.actions.markReady(pull(7, { ...demo, owner: 'oc/to' }), signal)).rejects.toThrow('forge-github: invalid repository "oc/to/demo"')
-    await expect(subject.actions.merge(pull(0), { method: 'merge', headSha: head }, signal)).rejects.toThrow('forge-github: invalid pull request number 0')
-    await expect(subject.actions.merge(pull(7), { method: 'merge', headSha: 'HEAD' }, signal)).rejects.toThrow('forge-github: invalid head commit "HEAD"')
+    await expect(subject.actions.markReady(pull(7, { ...demo, owner: 'oc/to' }), signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid repository "oc/to/demo"')))
+    await expect(subject.actions.merge(pull(0), { method: 'merge', headSha: head }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid pull request number 0')))
+    await expect(subject.actions.merge(pull(7), { method: 'merge', headSha: 'HEAD' }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid head commit "HEAD"')))
     await expect(subject.actions.merge(pull(7), { method: 'merge', headSha: 'e'.repeat(64) }, signal)).resolves.toBeUndefined()
     expect(gh.calls).toHaveLength(1)
   })
@@ -674,7 +674,7 @@ describe('GitHub provider reads', () => {
   it('refuses a base that is not a full commit object name before starting gh', async () => {
     const gh = pinned()
 
-    await expect(provider(gh.run).code.diff(pull(7), head, signal, 'HEAD~1')).rejects.toThrow('forge-github: invalid base commit "HEAD~1"')
+    await expect(provider(gh.run).code.diff(pull(7), head, signal, 'HEAD~1')).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid base commit "HEAD~1"')))
     expect(gh.calls).toEqual([])
   })
 
@@ -715,7 +715,7 @@ describe('GitHub provider reads', () => {
   it('refuses a head that is not a full commit object name before starting gh', async () => {
     const gh = pinned()
 
-    await expect(provider(gh.run).code.diff(pull(7), 'HEAD', signal)).rejects.toThrow('forge-github: invalid head commit "HEAD"')
+    await expect(provider(gh.run).code.diff(pull(7), 'HEAD', signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid head commit "HEAD"')))
     expect(gh.calls).toEqual([])
   })
 
@@ -769,7 +769,7 @@ describe('GitHub provider reads', () => {
     await expect(provider(() => Promise.reject(new GhUnavailableError('gh could not start: spawn gh ENOENT'))).code.diff(pull(7), head, signal))
       .resolves.toEqual({ code: 'unavailable', message: 'gh could not start: spawn gh ENOENT' })
     await expect(provider(() => Promise.reject(new Error('aborted'))).code.fileText(pull(7), head, 'a', signal)).rejects.toThrow('aborted')
-    await expect(provider(fakeGh(() => output('')).run).code.fileText(pull(7), 'main', 'a', signal)).rejects.toThrow('forge-github: invalid commit "main"')
+    await expect(provider(fakeGh(() => output('')).run).code.fileText(pull(7), 'main', 'a', signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid commit "main"')))
   })
 
   it('reports output over maxOutputBytes as too large and a run past timeoutMs as unavailable', async () => {
@@ -866,8 +866,8 @@ describe('GitHub provider commits', () => {
     const refused = 'gh: Sorry, this diff is taking too long to generate. (HTTP 406)'
     await expect(provider(fakeGh(() => output({ message: 'Sorry, this diff is taking too long to generate.' }, 1, refused)).run)
       .code.history.compare(pull(7), sha(1), sha(3), signal)).resolves.toEqual({ code: 'too-large', message: 'Sorry, this diff is taking too long to generate.' })
-    await expect(provider(gh.run).code.history.compare(pull(7), 'main', sha(3), signal)).rejects.toThrow('forge-github: invalid commit "main"')
-    await expect(provider(gh.run).code.history.compare(pull(7), sha(1), 'HEAD~1', signal)).rejects.toThrow('forge-github: invalid commit "HEAD~1"')
+    await expect(provider(gh.run).code.history.compare(pull(7), 'main', sha(3), signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid commit "main"')))
+    await expect(provider(gh.run).code.history.compare(pull(7), sha(1), 'HEAD~1', signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid commit "HEAD~1"')))
   })
 })
 
@@ -887,11 +887,11 @@ it('rejects readiness, actions, and content reads for an unconfigured host witho
   // A repository that cannot name a request is refused before its host, as every read refuses it.
   const unsafe = pull(7, { ...demo, host: 'unconfigured.example', owner: 'oc/to' })
   const invalid = 'forge-github: invalid repository "oc/to/demo"'
-  await expect(subject.code.diff(unsafe, 'a'.repeat(40), signal)).rejects.toThrow(invalid)
-  await expect(subject.code.fileText(unsafe, 'a'.repeat(40), 'file.txt', signal)).rejects.toThrow(invalid)
-  await expect(subject.code.history.commits(unsafe, signal)).rejects.toThrow(invalid)
-  await expect(subject.code.history.compare(unsafe, 'a'.repeat(40), 'b'.repeat(40), signal)).rejects.toThrow(invalid)
-  await expect(subject.code.mergeBase(unsafe, 'a'.repeat(40), 'b'.repeat(40), signal)).rejects.toThrow(invalid)
+  await expect(subject.code.diff(unsafe, 'a'.repeat(40), signal)).rejects.toThrow(expect.objectContaining(invalidArgument(invalid)))
+  await expect(subject.code.fileText(unsafe, 'a'.repeat(40), 'file.txt', signal)).rejects.toThrow(expect.objectContaining(invalidArgument(invalid)))
+  await expect(subject.code.history.commits(unsafe, signal)).rejects.toThrow(expect.objectContaining(invalidArgument(invalid)))
+  await expect(subject.code.history.compare(unsafe, 'a'.repeat(40), 'b'.repeat(40), signal)).rejects.toThrow(expect.objectContaining(invalidArgument(invalid)))
+  await expect(subject.code.mergeBase(unsafe, 'a'.repeat(40), 'b'.repeat(40), signal)).rejects.toThrow(expect.objectContaining(invalidArgument(invalid)))
   expect(gh.calls).toEqual([])
 })
 
@@ -917,8 +917,8 @@ describe('GitHub provider merge bases', () => {
 
   it('refuses commits that cannot be inlined without starting gh', async () => {
     const gh = fakeGh(() => output(''))
-    await expect(provider(gh.run).code.mergeBase(pull(7), 'main', head, signal)).rejects.toThrow('forge-github: invalid commit "main"')
-    await expect(provider(gh.run).code.mergeBase(pull(7), base, 'HEAD~1', signal)).rejects.toThrow('forge-github: invalid commit "HEAD~1"')
+    await expect(provider(gh.run).code.mergeBase(pull(7), 'main', head, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid commit "main"')))
+    await expect(provider(gh.run).code.mergeBase(pull(7), base, 'HEAD~1', signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid commit "HEAD~1"')))
     expect(gh.calls).toEqual([])
   })
 })
@@ -1109,7 +1109,7 @@ describe('GitHub provider overview and viewed marks', () => {
 
   it('refuses a rerun at a head that is not a full commit object name', async () => {
     await expect(provider(fakeGh(() => output('')).run).actions.rerunChecks(pull(1), { headSha: 'main' }, signal))
-      .rejects.toThrow('forge-github: invalid head commit "main"')
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid head commit "main"')))
   })
 
   it('refuses every overview and viewed operation on an unconfigured host without running gh', async () => {

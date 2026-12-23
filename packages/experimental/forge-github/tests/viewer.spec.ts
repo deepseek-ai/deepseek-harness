@@ -3,7 +3,7 @@ import type { GhOutput, GhRunner } from '../src/gh.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
 import { searchText, VIEWER_COUNT_QUERY, VIEWER_LIST_QUERY } from '../src/viewer.ts'
-import { graphqlArgs, requestOf, type GhCall } from './fixtures.ts'
+import { graphqlArgs, invalidArgument, requestOf, type GhCall } from './fixtures.ts'
 
 const signal = new AbortController().signal
 
@@ -175,7 +175,7 @@ describe('GitHub viewer lists', () => {
   it.each([0, -1, 1.5, 51])('rejects a limit of %s outside 1 to maxViewerItems', async (limit) => {
     const gh = fakeGh(() => output(listBody([])))
     await expect(provider(gh.run).viewer.list({ ...query, limit }, signal))
-      .rejects.toThrow('forge-github: viewer list limit must be a positive integer no greater than 50')
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: viewer list limit must be a positive integer no greater than 50')))
     expect(gh.calls).toEqual([])
   })
 

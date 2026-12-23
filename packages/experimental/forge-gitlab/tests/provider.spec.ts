@@ -7,7 +7,7 @@ import { GitLabProvider } from '../src/provider.ts'
 import type { GitLabLimits } from '../src/provider.ts'
 import type { MergeRequestNode } from '../src/status.ts'
 import { VIEWER_COUNT_QUERY, VIEWER_INVOLVED_QUERY, VIEWER_LIST_QUERIES, VIEWER_NAME_QUERY } from '../src/viewer.ts'
-import { app, fakeGlab, HOST, json, merge, mrPath, output, pathOf, sent, sha } from './fixtures.ts'
+import { app, fakeGlab, HOST, invalidArgument, json, merge, mrPath, output, pathOf, sent, sha } from './fixtures.ts'
 import type { GlabCall } from './fixtures.ts'
 import { job, mergeRequestNode, PIPELINE } from './status.spec.ts'
 
@@ -306,7 +306,7 @@ describe('GitLab provider actions', () => {
     const unserved = merge(6, { ...app, host: 'elsewhere.test' })
     await expect(provider(() => json({})).subject.actions.merge(unserved, { method: 'merge', headSha: sha('a') }, signal)).resolves.toMatchObject({ code: 'failed' })
     await expect(provider(() => json({})).subject.actions.markReady(unserved, signal)).resolves.toMatchObject({ code: 'failed' })
-    await expect(provider(() => json({})).subject.actions.merge(merge(6), { method: 'merge', headSha: 'HEAD' }, signal)).rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
+    await expect(provider(() => json({})).subject.actions.merge(merge(6), { method: 'merge', headSha: 'HEAD' }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
   })
 
   it('turns the automatic merge on at the confirmed head through GraphQL and off through one REST request', async () => {
@@ -329,7 +329,7 @@ describe('GitLab provider actions', () => {
       })
     }
     await expect(subject.actions.setAutoMerge(merge(6), { enabled: true, method: 'merge', headSha: 'HEAD' }, signal))
-      .rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
     expect(calls).toEqual([])
   })
 
@@ -396,10 +396,10 @@ describe('GitLab provider reads', () => {
       subject.code.diff(unserved, sha('a'), signal), subject.code.fileText(unserved, sha('a'), 'a', signal), subject.code.history.commits(unserved, signal),
       subject.code.history.compare(unserved, sha('a'), sha('b'), signal), subject.code.mergeBase(unserved, sha('a'), sha('b'), signal), subject.review.read(unserved, sha('a'), signal),
     ]) await expect(read).resolves.toMatchObject({ code: 'unavailable' })
-    await expect(subject.code.diff(merge(6), 'HEAD', signal)).rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
-    await expect(subject.code.fileText(merge(6), 'HEAD', 'a', signal)).rejects.toThrow('forge-gitlab: invalid commit "HEAD"')
-    await expect(subject.code.history.compare(merge(6), 'HEAD', sha('a'), signal)).rejects.toThrow('forge-gitlab: invalid commits')
-    await expect(subject.code.mergeBase(merge(6), sha('a'), 'HEAD', signal)).rejects.toThrow('forge-gitlab: invalid commits')
+    await expect(subject.code.diff(merge(6), 'HEAD', signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
+    await expect(subject.code.fileText(merge(6), 'HEAD', 'a', signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid commit "HEAD"')))
+    await expect(subject.code.history.compare(merge(6), 'HEAD', sha('a'), signal)).rejects.toThrow(expect.objectContaining(invalidArgument(`forge-gitlab: invalid commits "HEAD..${sha('a')}"`)))
+    await expect(subject.code.mergeBase(merge(6), sha('a'), 'HEAD', signal)).rejects.toThrow(expect.objectContaining(invalidArgument(`forge-gitlab: invalid commits "${sha('a')}..HEAD"`)))
   })
 
   it('reads file texts, commits, comparisons, and merge bases', async () => {
@@ -589,10 +589,10 @@ describe('GitLab provider writes', () => {
       subject.actions.updateBranch(unserved, { method: 'rebase', headSha: sha('a') }, signal),
     ]) await expect(action).resolves.toMatchObject({ code: 'failed' })
     await expect(subject.actions.reviewers.reviewerCandidates(unserved, '', signal)).resolves.toMatchObject({ code: 'unavailable' })
-    await expect(subject.review.write(merge(6), { kind: 'add-pending', headSha: 'HEAD', comment }, signal)).rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
-    await expect(subject.review.submit(merge(6), { kind: 'comment', headSha: 'HEAD', comment }, signal)).rejects.toThrow('invalid head commit')
-    await expect(subject.actions.rerunChecks(merge(6), { headSha: 'HEAD' }, signal)).rejects.toThrow('invalid head commit')
-    await expect(subject.actions.updateBranch(merge(6), { method: 'rebase', headSha: 'HEAD' }, signal)).rejects.toThrow('invalid head commit')
+    await expect(subject.review.write(merge(6), { kind: 'add-pending', headSha: 'HEAD', comment }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
+    await expect(subject.review.submit(merge(6), { kind: 'comment', headSha: 'HEAD', comment }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
+    await expect(subject.actions.rerunChecks(merge(6), { headSha: 'HEAD' }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
+    await expect(subject.actions.updateBranch(merge(6), { method: 'rebase', headSha: 'HEAD' }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
     expect(calls).toEqual([])
   })
 })
@@ -649,7 +649,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
   it.each([0, -1, 1.5, 101])('rejects a list limit of %s outside 1 to 100', async (limit) => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, 'lin'))
     await expect(subject.viewer.list({ ...involved, filter: 'authored', limit }, signal))
-      .rejects.toThrow('forge-gitlab: viewer list limit must be a positive integer no greater than 100')
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: viewer list limit must be a positive integer no greater than 100')))
     expect(calls).toEqual([])
   })
 

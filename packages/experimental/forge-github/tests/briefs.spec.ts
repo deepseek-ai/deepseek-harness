@@ -7,7 +7,7 @@ import type { GhOutput, GhRunner } from '../src/gh.ts'
 import { briefQuery, mapBriefResponse } from '../src/graphql.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
-import { briefNode, demo, graphqlArgs, pull, queryOf, type GhCall } from './fixtures.ts'
+import { briefNode, demo, graphqlArgs, invalidArgument, pull, queryOf, type GhCall } from './fixtures.ts'
 
 const enterprise = { forge: 'github', host: 'ghe.corp.example', owner: 'team', name: 'svc' }
 const other = { ...demo, name: 'other' }
@@ -77,7 +77,7 @@ describe('brief query', () => {
   })
 
   it('refuses a reference that cannot be inlined', () => {
-    expect(() => briefQuery([pull(1, { ...demo, owner: 'oc"to' })])).toThrow('forge-github: invalid repository "oc\\"to/demo"')
+    expect(() => briefQuery([pull(1, { ...demo, owner: 'oc"to' })])).toThrow(expect.objectContaining(invalidArgument('forge-github: invalid repository "oc\\"to/demo"')))
   })
 })
 
@@ -212,7 +212,7 @@ describe('GitHub provider briefs', () => {
   it('builds every query before the first request, across hosts', async () => {
     const gh = fakeGh(answer)
 
-    await expect(provider(gh.run).status.briefs.fetchBriefs([pull(1), pull(2, { ...enterprise, owner: 'te"am' })], signal)).rejects.toThrow('invalid repository')
+    await expect(provider(gh.run).status.briefs.fetchBriefs([pull(1), pull(2, { ...enterprise, owner: 'te"am' })], signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid repository "te\\"am/svc"')))
     expect(gh.calls).toEqual([])
   })
 
