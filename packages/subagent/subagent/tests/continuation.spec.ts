@@ -2192,8 +2192,12 @@ describe('continuable child ownership', () => {
         expect(await proposed()).toEqual({ kind: 'enter', messages: [] })
       }
       const cancel = vi.spyOn(agent, 'cancel')
-      await ctx.parallel('workspace/session-stop', { sessionId: parent.id })
+      const stopped = ctx.parallel('workspace/session-stop', { sessionIds: [parent.id] })
       expect(cancel).toHaveBeenCalledExactlyOnceWith({ kind: 'parent' })
+      // The gated model response ignores cancellation; the stop resolves once the leaf's turn ends and it is disposed.
+      releaseLeaf.resolve(undefined)
+      await stopped
+      expect(ctx.agents.get(leaf.childId)).toBeUndefined()
     } finally {
       releaseCreator.resolve(undefined)
       releaseLeaf.resolve(undefined)
@@ -2787,7 +2791,7 @@ describe('continuable durability and teardown', () => {
     }
   })
 
-  it('awaits and rolls back an admitted materialization below a scoped root', async () => {
+  it.each(['drain', 'stop'] as const)('awaits and rolls back an admitted materialization below a scoped root (%s)', async (scope) => {
     const { ctx, parent } = await setup([])
     const agents = managerState(ctx).ownerCtx.agents
     const create = agents.create.bind(agents)
@@ -2804,14 +2808,18 @@ describe('continuable durability and teardown', () => {
       const starting = ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
       const childId = await published.promise
       let drainResolved = false
-      const drained = ctx.subagents.drainDescendants([parent]).then(() => {
+      const scoped = scope === 'drain'
+        ? ctx.subagents.drainDescendants([parent])
+        : ctx.parallel('workspace/session-stop', { sessionIds: [parent.id] })
+      const drained = scoped.then(() => {
         drainResolved = true
       })
       await Promise.resolve()
       expect(drainResolved).toBe(false)
 
       releaseMaterialization.resolve(undefined)
-      await expect(starting).rejects.toMatchObject({ code: 'DRAINING' })
+      // A stop leaves admission open; only a drain marks the tree root as closing.
+      await expect(starting).rejects.toMatchObject(scope === 'drain' ? { code: 'DRAINING' } : { name: 'AbortError' })
       await drained
       expect(ctx.agents.get(childId)).toBeUndefined()
     } finally {
