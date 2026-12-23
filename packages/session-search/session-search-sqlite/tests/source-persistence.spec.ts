@@ -200,6 +200,67 @@ describe('persistence source', () => {
     expect(sessions()).toEqual(['a', 'b', 'c'])
   })
 
+  it('keeps Sessions read while a background listing runs that its older snapshot lacks', async () => {
+    const s = await jsonlStore()
+    await s.store('a', turns(0, 'alpha'))
+    const persistence = s.ctx.sessionPersistence
+    const { source, clock, sessions } = await indexed(persistence, 1)
+    await source.update(stopped)
+    // The next listing takes its snapshot before `b` exists and returns only after `b` was read.
+    const list = persistence.list.bind(persistence)
+    const listed = Promise.withResolvers<undefined>()
+    const listGate = Promise.withResolvers<undefined>()
+    vi.spyOn(persistence, 'list').mockImplementationOnce(async (options) => {
+      const snapshot = await list(options)
+      listed.resolve(undefined)
+      await listGate.promise
+      return snapshot
+    })
+    clock.now = 10
+    await source.update(stopped)
+    await listed.promise
+    await s.store('b', turns(0, 'bravo'))
+    source.flushed([SessionId('b')])
+    await source.update(stopped)
+    expect(sessions()).toEqual(['a', 'b'])
+    listGate.resolve(undefined)
+    await source.settled()
+    expect(sessions()).toEqual(['a', 'b'])
+    expect(await source.update(stopped)).toEqual({ idle: true, complete: true })
+    expect(sessions()).toEqual(['a', 'b'])
+  })
+
+  it('keeps a Session removed while a background listing runs out of the build that listing queues', async () => {
+    const s = await jsonlStore()
+    await s.store('a', turns(0, 'alpha'))
+    await s.store('b', turns(0, 'bravo'))
+    const persistence = s.ctx.sessionPersistence
+    const { source, clock, sessions } = await indexed(persistence, 2)
+    await source.update(stopped)
+    await s.append('a', turns(6, 'more'))
+    const list = persistence.list.bind(persistence)
+    const listed = Promise.withResolvers<undefined>()
+    const listGate = Promise.withResolvers<undefined>()
+    vi.spyOn(persistence, 'list').mockImplementationOnce(async (options) => {
+      const snapshot = await list(options)
+      listed.resolve(undefined)
+      await listGate.promise
+      return snapshot
+    })
+    clock.now = 10
+    await source.update(stopped)
+    await listed.promise
+    // The snapshot still lists `a` with a changed revision, but a point read found it removed.
+    vi.spyOn(persistence, 'stat').mockResolvedValueOnce(undefined)
+    await source.ensure('a')
+    const open = vi.spyOn(persistence, 'open')
+    listGate.resolve(undefined)
+    await source.settled()
+    expect(await source.update(stopped)).toEqual({ idle: true, complete: true })
+    expect(open).not.toHaveBeenCalled()
+    expect(sessions()).toEqual(['b'])
+  })
+
   it('applies a single-Session query\'s live events after a build read of the same Session settles', async () => {
     const s = await jsonlStore()
     await s.store('a', turns(0, 'alpha'))

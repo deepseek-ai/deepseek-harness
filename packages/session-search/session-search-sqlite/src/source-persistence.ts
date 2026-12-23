@@ -79,6 +79,8 @@ export class PersistenceSource implements IndexSource {
   /** Membership and outstanding revisions from discovery, maintained by point reads between listings. */
   private known = new Set<SessionId>()
   private outstanding = new Set<SessionId>()
+  /** Point reads made while a listing runs, and whether each found the Session stored; they are newer than its snapshot. */
+  private readonly readDuringListing = new Map<SessionId, boolean>()
   /** Event types whose fields the index keeps; live events of other types are not buffered. */
   private readonly indexedTypes: ReadonlySet<string>
   /** Identity recorded on the live progress this instance writes and in the `writers` table while it runs. */
@@ -295,9 +297,15 @@ export class PersistenceSource implements IndexSource {
       const { db, writer } = this.bound()
       transaction(db, () => { writer.removeSession(state.session_key) })
     }
+    this.pointRead(id, false)
     this.known.delete(id)
     this.outstanding.delete(id)
     this.failed.delete(id)
+  }
+
+  /** Record a point read that a running listing's older snapshot must not override. */
+  private pointRead(id: SessionId, stored: boolean): void {
+    if (this.listing !== undefined) this.readDuringListing.set(id, stored)
   }
 
   /**
@@ -398,7 +406,10 @@ export class PersistenceSource implements IndexSource {
   private list(stopped: () => boolean): Promise<void> {
     if (this.listing === undefined) {
       const abort = new AbortController()
-      const promise = this.runList(stopped, abort.signal).finally(() => { this.listing = undefined })
+      const promise = this.runList(stopped, abort.signal).finally(() => {
+        this.listing = undefined
+        this.readDuringListing.clear()
+      })
       this.listing = { promise, abort }
     }
     return this.listing.promise
@@ -415,12 +426,18 @@ export class PersistenceSource implements IndexSource {
     }
     if (stopped()) return
     this.options.persistence.drainFlushed()
+    // Notified ids and point reads since the listing started are newer than its snapshot.
+    const touched = new Set([...this.dropped, ...this.readDuringListing.keys()])
     this.known = new Set(listed.map(snapshot => snapshot.header.id))
     for (const id of this.dropped) this.known.add(id)
-    this.forgetAbsent(this.known, this.dropped)
+    for (const [id, stored] of this.readDuringListing) {
+      if (stored) this.known.add(id)
+      else this.known.delete(id)
+    }
+    this.forgetAbsent(this.known, touched)
     this.listingFailed = false
     // Sort only changed revisions. Pop newest first without shifting the remaining queue.
-    this.pending = listed.filter(snapshot => !this.dropped.has(snapshot.header.id) && this.needsRead(snapshot))
+    this.pending = listed.filter(snapshot => !touched.has(snapshot.header.id) && this.needsRead(snapshot))
       .sort((a, b) => a.header.createdAt - b.header.createdAt || a.header.id.localeCompare(b.header.id))
     this.outstanding = new Set(this.failed.keys())
     for (const snapshot of this.pending) this.outstanding.add(snapshot.header.id)
@@ -479,6 +496,7 @@ export class PersistenceSource implements IndexSource {
     } catch (error: unknown) {
       if (!(error instanceof SessionSearchError) || error.code !== 'SESSION_SEARCH_SOURCE_UNAVAILABLE') throw error
       this.options.logger.warn(`session search skipped Session ${id}, which could not be read: ${errorMessage(error)}`)
+      this.pointRead(id, true)
       this.known.add(id)
       this.outstanding.add(id)
       this.failed.set(id, snapshot.revision)
@@ -544,6 +562,7 @@ export class PersistenceSource implements IndexSource {
       runStatement(this.sql.prepare(db, 'persistence/record-revision'),
         key, revision, events.length, digest, headerHash, live?.indexed_count ?? events.length, start, live?.live_writer ?? null)
     })
+    this.pointRead(header.id, true)
     this.known.add(header.id)
     this.outstanding.delete(header.id)
     this.failed.delete(header.id)
