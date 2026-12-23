@@ -371,4 +371,31 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     for (const name of [...Object.values(bundles)].reverse()) await select(name, false)
     expect(await names((await agent()).agent)).not.toContain('session_search')
   })
+
+  it('applies a bundle the model installs that orders the tools, and restores the order when it is removed', async () => {
+    // A configuration-only bundle that puts `read` first among the tools a model is offered.
+    const bundle = join(temporary, 'order-bundle')
+    await mkdir(bundle)
+    await writeFile(join(bundle, 'package.json'), JSON.stringify({
+      name: 'order-bundle', version: '1.0.0', type: 'module', dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+    await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ id: 'system-prompt', config: {
+      personaPrefix: 'You are a coding agent powered by the {{model}} model.', toolOrder: ['read', '<unlisted-tools>'],
+    } }]))
+    const owner = (await agent('cordis')).agent
+    /** The first tool each model request of the Agent's turns declared, in request order. */
+    const firstOffered = (): (string | undefined)[] => model.requests
+      .filter(request => request.sessionId === owner.session.id && request.purpose !== 'session-title')
+      .map(request => request.tools?.[0]?.name)
+    await turn(owner, 'Install the bundle.', [
+      toolCallResponse('install-order', 'plugin_manager', { action: 'install_bundle', target: bundle }), textResponse('ORDER_DONE'),
+    ])
+    expect(JSON.parse(toolResult(owner, 'install-order'))).toMatchObject({ bundle: 'order-bundle', changed: true, application: 'applied' })
+    expect(Object.is(ctx.agents.get(owner.id), owner)).toBe(true)
+    // The step after the tool call already declares the new order.
+    expect(firstOffered()).toEqual(['apply_patch', 'read'])
+    expect(await ctx.pluginManager.removeBundle('order-bundle')).toMatchObject({ changed: true, application: 'applied' })
+    await turn(owner, 'Continue after the removal.', [textResponse('ORDER_REMOVED')])
+    expect(firstOffered()).toEqual(['apply_patch', 'read', 'apply_patch'])
+  })
 })
