@@ -25,7 +25,7 @@ Users can open plugin details, enable an official plugin, or install a recommend
 <a id="use-this-package"></a>
 ## Use this package
 
-The card shows a 30 px icon in a 40 px frame, with default artwork when the icon is missing. The title and 10 px description use the file card typography. The summary has 8 px above it and 16 px below it, up to the divider on expanded cards. When details are available, hovering highlights the card and clicking outside its buttons opens details. Installed connectors open even when Connectors is off. An uninstalled connector requires Connectors to be active for preview. Dismissed and failed recommendations omit account setup. A failed enable attempt shows a toast and leaves the retry action on the card.
+The card shows a 30 px icon in a 40 px frame, with default artwork when the icon is missing. The title and 10 px description use the file card typography. Compact cards center the summary vertically. Expanded cards leave 16 px before the divider. When details are available, hovering highlights the card and clicking outside its buttons opens details. Installed connectors open even when Connectors is off. An uninstalled connector requires Connectors to be active for preview. Dismissed and failed recommendations omit account setup. A failed enable attempt shows a toast and leaves the retry action on the card.
 
 The Web composition ([`dsh-web-app`](../../bundle/web-app/README.md)) mounts this package. This browser contribution has no configuration fields; it fills the shared [action card frame](../ui-action-cards/README.md) for `enable_official_plugin` cards.
 
