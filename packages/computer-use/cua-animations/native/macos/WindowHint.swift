@@ -10,7 +10,6 @@ import QuartzCore
     enum Variant: Equatable {
         case full
         case short
-        case iconOnly
     }
 
     struct State: Equatable {
@@ -22,7 +21,7 @@ import QuartzCore
 
     /// Fixed logical-width breakpoints shared across all locales (sized with margin for the widest baseline locale).
     nonisolated static let fullMinWidth: CGFloat = 360
-    nonisolated static let shortMinWidth: CGFloat = 220
+    nonisolated static let shortMinWidth: CGFloat = 180
 
     /// Everything the last layout applied; a layout that matches it changes nothing.
     private struct Presentation: Equatable {
@@ -56,7 +55,6 @@ import QuartzCore
     private nonisolated static let iconSize: CGFloat = 11
     private nonisolated static let pauseIconSize: CGFloat = 10.5
     private nonisolated static let pointerOffsetY: CGFloat = 0.5
-    private nonisolated static let pointerIconOnlyOffsetX: CGFloat = 0.5
     private nonisolated static let latinTextOffsetY: CGFloat = -0.5
     private nonisolated static let iconGap: CGFloat = 6
     private nonisolated static let horizontalMargin: CGFloat = 24
@@ -135,25 +133,19 @@ import QuartzCore
         return floor(size.width - 2 * clampedRadius - horizontalMargin)
     }
 
-    /// Chooses the pill variant for a window of `size` and corner `radius`, falling back to `.iconOnly` when narrow.
-    nonisolated static func variant(in size: CGSize, radius: CGFloat) -> Variant {
-        guard availableWidth(in: size, radius: radius) >= minimumPillWidth else { return .iconOnly }
+    /// Chooses the pill variant for a window of `size` and corner `radius`, or `nil` when too narrow to show a pill.
+    nonisolated static func variant(in size: CGSize, radius: CGFloat) -> Variant? {
+        guard availableWidth(in: size, radius: radius) >= minimumPillWidth else { return nil }
         if size.width >= fullMinWidth { return .full }
         if size.width >= shortMinWidth { return .short }
-        return .iconOnly
+        return nil
     }
 
-    /// Pill rectangle in top-left-origin window coordinates, or `nil` only when the window is below `WindowFeedback.canDraw`.
+    /// Pill rectangle in top-left-origin window coordinates, or `nil` when the window cannot fit a pill.
     nonisolated static func placement(in size: CGSize, radius: CGFloat, textWidth: CGFloat) -> CGRect? {
-        guard WindowFeedback.canDraw(in: size) else { return nil }
-        let width: CGFloat
-        switch variant(in: size, radius: radius) {
-        case .iconOnly:
-            width = pillHeight
-        case .short, .full:
-            let naturalWidth = ceil(leadingPadding + iconSize + iconGap + textWidth + trailingPadding)
-            width = min(naturalWidth, availableWidth(in: size, radius: radius))
-        }
+        guard WindowFeedback.canDraw(in: size), variant(in: size, radius: radius) != nil else { return nil }
+        let naturalWidth = ceil(leadingPadding + iconSize + iconGap + textWidth + trailingPadding)
+        let width = min(naturalWidth, availableWidth(in: size, radius: radius))
         let x = round((size.width - width) / 2)
         let y = round(size.height - bottomGap - pillHeight)
         return CGRect(x: x, y: y, width: width, height: pillHeight)
@@ -276,20 +268,12 @@ import QuartzCore
         size: CGSize, scale: CGFloat, radius: CGFloat, text: String? = nil, shortText: String? = nil,
         paused: Bool = false, animated: Bool, playEntrance: Bool = true
     ) {
-        let chosen = Self.variant(in: size, radius: radius)
-        let resolvedText: String
-        let measured: CGSize
-        switch chosen {
-        case .full:
-            resolvedText = text ?? ""
-            measured = textSize(for: resolvedText)
-        case .short:
-            resolvedText = shortText ?? ""
-            measured = textSize(for: resolvedText)
-        case .iconOnly:
-            resolvedText = ""
-            measured = .zero
+        guard let chosen = Self.variant(in: size, radius: radius) else {
+            hide()
+            return
         }
+        let resolvedText = chosen == .full ? (text ?? "") : (shortText ?? "")
+        let measured = textSize(for: resolvedText)
         guard let frame = Self.placement(in: size, radius: radius, textWidth: measured.width) else {
             hide()
             return
@@ -374,33 +358,23 @@ import QuartzCore
             label.contentsScale = next.scale
         }
         let iconBox = next.paused ? Self.pauseIconSize : Self.iconSize
-        let iconX: CGFloat
-        if next.variant == .iconOnly {
-            iconX = (next.frame.width - iconBox) / 2 + (next.paused ? 0 : Self.pointerIconOnlyOffsetX)
-        } else if next.paused {
-            iconX = Self.leadingPadding + (Self.iconSize - Self.pauseIconSize) / 2
-        } else {
-            iconX = Self.leadingPadding
-        }
+        let iconX = next.paused
+            ? Self.leadingPadding + (Self.iconSize - Self.pauseIconSize) / 2
+            : Self.leadingPadding
         let iconY = (Self.pillHeight - iconBox) / 2 + (next.paused ? 0 : Self.pointerOffsetY)
         icon.frame = CGRect(x: iconX, y: iconY, width: iconBox, height: iconBox)
 
-        if next.variant == .iconOnly {
-            label.isHidden = true
-            label.string = nil
-        } else {
-            let textX = Self.leadingPadding + Self.iconSize + Self.iconGap
-            let availableTextWidth = max(0, next.frame.width - textX - Self.trailingPadding)
-            label.isHidden = availableTextWidth <= 0
-            let textOffsetY: CGFloat = Self.containsCjk(next.text) ? 0 : Self.latinTextOffsetY
-            label.frame = CGRect(
-                x: textX,
-                y: (Self.pillHeight - next.textHeight) / 2 + textOffsetY,
-                width: availableTextWidth,
-                height: next.textHeight)
-            if next.text != presented?.text {
-                label.string = next.text
-            }
+        let textX = Self.leadingPadding + Self.iconSize + Self.iconGap
+        let availableTextWidth = max(0, next.frame.width - textX - Self.trailingPadding)
+        label.isHidden = availableTextWidth <= 0
+        let textOffsetY: CGFloat = Self.containsCjk(next.text) ? 0 : Self.latinTextOffsetY
+        label.frame = CGRect(
+            x: textX,
+            y: (Self.pillHeight - next.textHeight) / 2 + textOffsetY,
+            width: availableTextWidth,
+            height: next.textHeight)
+        if next.text != presented?.text {
+            label.string = next.text
         }
         presented = next
         CATransaction.commit()

@@ -221,9 +221,10 @@ internal sealed class WindowFeedback
                 Border.Frozen = lit.Stage == Stage.Fading;
                 Border.Layout(new BorderGrid(r.Width, r.Height, Scale, clampedRadius, Paused: HintState.Paused), animated);
                 Border.Opacity = lit.Opacity;
-                if (hinted.Stage != Stage.Gone && EnsureHint() is { } hint && HintSource != null)
+                if (hinted.Stage != Stage.Gone
+                    && WindowHint.VariantFor(logicalWidth, logicalHeight, clampedRadius) is { } variant
+                    && EnsureHint() is { } hint && HintSource != null)
                 {
-                    var variant = WindowHint.VariantFor(logicalWidth, logicalHeight, clampedRadius);
                     var textWidth = hint.SetState(HintState.Text, HintState.ShortText, HintState.Paused, variant, animated);
                     if (WindowHint.Placement(logicalWidth, logicalHeight, clampedRadius, textWidth) is { } pillBox)
                     {

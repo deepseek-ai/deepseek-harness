@@ -12,21 +12,14 @@ internal static class HintChecks
         check(WindowHint.VariantFor(360, 200, 16) == WindowHint.Variant.Full, "360 dip uses the full variant");
 
         check(WindowHint.VariantFor(359, 200, 16) == WindowHint.Variant.Short
-            && WindowHint.VariantFor(220, 200, 16) == WindowHint.Variant.Short, "220..359 dip uses the short variant");
+            && WindowHint.VariantFor(180, 200, 16) == WindowHint.Variant.Short, "180..359 dip uses the short variant");
         var shortBox = WindowHint.Placement(300, 200, 16, 70);
         check(shortBox is { Width: 111, X: 95, Height: 26 }, "Short variant sizes to compact text");
 
-        check(WindowHint.VariantFor(219, 140, 16) == WindowHint.Variant.IconOnly, "Below 220 dip falls back to icon-only");
-        var iconOnly = WindowHint.Placement(200, 140, 16, 240);
-        check(iconOnly is { Width: 26, Height: 26, X: 87, Y: 100 }, "Icon-only renders a centered 26x26 circular badge");
-
-        var minimum = WindowHint.Placement(80, 80, 26, 240);
-        check(minimum is { Width: 26, Height: 26, X: 27, Y: 40 }, "Icon-only still fits at the 80x80 minimum window size");
-        var minHost = WindowHint.HostBounds(new Win32.Rect { Left = 0, Top = 0, Right = 80, Bottom = 80 }, 1.0, minimum!.Value);
-        check(minHost.Left >= 0 && minHost.Right <= 80 && minHost.Top >= 0 && minHost.Bottom <= 80,
-              "Padded icon-only host window stays inside an 80x80 target window");
-
-        check(WindowHint.VariantFor(220, 220, 100) == WindowHint.Variant.IconOnly, "Huge corner radius demotes to icon-only");
+        check(WindowHint.VariantFor(179, 140, 16) == null && WindowHint.Placement(179, 140, 16, 70) == null,
+            "Below 180 dip hides the hint");
+        check(WindowHint.VariantFor(220, 220, 100) == null && WindowHint.Placement(220, 220, 100, 70) == null,
+            "Huge corner radius hides the hint");
         check(WindowHint.Placement(79, 120, 8, 240) == null, "Window below minimum size hides the hint");
 
         var target = new Win32.Rect { Left = 100, Top = 200, Right = 1460, Bottom = 1000 };

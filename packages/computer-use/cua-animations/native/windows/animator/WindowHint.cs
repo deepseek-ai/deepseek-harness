@@ -26,12 +26,11 @@ internal sealed class WindowHint : Canvas
     {
         Full,
         Short,
-        IconOnly,
     }
 
     /// Fixed logical-width breakpoints shared across all locales (sized with margin for the widest baseline locale).
     internal const double FullMinWidth = 360;
-    internal const double ShortMinWidth = 220;
+    internal const double ShortMinWidth = 180;
     internal const double PillHeight = 26;
     internal const double BottomGap = 14;
     internal const double LeadingPadding = 11;
@@ -39,7 +38,6 @@ internal sealed class WindowHint : Canvas
     internal const double IconSize = 11;
     internal const double PauseIconSize = 10.5;
     internal const double PointerOffsetY = 0.5;
-    internal const double PointerIconOnlyOffsetX = 0.5;
     internal const double LatinTextOffsetY = -0.5;
     internal const double IconGap = 6;
     internal const double HorizontalMargin = 24;
@@ -130,8 +128,6 @@ internal sealed class WindowHint : Canvas
     private readonly Action? onSwap;
     private readonly Border pill;
     private readonly Rectangle surge;
-    private readonly Grid iconSlot;
-    private readonly DockPanel row;
     private readonly Path pointerIcon;
     private readonly Path pauseIcon;
     private readonly TextBlock label;
@@ -145,7 +141,6 @@ internal sealed class WindowHint : Canvas
     private double? measuredTextWidth;
     private bool shown;
     private bool? displayedPaused;
-    private Variant? displayedVariant;
     private VisualState? pendingSwap;
     private int swapGeneration;
 
@@ -178,35 +173,28 @@ internal sealed class WindowHint : Canvas
 
     private static KeyTime At(double seconds) => KeyTime.FromTimeSpan(Span(seconds));
 
-    /// Chooses the pill variant for a window of the given DIP size and corner radius, falling back to IconOnly when narrow.
-    internal static Variant VariantFor(double windowWidth, double windowHeight, double radius)
+    /// Chooses the pill variant for a window of the given DIP size and corner radius, or null when too narrow to show a pill.
+    internal static Variant? VariantFor(double windowWidth, double windowHeight, double radius)
     {
         var clampedRadius = Math.Max(0, Math.Min(radius, Math.Min(windowWidth, windowHeight) / 2));
         var maxWidth = Math.Floor(windowWidth - 2 * clampedRadius - HorizontalMargin);
-        if (maxWidth < MinimumPillWidth) return Variant.IconOnly;
+        if (maxWidth < MinimumPillWidth) return null;
         if (windowWidth >= FullMinWidth) return Variant.Full;
         if (windowWidth >= ShortMinWidth) return Variant.Short;
-        return Variant.IconOnly;
+        return null;
     }
 
-    /// Pill rectangle in window DIPs, or null only when the window is below MinimumWindowHeight.
+    /// Pill rectangle in window DIPs, or null when the window cannot fit a pill.
     internal static Box? Placement(double windowWidth, double windowHeight, double radius, double textWidth)
     {
         if (windowWidth < MinimumWindowHeight || windowHeight < MinimumWindowHeight)
             return null;
-        var chosen = VariantFor(windowWidth, windowHeight, radius);
-        double width;
-        if (chosen == Variant.IconOnly)
-        {
-            width = PillHeight;
-        }
-        else
-        {
-            var clampedRadius = Math.Max(0, Math.Min(radius, Math.Min(windowWidth, windowHeight) / 2));
-            var maxWidth = Math.Floor(windowWidth - 2 * clampedRadius - HorizontalMargin);
-            var naturalWidth = Math.Ceiling(LeadingPadding + IconSize + IconGap + textWidth + TrailingPadding);
-            width = Math.Min(naturalWidth, maxWidth);
-        }
+        if (VariantFor(windowWidth, windowHeight, radius) == null)
+            return null;
+        var clampedRadius = Math.Max(0, Math.Min(radius, Math.Min(windowWidth, windowHeight) / 2));
+        var maxWidth = Math.Floor(windowWidth - 2 * clampedRadius - HorizontalMargin);
+        var naturalWidth = Math.Ceiling(LeadingPadding + IconSize + IconGap + textWidth + TrailingPadding);
+        var width = Math.Min(naturalWidth, maxWidth);
         var x = Math.Round((windowWidth - width) / 2, MidpointRounding.AwayFromZero);
         var y = Math.Round(windowHeight - BottomGap - PillHeight, MidpointRounding.AwayFromZero);
         return new Box(x, y, width, PillHeight);
@@ -270,7 +258,7 @@ internal sealed class WindowHint : Canvas
             RenderTransform = PauseIconTransform,
         };
 
-        iconSlot = new Grid
+        var iconSlot = new Grid
         {
             Width = IconSize,
             Height = IconSize,
@@ -302,7 +290,7 @@ internal sealed class WindowHint : Canvas
             Effect = labelShadow,
         };
 
-        row = new DockPanel
+        var row = new DockPanel
         {
             Margin = new Thickness(LeadingPadding, 0, TrailingPadding, 0),
             VerticalAlignment = VerticalAlignment.Center,
@@ -364,7 +352,7 @@ internal sealed class WindowHint : Canvas
         {
             CancelPaletteSwap();
             ApplyVisualState(next);
-            return variant == Variant.IconOnly ? 0 : NaturalTextWidth;
+            return NaturalTextWidth;
         }
         if (pendingSwap != null)
         {
@@ -374,38 +362,33 @@ internal sealed class WindowHint : Canvas
                 CancelPaletteSwap();
                 ApplyVisualState(next);
                 FadePill(to: 1, FadeInEase);
-                return variant == Variant.IconOnly ? 0 : NaturalTextWidth;
+                return NaturalTextWidth;
             }
             // Keep the old pill geometry while fading to 0; swap at midpoint uses the latest target.
             pendingSwap = next;
-            return displayedVariant == Variant.IconOnly ? 0 : NaturalTextWidth;
+            return NaturalTextWidth;
         }
         if (displayedPaused != null && displayedPaused != paused)
         {
             StartPaletteTransition(next);
-            return displayedVariant == Variant.IconOnly ? 0 : NaturalTextWidth;
+            return NaturalTextWidth;
         }
         ApplyVisualState(next);
-        return variant == Variant.IconOnly ? 0 : NaturalTextWidth;
+        return NaturalTextWidth;
     }
 
     private void ApplyVisualState(VisualState state)
     {
-        var resolved = state.Variant switch
-        {
-            Variant.IconOnly => string.Empty,
-            Variant.Short => state.ShortText ?? string.Empty,
-            _ => state.Text ?? string.Empty,
-        };
+        var resolved = state.Variant == Variant.Short
+            ? state.ShortText ?? string.Empty
+            : state.Text ?? string.Empty;
         if (resolved != label.Text)
         {
             label.Text = resolved;
             labelOffset.Y = ContainsCjk(resolved) ? 0 : LatinTextOffsetY;
             measuredTextWidth = null;
         }
-        var pausedChanged = displayedPaused != state.Paused;
-        var variantChanged = displayedVariant != state.Variant;
-        if (pausedChanged)
+        if (displayedPaused != state.Paused)
         {
             displayedPaused = state.Paused;
             pill.Background = state.Paused ? PausedFill : RunningFill;
@@ -416,22 +399,6 @@ internal sealed class WindowHint : Canvas
             labelShadow.Opacity = state.Paused ? 0.34 : 0.32;
             pointerIcon.Visibility = state.Paused ? Visibility.Collapsed : Visibility.Visible;
             pauseIcon.Visibility = state.Paused ? Visibility.Visible : Visibility.Collapsed;
-        }
-        if (variantChanged || pausedChanged)
-        {
-            displayedVariant = state.Variant;
-            var iconOnly = state.Variant == Variant.IconOnly;
-            label.Visibility = iconOnly ? Visibility.Collapsed : Visibility.Visible;
-            row.Margin = iconOnly ? new Thickness(0) : new Thickness(LeadingPadding, 0, TrailingPadding, 0);
-            row.HorizontalAlignment = iconOnly ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
-            if (iconOnly)
-            {
-                iconSlot.Margin = new Thickness(state.Paused ? 0 : PointerIconOnlyOffsetX, 0, 0, 0);
-            }
-            else
-            {
-                iconSlot.Margin = new Thickness(0, 0, IconGap, 0);
-            }
         }
     }
 

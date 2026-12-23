@@ -40,7 +40,7 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 
 | Feedback | Animations on | Static mode |
 |---|---|---|
-| Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward while a cobalt hint pill rises above the bottom rim (full text at ≥ 360 logical px, short “DSH operating” label at 220–359, circular icon-only badge below 220 down to 80). The entrance takes two seconds. | The finished border and hint pill appear immediately. |
+| Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward while a cobalt hint pill rises above the bottom rim (full text at ≥ 360 logical px, short “Operating” label at 180–359, hidden below 180). The entrance takes two seconds. | The finished border and hint pill appear immediately. |
 | Pause status | When every active Session holding a window is paused on a blocking wait (`agent/paused`), the border blends smoothly over 250 ms to cool mist gray while the pill fades out, swaps to the pause icon and unified paused message (“DeepSeek Harness is paused”, localized to the app language), and fades back in; both transition back to cobalt once any holder resumes (`agent/resumed`). | Both update immediately in place without transition. |
 | Pointer | The pointer travels to the target. Its idle glow pulses except while the pointer is shared with a preview. | The pointer jumps to the target and stays still. |
 | Click | The pointer presses down and a ripple expands. | The pointer shrinks and brightens with a fixed ripple for 200 ms. |
