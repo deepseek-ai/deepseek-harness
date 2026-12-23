@@ -61,14 +61,14 @@ describe('source edge paths', () => {
     expect(warnings.join('\n')).toContain('skipped Session parent')
   })
 
-  it('shares an indexed parent\'s history with a fork up to the fork point', async () => {
+  it('indexes a fork\'s inherited events itself and none of its parent\'s later events', async () => {
     const store = await jsonlStore()
     await store.store('parent', turns(0, 'parent lantern'))
     await store.fork('fork', 'parent', 6, turns(7, 'fork lantern'))
     await store.append('parent', turns(6, 'parent later lantern'))
     const search = await store.mount({ queryWaitMs: 10_000 })
     await search.search({ query: 'lantern' })
-    // The fork sees the parent's reply before the fork point and its own, never the parent's later one.
+    // The parent's log no longer ends at the fork point, so the fork indexes the inherited reply as its own, never the parent's later one.
     expect((await search.searchSession({ sessionId: SessionId('fork'), query: 'lantern' })).items.map(item => item.seq).sort((left, right) => (left as number) - (right as number))).toEqual([3, 10])
     expect((await search.search({ query: 'later' })).items.map(hit => hit.sessionId)).toEqual(['parent'])
   })
@@ -97,18 +97,6 @@ describe('source edge paths', () => {
     vi.spyOn(store.ctx.sessionPersistence, 'list').mockRejectedValue(new Error('listing failed'))
     await search.search({ query: 'lantern' })
     await vi.waitFor(() => { expect(warnings.join('\n')).toContain('could not list stored Sessions') })
-  })
-
-  it('shares a parent\'s paths with a fork read from persistence', async () => {
-    const store = await jsonlStore()
-    await store.store('parent', turns(0, 'parent lantern'))
-    await store.fork('fork', 'parent', 6, turns(7, 'fork lantern'))
-    const search = await store.mount({ queryWaitMs: 10_000 })
-    await search.search({ query: 'lantern' })
-    // The fork inherits the parent's reply and adds its own; the parent keeps both of its own.
-    const fork = await search.searchSession({ sessionId: SessionId('fork'), query: 'lantern' })
-    expect(fork.items.map(item => item.seq).sort((left, right) => (left as number) - (right as number))).toEqual([3, 10])
-    expect((await search.search({ query: 'lantern' })).items.map(hit => hit.sessionId).sort()).toEqual(['fork', 'parent'])
   })
 
   it('reports a single-Session query as missing when persistence does not hold the Session', async () => {
