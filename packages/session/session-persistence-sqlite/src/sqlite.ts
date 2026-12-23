@@ -177,7 +177,7 @@ export interface SqliteStoreOptions {
   /** Report maintenance failures without treating the hot database as unavailable. */
   readonly reportArchive: (error: unknown) => void
   /** Notify derived observers after a Session's durable SQLite rows commit or restore from cold storage. */
-  readonly notifyFlushed?: (id: SessionId) => void
+  readonly notifyFlushed: (id: SessionId) => void
 }
 
 /** Session persistence over private predecessor-linked Segments in one SQLite database. */
@@ -753,7 +753,7 @@ export class SqliteStore {
       })
       if (restored) {
         await this.removeArchive(locator.archive)
-        this.notifyFlushed?.(header.id)
+        this.notifyFlushed(header.id)
       }
       return events
     } catch (error: unknown) {
@@ -1061,7 +1061,7 @@ export class SqliteStore {
       throw new HarnessError('Session history committed, but routing publication failed; close and reopen the Session',
         'SESSION_STORAGE_PUBLICATION', { cause: error })
     }
-    this.notifyFlushed?.(id)
+    this.notifyFlushed(id)
   }
 
   /** Hold both database-wide Session ownership and the root's artifact/creation guards. */
@@ -1441,16 +1441,16 @@ export class SqliteStore {
   /**
    * Register live-event and durability listeners for the provider lifetime.
    * @param ctx - owning parent scope, disposed after injected consumers.
-   * @param beforeClose - optional admitted-import settlement before handle teardown.
-   * @param afterClose - optional callback invoked after handles close.
+   * @param beforeClose - admitted-import settlement before handle teardown.
+   * @param afterClose - callback invoked after handles close.
    */
-  install(ctx: Context, beforeClose?: () => Promise<void>, afterClose?: () => void): void {
+  install(ctx: Context, beforeClose: () => Promise<void>, afterClose: () => void): void {
     ctx.effect(() => async () => {
       try {
-        await beforeClose?.()
+        await beforeClose()
         await this.close()
       } finally {
-        afterClose?.()
+        afterClose()
       }
     })
     ctx.on('session/event', (session, event) => {
