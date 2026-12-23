@@ -129,6 +129,18 @@ interface EnvironmentStore {
    *   that is not an existing directory. Nothing is written.
    */
   setResources(id: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<Environment>
+
+  /**
+   * Report which of the given resources are unavailable on this Host now: a
+   * directory whose path does not resolve to an existing directory, by the
+   * rule {@link setResources} applies to a new entry. The check reads the
+   * filesystem alone and no record, so it also answers for a list that is
+   * not stored. A stored directory can be among them, because a write does
+   * not check the directories a record already holds.
+   * @param resources - Resources to check.
+   * @returns the unavailable ones, in the given order.
+   */
+  unavailable(resources: readonly EnvironmentResource[]): Promise<EnvironmentResource[]>
 }
 ```
 
@@ -243,6 +255,14 @@ Sessions get their cwd at create time from whoever creates them, not from this r
 
 The controller's `initializeDefault` takes no request: it owns the fixed `default-workspace` directory name, resolves the Documents location, and asks the registry to initialize once. The registry accepts a directory resolver, derives the initial title from the requested directory's final segment rather than the canonical one, and commits the registration with its durable identity. No language reaches the Host — browser consumers label a Workspace still carrying that automatic title through the controller's `workspaceDisplayTitle`, so only the on-screen name follows the reader's language. [First-use behavior and configuration](../../packages/api/workspace-controller/README.md#first-use-workspace) describe reuse and failure handling.
 
+## Environments over Remote
+
+The controller's [transport types](../../packages/api/workspace-controller/src/types.ts) project environments for Clients as a collection of their own. `WorkspaceView.defaultEnvironmentId` names the environment the workspace owns, beside `path`, which is that environment's main directory. `EnvironmentView` carries `environmentId`, `resources`, `createdAt`, and `updatedAt`; each resource is the `EnvironmentResource` the registry stores, with its `kind` and physical `path`, and the first is the main directory. `WorkspaceBaseline.environments` lists the default environment of each workspace in `items`, in the same order. The follow stream has two environment increments: `environment` carries one `EnvironmentView`, and `environmentRemoved` carries the `environmentId` of a deleted environment.
+
+A caller of `follow` receives the default environments of the workspaces delivered to it: its baseline and `replace` values keep those, and an `environment` frame passes only for one of them. The owner is delivered every workspace, and so every environment. The environment of a workspace that a stream generation delivers for the first time precedes that workspace's `upsert`. An `environmentRemoved` frame carries the id alone and reaches every caller.
+
+`updateEnvironment` is the one Remote write of an environment. `EnvironmentUpdateRequest` (`environmentId`, `resources`) replaces the resources through `environments.setResources` and returns `EnvironmentValue`; a write carries `EnvironmentResource` values too, so it names each resource's `kind`. The controller maps `EnvironmentUnknownError` to `workspace/environment-not-found` and `EnvironmentResourcesInvalidError` to `workspace/environment-resources-invalid`, whose details repeat the requested `resources`. The request names no workspace, so the Host decides access on the `global` resource. On the Client, `ctx.workspaces.environments` is an observable of the delivered environments, separate from `WorkspaceSnapshot` and joined to a workspace row by `defaultEnvironmentId`, and `ctx.workspaces.updateEnvironment(environmentId, resources)` performs the write and rejects with `WorkspaceCommandError`, which carries the Host's failure. `checkResources` answers which resources of a list `environments.unavailable` reports now: `EnvironmentResourcesCheckRequest` (`resources`) returns `EnvironmentResourcesCheckValue` (`unavailable`) for any list, stored or not, and the Host decides it on the `global` resource too. `ctx.workspaces.checkResources(resources)` records the answer for each checked path in the observable `ctx.workspaces.unavailableDirectories`. The [controller package](../../packages/api/workspace-controller/README.md#environments) documents the frame order and the Client model's merge rules.
+
 ## Session pinning
 
 The controller's [transport types](../../packages/api/workspace-controller/src/types.ts) define `WorkspacePinSessionRequest` and `WorkspaceUnpinSessionRequest`, each carrying one `sessionId`. Both operations return `WorkspacePinValue`: the complete `pinnedSessionIds` array of Session ids, most recently pinned first. Pinning requires a known, unarchived Session; unpinning an id that is not pinned succeeds without changing the set. Archiving removes the Session's pin in the same durable write, and unarchiving does not restore it.
@@ -284,7 +304,7 @@ interface SessionActivity {
 
 ## Consumers
 
-[`dsh-workspace-controller`](../../packages/api/workspace-controller) serves workspace CRUD to GUI clients over `ctx.workspaceRegistry`, and [`dsh-session-controller`](../../packages/api/session-controller) performs the create-session-then-attach flow above. [dsh-agent-instructions](../../packages/context/agent-instructions) is **not** a consumer despite the name: it discovers AGENTS.md-style instruction files under an agent's own cwd and never touches `ctx.workspaceRegistry` — the shared word refers to the user's working directory, not to this registry's entities.
+[`dsh-workspace-controller`](../../packages/api/workspace-controller) serves workspace CRUD and the environment resource write to GUI clients over `ctx.workspaceRegistry`, and [`dsh-session-controller`](../../packages/api/session-controller) performs the create-session-then-attach flow above. [dsh-agent-instructions](../../packages/context/agent-instructions) is **not** a consumer despite the name: it discovers AGENTS.md-style instruction files under an agent's own cwd and never touches `ctx.workspaceRegistry` — the shared word refers to the user's working directory, not to this registry's entities.
 
 ## Desktop file actions
 
@@ -549,6 +569,30 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('rename') rename(request: WorkspaceRenameRequest): Promise<WorkspaceValue>
 
 /**
+ * Replace the resources of one saved environment with a complete list, the
+ * main directory first. Each resource names its `kind`; a directory is the
+ * only kind. An unknown environment is refused as
+ * `workspace/environment-not-found`, and a list that is empty, repeats a
+ * directory, or names a new entry that is not an existing directory as
+ * `workspace/environment-resources-invalid`.
+ * @param request - environment identity and the complete new resource list.
+ * @returns the stored environment after the change.
+ */
+@Remote('updateEnvironment') updateEnvironment(request: EnvironmentUpdateRequest): Promise<EnvironmentValue>
+
+/**
+ * Report which of the given resources are unavailable on this Host now: a
+ * directory whose path does not resolve to an existing directory, by the
+ * rule a write applies to a new entry. The list need not be stored, so a
+ * caller can ask about the list a refused write named. The request names
+ * no Workspace, so the Host decides access on the `global` resource. The
+ * Host watches no directory: the answer describes the moment of the call.
+ * @param request - resources to check.
+ * @returns the unavailable ones, in the given order.
+ */
+@Remote('checkResources') checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue>
+
+/**
  * Remove one Workspace registration while retaining files and Sessions.
  * @param request - Workspace identity to remove.
  * @returns deletion confirmation.
@@ -609,11 +653,20 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 /**
  * Stream a complete Workspace baseline followed by ordered increments. A
  * non-owner receives only the Workspaces and Sessions `allows()` admits.
- * When a delivered Workspace is no longer admitted at its next change or
- * the next order change, the stream sends a `replace` frame with the
- * complete filtered state instead of a `remove`, because a Client never
- * resurrects a removed Workspace; a `remove` frame reports a deletion and
- * reaches only a Client that received that Workspace.
+ * When a delivered Workspace is no longer admitted at its next change, the
+ * next change of its default environment, or the next order change, the
+ * stream sends a `replace` frame with the complete filtered state instead
+ * of a `remove`, because a Client never resurrects a removed Workspace; a
+ * `remove` frame reports a deletion and reaches only a Client that received
+ * that Workspace. A caller receives the default environments of the
+ * Workspaces delivered to it, in the baseline and in `replace` values, and
+ * an `environment` frame only for those it may still follow, so an
+ * environment changed after its Workspace was withdrawn from the caller is
+ * not sent; the owner is delivered every Workspace. The default environment
+ * of a Workspace this generation delivers for the first time precedes that
+ * Workspace's `upsert`, as stored when the Workspace change was committed.
+ * An `environmentRemoved` frame carries the id alone and reaches every
+ * caller, also one that never received the environment.
  * @param signal - generation cancellation.
  * @returns baseline followed by ordered Workspace increments.
  */

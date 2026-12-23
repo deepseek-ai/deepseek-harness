@@ -97,6 +97,16 @@ async function physicalDirectory(path: string): Promise<string> {
 }
 
 /**
+ * Whether a path names an existing directory now, by the rule of {@link physicalDirectory}.
+ * @param path - Path of a directory resource.
+ * @returns false when the path is relative, does not resolve, or names no directory.
+ */
+function resolvesToDirectory(path: string): Promise<boolean> {
+  // A path that cannot be inspected counts as unavailable, as a write refuses it.
+  return physicalDirectory(path).then(() => true, () => false)
+}
+
+/**
  * Resolve one requested resource to the record to store. A directory the environment already stores keeps its
  * stored path without a filesystem check; any other directory is resolved to its physical path.
  * @param resource - The requested resource.
@@ -166,6 +176,16 @@ export class Environments implements EnvironmentStore {
       const next = await table.update(id, record => ({ ...record, resources: tuple, updatedAt: new Date().toISOString() }))
       return environmentOf(id, next)
     })
+  }
+
+  async unavailable(resources: readonly EnvironmentResource[]): Promise<EnvironmentResource[]> {
+    const found: EnvironmentResource[] = []
+    for (const resource of resources) {
+      // A directory is the only kind. A further kind fails this assignment at compile time and gets its own rule here.
+      const directory: DirectoryResource = resource
+      if (!await resolvesToDirectory(directory.path)) found.push(resource)
+    }
+    return found
   }
 
   /**

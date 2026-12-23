@@ -13,7 +13,7 @@ description: "`workspace` 存储域升到版本 3：工作区不再记一个目�
 
 在 `@deepseek-ai/dsh-workspace` 中，`Workspace.path` 和 `Workspace.status()` 不再存在。`Workspace.defaultEnvironmentId` 指向工作区拥有的环境，它的新会话从这里起始。在 `ctx.workspaceRegistry.environments` 上，`mainDirectory(id)` 读取它的主目录，`setResources(id, resources)` 替换它的资源。`registry.create(path)` 和 `registry.resolveByPath(path)` 返回注册表顺序中第一个「默认环境的主目录是该目录」的工作区；多个工作区的主目录可以相同。`attachSession` 不再把会话头的 `cwd` 与目录比对：任何已存在的会话都可以加入，已被另一个工作区记账的会话会以 `WorkspaceSessionOwnedError` 被拒绝。
 
-线上值 `WorkspaceView.path` 和 `list_workspace` 工具的 `path` 名字不变，现在表示工作区默认环境的主目录。只使用 Web 应用的人看不到变化。读取 `Workspace` 的插件和脚本，以及需要退回更早版本的人会受影响。
+线上值 `WorkspaceView.path` 和 `list_workspace` 工具的 `path` 名字不变，现在表示工作区默认环境的主目录。只使用 Web 应用的人不需要做任何操作。读取 `Workspace` 的插件和脚本，以及需要退回更早版本的人会受影响。
 
 ## 迁移
 

@@ -622,7 +622,7 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
     const expanded = await row.getAttribute('aria-expanded')
     const menuButton = row.getByRole('button', { name: labels[0], exact: true })
     const menu = page.getByRole('menu')
-    const menuAction = kind === 'session' ? 'Pin session' : 'Rename'
+    const menuAction = kind === 'session' ? 'Pin session' : 'Edit workspace…'
     const first = metrics.actions[0]
     if (first === undefined) throw new Error('row has no menu trigger')
     for (const point of first.points.slice(0, 4)) {

@@ -64,7 +64,7 @@ ctx.workspaceRegistry.environments.mainDirectory(project.defaultEnvironmentId) /
 
 ### 已保存环境
 
-每个项目恰好拥有一个已保存环境，即它的默认环境，由 `project.defaultEnvironmentId` 指明。注册表随每个项目新建一个环境，也随项目一起删除它，并且没有让两个项目共用环境、让项目改为指向另一个环境，或者单独创建、删除、列出环境的操作，所以两个项目不会指向同一个环境。`ctx.workspaceRegistry.environments` 按 id 读取环境（id 未知时 `get` 返回 `undefined`，`require` 抛出 `EnvironmentUnknownError`），读取它的主目录（`mainDirectory`），并替换它的资源（`setResources`）。环境有自己的 id（生成的 uuid），并且至少有一个资源。资源是某台主机上的一个目录；资源都在本机，记录里不存主机。第一个资源是主目录，项目的新会话从这里开始；需要主目录的读取方调用 `mainDirectory`，资源的顺序由存储入口解释。资源以物理路径（`fs.realpath`）存储，因为沙箱拒绝经由符号链接到达的可写根；资源之间可以互相包含。
+每个项目恰好拥有一个已保存环境，即它的默认环境，由 `project.defaultEnvironmentId` 指明。注册表随每个项目新建一个环境，也随项目一起删除它，并且没有让两个项目共用环境、让项目改为指向另一个环境，或者单独创建、删除、列出环境的操作，所以两个项目不会指向同一个环境。`ctx.workspaceRegistry.environments` 按 id 读取环境（id 未知时 `get` 返回 `undefined`，`require` 抛出 `EnvironmentUnknownError`），读取它的主目录（`mainDirectory`），替换它的资源（`setResources`），并报告一份列表里哪些资源现在不可用（`unavailable`）。环境有自己的 id（生成的 uuid），并且至少有一个资源。资源是某台主机上的一个目录；资源都在本机，记录里不存主机。第一个资源是主目录，项目的新会话从这里开始；需要主目录的读取方调用 `mainDirectory`，资源的顺序由存储入口解释。资源以物理路径（`fs.realpath`）存储，因为沙箱拒绝经由符号链接到达的可写根；资源之间可以互相包含。
 
 ```text
 const { environments } = ctx.workspaceRegistry
@@ -76,7 +76,7 @@ await environments.setResources(project.defaultEnvironmentId, [
 environments.mainDirectory(project.defaultEnvironmentId) // the main directory; later sessions start here
 ```
 
-`setResources` 接收完整的新资源列表，主目录在前。每一项是 `{ kind: 'dir', path }`（目前唯一的种类），`path` 用完全限定的写法。记录里已有的目录原样保留，不做文件系统检查，所以仍然列着已删除目录的列表依旧有效；新加入的条目必须是现存目录。列表为空、同一个目录出现两次，或者新条目不是现存目录时，以 `EnvironmentResourcesInvalidError` 拒绝；id 没有对应记录时，以 `EnvironmentUnknownError` 拒绝；被拒绝的调用不写入任何内容。替换资源不写任何会话：跟随该环境的会话在下一轮开始时通过[会话环境插件](../../session/session-environment/README.zh.md)取用新的目录。更换主目录只影响之后的会话从哪里开始。
+`setResources` 接收完整的新资源列表，主目录在前。每一项是 `{ kind: 'dir', path }`（目前唯一的种类），`path` 用完全限定的写法。记录里已有的目录原样保留，不做文件系统检查，所以仍然列着已删除目录的列表依旧有效；新加入的条目必须是现存目录。列表为空、同一个目录出现两次，或者新条目不是现存目录时，以 `EnvironmentResourcesInvalidError` 拒绝；id 没有对应记录时，以 `EnvironmentUnknownError` 拒绝；被拒绝的调用不写入任何内容。替换资源不写任何会话：跟随该环境的会话在下一轮开始时通过[会话环境插件](../../session/session-environment/README.zh.md)取用新的目录。更换主目录只影响之后的会话从哪里开始。`unavailable(resources)` 按给定顺序返回其中现在解析不到现存目录的资源，规则与新条目相同。它不读也不写任何记录，所以对记录里已有、后来被删除的目录，以及没有环境存储的列表，同样给出答案。
 
 移除项目会删除它的环境，不动任何目录和会话：跟随过该环境的会话保留自己的目录和日志里的这条记录，此后没有其余目录。
 
@@ -120,7 +120,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 <a id="api-behavior"></a>
 ### API 行为
 
-该 API 由两个对象负责：`WorkspaceRegistry` 创建、排序与删除项目及其环境，管理会话记账，并置顶、取消置顶、归档或恢复会话；`Workspace` 实体暴露显示标题、默认环境的 id 与会话投影；`environments` 读取环境并替换它的资源。置顶要求会话已知且未归档；归档在同一次持久化写入中清除置顶，恢复会话不会恢复置顶。各方法的精确约定见 [src/index.ts](src/index.ts) 与 [src/entity.ts](src/entity.ts)。
+该 API 由两个对象负责：`WorkspaceRegistry` 创建、排序与删除项目及其环境，管理会话记账，并置顶、取消置顶、归档或恢复会话；`Workspace` 实体暴露显示标题、默认环境的 id 与会话投影；`environments` 读取环境、替换它的资源，并报告不可用的资源。置顶要求会话已知且未归档；归档在同一次持久化写入中清除置顶，恢复会话不会恢复置顶。各方法的精确约定见 [src/index.ts](src/index.ts) 与 [src/entity.ts](src/entity.ts)。
 
 归档准入是本包声明并派发的两个宿主事件之上的能力接缝：`workspace/session-activity`（waterfall）向已组合的提供方询问某会话还有什么在跑，`workspace/session-stop`（parallel）请它们停止这些工作。`archiveSession(sessionId)` 只询问一次活动 waterfall，对非空答案以 `WorkspaceActiveSessionError` 拒绝，其 `activity` 按族列出各项——键由各提供方自己合并进本包留空的 `SessionActivityKindMap`；`archiveSession(sessionId, { stopActivity: true })` 跳过活动检查，先写入归档，再派发停止事件，因此持久化的归档集合已经拦住停止所引发的每一次唤醒；提供方抛错只记日志，归档保留。调用在每个提供方的停止请求都已发出后返回，被停止的工作自行收敛。两种询问都在存在性检查之后进行，对已归档 id 从不发生。随附的提供方是 Agent 注册表（运行中的回合）、任务注册表接缝（所属任务）、Subagent runtime（运行中的子孙）与 Schedule 插件（活跃提醒）；没有提供方的组合可自由归档。`archiveAllSessions(workspaceId)` 以一次同时取消置顶的写入归档工作区名下所有未归档会话；它对每个候选询问活动 waterfall，只要有任一活跃就以列出全部活跃会话的 `WorkspaceActiveSessionsError` 拒绝且不写入，从不停止工作，并保留工作区及所有账目位置。
 
@@ -192,7 +192,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 这些限制说明项目列表何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是任务积压。
 
 - **移除绝不删除数据**——移除项目会保留其文件夹、文件与会话历史；这些会话变成 Ungrouped，而会话删除与文件夹移除是彼此独立且尚未提供的功能。
-- **环境只在本机，没有 Remote API**——资源是某台主机上的一个目录，但记录里不存主机，资源都在本机；`EnvironmentResource` 是按 `kind` 区分的联合类型，以便以后加入别的种类，目前只有一个成员；没有 Remote API 可以修改环境的资源，随产品发布的客户端也都不修改它们：Web 应用创建的每个项目都有一个只含一个资源的环境。
+- **环境只在本机**——资源是某台主机上的一个目录，但记录里不存主机，资源都在本机；`EnvironmentResource` 是按 `kind` 区分的联合类型，以便以后加入别的种类，目前只有一个成员。[Workspace Controller](../../api/workspace-controller/README.zh.md#environments) 经 Remote 替换环境的资源，Web 应用的编辑工作区对话框调用它；Web 应用创建的项目起初拥有一个只含一个资源的环境。
 - **在项目之间移动会话是两次写入**——先在一个项目上 `detachSession`，再在另一个项目上 `attachSession`；两者之间失败会让会话变成未分组。
 - **一个环境只属于一个项目**——两个项目不能共用一个环境，所以在同一组目录里工作的第二个项目要在自己的环境里再列一遍；移除项目会删除它的环境，资源列表也随之删除。
 - **不监视资源**——注册表从不检查已存的目录是否还存在；[会话环境插件](../../session/session-environment/README.zh.md)在给会话授权目录时会去掉不存在的目录。

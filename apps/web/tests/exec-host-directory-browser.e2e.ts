@@ -51,12 +51,12 @@ interface Copy {
 }
 
 const ENGLISH: Copy = {
-  add: 'Add workspace', browser: 'Select Workspace Directory', cancel: 'Cancel',
+  add: 'Add workspace', browser: 'Select folder', cancel: 'Cancel',
   hosts: 'Add a folder on another machine',
   hostBrowser: host => `Select a folder on ${host}`,
 }
 const CHINESE: Copy = {
-  add: '添加工作区', browser: '选择工作区目录', cancel: '取消',
+  add: '添加工作区', browser: '选择文件夹', cancel: '取消',
   hosts: '添加其他机器上的文件夹',
   hostBrowser: host => `选择 ${host} 上的文件夹`,
 }

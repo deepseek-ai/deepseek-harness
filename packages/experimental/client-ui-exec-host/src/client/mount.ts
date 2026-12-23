@@ -87,7 +87,7 @@ function registerUi(ctx: Context): void {
   ctx.slots.inject('conversation.hero.workspace.mark', () => ctx.slots.register({
     name: 'conversation.hero.workspace.mark', id: MARK_ID, locale: NS, inject: () => hosts.face,
   }, ExecHostMark))
-  // After the working folder row (0) and before the checkout rows (20): where the folder's tool calls run.
+  // After the main folder row (0) and before the checkout rows (20): where the folder's tool calls run.
   ctx.slots.inject('conversation.session.panel.environment.row', () => ctx.slots.register({
     name: 'conversation.session.panel.environment.row',
     id: ROW_ID,

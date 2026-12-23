@@ -20,6 +20,9 @@
 /workspaces/default-workspace-initialization:
   en: c4307480e504ba81
   zh: dc8a98e1b447b900
+/workspaces/environments-over-remote:
+  en: 858b5599e926fe4b
+  zh: bd09b41fdc0cd0af
 /workspaces/session-pinning:
   en: 3f5ab940adbfab1e
   zh: f759cd34e3b06ca1
@@ -27,8 +30,8 @@
   en: 1826d1624b340fd0
   zh: 9285a029df7862af
 /workspaces/consumers:
-  en: 6b592294ff18b4d3
-  zh: a48bec961b8182a9
+  en: 0246afcb663b6686
+  zh: afcbcda986a6b39b
 /workspaces/desktop-file-actions:
   en: c36c4bcf16380d7d
   zh: 64b4405477dcc8b4

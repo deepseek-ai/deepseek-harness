@@ -3,9 +3,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { EnvironmentId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import {
+  EnvironmentResourcesInvalidError,
+  EnvironmentUnknownError,
   WorkspaceActiveSessionError,
   WorkspaceActiveSessionsError,
   WorkspaceArchivedSessionPinError,
@@ -15,8 +17,12 @@ import {
 } from '@deepseek-ai/dsh-workspace'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
-import { workspaceView } from './feed.ts'
+import { environmentView, workspaceView } from './feed.ts'
 import type {
+  EnvironmentResourcesCheckRequest,
+  EnvironmentResourcesCheckValue,
+  EnvironmentUpdateRequest,
+  EnvironmentValue,
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
   WorkspaceArchiveAllSessionsRequest,
@@ -84,6 +90,51 @@ export class WorkspaceCommands {
       if (title !== workspace.title) await workspace.setTitle(title)
       return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments) }
     })
+  }
+
+  /**
+   * Ask the registry which of the given resources are unavailable on this Host now. Reads the filesystem
+   * alone; no record changes.
+   * @param request - resources to check.
+   * @returns the unavailable ones, in the given order.
+   */
+  async checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue> {
+    return { unavailable: await this.ctx.workspaceRegistry.environments.unavailable(request.resources) }
+  }
+
+  /**
+   * Replace the resources of one saved environment with a complete list. No
+   * Session changes: one that follows the environment takes the new
+   * directories when its next turn starts.
+   * @param request - environment identity and the complete new resource list.
+   * @returns the stored environment after the change.
+   */
+  async updateEnvironment(request: EnvironmentUpdateRequest): Promise<EnvironmentValue> {
+    try {
+      const environment = await this.ctx.workspaceRegistry.environments.setResources(
+        brandString<EnvironmentId>(request.environmentId),
+        request.resources,
+      )
+      return { environment: environmentView(environment) }
+    } catch (error) {
+      if (error instanceof EnvironmentUnknownError) {
+        throw new RemoteError(
+          'workspace/environment-not-found',
+          `environment "${error.environmentId}" not found`,
+          { environmentId: error.environmentId },
+          { cause: error },
+        )
+      }
+      if (error instanceof EnvironmentResourcesInvalidError) {
+        throw new RemoteError(
+          'workspace/environment-resources-invalid',
+          error.message,
+          { resources: request.resources },
+          { cause: error },
+        )
+      }
+      throw error
+    }
   }
 
   /**

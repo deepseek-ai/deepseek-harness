@@ -131,7 +131,7 @@ describe('directory-picker-browse client half', () => {
     const injected = (await readInjected(runtime)) as () => { t: (key: string) => string }
     const { t } = injected()
     // zh is the shipped default locale.
-    expect(t('browser.title')).toBe('选择工作区目录')
+    expect(t('browser.title')).toBe('选择文件夹')
     expect(t('browser.newFolder')).toBe('新建文件夹')
     expect(t('browser.showHidden')).toBe('显示隐藏文件')
   })
@@ -193,7 +193,7 @@ describe('directory-picker-browse client half', () => {
     await runtime.root.declare({}, () => null)
     runtime.renderRoot()
     const injected = runtime.factoryOf('directory.browser.dialog').inject as () => { t: (key: string) => string }
-    expect(injected().t('browser.title')).toBe('选择工作区目录')
+    expect(injected().t('browser.title')).toBe('选择文件夹')
   })
 
   it('serves an owner with its own listing source, without offering folder creation it did not supply', async () => {
