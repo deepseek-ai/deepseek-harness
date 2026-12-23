@@ -85,7 +85,7 @@ async function persistenceFileExists(persistencePath: string): Promise<boolean> 
 }
 
 function listUserTables(db: DatabaseSync, sql: SearchSqlFiles): string[] {
-  return readRows(db.prepare(sql.text('db/tables')).all(), { name: 'text' }).map(row => row.name)
+  return readRows(sql.prepare(db, 'db/tables').all(), { name: 'text' }).map(row => row.name)
 }
 
 function quoteIdentifier(name: string): string {
@@ -162,7 +162,7 @@ export async function openSearchDatabase(
     db.exec(`PRAGMA journal_size_limit = ${INDEX_JOURNAL_LIMIT_BYTES}; PRAGMA wal_autocheckpoint = ${INDEX_WAL_AUTOCHECKPOINT_PAGES};`)
 
     if (persistencePath !== undefined) {
-      runStatement(db.prepare(sql.text('db/attach')), `${pathToFileURL(persistencePath).href}?mode=ro`)
+      runStatement(sql.prepare(db, 'db/attach'), `${pathToFileURL(persistencePath).href}?mode=ro`)
       verifyAttachedPersistence(db, sql, persistencePath)
     }
     return db
@@ -245,7 +245,7 @@ export function rebuildDerivedTables(db: DatabaseSync, sql: SearchSqlFiles): voi
 }
 
 function assertNoWriters(db: DatabaseSync, sql: SearchSqlFiles): void {
-  if (readRows(db.prepare(sql.text('db/writer-pids')).all(), { pid: 'int' }).some(row => processRuns(row.pid))) {
+  if (readRows(sql.prepare(db, 'db/writer-pids').all(), { pid: 'int' }).some(row => processRuns(row.pid))) {
     throw new SessionSearchError(
       'another provider is using this index with a different source or extraction configuration; stop it or select another indexPath',
       'SESSION_SEARCH_INDEX_FAILED',
@@ -283,7 +283,7 @@ function verifyAttachedPersistence(db: DatabaseSync, sql: SearchSqlFiles, source
       'SESSION_SEARCH_SOURCE_UNAVAILABLE',
     )
   }
-  const present = new Set(readRows(db.prepare(sql.text('db/persistence-tables')).all(), { name: 'text' }).map(row => row.name))
+  const present = new Set(readRows(sql.prepare(db, 'db/persistence-tables').all(), { name: 'text' }).map(row => row.name))
   for (const required of REQUIRED_PERSISTENCE_TABLES) {
     if (!present.has(required)) {
       throw new SessionSearchError(

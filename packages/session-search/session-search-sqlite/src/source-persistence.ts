@@ -8,7 +8,6 @@
  * @module @deepseek-ai/dsh-session-search-sqlite/source-persistence
  */
 
-import { SearchSqlFiles } from './sql.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { setImmediate as yieldToLoop } from 'node:timers/promises'
@@ -20,6 +19,7 @@ import { processRuns, runStatement, transaction } from './database.ts'
 import { extractEventFields, indexedEventTypes, type ExtractionConfig } from './extract.ts'
 import { readRow, readRows, type RowOf } from './rows.ts'
 import type { IndexProgress, IndexSource } from './source.ts'
+import type { SearchSqlFiles } from './sql.ts'
 import type { IndexWriter, IndexPath } from './writer.ts'
 
 /** Exclusive end of a Session's own history. */
@@ -49,6 +49,8 @@ interface LiveBuffer {
 export interface PersistenceSourceOptions {
   /** The persistence service this source indexes. */
   readonly persistence: SessionPersistence
+  /** Packaged SQL reader the provider shares with its index writer and searcher. */
+  readonly sql: SearchSqlFiles
   /** Minimum time between full listings of stored Sessions after the first. */
   readonly refreshIntervalMs: number
   /** Shorter minimum interval between stoppable background listings triggered while a caller actively searches (`0` disables). */
@@ -66,7 +68,7 @@ export interface PersistenceSourceOptions {
 
 /** Indexes Sessions read through `ctx.sessionPersistence` and live Session events. */
 export class PersistenceSource implements IndexSource {
-  private readonly sql = new SearchSqlFiles()
+  private readonly sql: SearchSqlFiles
   private readonly live = new Map<SessionId, LiveBuffer>()
   /** Only buffers with unflushed events participate in update work. */
   private readonly dirty = new Map<SessionId, LiveBuffer>()
@@ -98,6 +100,7 @@ export class PersistenceSource implements IndexSource {
 
   constructor(private readonly extraction: ExtractionConfig, private readonly options: PersistenceSourceOptions) {
     this.indexedTypes = new Set(indexedEventTypes(extraction))
+    this.sql = options.sql
     this.activeSearchRefreshMs = options.activeSearchRefreshMs
     this.maxLiveBufferEvents = options.maxLiveBufferEvents
   }
@@ -314,7 +317,7 @@ export class PersistenceSource implements IndexSource {
    */
   private writerRuns(instance: string | null): boolean {
     if (instance === null || instance === this.instance) return false
-    const writer = readRow(this.bound().db.prepare(this.sql.text('db/writer-pid')).get(instance), { pid: 'int' })
+    const writer = readRow(this.sql.prepare(this.bound().db, 'db/writer-pid').get(instance), { pid: 'int' })
     return writer !== undefined && processRuns(writer.pid)
   }
 
@@ -506,7 +509,7 @@ export class PersistenceSource implements IndexSource {
   /** Drop Sessions the store no longer lists, such as after the profile moved its Session root. */
   private forgetAbsent(present: ReadonlySet<string>, touched: ReadonlySet<SessionId>): void {
     const { db, writer } = this.bound()
-    const indexed = readRows(db.prepare(this.sql.text('persistence/indexed-sessions')).all(), { session_key: 'int', session_id: 'text' })
+    const indexed = readRows(this.sql.prepare(db, 'persistence/indexed-sessions').all(), { session_key: 'int', session_id: 'text' })
     for (const id of this.failed.keys()) if (!present.has(id)) this.failed.delete(id)
     const absent = indexed.filter(row => !present.has(row.session_id)
       && !this.live.has(row.session_id as SessionId) && !touched.has(row.session_id as SessionId))

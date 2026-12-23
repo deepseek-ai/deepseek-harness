@@ -7,7 +7,6 @@
  * @module @deepseek-ai/dsh-session-search-sqlite/searcher
  */
 
-import { SearchSqlFiles } from './sql.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type {
@@ -19,6 +18,7 @@ import type {
 import { buildExcerpt, matchScore, matchText, type CompiledQuery } from './match.ts'
 import type { CompiledSessionPredicate, ResolvedSessionSearchQuery, ResolvedWithinSearchQuery } from './query-plan.ts'
 import { SESSION_ROW, readOne, readRow, readRows, type RowOf } from './rows.ts'
+import type { SearchSqlFiles } from './sql.ts'
 import { decodeStoredText, type TextFolder } from './text.ts'
 import { fieldCode, fieldOfCode } from './writer.ts'
 
@@ -105,11 +105,15 @@ function rank(left: SessionMatches, right: SessionMatches): number {
 
 /** Executes ranked reads; owns no transaction and never writes. */
 export class SessionSearcher {
-  private readonly sql = new SearchSqlFiles()
   private query: CompiledQuery | undefined
   private readonly weightByCode: readonly number[]
 
-  constructor(private readonly db: DatabaseSync, private readonly config: SearcherConfig, private readonly folder: TextFolder) {
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly sql: SearchSqlFiles,
+    private readonly config: SearcherConfig,
+    private readonly folder: TextFolder,
+  ) {
     const { title, prompt, response, thinking, toolCall, toolResult } = config.weights
     this.weightByCode = [title, prompt, response, thinking, toolCall, toolResult]
     // Verifies one stored text against the query bound for the running statement; -1 means no match.

@@ -20,8 +20,10 @@ const stopped = (): boolean => false
 /** A persistence source over an in-memory index whose clock the spec advances. */
 async function indexed(persistence: SessionPersistence, buildSessions: number, indexPath = ':memory:') {
   const clock = { now: 0 }
+  const sql = new SearchSqlFiles()
   const source = new PersistenceSource(EXTRACTION, {
     persistence,
+    sql,
     refreshIntervalMs: 10,
     activeSearchRefreshMs: 5_000,
     buildSessions,
@@ -30,14 +32,15 @@ async function indexed(persistence: SessionPersistence, buildSessions: number, i
     logger: { warn: () => undefined },
     now: () => clock.now,
   })
-  const db = await openSearchDatabase(indexPath, 'delete', new SearchSqlFiles(), undefined, 5_000)
+  const db = await openSearchDatabase(indexPath, 'delete', sql, undefined, 5_000)
   onTestFinished(() => { db.close() })
-  source.attach(db, new IndexWriter(db, new TextFolder(), 2048))
+  const writer = new IndexWriter(db, sql, new TextFolder(), 2048)
+  source.attach(db, writer)
   const sessions = (): string[] => readRows(db.prepare('SELECT session_id FROM sessions ORDER BY session_id').all(), { session_id: 'text' })
     .map(row => row.session_id)
   const seqs = (sessionId: string): number[] => readRows(db.prepare(`SELECT d.seq FROM docs AS d JOIN sessions AS s ON s.session_key = d.owner
     WHERE s.session_id = ? ORDER BY d.seq`).all(sessionId), { seq: 'int' }).map(row => row.seq)
-  return { source, db, clock, sessions, seqs }
+  return { source, db, writer, clock, sessions, seqs }
 }
 
 /** Hold the next read handle until the returned gate resolves. */
@@ -364,7 +367,7 @@ describe('persistence source', () => {
     await s.store('b', turns(0, 'bravo'), { createdAt: 2000 })
     await s.store('a', turns(0, 'alpha'), { createdAt: 3000 })
     const persistence = s.ctx.sessionPersistence
-    const { source, db, clock, sessions } = await indexed(persistence, 1)
+    const { source, db, writer, clock, sessions } = await indexed(persistence, 1)
     // Initial update lists a, b, c and indexes a; b and c stay in pending.
     expect(await source.update(stopped)).toMatchObject({ idle: false, complete: false })
     vi.spyOn(persistence, 'stat').mockResolvedValueOnce(undefined)
@@ -409,7 +412,7 @@ describe('persistence source', () => {
     await source.settled()
 
     // A flush notification arriving while list() is in flight prevents a stale listing from evicting that Session.
-    source.attach(db, new IndexWriter(db, new TextFolder(), 2048))
+    source.attach(db, writer)
     source.flushed([SessionId('mid-list')])
     await source.update(stopped)
     vi.spyOn(persistence, 'list').mockImplementationOnce(async () => {

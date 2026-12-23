@@ -5,13 +5,13 @@
  * @module @deepseek-ai/dsh-session-search-sqlite/writer
  */
 
-import { SearchSqlFiles } from './sql.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import type { SessionSearchField } from '@deepseek-ai/dsh-session-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { runStatement } from './database.ts'
 import type { ExtractedEventFields } from './extract.ts'
 import { readRow, readRows } from './rows.ts'
+import type { SearchSqlFiles } from './sql.ts'
 import { cjkGrams, decodeStoredText, encodeStoredText, type TextFolder } from './text.ts'
 
 /**
@@ -61,9 +61,9 @@ export interface IndexPath {
 
 /** Index writer bound to one open search database. */
 export class IndexWriter {
-  private readonly sql = new SearchSqlFiles()
   constructor(
     private readonly db: DatabaseSync,
+    private readonly sql: SearchSqlFiles,
     private readonly folder: TextFolder,
     private readonly compressFromBytes: number,
   ) {}

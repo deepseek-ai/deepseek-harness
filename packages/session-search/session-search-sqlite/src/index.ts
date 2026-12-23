@@ -251,6 +251,7 @@ export class SqliteSessionSearch extends SessionSearchService {
         const persistence = child.sessionPersistence
         const source = new PersistenceSource(this.resolved.extraction, {
           persistence,
+          sql: this.sql,
           refreshIntervalMs: this.resolved.refreshIntervalMs,
           activeSearchRefreshMs: this.resolved.activeSearchRefreshMs,
           buildSessions: this.resolved.buildSessions,
@@ -506,7 +507,7 @@ export class SqliteSessionSearch extends SessionSearchService {
     while (index.writes.size > 0) await Promise.allSettled([...index.writes])
     if (index.source instanceof PersistenceSource) await index.source.settled()
     index.source.close()
-    runStatement(index.db.prepare(this.sql.text('db/remove-writer')), index.instance)
+    runStatement(this.sql.prepare(index.db, 'db/remove-writer'), index.instance)
     index.db.close()
     this.index = undefined
   }
@@ -528,7 +529,7 @@ export class SqliteSessionSearch extends SessionSearchService {
       if ((attached && file === undefined) || !current()) {
         throw new SessionSearchError('the Session store changed while opening its index; search again', 'SESSION_SEARCH_INDEX_FAILED')
       }
-      const writer = new IndexWriter(db, this.folder, compressDocBytes)
+      const writer = new IndexWriter(db, this.sql, this.folder, compressDocBytes)
       const source = binding?.source ?? new AttachedStoreSource(db, this.sql, writer, extraction, {
         batchEvents: this.resolved.indexBatchEvents,
         sessionHeaderBatch: this.resolved.sessionHeaderBatch,
@@ -536,15 +537,15 @@ export class SqliteSessionSearch extends SessionSearchService {
         activeSearchRefreshMs: this.resolved.activeSearchRefreshMs,
       })
       const instance = binding?.source.instance ?? randomUUID()
-      const searcher = new SessionSearcher(db, this.resolved, this.folder)
+      const searcher = new SessionSearcher(db, this.sql, this.resolved, this.folder)
       transaction(db, () => {
         const tag = JSON.stringify([source.tag(), file ?? locator ?? instance])
         const meta = readMeta(db, this.sql)
         if (meta === undefined || meta.sourceTag !== tag || meta.optionsKey !== optionsKey || source.outdated(meta.event)) {
           rebuildDerivedTables(db, this.sql)
-          runStatement(db.prepare(this.sql.text('db/write-meta')), tag, optionsKey)
+          runStatement(this.sql.prepare(db, 'db/write-meta'), tag, optionsKey)
         }
-        runStatement(db.prepare(this.sql.text('db/add-writer')), instance, process.pid)
+        runStatement(this.sql.prepare(db, 'db/add-writer'), instance, process.pid)
         binding?.source.attach(db, writer)
       })
       return { db, searcher, source, instance, current, writes: new Set(), stopped: false }
