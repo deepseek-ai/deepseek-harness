@@ -128,8 +128,10 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await request('getState', { appHandle, windowId, maxElements: 500, maxDepth: 20 }, unsettled)
     expect(await request('pressKey', { appHandle, windowId, key: 'End' }, unsettled)).toMatchObject({ dispatched: true })
     expect(await request('pressKey', { appHandle, windowId, key: 'Page_Down' }, unsettled)).toMatchObject({ dispatched: true })
-    expect(await request('sendKeyEvent', { appHandle, windowId, key: 'shift', direction: 'down' }, unsettled)).toMatchObject({ dispatched: true })
-    expect(await request('sendKeyEvent', { appHandle, windowId, key: 'shift', direction: 'up' }, unsettled)).toMatchObject({ dispatched: true })
+    expect(await request('sendKeyEvent', { appHandle, windowId, key: 'Control', direction: 'down' }, unsettled)).toMatchObject({ dispatched: true })
+    expect(await client.request('getHeldInputs', {}, signal)).toMatchObject([{ key: 'ctrl' }])
+    expect(await request('sendKeyEvent', { appHandle, windowId, key: 'ctrl', direction: 'up' }, unsettled)).toMatchObject({ dispatched: true })
+    expect(await client.request('getHeldInputs', {}, signal)).toEqual([])
     expect(frames).toEqual([{}, {}, {}, {}, {}, {}])
     held.resolve()
 

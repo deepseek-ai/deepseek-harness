@@ -9,12 +9,6 @@ internal readonly record struct ResolvedKey(Forms.Keys Key, bool Extended, Forms
 
 internal static class Input
 {
-    private static Forms.Keys Modifier(string name) => name switch
-    {
-        "shift" => Forms.Keys.ShiftKey, "ctrl" => Forms.Keys.ControlKey, "alt" => Forms.Keys.Menu, "win" => Forms.Keys.LWin,
-        "fn" => throw new NativeFailure("UNSUPPORTED", "Fn is typically handled by keyboard firmware rather than exposed as a distinct key in the Windows input layer"),
-        _ => throw new NativeFailure("INVALID_ARGUMENT", "Unknown key modifier"),
-    };
     private static Win32.Input Keyboard(Forms.Keys key, ushort scan = 0, uint flags = 0) => new()
     { Type = 1, Data = new() { Keyboard = new() { Key = (ushort)key, Scan = scan, Flags = flags, Extra = DesktopActivity.AgentInputTag } } };
     private static Win32.Input Mouse(uint flags, int x = 0, int y = 0, uint data = 0) => new()
@@ -48,7 +42,7 @@ internal static class Input
     }
 
     private static Forms.Keys[] ModifierKeys(IEnumerable<string> modifiers)
-        => modifiers.Select(KeyChord.NormalizeModifier).Select(Modifier).Distinct().ToArray();
+        => modifiers.Select(KeyNames.Modifier).Distinct().ToArray();
 
     private static void WithModifiers(IEnumerable<Forms.Keys> modifiers, RequestContext context, WindowState window, Action action)
     {
@@ -70,58 +64,11 @@ internal static class Input
 
     private static nint KeyboardLayout(nint window) => Win32.GetKeyboardLayout(Win32.GetWindowThreadProcessId(window, out _));
 
-    private static ResolvedKey ResolveKey(string name, nint layout, bool includeModifiers = false)
+    private static ResolvedKey ResolveKey(KeyNames.Key key, nint layout, bool includeModifiers = false)
     {
-        var key = KeyChord.NormalizeKey(name);
-        if (includeModifiers && key is ("shift" or "ctrl" or "alt" or "win" or "fn"))
-            return new ResolvedKey(Modifier(key), key == "win", []);
-        if (key.StartsWith("kp_", StringComparison.Ordinal))
-        {
-            var keypad = key[3..];
-            if (keypad.Length == 1 && char.IsAsciiDigit(keypad[0]))
-                return new ResolvedKey((Forms.Keys)((int)Forms.Keys.NumPad0 + keypad[0] - '0'), false, []);
-            return keypad switch
-            {
-                "enter" => new ResolvedKey(Forms.Keys.Enter, true, []),
-                "add" => new ResolvedKey(Forms.Keys.Add, false, []),
-                "subtract" => new ResolvedKey(Forms.Keys.Subtract, false, []),
-                "multiply" => new ResolvedKey(Forms.Keys.Multiply, false, []),
-                "divide" => new ResolvedKey(Forms.Keys.Divide, true, []),
-                "decimal" => new ResolvedKey(Forms.Keys.Decimal, false, []),
-                _ => throw new NativeFailure("UNSUPPORTED", "Unknown numeric-keypad key"),
-            };
-        }
-        if (key.Length > 1 && key[0] == 'f' && int.TryParse(key[1..], out var function) && function is >= 1 and <= 24)
-            return new ResolvedKey((Forms.Keys)((int)Forms.Keys.F1 + function - 1), false, []);
-        Forms.Keys named = key switch
-        {
-            "enter" => Forms.Keys.Enter,
-            "tab" => Forms.Keys.Tab,
-            "escape" => Forms.Keys.Escape,
-            "backspace" => Forms.Keys.Back,
-            "delete" => Forms.Keys.Delete,
-            "insert" => Forms.Keys.Insert,
-            "home" => Forms.Keys.Home,
-            "end" => Forms.Keys.End,
-            "pageup" => Forms.Keys.PageUp,
-            "pagedown" => Forms.Keys.PageDown,
-            "left" => Forms.Keys.Left,
-            "up" => Forms.Keys.Up,
-            "right" => Forms.Keys.Right,
-            "down" => Forms.Keys.Down,
-            "space" => Forms.Keys.Space,
-            "capslock" => Forms.Keys.CapsLock,
-            "numlock" => Forms.Keys.NumLock,
-            "scrolllock" => Forms.Keys.Scroll,
-            "printscreen" => Forms.Keys.PrintScreen,
-            _ => Forms.Keys.None,
-        };
-        if (named != Forms.Keys.None)
-        {
-            var code = (int)named;
-            return new ResolvedKey(named, code is >= 0x21 and <= 0x2E || named == Forms.Keys.NumLock, []);
-        }
-        var character = key is "+" or "-" ? key[0] : name.Length == 1 ? char.IsAsciiLetter(name[0]) ? char.ToLowerInvariant(name[0]) : name[0] : '\0';
+        if (key.Code is { } code && (includeModifiers || !key.IsModifier))
+            return new ResolvedKey(code, key.Extended, []);
+        var character = key.Name.Length == 1 ? key.Name[0] : '\0';
         if (character == '\0') throw new NativeFailure("UNSUPPORTED", "Unknown key name; use typeText for text input");
         var mapped = Win32.VkKeyScanEx(character, layout);
         if (mapped == -1) throw new NativeFailure("UNSUPPORTED", "This character has no key in the target keyboard layout; use typeText");
@@ -134,8 +81,9 @@ internal static class Input
 
     private static ResolvedKey ResolveChord(string name, string[] modifiers, nint layout)
     {
-        var held = KeyChord.ModifiersForPress(name, modifiers).Select(Modifier);
-        var key = ResolveKey(name, layout);
+        var definition = KeyNames.Lookup(name);
+        var held = KeyNames.ModifiersForPress(definition, modifiers);
+        var key = ResolveKey(definition, layout);
         return key with { Modifiers = held.Concat(key.Modifiers).Distinct().ToArray() };
     }
 
@@ -157,13 +105,14 @@ internal static class Input
 
     internal static Action ResolveWindowKeyEvent(Guid connection, string handle, WindowState window, string name, bool down, RequestContext context)
     {
-        var key = ResolveKey(name, KeyboardLayout(window.Handle), includeModifiers: true);
+        var definition = KeyNames.Lookup(name);
+        var key = ResolveKey(definition, KeyboardLayout(window.Handle), includeModifiers: true);
         if (key.Modifiers.Length != 0)
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
         return () =>
         {
             var recipient = SendWindowKeyEvents(window, [(key.Key, key.Extended, down)], context.Cancellation, context: context);
-            context.HeldInputs.RecordWindowEvent(connection, new(handle, window.Id, recipient), (ushort)key.Key, KeyChord.NormalizeKey(name), true, down, () =>
+            context.HeldInputs.RecordWindowEvent(connection, new(handle, window.Id, recipient), (ushort)key.Key, definition.Name, true, down, () =>
             {
                 try { return SendWindowKeyEvents(window, [(key.Key, key.Extended, false)], CancellationToken.None, recipient) != 0; }
                 finally { window.PressedKeys.Remove(key.Key); }
@@ -267,20 +216,20 @@ internal static class Input
     }
 
     // System keys reach whichever window is in front, so each sending step checks the foreground again when it runs.
-    internal static Func<bool> ResolveKeyDown(Guid connection, AppState app, WindowState window, string name, RequestContext context)
+    internal static Func<bool> ResolveKeyDown(Guid connection, AppState app, WindowState window, KeyNames.Key definition, RequestContext context)
     {
         Windows.RequireForeground(app, window, context);
-        var key = ResolveKey(name, KeyboardLayout(Win32.GetForegroundWindow()), includeModifiers: true);
+        var key = ResolveKey(definition, KeyboardLayout(Win32.GetForegroundWindow()), includeModifiers: true);
         if (key.Modifiers.Length != 0)
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
         var flags = key.Extended ? 1u : 0;
-        context.HeldInputs.RequireDownAvailable(connection, new(app.Handle, window.Id), (ushort)key.Key, name);
+        context.HeldInputs.RequireDownAvailable(connection, new(app.Handle, window.Id), (ushort)key.Key, definition.Name);
         return () =>
         {
             Windows.RequireForeground(app, window, context);
             context.Check();
             return context.HeldInputs.Down(connection, new(app.Handle, window.Id),
-                (ushort)key.Key, name, Keyboard(key.Key, flags: flags), Keyboard(key.Key, flags: flags | 2), context.Cancellation);
+                (ushort)key.Key, definition.Name, Keyboard(key.Key, flags: flags), Keyboard(key.Key, flags: flags | 2), context.Cancellation);
         };
     }
 

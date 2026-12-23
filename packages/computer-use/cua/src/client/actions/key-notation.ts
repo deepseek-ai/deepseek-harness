@@ -44,7 +44,7 @@ const SHARED_KEYS: Readonly<Record<string, string>> = {
  */
 const PLATFORM_KEYS: Readonly<Record<CuaKeyPlatform, Readonly<Record<string, string>>>> = {
   macos: {
-    return: 'Return', enter: 'Return', delete: 'Delete', backspace: 'Delete', del: 'Forward Delete', forward_delete: 'Forward Delete',
+    return: 'Return', enter: 'Return', delete: 'Delete', backspace: 'Delete', del: 'Forward Delete', forward_delete: 'Forward Delete', forwarddelete: 'Forward Delete',
   },
   windows: { return: 'Enter', enter: 'Enter', delete: 'Delete', forwarddelete: 'Delete', backspace: 'Backspace' },
 }

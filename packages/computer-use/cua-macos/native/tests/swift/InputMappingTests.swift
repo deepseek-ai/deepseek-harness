@@ -21,9 +21,13 @@ func keypadKeysRetainTheirPhysicalIdentity(_ key: String, _ code: UInt16) throws
                   ("NumpadAdd", "KP_Add"), ("NumpadDecimal", "KP_Decimal"), ("NumpadEnter", "KP_Enter"),
                   ("KP_Plus", "KP_Add"), ("KP_Minus", "KP_Subtract"), ("KP_Period", "KP_Decimal"),
                   ("ArrowLeft", "Left"), ("ArrowRight", "Right"), ("ArrowUp", "Up"), ("ArrowDown", "Down"),
-                  ("Page_Up", "PageUp"), ("Page_Down", "PageDown"), ("minus", "-")])
+                  ("Page_Up", "PageUp"), ("Page_Down", "PageDown"), ("minus", "-"),
+                  ("Delete", "Backspace"), ("Forward_Delete", "ForwardDelete")])
 func aliasNamesTheSameKey(_ alias: String, _ name: String) throws {
-    #expect(try KeyboardInput.keyCode(alias) == KeyboardInput.keyCode(name))
+    let key = try KeyNames.key(alias)
+    let other = try KeyNames.key(name)
+    #expect(key.name == other.name)
+    #expect(key.code == other.code)
 }
 
 @Test(arguments: [

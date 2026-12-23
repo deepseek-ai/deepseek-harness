@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using DeepSeek.Cua.Protocol;
 using DeepSeek.Cua.Windows;
 using Json.Schema;
+using Keys = System.Windows.Forms.Keys;
 
 if (args.Length == 3 && args[0] == "--shared-job-child")
 {
@@ -462,28 +463,36 @@ int Offset(string name) => int.Parse(header.Split('\n').Single(line => line.Star
 Check(Encoding.UTF8.GetString(html, Offset("StartFragment"), Offset("EndFragment") - Offset("StartFragment")) == "<b>你好😀</b>", "CF_HTML byte offsets preserve Unicode");
 Check(Offset("EndHTML") == html.Length - 1, "CF_HTML excludes the terminating NUL");
 
-Check(KeyChord.ModifiersForPress("+", []).Length == 0, "Bare plus has no modifier");
-Check(KeyChord.ModifiersForPress("a", ["SHIFT", "Control", "ctrl", "ALT"]).SequenceEqual(["shift", "ctrl", "alt"]),
+Keys[] ModifiersForPress(string name, string[] modifiers) => KeyNames.ModifiersForPress(KeyNames.Lookup(name), modifiers);
+Check(ModifiersForPress("+", []).Length == 0, "Bare plus has no modifier");
+Check(ModifiersForPress("a", ["SHIFT", "Control", "ctrl", "ALT"]).SequenceEqual([Keys.ShiftKey, Keys.ControlKey, Keys.Menu]),
     "Application shortcuts normalize aliases and preserve modifier order");
-Check(KeyChord.NormalizeModifier("win") == "win", "Pointer gestures accept the Win modifier");
-foreach (var (spelling, canonical) in new[]
+Check(KeyNames.Modifier("win") == Keys.LWin, "Pointer gestures accept the Win modifier");
+foreach (var (spelling, preferred) in new[]
 {
-    ("Numpad1", "kp_1"), ("numpad_0", "kp_0"), ("Keypad7", "kp_7"), ("KP9", "kp_9"), ("KP_Enter", "kp_enter"),
-    ("NumpadAdd", "kp_add"), ("NumpadDecimal", "kp_decimal"), ("KP_Plus", "kp_add"), ("KP_Minus", "kp_subtract"), ("KP_Period", "kp_decimal"),
-    ("ArrowLeft", "left"), ("ArrowRight", "right"), ("ArrowUp", "up"), ("ArrowDown", "down"), ("Page_Up", "pageup"), ("Page_Down", "pagedown"),
-    ("Return", "enter"), ("Esc", "escape"), ("ForwardDelete", "delete"), ("Control", "ctrl"), ("plus", "+"), ("minus", "-"),
-    ("A", "a"), ("F5", "f5"), ("PageDown", "pagedown"), ("NumLock", "numlock"),
+    ("KP_1", "Numpad1"), ("numpad_0", "Numpad0"), ("Keypad7", "Numpad7"), ("KP9", "Numpad9"), ("KP_Enter", "NumpadEnter"),
+    ("KP_Plus", "NumpadAdd"), ("KP_Minus", "NumpadSubtract"), ("KP_Period", "NumpadDecimal"),
+    ("Left", "ArrowLeft"), ("Right", "ArrowRight"), ("Up", "ArrowUp"), ("Down", "ArrowDown"), ("Page_Up", "PageUp"), ("Page_Down", "PageDown"),
+    ("Return", "Enter"), ("Esc", "Escape"), ("Delete", "ForwardDelete"), ("Control", "ctrl"), ("plus", "+"), ("minus", "-"),
+    ("A", "a"), ("f05", "F5"), ("numlock", "NumLock"),
 })
-    Check(KeyChord.NormalizeKey(spelling) == canonical, "Key " + spelling + " resolves and is held as " + canonical);
+{
+    var definition = KeyNames.Lookup(spelling);
+    Check(definition.Name == preferred && definition.Code == KeyNames.Lookup(preferred).Code, spelling + " shares its key with " + preferred);
+}
+Check(KeyNames.Lookup("Numpad1").Code == Keys.NumPad1, "Numpad1 is distinct from the digit row");
+Check(KeyNames.Lookup("NumpadEnter") is { Code: Keys.Enter, Extended: true } && !KeyNames.Lookup("Enter").Extended,
+    "Only keypad Enter has the extended bit");
 foreach (var key in new[] { "r", "l", "d", "a" })
-    Refuses(() => KeyChord.ModifiersForPress(key, ["shift", "WIN"]), "UNSUPPORTED");
-Refuses(() => KeyChord.ModifiersForPress("Tab", ["alt"]), "UNSUPPORTED");
-Refuses(() => KeyChord.ModifiersForPress("Esc", ["control"]), "UNSUPPORTED");
-Refuses(() => KeyChord.ModifiersForPress("Delete", ["ctrl", "alt"]), "UNSUPPORTED");
-Refuses(() => KeyChord.ModifiersForPress("PrintScreen", []), "UNSUPPORTED");
-Refuses(() => KeyChord.ModifiersForPress("a", ["fn"]), "UNSUPPORTED");
+    Refuses(() => ModifiersForPress(key, ["shift", "WIN"]), "UNSUPPORTED");
+Refuses(() => ModifiersForPress("Tab", ["alt"]), "UNSUPPORTED");
+Refuses(() => ModifiersForPress("Esc", ["control"]), "UNSUPPORTED");
+foreach (var name in new[] { "Delete", "ForwardDelete" })
+    Refuses(() => ModifiersForPress(name, ["ctrl", "alt"]), "UNSUPPORTED");
+Refuses(() => ModifiersForPress("PrintScreen", []), "UNSUPPORTED");
+Refuses(() => ModifiersForPress("a", ["fn"]), "UNSUPPORTED");
 foreach (var modifier in new[] { "option", "command", "unknown" })
-    Refuses(() => KeyChord.ModifiersForPress("a", [modifier]), "INVALID_ARGUMENT");
+    Refuses(() => ModifiersForPress("a", [modifier]), "INVALID_ARGUMENT");
 
 var button = new AccessibilityNode { ControlType = "Button", Name = "保存", HelpText = "保存当前文档", AutomationId = "saveButton" };
 foreach (var details in new[] { false, true })

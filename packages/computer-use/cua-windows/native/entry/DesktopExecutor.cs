@@ -216,13 +216,13 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                     var post = await sta.Invoke(_ => Input.ResolveWindowKeyEvent(state.Connection, handle, target, String(parameters, "key"), down, context), cancellation);
                     return new(async () => { await sta.Invoke(post, cancellation); return Completed(target); });
                 }
-                var name = KeyChord.NormalizeKey(String(parameters, "key"));
+                var key = KeyNames.Lookup(String(parameters, "key"));
                 // A release must reach its key, so nothing here refuses it.
-                if (!down) return Acting(() => ReleaseSystem(handle, name, true));
+                if (!down) return Acting(() => ReleaseSystem(handle, key.Name, true));
                 var app = state.App(handle);
                 var before = Win32.GetForegroundWindow();
                 var window = Selected(app, parameters, context);
-                var press = Input.ResolveKeyDown(state.Connection, app, window, name, context);
+                var press = Input.ResolveKeyDown(state.Connection, app, window, key, context);
                 return Acting(() => Completed(window, before, press()));
             }
             case "pressKey":

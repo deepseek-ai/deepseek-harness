@@ -6,7 +6,7 @@ it.each([
   ['s', 'macos', 'S'], ['S', 'windows', 'S'], ['7', 'macos', '7'], ['+', 'macos', '+'], ['plus', 'windows', '+'],
   ['Return', 'macos', 'Return'], ['enter', 'macos', 'Return'], ['return', 'windows', 'Enter'],
   ['delete', 'macos', 'Delete'], ['backspace', 'macos', 'Delete'], ['forward_delete', 'macos', 'Forward Delete'],
-  ['backspace', 'windows', 'Backspace'], ['forwarddelete', 'windows', 'Delete'],
+  ['ForwardDelete', 'macos', 'Forward Delete'], ['backspace', 'windows', 'Backspace'], ['forwarddelete', 'windows', 'Delete'],
   ['esc', 'macos', 'Esc'], ['Escape', 'windows', 'Esc'], ['pagedown', 'windows', 'Page Down'], ['f11', 'macos', 'F11'],
   ['left_arrow', 'macos', '←'], ['arrowup', 'windows', '↑'], ['down', 'macos', '↓'], ['right', 'windows', '→'],
   ['kp_7', 'windows', 'Numpad 7'], ['kp_add', 'macos', 'Numpad +'], ['kp_clear', 'macos', 'Numpad Clear'], ['kp_tab', 'macos', 'Numpad Tab'],
