@@ -5,8 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { useDisclosure } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/use-disclosure.ts'
 import { ja, zh } from '../src/client/locales.ts'
-import { QuestionReplyBubble, QuestionReplyView } from '../src/client/QuestionReplyView.tsx'
+import { createQuestionReplyView, QuestionReplyBubble } from '../src/client/QuestionReplyView.tsx'
+
 import type { QuestionReplyData } from '../src/client/question-reply.ts'
+
+/** jsdom has no ResizeObserver; fitting geometry is covered by the user-questions Web e2e. */
+const QuestionReplyView = createQuestionReplyView({ observe: () => () => {}, dispose: () => {} })
 
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
 afterEach(() => {

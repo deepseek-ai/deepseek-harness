@@ -18,11 +18,12 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { UserQuestionPanels, UserQuestionRecord } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createBubbleLineFitter } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createWaterfallRequest, PendingQuestion, type QuestionRpcChannel } from './contract/slots.ts'
 import { createQuestionDraftStore } from './draft-store.ts'
 import { QuestionComposer } from './QuestionComposer.tsx'
 import { answeredQuestionDefinition, questionReplyDefinition } from './question-reply.ts'
-import { QuestionReplyView } from './QuestionReplyView.tsx'
+import { createQuestionReplyView } from './QuestionReplyView.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type QuestionKey } from './locales.ts'
 
 export type {
@@ -453,6 +454,9 @@ export function apply(ctx: ClientContext): void {
   ))
   ctx.uiConversation.events.register(questionReplyDefinition)
   ctx.uiConversation.events.register(answeredQuestionDefinition)
+  const replyLineFitter = createBubbleLineFitter()
+  ctx.effect(() => () => { replyLineFitter.dispose() })
+  const QuestionReplyView = createQuestionReplyView(replyLineFitter)
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
     name: 'conversation.chat.node',
     key: 'question-reply',

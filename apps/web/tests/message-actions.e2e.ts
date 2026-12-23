@@ -247,6 +247,26 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
       { timeout: 10_000 },
     ).toBe(0)
 
+    const bubble = page.locator('[data-message-bubble]').filter({ hasText: PROMPT })
+    for (const width of [320, 220, null]) {
+      await bubble.evaluate((element, limit) => {
+        element.parentElement!.style.maxWidth = limit === null ? '' : `${limit}px`
+      }, width)
+      await expect.poll(() => bubble.evaluate((element) => {
+        const range = document.createRange()
+        range.selectNodeContents(document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()!)
+        const lines = range.getClientRects()
+        const style = getComputedStyle(element)
+        const bounds = element.getBoundingClientRect()
+        const contentWidth = bounds.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        return {
+          wrapped: lines[0]!.top !== lines[lines.length - 1]!.top,
+          fitted: Math.abs(contentWidth - range.getBoundingClientRect().width) < 1,
+          aligned: Math.abs(bounds.right - element.parentElement!.getBoundingClientRect().right) < 1,
+        }
+      })).toEqual({ wrapped: true, fitted: true, aligned: true })
+    }
+
     // Focus-reveal the footers (hover:hover keeps them opacity-hidden until
     // hover/focus-within). Branch renders only under assistant answers — user
     // bubbles carry none — and only a completed transcript tail enables it.

@@ -17,7 +17,9 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConnectionStateSource } from '@deepseek-ai/dsh-client-connection/client'
-import type { FileDragActions, MarkdownDelegateFenceInfo, MarkdownFileMentions, MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {
+  BubbleLineFitter, FileDragActions, MarkdownDelegateFenceInfo, MarkdownFileMentions, MarkdownLabels,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { ChatKey } from '../locale.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -424,6 +426,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.chat.user.content': {
       scope: 'session'
       props: UserContentInput
+      /** Owner-scoped fitter that shrinks wrapped text bubbles to their widest line. */
+      inject: { readonly lineFitter: BubbleLineFitter }
       locale: 'chat'
       children: { 'conversation.chat.user.images': { kind: 'single'; scope: 'session' } }
     }

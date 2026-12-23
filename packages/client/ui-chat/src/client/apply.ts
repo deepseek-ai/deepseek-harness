@@ -24,6 +24,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
+import { createBubbleLineFitter } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   ChatFlowDataInjected, ChatFlowInjected, ChatNodeInjected, ChatScrollPosition, ChatViewInjected,
   QuotaNoticeInjected, QuotaNoticeState,
@@ -193,8 +194,10 @@ export function apply(ctx: Context): void {
   ctx.effect(() => () => { transcriptView.dispose(); performancePolicy.dispose() })
   const performanceUsage = performancePolicy.mode
   registerChatNodeRenderers(ctx, performanceUsage)
+  const lineFitter = createBubbleLineFitter()
+  ctx.effect(() => () => { lineFitter.dispose() })
   ctx.slots.registerFactory({
-    name: 'conversation.chat.user.content', scope: 'session', locale: NS,
+    name: 'conversation.chat.user.content', inject: () => ({ lineFitter }), scope: 'session', locale: NS,
     children: { 'conversation.chat.user.images': { kind: 'single', scope: 'session' } },
   }, UserContent)
 

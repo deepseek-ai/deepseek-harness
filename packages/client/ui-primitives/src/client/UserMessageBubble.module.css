@@ -1,11 +1,21 @@
 .bubble {
   max-width: 100%;
   background: var(--dsw-specific-bubble);
-  border-radius: var(--dsw-radius-xl);
+  border-radius: calc(var(--dsw-radius-panel) - 1px * var(--dsw-corner-radius-scale, 1));
   padding: 10px 16px;
   font-size: var(--dsh-content-font-size, 14px);
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
   color: var(--dsw-alias-label-primary);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* Keep the wrapping width unchanged as the bubble moves in from the left. */
+.fitted {
+  margin-left: var(--user-line-gap, 0px);
+  overflow: clip;
+}
+
+.lines {
+  margin-right: calc(-1 * var(--user-line-gap, 0px));
 }

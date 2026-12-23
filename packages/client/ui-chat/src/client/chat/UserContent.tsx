@@ -12,12 +12,14 @@ const EMPTY_LABELS: readonly string[] = []
  * @param props - prepared content, facts, authorized image loader, and framework Factory/locale seats.
  * @returns the content stack using the existing user-message layout.
  */
-export function UserContent({ content, loadImage, facts, interactive = false, ellipsis = false, renderSlot, renderFactorySlot, t }:
-FactoryComponentPropsOf<'conversation.chat.user.content'>) {
+export function UserContent({
+  content, loadImage, facts, interactive = false, ellipsis = false, lineFitter, renderSlot, renderFactorySlot, t,
+}: FactoryComponentPropsOf<'conversation.chat.user.content'>) {
   const { text, attachments, extraBlocks, referenceLabels = EMPTY_LABELS } = content
   const compactImages = attachments.length > 1
   const truncated = useCallback((total: number): string => t('json.truncated', { total }), [t])
   const showBubble = text !== '' || extraBlocks.length > 0
+  const fitLines = !ellipsis && extraBlocks.length === 0
   return (
     <div className={css.userStack}>
       {attachments.length > 0 && (
@@ -44,7 +46,8 @@ FactoryComponentPropsOf<'conversation.chat.user.content'>) {
             ))}
         </div>
       )}
-      {showBubble && <UserMessageBubble data-message-bubble="" data-text-interaction-source="">
+      {showBubble && <UserMessageBubble key={fitLines ? text : undefined} lineFitter={fitLines ? lineFitter : undefined}
+        data-message-bubble="" data-text-interaction-source="">
         {renderFactorySlot('conversation.user.text', { text, facts, interactive, ellipsis })}
         {extraBlocks.map((block, index) => (
           <JsonBlock key={index} label={t('message.extraBlock')} payload={block} truncatedLabel={truncated} />
