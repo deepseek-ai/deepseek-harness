@@ -464,6 +464,32 @@ describe('GitHub provider head branch lookup', () => {
       .resolves.toEqual({ code: 'unavailable', message: 'forge-github: head branch lookup failed: gh exited with 2' })
   })
 
+  it.each([
+    [
+      'a repository the signed-in user cannot see',
+      output({ data: { repository: null }, errors: [{ type: 'NOT_FOUND', path: ['repository'], message: 'Could not resolve to a Repository' }] }, 1,
+        'gh: Could not resolve to a Repository'),
+      { code: 'not-found', message: 'forge-github: repository octo/demo is not visible' },
+    ],
+    [
+      'an answer without the lookup fields',
+      output({ data: {} }),
+      { code: 'unavailable', message: 'forge-github: unexpected GitHub response to the head branch lookup' },
+    ],
+    [
+      'a GraphQL rate limit error',
+      output({ data: null, errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded' }] }),
+      { code: 'rate-limited', message: 'forge-github: head branch lookup failed: API rate limit exceeded' },
+    ],
+    [
+      'a GraphQL error that names no cause',
+      output({ errors: [{ message: 'Something went wrong' }] }),
+      { code: 'unavailable', message: 'forge-github: head branch lookup failed: Something went wrong' },
+    ],
+  ])('resolves to a failure for %s', async (_case, answer, failure) => {
+    await expect(provider(fakeGh(() => answer).run).findByHead(demo, 'topic', signal)).resolves.toEqual(failure)
+  })
+
   it('reports a gh that cannot start and passes every other rejection on', async () => {
     await expect(provider(() => Promise.reject(new GhMissingError('gh was not found: gh'))).findByHead(demo, 'topic', signal))
       .resolves.toEqual({ code: 'tool-missing', message: 'gh was not found: gh' })

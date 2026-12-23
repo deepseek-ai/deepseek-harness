@@ -1,7 +1,7 @@
 /** GitHub implementation of the forge provider contract. */
 
 import type { ChangeRequestRef, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
-import { firstLine, GitHubClient, parseJson, responseFailure, startFailure } from './client.ts'
+import { firstLine, GitHubClient, graphqlErrors, parseJson, responseFailure, startFailure } from './client.ts'
 import { GhMissingError, GhUnavailableError, graphqlCall } from './gh.ts'
 import type { GhRunner } from './gh.ts'
 import { hasGraphqlFields, HEAD_QUERY, mapHeadResponse } from './graphql.ts'
@@ -71,11 +71,14 @@ export class GitHubProvider implements ForgeProvider {
     const output = await this.client.attempt(args, signal, input)
     if (output instanceof GhUnavailableError) return startFailure(output)
     const body = parseJson(output.stdout)
-    if (!hasGraphqlFields(body)) {
-      const refused = responseFailure(output, body)
-      return { code: refused.code, message: `forge-github: head branch lookup failed: ${refused.message}` }
-    }
-    return mapHeadResponse(body, repository, branch)
+    const refused = ({ code, message }: ForgeFailure): ForgeFailure => ({ code, message: `forge-github: head branch lookup failed: ${message}` })
+    if (!hasGraphqlFields(body)) return refused(responseFailure(output, body))
+    const found = mapHeadResponse(body, repository, branch)
+    if (found !== undefined) return found
+    // A hidden repository arrives with a GraphQL error as well, so the errors are read only once the lookup fields are missing.
+    const [error] = graphqlErrors(body)
+    if (error !== undefined) return refused(responseFailure(output, error))
+    return { code: 'unavailable', message: 'forge-github: unexpected GitHub response to the head branch lookup' }
   }
 
   async readiness(host: string, signal: AbortSignal): Promise<ForgeReadiness> {

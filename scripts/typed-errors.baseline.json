@@ -3069,10 +3069,6 @@
     "5b105ad391e47270b86019df10d3109e65b7b4c2ad521c0ab75eba5b20b4ce69": 1,
     "77dc264a60bbd067511acd75c24565323af7dfaf0ca165de56e8c3a6db170ead": 1
   },
-  "packages/experimental/forge-github/src/graphql.ts": {
-    "30e7430f27d1e0430ac0d6a446bf46e40da58bf341f85643077a224162143cad": 1,
-    "da8f009e26bebfbb13fc769217746cc04ceca3a5e0c0858a43b9d49856092e42": 1
-  },
   "packages/experimental/forge-github/src/index.ts": {
     "46d2068ce11842bf007170134bc4057b298e0085ac448bc0fedf0eaab55da341": 1,
     "571a64f3d7057aaa915696dbceadfda86cb906a74f2455ad6ffe66161036ded4": 1,

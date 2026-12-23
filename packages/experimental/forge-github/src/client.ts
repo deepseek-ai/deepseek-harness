@@ -97,7 +97,7 @@ export class GitHubClient {
     if (typeof output !== 'string') return { ok: false, failure: output }
     const body = parseJson(output)
     if (!hasGraphqlFields(body)) return { ok: false, failure: { code: 'unavailable', message: 'unexpected GitHub response' } }
-    const errors = typeof body === 'object' && body !== null && 'errors' in body && Array.isArray(body.errors) ? body.errors : []
+    const errors = graphqlErrors(body)
     if (errors.length > 0) return { ok: false, failure: responseFailure({ exitCode: 0, stdout: output, stderr: '' }, errors[0]) }
     return { ok: true, body }
   }
@@ -170,6 +170,15 @@ export function responseFailure(output: GhOutput, body: unknown): ForgeFailure {
   const limited = typeof body === 'object' && body !== null && 'type' in body && body.type === 'RATE_LIMITED'
   if (AUTHENTICATION.test(message)) return { code: 'unauthenticated', message }
   return { code: limited || RATE_LIMIT.test(message) ? 'rate-limited' : 'unavailable', message }
+}
+
+/**
+ * The errors of a GraphQL answer.
+ * @param body - parsed standard output of a `gh api graphql` run.
+ * @returns the entries of its `errors` list, or none when it names no list.
+ */
+export function graphqlErrors(body: unknown): readonly unknown[] {
+  return typeof body === 'object' && body !== null && 'errors' in body && Array.isArray(body.errors) ? body.errors : []
 }
 
 /**

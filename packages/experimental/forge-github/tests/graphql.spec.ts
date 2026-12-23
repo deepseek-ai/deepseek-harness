@@ -484,9 +484,11 @@ describe('head branch lookup mapping', () => {
     expect(mapHeadResponse(body('master', [{ number: 9, isCrossRepository: false }]), demo, 'master')).toEqual([])
   })
 
-  it('throws for an invisible repository or a malformed response', () => {
-    expect(() => mapHeadResponse({ data: { repository: null } }, demo, 'topic')).toThrow('forge-github: repository octo/demo is not visible')
-    expect(() => mapHeadResponse({ data: {} }, demo, 'topic')).toThrow('forge-github: unexpected GitHub response to the head branch lookup')
+  it('reports an invisible repository as not-found and answers nothing for a response without the lookup fields', () => {
+    expect(mapHeadResponse({ data: { repository: null } }, demo, 'topic'))
+      .toEqual({ code: 'not-found', message: 'forge-github: repository octo/demo is not visible' })
+    expect(mapHeadResponse({ data: {} }, demo, 'topic')).toBeUndefined()
+    expect(mapHeadResponse({ errors: [{ message: 'Something went wrong' }] }, demo, 'topic')).toBeUndefined()
   })
 })
 
