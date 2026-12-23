@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
-  SessionListState, SessionSearchResultItem, SessionSearchFrame, SessionSummary,
+  SessionListState, SessionSearchItem, SessionSearchFrame, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
   EnvironmentId, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
@@ -91,11 +91,11 @@ const workspaceState = (
 })
 const noPendingInteraction: SessionStatusSnapshot = new Map()
 const contentHit = (
-  id: string, snippet: string, highlights: SessionSearchResultItem['highlights'] = [],
-): SessionSearchResultItem => ({ sessionId: sid(id), field: 'response', snippet, highlights })
+  id: string, snippet: string, highlights: SessionSearchItem['highlights'] = [],
+): SessionSearchItem => ({ sessionId: sid(id), field: 'response', snippet, highlights })
 /** Host search stream that delivers each hit in its own batch, then the result bound. */
 async function* searchStream(
-  items: readonly SessionSearchResultItem[] = [], hasMore = false,
+  items: readonly SessionSearchItem[] = [], hasMore = false,
 ): AsyncGenerator<SessionSearchFrame> {
   for (const item of items) yield { type: 'matches', items: [item] }
   yield { type: 'done', hasMore, available: true, complete: true }

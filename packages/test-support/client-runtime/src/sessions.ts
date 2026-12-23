@@ -6,7 +6,7 @@ import {
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
   AgentContext, ISessions, ProjectionsFace, SessionBinding, SessionFace, SessionListState,
-  SessionEventLikeEntry, SessionLiveEventEntry, SessionSearchResultItem,
+  SessionEventLikeEntry, SessionLiveEventEntry, SessionSearchItem,
   SessionReference, SessionReferenceSource, SessionRetainFacet, SessionRetainInfo, SessionRetainOptions,
   SessionSnapshot, SessionSummary, SessionTarget, SubmissionHandle,
 } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -315,7 +315,7 @@ class TestSessionReference implements SessionReference {
 type SearchStub = (
   request: SessionSearchStreamRequest,
   signal: AbortSignal,
-) => { items: SessionSearchResultItem[]; hasMore: boolean }
+) => { items: SessionSearchItem[]; hasMore: boolean }
 
 /**
  * Sessions test double behind the renderer host and feature injects: owns the

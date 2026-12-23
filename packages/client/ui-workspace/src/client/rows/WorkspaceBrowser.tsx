@@ -16,7 +16,7 @@ import {
   IconWorkspaceTreeOutlineRegular, Menu, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  SessionListState, SessionSearchArchived, SessionSearchFrame, SessionSearchResultItem,
+  SessionListState, SessionSearchArchived, SessionSearchFrame, SessionSearchItem,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
@@ -799,7 +799,7 @@ interface RemoteSearchState {
   query: string
   /** `loading` may already carry the hits streamed so far. */
   status: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
-  items: readonly SessionSearchResultItem[]
+  items: readonly SessionSearchItem[]
   hasMore: boolean
   progress?: Extract<SessionSearchFrame, { type: 'done' }>['progress']
   /** Whether the Host search covered all searchable history. */
@@ -1221,7 +1221,7 @@ export function WorkspaceBrowser({
   const [page, setPage] = useState<{
     scope: typeof scope
     limit: number
-    before?: readonly SessionSearchResultItem[] | undefined
+    before?: readonly SessionSearchItem[] | undefined
   }>({ scope, limit: searchResultLimit })
   if (page.scope !== scope) setPage({ scope, limit: searchResultLimit })
   const { before } = page
@@ -1242,9 +1242,9 @@ export function WorkspaceBrowser({
       : { ...base, status: 'loading', items: [], hasMore: false, complete: true })
     // Keep earlier pages in place. Refresh only the active window while indexing catches up.
     const seen = before?.map(item => item.sessionId)
-    let windowItems: readonly SessionSearchResultItem[] = []
+    let windowItems: readonly SessionSearchItem[] = []
     const run = async (refresh: boolean): Promise<boolean> => {
-      const fresh = new Map<SessionId, SessionSearchResultItem>()
+      const fresh = new Map<SessionId, SessionSearchItem>()
       const frames = searchSessions({
         ...base, archived: archivedSearch,
         ...seen ? { expanded: true, seen } : {},
@@ -1258,7 +1258,7 @@ export function WorkspaceBrowser({
             setRemoteSearch({ ...base, status: 'loading', items: [...fresh.values()], hasMore: false, complete: true })
           }
         } else {
-          const retained: SessionSearchResultItem[] = []
+          const retained: SessionSearchItem[] = []
           for (const item of windowItems) {
             const updated = fresh.get(item.sessionId)
             if (updated) {

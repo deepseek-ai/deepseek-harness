@@ -9,7 +9,6 @@ import type {
   SessionControlFrame,
   SessionProjectionHints,
   SessionRenameValue,
-  SessionSearchItem,
   SessionSearchFrame,
   SessionSearchStreamRequest,
   SessionSummary,
@@ -43,9 +42,6 @@ function sessionSeqCursor(value: number): SessionSeqCursor {
  * (no `error` phase here; that would duplicate `state`).
  */
 export type SessionListPhase = 'pending' | 'ready'
-
-/** Request-local content hit returned to sidebar search consumers. */
-export type SessionSearchResultItem = SessionSearchItem
 
 /** Immutable session-list snapshot for useSessionList. */
 export interface SessionListSnapshot {

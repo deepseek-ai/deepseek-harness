@@ -4,7 +4,7 @@
  * blank Session remains visible.
  */
 import {
-  type SessionListState, type SessionSearchResultItem, type SessionSummary,
+  type SessionListState, type SessionSearchItem, type SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {
@@ -105,11 +105,11 @@ export interface GroupNode {
 export interface SearchResultNode extends SessionNode {
   workspace: string
   /** Session text the Host content match is in; a `title` match marks the title instead of showing an excerpt. */
-  field?: SessionSearchResultItem['field']
+  field?: SessionSearchItem['field']
   /** Host content-search excerpt for this Session. */
   snippet?: string
   /** Matched UTF-16 `[start, end)` intervals of `snippet`, ascending. */
-  highlights?: SessionSearchResultItem['highlights']
+  highlights?: SessionSearchItem['highlights']
 }
 
 /** Bounded merged search projection plus the refine-query hint bit. */
@@ -671,7 +671,7 @@ export function matchSessionMetadata(index: SidebarIndex, query: string): Metada
 export function deriveSearchResults(
   local: MetadataMatches | undefined,
   statuses: SessionStatuses,
-  content: { items: readonly SessionSearchResultItem[]; hasMore: boolean },
+  content: { items: readonly SessionSearchItem[]; hasMore: boolean },
   limit: number,
 ): SearchResultSet {
   if (!local) return { items: [], hasMore: false }
@@ -681,7 +681,7 @@ export function deriveSearchResults(
     ordered.set(summary.id, summary)
     if (ordered.size > limit) break
   }
-  const contentBySession = new Map<SessionId, SessionSearchResultItem>()
+  const contentBySession = new Map<SessionId, SessionSearchItem>()
   for (const item of content.items) {
     if (!visible.has(item.sessionId) || contentBySession.has(item.sessionId)) continue
     contentBySession.set(item.sessionId, item)
