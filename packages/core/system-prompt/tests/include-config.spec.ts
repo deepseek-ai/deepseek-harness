@@ -36,19 +36,18 @@ async function admission(ctx: Context, id: string) {
 
 it('tells a Session that received the identity when the switch turns off, and sends it again when it turns on', async () => {
   const { ctx, live } = await boot({})
-  const before = live.fiber
   const admit = await admission(ctx, 'identity')
   expect(await admit()).toEqual([[IDENTITY]])
 
   await live.update({ includeHarnessIdentity: false })
-  expect(live.entry.fiber === before).toBe(true)
+  expect(live.transitions).toEqual([])
   expect(renderPrompt(await ctx.systemPrompt.assemble())).toBe('')
   // The emptied section keeps its own text block; adapters join and trim the blocks of a system message.
   expect(await admit()).toEqual([['The earlier instructions from harness:identity no longer apply.', '']])
   expect(await admit()).toEqual([])
 
   await live.update({ includeHarnessIdentity: true })
-  expect(live.entry.fiber === before).toBe(true)
+  expect(live.transitions).toEqual([])
   expect(await admit()).toEqual([['The following replaces the earlier instructions from harness:identity.', IDENTITY]])
 })
 
@@ -63,7 +62,6 @@ it('writes nothing about the identity to a Session that starts while the switch 
 
 it('reads the runtime-context switch at each assembly and each refresh while the plugin stays mounted', async () => {
   const { ctx, live } = await boot({})
-  const before = live.fiber
   ctx.systemPrompt.context({ name: 'optional', order: 1, text: 'optional fact' })
   ctx.systemPrompt.context({ name: 'required', order: 2, text: 'required fact', required: true })
   const names = async () => (await ctx.systemPrompt.assemble()).contexts.map(context => context.name)
@@ -71,12 +69,12 @@ it('reads the runtime-context switch at each assembly and each refresh while the
   expect(accepted.contexts.map(context => context.name)).toEqual(['optional', 'required'])
 
   await live.update({ includeRuntimeContext: false })
-  expect(live.entry.fiber === before).toBe(true)
+  expect(live.transitions).toEqual([])
   expect(await names()).toEqual(['required'])
   expect(ctx.systemPrompt.refreshContext(accepted).contexts.map(context => context.name)).toEqual(['required'])
 
   await live.update({ includeRuntimeContext: true })
-  expect(live.entry.fiber === before).toBe(true)
+  expect(live.transitions).toEqual([])
   expect(await names()).toEqual(['optional', 'required'])
   expect(ctx.systemPrompt.refreshContext(accepted).contexts.map(context => context.name)).toEqual(['optional', 'required'])
 })

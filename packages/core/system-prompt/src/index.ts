@@ -261,8 +261,10 @@ export const TOOL_ORDER_REST = '<unlisted-tools>'
 /**
  * Validate duplicate names and the required {@link TOOL_ORDER_REST} marker.
  * Registered names are checked later because plugins have not loaded yet.
+ * An omitted or `null` order is no configured order.
  */
-function validateToolOrder(toolOrder: string[]): string[] {
+function validateToolOrder(toolOrder: readonly string[] | null | undefined): readonly string[] | undefined {
+  if (toolOrder == null) return undefined
   const seen = new Set<string>()
   for (const name of toolOrder) {
     if (seen.has(name)) throw new Error(`toolOrder lists "${name}" more than once`)
@@ -341,11 +343,12 @@ export interface Config {
    * Invalid fields fail at load. At assembly each listed name must be offered
    * by the scope's own or inherited contributions or declared by its root, and
    * any other name fails the assembly; a known name the scope does not declare
-   * is absent from its order. Omitted means lexicographic order. Each assembly
-   * reads the current value, as for {@link Config.personaPrefix}; an invalid
-   * update is rejected and the running order stays.
+   * is absent from its order. Omitted or `null` means lexicographic order. Each
+   * assembly reads the current value, as for {@link Config.personaPrefix}; an
+   * update with a duplicate name or without the rest entry is logged and the
+   * running order stays.
    */
-  toolOrder: Volatile<string[] | undefined>
+  toolOrder: Volatile<string[] | null | undefined>
 }
 
 /**
@@ -503,14 +506,16 @@ export class SystemPrompt extends Service {
     personaPrefix: z.string().default('').volatile(),
     personaSuffix: z.string().default('').volatile(),
     // Preserve omission because an explicit empty order lacks the rest marker.
-    toolOrder: z.transform(z.array(z.string()).default(undefined as unknown as string[]), validateToolOrder).volatile(),
+    toolOrder: z.array(z.string()).default(undefined as unknown as string[]).volatile(),
   })
 
   private readonly layers = new ScopedLayers(
     scope => new PromptLayer(scope),
     () => { this.ctx.emit('system-prompt/change') },
   )
-  private readonly toolOrder: Volatile<string[] | undefined>
+  private readonly configuredToolOrder: Volatile<string[] | null | undefined>
+  /** The configured value last read, valid or not, with the last valid order. */
+  private acceptedToolOrder: { configured: readonly string[] | null | undefined; order: readonly string[] | undefined }
   private readonly includeRuntimeContext: Volatile<boolean>
   /** Orders disposals without retaining dead registrations in the shared registry. */
   private readonly retirementOrder = { next: 0 }
@@ -521,7 +526,10 @@ export class SystemPrompt extends Service {
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'systemPrompt')
-    this.toolOrder = config.toolOrder
+    this.configuredToolOrder = config.toolOrder
+    // An invalid order fails the load; a later invalid update keeps the order accepted here.
+    const configured = config.toolOrder.get()
+    this.acceptedToolOrder = { configured, order: validateToolOrder(configured) }
     this.includeRuntimeContext = config.includeRuntimeContext
     // Keep harness-owned openers independent of the selected loop plugin.
     this.section({
@@ -543,6 +551,22 @@ export class SystemPrompt extends Service {
 
   protected async [Service.init](): Promise<void> {
     this.admission = await this.ctx.sessionProjections.register(sectionAdmissionsDefinition)
+  }
+
+  /** The configured tool order, or the last valid one while the configured value is invalid. */
+  private toolOrder(): readonly string[] | undefined {
+    // A reference keeps one snapshot until the Loader commits another value.
+    const configured = this.configuredToolOrder.get()
+    if (configured === this.acceptedToolOrder.configured) return this.acceptedToolOrder.order
+    let order = this.acceptedToolOrder.order
+    try {
+      order = validateToolOrder(configured)
+    } catch (error) {
+      this.ctx.logger.warn(`toolOrder update ignored, the running order stays: ${String(error)}`)
+    }
+    // Recording a rejected value reports it once.
+    this.acceptedToolOrder = { configured, order }
+    return order
   }
 
   /**
@@ -799,7 +823,7 @@ export class SystemPrompt extends Service {
       if (section.complete === true) completeSection = { ...assembled }
       sections.push(assembled)
     }
-    const tools = orderTools(collected, this.toolOrder.get(), knownNames)
+    const tools = orderTools(collected, this.toolOrder(), knownNames)
     const contexts = [...contextByName.values()]
       .filter(entry => !runtimeContextSuppressed || entry.required === true)
       .sort((a, b) => a.order - b.order)
