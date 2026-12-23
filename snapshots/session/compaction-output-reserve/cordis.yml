@@ -1,4 +1,4 @@
-# Proactive compaction with a bounded message budget.
+# Proactive compaction whose trigger does not deduct the output reservation.
 
 - id: agent-instructions
   disabled: true

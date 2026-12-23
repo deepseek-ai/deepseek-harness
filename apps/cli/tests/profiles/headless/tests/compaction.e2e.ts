@@ -36,12 +36,12 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('compaction: a long session compa
     // Reasoning tokens require a larger generation cap than the retained checkpoint.
     ctx = await codingHarness(workdir, {
       personaPrefix: SYSTEM_PROMPT,
-      // The explicit output cap leaves an 8,000-token message budget.
+      // The headroom puts the trigger at 4,000 tokens of the 15,000-token window.
       modelContextWindow: 15_000,
       modelMaxTokens: 7_000,
       compact: {
         thresholdRatio: 0.5,
-        headroomTokens: 4_000,
+        headroomTokens: 11_000,
         quoteTokens: 400,
         summarizationProvider: '',
         summarizationModel: '',

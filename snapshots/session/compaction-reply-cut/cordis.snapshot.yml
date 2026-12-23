@@ -1,7 +1,8 @@
-# The trigger is 7,098 tokens: the 10,098-token window less the 3,000-token
-# output cap. The second request stays below it and still leaves less room
-# than that cap with its margin, so the adapter receives a lower cap. The
-# scripted reply stops there: the session condenses its history and asks again.
+# The trigger is 7,098 tokens: the 10,098-token window less 3,000 tokens of
+# headroom. The second request stays below it and still leaves less room than
+# the 3,000-token output cap with its margin, so the adapter receives a lower
+# cap. The scripted reply stops there: the session condenses its history and
+# asks again.
 
 
 - id: agent-instructions
@@ -21,7 +22,7 @@
   name: '@deepseek-ai/dsh-compaction-basic'
   config:
     thresholdRatio: 0.99
-    headroomTokens: 0
+    headroomTokens: 3000
     quoteTokens: 20
     maxTokens: 512
 

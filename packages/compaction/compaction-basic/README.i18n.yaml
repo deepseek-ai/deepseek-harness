@@ -18,14 +18,14 @@
   en: b40fa08b8ad55cca
   zh: f8765a6f199c8c7b
 /deepseek-ai-dsh-compaction-basic/use-this-package/what-you-get:
-  en: c0289842c870259f
-  zh: 01527dab8ef49168
+  en: a37a19183909f679
+  zh: d973eab79e877016
 /deepseek-ai-dsh-compaction-basic/use-this-package/smallest-working-composition:
   en: 55c4f73f7c948dc1
   zh: f613283f2855a3c5
 /deepseek-ai-dsh-compaction-basic/use-this-package/tuning-when-condensation-starts:
-  en: 4181df0ddd523b30
-  zh: 0770cb5f55b8ee4b
+  en: 05c1e8ea21de8a4c
+  zh: 4d288e961eb5c8de
 /deepseek-ai-dsh-compaction-basic/use-this-package/what-happens-when-condensation-runs:
   en: 8c5cf5921bb9b131
   zh: 73fc4ed962fe01b1
@@ -36,8 +36,8 @@
   en: 834c25b2fb9fe059
   zh: f6a366102abbd588
 /deepseek-ai-dsh-compaction-basic/use-this-package/switching-models:
-  en: 76cfa7ba6d262c50
-  zh: 24ddde61882abdf5
+  en: 0aa0de36694652b2
+  zh: 2f2dd1d27ff0b430
 /deepseek-ai-dsh-compaction-basic/use-this-package/on-demand-condensation-with-compact:
   en: 4c5067e4c57ca708
   zh: 1c0e70319b9b2112
@@ -51,8 +51,8 @@
   en: 18097a5987564067
   zh: ed1bda515fa725b4
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/automatic-triggers-and-overflow-recovery:
-  en: 19e2a2a7ae261b88
-  zh: 3efb2b62066aad94
+  en: 97284df488eaef7d
+  zh: bbc5415dafda315f
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/summarization-mechanics:
   en: 23b4f29ad2603fbb
   zh: 1bd35b1b9ecbc5d0
@@ -60,8 +60,8 @@
   en: 034fd2aeceae9480
   zh: a761d6e866ad92e5
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/config-resolution:
-  en: 4855f637553c80e6
-  zh: 70e41731d5909d2f
+  en: 93f2d411a7f04517
+  zh: 7c549cf80dcb22f0
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/source-map:
   en: 645dabe7327ef43f
   zh: 434181e30fa30863
@@ -84,8 +84,8 @@
   en: 5e2e1ad74aab23bd
   zh: 222d72649e42cf88
 /deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/token-effect:
-  en: 629f244f5ca4912e
-  zh: 1d340f86851eb7d2
+  en: 17f8bbb004c27b55
+  zh: 1e32a9e469c6bc1f
 /deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/kv-cache-effect:
   en: 2a66321bac5519fa
   zh: 2de38c014363668f
@@ -108,5 +108,5 @@
   en: b235d058cc0bab39
   zh: 12eb912c6ba644a5
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work/dev-note:
-  en: d5606ebf7d0e1b56
-  zh: 7309230458406034
+  en: 486a2fa6f1f23d22
+  zh: 1d2859cc655b8ed1
