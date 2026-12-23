@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-cua-animations",
   "description": "Border and pointer animations on the windows that Computer Use operates",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },
