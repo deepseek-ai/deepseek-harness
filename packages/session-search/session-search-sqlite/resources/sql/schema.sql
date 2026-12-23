@@ -66,11 +66,12 @@ CREATE VIRTUAL TABLE IF NOT EXISTS cjk_fts USING fts5(
   tokenize = 'unicode61 remove_diacritics 0'
 );
 
--- Per-Session progress against the persistence revision read last. `live_writer` names the instance whose live
--- events took `indexed_count` past the stored log it last read.
+-- Per-Session progress against the persistence revision read last: the first `stored_count` events of that log are
+-- indexed, and `revision` is NULL until the whole log is. `live_writer` names the instance whose live events took
+-- `indexed_count` past the stored log it last read.
 CREATE TABLE IF NOT EXISTS stored_sessions (
   session_key   INTEGER PRIMARY KEY,
-  revision      TEXT NOT NULL,
+  revision      TEXT,
   stored_count  INTEGER NOT NULL,
   prefix_hash   TEXT NOT NULL,
   header_hash   TEXT NOT NULL,

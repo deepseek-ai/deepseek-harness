@@ -195,6 +195,19 @@ describe('index lifecycle', () => {
     await vi.waitFor(async () => { expect(await flat.search({ query: 'ember' })).toMatchObject({ items: [{}, {}, {}, {}], complete: true }) })
     await flat.close()
   })
+
+  it('completes multi-thousand-slice background builds triggered through the Cordis service proxy without shadow recursion', async () => {
+    const s = await jsonlStore()
+    // 3,000 events indexed one per slice.
+    await s.store('big', turns(0, ...Array.from({ length: 500 }, (_, turn) => `tok${turn}`)))
+    // No pacing pause: the case measures slice recursion, not the warmup CPU limit.
+    const search = await s.mount({ indexPath: ':memory:', buildEvents: 1, backgroundPauseMs: 0, warmupCooldownMultiplier: 0, queryWaitMs: 0 })
+    await search.search({ query: 'tok0' })
+    await vi.waitFor(async () => {
+      expect(await search.search({ query: 'tok499' })).toMatchObject({ items: [{ sessionId: 'big' }], complete: true })
+    // Coverage instrumentation on Windows runners slows each of the 3,000 slices about fivefold.
+    }, { timeout: 60_000 })
+  }, 70_000)
 })
 
 describe('configuration and request validation', () => {

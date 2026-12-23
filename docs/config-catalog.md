@@ -4740,6 +4740,11 @@ export interface Config {
   /** Sessions one build slice reads before yielding to queries and the background cooldown. Defaults to 2. */
   buildSessions?: number
   /**
+   * Stored events one build slice indexes at most; a longer Session continues in the next slices, and a read that
+   * must finish one Session commits it in transactions of this size. Defaults to 250.
+   */
+  buildEvents?: number
+  /**
    * Milliseconds a query waits for outstanding indexing before it answers from the
    * part already indexed and reports `complete: false`. Defaults to 250.
    */

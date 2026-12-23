@@ -18,7 +18,7 @@ const EXTRACTION = {
 const stopped = (): boolean => false
 
 /** A persistence source over an in-memory index whose clock the spec advances. */
-async function indexed(persistence: SessionPersistence, buildSessions: number, indexPath = ':memory:') {
+async function indexed(persistence: SessionPersistence, buildSessions: number, indexPath = ':memory:', buildEvents = 500) {
   const clock = { now: 0 }
   const sql = new SearchSqlFiles()
   const source = new PersistenceSource(EXTRACTION, {
@@ -27,6 +27,7 @@ async function indexed(persistence: SessionPersistence, buildSessions: number, i
     refreshIntervalMs: 10,
     activeSearchRefreshMs: 5_000,
     buildSessions,
+    buildEvents,
     maxLiveBufferEvents: 10_000,
     onPending: () => undefined,
     logger: { warn: () => undefined },
@@ -425,5 +426,18 @@ describe('persistence source', () => {
     await source.settled()
     expect((await source.update(stopped)).complete).toBe(true)
     expect(sessions()).toContain('mid-list')
+  })
+
+  it('drops the kept log of a Session removed while it is indexed in part', async () => {
+    const s = await jsonlStore()
+    await s.store('long', turns(0, 'alpha', 'bravo', 'charlie', 'delta'))
+    const persistence = s.ctx.sessionPersistence
+    const { source, sessions, seqs } = await indexed(persistence, 1, ':memory:', 12)
+    expect(await source.update(stopped)).toMatchObject({ idle: false, complete: false })
+    expect(seqs('long')).toEqual([2, 3, 8, 9])
+    vi.spyOn(persistence, 'stat').mockResolvedValueOnce(undefined)
+    source.flushed([SessionId('long')])
+    expect(await source.update(stopped)).toEqual({ idle: true, complete: true })
+    expect(sessions()).toEqual([])
   })
 })

@@ -8,7 +8,7 @@
  * @module @deepseek-ai/dsh-session-search-sqlite/source-persistence
  */
 
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomUUID, type Hash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { setImmediate as yieldToLoop } from 'node:timers/promises'
 import { errorMessage } from '@deepseek-ai/dsh-error'
@@ -25,7 +25,7 @@ import type { IndexWriter, IndexPath } from './writer.ts'
 const OPEN_END = Number.MAX_SAFE_INTEGER
 
 const STATE_ROW = {
-  session_key: 'int', revision: 'text', stored_count: 'int', prefix_hash: 'text',
+  session_key: 'int', revision: 'text?', stored_count: 'int', prefix_hash: 'text',
   header_hash: 'text', indexed_count: 'int', inherited: 'int', live_writer: 'text?',
 } as const
 
@@ -57,6 +57,18 @@ interface LiveBuffer {
   events: SessionEvent[]
 }
 
+/** A stored log read once and indexed in part. */
+interface PartialRead {
+  readonly id: SessionId
+  readonly revision: string
+  readonly inherited: number
+  readonly events: readonly SessionEvent[]
+  /** Exclusive end of the indexed prefix. */
+  readonly through: number
+  /** Hash of the searchable events of the indexed prefix. */
+  readonly hash: Hash
+}
+
 /** Collaborators the persistence source needs from its provider. */
 export interface PersistenceSourceOptions {
   /** The persistence service this source indexes. */
@@ -69,6 +81,8 @@ export interface PersistenceSourceOptions {
   readonly activeSearchRefreshMs: number
   /** Sessions one build slice reads before the next query may run. */
   readonly buildSessions: number
+  /** Stored events one build slice indexes at most; a longer Session continues in the next slices. */
+  readonly buildEvents: number
   /** Searchable live events one Session buffers in memory before falling back to persistence. */
   readonly maxLiveBufferEvents: number
   /** Notified when a listing that ran behind a query found Sessions left to index. */
@@ -110,6 +124,11 @@ export class PersistenceSource {
   private readonly maxLiveBufferEvents: number
   /** Sessions a listing found, newest first, that the build has not read yet. */
   private pending: SessionPersistenceSnapshot[] = []
+  /**
+   * The stored log of a Session indexed in part and the hash of its indexed prefix, kept so the next slice continues
+   * it without reading or hashing that prefix again.
+   */
+  private partial: PartialRead | undefined
   /** Settles after the last queued Session read or flush; they run one at a time. */
   private queue: Promise<unknown> = Promise.resolve()
 
@@ -131,6 +150,7 @@ export class PersistenceSource {
     this.listedAt = undefined
     this.listingFailed = false
     this.pending = []
+    this.partial = undefined
     this.known.clear()
     this.outstanding.clear()
     this.failed.clear()
@@ -203,8 +223,10 @@ export class PersistenceSource {
    */
   async update(stopped: () => boolean, activeSearch = false): Promise<IndexProgress> {
     this.options.persistence.drainFlushed()
+    // Stored events this update may index, so one large Session cannot hold the event loop for a whole read.
+    const budget = { events: this.options.buildEvents }
     await this.flush(stopped)
-    await this.readDropped(stopped)
+    await this.readDropped(stopped, budget)
     const interval = activeSearch && this.activeSearchRefreshMs > 0 && !this.hasPendingWork()
       ? Math.min(this.options.refreshIntervalMs, this.activeSearchRefreshMs)
       : this.options.refreshIntervalMs
@@ -217,7 +239,7 @@ export class PersistenceSource {
       })
     }
     // One slice per call keeps a query's wait proportional to the slice, not to the whole store.
-    await this.buildSlice(stopped)
+    await this.buildSlice(stopped, budget)
     const buffers = [...this.dirty.values()]
     const idle = !stopped() && !this.hasPendingWork() && this.dropped.size === 0 && buffers.every(buffer => buffer.waiting)
     const complete = idle && this.listing === undefined && !this.listingFailed && this.failed.size === 0 && buffers.length === 0
@@ -250,7 +272,7 @@ export class PersistenceSource {
       if (snapshot === undefined) {
         this.forget(id, state)
       } else if (this.storedChanged(snapshot, state)) {
-        await this.read(snapshot.header, snapshot.revision)
+        await this.readWhole(snapshot.header, snapshot.revision)
       }
       return true
     })
@@ -323,6 +345,7 @@ export class PersistenceSource {
       transaction(db, () => { writer.removeSession(state.session_key) })
     }
     this.pointRead(id, false)
+    if (this.partial?.id === id) this.partial = undefined
     this.known.delete(id)
     this.outstanding.delete(id)
     this.failed.delete(id)
@@ -353,8 +376,8 @@ export class PersistenceSource {
     }
   }
 
-  /** Reconcile seeded, directly stored, or disposed Sessions by point `stat`. */
-  private async readDropped(stopped: () => boolean): Promise<void> {
+  /** Reconcile seeded, directly stored, or disposed Sessions by point `stat`, indexing at most the remaining event budget. */
+  private async readDropped(stopped: () => boolean, budget: { events: number }): Promise<void> {
     // Copy only the slice so writes arriving during stat wait until the next update.
     const ids: SessionId[] = []
     for (const id of this.dropped) {
@@ -362,14 +385,15 @@ export class PersistenceSource {
       if (ids.length >= this.options.buildSessions) break
     }
     for (const id of ids) {
-      if (stopped()) return
+      if (stopped() || budget.events <= 0) return
       await this.exclusive(async () => {
         // Consume before awaiting: a second write during stat must queue a new check.
         if (!this.dropped.delete(id)) return
         try {
           const snapshot = await this.fromStore(persistence => persistence.stat(id))
-          if (snapshot !== undefined) await this.readListed(snapshot)
-          else this.forget(id)
+          if (snapshot === undefined) this.forget(id)
+          // A Session longer than the budget continues in the next update.
+          else if (!await this.readListed(snapshot, budget)) this.dropped.add(id)
         } catch (error: unknown) {
           this.dropped.add(id)
           throw error
@@ -423,7 +447,7 @@ export class PersistenceSource {
     }
     const state = this.state(id)
     if (!this.storedChanged(snapshot, state)) return state
-    await this.read(snapshot.header, snapshot.revision)
+    await this.readWhole(snapshot.header, snapshot.revision)
     return this.state(id)
   }
 
@@ -492,32 +516,41 @@ export class PersistenceSource {
     return changed
   }
 
-  /** Read the next slice of the newest-first build, leaving the rest for the next update. */
-  private async buildSlice(stopped: () => boolean): Promise<void> {
+  /** Read the next slice of the newest-first build within the event budget, leaving the rest for the next update. */
+  private async buildSlice(stopped: () => boolean, budget: { events: number }): Promise<void> {
     let remaining = this.options.buildSessions
-    while (remaining > 0 && this.pending.length > 0) {
+    while (remaining > 0 && budget.events > 0 && this.pending.length > 0) {
       if (stopped()) return
       const snapshot = this.pending.pop() as SessionPersistenceSnapshot
       // Point reads and removals invalidate a queued revision without scanning the queue.
       if (!this.outstanding.has(snapshot.header.id)) continue
       remaining -= 1
+      let whole: boolean
       try {
-        await this.exclusive(() => this.readListed(snapshot))
+        whole = await this.exclusive(() => this.readListed(snapshot, budget))
       } catch (error: unknown) {
         this.pending.push(snapshot)
         throw error
       }
+      // A Session longer than the budget continues in the next slice, before any older Session.
+      if (!whole) this.pending.push(snapshot)
       await yieldToLoop()
     }
   }
 
-  /** Read one listed Session unless it went live or was read since the listing. */
-  private async readListed(snapshot: SessionPersistenceSnapshot): Promise<void> {
+  /**
+   * Read one listed Session unless it went live or was read since the listing, indexing at most the remaining
+   * event budget and charging what it indexed.
+   * @returns whether nothing of the Session is left to index.
+   */
+  private async readListed(snapshot: SessionPersistenceSnapshot, budget: { events: number }): Promise<boolean> {
     // A live Session's index holds events persistence may not have written yet; its own flushes keep it current.
-    if (!this.needsRead(snapshot)) return
+    if (!this.needsRead(snapshot)) return true
     const id = snapshot.header.id
     try {
-      await this.read(snapshot.header, snapshot.revision)
+      const { count, whole } = await this.read(snapshot.header, snapshot.revision, budget.events)
+      budget.events -= count
+      return whole
     } catch (error: unknown) {
       if (!(error instanceof SessionSearchError) || error.code !== 'SESSION_SEARCH_SOURCE_UNAVAILABLE') throw error
       this.options.logger.warn(`session search skipped Session ${id}, which could not be read: ${errorMessage(error)}`)
@@ -525,6 +558,7 @@ export class PersistenceSource {
       this.known.add(id)
       this.outstanding.add(id)
       this.failed.set(id, snapshot.revision)
+      return true
     }
   }
 
@@ -539,12 +573,29 @@ export class PersistenceSource {
   }
 
   /**
-   * Read one Session's stored history and index what the index lacks.
+   * Index one Session's whole stored history in transactions of at most `buildEvents` events, yielding to the
+   * event loop between them.
    * @param header - its stored header.
    * @param revision - the persistence revision read.
    */
-  private async read(header: SessionHeader, revision: string): Promise<void> {
-    const { inherited, events } = await this.fromStore(async (persistence) => {
+  private async readWhole(header: SessionHeader, revision: string): Promise<void> {
+    while (!(await this.read(header, revision, this.options.buildEvents)).whole) await yieldToLoop()
+  }
+
+  /**
+   * Read one Session's stored history and index at most `budget` of the events the index lacks, after the prefix
+   * an earlier call indexed. A Session indexed in part records no revision, so it reads as changed until a later
+   * call indexes the rest; that call reuses the log this one read when the revision is the same.
+   * @param header - its stored header.
+   * @param revision - the persistence revision read.
+   * @param budget - most events to index; at least 1.
+   * @returns how many events this call indexed, and whether the index now holds the whole log read.
+   */
+  private async read(
+    header: SessionHeader, revision: string, budget: number,
+  ): Promise<{ readonly count: number; readonly whole: boolean }> {
+    const kept = this.partial?.id === header.id && this.partial.revision === revision ? this.partial : undefined
+    const { inherited, events } = kept ?? await this.fromStore(async (persistence) => {
       const handle = await persistence.open(header.id, 'read')
       try {
         return { inherited: handle.inheritedEventCount, events: (await handle.read()).events }
@@ -553,11 +604,11 @@ export class PersistenceSource {
       }
     })
     const { db, writer } = this.bound()
-    transaction(db, () => {
+    const result = transaction(db, () => {
       let state = this.state(header.id)
       let indexed = state?.stored_count ?? 0
-      const hashed = Math.min(indexed, events.length)
-      const hash = this.hashEvents(events, 0, hashed)
+      let hashed = Math.min(indexed, events.length)
+      let hash = kept?.through === hashed ? kept.hash.copy() : this.hashEvents(events, 0, hashed)
       const headerHash = createHash('sha256').update(JSON.stringify([header, inherited])).digest('hex')
       const matches = state !== undefined && indexed <= events.length && state.header_hash === headerHash && hash.copy().digest('hex') === state.prefix_hash
       if (state !== undefined && !matches) {
@@ -565,6 +616,8 @@ export class PersistenceSource {
         writer.removeSession(state.session_key)
         state = undefined
         indexed = 0
+        hashed = 0
+        hash = createHash('sha256')
       }
       const key = writer.addSession({
         sessionId: header.id,
@@ -579,18 +632,26 @@ export class PersistenceSource {
       if (state !== undefined && state.indexed_count > indexed) {
         writer.removeDocs(key, indexed, live === undefined ? undefined : events.length)
       }
-      for (let seq = Math.max(indexed, start); seq < events.length; seq += 1) {
+      const from = Math.max(indexed, start)
+      const end = Math.min(events.length, from + budget)
+      for (let seq = from; seq < end; seq += 1) {
         const event = events[seq] as SessionEvent
         writer.addEvent(key, seq, event.time, extractEventFields(event.type, event.data, this.extraction))
       }
-      const digest = this.hashEvents(events, hashed, events.length, hash).digest('hex')
+      const prefix = this.hashEvents(events, hashed, end, hash)
+      const digest = prefix.copy().digest('hex')
+      const whole = end === events.length
       runStatement(this.sql.prepare(db, 'persistence/record-revision'),
-        key, revision, events.length, digest, headerHash, live?.indexed_count ?? events.length, start, live?.live_writer ?? null)
+        key, whole ? revision : null, end, digest, headerHash, live?.indexed_count ?? end, start, live?.live_writer ?? null)
+      return { count: end - from, whole, through: end, hash: prefix }
     })
+    this.partial = result.whole ? undefined : { id: header.id, revision, inherited, events, through: result.through, hash: result.hash }
     this.pointRead(header.id, true)
     this.known.add(header.id)
-    this.outstanding.delete(header.id)
+    if (result.whole) this.outstanding.delete(header.id)
+    else this.outstanding.add(header.id)
     this.failed.delete(header.id)
+    return result
   }
 
   /**

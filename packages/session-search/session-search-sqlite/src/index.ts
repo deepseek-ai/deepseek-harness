@@ -94,6 +94,11 @@ export interface Config {
   /** Sessions one build slice reads before yielding to queries and the background cooldown. Defaults to 2. */
   buildSessions?: number
   /**
+   * Stored events one build slice indexes at most; a longer Session continues in the next slices, and a read that
+   * must finish one Session commits it in transactions of this size. Defaults to 250.
+   */
+  buildEvents?: number
+  /**
    * Milliseconds a query waits for outstanding indexing before it answers from the
    * part already indexed and reports `complete: false`. Defaults to 250.
    */
@@ -131,6 +136,7 @@ interface ResolvedConfig extends SearchQueryPlanConfig {
   readonly refreshIntervalMs: number
   readonly activeSearchRefreshMs: number
   readonly buildSessions: number
+  readonly buildEvents: number
   readonly queryWaitMs: number
   readonly backgroundPauseMs: number
   readonly warmupCooldownMultiplier: number
@@ -191,6 +197,7 @@ export class SqliteSessionSearch extends SessionSearchService {
     refreshIntervalMs: z.natural().max(604_800_000).default(86_400_000),
     activeSearchRefreshMs: z.natural().max(604_800_000).default(5_000),
     buildSessions: z.natural().min(1).max(10_000).default(2),
+    buildEvents: z.natural().min(1).max(1_000_000).default(250),
     queryWaitMs: z.natural().max(60_000).default(250),
     backgroundPauseMs: z.natural().max(60_000).default(5),
     warmupCooldownMultiplier: z.number().min(0).max(20).default(3),
@@ -227,6 +234,7 @@ export class SqliteSessionSearch extends SessionSearchService {
         refreshIntervalMs: this.resolved.refreshIntervalMs,
         activeSearchRefreshMs: this.resolved.activeSearchRefreshMs,
         buildSessions: this.resolved.buildSessions,
+        buildEvents: this.resolved.buildEvents,
         maxLiveBufferEvents: this.resolved.maxLiveBufferEvents,
         onPending: () => { this.background() },
         logger: ctx.logger,
@@ -607,6 +615,7 @@ function resolveConfig(config: Config): ResolvedConfig {
     refreshIntervalMs: parsed.refreshIntervalMs,
     activeSearchRefreshMs: parsed.activeSearchRefreshMs,
     buildSessions: parsed.buildSessions,
+    buildEvents: parsed.buildEvents,
     queryWaitMs: parsed.queryWaitMs,
     backgroundPauseMs: parsed.backgroundPauseMs,
     warmupCooldownMultiplier: parsed.warmupCooldownMultiplier,

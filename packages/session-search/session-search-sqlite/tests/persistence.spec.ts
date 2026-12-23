@@ -3,10 +3,11 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import type SqliteSessionSearch from '../src/index.ts'
+import { PersistenceSource } from '../src/source-persistence.ts'
 import { IndexWriter } from '../src/writer.ts'
 import { event, header, ids, jsonlStore, turn, turns } from './fixtures.ts'
 
@@ -539,5 +540,46 @@ describe('persistence source', () => {
     s.ctx.emit('session-persistence/flush', [SessionId('imported')])
     expect(await ids(search, { query: 'imported lantern' })).toEqual([])
     expect(listings).not.toHaveBeenCalled()
+  })
+  it('indexes a Session longer than the event budget across slices and answers from its indexed part between them', async () => {
+    const s = await jsonlStore()
+    // Ten turns of six events: each reply \`beacon <n>\` sits at seq 6n + 3.
+    await s.store('long', turns(0, ...Array.from({ length: 10 }, (_, turn) => `beacon ${turn}`)))
+    await s.store('newer', turns(0, 'beacon newer'), { createdAt: 2000 })
+    const reads = vi.spyOn(s.ctx.sessionPersistence, 'open')
+    // The first slice runs; later slices wait until the gate opens.
+    // oxlint-disable-next-line typescript/unbound-method -- Forwarded with the source as receiver.
+    const update = PersistenceSource.prototype.update
+    const gate = Promise.withResolvers<undefined>()
+    onTestFinished(() => { gate.resolve(undefined) })
+    const slices: Promise<unknown>[] = []
+    vi.spyOn(PersistenceSource.prototype, 'update').mockImplementation(function (this: PersistenceSource, stopped, activeSearch) {
+      const run = () => update.call(this, stopped, activeSearch)
+      const slice = slices.length === 0 ? run() : gate.promise.then(run)
+      slices.push(slice)
+      return slice
+    })
+    const search = await s.mount({ buildEvents: 24, queryWaitMs: 0 })
+    await search.search({ query: 'beacon' })
+    await slices[0]
+    // The first slice read \`newer\` whole and the first 18 events of \`long\`.
+    expect(await search.search({ query: 'beacon 2' })).toMatchObject({ items: [{ sessionId: 'long' }], complete: false })
+    expect(await search.search({ query: 'beacon 3' })).toMatchObject({ items: [], complete: false })
+    gate.resolve(undefined)
+    await vi.waitFor(async () => { expect((await search.search({ query: 'beacon 9' })).complete).toBe(true) })
+    expect(await ids(search, { query: 'beacon 9' })).toEqual(['long'])
+    expect(slices.length).toBeGreaterThanOrEqual(3)
+    // Each later slice continued the log the first one read.
+    expect(reads.mock.calls.filter(([id]) => id === 'long')).toHaveLength(1)
+
+    // A Session stored after the build is read through its notification in slices, and a single-Session query
+    // indexes the rest at once.
+    await s.store('later', turns(0, ...Array.from({ length: 10 }, (_, turn) => `lantern ${turn}`)), { createdAt: 3000 })
+    expect(await search.search({ query: 'lantern' })).toMatchObject({ complete: false })
+    const within = await search.searchSession({ sessionId: SessionId('later'), query: 'lantern' })
+    expect(within).toMatchObject({ complete: true })
+    const seqs = within.items.map(item => item.seq as number).sort((left, right) => left - right)
+    expect(seqs).toEqual([3, 9, 15, 21, 27, 33, 39, 45, 51, 57])
+    await vi.waitFor(async () => { expect((await search.search({ query: 'lantern 9' })).complete).toBe(true) })
   })
 })
