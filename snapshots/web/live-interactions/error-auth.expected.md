@@ -14,7 +14,7 @@
 - button "Failed" [disabled] [expanded]
 - button "Injected context"
 - status:
-  - text: This turn failedAPI key is invalid
+  - text: This turn failedThe API key is invalid or lacks permission. Check the key and base URL in Settings → Models.
   - code: AUTH
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"

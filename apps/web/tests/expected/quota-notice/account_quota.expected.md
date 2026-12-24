@@ -1,3 +1,3 @@
 - status:
-  - text: This turn failedRequest quota exhausted.
+  - text: This turn failedYour DeepSeek account has no balance available. Top up and send again, or choose another model.
   - code: ACCOUNT_QUOTA

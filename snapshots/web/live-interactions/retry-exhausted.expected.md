@@ -16,7 +16,8 @@
 - status: Retried model request (2/2) · {{duration}}
 - button "Retried model request (2/2) {{duration}}"
 - status:
-  - text: This turn failedupstream 503
+  - text: This turn failedThe model service had a temporary error. Wait a while, then select ▶︎ to continue.
+  - button "Details"
   - code: SERVER
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"

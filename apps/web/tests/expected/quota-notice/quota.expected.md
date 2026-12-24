@@ -1,3 +1,3 @@
 - status:
-  - text: This turn failedRequest quota exhausted.
+  - text: This turn failedThe API balance or quota is used up. Top up with the model provider, or choose another model.
   - code: QUOTA
