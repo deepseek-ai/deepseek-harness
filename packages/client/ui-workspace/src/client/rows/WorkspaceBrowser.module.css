@@ -426,16 +426,31 @@
   margin-top: 2px;
 }
 
-.searchStatus {
-  padding: 10px 12px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
+/* The trailing skeleton never anchors scrolling. Otherwise a page inserted above it keeps the list at its bottom,
+   and that scroll requests the next page in turn. */
+.searchTail,
+.searchMore {
+  overflow-anchor: none;
+}
+
+.searchMore {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-lg);
+  background: transparent;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .searchMore:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 /* Pending content search: skeleton rows on searchResultRow metrics — a round
-   leading glyph beside a title bar and a wider snippet bar, breathing through
-   opacity (same pulse as the input-trigger menu skeleton). */
+   leading glyph beside a title bar and a wider snippet bar. */
 .skeletonRow {
   display: flex;
   /* Top alignment lines the 16px dot up with the equally tall title bar;
@@ -466,6 +481,12 @@
 .skeletonDot,
 .skeletonBar {
   background: var(--dsw-alias-bg-skeleton);
+}
+
+/* Skeleton rows breathe through their shared container's opacity (same pulse as the input-trigger menu skeleton),
+   so a row added later pulses in step with the rows already shown. */
+.skeletonPulse {
+  display: block;
   animation: search-skeleton 2s cubic-bezier(0.36, 0, 0.64, 1) infinite;
 }
 
@@ -660,8 +681,7 @@
     animation: none;
   }
 
-  .skeletonDot,
-  .skeletonBar {
+  .skeletonPulse {
     animation: none;
   }
 

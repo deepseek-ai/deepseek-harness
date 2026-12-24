@@ -22,4 +22,5 @@ PointerChecks.Run(Check);
 InstructionChecks.Run(Check);
 PresenceChecks.Run(Check);
 ShaderCacheChecks.Run(Check);
+HintChecks.Run(Check);
 Console.WriteLine($"{checks} animator checks passed");

@@ -199,7 +199,7 @@ describe('share reader access policy', () => {
     const { decide } = await fixture()
     for (const action of GLOBAL_ACTIONS) expect(decide(action, GLOBAL)).toEqual(ALLOW)
     for (const action of ['settings/describe', 'goals/get', 'session/events', 'session/follow', 'session/create',
-      'session/search', 'event:api-session/status'] as const) {
+      'session/searchStream', 'event:api-session/status'] as const) {
       expect(decide(action, GLOBAL)).toEqual(deny('liveshare/read-only'))
     }
   })

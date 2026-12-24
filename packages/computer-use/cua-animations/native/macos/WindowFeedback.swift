@@ -19,11 +19,13 @@ import QuartzCore
             contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
             defer: false)
         let border = WindowBorder()
+        let hint = WindowHint()
         let pointer = FeedbackPointer()
         /// Process that owned the window when its first instruction arrived; a reused window identifier draws nothing.
         let pid: Int32
         /// The owners of the border and of the pointer, and the fade of each after its last owner leaves.
         var lit = Presence()
+        var hinted = HintPresence()
         var pointed = Presence()
         /// Owners whose pointer action has not finished; `finishedInput` starts the stay of their pointer.
         var activePointers = Set<String>()
@@ -34,6 +36,7 @@ import QuartzCore
         var releaseDelay = 0.0
         var lastSize: CGSize?
         var radius: CGFloat = 0
+        var hintState = WindowHint.State.automating
 
         @MainActor init(pid: Int32) {
             self.pid = pid
@@ -53,11 +56,20 @@ import QuartzCore
             host.wantsLayer = true
             panel.contentView = host
             root.addSublayer(border.layer)
+            root.addSublayer(hint.layer)
             root.addSublayer(pointer.layer)
             pointer.layer.isHidden = true
         }
     }
+    private struct HintOverride: Equatable {
+        let text: String
+        let shortText: String?
+        let paused: Bool
+    }
     private var entries: [UInt32: Entry] = [:]
+    private var ownerHints: [String: HintOverride] = [:]
+    private var defaultHint: String?
+    private var defaultShortHint: String?
     private var expiry: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var dragMonitor: Any?
     private var followLink: CADisplayLink?
@@ -70,10 +82,49 @@ import QuartzCore
         !reducedMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    func setReducedMotion(_ reducedMotion: Bool) {
-        guard self.reducedMotion != reducedMotion else { return }
+    func configure(reducedMotion: Bool, defaultHint: String? = nil, defaultShortHint: String? = nil) {
+        let nextDefault = defaultHint ?? self.defaultHint
+        let nextShort = defaultShortHint ?? self.defaultShortHint
+        guard self.reducedMotion != reducedMotion || self.defaultHint != nextDefault || self.defaultShortHint != nextShort else { return }
         self.reducedMotion = reducedMotion
+        self.defaultHint = nextDefault
+        self.defaultShortHint = nextShort
         refresh()
+    }
+
+    func setHint(_ text: String?, shortText: String? = nil, paused: Bool = false, owner: String) {
+        let now = ContinuousClock.now
+        let wasPaused = ownerHints[owner]?.paused == true
+        let normalizedShort = shortText.flatMap { $0.isEmpty ? nil : $0 }
+        let next = text.flatMap { $0.isEmpty ? nil : HintOverride(text: $0, shortText: normalizedShort, paused: paused) }
+        let isPaused = next?.paused == true
+        guard ownerHints[owner] != next else { return }
+        ownerHints[owner] = next
+        if isPaused && !wasPaused {
+            for entry in entries.values { entry.lit.pause(owner, at: now) }
+        } else if !isPaused && wasPaused {
+            for entry in entries.values { entry.lit.resume(owner, at: now) }
+        }
+        refresh()
+    }
+
+    private func resolvedHint(for entry: Entry) -> WindowHint.State {
+        // Any active running owner keeps the window in the running state; paused shows only when all owners are paused.
+        if entry.lit.hasRunningOwners {
+            return WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
+        }
+        var selectedOwner: String?
+        var selected: HintOverride?
+        for owner in entry.lit.activeOwners {
+            guard let override = ownerHints[owner] else { continue }
+            if let current = selectedOwner, owner >= current { continue }
+            selectedOwner = owner
+            selected = override
+        }
+        if let selected {
+            return WindowHint.State(text: selected.text, shortText: selected.shortText, paused: selected.paused)
+        }
+        return WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
     }
 
     /// Only show overlays on windows that WindowServer can track.
@@ -101,7 +152,13 @@ import QuartzCore
     private static let stay = 30.0
 
     func light(_ window: UInt32, owner: String) {
-        entry(window)?.lit.hold(owner, until: .now.advanced(by: .seconds(Self.glow)))
+        let now = ContinuousClock.now
+        if let target = entry(window) {
+            target.lit.hold(owner, until: now.advanced(by: .seconds(Self.glow)))
+            if ownerHints[owner]?.paused == true {
+                target.lit.pause(owner, at: now)
+            }
+        }
         refresh()
     }
 
@@ -113,6 +170,7 @@ import QuartzCore
 
     /// The owner's borders and pointers fade out, unless another owner keeps them.
     func clear(owner: String) {
+        ownerHints.removeValue(forKey: owner)
         for entry in entries.values {
             if entry.pointerOwner == owner { entry.pointerOwner = nil }
             entry.lit.release(owner)
@@ -204,9 +262,15 @@ import QuartzCore
                 entries.removeValue(forKey: window)
                 continue
             }
+            if lit == .shown { e.hintState = resolvedHint(for: e) }
+            let hintStep = e.hinted.phase(for: lit, paused: e.hintState.paused, at: now, fades: fades)
             guard let (i, frame, screen) = place else {
                 e.panel.orderOut(nil)
                 e.border.layout(nil, animated: false)
+                if lit == .gone {
+                    e.hintState = WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
+                }
+                e.hint.hide()
                 e.pointer.show(false, animated: false)
                 continue
             }
@@ -225,16 +289,27 @@ import QuartzCore
             }
             if lit == .gone {
                 e.border.layout(nil, animated: false)
+                e.hintState = WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
+                e.hint.hide()
             } else {
+                let radius = frame.contains(screen.frame) ? 0 : e.radius
                 // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
                 e.border.frozen = lit != .shown
                 e.border.layout(
-                    BorderGrid(
-                        size: frame.size, scale: screen.backingScaleFactor,
-                        radius: frame.contains(screen.frame) ? 0 : e.radius),
+                    BorderGrid(size: frame.size, scale: screen.backingScaleFactor, radius: radius,
+                               paused: e.hintState.paused),
                     animated: animated)
+                if hintStep.phase == .gone {
+                    e.hint.hide()
+                } else {
+                    e.hint.layout(
+                        size: frame.size, scale: screen.backingScaleFactor, radius: radius,
+                        text: e.hintState.text, shortText: e.hintState.shortText, paused: e.hintState.paused,
+                        animated: animated, playEntrance: hintStep.enter)
+                }
             }
             e.border.layer.play(lit)
+            e.hint.layer.play(hintStep.phase)
             if pointed != .gone { e.pointer.prepare(size: frame.size, scale: screen.backingScaleFactor) }
             let shared = pointed != .gone && sharing.requested(window, by: e.pointerOwner)
             e.pointer.show(pointed != .gone, animated: animated && !shared)
@@ -251,7 +326,7 @@ import QuartzCore
         let tracking = updateTracking()
         publishPointers(rows)
         guard tracking else { return }
-        let next = entries.values.lazy.flatMap { [$0.lit.expiry, $0.pointed.expiry] }.compactMap { $0 }.min()
+        let next = entries.values.lazy.flatMap { [$0.lit.expiry, $0.hinted.expiry, $0.pointed.expiry] }.compactMap { $0 }.min()
         guard next != expiry?.deadline else { return }
         expiry?.task.cancel()
         expiry = next.map { deadline in

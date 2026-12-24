@@ -32,18 +32,19 @@ env:
   # CI runs must never report to the production telemetry endpoint baked into
   # apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   preview:
     # The required outcome is the build, which runs four TypeScript programs
     # (Host and Client package compilation, then each face's aggregate test and
     # script check) after the Typert pass. Publishing is best effort: transport,
-    # Access, and comment failures warn instead of failing the check.
+    # Access, and comment failures warn instead of failing the check. The Host
+    # aggregate check needs more memory than a standard runner has.
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404'
-          || 'ubuntu-24.04' }}
+          || 'dsh-ubuntu-24-04-8core' }}
     name: cloudflare pages preview
     steps:
       # The pull_request checkout is the merge commit; depth 2 brings its first

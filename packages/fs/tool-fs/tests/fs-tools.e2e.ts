@@ -1,3 +1,4 @@
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -27,9 +28,8 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('fs tools with-key smoke', () => 
   it('creates, reads, then edits a file — verified on disk', async () => {
     workdir = await mkdtemp(join(tmpdir(), 'dsh-fs-e2e-'))
     ctx = await fsHarness(workdir, SYSTEM)
-    // agentLoop.create prepares a session with no cwd, so the provider default
-    // (config.cwd = workdir) is the workspace.
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('fs-e2e'), { provider: 'deepseek-official', model: 'deepseek-v4-flash' })
+    // Omit the Session cwd to use the provider’s configured workspace.
+    const agent = await createTestAgent(ctx, brandString<SessionId>('fs-e2e'), { provider: 'deepseek-official', model: 'deepseek-v4-flash' })
 
     agent.followup(createUserMessage({
       content: [{ type: 'text', text:

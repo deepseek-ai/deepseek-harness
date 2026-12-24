@@ -5,7 +5,7 @@ namespace DeepSeek.Cua.Animations;
 internal readonly record struct BorderTilePlacement(int Index, Int32Rect Region, int Surface, int AtlasX, int AtlasY);
 
 /// Band is the logical depth of the rendered edge. The entrance pulse reaches twice as deep as the settled border.
-internal readonly record struct BorderGrid(int Width, int Height, double Scale, double Radius, double Band = 48)
+internal readonly record struct BorderGrid(int Width, int Height, double Scale, double Radius, double Band = 48, bool Paused = false)
 {
     internal const int Gutter = 2;
 

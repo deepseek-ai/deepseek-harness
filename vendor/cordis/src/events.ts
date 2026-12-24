@@ -101,19 +101,19 @@ declare module './context.ts' {
      *
      * @param name — the event name to listen for.
      * @param listener — called with the dispatch arguments.
-     * @param options — listener options; a boolean is shorthand for `prepend`.
+     * @param options — listener options.
      * @returns a disposer removing the listener; `true` if it was still registered.
      */
-    on<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): () => boolean
+    on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
     /**
      * Same as `on()`, but the listener disposes itself after its first call.
      *
      * @param name — the event name to listen for.
      * @param listener — called at most once with the dispatch arguments.
-     * @param options — listener options; a boolean is shorthand for `prepend`.
+     * @param options — listener options.
      * @returns a disposer removing the listener; `true` if it was still registered.
      */
-    once<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): () => boolean
+    once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
     /* eslint-enable max-len */
   }
 }
@@ -345,14 +345,10 @@ export class EventsService {
    *
    * @param name — the event name to listen for.
    * @param listener — called with the dispatch arguments.
-   * @param options — listener options; a boolean is shorthand for `prepend`.
+   * @param options — listener options.
    * @returns a disposer removing the listener; `true` if it was still registered.
    */
-  on(name: string | symbol, listener: (...args: any) => any, options?: boolean | EventOptions) {
-    if (typeof options !== 'object') {
-      options = { prepend: options }
-    }
-
+  on(name: string | symbol, listener: (...args: any) => any, options: EventOptions = {}) {
     // handle special events
     this.ctx.fiber.assertActive()
     listener = this.ctx.reflect.bind(listener)
@@ -368,10 +364,10 @@ export class EventsService {
    *
    * @param name — the event name to listen for.
    * @param listener — called at most once with the dispatch arguments.
-   * @param options — listener options; a boolean is shorthand for `prepend`.
+   * @param options — listener options.
    * @returns a disposer removing the listener; `true` if it was still registered.
    */
-  once(name: string | symbol, listener: (...args: any) => any, options?: boolean | EventOptions) {
+  once(name: string | symbol, listener: (...args: any) => any, options?: EventOptions) {
     const dispose = this.on(name, function (...args: any[]) {
       dispose()
       return listener.apply(this, args)

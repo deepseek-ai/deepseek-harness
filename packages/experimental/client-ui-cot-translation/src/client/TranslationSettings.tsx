@@ -27,7 +27,7 @@ function providerLabel(provider: string, t: TranslationSettingsProps['t']): stri
 }
 
 /**
- * Render staged translation preferences and name which text leaves the Host.
+ * Show what the draft service receives, possible charges, and when model settings apply.
  * @param props - current draft fields, accepted-value metadata, and save actions.
  * @returns the bundle's translation preferences.
  */
@@ -39,6 +39,8 @@ export function TranslationSettings(props: TranslationSettingsProps) {
   useEffect(() => { props.refreshProviders() }, [props.refreshProviders])
   const missingProvider = state.provider.text !== '' && !availableProviders.some(provider => provider === state.provider.text)
   const previewModel = state.provider.text === 'llm'
+  const showModelHint = state.savedProvider !== 'llm' && availableProviders.includes('llm')
+  const modelHintId = `${providerId}-message`
   const disabled = !state.writable || state.saving
   const onResetProvider = useCallback((): void => { resetField('provider') }, [resetField])
   const onEditLanguage = useCallback((value: string): void => { edit('targetLanguage', value) }, [edit])
@@ -53,12 +55,14 @@ export function TranslationSettings(props: TranslationSettingsProps) {
           <Button size="sm" disabled={disabled} onClick={onResetProvider}>{t('reset')}</Button></>}
       </div>
       <select id={providerId} value={state.provider.text} disabled={disabled} aria-invalid={state.provider.invalid || undefined}
+        aria-describedby={showModelHint ? modelHintId : undefined}
         onChange={(event) => { props.edit('provider', event.target.value) }}>
         {missingProvider && <option value={state.provider.text} disabled>{t('providerUnavailableOption', {
           provider: providerLabel(state.provider.text, t),
         })}</option>}
         {availableProviders.map(provider => <option key={provider} value={provider}>{providerLabel(provider, t)}</option>)}
       </select>
+      {showModelHint && <p id={modelHintId} className={css.notice}>{t('modelHint', { selectedModel: t('selectedModel') })}</p>}
       {state.provider.invalid && <p role="status">{t('invalidProvider')}</p>}
       {missingProvider && !state.provider.invalid && <p role="status" className={css.notice}>{t('providerUnavailable')}</p>}
     </div>

@@ -21,7 +21,7 @@ import type { SessionSelectModelRequest } from '@deepseek-ai/dsh-api-session-con
 import type { ModelSelectionProjection } from '@deepseek-ai/dsh-agent/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
-import type { CommandContribution, PopupSelectSpec, SelectOption } from '@deepseek-ai/dsh-client-ui-commands/client'
+import type { CommandContribution, PopupSelectSpec, SelectOption } from '@deepseek-ai/dsh-client-commands/client'
 import type { SubagentAddress, SubagentSelectModelRequest } from '@deepseek-ai/dsh-subagent/client'
 import type { ModelSelectInjected } from '../src/client/slots.ts'
 import { apply, inject } from '../src/client/index.ts'
@@ -250,6 +250,22 @@ describe('ui-model-selection dual entry', () => {
     })
   })
 
+  it('refreshes the shared catalog when plugins change their task declarations', async () => {
+    const b = await bench()
+    const state = b.ctx.modelDirectories.catalogState
+    const initial = await b.ctx.modelDirectories.readCatalog()
+    expect(initial.status).toBe('ready')
+    expect(b.calls.models).toBe(1)
+    b.remote.emit('auxiliary-model/changed', [])
+    const changed = await b.ctx.modelDirectories.readCatalog()
+    expect(changed.value).not.toBe(initial.value)
+    expect(changed).toBe(state.getSnapshot())
+    expect(b.calls.models).toBe(2)
+    await b.ctx.modelDirectories.refreshCatalog()
+    expect(state.getSnapshot().value).not.toBe(changed.value)
+    expect(b.calls.models).toBe(3)
+  })
+
   it('registers the /model contribution and the composer model seat', async () => {
     const b = await bench()
     expect(b.contribution().name).toBe('model')
@@ -347,6 +363,9 @@ describe('ui-model-selection dual entry', () => {
       b.mint('s1')
       const options = await b.popup().options(projection('s1'), new AbortController().signal)
       expect(options[0]?.group?.label).toBe(locale === 'zh' ? 'DeepSeek 账号' : 'DeepSeek Account')
+      const groups = b.ctx.modelDirectories.pickerGroups(b.ctx.modelDirectories.catalogState.getSnapshot().value!.groups)
+      expect(groups[0]?.name).toBe(options[0]?.group?.label)
+      expect(groups[0]?.models).toEqual(GROUPS[0]!.models)
     } finally {
       await b.ctx.fiber.dispose()
     }

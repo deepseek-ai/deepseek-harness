@@ -2,7 +2,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
-import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
+import type { AgentHandle } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { errorChain } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -58,12 +58,6 @@ function snapshotDelivery(delivery: VerifiedWebhookDelivery): VerifiedWebhookDel
   return deepFreeze(snapshot)
 }
 
-/** Subagent teardown the runtime borrows when that optional provider is mounted. */
-interface SubagentLifecycle {
-  /** Dispose subagent descendants below exact host-owned parents child-first. */
-  drainDescendants(parents: readonly Agent[]): Promise<void>
-}
-
 /** Fire-and-forget rule runtime. Session creation is the only built-in action. */
 export class WebhookRuntime extends Service {
   static inject = [
@@ -103,11 +97,10 @@ export class WebhookRuntime extends Service {
 
   /**
    * Release the Agents this runtime holds for stopped Sessions: wait for
-   * creations in flight, drain each Agent's subagent descendants while it is
-   * still live, and dispose it, which closes its write handle.
+   * creations in flight and dispose each Agent, which closes its write handle.
    * @param sessionIds - the stopped Sessions.
    * @returns resolution once every held Agent is disposed.
-   * @throws {AggregateError} naming the drain and disposal failures; every Agent is still disposed.
+   * @throws {AggregateError} naming the disposal failures; every Agent is still disposed.
    */
   private async release(sessionIds: readonly SessionId[]): Promise<void> {
     const held = sessionIds.flatMap((id) => {
@@ -117,14 +110,8 @@ export class WebhookRuntime extends Service {
     const settled = await Promise.allSettled(held)
     for (const id of sessionIds) this.created.delete(id)
     const targets = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
-    const subagents = this.selfCtx.get('subagents') as SubagentLifecycle | undefined
-    // Each Agent drains its own descendants and is then disposed, whatever the drain did.
-    const failures = (await Promise.all(targets.map(async (handle) => {
-      const own: unknown[] = []
-      await subagents?.drainDescendants([handle.agent]).catch((error: unknown) => { own.push(error) })
-      await handle.dispose().catch((error: unknown) => { own.push(error) })
-      return own
-    }))).flat()
+    const failures: unknown[] = []
+    await Promise.all(targets.map(handle => handle.dispose().catch((error: unknown) => { failures.push(error) })))
     if (failures.length > 0) {
       throw /* plain-error: Groups independent release failures; the deletion logs them. */ new AggregateError(
         failures, `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,

@@ -200,6 +200,7 @@ export function apply(ctx: ClientContext): void {
           'plugins.item.control': { kind: 'keyed', scope: 'root' },
           'plugins.bundle.activation': { kind: 'keyed', scope: 'root' },
           'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
+          'plugins.bundle.settings': { kind: 'list', scope: 'root' },
           'plugins.row.config': { kind: 'keyed', scope: 'root' },
           'plugins.detail.actions': { kind: 'list', scope: 'root' },
           'plugins.detail.badge': { kind: 'list', scope: 'root' },

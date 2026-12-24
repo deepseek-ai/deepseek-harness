@@ -20,6 +20,11 @@ on:
         type: boolean
         required: false
         default: false
+      skip-windows-signing-ref-check:
+        description: Sign the Windows CUA helper from the selected ref even when it is neither master nor the matching dsh-v* tag.
+        type: boolean
+        required: false
+        default: false
       publish-python:
         description: Publish the Python SDK and runtime to public PyPI from the selected dsh-v* tag.
         type: boolean
@@ -36,8 +41,8 @@ permissions:
 env:
   PRIMARY_NODE_VERSION: '^24.22.3'
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   dispatch-python:
@@ -95,12 +100,14 @@ jobs:
     uses: ./.github/workflows/cua-helper-package-windows.yml
     with:
       sign: true
+      skip-signing-ref-check: ${{ inputs.skip-windows-signing-ref-check }}
       cua_windows_run_id: ${{ inputs.cua_windows_run_id }}
 
   pack:
     name: Pack npm tarballs
     needs: [cua-helper-macos, cua-helper-windows]
-    runs-on: ubuntu-24.04
+    # The Host aggregate check needs more memory than a standard runner has.
+    runs-on: dsh-ubuntu-24-04-8core
     permissions:
       contents: read
       actions: read
@@ -178,6 +185,9 @@ jobs:
           mkdir -p "$dest"
           unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"
           test -f "$dest/dsh-cua-windows.exe"
+          test -f "$dest/dsh-app-cast-helper.exe"
+          test -f "$dest/dsh-app-cast-helper.LICENSE"
+          test -f "$dest/dsh-app-cast-helper.json"
           jq -e '.signing == "authenticode" and .commit == env.GITHUB_SHA and .buildKey == env.CUA_BUILD_KEY' "$dest/cua-helper.json" > /dev/null
 
       - name: Record CUA helper builds and publication retry instructions

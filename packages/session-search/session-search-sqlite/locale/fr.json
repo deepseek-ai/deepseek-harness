@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Recherche de sessions SQLite",
+    "description": "Recherche n’importe quelle sous-chaîne dans les titres, invites, réponses, réflexion et outils de l’historique des sessions."
+  }
+}

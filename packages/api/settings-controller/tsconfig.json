@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../llm/auxiliary-model" },
     { "path": "../../util/brand" },
     { "path": "../../llm/llm" },
     { "path": "../../core/agent-default-model" },

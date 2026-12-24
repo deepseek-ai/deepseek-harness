@@ -5,12 +5,13 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { LanguageDescription, highlightingFor } from '@codemirror/language'
-import { languages } from '@codemirror/language-data'
+import { highlightingFor } from '@codemirror/language'
 import { getSearchQuery } from '@codemirror/search'
 import { type Tag, tags } from '@lezer/highlight'
 import { fireEvent, waitFor } from '@testing-library/react'
+import { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { PreviewEditor } from '../src/client/editor.ts'
+import { LAZY_GRAMMARS, grammarForPath, lazyGrammar } from '../src/client/grammar.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 
 let restoreGeometry: () => void
@@ -154,45 +155,77 @@ describe('PreviewEditor', () => {
     vi.advanceTimersByTime(2000)
   })
 
-  it('loads a filename grammar for an upper-case extension', () => {
-    const shell = LanguageDescription.matchFilename(languages, 'script.sh')!
-    const load = vi.spyOn(shell, 'load')
-    mount('echo alpha').destroy()
-    expect(load).not.toHaveBeenCalled()
-    mount('echo alpha', { path: 'script.SH' })
-    expect(load).toHaveBeenCalled()
+  it('loads a grammar for an upper-case extension and skips absent paths', async () => {
+    const get = vi.spyOn(LAZY_GRAMMARS, 'get')
+    mount('echo alpha', { path: '' }).destroy()
+    expect(get).not.toHaveBeenCalled()
+    const editor = mount('# shell comment\necho alpha', { path: 'script.SH' })
+    expect(get).toHaveBeenCalledWith('shellscript')
+    await waitFor(() => { expect(editor.view.dom.querySelector(tokenSelector(editor, tags.comment))?.textContent).toBe('# shell comment') })
+  })
+
+  it('resolves every registered lazy grammar, reuses loaded extension instances, and retries after failure', async () => {
+    expect(LAZY_GRAMMARS.size).toBe(48)
+    for (const extension of CODE_HIGHLIGHT_EXTENSIONS) {
+      const path = `file.${extension}`
+      const hint = languageForPath(path)!
+      let expectedId = hint
+      if (extension === 'tsx') expectedId = 'tsx'
+      else if (extension === 'jsx') expectedId = 'jsx'
+      expect(grammarForPath(path), extension).toBe(LAZY_GRAMMARS.get(expectedId))
+    }
+    expect(grammarForPath(undefined)).toBeUndefined()
+    expect(grammarForPath('')).toBeUndefined()
+    expect(grammarForPath('Dockerfile')).toBeUndefined()
+    const loaded = await Promise.all([...LAZY_GRAMMARS.entries()].map(async ([id, load]) => [id, await load()] as const))
+    expect(loaded).toHaveLength(LAZY_GRAMMARS.size)
+    for (const [id, extension] of loaded) {
+      expect(extension, id).toBeDefined()
+    }
+    // Repeated opens reuse the cached StreamLanguage / Language instance instead of allocating new parser node types.
+    expect(await grammarForPath('script.sh')!()).toBe(await grammarForPath('script.zsh')!())
+    expect(await grammarForPath('header.h')!()).toBe(await grammarForPath('main.cpp')!())
+
+    // A rejected import clears the cached promise so a subsequent call retries cleanly.
+    const sample = loaded[0]![1]
+    const factory = vi.fn<() => Promise<typeof sample>>()
+      .mockRejectedValueOnce(new Error('transient chunk error'))
+      .mockResolvedValueOnce(sample)
+    const loader = lazyGrammar(factory)
+    await expect(loader()).rejects.toThrow('transient chunk error')
+    expect(await loader()).toBe(sample)
+    expect(await loader()).toBe(sample)
+    expect(factory).toHaveBeenCalledTimes(2)
   })
 
   it('updates grammars across dynamic path changes and skips unbundled filename grammars without failing', async () => {
     const onFailure = vi.fn()
-    const dockerfile = LanguageDescription.matchFilename(languages, 'Dockerfile')!
-    const cobol = LanguageDescription.matchFilename(languages, 'prog.cob')!
-    const dockerfileLoad = vi.spyOn(dockerfile, 'load').mockRejectedValue(new Error('ui-code-viewer: this grammar is not bundled'))
-    const cobolLoad = vi.spyOn(cobol, 'load').mockRejectedValue(new Error('ui-code-viewer: this grammar is not bundled'))
     const editor = mount('def greet():\n  return 1', { path: 'script.py', onHighlightFailure: onFailure })
     await waitFor(() => { expect(editor.view.dom.querySelector(tokenSelector(editor, tags.keyword))?.textContent).toBe('def') })
     // Switch to diff decorations via path update, then to unbundled paths, then to plain text without a path.
     editor.update({ text: '-old\n+new', wrap: false, phrases: {}, label: 'Code', path: 'change.diff' })
-    expect([...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')].map(row => row.dataset.diffLine)).toEqual(['del', 'add'])
+    await waitFor(() => {
+      expect([...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')].map(row => row.dataset.diffLine)).toEqual(['del', 'add'])
+    })
     editor.update({ text: 'FROM scratch', wrap: false, phrases: {}, label: 'Code', path: 'Dockerfile' })
     const cob = mount('IDENTIFICATION DIVISION.', { path: 'prog.cob', onHighlightFailure: onFailure })
     expect(cob.view.state.doc.toString()).toBe('IDENTIFICATION DIVISION.')
     const plain = mount('plain', { path: undefined, onHighlightFailure: onFailure })
     expect(plain.view.state.doc.toString()).toBe('plain')
-    expect(dockerfileLoad).not.toHaveBeenCalled()
-    expect(cobolLoad).not.toHaveBeenCalled()
     expect(onFailure).not.toHaveBeenCalled()
-    const python = LanguageDescription.matchLanguageName(languages, 'python', false)!
-    const pythonSupport = await python.load()
-    const pendingPython = Promise.withResolvers<typeof pythonSupport>()
-    vi.spyOn(python, 'load').mockReturnValueOnce(pendingPython.promise)
+    const originalGet = LAZY_GRAMMARS.get.bind(LAZY_GRAMMARS)
+    const pythonExtension = await originalGet('python')!()
+    const pendingPython = Promise.withResolvers<typeof pythonExtension>()
+    vi.spyOn(LAZY_GRAMMARS, 'get').mockImplementation((id) => {
+      if (id === 'python') return () => pendingPython.promise
+      if (id === 'typescript') return () => Promise.reject(new Error('ts grammar failed'))
+      return originalGet(id)
+    })
     editor.update({ text: 'def greet():\n  pass', wrap: false, phrases: {}, label: 'Code', path: 'next.py' })
     // A newer path update supersedes an in-flight grammar load from the previous generation.
-    const ts = LanguageDescription.matchLanguageName(languages, 'typescript', false)!
-    vi.spyOn(ts, 'load').mockRejectedValueOnce(new Error('ts grammar failed'))
     editor.update({ text: 'const x = 1', wrap: false, phrases: {}, label: 'Code', path: 'mod.ts' })
     await waitFor(() => { expect(onFailure).toHaveBeenCalledTimes(1) })
-    pendingPython.resolve(pythonSupport)
+    pendingPython.resolve(pythonExtension)
     await pendingPython.promise
     // Clear path to render plain unhighlighted text.
     editor.update({ text: 'plain', wrap: false, phrases: {}, label: 'Code', path: undefined })
@@ -201,14 +234,41 @@ describe('PreviewEditor', () => {
 
   it('ignores a rejected grammar load from a superseded language generation', async () => {
     const onFailure = vi.fn()
-    const python = LanguageDescription.matchLanguageName(languages, 'python', false)!
-    const pending = Promise.withResolvers<Awaited<ReturnType<typeof python.load>>>()
-    vi.spyOn(python, 'load').mockReturnValueOnce(pending.promise)
+    const originalGet = LAZY_GRAMMARS.get.bind(LAZY_GRAMMARS)
+    const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<ReturnType<typeof originalGet>>>>>()
+    vi.spyOn(LAZY_GRAMMARS, 'get').mockImplementation(id => (id === 'python' ? () => pending.promise : originalGet(id)))
     const editor = mount('def greet(): pass', { path: 'script.py', onHighlightFailure: onFailure })
     editor.update({ text: 'plain', wrap: false, phrases: {}, label: 'Code', path: '' })
     pending.reject(new Error('stale failure'))
     await pending.promise.catch(() => {})
     expect(onFailure).not.toHaveBeenCalled()
+  })
+
+  it('neither dispatches nor reports failure when a pending grammar settles after destroy', async () => {
+    const originalGet = LAZY_GRAMMARS.get.bind(LAZY_GRAMMARS)
+    const pythonExtension = await originalGet('python')!()
+    const pendingResolve = Promise.withResolvers<typeof pythonExtension>()
+    const pendingReject = Promise.withResolvers<typeof pythonExtension>()
+    const loadPython = vi.fn<() => Promise<typeof pythonExtension>>()
+      .mockReturnValueOnce(pendingResolve.promise)
+      .mockReturnValueOnce(pendingReject.promise)
+    vi.spyOn(LAZY_GRAMMARS, 'get').mockImplementation(id => (id === 'python' ? loadPython : originalGet(id)))
+
+    const firstFailure = vi.fn()
+    const first = mount('def greet(): pass', { path: 'script.py', onHighlightFailure: firstFailure })
+    const dispatchSpy = vi.spyOn(first.view, 'dispatch')
+    first.destroy()
+    pendingResolve.resolve(pythonExtension)
+    await pendingResolve.promise
+    expect(dispatchSpy).not.toHaveBeenCalled()
+    expect(firstFailure).not.toHaveBeenCalled()
+
+    const secondFailure = vi.fn()
+    const second = mount('def greet(): pass', { path: 'script.py', onHighlightFailure: secondFailure })
+    second.destroy()
+    pendingReject.reject(new Error('destroyed failure'))
+    await pendingReject.promise.catch(() => {})
+    expect(secondFailure).not.toHaveBeenCalled()
   })
 
   it('normalizes CRLF page boundaries without injecting blank lines and preserves mid-line CR line counts', () => {
@@ -233,10 +293,11 @@ describe('PreviewEditor', () => {
     expect(editor.view.state.doc.line(2).text).toBe('baz')
   })
 
-  it('keeps CRLF unified diff hunk decorations aligned across appended pages', () => {
+  it('keeps CRLF unified diff hunk decorations aligned across appended pages', async () => {
     const page1 = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,2 +1,2 @@', ' keep'].join('\r\n') + '\r'
     const page2 = ['-old', '+new', '--- a/b.ts', '+++ b/b.ts'].join('\r\n') + '\r'
     const editor = mount(page1, { path: 'change.patch' })
+    await waitFor(() => { expect(editor.view.dom.querySelector('[data-diff-line="hunk"]')).not.toBeNull() })
     editor.update({ text: `${page1}\n${page2}`, wrap: false, phrases: {}, label: 'Code' })
     expect(editor.view.state.doc.lines).toBe(9)
     const kinds = [...editor.view.dom.querySelectorAll<HTMLElement>('.cm-line')].map(row => row.dataset.diffLine)
@@ -285,12 +346,14 @@ describe('PreviewEditor', () => {
     expect(editor.view.scrollDOM.scrollTop).toBe(0)
   })
 
-  it('keeps CodeViewer.module.css free of global CodeMirror overrides and switches native light/dark highlight themes', async () => {
-    const sheet = readFileSync(join(import.meta.dirname, '../src/client/CodeViewer.module.css'), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//gu, '')
-    expect(sheet).not.toContain(':global(')
-    expect(sheet).not.toContain('.tok-')
-    expect(sheet).not.toContain('data-textpreview-mark')
+  it('keeps LazyCodeViewer.module.css and code-viewer.module.css free of global CodeMirror overrides and switches native light/dark highlight themes', async () => {
+    for (const file of ['../src/client/LazyCodeViewer.module.css', '../src/client/code-viewer.module.css']) {
+      const sheet = readFileSync(join(import.meta.dirname, file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//gu, '')
+      expect(sheet, file).not.toContain(':global(')
+      expect(sheet, file).not.toContain('.tok-')
+      expect(sheet, file).not.toContain('data-textpreview-mark')
+    }
 
     const darkTs = mount('const count = 1', { dark: true, path: 'dark.ts' })
     expect(darkTs.view.state.facet(EditorView.darkTheme)).toBe(true)
@@ -311,7 +374,7 @@ describe('PreviewEditor', () => {
     })
   })
 
-  it('decorates unified diff headers, markers, hunk budgets, and paged or in-line updates without inner tokenization', () => {
+  it('decorates unified diff headers, markers, hunk budgets, and paged or in-line updates without inner tokenization', async () => {
     const page1 = [
       'preamble outside hunk',
       'diff --git a/mode.sh b/mode.sh',
@@ -338,6 +401,7 @@ describe('PreviewEditor', () => {
       '+orphanAdd',
     ].join('\n')
     const editor = mount(page1, { dark: true, path: 'bundle.patch' })
+    await waitFor(() => { expect(editor.view.dom.querySelector('[data-diff-line="hunk"]')).not.toBeNull() })
 
     // Closed-panel find commands safely no-op, and EditorView.theme emits valid @media, @keyframes, and diff fills.
     editor.run('findNext')

@@ -30,6 +30,9 @@
       "path": "../sandbox-windows-acl"
     },
     {
+      "path": "../../skill/skill"
+    },
+    {
       "path": "../../core/session"
     },
     {

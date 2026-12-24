@@ -253,12 +253,11 @@ export class ApiSessionAgentController {
   /**
    * Release the Agents this controller holds for stopped Sessions. Waits
    * for creations and resumes of those Sessions that are in flight, forgets the
-   * handles, drains each Agent's subagent descendants while the Agent is still
-   * live, and then disposes it, which stops its turn, cancels its owned
+   * handles, and disposes each Agent, which stops its turn, cancels its owned
    * background work, and closes its write handle.
    * @param sessionIds - the stopped Sessions.
    * @returns resolution once every held Agent is disposed.
-   * @throws {AggregateError} naming the drain and disposal failures; every Agent is still disposed.
+   * @throws {AggregateError} naming the disposal failures; every Agent is still disposed.
    */
   async release(sessionIds: readonly SessionId[]): Promise<void> {
     await Promise.allSettled(sessionIds.flatMap(id => [this.claims.get(id), this.resumes.get(id)]
@@ -272,8 +271,6 @@ export class ApiSessionAgentController {
     }
     if (targets.length === 0) return
     const failures: unknown[] = []
-    await this.ctx.get('subagents')?.drainDescendants(targets.map(handle => handle.agent))
-      .catch((error: unknown) => { failures.push(error) })
     for (const result of await Promise.allSettled(targets.map(handle => handle.dispose()))) {
       if (result.status === 'rejected') failures.push(result.reason)
     }

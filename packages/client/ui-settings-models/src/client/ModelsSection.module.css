@@ -1318,3 +1318,90 @@ select.input {
     font-size: 16px;
   }
 }
+
+.auxiliary {
+  container-type: inline-size;
+  gap: 10px;
+}
+
+.auxiliary .rowName {
+  margin: 0;
+}
+
+.auxiliaryRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr) minmax(0, 8.5rem);
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.menuHint {
+  display: block;
+  margin-top: 2px;
+  max-width: 32ch;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: normal;
+}
+
+.preferenceTrigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.preferenceTrigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preferenceTrigger > svg {
+  flex: none;
+}
+
+@media (hover: hover) {
+  .preferenceTrigger:hover:enabled {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.preferenceTrigger:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+
+.preferenceTrigger[aria-busy='true'] {
+  cursor: progress;
+}
+
+.auxiliary[data-plugin-models] .rowName,
+.auxiliary[data-plugin-models] .auxiliaryRow {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+@container (width < 500px) {
+  .auxiliaryRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(38%, 8rem));
+    row-gap: 4px;
+  }
+
+  .auxiliaryRow > span:first-child {
+    grid-column: 1 / -1;
+  }
+}

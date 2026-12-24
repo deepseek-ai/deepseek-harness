@@ -9,7 +9,7 @@ import { AgentRegistry } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import * as fork from '../src/index.ts'
@@ -30,7 +30,7 @@ async function fixture(script: ConstructorParameters<typeof MockAdapter>[0] = [t
   await ctx.plugin(fork, { providerName: 'fork' })
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(SessionId('source'), { provider: 'mock', model: 'mock' })
+  const parent = await createTestAgent(ctx, SessionId('source'), { provider: 'mock', model: 'mock' })
   parent.followup(createUserMessage({ content: [{ type: 'text', text: 'parent history' }], source: { kind: 'user' } }))
   await parent.whenIdle()
   await ctx.sessions.flush(parent.session)

@@ -56,6 +56,7 @@ const next = index.update([...rows, { id: 'session-search' }], keys)
 | `index.search(query)` | 查询为空白时直接返回构建时的列表本身。否则按空白字符拆分查询，保留每个查询词都能匹配至少一个键的条目，并先按总分、再按构建顺序排序。 |
 | `index.update(items, keys)` | 基于完整的新列表返回一个新索引；新增、删除、重排和键的变化都由这份列表表达。本索引已预处理的键字符串会被复用，不再被任何条目使用的字符串会被丢弃，本索引仍然有效。 |
 | `localizedValues(text)` | `LocalizedText` 的所有语言值；参数为 `undefined` 时返回 `[]`。 |
+| `foldText(value)` | 索引比较键和查询词时使用的折叠形式，见下方匹配规则；对索引返回的匹配项再做分类（例如按完整单词）的调用方应在该形式上比较。 |
 | `SearchKeys` | `{ fuzzy?, substring? }`；`undefined` 和空值永远不会匹配。 |
 
 匹配规则：

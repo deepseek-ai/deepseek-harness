@@ -33,7 +33,7 @@ Automatic generation runs only for a fresh session with no parent and no prior t
 
 ### Configuration
 
-The plugin requires `targetWords` and `targetCjkCharacters` plus the shared [execution controls](../session-title-llm/README.md#configuration). Set `config.model` and `config.reasoningEffort` for both title strategies in the [`auxiliary-model-session-title` entry](../../llm/auxiliary-model/README.md). The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-session-title-first-prompt-llm) is the exhaustive source for every accepted field.
+The plugin requires `targetWords` and `targetCjkCharacters` plus the shared [execution controls](../session-title-llm/README.md#configuration). Open **Plugins → Session titles** to choose the model and reasoning effort. Both title strategies share the [`session-title` slot](../../llm/auxiliary-model/README.md). The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-session-title-first-prompt-llm) is the exhaustive source for every accepted field.
 
 ### Failures and recovery
 

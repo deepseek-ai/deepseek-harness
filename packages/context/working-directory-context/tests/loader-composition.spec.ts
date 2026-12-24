@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -99,7 +100,7 @@ describe('working-directory context through real Loader composition', () => {
     const { ctx, local, moved } = await boot()
     const adapter = new MockAdapter([textResponse('Here.'), textResponse('Moved.')])
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('working-directory-context'), { provider: 'mock', model: 'mock' }, { cwd: local })
+    const agent = await createTestAgent(ctx, brandString<SessionId>('working-directory-context'), { provider: 'mock', model: 'mock' }, { cwd: local })
 
     await turn(ctx, agent, 'Where are you working?')
     await ctx.workingDirectory.set(agent, moved)

@@ -7,19 +7,20 @@ import { pathToFileURL } from 'node:url'
 import {
   createGitHubApi,
   isRecord,
-  pullRequestFromEvent,
+  resolveApprovalPull,
 } from './check-approval.mjs'
 import { resolveApprovalEvent } from './publish-approval.mjs'
 
 /**
- * Resolve the pull request targeted by the current machine-workflow event.
- * @param {{event: unknown, readApi: (path: string) => Promise<unknown>}} options Event payload and read API.
+ * Resolve the current PR for review coverage and head-diff. Ready shared PRs require
+ * a GraphQL lookup and reject when the Operator cannot be verified.
+ * @param {{event: unknown, readApi: ReturnType<typeof createGitHubApi>}} options Event payload and read API.
  * @returns {Promise<{number: number, headSha: string, baseBranch: string, author: string, draft: boolean} | null>} Target, or null when the event has no open current pull request.
  */
 export async function reviewTargetFromEvent({ event, readApi }) {
   const resolved = await resolveApprovalEvent({ event, readApi })
   if (resolved === null) return null
-  const pull = pullRequestFromEvent(resolved)
+  const pull = await resolveApprovalPull(resolved, readApi)
   const base = isRecord(resolved) && isRecord(resolved.pull_request) && isRecord(resolved.pull_request.base)
     ? resolved.pull_request.base
     : undefined
@@ -36,7 +37,7 @@ export async function reviewTargetFromEvent({ event, readApi }) {
 }
 
 /**
- * Format the review target as step outputs; values carry no spaces, so one line per output is enough.
+ * Format the review target as step outputs. A ready shared PR supplies its Operator as pr_author.
  * @param {Awaited<ReturnType<typeof reviewTargetFromEvent>>} target Review target, or null when skipped.
  * @returns {Record<string, string>} Step outputs.
  */

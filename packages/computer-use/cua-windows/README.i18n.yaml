@@ -15,8 +15,8 @@
   en: 514ed6b68e721e12
   zh: a2238a680ce0bd64
 /deepseek-ai-dsh-cua-windows/setup-and-configuration:
-  en: b4fdfd709de3b88d
-  zh: 74330d6bc0b1a9fd
+  en: 1632c53e107ca304
+  zh: edf8457bcfbe8636
 /deepseek-ai-dsh-cua-windows/interface-semantics:
   en: 13ff5154e3ed57cf
   zh: b6a976028b104068
@@ -30,11 +30,11 @@
   en: 82f3ed9e96b06e51
   zh: 686a36a41d6bf3d6
 /deepseek-ai-dsh-cua-windows/interaction-rules:
-  en: d165ca18b71768f1
-  zh: 147f797d452e0a77
+  en: e2254c1b363c6e08
+  zh: 2f17a0bfdcd238d3
 /deepseek-ai-dsh-cua-windows/npm-release-and-recovery:
-  en: 4c80131c8c86c107
-  zh: 8390aee9e333e5e4
+  en: e0948ff18e2778d9
+  zh: 74d2e260c307a5b5
 /deepseek-ai-dsh-cua-windows/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -54,8 +54,8 @@
   en: db3e2957041fafbb
   zh: 34f953887dff37f7
 /deepseek-ai-dsh-cua-windows/known-limitations-and-deferred-work:
-  en: 38ca482f8e1470b5
-  zh: 18227ce65797fb3f
+  en: c4fa75f059dd6b4b
+  zh: 184216cedd0c7106
 /deepseek-ai-dsh-cua-windows/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 9f56528562c7c914
