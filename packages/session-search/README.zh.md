@@ -27,6 +27,7 @@ kind: "package-group"
 | 包 | 职责 | ctx 键 |
 |---|---|---|
 | [`session-search/`](session-search/README.zh.md) | 独立的会话全文搜索服务约定、流式帧类型与高亮区间类型 | `ctx.sessionSearch` |
+| [`session-search-sqlite/`](session-search-sqlite/README.zh.md) | 通过持久化服务读取会话的 SQLite FTS5 trigram 提供方 | `ctx.sessionSearch` |
 
 <a id="related-documentation"></a>
 ## 相关文档

@@ -790,7 +790,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'session-search',
     title: 'Standalone session full-text search',
     mode: 'seam',
-    implementations: [],
+    implementations: ['session-search-sqlite'],
     consumers: [],
     note: 'Declares streamed cross-session, workspace, and single-session full-text search with UTF-16 highlight spans, decoupled from persistence and observation APIs.',
   },
