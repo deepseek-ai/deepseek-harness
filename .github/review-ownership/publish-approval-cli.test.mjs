@@ -913,7 +913,7 @@ test('dynamically fetches Product Approver team members and exempts comment-only
   })
   assert.equal(codeStub.state.reviews.find(entry => entry.user.id === MACHINE.id), undefined)
   assert.equal(codeStub.state.comments.length, 1)
-  assert.match(codeStub.state.comments[0].body, /## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team \(1 non-comment product file changed\):/u)
+  assert.match(codeStub.state.comments[0].body, /## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team or their delegate \(1 non-comment product file changed\):/u)
   assert.match(codeStub.state.comments[0].body, /- `packages\/client\/modules\/src\/index\.ts`/u)
 
   codeStub.state.reviews.push({

@@ -241,7 +241,9 @@ async function delegationCommands(api, comments) {
       }
       // Other writers can edit a comment without changing its original author.
       if (node.lastEditedAt !== null && node.editor?.id !== node.author.id) continue
-      commands.push(command)
+      // An edit can name a new recipient. It cannot authorize that account's earlier requests.
+      const grantedAt = node.lastEditedAt === null ? command.createdAt : timestamp(node.lastEditedAt, 'delegation edit')
+      commands.push({ ...command, grantedAt })
     }
   }
   return commands
@@ -250,11 +252,11 @@ async function delegationCommands(api, comments) {
 // Reviews must first pass effectiveReviewDecisions; commands retain creation order after edits.
 function effectiveDelegations(commands, reviews, writers) {
   const delegations = new Map()
-  for (const { login, delegate, comment, createdAt } of commands) {
+  for (const { login, delegate, comment, createdAt, grantedAt } of commands) {
     const key = login.toLowerCase()
     if (!writers.has(key) || !writers.has(delegate.toLowerCase())) continue
     if (key === delegate.toLowerCase()) delegations.delete(key)
-    else delegations.set(key, { delegate: delegate.toLowerCase(), commentId: comment.id, createdAt })
+    else delegations.set(key, { delegate: delegate.toLowerCase(), commentId: comment.id, createdAt, grantedAt })
   }
   for (const review of reviews) {
     if (review.user === null || review.state.toUpperCase() === 'PENDING') continue
@@ -306,7 +308,7 @@ async function resolveReviewState(pull, readApi, reviews, commands) {
   const blockers = decisions.filter(({ login, state }) => writers.has(login.toLowerCase()) && state === 'CHANGES_REQUESTED')
     .map(({ login }) => login)
   const approved = new Set(decisions.filter(({ state }) => state === 'APPROVED').map(({ login }) => login.toLowerCase()))
-  const directApprovals = []
+  const teamReview = { approvals: [], delegations: [] }
   for (const key of writers) {
     const delegation = delegations.get(key)
     const target = delegation?.delegate
@@ -317,15 +319,19 @@ async function resolveReviewState(pull, readApi, reviews, commands) {
         && ['APPROVED', 'CHANGES_REQUESTED'].includes(review.state.toUpperCase()))
         .map(review => positiveInteger(review.id, 'delegated review ID')),
     })
-    if (!delegatedTo && approved.has(key)) directApprovals.push(participants.get(key))
+    // Requesting the other team does not require approval. An outgoing delegation
+    // supersedes the recipient's team role before GitHub dismisses their review.
+    const forwarded = delegatedTo && delegations.has(delegatedTo)
+    if (delegatedTo && !forwarded) teamReview.delegations.push({ member: key, delegate: delegatedTo, grantedAt: delegation.grantedAt })
     if (!approved.has(delegatedTo ?? key)) continue
-    approvals.push({
-      login: participants.get(key),
-      ...(delegatedTo ? { delegatedTo: participants.get(delegatedTo) } : {}),
-    })
+    const approval = { login: participants.get(key) }
+    if (delegatedTo) approval.delegatedTo = participants.get(delegatedTo)
+    if (forwarded) approval.pointsOnly = true
+    else teamReview.approvals.push({ ...approval })
+    approvals.push(approval)
   }
-  directApprovals.sort((left, right) => left.localeCompare(right, 'en'))
-  return { approvals, directApprovals, delegations: activeDelegations, blockers, ignoredReviewers, authorApproved }
+  teamReview.approvals.sort((left, right) => left.login.localeCompare(right.login, 'en'))
+  return { approvals, teamReview, delegations: activeDelegations, blockers, ignoredReviewers, authorApproved }
 }
 
 const PRODUCT_KEYWORD = '[no-product-changes]'
@@ -370,23 +376,44 @@ function requestsAfterKeyword(events, keyword, authors) {
     && entry.actor?.login && !authors.has(entry.actor.login.toLowerCase()))
 }
 
-/** @typedef {{team: string, required: boolean | null, satisfied: boolean, approvers: string[], files: string[], waivedBy?: string, requestedBy?: string}} TeamApproval */
+/**
+ * Each approver names the team member and, for delegated reviews, the account that approved for them.
+ * requestedBy identifies the requester and requestedFor identifies the member they represented.
+ * @typedef {{team: string, required: boolean | null, satisfied: boolean, approvers: Array<{login: string, delegatedTo?: string}>, files: string[], waivedBy?: string, requestedBy?: string, requestedFor?: string}} TeamApproval
+ */
 
-function teamDecision(team, members, directApprovals, waiver, requests, otherMembers) {
+function crossTeamRequest(team, members, requests, otherMembers, delegations) {
+  if (!requests.length) return
+  const delegates = new Map()
+  for (const grant of delegations) {
+    if (!otherMembers.has(grant.member)) continue
+    const earlier = delegates.get(grant.delegate)
+    if (!earlier || grant.grantedAt < earlier.grantedAt) delegates.set(grant.delegate, grant)
+  }
+  for (const entry of requests) {
+    if (entry.requested_team?.slug?.toLowerCase() !== team.toLowerCase()
+      && !members.has(entry.requested_reviewer?.login?.toLowerCase())) continue
+    const actor = entry.actor.login.toLowerCase()
+    if (otherMembers.has(actor)) return { requestedBy: otherMembers.get(actor) }
+    const grant = delegates.get(actor)
+    if (grant && timestamp(entry.created_at, 'review request') >= grant.grantedAt) {
+      return { requestedBy: entry.actor.login, requestedFor: otherMembers.get(grant.member) }
+    }
+  }
+}
+
+function teamDecision(team, members, teamReview, waiver, requests, otherMembers) {
   if (!team) return null
-  const request = requests.find(entry => otherMembers.has(entry.actor.login.toLowerCase())
-    && (entry.requested_team?.slug?.toLowerCase() === team.toLowerCase()
-      || members.has(entry.requested_reviewer?.login?.toLowerCase())))
+  const request = crossTeamRequest(team, members, requests, otherMembers, teamReview.delegations)
   if (waiver && !request) {
     return { team, required: false, satisfied: true, approvers: [], files: [], waivedBy: waiver }
   }
-  const approvers = directApprovals.filter(login => members.has(login.toLowerCase()))
+  const approvers = teamReview.approvals.filter(({ login }) => members.has(login.toLowerCase()))
   if (request) {
-    const requestedBy = otherMembers.get(request.actor.login.toLowerCase())
-    return { team, required: true, satisfied: approvers.length > 0, approvers, files: [], requestedBy }
+    return { team, required: true, satisfied: approvers.length > 0, approvers, files: [], ...request }
   }
   if (approvers.length > 0) return { team, required: null, satisfied: true, approvers, files: [] }
-  // Only an unwaived team without a direct approval needs the diff.
+  // Only an unwaived team without an approval needs the diff.
   return undefined
 }
 
@@ -398,7 +425,7 @@ function decisionFromFiles(team, files, subject) {
   return { team, required: matches.length > 0, satisfied: matches.length === 0, approvers: [], files: matches }
 }
 
-async function evaluateTeams({ event, pull, policy, productTeam, directApprovals, readApi, teamApi, getApprovalScope }) {
+async function evaluateTeams({ event, pull, policy, productTeam, teamReview, readApi, teamApi, getApprovalScope }) {
   const keywords = approvalKeywords(event.pull_request.title)
   const techTeam = techReviewBranch(event) ? policy.techApprovalTeam : null
   const productWaiver = keywords.find(keyword => keyword === PRODUCT_KEYWORD)
@@ -414,8 +441,8 @@ async function evaluateTeams({ event, pull, policy, productTeam, directApprovals
     ? await listTeamApprovers(teamApi, pull.repository, productTeam) : null
   const techMembers = techTeam && (!techWaiver || checkRequests)
     ? await listTeamApprovers(teamApi, pull.repository, techTeam) : null
-  let productApproval = teamDecision(productTeam, productMembers, directApprovals, productWaiver, productRequests, techMembers)
-  let techApproval = teamDecision(techTeam, techMembers, directApprovals, techWaiver, techRequests, productMembers)
+  let productApproval = teamDecision(productTeam, productMembers, teamReview, productWaiver, productRequests, techMembers)
+  let techApproval = teamDecision(techTeam, techMembers, teamReview, techWaiver, techRequests, productMembers)
   if (productApproval === undefined || techApproval === undefined) {
     const scope = await getApprovalScope(pull, readApi, {
       productPatterns: productApproval === undefined ? policy.productApprovalPaths : undefined,
@@ -432,7 +459,7 @@ async function evaluateTeams({ event, pull, policy, productTeam, directApprovals
  * a verified Operator and that Operator's effective approval, which earns no points. The Operator
  * earns author credit and neither account can act as a reviewer.
  * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getApprovalScope?: typeof approvalScope}} options Current PR event, policy and data sources. readApi uses the read-only installation token for every repository read. teamApi requires Organization Members (read) to list approvers.
- * @returns {Promise<{pull: {repository: string, number: number, headSha: string, author: string, shared: boolean}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: TeamApproval | null, techApproval: TeamApproval | null, operatorApproved: boolean | null}>} Approval decision with the effective author and whether the shared account opened the PR. Each approval login owns the points and delegatedTo supplies its decision. Delegations include superseded review IDs. Null author credit means credit was not evaluated. A null team result means the team is disabled or out of scope. operatorApproved is null on drafts and on PRs that the shared account did not open.
+ * @returns {Promise<{pull: {repository: string, number: number, headSha: string, author: string, shared: boolean}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, pointsOnly?: true, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: TeamApproval | null, techApproval: TeamApproval | null, operatorApproved: boolean | null}>} Approval decision with the effective author and whether the shared account opened the PR. Each approval login owns the points and delegatedTo supplies its decision. pointsOnly marks a recipient’s earlier review while their own delegation is active. Delegations include superseded review IDs. Null author credit means credit was not evaluated. A null team result means the team is disabled or out of scope. operatorApproved is null on drafts and on PRs that the shared account did not open.
  */
 export async function evaluateApproval({
   event,
@@ -455,7 +482,7 @@ export async function evaluateApproval({
   const commands = await readCommands(pull, readApi)
   const {
     approvals,
-    directApprovals,
+    teamReview,
     delegations: activeDelegations,
     blockers,
     ignoredReviewers,
@@ -490,7 +517,7 @@ export async function evaluateApproval({
     return next
   }, authorCredit?.points ?? 0)
   const { productApproval, techApproval } = await evaluateTeams({
-    event, pull, policy, productTeam, directApprovals, readApi, teamApi, getApprovalScope,
+    event, pull, policy, productTeam, teamReview, readApi, teamApi, getApprovalScope,
   })
   // Tolerate floating-point addition error without rounding approval scores.
   const teamsSatisfied = [productApproval, techApproval].every(approval => approval === null || approval.satisfied)
