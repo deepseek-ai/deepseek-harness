@@ -385,7 +385,7 @@ describe('Session attachment reads', () => {
     const { ctx, controller, agent, resolveAgent } = await commandHarness()
     const ref: ImageAttachmentRef = {
       attachmentId: brandString<AttachmentId>(`sha256:${'ab'.repeat(32)}`),
-      mediaType: 'image/png', bytes: 2, width: 1, height: 1,
+      mediaType: 'image/png', bytes: 2, width: 1, height: 1, coordinateSpace: { width: 4, height: 6 },
     }
     agent.session.append('user/message', createUserMessage({
       content: [{ type: 'image', attachment: ref }], source: { kind: 'user' },

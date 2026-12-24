@@ -288,7 +288,7 @@ export interface SessionAttachmentRequest {
 
 /** Durable image read response value. */
 export interface SessionAttachmentValue {
-  /** Supplied reference after ID, format, byte length, and dimensions verification; display fields are preserved. */
+  /** Verified image reference with the supplied `name`, `originalDimensions`, and `coordinateSpace` unchanged. */
   readonly attachment: ImageAttachmentRef
   readonly data: string
 }

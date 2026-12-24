@@ -519,6 +519,19 @@ describe('Messages images', () => {
     expect(imagePricing(connection, model, access).priceImages([image])[0]?.visualTokens).toBeGreaterThan(0)
     expect(imagePricing(connection, MODEL, access).priceImages([image])[0]?.visualTokens).toBe(0)
   })
+  it('keeps coordinate spaces separate when two references share stored bytes', async () => {
+    const screenshot: ImageBlock = { type: 'image', attachment: { ...ref, coordinateSpace: { width: 1440, height: 900 } } }
+    const history = [assistant([call()]), result('a', [image, screenshot])]
+    const store = requestImageStore(async () => ({ ...version, width: 1610, height: 1006 }))
+    const prepared = await prepareImages(history, connection, model, store, access, signal)
+    expect(prepared.versions.size).toBe(1)
+    const request = serialize(options({ model }), connection, prepared.messages, prepared.versions, access)
+    expect(request.messages[1]?.content[0]).toMatchObject({ type: 'tool_result', content: [
+      { type: 'text', text: expect.not.stringContaining('image_resize_notice') as string }, { type: 'image' },
+      { type: 'text', text: expect.stringContaining('x = imageX * 1440 / 1610, y = imageY * 900 / 1006') as string }, { type: 'image' },
+    ] })
+  })
+
   it('requires logged offload at exact encoded bytes and preserves durable references', async () => {
     const config = resolveAdapterOptions({
       maxInlineRequestImageBytes: 4, inlineImageOffloadByteQuantum: 1, maxImagesPerRequest: 2, imageOffloadCountQuantum: 1,

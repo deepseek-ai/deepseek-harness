@@ -110,7 +110,7 @@ describe('official connector cards', () => {
   it('describes a connector the profile does not hold as installable and an installed one by its own text', async () => {
     const f = await connectorCard()
     const { meta } = OFFICIAL_CONNECTOR_CATALOG.find(entry => entry.packageName === FEISHU)!
-    const installable = { status: 'installable', title: meta.title, description: meta.description }
+    const installable = { status: 'installable', title: meta.title, description: meta.description, icon: meta.icon }
     const described = await f.ctx.pluginRecommendations.describe(f.agent, cardId)
     expect(described).toEqual(installable)
     // The card has the connector's text in every shipped language, not only in English and Chinese.
@@ -120,7 +120,7 @@ describe('official connector cards', () => {
     expect(await f.ctx.pluginRecommendations.describe(f.agent, cardId)).toEqual(installable)
     f.manager.listBundles.mockResolvedValueOnce([feishu])
     expect(await f.ctx.pluginRecommendations.describe(f.agent, cardId)).toEqual({
-      status: 'available', title: feishu.meta!.title, description: feishu.meta!.description, enabled: false, connector: true,
+      status: 'available', title: feishu.meta!.title, description: feishu.meta!.description, icon: meta.icon, enabled: false, connector: true,
     })
     const unusable: BundleInfo[] = [
       { ...feishu, availability: 'missing' }, { ...feishu, readOnlyReason: 'management-required' }, { ...feishu, error: { code: 'incompatible-version' } },

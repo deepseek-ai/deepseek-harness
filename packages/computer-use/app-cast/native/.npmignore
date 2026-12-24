@@ -1,1 +1,0 @@
-# Replaces .gitignore when the package is packed, so that `files` can ship the Windows helper built under bin/.

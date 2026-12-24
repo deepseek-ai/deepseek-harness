@@ -19,6 +19,8 @@ export interface ImageAttachmentRef {
   width: number
   /** Intrinsic encoded height in pixels. */
   height: number
+  /** Logical dimensions of the full image with origin at the top left. Omit when no coordinate mapping applies. */
+  coordinateSpace?: { width: number; height: number }
   /** Optional display name stripped of local path information. */
   name?: string
   /**
