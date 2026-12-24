@@ -88,6 +88,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   computerUse: 'computer-use.md',
   cuaAccess: 'computer-use.md',
   cuaPrograms: 'computer-use.md',
+  cuaTools: 'computer-use.md',
   cuaCompanionLauncher: 'computer-use.md',
   appCastOverlays: 'computer-use.md',
   commands: 'commands.md',

@@ -5945,6 +5945,23 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-bash-persistent -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-cua -->
+<a id="deepseek-aidsh-tool-cua"></a>
+
+## `@deepseek-ai/dsh-tool-cua`
+
+- `inject`: `tools` · `systemPrompt`
+- `source`: [`packages/computer-use/tool-cua/src/index.ts`](../packages/computer-use/tool-cua/src/index.ts)
+
+```ts config-catalog
+/** Tool exposed by this preset when native Computer use is available. */
+export interface Config {
+  /** Use `program` for cua_run_code or `raw` for cua, including tools.cua in PTC. */
+  mode: 'program' | 'raw'
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-cua -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-document -->
 <a id="deepseek-aidsh-tool-document"></a>
 

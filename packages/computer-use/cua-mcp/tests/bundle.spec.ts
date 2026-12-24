@@ -51,7 +51,7 @@ describe('cua-mcp bundle', () => {
       .toEqual(['@deepseek-ai/dsh-llm'])
     expect(row('agent-loop')?.config).toBeUndefined()
     expect(row('cua-mcp-presets')?.config).toEqual({ default: 'cua-mcp' })
-    expect(row('cua-mcp-preset')?.config).toEqual({ id: 'cua-mcp', plugins: [] })
+    expect(row('cua-mcp-preset')?.config).toEqual({ id: 'cua-mcp', plugins: [{ id: 'tool-cua', name: '@deepseek-ai/dsh-tool-cua' }] })
     for (const name of inserted.map(entry => entry.name)) {
       if (name === manifest.name) continue
       expect({ ...manifest.dependencies, ...manifest.optionalDependencies }).toHaveProperty(name)

@@ -260,6 +260,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-typert-api-extractor": "workspace:*",
+    "@deepseek-ai/dsh-tool-cua": "workspace:*",
     "@deepseek-ai/dsh-hooks-claude-code": "workspace:*",
     "@deepseek-ai/dsh-hooks-codex": "workspace:*",
     "@deepseek-ai/dsh-schedule": "workspace:*",

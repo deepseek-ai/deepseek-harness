@@ -1216,6 +1216,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'cuaTools',
+    summary: 'Native tool contributions for a preset or an Agent without a preset.',
+    description: 'Native tool contributions for a preset or an Agent without a preset.',
+    methods: [
+      {
+        signature: 'mount(scope: Context, mode: \'raw\' | \'program\'): () => void | Promise<void>',
+        description: 'Install one tool form and its instructions while the provider is available.',
+        parameters: [{ name: 'scope', description: 'Registration context of the preset or uncomposed Agent.' }, { name: 'mode', description: 'Requested form. A raw-only provider always supplies cua.' }],
+        returns: 'Disposer withdrawing this scope\'s tool, instructions and optional skill.',
+      },
+    ],
+  },
+  {
     key: 'deepseekAccount',
     summary: 'Account login, credentials, and client-safe Remote operations.',
     description: 'Account login, credentials, and client-safe Remote operations.',

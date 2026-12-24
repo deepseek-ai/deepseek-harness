@@ -51,7 +51,7 @@ pnpm dsh headless --patch packages/computer-use/cua-macos/examples/macos.cordis.
 
 | 字段 | 默认值 | 含义 |
 | --- | --- | --- |
-| `agentPreset` | `ptc` | 为该预设注册原始 `cua`，在[程序工具所需服务](../cua/README.zh.md#use-this-package)可用时为其他 Agent 注册 `cua_run_code`。`false` 表示全局注册原始 `cua`。预设的工具限制仍然有效。 |
+| `agentPreset` | `ptc` | 字符串保留程序运行时，`false` 只提供原始工具。每个预设通过 [`tool-cua`](../tool-cua/README.zh.md) 选择是否启用电脑操作和调用方式。 |
 | `offerSkill` | `true` | 挂载了 skill 注册表时注册 [`computer-use` skill](../cua/README.zh.md#computer-use-skill-switch)。 |
 | `standaloneRunCode.runtime` / `standaloneRunCode.executor` | 共享 Node / PTC 上限 | 专用 CUA 运行时的资源、启动和嵌套调用设置；参见 [CUA](../cua/README.zh.md)。 |
 | `screenshotTarget` | 未设置 | 截图使用的固定 `{ longEdge, maxBytes }` 请求图片目标。未设置时按 Agent 的模型路由解析，该路由未声明图片输入时拒绝截图。 |

@@ -2,7 +2,7 @@
 import { extname } from 'node:path'
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createScope, type Scope, type ScopeKey } from '@deepseek-ai/dsh-scope'
+import { createScope, scopeOf, scopeParentOf, type Scope, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import type { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
@@ -22,6 +22,7 @@ import {
   COMPUTER_USE_SKILL_NAME,
   COMPUTER_USE_SKILL_PROVIDER,
   readComputerUseRules,
+  registerComputerUseSkill,
 } from './skill.ts'
 
 const programDescription = 'Run a TypeScript program to observe and operate desktop applications. '
@@ -83,8 +84,21 @@ export interface CuaPrograms {
   registerExtension(extension: CuaProgramExtension): () => void
 }
 
+/** Native tool contributions for a preset or an Agent without a preset. */
+export interface CuaTools {
+  /**
+   * Install one tool form and its instructions while the provider is available.
+   * @param scope - Registration context of the preset or uncomposed Agent.
+   * @param mode - Requested form. A raw-only provider always supplies cua.
+   * @returns Disposer withdrawing this scope's tool, instructions and optional skill.
+   */
+  mount(scope: Context, mode: 'raw' | 'program'): () => void | Promise<void>
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
+    /** Present while a native provider accepts scoped tool registrations. */
+    cuaTools: CuaTools
     /** Present while the CUA provider owns a dedicated program runtime. */
     cuaPrograms: CuaPrograms
   }
@@ -110,14 +124,13 @@ function registerComputerUseProvider(
   rules: string | undefined,
   getApiGuidance: () => string,
   isDisclosing: () => boolean,
-  fallbackToRules: boolean,
 ): () => void {
   const includeRules = rules !== undefined
   return ctx.skills.registerProvider((): SkillProvider => ({
     name: COMPUTER_USE_SKILL_PROVIDER,
     list: () => {
       const disclosing = isDisclosing()
-      if (!disclosing && (!fallbackToRules || !includeRules)) return Promise.resolve([])
+      if (!disclosing && !includeRules) return Promise.resolve([])
       let description: string
       if (disclosing) {
         description = includeRules ? COMPUTER_USE_DISCLOSURE_DESCRIPTION : COMPUTER_USE_API_ONLY_DESCRIPTION
@@ -147,12 +160,11 @@ function registerComputerUseProvider(
 }
 
 /**
- * Register raw CUA for Agents on the configured preset and a persistent program tool for every other Agent,
- * including Agents without a preset and compositions without a preset registry.
+ * Publish native CUA for preset plugins and supply the default form to Agents without a preset.
  * @param ctx Provider context owning native calls and registrations.
- * @param config Validated preset selection and dedicated runtime bounds.
- * @param tool Internal native tool; Agents off the configured preset can reach it only through the program.
- * @param guidance Raw-tool operation instructions for the configured preset.
+ * @param config Validated provider settings and dedicated runtime bounds.
+ * @param tool Native tool shared by raw registrations and the private program registry.
+ * @param guidance Raw-tool operation instructions.
  * @param programGuidance Operation instructions available inside cua_run_code.
  * @param releaseInputs Release tracked input on cancellation or environment reset.
  * @returns Exact registration disposer, draining programs before native resources can close.
@@ -206,22 +218,20 @@ var cua = connectCua(() => tools.cua);
         : programGuidance
     },
   })
-  const mountCuaSkill = (scope: Context, getContent: () => string, agent?: Agent): Fiber | undefined => {
-    if (!config.progressiveDisclosure) return undefined
+  const mountCuaSkill = (scope: Context, getContent: () => string): Fiber => {
     return scope.inject(['skills'], (skillCtx) => {
       const computerUseRules = config.offerSkill ? readComputerUseRules() : undefined
       skillCtx.effect(() => registerComputerUseProvider(
         skillCtx,
         computerUseRules,
         getContent,
-        () => canDisclose(scope, agent),
-        agent === undefined,
+        () => canDisclose(scope, scopeOf(scope)),
       ), 'cua.skill')
       skillCtx.on('system-prompt/assemble', async (_assembly, context, next) => {
         const nextAssembly = await next()
-        if (!canDisclose(scope, context.agent)) return nextAssembly
         const targetScope = context.agent ?? context.scope
-        const listed = await skillCtx.skills.list(targetScope === undefined ? {} : { scope: targetScope })
+        if (!canDisclose(scope, targetScope)) return nextAssembly
+        const listed = await skillCtx.skills.list({ scope: targetScope })
         const resolved = listed.find(summary => summary.name === COMPUTER_USE_SKILL_NAME)
         if (resolved?.provider === COMPUTER_USE_SKILL_PROVIDER && resolved.invocation.modelInvocable) return nextAssembly
         return {
@@ -232,25 +242,23 @@ var cua = connectCua(() => tools.cua);
       })
     })
   }
-  // Raw mode registers the native tool; program mode includes the private registry that offers cua_run_code.
-  const register = (scope: Context, source: ToolDefinition | PtcToolRegistry, instructions: PromptSection): (() => void) => {
-    const removeTool = source instanceof PtcToolRegistry ? scope.tools.include(source) : scope.tools.register(source)
-    try {
-      const removePrompt = scope.systemPrompt.section(instructions)
-      return () => { try { removePrompt() } finally { removeTool() } }
-    } catch (error) { removeTool(); throw error }
+  if (config.agentPreset !== false && config.agentPreset !== 'ptc') {
+    ctx.logger.warn('CUA agentPreset no longer selects a preset. Add @deepseek-ai/dsh-tool-cua with mode: raw to the target preset.')
   }
-  if (config.agentPreset === false) {
-    const skillFiber = mountCuaSkill(ctx, rawText)
-    const remove = register(ctx, tool, rawInstructions(ctx))
-    return async () => { try { await skillFiber?.dispose() } finally { remove() } }
-  }
+  const register = (scope: Context, source: ToolDefinition | PtcToolRegistry) =>
+    scope.effect(function* () {
+      const standalone = source instanceof PtcToolRegistry
+      if (config.progressiveDisclosure) {
+        yield mountCuaSkill(scope, standalone ? () => programGuidance : rawText).dispose
+      } else if (config.offerSkill) {
+        yield scope.inject(['skills'], registerComputerUseSkill).dispose
+      }
+      yield standalone ? scope.tools.include(source) : scope.tools.register(source)
+      yield scope.systemPrompt.section(standalone ? programInstructions(scope) : rawInstructions(scope))
+    }, 'cua.tool')
   return ctx.inject(['tools', 'agents', 'systemPrompt'], (base) => {
-    const scopes = new Map<Agent, {
-      scope: Scope
-      skillContent: () => string
-      current?: { source: ToolDefinition | PtcToolRegistry; remove: () => void }
-    }>()
+    const uncomposed = new Map<Agent, Scope>()
+    const consumers = new Map<Context, ReturnType<typeof register> | undefined>()
     const registrations = new Map<CuaProgramExtension, { count: number }>()
     let program: PtcToolRegistry | undefined
     let activeRuntime: PtcRuntime | undefined
@@ -261,179 +269,171 @@ var cua = connectCua(() => tools.cua);
     // Cordis drains injected consumers before running the provider's own disposers.
     const isClosing = () => closing || !base.fiber.isLive
     const scheduleReload = (): void => { if (!isClosing()) reload?.() }
-    // The preset registry is optional; while none is mounted no Agent runs the configured preset.
-    const modeOf = (agent: Agent): 'raw' | 'program' =>
-      base.get('agentPresets')?.composedPreset(agent.ctx) === config.agentPreset ? 'raw' : 'program'
-    const sync = (agent: Agent): void => {
-      const mode = modeOf(agent)
-      const source = mode === 'raw' ? tool : program
-      let entry = scopes.get(agent)
-      if (entry?.current?.source === source) return
-      if (entry?.current !== undefined) { entry.current.remove(); delete entry.current }
-      if (source === undefined) return
-      const skillContent = mode === 'raw' ? rawText : () => programGuidance
-      if (entry === undefined) {
-        const scope = createScope(agent.ctx, agent)
-        const active = { scope, skillContent }
-        entry = active
-        scopes.set(agent, active)
-        scope.ctx.effect(() => () => { scopes.delete(agent) }, 'cua.agent-tools')
-        mountCuaSkill(scope.ctx, () => active.skillContent(), agent)
-      } else {
-        entry.skillContent = skillContent
-      }
-      const remove = register(
-        entry.scope.ctx,
-        source,
-        mode === 'raw' ? rawInstructions(entry.scope.ctx) : programInstructions(entry.scope.ctx),
-      )
-      entry.current = { source, remove }
+    let ready: () => Promise<void>
+    const mount: CuaTools['mount'] = (scope, mode) => {
+      if (config.agentPreset === false || mode === 'raw') return register(scope, tool)
+      return scope.effect(function* () {
+        consumers.set(scope, program && register(scope, program))
+        yield () => {
+          const remove = consumers.get(scope)
+          consumers.delete(scope)
+          return remove?.()
+        }
+        yield scope.on('agent/created', async () => { await ready() })
+      }, 'cua.program-consumer')
     }
-    const syncAll = (): void => { for (const agent of base.agents.list()) sync(agent) }
-    // A preset or registry change updates each Agent separately, so one failed registration leaves the others current.
-    const resync = (agent: Agent): void => {
-      try { sync(agent) } catch (error) { base.logger.warn(`CUA tool scope update failed: ${String(error)}`) }
+    const attachUncomposed = (agent: Agent): void => {
+      // A retired preset still owns its scope. Losing the registry must never enable an omitted tool.
+      if (scopeParentOf(agent) !== undefined || uncomposed.has(agent)) return
+      const scope = createScope(agent.ctx, agent)
+      uncomposed.set(agent, scope)
+      scope.ctx.effect(() => () => { uncomposed.delete(agent) }, 'cua.uncomposed')
+      mount(scope.ctx, 'program')
     }
-    const resyncAll = (): void => { for (const agent of base.agents.list()) resync(agent) }
-    // Hosts without a model (MCP frontends) and companion plugins share cuaPrograms across runtime reloads.
-    base.provide('cuaPrograms', {
-      release: async (agent: Agent) => {
-        try {
-          let pending: Promise<void>
-          do {
-            pending = stackTransition
-            await pending
-          } while (pending !== stackTransition)
-          if (failedRemoval) throw failedRemoval.error
-          await activeRuntime?.release(agent)
-        } catch (error) {
-          try { await releaseInputs(agent) }
-          catch (cleanup) {
-            throw new AggregateError([error, cleanup], `Environment release failed: ${String(error)}. Held-input cleanup failed: ${String(cleanup)}`)
-          }
-          throw error
-        }
-        await releaseInputs(agent)
-      },
-      releaseInputs,
-      screenshotRequestTarget: image => config.screenshotTarget === undefined
-        ? undefined : fixedScreenshotTarget(config.screenshotTarget, image),
-      registerExtension: (extension: CuaProgramExtension) => {
-        let registered = true
-        const registration = registrations.get(extension) ?? { count: 0 }
-        registration.count++
-        if (registration.count === 1) {
-          registrations.set(extension, registration)
-          scheduleReload()
-        }
-        return () => {
-          if (!registered) return
-          registered = false
-          registration.count--
-          if (registration.count > 0) return
-          registrations.delete(extension)
-          scheduleReload()
-        }
-      },
-    } satisfies CuaPrograms)
     base.effect(function* () {
-      yield async () => { await Promise.all([...scopes.values()].map(({ scope }) => scope.dispose())) }
-      const mountProgramStack = () => {
-        const activeExtensions = [...registrations.keys()]
-        const initializerSource = [
-          `globalThis.cua = (await import(${programBridgeUrl})).connectCua(() => tools.cua);`,
-          ...activeExtensions.map(extension => extension.initializer),
-        ].join('\n')
-        const runtimeCtx = base.isolate('ptcRuntime')
-        const runtime = runtimeCtx.use(NodePtcRuntime, config.standaloneRunCode.runtime)
-        let programs: Fiber | undefined
-        const initializer = runtimeCtx.use({
-          name: 'cua-program-initializer', inject: ['ptcRuntime'],
-          apply(owner: Context) {
-            // Restoring a runtime dependency can reactivate this plugin before an extension change retries cleanup.
-            if (failedRemoval) return
-            owner.effect(function* () {
-              const removeInitializer = owner.ptcRuntime.registerEnvironmentInitializer(initializerSource)
-              activeRuntime = owner.ptcRuntime
-              yield async () => {
-                // Concurrent release calls must still reach the runtime while it drains retained processes.
-                try {
-                  await removeInitializer()
-                } catch (error) {
-                  // Cordis logs disposer errors and resolves Fiber.dispose(). Keep the retryable runtime operation.
-                  failedRemoval = { error, retry: removeInitializer }
-                  throw error
-                } finally {
-                  activeRuntime = undefined
-                }
+      yield async () => { await Promise.all([...uncomposed.values()].map(scope => scope.dispose())) }
+      // Cancel and drain program calls before waiting for preset consumers to release the service.
+      yield base.provide('cuaTools', { mount } satisfies CuaTools)
+      if (config.agentPreset !== false) {
+        // Hosts without a model (MCP frontends) and companion plugins share cuaPrograms across runtime reloads.
+        base.provide('cuaPrograms', {
+          release: async (agent: Agent) => {
+            try {
+              let pending: Promise<void>
+              do {
+                pending = stackTransition
+                await pending
+              } while (pending !== stackTransition)
+              if (failedRemoval) throw failedRemoval.error
+              await activeRuntime?.release(agent)
+            } catch (error) {
+              try { await releaseInputs(agent) }
+              catch (cleanup) {
+                throw new AggregateError([error, cleanup], `Environment release failed: ${String(error)}. Held-input cleanup failed: ${String(cleanup)}`)
               }
-              const child = owner.use({
-                name: 'cua-program-tools', inject: ['ptcRuntime', 'tools', 'workingDirectory'],
-                apply(consumer: Context) {
-                  const registry = new PtcToolRegistry(consumer, {
-                    name: 'cua_run_code', description: programDescription, runtime: consumer.ptcRuntime,
-                    config: config.standaloneRunCode.executor,
-                  })
-                  consumer.effect(() => registry.register(tool), 'cua.program-binding')
-                  for (const extension of activeExtensions) {
-                    consumer.effect(() => registry.register(extension.tool), 'cua.program-extension')
-                  }
-                  consumer.effect(function* () {
-                    yield () => {
-                      if (program !== registry) return
-                      program = undefined
-                      syncAll()
-                    }
-                    program = registry
-                    syncAll()
-                  }, 'cua.program-publication')
-                },
-              })
-              programs = child
-              yield () => { programs = undefined }
-              yield child.dispose
-            }, 'cua.environment-initializer')
-          },
-        })
-        return {
-          async awaitReady(): Promise<void> {
-            if (!runtime.isDisposed) await runtime.await()
-            await initializer.await()
-            await programs?.await()
-            if (failedRemoval) throw failedRemoval.error
-          },
-          async dispose(): Promise<void> {
-            const retry = failedRemoval?.retry
-            try { await initializer.dispose() }
-            finally { await runtime.dispose() }
-            if (retry) {
-              await retry()
-              failedRemoval = undefined
+              throw error
             }
-            if (failedRemoval) throw failedRemoval.error
+            await releaseInputs(agent)
           },
+          releaseInputs,
+          screenshotRequestTarget: image => config.screenshotTarget === undefined
+            ? undefined : fixedScreenshotTarget(config.screenshotTarget, image),
+          registerExtension: (extension: CuaProgramExtension) => {
+            let registered = true
+            const registration = registrations.get(extension) ?? { count: 0 }
+            registration.count++
+            if (registration.count === 1) {
+              registrations.set(extension, registration)
+              scheduleReload()
+            }
+            return () => {
+              if (!registered) return
+              registered = false
+              registration.count--
+              if (registration.count > 0) return
+              registrations.delete(extension)
+              scheduleReload()
+            }
+          },
+        } satisfies CuaPrograms)
+        const mountProgramStack = () => {
+          const activeExtensions = [...registrations.keys()]
+          const initializerSource = [
+            `globalThis.cua = (await import(${programBridgeUrl})).connectCua(() => tools.cua);`,
+            ...activeExtensions.map(extension => extension.initializer),
+          ].join('\n')
+          const runtimeCtx = base.isolate('ptcRuntime')
+          const runtime = runtimeCtx.use(NodePtcRuntime, config.standaloneRunCode.runtime)
+          let programs: Fiber | undefined
+          const initializer = runtimeCtx.use({
+            name: 'cua-program-initializer', inject: ['ptcRuntime'],
+            apply(owner: Context) {
+              // Restoring a runtime dependency can reactivate this plugin before an extension change retries cleanup.
+              if (failedRemoval) return
+              owner.effect(function* () {
+                const removeInitializer = owner.ptcRuntime.registerEnvironmentInitializer(initializerSource)
+                activeRuntime = owner.ptcRuntime
+                yield async () => {
+                  // Concurrent release calls must still reach the runtime while it drains retained processes.
+                  try {
+                    await removeInitializer()
+                  } catch (error) {
+                    // Cordis logs disposer errors and resolves Fiber.dispose(). Keep the retryable runtime operation.
+                    failedRemoval = { error, retry: removeInitializer }
+                    throw error
+                  } finally {
+                    activeRuntime = undefined
+                  }
+                }
+                const child = owner.use({
+                  name: 'cua-program-tools', inject: ['ptcRuntime', 'tools', 'workingDirectory'],
+                  apply(consumer: Context) {
+                    const registry = new PtcToolRegistry(consumer, {
+                      name: 'cua_run_code', description: programDescription, runtime: consumer.ptcRuntime,
+                      config: config.standaloneRunCode.executor,
+                    })
+                    consumer.effect(() => registry.register(tool), 'cua.program-binding')
+                    for (const extension of activeExtensions) {
+                      consumer.effect(() => registry.register(extension.tool), 'cua.program-extension')
+                    }
+                    consumer.effect(function* () {
+                      yield async () => {
+                        program = undefined
+                        const pending: Promise<void>[] = []
+                        for (const [scope, remove] of consumers) {
+                          consumers.set(scope, undefined)
+                          pending.push(Promise.resolve(remove?.()))
+                        }
+                        await Promise.all(pending)
+                      }
+                      program = registry
+                      for (const scope of consumers.keys()) consumers.set(scope, register(scope, registry))
+                    }, 'cua.program-publication')
+                  },
+                })
+                programs = child
+                yield () => { programs = undefined }
+                yield child.dispose
+              }, 'cua.environment-initializer')
+            },
+          })
+          return {
+            async awaitReady(): Promise<void> {
+              if (!runtime.isDisposed) await runtime.await()
+              await initializer.await()
+              await programs?.await()
+              if (failedRemoval) throw failedRemoval.error
+            },
+            async dispose(): Promise<void> {
+              const retry = failedRemoval?.retry
+              try { await initializer.dispose() }
+              finally { await runtime.dispose() }
+              if (retry) {
+                await retry()
+                failedRemoval = undefined
+              }
+              if (failedRemoval) throw failedRemoval.error
+            },
+          }
         }
-      }
-      let stack = mountProgramStack()
-      const rebuild = async () => {
-        if (isClosing()) return
-        await stack.dispose()
-        if (!isClosing()) stack = mountProgramStack()
-      }
-      reload = () => {
-        stackTransition = stackTransition.then(rebuild, rebuild)
-        // Registration is synchronous. Keep the rejection visible to release and Agent creation.
-        void stackTransition.catch((error: unknown) => {
-          base.logger.error('CUA program reload failed. Change the extensions or reload the provider to retry.', error)
-        })
-      }
-      yield async () => {
-        try { await stackTransition }
-        finally { await stack.dispose() }
-      }
-      yield base.on('agent/created', async ({ agent }) => {
-        if (isClosing()) return
-        if (modeOf(agent) === 'program') {
+        let stack = mountProgramStack()
+        const rebuild = async () => {
+          if (isClosing()) return
+          await stack.dispose()
+          if (!isClosing()) stack = mountProgramStack()
+        }
+        reload = () => {
+          stackTransition = stackTransition.then(rebuild, rebuild)
+          // Registration is synchronous. Keep the rejection visible to release and Agent creation.
+          void stackTransition.catch((error: unknown) => {
+            base.logger.error('CUA program reload failed. Change the extensions or reload the provider to retry.', error)
+          })
+        }
+        yield async () => {
+          try { await stackTransition }
+          finally { await stack.dispose() }
+        }
+        ready = async () => {
           let pending: Promise<void>
           do {
             pending = stackTransition
@@ -445,29 +445,22 @@ var cua = connectCua(() => tools.cua);
             }
             if (isClosing()) return
           } while (pending !== stackTransition)
-          if (modeOf(agent) === 'program' && program === undefined) {
+          if (program === undefined) {
             throw new Error('CUA program tool is unavailable; restore its private runtime and workingDirectory services, or reload the provider')
           }
         }
-        sync(agent)
+      }
+      yield base.on('agent/created', async ({ agent }) => {
+        if (isClosing() || scopeParentOf(agent) !== undefined) return
+        if (config.agentPreset !== false) await ready()
+        if (!isClosing()) attachUncomposed(agent)
       })
       yield base.on('agent-preset/selected', (id) => {
         const agent = base.agents.get(id)
-        if (agent !== undefined) resync(agent)
+        if (agent !== undefined) void uncomposed.get(agent)?.dispose()
       })
-      yield base.inject(['agentPresets'], (registry) => {
-        registry.effect(() => () => { if (!isClosing()) resyncAll() }, 'cua.preset-registry')
-        resyncAll()
-      }).dispose
-      yield () => {
-        closing = true
-        program = undefined
-        for (const entry of scopes.values()) {
-          entry.current?.remove()
-          delete entry.current
-        }
-      }
-      syncAll()
+      yield () => { closing = true }
+      for (const agent of base.agents.list()) attachUncomposed(agent)
     }, 'cua.program-runtime')
   }).dispose
 }

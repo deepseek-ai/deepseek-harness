@@ -67,3 +67,23 @@ it('mounts Agent Mode without a launch patch and detects a one-sided Host row', 
   expect(names(chat)).toEqual(['web_fetch', 'web_search'])
   expect(chat.requestTexts.join('\n')).not.toContain('Current working directory:')
 })
+
+it.for(presets)('exposes the selected native Computer use form in the %s preset', async (preset, test) => {
+  const collect = await contextFixture(test)
+  const provider = new URL('../../../../../snapshots/session/cua-run-code/provider.mjs', import.meta.url).href
+  const desktop = await collect('desktop', [{ id: 'ui-cua', config: { enabled: false } }, { insert: [
+    { id: 'fixture-computer-use', name: '@deepseek-ai/dsh-computer-use' },
+    { id: 'fixture-cua', name: provider },
+  ] }], { preset })
+  const tools = names(desktop).filter(name => name === 'cua' || name === 'cua_run_code')
+  const sdk = desktop.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
+  if (preset === 'ptc') {
+    expect(tools).toEqual([])
+    expect(sdk).toMatch(/\bcua\b/)
+    expect(sdk).not.toContain('cua_run_code')
+  } else {
+    expect(tools).toEqual(preset === 'chat' ? [] : ['cua_run_code'])
+  }
+  expect(desktop.skills.has('computer-use')).toBe(['standard', 'ptc'].includes(preset))
+  if (preset === 'chat') expect(desktop.sections.map(section => section.name)).not.toContain('computer-use:dsh-cua')
+})
