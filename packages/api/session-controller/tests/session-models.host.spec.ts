@@ -146,6 +146,7 @@ async function harness(logged?: {
     runMaintenance: async () => { throw new Error('unexpected maintenance') },
     send: vi.fn(),
     inject: vi.fn(),
+    wake: vi.fn(),
     cancel: vi.fn(),
     followup: vi.fn(),
     steer: vi.fn(),

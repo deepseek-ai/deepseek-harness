@@ -40,7 +40,7 @@ function registerUi(ctx: Context): void {
   // account. Each is read only inside the scope that injects it.
   const present = { accountUi: false, accountSignIn: false }
   let readProfile: (() => Promise<DeepseekChatImportAccount | null>) | undefined
-  ctx.inject(['accountUi', 'remote.account'], (scope: Context) => {
+  ctx.inject(['accountUi', 'remote:account'], (scope: Context) => {
     scope.effect(() => {
       readProfile = async () => {
         const profile = await scope.remote.account.getProfile(scope.accountUi.clientMetadata(ctx.locale.getSnapshot().active))
@@ -163,7 +163,7 @@ function registerUi(ctx: Context): void {
  */
 export async function mountImport(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.deepseekChatImport', ...inject.slice(1)], registerUi)
+  const ui = ctx.inject(['remote:deepseekChatImport', ...inject.slice(1)], registerUi)
   return async () => {
     await ui.dispose()
     await unmountRemote()

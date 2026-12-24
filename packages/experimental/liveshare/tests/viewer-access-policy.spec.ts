@@ -199,7 +199,7 @@ describe('share reader access policy', () => {
     const { decide } = await fixture()
     for (const action of GLOBAL_ACTIONS) expect(decide(action, GLOBAL)).toEqual(ALLOW)
     for (const action of ['settings/describe', 'goals/get', 'session/events', 'session/follow', 'session/create',
-      'session/search', 'event:api-session/status'] as const) {
+      'session/searchStream', 'event:api-session/status'] as const) {
       expect(decide(action, GLOBAL)).toEqual(deny('liveshare/read-only'))
     }
   })
@@ -304,6 +304,18 @@ describe('share reader access policy', () => {
     expect(decide('workspace/follow', workspace('private-ws'))).toEqual(deny('liveshare/read-only'))
     expect(decide('workspace/follow', workspace('missing-ws'))).toEqual(deny('liveshare/read-only'))
     expect(decide('workspace/rename', workspace('shared-ws'))).toEqual(deny('liveshare/read-only'))
+  })
+
+  it('refuses to replace the resources of a saved environment', async () => {
+    const { decide } = await fixture()
+    // The request names an environment and no Workspace, so the write is decided on the global resource.
+    expect(decide('workspace/updateEnvironment', GLOBAL)).toEqual(deny('liveshare/read-only'))
+  })
+
+  it('refuses to answer which directories exist on the owner\'s machine', async () => {
+    const { decide } = await fixture()
+    // The check accepts any path, so a viewer that could call it would learn the owner's directory layout.
+    expect(decide('workspace/checkResources', GLOBAL)).toEqual(deny('liveshare/read-only'))
   })
 
   it('allows forking the shared Session and the reader’s own active fork while the share’s switch is on', async () => {

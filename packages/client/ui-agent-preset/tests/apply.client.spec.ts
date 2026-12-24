@@ -191,7 +191,7 @@ async function bench(options: {
         : { ok: true as const, value: options.selectResult ?? agentPreset })
     },
   }
-  ctx.provide('remote.agentPresets', agentPresets as never)
+  ctx.provide('remote:agentPresets', agentPresets as never)
   Object.assign(remote, { agentPresets })
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
   if (options.describeGate === undefined) {
@@ -387,7 +387,7 @@ describe('ui-agent-preset apply', () => {
 
   it('declares the services it uses', () => {
     expect(inject).toEqual([
-      'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive',
+      'slots', 'sessions', 'locale', 'remote', 'remote:agentPresets', 'remote:settings', 'configForms', 'uiResponsive',
     ])
   })
 

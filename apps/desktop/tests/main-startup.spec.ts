@@ -573,6 +573,8 @@ describe('desktop main startup', () => {
     'initializes a clean %s package with the %s channel', async (packaged, channel) => {
       harness.packageChannel = packaged
       await readyForUpdate()
+      const path = join(harness.app.getPath('userData'), 'desktop', 'settings.json')
+      expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ version: '1', updates: { channel } })
       expect(await invoke(DESKTOP_IPC.updatesChannelGet, 'app')).toMatchObject({ channel, unlocked: false })
     },
   )

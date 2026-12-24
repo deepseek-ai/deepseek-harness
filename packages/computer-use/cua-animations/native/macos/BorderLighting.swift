@@ -30,16 +30,19 @@ struct BorderGrid: Equatable, Sendable {
     let radius: CGFloat
     /// Logical depth of the baked edge. The entrance pulse reaches twice as deep as the settled border.
     let band: CGFloat
+    /// Whether every active owner keeping this border is paused (switches to Cool Mist Gray palette).
+    let paused: Bool
 
-    init(size: CGSize, scale: CGFloat, radius: CGFloat, band: CGFloat = 48) {
+    init(size: CGSize, scale: CGFloat, radius: CGFloat, band: CGFloat = 48, paused: Bool = false) {
         self.size = size
         self.scale = scale
         self.radius = max(0, min(radius, min(size.width, size.height) / 2))
         self.band = band
+        self.paused = paused
     }
 
     func banded(_ band: CGFloat) -> BorderGrid {
-        BorderGrid(size: size, scale: scale, radius: radius, band: band)
+        BorderGrid(size: size, scale: scale, radius: radius, band: band, paused: paused)
     }
 
     var narrow: Bool { min(size.width, size.height) < 2 * band }
@@ -160,6 +163,8 @@ struct BorderFrame: @unchecked Sendable {
 actor BorderLighting {
     /// Seconds the entrance lasts. `BorderColor.h` settles at the same time.
     static let entrance = 2.0
+    /// Seconds a cobalt/gray palette transition lasts when animated.
+    static let paletteTransition = 0.25
     static let shared = BorderLighting(
         resource: Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("WindowBorder.metal"))
     private let resource: URL?
@@ -202,12 +207,13 @@ final class BorderGPU: @unchecked Sendable {
     }
 
     func makeCommand(
-        grid: BorderGrid, seconds: Double, textures: [MTLTexture], tiles: [BorderTilePlacement]
+        grid: BorderGrid, seconds: Double, blendRatio: Float, textures: [MTLTexture], tiles: [BorderTilePlacement]
     ) -> MTLCommandBuffer? {
         guard let command = queue.makeCommandBuffer() else { return nil }
         var window = SIMD4<Float>(
             Float(grid.size.width), Float(grid.size.height), Float(grid.radius), Float(grid.scale))
         var time = Float(seconds)
+        var blend = blendRatio
         for (bandIndex, texture) in textures.enumerated() {
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = texture
@@ -220,6 +226,7 @@ final class BorderGPU: @unchecked Sendable {
             render.setFragmentBytes(&window, length: 16, index: 1)
             render.setVertexBytes(&time, length: 4, index: 3)
             render.setFragmentBytes(&time, length: 4, index: 3)
+            render.setFragmentBytes(&blend, length: 4, index: 4)
             for item in tiles where item.surface == bandIndex {
                 let w = Int(item.region.width)
                 let h = Int(item.region.height)
@@ -240,7 +247,9 @@ final class BorderGPU: @unchecked Sendable {
     }
 
     /// Draws `grid` into the next drawable of each band layer and returns once the GPU has finished them.
-    func render(_ grid: BorderGrid, seconds: Double = BorderLighting.entrance, bands: BorderBands) async -> BorderFrame? {
+    func render(
+        _ grid: BorderGrid, seconds: Double = BorderLighting.entrance, blendRatio: Float? = nil, bands: BorderBands
+    ) async -> BorderFrame? {
         let layout = grid.placement()
         var drawables: [any CAMetalDrawable] = []
         for (band, surface) in zip(bands.layers, layout.surfaces) {
@@ -253,7 +262,8 @@ final class BorderGPU: @unchecked Sendable {
         guard !drawables.isEmpty else { return BorderFrame(drawables: []) }
         guard
             let command = makeCommand(
-                grid: grid, seconds: seconds, textures: drawables.map(\.texture), tiles: layout.tiles)
+                grid: grid, seconds: seconds, blendRatio: blendRatio ?? (grid.paused ? 1 : 0),
+                textures: drawables.map(\.texture), tiles: layout.tiles)
         else {
             return nil
         }

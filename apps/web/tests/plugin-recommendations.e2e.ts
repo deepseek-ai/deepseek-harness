@@ -3,8 +3,10 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Page } from 'playwright'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { CONNECTOR_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
+import type {} from '@deepseek-ai/dsh-skill'
 import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   fixtureUserPrompts, launchWebScaffold, watchConsole, type WebScaffold,
@@ -42,7 +44,7 @@ describe('official plugin recommendation in a conversation', () => {
     }
   })
 
-  it('offers the action-card block as one card below the answer, and reports a dismissal on the next request', async () => {
+  it('offers one card below the answer and keeps it dismissed after reload', async () => {
     const tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await connectFreshWorkspace(page, scaffold.workspaceCwd)
@@ -61,6 +63,27 @@ describe('official plugin recommendation in a conversation', () => {
     const cardBox = await card.boundingBox()
     expect(answerBox).not.toBeNull()
     expect(cardBox!.y).toBeGreaterThanOrEqual(answerBox!.y + answerBox!.height)
+    expect(await card.evaluate((element) => {
+      const tail = element.closest('[data-turn-tail]')!
+      const actions = tail.querySelector(':scope > [data-clock="end"]')!
+      const gap = () => actions.getBoundingClientRect().top - element.getBoundingClientRect().bottom
+      const { marginTop, marginBottom } = getComputedStyle(element)
+      const actionsGap = gap()
+      const other = document.createElement('div')
+      other.setAttribute('data-slot-item', '')
+      other.style.display = 'contents'
+      const group = document.createElement('div')
+      group.setAttribute('data-turn-card', '')
+      other.append(group)
+      const seat = element.closest('[data-slot-item]')!
+      seat.before(other)
+      const mixedGap = gap()
+      seat.after(other)
+      const between = group.getBoundingClientRect().top - element.getBoundingClientRect().bottom
+      const lastGap = actions.getBoundingClientRect().top - group.getBoundingClientRect().bottom
+      other.remove()
+      return { marginTop, marginBottom, actionsGap, mixedGap, between, lastGap }
+    })).toEqual({ marginTop: '0px', marginBottom: '0px', actionsGap: 20, mixedGap: 20, between: 10, lastGap: 20 })
     // The answer's action-card block stays hidden; only the card below shows its proposal.
     expect(await page.getByText('enable_official_plugin').count()).toBe(0)
     expect(await page.locator('.md-code-block').count()).toBe(0)
@@ -70,14 +93,16 @@ describe('official plugin recommendation in a conversation', () => {
     await compareOrRefreshGolden(join(directory, 'offered.expected.md'), await captureStableAria(page, '[data-action-card]', scaffold.workspaceCwd), scaffold.mode)
     await page.setViewportSize({ width: 620, height: 900 })
     expect(await card.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    expect(await card.locator('header').count()).toBe(0)
     await card.getByRole('button', { name: 'Not now', exact: true }).click()
-    await card.getByRole('status').getByText('Dismissed', { exact: true }).waitFor()
+    await expect.poll(() => card.getByRole('button').count()).toBe(1)
     const warnings = tripwire.warnings.length
     await page.reload({ waitUntil: 'load' })
-    await card.getByRole('status').getByText('Dismissed', { exact: true }).waitFor()
+    await card.getByRole('button', { name: 'View details: Voice input', exact: true }).waitFor()
     acknowledgeReloadConnectionLoss(tripwire, warnings)
     expect(await card.count()).toBe(1)
     expect(await card.getByRole('button').count()).toBe(1)
+    expect(await card.getByRole('status').count()).toBe(0)
     expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === voiceBundle)?.enabled).toBe(false)
     await compareOrRefreshGolden(join(directory, 'dismissed.expected.md'), await captureStableAria(page, '[data-action-card]', scaffold.workspaceCwd), scaffold.mode)
     const statusSettled = scaffold.whenTurnSettled()
@@ -86,7 +111,8 @@ describe('official plugin recommendation in a conversation', () => {
     await statusSettled
     await page.getByText('Voice input is not enabled: you dismissed the card.', { exact: true }).waitFor()
     expect(await card.count()).toBe(1)
-    await card.getByRole('button', { name: 'View details: Voice input', exact: true }).click()
+    // The card padding is part of the details target.
+    await card.click({ position: { x: 12, y: 12 } })
     await page.locator(`[data-plugin-detail="${voiceBundle}"]`).waitFor({ state: 'visible' })
     expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === voiceBundle)?.enabled).toBe(false)
     expect(tripwire.pageErrors).toEqual([])
@@ -94,5 +120,33 @@ describe('official plugin recommendation in a conversation', () => {
     if (scaffold.mode === 'replay') await assertFixtureInventory(directory, [
       'session.v4.jsonl', 'offered.expected.md', 'dismissed.expected.md',
     ])
+  })
+
+  it('names for the model only plugins that have an entry in Plugins', async () => {
+    // The conversation above narrows the listing to its one plugin; the catalogs and the page read the whole one here.
+    restoreCatalog?.()
+    const connectors: readonly string[] = CONNECTOR_BUNDLES
+    const cataloged: Record<string, string[]> = {}
+    for (const [skill, heading] of [
+      ['official-plugins', '## Official plugins'], ['personalized-pages', '## Existing capabilities to check against this page plan'],
+    ] as const) {
+      const definition = await scaffold.ctx.skills.get(skill)
+      const entries = JSON.parse(definition!.content.split(`${heading}\n\n`)[1]!) as { name: string }[]
+      // A connector the profile lacks is installed from its card, so Plugins lists it only afterwards.
+      cataloged[skill] = entries.map(entry => entry.name).filter(name => !connectors.includes(name))
+      expect(cataloged[skill]).toContain(voiceBundle)
+    }
+    const plugins = await newEnglishPage(browser)
+    onTestFinished(() => plugins.close())
+    const tripwire = watchConsole(plugins)
+    await plugins.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await plugins.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
+    const experimental = plugins.locator('[data-plugin-panel] [data-mine-group="experimental"]')
+    await experimental.getByRole('button', { name: /^Show \d+ more$/ }).click()
+    const listed = await plugins.locator('[data-plugin-panel] [data-plugin-package]')
+      .evaluateAll(rows => rows.map(row => row.getAttribute('data-plugin-package')))
+    for (const names of Object.values(cataloged)) expect(names.filter(name => !listed.includes(name))).toEqual([])
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
   })
 })

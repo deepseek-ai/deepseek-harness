@@ -6,7 +6,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { installCua, type CuaConfig, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
 import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
 import { createPermissionParameters } from './permission-guide.ts'
-import { nativeHostArchitecture, prepareNativeExecutable, type SourceSigning } from './native-build.ts'
+import { nativeHostArchitecture, resolveNativeExecutable, type SourceSigning } from './native-build.ts'
 import { createSharedNativeChannel } from './shared-native.ts'
 import { createCompanionLauncher } from './companions.ts'
 import type { NativeChannelFactory } from '@deepseek-ai/dsh-cua/native-client'
@@ -42,7 +42,7 @@ interface InputGap {
   events: 'keyboard' | 'all'
 }
 
-/** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
+/** Helper selection, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
   /** Window watch lifetime in milliseconds after each use. The literal "off" disables watches for this connection. */
   recentActivityWindowMs: number | 'off'
@@ -57,14 +57,10 @@ export interface Config extends CuaConfig {
   }
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
-  /**
-   * Source-build signing: `ad-hoc` (default) binds grants to the code hash;
-   * an object selects an existing certificate in an explicitly configured keychain.
-   * Installed packages and `helperPath` keep their own signature.
-   */
+  /** Retained for existing profiles. Only the build environment selects the signing identity. */
   sourceSigning: SourceSigning
 }
-/** Validate shared operation bounds and macOS source signing before preparing the helper. */
+/** Validate shared operation bounds and macOS interaction settings. */
 export const Config = Schema.object({
   ...CuaConfigFields,
   recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(30_000),
@@ -85,34 +81,26 @@ export const Config = Schema.object({
 /**
  * Mount logged native operations with separate Agent connections to the shared helper.
  * @param ctx - Host context with computer-use, subprocess and tool services.
- * @param config - Validated native preparation and operation bounds.
- * @returns Completion after native preparation and tool registration.
+ * @param config - Validated helper selection and operation bounds.
+ * @returns Completion after registration, or without a provider if the build skipped the helper.
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
+  let helperPath = config.helperPath
+  if (helperPath !== undefined) {
+    if (!isAbsolute(helperPath)) throw new Error('macOS CUA helperPath must be absolute')
+  } else {
+    helperPath = await resolveNativeExecutable({
+      packageRoot: resolve(fileURLToPath(new URL('..', import.meta.url))),
+      architecture: nativeHostArchitecture(process.platform, process.arch), logger: ctx.logger,
+    })
+    ctx.fiber.assertActive()
+    if (helperPath === undefined) return
+  }
   const createChannel: NativeChannelFactory = (owner, native) => createSharedNativeChannel(owner, native, config)
   const backend = { ...config.recentActivityWindowMs === 'off' ? { createChannel } : watchWindowActivity(ctx, config),
     heldInputState: true,
     getGuidance: (kind: 'raw' | 'standalone', systemInput: boolean) => macosGuidance(kind, config.recentActivityWindowMs !== 'off', systemInput, config.inputGap), capabilities: CAPABILITIES,
     acceptsPidSelector: true, permissionParameters: createPermissionParameters(config.permissionPollIntervalMs) }
-  let helperPath = config.helperPath
-  if (helperPath !== undefined) {
-    if (!isAbsolute(helperPath)) throw new Error('macOS CUA helperPath must be absolute')
-  } else {
-    const architecture = nativeHostArchitecture(process.platform, process.arch)
-    const controller = new AbortController()
-    const prepared = prepareNativeExecutable({
-      packageRoot: resolve(fileURLToPath(new URL('..', import.meta.url))),
-      architecture, sourceSigning: config.sourceSigning, subprocess: ctx.subprocess,
-      timeoutMs: config.buildTimeoutMs, graceMs: config.graceMs, signal: controller.signal,
-    })
-    ctx.effect(() => async () => {
-      controller.abort()
-      // The Loader receives preparation failures through apply; disposal only awaits quiescence.
-      await prepared.catch(() => {})
-    }, 'cua-macos.native-preparation')
-    helperPath = await prepared
-    controller.signal.throwIfAborted()
-  }
   const native = installCua(ctx, config, { helperPath, ...backend })
   // The helper application owns the Screen Recording grant; a companion it starts captures under that grant.
   const companions = createCompanionLauncher(ctx, native, createChannel, ctx.logger)

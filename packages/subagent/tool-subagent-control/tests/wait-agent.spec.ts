@@ -2,11 +2,12 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { agentCarrier, emitAgentEvent } from '@deepseek-ai/dsh-agent'
+import { emitAgentEvent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
+import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
@@ -170,7 +171,7 @@ describe('wait_agent', () => {
       const { ctx, agent, handle, fiber } = await setup()
       vi.useFakeTimers()
       const listeners = () => ['agent/inbox/inserted', 'agent/disposed'].map(name =>
-        ctx.events.dispatch('emit', [agentCarrier(agent), name, { agent }]).length)
+        ctx.events.dispatch('emit', [scopeTarget(agent, agent), name, { agent }]).length)
       const baseline = listeners()
       const controller = new AbortController()
       const { result } = await startWait(ctx, agent, { timeout_ms: 10_000 }, controller.signal)

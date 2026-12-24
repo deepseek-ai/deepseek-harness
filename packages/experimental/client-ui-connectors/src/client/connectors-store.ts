@@ -45,7 +45,7 @@ export class ConnectorsController {
   private read = 0
   private disposed = false
 
-  /** @param ctx - the plugin context whose `remote.pluginManager` namespace answers. */
+  /** @param ctx - the plugin context whose `remote:pluginManager` namespace answers. */
   constructor(private readonly ctx: ClientContext) {}
 
   /** Stop publishing late settlements. */

@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { access, chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import type {} from '@deepseek-ai/dsh-experimental-forge-session'
@@ -1715,6 +1715,12 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   const checkoutName = checkout.getByText(branch, { exact: true })
   await checkoutName.waitFor({ timeout: 20_000 })
   await checkout.getByText('工作树 · 基于 release', { exact: true }).waitFor()
+  // The folder row keeps naming the folder the Session was created in, while the checkout row names the worktree.
+  const mainFolder = panel.locator('[data-session-panel-project]')
+  expect(await mainFolder.count()).toBe(1)
+  expect(await mainFolder.getByText(basename(project), { exact: true }).count()).toBe(1)
+  expect(await mainFolder.getByText(abbreviateHomePath(dirname(project), homedir()), { exact: true }).count()).toBe(1)
+  expect(await mainFolder.getByText(branch, { exact: true }).count()).toBe(0)
   await checkoutName.hover()
   await page.getByRole('tooltip').filter({ hasText: `工作树（基于 release）：${abbreviateHomePath(directory, homedir())}` }).waitFor()
   await page.mouse.move(0, 0)
@@ -1968,7 +1974,7 @@ it.skipIf(MODE === 'record')('marks a draft change request ready for review and 
   await menu.getByText('将 #9 合并到 main', { exact: true }).waitFor()
   await compareOrRefreshGolden(join(EXPECTED, 'merge-menu.expected.md'), await captureStableAria(page, '[role="menu"]', scaffold.workspaceCwd), MODE)
   await writeFile(join(root, 'state.json'), JSON.stringify({ ready: true, mergedAt: null, head: 'c'.repeat(40) }))
-  scaffold.ctx.forge.refresh({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 })
+  scaffold.ctx.forge.status.refresh({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 })
   const stale = menu.getByRole('menuitem', { name: '提交已更新，请重新检查后再打开合并菜单', exact: true })
   await stale.waitFor()
   expect(await stale.isDisabled()).toBe(true)
@@ -2341,8 +2347,8 @@ it.skipIf(MODE === 'record')('shows the local changes of the Session by scope an
   await expect.poll(() => wide.count()).toBe(0)
   await writeFile(join(root, 'state.json'), JSON.stringify({ ready: false, mergedAt: null, head: 'd'.repeat(40) }))
   await writeFile(join(root, 'pr-9.refused'), PR9_REFUSAL)
-  scaffold.ctx.forge.refresh({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 })
-  await expect.poll(() => scaffold.ctx.forge.latest({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 }),
+  scaffold.ctx.forge.status.refresh({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 })
+  await expect.poll(() => scaffold.ctx.forge.status.latest({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 }),
     { timeout: 20_000 }).toMatchObject({ snapshot: { headSha: 'd'.repeat(40) } })
   await showSessionPanel(page)
   const expand = draft.getByRole('button', { name: '展开 #9', exact: true })
@@ -2643,6 +2649,8 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   // of notes.txt below it up; the positions this test measures for a drag hold only after that.
   await file.locator('[data-forge-diff-gap]').waitFor({ state: 'detached', timeout: 20_000 })
 
+  // The press that opened the view left the pointer where the panel's button was, which is over a diff row now.
+  await page.mouse.move(0, 0)
   // The plus appears only on the hovered side of the hovered row, for the code as for the line number.
   expect(await plus('R3').isVisible()).toBe(false)
   await code(3).hover()

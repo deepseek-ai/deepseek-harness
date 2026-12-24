@@ -23,7 +23,7 @@ describe('Cordis listener removal during dispatch', () => {
     const ctx = root()
     const removed = vi.fn()
     const dispose = ctx.on(event as never, removed)
-    ctx.on(event as never, () => { dispose() }, true)
+    ctx.on(event as never, () => { dispose() }, { prepend: true })
     const remaining = vi.fn()
     ctx.on(event as never, remaining)
 
@@ -39,7 +39,7 @@ describe('Cordis listener removal during dispatch', () => {
     ctx.on(waterfallEvent as never, (value: number, next: () => number) => {
       dispose()
       return value + next()
-    }, true)
+    }, { prepend: true })
     const remaining = vi.fn((value: number, next: () => number) => value + next())
     ctx.on(waterfallEvent as never, remaining)
     const terminal = vi.fn(() => 2)

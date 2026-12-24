@@ -1,4 +1,0 @@
-# Turn on the new file preview, which General settings otherwise leaves off.
-- id: ui-sidebar-documentpreview
-  config:
-    newFilePreview: true

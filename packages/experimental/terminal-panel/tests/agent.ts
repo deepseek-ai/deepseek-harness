@@ -24,7 +24,7 @@ export async function agentFor(ctx: Context, id: string, options: { cwd?: string
   })
   return {
     id: sessionId, options: {}, session, model: unsupportedModel(), inbox: unsupportedInbox(), status: 'idle', ctx,
-    send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
+    send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, wake: () => {}, cancel() {},
     runMaintenance: job => job(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }

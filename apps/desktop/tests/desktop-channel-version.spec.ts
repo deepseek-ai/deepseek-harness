@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { desktopCiVersion } from '../scripts/desktop-ci-version.mjs'
 import { desktopBuildVersionPrefix } from '../scripts/desktop-build-version.mjs'
@@ -52,4 +53,17 @@ it.each(['stable', 'develop', 'nightly'] as const)('accepts a %s prerelease in a
   }, 'win32', 'x64')
   expect(config.extraMetadata).toMatchObject({ version })
   expect(config.publish).toBeNull()
+})
+
+it.each([
+  [undefined, 'arm64'], ['x64', 'x64'],
+] as const)('with target override %s, uses %s for Electron, native files and Office', (override, expected) => {
+  const config = createElectronBuilderConfig({
+    DSH_DESKTOP_APP_ID: 'com.example.channel-test', DSH_DESKTOP_UNSIGNED: '1',
+    DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
+    npm_config_arch: 'arm64', DSH_DESKTOP_TARGET_ARCH: override,
+  }, 'win32', 'x64')
+  expect(config).toHaveProperty('electronDist', join(import.meta.dirname, '..', '.desktop-build', 'targets', 'win-' + expected, 'electron'))
+  expect(config.files).toContain(`lib/native/win32-${expected}/shared-texture-hop.node`)
+  expect(config.asarUnpack).toContain(`**/node_modules/@deepseek-ai/libreoffice-kit-win32-${expected}/**/*`)
 })

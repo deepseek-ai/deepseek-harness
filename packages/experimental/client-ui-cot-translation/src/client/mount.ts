@@ -32,10 +32,6 @@ async function registerUi(ctx: Context, lifetime: AbortController): Promise<void
   ctx.effect(() => [
     ctx.remote.$on('settings/document-updated', invalidate),
     ctx.remote.$on('llm/adapters-updated', invalidate),
-    ctx.remote.$on('deepseek-account/session-expired', invalidate),
-    ctx.remote.$on('deepseek-account/model-sign-in-required', invalidate),
-    ctx.remote.$on('credentials/record-updated', invalidate),
-    ctx.remote.$on('credentials/reference-updated', invalidate),
   ])
   ctx.on('connection/reset', invalidate)
   const read = async (): Promise<RemoteResult<CotTranslationSnapshot> | undefined> => {
@@ -123,7 +119,7 @@ export async function mountTranslation(ctx: Context, contribution: TypertRemoteC
   ctx.on('internal/plugin', (fiber) => { if (fiber === ctx.fiber && fiber.uid === null) lifetime.abort() })
   ctx.effect(() => () => { lifetime.abort() }, 'cot-translation: query cancellation')
   const unmountRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.cotTranslation', ...inject.slice(1)], child => registerUi(child, lifetime))
+  const ui = ctx.inject(['remote:cotTranslation', ...inject.slice(1)], child => registerUi(child, lifetime))
   try { await ui } catch (error) { await ui.dispose(); await unmountRemote(); throw error }
   return async () => { await ui.dispose(); await unmountRemote() }
 }

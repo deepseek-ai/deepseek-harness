@@ -20,12 +20,11 @@ async function boot(config: { personaPrefix?: string; personaSuffix?: string }) 
 it('reads the current persona at each assembly while the plugin and its registrations stay mounted', async () => {
   const { ctx, live } = await boot({ personaPrefix: 'First persona.' })
   ctx.systemPrompt.section({ name: 'kept', order: 10, text: 'Kept section.' })
-  const before = live.fiber
   expect(renderPrompt(await ctx.systemPrompt.assemble())).toBe('First persona.\n\nKept section.')
 
   await live.update({ personaPrefix: 'Second persona.', personaSuffix: 'Closing line.' })
 
-  expect(live.entry.fiber === before).toBe(true)
+  expect(live.transitions).toEqual([])
   expect(renderPrompt(await ctx.systemPrompt.assemble())).toBe('Second persona.\n\nKept section.\n\nClosing line.')
 })
 

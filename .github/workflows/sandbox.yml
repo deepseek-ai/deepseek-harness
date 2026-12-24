@@ -19,8 +19,8 @@ env:
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   # Keyless real-kernel sandbox proofs (sandbox Agent Note § Testing): each ladder
@@ -114,10 +114,12 @@ jobs:
 
       # Publish-path rehearsal, Landlock legs only. Build the launcher on its
       # native architecture, then install the local native and harness tarballs
-      # together so registry state cannot mask source/package drift.
+      # together so registry state cannot mask source/package drift. The build
+      # emits artifacts only: these standard runners lack the memory for the
+      # Host aggregate check, which ci.yml runs on the same push.
       - name: Build packages for the pack rehearsal
         if: matrix.runner == 'landlock'
-        run: pnpm run build:official
+        run: pnpm run build:artifacts --profile official --stage-dsh-docs
 
       - name: Packed-distribution e2e (pack → install → confine)
         if: matrix.runner == 'landlock'

@@ -5,11 +5,14 @@ import { compactCheckpointSource } from '@deepseek-ai/dsh-compaction'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import { recentMessages } from '@deepseek-ai/dsh-compaction-basic/src/recent-messages.ts'
 import type { FileText } from '@deepseek-ai/dsh-compaction-basic/src/recent-messages.ts'
+import type { ToolResultLimits } from '@deepseek-ai/dsh-compaction-basic/src/types.ts'
 import { createMessage, createSystemMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, Message, ToolCallId, UserMessage } from '@deepseek-ai/dsh-llm'
 
 const MODEL = 'test-model'
 const UNLIMITED = Number.MAX_SAFE_INTEGER
+/** Budgets no text in these tests reaches unless a test passes its own. */
+const WIDE: ToolResultLimits = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
 
 /** Prices a recorded message at its character count, so budgets in these tests are exact. */
 function price(message: Message): number {
@@ -48,9 +51,9 @@ function result(id: string, value: string, isError = false): Message {
   return createToolResultMessage({ callId: callId(id), content: [text(value)], isError })
 }
 
-/** Records every message without a token budget. */
-function record(messages: readonly Message[]): string | undefined {
-  return recentMessages(messages, UNLIMITED, price, fileText)
+/** Records every message under budgets that cut nothing unless `limits` says otherwise. */
+function record(messages: readonly Message[], limits = WIDE): string | undefined {
+  return recentMessages(messages, UNLIMITED, price, fileText, limits)
 }
 
 describe('recent messages recorded in a checkpoint', () => {
@@ -169,7 +172,7 @@ describe('recent messages recorded in a checkpoint', () => {
       result('good', 'file body'),
     ]
 
-    expect(recentMessages(messages, UNLIMITED, price, fileText, true)).toBe([
+    expect(recentMessages(messages, UNLIMITED, price, fileText, WIDE, true)).toBe([
       '[Assistant] editing',
       '[Tool call] edit({"path":"a.ts"})',
       '[Tool error] old_string not found',
@@ -218,6 +221,50 @@ describe('recent messages recorded in a checkpoint', () => {
     expect(record([result('earlier', 'orphan'), user(text('next'))])).toBe('[User] next')
   })
 
+  it('cuts the middle of a long tool argument string and of a long result', () => {
+    const limits: ToolResultLimits = { thresholdChars: 40, headChars: 6, tailChars: 4 }
+    const args = `{"content":"${'a'.repeat(60)}"}`
+    const output = `first ${'b'.repeat(60)} last`
+    const messages: Message[] = [
+      assistant(call('write-1', 'write', args)),
+      result('write-1', output),
+    ]
+
+    expect(record(messages, limits)).toBe([
+      `[Tool call] write({"cont\n[... ${args.length - 10} characters omitted ...]\naa"})`,
+      `[Tool result] first \n[... ${output.length - 10} characters omitted ...]\nlast`,
+    ].join('\n'))
+  })
+
+  it('keeps text of exactly the threshold whole and cuts one character more', () => {
+    const limits: ToolResultLimits = { thresholdChars: 40, headChars: 0, tailChars: 0 }
+    const step = (value: string): Message[] => [assistant(call('a', 'bash')), result('a', value)]
+
+    expect(record(step('x'.repeat(40)), limits)).toBe(`[Tool call] bash({})\n[Tool result] ${'x'.repeat(40)}`)
+    // Without a head or a tail only the count of omitted characters stays.
+    expect(record(step('x'.repeat(41)), limits)).toBe('[Tool call] bash({})\n[Tool result] \n[... 41 characters omitted ...]')
+  })
+
+  it('counts and cuts by Unicode code point', () => {
+    const limits: ToolResultLimits = { thresholdChars: 40, headChars: 3, tailChars: 2 }
+    const step = (value: string): Message[] => [assistant(call('a', 'bash')), result('a', value)]
+    // 30 code points in 60 UTF-16 code units stay under the threshold.
+    const emoji = '😀'.repeat(30)
+    const output = `ab😀${'c'.repeat(40)}😀z`
+
+    expect(record(step(emoji), limits)).toBe(`[Tool call] bash({})\n[Tool result] ${emoji}`)
+    expect(record(step(output), limits)).toBe(
+      '[Tool call] bash({})\n[Tool result] ab😀\n[... 40 characters omitted ...]\n😀z',
+    )
+  })
+
+  it('cuts neither user input nor assistant text', () => {
+    const limits: ToolResultLimits = { thresholdChars: 8, headChars: 2, tailChars: 2 }
+    const long = 'word '.repeat(20).trim()
+
+    expect(record([user(text(long)), assistant(text(long))], limits)).toBe(`[User] ${long}\n\n[Assistant] ${long}`)
+  })
+
   it('keeps whole newest messages and stops at the first one that does not fit', () => {
     const messages: Message[] = [
       user(text('ok')),
@@ -228,8 +275,8 @@ describe('recent messages recorded in a checkpoint', () => {
     const middle = `[Assistant] ${'a'.repeat(40)}`
 
     // The oldest message would fit the remaining budget, but recording stops at the first miss.
-    expect(recentMessages(messages, newest.length + 10, price, fileText)).toBe(newest)
-    expect(recentMessages(messages, newest.length + middle.length, price, fileText)).toBe(`${middle}\n\n${newest}`)
+    expect(recentMessages(messages, newest.length + 10, price, fileText, WIDE)).toBe(newest)
+    expect(recentMessages(messages, newest.length + middle.length, price, fileText, WIDE)).toBe(`${middle}\n\n${newest}`)
   })
 
   it('takes or leaves an assistant message together with the results of its tool calls', () => {
@@ -243,17 +290,17 @@ describe('recent messages recorded in a checkpoint', () => {
     const step = '[Assistant] checking\n[Tool call] read({})\n[Tool result] file body'
 
     // One token short of the whole step records neither its text nor its result.
-    expect(recentMessages(messages, newest.length + step.length - 1, price, fileText)).toBe(newest)
-    expect(recentMessages(messages, newest.length + step.length, price, fileText)).toBe(`${step}\n\n${newest}`)
+    expect(recentMessages(messages, newest.length + step.length - 1, price, fileText, WIDE)).toBe(newest)
+    expect(recentMessages(messages, newest.length + step.length, price, fileText, WIDE)).toBe(`${step}\n\n${newest}`)
   })
 
   it('admits a message that exactly spends the budget and none below it', () => {
     const messages = [user(text('exact'))]
     const cost = '[User] exact'.length
 
-    expect(recentMessages(messages, cost, price, fileText)).toBe('[User] exact')
-    expect(recentMessages(messages, cost - 1, price, fileText)).toBeUndefined()
-    expect(recentMessages(messages, 0, price, fileText)).toBeUndefined()
+    expect(recentMessages(messages, cost, price, fileText, WIDE)).toBe('[User] exact')
+    expect(recentMessages(messages, cost - 1, price, fileText, WIDE)).toBeUndefined()
+    expect(recentMessages(messages, 0, price, fileText, WIDE)).toBeUndefined()
   })
 
   it('prices each message as the labelled text it records, a tool step as one message', () => {
@@ -264,7 +311,7 @@ describe('recent messages recorded in a checkpoint', () => {
     recentMessages([message, step, result('a', 'file body')], UNLIMITED, (candidate) => {
       priced.push(candidate)
       return 1
-    }, fileText)
+    }, fileText, WIDE)
 
     expect(priced).toEqual([
       { ...step, content: [{ type: 'text', text: '[Tool call] read({})\n[Tool result] file body' }] },

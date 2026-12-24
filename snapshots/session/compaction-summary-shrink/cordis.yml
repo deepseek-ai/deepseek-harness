@@ -1,0 +1,32 @@
+# The trigger is 7,098 tokens: the 10,098-token window less 3,000 tokens of
+# headroom, which give a summary request at the trigger the 2,250 tokens it is
+# sent with at least. The second tool result takes the history past the
+# trigger, so the summary request leaves less than that and is resent with its
+# long tool result cut.
+
+- id: agent-instructions
+  disabled: true
+
+- id: llm-deepseek
+  config:
+    models:
+      - id: deepseek-v4-flash
+        contextWindow: 10098
+        maxTokens: 1000
+
+- id: compaction-basic
+  config:
+    thresholdRatio: 0.8
+    headroomTokens: 3000
+    quoteTokens: 20
+    maxTokens: 2700
+    minSummaryTokens: 2250
+
+- insert:
+    - id: compaction-working-directory
+      name: '../../../packages/test-support/session-snapshot/tests/fixtures/compaction-working-directory.ts'
+
+# Fixed-budget compaction scenario: keep the recorded tool set, whose token counts the thresholds were tuned to.
+- id: tool-fs
+  config:
+    applyPatch: false

@@ -9,14 +9,17 @@
   en: b9d615d0df92cbb7
   zh: 5ecd432522478c8a
 /workspace-controller/summary:
-  en: b7822e9ab1f26abf
-  zh: b052a3d4a20d26a3
+  en: 121a21dc4b105bbb
+  zh: 336672d5a3b63448
 /workspace-controller/table-of-contents:
   en: 4e53164159b5ce41
   zh: 89582dc0294d0776
 /workspace-controller/use-this-package:
-  en: cb9d2ff117197d31
-  zh: 00a450e49a42192e
+  en: 47d531b700675699
+  zh: 686709f07322f8f6
+/workspace-controller/use-this-package/environments:
+  en: a6787da6bb361c40
+  zh: f3a6946b4428c689
 /workspace-controller/use-this-package/first-use-workspace:
   en: 3244cc1defd16b55
   zh: 68d45cb70d9abe9a
@@ -27,8 +30,8 @@
   en: f38466c42287d3db
   zh: 692eb6e5806fe865
 /workspace-controller/known-limitations-and-deferred-work:
-  en: 43b497c19779532e
-  zh: c6d9d3afff774219
+  en: 4184331351754f1b
+  zh: d3b0c91694c4a2d0
 /workspace-controller/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

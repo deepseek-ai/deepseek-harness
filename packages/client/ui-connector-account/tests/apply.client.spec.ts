@@ -73,7 +73,7 @@ async function bench() {
     }
   }
   new Remote()
-  ctx.provide('remote.connectorAccounts', { watch: vi.fn(), start, cancel })
+  ctx.provide('remote:connectorAccounts', { watch: vi.fn(), start, cancel })
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   await ctx.plugin(SlotRegistry)

@@ -172,7 +172,7 @@ export const name = 'cordis-client-runner'
  * namespace parks this plugin until the host side exists, so a page never loads
  * a browser half whose host half it could not reach.
  */
-export const inject = ['loader', 'modules', 'slots', 'remote', 'remote.dynamicCordisRunner']
+export const inject = ['loader', 'modules', 'slots', 'remote', 'remote:dynamicCordisRunner']
 
 /**
  * Client plugin body: build the runner and subscribe the dispatch family.

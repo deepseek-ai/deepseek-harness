@@ -14,10 +14,22 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private BorderBands? bands;
     private BorderGrid? desired, installed;
-    private long? appearedAtMs;
+    private long? appearedAtMs, blendStartedMs;
+    private float blendFrom, blendTarget, installedBlend;
+    private double blendDuration = BorderLighting.PaletteTransition;
     private long periodicMs, settleMs;
     private bool baking, unavailable, closed, frozen;
     private byte alpha = 255;
+
+    private float CurrentBlend(long nowMs)
+    {
+        if (blendStartedMs is not { } start) return blendTarget;
+        double elapsed = (nowMs - start) / 1000.0;
+        if (elapsed >= blendDuration) return blendTarget;
+        double u = Math.Max(0, elapsed / blendDuration);
+        double eased = u * u * (3 - 2 * u);
+        return blendFrom + (blendTarget - blendFrom) * (float)eased;
+    }
 
     internal bool IsAvailable => !unavailable && !closed && Handle != IntPtr.Zero;
 
@@ -87,6 +99,10 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
         desired = null;
         installed = null;
         appearedAtMs = null;
+        blendStartedMs = null;
+        blendFrom = 0;
+        blendTarget = 0;
+        installedBlend = 0;
         frozen = false;
         alarm.Stop();
         if (Handle != IntPtr.Zero && Win32.IsWindowVisible(Handle))
@@ -104,9 +120,11 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
         }
         if (closed || unavailable)
             return;
-        if (!animated && appearedAtMs != null)
+        if (!animated && (appearedAtMs != null || blendStartedMs != null))
         {
             appearedAtMs = null;
+            blendFrom = blendTarget;
+            blendStartedMs = null;
             periodicMs = 0;
             if (desired == next)
             {
@@ -136,6 +154,10 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
                     return;
                 }
             }
+            float initial = next.Paused ? 1f : 0f;
+            blendFrom = initial;
+            blendTarget = initial;
+            blendStartedMs = null;
             if (animated)
             {
                 appearedAtMs = clock.ElapsedMilliseconds;
@@ -148,6 +170,26 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
                 periodicMs = 0;
             }
         }
+        else if (desired.Value.Paused != next.Paused)
+        {
+            float nextTarget = next.Paused ? 1f : 0f;
+            if (animated)
+            {
+                long now = clock.ElapsedMilliseconds;
+                blendFrom = CurrentBlend(now);
+                blendTarget = nextTarget;
+                blendDuration = Math.Max(0.01, BorderLighting.PaletteTransition * Math.Abs(blendTarget - blendFrom));
+                blendStartedMs = now;
+            }
+            else
+            {
+                blendFrom = nextTarget;
+                blendTarget = nextTarget;
+                blendStartedMs = null;
+            }
+            // Start palette transitions immediately without waiting for resize throttling.
+            periodicMs = 0;
+        }
         desired = next;
         settleMs = clock.ElapsedMilliseconds + 45;
         bands?.Place(next, installed);
@@ -158,10 +200,11 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
     {
         if (closed || unavailable || frozen || baking || bands is not { } active || desired is not { } grid)
             return;
-        if (appearedAtMs == null && installed == grid)
+        bool animating = appearedAtMs != null || blendStartedMs != null;
+        if (!animating && installed == grid && installedBlend == blendTarget)
             return;
         long now = clock.ElapsedMilliseconds;
-        long due = appearedAtMs == null ? Math.Min(periodicMs, settleMs) : periodicMs;
+        long due = animating ? periodicMs : Math.Min(periodicMs, settleMs);
         if (due > now)
         {
             alarm.Interval = TimeSpan.FromMilliseconds(Math.Max(1, due - now));
@@ -176,17 +219,34 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
             if (elapsed < BorderLighting.Entrance) seconds = (float)elapsed;
             else appearedAtMs = null;
         }
+        float blend = blendTarget;
+        if (blendStartedMs is { } blendStart)
+        {
+            double elapsed = (now - blendStart) / 1000.0;
+            if (elapsed < blendDuration)
+            {
+                double u = Math.Max(0, elapsed / blendDuration);
+                double eased = u * u * (3 - 2 * u);
+                blend = blendFrom + (blendTarget - blendFrom) * (float)eased;
+            }
+            else
+            {
+                blendStartedMs = null;
+                blendFrom = blendTarget;
+            }
+        }
         var frame = appearedAtMs == null ? grid : grid.Banded(96);
-        periodicMs = now + (appearedAtMs == null ? 100 : 16);
+        bool stillAnimating = appearedAtMs != null || blendStartedMs != null;
+        periodicMs = now + (stillAnimating ? 16 : 100);
         baking = true;
-        _ = BakeAsync(active, frame, seconds);
+        _ = BakeAsync(active, frame, seconds, blend);
     }
 
-    private async Task BakeAsync(BorderBands target, BorderGrid frame, float seconds)
+    private async Task BakeAsync(BorderBands target, BorderGrid frame, float seconds, float blend)
     {
         try
         {
-            bool rendered = await Task.Run(() => target.Render(frame, seconds)).ConfigureAwait(false);
+            bool rendered = await Task.Run(() => target.Render(frame, seconds, blend)).ConfigureAwait(false);
             await dispatcher.InvokeAsync(() =>
             {
                 baking = false;
@@ -203,7 +263,7 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
                     DisableLighting();
                     return;
                 }
-                if (latest == installed && latest != frame)
+                if (latest == installed && installedBlend == blendTarget && (latest != frame || blend != installedBlend))
                 {
                     Schedule();
                     return;
@@ -214,6 +274,7 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
                     return;
                 }
                 installed = frame;
+                installedBlend = blend;
                 Schedule();
             }, DispatcherPriority.Render);
         }

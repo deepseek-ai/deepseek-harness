@@ -26,7 +26,7 @@ const NS = 'connectors'
 const SECTION_ID = 'connectors'
 
 /** Services the section and its state reads need. */
-export const inject = ['slots', 'locale', 'remote', 'remote.pluginManager']
+export const inject = ['slots', 'locale', 'remote', 'remote:pluginManager']
 
 /**
  * Contribute the Connectors section to the Installed Plugins sidebar and follow the Host's bundle changes, then mount
@@ -67,7 +67,7 @@ export async function mountConnectors(ctx: ClientContext, contribution: TypertRe
 
   const unmountRemote = await ctx.remote.$mount(contribution)
   // A profile without the MCP manager keeps the official connectors without custom MCP server entries or `+` action.
-  const custom = ctx.inject(['remote.connectors', 'remote.mcpManager', 'pluginNavigation'], (scope) => {
+  const custom = ctx.inject(['remote:connectors', 'remote:mcpManager', 'pluginNavigation'], (scope) => {
     const servers = new CustomServersController(scope)
     const section = servers.face()
     scope.effect(() => async () => {

@@ -1,5 +1,8 @@
-# The 1,000-token output reservation lowers the trigger from 6,050 to 5,050,
-# between the full history and its condensed replacement.
+# The trigger is 6,050 tokens: the 7,850-token window less 1,800 tokens of
+# headroom. The 1,000-token output reservation does not lower it to 5,050: the
+# history after the first tool step lies between the two and continues
+# uncompacted, and the second tool result takes it past the trigger.
+
 
 - id: agent-instructions
   disabled: true

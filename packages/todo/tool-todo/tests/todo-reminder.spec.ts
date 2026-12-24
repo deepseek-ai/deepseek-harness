@@ -4,6 +4,7 @@ import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import {
+  createTestAgent,
   checkpointRowsOf,
   createUnpublishedSession,
   MemorySessionDataService,
@@ -146,6 +147,7 @@ function sessionAgent(
     ctx: agentCtx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => { throw new Error('todo reminder must enter the current pre-step decision') },
     cancel() {},
@@ -228,7 +230,7 @@ describe('Todo update reminder scheduling', () => {
       textResponse('done'),
     ])
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(SessionId('threshold'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('threshold'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({
       content: [{ type: 'text', text: 'Do the multi-step task.' }],
       source: { kind: 'user' },
@@ -258,7 +260,7 @@ describe('Todo update reminder scheduling', () => {
       textResponse('done'),
     ])
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(SessionId('cadence'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('cadence'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({
       content: [{ type: 'text', text: 'Continue until done.' }],
       source: { kind: 'user' },
@@ -286,7 +288,7 @@ describe('Todo update reminder scheduling', () => {
       textResponse('done'),
     ])
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(SessionId('write-reset'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, SessionId('write-reset'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({
       content: [{ type: 'text', text: 'Update the task list as work changes.' }],
       source: { kind: 'user' },
@@ -475,7 +477,7 @@ describe('Todo update reminder scheduling', () => {
     }
 
     const loopCtx = await loopHarness({ enabled: true, intervalSteps: 1 })
-    const restrictedAgent = await loopCtx.agentLoop.create(SessionId('restricted-tool'), { provider: 'mock', model: 'mock' })
+    const restrictedAgent = await createTestAgent(loopCtx, SessionId('restricted-tool'), { provider: 'mock', model: 'mock' })
     restrictedAgent.session.append('todo/write', { todos: [{ content: 'Pending', status: 'pending' }] })
     appendAssistant(restrictedAgent.session, 1)
     restrictedAgent.ctx.tools.restrict({ deny: ['todo_write'] })

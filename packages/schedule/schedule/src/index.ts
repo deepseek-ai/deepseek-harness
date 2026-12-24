@@ -17,9 +17,11 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionActivity } from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { ScheduleRuntime, type ScheduleRuntimeLimits } from './runtime.ts'
-import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from './storage.ts'
+import { destinationOf, publicTarget, scheduleDomain, scheduleTaskSchema } from './storage.ts'
+import type { ScheduleDestination, ScheduleStoredCreate, ScheduleStoredTarget, ScheduleTask } from './storage.ts'
 import { deliveryHistoryPage } from './delivery-history.ts'
 import { createScheduleRecord, updateScheduleRecord } from './update.ts'
+import { adoptWorkspaceTargets, workspaceOfStoredDirectory } from './workspace-targets.ts'
 import {
   ScheduleInputError, MIN_EVERY_INTERVAL_SECONDS,
 } from './domain.ts'
@@ -27,7 +29,7 @@ import type {
   ScheduleId, ScheduleCatalogEntry, ScheduleCreateRequest, ScheduleDeleteInactiveResult, ScheduleDeliveryHistoryRequest,
   ScheduleDeliveryHistoryResult, ScheduleEditRequest, ScheduleEditResult, ScheduleListRequest,
   ScheduleListResult, SchedulePatch, ScheduleRecord, ScheduleRunRequest, ScheduleRunResult, ScheduleSessionCreateSpec,
-  ScheduleTarget, ScheduleTargetRequest, ScheduleViewRequest, ScheduleViewResult,
+  ScheduleTargetRequest, ScheduleViewRequest, ScheduleViewResult,
 } from './types.ts'
 export type * from './client.ts'
 export { SourceError } from './source-error.ts'
@@ -166,18 +168,21 @@ function activeSessionTasks(domain: Domain<typeof scheduleDomain>, sessionId: Se
 }
 
 /**
- * Copy the present creation values of a requested destination.
+ * Give the stored creation values of a requested destination.
  * @param spec - Requested creation values; omission uses the Host defaults.
- * @returns Creation values without absent members.
+ * @returns the destination by kind, with the Agent preset when one is requested.
  */
-function createSpec(spec: ScheduleSessionCreateSpec | undefined): ScheduleSessionCreateSpec {
-  if (spec?.cwd === '' || spec?.agentPreset === '') {
-    throw new ScheduleInputError('invalid_rule', 'target create cwd and agentPreset must be non-empty when present.')
+function storedCreate(spec: ScheduleSessionCreateSpec | undefined): ScheduleStoredCreate {
+  if (spec?.workspaceId === '' || spec?.cwd === '' || spec?.agentPreset === '') {
+    throw new ScheduleInputError('invalid_rule', 'target create workspaceId, cwd, and agentPreset must be non-empty when present.')
   }
-  return {
-    ...(spec?.cwd === undefined ? {} : { cwd: spec.cwd }),
-    ...(spec?.agentPreset === undefined ? {} : { agentPreset: spec.agentPreset }),
+  if (spec?.workspaceId !== undefined && spec.cwd !== undefined) {
+    throw new ScheduleInputError('invalid_rule', 'target create accepts workspaceId or cwd, not both.')
   }
+  let destination: ScheduleDestination = { kind: 'default' }
+  if (spec?.workspaceId !== undefined) destination = { kind: 'workspace', workspaceId: spec.workspaceId }
+  else if (spec?.cwd !== undefined) destination = { kind: 'directory', cwd: spec.cwd }
+  return { destination, ...(spec?.agentPreset === undefined ? {} : { agentPreset: spec.agentPreset }) }
 }
 
 /**
@@ -187,7 +192,7 @@ function createSpec(spec: ScheduleSessionCreateSpec | undefined): ScheduleSessio
  * @param previous - Sessions involved before the change.
  * @returns Involved Sessions in first-involvement order.
  */
-function involved(actorSessionId: SessionId | undefined, target: ScheduleTarget, previous: readonly SessionId[]): SessionId[] {
+function involved(actorSessionId: SessionId | undefined, target: ScheduleStoredTarget, previous: readonly SessionId[]): SessionId[] {
   const ids = new Set(previous)
   if (actorSessionId !== undefined) ids.add(actorSessionId)
   if (target.kind !== 'new') ids.add(target.sessionId)
@@ -201,14 +206,16 @@ function revisedAt(task: ScheduleTask, now: number): string {
 
 /** Apply one atomic edit through the same timing evaluator as creation. */
 function revisedTask(
-  current: ScheduleTask, patch: SchedulePatch, target: ScheduleTarget | undefined,
+  current: ScheduleTask, patch: SchedulePatch, target: ScheduleStoredTarget | undefined,
   actorSessionId: SessionId | undefined, now: number,
 ): ScheduleTask {
-  const nextTarget = target ?? current.target
+  // A request that repeats the destination the task reports keeps the stored value, so a directory written before
+  // version 3 keeps the form that still names its Workspace.
+  const retargeted = target !== undefined && !isDeepStrictEqual(publicTarget(target), publicTarget(current.target))
+  const nextTarget = retargeted ? target : current.target
   const record = updateScheduleRecord(current.record, patch, now, patch.active === true)
   const changedRule = !isDeepStrictEqual({ ...record, title: current.record.title, prompt: current.record.prompt }, current.record)
   const updatedAt = revisedAt(current, now)
-  const retargeted = target !== undefined && !isDeepStrictEqual(target, current.target)
   let status = current.status
   if (patch.active === false) status = 'paused'
   else if (patch.active === true || changedRule && current.status === 'ended') status = 'active'
@@ -251,6 +258,8 @@ export class ScheduleService extends TypertRemoteService {
     controller: Context['sessionController'] | undefined
   } | undefined
   private stopping = false
+  /** Whether this Host process already ran the upgrade of stored directory targets with a Workspace registry mounted. */
+  private targetsAdopted = false
 
   /**
    * @param ctx - Host services owning storage, dispatch, and Session restoration.
@@ -322,7 +331,10 @@ export class ScheduleService extends TypertRemoteService {
       const tasks = domain.table('tasks')
       const runtime = this.runtime = new ScheduleRuntime(ctx,
         () => [...tasks.entries()].map(([, task]) => task),
-        work => this.serialize(work),
+        work => this.serialize(async () => {
+          await this.upgradeCreationTargets(domain)
+          return await work()
+        }),
         async (task) => {
           await tasks.put(task.record.id, scheduleTaskSchema.parse(task))
           this.emitChanged()
@@ -336,7 +348,11 @@ export class ScheduleService extends TypertRemoteService {
           if ('error' in resolved) throw resolved.error
           return resolved.agent
         },
-        () => this.borrowSessionController())
+        () => this.borrowSessionController(),
+        async (directory) => {
+          const registry = this.ctx.get('workspaceRegistry')
+          return registry === undefined ? undefined : await workspaceOfStoredDirectory(registry, directory)
+        })
       runtime.requestDrive()
       // The composite effect owns resource teardown; this effect only joins initialization.
       return () => undefined
@@ -368,6 +384,36 @@ export class ScheduleService extends TypertRemoteService {
 
   async [Service.init](): Promise<void> {
     await this.initialized
+  }
+
+  /**
+   * Give stored directory targets their Workspace id and announce a change.
+   * @throws when a task cannot be written.
+   */
+  private async adoptTargets(domain: Domain<typeof scheduleDomain>, registry: Context['workspaceRegistry']): Promise<void> {
+    // A rejected pass may have written some targets.
+    let changed = true
+    try {
+      changed = await adoptWorkspaceTargets(this.ctx, registry, domain)
+    } finally {
+      if (changed) this.emitChanged()
+    }
+  }
+
+  /**
+   * Run the upgrade of stored directory targets before a delivery pass, once per Host process and only while a
+   * Workspace registry is mounted. A failure is reported, and the upgrade runs again before the next pass.
+   */
+  private async upgradeCreationTargets(domain: Domain<typeof scheduleDomain>): Promise<void> {
+    if (this.targetsAdopted) return
+    const registry = this.ctx.get('workspaceRegistry')
+    if (registry === undefined) return
+    try {
+      await this.adoptTargets(domain, registry)
+      this.targetsAdopted = true
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`schedule: stored creation targets keep their directories until the next delivery pass: ${String(error)}`)
+    }
   }
 
   /**
@@ -607,7 +653,8 @@ export class ScheduleService extends TypertRemoteService {
       ? await this.resolveTarget(request.patch.target, signal)
       : undefined
     return this.serialize<ScheduleEditResult>(async () => {
-      const tasks = (await this.getDomain()).table('tasks')
+      const domain = await this.getDomain()
+      const tasks = domain.table('tasks')
       signal?.throwIfAborted()
       const current = tasks.get(request.id)
       if (current === undefined) return { id: request.id, code: 'schedule_not_found' }
@@ -669,7 +716,7 @@ export class ScheduleService extends TypertRemoteService {
    * @param signal - Cancellation of the stored Session header read.
    * @returns Stored destination; a `new_once` target reserves its Session identity here.
    */
-  private async resolveTarget(request: ScheduleTargetRequest, signal?: AbortSignal): Promise<ScheduleTarget> {
+  private async resolveTarget(request: ScheduleTargetRequest, signal?: AbortSignal): Promise<ScheduleStoredTarget> {
     switch (request.kind) {
       case 'session': {
         const target = { kind: 'session', sessionId: request.sessionId } as const
@@ -678,10 +725,10 @@ export class ScheduleService extends TypertRemoteService {
       }
       case 'new_once':
         this.requireSessionCreation()
-        return { kind: 'new_once', sessionId: brandString<SessionId>(`session-${randomUUID()}`), create: createSpec(request.create) }
+        return { kind: 'new_once', sessionId: brandString<SessionId>(`session-${randomUUID()}`), create: storedCreate(request.create) }
       case 'new':
         this.requireSessionCreation()
-        return { kind: 'new', create: createSpec(request.create) }
+        return { kind: 'new', create: storedCreate(request.create) }
       /* v8 ignore next 4 -- the cases cover every target kind. */
       default: {
         const unreachable: never = request
@@ -691,7 +738,13 @@ export class ScheduleService extends TypertRemoteService {
   }
 
   /** Check arming prerequisites without activating a Session; repeated inside the mutation FIFO. */
-  private async validateTarget(target: ScheduleTarget, signal?: AbortSignal): Promise<void> {
+  private async validateTarget(target: ScheduleStoredTarget, signal?: AbortSignal): Promise<void> {
+    if (target.kind !== 'session') {
+      const destination = destinationOf(target.create)
+      if (destination.kind === 'workspace' && this.ctx.get('workspaceRegistry')?.get(destination.workspaceId) === undefined) {
+        throw new ScheduleInputError('invalid_rule', `target project "${destination.workspaceId}" does not exist.`)
+      }
+    }
     if (target.kind === 'new') {
       this.requireSessionCreation()
       return
@@ -734,7 +787,7 @@ export class ScheduleService extends TypertRemoteService {
     const floorEnd = this.runtime?.deliveryFloorEnd(task)
     return {
       ...task.record,
-      target: task.target,
+      target: publicTarget(task.target),
       involvedSessionIds: [...task.involvedSessionIds],
       status: task.status,
       ...(task.createdAt === undefined ? {} : { createdAt: task.createdAt }),

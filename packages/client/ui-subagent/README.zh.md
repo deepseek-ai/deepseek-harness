@@ -94,7 +94,7 @@ one-shot 和模式未知的 child 选用只读编辑器。可继续 child 经由
 
 - [ui-conversation](../ui-conversation/README.zh.md)——承载面包屑谱系与编辑器链的聊天界面。
 - [ui-session-panel](../ui-session-panel/README.zh.md)——承载「子智能体」分栏的会话面板。
-- [ui-input-trigger](../ui-input-trigger/README.zh.md)——承载 `@` source 的建议机制。
+- [input-trigger](../input-trigger/README.zh.md)——承载 `@` source 的建议机制。
 - [subagent](../../subagent/subagent/README.zh.md)——可继续 child 背后的宿主能力 seam。
 - [历史Web subagent 对话](../../../.agents/notes/archived/feature/2026-07-27-web-subagent-conversations.md)——目录与编辑器规范。
 - [当前轮次中断](../../subagent/subagent/README.zh.md)——独立 Stop 的语义。

@@ -102,4 +102,3 @@
 .iconPlaceholder, .iconUnavailable { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; }
 .iconPlaceholder { color: var(--dsw-alias-label-secondary); }
 .iconUnavailable { color: var(--dsw-alias-state-warn-primary); }
-.preview { display: block; width: 100%; height: auto; margin-bottom: 24px; }

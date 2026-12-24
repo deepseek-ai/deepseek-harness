@@ -142,7 +142,6 @@ describe.skipIf(!hasPwsh)('pwsh tool over the real pwsh executor', () => {
   it('a background run settles through the REAL job_output tool', async () => {
     const started = await call('pwsh', {
       command: 'Start-Sleep -Milliseconds 300; Write-Output bg-done',
-      description: 'background greeting',
       run_in_background: true,
     })
     expect(started.isError).toBe(false)

@@ -105,7 +105,7 @@ async function base() {
     restoreWorktree: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     continueInProject: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
   }
-  ctx.provide('remote.worktreeUi', worktreeUi)
+  ctx.provide('remote:worktreeUi', worktreeUi)
   ctx.provide('locale', new LocaleRuntime(ctx))
   ctx.locale.setLocale('en')
   const scopes = new Map<SessionId, ReturnType<Context['plugin']>>()

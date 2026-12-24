@@ -1,5 +1,5 @@
-- dialog "Select Workspace Directory":
-  - heading "Select Workspace Directory" [level=2]
+- dialog "Select folder":
+  - heading "Select folder" [level=2]
   - navigation:
     - button "Home"
     - button "browse-golden"

@@ -230,7 +230,7 @@ const ru: Record<DeviceLocaleKey, string> = {
   order: 'Текущее устройство показано первым, если оно распознано. Остальные упорядочены по времени последнего входа. Устройства без сведений о входе указаны в конце.',
   loading: 'Загрузка устройств',
   loadFailed: 'Не удалось загрузить устройства',
-  reload: 'Загрузить снова',
+  reload: 'Обновить',
   current: 'Это устройство',
   phone: 'Мобильное устройство',
   desktop: 'Настольный клиент',
@@ -256,8 +256,8 @@ const ru: Record<DeviceLocaleKey, string> = {
   'logout.in-progress': 'На устройстве {name} уже выполняется выход',
   'logout.no-known-issuer': 'Связанных сеансов на устройстве {name} не найдено',
   'logout.unsupported': 'Устройство {name} не поддерживает удалённый выход',
-  'logout.current-device': 'Выполните выход на {name} с другого устройства',
-  'logout.device-required': 'Для выхода на {name} сначала нужно распознать текущий браузер',
+  'logout.current-device': 'Выполните выход на устройстве {name} с другого устройства',
+  'logout.device-required': 'Для выхода на устройстве {name} сначала нужно распознать текущий браузер',
 }
 
 const pt: Record<DeviceLocaleKey, string> = {

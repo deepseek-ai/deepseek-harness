@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session environment directories",
+    "description": "Keep a session's other directories in step with the saved environment it follows, let workspace-write modify files under them, and list them for the model."
+  }
+}

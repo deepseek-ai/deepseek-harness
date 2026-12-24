@@ -58,6 +58,21 @@ const googlePayload = [[['你好', 'Hello', null, null], ['，世界。', 'world
 const bingPayload = [{ translations: [{ text: '你好，世界。', to: 'zh-Hans' }] }]
 
 describe('anonymous translator', () => {
+  it.each(['deepseek-account', 'deepseek-official'])('explains how to keep %s billing when migrating a profile', (provider) => {
+    expect(Translator.Config['~standard'].validate({ provider })).toMatchObject({
+      issues: [{
+        path: ['provider'],
+        message: 'Set provider to llm. In the auxiliary-model-translation entry, '
+          + `set config.model.provider to ${provider}, config.model.model to deepseek-flash and config.reasoningEffort to 'off'.`,
+      }],
+    })
+  })
+
+  it('keeps a stable error identity even when a bundler renames the constructor', () => {
+    class Aliased extends TranslationError {}
+    expect(new Aliased('TRANSLATION_UNAVAILABLE', 'Unavailable')).toMatchObject({ name: 'TranslationError' })
+  })
+
   it('uses explicitly selected Google with automatic detection and combines translated segments', async () => {
     const { translator, requests } = await fixture((_req, res) => { json(res, googlePayload) })
     const spec = translator.resolve({ text: 'Hello world.', targetLanguage: 'zh', provider: 'google' })

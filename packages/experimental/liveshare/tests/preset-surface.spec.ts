@@ -64,6 +64,7 @@ async function standInAgent(ctx: Context, id: SessionId, cwd: string): Promise<O
     status: 'idle',
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => {},
     cancel: () => {},

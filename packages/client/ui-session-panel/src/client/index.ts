@@ -5,27 +5,32 @@
  * alongside live activity sections rendered uniformly from the
  * `sessionPanelActivities` service, lays out marked rows, offers the fold control
  * and row hover details Factories, and ships the Environment section with the
- * working folder row.
+ * Session's main folder row and, while the Workspace UI is loaded, the
+ * environment row whose button opens the Edit workspace dialog.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
+import type { EnvironmentView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+// Type-only: pulls the `uiWorkspace` service merge.
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { SessionPanelActivityHub, type SessionPanelActivities } from './activities.ts'
 import { EnvironmentSection } from './EnvironmentSection.tsx'
 import { islandSource } from './island.ts'
 import { PanelDetails } from './PanelDetails.tsx'
 import { PanelFold } from './PanelFold.tsx'
+import { ProjectEnvironmentRow } from './ProjectEnvironmentRow.tsx'
 import { ProjectRow } from './ProjectRow.tsx'
 import { SessionPanel } from './SessionPanel.tsx'
 import { SessionPanelToggle } from './SessionPanelToggle.tsx'
 import { ENVIRONMENT_SECTION_ID, sectionSource } from './sections.ts'
 import type {
-  ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected,
+  ProjectEnvironmentRowInjected, ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected,
 } from './slots.ts'
 import { SessionPanelState } from './visibility.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type SessionPanelKey } from './locales.ts'
@@ -55,6 +60,12 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** The environments of a composition without a Workspace Controller client; one array, so the store's value keeps its identity. */
+const NO_ENVIRONMENTS: readonly EnvironmentView[] = []
+
+/** No folder is known to be unavailable; one set, so the store's value keeps its identity. */
+const NO_DIRECTORIES: ReadonlySet<string> = new Set()
+
 /**
  * Required services: the slot registry, dictionaries, the Host facts of the Remote carrier, and the `uiResponsive`
  * owner of the panel's `useMediaQuery` prop.
@@ -64,7 +75,8 @@ export const inject = ['slots', 'locale', 'remote', 'uiResponsive']
 /**
  * Client plugin body: register the dictionaries, provide `sessionPanelActivities`,
  * and register the fold control and row details Factories, the header toggle,
- * the panel, and the Environment section with its project row.
+ * the panel, and the Environment section with its main folder row and, once
+ * the `uiWorkspace` service is available, its environment row.
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
@@ -84,6 +96,22 @@ export function apply(ctx: ClientContext): void {
     getSnapshot: () => ctx.remote.$host,
     subscribe: listener => ctx.on('connection/reset', listener),
   }
+
+  // The Workspace Controller client delivers the saved environments and the folders its checks found unavailable.
+  // Without that service both stores stay empty and the folder row names the main folder alone.
+  const environments = createSnapshotStore<readonly EnvironmentView[]>(NO_ENVIRONMENTS)
+  const unavailableDirectories = createSnapshotStore<ReadonlySet<string>>(NO_DIRECTORIES)
+  ctx.inject(['workspaces'], (scope: ClientContext) => {
+    /** Keep one store on the service's observable while the service is present, and empty it when the service leaves. */
+    const mirror = <Value>(source: ObservableSnapshot<Value>, store: SnapshotStore<Value>, empty: Value, label: string): void => {
+      const follow = (): void => { store.set(source.getSnapshot()) }
+      follow()
+      scope.effect(() => source.subscribe(follow), `ui-session-panel: ${label}`)
+      scope.effect(() => () => { store.set(empty) }, `ui-session-panel: ${label} withdrawn`)
+    }
+    mirror(scope.workspaces.environments, environments, NO_ENVIRONMENTS, 'saved environments')
+    mirror(scope.workspaces.unavailableDirectories, unavailableDirectories, NO_DIRECTORIES, 'unavailable folders')
+  })
 
   ctx.slots.registerFactory({ name: 'conversation.session.panel.fold', scope: 'root' }, PanelFold)
   ctx.slots.registerFactory({ name: 'conversation.session.panel.details', scope: 'root' }, PanelDetails)
@@ -139,6 +167,23 @@ export function apply(ctx: ClientContext): void {
     id: 'project',
     order: 0,
     locale: NS,
-    inject: (): ProjectRowInjected => ({ hooks: { host } }),
+    inject: (): ProjectRowInjected => ({
+      hooks: { host, environments, unavailableDirectories },
+      checkFolders: (resources) => { void ctx.get('workspaces')?.checkResources(resources) },
+    }),
   }, ProjectRow))
+
+  // The environment row opens the Workspace UI's Edit workspace dialog, so it registers while that UI is loaded.
+  ctx.inject(['uiWorkspace'], (scope: ClientContext) => {
+    scope.slots.inject('conversation.session.panel.environment.row', () => scope.slots.register({
+      name: 'conversation.session.panel.environment.row',
+      id: 'environment',
+      // Above the main folder row (0).
+      order: -10,
+      locale: NS,
+      inject: (): ProjectEnvironmentRowInjected => ({
+        editProject: (workspaceId) => { scope.uiWorkspace.editProject(workspaceId) },
+      }),
+    }, ProjectEnvironmentRow))
+  })
 }

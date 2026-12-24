@@ -4,6 +4,6 @@
   - text: 1 total
   - list:
     - listitem:
-      - 'button "signal: SIGTERM; web e2e cancellation printf ''streamed-%s\\n'' marker-line; for _ in $(seq 1 3000); do [ -e .live-job-stream.release ] && break; sleep 0.2; done {{age}}"':
+      - 'button "signal: SIGTERM; web e2e cancellation Emit one live line then hold {{age}}"':
         - 'img "signal: SIGTERM; web e2e cancellation"'
-        - text: printf 'streamed-%s\n' marker-line; for _ in $(seq 1 3000); do [ -e .live-job-stream.release ] && break; sleep 0.2; done {{age}}
+        - text: Emit one live line then hold {{age}}

@@ -287,7 +287,8 @@
   opacity: 1;
 }
 
-/* Compact total count badge beside an activity section title. */
+/* Compact badge: the total count beside an activity section title, and the
+   count and state badges of the Environment section's folder rows. */
 .badges {
   display: inline-flex;
   flex: none;
@@ -314,6 +315,12 @@
 .badgeTotal {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-secondary);
+}
+
+/* A badge that asks for the reader's attention. */
+.badgeAttention {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);
+  color: var(--dsw-alias-state-warn-label);
 }
 
 .srOnly {

@@ -17,6 +17,44 @@ func keypadKeysRetainTheirPhysicalIdentity(_ key: String, _ code: UInt16) throws
     #expect(throws: NativeFailure.self) { try KeyboardInput.modifierFlags(["unsupported"]) }
 }
 
+@Test(arguments: 0...9)
+func keypadDigitAliases(_ digit: Int) throws {
+    let preferred = "Numpad\(digit)"
+    let code = try KeyboardInput.keyCode(preferred)
+    for alias in ["KP_\(digit)", "Keypad\(digit)", "KP\(digit)"] {
+        #expect(try KeyChord.normalizeKey(alias) == preferred)
+        #expect(try KeyboardInput.keyCode(alias) == code)
+    }
+}
+
+@Test(arguments: [("KP_Add", "NumpadAdd"), ("KP_Decimal", "NumpadDecimal"), ("KP_Enter", "NumpadEnter"),
+                  ("KP_Subtract", "NumpadSubtract"), ("KP_Multiply", "NumpadMultiply"), ("KP_Divide", "NumpadDivide"),
+                  ("KP_Equal", "NumpadEqual"), ("left", "ArrowLeft"), ("Right", "ArrowRight"),
+                  ("Up", "ArrowUp"), ("DOWN_ARROW", "ArrowDown"), ("Page_Up", "PageUp"), ("page_down", "PageDown"),
+                  ("minus", "-"), ("Delete", "Backspace"), ("Forward_Delete", "ForwardDelete")])
+func aliasNamesTheSameKey(_ alias: String, _ preferred: String) throws {
+    #expect(try KeyChord.normalizeKey(alias) == preferred)
+    #expect(try KeyboardInput.keyCode(alias) == KeyboardInput.keyCode(preferred))
+}
+
+@Test(arguments: [
+    ("Numpad", "Unknown key name: Numpad"), ("KP", "Unknown key name: KP"), ("NumpadHome", "Unknown key name: NumpadHome"),
+    ("Numpad_1", "Unknown key name: Numpad_1"), ("Keypad_1", "Unknown key name: Keypad_1"),
+    ("KeypadAdd", "Unknown key name: KeypadAdd"), ("KPAdd", "Unknown key name: KPAdd"),
+    ("NumpadPlus", "Unknown key name: NumpadPlus"), ("KP_Period", "Unknown key name: KP_Period"),
+    ("?", "Key '?' needs Shift. Send shift and '/' as separate key events, or use pressKey."),
+    ("Plus", "Key 'Plus' needs Shift. Send shift and '=' as separate key events, or use pressKey."),
+])
+func keyWithoutAKeyCodeIsRefusedAsWritten(_ key: String, _ message: String) {
+    do {
+        _ = try KeyboardInput.keyCode(key)
+        Issue.record("Resolved a key code for \(key)")
+    } catch let error as NativeFailure {
+        #expect(error.code == "INVALID_ARGUMENT")
+        #expect(error.message == message)
+    } catch { Issue.record("Unexpected error: \(error)") }
+}
+
 @Test func middleGestureRetainsItsButtonAndEventFamily() throws {
     let button = try WindowPointerInput.button("middle")
     #expect(button == .center)

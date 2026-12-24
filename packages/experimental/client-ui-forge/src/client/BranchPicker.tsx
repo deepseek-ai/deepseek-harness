@@ -6,7 +6,7 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular,
+  IconGitBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular,
   IconWarningTriangleOutlineRegular, Menu, MenuItemButton, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
@@ -113,7 +113,7 @@ function PickerRow<T>({ option, chosen, choose, close }: {
     if (option.key !== chosen) choose(option.value)
   }, [chosen, choose, close, option])
   return (
-    <MenuItemButton icon={<IconBranchOutlineRegular size={14} />} current={selected} onSelect={select}>
+    <MenuItemButton icon={<IconGitBranchOutlineRegular size={14} />} current={selected} onSelect={select}>
       <span className={css.option} title={option.title}>
         <span className={css.name}>{option.name}</span>
         {option.tag !== undefined && <span className={css.tag}>{option.tag}</span>}

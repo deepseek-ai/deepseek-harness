@@ -197,7 +197,7 @@ export class SessionPanel {
     const inspection = this.inspect()
     const probe = this.current.repository === null ? undefined : this.probe(this.current.repository)
     for (const entry of this.current.changeRequests) {
-      if (entry.ref !== null) this.ctx.forge.refresh(entry.ref)
+      if (entry.ref !== null) this.ctx.forge.status.refresh(entry.ref)
     }
     await Promise.all([inspection, probe])
   }
@@ -215,7 +215,7 @@ export class SessionPanel {
     // A null readiness has its probe in flight, or due after the inspection.
     const probe = repository !== null && readiness !== null && readiness.state !== 'ready' ? this.probe(repository) : undefined
     for (const entry of this.current.changeRequests) {
-      if (entry.ref !== null) this.ctx.forge.refresh(entry.ref, { maxAgeMs: this.config.statusMaxAgeMs })
+      if (entry.ref !== null) this.ctx.forge.status.refresh(entry.ref, { maxAgeMs: this.config.statusMaxAgeMs })
     }
     await Promise.all([inspection, probe])
   }

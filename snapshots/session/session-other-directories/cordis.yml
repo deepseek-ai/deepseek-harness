@@ -1,0 +1,5 @@
+- insert:
+    - id: workspace
+      name: '@deepseek-ai/dsh-workspace'
+    - id: session-other-directories
+      name: '../../../packages/test-support/session-snapshot/tests/fixtures/session-other-directories.ts'

@@ -9,9 +9,8 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ForgeService, { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
-  ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure, ForgeCommitList, ForgeFailure,
-  ForgeProvider,
-  ForgeReadiness, ForgeRepository, MergeRequest,
+  ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeActionProvider, ForgeCodeProvider, ForgeCommitList,
+  ForgeDiscussionProvider, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRepository, ForgeReviewProvider, ForgeStatusProvider,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { GH_COMMANDS } from '@deepseek-ai/dsh-experimental-forge-github/src/commands.ts'
 import ForgeSessionService from '@deepseek-ai/dsh-experimental-forge-session'
@@ -188,6 +187,9 @@ export function snapshot(ref: ChangeRequestRef): ChangeRequestSnapshot {
   }
 }
 
+/** A group of a provider whose members a test may add, replace, or delete. */
+export type Writable<T> = { -readonly [K in keyof T]: T[K] }
+
 /** Provider for `https://fake.test/<owner>/<name>.git` remotes and `https://fake.test/<owner>/<name>/pull/<n>` URLs. */
 export class FakeProvider implements ForgeProvider {
   readonly forge = 'fake'
@@ -202,7 +204,7 @@ export class FakeProvider implements ForgeProvider {
   readonly overrides = new Map<number, Partial<ChangeRequestSnapshot>>()
   readinessImpl: (host: string, signal: AbortSignal) => Promise<ForgeReadiness> = () => Promise.resolve({ state: 'ready', message: null, signIn: null })
   /** Every action in call order, such as `ready 7` or `merge 7 squash <sha>`. */
-  readonly actions: string[] = []
+  readonly calls: string[] = []
   /** Outcome of the next actions; undefined reports success. */
   actionResult: ForgeActionFailure | undefined
   /** Patches or failures the change request diff returns, by number; others return a not-found failure. */
@@ -221,13 +223,52 @@ export class FakeProvider implements ForgeProvider {
   readonly commitLists = new Map<number, ForgeCommitList | ForgeFailure>()
   /** Patches or failures between two commits by `<base>..<head>`; others return a not-found failure. */
   readonly comparisons = new Map<string, string | ForgeFailure>()
-  /** Commit listing; a test deletes it to stand for a provider that does not read commits. */
-  commits?: (ref: ChangeRequestRef, signal: AbortSignal) => Promise<ForgeCommitList | ForgeFailure> = (ref: ChangeRequestRef) =>
-    Promise.resolve(this.commitLists.get(ref.number) ?? { code: 'not-found', message: `no commits of #${ref.number}` })
-  /** Comparison of two commits. */
-  compare?: (ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal) => Promise<string | ForgeFailure> =
-    (_ref: ChangeRequestRef, base: string, head: string) =>
-      Promise.resolve(this.comparisons.get(`${base}..${head}`) ?? { code: 'not-found', message: `no comparison ${base}..${head}` })
+
+  readonly status: Writable<ForgeStatusProvider> = {
+    fetch: (refs) => {
+      this.fetches.push(refs.map(ref => ref.number))
+      return Promise.resolve(new Map(refs.map(ref => [
+        changeRequestKey(ref), this.failures.get(ref.number) ?? { ...snapshot(ref), ...this.overrides.get(ref.number) },
+      ])))
+    },
+  }
+
+  readonly actions: Writable<ForgeActionProvider> = {
+    markReady: (ref) => {
+      this.calls.push(`ready ${ref.number}`)
+      return Promise.resolve(this.actionResult)
+    },
+    changeState: (ref, change) => {
+      this.calls.push(`state ${ref.number} ${change}`)
+      return Promise.resolve(this.actionResult)
+    },
+    merge: (ref, request) => {
+      this.calls.push(`merge ${ref.number} ${request.method} ${request.headSha}`)
+      return Promise.resolve(this.actionResult)
+    },
+  }
+
+  /** Code reads; a test deletes `history` to stand for a provider that does not read commits. */
+  readonly code: Writable<ForgeCodeProvider> = {
+    diff: (ref, headSha) => {
+      this.diffs.push(ref.number)
+      this.diffHeads.push(headSha)
+      return Promise.resolve(this.patches.get(ref.number) ?? { code: 'not-found', message: `no diff of #${ref.number}` })
+    },
+    fileText: (_ref, commit, path) =>
+      Promise.resolve(this.texts.get(`${commit}:${path}`) ?? { code: 'not-found', message: `no ${path} at ${commit}` }),
+    fileUrl: (ref, commit, path) => `${pullUrl(ref.number)}/files/${commit}/${path}`,
+    history: {
+      commits: ref => Promise.resolve(this.commitLists.get(ref.number) ?? { code: 'not-found', message: `no commits of #${ref.number}` }),
+      compare: (_ref, base, head) =>
+        Promise.resolve(this.comparisons.get(`${base}..${head}`) ?? { code: 'not-found', message: `no comparison ${base}..${head}` }),
+    },
+  }
+
+  /** Review reads and writes, empty until a test adds members. */
+  readonly review: Writable<ForgeReviewProvider> = {}
+  /** Description, activity, and comments, empty until a test adds members. */
+  readonly discussion: Writable<ForgeDiscussionProvider> = {}
 
   repositoryFromRemote(url: string): ForgeRepository | undefined {
     const [, host = '', owner = '', name = ''] = /^https:\/\/([a-z.]+\.test)\/([^/]+)\/([^/]+?)\.git$/.exec(url) ?? []
@@ -243,13 +284,6 @@ export class FakeProvider implements ForgeProvider {
     return `https://fake.test/${ref.repository.owner}/${ref.repository.name}/pull/${ref.number}`
   }
 
-  fetch(refs: readonly ChangeRequestRef[]): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>> {
-    this.fetches.push(refs.map(ref => ref.number))
-    return Promise.resolve(new Map(refs.map(ref => [
-      changeRequestKey(ref), this.failures.get(ref.number) ?? { ...snapshot(ref), ...this.overrides.get(ref.number) },
-    ])))
-  }
-
   findByHead(repository: ForgeRepository, branch: string): Promise<readonly ChangeRequestRef[]> {
     this.lookups.push(`${repository.owner}/${repository.name} ${branch}`)
     return Promise.resolve((this.heads.get(branch) ?? []).map(number => ({ repository, number })))
@@ -258,35 +292,6 @@ export class FakeProvider implements ForgeProvider {
   readiness(host: string, signal: AbortSignal): Promise<ForgeReadiness> {
     this.probes.push(host)
     return this.readinessImpl(host, signal)
-  }
-
-  markReady(ref: ChangeRequestRef): Promise<ForgeActionFailure | undefined> {
-    this.actions.push(`ready ${ref.number}`)
-    return Promise.resolve(this.actionResult)
-  }
-
-  changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange): Promise<ForgeActionFailure | undefined> {
-    this.actions.push(`state ${ref.number} ${change}`)
-    return Promise.resolve(this.actionResult)
-  }
-
-  merge(ref: ChangeRequestRef, request: MergeRequest): Promise<ForgeActionFailure | undefined> {
-    this.actions.push(`merge ${ref.number} ${request.method} ${request.headSha}`)
-    return Promise.resolve(this.actionResult)
-  }
-
-  diff(ref: ChangeRequestRef, headSha: string, _signal: AbortSignal): Promise<string | ForgeFailure> {
-    this.diffs.push(ref.number)
-    this.diffHeads.push(headSha)
-    return Promise.resolve(this.patches.get(ref.number) ?? { code: 'not-found', message: `no diff of #${ref.number}` })
-  }
-
-  fileText(_ref: ChangeRequestRef, commit: string, path: string, _signal: AbortSignal): Promise<string | ForgeFailure> {
-    return Promise.resolve(this.texts.get(`${commit}:${path}`) ?? { code: 'not-found', message: `no ${path} at ${commit}` })
-  }
-
-  fileUrl(ref: ChangeRequestRef, commit: string, path: string): string {
-    return `${pullUrl(ref.number)}/files/${commit}/${path}`
   }
 }
 

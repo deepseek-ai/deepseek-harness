@@ -1,8 +1,7 @@
 /** On-demand page planning with an English plugin catalog for duplicate checks. */
 import { readFile } from 'node:fs/promises'
-import { bundleCatalogEntry } from '@deepseek-ai/dsh-plugin-manager/catalog'
+import { bundleCatalogEntry, listedInPlugins } from '@deepseek-ai/dsh-plugin-manager/catalog'
 import type { Context } from '@deepseek-ai/cordis'
-import { HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { BUNDLED_SKILL_RANK, type SkillCandidate } from '@deepseek-ai/dsh-skill'
 
 /** Register the page planning skill behind the card switch, without a system-prompt section.
@@ -21,12 +20,13 @@ export function registerCreationSkill(ctx: Context): void {
     })
     const bundles = await ctx.pluginManager.listBundles()
     options.signal?.throwIfAborted()
+    const desktop = ctx.profileContext.name === 'desktop'
+    // The policy sends the user to Plugins, so the catalog names only bundles that have an entry there.
+    const catalog = bundles.filter(bundle => bundle.official && listedInPlugins(bundle, desktop)).map(bundleCatalogEntry)
     const { rank: _rank, locator: _locator, ...summary } = candidate
     return {
       ...summary,
-      content: instructions + '\n## Existing capabilities to check against this page plan\n\n'
-        // The policy points the user to Plugins, which has no entry for a hidden bundle.
-        + JSON.stringify(bundles.filter(bundle => bundle.official && !HIDDEN_BUNDLES.has(bundle.name)).map(bundleCatalogEntry)),
+      content: `${instructions}\n## Existing capabilities to check against this page plan\n\n${JSON.stringify(catalog)}`,
     }
   }))
 }

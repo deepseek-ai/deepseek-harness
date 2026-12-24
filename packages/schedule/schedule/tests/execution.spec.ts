@@ -1,7 +1,7 @@
 /** Real Agent inboxes keep one queued delivery per Host task across a runtime restart and a running Goal round. */
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import GoalService from '@deepseek-ai/dsh-goal'
 import * as goalRoundDriver from '@deepseek-ai/dsh-goal-round-driver'
 import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
@@ -62,7 +62,7 @@ it('requeues a still-queued delivery after restart instead of enqueuing another 
         return releaseFlush.promise
       })
       const commit = vi.fn(async (task: ScheduleTask) => { tasks[0] = task })
-      const runtime = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'))
+      const runtime = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'), async () => undefined)
       try {
         runtime.requestDrive()
         await flushStarted.promise
@@ -86,7 +86,7 @@ it('requeues a still-queued delivery after restart instead of enqueuing another 
         // instead of enqueuing a copy for either the due occurrence or a manual request.
         tasks[0] = { ...tasks[0]!, status: 'active' }
         vi.setSystemTime(Date.parse('2026-09-16T00:00:03.000Z') + MIN_DELIVERY_INTERVAL_MS)
-        const recovered = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'))
+        const recovered = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'), async () => undefined)
         try {
           recovered.requestDrive()
           await vi.advanceTimersByTimeAsync(0)
@@ -98,7 +98,7 @@ it('requeues a still-queued delivery after restart instead of enqueuing another 
         }
 
         // A failed recovery flush releases the slot, so the next request requeues the same message again.
-        const failedRecovery = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'))
+        const failedRecovery = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'), async () => undefined)
         const flush = vi.spyOn(ctx.sessions, 'flush').mockResolvedValueOnce(false)
         try {
           await expect(failedRecovery.runNow(record.id)).rejects.toThrow('did not acknowledge the recovered reminder')
@@ -158,7 +158,7 @@ it('holds every recovered batch member before the real driver claims their share
     const commit = vi.fn(async (task: ScheduleTask) => {
       tasks[tasks.findIndex(current => current.record.id === task.record.id)] = task
     })
-    const runtime = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'))
+    const runtime = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'), async () => undefined)
     try {
       runtime.requestDrive()
       await vi.advanceTimersByTimeAsync(0)
@@ -196,7 +196,7 @@ it('consolidates manual executions while a real Goal round is in flight', async 
     await ctx.plugin(AgentLoop, {})
     const adapter = new HangingAdapter()
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('goal-owner'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, brandString<SessionId>('goal-owner'), { provider: 'mock', model: 'mock' })
     ctx.goals.create(agent, { objective: 'Keep working while the schedule queues', maxGoalRounds: 2 })
     await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
     expect(agent.status).toBe('running')
@@ -209,13 +209,13 @@ it('consolidates manual executions while a real Goal round is in flight', async 
     )
     const tasks: ScheduleTask[] = [seededTask(record, { kind: 'session', sessionId: agent.session.id })]
     const commit = async (task: ScheduleTask): Promise<void> => { tasks[0] = task }
-    const runtime = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'))
+    const runtime = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'), async () => undefined)
     try {
       const first = await runtime.runNow(record.id)
       const second = await runtime.runNow(record.id)
       // Past the admission floor, a restarted runtime finds the reminder still queued behind the running Goal round.
       vi.setSystemTime(Date.now() + MIN_DELIVERY_INTERVAL_MS)
-      const recovered = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'))
+      const recovered = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, LIMITS, async () => agent, () => ctx.get('sessionController'), async () => undefined)
       const afterRestart = await recovered.runNow(record.id)
       expect(recovered.isExecutionActive(record.id)).toBe(true)
       await recovered.dispose()

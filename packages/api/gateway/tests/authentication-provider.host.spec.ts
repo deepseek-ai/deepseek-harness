@@ -37,7 +37,7 @@ it('uses the provider-owned Peer for HTTP and streams, then closes only its scop
   })
   const peers = new Map<string, PeerScope>()
   const provider = (cookie: string) => ({
-    inject: ['connection', 'connection.authentication'],
+    inject: ['connection', 'connection:authentication'],
     apply(scope: Context) {
       const peer = scope.connection.createPeer({ principal: { kind: 'owner' }, interactions: 'none' })
       peers.set(cookie, peer)

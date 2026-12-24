@@ -82,29 +82,13 @@ export interface AgentEventDispatch {
 }
 
 /**
- * Build the fused scope carrier for one agent subject.
- *
- * The carrier is a stateless routing object. {@link agentEvents} accepts an
- * existing carrier, so callers that dispatch repeatedly for the same agent
- * (the loop driver) build it once in the agent's constructor and reuse it,
- * keeping hot-path dispatches allocation-free.
- * @param agent - the subject agent and scope key.
- * @returns the carrier passed as the event dispatcher `this` value.
- */
-export function agentCarrier(agent: Agent): Scoped<Agent> {
-  return scopeTarget(agent, agent)
-}
-
-/**
  * Build a dispatcher that couples the agent subject to its scope carrier.
  * @param ctx - the context to dispatch through (any context of the app).
- * @param agent - the subject agent; also the scope-carrier key.
- * @param carrier - the scope carrier to dispatch through; defaults to
- * {@link agentCarrier} for the agent. Pass a constructor-built carrier to
- * avoid rebuilding it for every dispatch.
+ * @param agent - the event subject and scope key.
+ * @param carrier - reuse a target for this agent or omit it to create one with `scopeTarget(agent, agent)`.
  * @returns the fused dispatcher.
  */
-export function agentEvents(ctx: Context, agent: Agent, carrier: Scoped<Agent> = agentCarrier(agent)): AgentEventDispatch {
+export function agentEvents(ctx: Context, agent: Agent, carrier: Scoped<Agent> = scopeTarget(agent, agent)): AgentEventDispatch {
   // The ordinary dispatch methods forward through Cordis' variadic mixins. The
   // fused (carrier, name, payload, ...rest) tuple is provably a valid argument
   // list for the matching thisArg overload, but TypeScript cannot relate the

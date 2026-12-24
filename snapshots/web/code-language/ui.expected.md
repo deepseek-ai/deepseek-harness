@@ -12,8 +12,9 @@
 ## Preview sample.pyi
 
 - text: python
+- button "Find in file"
 - button "Copy"
-- code: "from typing import Protocol class Greeter(Protocol): def greet(self, name: str) -> str: ..."
+- textbox "Code"
 
 ## Read deploy.ps1
 
@@ -29,8 +30,9 @@
 ## Preview deploy.ps1
 
 - text: powershell
+- button "Find in file"
 - button "Copy"
-- code: param([string]$Name = "World") Write-Host "Hello, $Name"
+- textbox "Code"
 
 ## Read table.csv
 
@@ -46,5 +48,6 @@
 ## Preview table.csv
 
 - text: csv
+- button "Find in file"
 - button "Copy"
-- code: name,count apples,12 pears,7
+- textbox "Code"

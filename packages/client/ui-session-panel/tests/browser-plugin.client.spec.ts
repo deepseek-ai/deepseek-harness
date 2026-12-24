@@ -1,7 +1,8 @@
 /**
  * ui-session-panel plugin halves: the browser entry's dictionaries, fold
- * control Factory, header toggle, panel, Environment section, and project row
- * against the real SlotRegistry, the inject faces those entries receive, the
+ * control Factory, header toggle, panel, Environment section, Workspace row, and
+ * the environment row that follows the Workspace UI, against the real
+ * SlotRegistry, the inject faces those entries receive, the
  * unified section roster projection, the `sessionPanelActivities` service and both
  * the panel activity lists and Session island it derives, fiber teardown
  * removing every contribution (HMR safety), and the inert node entry.
@@ -12,6 +13,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { StaticUiResponsive, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyLocale, inject as localeInject } from '@deepseek-ai/dsh-client-locale/client'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { apply, inject } from '../src/client/index.ts'
 import {
@@ -19,7 +21,9 @@ import {
   type SessionPanelActivity, type SessionPanelActivityItem, type SessionPanelActivityItemStatus,
 } from '../src/client/activities.ts'
 import { islandSource } from '../src/client/island.ts'
-import type { ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected } from '../src/client/slots.ts'
+import type {
+  ProjectEnvironmentRowInjected, ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected,
+} from '../src/client/slots.ts'
 import { apply as applyNode } from '../src/index.ts'
 
 const SID = 'session-1' as SessionId
@@ -95,6 +99,26 @@ async function bench() {
   return { ctx, fiber, host }
 }
 
+const ENVIRONMENT_ROWS = 'conversation.session.panel.environment.row'
+
+/** Ids of the registered Environment rows, in the order the section renders them. */
+function environmentRows(ctx: Context): (string | undefined)[] {
+  return [...ctx.slots.entries(ENVIRONMENT_ROWS)]
+    .sort((left, right) => (left.options.order ?? 0) - (right.options.order ?? 0))
+    .map(entry => entry.options.id)
+}
+
+/**
+ * Provide the Workspace UI service the environment row needs.
+ * @param ctx - context that receives the service.
+ * @returns the recorded dialog requests and the service's disposer.
+ */
+function provideWorkspaceUi(ctx: Context) {
+  const editProject = vi.fn<(workspaceId: WorkspaceId) => void>()
+  const withdrawWorkspaceUi = ctx.provide('uiWorkspace', { editProject } as never)
+  return { editProject, withdrawWorkspaceUi }
+}
+
 /** Inject face of one registration, called for the test Session. */
 function faceOf(ctx: Context, slot: string, id: string | undefined): unknown {
   const entry = ctx.slots.entries(slot as never).find(candidate => candidate.options.id === id)
@@ -120,7 +144,9 @@ describe('ui-session-panel browser half', () => {
     expect(ctx.slots.entries('conversation.chat.aside')).toHaveLength(1)
     const section = ctx.slots.entries('conversation.session.panel.section').find(entry => entry.options.id === 'environment')
     expect(section?.options.order).toBe(0)
-    expect(ctx.slots.entries('conversation.session.panel.environment.row').map(entry => entry.options.id)).toEqual(['project'])
+    expect(environmentRows(ctx)).toEqual(['project'])
+    // The package puts nothing beside a section title.
+    expect(ctx.slots.entries('conversation.session.panel.section.actions')).toHaveLength(0)
   })
 
   it('hands the toggle the room to dock the panel tracks, and both the shared visibility', async () => {
@@ -592,7 +618,7 @@ describe('ui-session-panel browser half', () => {
 
   it('gives the project row the Host facts and follows connection resets', async () => {
     const { ctx, host } = await bench()
-    const row = faceOf(ctx, 'conversation.session.panel.environment.row', 'project') as ProjectRowInjected
+    const row = faceOf(ctx, ENVIRONMENT_ROWS, 'project') as ProjectRowInjected
     expect(row.hooks.host.getSnapshot()).toBe(host)
     const listener = vi.fn()
     const off = row.hooks.host.subscribe(listener)
@@ -620,9 +646,47 @@ describe('ui-session-panel browser half', () => {
     release()
   })
 
+  it('adds the environment row above the main folder row once the Workspace UI is available', async () => {
+    const { ctx } = await bench()
+    expect(environmentRows(ctx)).toEqual(['project'])
+    provideWorkspaceUi(ctx)
+    await vi.waitFor(() => { expect(environmentRows(ctx)).toEqual(['environment', 'project']) })
+    const row = ctx.slots.entries(ENVIRONMENT_ROWS).find(entry => entry.options.id === 'environment')
+    expect(row?.options.order).toBe(-10)
+    // The row is the way into the Edit workspace dialog: no section title holds an action.
+    expect(ctx.slots.entries('conversation.session.panel.section.actions')).toHaveLength(0)
+  })
+
+  it('gives the environment row the Workspace UI\'s Edit workspace dialog', async () => {
+    const { ctx } = await bench()
+    const services = provideWorkspaceUi(ctx)
+    await vi.waitFor(() => { expect(environmentRows(ctx)).toContain('environment') })
+    const row = faceOf(ctx, ENVIRONMENT_ROWS, 'environment') as ProjectEnvironmentRowInjected
+    row.editProject('w1' as WorkspaceId)
+    expect(services.editProject).toHaveBeenCalledExactlyOnceWith('w1')
+  })
+
+  it('withdraws the environment row with the Workspace UI and registers it again when the service returns', async () => {
+    const { ctx } = await bench()
+    const services = provideWorkspaceUi(ctx)
+    await vi.waitFor(() => { expect(environmentRows(ctx)).toEqual(['environment', 'project']) })
+    services.withdrawWorkspaceUi()
+    await vi.waitFor(() => { expect(environmentRows(ctx)).toEqual(['project']) })
+    const returned = provideWorkspaceUi(ctx)
+    await vi.waitFor(() => { expect(environmentRows(ctx)).toEqual(['environment', 'project']) })
+    // The row registered again opens the dialog of the Workspace UI that is loaded now.
+    const row = faceOf(ctx, ENVIRONMENT_ROWS, 'environment') as ProjectEnvironmentRowInjected
+    row.editProject('w2' as WorkspaceId)
+    expect(returned.editProject).toHaveBeenCalledExactlyOnceWith('w2')
+    expect(services.editProject).not.toHaveBeenCalled()
+  })
+
   it('removes every contribution with the fiber (HMR safety)', async () => {
     const { ctx, fiber } = await bench()
+    provideWorkspaceUi(ctx)
+    await vi.waitFor(() => { expect(environmentRows(ctx)).toEqual(['environment', 'project']) })
     await fiber.dispose()
+    expect(ctx.slots.entries(ENVIRONMENT_ROWS)).toHaveLength(0)
     expect(ctx.slots.snapshot('factory:conversation.session.panel.fold')).toHaveLength(0)
     expect(ctx.slots.snapshot('factory:conversation.session.panel.details')).toHaveLength(0)
     expect(ctx.slots.entries('conversation.session.header.utilities')).toHaveLength(0)

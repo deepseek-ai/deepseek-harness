@@ -10,7 +10,7 @@ import {
 } from 'react'
 import clsx from 'clsx'
 import {
-  Button, IconBranchOutlineRegular, IconChevronDownOutlineRegular, IconChevronsUpDownOutlineRegular, IconCompareSplitOutlineRegular,
+  Button, IconGitBranchOutlineRegular, IconChevronDownOutlineRegular, IconChevronsUpDownOutlineRegular, IconCompareSplitOutlineRegular,
   IconInfoOutlineRegular, IconNowrapFillRegular, IconWorkspaceTreeOutlineRegular,
   IconWrapFillRegular,
   Menu, Modal, Tooltip,
@@ -592,7 +592,7 @@ function LocalHeader({
   const row = useHeaderFold()
   return (
     <div ref={row} className={css.header}>
-      <span className={css.headerIcon}><IconBranchOutlineRegular size={15} /></span>
+      <span className={css.headerIcon}><IconGitBranchOutlineRegular size={15} /></span>
       <HeadMenu chosen={head} own={checkout?.branch ?? checkout?.commit ?? GIT_HEAD} missing={headMissing} visible={visible}
         list={listHeads} choose={chooseHead} t={t} />
       {scope === 'branch' ? <>

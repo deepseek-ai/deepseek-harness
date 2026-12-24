@@ -60,11 +60,11 @@ export interface DeepseekChatImportDependencies {
   readonly warn: (message: string) => void
 }
 
-/** The Workspace receiving the imported Sessions; a registry `Workspace` satisfies it. */
+/** The Workspace receiving the imported Sessions. */
 export interface DeepseekChatImportWorkspace {
   /** Workspace id reported in the result. */
   readonly id: string
-  /** Canonical existing directory, used as every imported Session's working directory. */
+  /** Main folder of the Workspace's default environment, used as every imported Session's working directory. */
   readonly path: string
   /**
    * Record one stored Session as a member.

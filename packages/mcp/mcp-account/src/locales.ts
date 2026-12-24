@@ -195,7 +195,7 @@ const ru: Record<McpAccountKey, string> = {
   'action.retry': 'Повторить',
   'badge.connected': 'Подключено',
   'badge.disconnected': 'Не подключено',
-  'badge.reconnect': 'Переподключить',
+  'badge.reconnect': 'Нужно переподключить',
   'badge.unavailable': 'Недоступно',
   'badge.connecting': 'Подключение',
 }

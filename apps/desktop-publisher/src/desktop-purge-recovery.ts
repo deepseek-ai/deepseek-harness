@@ -83,7 +83,7 @@ async function observe(record: DesktopPurgeRecord, client: DesktopPurgeRecoveryC
 
 /**
  * Submit at most once, or reconcile an earlier submission, then observe bounded completion.
- * Unknown results receive one additional query and return unknown for warning-only Actions completion.
+ * An additional query that finds processing before the original deadline resumes normal polling.
  * @param config Validated destination and credentials; credentials never enter records.
  * @param previous Durable record, or undefined for a new publication.
  * @param client SDK client with bounded requests and no submission retry policy.
@@ -130,7 +130,7 @@ export async function recoverDesktopPurge(config: DesktopPurgeConfig, previous: 
   }
   let current: DesktopPurgeRecord = record
   const deadline = options.now() + options.waitMs
-  let extraQuery = false
+  let extraQuery: 'deadline' | 'unknown' | undefined
   while (true) {
     const observed: DesktopPurgeRecord = observedPrevious ? current : await observe(current, client, options.now(), config)
     observedPrevious = false
@@ -138,12 +138,15 @@ export async function recoverDesktopPurge(config: DesktopPurgeConfig, previous: 
     await options.save(current)
     if (current.status === 'success') return current
     if (failed(current.status)) throw new DesktopPurgeExecutionError(current.status)
-    if (extraQuery) {
-      current = { ...current, status: 'unknown', diagnostic: current.diagnostic ?? (options.now() >= deadline ? 'observation deadline exceeded' : 'task still processing after an additional query') }
+    const expired = options.now() >= deadline
+    if (extraQuery === 'deadline' || (extraQuery === 'unknown' && (current.status === 'unknown' || expired))) {
+      current = { ...current, status: 'unknown', diagnostic: current.diagnostic ?? 'observation deadline exceeded' }
       await options.save(current)
       return current
     }
-    if (current.status === 'unknown' || options.now() >= deadline) extraQuery = true
+    if (expired) extraQuery = 'deadline'
+    else if (current.status === 'unknown') extraQuery = 'unknown'
+    else extraQuery = undefined
     await options.sleep(options.intervalMs)
   }
 }

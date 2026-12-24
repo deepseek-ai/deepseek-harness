@@ -2,7 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ForgeService, { changeRequestKey } from '../src/index.ts'
 import type {
-  ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestUpdate, ForgeFailure, ForgeProvider, ForgeRepository,
+  ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestUpdate, ForgeFailure, ForgeRepository, ForgeViewedProvider,
   ForgeReviewData, ForgeReviewWrite, ForgeReviewWriteResult, ForgeThreadId,
 } from '../src/types.ts'
 import { FakeProvider, forgeContext, provide, ref, snapshot } from './fake-provider.ts'
@@ -31,7 +31,7 @@ async function setup(...providers: FakeProvider[]): Promise<Context> {
 
 function collect(context: Context, target: ChangeRequestRef = ref(1)): { updates: ChangeRequestUpdate[]; unwatch: () => void } {
   const updates: ChangeRequestUpdate[] = []
-  const unwatch = context.forge.watch(target, (update) => {
+  const unwatch = context.forge.status.watch(target, (update) => {
     updates.push(update)
   })
   return { updates, unwatch }
@@ -65,8 +65,8 @@ describe('forge watch', () => {
 
     expect(provider.fetches).toEqual([[ref(1)]])
     expect(updates).toEqual([{ key, fetchedAt: 1_000_000, snapshot: snapshot(ref(1)) }])
-    expect(context.forge.latest(ref(1))).toEqual(updates[0])
-    expect(context.forge.latest(ref(2))).toBeUndefined()
+    expect(context.forge.status.latest(ref(1))).toEqual(updates[0])
+    expect(context.forge.status.latest(ref(2))).toBeUndefined()
   })
 
   it('keeps polling a change request watched through ctx.forge for many rounds', async () => {
@@ -114,7 +114,7 @@ describe('forge watch', () => {
     expect(provider.fetches).toHaveLength(3)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(provider.fetches).toHaveLength(3)
-    await context.forge.submitReview(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'comment', body: 'Summary', comments: [] }, new AbortController().signal)
+    await context.forge.review.submit(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'comment', body: 'Summary', comments: [] }, new AbortController().signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(4)
   })
@@ -179,7 +179,7 @@ describe('forge watch', () => {
     second.unwatch()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(provider.fetches).toHaveLength(2)
-    expect(context.forge.latest(ref(1))).toBeUndefined()
+    expect(context.forge.status.latest(ref(1))).toBeUndefined()
   })
 
   it('refreshes a watched change request at once, including after a terminal state', async () => {
@@ -190,8 +190,8 @@ describe('forge watch', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(provider.fetches).toHaveLength(1)
 
-    context.forge.refresh(ref(1))
-    context.forge.refresh(ref(9))
+    context.forge.status.refresh(ref(1))
+    context.forge.status.refresh(ref(9))
     await vi.advanceTimersByTimeAsync(0)
 
     expect(provider.fetches).toEqual([[ref(1)], [ref(1)]])
@@ -205,12 +205,12 @@ describe('forge watch', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
 
-    await context.forge.markReady(ref(1), new AbortController().signal)
+    await context.forge.actions.markReady(ref(1), new AbortController().signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
 
     provider.actionResult = { code: 'failed', message: 'Pull Request is not mergeable' }
-    await context.forge.merge(ref(1), { method: 'merge', headSha: 'a'.repeat(40) }, new AbortController().signal)
+    await context.forge.actions.merge(ref(1), { method: 'merge', headSha: 'a'.repeat(40) }, new AbortController().signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(3)
   })
@@ -221,12 +221,12 @@ describe('forge watch', () => {
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
-    const diff = vi.spyOn(provider, 'diff')
+    const diff = vi.spyOn(provider.code, 'diff')
     const signal = new AbortController().signal
 
-    await context.forge.diff(ref(1), 'a'.repeat(40), signal)
-    await context.forge.diff(ref(1), 'f'.repeat(40), signal)
-    await context.forge.diff(ref(2), 'a'.repeat(40), signal)
+    await context.forge.code.diff(ref(1), 'a'.repeat(40), signal)
+    await context.forge.code.diff(ref(1), 'f'.repeat(40), signal)
+    await context.forge.code.diff(ref(2), 'a'.repeat(40), signal)
 
     expect(diff.mock.calls.map(call => call[3])).toEqual(['e'.repeat(40), undefined, undefined])
   })
@@ -240,14 +240,14 @@ describe('forge watch', () => {
     const signal = new AbortController().signal
 
     provider.readResult = 'diff --git a/x b/x'
-    await context.forge.diff(ref(1), 'a'.repeat(40), signal)
+    await context.forge.code.diff(ref(1), 'a'.repeat(40), signal)
     provider.readResult = { code: 'not-found', message: 'gone' }
-    await context.forge.diff(ref(1), 'a'.repeat(40), signal)
+    await context.forge.code.diff(ref(1), 'a'.repeat(40), signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
 
     provider.readResult = { code: 'stale', message: 'the head moved' }
-    await expect(context.forge.diff(ref(1), 'a'.repeat(40), signal)).resolves.toEqual({ code: 'stale', message: 'the head moved' })
+    await expect(context.forge.code.diff(ref(1), 'a'.repeat(40), signal)).resolves.toEqual({ code: 'stale', message: 'the head moved' })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
   })
@@ -261,15 +261,15 @@ describe('forge watch', () => {
     const signal = new AbortController().signal
     provider.readResult = { code: 'stale', message: 'the head moved' }
 
-    await context.forge.diff(ref(1), 'a'.repeat(40), signal)
+    await context.forge.code.diff(ref(1), 'a'.repeat(40), signal)
     await vi.advanceTimersByTimeAsync(0)
-    await context.forge.diff(ref(1), 'a'.repeat(40), signal)
+    await context.forge.code.diff(ref(1), 'a'.repeat(40), signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
     await vi.advanceTimersByTimeAsync(config.idleIntervalMs)
     expect(provider.fetches).toHaveLength(3)
 
-    await context.forge.diff(ref(1), 'b'.repeat(40), signal)
+    await context.forge.code.diff(ref(1), 'b'.repeat(40), signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(4)
   })
@@ -278,21 +278,21 @@ describe('forge watch', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
     const readReview = vi.fn(async (): Promise<ForgeReviewData | ForgeFailure> => ({ code: 'unavailable', message: 'down' }))
-    Object.assign(provider, { readReview })
+    provider.review = { read: readReview }
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
     const signal = new AbortController().signal
 
-    await context.forge.readReview(ref(1), 'a'.repeat(40), signal)
+    await context.forge.review.read(ref(1), 'a'.repeat(40), signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
     readReview.mockResolvedValue({ code: 'stale', message: 'the head moved' })
-    await expect(context.forge.readReview(ref(1), 'a'.repeat(40), signal)).resolves.toEqual({ code: 'stale', message: 'the head moved' })
+    await expect(context.forge.review.read(ref(1), 'a'.repeat(40), signal)).resolves.toEqual({ code: 'stale', message: 'the head moved' })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
     provider.readResult = { code: 'stale', message: 'the head moved' }
-    await context.forge.diff(ref(1), 'a'.repeat(40), signal)
+    await context.forge.code.diff(ref(1), 'a'.repeat(40), signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
   })
@@ -301,29 +301,29 @@ describe('forge watch', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
     const writeReview = vi.fn(async (): Promise<ForgeReviewWriteResult> => ({ ok: true }))
-    Object.assign(provider, { writeReview })
+    provider.review = { write: writeReview }
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
     const signal = new AbortController().signal
     const write: ForgeReviewWrite = { kind: 'reply', headSha: 'a'.repeat(40), thread: 'thread-1' as ForgeThreadId, body: 'Done', pending: false }
 
-    await expect(context.forge.writeReview(ref(1), write, signal)).resolves.toEqual({ ok: true })
+    await expect(context.forge.review.write(ref(1), write, signal)).resolves.toEqual({ ok: true })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
     writeReview.mockResolvedValue({ ok: false, code: 'unknown', message: 'connection reset' })
-    await context.forge.writeReview(ref(1), write, signal)
+    await context.forge.review.write(ref(1), write, signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(3)
     writeReview.mockResolvedValue({ ok: false, code: 'stale', message: 'the head moved' })
-    await expect(context.forge.writeReview(ref(1), write, signal)).resolves.toEqual({ ok: false, code: 'stale', message: 'the head moved' })
+    await expect(context.forge.review.write(ref(1), write, signal)).resolves.toEqual({ ok: false, code: 'stale', message: 'the head moved' })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(4)
-    await context.forge.writeReview(ref(1), write, signal)
+    await context.forge.review.write(ref(1), write, signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(4)
     writeReview.mockResolvedValue({ ok: false, code: 'unsupported', message: 'no writes' })
-    await context.forge.writeReview(ref(1), write, signal)
+    await context.forge.review.write(ref(1), write, signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(4)
   })
@@ -331,31 +331,31 @@ describe('forge watch', () => {
   it('polls at once after the first stale viewed read or write at a head, and not for other outcomes', async () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
-    const viewedFiles = vi.fn<NonNullable<ForgeProvider['viewedFiles']>>()
+    const viewedFiles = vi.fn<ForgeViewedProvider['viewedFiles']>()
       .mockResolvedValueOnce({ headSha: 'a'.repeat(40), files: {}, truncated: false })
       .mockResolvedValueOnce({ code: 'stale', message: 'the head moved' })
-    const setViewed = vi.fn<NonNullable<ForgeProvider['setViewed']>>()
+    const setViewed = vi.fn<ForgeViewedProvider['setViewed']>()
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce({ code: 'failed', message: 'refused' })
       .mockResolvedValueOnce({ code: 'stale', message: 'the head moved' })
-    Object.assign(provider, { viewedFiles, setViewed })
+    provider.review = { viewed: { viewedFiles, setViewed } }
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
     const signal = new AbortController().signal
     const request = { path: 'src/a.ts', viewed: true, headSha: 'a'.repeat(40) }
 
-    await context.forge.viewedFiles(ref(1), 'a'.repeat(40), signal)
-    await context.forge.setViewed(ref(1), request, signal)
-    await context.forge.setViewed(ref(1), request, signal)
+    await context.forge.review.viewedFiles(ref(1), 'a'.repeat(40), signal)
+    await context.forge.review.setViewed(ref(1), request, signal)
+    await context.forge.review.setViewed(ref(1), request, signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
 
-    await context.forge.viewedFiles(ref(1), 'a'.repeat(40), signal)
+    await context.forge.review.viewedFiles(ref(1), 'a'.repeat(40), signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
     // The read already polled once at this head.
-    await context.forge.setViewed(ref(1), request, signal)
+    await context.forge.review.setViewed(ref(1), request, signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
   })
@@ -363,23 +363,22 @@ describe('forge watch', () => {
   it.each(['rerunChecks', 'requestReviews', 'updateBranch', 'addComment', 'setAutoMerge'] as const)('polls at once after %s, whatever the host answered', async (action) => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
-    Object.assign(provider, {
+    Object.assign(provider.actions, {
       rerunChecks: vi.fn(async () => ({ code: 'failed', message: 'refused' })),
-      requestReviews: vi.fn(async () => undefined),
-      reviewerCandidates: vi.fn(async () => []),
+      reviewers: { requestReviews: vi.fn(async () => undefined), reviewerCandidates: vi.fn(async () => []) },
       updateBranch: vi.fn(async () => ({ code: 'stale', message: 'moved' })),
-      addComment: vi.fn(async () => ({ code: 'unknown', message: 'no answer' })),
       setAutoMerge: vi.fn(async () => ({ code: 'failed', message: 'refused' })),
     })
+    provider.discussion = { addComment: vi.fn(async () => ({ code: 'unknown' as const, message: 'no answer' })) }
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
     const signal = new AbortController().signal
-    if (action === 'rerunChecks') await context.forge.rerunChecks(ref(1), { headSha: 'a'.repeat(40) }, signal)
-    else if (action === 'addComment') await context.forge.addComment(ref(1), 'Thanks', signal)
-    else if (action === 'setAutoMerge') await context.forge.setAutoMerge(ref(1), { enabled: false }, signal)
-    else if (action === 'requestReviews') await context.forge.requestReviews(ref(1), { reviewers: [{ kind: 'user', login: 'mona' }] }, signal)
-    else await context.forge.updateBranch(ref(1), { method: 'merge', headSha: 'a'.repeat(40) }, signal)
+    if (action === 'rerunChecks') await context.forge.actions.rerunChecks(ref(1), { headSha: 'a'.repeat(40) }, signal)
+    else if (action === 'addComment') await context.forge.discussion.addComment(ref(1), 'Thanks', signal)
+    else if (action === 'setAutoMerge') await context.forge.actions.setAutoMerge(ref(1), { enabled: false }, signal)
+    else if (action === 'requestReviews') await context.forge.actions.requestReviews(ref(1), { reviewers: [{ kind: 'user', login: 'mona' }] }, signal)
+    else await context.forge.actions.updateBranch(ref(1), { method: 'merge', headSha: 'a'.repeat(40) }, signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
   })
@@ -391,8 +390,8 @@ describe('forge watch', () => {
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
     const signal = new AbortController().signal
-    await expect(context.forge.rerunChecks(ref(1), { headSha: 'a'.repeat(40) }, signal)).resolves.toMatchObject({ code: 'failed' })
-    await expect(context.forge.updateBranch(ref(1), { method: 'merge', headSha: 'a'.repeat(40) }, signal)).resolves.toMatchObject({ code: 'failed' })
+    await expect(context.forge.actions.rerunChecks(ref(1), { headSha: 'a'.repeat(40) }, signal)).resolves.toMatchObject({ code: 'failed' })
+    await expect(context.forge.actions.updateBranch(ref(1), { method: 'merge', headSha: 'a'.repeat(40) }, signal)).resolves.toMatchObject({ code: 'failed' })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
   })
@@ -405,8 +404,8 @@ describe('forge watch', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
 
-    context.forge.refresh(ref(1))
-    context.forge.refresh(ref(1))
+    context.forge.status.refresh(ref(1))
+    context.forge.status.refresh(ref(1))
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
     release()
@@ -428,8 +427,8 @@ describe('forge watch', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     const signal = new AbortController().signal
-    if (action === 'ready') await context.forge.markReady(ref(1), signal)
-    else await context.forge.merge(ref(1), { method: 'merge', headSha: 'a'.repeat(40) }, signal)
+    if (action === 'ready') await context.forge.actions.markReady(ref(1), signal)
+    else await context.forge.actions.merge(ref(1), { method: 'merge', headSha: 'a'.repeat(40) }, signal)
     provider.fetchImpl = undefined
     provider.results.set(key, snapshot(ref(1), { draft: false, state: action === 'merge' ? 'merged' : 'open' }))
     release()
@@ -444,7 +443,7 @@ describe('forge watch', () => {
     provider.results.set(key, snapshot(ref(1)))
     const context = await setup(provider)
     const warn = vi.spyOn(context.logger, 'warn').mockImplementation(() => {})
-    context.forge.watch(ref(1), () => {
+    context.forge.status.watch(ref(1), () => {
       throw new Error('listener failed')
     })
     const { updates } = collect(context)
@@ -512,14 +511,14 @@ describe('forge watch', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(updates).toEqual([])
-    expect(context.forge.latest(ref(1))).toBeUndefined()
+    expect(context.forge.status.latest(ref(1))).toBeUndefined()
   })
 
   it('arms no timer when a watch ends after the service stopped', async () => {
     ctx = new Context()
     const service = ctx.plugin(ForgeService, config)
     await service
-    const unwatch = ctx.forge.watch(ref(1), () => {})
+    const unwatch = ctx.forge.status.watch(ref(1), () => {})
 
     await service.dispose()
     unwatch()
@@ -582,9 +581,9 @@ describe('forge watch', () => {
     provider.results.set(key, snapshot(ref(1), { checksRollup: 'pending' }))
     const context = await setup(provider)
     const fiber = context.plugin({
-      inject: ['forge'],
+      inject: ['forge', 'forge:status'],
       apply(child: Context) {
-        child.forge.watch(ref(1), () => {})
+        child.forge.status.watch(ref(1), () => {})
       },
     })
     await fiber

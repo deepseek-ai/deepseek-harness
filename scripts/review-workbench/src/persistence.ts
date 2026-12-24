@@ -5,7 +5,7 @@ import { parseSnapshot } from '../../persistence-snapshot.ts'
 import { SCHEMA_NODE_KEY_LENGTH, type SerializedSchemaNode } from '../../persistence-schema-model.ts'
 import { decision, inventory } from './paths.ts'
 import { distinct, field } from './json.ts'
-import type { PersistedRoot, Report, SchemaField, SourcePair } from './types.ts'
+import type { PersistedField, PersistedObject, PersistedRoot, Report, SourcePair } from './types.ts'
 
 type Graph = ReadonlyMap<string, SerializedSchemaNode>
 const decisionFile = z.object({
@@ -51,7 +51,7 @@ function uniqueSelectors(graph: Graph, ids: readonly string[]) {
     const n = get(graph, id)
     if (n.kind !== 'object') continue
     let key = ''
-    for (const name of ['kind', 'type', 'role', 'form']) {
+    for (const name of ['kind', 'type', 'role', 'form', 'mode']) {
       const prop = n.properties.find(p => p.name === name && !p.optional)
       if (!prop) continue
       const t = get(graph, prop.type)
@@ -63,11 +63,79 @@ function uniqueSelectors(graph: Graph, ids: readonly string[]) {
   return selectors
 }
 
+type Snapshot = ReturnType<typeof parseSnapshot>
+function typeNames(snapshot: Snapshot | undefined) {
+  const names = new Map<string, string | null>()
+  for (const type of snapshot?.inventory.types ?? []) {
+    if (!type.names.length) continue
+    const owner = type.names.length === 1 ? type.names[0] : null
+    names.set(type.digest.slice(0, SCHEMA_NODE_KEY_LENGTH), owner ?? null)
+  }
+  return names
+}
+
+interface NodePair {
+  left: string
+  right: string
+}
+interface ObjectPair extends NodePair {
+  index: number
+  owner: string
+  variant?: string
+}
+
+/** A name is a display label. Only the same pair of graph nodes shares an edit. */
+function comparison(old: Snapshot | undefined, next: Snapshot | undefined) {
+  const previous = typeNames(old)
+  const current = typeNames(next)
+  const pairs = new Map<string, ObjectPair>()
+  function identify(left: string, right: string, variant?: NodePair & { tag: string }) {
+    let name = current.get(right)
+    let prior = previous.get(left)
+    let tag: string | undefined
+    if (name === undefined && prior === undefined && variant) {
+      name = current.get(variant.right)
+      prior = previous.get(variant.left)
+      tag = variant.tag
+    }
+    if (!name || name !== prior) return
+    const key = JSON.stringify([left, right, name, tag])
+    const known = pairs.get(key)
+    if (known) return known.index
+    const index = pairs.size
+    pairs.set(key, { index, left, right, owner: name, ...(tag && { variant: tag }) })
+    return index
+  }
+  const before: Graph = old?.nodes ?? new Map()
+  const after: Graph = next?.nodes ?? new Map()
+  return { before, after, pairs, identify }
+}
+
+/** Give context only for unchanged properties that another object changes in this comparison. */
+function objectDiffs(diff: ReturnType<typeof comparison>, roots: PersistedRoot[]) {
+  const names = new Set(roots.flatMap(root => root.fields.map(f => f.member?.name)))
+  return [...diff.pairs.values()].map(({ left, right, owner, variant }) => {
+    const object: PersistedObject = { owner, context: [] }
+    if (variant) object.variant = variant
+    const a = get(diff.before, left), b = get(diff.after, right)
+    if (a.kind === 'object' && b.kind === 'object') {
+      const old = new Map(a.properties.map(p => [p.name, p]))
+      for (const p of b.properties) {
+        if (names.has(p.name) && !distinct(old.get(p.name), p))
+          object.context.push({ name: p.name, optional: p.optional, type: String(describe(diff.after, p.type)) })
+      }
+    }
+    return object
+  })
+}
+
 /** Unchanged nodes share a digest. Follow changed edges and stop cycles on the current path only. */
-function fieldsFor(before: Graph, after: Graph, a?: string, b?: string) {
-  const out: SchemaField[] = []
+function fieldsFor(diff: ReturnType<typeof comparison>, a?: string, b?: string) {
+  const { before, after } = diff
+  const out: PersistedField[] = []
   const ancestors = new Set<string>()
-  const walk = (l: string | undefined, r: string | undefined, path: string) => {
+  const selectors: string[] = []
+  const walk = (l: string | undefined, r: string | undefined, path: string, variant?: NodePair & { tag: string }) => {
     if (l === r) return
     const key = JSON.stringify([l, r])
     if (ancestors.has(key)) return
@@ -75,7 +143,7 @@ function fieldsFor(before: Graph, after: Graph, a?: string, b?: string) {
       throw new Error('Type graph is too large for the field comparison')
     const x = l ? get(before, l) : undefined,
       y = r ? get(after, r) : undefined
-    if (!x || !y || x.kind !== y.kind) {
+    if (!l || !r || !x || !y || x.kind !== y.kind) {
       const change = !y ? 'Removed' : 'Type'
       out.push(field(path, !x ? 'Added' : change, describe(before, l), describe(after, r)))
       return
@@ -90,15 +158,17 @@ function fieldsFor(before: Graph, after: Graph, a?: string, b?: string) {
           b = right.get(name),
           where = path + '.' + name
         if (!a || !b) {
-          const presence = (a ?? b)?.optional ? 'Optional' : 'Required'
-          out.push(
-            field(
-              where,
-              presence + (b ? ' added' : ' removed'),
-              describe(before, a?.type),
-              describe(after, b?.type),
-            ),
-          )
+          const optional = Boolean((a ?? b)?.optional)
+          const presence = optional ? 'Optional' : 'Required'
+          const edit: PersistedField = field(where, presence + (b ? ' added' : ' removed'),
+            describe(before, a?.type), describe(after, b?.type))
+          const object = diff.identify(l, r, variant)
+          if (object !== undefined) {
+            edit.member = { object, name, optional }
+            const selector = selectors.at(-1)
+            if (selector) edit.member.selector = selector
+          }
+          out.push(edit)
           continue
         }
         if (a.optional !== b.optional)
@@ -136,7 +206,9 @@ function fieldsFor(before: Graph, after: Graph, a?: string, b?: string) {
         if (!old || !next || !removed.has(old) || !added.has(next)) continue
         removed.delete(old)
         added.delete(next)
-        walk(old, next, path + selector)
+        selectors.push(selector)
+        walk(old, next, path + selector, { left: l, right: r, tag: selector })
+        selectors.pop()
       }
       for (const [selector, id] of previous) {
         if (id && removed.delete(id)) walk(id, undefined, path + selector)
@@ -167,19 +239,20 @@ function fieldsFor(before: Graph, after: Graph, a?: string, b?: string) {
  * @param base - Base Session inventory JSON or empty for an addition.
  * @param head - Head Session inventory JSON or empty for a removal.
  * @param file - Index of the corresponding patch.
- * @returns Changed roots and the revised root count.
+ * @returns Changed roots, the revised root count and the named object pairs referenced by field edits.
  */
 export function comparePersistence(base: string, head: string, file: number) {
   const before = base ? parseSnapshot(base, 'review') : undefined
   const after = head ? parseSnapshot(head, 'review') : undefined
   const left = new Map(before?.inventory.roots.map(r => [r.key, r]))
   const right = new Map(after?.inventory.roots.map(r => [r.key, r]))
+  const diff = comparison(before, after)
   const roots: PersistedRoot[] = []
   for (const name of new Set([...left.keys(), ...right.keys()])) {
     const a = left.get(name),
       b = right.get(name)
     if (a?.digest === b?.digest && a?.surface === b?.surface) continue
-    const fields = fieldsFor(before?.nodes ?? new Map(), after?.nodes ?? new Map(),
+    const fields = fieldsFor(diff,
       a?.digest.slice(0, SCHEMA_NODE_KEY_LENGTH), b?.digest.slice(0, SCHEMA_NODE_KEY_LENGTH))
     if (a && b && a.surface !== b.surface) fields.push(field('$', 'Surface', a.surface, b.surface))
     if (!fields.length) fields.push(field('$', 'Root digest', a?.digest, b?.digest))
@@ -192,7 +265,7 @@ export function comparePersistence(base: string, head: string, file: number) {
       fields,
     })
   }
-  return { roots, total: right.size }
+  return { roots, total: right.size, objects: objectDiffs(diff, roots) }
 }
 
 /**

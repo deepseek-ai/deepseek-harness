@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, IconBranchOutlineRegular, IconEllipsisOutlineRegular, IconFilesDiffOutlineRegular, IconWarningTriangleOutlineRegular,
+  Button, IconGitBranchOutlineRegular, IconEllipsisOutlineRegular, IconFilesDiffOutlineRegular, IconWarningTriangleOutlineRegular,
   MarqueeText, Menu, StateDot, Tooltip, useHoverMarquee,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -114,7 +114,7 @@ export function CheckoutRow({
     >
       <span data-row-part="body">
         <span data-row-part="icon" aria-hidden="true">
-          {label.missing ? <IconWarningTriangleOutlineRegular size={16} /> : <IconBranchOutlineRegular size={16} />}
+          {label.missing ? <IconWarningTriangleOutlineRegular size={16} /> : <IconGitBranchOutlineRegular size={16} />}
         </span>
         <span data-row-part="content">
           <Tooltip label={label.tooltip} side="left" delayMs={500}>

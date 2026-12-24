@@ -1,8 +1,6 @@
 - heading "连接器" [level=2]
 - button "添加 MCP 服务器"
 - button "飞书"
-- status
-- switch "启用 飞书" [checked]
 - button "企业微信"
 - button "钉钉"
 - button "腾讯会议"

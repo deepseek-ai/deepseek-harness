@@ -88,7 +88,7 @@ export async function apply(ctx: ClientContext): Promise<() => Promise<void>> {
     await owner.remote.$mount(liveshareSharesRemote)
     // The generated namespace only exists after this fiber's own mount; injecting it on a child
     // scope reads the carrier without making the face wait for a service it creates itself.
-    owner.inject(['remote.liveshareShares'], (scope) => {
+    owner.inject(['remote:liveshareShares'], (scope) => {
       const shares: OwnerShares = scope.remote.liveshareShares
       // The transcript's attribution line reads the owner's own display name; a failed read leaves the
       // durable subject id as its only identity.

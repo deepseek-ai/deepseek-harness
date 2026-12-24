@@ -3,7 +3,6 @@
 - paragraph: 智能体输出时，把展开的“思考”行翻译成你选择的语言，点击“查看原文”可切换回原文。
 - status
 - switch "启用 思考过程机器翻译" [checked]: 停用插件
-- button "卸载 思考过程机器翻译" [disabled]: 卸载
 - img "展开的思考行从英文翻译成中文，并显示“查看原文”按钮"
 - tablist "思考过程机器翻译":
   - tab "设置" [selected]
@@ -14,12 +13,20 @@
   - combobox "翻译服务":
     - option "Bing" [selected]
     - option "Google"
+    - option "所选模型"
+  - paragraph: 将翻译服务设为“所选模型”并保存后，翻译模型设置才会生效
   - text: 目标语言
   - textbox "目标语言":
     - /placeholder: ""
     - text: auto
   - paragraph: auto 使用界面语言；也可填写语言代码，例如 zh、en、ja
   - button "保存" [disabled]
+  - region "模型":
+    - heading "模型" [level=3]
+    - paragraph: 辅助模型在「设置 → 模型」中指定。主模型跟随当前对话，推理等级按默认主模型预览。实际模型不支持所选等级时，任务会失败。
+    - text: 翻译
+    - button "翻译": 使用辅助模型
+    - button "翻译 · 推理等级" [disabled]: 默认
   - heading "包含的组件" [level=4]
   - text: 共 2 个
   - list:

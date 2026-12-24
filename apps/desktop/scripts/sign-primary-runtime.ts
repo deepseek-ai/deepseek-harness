@@ -9,7 +9,7 @@ import { resolveWindowsPackageSettings } from './windows-package-settings.mjs'
 import { prepareWindowsSignatureCacheDirectory, resolveWindowsSignatureCacheDirectory } from './windows-signature-cache-directory.mjs'
 import { withWindowsSigningStage } from './windows-signing-stage.mjs'
 import { failPackagingRun, recordPackagingEvent } from './packaging-run.mjs'
-import { resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+import { desktopTargetPlatform, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { smokePrimaryRuntime } from './prepare-primary-runtime.ts'
 import { verifyDesktopRuntime, writeDesktopRuntimeAsync, type DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
 import { smokePreparedRuntime } from './smoke-prepared-runtime.ts'
@@ -18,14 +18,15 @@ import { smokePreparedRuntime } from './smoke-prepared-runtime.ts'
  * Sign the bundled interpreters before their smoke checks.
  * @param root Materialized primary runtime.
  * @param options Supervised signer, certificate identity, audit sink and runtime check.
- * @returns Resolves after verified signatures and a successful smoke.
+ * @returns Resolves after verified signatures and the checks available on the build host.
  */
 export async function signWindowsPrimaryRuntime(
   root: string, options: WindowsCodeSigningOptions & { smoke: (root: string) => void },
 ): Promise<void> {
   await signWindowsCode(root, options)
   options.smoke(root)
-  options.record({ type: 'primary-runtime-smoke-success' })
+  const deferred = process.platform === 'win32' && desktopTargetPlatform(resolveDesktopBuildTarget()).arch !== process.arch
+  options.record({ type: deferred ? 'primary-runtime-smoke-deferred' : 'primary-runtime-smoke-success' })
 }
 
 /**
@@ -37,16 +38,17 @@ export async function signWindowsPrimaryRuntime(
  */
 export async function signWindowsDesktopRuntime(root: string, version: string,
   options: WindowsCodeSigningOptions & { smoke: (descriptor: DesktopRuntimeDescriptor) => Promise<void> }): Promise<void> {
-  const descriptor = await verifyDesktopRuntime(root, version)
+  const target = process.platform === 'win32' ? desktopTargetPlatform(resolveDesktopBuildTarget()) : process
+  const descriptor = await verifyDesktopRuntime(root, version, target)
   await signWindowsCode(root, options)
-  await writeDesktopRuntimeAsync(root, descriptor.release, descriptor.sharedPackages.map(entry => entry.name))
-  const signed = await verifyDesktopRuntime(root, version)
+  await writeDesktopRuntimeAsync(root, descriptor.release, descriptor.sharedPackages.map(entry => entry.name), target)
+  const signed = await verifyDesktopRuntime(root, version, target)
   await options.smoke(signed)
-  await verifyDesktopRuntime(root, version)
+  await verifyDesktopRuntime(root, version, target)
 }
 
 async function main(): Promise<void> {
-  if (process.platform !== 'win32' || resolveDesktopBuildTarget() !== 'win-x64') throw new Error('primary runtime signing requires Windows x64')
+  if (process.platform !== 'win32' || !resolveDesktopBuildTarget().startsWith('win-')) throw new Error('primary runtime signing requires a Windows host and target')
   const { signatureCacheConcurrency } = resolveWindowsPackageSettings(process.env)
   const runDirectory = process.env.DSH_DESKTOP_PACKAGING_RUN_DIR
   if (!runDirectory) throw new Error('primary runtime signing requires a supervised packaging run')

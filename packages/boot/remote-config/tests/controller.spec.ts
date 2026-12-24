@@ -8,7 +8,8 @@ import type { ConfigLogRecord } from '../src/logger.ts'
 const waits = vi.hoisted(() => [] as { ms: number; resolve: () => void; reject: (error: Error) => void }[])
 vi.mock('node:timers/promises', () => ({
   setTimeout: (ms: number, _value: undefined, { signal }: { signal: AbortSignal }) => new Promise<void>((resolve, reject) => {
-    const abort = () =>{  reject(new Error('cancelled')) }
+    signal.throwIfAborted()
+    const abort = () => { reject(new Error('cancelled')) }
     signal.addEventListener('abort', abort, { once: true })
     waits.push({ ms, reject, resolve: () => { signal.removeEventListener('abort', abort); resolve() } })
   }),
@@ -164,6 +165,40 @@ it('waits for request settlement and discards a late success after disposal', as
   expect(controller.get().source).toBe('default')
   expect(cache.save).not.toHaveBeenCalled()
   expect(cache.close).toHaveBeenCalledOnce()
+})
+
+it('finishes an in-flight save before closing the cache and waits for close before stopping', async () => {
+  const saveStarted = Promise.withResolvers<undefined>()
+  const finishSave = Promise.withResolvers<undefined>()
+  const closeStarted = Promise.withResolvers<undefined>()
+  const finishClose = Promise.withResolvers<undefined>()
+  const order: string[] = []
+  const { controller, cache } = setup(async () => ({ kind: 'success', configuration }))
+  cache.save.mockImplementationOnce(async () => {
+    saveStarted.resolve(undefined)
+    await finishSave.promise
+    order.push('saved')
+  })
+  cache.close.mockImplementationOnce(async () => {
+    order.push('closing')
+    closeStarted.resolve(undefined)
+    await finishClose.promise
+    order.push('closed')
+  })
+
+  await saveStarted.promise
+  const stopping = controller.stop().then(() => { order.push('stopped') })
+  finishSave.resolve(undefined)
+  try {
+    await Promise.race([closeStarted.promise, stopping])
+    // Keep close pending across a turn so a detached close would let stop settle.
+    await new Promise<void>((resolve) => { setImmediate(resolve) })
+    expect(order).toEqual(['saved', 'closing'])
+  } finally {
+    finishClose.resolve(undefined)
+    await stopping
+  }
+  expect(order).toEqual(['saved', 'closing', 'closed', 'stopped'])
 })
 
 it('waits for cache loading during disposal without starting a request', async () => {

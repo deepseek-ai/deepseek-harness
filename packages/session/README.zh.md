@@ -48,6 +48,7 @@ session 组让对话持久保存，恢复已发布的日志格式，并使已提
 |---|---|---|
 | [`session-projection/`](session-projection/README.zh.md) | 定义并驱动把已提交事件折叠为完整当前值的投影单元 | `ctx.sessionProjections` |
 | [`working-directory/`](working-directory/README.zh.md) | 拥有每个 Session 的有效执行目录和用户上下文变更 | `ctx.workingDirectory` |
+| [`session-environment/`](session-environment/README.zh.md) | 记录 Session 跟随的已保存环境，让 Session 的其余目录与它保持一致，在这些目录下授予 `workspace-write`，并把它们列给模型 | 注册到 `ctx.sandboxPolicy`、`ctx.sessionProjections` 与 `ctx.systemPrompt` |
 | [`session-projection-cache/`](session-projection-cache/README.zh.md) | 持久化投影检查点，使冷读跳过全量日志加载 | `ctx.sessionProjectionCache` |
 | [`session-stats/`](session-stats/README.zh.md) | 通过 `sessionStats` 单元提供全日志会话计数与墙钟时间 | 注册到 `ctx.sessionProjections` |
 | [`session-turn-outline/`](session-turn-outline/README.zh.md) | 通过 `turnOutline` 单元提供全日志轮次大纲（轮次、`turn/start` seq、提示词预览） | 注册到 `ctx.sessionProjections` |

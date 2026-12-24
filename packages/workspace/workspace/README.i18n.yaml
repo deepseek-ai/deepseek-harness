@@ -3,35 +3,38 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/workspace/workspace/README.md
 /:
-  en: d112c03aefc9a73d
-  zh: e2ea3f0a9c814a23
+  en: e29a8c3b03722467
+  zh: 8c936ad5a14aaf46
 /deepseek-ai-dsh-workspace:
   en: 7a12adba4e7766e3
   zh: f6d5c8374f4512c8
 /deepseek-ai-dsh-workspace/summary:
-  en: 587ea2786e0c12a6
-  zh: 6bb61ba4379886b4
+  en: 62c22587d4829cef
+  zh: 242e28b5a4cdf9bb
 /deepseek-ai-dsh-workspace/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-workspace/use-this-package:
-  en: 37d744451570942e
-  zh: 7f8200725a1cca54
+  en: aadab13f274c7a4a
+  zh: 032b330f1b106156
 /deepseek-ai-dsh-workspace/use-this-package/when-to-use-it:
   en: f24dd905d5bcac3e
   zh: 16b91b99fdaf5add
 /deepseek-ai-dsh-workspace/use-this-package/setting-up:
-  en: 1720da44e0c5c1e4
-  zh: 9427b22c41c1bccd
+  en: d59e65e544103193
+  zh: 16a73aa62ccc464d
 /deepseek-ai-dsh-workspace/use-this-package/creating-and-ordering-projects:
-  en: a092fc7b0db9c299
-  zh: 6d7ed93e34237773
+  en: 51cc53f5079e7f0f
+  zh: bd4bd8e1e8d6dc73
+/deepseek-ai-dsh-workspace/use-this-package/saved-environments:
+  en: 67d01b2d8b398cb0
+  zh: 60e0a358ee3b9f7e
 /deepseek-ai-dsh-workspace/use-this-package/first-use-workspace:
   en: 217475057b6506ed
   zh: be2312a29499c203
 /deepseek-ai-dsh-workspace/use-this-package/grouping-sessions-under-a-project:
-  en: 5a68da22516a6a3c
-  zh: a229d57acdab882c
+  en: e1b4290ab984124f
+  zh: 609759beb2bf4b5e
 /deepseek-ai-dsh-workspace/use-this-package/hiding-and-restoring-sessions-and-removing-projects:
   en: 7b298aa5c48501d4
   zh: 8ffeec728c1c13fe
@@ -39,26 +42,26 @@
   en: 447ced401b3b14a8
   zh: 3ce2105605223945
 /deepseek-ai-dsh-workspace/understand-the-implementation/design-philosophy:
-  en: 9e06dc2424613790
-  zh: 806bf45f13ebcc72
+  en: 3f4a21aef58c5d91
+  zh: b205b7a6602fadcd
 /deepseek-ai-dsh-workspace/understand-the-implementation/api-behavior:
-  en: 6bd2b755d11f4a6a
-  zh: 03d65ce72f3aab0c
+  en: abc2b89a44810811
+  zh: de8b055aafe7051e
 /deepseek-ai-dsh-workspace/understand-the-implementation/source-map:
-  en: 6899c50041c3d1ef
-  zh: ea70fda89cc50465
+  en: dac953da0bcc8652
+  zh: 90950bceed8aab8f
 /deepseek-ai-dsh-workspace/understand-the-implementation/durable-shape:
-  en: 056a266f4a15b29d
-  zh: e1589f5750662887
+  en: 6271aa8d77d317f5
+  zh: fb9d69acf936c904
 /deepseek-ai-dsh-workspace/understand-the-implementation/lifecycle:
-  en: e41db10d48acbf9a
-  zh: 457d329fe37ba33c
+  en: be7f4d4fc8a6c49c
+  zh: 5f678e1d988b4ccf
 /deepseek-ai-dsh-workspace/understand-the-implementation/failure-and-recovery:
-  en: 8b53b9369bea6f67
-  zh: 612fd3439a23e035
+  en: c95a1936f17db2bc
+  zh: 2f660ae0afb2e324
 /deepseek-ai-dsh-workspace/further-exploration:
-  en: aac814570f53f868
-  zh: 69e6c6b6b3341dee
+  en: 2f0aacb163cb551a
+  zh: 8f4edd241e1e6684
 /deepseek-ai-dsh-workspace/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -75,8 +78,8 @@
   en: 524afbded27fb06b
   zh: 9dcf8539495e9c68
 /deepseek-ai-dsh-workspace/known-limitations-and-deferred-work:
-  en: 1a9c71a3dbfc4506
-  zh: 87b57414053f4d00
+  en: 449d06fa52e334e8
+  zh: 3b66c15d1265099b
 /deepseek-ai-dsh-workspace/known-limitations-and-deferred-work/dev-note:
   en: ac1d08360a93382b
   zh: 6c58749bae9a6e65

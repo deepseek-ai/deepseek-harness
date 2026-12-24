@@ -553,6 +553,14 @@ async function bootPreview(site: Site, manifest: ImageManifest, browser: Browser
       await terminal.evaluate((element, width) => { element.style.width = width }, originalWidth)
     }
 
+    // A pwsh call without a description shows its exit status beside the command. A command that
+    // continues as a background job shows its output so far without a terminal or an exit status.
+    await page.locator('[data-chat-call-id="preview-pwsh-failed"]').getByText('exit code 3', { exact: true }).waitFor()
+    const promotedCall = page.locator('[data-chat-call-id="preview-bash-promoted"]')
+    await promotedCall.locator('[data-sample="bash"] [data-disclosure-row]').click()
+    await promotedCall.getByText('[still running after 1000ms; moved to background job bash-7]', { exact: true }).waitFor()
+    expect(await promotedCall.locator('[data-terminal]').count()).toBe(0)
+
     await page.getByRole('button', { name: 'Parent workspace guide:1–8', exact: true }).click()
     const preview = page.locator('[data-rightbar-col]')
     await expect.poll(() => preview.locator('[data-textpreview-path]').textContent()).toBe('/dsh/workspace/PREVIEW.md')
