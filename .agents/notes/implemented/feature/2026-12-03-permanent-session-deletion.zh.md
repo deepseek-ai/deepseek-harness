@@ -18,7 +18,7 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 **步骤。** 注册表检查 root 和后端，并计算删除集合。然后：
 
-1. 归档的停止事件 `workspace/session-stop` 以全部成员派发一次：提供方停止成员的工作，live Agent 的持有方 drain 子代理并 dispose，所有者记下清理所需的内容，等待上限为 `deleteReleaseTimeoutMs`（默认 3 秒）；超时抛出 `WorkspaceSessionReleaseTimeoutError`。
+1. 归档的停止事件 `workspace/session-stop` 以全部成员派发一次：提供方停止成员的工作，live Agent 的持有方 dispose 它们，所有者记下清理所需的内容，等待上限为 `deleteReleaseTimeoutMs`（默认 3 秒）；超时抛出 `WorkspaceSessionReleaseTimeoutError`。
 2. 注册表为每个成员取得持久化删除预留（跨进程写锁）；成员仍被其他进程占用时抛出 `SessionAlreadyOwnedError`。两种拒绝都不写注册表状态就结束删除，Workspace Controller 将两者都报告为 `workspace/session-delete-busy`。
 3. 预留按后代优先的顺序删除已存储的历史；JSONL 后端先重命名会话目录再删除。
 4. 删除成功或出错之后，已删除的成员离开 header 索引、所在 Workspace 的记账以及归档和置顶集合，仍然存在的成员保留注册表状态。

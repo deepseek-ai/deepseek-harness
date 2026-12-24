@@ -253,6 +253,8 @@ export interface Config {
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /** Maximum hits requested per expanded continuation window in `session/searchStream`. Defaults to 100. */
+  readonly searchExpandedLimit?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-api-session-controller -->
@@ -1039,9 +1041,9 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
 
 /** Policy fields shared by the default policy and exact model overrides. */
 export interface CompactionPolicyConfig {
-  /** Window fraction for pressure; capped at context window minus reserved output and `headroomTokens`. Defaults to `0.8`. */
+  /** Window fraction for pressure; capped at context window minus `headroomTokens`. Defaults to `0.9`. */
   thresholdRatio?: number
-  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
+  /** Tokens of the context window the pressure trigger keeps free. Non-negative integer; defaults to `32768`. */
   headroomTokens?: number
   /**
    * `true` keeps the newest messages after the checkpoint; `false` records the newest messages and tool calls in
@@ -1070,12 +1072,17 @@ export interface CompactionPolicyConfig {
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
   summarizationModel?: string
-  /** Provider generation cap for summarization. Defaults to the resolved `headroomTokens`; an explicit cap must be positive. */
+  /**
+   * Provider generation cap for summarization. Defaults to a configured `headroomTokens`,
+   * otherwise `65536`; an explicit cap must be positive.
+   */
   maxTokens?: number
   /**
    * Smallest output cap a summary request is sent with; an input that leaves less in the summary model's context
    * window is made smaller first. Defaults to `16384`, or `maxTokens` when lower; an explicit value must be positive
-   * and at most `maxTokens`.
+   * and at most `maxTokens`. Unless a summarization model is configured, a routed model whose pressure trigger
+   * leaves less is a configuration error: steps after its first request warn once and skip automatic compaction,
+   * and a model switch to it is rejected.
    */
   minSummaryTokens?: number
   /** Most times one compaction drops its oldest messages from a summary request that did not fit; `0` never drops. Defaults to `3`. */
@@ -1231,7 +1238,7 @@ export interface Config {
 - `source`: [`packages/computer-use/cua-macos/src/index.ts`](../packages/computer-use/cua-macos/src/index.ts)
 
 ```ts config-catalog
-/** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
+/** Helper selection, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
   /** Window watch lifetime in milliseconds after each use. The literal "off" disables watches for this connection. */
   recentActivityWindowMs: number | 'off'
@@ -1246,11 +1253,7 @@ export interface Config extends CuaConfig {
   }
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
-  /**
-   * Source-build signing: `ad-hoc` (default) binds grants to the code hash;
-   * an object selects an existing certificate in an explicitly configured keychain.
-   * Installed packages and `helperPath` keep their own signature.
-   */
+  /** Retained for existing profiles. Only the build environment selects the signing identity. */
   sourceSigning: SourceSigning
 }
 
@@ -1263,7 +1266,7 @@ interface InputGap {
   events: 'keyboard' | 'all'
 }
 
-/** Signature selected for source builds; certificates are created and unlocked by the developer. */
+/** Legacy signing selection accepted in profiles but ignored by the provider. */
 export type SourceSigning = 'ad-hoc' | {
   /** Existing codesign certificate name or SHA-1 fingerprint, without a leading dash or whitespace. */
   identity: string
@@ -1807,7 +1810,7 @@ export interface CotTranslationPreferences {
 
 ## `@deepseek-ai/dsh-experimental-client-ui-forge`
 
-- `inject`: `forge` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
+- `inject`: `forge` · `forge:status` · `forge:actions` · `forge:code` · `forge:review` · `forge:discussion` · `forge:viewer` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
 - `source`: [`packages/experimental/client-ui-forge/src/types.ts`](../packages/experimental/client-ui-forge/src/types.ts)
 
 ```ts config-catalog
@@ -1978,7 +1981,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-experimental-forge-session`
 
-- `inject`: `forge` · `sessions` · `sessionProjections`
+- `inject`: `forge` · `forge:status` · `sessions` · `sessionProjections`
 - `source`: [`packages/experimental/forge-session/src/types.ts`](../packages/experimental/forge-session/src/types.ts)
 
 ```ts config-catalog
@@ -4677,6 +4680,118 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-reference -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-search-sqlite -->
+<a id="deepseek-aidsh-session-search-sqlite"></a>
+
+## `@deepseek-ai/dsh-session-search-sqlite`
+
+- `refs`: [`SessionSearchField`](subsystems/session-search.zh.md)
+- `source`: [`packages/session-search/session-search-sqlite/src/index.ts`](../packages/session-search/session-search-sqlite/src/index.ts)
+
+```ts config-catalog
+/** Index location, field selection, ranking weights, result bounds, and indexing pace of the search provider. */
+export interface Config {
+  /**
+   * Disposable index file or `:memory:`.
+   * Omission shares a cache by store and extraction settings, or uses memory for an unidentified store.
+   */
+  indexPath?: string
+  /** Journal mode of the index. Defaults to `wal`. */
+  journalMode?: SearchJournalMode
+  /** Index assistant reasoning so `thinking` can be searched. Defaults to `true`. */
+  indexThinking?: boolean
+  /** Index tool result text so `tool-result` can be searched. Defaults to `false`. */
+  indexToolResults?: boolean
+  /** UTF-8 bytes of tool-call arguments kept per call; `0` keeps all. Defaults to 1048576. */
+  maxToolCallBytes?: number
+  /** UTF-8 bytes of tool-result text kept per result; `0` keeps all. Defaults to 4096. */
+  maxToolResultBytes?: number
+  /** UTF-8 bytes of each prompt, response, or reasoning text kept; `0` keeps all. Defaults to 1048576. */
+  maxMessageBytes?: number
+  /**
+   * Fields searched when a query omits `fields`; unindexed entries are dropped.
+   * Defaults to title, prompt, response, thinking, and tool calls.
+   */
+  defaultFields?: SessionSearchField[]
+  /** Relative ranking weight of each field. */
+  weights?: Partial<SearchWeights>
+  /** Hits returned when a query omits `limit`. Defaults to 20. */
+  defaultLimit?: number
+  /** Largest accepted `limit`. Defaults to 100. */
+  maxLimit?: number
+  /** Excerpt length in Unicode code points. Defaults to 160. */
+  snippetChars?: number
+  /** Texts one window of a scan for short non-CJK terms verifies. Defaults to 1024. */
+  candidateWindow?: number
+  /** Newest candidate texts one cross-Session search ranks together. Defaults to 4096. */
+  candidateLimit?: number
+  /**
+   * Candidate texts one cross-Session search verifies at most while no more Sessions than its limit matched;
+   * at least `candidateLimit`. Defaults to 65536.
+   */
+  candidateDepth?: number
+  /** Minimum milliseconds between fallback full-store reconciliations triggered by queries after startup. Defaults to 86400000. */
+  refreshIntervalMs?: number
+  /**
+   * Shorter minimum milliseconds between stoppable background reconciliations triggered while search is actively used
+   * (`0` disables opportunistic active-search scans and keeps `refreshIntervalMs` only). Defaults to 5000.
+   */
+  activeSearchRefreshMs?: number
+  /** Sessions one build slice reads before yielding to queries and the background cooldown. Defaults to 2. */
+  buildSessions?: number
+  /**
+   * Milliseconds of indexing after which one build slice stops, after at least one event; a longer Session continues
+   * in the next slices, and a read that must finish one Session commits it in transactions of about this duration.
+   * `0` indexes one event per slice. Defaults to 50.
+   */
+  buildSliceMs?: number
+  /**
+   * Milliseconds a query waits for outstanding indexing before it answers from the
+   * part already indexed and reports `complete: false`. Defaults to 250.
+   */
+  queryWaitMs?: number
+  /** Minimum pause in milliseconds between background indexing slices. Defaults to 5. */
+  backgroundPauseMs?: number
+  /**
+   * Rest-to-work multiplier applied to warmup slice duration to reduce average background CPU use
+   * (`0` uses `backgroundPauseMs` only). Defaults to 3.
+   */
+  warmupCooldownMultiplier?: number
+  /** Maximum adaptive pause in milliseconds between two warmup slices. Defaults to 2000. */
+  maxWarmupPauseMs?: number
+  /** Milliseconds after startup before warmup indexing begins. Defaults to 5000. */
+  warmupDelayMs?: number
+  /** Start indexing in the background after startup instead of waiting for the first query. Defaults to `true`. */
+  warmup?: boolean
+  /** Searchable live events one Session buffers in memory before falling back to persistence reads. Defaults to 10000. */
+  maxLiveBufferEvents?: number
+  /** Minimum UTF-8 byte length of stored doc text compressed as Zstandard (`0` stores plain text). Defaults to 2048. */
+  compressDocBytes?: number
+  /** Milliseconds SQLite waits on a concurrent index lock before failing. Defaults to 5000. */
+  busyTimeoutMs?: number
+}
+
+/** Supported SQLite journal modes for the derived search database. */
+export type SearchJournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
+
+/** Relative weight of each field; a match's score is multiplied by its field's weight. */
+export interface SearchWeights {
+  /** Weight of title matches. Defaults to 4. */
+  readonly title: number
+  /** Weight of text the user sent. Defaults to 3. */
+  readonly prompt: number
+  /** Weight of assistant response text. Defaults to 2. */
+  readonly response: number
+  /** Weight of assistant reasoning. Defaults to 1. */
+  readonly thinking: number
+  /** Weight of tool names and arguments. Defaults to 1.5. */
+  readonly toolCall: number
+  /** Weight of tool result text. Defaults to 0.5. */
+  readonly toolResult: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-search-sqlite -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-telemetry-otel -->
 <a id="deepseek-aidsh-session-telemetry-otel"></a>
 
@@ -6683,8 +6798,10 @@ export interface Config {
 | `@deepseek-ai/dsh-api-remotes` | `typertGateway` | [`packages/api/remotes/src/index.ts`](../packages/api/remotes/src/index.ts) |
 | `@deepseek-ai/dsh-authorization` | `credentials` | [`packages/credentials/authorization/src/index.ts`](../packages/credentials/authorization/src/index.ts) |
 | `@deepseek-ai/dsh-browser-use` | — | [`packages/browser-use/browser-use/src/index.ts`](../packages/browser-use/browser-use/src/index.ts) |
+| `@deepseek-ai/dsh-client-commands` | — | [`packages/client/commands/src/index.ts`](../packages/client/commands/src/index.ts) |
 | `@deepseek-ai/dsh-client-config` | — | [`packages/client/config/src/index.ts`](../packages/client/config/src/index.ts) |
 | `@deepseek-ai/dsh-client-file-upload` | `agents` · `attachments` · `commands` · `connection` | [`packages/client/file-upload/src/index.ts`](../packages/client/file-upload/src/index.ts) |
+| `@deepseek-ai/dsh-client-input-trigger` | — | [`packages/client/input-trigger/src/index.ts`](../packages/client/input-trigger/src/index.ts) |
 | `@deepseek-ai/dsh-client-locale` | — | [`packages/client/locale/src/index.ts`](../packages/client/locale/src/index.ts) |
 | `@deepseek-ai/dsh-client-modules` | `loader` | [`packages/client/modules/src/index.ts`](../packages/client/modules/src/index.ts) |
 | `@deepseek-ai/dsh-client-resources` | — | [`packages/client/resources/src/index.ts`](../packages/client/resources/src/index.ts) |
@@ -6792,7 +6909,7 @@ export interface Config {
 | `@deepseek-ai/dsh-mcp-account` | `mcpManager` · `connectorAccounts` | [`packages/mcp/mcp-account/src/index.ts`](../packages/mcp/mcp-account/src/index.ts) |
 | `@deepseek-ai/dsh-mcp-resources` | `tools` | [`packages/mcp/mcp-resources/src/index.ts`](../packages/mcp/mcp-resources/src/index.ts) |
 | `@deepseek-ai/dsh-message-quotes` | — | [`packages/session/message-quotes/src/index.ts`](../packages/session/message-quotes/src/index.ts) |
-| `@deepseek-ai/dsh-plugin-recommendations` | `pluginManager` · `agents` · `skills` · `actionCards` | [`packages/extensions/plugin-recommendations/src/index.ts`](../packages/extensions/plugin-recommendations/src/index.ts) |
+| `@deepseek-ai/dsh-plugin-recommendations` | `pluginManager` · `profileContext` · `agents` · `skills` · `actionCards` | [`packages/extensions/plugin-recommendations/src/index.ts`](../packages/extensions/plugin-recommendations/src/index.ts) |
 | `@deepseek-ai/dsh-progress-updates` | `systemPrompt` | [`packages/context/progress-updates/src/index.ts`](../packages/context/progress-updates/src/index.ts) |
 | `@deepseek-ai/dsh-sandbox-policy-git` | `fs` · `sandboxPolicy` · `workingDirectory` | [`packages/experimental/sandbox-policy-git/src/index.ts`](../packages/experimental/sandbox-policy-git/src/index.ts) |
 | `@deepseek-ai/dsh-sandbox-ssh` | `ssh` | [`packages/ssh/sandbox-ssh/src/index.ts`](../packages/ssh/sandbox-ssh/src/index.ts) |
@@ -6838,6 +6955,7 @@ export interface Config {
 | `@deepseek-ai/dsh-sandbox` | `SandboxProvider` | — | [`packages/sandbox/sandbox/src/index.ts`](../packages/sandbox/sandbox/src/index.ts) |
 | `@deepseek-ai/dsh-session-persistence` | `SessionPersistence` | — | [`packages/session/session-persistence/src/index.ts`](../packages/session/session-persistence/src/index.ts) |
 | `@deepseek-ai/dsh-session-query` | `SessionQueryEngine` | — | [`packages/session-query/session-query/src/index.ts`](../packages/session-query/session-query/src/index.ts) |
+| `@deepseek-ai/dsh-session-search` | `SessionSearchService` | — | [`packages/session-search/session-search/src/index.ts`](../packages/session-search/session-search/src/index.ts) |
 | `@deepseek-ai/dsh-shell` | `ShellExecutor` | — | [`packages/shell/shell/src/index.ts`](../packages/shell/shell/src/index.ts) |
 | `@deepseek-ai/dsh-spill` | `SpillStore` | — | [`packages/spill/spill/src/index.ts`](../packages/spill/spill/src/index.ts) |
 | `@deepseek-ai/dsh-subprocess` | `SubprocessRuntime` | — | [`packages/subprocess/subprocess/src/index.ts`](../packages/subprocess/subprocess/src/index.ts) |

@@ -345,16 +345,18 @@ afterEach(async () => {
 
 runPersistenceContract('jsonl-none', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-jsonl-'))
-  const instance = async (): Promise<{ persistence: SessionPersistence; dispose: () => Promise<void> }> => {
+  const instance = async (): Promise<{ context: Context; persistence: SessionPersistence; dispose: () => Promise<void> }> => {
     const ctx = new Context()
     const fiber = await ctx.plugin(JsonlSessionPersistence, { root: dir, compression: 'none' })
     return {
+      context: ctx,
       persistence: ctx.sessionPersistence,
       dispose: async () => { await fiber.dispose() },
     }
   }
   const primary = await instance()
   return {
+    context: primary.context,
     persistence: primary.persistence,
     dispose: async () => {
       await primary.dispose()

@@ -1,7 +1,6 @@
 /** `ctx.im.sessions`: records, durable delivery, reset/stop/setChat/of, ephemeral disposal and restart recovery. */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from '@deepseek-ai/cordis-plugin-im-core'
-import type { AgentHandle } from '@deepseek-ai/dsh-agent'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import {
@@ -420,43 +419,6 @@ describe('Session stop release and deletion reset', () => {
     expect(harness.ctx.agents.get(deleted.sessionId)).toBeUndefined()
     expect(harness.host.get(deleted.key)).toEqual(deleted)
     expect(harness.host.get(kept.key)).toBe(kept)
-  })
-
-  it('drains subagent descendants before releasing a stopped Session Agent', async () => {
-    const harness = await booted()
-    const drainDescendants = vi.fn(() => Promise.resolve())
-    harness.ctx.provide('subagents', { drainDescendants })
-    const record = await harness.host.ensure(spec())
-    const agent = await harness.host.agent(record.sessionId)
-
-    await stopping(harness, [record.sessionId])
-
-    expect(drainDescendants).toHaveBeenCalledWith([agent])
-    expect(harness.ctx.agents.get(record.sessionId)).toBeUndefined()
-  })
-
-  it('disposes a stopped Session Agent whose drain failed and reports both failures', async () => {
-    const harness = await booted()
-    harness.ctx.provide('subagents', { drainDescendants: vi.fn(() => Promise.reject(new Error('drain offline'))) })
-    const record = await harness.host.ensure(spec())
-    await harness.host.agent(record.sessionId)
-    const internals: { readonly handles: Map<SessionId, AgentHandle> } = harness.agents as never
-    const handle = internals.handles.get(record.sessionId)
-    if (handle === undefined) throw new Error('expected a hosted Agent')
-    internals.handles.set(record.sessionId, {
-      agent: handle.agent,
-      dispose: async () => {
-        await handle.dispose()
-        throw new Error('dispose offline')
-      },
-    })
-
-    const failure: unknown = await harness.agents.dispose(record.sessionId).catch((error: unknown) => error)
-
-    expect(harness.ctx.agents.get(record.sessionId)).toBeUndefined()
-    if (!(failure instanceof AggregateError)) throw new Error('expected the IM aggregate failure')
-    expect(failure.message).toBe(`disposing the IM session ${record.sessionId} failed`)
-    expect(failure.errors.map(String)).toEqual(['Error: drain offline', 'Error: dispose offline'])
   })
 
   it('attempts every release and reports the failed releases together', async () => {

@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-config-editor",
   "description": "Persist plugin configuration through profile patches and Loader reconciliation",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },

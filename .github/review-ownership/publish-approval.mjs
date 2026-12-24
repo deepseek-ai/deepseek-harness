@@ -73,35 +73,43 @@ export function parseReviewResult(source) {
 }
 
 /**
- * Evaluate the approval policy and publish its outcome: repository reads use the read-only App
+ * Evaluate a refreshed PR event and publish its outcome. Repository reads use the read-only App
  * installation token, approver team reads use the members-read App installation token,
  * status-comment mutations use the approval App's installation token, and review writes use the
- * machine-user PAT.
- * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, commentApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewResult?: {schemaVersion: 1, complete: boolean, markdown: string} | null, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getApprovalScope?: typeof approvalScope, write?: (line: string) => void}} options Runtime inputs; readApi owns every repository read, teamApi owns organization team-member reads, commentApi owns creating, updating, and deleting the status comment, reviewApi is optional until an approval submit or dismissal, reviewResult is the advisory review coverage status, and each write client fails only when the phase that needs it starts.
+ * machine-user PAT. A failed shared PR evaluation also removes the stale App comment when possible.
+ * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, commentApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewResultAuthor?: string, reviewResult?: {schemaVersion: 1, complete: boolean, markdown: string} | null, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getApprovalScope?: typeof approvalScope, write?: (line: string) => void}} options Runtime inputs; readApi owns every repository read, teamApi owns organization team-member reads, commentApi owns creating, updating, and deleting the status comment, reviewApi is optional until an approval submit or dismissal, reviewResult is the advisory coverage for reviewResultAuthor (a matching login is required for shared PRs, optional on ordinary PRs), and each write client fails only when the phase that needs it starts.
  * @returns {Promise<Awaited<ReturnType<typeof evaluateApproval>>>} Evaluated approval decision.
  */
-export async function runApprovalCheck({ event, policySource, productApprovalTeamSource, readApi, teamApi, commentApi, reviewApi, reviewResult = null, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, getApprovalScope = approvalScope, write = line => process.stdout.write(`${line}\n`) }) {
+export async function runApprovalCheck({ event, policySource, productApprovalTeamSource, readApi, teamApi, commentApi, reviewApi, reviewResultAuthor, reviewResult = null, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, getApprovalScope = approvalScope, write = line => process.stdout.write(`${line}\n`) }) {
   if (typeof readApi !== 'function') throw new Error('runApprovalCheck requires the read token API as readApi')
   const pull = pullRequestFromEvent(event)
   const reviewWrite = lazyReviewWrite(reviewApi)
   const commentWrite = lazyCommentWrite(commentApi)
   let result
+  let reviews
   try {
     result = await evaluateApproval({ event, policySource, productApprovalTeamSource, readApi, teamApi, getOwnership, getMergedCount, getApprovalScope })
-  } catch (error) {
-    try {
-      await retractApprovalOnScoringFailure({ readApi, reviewWrite, pull, write })
-    } catch (retractionError) {
-      throw new Error(
-        `${errorMessage(error)}; retracting the previous weighted approval also failed: ${errorMessage(retractionError)}`,
-        { cause: error },
-      )
+    if (pull.shared && !pull.draft) {
+      reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
+      const current = await requireEvaluatedPull(readApi, pull, event.pull_request)
+      if (current.body !== event.pull_request.body) {
+        throw new Error('The Operator declaration may have changed before approval publication')
+      }
     }
-    throw error
+  } catch (error) {
+    return discardEvaluation({ error, readApi, reviewWrite, commentWrite, pull, reviews, write })
   }
-  write(result.authorCredit
-    ? `Author credit: ${result.authorCredit.points} (${result.authorCredit.mergedCount === null ? `fixed for @${pull.author}` : `${result.authorCredit.mergedCount} merged PRs`}).`
-    : `Author credit: not evaluated (${pull.draft ? 'draft' : result.blockers.length ? 'blocking review' : 'reviewer points suffice'}).`)
+  const coverageAuthor = reviewResultAuthor?.trim().toLowerCase()
+  if ((pull.shared || coverageAuthor) && coverageAuthor !== result.pull.author.toLowerCase()) reviewResult = null
+  if (result.authorCredit) {
+    write(`Author credit: ${result.authorCredit.points} (@${result.pull.author}, ${result.authorCredit.mergedCount} merged PRs).`)
+  } else if (pull.draft) {
+    write('Author credit: not evaluated (draft).')
+  } else if (result.blockers.length) {
+    write('Author credit: not evaluated (blocking review).')
+  } else {
+    write('Author credit: not evaluated (reviewer points suffice).')
+  }
   write(`Approval score: ${result.state === 'success' ? formatPoints(result.points) : displayedPoints(result.points)}/${result.requiredPoints}.`)
   writeList(write, 'Counted approvals', result.approvals.map(({ login, points, ownership, delegatedTo }) =>
     `@${login}: ${result.state === 'success' ? formatPoints(points) : displayedPoints(points)}${delegatedTo ? ` (delegated to @${delegatedTo})` : ''}${ownership ? ` (${ownership.ownedLines}/${ownership.totalLines} old production lines)` : ''}`))
@@ -114,18 +122,18 @@ export async function runApprovalCheck({ event, policySource, productApprovalTea
     else write(teamSummary(name, approval))
   }
 
-  const reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
+  reviews ??= await listPullRequestReviews(readApi, pull.repository, pull.number)
   const approvalReviews = reviews.filter(isApprovalReview)
   if (pull.draft) {
     await retractApprovalReviews({ reviewWrite, pull, reviews: approvalReviews, write })
     await removeStatusComment({ commentWrite, readApi, pull, write })
   } else if (result.state === 'success') {
-    await requireEvaluatedPull(readApi, pull, event.pull_request)
+    if (!pull.shared) await requireEvaluatedPull(readApi, pull, event.pull_request)
     const body = approvalReviewBody(result)
     const latest = reviews.findLast(review => isPublisherAuthored(review) && typeof review.state === 'string'
       && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state.toUpperCase()))
     const alreadyApproved = isPublisherReview(latest) && latest.state.toUpperCase() === 'APPROVED'
-      && (latest.commit_id === pull.headSha || latest.body.trimEnd() === body.trimEnd())
+      && ((!pull.shared && latest.commit_id === pull.headSha) || latest.body.trimEnd() === body.trimEnd())
     if (!alreadyApproved) {
       const submitted = await reviewWrite(`/repos/${pull.repository}/pulls/${pull.number}/reviews`, {
         method: 'POST',
@@ -227,6 +235,7 @@ async function requireEvaluatedPull(readApi, pull, evaluated) {
   if (current.base?.ref !== evaluated.base?.ref || approvalKeywords(current.title).join() !== approvalKeywords(evaluated.title).join()) {
     throw new Error('pull request changed base branch or title keywords before approval publication')
   }
+  return current
 }
 
 async function retractApprovalReviews({ reviewWrite, pull, reviews, write }) {
@@ -244,9 +253,23 @@ async function retractApprovalReviews({ reviewWrite, pull, reviews, write }) {
   }
 }
 
-async function retractApprovalOnScoringFailure({ readApi, reviewWrite, pull, write }) {
-  const reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
-  await retractApprovalReviews({ reviewWrite, pull, reviews: reviews.filter(isApprovalReview), write })
+async function discardEvaluation({ error, readApi, reviewWrite, commentWrite, pull, reviews, write }) {
+  const failures = []
+  try {
+    const current = reviews ?? await listPullRequestReviews(readApi, pull.repository, pull.number)
+    await retractApprovalReviews({ reviewWrite, pull, reviews: current.filter(isApprovalReview), write })
+  } catch (retractionError) {
+    failures.push(`retracting the previous weighted approval also failed: ${errorMessage(retractionError)}`)
+  }
+  if (pull.shared) {
+    try {
+      await removeStatusComment({ commentWrite, readApi, pull, write })
+    } catch (commentError) {
+      failures.push(`removing the shared PR status comment also failed: ${errorMessage(commentError)}`)
+    }
+  }
+  if (failures.length) throw new Error([errorMessage(error), ...failures].join('; '), { cause: error })
+  throw error
 }
 
 function errorMessage(error) {
@@ -285,10 +308,8 @@ function statusCommentBody(result, reviewResult) {
     STATUS_MARKER,
     `## Weighted approval: ${displayedPoints(result.points)}/${result.requiredPoints} points`,
     '',
-    'Counted approvals:',
-    ...countedApprovalLines(result),
+    ...scoreBreakdown(result),
   ]
-  if (result.authorCredit) lines.push('', `Author credit: ${pointLabel(result.authorCredit.points)}.`)
   const remaining = remainingPoints(result.points, result.requiredPoints)
   if (remaining > 0) lines.push('', `${remaining} more approval ${remaining === 1 ? 'point is' : 'points are'} required.`)
   const waiting = result.delegations.filter(({ approved }) => !approved)
@@ -340,10 +361,8 @@ function approvalReviewBody(result) {
     STATUS_MARKER,
     `Weighted approval satisfied: ${formatPoints(result.points)}/${result.requiredPoints} points.`,
     '',
-    'Counted approvals:',
-    ...countedApprovalLines(result),
+    ...scoreBreakdown(result),
   ]
-  if (result.authorCredit) lines.push('', `Author credit: ${pointLabel(result.authorCredit.points)}.`)
   for (const [name, approval] of teamResults(result)) {
     if (approval) lines.push('', teamSummary(name, approval))
   }
@@ -371,6 +390,13 @@ function sanitizeDisplayPath(file) {
     out += ch
   }
   return out
+}
+
+function scoreBreakdown(result) {
+  const lines = ['Counted approvals:', ...countedApprovalLines(result)]
+  if (result.pull.shared) lines.push('', `Operator: @${result.pull.author}`)
+  if (result.authorCredit) lines.push('', `Author credit: ${pointLabel(result.authorCredit.points)}.`)
+  return lines
 }
 
 function countedApprovalLines(result) {
@@ -451,6 +477,7 @@ async function main() {
     teamApi,
     commentApi,
     reviewApi,
+    reviewResultAuthor: process.env.REVIEW_RESULT_AUTHOR,
     reviewResult,
   })
 }

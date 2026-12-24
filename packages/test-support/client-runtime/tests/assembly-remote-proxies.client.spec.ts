@@ -76,12 +76,12 @@ describe('remote proxies over a booted client', () => {
     const mock = RemoteMock.create().load(remoteDefaultResponses)
     const client = await TestClient.start({ roster: API_ROSTER }, mock)
     const remote = (client.ctx as unknown as { remote: RemoteFace }).remote
-    await expect(remote.session!.search!({ query: 'x' })).resolves.toMatchObject({
+    await expect(remote.session!.rename!({ sessionId: 's1', title: 'x' })).resolves.toMatchObject({
       ok: false,
-      error: { code: 'gateway/internal', message: expect.stringMatching(/^client api: session\/search failed: remote-mock: no rule for session\/search; registered: \$events, /) as string },
+      error: { code: 'gateway/internal', message: expect.stringMatching(/^client api: session\/rename failed: remote-mock: no rule for session\/rename; registered: \$events, /) as string },
     })
-    expect(mock.log.unmatched()).toEqual([{ endpoint: 'session/search', mode: 'unary' }])
-    await expect(client.dispose()).rejects.toThrow('session/search (unary)')
+    expect(mock.log.unmatched()).toEqual([{ endpoint: 'session/rename', mode: 'unary' }])
+    await expect(client.dispose()).rejects.toThrow('session/rename (unary)')
   })
 
   it('folds a rule rejection like the generated client: gateway/internal, or gateway/cancelled once the signal aborted', async () => {

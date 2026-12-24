@@ -1,0 +1,13 @@
+version: 1
+scenario: compaction-reply-cut
+profile: headless
+composition: compaction-reply-cut
+recording: authored
+platform: posix
+header:
+  class: compaction-reply-cut
+  pin: true
+  promptChanges: 1
+  systemPromptSource: compaction-recovery
+  toolSchemasSource: compaction-recovery
+  changes: 1

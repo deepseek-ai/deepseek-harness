@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-web-frontend",
   "description": "Web application entry: vite build over the @deepseek-ai/dsh-client-web shell library; dist/ served by apps/cli's dsh web",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },

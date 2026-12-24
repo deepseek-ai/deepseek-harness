@@ -421,7 +421,7 @@ describe('SidebarRoot shell', () => {
     const b = mountShell()
     b.rerender({ collapsed: true })
     // Wide content survives the crossfade window, then settles into the rail.
-    expect(b.regionOwner().wide).toBe(true)
+    expect(b.regionOwner()).toMatchObject({ wide: true, collapsed: true })
     vi.advanceTimersByTime(200)
     b.rerender({})
     expect(b.regionOwner().wide).toBe(false)
@@ -624,7 +624,7 @@ it('retains drawer content through close and restores focus without entering an 
     expect(dialog.hasAttribute('aria-modal')).toBe(false)
     expect(document.activeElement).toBe(opener)
     expect(screen.getByTestId('region')).toBe(region)
-    expect(h.regionOwner().wide).toBe(true)
+    expect(h.regionOwner()).toMatchObject({ wide: true, collapsed: true })
   } finally {
     opener.remove()
   }

@@ -11,7 +11,7 @@ import { Context, type Fiber } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
@@ -126,7 +126,7 @@ async function harness(
   ctx.llm.registerAdapter(['mock'], adapter)
   return {
     ctx, adapter, workspace, mods, info, warn,
-    agent: id => ctx.agentLoop.create(brandString<SessionId>(id ?? 'a1'), { provider: 'mock', model: 'mock' }, { cwd: workspace }),
+    agent: id => createTestAgent(ctx, brandString<SessionId>(id ?? 'a1'), { provider: 'mock', model: 'mock' }, { cwd: workspace }),
     async turn(agent, text) {
       agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
       await agent.whenIdle()

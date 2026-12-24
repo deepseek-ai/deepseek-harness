@@ -242,9 +242,12 @@ export class BasicCompactionEngine extends CompactionEngine {
       { agent, reason, signal },
       next,
     ) => {
-      if (reason.kind !== 'error' && reason.kind !== 'aborted') return next()
-      const { failure } = reason
-      if (failure.code !== CONTEXT_WINDOW_EXCEEDED_CODE || signal.aborted) return next()
+      // LlmRuntime lowers a request's output cap to the room its input leaves and reports that cap
+      // on a reply cut there; the reply is sent again.
+      const cut = reason.kind === 'max-tokens' && reason.maxTokens !== undefined
+      const overflowed = (reason.kind === 'error' || reason.kind === 'aborted')
+        && reason.failure.code === CONTEXT_WINDOW_EXCEEDED_CODE
+      if ((!cut && !overflowed) || signal.aborted) return next()
       this.overflowAgents.set(agent.session, agent)
       const target = routedTarget(agent.session)
       if (target === undefined) return next()
@@ -252,36 +255,46 @@ export class BasicCompactionEngine extends CompactionEngine {
       const retries = this.overflowRetries.get(agent) ?? 0
       if (retries >= policy.maxOverflowRetries) return next()
 
-      const generation = agent.session.surface.replaceGeneration
-      let result: CompactionResult | null
-      try {
-        result = await this.compactIfNeeded(agent, 'context-overflow', signal)
-      } catch (recoveryError: unknown) {
-        const message = recoveryError instanceof Error ? recoveryError.message : String(recoveryError)
-        // A model-free prune can land before later summary work fails. That
-        // durable reduction is sufficient retry proof; do not discard it just
-        // because the optional second phase threw. Cancellation still wins.
-        // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while recovery is awaited.
-        if (!signal.aborted && agent.session.surface.replaceGeneration > generation) {
+      // Resolves whether the compaction replaced the surface the retry is built from.
+      const recover = async (): Promise<boolean> => {
+        const generation = agent.session.surface.replaceGeneration
+        let result: CompactionResult | null
+        try {
+          result = await this.compactIfNeeded(agent, 'context-overflow', signal)
+        } catch (recoveryError: unknown) {
+          const message = recoveryError instanceof Error ? recoveryError.message : String(recoveryError)
+          // A model-free prune can land before later summary work fails. That
+          // durable reduction is sufficient retry proof; do not discard it just
+          // because the optional second phase threw. Cancellation still wins.
+          if (!signal.aborted && agent.session.surface.replaceGeneration > generation) {
+            ctx.logger.warn(
+              `context-overflow compaction failed after durable surface progress: ${message}; `
+              + 'retrying from the replacement surface',
+            )
+            return true
+          }
+          const unrecovered = cut ? 'sending the request again unchanged' : 'preserving the original request error'
           ctx.logger.warn(
-            `context-overflow compaction failed after durable surface progress: ${message}; `
-            + 'retrying from the replacement surface',
+            `context-overflow compaction failed: ${message}; ${signal.aborted
+              ? 'cancellation prevents retry'
+              : unrecovered}`,
           )
-          this.overflowRetries.set(agent, retries + 1)
-          return { kind: 'retry' }
+          return false
         }
-        ctx.logger.warn(
-          // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while recovery is awaited.
-          `context-overflow compaction failed: ${message}; ${signal.aborted
-            ? 'cancellation prevents retry'
-            : 'preserving the original request error'}`,
-        )
-        return next()
+        if (signal.aborted || agent.session.surface.replaceGeneration <= generation) return false
+        if (result !== null) logResult(result, 'context overflow recovery')
+        return true
       }
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while compaction is awaited.
-      if (signal.aborted
-        || agent.session.surface.replaceGeneration <= generation) return next()
-      if (result !== null) logResult(result, 'context overflow recovery')
+
+      if (cut) {
+        if (selectCompactableRange(agent.session, this.ctx.tokenMeter.measure(agent.session), 0, false) === null) {
+          return next()
+        }
+        // A reply cut at a lowered output cap is sent again once, whether or not the compaction succeeds.
+        this.overflowRetries.set(agent, retries + 1)
+        return { kind: 'retry', beforeResend: async () => { await recover() } }
+      }
+      if (!await recover()) return next()
       this.overflowRetries.set(agent, retries + 1)
       return { kind: 'retry' }
     })
@@ -365,9 +378,9 @@ export class BasicCompactionEngine extends CompactionEngine {
   /**
    * Step-boundary pressure on the routed model. After `maxPressureFailures`
    * consecutive failures, or one failure because the summary request does not
-   * fit the context window, only the model-free pass runs, until a compaction
-   * commits or the route changes. A failed attempt counts even when its own
-   * compaction committed.
+   * fit the context window, the check is skipped until a compaction commits
+   * or the route changes. A failed attempt counts even when its own compaction
+   * committed.
    */
   private async compactStepPressure(
     agent: Agent,
@@ -378,8 +391,9 @@ export class BasicCompactionEngine extends CompactionEngine {
     const recorded = this.pressureFailures.get(agent)
     const failures = recorded?.target === target ? recorded.count : 0
     const maxFailures = resolveTargetPolicy(this.config, header.config).maxPressureFailures
+    if (failures >= maxFailures) return null
     try {
-      return await this.compactPressure(agent, header, signal, false, failures >= maxFailures)
+      return await this.compactPressure(agent, header, signal, false)
     } catch (error: unknown) {
       if (!(error instanceof TargetPressureConfigError) && !signal.aborted) {
         const tooLarge = isSummarySizeFailure(error)
@@ -400,20 +414,18 @@ export class BasicCompactionEngine extends CompactionEngine {
 
   /**
    * Price the proposed header; switch checks require history below its
-   * threshold, and a paused step stops after the model-free pass.
+   * threshold.
    */
   private async compactPressure(
     agent: Agent,
     header: EpochHeader,
     signal: AbortSignal,
     requireBelowThreshold: boolean,
-    summaryPaused = false,
   ): Promise<CompactionResult | null> {
     const target = header.config
     const policy = resolveTargetPolicy(this.config, target)
     const meter = this.ctx.tokenMeter
     let measurement = meter.measure(agent.session, header)
-    const prune = this.ctx.get('toolResultPruner')
     const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal)
     assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
     const targetKey = `${target.provider}/${target.model}`
@@ -430,15 +442,6 @@ export class BasicCompactionEngine extends CompactionEngine {
       reservedCompletionTokens(header, info.defaultMaxTokens),
     )
     if (measurement.totalTokens < spec.thresholdTokens) return null
-
-    // Once pressure qualifies, land the model-free pass before choosing a
-    // summary range, then remeasure through the singleton replay fold.
-    if (prune !== undefined) {
-      prune.pruneSession(agent.session)
-      measurement = meter.measure(agent.session, header)
-    }
-    if (measurement.totalTokens < spec.thresholdTokens) return null
-    if (summaryPaused) return null
 
     const range = selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
     if (range === null) {

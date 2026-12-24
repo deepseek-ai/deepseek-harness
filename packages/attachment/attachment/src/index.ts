@@ -187,7 +187,7 @@ export abstract class AttachmentStore extends Service {
 
   /**
    * Read one image and verify its ID, format, byte length, and dimensions against the supplied reference.
-   * @param ref - supplied image reference; name and originalDimensions are preserved without file verification.
+   * @param ref - The store preserves `name`, `originalDimensions`, and `coordinateSpace` without checking them against the file.
    * @param signal - optional cancellation for backend read and verification work.
    * @returns the verified bytes and normalized attachment reference.
    * @throws the signal reason when aborted, or a storage error when verification fails.

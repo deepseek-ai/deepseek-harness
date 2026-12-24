@@ -7,7 +7,7 @@ import type { GhOutput, GhRunner } from '../src/gh.ts'
 import { briefQuery, mapBriefResponse } from '../src/graphql.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
-import { briefNode, demo, graphqlArgs, pull, queryOf, type GhCall } from './fixtures.ts'
+import { briefNode, demo, graphqlArgs, invalidArgument, pull, queryOf, type GhCall } from './fixtures.ts'
 
 const enterprise = { forge: 'github', host: 'ghe.corp.example', owner: 'team', name: 'svc' }
 const other = { ...demo, name: 'other' }
@@ -77,7 +77,7 @@ describe('brief query', () => {
   })
 
   it('refuses a reference that cannot be inlined', () => {
-    expect(() => briefQuery([pull(1, { ...demo, owner: 'oc"to' })])).toThrow('forge-github: invalid repository "oc\\"to/demo"')
+    expect(() => briefQuery([pull(1, { ...demo, owner: 'oc"to' })])).toThrow(expect.objectContaining(invalidArgument('forge-github: invalid repository "oc\\"to/demo"')))
   })
 })
 
@@ -143,7 +143,7 @@ describe('GitHub provider briefs', () => {
     const gh = fakeGh(answer)
     const refs = pulls(count)
 
-    const results = await provider(gh.run, { briefBatchSize }).fetchBriefs(refs, signal)
+    const results = await provider(gh.run, { briefBatchSize }).status.briefs.fetchBriefs(refs, signal)
 
     expect(gh.calls.map(call => queried(call.input).length)).toEqual(sizes)
     expect(gh.calls.flatMap(call => queried(call.input))).toEqual(refs.map(ref => ref.number))
@@ -158,7 +158,7 @@ describe('GitHub provider briefs', () => {
       return answer(input)
     })
 
-    const read = provider(gh.run, { briefBatchSize: 2 }).fetchBriefs(pulls(3), signal)
+    const read = provider(gh.run, { briefBatchSize: 2 }).status.briefs.fetchBriefs(pulls(3), signal)
     await new Promise(resolve => setImmediate(resolve))
     expect(gh.calls).toHaveLength(1)
     first.resolve(undefined)
@@ -179,7 +179,7 @@ describe('GitHub provider briefs', () => {
     const gh = fakeGh(input => queried(input)[0] === 3 ? fail() : answer(input))
     const refs = pulls(6)
 
-    const results = await provider(gh.run, { briefBatchSize: 2 }).fetchBriefs(refs, signal)
+    const results = await provider(gh.run, { briefBatchSize: 2 }).status.briefs.fetchBriefs(refs, signal)
 
     expect(gh.calls).toHaveLength(3)
     expect([...results.values()]).toEqual([
@@ -199,20 +199,20 @@ describe('GitHub provider briefs', () => {
       return answer(input)
     })
 
-    await expect(provider(gh.run, { briefBatchSize: 2 }).fetchBriefs(pulls(6), controller.signal)).rejects.toThrow('cancelled')
+    await expect(provider(gh.run, { briefBatchSize: 2 }).status.briefs.fetchBriefs(pulls(6), controller.signal)).rejects.toThrow('cancelled')
     expect(gh.calls).toHaveLength(2)
   })
 
   it('passes on a runner defect', async () => {
     const gh = fakeGh(() => { throw new Error('defect') })
 
-    await expect(provider(gh.run).fetchBriefs(pulls(1), signal)).rejects.toThrow('defect')
+    await expect(provider(gh.run).status.briefs.fetchBriefs(pulls(1), signal)).rejects.toThrow('defect')
   })
 
   it('builds every query before the first request, across hosts', async () => {
     const gh = fakeGh(answer)
 
-    await expect(provider(gh.run).fetchBriefs([pull(1), pull(2, { ...enterprise, owner: 'te"am' })], signal)).rejects.toThrow('invalid repository')
+    await expect(provider(gh.run).status.briefs.fetchBriefs([pull(1), pull(2, { ...enterprise, owner: 'te"am' })], signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid repository "te\\"am/svc"')))
     expect(gh.calls).toEqual([])
   })
 
@@ -220,7 +220,7 @@ describe('GitHub provider briefs', () => {
     const gh = fakeGh(answer)
     const denied = pull(9, { ...demo, host: 'unconfigured.example' })
 
-    const results = await provider(gh.run).fetchBriefs([pull(1), denied, pull(2, enterprise), pull(3)], signal)
+    const results = await provider(gh.run).status.briefs.fetchBriefs([pull(1), denied, pull(2, enterprise), pull(3)], signal)
 
     expect(gh.calls.map(call => [call.args[3], queried(call.input)])).toEqual([['github.com', [1, 3]], ['ghe.corp.example', [2]]])
     expect(results.get(changeRequestKey(denied))).toEqual({ code: 'unavailable', message: 'forge-github: host "unconfigured.example" is not configured' })

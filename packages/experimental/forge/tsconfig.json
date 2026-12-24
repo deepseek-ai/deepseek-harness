@@ -21,6 +21,9 @@
       "path": "../../util/brand"
     },
     {
+      "path": "../../util/error"
+    },
+    {
       "path": "../../util/timeout"
     }
   ]

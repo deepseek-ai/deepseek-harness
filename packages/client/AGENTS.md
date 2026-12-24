@@ -18,9 +18,9 @@ Packages here use the directory prefix `@deepseek-ai/dsh-client-<name>`.
 
 The `/client` entrypoint of a UI plugin package is its public browser API, not a convenience barrel (do not restate these rules as per-file comments):
 
-1. **Export no values beyond Cordis loading needs** — `apply` / `inject` (and `Config` where present), plus store factories consumed type-only by components (`ReturnType<typeof createXXXStore>`), and shared types. Keep components, pure helpers, constants, and store handles internal; adding any new value export requires user sign-off. Value exports on the `immediately` plugin packages `ui-slots`, `ui-primitives`, and `ui-dockkit` are a shrinking historical exception, not a precedent.
+1. **Export no values beyond Cordis loading needs** — `apply` / `inject` (and `Config` where present), abstract Service Definitions for their providers, store factories consumed type-only by components (`ReturnType<typeof createXXXStore>`), and shared types. Keep components, pure helpers, constants, and store handles internal; adding any new value export requires user sign-off. Value exports on `ui-slots`, `ui-primitives`, and `ui-dockkit` are a shrinking historical exception.
 2. **Same-package tests import internals directly** (`../src/client/...` or `./src/*`). Never widen the public API to make a test compile.
-3. **A feature plugin MUST NOT runtime-import or re-export another feature plugin's values, and MUST NOT declare `dsh.client.external` to obtain them.** Use `import type` for declarations, injected Cordis services for behavior, and slots for UI; escalate if neither fits. Shared runtime code belongs only in a narrow static owner (`client/store` or a browser-safe `util/` package), never in `ui-slots`, `ui-primitives`, or `ui-dockkit` value exports; a feature plugin may request a `packages/api/` row via `dsh.client.external`, and transport/generated API assemblies keep their explicit infrastructure edges.
+3. **Use `import type` for declarations, injected services for behavior, and slots for UI.** A provider may import a named abstract Cordis Service Definition solely to extend it directly. No other runtime imports or re-exports between feature plugins. Shared helpers belong in a narrow static owner (`client/store` or a browser-safe `util/` package), never in `ui-slots`, `ui-primitives`, or `ui-dockkit` value exports.
 
 ## Layering red lines
 
@@ -53,7 +53,7 @@ Client code may statically read `process.env.DSH_CLIENT_*` (public artifact cont
 [`web/src/platform.ts`](web/src/platform.ts) centralizes `PLATFORM_MODULES` (Cordis, Zod, and `client/store` seeded by the shell; React, React DOM, and TanStack Virtual provided by `ui-react`; and `ui-slots`, `ui-primitives`, `ui-dockkit` resolved by package name) and `PRELOADED_CLIENT_EXTERNALS` (empty unless a dynamic row's factory must arrive before shell boot).
 
 1. **Implicit baseline externals:** omit `PLATFORM_MODULES` entries from `dsh.client.external`.
-2. **Scoped `dsh.client.external`:** reserved for infrastructure, transport, or generated assemblies (feature plugins may request only `packages/api/` rows); requesting `<specifier>` also covers `<specifier>/client`.
+2. **Scoped `dsh.client.external`:** for infrastructure, transport, or generated assemblies. Feature plugins may request `packages/api/` rows or the exact `/client` entry of a Service Definition they extend. The latter must use `/client` even though ordinary requests also cover that suffix.
 3. **Silence means private copy:** non-baseline third-party libraries may be bundled privately; `import type` creates no module request.
 4. **Supplier forms:** a request resolves to a dynamic row id, a shell static key, or an id listed in `provides` of an `immediately` bundle's entry registration. `provides` is restricted to `ui-react` — feature plugins never provide module ids, and there is no `dsh.client.provide` manifest field.
 5. **Dual-side validation:** the build preset rejects undeclared workspace value imports; [`verify-client-packages`](../../scripts/verify-client-packages.ts) rejects malformed/redundant requests, missing suppliers, sync cycles, and misconfigured platform modules; the shell rejects `react`/`react-dom` imports ([`reject-react.ts`](../../apps/web/reject-react.ts)).
@@ -95,7 +95,7 @@ User search queries over a list follow one rule, so a query finds the same item 
 - Results rank name prefix, then name substring, then fuzzy name, then text substring; equal matches keep the list's own order.
 - Facet selections, such as status, category, or label filters, stay exact.
 
-The rule covers lists filtered in memory, including a Host search that supplies a Client list, such as `@` Session candidates; [`TextSearchIndex`](../util/text-search/README.md) implements it for both. Searches backed by their own index keep their matcher: Session content search runs literal SQLite full-text terms over Session text, and the plugin market ranks its paged index on the Host. The sidebar's title, Workspace, and id matching follows this rule; only its content results use the full-text matcher.
+The rule covers lists filtered in memory, including a Host search that supplies a Client list, such as `@` Session candidates; [`TextSearchIndex`](../util/text-search/README.md) implements it for both. Searches backed by their own index keep their matcher: Session content search runs literal SQLite full-text terms over Session text, and the plugin market ranks its paged index on the Host. The sidebar's title, Workspace, and id matching follows this rule; only its content results use the full-text matcher. Its literal metadata rows lead the content results when their terms form a phrase or whole words, and follow them otherwise.
 
 ## Testing and local check ladder
 

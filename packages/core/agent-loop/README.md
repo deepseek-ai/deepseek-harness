@@ -33,7 +33,7 @@ The loop ignores the legacy `agents` setting. Omitting it or supplying an empty 
 
 ### Create or resume agents
 
-Use `ctx.agents.create()` to start a fresh Session with a generated ID or pass `sessionId` to choose one. Pass writable data for a new, imported or forked Session to `ctx.agents.createFromData(data)`. Reopen a stored Session with `ctx.agents.resume({ resumeSessionId })`. Each returns an `AgentHandle` whose `dispose()` tears down that exact Agent. The convenience method `ctx.agentLoop.create(id, options?, meta?)` returns the Agent directly.
+Use `ctx.agents.create()` to start a fresh Session with a generated ID or pass `sessionId` to choose one. Pass writable data for a new, imported or forked Session to `ctx.agents.createFromData(data)`. Reopen a stored Session with `ctx.agents.resume({ resumeSessionId })`. Each returns an `AgentHandle`. Use `handle.agent` to access the Agent and `await handle.dispose()` to tear it down.
 
 ```text
 const handle = await ctx.agents.create({

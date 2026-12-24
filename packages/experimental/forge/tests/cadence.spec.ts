@@ -57,10 +57,10 @@ describe('forge poll cadence', () => {
   it('reads a change request past the midpoint of its wait with one that is due, so later polls share one fetch', async () => {
     const provider = briefProvider(1, 2)
     const context = await setup(provider)
-    context.forge.watchBrief(ref(1), ignore)
+    context.forge.status.watchBrief(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(1_000)
     // The first change request, read 1 of its 4 seconds ago, is left out of the first poll of the second.
-    context.forge.watchBrief(ref(2), ignore)
+    context.forge.status.watchBrief(ref(2), ignore)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.briefFetches).toEqual([[ref(1)], [ref(2)]])
 
@@ -79,10 +79,10 @@ describe('forge poll cadence', () => {
   it('reads the change requests past their midpoints with the first poll of a new watch', async () => {
     const provider = briefProvider(1, 2)
     const context = await setup(provider)
-    context.forge.watchBrief(ref(1), ignore)
+    context.forge.status.watchBrief(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(2_000)
 
-    context.forge.watchBrief(ref(2), ignore)
+    context.forge.status.watchBrief(ref(2), ignore)
     await vi.advanceTimersByTimeAsync(0)
 
     expect(provider.briefFetches).toEqual([[ref(1)], [ref(1), ref(2)]])
@@ -91,8 +91,8 @@ describe('forge poll cadence', () => {
   it('reads a failing change request only when its own backoff ends', async () => {
     const provider = briefProvider(1)
     const context = await setup(provider)
-    context.forge.watchBrief(ref(1), ignore)
-    context.forge.watchBrief(ref(2), ignore)
+    context.forge.status.watchBrief(ref(1), ignore)
+    context.forge.status.watchBrief(ref(2), ignore)
 
     // The second change request fails every read and waits 2, 4, and then 8 seconds; at 10 seconds it is past the
     // midpoint of the 8, and the poll of the first one leaves it out.
@@ -104,10 +104,10 @@ describe('forge poll cadence', () => {
   it('takes along only change requests read at the same level', async () => {
     const provider = briefProvider(1, 2)
     const context = await setup(provider)
-    context.forge.watch(ref(1), ignore)
-    context.forge.watchBrief(ref(2), ignore)
+    context.forge.status.watch(ref(1), ignore)
+    context.forge.status.watchBrief(ref(2), ignore)
     await vi.advanceTimersByTimeAsync(1_000)
-    context.forge.refresh(ref(2))
+    context.forge.status.refresh(ref(2))
 
     // At 4 seconds the brief of the second one is past its midpoint while only the snapshot of the first is due.
     await vi.advanceTimersByTimeAsync(3_000)
@@ -122,7 +122,7 @@ describe('forge poll cadence', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1), { mergeability: 'unknown' }))
     const context = await setup(provider)
-    context.forge.watch(ref(1), ignore)
+    context.forge.status.watch(ref(1), ignore)
 
     await vi.advanceTimersByTimeAsync(1_000)
     expect(provider.fetches).toHaveLength(2)
@@ -146,7 +146,7 @@ describe('forge poll cadence', () => {
     const provider = briefProvider()
     provider.results.set(key, snapshot(ref(1), { mergeability: 'unknown' }))
     const context = await setup(provider)
-    context.forge.watchBrief(ref(1), ignore, { state: 'open', mergeability: 'unknown', checksRollup: 'success', fetchedAt: START - 1_000 })
+    context.forge.status.watchBrief(ref(1), ignore, { state: 'open', mergeability: 'unknown', checksRollup: 'success', fetchedAt: START - 1_000 })
 
     await vi.advanceTimersByTimeAsync(3_999)
     expect(provider.briefFetches).toHaveLength(1)
@@ -157,15 +157,15 @@ describe('forge poll cadence', () => {
   it('leaves a change request alone when a refresh allows the age of its latest poll', async () => {
     const provider = briefProvider(1)
     const context = await setup(provider)
-    context.forge.watchBrief(ref(1), ignore)
+    context.forge.status.watchBrief(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(500)
 
-    context.forge.refresh(ref(1), { maxAgeMs: 500 })
-    context.forge.refresh(ref(9), { maxAgeMs: 500 })
+    context.forge.status.refresh(ref(1), { maxAgeMs: 500 })
+    context.forge.status.refresh(ref(9), { maxAgeMs: 500 })
     await vi.advanceTimersByTimeAsync(1)
     expect(provider.briefFetches).toHaveLength(1)
 
-    context.forge.refresh(ref(1), { maxAgeMs: 500 })
+    context.forge.status.refresh(ref(1), { maxAgeMs: 500 })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.briefFetches).toHaveLength(2)
   })
@@ -173,13 +173,13 @@ describe('forge poll cadence', () => {
   it('counts the read its watcher knew as the latest poll of a brief watch', async () => {
     const provider = briefProvider(1)
     const context = await setup(provider)
-    context.forge.watchBrief(ref(1), ignore, { state: 'open', mergeability: 'mergeable', checksRollup: 'success', fetchedAt: START - 100 })
+    context.forge.status.watchBrief(ref(1), ignore, { state: 'open', mergeability: 'mergeable', checksRollup: 'success', fetchedAt: START - 100 })
 
-    context.forge.refresh(ref(1), { maxAgeMs: 500 })
+    context.forge.status.refresh(ref(1), { maxAgeMs: 500 })
     await vi.advanceTimersByTimeAsync(401)
     expect(provider.briefFetches).toHaveLength(0)
 
-    context.forge.refresh(ref(1), { maxAgeMs: 500 })
+    context.forge.status.refresh(ref(1), { maxAgeMs: 500 })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.briefFetches).toEqual([[ref(1)]])
   })
@@ -188,17 +188,17 @@ describe('forge poll cadence', () => {
     const provider = briefProvider(1)
     const release = hold(provider, 'snapshot')
     const context = await setup(provider)
-    context.forge.watch(ref(1), ignore)
+    context.forge.status.watch(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(0)
 
-    context.forge.refresh(ref(1), { maxAgeMs: 0 })
+    context.forge.status.refresh(ref(1), { maxAgeMs: 0 })
     release()
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
 
-    context.forge.refresh(ref(1))
+    context.forge.status.refresh(ref(1))
     await vi.advanceTimersByTimeAsync(0)
-    context.forge.refresh(ref(1))
+    context.forge.status.refresh(ref(1))
     release()
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(3)
@@ -208,17 +208,17 @@ describe('forge poll cadence', () => {
     const provider = briefProvider(1)
     const release = hold(provider, 'snapshot')
     const context = await setup(provider)
-    context.forge.watch(ref(1), ignore)
+    context.forge.status.watch(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(300)
 
-    context.forge.refresh(ref(1), { maxAgeMs: 300 })
+    context.forge.status.refresh(ref(1), { maxAgeMs: 300 })
     release()
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
 
-    context.forge.refresh(ref(1))
+    context.forge.status.refresh(ref(1))
     await vi.advanceTimersByTimeAsync(200)
-    context.forge.refresh(ref(1), { maxAgeMs: 199 })
+    context.forge.status.refresh(ref(1), { maxAgeMs: 199 })
     release()
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(3)
@@ -228,14 +228,14 @@ describe('forge poll cadence', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1), { state: 'merged' }))
     const context = await setup(provider)
-    context.forge.watch(ref(1), ignore)
+    context.forge.status.watch(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(10_000)
 
-    context.forge.refresh(ref(1), { maxAgeMs: 0 })
+    context.forge.status.refresh(ref(1), { maxAgeMs: 0 })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
 
-    context.forge.refresh(ref(1))
+    context.forge.status.refresh(ref(1))
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
   })
@@ -243,11 +243,11 @@ describe('forge poll cadence', () => {
   it('polls an announced change at once and at the active interval for one idle interval, then at the regular cadence', async () => {
     const provider = briefProvider(1)
     const context = await setup(provider)
-    context.forge.watchBrief(ref(1), ignore)
+    context.forge.status.watchBrief(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(500)
 
-    context.forge.expectChange(ref(1))
-    context.forge.expectChange(ref(9))
+    context.forge.status.expectChange(ref(1))
+    context.forge.status.expectChange(ref(9))
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.briefFetches).toEqual([[ref(1)], [ref(1)]])
     await vi.advanceTimersByTimeAsync(3_999)
@@ -265,11 +265,11 @@ describe('forge poll cadence', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
     const context = await setup(provider)
-    context.forge.watch(ref(1), ignore)
+    context.forge.status.watch(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(0)
 
     provider.results.set(key, snapshot(ref(1), { checksRollup: 'pending' }))
-    context.forge.expectChange(ref(1))
+    context.forge.status.expectChange(ref(1))
     await vi.advanceTimersByTimeAsync(0)
     provider.results.set(key, snapshot(ref(1)))
     await vi.advanceTimersByTimeAsync(1_000)
@@ -289,10 +289,10 @@ describe('forge poll cadence', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1), { state }))
     const context = await setup(provider)
-    context.forge.watch(ref(1), ignore)
+    context.forge.status.watch(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(0)
 
-    context.forge.expectChange(ref(1))
+    context.forge.status.expectChange(ref(1))
     await vi.advanceTimersByTimeAsync(3_999)
     expect(provider.fetches).toHaveLength(2)
     await vi.advanceTimersByTimeAsync(1)
@@ -302,14 +302,14 @@ describe('forge poll cadence', () => {
   it('lets a snapshot poll in flight answer a watcher that joins with a maximum age', async () => {
     const provider = briefProvider(1)
     const context = await setup(provider)
-    context.forge.watch(ref(1), ignore)
+    context.forge.status.watch(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(600)
     const release = hold(provider, 'snapshot')
-    context.forge.refresh(ref(1))
+    context.forge.status.refresh(ref(1))
     await vi.advanceTimersByTimeAsync(0)
 
     const updates: ChangeRequestUpdate[] = []
-    context.forge.watch(ref(1), (update) => { updates.push(update) }, { maxAgeMs: 500 })
+    context.forge.status.watch(ref(1), (update) => { updates.push(update) }, { maxAgeMs: 500 })
     release()
     await vi.advanceTimersByTimeAsync(0)
 
@@ -321,10 +321,10 @@ describe('forge poll cadence', () => {
     const provider = briefProvider(1)
     const release = hold(provider, 'brief')
     const context = await setup(provider)
-    context.forge.watchBrief(ref(1), ignore)
+    context.forge.status.watchBrief(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(0)
 
-    context.forge.watch(ref(1), ignore)
+    context.forge.status.watch(ref(1), ignore)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toEqual([[ref(1)]])
 
@@ -340,7 +340,7 @@ describe('forge poll cadence', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1), { checksRollup: 'pending' }))
     const context = await setup(provider, {})
-    context.forge.watch(ref(1), ignore)
+    context.forge.status.watch(ref(1), ignore)
 
     await vi.advanceTimersByTimeAsync(14_999)
     expect(provider.fetches).toHaveLength(1)

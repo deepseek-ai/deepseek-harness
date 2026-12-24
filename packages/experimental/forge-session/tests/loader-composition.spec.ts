@@ -41,7 +41,7 @@ import type { SessionChangeRequest, SessionChangeRequestsListener } from '../src
 import type { ShellExecution } from '@deepseek-ai/dsh-shell'
 import type { ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * GitHub CLI fixture: `pr create` prints PR 8; `pr view` prints PR 9, whose description links PR 6;
@@ -360,7 +360,7 @@ function scriptedCommands(path: string): string[] {
 async function runTurn(ctx: Context, root: string, sessionId: string, calls: readonly ScriptedCall[]) {
   const model = new ScriptedModel(calls)
   ctx.llm.registerAdapter(['fixture'], model)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>(sessionId), { provider: 'fixture', model: 'fixture' }, { cwd: root })
+  const agent = await createTestAgent(ctx, brandString<SessionId>(sessionId), { provider: 'fixture', model: 'fixture' }, { cwd: root })
   const idle: PromiseWithResolvers<void> = Promise.withResolvers()
   const stop = ctx.on('agent/status', ({ agent: subject, status }) => {
     if (subject === agent && status === 'idle') idle.resolve()

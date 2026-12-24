@@ -25,6 +25,7 @@
     { "path": "../../session/session-title" },
     { "path": "../../session/working-directory" },
     { "path": "../../session-query/session-query" },
+    { "path": "../../session-search/session-search" },
     { "path": "../../subagent/subagent" },
     { "path": "../../util/brand" },
     { "path": "../../util/crypto" },

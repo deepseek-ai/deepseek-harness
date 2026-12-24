@@ -37,7 +37,6 @@ interface FakeAgent {
 interface StackOptions {
   readonly createGate?: Promise<void>
   readonly createFailure?: Error
-  readonly drainFailure?: Error
   readonly disposeFailure?: Error
 }
 
@@ -47,7 +46,6 @@ function harness(options: StackOptions = {}) {
   contexts.push(ctx)
   const createdId = Promise.withResolvers<SessionId>()
   const disposed: SessionId[] = []
-  const drained: SessionId[] = []
   ctx.provide('agentDefaultModel', {
     currentSelection: () => ({ provider: 'p', model: 'm' }),
   } as never)
@@ -63,12 +61,6 @@ function harness(options: StackOptions = {}) {
     environments: { mainDirectory: () => '/workspace' },
   } as never)
   ctx.provide('sessionTitle', { rename: () => ({}) } as never)
-  ctx.provide('subagents', {
-    drainDescendants: async (agents: readonly FakeAgent[]) => {
-      drained.push(...agents.map(agent => agent.id))
-      if (options.drainFailure !== undefined) throw options.drainFailure
-    },
-  } as never)
   ctx.provide('agents', {
     create: async (request: { sessionId: SessionId }) => {
       createdId.resolve(request.sessionId)
@@ -96,7 +88,7 @@ function harness(options: StackOptions = {}) {
       permissionPreset: 'read-only',
     }),
   })
-  return { ctx, runtime, createdId: createdId.promise, disposed, drained }
+  return { ctx, runtime, createdId: createdId.promise, disposed }
 }
 
 /** Stop Sessions, as the Workspace registry does for archive and deletion. */
@@ -105,14 +97,13 @@ function release(ctx: Context, sessionIds: readonly SessionId[]): Promise<void> 
 }
 
 describe('WebhookRuntime stop release', () => {
-  it('drains and disposes the Agent of a stopped Session once', async () => {
+  it('disposes the Agent of a stopped Session once', async () => {
     const fixture = harness()
     fixture.runtime.dispatch(delivery())
     const sessionId = await fixture.createdId
     await vi.waitFor(() => { expect(fixture.ctx.get('agents')).toBeDefined() })
 
     await release(fixture.ctx, [sessionId])
-    expect(fixture.drained).toEqual([sessionId])
     expect(fixture.disposed).toEqual([sessionId])
     await release(fixture.ctx, [sessionId])
     expect(fixture.disposed).toEqual([sessionId])
@@ -128,21 +119,6 @@ describe('WebhookRuntime stop release', () => {
     await vi.waitFor(() => { expect(fixture.disposed).toEqual([]) })
     gate.resolve(undefined)
     await releasing
-    expect(fixture.drained).toEqual([sessionId])
-    expect(fixture.disposed).toEqual([sessionId])
-  })
-
-  it('disposes every Agent and reports a drain failure', async () => {
-    const fixture = harness({ drainFailure: new Error('drain refused') })
-    fixture.runtime.dispatch(delivery())
-    const sessionId = await fixture.createdId
-
-    const failure: unknown = await release(fixture.ctx, [sessionId]).catch((error: unknown) => error)
-    if (!(failure instanceof AggregateError)) throw new Error('expected a release failure')
-    const inner: unknown = failure.errors[0]
-    if (!(inner instanceof AggregateError)) throw new Error('expected the listener failure')
-    expect(inner.message).toMatch(/releasing the Agents/)
-    expect(inner.errors.map(String)).toEqual(['Error: drain refused'])
     expect(fixture.disposed).toEqual([sessionId])
   })
 
@@ -170,7 +146,6 @@ describe('WebhookRuntime stop release', () => {
     gate.resolve(undefined)
     await expect(releasing).resolves.toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/creation refused/))
-    expect(fixture.drained).toEqual([])
     expect(fixture.disposed).toEqual([])
   })
 
@@ -185,13 +160,13 @@ describe('WebhookRuntime stop release', () => {
     gate.resolve(undefined)
     await vi.waitFor(() => { expect(warn).toHaveBeenCalled() })
     await expect(release(fixture.ctx, [sessionId])).resolves.toBeUndefined()
-    expect(fixture.drained).toEqual([])
+    expect(fixture.disposed).toEqual([])
   })
 
   it('leaves Sessions it did not create alone', async () => {
     const fixture = harness()
     await expect(release(fixture.ctx, [brandString<SessionId>('elsewhere')])).resolves.toBeUndefined()
-    expect(fixture.drained).toEqual([])
+    expect(fixture.disposed).toEqual([])
   })
 
   it('forgets an Agent disposed elsewhere', async () => {
@@ -204,7 +179,6 @@ describe('WebhookRuntime stop release', () => {
 
     await forgotten.promise
     await release(fixture.ctx, [sessionId])
-    expect(fixture.drained).toEqual([])
     expect(fixture.disposed).toEqual([])
   })
 })

@@ -247,7 +247,8 @@ def main():
         print(json.dumps({"identity": identity.sha1, "keychain": str(identity.keychain)}, indent=2))
     else:
         remove(directory)
-        print("Removed the development signing identity; remove its sourceSigning configuration before the next build")
+        print("Removed the development signing identity. If your build used it, unset DSH_CUA_SIGNING_IDENTITY "
+              "and DSH_CUA_SIGNING_KEYCHAIN before the next development build.")
 
 
 if __name__ == "__main__":

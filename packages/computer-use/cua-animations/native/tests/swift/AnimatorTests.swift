@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import QuartzCore
 import Testing
 @testable import CuaAnimator
 
@@ -125,4 +126,118 @@ private func motion(_ sequence: Int) -> CursorCue {
     ])
     sharing.unwatch(7)
     #expect(sharing.trackedWindows([42]) == [42])
+}
+
+@Test func hintPlacementCentersAboveTheBottomRimAndClampsNarrowWindows() throws {
+    let wide = try #require(WindowHint.placement(in: CGSize(width: 680, height: 400), radius: 16, textWidth: 240))
+    #expect(wide.height == 26)
+    #expect(wide.maxY == 386)
+    #expect(wide.width == 281)
+    #expect(wide.minX == 200)
+    #expect(WindowHint.variant(in: CGSize(width: 360, height: 200), radius: 16) == .full)
+
+    // Between shortMinWidth (180) and fullMinWidth (360), the pill switches to the short variant and still clamps if needed.
+    #expect(WindowHint.variant(in: CGSize(width: 359, height: 200), radius: 16) == .short)
+    #expect(WindowHint.variant(in: CGSize(width: 180, height: 200), radius: 16) == .short)
+    let short = try #require(WindowHint.placement(in: CGSize(width: 300, height: 200), radius: 16, textWidth: 70))
+    #expect(short.width == 111)
+    #expect(short.minX == 95)
+
+    // Below shortMinWidth, or when corner radius leaves less than minimumPillWidth, no pill is shown.
+    #expect(WindowHint.variant(in: CGSize(width: 179, height: 140), radius: 16) == nil)
+    #expect(WindowHint.placement(in: CGSize(width: 179, height: 140), radius: 16, textWidth: 70) == nil)
+    #expect(WindowHint.variant(in: CGSize(width: 220, height: 220), radius: 100) == nil)
+    #expect(WindowHint.placement(in: CGSize(width: 220, height: 220), radius: 100, textWidth: 70) == nil)
+    #expect(WindowHint.placement(in: CGSize(width: 79, height: 120), radius: 8, textWidth: 240) == nil)
+}
+
+@MainActor @Test func hintShowsAnimatesSwitchesToStaticAndHides() async throws {
+    let hint = WindowHint()
+    #expect(hint.layer.isHidden)
+
+    let size = CGSize(width: 680, height: 400)
+    let automating = "DeepSeek Harness is operating"
+    hint.layout(size: size, scale: 2, radius: 16, text: automating, animated: true)
+    #expect(!hint.layer.isHidden)
+    let pill = try #require(hint.layer.sublayers?.first)
+    #expect(pill.animation(forKey: "entranceOpacity") != nil)
+    #expect(pill.animation(forKey: "entranceTransform") != nil)
+
+    // Resizing while visible keeps the pill positioned without restarting its entrance.
+    hint.layout(size: CGSize(width: 720, height: 420), scale: 2, radius: 16, text: automating, animated: true)
+    #expect(abs(pill.position.x - 360) <= 0.5)
+    #expect(pill.position.y == 393)
+
+    // Switching to reduced motion cancels active entrance animations immediately.
+    hint.layout(size: CGSize(width: 720, height: 420), scale: 2, radius: 16, text: automating, animated: false)
+    #expect(pill.animation(forKey: "entranceOpacity") == nil)
+    #expect(pill.animation(forKey: "entranceTransform") == nil)
+    #expect(pill.opacity == 1)
+
+    // Hiding resets state; reappearing with playEntrance: false stays static.
+    hint.hide()
+    #expect(hint.layer.isHidden)
+    hint.layout(size: size, scale: 2, radius: 16, text: automating, animated: true, playEntrance: false)
+    #expect(!hint.layer.isHidden)
+    #expect(pill.animation(forKey: "entranceOpacity") == nil)
+
+    // Updating to the paused state fades the old pill to 0 first, then swaps width/palette and fades back in.
+    let body = try #require(pill.sublayers?.first)
+    let label = try #require(body.sublayers?.compactMap { $0 as? CATextLayer }.first)
+    let icon = try #require(body.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
+    let defaultWidth = pill.bounds.width
+    #expect(!hint.isPaused)
+    hint.layout(
+        size: size, scale: 2, radius: 16,
+        text: "DeepSeek Harness is paused", paused: true, animated: true)
+    #expect(hint.isPaused)
+    #expect(pill.animation(forKey: "entranceOpacity") == nil)
+    #expect(pill.animation(forKey: "paletteFade") != nil)
+    #expect(pill.opacity == 0)
+    #expect(pill.bounds.width == defaultWidth)
+    #expect(label.string as? String == automating)
+
+    try await GpuBorderTests.eventually(within: 4) { pill.opacity == 1 }
+    #expect(pill.bounds.width < defaultWidth)
+    #expect(label.string as? String == "DeepSeek Harness is paused")
+
+    // Clearing the text back to nil and paused: false in static mode cancels any fade and restores the palette at once.
+    hint.layout(size: size, scale: 2, radius: 16, text: nil, paused: false, animated: false)
+    #expect(!hint.isPaused)
+    #expect(pill.animation(forKey: "paletteFade") == nil)
+    #expect(pill.opacity == 1)
+    #expect(hint.variant == .full)
+    #expect(pill.bounds.width < defaultWidth)
+    hint.layout(size: size, scale: 2, radius: 16, text: automating, paused: false, animated: true)
+    #expect(pill.bounds.width == defaultWidth)
+
+    // Shrinking past the 360 pt breakpoint switches to short text; below 180 pt hides the pill.
+    #expect(!label.isHidden && label.string as? String == "DeepSeek Harness is operating")
+    #expect(icon.path != nil)
+
+    hint.layout(size: CGSize(width: 320, height: 240), scale: 2, radius: 16, text: automating, shortText: "Operating", paused: false, animated: true)
+    #expect(hint.variant == .short)
+    #expect(pill.bounds.width > 26 && pill.bounds.width < defaultWidth)
+    #expect(!label.isHidden && label.string as? String == "Operating")
+
+    hint.layout(size: CGSize(width: 160, height: 160), scale: 2, radius: 16, text: automating, shortText: "Operating", paused: false, animated: true)
+    #expect(hint.layer.isHidden)
+}
+
+@MainActor @Test func hintInstructionValidatesFieldsAndAnswers() throws {
+    var answers: [[String: Any]] = []
+    let animator = Animator { answers.append($0) }
+    animator.accept(#"{"id":1,"method":"hint","owner":"s1","text":"DeepSeek Harness is paused","shortText":"Paused","paused":true}"#)
+    animator.accept(#"{"id":2,"method":"hint","owner":"s1","text":null,"shortText":null,"paused":false}"#)
+    animator.accept(#"{"id":3,"method":"hint","text":"Missing owner"}"#)
+    animator.accept(#"{"id":4,"method":"hint","owner":"s1","text":123}"#)
+    animator.accept(#"{"id":5,"method":"hint","owner":"s1","text":"Paused","paused":"yes"}"#)
+    animator.accept(#"{"id":6,"method":"configure","reducedMotion":false,"defaultHint":"DeepSeek Harness 正在操作","defaultShortHint":"操作中"}"#)
+    #expect(answers.count == 6)
+    #expect(answers[0]["id"] as? Int == 1 && answers[0]["error"] == nil)
+    #expect(answers[1]["id"] as? Int == 2 && answers[1]["error"] == nil)
+    #expect(answers[2]["id"] as? Int == 3 && answers[2]["error"] != nil)
+    #expect(answers[3]["id"] as? Int == 4 && answers[3]["error"] != nil)
+    #expect(answers[4]["id"] as? Int == 5 && answers[4]["error"] != nil)
+    #expect(answers[5]["id"] as? Int == 6 && answers[5]["error"] == nil)
 }

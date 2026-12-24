@@ -130,6 +130,28 @@ describe('CustomServersSection', () => {
     expect(actions.probe).toHaveBeenCalledWith('files')
   })
 
+  it('offers the test again after a save that enters a secret, once the list holds the saved entry', async () => {
+    const { actions, set } = renderSection({ servers: [server('files', FILES)] }, { kind: 'server', id: 'mcp-server-files' })
+    const files = page()!
+    const test = within(files).getByRole('button', { name: en['custom.probe'] })
+    const env = within(files).getByRole('group', { name: en['form.env'] })
+    fireEvent.click(within(env).getByRole('button', { name: en['form.addEnv'] }))
+    fireEvent.change(within(env).getByRole('textbox', { name: en['form.rowKey'] }), { target: { value: 'TOKEN' } })
+    fireEvent.click(within(env).getByRole('checkbox', { name: en['form.rowSecret'] }))
+    fireEvent.change(within(env).getByLabelText(en['form.rowValue']), { target: { value: 's3cret' } })
+    fireEvent.click(within(files).getByRole('button', { name: en['form.save'] }))
+    fireEvent.click(within(risk()).getByRole('checkbox', { name: en['stdio.acknowledge'] }))
+    await act(async () => { fireEvent.click(within(risk()).getByRole('button', { name: en['stdio.confirm'] })) })
+    expect(actions.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ env: [{ key: 'TOKEN', value: 's3cret', secret: true, ref: undefined }] }), 'mcp-server-files',
+    )
+    expect(within(env).getByLabelText(en['form.rowValue'])).toHaveProperty('value', '')
+    expect(within(env).getByLabelText(en['form.rowValue'])).toHaveProperty('placeholder', en['form.storedSecret'])
+    expect(test).toHaveProperty('disabled', true)
+    set({ revision: 'r2', servers: [server('files', { ...FILES, env: { TOKEN: '${credential:MCP_FILES_ENV_TOKEN}' } })] })
+    expect(test).toHaveProperty('disabled', false)
+  })
+
   it.each([
     ['is switched off', OFF],
     ['did not start', REFUSED],
@@ -221,11 +243,13 @@ interface PageChange {
   readonly saving?: boolean
   readonly probe?: ProbeState
   readonly withActions?: boolean
+  /** What the save the page asks for resolves to; a refused save by default. */
+  readonly saved?: boolean | Promise<boolean>
 }
 
 function renderPage(initial: ServerDraft, change: PageChange = {}) {
-  const onSave = vi.fn(), onProbe = vi.fn(), onDelete = vi.fn()
-  const { status, entry, taken = [], saving = false, probe, withActions = false } = change
+  const { status, entry, taken = [], saving = false, probe, withActions = false, saved = false } = change
+  const onSave = vi.fn(async (_draft: ServerDraft) => saved), onProbe = vi.fn(), onDelete = vi.fn()
   render(<ServerDetail initial={initial} status={status} entry={entry} taken={taken} saving={saving} t={t}
     account={<div data-account-section />} probe={probe} onProbe={withActions ? onProbe : undefined}
     onDelete={withActions ? onDelete : undefined} onSave={onSave} />)
@@ -400,6 +424,37 @@ describe('ServerDetail', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en['custom.remove'] }))
     expect(form.onDelete).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('reads a saved draft as its entry reads, and keeps a refused draft and a draft edited while its save ran', async () => {
+    const stored: ServerDraft = { ...REMOTE, auth: 'token', tokenRef: 'MCP_DOCS_TOKEN' }
+    const token = (): HTMLInputElement => page()!.querySelector('input[type="password"]')!
+    const edit = (form: ReturnType<typeof renderPage>): void => {
+      fireEvent.change(token(), { target: { value: 'n3w' } })
+      typeInto(form.root, en['form.url'], ' https://docs.example/v2 ')
+    }
+    const saved = renderPage(stored, { status: ON, saved: true })
+    edit(saved)
+    await act(async () => { saved.save() })
+    expect(saved.onSave).toHaveBeenCalledWith(expect.objectContaining({ token: 'n3w', url: ' https://docs.example/v2 ' }))
+    expect(token()).toHaveProperty('value', '')
+    expect(token()).toHaveProperty('placeholder', en['form.storedSecret'])
+    expect(within(saved.root).getByRole('textbox', { name: en['form.url'] })).toHaveProperty('value', 'https://docs.example/v2')
+    cleanup()
+
+    const refused = renderPage(stored, { status: ON })
+    edit(refused)
+    await act(async () => { refused.save() })
+    expect(token()).toHaveProperty('value', 'n3w')
+    cleanup()
+
+    const answer = Promise.withResolvers<boolean>()
+    const running = renderPage(stored, { status: ON, saved: answer.promise })
+    edit(running)
+    running.save()
+    fireEvent.change(token(), { target: { value: 'n3wer' } })
+    await act(async () => { answer.resolve(true) })
+    expect(token()).toHaveProperty('value', 'n3wer')
   })
 
   it('keeps Save unavailable while a save runs', () => {

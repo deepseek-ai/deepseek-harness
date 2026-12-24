@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-cua-macos",
   "description": "macOS native provider for shared Computer Use application and window objects",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },

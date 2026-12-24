@@ -96,7 +96,7 @@ describe('official connector recommendation for a task that needs the app', () =
     const card = page.locator('[data-turn-tail] [data-action-card][data-action="enable_official_plugin"]')
     await card.waitFor({ state: 'visible' })
     expect(await page.locator('[data-action-card]').count()).toBe(1)
-    // The profile does not hold the connector, so the card shows the text copied from its package without a details target.
+    // With the Connectors section off, the card offers installation without a details target.
     await card.getByText('Use Feishu documents, messages, and other authorized features in conversations.', { exact: true }).waitFor()
     expect(await card.getByText('Lets me read the Feishu document you shared so I can summarize it.').count()).toBe(0)
     expect(await card.getByRole('button', { name: /^View details/ }).count()).toBe(0)
@@ -114,12 +114,19 @@ describe('official connector recommendation for a task that needs the app', () =
     expect(await listed(FEISHU)).toBeUndefined()
     // The Connectors tab bundle is switched on before the connector itself.
     expect((await listed(CONNECTORS_TAB))?.enabled).toBe(true)
+    await card.getByRole('button', { name: 'View details: Feishu', exact: true }).waitFor()
     await compareOrRefreshGolden(join(directory, 'builds-blocked.expected.md'), await captureStableAria(page, '[data-action-card]', scaffold.workspaceCwd), scaffold.mode)
 
+    // Opening the preview from the padding must leave script approval pending.
+    await card.click({ position: { x: 12, y: 12 } })
+    await page.locator('[data-connector-detail="feishu"]').waitFor({ state: 'visible' })
+    expect(await listed(FEISHU)).toBeUndefined()
+    const session = page.getByRole('treeitem').filter({ has: page.locator('button[aria-label^="Session actions for "]') })
+    await session.click()
     await allow.click()
     const connect = card.getByRole('button', { name: 'Connect account', exact: true })
     await connect.waitFor({ timeout: 20_000 })
-    await card.getByRole('status').getByText('Enabled', { exact: true }).waitFor()
+    expect(await card.getByText('Enabled', { exact: true }).count()).toBe(0)
     await compareOrRefreshGolden(join(directory, 'enabled.expected.md'), await captureStableAria(page, '[data-action-card]', scaffold.workspaceCwd), scaffold.mode)
     expect(await listed(FEISHU)).toMatchObject({ installed: true, enabled: true })
     // Both runs ask for the connector at the running DSH version, saved exactly; the retry allowed only the listed script.
@@ -128,7 +135,17 @@ describe('official connector recommendation for a task that needs the app', () =
     expect(await readFile(join(profile, 'pnpm-workspace.yaml'), 'utf8')).toMatch(/allowBuilds:\s+["']?@larksuite\/cli@1\.0\.97["']?: true\s*$/)
 
     await connect.click()
-    await page.locator(`[data-plugin-detail="${FEISHU}"]`).waitFor({ state: 'visible' })
+    const detail = page.locator(`[data-plugin-detail="${FEISHU}"]`)
+    await detail.waitFor({ state: 'visible' })
+
+    // The installed bundle still has its own page after the Connectors section leaves.
+    expect(await scaffold.ctx.pluginManager.setBundleEnabled(CONNECTORS_TAB, false)).toMatchObject({ application: 'applied' })
+    await page.locator('[data-mine-group="connectors"]').waitFor({ state: 'detached' })
+    await session.click()
+    await connect.waitFor()
+    await card.click({ position: { x: 12, y: 12 } })
+    await detail.waitFor({ state: 'visible' })
+    expect((await listed(CONNECTORS_TAB))?.enabled).toBe(false)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
     if (scaffold.mode === 'replay') await assertFixtureInventory(directory, [

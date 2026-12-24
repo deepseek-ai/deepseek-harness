@@ -9,7 +9,9 @@ kind: "package-reference"
 
 ## 概述
 
-在配置档的 `cordis.patch.yml` 中指定共用的默认模型和推理等级。会话标题、模型翻译和时间线报告默认使用共用的辅助模型。自动审查默认使用主模型。每项任务都可以单独指定模型和推理等级。
+在**设置 → 模型**中指定共用的默认模型和推理等级。在**插件**中打开对应页面，为各项任务单独设置。标题、翻译和时间线报告默认使用共用的辅助模型。自动审查默认使用主模型。任务之间不能互相引用。
+
+辅助请求可能将用户内容发给其他提供方并产生费用。选择**使用主模型**可以让任务使用当前对话的提供方。必应和谷歌使用各自的翻译服务。这些设置不会改变主模型。详见[辅助模型与会话日志上传](../../../docs/user/guide/providers.zh.md#auxiliary-models)。
 
 ## 目录
 
@@ -57,7 +59,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-插件在加载时用 `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel, defaultEffort })` 声明任务。`lowest` 使用所选模型支持的最低推理等级。`inherit` 允许继承共用等级。相同声明共用一个列表项，最后一个声明方卸载后才移除。互相冲突的声明会报错。
+插件在加载时用 `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel, defaultEffort })` 声明任务。`lowest` 使用所选模型支持的最低推理等级。`inherit` 允许继承共用等级。控件显示在声明方所在组合包的设置页签中。隐藏的组合包或独立加载的插件应将第三个参数设为 `'builtin'`。相同声明共用一个列表项，最后一个声明方卸载后才移除。互相冲突的声明会报错。
 
 第三方组合包自行提供偏好行，将 `name` 设为 `@deepseek-ai/dsh-auxiliary-model/slot`。行 ID 必须以 `auxiliary-model-` 开头，后接声明的任务 ID。配置档的覆盖值仅在对应行启用时生效。由 Loader 加载的插件在解析任务时，如果对应偏好行缺失或已停用，服务会发出警告并使用任务声明的默认值。
 
@@ -71,7 +73,7 @@ kind: "package-reference"
 ## 延伸阅读
 
 - [LLM 服务](../llm/README.zh.md) — 模型发现、准备与流式调用。
-- [模型配置](../../../docs/user/guide/providers.zh.md) — 提供商配置和模型选择。
+- [实时配置表单](../../../docs/cookbook/adding-a-settings-card.zh.md) — 持久化与实时配置更新。
 - [LLM 能力家族](../README.zh.md) — 提供方适配器及相关服务。
 
 <a id="model-experience"></a>

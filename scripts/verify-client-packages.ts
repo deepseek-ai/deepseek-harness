@@ -29,7 +29,7 @@ export {
 import { collectSourceFileUses } from './source-parse-uses.ts'
 const GATE = 'verify-client-packages'
 const CLIENT_MANIFEST_GLOB = 'packages/client/*/package.json'
-/** Manifest prefix of Client feature packages, which may request only infrastructure rows at runtime. */
+/** Manifest prefix of Client feature packages subject to the runtime import restrictions. */
 const CLIENT_FEATURE_PREFIX = 'packages/client/'
 /** Manifest prefix of the Remote API group, whose dynamic rows are infrastructure a Client feature may request. */
 const INFRASTRUCTURE_PREFIX = 'packages/api/'
@@ -112,6 +112,8 @@ export interface ClientPackage extends ClientDeclaration {
 export interface ClientPackageFacts {
   readonly packages: readonly ClientPackage[]
   readonly declarations: readonly ClientDeclaration[]
+  /** Bound Client sources for verifying provider inheritance. Without them no Service Definition import passes. */
+  readonly clientProject: TypeScriptProject | undefined
   readonly staticLinkedPackages: ReadonlySet<string>
   readonly platformModules: readonly string[]
   readonly preloadedExternals: readonly string[]
@@ -429,6 +431,55 @@ interface ModuleEdge {
   readonly specifier: string
 }
 
+/** Direct, named value import used as the base of an exported, non-ambient class. */
+function importedBase(checker: ts.TypeChecker, node: ts.ClassDeclaration, module: string) {
+  const flags = ts.getCombinedModifierFlags(node)
+  if (!(flags & ts.ModifierFlags.Export) || flags & ts.ModifierFlags.Ambient) return
+  const base = node.heritageClauses?.find(clause => clause.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression
+  if (!base || !ts.isIdentifier(base)) return
+  const symbol = checker.getSymbolAtLocation(base)
+  if (!symbol || !(symbol.flags & ts.SymbolFlags.Alias)) return
+  const binding = symbol.declarations?.[0]
+  if (!binding || !ts.isImportSpecifier(binding) || ts.isTypeOnlyImportOrExportDeclaration(binding)) return
+  const statement = binding.parent.parent.parent
+  if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)
+    || statement.moduleSpecifier.text !== module) return
+  const declaration = checker.getAliasedSymbol(symbol).valueDeclaration
+  if (declaration) return { base, binding, statement, declaration, name: (binding.propertyName ?? binding.name).text }
+}
+
+/** A provider may import only its Service Definition, and use it at runtime only as its superclass. */
+function importsServiceDefinition(project: TypeScriptProject | undefined, specifier: string, files: readonly string[]): boolean {
+  if (!project || files.length !== 1 || !files[0]) return false
+  const source = project.sourceFile(files[0])
+  const { checker } = project
+  for (const node of source.statements) {
+    if (!ts.isClassDeclaration(node) || ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Abstract) continue
+    const imported = importedBase(checker, node, specifier)
+    if (!imported) continue
+    const { base, binding, statement, declaration } = imported
+    if (statement.importClause?.name || binding.parent.elements.some(item => item !== binding && !item.isTypeOnly)) return false
+    if (!ts.isClassDeclaration(declaration) || !ts.isSourceFile(declaration.parent) || declaration.parent.isDeclarationFile
+      || declaration.parent !== checker.getSymbolAtLocation(statement.moduleSpecifier)?.valueDeclaration
+      || declaration.name?.text !== imported.name || !(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Abstract)
+      || importedBase(checker, declaration, CORDIS)?.name !== 'Service') return false
+
+    // The per-file specifier set collapses repeated requests, including dynamic imports and re-exports.
+    const rest = ts.factory.updateSourceFile(source, source.statements.filter(item => item !== statement))
+    if (collectSourceFileUses(rest, true, 'specifier').has(specifier)) return false
+    const otherUse = (child: ts.Node): boolean => {
+      if (ts.isPartOfTypeNode(child) || ts.isTypeOnlyImportOrExportDeclaration(child)) return false
+      if (ts.isIdentifier(child) && child.text === base.text && child !== base) {
+        if (ts.isExportSpecifier(child.parent) || ts.isShorthandPropertyAssignment(child.parent)) return true
+        return checker.getSymbolAtLocation(child)?.declarations?.includes(binding) === true
+      }
+      return ts.forEachChild(child, otherUse) ?? false
+    }
+    return !otherUse(rest)
+  }
+  return false
+}
+
 function collectModuleViolations(facts: ClientPackageFacts): string[] {
   const violations: string[] = []
   const baseline = baselineRequests(facts)
@@ -461,23 +512,24 @@ function collectModuleViolations(facts: ClientPackageFacts): string[] {
       if (supplier === pkg.name) {
         violations.push(pkg.manifest + ': dsh.client.external names its own row ' + JSON.stringify(specifier))
       } else if (supplier !== undefined) {
-        // The iframe provider shares the registry's Realm error identity; this is an infrastructure edge, not UI composition.
-        const realmProvider = pkg.name === '@deepseek-ai/dsh-client-script-realm-iframe'
-          && specifier === '@deepseek-ai/dsh-client-script-realm/client'
-        if (pkg.manifest.startsWith(CLIENT_FEATURE_PREFIX) && !isInfrastructureRow(byName.get(supplier)) && !realmProvider) {
-          violations.push(
-            pkg.manifest + ': client feature package requests runtime external ' + JSON.stringify(specifier)
-            + '; request only rows under ' + INFRASTRUCTURE_PREFIX + ', import shared types only,'
-            + ' or call an injected Cordis service',
-          )
-          continue
-        }
         // The build leaves both `<specifier>` and `<specifier>/client` imports to the requested row.
-        if (pkg.runtimeSourceSpecifiers[specifier] === undefined
-          && pkg.runtimeSourceSpecifiers[specifier + '/client'] === undefined) {
+        const files = pkg.runtimeSourceSpecifiers[specifier]
+        if (files === undefined && pkg.runtimeSourceSpecifiers[specifier + '/client'] === undefined) {
           violations.push(
             pkg.manifest + ': dsh.client.external ' + JSON.stringify(specifier)
             + ' has no runtime import or re-export in production source; remove the stale declaration',
+          )
+          continue
+        }
+        // The iframe provider shares the registry's Realm error identity; this is an infrastructure edge, not UI composition.
+        const realmProvider = pkg.name === '@deepseek-ai/dsh-client-script-realm-iframe'
+          && specifier === '@deepseek-ai/dsh-client-script-realm/client'
+        if (pkg.manifest.startsWith(CLIENT_FEATURE_PREFIX) && !isInfrastructureRow(byName.get(supplier)) && !realmProvider
+          && !(specifier === supplier + '/client' && files && importsServiceDefinition(facts.clientProject, specifier, files))) {
+          violations.push(
+            pkg.manifest + ': client feature package requests runtime external ' + JSON.stringify(specifier)
+            + '; outside ' + INFRASTRUCTURE_PREFIX + ', import only types or use an injected service.'
+            + ' A provider may import one abstract Cordis Service Definition from /client only as its direct base',
           )
           continue
         }
@@ -919,6 +971,7 @@ async function readFacts(root: string): Promise<ClientPackageFacts> {
   return {
     packages,
     declarations,
+    clientProject: project,
     staticLinkedPackages,
     platformModules: readStringLiteralArray(root, PLATFORM_SOURCE, 'PLATFORM_MODULES'),
     preloadedExternals: readStringLiteralArray(root, PLATFORM_SOURCE, 'PRELOADED_CLIENT_EXTERNALS'),

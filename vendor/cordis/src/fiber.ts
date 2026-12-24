@@ -137,6 +137,11 @@ interface EffectRunner<T> {
   getOuterStack: () => string[]
 }
 
+interface Execution {
+  controller?: AbortController
+  tasks: Set<Promise<unknown>>
+}
+
 // Public effect disposers remain single-shot, but structural owners and outer
 // effects must still be able to join a cleanup that another caller started.
 const effectInertia = new WeakMap<Disposable, () => void | Promise<void>>()
@@ -236,6 +241,7 @@ export class Fiber {
   protected context: Context
 
   private _error: any
+  private _execution: Execution | undefined
   private _revision = 0
   private _configRevision = 0
   private _effectiveConfig: unknown
@@ -379,6 +385,36 @@ export class Fiber {
   assertActive() {
     if (this.uid !== null) return
     throw new CordisError('INACTIVE_EFFECT')
+  }
+
+  private get _isRunning() {
+    return this.uid !== null && (this.state === FiberState.LOADING || this.state === FiberState.ACTIVE)
+  }
+
+  /**
+   * Abort signal for this fiber, aborted when the fiber starts unloading.
+   */
+  get signal(): AbortSignal {
+    const fiber = this.ctx.fiber
+    if (!fiber._isRunning) return AbortSignal.abort()
+    const execution = fiber._execution ??= { tasks: new Set() }
+    return (execution.controller ??= new AbortController()).signal
+  }
+
+  /**
+   * Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.
+   *
+   * @param callback — the task body, invoked immediately.
+   * @returns a promise for the task's result.
+   * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is not running.
+   */
+  task<T>(callback: () => Awaitable<T>): Promise<T> {
+    const fiber = this.ctx.fiber
+    if (!fiber._isRunning) throw new CordisError('INACTIVE_EFFECT')
+    const execution = fiber._execution ??= { tasks: new Set() }
+    const promise = Promise.resolve(callback()).finally(() => execution.tasks.delete(promise))
+    execution.tasks.add(promise)
+    return promise
   }
 
   private _execute<T>(runner: EffectRunner<T>) {
@@ -732,6 +768,13 @@ export class Fiber {
   }
 
   private async _unload() {
+    // A task callback may start unloading synchronously. Yield once before
+    // capturing the execution so its task is registered when the set is awaited.
+    if (this._execution) await Promise.resolve()
+    const execution = this._execution
+    this._execution = undefined
+    // Aborted after the transition completes, so that abort listeners may change the state.
+    execution?.controller?.abort()
     // Dependents are notified when this fiber leaves ACTIVE, but may still
     // access its services during their own teardown, so the effects of this
     // fiber are only disposed after every dependent has unloaded.
@@ -739,6 +782,9 @@ export class Fiber {
       await new Promise<void>((resolve) => this._release = resolve)
     }
     this._release = undefined
+    // Tasks may still use the effects and required services of this fiber.
+    // No task is registered once the fiber stops running, so the set only shrinks.
+    if (execution) await Promise.allSettled(execution.tasks)
     await Promise.all(this._disposables.clear().map(async (dispose) => {
       try {
         await composeError(async (info) => {

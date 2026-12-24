@@ -9,7 +9,6 @@ import type { Volatile } from '@deepseek-ai/cosmokit'
 import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {
-  Agent,
   AgentFactory,
   AgentHandle,
   AgentOptions,
@@ -19,7 +18,7 @@ import type {
   ModelSelectionProjectionState,
 } from '@deepseek-ai/dsh-agent'
 import { modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
-import type { Session, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { SessionPreparation } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -405,20 +404,6 @@ export class AgentLoop extends Service {
       })
       throw error
     }
-  }
-
-  /**
-   * Create an agent and session under one caller-supplied identity, owned by
-   * the accessing fiber. Delegates to `ctx.agents.create()`. When a persistence
-   * backend is mounted, the session's durable identity is stored
-   * before publication.
-   * @param id - shared agent/session identity.
-   * @param options - concrete loop options.
-   * @param meta - optional fresh-session workspace metadata.
-   * @returns the published running agent.
-   */
-  async create(id: SessionId, options: AgentOptions = {}, meta: Pick<SessionHeader, 'cwd'> = {}): Promise<Agent> {
-    return (await this.ctx.agents.create({ sessionId: id, agentOptions: options, meta })).agent
   }
 
   /** Forward caller, owner and factory cancellation until the data service hands over a writer. */

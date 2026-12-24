@@ -8,6 +8,9 @@
   "ui-plan/src/client/PlanPreview.module.css": [
     ".cardIcon: border-radius: 10px"
   ],
+  "ui-plugin-recommendations/src/client/Card.module.css": [
+    ".icon: border-radius: 10px"
+  ],
   "ui-schedule/src/client/ClockPicker.module.css": [
     ".option: border-radius: 10px"
   ],

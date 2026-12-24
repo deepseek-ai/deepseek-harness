@@ -21,7 +21,7 @@ describe('PR preview workflow', () => {
     // The required outcome is the build, so the lane runs on four vCPUs; the
     // hosted label stays as the fallback when the Blacksmith pool is not chosen.
     expect(preview['runs-on']).toContain('blacksmith-4vcpu-ubuntu-2404')
-    expect(preview['runs-on']).toContain("'ubuntu-24.04'")
+    expect(preview['runs-on']).toContain("'dsh-ubuntu-24-04-8core'")
     expect(preview['runs-on']).toContain('DSH_CI_FAILOVER_LINUX')
     expect(workflow.on).toEqual({ pull_request: { types: ['opened', 'synchronize', 'reopened'] } })
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' })

@@ -1,4 +1,4 @@
-import type { ChangeRequestRef, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
+import type { ChangeRequestRef, ForgeError, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
 
 /** Repository on github.com used across the provider tests. */
 export const demo: ForgeRepository = { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }
@@ -142,4 +142,13 @@ export function queryOf(input: string | undefined): string {
 /** The document and variables a `gh` run received on standard input; an empty document for a run without one. */
 export function requestOf(input: string | undefined): Omit<GraphqlRequest, 'host'> {
   return input === undefined ? { query: '', variables: {} } : JSON.parse(input) as Omit<GraphqlRequest, 'host'>
+}
+
+/**
+ * The fields of the `ForgeError` a provider throws for an argument it refuses.
+ * @param message - the error's message.
+ * @returns the fields for `expect.objectContaining`.
+ */
+export function invalidArgument(message: string): Pick<ForgeError, 'name' | 'code' | 'message'> {
+  return { name: 'ForgeError', code: 'FORGE_INVALID_ARGUMENT', message }
 }

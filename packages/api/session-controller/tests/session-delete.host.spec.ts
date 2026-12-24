@@ -46,7 +46,7 @@ function agentOf(ctx: Context, meta: SessionHeader): Agent {
   return partial as Agent
 }
 
-async function harness(options: { readonly subagents?: boolean; readonly controller?: boolean } = {}) {
+async function harness(options: { readonly controller?: boolean } = {}) {
   const ctx = new Context()
   roots.push(ctx)
   await ctx.plugin(TypertRegistry)
@@ -62,11 +62,6 @@ async function harness(options: { readonly subagents?: boolean; readonly control
     saveSelection: () => Promise.resolve(),
   } as never)
   const order: string[] = []
-  const drainDescendants = vi.fn((parents: readonly Agent[]) => {
-    order.push(`drain:${parents.map(parent => parent.id).join(',')}`)
-    return Promise.resolve()
-  })
-  if (options.subagents !== false) ctx.provide('subagents', { drainDescendants } as never)
   const agents = new ApiSessionAgentController(ctx)
   if (options.controller !== false) agents.initialize()
   /** Resume `meta` through the controller with a stub registry handle whose disposal is recorded. */
@@ -80,18 +75,18 @@ async function harness(options: { readonly subagents?: boolean; readonly control
     await expect(agents.resolveObservedAgent(observationOf(meta))).resolves.toEqual({ agent })
     return { agent, dispose }
   }
-  return { ctx, agents, order, drainDescendants, resumed }
+  return { ctx, agents, order, resumed }
 }
 
 describe('ApiSessionAgentController.release', () => {
-  it('drains subagent descendants while the Agents are live, then disposes them once', async () => {
+  it('disposes the held Agents of stopped Sessions once', async () => {
     const { agents, order, resumed } = await harness()
     const root = await resumed(header('root'))
     const side = await resumed(header('side'))
     const kept = await resumed(header('kept'))
 
     await agents.release([id('root'), id('side'), id('unheld')])
-    expect(order).toEqual(['drain:root,side', 'dispose:root', 'dispose:side'])
+    expect(order).toEqual(['dispose:root', 'dispose:side'])
     expect(root.dispose).toHaveBeenCalledOnce()
     expect(side.dispose).toHaveBeenCalledOnce()
     expect(kept.dispose).not.toHaveBeenCalled()
@@ -103,7 +98,7 @@ describe('ApiSessionAgentController.release', () => {
   })
 
   it('waits for a resume in flight and releases the Agent it publishes', async () => {
-    const { ctx, agents, order } = await harness()
+    const { ctx, agents } = await harness()
     const meta = header('resuming')
     let publish: ((handle: AgentHandle) => void) | undefined
     vi.spyOn(ctx.agents, 'resume').mockImplementationOnce(() => new Promise((resolve) => { publish = resolve }))
@@ -116,7 +111,6 @@ describe('ApiSessionAgentController.release', () => {
     await resolving
     await releasing
     expect(dispose).toHaveBeenCalledOnce()
-    expect(order).toEqual(['drain:resuming'])
   })
 
   it('forgets a handle whose Agent another owner disposed', async () => {
@@ -129,26 +123,18 @@ describe('ApiSessionAgentController.release', () => {
     expect(order).toEqual([])
   })
 
-  it('disposes every Agent and then reports drain and disposal failures together', async () => {
-    const { agents, drainDescendants, resumed } = await harness()
+  it('disposes every Agent and then reports the disposal failures together', async () => {
+    const { agents, resumed } = await harness()
     const failing = await resumed(header('failing'), () => Promise.reject(new Error('dispose exploded')))
     const healthy = await resumed(header('healthy'))
-    drainDescendants.mockRejectedValueOnce(new Error('drain exploded'))
 
     const released = agents.release([id('failing'), id('healthy')])
     await expect(released).rejects.toBeInstanceOf(AggregateError)
     const error: unknown = await released.catch((caught: unknown) => caught)
     if (!(error instanceof AggregateError)) throw new Error('expected an aggregate release failure')
-    expect(error.errors.map(String)).toEqual(['Error: drain exploded', 'Error: dispose exploded'])
+    expect(error.errors.map(String)).toEqual(['Error: dispose exploded'])
     expect(failing.dispose).toHaveBeenCalledOnce()
     expect(healthy.dispose).toHaveBeenCalledOnce()
-  })
-
-  it('disposes without draining when no subagent runtime is composed', async () => {
-    const { agents, resumed } = await harness({ subagents: false })
-    const handle = await resumed(header('plain'))
-    await agents.release([id('plain')])
-    expect(handle.dispose).toHaveBeenCalledOnce()
   })
 })
 

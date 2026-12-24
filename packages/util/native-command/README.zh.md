@@ -41,6 +41,12 @@ const { stdout, stderr } = await runNativeCommand('osascript', ['-e', script], s
 
 退出码为 0 时，调用解析为捕获到的 stdout 与 stderr。任何失败都会以错误拒绝，错误附带退出 `code` 与两路已捕获输出，因此调用方无需重跑命令即可区分工具缺失（`ENOENT`）、取消（`ABORT_ERR`）与真实的命令失败。必填的第四个参数 `window: 'hidden' | 'visible'` 控制 Windows 启动时的窗口可见性，在其他平台不生效。后台命令传入 `'hidden'`，GUI 启动程序传入 `'visible'`。路径打开器为 Explorer 选择 `'visible'`，包括 WSL 转交和文件选中操作，因为隐藏 Explorer 也会隐藏它的文件夹窗口。
 
+### 启动独立的桌面应用
+
+需要在 Host 退出后继续运行的本机应用可通过 `launchDetached(command, args, options)` 启动。调用方在启动时传入清理过的 `baseEnv`。启动器忽略大小写移除继承的 `ELECTRON_RUN_AS_NODE`，再应用 `env` 中显式指定的变量。在 Windows 上可用 `windowsHide: true` 隐藏启动器窗口。
+
+启动器忽略标准输入和输出。创建进程失败、进程在 `watchMs` 内以非零状态退出或被信号终止时，调用失败。退出状态为零或观察期结束时进程仍在运行，调用成功。两种情况下 Host 都会释放对子进程的引用。
+
 ### 注入命令边界
 
 `NativeCommandRunner` 类型是宿主集成的可注入命令边界：在集成需要一个可测试边界的位置传入该函数（或其包装层），测试即可替换为假运行器。
@@ -69,6 +75,7 @@ const { stdout, stderr } = await runNativeCommand('osascript', ['-e', script], s
 |---|---|
 | [`src/index.ts`](src/index.ts) | 命令运行器与路径打开器的公共导出 |
 | [`src/runner.ts`](src/runner.ts) | 无 shell 的 `execFile` 适配器 |
+| [`src/detached.ts`](src/detached.ts) | 用显式环境启动独立桌面应用并报告早期失败 |
 | [`src/path-opener.ts`](src/path-opener.ts) | 桌面探测、打开意图、浏览器偏好与 WSL 转换 |
 
 ### execFile 给了运行器什么

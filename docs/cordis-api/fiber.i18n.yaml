@@ -47,6 +47,12 @@
 /fiber/the-fiber-class/fiber-assertactive:
   en: b1fb90d0c0af4617
   zh: f9b162d70d84e73a
+/fiber/the-fiber-class/fiber-signal:
+  en: f424ad5aeb98488b
+  zh: c7021a1a368f5a94
+/fiber/the-fiber-class/fiber-task-callback:
+  en: 43ced55c7b9bf86a
+  zh: 97914002023d0d53
 /fiber/the-fiber-class/fiber-effect-execute-label:
   en: b7f762ab6a76344d
   zh: a8145b3a31bf1727

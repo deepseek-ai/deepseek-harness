@@ -23,7 +23,7 @@ import { SessionAlreadyExistsError, type SessionHandle } from '@deepseek-ai/dsh-
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -373,7 +373,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       return handle
     }
 
-    await expect(ctx.agentLoop.create(brandString<SessionId>('close-reject-config'), { maxTokens: -1 }))
+    await expect(createTestAgent(ctx, brandString<SessionId>('close-reject-config'), { maxTokens: -1 }))
       .rejects.toThrow('agent maxTokens must be a positive safe integer')
     expect(ctx.agents.get(brandString<SessionId>('close-reject-config'))).toBeUndefined()
 
@@ -447,7 +447,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       throw new Error('announce failed')
     })
 
-    await expect(ctx.agentLoop.create(sessionId)).rejects.toThrow('announce failed')
+    await expect(createTestAgent(ctx, sessionId)).rejects.toThrow('announce failed')
     announce.mockRestore()
     await vi.waitFor(() => { if (closed === undefined) throw new Error('close not reached') })
     await closed
