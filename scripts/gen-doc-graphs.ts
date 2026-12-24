@@ -90,6 +90,7 @@ const GROUP_ORDER = [
   'hooks',
   'session-persistence',
   'session-query',
+  'session-search',
   'session-title',
   'telemetry',
   'storage',
@@ -783,6 +784,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     implementations: ['session-query-sqlite'],
     consumers: ['session-reference', 'tool-session-query'],
     note: 'The interface supplies exact reads, filters, and traces; its concrete backend adds full-text reconciliation, ranking, snippets, and cursor generations, while the model consumer owns workspace authority and cursor-free rendering.',
+  },
+  {
+    key: 'sessionSearch',
+    pkg: 'session-search',
+    title: 'Standalone session full-text search',
+    mode: 'seam',
+    implementations: [],
+    consumers: [],
+    note: 'Declares streamed cross-session, workspace, and single-session full-text search with UTF-16 highlight spans, decoupled from persistence and observation APIs.',
   },
   {
     key: 'fileReferences',
