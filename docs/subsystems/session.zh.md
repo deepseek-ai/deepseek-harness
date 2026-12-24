@@ -1746,27 +1746,6 @@ A Session became visible, its Agent was created or disposed, or it left the Host
 
 Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
 
-<a id="api-sessiondeleted--emit"></a>
-
-#### `api-session/deleted` — emit
-
-A Session is gone for clients: its stored history was permanently deleted, or it left the Host registry without a listable stored record. Clients drop the row in every case, including a durable subagent row.
-
-```ts cordis-catalog
-/**
- * A Session is gone for clients: its stored history was permanently deleted,
- * or it left the Host registry without a listable stored record. Clients drop
- * the row in every case, including a durable subagent row.
- * @mode emit
- * @param sessionId - deleted Session identity.
- */
-'api-session/deleted'(sessionId: SessionId): void
-```
-
-Types: [SessionId](core.zh.md)
-
-Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
-
 <a id="api-sessionerror--emit"></a>
 
 #### `api-session/error` — emit
@@ -1781,6 +1760,27 @@ One Agent failed outside a durable turn position.
  * @param message - user-safe failure chain.
  */
 'api-session/error'(sessionId: SessionId, message: string): void
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
+
+<a id="api-sessionremoved--emit"></a>
+
+#### `api-session/removed` — emit
+
+A Session is gone for clients: its stored history was permanently deleted, or it left the Host registry without a listable stored record. Clients drop the row in every case, including a durable subagent row.
+
+```ts cordis-catalog
+/**
+ * A Session is gone for clients: its stored history was permanently deleted,
+ * or it left the Host registry without a listable stored record. Clients drop
+ * the row in every case, including a durable subagent row.
+ * @mode emit
+ * @param sessionId - removed Session identity.
+ */
+'api-session/removed'(sessionId: SessionId): void
 ```
 
 Types: [SessionId](core.zh.md)

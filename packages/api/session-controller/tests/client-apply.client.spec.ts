@@ -64,7 +64,7 @@ describe('Session Controller Client apply', () => {
     })
     expect(error).toHaveBeenCalledWith(sid('session-1'), 'agent failed')
 
-    await emit(mock, 'api-session/deleted', sid('session-1'))
+    await emit(mock, 'api-session/removed', sid('session-1'))
     await vi.waitFor(() => { expect(sessions.list.getSnapshot().byId[sid('session-1')]).toBeUndefined() })
 
     client.connection.reconnect()

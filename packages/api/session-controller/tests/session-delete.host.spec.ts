@@ -147,7 +147,7 @@ describe('SessionController deletion listeners', () => {
       cwd: '/workspace',
     })
     const deleted: SessionId[] = []
-    ctx.on('api-session/deleted', (sessionId) => { deleted.push(sessionId) })
+    ctx.on('api-session/removed', (sessionId) => { deleted.push(sessionId) })
 
     await ctx.parallel('workspace/session-stop', { sessionIds: [id('cold'), id('child'), id('kept')] })
     expect(release).toHaveBeenCalledWith([id('cold'), id('child'), id('kept')])
@@ -176,7 +176,7 @@ describe('SessionController release notifications', () => {
     const added: SessionSummary[] = []
     const deleted: SessionId[] = []
     ctx.on('api-session/added', (summary) => { added.push(summary) })
-    ctx.on('api-session/deleted', (sessionId) => { deleted.push(sessionId) })
+    ctx.on('api-session/removed', (sessionId) => { deleted.push(sessionId) })
     await scope.dispose()
     await vi.waitFor(() => { expect(read).toHaveBeenCalledWith(meta.id) })
     const settled = (): Promise<unknown> => Promise.allSettled(read.mock.results.map((result): unknown => result.value))

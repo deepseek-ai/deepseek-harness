@@ -195,7 +195,7 @@ describe('list store projection', () => {
     await feedList(b, [{ id, projections: { workingDirectory: '/checkout' } }])
     const reference = b.svc.retain(id, { source: 'controllerOperation' })
     await reference.ready
-    b.svc.handleSessionDeleted(id)
+    b.svc.handleSessionRemoved(id)
     await Promise.resolve()
     expect(b.svc.list.getSnapshot().projectionsBySession[id]).toBeUndefined()
     reference.release()
@@ -1221,7 +1221,7 @@ describe('catalog arrival', () => {
     const reference = b.svc.retain(sid('s-new'), { source: 'controllerOperation' })
     await reference.ready
     const binding = reference.binding
-    b.svc.handleSessionDeleted(sid('s-new'))
+    b.svc.handleSessionRemoved(sid('s-new'))
     await Promise.resolve()
     expect(b.svc.list.getSnapshot().ids).not.toContain(sid('s-new'))
     expect(b.svc.list.getSnapshot().byId[sid('s-new')]).toBeUndefined()
