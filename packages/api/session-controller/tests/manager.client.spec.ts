@@ -706,6 +706,7 @@ describe('search', () => {
     remote.session.search.mockResolvedValue(ok({
       items: [{ sessionId: S1, snippet: 'matching excerpt' }],
       hasMore: true,
+      complete: true,
     }))
     const manager = makeManager(mock, remote)
     const signal = new AbortController().signal

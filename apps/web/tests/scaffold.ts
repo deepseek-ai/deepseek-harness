@@ -641,11 +641,20 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     ...extraOverlayPatches,
     { id: 'agent-preset-registry', config: { default: 'standard' } },
     { id: 'session-persistence-jsonl', config: { root: persistenceRoot } },
-    // Content search is enabled here although the shipped bundles default it
-    // off (`openAt: never`, pinned by apps/cli/tests/lazy-search-startup):
-    // the seeded-session scenarios navigate by content search, and these e2e
-    // runs are the assembled coverage for the opt-in search path.
-    { id: 'session-query-sqlite', config: { path: ':memory:', openAt: 'first-search' } },
+    // Seeded Sessions are written outside the Host, so the search index lists stored Sessions at the
+    // first query instead of at startup. Keep the usual refresh interval: zero starts another listing
+    // on every retry, so even a settled fixture keeps reporting partial coverage. The first query reads up to
+    // `buildSessions` of them in one slice within the wait; a scenario stores fewer, so every search
+    // answers from the complete index.
+    {
+      id: 'session-search-sqlite',
+      config: {
+        indexPath: join(harnessHome, 'cache', 'session-search', 'index.sqlite'),
+        warmup: false,
+        queryWaitMs: 60_000,
+        buildSessions: 64,
+      },
+    },
     // storage-json's yml root is anchored to the real $DSH_HOME; pin the row
     // to an absolute temp root (removed with the workspace at close) so tests
     // never write the user's harness home.

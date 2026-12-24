@@ -120,9 +120,6 @@ export interface SessionSearchItem {
 /** Maximum number of Sessions returned by one search. */
 export const SESSION_SEARCH_RESULT_LIMIT = 20
 
-/** Maximum search snippet length in Unicode code points. */
-export const SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS = 240
-
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** A wait observation ended before a stopping state; the caller should reread. */
@@ -205,6 +202,8 @@ export interface SessionSearchRequest {
 export interface SessionSearchValue {
   readonly items: readonly SessionSearchItem[]
   readonly hasMore: boolean
+  /** Whether the search covered every stored Session; `false` while the index is still being built. */
+  readonly complete: boolean
 }
 
 /** Request for a Session for a new conversation. */

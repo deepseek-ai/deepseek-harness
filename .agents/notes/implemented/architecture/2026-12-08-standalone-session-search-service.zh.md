@@ -43,6 +43,7 @@ Status: implemented
 
 ## Consequences
 
-- 消费方依赖精简专一的 `ctx.sessionSearch` 约定，并可通过 $O(1)$ 的 `capabilities().enabled` 判断可用性，无需预先全量列出会话。
+- 消费方（`dsh-api-session-controller`、模型搜索工具）依赖精简专一的 `ctx.sessionSearch` 约定，并可通过 $O(1)$ 的 `capabilities().enabled` 判断可用性，无需预先全量列出会话。
 - 浏览器与协议层包可以零运行时依赖导入 `@deepseek-ai/dsh-session-search/types`。
-- 现有 `ctx.sessionQuery` 方法保持不变。
+- Session 控制器的 `session.search` 与实验性的 `session_search`、`session_event_search` 工具调用 `ctx.sessionSearch`。随附组合挂载通过 `ctx.sessionPersistence` 读取会话的 [`dsh-session-search-sqlite`](../../../../packages/session-search/session-search-sqlite/README.zh.md)，因此搜索可用于默认的 JSONL 存储。
+- `ctx.sessionQuery` 的 `searchSessions` 与 `searchEvents` 方法仍供直接调用方使用；随附消费方均不再使用它们。

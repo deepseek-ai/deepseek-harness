@@ -783,7 +783,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     mode: 'seam',
     implementations: ['session-query-sqlite'],
     consumers: ['session-reference', 'tool-session-query'],
-    note: 'The interface supplies exact reads, filters, and traces; its concrete backend adds full-text reconciliation, ranking, snippets, and cursor generations, while the model consumer owns workspace authority and cursor-free rendering.',
+    note: 'The interface supplies exact reads, filters, and traces; its concrete backend adds full-text reconciliation, ranking, snippets, and cursor generations. The model consumer reads traces and events here and searches through ctx.sessionSearch.',
   },
   {
     key: 'sessionSearch',
@@ -791,7 +791,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Standalone session full-text search',
     mode: 'seam',
     implementations: ['session-search-sqlite'],
-    consumers: [],
+    consumers: ['api-session-controller', 'tool-session-query'],
     note: 'Declares streamed cross-session, workspace, and single-session full-text search with UTF-16 highlight spans, decoupled from persistence and observation APIs.',
   },
   {

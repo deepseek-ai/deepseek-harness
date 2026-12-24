@@ -1285,11 +1285,11 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('list') async list(_request: SessionListRequest, signal: AbortSignal): Promise<SessionListValue>
 
 /**
- * Search visible Session content without resuming an Agent. A non-owner
- * receives only the hits whose Session `allows()` admits; `hasMore`
+ * Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch`
+ * without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore`
  * describes the bounded result before that filtering.
- * @param request - literal message-content query.
- * @param signal - cancellation for list and search reads.
+ * @param request - search text; surrounding whitespace is ignored.
+ * @param signal - cancellation for the search.
  * @returns authorized bounded Session search results.
  */
 @Remote('search') async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue>
