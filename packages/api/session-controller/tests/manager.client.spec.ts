@@ -41,6 +41,18 @@ function summary(sessionId: SessionId, over: SummaryOver = {}) {
   return { agentAvailable: true, sessionId, updatedAt: 100, running: false, blank: false, ...over }
 }
 
+
+/** The Host's release notification for a stored Session: its row re-listed cold. */
+function released(manager: SessionManager, sessionId: SessionId): void {
+  const row = manager.getListSnapshot().items.find(item => item.sessionId === sessionId)
+  if (row === undefined) throw new Error(`no listed row for ${sessionId}`)
+  manager.handleSessionAdded(summary(sessionId, {
+    running: false, agentAvailable: false, updatedAt: row.updatedAt, blank: row.blank,
+    ...(row.origin === 'subagent' ? { origin: row.origin } : {}),
+    ...(row.parentSessionId === undefined ? {} : { parentSessionId: row.parentSessionId }),
+  }))
+}
+
 function makeManager(
   mock: RemoteMock,
   remote: ClientTestFixtures['remote'],
@@ -62,7 +74,7 @@ describe('SessionManager instances', () => {
       manager.handleSessionStatus(S1, false)
       expect(manager.getListSnapshot().items[0]?.blank).toBe(false)
 
-      if (source === 'event') manager.handleSessionRemoved(S1)
+      if (source === 'event') manager.handleSessionDeleted(S1)
       else {
         remote.session.list.mockResolvedValueOnce(ok({ items: [] }))
         await manager.refreshList()
@@ -201,7 +213,7 @@ describe('SessionManager instances', () => {
       const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.list>>>()
       remote.session.list.mockReturnValueOnce(response.promise)
       const refreshing = manager.refreshList()
-      manager.handleSessionRemoved(S1)
+      manager.handleSessionDeleted(S1)
       if (readdBeforeResponse) manager.handleSessionAdded(summary(S1, { blank: true }))
 
       response.resolve(ok({ items: [summary(S1, { blank: true, running: true })] }))
@@ -220,7 +232,7 @@ describe('SessionManager instances', () => {
     onTestFinished(() => manager.dispose())
     manager.handleSessionAdded(summary(S1, { origin: 'subagent', parentSessionId: S2 }))
 
-    manager.handleSessionRemoved(S1)
+    released(manager, S1)
     expect(manager.getListSnapshot().items).toEqual([expect.objectContaining({ sessionId: S1, running: false })])
 
     manager.handleSessionDeleted(S1)
@@ -234,7 +246,7 @@ describe('SessionManager instances', () => {
     const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.list>>>()
     remote.session.list.mockReturnValue(response.promise)
     const refreshing = manager.refreshList()
-    manager.handleSessionRemoved(S1)
+    manager.handleSessionDeleted(S1)
     manager.handleSessionAdded(summary(S1, { blank: true }))
     manager.handleSessionStatus(S1, true)
     manager.handleSessionStatus(S1, false)
@@ -253,7 +265,7 @@ describe('SessionManager instances', () => {
     remote.session.prompt.mockReturnValue(acceptance.promise)
     const session = manager.get(S1)
     const sending = session.prompt([{ type: 'text', text: 'first' }], 'queue')
-    manager.handleSessionRemoved(S1)
+    manager.handleSessionDeleted(S1)
     await manager.drop(S1, session)
     manager.handleSessionAdded(summary(S1, { blank: true }))
     const getSession = vi.spyOn(manager, 'get')
@@ -306,7 +318,7 @@ describe('SessionManager instances', () => {
     const acceptance = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.prompt>>>()
     remote.session.prompt.mockReturnValueOnce(acceptance.promise)
     const sending = sender.prompt([{ type: 'text', text: 'next' }], 'queue')
-    manager.handleSessionRemoved(S1)
+    manager.handleSessionDeleted(S1)
     await manager.drop(S1, sender)
     manager.handleSessionAdded(summary(S1, { blank: true }))
     const replacement = manager.get(S1)
@@ -350,7 +362,7 @@ describe('SessionManager instances', () => {
       remote.session.prompt.mockReturnValue(acceptance.promise)
       const session = manager.get(S1)
       const sending = session.prompt([{ type: 'text', text: 'first' }], 'queue')
-      manager.handleSessionRemoved(S1)
+      manager.handleSessionDeleted(S1)
       if (dispose) await manager.dispose()
       else await manager.drop(S1, session)
       const notify = vi.fn()
@@ -641,7 +653,7 @@ describe('list lifecycle', () => {
     expect(titled.items[0]?.title).toBe('Newest')
     expect(titled.items[1]?.title).toBeUndefined()
 
-    manager.handleSessionRemoved(S1)
+    manager.handleSessionDeleted(S1)
     manager.handleSessionAdded(summary(S1, { blank: true }))
     expect(manager.getListSnapshot().items.find(item => item.sessionId === S1)?.title).toBeUndefined()
   })
@@ -761,7 +773,7 @@ describe('Host Remote event routing', () => {
     manager.handleSessionError(S1, '炸了')
     expect(session.getSnapshot().lastAgentError).toBe('炸了')
 
-    manager.handleSessionRemoved(S1)
+    manager.handleSessionDeleted(S1)
     expect(manager.getListSnapshot().items).toHaveLength(0)
     expect(session.getSnapshot().removed).toBe(true)
     expect(manager.get(S1)).toBe(session) // resident-instance rule survives removal
@@ -773,11 +785,11 @@ describe('Host Remote event routing', () => {
     manager.handleSessionAdded(summary(S1))
     const session = manager.get(S1)
 
-    manager.handleSessionRemoved(S1)
+    manager.handleSessionDeleted(S1)
     manager.handleSessionAdded(summary(S1))
     expect(session.getSnapshot().removed).toBe(false)
 
-    manager.handleSessionRemoved(S1)
+    manager.handleSessionDeleted(S1)
     remote.session.list.mockResolvedValueOnce(ok({ items: [summary(S1)] }))
     await manager.refreshList()
     expect(session.getSnapshot().removed).toBe(false)
@@ -785,7 +797,7 @@ describe('Host Remote event routing', () => {
     const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.list>>>()
     remote.session.list.mockReturnValueOnce(response.promise)
     const refresh = manager.refreshList()
-    manager.handleSessionRemoved(S1)
+    manager.handleSessionDeleted(S1)
     response.resolve(ok({ items: [summary(S1)] }))
     await refresh
     expect(session.getSnapshot().removed).toBe(true)
@@ -944,7 +956,7 @@ describe('subagent catalogs', () => {
     })
     expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(listCalls)
 
-    manager.handleSessionRemoved(S2)
+    released(manager, S2)
     expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)).toMatchObject({
       origin: 'subagent', parentSessionId: S1, running: false,
     })
@@ -1158,7 +1170,7 @@ describe('subagent catalogs', () => {
         { key: 'subagentCatalog', val: [{ id: S2, createdAt: 1, mode: 'one-shot' }] },
       ],
     })
-    manager.handleSessionRemoved(S2)
+    released(manager, S2)
     expect(manager.getListSnapshot().items[0]).toMatchObject({ title: 'finished child', running: false })
     expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)?.running).toBe(false)
   })
@@ -1189,7 +1201,7 @@ describe('subagent catalogs', () => {
     remote.session.projections.mockImplementation(() => response.promise)
     const manager = makeManager(mock, remote)
     const read = manager.refreshProjections(S1)
-    manager.handleSessionRemoved(S1)
+    manager.handleSessionDeleted(S1)
     response.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: { subagentCatalog: [] } }))
     await read
     expect(manager.getListSnapshot().items.some(item => item.sessionId === S1)).toBe(false)

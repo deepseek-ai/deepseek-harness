@@ -618,27 +618,21 @@ export type SessionProjectionFrame =
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
-     * A Session became visible or its Agent was created or disposed.
+     * A Session became visible, its Agent was created or disposed, or it left the
+     * Host registry while storage still holds it, which lists it as a cold row.
      * Consumers upsert the summary and replace its current running and availability state.
      * @mode emit
      * @param summary - current list row for the Session.
      */
     'api-session/added'(summary: SessionSummary): void
     /**
-     * A Session and its stored history were permanently deleted. Emitted once per
-     * completed deletion; clients drop the row in every case, including rows that
-     * a release would keep.
+     * A Session is gone for clients: its stored history was permanently deleted,
+     * or it left the Host registry without a listable stored record. Clients drop
+     * the row in every case, including a durable subagent row.
      * @mode emit
      * @param sessionId - deleted Session identity.
      */
     'api-session/deleted'(sessionId: SessionId): void
-    /**
-     * A Session left the Session list because its live Agent was released. Its
-     * history remains readable, so clients keep rows that a later read backs.
-     * @mode emit
-     * @param sessionId - removed Session identity.
-     */
-    'api-session/removed'(sessionId: SessionId): void
     /**
      * One Agent changed running state.
      * @mode emit

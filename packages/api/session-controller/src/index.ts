@@ -1,12 +1,12 @@
 /** Session Remote owner: cold reads, explicit Agent commands, and live control state. */
 
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { errorChain, type MessageSource } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-client-file-upload'
-import type { SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionObservation, SessionRecord } from '@deepseek-ai/dsh-session-query'
 import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek-ai/dsh-typert-protocol'
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -113,6 +113,7 @@ export class SessionController extends TypertRemoteService {
   private listState!: ApiSessionList
   private readonly listWorkSliceMs: number
   private readonly promotions = new Set<Promise<void>>()
+  private readonly releases = new Set<Promise<void>>()
 
   /**
    * @param ctx - Host context containing the Session capability assembly.
@@ -140,6 +141,9 @@ export class SessionController extends TypertRemoteService {
     ctx.effect(() => async () => {
       await Promise.allSettled([...this.promotions])
     }, 'session-controller.promotions')
+    ctx.effect(() => async () => {
+      await Promise.allSettled([...this.releases])
+    }, 'session-controller.releases')
     // Assistant-stream observation must be live before the list read yields: an Agent's
     // opening frame arriving during that await would otherwise have no listener.
     this.historyController = new HistoryController(ctx)
@@ -160,8 +164,12 @@ export class SessionController extends TypertRemoteService {
     ctx.on('session/created', (session) => {
       ctx.emit('api-session/added', this.listState.summaryFor(session))
     })
+    // A Session leaving the Host registry stays listed, as a cold row, while
+    // storage holds a listable record of it; otherwise clients drop it.
     ctx.on('session/disposed', (session) => {
-      ctx.emit('api-session/removed', session.id)
+      const task = this.publishRelease(session)
+      this.releases.add(task)
+      void task.finally(() => { this.releases.delete(task) })
     })
     // A stop, for archive or deletion, releases the Agents this controller
     // holds; a later open resumes them. Deleted members, including Sessions
@@ -187,6 +195,28 @@ export class SessionController extends TypertRemoteService {
       if (event.type !== 'user/message' || event.data.source.kind !== 'user') return
       ctx.emit('api-session/activity', session.id, event.time)
     })
+  }
+
+  /**
+   * Publish the list change for a Session that left the Host registry.
+   * A stored record with a working directory is re-listed cold; a Session
+   * storage does not hold is deleted for clients. A failed storage read keeps
+   * the row, built from the in-memory header, because the record may still exist.
+   * @param session - Session that left the registry.
+   */
+  private async publishRelease(session: Session): Promise<void> {
+    const persistence = this.ctx.get('sessionPersistence')
+    let record: Pick<SessionRecord, 'header' | 'formatStatus'> | undefined
+    try {
+      record = await persistence?.stat(session.id)
+    } catch (error) {
+      this.ctx.logger.warn(`session-controller: reading stored Session "${session.id}" after release failed: ${errorChain(error)}`)
+      record = { header: session.header }
+    }
+    // Teardown disposes every Session; no client listens once this scope stops.
+    if (this.ctx.fiber.state !== FiberState.ACTIVE || this.ctx.sessions.get(session.id) !== undefined) return
+    if (record?.header.cwd === undefined) this.ctx.emit('api-session/deleted', session.id)
+    else this.ctx.emit('api-session/added', this.listState.summarizeCold(record))
   }
 
   /**
