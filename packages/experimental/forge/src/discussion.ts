@@ -58,7 +58,7 @@ export class ForgeDiscussionService extends Service {
    * `signal.reason` when it aborts.
    */
   async addComment(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.core.act(ref, signal, provider => provider.discussion?.addComment?.bind(provider.discussion), 'adds no comments',
+    return await this.core.act(ref, signal, ({ discussion }) => discussion?.addComment?.bind(discussion), 'adds no comments',
       (action, operation) => action(ref, body, operation))
   }
 }

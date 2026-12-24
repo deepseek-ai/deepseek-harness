@@ -1,7 +1,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ForgeService, { changeRequestKey } from '../src/index.ts'
-import type { ForgeReviewData, ForgeReviewWrite, ForgeThreadId } from '../src/types.ts'
+import type {
+  ForgeActionProvider, ForgeDiscussionProvider, ForgeReviewData, ForgeReviewersProvider, ForgeReviewWrite, ForgeThreadId,
+} from '../src/types.ts'
 import { demo, FakeProvider, forgeContext, noProvider, provide, ref, snapshot } from './fake-provider.ts'
 
 let ctx: Context | undefined
@@ -238,6 +240,58 @@ describe('forge registry', () => {
     expect(requestReviews).toHaveBeenCalledWith(ref(3), reviewers, expect.any(AbortSignal))
     expect(reviewerCandidates).toHaveBeenCalledWith(ref(3), 'mo', expect.any(AbortSignal))
     expect(updateBranch).toHaveBeenCalledWith(ref(3), update, expect.any(AbortSignal))
+  })
+
+  it('calls an optional action on the group object it read the action from', async () => {
+    ctx = await forgeContext()
+    const provider = new FakeProvider()
+    const base = provider.actions
+    const receivers: string[] = []
+    /** An action that records whether it runs on the group that holds it. */
+    const action = (name: string, holder: () => object) => function (this: unknown): Promise<undefined> {
+      receivers.push(`${name} on ${this === holder() ? 'its group' : 'another object'}`)
+      return Promise.resolve(undefined)
+    }
+    // Every read of a group returns a new object, as a provider whose groups are getters may.
+    Object.defineProperty(provider, 'actions', {
+      get: (): ForgeActionProvider => {
+        const group: ForgeActionProvider = {
+          ...base,
+          changeState: action('changeState', () => group),
+          setAutoMerge: action('setAutoMerge', () => group),
+          updateBranch: action('updateBranch', () => group),
+          rerunChecks: action('rerunChecks', () => group),
+          get reviewers(): ForgeReviewersProvider {
+            const reviewers: ForgeReviewersProvider = {
+              requestReviews: action('requestReviews', () => reviewers), reviewerCandidates: () => Promise.resolve([]),
+            }
+            return reviewers
+          },
+        }
+        return group
+      },
+    })
+    Object.defineProperty(provider, 'discussion', {
+      get: (): ForgeDiscussionProvider => {
+        const group: ForgeDiscussionProvider = { addComment: action('addComment', () => group) }
+        return group
+      },
+    })
+    await provide(ctx, provider)
+    const signal = new AbortController().signal
+    const headSha = 'a'.repeat(40)
+
+    await ctx.forge.actions.changeState(ref(3), 'close', signal)
+    await ctx.forge.actions.setAutoMerge(ref(3), { enabled: false }, signal)
+    await ctx.forge.actions.updateBranch(ref(3), { method: 'rebase', headSha }, signal)
+    await ctx.forge.actions.rerunChecks(ref(3), { headSha }, signal)
+    await ctx.forge.actions.requestReviews(ref(3), { reviewers: [{ kind: 'user', login: 'mona' }] }, signal)
+    await ctx.forge.discussion.addComment(ref(3), 'Thanks', signal)
+
+    expect(receivers).toEqual([
+      'changeState on its group', 'setAutoMerge on its group', 'updateBranch on its group', 'rerunChecks on its group',
+      'requestReviews on its group', 'addComment on its group',
+    ])
   })
 
   it('delegates change request actions to the provider of their forge and returns its outcome', async () => {

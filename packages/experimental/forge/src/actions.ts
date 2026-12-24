@@ -47,7 +47,7 @@ export class ForgeActionService extends Service {
    * `signal.reason` when it aborts.
    */
   async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.core.act(ref, signal, provider => provider.actions.changeState?.bind(provider.actions), 'changes no state',
+    return await this.core.act(ref, signal, ({ actions }) => actions.changeState?.bind(actions), 'changes no state',
       (action, operation) => action(ref, change, operation))
   }
 
@@ -81,7 +81,7 @@ export class ForgeActionService extends Service {
   async setAutoMerge(
     ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal,
   ): Promise<ForgeActionFailure | undefined> {
-    return await this.core.act(ref, signal, provider => provider.actions.setAutoMerge?.bind(provider.actions), 'sets no automatic merge',
+    return await this.core.act(ref, signal, ({ actions }) => actions.setAutoMerge?.bind(actions), 'sets no automatic merge',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -96,7 +96,7 @@ export class ForgeActionService extends Service {
    * `signal.reason` when it aborts.
    */
   async updateBranch(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.core.act(ref, signal, provider => provider.actions.updateBranch?.bind(provider.actions), 'updates no branches',
+    return await this.core.act(ref, signal, ({ actions }) => actions.updateBranch?.bind(actions), 'updates no branches',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -111,7 +111,7 @@ export class ForgeActionService extends Service {
    * `signal.reason` when it aborts.
    */
   async rerunChecks(ref: ChangeRequestRef, request: ForgeRerunRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.core.act(ref, signal, provider => provider.actions.rerunChecks?.bind(provider.actions), 'reruns no checks',
+    return await this.core.act(ref, signal, ({ actions }) => actions.rerunChecks?.bind(actions), 'reruns no checks',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -128,7 +128,7 @@ export class ForgeActionService extends Service {
     ref: ChangeRequestRef, request: ForgeReviewersRequest, signal: AbortSignal,
   ): Promise<ForgeActionFailure | undefined> {
     return await this.core.act(ref, signal,
-      provider => provider.actions.reviewers?.requestReviews.bind(provider.actions.reviewers), 'requests no reviews',
+      ({ actions: { reviewers } }) => reviewers?.requestReviews.bind(reviewers), 'requests no reviews',
       (action, operation) => action(ref, request, operation))
   }
 
