@@ -409,8 +409,6 @@ export class ClientSessions implements ISessions {
     this.manager.handleSessionAdded(summary)
   }
 
-
-
   /**
    * Apply one remotely forwarded permanent Session deletion.
    * @param sessionId - deleted Session identity.

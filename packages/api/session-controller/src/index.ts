@@ -114,6 +114,8 @@ export class SessionController extends TypertRemoteService {
   private readonly listWorkSliceMs: number
   private readonly promotions = new Set<Promise<void>>()
   private readonly releases = new Set<Promise<void>>()
+  /** Sessions whose release is being published, mapped to whether a deletion announced them meanwhile. */
+  private readonly pendingReleases = new Map<SessionId, { deleted: boolean }>()
 
   /**
    * @param ctx - Host context containing the Session capability assembly.
@@ -176,7 +178,11 @@ export class SessionController extends TypertRemoteService {
     // that were never live, leave client lists.
     ctx.on('workspace/session-stop', ({ sessionIds }) => this.agents.release(sessionIds))
     ctx.on('workspace/session-deleted', ({ sessionIds }) => {
-      for (const sessionId of sessionIds) ctx.emit('api-session/deleted', sessionId)
+      for (const sessionId of sessionIds) {
+        const pending = this.pendingReleases.get(sessionId)
+        if (pending !== undefined) pending.deleted = true
+        ctx.emit('api-session/deleted', sessionId)
+      }
     })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
       if (ctx.sessions.get(agent.id) === agent.session) {
@@ -200,21 +206,26 @@ export class SessionController extends TypertRemoteService {
   /**
    * Publish the list change for a Session that left the Host registry.
    * A stored record with a working directory is re-listed cold; a Session
-   * storage does not hold is deleted for clients. A failed storage read keeps
-   * the row, built from the in-memory header, because the record may still exist.
+   * storage does not hold is deleted for clients. A failed storage read
+   * publishes nothing, so the unavailable row that `agent/disposed` published
+   * stays. Nothing is published once a deletion announced the Session during
+   * the read, which already published `api-session/deleted`.
    * @param session - Session that left the registry.
    */
   private async publishRelease(session: Session): Promise<void> {
-    const persistence = this.ctx.get('sessionPersistence')
+    const pending = { deleted: false }
+    this.pendingReleases.set(session.id, pending)
     let record: Pick<SessionRecord, 'header' | 'formatStatus'> | undefined
     try {
-      record = await persistence?.stat(session.id)
+      record = await this.ctx.get('sessionPersistence')?.stat(session.id)
     } catch (error) {
       this.ctx.logger.warn(`session-controller: reading stored Session "${session.id}" after release failed: ${errorChain(error)}`)
-      record = { header: session.header }
+      return
+    } finally {
+      if (this.pendingReleases.get(session.id) === pending) this.pendingReleases.delete(session.id)
     }
     // Teardown disposes every Session; no client listens once this scope stops.
-    if (this.ctx.fiber.state !== FiberState.ACTIVE || this.ctx.sessions.get(session.id) !== undefined) return
+    if (pending.deleted || this.ctx.fiber.state !== FiberState.ACTIVE || this.ctx.sessions.get(session.id) !== undefined) return
     if (record?.header.cwd === undefined) this.ctx.emit('api-session/deleted', session.id)
     else this.ctx.emit('api-session/added', this.listState.summarizeCold(record))
   }
