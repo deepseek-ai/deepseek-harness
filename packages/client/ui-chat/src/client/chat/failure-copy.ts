@@ -22,7 +22,7 @@ export const FAILURE_RULES: ReadonlyMap<string, FailureRule> = new Map(Object.en
   MISSING_CREDENTIAL: { cause: 'missingCredential', action: 'addKey', diagnostic: false },
   INVALID_CREDENTIAL: { cause: 'invalidCredential', action: 'reenterKey', diagnostic: false },
   AUTH: { cause: 'auth', action: 'checkKey', diagnostic: false },
-  ACCOUNT_SIGN_IN_REQUIRED: { cause: 'accountSignInRequired', action: 'signIn', diagnostic: false },
+  ACCOUNT_SIGN_IN_REQUIRED: { cause: 'accountSignInRequired', action: 'signInOrCheckAddress', diagnostic: false },
   ACCOUNT_TOKEN_INVALID: { cause: 'accountTokenInvalid', action: 'signInAgain', diagnostic: false },
   QUOTA: { cause: 'quota', action: 'topUpProvider', diagnostic: false },
   ACCOUNT_QUOTA: { cause: 'accountQuota', action: 'topUpAccount', diagnostic: false },

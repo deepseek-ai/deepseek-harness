@@ -54,6 +54,13 @@ describe('failure copy', () => {
     })
   })
 
+  it('points a signed-in user at the address, because the account sign-in is sent to one origin only', () => {
+    expect(failureCopy('ACCOUNT_SIGN_IN_REQUIRED', 'Sign in to DeepSeek', inChinese)).toEqual({
+      cause: '需要登录 DeepSeek 账号',
+      message: '需要登录 DeepSeek 账号，请登录后重新发送；如已登录，请检查 API 地址',
+    })
+  })
+
   it('keeps the HTTP status of an unclassified provider answer', () => {
     expect(failureCopy('HTTP_404', 'not here', inChinese)).toEqual({
       cause: '模型服务拒绝了请求（HTTP 404）',
