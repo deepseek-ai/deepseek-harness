@@ -666,9 +666,9 @@ declare module '@deepseek-ai/cordis' {
      * or it left the Host registry without a listable stored record. Clients drop
      * the row in every case, including a durable subagent row.
      * @mode emit
-     * @param sessionId - deleted Session identity.
+     * @param sessionId - removed Session identity.
      */
-    'api-session/deleted'(sessionId: SessionId): void
+    'api-session/removed'(sessionId: SessionId): void
     /**
      * One Agent changed running state.
      * @mode emit
