@@ -836,7 +836,7 @@
   "packages/client/ui-input-trigger/src/client/MenuView.tsx": {
     "607b33bfe92010f06265caeca5928a11ec8a93654d47f1ecd8dd932587b95d7f": 1
   },
-  "packages/client/ui-input-trigger/src/core/menu.ts": {
+  "packages/client/input-trigger/src/core/menu.ts": {
     "df77a9ef66ca765518f23db8e262d06fbd8ff731cc75bf0599af3654478502f6": 1
   },
   "packages/client/ui-layout/src/client/AppFrame.tsx": {

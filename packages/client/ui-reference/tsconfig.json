@@ -42,7 +42,7 @@
       "path": "../store"
     },
     {
-      "path": "../ui-input-trigger"
+      "path": "../input-trigger"
     },
     {
       "path": "../ui-primitives"

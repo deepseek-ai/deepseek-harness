@@ -112,7 +112,7 @@
       "path": "../ui-sidebar-documentpreview/tsconfig.client.json"
     },
     {
-      "path": "../ui-input-trigger"
+      "path": "../input-trigger"
     },
     {
       "path": "../product-analytics/tsconfig.client.json"
