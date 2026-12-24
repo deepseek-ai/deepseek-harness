@@ -407,11 +407,6 @@ export interface LaunchOptions {
   welcomeNoticePending?: boolean
   /** Leave first-use Workspace initialization eligible; ordinary scenarios start after the default was removed. */
   firstUse?: boolean
-  /**
-   * Directory name under the scaffold workspace that the Workspace controller treats as its installation
-   * directory, as the Desktop profile configures the directory its Windows installer replaces.
-   */
-  installationDirectory?: string
   /** Pin the legacy Messages search endpoint and credential reference. */
   deepSeekSearch?: {
     /** Anthropic-compatible base URL; `/messages` is appended. */
@@ -643,15 +638,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     // never write the user's harness home.
     { id: 'storage-json', config: { root: join(workspaceCwd, '.dsh-storages') } },
     // First-use initialization must create directories only inside this scaffold's temporary world.
-    {
-      id: 'workspace-controller',
-      config: {
-        documentsDirectory: join(workspaceCwd, 'Documents'),
-        ...(options.installationDirectory === undefined
-          ? {}
-          : { installationDirectory: join(workspaceCwd, options.installationDirectory) }),
-      },
-    },
+    { id: 'workspace-controller', config: { documentsDirectory: join(workspaceCwd, 'Documents') } },
     // Skill discovery is model-visible input. Pin every host-level root inside
     // the owned temp world so ~/.dsh, ~/.agents, and a bundled-root env setting
     // cannot change replay requests or conversation goldens. Project roots stay

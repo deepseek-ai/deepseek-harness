@@ -338,9 +338,10 @@ export interface Config {
   /** Override the system Documents directory with a fully qualified path. */
   documentsDirectory?: string
   /**
-   * Fully qualified directory that an application update replaces as a whole. A request to create a Workspace in
-   * it or below it is refused as `workspace/installation-directory` until the request accepts that location; an
-   * already registered Workspace still resolves. Omitted, no path is refused for this reason.
+   * Fully qualified Windows path of the directory that an application update replaces as a whole; only the
+   * installed Windows application has one. A request to create a Workspace in it or below it is refused as
+   * `workspace/installation-directory` until the request accepts that location; an already registered Workspace
+   * still resolves. Omitted, no path is refused for this reason.
    */
   installationDirectory?: string
   /** Maximum duration of the operating system's Documents lookup. */

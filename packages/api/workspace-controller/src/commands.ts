@@ -43,7 +43,7 @@ export class WorkspaceCommands {
 
   /**
    * @param ctx - Host context containing the Workspace registry.
-   * @param installationDirectory - Fully qualified directory an application update replaces; omitted, no path needs acceptance.
+   * @param installationDirectory - Windows directory an application update replaces; omitted, no path needs acceptance.
    */
   constructor(private readonly ctx: Context, private readonly installationDirectory?: string) {}
 

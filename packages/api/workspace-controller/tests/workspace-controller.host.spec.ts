@@ -56,7 +56,7 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve }
 }
 
-async function harness(options: { systemDocuments?: boolean; installation?: boolean } = {}) {
+async function harness(options: { systemDocuments?: boolean; installationDirectory?: string } = {}) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-workspace-controller-')))
   tempDirs.push(root)
   const ctx = new Context()
@@ -79,8 +79,7 @@ async function harness(options: { systemDocuments?: boolean; installation?: bool
   new RemoteAccessService(ctx)
   const controller = new WorkspaceController(ctx, {
     ...(options.systemDocuments === true ? {} : { documentsDirectory: root }),
-    // The directory need not exist: the controller compares path spellings only.
-    ...(options.installation === true ? { installationDirectory: join(root, 'installed') } : {}),
+    ...(options.installationDirectory === undefined ? {} : { installationDirectory: options.installationDirectory }),
   })
   return { controller, ctx, root, storageDomain }
 }
@@ -167,31 +166,41 @@ describe('WorkspaceController commands', () => {
   })
 
   it('withholds a Workspace inside the installation directory until the request accepts it', async () => {
-    const { controller, ctx, root } = await harness({ installation: true })
-    const inside = stageDir(root, join('installed', 'project'))
+    const { controller, ctx, root } = await harness({ installationDirectory: 'D:\\DeepSeek Harness' })
+    // Only an installed Windows application has these paths, so the registry is answered for them here.
+    const registered = await ctx.workspaceRegistry.create(stageDir(root, 'registered'))
+    const resolveByPath = vi.spyOn(ctx.workspaceRegistry, 'resolveByPath').mockResolvedValue(undefined)
+    const create = vi.spyOn(ctx.workspaceRegistry, 'create').mockResolvedValue(registered)
+    const inside = 'D:\\DeepSeek Harness\\project'
 
     await expect(controller.create({ path: inside })).rejects.toMatchObject({
       code: 'workspace/installation-directory',
       details: { path: inside },
     })
-    await expect(controller.create({ path: join(root, 'installed') })).rejects.toMatchObject({
+    await expect(controller.create({ path: 'd:\\deepseek harness' })).rejects.toMatchObject({
       code: 'workspace/installation-directory',
     })
-    expect(ctx.workspaceRegistry.list()).toEqual([])
-    // A directory that does not exist stays an invalid path, wherever it would be.
-    await expect(controller.create({ path: join(root, 'installed', 'missing') })).rejects.toMatchObject({
+    expect(create).not.toHaveBeenCalled()
+    // A directory the registry cannot resolve stays an invalid path, wherever it would be.
+    resolveByPath.mockRejectedValueOnce(new Error('no such directory'))
+    await expect(controller.create({ path: 'D:\\DeepSeek Harness\\missing' })).rejects.toMatchObject({
       code: 'workspace/invalid-path',
     })
     // A sibling whose name starts with the directory's name is outside it.
-    await expect(controller.create({ path: stageDir(root, 'installed-projects') })).resolves.toMatchObject({ created: true })
+    const sibling = 'D:\\DeepSeek Harness Projects\\demo'
+    await expect(controller.create({ path: sibling })).resolves.toMatchObject({ created: true })
+    expect(create).toHaveBeenLastCalledWith(sibling)
 
-    const accepted = await controller.create({ path: inside, acceptInstallationDirectory: true })
-    expect(accepted).toMatchObject({ created: true, workspace: { path: inside } })
+    await expect(controller.create({ path: inside, acceptInstallationDirectory: true }))
+      .resolves.toMatchObject({ created: true })
+    expect(create).toHaveBeenLastCalledWith(inside)
     // A registered Workspace resolves without another acceptance.
+    resolveByPath.mockResolvedValue(registered)
     await expect(controller.create({ path: inside })).resolves.toMatchObject({
       created: false,
-      workspace: { workspaceId: accepted.workspace.workspaceId },
+      workspace: { workspaceId: registered.id },
     })
+    expect(create).toHaveBeenCalledTimes(2)
   })
 
   it('preserves Remote failures and propagates unexpected registry failures', async () => {

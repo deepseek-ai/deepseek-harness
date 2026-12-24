@@ -14,25 +14,14 @@ describe('installation directory', () => {
     ['another drive', 'E:\\DeepSeek Harness\\workspace', false],
     ['a network share', '\\\\server\\share\\DeepSeek Harness', false],
   ] as const)('judges %s by Windows path rules', (_case, path, inside) => {
-    expect(insideInstallationDirectory(path, 'D:\\DeepSeek Harness', 'win32')).toBe(inside)
+    expect(insideInstallationDirectory(path, 'D:\\DeepSeek Harness')).toBe(inside)
   })
 
-  it.each([
-    ['the directory itself', '/opt/dsh', true],
-    ['a child', '/opt/dsh/workspace', true],
-    ['a child spelled in another letter case', '/opt/DSH/workspace', false],
-    ['a sibling whose name starts with the directory name', '/opt/dsh-projects', false],
-    ['the parent', '/opt', false],
-  ] as const)('judges %s by POSIX path rules', (_case, path, inside) => {
-    expect(insideInstallationDirectory(path, '/opt/dsh', 'linux')).toBe(inside)
-  })
-
-  it('accepts only a fully qualified configured directory', () => {
-    expect(() => { validateInstallationDirectory('D:\\DeepSeek Harness', 'win32') }).not.toThrow()
-    expect(() => { validateInstallationDirectory('/opt/dsh', 'linux') }).not.toThrow()
-    for (const directory of ['relative', 'C:relative', '\\rooted']) {
-      expect(() => { validateInstallationDirectory(directory, 'win32') }).toThrow('fully qualified')
+  it('accepts only a fully qualified Windows path as the configured directory', () => {
+    expect(() => { validateInstallationDirectory('D:\\DeepSeek Harness') }).not.toThrow()
+    expect(() => { validateInstallationDirectory('\\\\server\\share\\DeepSeek Harness') }).not.toThrow()
+    for (const directory of ['relative', 'C:relative', '\\rooted', '/opt/dsh']) {
+      expect(() => { validateInstallationDirectory(directory) }).toThrow('fully qualified Windows path')
     }
-    expect(() => { validateInstallationDirectory('relative', 'linux') }).toThrow('fully qualified')
   })
 })
