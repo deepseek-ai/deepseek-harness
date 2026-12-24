@@ -767,6 +767,40 @@ test('retracts a marked approval when a Tech Approver requests the waived Produc
   assert.doesNotMatch(apis.comments[0].body, /0 non-comment|waived by/u)
 })
 
+test('a Tech delegate can request waived Product approval without approving and loses that authority on cancellation', async () => {
+  const title = '[no-product-changes][no-tech-changes] Update the guide'
+  const comments = [comment('tech-lead', '/delegate @writer')]
+  const prior = publisherReview()
+  const apis = pilotApis({
+    comments, reviews: [review('turtle1999', 'APPROVED'), prior], currentTitle: title, currentBase: 'master',
+    events: [
+      { event: 'renamed', rename: { from: 'Update the guide', to: title } },
+      { event: 'review_requested', created_at: '2026-09-15T01:00:00Z', actor: accountUser('writer'),
+        requested_team: { slug: 'product-approvers' } },
+    ],
+  })
+  const editors = delegationApi({ comments })
+  const run = () => runApprovalCheck({
+    ...apis, event: pullRequestEvent({ title, base: 'master' }), policySource, write: () => {},
+    productApprovalTeamSource: 'product-approvers',
+    teamApi: async path => path.includes('/tech-approvers/') ? [accountUser('tech-lead')] : [accountUser('product-lead')],
+    readApi: (path, options) => path === '/graphql' ? editors(path, options) : apis.readApi(path, options),
+  })
+  const pending = await run()
+  assert.equal(pending.points, 2)
+  assert.equal(pending.state, 'pending')
+  assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
+  assert.match(comments.at(-1).body, /## Product approval required\n\n@writer requested approval on behalf of @tech-lead from a member of the `product-approvers` team or their delegate\./u)
+
+  prior.state = 'DISMISSED'
+  comments.push(comment('tech-lead', '/delegate @tech-lead', '2026-09-15T02:00:00Z', 501))
+  assert.equal((await run()).state, 'success')
+  const approval = apis.reviewCalls.at(-1).body
+  assert.equal(approval.event, 'APPROVE')
+  assert.match(approval.body, /Product approval waived by `\[no-product-changes\]`/u)
+  assert.equal(comments.some(isStatusComment), false)
+})
+
 function operatorPublication({ current = operatorEvent().pull_request, ...records }) {
   const event = operatorEvent()
   const apis = pilotApis(records)

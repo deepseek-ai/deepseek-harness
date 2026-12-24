@@ -1458,6 +1458,86 @@ test('a cross-team request after a keyword accepts the requested team’s direct
   }
 })
 
+test('a delegate can request the other team before approving, in either direction', async () => {
+  for (const [member, other, key, target] of [
+    ['tech-lead', 'product-lead', 'productApproval', { requested_team: { slug: 'product-approvers' } }],
+    ['product-lead', 'tech-lead', 'techApproval', { requested_reviewer: { login: 'tech-lead' } }],
+  ]) {
+    const request = {
+      event: 'review_requested', actor: { login: 'Writer' }, created_at: '2026-09-15T01:00:00Z', ...target,
+    }
+    const options = {
+      title: bothKeywords, events: [request], getApprovalScope: noDiff,
+      comments: [comment(member, '/delegate @writer')],
+    }
+    const pending = await evaluateTeams(options)
+    assert.equal(pending.state, 'pending')
+    assert.equal(pending[key].requestedBy, 'Writer')
+    assert.equal(pending[key].requestedFor, member)
+    const satisfied = await evaluateTeams({
+      ...options, comments: [...options.comments, comment(other, '/delegate @turtle1999', undefined, 2)],
+    })
+    assert.equal(satisfied.state, 'success')
+    assert.equal(satisfied[key].requestedBy, 'Writer')
+    assert.deepEqual(satisfied[key].approvers, [{ login: other, delegatedTo: 'turtle1999' }])
+  }
+})
+
+test('cross-team authority requires a current one-step delegation in effect by the request time', async () => {
+  const command = comment('tech-lead', '/delegate @writer')
+  const request = {
+    event: 'review_requested', actor: { login: 'writer' }, created_at: '2026-09-16T00:00:00Z',
+    requested_team: { slug: 'product-approvers' },
+  }
+  const options = { title: bothKeywords, events: [request], comments: [command], getApprovalScope: noDiff }
+  assert.equal((await evaluateTeams(options)).state, 'pending')
+  for (const overrides of [
+    { comments: [] },
+    { comments: [comment('unrelated', '/delegate @writer')] },
+    { permissions: { writer: 'read' } },
+    { permissions: { 'tech-lead': 'read' } },
+    { comments: [command, comment('tech-lead', '/delegate @other', undefined, 2)] },
+    { reviews: [twoPoints, review('tech-lead', 'COMMENTED', '2026-09-17T00:00:00Z')] },
+    { comments: [command, comment('writer', '/delegate @other', undefined, 2)] },
+    { comments: [comment('tech-lead', '/delegate @middle'), comment('middle', '/delegate @writer', undefined, 2)] },
+    { events: [{ ...request, created_at: '2026-09-14T00:00:00Z' }] },
+    { events: [request, { event: 'renamed', rename: { from: 'Original', to: bothKeywords } }] },
+    { comments: [{ ...command, editorMetadata: {
+      lastEditedAt: '2026-09-17T00:00:00Z', editor: { id: 'account:tech-lead' },
+    } }] },
+  ]) {
+    const result = await evaluateTeams({ ...options, ...overrides })
+    assert.equal(result.state, 'success')
+    assert.equal(result.productApproval.waivedBy, '[no-product-changes]')
+  }
+  await assert.rejects(evaluateTeams({ ...options, events: [{ ...request, created_at: null }] }), /review request/u)
+})
+
+test('a later delegation to the same reviewer preserves the earlier member’s request authority', async () => {
+  const event = pullRequestEvent({ title: bothKeywords, base: 'master' })
+  const comments = [
+    comment('first', '/delegate @writer'),
+    comment('second', '/delegate @writer', '2026-09-17T00:00:00Z', 2),
+  ]
+  const api = delegationApi({ comments, reviews: [twoPoints] })
+  const result = await evaluateDelegation({
+    event, productApprovalTeamSource: 'product-approvers', getApprovalScope: noDiff,
+    readApi: (path, options) => {
+      if (path.includes('/events?')) return [{
+        event: 'review_requested', actor: { login: 'writer' }, created_at: '2026-09-16T00:00:00Z',
+        requested_team: { slug: 'product-approvers' },
+      }]
+      return api(path, options)
+    },
+    teamApi: async path => {
+      if (path.includes('/tech-approvers/')) return [{ id: 201, login: 'first' }, { id: 202, login: 'second' }]
+      return teamApiOf('product-lead')(path)
+    },
+  })
+  assert.equal(result.productApproval.requestedFor, 'first')
+  assert.equal(result.state, 'pending')
+})
+
 test('skips Product Approval team lookup and diff inspection when DSH_PRODUCT_APPROVAL_TEAM is unset', async () => {
   let diffCalls = 0
   let teamCalls = 0

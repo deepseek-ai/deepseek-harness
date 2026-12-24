@@ -389,7 +389,10 @@ function teamSummary(name, approval) {
     })
     return `${name} approval: ${approvers.join(', ')}.`
   }
-  if (approval.requestedBy) return `@${approval.requestedBy} requested approval from a member of the \`${approval.team}\` team or their delegate.`
+  if (approval.requestedBy) {
+    const onBehalf = approval.requestedFor ? ` on behalf of @${approval.requestedFor}` : ''
+    return `@${approval.requestedBy} requested approval${onBehalf} from a member of the \`${approval.team}\` team or their delegate.`
+  }
   return `${name} approval: not required.`
 }
 
