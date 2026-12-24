@@ -28,7 +28,7 @@ vi.mock('../scripts/native-package-builds.mjs', () => ({
 }))
 
 const buildHelper = (arch: string) => `--dir packages/computer-use/cua-windows run build:native:${arch}`
-const buildCaptureHelper = (arch: string) => `--dir packages/computer-use/app-cast run build:native --arch ${arch}`
+const buildCaptureHelper = (arch: string) => `--dir packages/computer-use/app-cast run build:native --arch ${arch} --output-directory ../cua-windows/native/bin/win-${arch}`
 
 // Keep the real orchestration and manifest reads; this suite owns no release directories or subprocesses.
 vi.mock('node:fs', async importOriginal => ({
@@ -84,9 +84,10 @@ it.each([
     const invocation = parseDesktopPackageInvocation([target, ...(mode === undefined ? [] : [mode])], platform, host)
     await packageTarget(invocation, environment, run)
     const native = `run build:native --arch ${arch}`
-    expect(stages.filter(stage => stage.startsWith('run build'))).toEqual([
-      mode === '--unsigned' ? 'run build --profile local' : 'run build:official', native,
-    ])
+    const workspace = mode === '--unsigned' ? 'run build --profile local' : 'run build:official'
+    expect(stages.filter(stage => stage.startsWith('run build'))).toEqual([workspace, native])
+    expect(run.run.mock.calls.filter(([, , , options]) => options.env.DSH_SKIP_CUA_HELPER_BUILD === '1')
+      .map(([stage]) => stage)).toEqual([workspace])
     const pack = mode === '--unsigned' ? 'exec tsx apps/desktop/scripts/pack-local-packages.ts' : 'run release:pack'
     const packIndex = stages.findIndex(stage => stage.startsWith(pack))
     expect(stages.indexOf(native)).toBeLessThan(packIndex)

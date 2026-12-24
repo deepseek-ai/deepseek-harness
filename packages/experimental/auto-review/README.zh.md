@@ -25,7 +25,7 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用本包
 
-自动审查默认使用主模型。如需更换审查模型或推理等级，请在配置档的 `cordis.patch.yml` 中设置 [`auxiliary-model-auto-review`](../../llm/auxiliary-model/README.zh.md) 的 `config.model` 或 `config.reasoningEffort`。请选用可信的审查模型，它会收到工作目录、保留的历史及待执行动作，并能授权以 Full access 执行。
+[`auto-review` 槽位](../../llm/auxiliary-model/README.zh.md)默认使用主模型。如需更换审查模型或推理等级，打开**插件 → 自动授权审查 → 设置**。请选用可信的审查模型，它会收到工作目录、保留的历史及待执行动作，并能授权以 Full access 执行。
 
 ### 安装到 profile
 

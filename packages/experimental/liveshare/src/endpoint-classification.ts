@@ -113,7 +113,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/create': 'owner-only', // owner creates a Session
   'models/initializeDefaultModel': 'owner-only', // owner initializes the deployment default model
   'desktopFiles/open': 'owner-only', // owner opens or reveals a Host path on the desktop
-  'session/search': 'owner-only', // owner searches across Sessions
+  'session/searchStream': 'owner-only', // owner searches across Sessions
   'session/selectModel': 'owner-only', // owner selects a Session model
   'session/updateQueue': 'owner-only', // owner edits queued input
   'session/resumeQueue': 'owner-only', // owner resumes queued input

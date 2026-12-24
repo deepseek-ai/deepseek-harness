@@ -154,6 +154,23 @@ export async function mountAgentLoopTestDependencies(
 }
 
 /**
+ * Create a production Agent that the test context disposes on unload.
+ * @param ctx - test context with the Agent registry and loop mounted.
+ * @param sessionId - shared Agent and Session identity.
+ * @param agentOptions - loop options for this Agent.
+ * @param meta - optional initial working directory.
+ * @returns the published Agent.
+ */
+export async function createTestAgent(
+  ctx: Context,
+  sessionId: SessionId,
+  agentOptions: AgentOptions = {},
+  meta: Pick<SessionHeader, 'cwd'> = {},
+): Promise<Agent> {
+  return (await ctx.agents.create({ sessionId, agentOptions, meta })).agent
+}
+
+/**
  * Mount the production AgentLoop and expose its narrow test-driver operations.
  * Mount {@link mountAgentLoopTestDependencies} and any load-order-sensitive
  * consumers before calling this helper. The context owns the loop and every
@@ -164,7 +181,7 @@ export async function mountAgentLoopTestDependencies(
 export async function mountAgentLoopTestHarness(ctx: Context): Promise<AgentLoopTestHarness> {
   await ctx.plugin(AgentLoop, {})
   return {
-    create: async (id, options = {}, meta = {}) => ctx.agentLoop.create(id, options, meta),
+    create: (id, options, meta) => createTestAgent(ctx, id, options, meta),
     claim: (agent, target, turn) => (agent.inbox as DriverInbox).claim(target, turn),
   }
 }

@@ -260,14 +260,14 @@ describe('forge panel sign-in after a refused status read', () => {
 
     opened.provider.failures.set(7, { code: 'unauthenticated', message: 'gh auth login' })
     opened.provider.readinessImpl = () => Promise.resolve(SIGNED_OUT)
-    opened.ctx.forge.refresh(seven)
+    opened.ctx.forge.status.refresh(seven)
 
     await follower.until(state => failing(state, pullUrl(7)) && state.readiness === null)
     await follower.until(state => state.readiness?.state === 'unauthenticated')
     expect(opened.provider.probes).toEqual(['fake.test', 'fake.test'])
 
     // A further refused read finds the host no longer shown as ready.
-    opened.ctx.forge.refresh(seven)
+    opened.ctx.forge.status.refresh(seven)
     await follower.next(state => failing(state, pullUrl(7)))
     expect(opened.provider.probes).toEqual(['fake.test', 'fake.test'])
   })
@@ -280,7 +280,7 @@ describe('forge panel sign-in after a refused status read', () => {
     await follower.until(state => ready(state) && polled(state, pullUrl(7)))
     const refusedOnce = async (): Promise<void> => {
       opened.provider.failures.set(7, { code: 'unauthenticated', message: 'gh auth login' })
-      opened.ctx.forge.refresh(seven)
+      opened.ctx.forge.status.refresh(seven)
       await follower.next(state => failing(state, pullUrl(7)))
     }
 
@@ -291,7 +291,7 @@ describe('forge panel sign-in after a refused status read', () => {
     expect(opened.provider.probes).toEqual(['fake.test', 'fake.test'])
 
     opened.provider.failures.delete(7)
-    opened.ctx.forge.refresh(seven)
+    opened.ctx.forge.status.refresh(seven)
     await follower.next(state => !failing(state, pullUrl(7)))
     await refusedOnce()
     await vi.waitFor(() => { expect(opened.provider.probes).toEqual(['fake.test', 'fake.test', 'fake.test']) })
@@ -308,7 +308,7 @@ describe('forge panel sign-in after a refused status read', () => {
     await follower.until(state => ready(state) && polled(state, pullUrl(7)))
 
     opened.provider.failures.set(7, failure)
-    opened.ctx.forge.refresh(seven)
+    opened.ctx.forge.status.refresh(seven)
 
     const refused = await follower.until(state => failing(state, pullUrl(7)))
     expect(refused.readiness).toEqual(READY)

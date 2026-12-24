@@ -46,11 +46,14 @@ Provider ID 是永久的，因为请求、已保存会话、模型默认值和�
 
 如果已保存默认值指向已删除的提供商，输入框会显示**选择模型**，并在选择其他模型前阻止输入。
 
+<a id="auxiliary-models"></a>
 ### 辅助模型
 
-在配置档的 `cordis.patch.yml` 中，设置 `auxiliary-model` 行的 `config.model` 和 `config.reasoningEffort`。默认的 `automatic` 优先查询账号提供的 DeepSeek Flash，其次是 API 密钥提供的 Flash。设置 `config.candidates` 可以更改依次查询的提供商和模型组合。若所有候选模型都未列在对应提供商的目录中，任务使用主模型。远程目录不可用时，DeepSeek 可以使用缓存或内置列表。适配器返回错误或请求失败时，任务停止。
+在**设置 → 模型 → 辅助模型**中选择共用的默认模型和推理等级。在配置档的 `cordis.patch.yml` 中，设置 `auxiliary-model` 行的 `config.model` 和 `config.reasoningEffort`。默认的 `automatic` 优先查询账号提供的 DeepSeek Flash，其次是 API 密钥提供的 Flash。设置 `config.candidates` 可以更改依次查询的提供商和模型组合。若所有候选模型都未列在对应提供商的目录中，任务使用主模型。远程目录不可用时，DeepSeek 可以使用缓存或内置列表。适配器返回错误或请求失败时，任务停止。
 
-如需单独配置某项任务，在对应的 `auxiliary-model-<任务名>` 行中设置 `config.model`。选择 `primary` 可跟随当前对话选用的主模型，选择 `auxiliary` 可跟随共享辅助模型。要固定模型，请指定提供商和模型。使用 `config.reasoningEffort` 单独设置推理等级。两种标题策略共用 `auxiliary-model-session-title`。参见[补丁示例](../../../packages/llm/auxiliary-model/README.zh.md#use-this-package)。
+如需为某项任务单独设置模型或推理等级，打开**插件**，选择已启用的插件，再打开**设置**页签。每项任务都可使用辅助模型、主模型或指定的模型。根据首条消息生成标题时，打开**插件 → 会话标题**。启用**随对话更新的标题**后，可在该插件的设置中修改同一项偏好。
+
+使用 YAML 时，在对应的 `auxiliary-model-<任务名>` 行中设置 `config.model`。选择 `primary` 可跟随当前对话选用的主模型，选择 `auxiliary` 可跟随共享辅助模型。要固定模型，请指定提供商和模型。使用 `config.reasoningEffort` 单独设置推理等级。两种标题策略共用 `auxiliary-model-session-title`。参见[补丁示例](../../../packages/llm/auxiliary-model/README.zh.md#use-this-package)。
 
 任务自身指定的推理等级优先。若所选模型不支持该等级，请求会在发送前失败。未单独指定等级时，会话标题和翻译使用模型支持的最低等级。时间线和自动审查仅在使用辅助模型时继承共用等级。若模型不支持继承的等级，服务会发出警告并使用适配器默认值。
 

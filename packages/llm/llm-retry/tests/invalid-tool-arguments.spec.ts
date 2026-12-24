@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as LlmDeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -73,7 +73,7 @@ it('retries invalid DeepSeek tool arguments under the default retry codes and co
     name: 'count', description: 'Count executions', parameters: {},
     async execute() { executions++; return [{ type: 'text', text: 'counted' }] },
   })))
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('invalid-tool-arguments'), { provider: 'deepseek-official', model: 'deepseek-flash' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('invalid-tool-arguments'), { provider: 'deepseek-official', model: 'deepseek-flash' })
   agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'count once' }] }))
   await agent.whenIdle()
 

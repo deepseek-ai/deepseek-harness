@@ -3,7 +3,8 @@
  * stable error vocabulary.
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import {
@@ -12,6 +13,7 @@ import {
   SessionFormatUnsupportedError,
   SessionHandleClosedError,
   SessionOwnershipLostError,
+  SessionPersistence,
   SessionPersistenceCorruptionError,
   SessionPersistenceNotFoundError,
   SessionReadOnlyError,
@@ -349,5 +351,102 @@ describe('error vocabulary', () => {
     const corruption = new SessionPersistenceCorruptionError('bad log', { cause })
     expect(corruption.name).toBe('SessionPersistenceCorruptionError')
     expect(corruption.cause).toBe(cause)
+  })
+})
+
+describe('session-persistence/flush coalescing', () => {
+  class ProbePersistence extends SessionPersistence {
+    constructor(ctx: Context, located = true) { super(ctx, located ? { kind: 'probe', root: '/store' } : undefined) }
+    notify(id: string): void { this.notifyFlushed(brandString<SessionId>(id)) }
+    override create(): Promise<never> { return Promise.reject(new Error('unused')) }
+    override open(): Promise<never> { return Promise.reject(new Error('unused')) }
+    override async flush(): Promise<void> {}
+    override stat(): Promise<undefined> { return Promise.resolve(undefined) }
+    override list(): Promise<readonly []> { return Promise.resolve([]) }
+    override capabilities(): { readonly delete: boolean } { return { delete: false } }
+    override reserveDeletion(): Promise<never> { return Promise.reject(new Error('unused')) }
+  }
+
+  it('coalesces writes over the window, contains throwing observers, and drains on demand or teardown', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = new Context()
+      const warns: string[] = []
+      vi.spyOn(ctx.logger, 'warn').mockImplementation((msg: unknown) => { warns.push(String(msg)) })
+      const batches: (readonly SessionId[])[] = []
+      ctx.on('session-persistence/flush', (ids) => { batches.push(ids) })
+      ctx.on('session-persistence/flush', () => { throw new Error('sync observer failure') })
+      let probe!: ProbePersistence
+      const fiber = await ctx.plugin({
+        name: 'probe-persistence',
+        apply(inner: Context) { probe = new ProbePersistence(inner) },
+      })
+      expect(probe.persistenceId).toBe('["probe","/store"]')
+      probe.notify('a')
+      probe.notify('b')
+      probe.notify('a')
+      expect(batches).toEqual([])
+      // The coalescing window is 200 ms.
+      await vi.advanceTimersByTimeAsync(200)
+      expect(batches).toEqual([['a', 'b']])
+      expect(warns.some(w => w.includes('sync observer failure'))).toBe(true)
+
+      // An explicit drain cancels the timer and emits immediately.
+      probe.notify('c')
+      probe.drainFlushed()
+      expect(batches).toEqual([['a', 'b'], ['c']])
+
+      // Teardown drains any remaining buffered IDs.
+      probe.notify('d')
+      await fiber.dispose()
+      expect(batches).toEqual([['a', 'b'], ['c'], ['d']])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('contains rejected asynchronous observers without an unhandled rejection', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    onTestFinished(() => { process.off('unhandledRejection', unhandled) })
+    const ctx = new Context()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const batches: (readonly SessionId[])[] = []
+    // oxlint-disable-next-line typescript/no-misused-promises -- deliberate rejection exercises notification containment
+    ctx.on('session-persistence/flush', () => Promise.reject(new Error('async observer failure')))
+    ctx.on('session-persistence/flush', (ids) => { batches.push(ids) })
+    let probe!: ProbePersistence
+    const fiber = await ctx.plugin({ name: 'probe-persistence', apply(inner: Context) { probe = new ProbePersistence(inner) } })
+    probe.notify('a')
+    probe.drainFlushed()
+    expect(batches).toEqual([['a']])
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith('session-persistence/flush listener rejected: Error: async observer failure')
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    expect(unhandled).not.toHaveBeenCalled()
+    await fiber.dispose()
+  })
+
+  it('records nothing and opens no window while no observer listens', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = new Context()
+      let probe!: ProbePersistence
+      const fiber = await ctx.plugin({ name: 'probe-persistence', apply(inner: Context) { probe = new ProbePersistence(inner, false) } })
+      // A backend without a location shares no derived cache identity.
+      expect(probe.persistenceId).toBeUndefined()
+      probe.notify('a')
+      expect(vi.getTimerCount()).toBe(0)
+      const batches: (readonly SessionId[])[] = []
+      ctx.on('session-persistence/flush', (ids) => { batches.push(ids) })
+      probe.drainFlushed()
+      expect(batches).toEqual([])
+      probe.notify('b')
+      await fiber.dispose()
+      expect(batches).toEqual([['b']])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

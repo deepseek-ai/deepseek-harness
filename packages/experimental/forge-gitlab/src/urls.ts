@@ -1,5 +1,6 @@
 /** GitLab remote URL and merge request URL parsing, and validation of the project paths inlined into requests. */
 
+import { ForgeError } from '@deepseek-ai/dsh-experimental-forge'
 import type { ChangeRequestRef, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
 
 /** Characters GitLab permits in one group or project path segment. */
@@ -39,12 +40,12 @@ export function location(host: string, parts: readonly string[]): GitLabLocation
  * Validate a merge request before its project path and number are inlined into an API path or a GraphQL variable.
  * @param ref - merge request on a GitLab host.
  * @returns the project's full path, `namespace/project`.
- * @throws when a path segment is not permitted or the number is not a positive integer.
+ * @throws ForgeError `FORGE_INVALID_ARGUMENT` when a path segment is not permitted or the number is not a positive integer.
  */
 export function checkedProject(ref: ChangeRequestRef): string {
   const { owner, name } = ref.repository
-  if (!owner.split('/').every(isSegment) || !isSegment(name)) throw new Error(`forge-gitlab: invalid project ${JSON.stringify(`${owner}/${name}`)}`)
-  if (!Number.isSafeInteger(ref.number) || ref.number <= 0) throw new Error(`forge-gitlab: invalid merge request number ${ref.number}`)
+  if (!owner.split('/').every(isSegment) || !isSegment(name)) throw new ForgeError(`forge-gitlab: invalid project ${JSON.stringify(`${owner}/${name}`)}`, 'FORGE_INVALID_ARGUMENT')
+  if (!Number.isSafeInteger(ref.number) || ref.number <= 0) throw new ForgeError(`forge-gitlab: invalid merge request number ${ref.number}`, 'FORGE_INVALID_ARGUMENT')
   return `${owner}/${name}`
 }
 

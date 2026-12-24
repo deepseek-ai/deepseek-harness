@@ -7,11 +7,11 @@
  * repository starts the selected one with the same arguments.
  *
  * {@link resolveCompilerSelection} is the only decision, and applies three rules in order. The variable names
- * the implementation on any machine. Without it, `DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER=1` selects the
- * {@link EXPERIMENTAL_COMPILERS} entry of the machine. Without either, every machine compiles with
- * {@link DEFAULT_COMPILER}, as it did before the native compilers were installed. A command resolves once,
- * where it starts. Each of its steps that compiles then starts that implementation with
- * {@link implementationArgs}, which reads the implementation's row of {@link IMPLEMENTATIONS} and nothing else.
+ * the implementation on any machine. Without it, `DSH_LEGACY_TYPESCRIPT_COMPILER=1` selects
+ * {@link LEGACY_COMPILER}, TypeScript 6, on any machine. Without either, the {@link DEFAULT_COMPILERS} entry of
+ * the machine compiles, a TypeScript 7 implementation everywhere. A command resolves once, where it starts.
+ * Each of its steps that compiles then starts that implementation with {@link implementationArgs}, which reads
+ * the implementation's row of {@link IMPLEMENTATIONS} and nothing else.
  *
  * Command text starts the compiler with the `tsc-compat` command: `tsc-compat -b tsconfig.client.json` in a
  * package script, and `pnpm exec tsc-compat -b tsconfig.client.json` in a terminal, workflow, hook, or shell
@@ -40,10 +40,10 @@ import { fileURLToPath } from 'node:url'
 export const COMPILER_SELECTOR = 'DSH_TYPESCRIPT_COMPILER'
 
 /**
- * Environment variable that, set to `1`, selects {@link EXPERIMENTAL_COMPILERS} where
- * `DSH_TYPESCRIPT_COMPILER` names no implementation. Unset or empty is off, and any other value is an error.
+ * Environment variable that, set to `1`, selects {@link LEGACY_COMPILER} where `DSH_TYPESCRIPT_COMPILER` names
+ * no implementation. Unset or empty is off, and any other value is an error.
  */
-export const EXPERIMENTAL_COMPILER_SWITCH = 'DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER'
+export const LEGACY_COMPILER_SWITCH = 'DSH_LEGACY_TYPESCRIPT_COMPILER'
 
 /** How one compiler implementation starts. */
 export interface CompilerImplementation {
@@ -80,30 +80,26 @@ export const IMPLEMENTATIONS = {
 export type TypeScriptCompiler = keyof typeof IMPLEMENTATIONS
 
 /**
- * Implementation that compiles on every machine when the environment selects none. It is the compiler the
- * repository used before the native compilers were installed, so what an unconfigured machine checks, builds,
- * and releases does not change.
- */
-export const DEFAULT_COMPILER: TypeScriptCompiler = 'typescript6'
-
-/**
- * Implementations that the experimental switch selects: the official native compiler on a CI machine
+ * Implementations that compile when the environment selects none: the official native compiler on a CI machine
  * (`CI=true`), and its faster port on any other machine.
  */
-export const EXPERIMENTAL_COMPILERS = {
+export const DEFAULT_COMPILERS = {
   ci: 'typescript7',
   local: 'tsrs',
 } as const satisfies Record<'ci' | 'local', TypeScriptCompiler>
+
+/** Implementation that the legacy switch selects on every machine. */
+export const LEGACY_COMPILER: TypeScriptCompiler = 'typescript6'
 
 /** A resolved compiler and what selected it. */
 export interface CompilerSelection {
   readonly compiler: TypeScriptCompiler
   /**
-   * `named` when `DSH_TYPESCRIPT_COMPILER` names the compiler, `experimental` when the experimental switch
-   * selected it, and `default` when the environment selects nothing. A process inside a command that already
-   * resolved reads `named`, because the command names its result in the environment.
+   * `named` when `DSH_TYPESCRIPT_COMPILER` names the compiler, `legacy` when the legacy switch selected it,
+   * and `default` when the environment selects nothing. A process inside a command that already resolved
+   * reads `named`, because the command names its result in the environment.
    */
-  readonly source: 'named' | 'experimental' | 'default'
+  readonly source: 'named' | 'legacy' | 'default'
 }
 
 /**
@@ -115,25 +111,25 @@ export function isCompiler(name: string): name is TypeScriptCompiler {
   return Object.hasOwn(IMPLEMENTATIONS, name)
 }
 
-function experimentalSwitchEnabled(env: NodeJS.ProcessEnv): boolean {
-  const value = env[EXPERIMENTAL_COMPILER_SWITCH]
+function legacySwitchEnabled(env: NodeJS.ProcessEnv): boolean {
+  const value = env[LEGACY_COMPILER_SWITCH]
   if (value === undefined || value === '') return false
   if (value === '1') return true
-  throw new Error(`typescript-compiler: ${EXPERIMENTAL_COMPILER_SWITCH} must be 1 when set, got ${JSON.stringify(value)}`)
+  throw new Error(`typescript-compiler: ${LEGACY_COMPILER_SWITCH} must be 1 when set, got ${JSON.stringify(value)}`)
 }
 
 /**
  * Resolve the compiler that the environment selects, and what selected it. No other code reads `CI` or the
- * experimental switch to choose a compiler.
- * @param env - Environment carrying `DSH_TYPESCRIPT_COMPILER`, `DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER`, and `CI`.
+ * legacy switch to choose a compiler.
+ * @param env - Environment carrying `DSH_TYPESCRIPT_COMPILER`, `DSH_LEGACY_TYPESCRIPT_COMPILER`, and `CI`.
  * @returns The implementation `DSH_TYPESCRIPT_COMPILER` names. When that variable is unset or empty and the
- *   experimental switch is `1`, the {@link EXPERIMENTAL_COMPILERS} entry of the machine: `ci` with `CI=true`,
- *   `local` otherwise. When neither selects, {@link DEFAULT_COMPILER}.
- * @throws If `DSH_TYPESCRIPT_COMPILER` names no implementation, or if the experimental switch has a value other
- *   than `1`, whether or not an implementation is named.
+ *   legacy switch is `1`, {@link LEGACY_COMPILER}. When neither selects, the {@link DEFAULT_COMPILERS} entry of
+ *   the machine: `ci` with `CI=true`, `local` otherwise.
+ * @throws If `DSH_TYPESCRIPT_COMPILER` names no implementation, or if the legacy switch has a value other than
+ *   `1`, whether or not an implementation is named.
  */
 export function resolveCompilerSelection(env: NodeJS.ProcessEnv = process.env): CompilerSelection {
-  const experimental = experimentalSwitchEnabled(env)
+  const legacy = legacySwitchEnabled(env)
   const requested = env[COMPILER_SELECTOR]
   if (requested !== undefined && requested !== '') {
     if (isCompiler(requested)) return { compiler: requested, source: 'named' }
@@ -142,8 +138,8 @@ export function resolveCompilerSelection(env: NodeJS.ProcessEnv = process.env): 
       + ` expected one of ${Object.keys(IMPLEMENTATIONS).join(', ')}`,
     )
   }
-  if (experimental) return { compiler: EXPERIMENTAL_COMPILERS[env.CI === 'true' ? 'ci' : 'local'], source: 'experimental' }
-  return { compiler: DEFAULT_COMPILER, source: 'default' }
+  if (legacy) return { compiler: LEGACY_COMPILER, source: 'legacy' }
+  return { compiler: DEFAULT_COMPILERS[env.CI === 'true' ? 'ci' : 'local'], source: 'default' }
 }
 
 /**
@@ -206,12 +202,12 @@ export function describeCompiler(compiler: TypeScriptCompiler): string {
 /**
  * Describe the compiler a command resolved, for its start line.
  * @param selection - Selection the command resolved where it started.
- * @returns The description of the compiler, followed by the experimental switch when the switch selected it.
+ * @returns The description of the compiler, followed by the legacy switch when the switch selected it.
  * @throws If the package is not installed.
  */
 export function describeCompilerSelection(selection: CompilerSelection): string {
   const description = describeCompiler(selection.compiler)
-  return selection.source === 'experimental' ? `${description} (${EXPERIMENTAL_COMPILER_SWITCH}=1)` : description
+  return selection.source === 'legacy' ? `${description} (${LEGACY_COMPILER_SWITCH}=1)` : description
 }
 
 /**

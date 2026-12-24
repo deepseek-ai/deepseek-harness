@@ -6,10 +6,8 @@
  * per-session resolution.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
-// Type-only: pulls the 'conversation.input.overlay' SlotMap declaration (the
-// key's owner) into this program so the overlay registration below typechecks
-// against the real declaration — no runtime edge to ui-conversation.
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+// Conversation declares the overlay slot and the optional input service.
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -29,14 +27,8 @@ export type { PopupSelectInjected, PopupSelectViewProps } from './PopupSelectVie
 export type {
   ActionSpec, CommandContribution, CommandDecoration, CommandUiContract, CommandUiSpec, PopupSearchLabels, PopupSelectSpec,
   SelectConfirmation, SelectOption, SelectOptionGroup,
-} from './contract.ts'
+} from '@deepseek-ai/dsh-client-commands/client'
 export type { CommandKey } from './locales.ts'
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    commandUi: CommandUiRuntime
-  }
-}
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -57,10 +49,9 @@ export const inject = ['inputTriggers', 'sessions', 'remote', 'remote:commands',
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-commands: dictionaries')
-  ctx.plugin(CommandUiRuntime)
-  ctx.inject(['slots', 'commandUi', 'sessions'], (scope: ClientContext) => {
-    const command = scope.commandUi
-    const sessions = scope.get('sessions') as ISessions
+  const command = new CommandUiRuntime(ctx)
+  ctx.inject(['slots'], (scope) => {
+    const sessions = scope.sessions
     scope.slots.inject('conversation.input.overlay', () => scope.slots.register({
       name: 'conversation.input.overlay',
       id: 'command-popup',

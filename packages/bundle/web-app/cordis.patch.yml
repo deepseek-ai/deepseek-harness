@@ -19,15 +19,18 @@
     personaPrefix: >-
       You are a coding agent powered by the {{model}} model.
 
-# Full-text session search is opt-in (the base row's `openAt: never`). This
-# restatement keeps the Web values on one ephemeral in-memory index; a
-# deployment enabling content search overrides `openAt` to `first-search` in a
-# later patch layer, which defers the node:sqlite import and in-memory handle
-# to the first search so startup stays quiet.
+# The session-query index stays closed (the base row's `openAt: never`); this
+# restatement keeps the Web values on one ephemeral in-memory index.
 - id: session-query-sqlite
   config:
     path: ':memory:'
     openAt: never
+
+# The sidebar searches through ctx.sessionSearch; the Web Host brings its
+# index up to date in the background at startup.
+- id: session-search-sqlite
+  config:
+    warmup: true
 
 - id: typert-loader
   config:
@@ -485,10 +488,15 @@
     - id: ui-directory-picker-native
       name: '@deepseek-ai/dsh-client-ui-directory-picker-native'
 
-    # Input triggers: the '/' | '@' pipeline (ui-input-trigger), the command surface over
-    # it (ui-commands), and the reference sources (ui-skill / ui-reference).
+    # Input triggers: the '/' | '@' pipeline, candidate menu, commands and reference sources.
+    - id: input-trigger
+      name: '@deepseek-ai/dsh-client-input-trigger'
+
     - id: ui-input-trigger
       name: '@deepseek-ai/dsh-client-ui-input-trigger'
+
+    - id: client-commands
+      name: '@deepseek-ai/dsh-client-commands'
 
     - id: ui-commands
       name: '@deepseek-ai/dsh-client-ui-commands'

@@ -11,13 +11,13 @@ env:
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (scripts/typescript-compiler.ts),
-  # set from a repository variable. Every workflow file carries this line, so
-  # all workflows change compilers together. Unset, they compile with
-  # TypeScript 6, and the cross-check job below checks with the official
-  # TypeScript 7 compiler. Set to 1, they compile with the official
-  # TypeScript 7 compiler, and the cross-check job checks with TypeScript 6.
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (scripts/typescript-compiler.ts), set
+  # from a repository variable. Every workflow file carries this line, so all
+  # workflows change compilers together. Unset, they compile with the official
+  # TypeScript 7 compiler, and the cross-check job below checks with
+  # TypeScript 6. Set to 1, they compile with TypeScript 6, and the
+  # cross-check job checks with the official TypeScript 7 compiler.
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 # A reusable workflow inherits the caller’s name. Keep its group distinct
 # from the parent and the other platform, and supersede only PR runs.

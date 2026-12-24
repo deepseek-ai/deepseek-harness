@@ -20,6 +20,7 @@ import { SqliteSessionPersistence } from '../src/persistence.ts'
 import { APPLICATION_ID, SCHEMA_VERSION } from '../src/schema.ts'
 import { SqlFiles } from '../src/sql.ts'
 import { SqliteStore } from '../src/sqlite.ts'
+import type { SqliteStoreOptions } from '../src/sqlite.ts'
 import { databaseStorageBytes, runCompaction, vacuumStorage } from '../src/vacuum.ts'
 import * as win32 from '../src/win32.ts'
 import { forkSession, sqliteLogs } from './fixtures/store.ts'
@@ -97,8 +98,8 @@ async function fixture() {
     try { await Promise.all(dbs.map(store => store.close())) }
     finally { if (inspect.isOpen) inspect.close(); await rm(root, { recursive: true, force: true }) }
   })
-  const open = async (coldAfterDays?: number) => {
-    const store = sqliteLogs(path, root, { reportArchive: report, ...coldAfterDays === undefined ? {} : { coldAfterDays } })
+  const open = async (coldAfterDays?: number, overrides: Partial<SqliteStoreOptions> = {}) => {
+    const store = sqliteLogs(path, root, { reportArchive: report, ...coldAfterDays === undefined ? {} : { coldAfterDays }, ...overrides })
     dbs.push(store)
     await store.start()
     return store
@@ -151,6 +152,20 @@ it.each(['read', 'write'] as const)('stores one complete archive and rehydrates 
       await handle.append([next]); await handle.flush()
       expect((await handle.read()).events).toEqual([event, next])
     }
+  } finally { await handle.close() }
+})
+
+it('reports a restored cold archive through its flush notification', async () => {
+  const f = await fixture()
+  const cold = await f.open(7)
+  await f.archived()
+  await cold.close()
+  const notifyFlushed = vi.fn<(id: SessionId) => void>()
+  const restarted = await f.open(undefined, { notifyFlushed })
+  const handle = await restarted.open(id, 'read')
+  try {
+    expect(f.count()).toBe(0)
+    expect(notifyFlushed.mock.calls).toEqual([[id]])
   } finally { await handle.close() }
 })
 

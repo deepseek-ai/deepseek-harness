@@ -55,14 +55,61 @@ describe('website purge recovery', () => {
     expect(JSON.stringify(f.records)).not.toContain(config.secretKey)
   })
 
-  it('does not claim deadline expiry when the extra query resumes processing', async () => {
+  it('resumes polling the accepted job after a transient query error', async () => {
     const f = fixture()
-    f.client.DescribePurgeTasks.mockRejectedValueOnce(new Error('transient')).mockResolvedValue(f.task('processing'))
+    f.client.DescribePurgeTasks.mockRejectedValueOnce(new Error('transient')).mockResolvedValueOnce(f.task('processing'))
     const result = await recoverDesktopPurge(config, undefined, f.client, f.options)
-    expect(result.diagnostic).toBe('task still processing after an additional query')
-    expect(result.status).toBe('unknown')
+    expect(result.status).toBe('success')
+    expect(f.records.map(r => r.status)).toEqual(['pending', 'processing', 'unknown', 'processing', 'success'])
+    expect(f.client.CreatePurgeTask).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the original deadline across alternating missing and processing results', async () => {
+    const f = fixture()
+    const missing = { TotalCount: 0, Tasks: [] }
+    f.client.DescribePurgeTasks.mockResolvedValueOnce(missing).mockResolvedValueOnce(f.task('processing'))
+      .mockResolvedValueOnce(missing).mockResolvedValueOnce(f.task('processing'))
+    const result = await recoverDesktopPurge(config, undefined, f.client, { ...f.options, waitMs: 25 })
+    expect(result).toMatchObject({ status: 'unknown', diagnostic: 'observation deadline exceeded' })
+    expect(f.client.DescribePurgeTasks).toHaveBeenCalledTimes(4)
+    expect(f.options.now() - Date.parse(submittedAt)).toBe(30)
+  })
+
+  it('ends observation when the additional query returns processing at the deadline', async () => {
+    const f = fixture()
+    f.client.DescribePurgeTasks.mockRejectedValueOnce(new Error('transient')).mockResolvedValueOnce(f.task('processing'))
+    const result = await recoverDesktopPurge(config, undefined, f.client, { ...f.options, waitMs: 10 })
+    expect(result).toMatchObject({ status: 'unknown', diagnostic: 'observation deadline exceeded' })
     expect(f.client.DescribePurgeTasks).toHaveBeenCalledTimes(2)
-    expect(f.options.now()).toBeLessThan(Date.parse(submittedAt) + f.options.waitMs)
+  })
+
+  it('persists the recovered job and follows it across reruns without resubmitting', async () => {
+    const f = fixture()
+    const pending = { zoneId: config.zoneId, publicUrl: config.publicUrl, submittedAt, status: 'pending' } as const
+    const options = { ...f.options, allowResubmit: true }
+    f.client.DescribePurgeTasks.mockResolvedValueOnce({ TotalCount: 0, Tasks: [] })
+      .mockResolvedValueOnce(f.task('processing')).mockResolvedValueOnce(f.task('failed'))
+    await expect(recoverDesktopPurge(config, pending, f.client, options)).rejects.toThrow('failed')
+    expect(f.records.at(-2)).toMatchObject({ status: 'processing', jobId: 'job-1' })
+    expect(f.records.at(-1)).toMatchObject({ status: 'failed', jobId: 'job-1' })
+    f.client.DescribePurgeTasks.mockResolvedValueOnce(f.task('failed'))
+    await expect(recoverDesktopPurge(config, f.records.at(-1), f.client, f.options)).rejects.toThrow('failed')
+    for (const call of [3, 4]) {
+      expect(f.client.DescribePurgeTasks).toHaveBeenNthCalledWith(call, expect.objectContaining({
+        Filters: [{ Name: 'job-id', Values: ['job-1'] }],
+      }))
+    }
+    expect(f.client.CreatePurgeTask).not.toHaveBeenCalled()
+  })
+
+  it('keeps the deadline query final if the clock moves back', async () => {
+    const f = fixture()
+    f.client.DescribePurgeTasks.mockResolvedValueOnce(f.task('processing')).mockResolvedValueOnce(f.task('processing'))
+    const result = await recoverDesktopPurge(config, undefined, f.client, {
+      ...f.options, waitMs: 0, sleep: async ms => f.options.sleep(-ms),
+    })
+    expect(result).toMatchObject({ status: 'unknown', diagnostic: 'observation deadline exceeded' })
+    expect(f.client.DescribePurgeTasks).toHaveBeenCalledTimes(2)
   })
 
   it('bounds processing observations and makes one final query', async () => {

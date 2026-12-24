@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ClientSessionContext, InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { ClientSessionContext, InputTriggerSource } from '@deepseek-ai/dsh-client-input-trigger/client'
 import { Context } from '@deepseek-ai/cordis'
 import type { BundleInfo, RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'

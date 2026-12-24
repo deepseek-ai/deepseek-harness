@@ -16,7 +16,8 @@ describe('Turn tail slot spacing', () => {
     expect(read('ChatView.module.css')).toMatch(/margin-top:\s*var\(--dsh-chat-flow-gap, 4px\)/)
     const tail = read('TurnTailNodeView.module.css')
     expect(tail).toMatch(/\.root\s*\{[^}]*gap:\s*16px/s)
-    expect(tail).toMatch(/\.actions\s*\{[^}]*margin-top:\s*4px/s)
+    expect(tail).toMatch(/\.actions\s*\{[^}]*margin-top:\s*var\(--turn-actions-offset, 4px\)/s)
+    expect(tail).toMatch(/\[data-turn-card\][^{]*\{[^}]*gap:\s*10px;[^}]*--turn-actions-offset:\s*10px;/s)
   })
 
   it('registers the flow gap without inheritance, since a row sets and reads it on itself', () => {

@@ -13,7 +13,7 @@ description: "@deepseek-ai/dsh-compaction-basic 不再发送输入在摘要模�
 
 现在它先估算输入。设 `W` 为撰写摘要的模型的上下文窗口，输出上限为 `min(maxTokens, room − margin)`，其中 `room = W − input`，`margin = min(32768, room ÷ 4)`。这个上限低于新增的 `minSummaryTokens` 配置项时，请求不会发出：压缩先在请求中截去长工具结果的中段，再从请求中去掉最旧的消息；只剩最新的消息仍放不下时，压缩失败。`minSummaryTokens` 默认为 `16384`，`maxTokens` 更小时取 `maxTokens`。适配器没有声明上下文窗口的模型不做检查。
 
-使用默认设置时，压力阈值处至少剩余 65,536 tokens 的空间，因此压力下的压缩仍然摘要全部历史，除非某一步让历史增长了约 43,000 tokens 以上；只是发送的上限可能更低。受影响的是小窗口的模型策略：`maxTokens` 低于 16,384 时，它同时就是最小值，请求需要 `ceil(maxTokens × 4 ÷ 3)` tokens 的空间。`maxTokens` 几乎占满窗口的策略（例如 10,000 tokens 的窗口配 `maxTokens: 8192`）将无法再生成摘要。压力阈值处剩余空间不足这个数的策略，只会摘要历史中最新的部分。
+使用默认设置时，压力阈值处至少剩余 32,768 tokens 的空间，因此压力下的压缩仍然摘要全部历史，除非某一步让历史增长了约 10,000 tokens 以上；只是发送的上限可能更低。受影响的是小窗口的模型策略：`maxTokens` 低于 16,384 时，它同时就是最小值，请求需要 `ceil(maxTokens × 4 ÷ 3)` tokens 的空间。`maxTokens` 几乎占满窗口的策略（例如 10,000 tokens 的窗口配 `maxTokens: 8192`）将无法再生成摘要。压力阈值处剩余空间不足这个数的策略，会在其模型首次使用时被拒绝，见[压力触发阈值指南](../../v0.4.0-alpha.1/compaction-pressure-trigger/guide.zh.md)。
 
 会话日志中的 `compaction/summary.maxTokens` 记录实际发送的上限，它可能低于配置值。
 

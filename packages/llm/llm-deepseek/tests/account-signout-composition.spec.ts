@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
@@ -161,7 +162,7 @@ it.each([
 ])('ends a streaming account turn at sign-out with the signed-out cause while its route is $route', async ({ disable }) => {
   const http = await upstream()
   const { ctx, disableRoute } = await boot(http.origin)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>(`signout-${String(disable)}`), { provider: PROVIDER, model: MODEL })
+  const agent = await createTestAgent(ctx, brandString<SessionId>(`signout-${String(disable)}`), { provider: PROVIDER, model: MODEL })
   agent.followup(user())
   const { headers } = await http.streaming(2)
   const expectedHeaders = {

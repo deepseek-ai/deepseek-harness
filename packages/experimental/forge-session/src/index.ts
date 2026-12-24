@@ -3,7 +3,9 @@
 import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
-import type { ChangeRequestKey, ChangeRequestRef, ChangeRequestWatchOptions, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
+import type {
+  ChangeRequestKey, ChangeRequestRef, ChangeRequestWatchOptions, ForgeFailure, ForgeRepository,
+} from '@deepseek-ai/dsh-experimental-forge'
 import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
@@ -49,10 +51,10 @@ interface SessionWatch {
  * result, and when a caller reports the branch a Session works on, the
  * service looks up open change requests whose head is that branch and
  * records the unbound ones as discovered. Watching a Session polls its
- * visible change requests through `ctx.forge`.
+ * visible change requests through `ctx.forge.status`.
  */
 export class ForgeSessionService extends Service {
-  static inject = ['forge', 'sessions', 'sessionProjections']
+  static inject = ['forge', 'forge:status', 'sessions', 'sessionProjections']
 
   static Config: z<Config> = z.object({
     discoveryTimeoutMs: z.number().default(30_000),
@@ -188,7 +190,7 @@ export class ForgeSessionService extends Service {
   /**
    * Watch a Session's visible change requests as an effect on the calling
    * fiber. Every visible change request that a provider recognizes is polled
-   * for its snapshot through `ctx.forge` while the Session has a watcher. Listeners receive the
+   * for its snapshot through `ctx.forge.status` while the Session has a watcher. Listeners receive the
    * complete list after each later binding or provider change, or polling result; read the
    * current list with {@link changeRequests}. Listeners must not throw; a
    * thrown error is logged and skipped.
@@ -310,7 +312,7 @@ export class ForgeSessionService extends Service {
     for (const binding of bindings) {
       if (binding.dismissed) continue
       const ref = this.home.forge.changeRequestFromUrl(binding.url) ?? null
-      const update = ref === null ? null : this.home.forge.latest(ref) ?? null
+      const update = ref === null ? null : this.home.forge.status.latest(ref) ?? null
       entries.push({ url: binding.url, origin: binding.origin, ref, update })
     }
     return entries
@@ -350,7 +352,7 @@ export class ForgeSessionService extends Service {
     this.toolResults.delete(session)
     const maxAgeMs = Date.now() - since
     for (const { ref } of this.entries(this.state(session).bindings)) {
-      if (ref !== null) this.home.forge.refresh(ref, { maxAgeMs })
+      if (ref !== null) this.home.forge.status.refresh(ref, { maxAgeMs })
     }
   }
 
@@ -360,7 +362,8 @@ export class ForgeSessionService extends Service {
     if (repository === undefined) return
     for (const { ref } of this.entries(bindings)) {
       // Keys compare repositories without case.
-      if (ref !== null && changeRequestKey(ref) === changeRequestKey({ repository, number: ref.number })) this.home.forge.expectChange(ref)
+      if (ref === null || changeRequestKey(ref) !== changeRequestKey({ repository, number: ref.number })) continue
+      this.home.forge.status.expectChange(ref)
     }
   }
 
@@ -376,7 +379,8 @@ export class ForgeSessionService extends Service {
       watch.forgeWatches.delete(key)
     }
     for (const [key, ref] of wanted) {
-      if (!watch.forgeWatches.has(key)) watch.forgeWatches.set(key, this.home.forge.watch(ref, () => { this.notify(watch) }, watch.options))
+      if (watch.forgeWatches.has(key)) continue
+      watch.forgeWatches.set(key, this.home.forge.status.watch(ref, () => { this.notify(watch) }, watch.options))
     }
   }
 
@@ -400,18 +404,26 @@ export class ForgeSessionService extends Service {
       this.sessionLifetimes.set(session, lifetime)
     }
     const signal = AbortSignal.any([this.lifetime.signal, lifetime.signal])
-    const task = this.lookup(session, repository, branch, signal).catch((error: unknown) => {
+    const report = (message: string): void => {
       if (signal.aborted) return
-      this.home.logger.warn(`forge-session: change request lookup for ${branch} failed: ${error instanceof Error ? error.message : String(error)}`)
-    })
+      this.home.logger.warn(`forge-session: change request lookup for ${branch} failed: ${message}`)
+    }
+    const task = this.lookup(session, repository, branch, signal).then(
+      (failure) => { if (failure !== undefined) report(failure.message) },
+      (error: unknown) => { report(error instanceof Error ? error.message : String(error)) },
+    )
     this.discoveries.add(task)
     void task.then(() => this.discoveries.delete(task))
     return task
   }
 
-  private async lookup(session: Session, repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<void> {
+  /** Bind the open change requests of `branch`; resolves to the failure of a lookup the host refused or did not answer. */
+  private async lookup(
+    session: Session, repository: ForgeRepository, branch: string, signal: AbortSignal,
+  ): Promise<ForgeFailure | undefined> {
     using timeout = deadline(signal, this.discoveryTimeoutMs, 'FORGE_DISCOVERY_TIMEOUT')
     const refs = await this.home.forge.findByHead(repository, branch, timeout.signal)
+    if ('code' in refs) return refs
     for (const ref of refs) {
       if (signal.aborted || this.home.sessions.get(session.id) !== session) return
       const url = this.home.forge.changeRequestUrl(ref)

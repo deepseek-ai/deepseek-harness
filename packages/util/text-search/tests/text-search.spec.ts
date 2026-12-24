@@ -3,7 +3,7 @@
  * multilingual values, folding, stable ranking, and updates.
  */
 import { describe, expect, it } from 'vitest'
-import { localizedValues, TextSearchIndex, type SearchKeys } from '../src/index.ts'
+import { foldText, localizedValues, TextSearchIndex, type SearchKeys } from '../src/index.ts'
 
 interface Row { readonly id: string; readonly title?: string; readonly description?: string }
 
@@ -23,6 +23,16 @@ describe('localizedValues', () => {
     expect(localizedValues(undefined)).toEqual([])
     expect(localizedValues('Plain')).toEqual(['Plain'])
     expect(localizedValues({ en: 'Filter', zh: '筛选' })).toEqual(['Filter', '筛选'])
+  })
+})
+
+describe('foldText', () => {
+  it('folds case, width, diacritics, and letter strokes as search compares them', () => {
+    expect(foldText('Café Notes')).toBe('cafe notes')
+    expect(foldText('ＡＢＣ report')).toBe('abc report')
+    expect(foldText('Łódź')).toBe('lodz')
+    expect(foldText('がぎ')).toBe('がぎ')
+    expect(foldText('\u0301')).toBe('')
   })
 })
 

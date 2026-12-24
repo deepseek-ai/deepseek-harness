@@ -2,7 +2,7 @@
  * Build repository artifacts, type-check the aggregate test and script programs, or both.
  *
  * `--scope artifacts` emits every artifact and binds the client outputs to their public environment.
- * On macOS and Windows the artifacts include the Computer Use animator when its toolchain is installed;
+ * macOS and Windows builds prepare the host Computer Use helper and, when its toolchain is installed, the animator.
  * `--scope check` type-checks only the Host and Client aggregate programs against the package
  * declarations already on disk; the default runs both step sets as one dependency graph, so the
  * aggregate checks overlap the remaining artifact steps. `--scope typecheck` (`pnpm run typecheck`)
@@ -60,7 +60,7 @@ export type BuildScope = 'complete' | 'artifacts' | 'check' | 'typecheck'
 /** Parsed command-line selection of one build invocation. */
 export interface BuildArguments {
   readonly scope: BuildScope
-  /** Client build profile requested by `--profile`; `complete` and `artifacts` scopes only. */
+  /** Artifact profile requested by `--profile`; `complete` and `artifacts` scopes only. */
   readonly profile: string | undefined
   /** Run build steps without overlap, including when a concurrency override is set. */
   readonly serial: boolean
@@ -152,8 +152,8 @@ export function animatorBuild(
 /**
  * Construct the build steps of one scope as a gate dependency graph.
  * Artifact steps generate Typert from source before Host compilation, then bundle Host,
- * Desktop, and Client artifacts before Web. Native output also precedes Host compilation.
- * The animator step depends on no other step.
+ * Desktop, and Client artifacts before Web. The system addon precedes Host compilation.
+ * Computer Use builds independently of the TypeScript programs.
  * The typecheck scope generates Typert before compiling Host and Client packages; it writes no
  * bundle. In complete and typecheck scopes each aggregate check waits only for its own face's
  * package compilation; alone, the
@@ -166,6 +166,7 @@ export function animatorBuild(
  * @param environment - Environment overlay applied to every step; the parent value of a key mapped to `undefined` is removed.
  * @param serial - Whether each step must wait for the preceding step in report order.
  * @param animator - Whether the artifact steps include the Computer Use animator, as {@link animatorBuild} decides.
+ * @param platform - Build host. Only macOS and Windows have a local Computer Use helper.
  * @returns The gate graph in report order.
  * @throws If an aggregate configuration is invalid.
  */
@@ -176,11 +177,16 @@ export function buildGates(
   environment: Readonly<Record<string, string | undefined>> = {},
   serial = false,
   animator = false,
+  platform: NodeJS.Platform = process.platform,
 ): Gate[] {
   const env = { ...environment }
   const gates: Gate[] = []
   if (scope === 'complete' || scope === 'artifacts') {
     gates.push(pnpmGate('native', 'native addon', ['run', 'build:native-system'], [], env))
+    if (platform === 'darwin' || platform === 'win32') {
+      // An explicit skip still publishes a selection so a previous build cannot supply a stale helper.
+      gates.push(pnpmGate('cua-helper', 'Computer Use helper', ['run', 'build:native-cua'], [], env))
+    }
     if (animator) gates.push(pnpmGate('animator', 'Computer Use animator', ['--dir', ANIMATOR_PACKAGE, 'run', 'build:native'], [], env))
     for (const step of libraryBuildSteps(root, compiler, 'all')) {
       gates.push(libraryGate(step, step.id === 'host-src' ? ['native', ...step.needs] : step.needs, env))
@@ -240,9 +246,9 @@ function pnpmGate(
  * @param crossCheck - Use the official compiler of the other TypeScript major than the one that builds in
  *   this environment, as the `crossCheck` column of the [implementation table](./typescript-compiler.ts) names it.
  * @param env - Environment of this process; receives the name of the returned compiler.
- * @returns The compiler, and its description for the start line: with the experimental switch when the switch
+ * @returns The compiler, and its description for the start line: with the legacy switch when the switch
  *   selected it, or with the compiler that builds when this is a cross-check.
- * @throws If the environment names no known compiler or sets the experimental switch to a value other than `1`.
+ * @throws If the environment names no known compiler or sets the legacy switch to a value other than `1`.
  */
 export function buildCompiler(
   crossCheck: boolean,

@@ -23,21 +23,10 @@ import type {
 import type { ComposerKeyboard } from '../contract/draft-editor.ts'
 import type { ComposerBlocks } from '../contract/composer-blocks.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
-import type { PopupDismissFace } from './facade.ts'
+import type { CommandPopup } from '@deepseek-ai/dsh-client-commands/client'
 import { SessionInputShell } from './facade.ts'
 import { reportMessageSubmission } from './submission-analytics.ts'
 import { readConversationDraft } from '../stores.ts'
-
-/** Structural command face for per-session popup resolution. */
-interface CommandFace {
-  popupFor(actx: Context): PopupDismissFace
-}
-
-/** Optional input-trigger service resolved without importing its implementation. */
-interface InputTriggerServiceFace {
-  /** @param actx - Session scope. @returns that Session's trigger provider. */
-  sessionOf(actx: Context): InputTriggerController
-}
 
 /** Attachment-send face resolved lazily to keep hub/service construction acyclic. */
 interface ConversationAttachmentFace {
@@ -394,14 +383,13 @@ export class InputHub implements SessionInputResolver {
 
   private controller(actx: Context): InputTriggerController | undefined {
     if (this.sessions().sessionOf(actx) === undefined) return undefined
-    const inputTriggers = this.rootCtx.get('inputTriggers') as InputTriggerServiceFace | undefined
+    const inputTriggers = this.rootCtx.get('inputTriggers')
     return inputTriggers?.sessionOf(actx)
   }
 
-  private popup(actx: Context): PopupDismissFace | undefined {
+  private popup(actx: Context): CommandPopup | undefined {
     if (this.sessions().sessionOf(actx) === undefined) return undefined
-    const command = this.rootCtx.get('commandUi') as CommandFace | undefined
-    return command?.popupFor(actx)
+    return this.rootCtx.get('commandUi')?.popupFor(actx)
   }
 
   private sessions(): ISessions {

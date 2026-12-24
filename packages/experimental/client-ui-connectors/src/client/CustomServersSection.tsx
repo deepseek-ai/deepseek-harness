@@ -34,10 +34,10 @@ export function CustomServersSection(props: CustomServersSectionProps): ReactNod
   const state = props.useCustomServers(snapshot => snapshot)
   useEffect(() => { ensure() }, [ensure])
   const open = state.servers.find(server => server.id === view.id)
-  const onSave = useCallback((draft: ServerDraft): void => {
+  const onSave = useCallback((draft: ServerDraft): Promise<boolean> => {
     /* v8 ignore next -- the form renders only while an existing server row is open */
-    if (open === undefined) return
-    void save(draft, open.id)
+    if (open === undefined) return Promise.resolve(false)
+    return save(draft, open.id)
   }, [open, save])
   const probeOpen = useCallback((): void => {
     /* v8 ignore next -- the probe control renders only for an open server that is on */

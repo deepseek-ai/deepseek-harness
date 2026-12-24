@@ -1,5 +1,7 @@
-# The 1,800-token headroom caps the summary. Reserving 1,000 output tokens
-# lowers the proactive compaction trigger to 5,050.
+# The trigger is 5,050 tokens, 64.34% of the 7,850-token window. The summary
+# cap follows the 1,800-token headroom, which the 2,800 tokens above the
+# trigger give a summary request in full.
+
 
 - id: agent-instructions
   disabled: true
@@ -17,7 +19,7 @@
 - id: compaction-basic
   name: '@deepseek-ai/dsh-compaction-basic'
   config:
-    thresholdRatio: 0.8
+    thresholdRatio: 0.6434
     headroomTokens: 1800
     quoteTokens: 20
 

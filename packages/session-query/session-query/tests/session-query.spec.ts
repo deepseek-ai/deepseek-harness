@@ -9,6 +9,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { SessionEvent, SessionHeader, SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
 import SessionPersistence, {
+  SessionFormatUnsupportedError,
   SessionPersistenceCorruptionError,
   SessionPersistenceNotFoundError,
   type SessionPersistenceRevision,
@@ -966,6 +967,26 @@ describe('session-query exact reads', () => {
     }
   })
 
+  it('omits unlistable headers from ID filters but reports metadata I/O failures', async () => {
+    TestPersistence.reset()
+    const ctx = await liveContext()
+    await ctx.plugin(TestPersistence)
+    const id = brandString<SessionId>('unlistable')
+    const stat = vi.spyOn(ctx.sessionPersistence, 'stat')
+      .mockRejectedValueOnce(new SessionFormatUnsupportedError('unsupported header'))
+      .mockRejectedValueOnce(new SessionPersistenceCorruptionError('corrupt header', {}))
+      .mockRejectedValueOnce(new Error('metadata unavailable'))
+    try {
+      const filter = () => ctx.sessionQuery.filterSessions([{ kind: 'id', values: [id] }])
+      await expect(filter()).resolves.toEqual([])
+      await expect(filter()).resolves.toEqual([])
+      await expect(filter()).rejects.toThrow(expectCode('SESSION_QUERY_PERSISTENCE_FAILED'))
+    } finally {
+      stat.mockRestore()
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('filters sessions symmetrically and owns mutable filter values immediately', async () => {
     const durable = header('durable-filter', 1)
     TestPersistence.reset([{ meta: durable, events: eventLog('durable') }])
@@ -980,7 +1001,7 @@ describe('session-query exact reads', () => {
     )
     const persistence = await ctx.plugin(TestPersistence)
 
-    const ids = [durable.id]
+    const ids = [durable.id, brandString<SessionId>('missing-filter')]
     const filtered = ctx.sessionQuery.filterSessions([{ kind: 'id', values: ids }])
     ids[0] = live.id
     await expect(filtered).resolves.toEqual([{

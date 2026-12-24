@@ -35,7 +35,7 @@ function cordisDetails(name: string, args: Record<string, unknown>, value: unkno
 
 const TRACE_FIELDS = {
   Created: 'detail.field.time', Availability: 'detail.field.availability', Parent: 'detail.field.parent',
-  'Best match': 'detail.field.bestMatch', Target: 'detail.field.target',
+  Match: 'detail.field.match', 'Best match': 'detail.field.bestMatch', Target: 'detail.field.target',
   'Replaced by': 'detail.trace.replacedBy', 'Replacement chain': 'detail.trace.replacementChain',
   'Events replaced by target': 'detail.trace.replaces', 'Events cited directly as sources': 'detail.trace.sources',
   'Direct derived events': 'detail.trace.derived',
@@ -51,13 +51,27 @@ function textFields(text: string, t: DetailTranslate, locale: string): DetailIte
   })
 }
 
+/** Trailing notes the search tools append after their results; an excerpt ends before them. */
+const SEARCH_NOTES = /\n\n(?:Result cap reached\.|The search index )[\s\S]*$/u
+
+function searchCaption(text: string, t: DetailTranslate): { caption?: string } {
+  const captions = [
+    ...text.includes('\n\nResult cap reached.') ? [t('detail.matches.capped')] : [],
+    ...text.includes('\n\nThe search index ') ? [t('detail.matches.incomplete')] : [],
+  ]
+  return captions.length === 0 ? {} : { caption: captions.join(' · ') }
+}
+
 function searchDetails(name: string, text: string, t: DetailTranslate, locale: string): ToolDetailsModel | null {
-  if (text === 'No prior session matches found.' || text.endsWith('\n\nNo prior event matches found.')) return detailList([], t('detail.matches.count', { count: 0 }), t)
-  const blocks = text.split(/\n(?=\d+\. )/u).filter(block => /^\d+\. /u.test(block))
+  const results = text.replace(SEARCH_NOTES, '')
+  if (results === 'No prior session matches found.' || results.endsWith('\n\nNo prior event matches found.')) {
+    return { ...detailList([], t('detail.matches.count', { count: 0 }), t), ...searchCaption(text, t) }
+  }
+  const blocks = results.split(/\n(?=\d+\. )/u).filter(block => /^\d+\. /u.test(block))
   if (blocks.length === 0) return null
   const items: DetailItem[] = []
   for (const block of blocks) {
-    const snippet = /\n\s*Snippet: ([\s\S]*?)(?:\n\nResult cap reached\.|$)/u.exec(block)?.[1]
+    const snippet = /\n\s*Snippet: ([\s\S]*)$/u.exec(block)?.[1]
     if (name === 'session_search') {
       const match = /^\d+\. Session (\S+) — (.*)/u.exec(block)
       if (match === null || match[1] === undefined || match[2] === undefined) return null
@@ -66,15 +80,19 @@ function searchDetails(name: string, text: string, t: DetailTranslate, locale: s
         fields: textFields(block, t, locale),
       })
     } else {
-      const match = /^\d+\. seq (\d+) \| ([^|]+) \| ([^|]+) \| ([^\n]+)/u.exec(block)
-      if (match === null || match[1] === undefined || match[2] === undefined
-        || match[3] === undefined || match[4] === undefined) return null
-      items.push({ title: snippet?.trimEnd() ?? match[2], subtitle: `${match[2].trim()} · #${match[1]}`, fields: [{ label: t('detail.field.time'), value: dateText(match[4], locale) }, { label: t('detail.field.surface'), value: match[3].trim() }] })
+      // Current results read `seq N | field | time` or `title | title | time`; logs written before
+      // the session search service read `seq N | event type | surface | time`.
+      const match = /^\d+\. (?:seq (\d+)|title) \| ([^|\n]+) \| (?:([^|\n]+) \| )?([^\n]+)/u.exec(block)
+      if (match === null || match[2] === undefined || match[4] === undefined) return null
+      const kind = match[2].trim()
+      const fields = [{ label: t('detail.field.time'), value: dateText(match[4], locale) }]
+      if (match[3] !== undefined) fields.push({ label: t('detail.field.surface'), value: match[3].trim() })
+      items.push({ title: snippet?.trimEnd() ?? kind, subtitle: match[1] === undefined ? kind : `${kind} · #${match[1]}`, fields })
     }
   }
   return {
     ...detailList(items, t('detail.matches.count', { count: items.length }), t),
-    ...text.includes('Result cap reached.') ? { caption: t('detail.matches.capped') } : {},
+    ...searchCaption(text, t),
   }
 }
 

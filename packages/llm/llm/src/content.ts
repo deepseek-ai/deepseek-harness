@@ -84,12 +84,12 @@ export function textOnlyImageText(ref: ImageAttachmentRef): string {
 /**
  * Stable model-facing handle for one exact request image. Identity comes from
  * the occurrence's own durable reference: request versions are prepared per
- * attachment id, so one shared version may serve occurrences whose display
- * names differ.
+ * attachment id, so references can share pixels while specifying different
+ * display names or coordinate spaces.
  * @param ref - the occurrence's durable normalized attachment.
  * @param version - exact request-image dimensions shown beside the text.
  * @param access - optional path resolved for the current tool execution world.
- * @returns attachment handle and request-image dimensions.
+ * @returns Image description, preview dimensions and a conversion formula when the coordinate space differs in size.
  */
 export function requestImageHandleText(
   ref: ImageAttachmentRef,
@@ -97,9 +97,14 @@ export function requestImageHandleText(
   access?: ImageAttachmentAccess,
 ): string {
   const preview = `Image ${imageIdentity(ref)}; request preview ${version.width}x${version.height}px.`
-  return access === undefined
+  const handle = access === undefined
     ? `${preview} It may be resized or re-encoded; source dimensions, format, and byte size may differ.`
     : preview + normalizedAccessText(ref, access)
+  const space = ref.coordinateSpace
+  if (!space || (version.width === space.width && version.height === space.height)) return handle
+  return `${handle}\n<image_resize_notice>Coordinate space ${space.width}x${space.height}. `
+    + `Convert preview pixels once using x = imageX * ${space.width} / ${version.width}, `
+    + `y = imageY * ${space.height} / ${version.height}.</image_resize_notice>`
 }
 
 /**
