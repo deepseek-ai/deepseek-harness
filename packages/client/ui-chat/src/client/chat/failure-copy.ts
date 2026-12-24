@@ -16,7 +16,8 @@ const internal: FailureRule = { cause: 'internal', action: 'report', diagnostic:
 
 /**
  * Copy of each failure code a Turn can end with. The `continue*` and `checkNetwork` actions name the
- * composer's Continue button, so only codes the Host accepts for manual continuation use them.
+ * composer's Continue button, so only codes in the Host's continuation list use them. The choice follows
+ * the code alone: a Turn that no user message started shows the same copy although it offers no button.
  */
 export const FAILURE_RULES: ReadonlyMap<string, FailureRule> = new Map(Object.entries<FailureRule>({
   MISSING_CREDENTIAL: { cause: 'missingCredential', action: 'addKey', diagnostic: false },
