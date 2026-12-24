@@ -107,6 +107,33 @@ export const pullRequestEvent = ({ author = 'author', draft = false, title = 'Up
 })
 
 /**
+ * Build a shared-account PR with its Operator declaration.
+ * @param {object} [options] PR overrides including the raw description.
+ * @returns {object} Pull-request event.
+ */
+export function operatorEvent({ body = 'Operator： @Turtle1999', ...options } = {}) {
+  const event = pullRequestEvent(options)
+  event.pull_request.user = { login: 'Turtle2099', id: 324_794_412, node_id: 'shared-id' }
+  event.pull_request.body = body
+  return event
+}
+
+/**
+ * Build the account and PR returned by the Operator query.
+ * @param {string} body Current description.
+ * @param {string | null} [editorId] Node ID of the last editor, or null for an unedited PR.
+ * @returns {object} GraphQL response.
+ */
+export function operatorResponse(body, editorId = null) {
+  const editor = editorId === null ? null : { id: editorId }
+  const lastEditedAt = editorId === null ? null : '2026-12-01T00:00:00Z'
+  return { data: {
+    user: { login: 'Turtle1999', id: 'operator-id' },
+    repository: { pullRequest: { body, editor, lastEditedAt } },
+  } }
+}
+
+/**
  * Build a conversation comment with stable identity fields.
  * @param {string} login Comment author login.
  * @param {string} body Comment body.
