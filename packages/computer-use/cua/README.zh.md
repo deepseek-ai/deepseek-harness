@@ -33,7 +33,7 @@ kind: "package-reference"
 
 `cua_run_code` 为每个 agent（智能体）在独立的持久 Node 环境中按 scoped REPL 语句运行 TypeScript。程序开始前即可使用全局 `cua` 对象；`tools` 中只有 `cua`。其他普通工具在程序外直接调用。使用顶层 `await`，通过 `inspect(...values)` 展示选中的文字和截图；顶层 `return` 无效。工具接受与 `run_code` 相同的超时和沙箱控制参数。运行时重启会自动重建 `cua`，但其他变量和已选择的应用对象需要重新创建。
 
-通过提供方的 `standaloneRunCode.runtime` 配置运行时资源和启动设置，通过 `standaloneRunCode.executor` 配置程序调用上限。运行时固定使用 `persistent-in-memory`，在其中设置 `executionMode` 或 `scriptPersistence` 会被拒绝；设置 `replScoped: false` 时改用 Node 的 REPL 求值器，不再使用 scoped REPL。这些设置不改变 profile 的共享 PTC 运行时。
+通过提供方的 `standaloneRunCode.runtime` 配置运行时资源和启动设置，通过 `standaloneRunCode.executor` 配置程序调用上限。在其中设置 `disableNodeApi` 会被拒绝。这些设置不改变 profile 的共享 PTC 运行时。
 
 原始 `cua` 的注册使用基础 CUA 服务和 preset 选择，不依赖私有 Node 运行时，也不依赖仅供程序工具使用的 `workingDirectory`。只有程序工具所需的服务可用时，提供方才会为其他 Agent 注册 `cua_run_code`。[聊天预设](../../bundle/web-app/presets/chat.patch.yml)只允许 `web_search` 和 `web_fetch`，因此模型无法调用 `cua` 或 `cua_run_code`。只有创建使用程序形态的 Agent 时，才会等待私有运行时启动并报告其失败。修正无效设置后，显式重载已失败的插件；补齐缺失依赖会使等待中的插件继续启动。`agentPreset: false` 全局注册原始 `cua`，不创建私有运行时。
 
@@ -158,7 +158,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 每条记录保留原授权键，并可保存 `attributes`：从带提供方前缀的属性名到值列表的映射，其中包含保留的 `cua.id` 列表，记录已匹配的授权 ID；原生结果不能提供 `cua.id`。[application-identity.ts](src/application-identity.ts) 计算关联分组。句柄绑定到选择时确定的记录，依次优先已保存拒绝、已保存授权，然后是决定所属会话的拒绝、最后是该会话的授权。清除已保存决定会在同一次存储事务中更新组内全部成员。同一 Agent 属性重叠的并发选择会等待先前的决定。同一对话的多个 Agent 同时首次选择已设为“始终允许”的应用时，共用一条会话授权。
 
-权限 Remote 还通过 `ptcConfiguration()` 和 `enablePersistentPtc()` 提供共享 PTC 运行时的配置接口。查询读取现有执行器和可编辑的 profile 条目。显式写入从 Node 提供方的 `resolvePersistentExecution` 辅助函数获取执行设置，再用 `configEditor.edit()` 保留其他字段并按正常 Loader 规则重载；已是持久化模式的执行器保持不变。CUA 将 Node 提供方声明为 peer 依赖，使这些设置与已安装的提供方版本一致。此设置独立于系统权限和应用授权。
+权限 Remote 还通过 `ptcConfiguration()` 和 `enablePersistentPtc()` 提供共享 PTC 运行时的持久化状态查询。查询读取 `ptcRuntime?.retainsState` 并返回 `{ persistent }`；`enablePersistentPtc()` 在共享运行时已持久化时直接成功，否则拒绝，不支持动态开启持久化。此设置独立于系统权限和应用授权。
 
 提供方将准备好的 helper、连接工厂、指引回调和启动能力传给 [installCua](src/index.ts)。[NativeClient](src/native-client.ts) 负责请求关联、字节上限、取消确认和失败处理。平台连接器负责启动和连接清理。其带类型的启动失败在请求写入和连接关闭时保留错误码及诊断。共享执行器为每个 Agent 保留一个连接，并在销毁时等待进行中的图像写入。提供方可通过 `windowRead` 获取窗口读取所用的授权连接，并在读取成功后接收原生回复。平台读取 helper 缓存的窗口活动时，会在查询前后核对应用授权，无须等待正在执行的桌面操作。
 

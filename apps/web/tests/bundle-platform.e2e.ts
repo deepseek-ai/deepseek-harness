@@ -22,7 +22,7 @@ it('disables unsupported bundles, shows the Host restriction, and refuses direct
   await writeFile(join(root, 'package.json'), JSON.stringify({ name, version: '1.0.0', dsh: { bundle: {
     patch: './cordis.patch.yml', platforms: ['freebsd'],
   } } }))
-  await writeFile(join(root, 'cordis.patch.yml'), '- id: ptc-runtime\n  config:\n    executionMode: persistent-in-memory\n    replScoped: false\n')
+  await writeFile(join(root, 'cordis.patch.yml'), '- id: ptc-runtime\n  config:\n    timeoutMs: 90000\n')
   const protectedRoot = join(root, 'protected')
   await mkdir(protectedRoot)
   const protectedName = 'protected-manager-fixture'
@@ -64,6 +64,7 @@ it('disables unsupported bundles, shows the Host restriction, and refuses direct
   const beforeRuntime = runtimeId()
   expect(beforeRuntime).toBeTypeOf('number')
   expect(scaffold.ctx.ptcRuntime.programFormat).toBe('scoped-repl')
+  expect(scaffold.ctx.ptcRuntime.resolve({ program: '1', bindings: [] }).timeoutMs).toBe(120_000)
   const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
   expect(await page.locator('[data-plugin-item="ui-cua"]').count()).toBe(cuaSupported ? 1 : 0)
   expect(await scaffold.ctx.pluginManager.setBundleEnabled(name, true)).toMatchObject({
@@ -72,6 +73,7 @@ it('disables unsupported bundles, shows the Host restriction, and refuses direct
   expect(await readFile(manifest, 'utf8')).toBe(before)
   expect(runtimeId()).toBe(beforeRuntime)
   expect(scaffold.ctx.ptcRuntime.programFormat).toBe('scoped-repl')
+  expect(scaffold.ctx.ptcRuntime.resolve({ program: '1', bindings: [] }).timeoutMs).toBe(120_000)
   expect(scaffold.ctx.get('computerUse')).toBeUndefined()
   const saved = JSON.parse(before) as { dsh: { profile: { bundles: string[] } } }
   saved.dsh.profile.bundles.push(name)

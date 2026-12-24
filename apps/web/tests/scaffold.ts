@@ -440,8 +440,6 @@ export interface LaunchOptions {
     /** Credential reference of both sections. */
     apiKeyEnv: string
   }
-  /** Node PTC execution mode for recordings whose programs use another syntax than the provider default. */
-  ptcExecutionMode?: 'per-call' | 'persistent-in-memory' | 'vm-script'
   /** Preset selection default and additional declarative definitions for this scenario. */
   agentPresets?: {
     default: string
@@ -720,7 +718,6 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     // the `cua` or `cua_run_code` tools and a system-prompt section; pin it off
     // so shipped catalogs and goldens stay platform-independent.
     ...options.computerUse === true ? [] : [{ id: 'ui-cua', config: { enabled: false } }],
-    ...options.ptcExecutionMode === undefined ? [] : [{ id: 'ptc-runtime', config: { executionMode: options.ptcExecutionMode } }],
     // Ordinary scenarios exclude the card skills, so their requests omit two catalog entries that shipped Standard requests carry.
     ...['action-cards', 'client-ui-action-cards', 'creation-recommendations', 'client-ui-creation-recommendations',
       'plugin-recommendations', 'client-ui-plugin-recommendations'].map(id => ({ id, disabled: options.actionCards !== true })),

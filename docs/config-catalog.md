@@ -4097,22 +4097,12 @@ export interface Config {
 export interface Config {
   /** Worker invocation in the subprocess world; omitted selects the local carrier. */
   launch?: LaunchConfig
-  /** persistent-in-memory, the default, retains a REPL per owner; per-call uses fresh async function bodies; vm-script uses VM contexts. */
-  executionMode?: 'per-call' | 'persistent-in-memory' | 'vm-script'
-  /** Retain a Script process and context per stateOwner; only supported with executionMode: vm-script. */
-  scriptPersistence?: boolean
   /**
-   * Run persistent-in-memory programs as scoped REPL statements whose later calls receive copies of earlier top-level bindings;
-   * omitted, it is `SCOPED_REPL_BY_DEFAULT` from configuration.ts, currently true, with persistent-in-memory and false otherwise.
-   */
-  replScoped?: boolean
-  /**
-   * Restrict the program-visible API surface in VM-backed modes (`scoped-repl`, `repl`, `vm-script`) by
+   * Restrict the program-visible API surface in scoped REPL execution by
    * exposing only ECMAScript built-ins, standard timers, `console`, `inspect`, `Image`, and host bindings,
    * rejecting `import`/`import()` (unless satisfied by a runner `ProgramImportHandler`), and disabling
-   * string/Wasm code generation in `scoped-repl` and `vm-script`. This is not a security isolation boundary
+   * string/Wasm code generation. This is not a security isolation boundary
    * (host functions share the process, and OS file/process access is enforced by `sandbox`).
-   * Unsupported with `executionMode: per-call` (rejects at load).
    */
   disableNodeApi?: boolean
   /** Default elapsed deadline, including nested tool and approval waits. */
@@ -4131,6 +4121,12 @@ export interface Config {
   stopGraceMs?: number
   /** Managed process termination and output-drain grace in milliseconds. */
   graceMs?: number
+  /** Removed; only the former default `'persistent-in-memory'` is accepted as a no-op. */
+  executionMode?: 'persistent-in-memory'
+  /** Removed; only the former default `false` is accepted as a no-op. */
+  scriptPersistence?: false
+  /** Removed; only the former default `true` is accepted as a no-op. */
+  replScoped?: true
 }
 
 /** Deployment-owned worker invocation in the subprocess execution world. */

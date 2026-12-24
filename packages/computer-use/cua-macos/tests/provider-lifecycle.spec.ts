@@ -187,8 +187,7 @@ const imageMetadata = { pixelWidth: 1, pixelHeight: 1, bounds: { x: 2, y: 3, wid
 
 /** Node runtime program formats each PTC case runs under; `complete` renders a statement producing the program value. */
 const PTC_MODES = [
-  { mode: 'per-call', config: { executionMode: 'per-call' }, complete: (expression: string) => `return ${expression};` },
-  { mode: 'scoped REPL', config: { executionMode: 'persistent-in-memory', replScoped: true }, complete: (expression: string) => `${expression};` },
+  { mode: 'scoped REPL', config: {}, complete: (expression: string) => `${expression};` },
 ] as const satisfies readonly { mode: string; config: NodeRuntimeConfig; complete: (expression: string) => string }[]
 type PtcMode = typeof PTC_MODES[number]
 
@@ -1257,7 +1256,7 @@ it('adds an installation-owned bridge URL when persistent PTC is available', asy
   await f.ctx.plugin(FileSystem)
   await f.ctx.plugin(Sandbox)
   await f.ctx.plugin(SandboxPolicy)
-  await f.ctx.plugin(NodeRuntime, { executionMode: 'persistent-in-memory' })
+  await f.ctx.plugin(NodeRuntime, {})
   expect(await text()).toContain(new URL('../../cua/lib/bridge.js', import.meta.url).href)
 })
 

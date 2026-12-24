@@ -8,7 +8,7 @@ import { decodePtcJsonWire, encodePtcJsonWire } from '../src/json-wire.ts'
 import type { ProgramBootData, HostMethods, ProgramMethods } from '../src/protocol.ts'
 import { rawPeer } from './raw-peer.ts'
 
-async function setup(limit = 4096, chdir: (cwd: string) => void = () => {}, programFormat: 'repl' | 'script' = 'repl') {
+async function setup(limit = 4096, chdir: (cwd: string) => void = () => {}, programFormat: 'scoped-repl' = 'scoped-repl') {
   const first = new PassThrough()
   const second = new PassThrough()
   const child = Duplex.from({ readable: first, writable: second })
@@ -61,11 +61,11 @@ it('runs initialization before the program in the same REPL and discards its com
   expect(decodePtcJsonWire((await h.run('42', [], 1024, '')).value)).toBe(42)
 })
 
-it.each([false, true])('closes program output and bindings before queued microtasks with initialization %s', async (initialize) => {
+it.each([false, true])('closes program output and bindings before queued callbacks with initialization %s', async (initialize) => {
   const h = await setup()
   const namespaces = [{ global: 'tools', names: ['echo'] }]
   const result = await h.run(
-    'queueMicrotask(() => { inspect("late"); void tools.echo({}).catch(() => {}) }); 42',
+    'setImmediate(() => { inspect("late"); void tools.echo({}).catch(() => {}) }); 42',
     namespaces, 1024, initialize ? 'globalThis.ready = true' : undefined,
   )
   expect(decodePtcJsonWire(result.value)).toBe(42)
@@ -254,8 +254,8 @@ it('closes the process channel when a terminal result cannot fit its write budge
 it('ignores output and rejects new tool calls from a completed evaluation', async () => {
   const h = await setup()
   const declarations = [{ global: 'tools', names: ['echo'] }]
-  await h.run('let finish; let old; const trigger = new Promise(resolve => { finish = resolve }); void trigger.then(async () => { inspect("late"); try { await tools.echo({}) } catch (error) { old = error.message } });', declarations)
-  const result = await h.run('finish(); await new Promise(resolve => setImmediate(resolve)); old', declarations)
+  await h.run('let finish; const resultBox = {}; const trigger = new Promise(resolve => { finish = resolve }); void trigger.then(async () => { inspect("late"); try { await tools.echo({}) } catch (error) { resultBox.old = error.message } });', declarations)
+  const result = await h.run('finish(); await new Promise(resolve => setImmediate(resolve)); resultBox.old', declarations)
   expect(decodePtcJsonWire(result.value)).toBe('PTC evaluation ended')
   expect(h.seen.some(item => item.type === 'log' || item.type === 'call')).toBe(false)
   expect(decodePtcJsonWire((await h.run('await tools.echo({})', declarations)).value)).toBe(42)
@@ -274,7 +274,7 @@ it.each(['resolve', 'reject'] as const)('rejects an unfinished binding once when
   expect(decodePtcJsonWire((await h.run('effects')).value)).toEqual(['catch', 'finally'])
 })
 
-it.each([['resolve', 'repl'], ['reject', 'repl'], ['resolve', 'script'], ['reject', 'script']] as const)('revokes an awaiting program after a late %s in %s', async (outcome, format) => {
+it.each([['resolve', 'scoped-repl'], ['reject', 'scoped-repl']] as const)('revokes an awaiting program after a late %s in %s', async (outcome, format) => {
   const h = await setup(4096, undefined, format)
   const pending = Promise.withResolvers<Awaited<ReturnType<HostMethods['invoke']>>>()
   const started: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -295,7 +295,7 @@ it.each([['resolve', 'repl'], ['reject', 'repl'], ['resolve', 'script'], ['rejec
   expect(decodePtcJsonWire((await h.run('kept + 1')).value)).toBe(43)
 })
 
-it.each(['repl', 'script'] as const)('rejects a binding result followed by revocation before %s user code resumes', async (format) => {
+it.each(['scoped-repl'] as const)('rejects a binding result followed by revocation before %s user code resumes', async (format) => {
   const h = await setup(4096, undefined, format)
   const request = Promise.withResolvers<string>()
   const response = Promise.withResolvers<Awaited<ReturnType<HostMethods['invoke']>>>()
@@ -320,7 +320,7 @@ it.each(['repl', 'script'] as const)('rejects a binding result followed by revoc
   }
 })
 
-it.each(['repl', 'script'] as const)('keeps run pending until an arbitrary user Promise settles after %s revocation', async (format) => {
+it.each(['scoped-repl'] as const)('keeps run pending until an arbitrary user Promise settles after %s revocation', async (format) => {
   const h = await setup(4096, undefined, format)
   const resume = Promise.withResolvers<undefined>()
   onTestFinished(() => { resume.resolve(undefined) })

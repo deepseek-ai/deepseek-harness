@@ -156,7 +156,7 @@ async function mount(ctx: Context, workspace: string, dshHome: string): Promise<
   })
   await ctx.plugin(ToolFs)
   await ctx.plugin(ToolBash)
-  await ctx.plugin(NodePtcRuntime, { executionMode: 'per-call' })
+  await ctx.plugin(NodePtcRuntime, {})
   await ctx.plugin(AutoReview)
   await ctx.plugin(AgentLoop, {})
 }

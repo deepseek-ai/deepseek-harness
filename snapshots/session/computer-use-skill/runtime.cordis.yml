@@ -29,7 +29,6 @@
       config:
         standaloneRunCode:
           runtime:
-            replScoped: false
         allowedApps:
           - id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
             name: Fixture

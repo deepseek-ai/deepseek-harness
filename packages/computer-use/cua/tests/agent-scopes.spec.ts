@@ -89,12 +89,24 @@ async function mountPtcRegistry(ctx: Context) {
 
 it.each([
   { executionMode: 'per-call' },
-  { executionMode: 'persistent-in-memory' },
   { scriptPersistence: true },
-  { scriptPersistence: false },
+  { replScoped: false },
+  { disableNodeApi: true },
+  { disableNodeApi: false },
 ])('rejects explicit program evaluation settings %j', (unsupported) => {
-  expect(() => CuaConfig({ standaloneRunCode: { runtime: { timeoutMs: 1000, ...unsupported } } })).toThrow()
+  expect(() => {
+    (CuaConfig as (value: object) => void)({ standaloneRunCode: { runtime: { timeoutMs: 1000, ...unsupported } } })
+  }).toThrow()
   expect(CuaConfig({ standaloneRunCode: { runtime: { timeoutMs: 1000 } } }).standaloneRunCode.runtime.timeoutMs).toBe(1000)
+})
+
+it.each([
+  { executionMode: 'persistent-in-memory' as const },
+  { scriptPersistence: false as const },
+  { replScoped: true as const },
+])('accepts former default program evaluation setting %j as a no-op', (legacyDefault) => {
+  const runtime = { timeoutMs: 1000, ...legacyDefault }
+  expect(CuaConfig({ standaloneRunCode: { runtime } }).standaloneRunCode.runtime.timeoutMs).toBe(1000)
 })
 
 it.each([false, true])('warns at provider startup only when user simulation is enabled (%s)', async (simulateUserInput) => {
@@ -335,7 +347,7 @@ it('keeps raw CUA and the shared runtime while the private runtime is absent', a
   expect(ctx.get('ptcRuntime')).toBe(shared)
   const fresh = await create('private-loss-new-ptc', 'ptc')
   expect(ctx.tools.get('cua', fresh.agent)).toBe(raw)
-  await privateRuntime.parent.plugin(NodeRuntime, { executionMode: 'persistent-in-memory' })
+  await privateRuntime.parent.plugin(NodeRuntime, {})
   await expect.poll(() => ctx.tools.get('cua_run_code', standard.agent)).toBeDefined()
   expect(ctx.tools.get('cua_run_code', standard.agent) === previous).toBe(false)
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
@@ -393,7 +405,7 @@ it('uses a corrected private runtime after the failed instance is replaced', asy
   if (failed === undefined) throw new Error('missing failed private runtime')
   await expect(create('failed-node-standard', 'standard')).rejects.toThrow('maxOutputBytes')
   await failed.dispose()
-  await failed.parent.plugin(NodeRuntime, { executionMode: 'persistent-in-memory' })
+  await failed.parent.plugin(NodeRuntime, {})
   const standard = await create('replacement-node-standard', 'standard')
   expect(ctx.tools.get('cua_run_code', standard.agent)).toBeDefined()
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)

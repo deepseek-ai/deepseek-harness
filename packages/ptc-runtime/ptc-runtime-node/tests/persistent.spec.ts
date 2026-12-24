@@ -12,7 +12,7 @@ async function setupRuntime(config: Config = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-persistent-ptc-'))
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(cwd, { recursive: true, force: true }) })
-  const { runtime, fiber } = await mountRuntime(ctx, { executionMode: 'persistent-in-memory', replScoped: false, ...config })
+  const { runtime, fiber } = await mountRuntime(ctx, config)
   const owner = {}
   const run = (program: string, options: Partial<PtcRunRequest> = {}) =>
     runtime.run(runtime.resolve({ program, bindings: [], cwd, stateOwner: owner, ...options }))
@@ -23,12 +23,9 @@ function bindings(value: PtcBindingFunction) {
   return [{ global: 'tools', functions: { value }, errorClass: { name: 'ToolCallError', memberNameProperty: 'toolName' } }]
 }
 
-describe.each([
-  { executionMode: 'persistent-in-memory', scriptPersistence: false, replScoped: false, format: 'repl' },
-  { executionMode: 'persistent-in-memory', scriptPersistence: false, replScoped: true, format: 'scoped-repl' },
-  { executionMode: 'vm-script', scriptPersistence: true, format: 'script' },
-] as const)('retained Node $format', ({ format, ...mode }) => {
-  const setup = (config: Config = {}) => setupRuntime({ ...mode, ...config })
+describe('retained Node scoped-repl', () => {
+  const format = 'scoped-repl' as const
+  const setup = (config: Config = {}) => setupRuntime(config)
   it('releases a synchronous infinite loop from the host and recreates empty state', async () => {
     const { run, runtime, owner, cwd } = await setup()
     expect((await run('var fs = await import("node:fs"); var retained = { saved: 7 }; retained.saved')).value).toBe(7)
@@ -405,7 +402,7 @@ describe.each([
 it.each(['_', '_error'])('keeps %s assignments and subsequent tools in the active evaluation', async (name) => {
   const { run } = await setupRuntime()
   const called = vi.fn(async () => 7)
-  expect(await run(`${name} = 42; await tools.value({}); ${name}`, { bindings: bindings(called) })).toMatchObject({ output: [], value: 42 })
+  expect(await run(`let ${name} = 42; await tools.value({}); ${name}`, { bindings: bindings(called) })).toMatchObject({ output: [], value: 42 })
   expect(called).toHaveBeenCalledOnce()
   expect((await run(name)).value).toBe(42)
 })
@@ -438,9 +435,9 @@ it('rejects a new run until release cleanup has completed for its owner', async 
   } finally { released.resolve(true); await pending; await resetting; intercepted.mockRestore() }
 })
 
-it('retains implicit REPL globals and does not attribute a completed callback exception to a later evaluation', async () => {
+it('retains globals and does not attribute a completed callback exception to a later evaluation', async () => {
   const { run } = await setupRuntime()
-  expect((await run('implicitValue = 7')).value).toBe(7)
+  expect((await run('globalThis.implicitValue = 7')).value).toBe(7)
   await run(`
     let fireLate; let acknowledge;
     const fired = new Promise(resolve => { fireLate = resolve });

@@ -1,6 +1,4 @@
 - id: ptc-runtime
-  config:
-    executionMode: persistent-in-memory
 - id: tool-registry-native
   disabled: true
 - id: tool-registry-ptc

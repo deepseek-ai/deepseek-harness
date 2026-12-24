@@ -37,5 +37,4 @@
       Verify your work by running the code or tests. Keep answers brief and factual.
 
 - id: ptc-runtime
-  config:
-    executionMode: per-call
+  config: {}

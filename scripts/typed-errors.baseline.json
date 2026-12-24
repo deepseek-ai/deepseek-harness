@@ -2902,7 +2902,6 @@
     "485c16fd39eac9289390a765430b9ad2d56fc965336f9bcc890ced59c06aedd0": 1
   },
   "packages/computer-use/cua/src/access.ts": {
-    "67d2d45b894610d0737445442cbc251510957d95559f8bb5b40e693e3fe15303": 1,
     "7440436baefaa83917828125dacb2a5188ec62d1cd6f8a1797e8282a63191133": 1
   },
   "packages/computer-use/cua/src/api.ts": {
@@ -4881,33 +4880,17 @@
     "230763444b1940a364c6cbc562ec44446bd7f9dce4e70ad86f86b7a032fe3e59": 1,
     "26822e2ff31e337129dff3f8d47eed82a5b0ba8079d1c835779490ace2b25705": 1,
     "366784d5d7328cf9c50ec584e5936fc63224b517657a518bb3255f88a313823d": 1,
-    "3850d065491ca182b43f56579daff833b222d84bf4de7ac3cb81409786bc4f43": 1,
-    "5e6ad54f6d4e07bab3bd7aa1fb69734e15189aa45d14308eacc255273039bf89": 1,
     "a2bed6b78d61ce615ce3099038f21d3f10f21bdc9be0c85c9ebf98d04eb02368": 1,
     "a624e0d605713fd35b65ccdb39bbafbf6d4de5586e95bc8967547691a25e29e1": 1
   },
-  "packages/ptc-runtime/ptc-runtime-node/src/evaluators/async-function.ts": {
+  "packages/ptc-runtime/ptc-runtime-node/src/evaluator/scoped-repl-evaluator.ts": {
     "0a4d8c9fed270d99a26b95e755c19908eeac21510b8fbe87de3e4877b17ed630": 1
   },
-  "packages/ptc-runtime/ptc-runtime-node/src/evaluators/scoped-repl-evaluator.ts": {
-    "0a4d8c9fed270d99a26b95e755c19908eeac21510b8fbe87de3e4877b17ed630": 1
-  },
-  "packages/ptc-runtime/ptc-runtime-node/src/evaluators/scoped-repl.ts": {
+  "packages/ptc-runtime/ptc-runtime-node/src/evaluator/scoped-repl.ts": {
     "5bc09ce0356571d126ef62790e65dbb37be30dd081bcddf093aebda770396a24": 1
-  },
-  "packages/ptc-runtime/ptc-runtime-node/src/evaluators/vm-script-await.ts": {
-    "17e24c081be2627c24f5d5ccc85703c14fcc4586eaa878980ad543a83d676f05": 1,
-    "5bc09ce0356571d126ef62790e65dbb37be30dd081bcddf093aebda770396a24": 1,
-    "b6618e9a3285537574b32e469a736369d134b39ecb27b087d07356ab5b99be1b": 1,
-    "c712079280f318d5810235831501bbb56f245937be66374eaa0025748e4001cc": 1
   },
   "packages/ptc-runtime/ptc-runtime-node/src/imports/evaluation-ended.ts": {
     "8990029221321bfdc7322e346e0bc84b8a0f77c7735135a11bc1a3ed57541ef2": 1
-  },
-  "packages/ptc-runtime/ptc-runtime-node/src/imports/module-hooks.ts": {
-    "0a4d8c9fed270d99a26b95e755c19908eeac21510b8fbe87de3e4877b17ed630": 1,
-    "44b62939640042b0446ab17e64aed9fc4c86d31c0fd74ef402f86af69fc1a454": 1,
-    "ca6a2ec7a29e704a2d197a393d3ce0c1ca0e024acfc279f7809a16a6e5ce6488": 1
   },
   "packages/ptc-runtime/ptc-runtime-node/src/imports/vm-modules.ts": {
     "11c4111f796cdcbd9b736b5b79fefc085707b40b9c799009d625aed05c69c576": 1,
@@ -4920,8 +4903,7 @@
     "8445bc36b0e79edcf95340b948d6fa6de1c6ead0c1cd76ad03b17d6204971ce9": 1,
     "b5cc95e3fe9007347f3056288537bb4b3ce3eaafbd16c13bd0ae140564a93b04": 1,
     "d55e0155ee22079d36ddfb1a2a6ba6bf6ad3cb61d27cd9cb3e1c9c6e60ac4d2a": 1,
-    "de1e291d7904129c705e5f1067eb728e901e542917acec4e3f5c0476bcfbfbc8": 1,
-    "e5ad522e26cae8518db97042059557ba645bc679d419a7fd34ed65328178d70d": 1
+    "de1e291d7904129c705e5f1067eb728e901e542917acec4e3f5c0476bcfbfbc8": 1
   },
   "packages/ptc-runtime/ptc-runtime-node/src/launch.ts": {
     "52aa441fcd601cd3bd664656f2cb9880d0b6a6207d791903d9c8607467b2131c": 1,

@@ -179,7 +179,6 @@ async function setup(options: SetupOptions = {}) {
     ...name === 'agentPresets' ? { config: { default: 'cua-mcp' } } : {},
     ...name === 'preset' ? { config: { id: 'cua-mcp', plugins: [] } } : {},
     ...name === 'sandboxPolicy' ? { config: { mode: 'danger-full-access', workspaceRoot: directory } } : {},
-    ...name === 'sharedRuntime' ? { config: { executionMode: 'per-call' } } : {},
     ...name === 'attachments' ? { config: { dshHome: directory } } : {},
     ...name === 'cua' ? { config: {
       screenshotTarget: { longEdge: 1, maxBytes: 100_000 },

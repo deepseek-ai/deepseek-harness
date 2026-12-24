@@ -30,7 +30,6 @@
       config:
         standaloneRunCode:
           runtime:
-            replScoped: true
         allowedApps:
           - id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
             name: Fixture

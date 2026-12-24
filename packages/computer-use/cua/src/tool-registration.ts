@@ -148,9 +148,7 @@ var cua = connectCua(() => tools.cua);
     base.effect(function* () {
       yield async () => { await Promise.all([...scopes.values()].map(({ scope }) => scope.dispose())) }
       const runtimeCtx = base.isolate('ptcRuntime')
-      const runtime = runtimeCtx.plugin(NodePtcRuntime, {
-        ...config.standaloneRunCode.runtime, executionMode: 'persistent-in-memory', scriptPersistence: false,
-      })
+      const runtime = runtimeCtx.plugin(NodePtcRuntime, config.standaloneRunCode.runtime)
       yield runtime.dispose
       const initializer = runtimeCtx.plugin({
         name: 'cua-program-initializer', inject: ['ptcRuntime'],

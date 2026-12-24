@@ -1,4 +1,0 @@
-# One call per minute with the default two-minute timeout allows two calls.
-- id: tool-registry-ptc
-  config:
-    maxSubCallsPerMinute: 1

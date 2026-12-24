@@ -1121,16 +1121,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'False hides the preference.',
       },
       {
-        signature: '@Remote ptcConfiguration(): { persistent: boolean; writable: boolean }',
+        signature: '@Remote ptcConfiguration(): { persistent: boolean }',
         description: 'Read PTC execution state separately from native permission checks.',
         parameters: [],
-        returns: 'Whether the shared runtime retains memory and has an editable profile entry.',
+        returns: 'Whether the shared runtime retains memory across calls.',
       },
       {
-        signature: '@Remote async enablePersistentPtc(): Promise<void>',
-        description: 'Persist in-memory PTC execution through the existing profile editor and Loader lifecycle.',
+        signature: '@Remote enablePersistentPtc(): Promise<void>',
+        description: 'Verify that the shared PTC runtime retains in-memory state; dynamic persistence enablement is not supported.',
         parameters: [],
-        returns: 'Completion after the shared runtime reload; already-persistent runtimes are left intact.',
+        returns: 'Completion when the shared runtime is already persistent.',
+        throws: ['RemoteError `cua/ptc-runtime-unavailable` when no shared PTC runtime is mounted, or `cua/ptc-persistence-unsupported` when the mounted runtime does not retain state.'],
       },
       {
         signature: '@Remote applications(): Promise<CuaApplicationState>',

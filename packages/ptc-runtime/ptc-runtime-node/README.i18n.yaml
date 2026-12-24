@@ -9,8 +9,8 @@
   en: 7e1a8657a212c70b
   zh: afb7a8c6a3afd718
 /deepseek-ai-dsh-ptc-runtime-node/summary:
-  en: e3350a3c7cde1663
-  zh: 2850eec5715e6f80
+  en: 089b0261c5b4ebf4
+  zh: 15819a4358b752e6
 /deepseek-ai-dsh-ptc-runtime-node/table-of-contents:
   en: d152484eb41ac6b4
   zh: 725b47765ee8f30b
@@ -18,38 +18,38 @@
   en: bcf2259d73b03b1c
   zh: a91f2350dbe6bee9
 /deepseek-ai-dsh-ptc-runtime-node/use-this-package/configuration:
-  en: 212dfe6b56c9dff6
-  zh: 5da8c7344d701a48
+  en: 26f137c4bb59b5c6
+  zh: 970d360c223b4212
 /deepseek-ai-dsh-ptc-runtime-node/use-this-package/execution-and-results:
-  en: e4c2a44c600693e9
-  zh: d4690975a3f95b14
-/deepseek-ai-dsh-ptc-runtime-node/use-this-package/in-memory-modes:
-  en: acb48201d6d9ac83
-  zh: e70c299a51ab8d28
+  en: f11b5b7eaf865818
+  zh: dcf476e220f5d52a
+/deepseek-ai-dsh-ptc-runtime-node/use-this-package/scoped-repl-execution:
+  en: 8c03f6b0f2e87225
+  zh: c05a425d5deacc3e
 /deepseek-ai-dsh-ptc-runtime-node/use-this-package/deadlines-and-cancellation:
-  en: d94293da7f0d35dd
-  zh: 4771a22de5fe24f4
+  en: f6f5b4c39866c755
+  zh: 79601c4403da0f1c
 /deepseek-ai-dsh-ptc-runtime-node/use-this-package/failures:
   en: e1bd21b71247a198
   zh: f479995b244c6715
 /deepseek-ai-dsh-ptc-runtime-node/understand-the-implementation:
-  en: 179d5b6d03964253
-  zh: b674b3531a5f9c3a
+  en: d459af44a595b21a
+  zh: 314558f4247a5de5
 /deepseek-ai-dsh-ptc-runtime-node/understand-the-implementation/launch-and-control:
-  en: 5c93014a885ed89e
-  zh: 21daedcd9de8cd7f
+  en: 01285f1093daa542
+  zh: 58acc1c8a9f131a3
 /deepseek-ai-dsh-ptc-runtime-node/understand-the-implementation/source-and-built-bootstraps:
-  en: cc2491a6f2fd2d22
-  zh: 2eb456563fb83c95
+  en: 530022e14bbbb3f7
+  zh: a67b599e151390ff
 /deepseek-ai-dsh-ptc-runtime-node/understand-the-implementation/runner-import-handling:
-  en: ccde763016c0e039
-  zh: fd881e88391a9d90
+  en: fb4db2915d1acf20
+  zh: 4398521a3cd47427
 /deepseek-ai-dsh-ptc-runtime-node/understand-the-implementation/source-map:
-  en: 287412993ada4d41
-  zh: bb5ee33f715f32e5
+  en: 54e3416f69dfa31b
+  zh: 31bb153c0b8e68aa
 /deepseek-ai-dsh-ptc-runtime-node/further-exploration:
-  en: 0a06768617d335c3
-  zh: f7bd296cc71e4255
+  en: ac2e2ae13d3f1394
+  zh: 5d08b9c658fcf83a
 /deepseek-ai-dsh-ptc-runtime-node/model-experience:
   en: 0775a88ff1aa3107
   zh: 09e9b23333daf8e0
@@ -57,8 +57,8 @@
   en: 40294c1c31b74824
   zh: d91e7b78c0619c7e
 /deepseek-ai-dsh-ptc-runtime-node/known-limitations-and-deferred-work:
-  en: d3063dffa37bdccf
-  zh: 65b98313a82f2db8
+  en: 8d1611035b36bf03
+  zh: e58d4104422ad058
 /deepseek-ai-dsh-ptc-runtime-node/known-limitations-and-deferred-work/dev-note:
-  en: c79dc46f0365fa7f
-  zh: 82c5818aee6d783d
+  en: 6373aba4e08f7205
+  zh: 2a8c33d1f2839df4

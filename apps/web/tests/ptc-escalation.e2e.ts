@@ -21,13 +21,7 @@ const PROMPT_PREFIX = 'Use run_code with timeoutMs 120000 and direct Node filesy
   + 'I will answer the approval prompt. '
 
 const VARIANTS = [{
-  executionMode: 'per-call',
-  dir: 'ptc-escalation-approved',
-  fixture: 'session.v3.jsonl',
-  prompt: `${PROMPT_PREFIX}After the file is written, reply DONE and stop.`,
-  followUp: undefined,
-}, {
-  executionMode: 'persistent-in-memory',
+  executionMode: 'scoped-repl',
   dir: 'ptc-escalation-approved-scoped',
   fixture: 'session.v4.jsonl',
   prompt: `${PROMPT_PREFIX}In the approved retry, also declare \`const escalationMarker = "ESCALATED"\`. `
@@ -49,8 +43,6 @@ describe.each(VARIANTS)('web e2e: PTC program sandbox escalation ($executionMode
   beforeAll(async () => {
     scaffold = await launchWebScaffold({
       agentPresets: { default: 'ptc' },
-      // per-call programs are async function bodies; persistent-in-memory programs are scoped REPL statements.
-      ptcExecutionMode: executionMode,
       compareReplaySession: true,
       ...(MODE === 'record' ? {} : { replayFixture: fixturePath, paceMs: 15 }),
     })

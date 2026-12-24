@@ -13,7 +13,7 @@ import type { Config } from '../src/index.ts'
 
 type Policy = { mode?: SandboxMode; workspaceRoot?: string }
 
-/** Mount the provider with its exact configuration, without the per-call default that `mountRuntime` adds. */
+/** Mount the provider with its exact configuration. */
 export async function mountConfiguredRuntime(ctx: Context, config: Config, policy: Policy = {}) {
   onTestFinished(async () => { await ctx.fiber.dispose() })
   if (!ctx.get('sessions')) await ctx.plugin(SessionStore)
@@ -27,7 +27,7 @@ export async function mountConfiguredRuntime(ctx: Context, config: Config, polic
   return { runtime: ctx.ptcRuntime as NodeRuntime, fiber }
 }
 
-/** Mount the provider; suites exercise function bodies unless the configuration names an execution mode. */
+/** Mount the provider with the given configuration. */
 export async function mountRuntime(ctx: Context, config: Config = {}, policy: Policy = {}) {
-  return mountConfiguredRuntime(ctx, { executionMode: 'per-call', ...config }, policy)
+  return mountConfiguredRuntime(ctx, config, policy)
 }

@@ -129,7 +129,6 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
     id: name, name: `cordis:${name}`,
     ...name === 'agentPresets' ? { config: { default: 'standard' } } : {},
     ...name === 'sandboxPolicy' ? { config: { mode: 'danger-full-access', workspaceRoot: directory } } : {},
-    ...name === 'sharedRuntime' ? { config: { executionMode: 'per-call' } } : {},
     ...name === 'attachments' ? { config: { dshHome: directory } } : {},
     ...name === 'cua' ? { config: { timeoutMs, allowedApps: [{ id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' }] } } : {},
   }))
@@ -181,7 +180,7 @@ function observeProgramProcesses(ctx: Context) {
 it('presents the object API, retains raw bindings and CUA objects, and preserves guarded calls and screenshots', async () => {
   const { ctx, native, guarded, model, agent, provider, run } = await setup(programs)
   const processes = observeProgramProcesses(ctx)
-  expect(ctx.ptcRuntime.retainsState).toBe(false)
+  expect(ctx.ptcRuntime.retainsState).toBe(true)
   expect(ctx.tools.get('cua', agent)).toBeUndefined()
   expect(ctx.tools.get('cua_run_code', agent)).toBeDefined()
   await run()
@@ -230,7 +229,7 @@ it('presents the object API, retains raw bindings and CUA objects, and preserves
   expect(ctx.tools.getAll(agent).map(tool => tool.name)).toEqual(['outside_cua'])
   expect((await ctx.systemPrompt.assemble({ scope: agent })).sections.some(section => section.name === 'computer-use:dsh-cua')).toBe(false)
   expect(native.state).toEqual({ count: 2, openedChannels: 1, closedChannels: 1 })
-  expect(ctx.ptcRuntime.retainsState).toBe(false)
+  expect(ctx.ptcRuntime.retainsState).toBe(true)
 })
 
 it.each(['direct', 'binding'] as const)('reacquires CUA handles in a fork through a %s entry while the parent retains its handles', async (entry) => {
@@ -254,8 +253,11 @@ it.each(['direct', 'binding'] as const)('reacquires CUA handles in a fork throug
   child.followup(createUserMessage({ content: [{ type: 'text', text: 'Check the application handle.' }], source: { kind: 'user' } }))
   await child.whenIdle()
   const first = model.requests[0]!.messages.filter(message => message.role === 'user' && message.source?.kind === 'ptc-mode')
-  expect(first).toHaveLength(1)
-  expect(first[0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
+  expect(first).toHaveLength(entry === 'binding' ? 2 : 1)
+  const expectedIndex = entry === 'binding' ? 1 : 0
+  const block = first[expectedIndex]!.content[0] as { type: string; text?: string }
+  expect(block.type).toBe('text')
+  expect(block.text).toContain('fresh persistent PTC environment for `cua_run_code`')
   expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('undefined')
   model.toolName = 'cua_run_code'
   model.restart(['inspect(typeof app)'])

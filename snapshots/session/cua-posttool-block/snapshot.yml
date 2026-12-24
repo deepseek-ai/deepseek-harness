@@ -4,5 +4,5 @@ profile: headless
 composition: ptc
 recording: authored
 header:
-  class: cua-run-code-ptc
+  class: cua-run-code-ptc-scoped
 permission: danger-full-access

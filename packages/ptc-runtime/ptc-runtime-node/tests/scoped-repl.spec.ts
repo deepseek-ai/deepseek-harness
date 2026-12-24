@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   BINDING_GETTERS, BINDING_VALUES, RESERVED_PREFIX, buildProgramSource, scanProgram, ScopedReplScopes,
   type ScopedReplBinding, type ScopedReplRedeclaration,
-} from '../src/evaluators/scoped-repl.ts'
+} from '../src/evaluator/scoped-repl.ts'
 
 const filename = '/work/ptc-program-1.js'
 const scan = (code: string) => scanProgram(code, { filename })

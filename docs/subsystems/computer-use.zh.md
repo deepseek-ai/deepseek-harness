@@ -122,14 +122,16 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote animationsAvailable(): boolean
 
 /** Read PTC execution state separately from native permission checks.
- * @returns Whether the shared runtime retains memory and has an editable profile entry.
+ * @returns Whether the shared runtime retains memory across calls.
  */
-@Remote ptcConfiguration(): { persistent: boolean; writable: boolean }
+@Remote ptcConfiguration(): { persistent: boolean }
 
-/** Persist in-memory PTC execution through the existing profile editor and Loader lifecycle.
- * @returns Completion after the shared runtime reload; already-persistent runtimes are left intact.
+/** Verify that the shared PTC runtime retains in-memory state; dynamic persistence enablement is not supported.
+ * @returns Completion when the shared runtime is already persistent.
+ * @throws RemoteError `cua/ptc-runtime-unavailable` when no shared PTC runtime is mounted, or
+ *   `cua/ptc-persistence-unsupported` when the mounted runtime does not retain state.
  */
-@Remote async enablePersistentPtc(): Promise<void>
+@Remote enablePersistentPtc(): Promise<void>
 
 /**
  * Read current saved decisions without waiting for native discovery, system checks, or icons.

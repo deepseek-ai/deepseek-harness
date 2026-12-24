@@ -2558,14 +2558,8 @@
   "packages/ptc-runtime/ptc-runtime-node/src/environment.ts": {
     "d82e4cf28d99e0bd6cecf5b65c5459afa3675619c1c1b22c0803d4904b8a9a0d": 1
   },
-  "packages/ptc-runtime/ptc-runtime-node/src/evaluators/scoped-repl.ts": {
+  "packages/ptc-runtime/ptc-runtime-node/src/evaluator/scoped-repl.ts": {
     "1e912a47fc5f648ce0981e4a3aa785a42d351e51bbc2666858ed1970ee76e749": 1
-  },
-  "packages/ptc-runtime/ptc-runtime-node/src/evaluators/vm-script-await.ts": {
-    "ee75867459f10bcb5cf8a69ccb1a661e27dd99f9a113d04e09828ed8ab6f5edd": 1
-  },
-  "packages/ptc-runtime/ptc-runtime-node/src/execution.ts": {
-    "819d48ae1dfdf390525309d2b383261a547cd85ca35b07e27cbf41506081c7d9": 1
   },
   "packages/ptc-runtime/ptc-runtime-node/src/process.ts": {
     "a7d229fc98730001abea20fab41c5f400311e3ad47408132e786d05359b2ebd8": 1
@@ -2575,9 +2569,6 @@
   },
   "packages/ptc-runtime/ptc-runtime-node/tests/persistent-host.spec.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1
-  },
-  "packages/ptc-runtime/ptc-runtime-node/tests/process.spec.ts": {
-    "b473e3909d39a2f918e1420f7598ac58882a33e05e1fcab2a0d028ac6e8e81ee": 1
   },
   "packages/ptc-runtime/ptc-runtime-node/tests/scoped-repl.spec.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
@@ -3181,12 +3172,6 @@
     "2dd8fd940b5cd7be7d208fac54f0f240bc685f2eb751991483377520a52aed52": 1,
     "97112f7ba37e30d0f211d3ad43ab331773d27ae5008fec06c90f8dc50413f0c4": 1,
     "a5f973f03b69b53f3daab3c6b9e81b37943d1ee58d169e60f15d09c2d7a64a61": 1
-  },
-  "snapshots/session/cua-native/workspace/native-helper.mjs": {
-    "2dd8fd940b5cd7be7d208fac54f0f240bc685f2eb751991483377520a52aed52": 1,
-    "97112f7ba37e30d0f211d3ad43ab331773d27ae5008fec06c90f8dc50413f0c4": 1,
-    "a5f973f03b69b53f3daab3c6b9e81b37943d1ee58d169e60f15d09c2d7a64a61": 1,
-    "af443f9acde31a332d115db2098bfa7541029d97c80be36248f4e33a2e724564": 1
   },
   "snapshots/session/cua-run-code/native-channel.mjs": {
     "b67c8ccb0898b5beff8f1a3f590dc1ec1fd51b2c392b4261b0ac9fe00b11d4ed": 1,

@@ -6,5 +6,5 @@ recording: authored
 header:
   class: mcp-empty-ptc-scoped
   pin: true
-  systemPromptSource: ptc-persistent
+  systemPromptSource: ptc-persistent-scoped
   toolSchemasSource: ptc-turn-scoped

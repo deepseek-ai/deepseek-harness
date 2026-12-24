@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { createScopedReplEvaluator, type ScopedReplEvaluatorOptions } from '../src/evaluators/scoped-repl-evaluator.ts'
-import type { ProgramEvaluator } from '../src/evaluators/types.ts'
+import { createScopedReplEvaluator, type ScopedReplEvaluatorOptions } from '../src/evaluator/scoped-repl-evaluator.ts'
+import type { ProgramEvaluator } from '../src/evaluator/types.ts'
 
 type EvaluationResult = Parameters<Parameters<ProgramEvaluator['evaluate']>[1]>[0]
 

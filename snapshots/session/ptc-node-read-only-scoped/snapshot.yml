@@ -6,7 +6,7 @@ recording: authored
 header:
   class: ptc-node-read-only-scoped
   pin: true
-  systemPromptSource: ptc-persistent
+  systemPromptSource: ptc-persistent-scoped
   toolSchemasSource: ptc-turn-scoped
 replay:
   override: true

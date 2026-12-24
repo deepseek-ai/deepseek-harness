@@ -6,7 +6,7 @@ recording: authored
 header:
   class: ptc-policy-change
   pin: true
-  toolSchemasSource: ptc-turn
+  toolSchemasSource: ptc-turn-scoped
 replay:
   override: true
 permission: workspace-write

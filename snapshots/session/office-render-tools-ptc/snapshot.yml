@@ -9,7 +9,7 @@ sessionFormat:
   version: 4
   coverage: [retired-tools]
 header:
-  class: office-render-tools-ptc
+  class: office-render-tools-ptc-scoped
   # The retained input's skill load no longer resolves, so the Office tools never activate the pinned prompt change.
   promptChanges: 0
 workspace:

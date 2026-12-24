@@ -21,8 +21,7 @@ const PROMPT = 'Using ONE run_code program: run bash `echo CODE_ROUND_OK`, then 
   + 'catching its error in the program. Use `inspect(...)` to display an object with both outcomes. Then reply DONE and stop.'
 
 const VARIANTS = [
-  { executionMode: 'per-call', dir: 'ptc-round', fixture: 'session.v3.jsonl' },
-  { executionMode: 'persistent-in-memory', dir: 'ptc-round-scoped', fixture: 'session.v4.jsonl' },
+  { executionMode: 'scoped-repl', dir: 'ptc-round-scoped', fixture: 'session.v4.jsonl' },
 ] as const
 
 describe.each(VARIANTS)('web e2e: PTC mode round renders nested sub-calls ($executionMode)', ({ executionMode, dir, fixture }) => {
@@ -43,8 +42,6 @@ describe.each(VARIANTS)('web e2e: PTC mode round renders nested sub-calls ($exec
   beforeAll(async () => {
     scaffold = await launchWebScaffold({
       agentPresets: { default: 'ptc' },
-      // per-call programs are async function bodies; persistent-in-memory programs are scoped REPL statements.
-      ptcExecutionMode: executionMode,
       compareReplaySession: true,
       ...(MODE === 'record' ? {} : { replayFixture: FIXTURE, paceMs: 15 }),
     })

@@ -6,5 +6,5 @@ recording: authored
 header:
   class: ptc-scoped
   pin: true
-  systemPromptSource: ptc-persistent
+  systemPromptSource: ptc-persistent-scoped
 # Replays the ptc-turn programs as scoped REPL statements.
