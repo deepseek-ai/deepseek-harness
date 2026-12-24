@@ -285,9 +285,17 @@ it.each([undefined, 'enabled', 'dismissed'])('keeps only safe connector navigati
   expect(value.act).not.toHaveBeenCalled()
 })
 
-it('shows only the proposal identity without a cached lookup or a reply', async () => {
+it('keeps an unconfirmed action visible when the follow-up lookup is refused during reload', async () => {
+  await shown(props({ phase: 'unconfirmed' }, { status: 'refused', reason: 'closing' }))
+  expect(screen.getByRole('alert').textContent).toBe(zh.unconfirmed)
+  expect(screen.queryByText(zh.closing)).toBeNull()
+  expect(screen.getByRole('button', { name: zh.retryLookup })).toBeTruthy()
+})
+
+it.each([true, false])('shows only the proposal identity without a cached lookup or a reply (throws: %s)', async (throws) => {
   const value = props()
-  value.describe.mockResolvedValue(undefined)
+  if (throws) value.describe.mockRejectedValue(new Error('connection reset'))
+  else value.describe.mockResolvedValue(undefined)
   await shown(value)
   expect(screen.getByText(proposal.title)).toBeTruthy()
   expect(screen.getByText(zh.official)).toBeTruthy()
@@ -303,8 +311,8 @@ it.each([
   [zh.retry, 'enableFailedToast'],
 ] as const)('preserves %s offline and reports a click without sending it', async (label, key) => {
   const details = label === zh.enable || label === zh.retry ? available : installable
-  const decision = label === zh.approveBuilds ? { phase: 'failed', data: { pendingBuilds: BUILDS } }
-    : label === zh.retry ? { phase: 'failed' } : undefined
+  const retry = label === zh.retry ? { phase: 'failed' } : undefined
+  const decision = label === zh.approveBuilds ? { phase: 'failed', data: { pendingBuilds: BUILDS } } : retry
   const value = props(decision, details)
   value.connected.mockReturnValue(false)
   value.describe.mockResolvedValue(undefined)
@@ -349,6 +357,18 @@ it.each([
   await shown(value)
   fireEvent.click(screen.getByRole('button', { name: '启用' }))
   expect((await screen.findByRole('alert')).textContent).toBe(message)
+})
+
+it.each([
+  [{ status: 'refused', reason: 'access-denied' }, 'access-denied'],
+  [{ status: 'unconfirmed', reason: 'closing' }, 'unconfirmed'],
+] as const)('keeps the version warning and announces a new %s outcome once', async (result, key) => {
+  const value = props({ phase: 'failed', data: { errorCode: 'incompatible-version' } })
+  value.act.mockResolvedValue(result)
+  await shown(value)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh.retry })) })
+  expect(value.reportFailure).toHaveBeenCalledExactlyOnceWith(key)
+  expect(screen.getByRole('alert').textContent).toBe(zh['version-error'])
 })
 
 it.each([[zh.enable, true], [zh.enable, false], [zh.dismiss, false]] as const)('reads once after a reload refusal without replaying %s (recovered: %s)', async (label, recovered) => {

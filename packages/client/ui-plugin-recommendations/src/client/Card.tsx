@@ -38,7 +38,7 @@ export interface PluginCardServices {
   /** Whether a request can reach the host on the current connection. */
   readonly connected: () => boolean
   /** Announce a failed attempt only to the user who initiated it. */
-  readonly reportFailure: (key: 'enableFailedToast' | 'installFailedToast' | 'dismissFailedToast' | 'transport' | 'closing') => void
+  readonly reportFailure: (key: 'enableFailedToast' | 'installFailedToast' | 'dismissFailedToast' | 'transport' | RefusalKey | 'unconfirmed') => void
   /** Pick the interface language's text. */
   readonly resolveText: (text: LocalizedText) => string
 }
@@ -58,9 +58,10 @@ type CardData = z.infer<typeof dataSchema>
 /** Phases that still allow a retry; any other recorded phase is settled. */
 const OPEN_PHASES: readonly string[] = ['failed', 'unconfirmed']
 /** Refusal reasons with their own copy; any other reason reads as unavailable. */
-const REASON_KEYS: readonly RecommendationKey[] = ['unknown', 'unavailable', 'access-denied', 'not-live-root', 'closing']
+const REASON_KEYS = ['unknown', 'unavailable', 'access-denied', 'not-live-root', 'closing'] as const satisfies readonly RecommendationKey[]
+type RefusalKey = typeof REASON_KEYS[number]
 
-function reasonKey(reason: string): RecommendationKey {
+function reasonKey(reason: string): RefusalKey {
   return REASON_KEYS.find(key => key === reason) ?? 'unavailable'
 }
 
@@ -187,8 +188,13 @@ export function PluginCardBody({
   const available = current?.status === 'available' ? current : undefined
   const uninstalled = current?.status === 'installable' ? current : undefined
   const installable = uninstalled !== undefined
+  const parsed = dataSchema.safeParse(decision?.data ?? {})
+  const data: CardData = parsed.success ? parsed.data : {}
+  const versionConflict = phase === 'failed' && data.errorCode === 'incompatible-version'
   const run = useCallback(async (verb: CardVerb) => {
-    const failed = verb === 'dismiss' ? 'dismissFailedToast' : installable ? 'installFailedToast' : 'enableFailedToast'
+    const changeFailure = installable ? 'installFailedToast' : 'enableFailedToast'
+    const failed = verb === 'dismiss' ? 'dismissFailedToast' : changeFailure
+    const reportProblem = versionConflict ? reportFailure : setError
     if (!connected()) {
       reportFailure(failed)
       return
@@ -202,8 +208,8 @@ export function PluginCardBody({
       else if (result.status === 'refused' && result.reason === 'closing') {
         recovering = true
         reportFailure('closing')
-      } else if (result.status === 'refused') setError(reasonKey(result.reason))
-      else if (result.status === 'unconfirmed') setError('unconfirmed')
+      } else if (result.status === 'refused') reportProblem(reasonKey(result.reason))
+      else if (result.status === 'unconfirmed') reportProblem('unconfirmed')
       else if (verb !== 'dismiss' && result.status === 'settled' && result.decision.phase === 'failed') {
         const fields = result.decision.data
         if (fields?.errorCode !== 'incompatible-version' && !fields?.pendingBuilds) reportFailure(failed)
@@ -217,7 +223,7 @@ export function PluginCardBody({
       if (recovering) setLookup(undefined)
       setAttempt({ recovering })
     }
-  }, [act, connected, installable, reportFailure])
+  }, [act, connected, installable, reportFailure, versionConflict])
   const retryLookup = useCallback(() => {
     setError(undefined)
     setLookup(undefined)
@@ -225,8 +231,6 @@ export function PluginCardBody({
   }, [])
   const dismissCard = useCallback(() => { void run('dismiss') }, [run])
   if (name === undefined) return fallback
-  const parsed = dataSchema.safeParse(decision?.data ?? {})
-  const data: CardData = parsed.success ? parsed.data : {}
   const settled = phase !== undefined && !OPEN_PHASES.includes(phase)
   // A retry button carries the recorded failure across reloads. Only a live attempt raises a toast.
   const retryableFailure = phase === 'failed' && !installable && available?.enabled !== true
@@ -246,30 +250,35 @@ export function PluginCardBody({
   const failure = phase === 'failed' && (!retryableFailure || data.errorCode === 'incompatible-version') ? failureKey(data, installable) : undefined
   // A failed follow-up read must not obscure the outcome of the user's action.
   const actionProblem = offered ? error : undefined
-  const warning = failure === 'version-error' ? failure : lookupProblem === undefined ? undefined
-    : phase === 'unconfirmed' ? 'unconfirmed' : actionProblem ?? lookupProblem
+  let warning: RecommendationKey | undefined
+  if (versionConflict) warning = 'version-error'
+  else if (lookupProblem !== undefined) warning = phase === 'unconfirmed' ? 'unconfirmed' : actionProblem ?? lookupProblem
   const alert = actionProblem ?? failure
   const title = info === undefined ? proposal.title : resolveText(info.title)
   // Identify connectors even during the first lookup, before the Host returns the catalog entry.
   const connector = CONNECTOR_BUNDLES.some(bundle => bundle === name)
   const canOpenBundle = !connector || installed !== undefined
-  const showDetails = current === null ? undefined : installable ? preview : canOpenBundle ? openDetails : undefined
+  const bundleDetails = canOpenBundle && current !== null ? openDetails : undefined
+  const showDetails = installable ? preview : bundleDetails
   const description = info === undefined ? <span className={css.placeholder} /> : resolveText(info.description)
+  const descriptionLine = showDetails === undefined
+    ? <p id={descriptionId} className={css.description}>{description}</p>
+    : <span id={descriptionId} className={css.description}>{description}</span>
   const identity = <>
     <PluginTitle title={title} icon={info?.icon} official={t('official')} />
     {warning !== undefined ? <span id={descriptionId} role="alert" className={css.warning}>
       <IconWarningOutlineRegular size={12} aria-hidden="true" />
       {t(warning)}
-    </span> : (loading || info !== undefined) && (showDetails === undefined
-      ? <p id={descriptionId} className={css.description}>{description}</p>
-      : <span id={descriptionId} className={css.description}>{description}</span>)}
+    </span> : (loading || info !== undefined) && descriptionLine}
   </>
   const busy = pending !== undefined
+  const dismissLabel = pending === 'dismiss' ? t('working') : t('dismiss')
+  const describedBy = info === undefined && warning === undefined ? undefined : descriptionId
   const actions = offered && current !== null && !connect && <div className={css.actions}>
     {lookupProblem !== undefined ? <Button variant="primary" size="sm" disabled={busy} onClick={retryLookup}>
       {t('retryLookup')}
     </Button> : (!busy || pending === 'dismiss') && <Button variant="ghost" size="sm" className={css.dismiss} disabled={busy || loading} onClick={dismissCard}>
-      {t(pending === 'dismiss' ? 'working' : 'dismiss')}
+      {dismissLabel}
     </Button>}
     {enable && <PrimaryAction verb={primary} busy={busy} loading={loading} installable={installable}
       pending={pending} phase={phase} run={run} t={t} />}
@@ -278,7 +287,7 @@ export function PluginCardBody({
     <div className={css.summary}>
       <div className={css.info}>
         {showDetails === undefined ? identity : <button type="button" className={css.details} onClick={() => { showDetails(name) }}
-          aria-label={t('detailsFor', { title })} aria-describedby={info === undefined && warning === undefined ? undefined : descriptionId}>
+          aria-label={t('detailsFor', { title })} aria-describedby={describedBy}>
           {identity}
         </button>}
       </div>
