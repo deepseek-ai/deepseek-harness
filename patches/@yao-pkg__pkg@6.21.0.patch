@@ -18,7 +18,7 @@ index a0cb0de8491d4eff37aba7eaaeeec5934f5a9985..64007c35530e3affb26650c4a251c46d
              return (0, compress_type_1.getZstdCompressSync)();
          default: {
 diff --git a/prelude/sea-bootstrap.bundle.js b/prelude/sea-bootstrap.bundle.js
-index ac14980e953134f2285e326a5111cf52de717cf5..aa1606e738560389c220ef1a50111528e1f996f1 100644
+index ac14980e953134f2285e326a5111cf52de717cf5..5c1bd2d4542ab2162418ec32da8cedc05311f6a1 100644
 --- a/prelude/sea-bootstrap.bundle.js
 +++ b/prelude/sea-bootstrap.bundle.js
 @@ -63,6 +63,25 @@ var require_bootstrap_shared = __commonJS({
@@ -253,10 +253,14 @@ index ac14980e953134f2285e326a5111cf52de717cf5..aa1606e738560389c220ef1a50111528
    }
  });
  
-@@ -5560,7 +5661,6 @@ var require_sea_bootstrap_core = __commonJS({
+@@ -5560,7 +5661,9 @@ var require_sea_bootstrap_core = __commonJS({
      var insideSnapshot = vfs.insideSnapshot;
      var SNAPSHOT_PREFIX = vfs.SNAPSHOT_PREFIX;
-     shared.patchDlopen(insideSnapshot);
+-    shared.patchDlopen(insideSnapshot);
++    shared.patchDlopen(function (filename) {
++      if (process.platform === "win32") return vfs.virtualFs.internalModuleStat(filename) === 0;
++      return insideSnapshot(filename);
++    });
 -    shared.patchChildProcess(entrypoint2);
      shared.setupProcessPkg(entrypoint2, manifest2.entrypoint);
      if (manifest2.debug) {
