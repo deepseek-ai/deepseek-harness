@@ -964,7 +964,8 @@ export interface ForgeProvider extends ForgeDescription {
   changeRequestUrl(ref: ChangeRequestRef): string
   /**
    * Find open change requests whose head is `branch` in `repository`, excluding the default branch and forks. A host
-   * this provider does not serve, a refusal, and an answer it cannot read are failures.
+   * this provider does not serve, a refusal, a lookup the host does not answer, and an answer it cannot read are
+   * failures.
    */
   findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure>
   /** Report whether the provider can reach `host` with current credentials. */

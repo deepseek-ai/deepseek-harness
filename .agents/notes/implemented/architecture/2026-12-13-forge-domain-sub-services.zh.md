@@ -20,7 +20,7 @@ Status: implemented
 
 **六个名字去掉重复的域名词。**`review.read`、`review.write`、`review.submit`、`viewer.sources`、`viewer.list` 与 `viewer.count` 取代 `readReview`、`writeReview`、`submitReview`、`viewerSources`、`listForViewer` 与 `countForViewer`。
 
-**带类型的失败。**`findByHead` 在提供方不服务该主机、请求被拒绝、回答无法读取时返回 `ForgeFailure`。提供方对调用方参数的检查，以及对没有提供方的 forge 的调用，抛出带代码的 `ForgeError`，这是仓库的错误类型化规则对调用方需要分辨的失败的要求。Config 校验、注册表拒绝的注册，以及提供方无法使用的主机回答，抛出普通 `Error`。
+**带类型的失败。**`findByHead` 在提供方不服务该主机、请求被拒绝、主机没有应答、回答无法读取时返回 `ForgeFailure`。提供方对调用方参数的检查，以及对没有提供方的 forge 的调用，抛出带代码的 `ForgeError`，这是仓库的错误类型化规则对调用方需要分辨的失败的要求。Config 校验、注册表拒绝的注册，以及提供方无法使用的主机回答，抛出普通 `Error`。
 
 ## Alternatives considered
 

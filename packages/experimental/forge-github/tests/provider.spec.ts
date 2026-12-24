@@ -490,12 +490,17 @@ describe('GitHub provider head branch lookup', () => {
     await expect(provider(fakeGh(() => answer).run).findByHead(demo, 'topic', signal)).resolves.toEqual(failure)
   })
 
-  it('reports a gh that cannot start and passes every other rejection on', async () => {
-    await expect(provider(() => Promise.reject(new GhMissingError('gh was not found: gh'))).findByHead(demo, 'topic', signal))
-      .resolves.toEqual({ code: 'tool-missing', message: 'gh was not found: gh' })
-    await expect(provider(() => Promise.reject(new GhUnavailableError('gh could not start: spawn gh EACCES'))).findByHead(demo, 'topic', signal))
-      .resolves.toEqual({ code: 'unavailable', message: 'gh could not start: spawn gh EACCES' })
-    await expect(provider(() => Promise.reject(new GhTimeoutError('gh timed out'))).findByHead(demo, 'topic', signal)).rejects.toThrow('gh timed out')
+  it.each([
+    [new GhMissingError('gh was not found: gh'), 'tool-missing'],
+    [new GhUnavailableError('gh could not start: spawn gh EACCES'), 'unavailable'],
+    [new GhTimeoutError('gh timed out'), 'unavailable'],
+    [new GhOutputLimitError('gh output exceeds maxOutputBytes'), 'too-large'],
+  ] as const)('resolves to a failure when the gh process of the lookup fails', async (error, code) => {
+    await expect(provider(() => Promise.reject(error)).findByHead(demo, 'topic', signal)).resolves.toEqual({ code, message: error.message })
+  })
+
+  it('passes a cancelled lookup on as a rejection', async () => {
+    await expect(provider(() => Promise.reject(new Error('aborted'))).findByHead(demo, 'topic', signal)).rejects.toThrow('aborted')
   })
 })
 

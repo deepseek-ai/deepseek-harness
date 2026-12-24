@@ -20,7 +20,7 @@ English | [中文](2026-12-13-forge-domain-sub-services.zh.md)
 
 **Six names lose the repeated domain word.** `review.read`, `review.write`, `review.submit`, `viewer.sources`, `viewer.list`, and `viewer.count` replace `readReview`, `writeReview`, `submitReview`, `viewerSources`, `listForViewer`, and `countForViewer`.
 
-**Typed failures.** `findByHead` resolves to a `ForgeFailure` for a host the provider does not serve, a refusal, and an answer it cannot read. A provider's check of a caller's argument and a call for a forge without a provider throw `ForgeError` with a code, which the repository's typed-error rule requires of a failure a caller routes on. Config validation, a registration the registry refuses, and a host answer a provider cannot use throw a plain `Error`.
+**Typed failures.** `findByHead` resolves to a `ForgeFailure` for a host the provider does not serve, a refusal, a lookup the host does not answer, and an answer it cannot read. A provider's check of a caller's argument and a call for a forge without a provider throw `ForgeError` with a code, which the repository's typed-error rule requires of a failure a caller routes on. Config validation, a registration the registry refuses, and a host answer a provider cannot use throw a plain `Error`.
 
 ## Alternatives considered
 

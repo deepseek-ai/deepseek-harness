@@ -22,7 +22,7 @@ In `@deepseek-ai/dsh-experimental-forge`, the calls on one change request move f
 
 `ForgeProvider` groups its members under the same six names, with the same renames in `review` and `viewer`. Members that only work together form one nested group: `status.briefs`, `actions.reviewers`, `code.history`, and `review.viewed`. The registry calls each method on its group, so `this` inside a method is the group.
 
-`ForgeProvider.findByHead` and `ctx.forge.findByHead` resolve to a `ForgeFailure` where they rejected for an unserved host, a refusal, or an unreadable answer. A forge without a provider throws `ForgeError` with code `FORGE_PROVIDER_UNAVAILABLE`, and an argument a provider refuses throws it with `FORGE_INVALID_ARGUMENT`. Messages are unchanged.
+`ForgeProvider.findByHead` and `ctx.forge.findByHead` resolve to a `ForgeFailure` where they rejected for an unserved host, a refusal, a timeout, or an unreadable answer. A forge without a provider throws `ForgeError` with code `FORGE_PROVIDER_UNAVAILABLE`, and an argument a provider refuses throws it with `FORGE_INVALID_ARGUMENT`. Messages are unchanged.
 
 A third-party plugin is affected when it calls a moved method or `findByHead`, or implements `ForgeProvider`. The `forgePanel` Remote keeps its method names.
 

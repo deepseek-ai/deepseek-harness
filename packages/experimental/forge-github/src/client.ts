@@ -73,6 +73,26 @@ export class GitHubClient {
    * @returns the command's standard output, or why it produced none.
    */
   async read(args: readonly string[], signal: AbortSignal, input?: string): Promise<string | ForgeFailure> {
+    const output = await this.readOutput(args, signal, input)
+    if ('code' in output) return output
+    if (output.exitCode === 0) return output.stdout
+    const { message, status } = refusal(output)
+    if (AUTHENTICATION.test(output.stderr)) return { code: 'unauthenticated', message }
+    if (status === NOT_ACCEPTABLE || TOO_LARGE.test(output.stderr) || TOO_LARGE.test(output.stdout)) return { code: 'too-large', message }
+    if (status === TOO_MANY_REQUESTS || RATE_LIMIT.test(message)) return { code: 'rate-limited', message }
+    return { code: status === '404' || /could not resolve to a pullrequest/i.test(output.stderr) ? 'not-found' : 'unavailable', message }
+  }
+
+  /**
+   * Run one reading `gh` command and return its output whatever its exit code. A `gh` that cannot start, output over
+   * `maxOutputBytes`, and a run past `timeoutMs` become failures; every other rejection, cancellation included, passes
+   * on.
+   * @param args - `gh` arguments.
+   * @param signal - cancellation of the read.
+   * @param input - text for the command's standard input.
+   * @returns the command's output, or why the command produced none.
+   */
+  async readOutput(args: readonly string[], signal: AbortSignal, input?: string): Promise<GhOutput | ForgeFailure> {
     let output: GhOutput | GhUnavailableError
     try {
       output = await this.attempt(args, signal, input)
@@ -81,13 +101,7 @@ export class GitHubClient {
       if (error instanceof GhTimeoutError) return { code: 'unavailable', message: error.message }
       throw error
     }
-    if (output instanceof GhUnavailableError) return startFailure(output)
-    if (output.exitCode === 0) return output.stdout
-    const { message, status } = refusal(output)
-    if (AUTHENTICATION.test(output.stderr)) return { code: 'unauthenticated', message }
-    if (status === NOT_ACCEPTABLE || TOO_LARGE.test(output.stderr) || TOO_LARGE.test(output.stdout)) return { code: 'too-large', message }
-    if (status === TOO_MANY_REQUESTS || RATE_LIMIT.test(message)) return { code: 'rate-limited', message }
-    return { code: status === '404' || /could not resolve to a pullrequest/i.test(output.stderr) ? 'not-found' : 'unavailable', message }
+    return output instanceof GhUnavailableError ? startFailure(output) : output
   }
 
   /** Run one GraphQL request; a refusal, a body that is not GraphQL, and GraphQL errors become failures. */

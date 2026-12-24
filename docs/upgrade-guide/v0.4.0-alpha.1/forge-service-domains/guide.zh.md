@@ -22,7 +22,7 @@ description: "针对变更请求的调用从 ctx.forge 移到六个子服务，�
 
 `ForgeProvider` 按同样的六个名字给成员分组，`review` 与 `viewer` 里的成员同样改名。只能一起工作的成员组成一个嵌套分组：`status.briefs`、`actions.reviewers`、`code.history` 与 `review.viewed`。注册表在分组对象上调用每个方法，所以方法里的 `this` 是所在分组。
 
-提供方的 `findByHead` 和 `ctx.forge.findByHead` 在主机不受服务、请求被拒绝或回答无法读取时返回 `ForgeFailure`，此前是拒绝。forge 没有提供方时抛出 code 为 `FORGE_PROVIDER_UNAVAILABLE` 的 `ForgeError`，提供方拒绝某个参数时抛出 code 为 `FORGE_INVALID_ARGUMENT` 的 `ForgeError`。消息文本不变。
+提供方的 `findByHead` 和 `ctx.forge.findByHead` 在主机不受服务、请求被拒绝、超时或回答无法读取时返回 `ForgeFailure`，此前是拒绝。forge 没有提供方时抛出 code 为 `FORGE_PROVIDER_UNAVAILABLE` 的 `ForgeError`，提供方拒绝某个参数时抛出 code 为 `FORGE_INVALID_ARGUMENT` 的 `ForgeError`。消息文本不变。
 
 第三方插件调用了上表中被移动的方法、实现了 `ForgeProvider`，或调用了 `findByHead` 时受影响。`forgePanel` Remote 的方法名不变。
 

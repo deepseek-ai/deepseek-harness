@@ -1,7 +1,7 @@
 /** GitHub implementation of the forge provider contract. */
 
 import type { ChangeRequestRef, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
-import { firstLine, GitHubClient, graphqlErrors, parseJson, responseFailure, startFailure } from './client.ts'
+import { firstLine, GitHubClient, graphqlErrors, parseJson, responseFailure } from './client.ts'
 import { GhMissingError, GhUnavailableError, graphqlCall } from './gh.ts'
 import type { GhRunner } from './gh.ts'
 import { hasGraphqlFields, HEAD_QUERY, mapHeadResponse } from './graphql.ts'
@@ -68,8 +68,8 @@ export class GitHubProvider implements ForgeProvider {
     const failure = this.client.hostFailure(repository.host)
     if (failure !== undefined) return failure
     const { args, input } = graphqlCall(repository.host, HEAD_QUERY, { owner: repository.owner, name: repository.name, branch })
-    const output = await this.client.attempt(args, signal, input)
-    if (output instanceof GhUnavailableError) return startFailure(output)
+    const output = await this.client.readOutput(args, signal, input)
+    if ('code' in output) return output
     const body = parseJson(output.stdout)
     const refused = ({ code, message }: ForgeFailure): ForgeFailure => ({ code, message: `forge-github: head branch lookup failed: ${message}` })
     if (!hasGraphqlFields(body)) return refused(responseFailure(output, body))
