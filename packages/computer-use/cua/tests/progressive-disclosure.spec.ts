@@ -135,6 +135,17 @@ it('falls back to full inline guidance when skills service or skill tool is unav
   await withoutSkills.ctx.plugin(provider, {})
   const noServiceHandle = await withoutSkills.create('no-skills', 'standard')
   expect(await cuaPromptText(withoutSkills.ctx, noServiceHandle.agent)).toBe(EXPECTED_PROGRAM_TEXT)
+
+  const globalFallback = await setup({ withSkills: true, withSkillTool: false, withPresets: false })
+  await globalFallback.ctx.plugin(provider, { agentPreset: false })
+  expect(await cuaPromptText(globalFallback.ctx)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  const globalFallbackSkill = await globalFallback.ctx.skills.get('computer-use')
+  expect(globalFallbackSkill?.content).toBe(COMPUTER_USE_RULES)
+
+  const globalNoRules = await setup({ withSkills: true, withSkillTool: false, withPresets: false })
+  await globalNoRules.ctx.plugin(provider, { agentPreset: false, offerSkill: false })
+  expect(await cuaPromptText(globalNoRules.ctx)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  expect(await globalNoRules.ctx.skills.get('computer-use')).toBeUndefined()
 })
 
 it('supports all combinations of progressiveDisclosure and offerSkill', async () => {
@@ -199,6 +210,19 @@ it('discloses via tools.skill when PtcToolRegistry replaces the top-level tool r
   const section = assembly.sections.find(item => item.name === CUA_PROMPT_SECTION_NAME)?.text
   expect(section).toContain('inspect(await tools.skill({ name: "computer-use" }))')
   expect(section).not.toContain(RAW_GUIDANCE)
+
+  const stdPtcHandle = await withSkill.ctx.agents.create({
+    sessionId: brandString<SessionId>('ptc-root-cua-standard'),
+    setup: async (owner) => {
+      await withSkill.ctx.agentPresets.mount(owner, 'standard')
+      new PtcToolRegistry(owner, { name: 'run_code' }).mountRoot()
+    },
+  })
+  const stdToolStep = ToolStep.capture(withSkill.ctx.tools, stdPtcHandle.agent)
+  const stdAssembly = await withSkill.ctx.systemPrompt.assemble({ scope: stdPtcHandle.agent, toolStep: stdToolStep })
+  const stdSection = stdAssembly.sections.find(item => item.name === CUA_PROMPT_SECTION_NAME)?.text
+  expect(stdSection).toContain('cua_run_code')
+  expect(stdSection).toContain('inspect(await tools.skill({ name: "computer-use" }))')
 
   const withoutSkill = await setup({ withSkillTool: false })
   withoutSkill.ctx.provide('ptcRuntime', { language: 'typescript', programFormat: 'function-body', retainsState: true })

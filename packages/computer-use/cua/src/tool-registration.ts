@@ -113,11 +113,9 @@ function registerComputerUseProvider(
     get: (entry) => {
       const { rank: _rank, locator: _locator, ...summary } = entry
       const api = getApiGuidance().trim()
-      let content: string
-      if (isDisclosing()) {
-        content = rules !== undefined ? `# CUA API reference and platform rules\n\n${api}\n\n${rules}` : api
-      } else {
-        content = rules ?? ''
+      let content = api
+      if (rules !== undefined) {
+        content = isDisclosing() ? `# CUA API reference and platform rules\n\n${api}\n\n${rules}` : rules
       }
       return Promise.resolve({ ...summary, content })
     },
