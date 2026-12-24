@@ -190,7 +190,7 @@ export class SessionController extends TypertRemoteService {
       for (const sessionId of sessionIds) {
         const pending = this.pendingReleases.get(sessionId)
         if (pending !== undefined) pending.deleted = true
-        ctx.emit('api-session/deleted', sessionId)
+        ctx.emit('api-session/removed', sessionId)
       }
     })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
@@ -218,7 +218,7 @@ export class SessionController extends TypertRemoteService {
    * storage does not hold is deleted for clients. A failed storage read
    * publishes nothing, so the unavailable row that `agent/disposed` published
    * stays. Nothing is published once a deletion announced the Session during
-   * the read, which already published `api-session/deleted`.
+   * the read, which already published `api-session/removed`.
    * @param session - Session that left the registry.
    */
   private async publishRelease(session: Session): Promise<void> {
@@ -235,7 +235,7 @@ export class SessionController extends TypertRemoteService {
     }
     // Teardown disposes every Session; no client listens once this scope stops.
     if (pending.deleted || this.ctx.fiber.state !== FiberState.ACTIVE || this.ctx.sessions.get(session.id) !== undefined) return
-    if (record?.header.cwd === undefined) this.ctx.emit('api-session/deleted', session.id)
+    if (record?.header.cwd === undefined) this.ctx.emit('api-session/removed', session.id)
     else this.ctx.emit('api-session/added', this.listState.summarizeCold(record))
   }
 

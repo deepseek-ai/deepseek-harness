@@ -7056,20 +7056,20 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'summary', description: 'current list row for the Session.' }],
   },
   {
-    name: 'api-session/deleted',
-    mode: 'emit',
-    signature: '\'api-session/deleted\'(sessionId: SessionId): void',
-    summary: 'A Session is gone for clients: its stored history was permanently deleted, or it left the Host registry without a listable stored record.',
-    description: 'A Session is gone for clients: its stored history was permanently deleted, or it left the Host registry without a listable stored record. Clients drop the row in every case, including a durable subagent row.',
-    parameters: [{ name: 'sessionId', description: 'deleted Session identity.' }],
-  },
-  {
     name: 'api-session/error',
     mode: 'emit',
     signature: '\'api-session/error\'(sessionId: SessionId, message: string): void',
     summary: 'One Agent failed outside a durable turn position.',
     description: 'One Agent failed outside a durable turn position.',
     parameters: [{ name: 'sessionId', description: 'Agent and Session identity.' }, { name: 'message', description: 'user-safe failure chain.' }],
+  },
+  {
+    name: 'api-session/removed',
+    mode: 'emit',
+    signature: '\'api-session/removed\'(sessionId: SessionId): void',
+    summary: 'A Session is gone for clients: its stored history was permanently deleted, or it left the Host registry without a listable stored record.',
+    description: 'A Session is gone for clients: its stored history was permanently deleted, or it left the Host registry without a listable stored record. Clients drop the row in every case, including a durable subagent row.',
+    parameters: [{ name: 'sessionId', description: 'removed Session identity.' }],
   },
   {
     name: 'api-session/status',
