@@ -3,7 +3,7 @@ import type { CheckpointRows, DecodedSessionLog } from '@deepseek-ai/dsh-agent-l
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import ForgeService, { ForgeStatusService } from '@deepseek-ai/dsh-experimental-forge'
+import ForgeService from '@deepseek-ai/dsh-experimental-forge'
 import { buildSessionHeader } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -474,7 +474,7 @@ describe('forgeSession polls after commands', () => {
     create(session, 'unserved', UNSERVED)
     create(session, 'hidden', pullUrl(3))
     ctx.forgeSession.dismiss(session, pullUrl(3))
-    const announced = vi.spyOn(ForgeStatusService.prototype, 'expectChange')
+    const announced = vi.spyOn(ctx.forge.status, 'expectChange')
     onTestFinished(() => { announced.mockRestore() })
 
     push(session, 'push', 'feat')

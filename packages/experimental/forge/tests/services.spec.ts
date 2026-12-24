@@ -1,8 +1,12 @@
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it } from 'vitest'
-import ForgeService, {
-  ForgeActionService, ForgeCodeService, ForgeDiscussionService, ForgeReviewService, ForgeStatusService, ForgeViewerService,
-} from '../src/index.ts'
+import { ForgeActionService } from '../src/actions.ts'
+import { ForgeCodeService } from '../src/code.ts'
+import { ForgeDiscussionService } from '../src/discussion.ts'
+import ForgeService from '../src/index.ts'
+import { ForgeReviewService } from '../src/review.ts'
+import { ForgeStatusService } from '../src/status.ts'
+import { ForgeViewerService } from '../src/viewer.ts'
 import { forgeContext, ref } from './fake-provider.ts'
 
 let ctx: Context | undefined

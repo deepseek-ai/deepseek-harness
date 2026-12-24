@@ -16,16 +16,16 @@ import type {
   ForgeReviewChange,
 } from './types.ts'
 
-export { ForgeActionService } from './actions.ts'
-export { ForgeCodeService } from './code.ts'
-export { ForgeDiscussionService } from './discussion.ts'
+export type { ForgeActionService } from './actions.ts'
+export type { ForgeCodeService } from './code.ts'
+export type { ForgeDiscussionService } from './discussion.ts'
 export { ForgeError } from './errors.ts'
 export type { ForgeErrorCode } from './errors.ts'
 export { changeRequestKey } from './keys.ts'
-export { ForgeReviewService } from './review.ts'
-export { ForgeStatusService } from './status.ts'
+export type { ForgeReviewService } from './review.ts'
+export type { ForgeStatusService } from './status.ts'
 export type * from './types.ts'
-export { ForgeViewerService } from './viewer.ts'
+export type { ForgeViewerService } from './viewer.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
