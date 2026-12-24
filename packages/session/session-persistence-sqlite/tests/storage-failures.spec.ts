@@ -655,7 +655,7 @@ it('reports listener failures and joins successful consumer teardown through the
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
   await ctx.plugin(MemorySessionDataService)
-  logs.install(ctx)
+  logs.install(ctx, async () => {}, () => {})
   const session = await createLiveSession(ctx, { id: header().id })
   const writer = await logs.create(session.header)
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})

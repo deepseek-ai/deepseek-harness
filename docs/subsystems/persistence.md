@@ -376,6 +376,13 @@ Freshness: once an `append` or `flush` resolves, reads started afterwards on thi
 
 ```ts cordis-catalog
 /**
+ * Immediately emit any coalesced `session-persistence/flush` notifications
+ * with per-listener containment and clear the pending window timer. A derived
+ * index calls it before it trusts its view of the store.
+ */
+drainFlushed(): void
+
+/**
  * Create a new stored session and take its write ownership.
  * With `parentSource`, store the complete fork history before resolving:
  * the parent's first `endSeq` stored events, shared or copied, then the
@@ -465,6 +472,34 @@ abstract capabilities(): SessionPersistenceCapabilities
  *   {@link capabilities} reports `delete: false`.
  */
 abstract reserveDeletion( id: SessionId, options?: SessionPersistenceReserveDeletionOptions, ): Promise<SessionDeletionReservation>
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/session/session-persistence/src/index.ts`](../../packages/session/session-persistence/src/index.ts)
+
+<a id="session-persistence-events"></a>
+
+### `session-persistence/*` events
+
+<a id="session-persistenceflush--emit"></a>
+
+#### `session-persistence/flush` — emit
+
+Coalesced notification that one or more Sessions' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion). Emissions are batched over a coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()` or service teardown. Derived indexes reconcile the reported Sessions by point `stat` without full-store listings.
+
+```ts cordis-catalog
+/**
+ * Coalesced notification that one or more Sessions' durable representations changed
+ * in the mounted persistence backend (materialization, batch append, format or store
+ * migration, cold-archive restoration, or deletion). Emissions are batched over a
+ * coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()`
+ * or service teardown. Derived indexes reconcile the reported Sessions by
+ * point `stat` without full-store listings.
+ * @param sessionIds - deduplicated stored Session identities flushed in the window.
+ * @mode emit
+ */
+'session-persistence/flush'(sessionIds: readonly SessionId[]): void
 ```
 
 Types: [SessionId](core.md)

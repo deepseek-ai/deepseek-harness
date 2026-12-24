@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { meta, oneTurnLog, runPersistenceContract } from '../../session-persistence/tests/contract.ts'
 import { persistenceFixture } from './fixtures/persistence.ts'
@@ -12,11 +13,12 @@ runPersistenceContract('sqlite', async () => {
   const fixture = await persistenceFixture()
   const backend = await fixture.mount('sqlite')
   return {
+    context: backend.context,
     persistence: backend.persistence,
-    dispose: () => backend.context.fiber.dispose(),
+    dispose: () => backend.provider.dispose(),
     reopen: async () => {
       const reopened = await fixture.mount('sqlite')
-      return { persistence: reopened.persistence, dispose: () => reopened.context.fiber.dispose() }
+      return { persistence: reopened.persistence, dispose: () => reopened.provider.dispose() }
     },
   }
 })
@@ -79,5 +81,21 @@ describe('SQLite persistence plugin', () => {
     const reader = await reopened.persistence.open(session.id, 'read')
     expect((await reader.read()).events).toEqual(events)
     await reader.close()
+  })
+
+  it('reports the final write of buffered live events after provider disposal closes handles', async () => {
+    const fixture = await persistenceFixture()
+    const { persistence, context, provider } = await fixture.mount('sqlite')
+    await context.plugin(MemorySessionDataService)
+    const batches: (readonly SessionId[])[] = []
+    context.on('session-persistence/flush', (ids) => { batches.push(ids) })
+    const session = await createLiveSession(context, { id: meta('shutdown-notified').id })
+    await persistence.create(session.header)
+    persistence.drainFlushed()
+    batches.length = 0
+    session.append('turn/start', { turn: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    await provider.dispose()
+    expect(batches).toEqual([[session.id]])
   })
 })

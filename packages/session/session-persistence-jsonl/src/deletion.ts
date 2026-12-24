@@ -40,7 +40,8 @@ export interface JsonlDeletionOwner {
    */
   endReservation(id: SessionId, lease: SessionWriteLease | undefined): Promise<void>
   /**
-   * Forget every cached read of a deleted session directory.
+   * Forget every cached read of a deleted session directory and report the
+   * deletion through `session-persistence/flush`.
    * @param id - the deleted session.
    * @param dir - the session directory before its rename.
    */

@@ -24,7 +24,9 @@ const SQL = new SqlFiles()
 export const DERIVATIONS = builtinDerivations(SQL)
 
 /** Plugin defaults for the row encoding and derived tables of a directly constructed store. */
-export const STORE_DEFAULTS = { compression: 'zstd', sql: SQL, derivations: DERIVATIONS } as const satisfies Partial<SqliteStoreOptions>
+export const STORE_DEFAULTS = {
+  compression: 'zstd', sql: SQL, derivations: DERIVATIONS, notifyFlushed: () => {},
+} as const satisfies Partial<SqliteStoreOptions>
 
 /**
  * Construct a store with the plugin defaults and no-op provider callbacks.

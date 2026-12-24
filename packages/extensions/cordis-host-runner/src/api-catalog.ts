@@ -4599,6 +4599,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'readonly persistenceId: SessionPersistenceId | undefined',
+        description: 'Stable, provider-qualified identity of the logical store when known; equal values allow sharing derived caches.',
+        parameters: [],
+      },
+      {
+        signature: 'drainFlushed(): void',
+        description: 'Immediately emit any coalesced `session-persistence/flush` notifications with per-listener containment and clear the pending window timer. A derived index calls it before it trusts its view of the store.',
+        parameters: [],
+      },
+      {
         signature: 'abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>',
         description: 'Create a new stored session and take its write ownership. With `parentSource`, store the complete fork history before resolving: the parent\'s first `endSeq` stored events, shared or copied, then the continuation. A failed creation releases acquired write ownership; a failure before commit stores no child, while already committed history remains stored.',
         parameters: [{ name: 'header', description: 'the immutable header (id, version, cwd, lineage) to store.' }, { name: 'options', description: 'cancellation, inherited-prefix count, and optional fork source.' }],
@@ -7455,6 +7465,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Restore a reminder\'s Session through its embedding\'s owning controller.',
     description: 'Restore a reminder\'s Session through its embedding\'s owning controller. Call next() to use the Web Session controller.',
     parameters: [{ name: 'sessionId', description: 'Original Session receiving the reminder.' }],
+  },
+  {
+    name: 'session-persistence/flush',
+    mode: 'emit',
+    signature: '\'session-persistence/flush\'(sessionIds: readonly SessionId[]): void',
+    summary: 'Coalesced notification that one or more Sessions\' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion).',
+    description: 'Coalesced notification that one or more Sessions\' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion). Emissions are batched over a coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()` or service teardown. Derived indexes reconcile the reported Sessions by point `stat` without full-store listings.',
+    parameters: [{ name: 'sessionIds', description: 'deduplicated stored Session identities flushed in the window.' }],
   },
   {
     name: 'session-telemetry/record',
@@ -12691,6 +12709,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionPersistenceCreateOptions',
     declaration: 'export interface SessionPersistenceCreateOptions {\n    readonly signal?: AbortSignal;\n    readonly inheritedEventCount?: SessionLogOffset;\n    readonly parentSource?: {\n        readonly sessionId: SessionId;\n        readonly endSeq: SessionLogOffset;\n        readonly continuation: readonly SessionEvent[];\n    };\n}',
+  },
+  {
+    name: 'SessionPersistenceId',
+    declaration: 'export type SessionPersistenceId = Branded<\'SessionPersistenceId\'>;',
   },
   {
     name: 'SessionPersistenceListOptions',
