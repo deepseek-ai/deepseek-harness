@@ -11,8 +11,8 @@ import { modalSelector, observeComposition } from '@deepseek-ai/dsh-client-ui-pr
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
-import { CodeViewer } from './CodeViewer.tsx'
-import type { CodeViewerInjected, CodeViewerInput, FindShortcut } from './CodeViewer.tsx'
+import { LazyCodeViewer } from './LazyCodeViewer.tsx'
+import type { CodeViewerInjected, CodeViewerInput, FindShortcut } from './LazyCodeViewer.tsx'
 import { codeKeyAction } from './keys.ts'
 import type { CodeKeyAction } from './keys.ts'
 import { de, en, es, fr, ja, pt, ru, zh } from './locales.ts'
@@ -20,7 +20,7 @@ import type { CodeViewerLocaleKey } from './locales.ts'
 
 export type {
   CodeViewerInjected, CodeViewerInput, CodeViewerProps, CodeViewerScrollNavigation, FindShortcut,
-} from './CodeViewer.tsx'
+} from './LazyCodeViewer.tsx'
 export type { CodeViewerLocaleKey } from './locales.ts'
 
 const NS = 'codeViewer'
@@ -102,7 +102,7 @@ export function apply(ctx: ClientContext): void {
     scope: 'root',
     locale: NS,
     inject: injected,
-  }, CodeViewer), 'ui-code-viewer: code.viewer factory')
+  }, LazyCodeViewer), 'ui-code-viewer: code.viewer factory')
   ctx.inject(['theme'], (scope) => {
     scope.effect(() => {
       colorScheme.set(scope.theme.getTheme().active.colorScheme)

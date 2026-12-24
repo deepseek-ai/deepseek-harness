@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { EditorView } from '@codemirror/view'
-import { LanguageDescription, highlightingFor } from '@codemirror/language'
-import { languages } from '@codemirror/language-data'
+import { highlightingFor } from '@codemirror/language'
 import { SearchQuery, getSearchQuery, replaceNext, setSearchQuery } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
-import { CodeViewer } from '../src/client/CodeViewer.tsx'
-import type { CodeViewerProps } from '../src/client/CodeViewer.tsx'
+import { LazyCodeViewer } from '../src/client/LazyCodeViewer.tsx'
+import type { CodeViewerProps } from '../src/client/LazyCodeViewer.tsx'
+import { LAZY_GRAMMARS } from '../src/client/grammar.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 
@@ -51,7 +51,7 @@ function editor(root: HTMLElement): EditorView {
 }
 
 async function renderCode(input: CodeViewerProps) {
-  const view = render(<CodeViewer {...input} />)
+  const view = render(<LazyCodeViewer {...input} />)
   await waitFor(() => { expect(view.container.querySelector('.cm-editor')).not.toBeNull() })
   return view
 }
@@ -63,7 +63,7 @@ function search(view: ReturnType<typeof render>, query: string): HTMLElement {
   return input
 }
 
-describe('CodeViewer', () => {
+describe('LazyCodeViewer', () => {
   it.each([
     ['src/space # question?.TS', 'typescript'],
     ['C:/project/module.MJS', 'javascript'],
@@ -90,23 +90,20 @@ describe('CodeViewer', () => {
   })
 
   it('renders unbundled grammar paths and omitted paths as plain code without reporting a highlight failure', async () => {
-    const dockerfile = LanguageDescription.matchFilename(languages, 'Dockerfile')!
-    const ocaml = LanguageDescription.matchFilename(languages, 'main.ml')!
-    const dockerfileLoad = vi.spyOn(dockerfile, 'load').mockRejectedValue(new Error('ui-code-viewer: this grammar is not bundled'))
-    const ocamlLoad = vi.spyOn(ocaml, 'load').mockRejectedValue(new Error('ui-code-viewer: this grammar is not bundled'))
+    const get = vi.spyOn(LAZY_GRAMMARS, 'get')
     const view = await renderCode(props('FROM scratch\n', { path: 'Dockerfile', partial: true, wrap: true }))
     expect(view.container.querySelector('[data-code-viewer]')).not.toBeNull()
     expect(view.getByRole('button', { name: 'Find in file' })).toBeTruthy()
     expect(view.getByRole('button', { name: 'Copy' })).toBeTruthy()
     expect(view.getByText('Search includes loaded content only')).toBeTruthy()
     expect(view.queryByRole('status')).toBeNull()
-    expect(dockerfileLoad).not.toHaveBeenCalled()
+    expect(get).not.toHaveBeenCalled()
     expect(editor(view.container).state.doc.toString()).toBe('FROM scratch\n')
     expect(editor(view.container).contentDOM.classList.contains('cm-lineWrapping')).toBe(true)
-    view.rerender(<CodeViewer {...props('let x = 1\n', { path: 'src/main.ml' })} />)
-    expect(ocamlLoad).not.toHaveBeenCalled()
+    view.rerender(<LazyCodeViewer {...props('let x = 1\n', { path: 'src/main.ml' })} />)
+    expect(get).not.toHaveBeenCalled()
     expect(view.queryByRole('status')).toBeNull()
-    view.rerender(<CodeViewer {...props('plain snippet', { path: undefined })} />)
+    view.rerender(<LazyCodeViewer {...props('plain snippet', { path: undefined })} />)
     expect(view.queryByRole('status')).toBeNull()
     expect(view.getByRole('button', { name: 'Copy' })).toBeTruthy()
   })
@@ -120,7 +117,7 @@ describe('CodeViewer', () => {
     fireEvent.click(view.getByRole('button', { name: 'Next' }))
     cm.scrollDOM.scrollTop = 50
     const appended = props('alpha\n/* comment\nstill comment */\nalpha', { scrollportRef, wrap: true })
-    view.rerender(<CodeViewer {...appended} />)
+    view.rerender(<LazyCodeViewer {...appended} />)
     expect(editor(view.container)).toBe(cm)
     expect(cm.contentDOM.classList.contains('cm-lineWrapping')).toBe(true)
     expect(cm.scrollDOM.scrollTop).toBe(50)
@@ -128,7 +125,7 @@ describe('CodeViewer', () => {
     expect(view.getByRole('textbox', { name: 'Find' })).toBe(input)
     fireEvent.click(view.getByRole('button', { name: 'Next' }))
     expect(cm.state.selection.main.from).toBe(cm.state.doc.length - 5)
-    view.rerender(<CodeViewer {...props('replacement alpha', { scrollportRef })} />)
+    view.rerender(<LazyCodeViewer {...props('replacement alpha', { scrollportRef })} />)
     expect(editor(view.container)).toBe(cm)
     expect(cm.contentDOM.classList.contains('cm-lineWrapping')).toBe(false)
     expect(getSearchQuery(cm.state).search).toBe('alpha')
@@ -167,7 +164,7 @@ describe('CodeViewer', () => {
     document.body.append(externalTrigger)
     externalTrigger.focus()
     expect(document.activeElement).toBe(externalTrigger)
-    view.rerender(<CodeViewer {...initial} t={translate(zh)} />)
+    view.rerender(<LazyCodeViewer {...initial} t={translate(zh)} />)
     expect(document.activeElement).toBe(externalTrigger)
     expect(view.getByRole('textbox', { name: '查找' }).getAttribute('placeholder')).toBe('查找')
     expect(view.getByRole('button', { name: '下一处' })).toBeTruthy()
@@ -179,7 +176,7 @@ describe('CodeViewer', () => {
     // Focus inside a find-panel control is restored to its localized counterpart across a locale switch.
     zhRegex.focus()
     expect(document.activeElement).toBe(zhRegex)
-    view.rerender(<CodeViewer {...initial} t={translate(en)} />)
+    view.rerender(<LazyCodeViewer {...initial} t={translate(en)} />)
     expect(document.activeElement).toBe(view.getByRole('button', { name: 'Regular expression', pressed: true }))
 
     fireEvent.click(view.getByRole('button', { name: 'Close search' }))
@@ -203,16 +200,16 @@ describe('CodeViewer', () => {
     const cm = editor(view.container)
     const rows = () => [...view.container.querySelectorAll<HTMLElement>('.cm-line')]
     const kinds = () => rows().map(row => row.dataset.diffLine)
-    expect(kinds()).toEqual(['meta', 'meta', 'meta', 'meta', 'hunk', undefined])
+    await waitFor(() => { expect(kinds()).toEqual(['meta', 'meta', 'meta', 'meta', 'hunk', undefined]) })
     search(view, 'added')
-    view.rerender(<CodeViewer {...initial} code={source} partial={false} />)
+    view.rerender(<LazyCodeViewer {...initial} code={source} partial={false} />)
     expect(editor(view.container)).toBe(cm)
     expect(kinds().slice(6)).toEqual(['del', 'meta', 'add', 'meta', 'meta', 'hunk', 'del', 'add', 'hunk', 'add', 'meta', 'meta'])
     expect([...view.container.querySelectorAll('[data-diff-marker]')].map(node => node.textContent)).toEqual([' ', '-', '+', '-', '+', '+'])
     expect(rows().map(row => row.textContent).join('\n')).toBe(source)
     fireEvent.click(view.getByRole('button', { name: 'Next' }))
     expect(cm.state.selection.main.from).toBe(source.indexOf('added'))
-    view.rerender(<CodeViewer {...initial} code={'plain\n-old\n+new'} partial={false} />)
+    view.rerender(<LazyCodeViewer {...initial} code={'plain\n-old\n+new'} partial={false} />)
     expect(kinds()).toEqual([undefined, 'del', 'add'])
     expect(cm.state.doc.toString()).toBe('plain\n-old\n+new')
   })
@@ -221,9 +218,9 @@ describe('CodeViewer', () => {
     const scrollportRef = vi.fn()
     const initial = props('---', { path: 'fix.patch', scrollportRef })
     const view = await renderCode(initial)
-    expect(view.container.querySelector('[data-diff-line="del"]')?.textContent).toBe('---')
+    await waitFor(() => { expect(view.container.querySelector('[data-diff-line="del"]')?.textContent).toBe('---') })
     const source = '--- a/t\n+++ b/t\n@@ -1 +1 @@\n\n--- a/u\n@@ malformed\n+++ b/u'
-    view.rerender(<CodeViewer {...initial} code={source} />)
+    view.rerender(<LazyCodeViewer {...initial} code={source} />)
     expect([...view.container.querySelectorAll('[data-diff-line="meta"]')].map(node => node.textContent))
       .toEqual(['--- a/t', '+++ b/t', '--- a/u', '+++ b/u'])
     expect(editor(view.container).state.doc.toString()).toBe(source)
@@ -234,7 +231,7 @@ describe('CodeViewer', () => {
     const view = await renderCode(props('/* open comment', { scrollportRef }))
     const commentSel = `.${highlightingFor(editor(view.container).state, [tags.comment])!.trim().split(/\s+/u).join('.')}`
     await waitFor(() => { expect(view.container.querySelector(commentSel)).not.toBeNull() })
-    view.rerender(<CodeViewer {...props('/* open comment\ncontinued */\nconst text = "<h1>source</h1>"', { scrollportRef })} />)
+    view.rerender(<LazyCodeViewer {...props('/* open comment\ncontinued */\nconst text = "<h1>source</h1>"', { scrollportRef })} />)
     await waitFor(() => { expect([...view.container.querySelectorAll(commentSel)].map(node => node.textContent)).toContain('continued */') })
     expect(view.container.querySelector('h1')).toBeNull()
   })
@@ -309,7 +306,7 @@ describe('CodeViewer', () => {
     const cm = editor(view.container)
     const input = search(view, 'alpha') as HTMLInputElement
     expect(view.getByText('? of 1')).toBeTruthy()
-    view.rerender(<CodeViewer {...props('alpha\nbeta alpha', { scrollportRef })} />)
+    view.rerender(<LazyCodeViewer {...props('alpha\nbeta alpha', { scrollportRef })} />)
     expect(view.getByText('? of 2')).toBeTruthy()
     cm.dispatch({ selection: { anchor: 11, head: 16 } })
     expect(view.getByText('2 of 2')).toBeTruthy()
@@ -442,7 +439,7 @@ describe('CodeViewer', () => {
     cm.dispatch({ selection: { anchor: 11, head: 16 } })
     expect(view.getByText('2 of 2')).toBeTruthy()
     expect(scans).toHaveBeenCalledTimes(1)
-    view.rerender(<CodeViewer {...props('alpha beta alpha\nalpha', { scrollportRef })} />)
+    view.rerender(<LazyCodeViewer {...props('alpha beta alpha\nalpha', { scrollportRef })} />)
     expect(view.getByText('2 of 3')).toBeTruthy()
     expect(scans).toHaveBeenCalledTimes(2)
     fireEvent.input(input, { target: { value: 'beta' } })
@@ -453,7 +450,6 @@ describe('CodeViewer', () => {
   it('recounts a whole-word query when the selection enters an embedded language with other word characters', async () => {
     // HTML counts "-" as a word character and JavaScript does not: "foo" in "foo-bar" is a whole word only in the script.
     const text = '<script>const foo = "foo-bar";</script><div>foo-bar</div>'
-    await LanguageDescription.matchLanguageName(languages, 'html')!.load()
     const view = await renderCode(props(text, { path: 'page.html' }))
     const cm = editor(view.container)
     await waitFor(() => { expect(cm.state.languageDataAt('wordChars', text.indexOf('foo'))).toEqual(['$']) })
@@ -504,10 +500,10 @@ describe('CodeViewer', () => {
   })
 
   it('ignores a grammar that finishes successfully after the viewer unmounts', async () => {
-    const language = LanguageDescription.matchLanguageName(languages, 'typescript')!
-    const support = await language.load()
+    const originalGet = LAZY_GRAMMARS.get.bind(LAZY_GRAMMARS)
+    const support = await originalGet('typescript')!()
     const pending = Promise.withResolvers<typeof support>()
-    vi.spyOn(language, 'load').mockReturnValueOnce(pending.promise)
+    vi.spyOn(LAZY_GRAMMARS, 'get').mockImplementation(id => (id === 'typescript' ? () => pending.promise : originalGet(id)))
     const view = await renderCode(props('alpha'))
     view.unmount()
     await act(async () => { pending.resolve(support); await pending.promise })
@@ -515,21 +511,22 @@ describe('CodeViewer', () => {
   })
 
   it('keeps source and search usable when a grammar fails, clears the notice on path change and retry success, and ignores late failure after unmount', async () => {
-    const language = LanguageDescription.matchLanguageName(languages, 'typescript')!
-    const support = await language.load()
+    const originalGet = LAZY_GRAMMARS.get.bind(LAZY_GRAMMARS)
+    const support = await originalGet('typescript')!()
     const pending = Promise.withResolvers<typeof support>()
-    vi.spyOn(language, 'load')
+    const loadTs = vi.fn<() => Promise<typeof support>>()
       .mockReturnValueOnce(Promise.reject(new Error('chunk unavailable')))
       .mockResolvedValueOnce(support)
       .mockReturnValueOnce(pending.promise)
+    vi.spyOn(LAZY_GRAMMARS, 'get').mockImplementation(id => (id === 'typescript' ? loadTs : originalGet(id)))
     const view = await renderCode(props('const alpha = 1', { path: 'source.ts' }))
     await waitFor(() => { expect(view.getByRole('status').textContent).toBe(en.highlightFailed) })
     search(view, 'alpha')
     expect(editor(view.container).state.doc.toString()).toBe('const alpha = 1')
-    view.rerender(<CodeViewer {...props('const alpha = 1', { path: 'script.py' })} />)
+    view.rerender(<LazyCodeViewer {...props('const alpha = 1', { path: 'script.py' })} />)
     expect(view.queryByRole('status')).toBeNull()
     // Switching back to the previously failed path clears the stale failure and stays clear once loading succeeds.
-    view.rerender(<CodeViewer {...props('const alpha = 1', { path: 'source.ts' })} />)
+    view.rerender(<LazyCodeViewer {...props('const alpha = 1', { path: 'source.ts' })} />)
     expect(view.queryByRole('status')).toBeNull()
     const kwSel = `.${highlightingFor(editor(view.container).state, [tags.keyword])!.trim().split(/\s+/u).join('.')}`
     await waitFor(() => { expect(view.container.querySelector(kwSel)?.textContent).toBe('const') })
@@ -542,11 +539,13 @@ describe('CodeViewer', () => {
   })
 
   it('preserves the highlight failure notice on initial mount when a cached editor rejects grammar loading in a microtask before passive effects flush', async () => {
-    // Warm the module-level loadedEditor cache first so the next viewer mounts PreviewEditor synchronously in its ref callback.
+    // Warm the lazy viewer chunk first so the next viewer mounts CodeViewer synchronously on first render.
     const warm = await renderCode(props('const warm = 1'))
     warm.unmount()
-    const language = LanguageDescription.matchLanguageName(languages, 'typescript')!
-    vi.spyOn(language, 'load').mockImplementationOnce(() => Promise.reject(new Error('grammar load failed')))
+    const originalGet = LAZY_GRAMMARS.get.bind(LAZY_GRAMMARS)
+    vi.spyOn(LAZY_GRAMMARS, 'get').mockImplementation(
+      id => (id === 'typescript' ? () => Promise.reject(new Error('grammar load failed')) : originalGet(id)),
+    )
     const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined }
     const previousActEnv = actEnv.IS_REACT_ACT_ENVIRONMENT
     actEnv.IS_REACT_ACT_ENVIRONMENT = false
@@ -554,7 +553,7 @@ describe('CodeViewer', () => {
     document.body.appendChild(host)
     const root = createRoot(host)
     try {
-      root.render(<CodeViewer {...props('const alpha = 1', { path: 'source.ts' })} />)
+      root.render(<LazyCodeViewer {...props('const alpha = 1', { path: 'source.ts' })} />)
       await waitFor(() => {
         expect(host.querySelector('[role="status"]')?.textContent).toBe(en.highlightFailed)
       })
@@ -579,7 +578,7 @@ describe('CodeViewer', () => {
     fireEvent.click(view.getByRole('button', { name: 'Next' }))
     cm.scrollDOM.scrollTop = 42
     // Passing a new inline callback identity must rebind the ref without recreating PreviewEditor.
-    view.rerender(<CodeViewer {...props('alpha beta alpha', { scrollportRef: secondRef })} />)
+    view.rerender(<LazyCodeViewer {...props('alpha beta alpha', { scrollportRef: secondRef })} />)
     expect(editor(view.container)).toBe(cm)
     expect(getSearchQuery(cm.state).search).toBe('alpha')
     expect(cm.state.selection.main).toMatchObject({ from: 0, to: 5 })
@@ -588,7 +587,7 @@ describe('CodeViewer', () => {
     expect(secondRef).toHaveBeenCalledTimes(1)
     expect(secondRef).toHaveBeenLastCalledWith(cm.scrollDOM, firstNavigation)
     // Removing scrollportRef detaches the previous callback while keeping the mounted editor intact.
-    view.rerender(<CodeViewer {...props('alpha beta alpha', { scrollportRef: undefined })} />)
+    view.rerender(<LazyCodeViewer {...props('alpha beta alpha', { scrollportRef: undefined })} />)
     expect(editor(view.container)).toBe(cm)
     expect(secondRef).toHaveBeenLastCalledWith(null, undefined)
   })

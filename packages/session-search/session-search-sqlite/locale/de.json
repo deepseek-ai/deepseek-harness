@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SQLite-Sitzungssuche",
+    "description": "Durchsucht den Sitzungsverlauf nach beliebigen Teilzeichenfolgen in Titeln, Eingaben, Antworten, Denkschritten und Werkzeugen."
+  }
+}

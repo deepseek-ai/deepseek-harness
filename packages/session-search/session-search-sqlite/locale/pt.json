@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Pesquisa de sessões SQLite",
+    "description": "Pesquisa qualquer trecho de texto em títulos, prompts, respostas, raciocínio e ferramentas do histórico de sessões."
+  }
+}

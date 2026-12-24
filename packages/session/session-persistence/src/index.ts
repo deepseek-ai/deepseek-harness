@@ -7,6 +7,7 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionHandle, SessionAccess } from './handle.ts'
 import type { SessionLocation } from './errors.ts'
@@ -180,7 +181,30 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     sessionPersistence: SessionPersistence
   }
+
+  interface Events {
+    /**
+     * Coalesced notification that one or more Sessions' durable representations changed
+     * in the mounted persistence backend (materialization, batch append, format or store
+     * migration, cold-archive restoration, or deletion). Emissions are batched over a
+     * coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()`
+     * or service teardown. Derived indexes reconcile the reported Sessions by
+     * point `stat` without full-store listings.
+     * @param sessionIds - deduplicated stored Session identities flushed in the window.
+     * @mode emit
+     */
+    'session-persistence/flush'(sessionIds: readonly SessionId[]): void
+  }
 }
+
+/**
+ * Stable, provider-qualified identity of a logical persistence store across
+ * service instances and process restarts.
+ */
+export type SessionPersistenceId = Branded<'SessionPersistenceId'>
+
+/** Coalescing window (200 ms = 5 Hz max) for `session-persistence/flush` emissions. */
+const SESSION_PERSISTENCE_FLUSH_INTERVAL_MS = 200
 
 /**
  * Durable append-only session storage addressed through per-session handles.
@@ -205,9 +229,65 @@ declare module '@deepseek-ai/cordis' {
 export abstract class SessionPersistence extends Service {
   /** Process-local instance identity, stable through Context proxies and distinct after service replacement. */
   readonly identity: symbol = Symbol('sessionPersistence')
+  /** Stable, provider-qualified identity of the logical store when known; equal values allow sharing derived caches. */
+  readonly persistenceId: SessionPersistenceId | undefined
+  private readonly flushedIds = new Set<SessionId>()
+  private flushTimer: ReturnType<typeof setTimeout> | undefined
 
-  constructor(ctx: Context) {
+  /**
+   * @param ctx - plugin context.
+   * @param store - backend kind and absolute root of the logical store, when known.
+   */
+  constructor(ctx: Context, store?: { readonly kind: string; readonly root: string }) {
     super(ctx, 'sessionPersistence')
+    // Backends pass an absolute root, so equal stores yield equal identities.
+    this.persistenceId = store === undefined ? undefined : JSON.stringify([store.kind, store.root]) as SessionPersistenceId
+    ctx.effect(() => () => { this.drainFlushed() }, 'sessionPersistence.flushNotifications')
+  }
+
+  /**
+   * Record that a Session's durable representation changed in this backend,
+   * coalescing emissions across the `SESSION_PERSISTENCE_FLUSH_INTERVAL_MS` window.
+   * Does nothing while no `session-persistence/flush` listener is registered.
+   * @param sessionId - stored Session identity.
+   */
+  protected notifyFlushed(sessionId: SessionId): void {
+    // Without a listener, nothing is recorded and no window opens, so an idle backend keeps no timer; a later
+    // listener reconciles from its own scan.
+    if (!this.ctx.events._hooks['session-persistence/flush']?.length) return
+    this.flushedIds.add(sessionId)
+    if (this.flushTimer !== undefined) return
+    const timer = setTimeout(() => {
+      this.flushTimer = undefined
+      this.drainFlushed()
+    }, SESSION_PERSISTENCE_FLUSH_INTERVAL_MS)
+    timer.unref()
+    this.flushTimer = timer
+  }
+
+  /**
+   * Immediately emit any coalesced `session-persistence/flush` notifications
+   * with per-listener containment and clear the pending window timer. A derived
+   * index calls it before it trusts its view of the store.
+   */
+  drainFlushed(): void {
+    if (this.flushTimer !== undefined) {
+      clearTimeout(this.flushTimer)
+      this.flushTimer = undefined
+    }
+    if (this.flushedIds.size === 0) return
+    const batch = [...this.flushedIds]
+    this.flushedIds.clear()
+    for (const callback of this.ctx.events.dispatch('emit', ['session-persistence/flush', batch])) {
+      try {
+        const returned: unknown = callback(batch)
+        void Promise.resolve(returned).catch((error: unknown) => {
+          this.ctx.logger.warn(`session-persistence/flush listener rejected: ${String(error)}`)
+        })
+      } catch (error: unknown) {
+        this.ctx.logger.warn(`session-persistence/flush listener threw: ${String(error)}`)
+      }
+    }
   }
 
   /**
@@ -262,12 +342,15 @@ export abstract class SessionPersistence extends Service {
    * Observe one stored session without reading its event log or taking
    * ownership.
    *
-   * The snapshot's `revision` is an opaque change token comparable only
-   * against revisions from the same service instance and session id: equal
-   * revisions may be treated as an unchanged log; unequal revisions promise
-   * nothing. Write-ownership churn does not change a revision. It exists for
-   * derived read-model caches keyed off `stat`/`list`; it plays no part in
-   * open, read, or resume.
+   * The snapshot's `revision` is an opaque change token for one session id:
+   * equal revisions may be treated as an unchanged log; unequal revisions
+   * promise nothing. Revisions compare across service instances and process
+   * restarts of the store that {@link SessionPersistence.persistenceId} names;
+   * a backend without a `persistenceId` compares them only within one service
+   * instance. Replacing the store's files, such as restoring a backup, can
+   * repeat an earlier revision for a different log. Write-ownership churn does
+   * not change a revision. It exists for derived read-model caches keyed off
+   * `stat`/`list`; it plays no part in open, read, or resume.
    * @param id - the stored session to observe.
    * @param options - optional cancellation.
    * @returns the snapshot, or `undefined` when the session does not exist.

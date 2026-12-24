@@ -4671,6 +4671,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'readonly persistenceId: SessionPersistenceId | undefined',
+        description: 'Stable, provider-qualified identity of the logical store when known; equal values allow sharing derived caches.',
+        parameters: [],
+      },
+      {
+        signature: 'drainFlushed(): void',
+        description: 'Immediately emit any coalesced `session-persistence/flush` notifications with per-listener containment and clear the pending window timer. A derived index calls it before it trusts its view of the store.',
+        parameters: [],
+      },
+      {
         signature: 'abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>',
         description: 'Create a new stored session and take its write ownership. With `parentSource`, store the complete fork history before resolving: the parent\'s first `endSeq` stored events, shared or copied, then the continuation. A failed creation releases acquired write ownership; a failure before commit stores no child, while already committed history remains stored.',
         parameters: [{ name: 'header', description: 'the immutable header (id, version, cwd, lineage) to store.' }, { name: 'options', description: 'cancellation, inherited-prefix count, and optional fork source.' }],
@@ -4693,7 +4703,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'abstract stat(id: SessionId, options?: SessionPersistenceStatOptions): Promise<SessionPersistenceSnapshot | undefined>',
-        description: 'Observe one stored session without reading its event log or taking ownership.\n\nThe snapshot\'s `revision` is an opaque change token comparable only against revisions from the same service instance and session id: equal revisions may be treated as an unchanged log; unequal revisions promise nothing. Write-ownership churn does not change a revision. It exists for derived read-model caches keyed off `stat`/`list`; it plays no part in open, read, or resume.',
+        description: 'Observe one stored session without reading its event log or taking ownership.\n\nThe snapshot\'s `revision` is an opaque change token for one session id: equal revisions may be treated as an unchanged log; unequal revisions promise nothing. Revisions compare across service instances and process restarts of the store that SessionPersistence.persistenceId names; a backend without a `persistenceId` compares them only within one service instance. Replacing the store\'s files, such as restoring a backup, can repeat an earlier revision for a different log. Write-ownership churn does not change a revision. It exists for derived read-model caches keyed off `stat`/`list`; it plays no part in open, read, or resume.',
         parameters: [{ name: 'id', description: 'the stored session to observe.' }, { name: 'options', description: 'optional cancellation.' }],
         returns: 'the snapshot, or `undefined` when the session does not exist.',
       },
@@ -4979,6 +4989,37 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'data', description: 'writable data; the caller still owns it when this throws.' }, { name: 'options', description: '.mode - `create` for new data, `restore` for opened stored data.' }],
         returns: 'the store-owned session, not yet entered and read-only until announced.',
         throws: ['if a session with the data\'s id already exists or surface replay fails.'],
+      },
+    ],
+  },
+  {
+    key: 'sessionSearch',
+    summary: 'Abstract standalone session full-text search service (`ctx.sessionSearch`).',
+    description: 'Abstract standalone session full-text search service (`ctx.sessionSearch`).\n\nConcrete providers implement capabilities, stream, and searchSession; search collects stream frames into one bounded result for unary callers such as model tools.',
+    methods: [
+      {
+        signature: 'abstract capabilities(): SessionSearchCapabilities',
+        description: 'Report whether full-text search is enabled, which semantic fields are indexed, and the largest accepted `limit`.',
+        parameters: [],
+        returns: 'current provider capabilities.',
+      },
+      {
+        signature: 'abstract stream( query: SessionSearchQuery, options?: SessionSearchOptions, ): AsyncIterable<SessionSearchStreamFrame>',
+        description: 'Stream ranked cross-session or workspace-scoped search hits in bounded batches, ending with one `done` frame.',
+        parameters: [{ name: 'query', description: 'search text, scope, field selection, session filters, and result limit.' }, { name: 'options', description: 'cancellation signal, content-excerpt preference, and continuation flag.' }],
+        returns: 'ordered stream of `matches` batches followed by one terminal `done` frame.',
+      },
+      {
+        signature: 'async search( query: SessionSearchQuery, options?: SessionSearchOptions, ): Promise<SessionSearchResult>',
+        description: 'Collect the streamed cross-session or workspace-scoped hits into one bounded result, in arrival order, and stop reading the stream at its first `done` frame.',
+        parameters: [{ name: 'query', description: 'search text, scope, field selection, session filters, and result limit.' }, { name: 'options', description: 'cancellation signal, content-excerpt preference, and continuation flag, passed to {@link stream}.' }],
+        returns: 'collected session hits with the `hasMore` and `complete` indicators.',
+      },
+      {
+        signature: 'abstract searchSession( query: SessionSearchWithinQuery, options?: Pick<SessionSearchOptions, \'signal\'>, ): Promise<SessionSearchWithinResult>',
+        description: 'Search semantic fields within one session and return ranked highlighted matches.',
+        parameters: [{ name: 'query', description: 'target session identity, search text, field selection, and bounds.' }, { name: 'options', description: 'cancellation signal.' }],
+        returns: 'target session metadata and ranked field matches.',
       },
     ],
   },
@@ -7496,6 +7537,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Restore a reminder\'s Session through its embedding\'s owning controller.',
     description: 'Restore a reminder\'s Session through its embedding\'s owning controller. Call next() to use the Web Session controller.',
     parameters: [{ name: 'sessionId', description: 'Original Session receiving the reminder.' }],
+  },
+  {
+    name: 'session-persistence/flush',
+    mode: 'emit',
+    signature: '\'session-persistence/flush\'(sessionIds: readonly SessionId[]): void',
+    summary: 'Coalesced notification that one or more Sessions\' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion).',
+    description: 'Coalesced notification that one or more Sessions\' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion). Emissions are batched over a coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()` or service teardown. Derived indexes reconcile the reported Sessions by point `stat` without full-store listings.',
+    parameters: [{ name: 'sessionIds', description: 'deduplicated stored Session identities flushed in the window.' }],
   },
   {
     name: 'session-telemetry/record',
@@ -12810,6 +12859,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionPersistenceCreateOptions {\n    readonly signal?: AbortSignal;\n    readonly inheritedEventCount?: SessionLogOffset;\n    readonly parentSource?: {\n        readonly sessionId: SessionId;\n        readonly endSeq: SessionLogOffset;\n        readonly continuation: readonly SessionEvent[];\n    };\n}',
   },
   {
+    name: 'SessionPersistenceId',
+    declaration: 'export type SessionPersistenceId = Branded<\'SessionPersistenceId\'>;',
+  },
+  {
     name: 'SessionPersistenceListOptions',
     declaration: 'export interface SessionPersistenceListOptions {\n    readonly signal?: AbortSignal;\n}',
   },
@@ -12962,12 +13015,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionResumeQueueValue {\n    readonly accepted: true;\n}',
   },
   {
+    name: 'SessionSearchCapabilities',
+    declaration: 'export interface SessionSearchCapabilities {\n    readonly enabled: boolean;\n    readonly indexedFields: readonly SessionSearchField[];\n    readonly maxLimit: number;\n}',
+  },
+  {
     name: 'SessionSearchCursor',
     declaration: 'export type SessionSearchCursor = Branded<\'SessionSearchCursor\'>;',
   },
   {
     name: 'SessionSearchExecContext',
     declaration: 'export interface SessionSearchExecContext {\n    signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'SessionSearchField',
+    declaration: 'export type SessionSearchField = \'title\' | \'prompt\' | \'response\' | \'thinking\' | \'tool-call\' | \'tool-result\';',
+  },
+  {
+    name: 'SessionSearchHighlightSpan',
+    declaration: 'export interface SessionSearchHighlightSpan {\n    readonly start: number;\n    readonly end: number;\n}',
   },
   {
     name: 'SessionSearchHit',
@@ -12978,12 +13043,52 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionSearchItem {\n    readonly sessionId: SessionId;\n    readonly snippet: string;\n}',
   },
   {
+    name: 'SessionSearchMatch',
+    declaration: 'export interface SessionSearchMatch {\n    readonly field: SessionSearchField;\n    readonly seq: OptionalSessionSeq;\n    readonly time: number;\n    readonly snippet: string;\n    readonly highlights: readonly SessionSearchHighlightSpan[];\n}',
+  },
+  {
+    name: 'SessionSearchNumberRange',
+    declaration: 'export interface SessionSearchNumberRange {\n    readonly from?: number;\n    readonly to?: number;\n}',
+  },
+  {
+    name: 'SessionSearchOptions',
+    declaration: 'export interface SessionSearchOptions {\n    readonly signal?: AbortSignal;\n    readonly preferContentExcerpt?: boolean;\n    readonly continuation?: boolean;\n}',
+  },
+  {
     name: 'SessionSearchPage',
     declaration: 'export interface SessionSearchPage<T> {\n    items: readonly T[];\n    nextCursor?: SessionSearchCursor;\n}',
   },
   {
+    name: 'SessionSearchQuery',
+    declaration: 'export interface SessionSearchQuery {\n    readonly query: string;\n    readonly scope?: SessionSearchScope;\n    readonly requireCwd?: boolean;\n    readonly fields?: readonly SessionSearchField[];\n    readonly includeSessionIds?: readonly SessionId[];\n    readonly excludeSessionIds?: readonly SessionId[];\n    readonly origins?: readonly (SessionOrigin | null)[];\n    readonly parentSessions?: readonly (SessionId | null)[];\n    readonly createdAt?: SessionSearchNumberRange;\n    readonly eventTime?: SessionSearchNumberRange;\n    readonly eventSeq?: {\n        readonly from?: SessionSeq;\n        readonly to?: SessionSeq;\n    };\n    readonly limit?: number;\n}',
+  },
+  {
+    name: 'SessionSearchResult',
+    declaration: 'export interface SessionSearchResult {\n    readonly items: readonly SessionSearchSessionHit[];\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n}',
+  },
+  {
+    name: 'SessionSearchScope',
+    declaration: 'export type SessionSearchScope = {\n    readonly kind: \'global\';\n} | {\n    readonly kind: \'workspace\';\n    readonly paths: readonly string[];\n};',
+  },
+  {
+    name: 'SessionSearchSessionHit',
+    declaration: 'export interface SessionSearchSessionHit {\n    readonly sessionId: SessionId;\n    readonly title?: string;\n    readonly cwd?: string;\n    readonly createdAt: number;\n    readonly parentSession?: SessionId;\n    readonly match: SessionSearchMatch;\n}',
+  },
+  {
+    name: 'SessionSearchStreamFrame',
+    declaration: 'export type SessionSearchStreamFrame = {\n    readonly type: \'matches\';\n    readonly items: readonly SessionSearchSessionHit[];\n} | {\n    readonly type: \'done\';\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n    readonly progress?: {\n        readonly state: \'indexing\' | \'settled\' | \'failed\';\n        readonly counts?: {\n            readonly indexed: number;\n            readonly total: number;\n        };\n    };\n};',
+  },
+  {
     name: 'SessionSearchValue',
     declaration: 'export interface SessionSearchValue {\n    readonly items: readonly SessionSearchItem[];\n    readonly hasMore: boolean;\n}',
+  },
+  {
+    name: 'SessionSearchWithinQuery',
+    declaration: 'export interface SessionSearchWithinQuery {\n    readonly sessionId: SessionId;\n    readonly query: string;\n    readonly fields?: readonly SessionSearchField[];\n    readonly seq?: {\n        readonly from?: SessionSeq;\n        readonly to?: SessionSeq;\n    };\n    readonly time?: SessionSearchNumberRange;\n    readonly limit?: number;\n}',
+  },
+  {
+    name: 'SessionSearchWithinResult',
+    declaration: 'export interface SessionSearchWithinResult {\n    readonly sessionId: SessionId;\n    readonly cwd?: string;\n    readonly items: readonly SessionSearchMatch[];\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n}',
   },
   {
     name: 'SessionSeedEventState',
