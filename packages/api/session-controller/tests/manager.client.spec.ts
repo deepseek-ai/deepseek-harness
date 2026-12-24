@@ -1208,6 +1208,20 @@ describe('subagent catalogs', () => {
     expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(1)
   })
 
+  it('aborts the projection read of a released durable subagent and keeps its row', async ({ mock, remote }) => {
+    const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.projections>>>()
+    remote.session.projections.mockImplementation(() => response.promise)
+    const manager = makeManager(mock, remote)
+    manager.handleSessionAdded(summary(S2, { origin: 'subagent', parentSessionId: S1 }))
+    const read = manager.refreshProjections(S2)
+    const signal = remote.session.projections.mock.calls[0]?.[1]
+    released(manager, S2)
+    expect(signal?.aborted).toBe(true)
+    response.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: {} }))
+    await read
+    expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)).toMatchObject({ origin: 'subagent', running: false })
+  })
+
   it('represents a missing parent as an empty unavailable catalog', async ({ mock, remote }) => {
     remote.session.projections.mockImplementation(() => Promise.resolve(ok(null)))
     const manager = makeManager(mock, remote)

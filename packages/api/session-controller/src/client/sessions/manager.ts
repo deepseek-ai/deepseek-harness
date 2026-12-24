@@ -706,24 +706,23 @@ export class SessionManager {
   }
 
   /**
-   * Discard the projections of a Session whose Agent the Host released. Their sequence numbers belong to
-   * the released Agent's Host Session, so the summary that reports the release re-seeds them. A durable
-   * subagent keeps its projections as readable history, and a store holding a subagent catalog keeps its
-   * children addressable. A resident Session and its subscribers hold the store, so it is emptied in place.
+   * Stop the projection work of a Session whose Agent the Host released and discard its projections.
+   * Their sequence numbers belong to the released Agent's Host Session, so the summary that reports the
+   * release re-seeds them. A durable subagent keeps its projections as readable history, and a store
+   * holding a subagent catalog keeps its children addressable. A resident Session and its subscribers hold
+   * the store, so it is emptied in place.
    */
   private discardReleasedProjections(sessionId: SessionId): void {
-    const durableSubagent = this.subagentAddress(sessionId) !== undefined
-      || this.summaries.some(summary => summary.sessionId === sessionId && summary.origin === 'subagent')
-    if (durableSubagent) return
-    const store = this.projectionStores.get(sessionId)
-    const catalog = store?.values().subagentCatalog
-    if (catalog !== undefined && catalog.length > 0) return
-    if (this.sessions.has(sessionId)) store?.clear()
-    else this.projectionStores.delete(sessionId)
     this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
     this.projectionInflight.get(sessionId)?.controller.abort()
     this.projectionInflight.delete(sessionId)
     this.projectionLoads.delete(sessionId)
+    const durableSubagent = this.subagentAddress(sessionId) !== undefined
+      || this.summaries.some(summary => summary.sessionId === sessionId && summary.origin === 'subagent')
+    const catalog = this.projectionStores.get(sessionId)?.values().subagentCatalog
+    if (durableSubagent || (catalog !== undefined && catalog.length > 0)) return
+    if (this.sessions.has(sessionId)) this.projectionStores.get(sessionId)?.clear()
+    else this.projectionStores.delete(sessionId)
     this.notifier.markDirty()
   }
 
