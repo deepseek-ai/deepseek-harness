@@ -10,6 +10,7 @@ import { createSnapshotStore, type BoundActions } from '@deepseek-ai/dsh-client-
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 // Type-only service and declaration merges used by this assembly.
+import type {} from '@deepseek-ai/dsh-client-commands/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
@@ -118,17 +119,6 @@ interface WorkspaceNavigation {
     workspaceId: Parameters<ConversationShellInjected['openWorkspace']>[0],
     beforeOpen: (sessionId: SessionId) => void,
   ): Promise<void>
-}
-
-/** Action registration used by the composer without importing its command-UI consumer. */
-interface FileCommandRegistry {
-  register(contribution: {
-    name: string
-    label(): string
-    icon: typeof IconPaperclipOutlineRegular
-    available(session: { sessionId: SessionId }): boolean
-    ui: { kind: 'action'; run(session: { sessionId: SessionId }): void }
-  }): () => void
 }
 
 /** Resolve the session-scoped Conversation action face, failing loud. */
@@ -303,8 +293,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   const composerBlocks = new ComposerBlockRegistry()
 
   ctx.inject(['commandUi'], (scope) => {
-    const commands = scope.get('commandUi') as FileCommandRegistry
-    scope.effect(() => commands.register({
+    scope.effect(() => scope.commandUi.register({
       name: 'file',
       label: () => t('input.file'),
       icon: IconPaperclipOutlineRegular,

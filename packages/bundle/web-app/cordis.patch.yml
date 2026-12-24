@@ -495,6 +495,9 @@
     - id: ui-input-trigger
       name: '@deepseek-ai/dsh-client-ui-input-trigger'
 
+    - id: client-commands
+      name: '@deepseek-ai/dsh-client-commands'
+
     - id: ui-commands
       name: '@deepseek-ai/dsh-client-ui-commands'
 

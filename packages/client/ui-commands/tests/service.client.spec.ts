@@ -17,7 +17,7 @@ import { RemoteError, TestRemote, TestSessions } from '@deepseek-ai/dsh-client-t
 import type { SessionFixture } from '@deepseek-ai/dsh-client-test-runtime'
 import { IconGoalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ClientSessionContext, ConsumeTokenRequest, InputTriggerPick, InputTriggerSource, SubmitAttachment } from '@deepseek-ai/dsh-client-input-trigger/client'
-import type { CommandContribution, CommandDecoration, PopupSelectSpec, SelectOption } from '../src/client/contract.ts'
+import type { CommandContribution, CommandDecoration, PopupSelectSpec, SelectOption } from '@deepseek-ai/dsh-client-commands/client'
 import type { CommandDescriptor } from '../src/client/directory.ts'
 import { CommandUiRuntime } from '../src/client/service.ts'
 import { en, zh, type CommandKey } from '../src/client/locales.ts'
@@ -154,7 +154,8 @@ async function bench(opts: BenchOptions = {}) {
   })
   const fiber = ctx.plugin(CommandUiRuntime)
   await fiber.await()
-  const command = ctx.get('commandUi') as CommandUiRuntime
+  const command = ctx.get('commandUi')
+  if (!(command instanceof CommandUiRuntime)) throw new Error('command provider not mounted')
   const source = registered.get('/ command')
   if (source === undefined) throw new Error('command source not registered')
   /** Warm one session's catalog through the source's own candidate pull. */

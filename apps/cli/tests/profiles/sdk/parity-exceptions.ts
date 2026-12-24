@@ -83,7 +83,7 @@ export const presetConfigParityExceptions: readonly ParityException[] = [
   { kind: 'config', key: 'sdk-jsonrpc-server', side: 'sdk', reason: sdkTransport },
   ...desktopOnlyRows(browserTransport, [
     'web-startup', 'webserver', 'authentication-token', 'api-remotes', 'cordis-client-runner', 'client-hmr', 'modules',
-    'script-realm', 'script-realm-iframe', 'locale', 'shortcuts', 'resources', 'input-trigger', 'remote-connection',
+    'script-realm', 'script-realm-iframe', 'locale', 'shortcuts', 'resources', 'input-trigger', 'client-commands', 'remote-connection',
   ]),
   ...desktopOnlyRows(browserApi, [
     'session-controller', 'job-controller', 'terminal-controller', 'workspace-files', 'settings-controller',

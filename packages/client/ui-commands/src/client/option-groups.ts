@@ -1,5 +1,5 @@
 /** Stable grouping shared by popup filtering and rendering. */
-import type { SelectOption, SelectOptionGroup } from './contract.ts'
+import type { SelectOption, SelectOptionGroup } from '@deepseek-ai/dsh-client-commands/client'
 
 interface OptionGroup {
   readonly group: SelectOptionGroup | undefined

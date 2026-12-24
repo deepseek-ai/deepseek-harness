@@ -1,10 +1,5 @@
-/**
- * Frozen contract of the client command surface. Types only. The
- * CommandUiRuntime (`ctx.commandUi`) implements this face; business packages
- * consume its registration and dismissal operations.
- */
+/** Client-owned commands, Host command decorations and picker options. */
 import type { ComponentType } from 'react'
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { ClientSessionContext } from '@deepseek-ai/dsh-client-input-trigger/client'
 import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
@@ -55,7 +50,7 @@ export interface PopupSearchLabels {
 /**
  * Business registration for the popupSelect command kind. Data is
  * self-served: options/onSelect use the business package's own protocol.
- * The shell component is owned by ui-commands; business never sees it. Both
+ * The provider owns the picker component; business never sees it. Both
  * callbacks receive the ClientSessionContext captured at popup open.
  */
 export interface PopupSelectSpec {
@@ -126,20 +121,8 @@ export interface CommandDecoration {
   readonly ui: CommandUiSpec
 }
 
-/** The `ctx.commandUi` service face visible to business packages. */
-export interface CommandUiContract {
-  /**
-   * Register one client command contribution; effect disposer. Duplicate
-   * names throw at registration.
-   */
-  register(contribution: CommandContribution): () => void
-  /**
-   * Hang a bare-invocation decoration on one host command; effect disposer.
-   * Duplicate names throw at registration.
-   */
-  decorate(decoration: CommandDecoration): () => void
-  /** Close this command's open popups and confirmations without consuming composer drafts. */
-  dismiss(name: string): void
-  /** Resolve the per-session popup controller for one session scope (wiring/overlay layer). */
-  popupFor(actx: ClientContext): unknown
+/** The operation an input owner can perform on a Session's command picker. */
+export interface CommandPopup {
+  /** Close the picker without consuming the draft or taking focus. */
+  dismiss(): void
 }
