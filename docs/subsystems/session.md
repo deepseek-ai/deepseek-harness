@@ -1729,11 +1729,12 @@ Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/sess
 
 #### `api-session/added` — emit
 
-A Session became visible or its Agent was created or disposed. Consumers upsert the summary and replace its current running and availability state.
+A Session became visible, its Agent was created or disposed, or it left the Host registry while storage still holds it, which lists it as a cold row. Consumers upsert the summary and replace its current running and availability state.
 
 ```ts cordis-catalog
 /**
- * A Session became visible or its Agent was created or disposed.
+ * A Session became visible, its Agent was created or disposed, or it left the
+ * Host registry while storage still holds it, which lists it as a cold row.
  * Consumers upsert the summary and replace its current running and availability state.
  * @mode emit
  * @param summary - current list row for the Session.
@@ -1747,13 +1748,13 @@ Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/sess
 
 #### `api-session/deleted` — emit
 
-A Session and its stored history were permanently deleted. Emitted once per completed deletion; clients drop the row in every case, including rows that a release would keep.
+A Session is gone for clients: its stored history was permanently deleted, or it left the Host registry without a listable stored record. Clients drop the row in every case, including a durable subagent row.
 
 ```ts cordis-catalog
 /**
- * A Session and its stored history were permanently deleted. Emitted once per
- * completed deletion; clients drop the row in every case, including rows that
- * a release would keep.
+ * A Session is gone for clients: its stored history was permanently deleted,
+ * or it left the Host registry without a listable stored record. Clients drop
+ * the row in every case, including a durable subagent row.
  * @mode emit
  * @param sessionId - deleted Session identity.
  */
@@ -1778,26 +1779,6 @@ One Agent failed outside a durable turn position.
  * @param message - user-safe failure chain.
  */
 'api-session/error'(sessionId: SessionId, message: string): void
-```
-
-Types: [SessionId](core.md)
-
-Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
-
-<a id="api-sessionremoved--emit"></a>
-
-#### `api-session/removed` — emit
-
-A Session left the Session list because its live Agent was released. Its history remains readable, so clients keep rows that a later read backs.
-
-```ts cordis-catalog
-/**
- * A Session left the Session list because its live Agent was released. Its
- * history remains readable, so clients keep rows that a later read backs.
- * @mode emit
- * @param sessionId - removed Session identity.
- */
-'api-session/removed'(sessionId: SessionId): void
 ```
 
 Types: [SessionId](core.md)

@@ -12,7 +12,8 @@ import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiSessionAgentController } from '../src/agent.ts'
-import { createSessionTestController, installSessionReadTestServices, mountTestPersistence } from './test-remote.ts'
+import type { SessionSummary } from '../src/types.ts'
+import { attachStoredSession, createSessionTestController, installSessionReadTestServices, mountTestPersistence, storeSession } from './test-remote.ts'
 
 const roots: Context[] = []
 
@@ -159,9 +160,7 @@ describe('SessionController deletion listeners', () => {
       defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
       cwd: '/workspace',
     })
-    const removed: SessionId[] = []
     const deleted: SessionId[] = []
-    ctx.on('api-session/removed', (sessionId) => { removed.push(sessionId) })
     ctx.on('api-session/deleted', (sessionId) => { deleted.push(sessionId) })
 
     await ctx.parallel('workspace/session-stop', { sessionIds: [id('cold'), id('child'), id('kept')] })
@@ -169,6 +168,48 @@ describe('SessionController deletion listeners', () => {
     expect(deleted).toEqual([])
     await ctx.parallel('workspace/session-deleted', { sessionIds: [id('cold'), id('child')] })
     expect(deleted).toEqual(['cold', 'child'])
-    expect(removed).toEqual([])
+  })
+})
+
+describe('SessionController release notifications', () => {
+  async function released(meta: SessionHeader, stat?: () => Promise<undefined>) {
+    const { ctx } = await harness({ controller: false })
+    await createSessionTestController(ctx, {
+      defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
+      cwd: '/workspace',
+    })
+    await storeSession(ctx, meta)
+    if (stat !== undefined) vi.spyOn(ctx.sessionPersistence, 'stat').mockImplementation(stat)
+    const scope = ctx.plugin({
+      name: 'release-notification-session',
+      inject: ['sessions', 'sessionData'],
+      apply: async (inner: Context) => { await attachStoredSession(inner, meta.id) },
+    })
+    await scope
+    const added: SessionSummary[] = []
+    const deleted: SessionId[] = []
+    ctx.on('api-session/added', (summary) => { added.push(summary) })
+    ctx.on('api-session/deleted', (sessionId) => { deleted.push(sessionId) })
+    await scope.dispose()
+    await vi.waitFor(() => { expect(added.length + deleted.length).toBeGreaterThan(0) })
+    return { added, deleted }
+  }
+
+  it('re-lists a stored Session as a cold row once it leaves the Host registry', async () => {
+    const { added, deleted } = await released(header('stored'))
+    expect(deleted).toEqual([])
+    expect(added.at(-1)).toMatchObject({ sessionId: 'stored', agentAvailable: false, running: false, cwd: '/workspace' })
+  })
+
+  it('deletes a Session that storage does not hold once it leaves the Host registry', async () => {
+    const { added, deleted } = await released(header('unstored'), () => Promise.resolve(undefined))
+    expect(added).toEqual([])
+    expect(deleted).toEqual(['unstored'])
+  })
+
+  it('keeps the row of a Session whose stored record cannot be read', async () => {
+    const { added, deleted } = await released(header('unreadable'), () => Promise.reject(new Error('disk failed')))
+    expect(deleted).toEqual([])
+    expect(added.at(-1)).toMatchObject({ sessionId: 'unreadable', agentAvailable: false, running: false })
   })
 })

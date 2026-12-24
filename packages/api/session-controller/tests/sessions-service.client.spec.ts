@@ -148,7 +148,7 @@ describe('list store projection', () => {
     expect(session.workingDirectory()).toBe('/original')
   })
 
-  it('keeps a retained Session subscribed to its projections across removal and re-addition', async ({ bench }) => {
+  it('keeps a retained Session subscribed to its projections across an Agent release and re-addition', async ({ bench }) => {
     const b = bench()
     const id = sid('s1')
     const project = (key: string, val: string | { id: string; cwd: string }, seq: number): void => {
@@ -162,10 +162,11 @@ describe('list store projection', () => {
     expect(session.executionWorkingDirectory()).toBe('/remote-old')
     const notified = vi.fn()
     const unsubscribe = session.projections.faceOf('workingDirectory').subscribe(notified)
-    b.svc.handleSessionRemoved(id)
+    b.svc.handleSessionAdded({ agentAvailable: false, sessionId: id, updatedAt: 1, running: false, blank: false, cwd: '/project' })
     await Promise.resolve()
-    expect(session.getSnapshot().removed).toBe(true)
+    expect(session.getSnapshot().removed).toBe(false)
     expect(session.projections.faceOf('workingDirectory').getSnapshot()).toBeUndefined()
+    expect(session.executionWorkingDirectory()).toBe('/project')
     notified.mockClear()
     b.svc.handleSessionAdded({
       agentAvailable: true, sessionId: id, updatedAt: 2, running: false, blank: false, cwd: '/project',
@@ -187,15 +188,15 @@ describe('list store projection', () => {
     unsubscribe()
   })
 
-  it('deletes the emptied projections of a removed Session when its last reference is released', async ({ bench }) => {
+  it('drops the projections of a deleted Session that a reference still retains', async ({ bench }) => {
     const b = bench()
     const id = sid('s1')
     await feedList(b, [{ id, projections: { workingDirectory: '/checkout' } }])
     const reference = b.svc.retain(id, { source: 'controllerOperation' })
     await reference.ready
-    b.svc.handleSessionRemoved(id)
+    b.svc.handleSessionDeleted(id)
     await Promise.resolve()
-    expect(b.svc.list.getSnapshot().projectionsBySession[id]?.values).toEqual({})
+    expect(b.svc.list.getSnapshot().projectionsBySession[id]).toBeUndefined()
     reference.release()
     expect(b.svc.list.getSnapshot().projectionsBySession[id]).toBeUndefined()
   })
@@ -1219,7 +1220,7 @@ describe('catalog arrival', () => {
     const reference = b.svc.retain(sid('s-new'), { source: 'controllerOperation' })
     await reference.ready
     const binding = reference.binding
-    b.svc.handleSessionRemoved(sid('s-new'))
+    b.svc.handleSessionDeleted(sid('s-new'))
     await Promise.resolve()
     expect(b.svc.list.getSnapshot().ids).not.toContain(sid('s-new'))
     expect(b.svc.list.getSnapshot().byId[sid('s-new')]).toBeUndefined()
