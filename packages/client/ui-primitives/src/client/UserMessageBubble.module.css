@@ -1,7 +1,8 @@
 .bubble {
+  --user-bubble-radius: calc(var(--dsw-radius-panel) - 1px * var(--dsw-corner-radius-scale, 1));
   max-width: 100%;
   background: var(--dsw-specific-bubble);
-  border-radius: calc(var(--dsw-radius-panel) - 1px * var(--dsw-corner-radius-scale, 1));
+  border-radius: var(--user-bubble-radius);
   padding: 10px 16px;
   font-size: var(--dsh-content-font-size, 14px);
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
@@ -10,8 +11,14 @@
   word-break: break-word;
 }
 
-/* The fitter moves the bubble in from the left and extends the line block by the same amount, so
- * the wrapping width stays unchanged; clipping hides that extension. */
+/* The fitter clips the unused left part of the surface and moves the lines right by the same amount.
+ * Both are paint-only, so the layout box and the wrapping width never change. The base values keep
+ * the stacking context and containing block constant when the fitter writes or clears its own. */
 .fitted {
   overflow: clip;
+  clip-path: inset(0 round var(--user-bubble-radius));
+}
+
+.lines {
+  transform: translateX(0);
 }

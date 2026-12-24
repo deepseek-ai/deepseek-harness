@@ -44,86 +44,54 @@ function contentRight(node: Node, range: Range): number {
   return right
 }
 
-/** Quiet period after the last width change before a resized bubble is measured again. */
-const RESIZE_SETTLE_MS = 150
-
-function setGap(block: HTMLElement, gap: number): void {
+function applyGap(block: HTMLElement, gap: number): void {
   const bubble = block.parentElement
   if (bubble === null) return
-  const value = gap > 0 ? `${gap}px` : ''
-  if (bubble.style.marginLeft === value) return
-  bubble.style.marginLeft = value
-  block.style.marginRight = gap > 0 ? `-${gap}px` : ''
+  bubble.style.clipPath = gap > 0 ? `inset(0 0 0 ${String(gap)}px round var(--user-bubble-radius))` : ''
+  block.style.transform = gap > 0 ? `translateX(${String(gap)}px)` : ''
 }
 
 /**
  * Create one fitter for one owner's bubbles.
- * A bubble is measured when it is first laid out. When its wrapping width later changes, as during a
- * column or Sidebar resize, the fitter removes the shrink at once so no line is clipped, and measures
- * again after the width has been stable for {@link RESIZE_SETTLE_MS}. Each measurement reads every
- * pending bubble's layout before writing any margins. Text fragments and atomic inline boxes such as
- * chips set the widest line; block boxes do not.
+ * Every ResizeObserver delivery measures and applies in the same frame, before paint, so no frame shows
+ * a stale fit. The fit clips the bubble surface and translates its lines; both are paint-only, so a fit
+ * never invalidates layout and never forces a later geometry read in the frame to lay out again. Text
+ * fragments and atomic inline boxes such as chips set the widest line; block boxes do not.
  * @returns A fitter for one owner's bubbles; the owner disposes it with its lifetime.
  */
 export function createBubbleLineFitter(): BubbleLineFitter {
   let observer: ResizeObserver | undefined
-  let settleTimer: ReturnType<typeof setTimeout> | undefined
-  const widths = new Map<HTMLElement, number>()
-  const resized = new Set<HTMLElement>()
-
-  const fit = (blocks: Iterable<HTMLElement>): void => {
-    const range = document.createRange()
-    const gaps = [...blocks].flatMap((block) => {
-      if (!block.isConnected) return []
-      const bounds = block.getBoundingClientRect()
-      const right = contentRight(block, range)
-      const used = Number.isFinite(right) ? right - bounds.left : bounds.width
-      widths.set(block, bounds.width)
-      return [{ block, gap: Math.max(0, Math.floor(bounds.width - used)) }]
-    })
-    for (const { block, gap } of gaps) setGap(block, gap)
+  let range: Range | undefined
+  const gaps = new Map<HTMLElement, number>()
+  const fit = (entries: ResizeObserverEntry[]): void => {
+    range ??= document.createRange()
+    const changed: [HTMLElement, number][] = []
+    for (const { target, contentRect } of entries) {
+      if (!(target instanceof HTMLElement)) continue
+      const right = contentRight(target, range)
+      const used = Number.isFinite(right) ? right - target.getBoundingClientRect().left : contentRect.width
+      const gap = Math.max(0, Math.floor(contentRect.width - used))
+      if (gaps.get(target) !== gap) changed.push([target, gap])
+    }
+    for (const [block, gap] of changed) {
+      gaps.set(block, gap)
+      applyGap(block, gap)
+    }
   }
-
-  const settle = (): void => {
-    settleTimer = undefined
-    const blocks = [...resized]
-    resized.clear()
-    fit(blocks)
-  }
-
   return {
     observe(block) {
-      observer ??= new ResizeObserver((entries) => {
-        const first: HTMLElement[] = []
-        for (const { target, contentRect } of entries) {
-          if (!(target instanceof HTMLElement)) continue
-          const width = widths.get(target)
-          if (width === undefined) first.push(target)
-          else if (Math.abs(width - contentRect.width) >= 0.5) {
-            setGap(target, 0)
-            resized.add(target)
-          }
-        }
-        fit(first)
-        if (resized.size === 0) return
-        if (settleTimer !== undefined) clearTimeout(settleTimer)
-        settleTimer = setTimeout(settle, RESIZE_SETTLE_MS)
-      })
+      observer ??= new ResizeObserver(fit)
       observer.observe(block)
       return () => {
         observer?.unobserve(block)
-        widths.delete(block)
-        resized.delete(block)
-        setGap(block, 0)
+        gaps.delete(block)
+        applyGap(block, 0)
       }
     },
     dispose() {
-      if (settleTimer !== undefined) clearTimeout(settleTimer)
-      settleTimer = undefined
       observer?.disconnect()
       observer = undefined
-      widths.clear()
-      resized.clear()
+      gaps.clear()
     },
   }
 }
@@ -140,7 +108,7 @@ export function UserMessageBubble({ className, lineFitter, children, ...props }:
   if (lineFitter === undefined) return <div {...props} className={clsx(css.bubble, className)}>{children}</div>
   return (
     <div {...props} className={clsx(css.bubble, css.fitted, className)}>
-      <div ref={bindLines}>{children}</div>
+      <div className={css.lines} ref={bindLines}>{children}</div>
     </div>
   )
 }

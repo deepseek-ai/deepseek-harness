@@ -258,10 +258,13 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
         const lines = range.getClientRects()
         const style = getComputedStyle(element)
         const bounds = element.getBoundingClientRect()
-        const contentWidth = bounds.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        const text = range.getBoundingClientRect()
+        // The fit clips the surface from the left; the inset's fourth length is the clipped width.
+        const clipped = parseFloat(/inset\((?:\S+ ){3}(\S+)/.exec(style.clipPath)?.[1] ?? '0')
         return {
           wrapped: lines[0]!.top !== lines[lines.length - 1]!.top,
-          fitted: Math.abs(contentWidth - range.getBoundingClientRect().width) < 1,
+          fitted: Math.abs(bounds.left + clipped + parseFloat(style.paddingLeft) - text.left) < 1
+            && Math.abs(bounds.right - parseFloat(style.paddingRight) - text.right) < 1,
           aligned: Math.abs(bounds.right - element.parentElement!.getBoundingClientRect().right) < 1,
         }
       })).toEqual({ wrapped: true, fitted: true, aligned: true })
