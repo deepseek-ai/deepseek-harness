@@ -4,8 +4,9 @@ import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guid
 import { GUIDANCE, PLATFORM_GUIDANCE, windowsGuidance } from '../src/guidance.ts'
 import { Config } from '../src/index.ts'
 
-it('prefixes concise platform guidance before the shared catalog', () => {
-  expect(GUIDANCE.startsWith(`${PLATFORM_GUIDANCE}\n\nUse cua`)).toBe(true)
+it('places concise platform guidance after the shared catalog', () => {
+  expect(GUIDANCE.startsWith('Use cua')).toBe(true)
+  expect(GUIDANCE).toContain(`\n\n## Platform rules\n\n${PLATFORM_GUIDANCE}`)
   expect(PLATFORM_GUIDANCE).not.toContain('##')
 })
 

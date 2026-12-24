@@ -94,9 +94,12 @@ function registerComputerUseProvider(
     list: () => {
       const disclosing = isDisclosing()
       if (!disclosing && (!fallbackToRules || !includeRules)) return Promise.resolve([])
-      const description = disclosing
-        ? (includeRules ? COMPUTER_USE_DISCLOSURE_DESCRIPTION : COMPUTER_USE_API_ONLY_DESCRIPTION)
-        : COMPUTER_USE_SKILL_DESCRIPTION
+      let description: string
+      if (disclosing) {
+        description = includeRules ? COMPUTER_USE_DISCLOSURE_DESCRIPTION : COMPUTER_USE_API_ONLY_DESCRIPTION
+      } else {
+        description = COMPUTER_USE_SKILL_DESCRIPTION
+      }
       return Promise.resolve([{
         name: COMPUTER_USE_SKILL_NAME,
         description,
@@ -110,9 +113,12 @@ function registerComputerUseProvider(
     get: (entry) => {
       const { rank: _rank, locator: _locator, ...summary } = entry
       const api = getApiGuidance().trim()
-      const content = isDisclosing()
-        ? (rules !== undefined ? `# CUA API reference and platform rules\n\n${api}\n\n${rules}` : api)
-        : (rules ?? '')
+      let content: string
+      if (isDisclosing()) {
+        content = rules !== undefined ? `# CUA API reference and platform rules\n\n${api}\n\n${rules}` : api
+      } else {
+        content = rules ?? ''
+      }
       return Promise.resolve({ ...summary, content })
     },
   }))
