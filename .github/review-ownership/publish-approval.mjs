@@ -103,9 +103,15 @@ export async function runApprovalCheck({ event, policySource, productApprovalTea
   if ((shared || reviewResultAuthor !== undefined) && reviewResultAuthor?.toLowerCase() !== result.pull.author.toLowerCase()) {
     reviewResult = null
   }
-  write(result.authorCredit
-    ? `Author credit: ${result.authorCredit.points} (@${result.pull.author}, ${result.authorCredit.mergedCount} merged PRs).`
-    : `Author credit: not evaluated (${pull.draft ? 'draft' : result.blockers.length ? 'blocking review' : 'reviewer points suffice'}).`)
+  if (result.authorCredit) {
+    write(`Author credit: ${result.authorCredit.points} (@${result.pull.author}, ${result.authorCredit.mergedCount} merged PRs).`)
+  } else if (pull.draft) {
+    write('Author credit: not evaluated (draft).')
+  } else if (result.blockers.length) {
+    write('Author credit: not evaluated (blocking review).')
+  } else {
+    write('Author credit: not evaluated (reviewer points suffice).')
+  }
   write(`Approval score: ${result.state === 'success' ? formatPoints(result.points) : displayedPoints(result.points)}/${result.requiredPoints}.`)
   writeList(write, 'Counted approvals', result.approvals.map(({ login, points, ownership, delegatedTo }) =>
     `@${login}: ${result.state === 'success' ? formatPoints(points) : displayedPoints(points)}${delegatedTo ? ` (delegated to @${delegatedTo})` : ''}${ownership ? ` (${ownership.ownedLines}/${ownership.totalLines} old production lines)` : ''}`))
