@@ -253,6 +253,8 @@ export interface Config {
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /** Maximum hits requested per expanded continuation window in `session/searchStream`. Defaults to 100. */
+  readonly searchExpandedLimit?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-api-session-controller -->

@@ -470,10 +470,7 @@ type FixturePromptPart =
 
 interface FixtureSessionApi {
   list(request: { readonly cursor?: string }): Promise<ConnectionRpcResult<unknown>>
-  search(
-    request: { readonly query: string },
-    signal: AbortSignal,
-  ): Promise<ConnectionRpcResult<unknown>>
+  searchStream(request: { readonly query: string }, signal: AbortSignal): AsyncGenerator
   create(request: {
     readonly workspaceId?: WorkspaceId
     readonly cwd?: string
@@ -1807,27 +1804,40 @@ function phraseMatch(document: readonly FixtureSearchToken[], phrase: readonly s
   return { count, start: firstStart, end: firstEnd }
 }
 
-/** Match-centered fixture excerpt, bounded by Unicode code points for the sidebar. */
-function searchSnippet(value: string, matchStart: number, matchEnd: number): string {
+/** Match-centered fixture excerpt, bounded by Unicode code points, with the first match's UTF-16 range. */
+function searchSnippet(value: string, matchStart: number, matchEnd: number): {
+  readonly snippet: string
+  readonly highlights: readonly { readonly start: number; readonly end: number }[]
+} {
   const characters = Array.from(value)
-  if (characters.length <= 120) return value
   const boundedStart = Math.min(Math.max(0, matchStart), characters.length - 1)
   const boundedEnd = Math.min(
     characters.length,
     Math.max(boundedStart + 1, matchEnd),
   )
-  const center = Math.floor((boundedStart + boundedEnd) / 2)
-  let start = Math.min(
-    characters.length - 118,
-    Math.max(0, center - Math.floor(118 / 2)),
-  )
-  let end = start + 118
-  if (start === 0) {
-    end = 119
-  } else if (end === characters.length) {
-    start = characters.length - 119
+  let start = 0
+  let end = characters.length
+  if (characters.length > 120) {
+    const center = Math.floor((boundedStart + boundedEnd) / 2)
+    start = Math.min(
+      characters.length - 118,
+      Math.max(0, center - Math.floor(118 / 2)),
+    )
+    end = start + 118
+    if (start === 0) {
+      end = 119
+    } else if (end === characters.length) {
+      start = characters.length - 119
+    }
   }
-  return `${start > 0 ? '…' : ''}${characters.slice(start, end).join('')}${end < characters.length ? '…' : ''}`
+  const prefix = start > 0 ? '…' : ''
+  const units = (from: number, to: number): number => characters.slice(from, to).join('').length
+  const highlightStart = prefix.length + units(start, Math.max(start, boundedStart))
+  const highlightEnd = highlightStart + units(Math.max(start, boundedStart), Math.min(end, boundedEnd))
+  return {
+    snippet: `${prefix}${characters.slice(start, end).join('')}${end < characters.length ? '…' : ''}`,
+    highlights: highlightEnd > highlightStart ? [{ start: highlightStart, end: highlightEnd }] : [],
+  }
 }
 
 interface FixtureSearchCandidate {
@@ -3234,14 +3244,8 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
     list: _request => sessionOk({
       items: [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).map(viewerRow),
     }),
-    search: (request, signal) => {
-      if (signal.aborted) {
-        return sessionErr({
-          code: 'gateway/cancelled',
-          message: 'fixture session search was aborted',
-          details: {},
-        })
-      }
+    async *searchStream(request, signal) {
+      signal.throwIfAborted()
       const query = searchTokenSpans(request.query).tokens.map(token => token.value)
       const matches = sessions.flatMap((summary) => {
         const log = logs.get(summary.sessionId) ?? []
@@ -3265,13 +3269,13 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         }).sort(compareSearchCandidates)[0]
         return best === undefined ? [] : [best]
       }).sort(compareSearchCandidates)
-      return sessionOk({
-        items: matches.slice(0, FIXTURE_SESSION_SEARCH_RESULT_LIMIT).map(match => ({
-          sessionId: match.sessionId,
-          snippet: searchSnippet(match.text, match.matchStart, match.matchEnd),
-        })),
-        hasMore: matches.length > FIXTURE_SESSION_SEARCH_RESULT_LIMIT,
-      })
+      for (const match of matches.slice(0, FIXTURE_SESSION_SEARCH_RESULT_LIMIT)) {
+        yield {
+          type: 'matches',
+          items: [{ sessionId: match.sessionId, field: 'response', ...searchSnippet(match.text, match.matchStart, match.matchEnd) }],
+        }
+      }
+      yield { type: 'done', hasMore: matches.length > FIXTURE_SESSION_SEARCH_RESULT_LIMIT, available: true, complete: true }
     },
     create: async (request) => {
       const workspace = request.workspaceId === undefined
@@ -4009,7 +4013,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
   }
 
   const rpc: ClientConnectionRpc = {
-    call(channel, endpoint, payload, signal) {
+    call(channel, endpoint, payload) {
       if (channel !== '/api') {
         return Promise.reject(new Error(`fixture connection RPC channel ${JSON.stringify(channel)} is unavailable`))
       }
@@ -4036,7 +4040,6 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         }>
       }).args
       const sessionId = args.agentId
-      const callSignal = signal ?? new AbortController().signal
       const request = args.request
       switch (endpoint) {
         case 'commands/list': return Promise.resolve(commandRemotes.list(sessionId))
@@ -4141,10 +4144,6 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         case 'session/list': return sessionApi.list(
           args._request as Parameters<FixtureSessionApi['list']>[0],
         )
-        case 'session/search': return sessionApi.search(
-          request as Parameters<FixtureSessionApi['search']>[0],
-          callSignal,
-        )
         case 'session/create': return sessionApi.create(
           request as Parameters<FixtureSessionApi['create']>[0],
         )
@@ -4196,6 +4195,10 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         case 'session/control': return openControl(signal)
         case 'remoteAccess/follow': return openAccess(signal)
         case 'session/follow': return openFollow(args.request as FixtureFollowRequest, signal)
+        case 'session/searchStream': return sessionApi.searchStream(
+          args.request as Parameters<FixtureSessionApi['searchStream']>[0],
+          signal,
+        )
         case 'workspace/follow': return openWorkspace(signal)
         default:
           throw new Error(`fixture connection stream endpoint ${JSON.stringify(endpoint)} is unavailable`)

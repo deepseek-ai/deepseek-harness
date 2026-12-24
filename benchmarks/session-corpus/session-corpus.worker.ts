@@ -18,6 +18,7 @@ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-j
 import SessionProjectionCache, { checkpointRecord, projectionCacheDomainSpec } from '@deepseek-ai/dsh-session-projection-cache'
 import type { CheckpointRecord } from '@deepseek-ai/dsh-session-projection-cache'
 import SqliteSessionQueryEngine from '@deepseek-ai/dsh-session-query-sqlite'
+import SqliteSessionSearch from '@deepseek-ai/dsh-session-search-sqlite'
 import * as SessionStatsPlugin from '@deepseek-ai/dsh-session-stats'
 import SessionTitleService from '@deepseek-ai/dsh-session-title'
 import * as SessionTurnOutlinePlugin from '@deepseek-ai/dsh-session-turn-outline'
@@ -82,13 +83,18 @@ export interface ListReport {
   readonly memory: CorpusMemory
 }
 
-/** Search report: the first search builds the in-memory index; the second reuses it. */
+/**
+ * Search report: the first search answers from the part of the index built within its wait, the build then
+ * finishes in the background, and a second query runs over the complete index.
+ */
 export interface SearchReport {
   readonly mode: 'search'
   readonly bootMs: number
   readonly firstMs: number
+  /** From the first search until a search reports that it covered every stored Session. */
+  readonly completeMs: number
   readonly repeatMs: number
-  readonly cpu: PhaseCpu
+  readonly cpu: PhaseCpu & { readonly completeMs: number }
   readonly firstItems: number
   readonly repeatItems: number
   readonly memory: CorpusMemory
@@ -137,12 +143,14 @@ async function mountHost(root: string): Promise<{ readonly ctx: Context; readonl
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'zstd' })
+  // The shipped search row reads Sessions through ctx.sessionPersistence and indexes them at the first search.
+  await ctx.plugin(SqliteSessionSearch, { indexPath: join(root, 'search-index.sqlite'), warmup: false })
   await ctx.plugin(Storage)
   await ctx.plugin(StorageJson, { root: join(root, 'storages') })
   await ctx.plugin(StorageDomain, { backend: 'json' })
   await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 200, writeIntervalMs: 5_000 })
-  // Content search is opt-in; enabled deployments defer the in-memory index to the first search.
-  await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'first-search' })
+  // Shipped profiles keep the session-query index closed; content search uses ctx.sessionSearch.
+  await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'never' })
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
   await ctx.plugin(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 })
   await ctx.plugin(SessionStatsPlugin)
@@ -310,6 +318,23 @@ async function measureList(root: string, expected: number): Promise<ListReport> 
   }
 }
 
+/** Interval between completeness checks while the search index finishes its build. */
+const COMPLETE_POLL_MS = 100
+
+/** Read one streamed Session search to its `done` frame. */
+async function search(
+  controller: SessionController,
+  query: string,
+  signal: AbortSignal,
+): Promise<{ readonly items: number; readonly complete: boolean }> {
+  let items = 0
+  for await (const frame of controller.searchStream({ query, archived: 'include' }, signal)) {
+    if (frame.type === 'matches') items += frame.items.length
+    else return { items, complete: frame.complete }
+  }
+  throw new Error('Session search ended without a done frame')
+}
+
 async function measureSearch(root: string): Promise<SearchReport> {
   const started = performance.now()
   const cpuStarted = cpuMs()
@@ -318,23 +343,35 @@ async function measureSearch(root: string): Promise<SearchReport> {
     const booted = performance.now()
     const cpuBooted = cpuMs()
     const signal = new AbortController().signal
-    const first = await controller.search({ query: SEARCH_QUERIES[0] }, signal)
+    const first = await search(controller, SEARCH_QUERIES[0], signal)
     const firstDone = performance.now()
     const cpuFirstDone = cpuMs()
-    const repeated = await controller.search({ query: SEARCH_QUERIES[1] }, signal)
+    // The build continues behind the first answer; poll until a search covers every stored Session.
+    let complete = first.complete
+    while (!complete) {
+      await scheduler.wait(COMPLETE_POLL_MS)
+      complete = (await search(controller, SEARCH_QUERIES[0], signal)).complete
+    }
+    const completeDone = performance.now()
+    const cpuCompleteDone = cpuMs()
+    const repeated = await search(controller, SEARCH_QUERIES[1], signal)
     const done = performance.now()
     const cpuDone = cpuMs()
-    if (first.items.length === 0 || repeated.items.length === 0) {
-      throw new Error('Session search matched no synthetic Session')
-    }
+    if (repeated.items === 0) throw new Error('Session search over the complete index matched no synthetic Session')
     return {
       mode: 'search',
       bootMs: booted - started,
       firstMs: firstDone - booted,
-      repeatMs: done - firstDone,
-      cpu: { bootMs: cpuBooted - cpuStarted, firstMs: cpuFirstDone - cpuBooted, repeatMs: cpuDone - cpuFirstDone },
-      firstItems: first.items.length,
-      repeatItems: repeated.items.length,
+      completeMs: completeDone - firstDone,
+      repeatMs: done - completeDone,
+      cpu: {
+        bootMs: cpuBooted - cpuStarted,
+        firstMs: cpuFirstDone - cpuBooted,
+        completeMs: cpuCompleteDone - cpuFirstDone,
+        repeatMs: cpuDone - cpuCompleteDone,
+      },
+      firstItems: first.items,
+      repeatItems: repeated.items,
       memory: await memory(),
     }
   } finally {
@@ -368,6 +405,7 @@ assertBuiltBenchmarkRuntime(import.meta.url, Object.fromEntries([
   '@deepseek-ai/dsh-api-session-controller',
   '@deepseek-ai/dsh-session-persistence-jsonl',
   '@deepseek-ai/dsh-session-query-sqlite',
+  '@deepseek-ai/dsh-session-search-sqlite',
   '@deepseek-ai/dsh-session-projection-cache',
 ].map(name => [name, import.meta.resolve(name)])))
 

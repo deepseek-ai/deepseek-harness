@@ -16,10 +16,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
 
-/** WorkspaceBrowser's rail-search focus delay (EXPAND_SLIDE_MS) plus flush headroom. */
-const FOCUS_SETTLE_MS = 600
-
-describe('web e2e: rail search click survives its own document-level bubble', () => {
+describe('web e2e: search focus in the expanded sidebar and collapsed rail', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
@@ -39,6 +36,15 @@ describe('web e2e: rail search click survives its own document-level bubble', ()
     await scaffold?.close()
   })
 
+  it('accepts typing immediately after clicking Search in the expanded sidebar', async () => {
+    await page.getByRole('button', { name: 'Search sessions' }).click()
+    const input = page.getByPlaceholder('Search sessions')
+    await page.keyboard.type('PR#')
+    expect(await input.inputValue()).toBe('PR#')
+    await page.keyboard.press('Escape')
+    expect(await input.inputValue()).toBe('')
+  })
+
   it('expands the search and lands focus in the input from one rail click', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-rail-search-expand'))
     await page.getByRole('button', { name: 'Collapse sidebar' }).click()
@@ -53,11 +59,12 @@ describe('web e2e: rail search click survives its own document-level bubble', ()
 
     const wideSearch = page.getByRole('button', { name: 'Search sessions' })
     await expect.poll(async () => wideSearch.getAttribute('aria-expanded'), { timeout: 10_000 }).toBe('true')
-    const input = page.getByPlaceholder('Search session names')
-    await expect.poll(
-      async () => input.evaluate(el => document.activeElement === el),
-      { timeout: FOCUS_SETTLE_MS + 10_000 },
-    ).toBe(true)
+    const input = page.getByPlaceholder('Search sessions')
+    await page.keyboard.type('PR#')
+    expect(await input.inputValue()).toBe('PR#')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Backspace')
 
     // The guard ends with the gesture: a genuine outside click on an empty
     // query dismisses the expanded search as before.

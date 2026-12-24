@@ -763,11 +763,6 @@
     "0bbc80c74fbaae6cf4f59fcedb51a50c2eb414f4d523ac3703a19fabdaab379b": 1,
     "50aa870aff6b83deb76cac4090bd3a8fcd1f0332b7c9325abce5933003c0c3cb": 1
   },
-  "packages/api/session-controller/src/list.ts": {
-    "2f895ad92ceea77409a37c09ab3615b12d0c2704caded4e2d6860ad5bff1a430": 1,
-    "7740f83c2b28f244075a66b98fb2407bd25fb25513b999f1c07764fdcecf7024": 1,
-    "d5de24c2ecd0403beeb6f09502845b86fdcd9db129fb06c63ada777f8bb88f33": 1
-  },
   "packages/api/session-controller/src/session-resource.ts": {
     "3fcc15ee91cd6826f394cb9b59b27705eb88ed10fa82aa3270e436815f157640": 1
   },
@@ -2008,7 +2003,7 @@
     "5f0274d7248f55a1e7e1301d6dadb54eb8d937f4c7c07783823d3c0b0bca0bd1": 1
   },
   "packages/client/ui-workspace/src/client/index.ts": {
-    "3a3c23fed6ad1ad5f7688a46388ca3220e7df54c63091049905335468af74b72": 2
+    "3a3c23fed6ad1ad5f7688a46388ca3220e7df54c63091049905335468af74b72": 1
   },
   "packages/client/ui-workspace/src/client/navigation.ts": {
     "26c6c7160b2a9677cfcf7c50d0d0f7acc9ca58ec6d314a52c5f50ccc75d15acf": 1,

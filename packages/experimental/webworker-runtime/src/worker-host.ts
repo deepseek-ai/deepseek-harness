@@ -395,9 +395,10 @@ function deferLazyArchives(vfs: MemoryVfs, manifest: ImageManifest, root: string
  * Prepare the profile the served launcher would boot: the image's app-boot
  * initializes the manifest's shipped profile template under the Worker home
  * and composes its bundle layers, user layer, and home layer. The profile
- * context carries the launcher's facts with no command-line overlay; the
- * image's home patch, written by the packer, carries the Worker's required
- * row config (`PLATFORM_ENTRY_CONFIG` in `image-layout.ts`).
+ * context carries the launcher's facts plus one overlay, {@link WORKER_OVERLAY},
+ * which disables the rows the Worker cannot serve; the image's home patch,
+ * written by the packer, carries the Worker's required row config
+ * (`PLATFORM_ENTRY_CONFIG` in `image-layout.ts`).
  * @param appBoot - The image's app-boot.
  * @param vfs - Filesystem holding the profile.
  * @param manifest - Validated image manifest naming the profile and installation.
@@ -406,9 +407,9 @@ function deferLazyArchives(vfs: MemoryVfs, manifest: ImageManifest, root: string
  * @returns Effective boot patches, the profile context, and the launch environment snapshot.
  * @throws When the image names no installation manifest to anchor bundle resolution.
  */
-function prepareProfile(
+export function prepareProfile(
   appBoot: AppBootFace,
-  vfs: MemoryVfs,
+  vfs: Pick<MemoryVfs, 'writeFileSync'>,
   manifest: ImageManifest,
   root: string,
   env: Readonly<Record<string, string>>,
@@ -423,13 +424,22 @@ function prepareProfile(
   appBoot.reportSkippedBundles(BIN_NAME, loaded)
   // The empty root list the include anchors at; the launcher rewrites it on every boot.
   vfs.writeFileSync(join(loaded.dir, 'cordis.yml'), '[]\n')
+  const overlay = join(loaded.dir, 'webworker.overlay.patch.yml')
+  vfs.writeFileSync(overlay, WORKER_OVERLAY)
   const profile: ProfileContext = {
     name: loaded.name, dir: loaded.dir, patchPath: loaded.patchPath, installAnchor, cwd: root, home,
     startedBundles: loaded.layers.map(layer => layer.packageName),
-    overlayPaths: [], telemetryDisabledEnv: env.DSH_TELEMETRY_DISABLED, telemetryModeEnv: env.DSH_TELEMETRY_MODE,
+    overlayPaths: [overlay], telemetryDisabledEnv: env.DSH_TELEMETRY_DISABLED, telemetryModeEnv: env.DSH_TELEMETRY_MODE,
   }
   return { patches: appBoot.readProfilePatches(BIN_NAME, profile, loaded, console.warn), profile, environment }
 }
+
+/**
+ * Overlay of rows the Worker cannot serve. The session search index needs `node:sqlite`, which the Worker stubs;
+ * without the row the sidebar searches Session names only, as with any deployment that has no search index. It is
+ * an overlay file rather than a boot patch so that every recomposition of the profile, including HMR's, applies it.
+ */
+const WORKER_OVERLAY = '- id: session-search-sqlite\n  disabled: true\n'
 
 /**
  * Assemble the payload the page's pre-Cordis bootstrap needs: the structured

@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-全局注册五个实验性只读工具，用于搜索历史会话。内容索引在首次搜索时打开，由所有智能体共享。Web 和 Desktop 随附此配置包，默认关闭，且不在默认插件列表中展示。
+全局注册五个实验性只读工具，用于搜索历史会话。搜索使用 Host 的会话搜索索引。Web 和 Desktop 随附此配置包，默认关闭，且不在默认插件列表中展示。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-bundle"
 
 开启 HMR 后，启用或关闭组合包会在运行中的 Host 注册或移除五个历史会话搜索工具。内置 `chat` 预设不提供这些工具。在 `minimal` 等其他内置预设中，变更从下一次模型请求起生效。
 
-此配置包启用智能体的搜索工具。侧边栏搜索保留现有行为。
+此配置包启用智能体的搜索工具。没有它时，侧边栏也搜索同一索引。
 
 -----
 
@@ -41,7 +41,7 @@ kind: "package-bundle"
 
 [`cordis.patch.yml`](cordis.patch.yml) 插入 Host 组 `optional-session-search`，在全局工具层注册这些工具。后续配置补丁可以按 id 覆盖其条目。[配置组合器](../../boot/app-boot/README.zh.md) 负责补丁顺序和错误处理。
 
-该组拥有独立的 `sessionQuery` 提供方和惰性打开的 `:memory:` 索引，关闭组合包时释放。Host 的元数据服务仍使用 `openAt: never`。
+该组只挂载这些工具。它们通过 Host 的 `ctx.sessionSearch` 搜索，并通过 Host 的 `ctx.sessionQuery` 读取追踪与事件，因此关闭组合包时不会释放任何索引。
 
 </details>
 
@@ -67,7 +67,7 @@ kind: "package-bundle"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 组合包在首次搜索后持有一个内存索引。应用重启或重新开关组合包后索引会重建。搜索仍仅限获授权的工作区。
+- 搜索仍仅限获授权的工作区。
 
 -----
 

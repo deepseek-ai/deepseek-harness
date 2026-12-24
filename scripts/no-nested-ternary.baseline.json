@@ -1574,9 +1574,6 @@
   "packages/client/ui-workspace/src/client/rows/Rows.tsx": {
     "fde78e769f964612eb4f5e91ff3ca300c529a4fcf3f436ce3881ace325a4274e": 1
   },
-  "packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx": {
-    "1308b5e9551d7399937b7c61170a83b62604a3ad761f46d80fb45813dcef4780": 1
-  },
   "packages/client/ui-workspace/src/client/shortcuts.ts": {
     "63271365f9dcd17b79f852a69fc9a4d91416962466b86453d11d78cfa95a1225": 1
   },
@@ -2345,9 +2342,6 @@
   },
   "packages/experimental/timeline/tests/actions.client.spec.ts": {
     "b26aa03dc144d139cdc04dde7bc327da104f365411a464524a10c1e527dd77e1": 1
-  },
-  "packages/experimental/tool-session-query/src/presentation.ts": {
-    "7f12e9043b0b47ee05eb4110c42c754ed8a7ce1533ad3bc878dfd2f9aab2a21d": 1
   },
   "packages/experimental/translator/tests/storage-fixture.ts": {
     "8b3d05fbc4371a19d5bd51dd3db3b898a1a5898c4dd21a82a5a7012b4aed25d6": 1

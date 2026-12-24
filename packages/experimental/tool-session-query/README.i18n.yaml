@@ -15,35 +15,35 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-tool-session-query/use-this-package:
-  en: b85f7c70f31e69db
-  zh: 5076a98116181fcc
+  en: 2348f72cfe7b174a
+  zh: 76f2b3a22f216305
 /deepseek-ai-dsh-tool-session-query/use-this-package/when-to-choose-it:
-  en: 2379fea607f05047
-  zh: 948ccb2679cad04a
+  en: edc68d80474e669f
+  zh: 8dd71860e6a1bc50
 /deepseek-ai-dsh-tool-session-query/use-this-package/configuration:
   en: 86517fff7b539e7d
   zh: 46a37ee4f8e81b22
 /deepseek-ai-dsh-tool-session-query/use-this-package/what-the-model-can-do:
-  en: 560d8d66f8301213
-  zh: f4f963d61df8d3a4
+  en: e310d400b910a018
+  zh: 0367c4c0002b95eb
 /deepseek-ai-dsh-tool-session-query/use-this-package/failures-and-recovery:
-  en: 58559adb3f089356
-  zh: eddd5dd65811901e
+  en: cae0705953cba77c
+  zh: 2862a6d1a4a34db9
 /deepseek-ai-dsh-tool-session-query/understand-the-implementation:
   en: 32a36a3fe388e2c1
   zh: f4bd2866fff6fa8d
 /deepseek-ai-dsh-tool-session-query/understand-the-implementation/design-philosophy:
-  en: 842498241ae23c71
-  zh: 54d82883be3843bd
+  en: 406b37ec367294dc
+  zh: bc1c75a16044a79e
 /deepseek-ai-dsh-tool-session-query/understand-the-implementation/source-map:
   en: 605c35617d9555a6
   zh: fe0b245ff86505ea
 /deepseek-ai-dsh-tool-session-query/understand-the-implementation/operation-flow:
-  en: 906e8fff04552ad3
-  zh: a5ca1ae0f197186d
+  en: cb3ede27a968ece4
+  zh: 3524b93cadff0a4d
 /deepseek-ai-dsh-tool-session-query/further-exploration:
-  en: 1d4a245fac001783
-  zh: 661d5d7f6e15a229
+  en: befca571ad6c277b
+  zh: 7c5cbfd890c44415
 /deepseek-ai-dsh-tool-session-query/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -66,8 +66,8 @@
   en: 3039bc5e7a796b21
   zh: 6b7a9eaf69c9ea53
 /deepseek-ai-dsh-tool-session-query/model-experience/tool-schemas/what-the-model-sees:
-  en: 9399fc8822bcee2e
-  zh: ce83ad6a03d32992
+  en: 1065617c0db3cfe3
+  zh: d56b1dbd0e2407a2
 /deepseek-ai-dsh-tool-session-query/model-experience/tool-schemas/token-effect:
   en: 3c001ca824c5bc52
   zh: 314a8fdf37a470c1
@@ -78,8 +78,8 @@
   en: beaabb79f229692a
   zh: 8573891441963be4
 /deepseek-ai-dsh-tool-session-query/model-experience/tool-results/what-the-model-sees:
-  en: 8a5d8fda38ed6940
-  zh: 84c4047bb8127719
+  en: 549373bb7d16aa24
+  zh: 36b2b9d9ed302041
 /deepseek-ai-dsh-tool-session-query/model-experience/tool-results/token-effect:
   en: 8078153192ce8c6b
   zh: 839e94c31f741241

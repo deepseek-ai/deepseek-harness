@@ -4452,10 +4452,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'visible Session summaries ordered by activity.',
       },
       {
-        signature: '@Remote(\'search\') async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue>',
-        description: 'Search visible Session content without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the bounded result before that filtering.',
-        parameters: [{ name: 'request', description: 'literal message-content query.' }, { name: 'signal', description: 'cancellation for list and search reads.' }],
-        returns: 'authorized bounded Session search results.',
+        signature: '@Remote({ mode: \'stream\' }) async *searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame>',
+        description: 'Stream ranked Session search hits as the index finds them, without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the bounded result before that filtering.',
+        parameters: [{ name: 'request', description: 'search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.' }, { name: 'signal', description: 'cancellation owned by the Remote stream carrier.' }],
+        returns: 'authorized `matches` batches followed by one `done` frame.',
       },
       {
         signature: '@Remote(\'create\') create(request: SessionCreateRequest): Promise<SessionCreateValue>',
@@ -4846,7 +4846,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async filterSessions( filters: readonly SessionResultFilter[], signal?: AbortSignal, ): Promise<SessionRecord[]>',
-        description: 'Filter the complete logical corpus with provider-independent predicates.',
+        description: 'Filter the logical corpus, reading only the specified session headers when an ID filter is present.',
         parameters: [{ name: 'filters', description: 'ANDed session metadata and availability clauses.' }, { name: 'signal', description: 'optional cancellation for persistence listing.' }],
         returns: 'matching cloned records in deterministic newest-first order.',
       },
@@ -13015,6 +13015,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionResumeQueueValue {\n    readonly accepted: true;\n}',
   },
   {
+    name: 'SessionSearchArchived',
+    declaration: 'export type SessionSearchArchived = \'exclude\' | \'include\' | \'only\';',
+  },
+  {
     name: 'SessionSearchCapabilities',
     declaration: 'export interface SessionSearchCapabilities {\n    readonly enabled: boolean;\n    readonly indexedFields: readonly SessionSearchField[];\n    readonly maxLimit: number;\n}',
   },
@@ -13031,6 +13035,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SessionSearchField = \'title\' | \'prompt\' | \'response\' | \'thinking\' | \'tool-call\' | \'tool-result\';',
   },
   {
+    name: 'SessionSearchFrame',
+    declaration: 'export type SessionSearchFrame = {\n    readonly type: \'matches\';\n    readonly items: readonly SessionSearchItem[];\n} | {\n    readonly type: \'done\';\n    readonly hasMore: boolean;\n    readonly available: boolean;\n    readonly complete: boolean;\n    readonly progress?: Pick<NonNullable<Extract<SessionSearchStreamFrame, {\n        type: \'done\';\n    }>[\'progress\']>, \'state\'>;\n};',
+  },
+  {
     name: 'SessionSearchHighlightSpan',
     declaration: 'export interface SessionSearchHighlightSpan {\n    readonly start: number;\n    readonly end: number;\n}',
   },
@@ -13040,7 +13048,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionSearchItem',
-    declaration: 'export interface SessionSearchItem {\n    readonly sessionId: SessionId;\n    readonly snippet: string;\n}',
+    declaration: 'export interface SessionSearchItem {\n    readonly sessionId: SessionId;\n    readonly title?: string;\n    readonly field: SessionSearchField;\n    readonly snippet: string;\n    readonly highlights: readonly SessionSearchHighlightSpan[];\n}',
   },
   {
     name: 'SessionSearchMatch',
@@ -13063,6 +13071,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionSearchQuery {\n    readonly query: string;\n    readonly scope?: SessionSearchScope;\n    readonly requireCwd?: boolean;\n    readonly fields?: readonly SessionSearchField[];\n    readonly includeSessionIds?: readonly SessionId[];\n    readonly excludeSessionIds?: readonly SessionId[];\n    readonly origins?: readonly (SessionOrigin | null)[];\n    readonly parentSessions?: readonly (SessionId | null)[];\n    readonly createdAt?: SessionSearchNumberRange;\n    readonly eventTime?: SessionSearchNumberRange;\n    readonly eventSeq?: {\n        readonly from?: SessionSeq;\n        readonly to?: SessionSeq;\n    };\n    readonly limit?: number;\n}',
   },
   {
+    name: 'SessionSearchRequest',
+    declaration: 'export interface SessionSearchRequest {\n    query: string;\n    sessionFilters?: readonly SessionResultFilter[];\n    eventFilters?: readonly SessionEventMetadataFilter[];\n    limit?: number;\n    cursor?: SessionSearchCursor;\n}',
+  },
+  {
     name: 'SessionSearchResult',
     declaration: 'export interface SessionSearchResult {\n    readonly items: readonly SessionSearchSessionHit[];\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n}',
   },
@@ -13079,8 +13091,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SessionSearchStreamFrame = {\n    readonly type: \'matches\';\n    readonly items: readonly SessionSearchSessionHit[];\n} | {\n    readonly type: \'done\';\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n    readonly progress?: {\n        readonly state: \'indexing\' | \'settled\' | \'failed\';\n        readonly counts?: {\n            readonly indexed: number;\n            readonly total: number;\n        };\n    };\n};',
   },
   {
-    name: 'SessionSearchValue',
-    declaration: 'export interface SessionSearchValue {\n    readonly items: readonly SessionSearchItem[];\n    readonly hasMore: boolean;\n}',
+    name: 'SessionSearchStreamRequest',
+    declaration: 'export interface SessionSearchStreamRequest {\n    readonly query: string;\n    readonly archived?: SessionSearchArchived;\n    readonly expanded?: boolean;\n    readonly seen?: readonly SessionId[];\n    readonly continuation?: boolean;\n}',
   },
   {
     name: 'SessionSearchWithinQuery',
