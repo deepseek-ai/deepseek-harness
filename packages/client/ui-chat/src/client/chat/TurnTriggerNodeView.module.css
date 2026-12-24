@@ -21,6 +21,8 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
 }
 @media (hover: hover) {
   .header:hover { color: var(--dsw-alias-label-secondary); }
@@ -36,6 +38,8 @@
   font-size: var(--dsh-content-font-size-secondary, 13px);
   line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
   overflow-wrap: anywhere;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--dsh-content-font-size, 14px); }
 .time { flex: none; margin-left: auto; color: inherit; font: var(--dsw-font-xxs-12); }

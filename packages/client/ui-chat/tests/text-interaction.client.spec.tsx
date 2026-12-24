@@ -2,6 +2,7 @@
 import { createRef, useCallback, useMemo, useRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react'
+import { MarkdownDelegateProvider } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useTextInteraction } from '../src/client/chat/text-interaction.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TextInteractionBinding } from '../src/client/chat/text-interaction.ts'
@@ -43,7 +44,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function Area({ id = 'action', admit, onBinding, enabled = true, composer = false }: {
+function Area({ id = 'action', admit, onBinding, enabled = true, composer = false, withReader = true }: {
+  withReader?: boolean
   enabled?: boolean
   composer?: boolean
   id?: string
@@ -64,9 +66,11 @@ function Area({ id = 'action', admit, onBinding, enabled = true, composer = fals
   const interaction = useTextInteraction(root, surface, dispatch, ids)
   onBinding?.(interaction)
   return <div data-viewport="" data-conversation-scroll="" style={{ overflowX: 'auto', overflowY: 'auto' }}>
-    <div ref={root} data-area={id} style={{ position: 'relative' }}>
-      <p data-text-interaction-source="">Hello {id}</p>
-      <p data-text-interaction-source="">Other text</p>
+    <div ref={root} data-area={id} data-chat-turn="1" style={{ position: 'relative' }}>
+      <MarkdownDelegateProvider selectionRef={withReader ? interaction.selectionRef : undefined}>
+        <p data-text-interaction-source="">Hello {id}</p>
+        <p data-text-interaction-source="">Other text</p>
+      </MarkdownDelegateProvider>
       <div ref={surface} data-surface="" style={{ position: 'absolute', visibility: 'hidden' }}>
         {interaction.active?.id === id && <button onPointerDown={(event) => { event.preventDefault() }}
           onClick={interaction.dismiss}>{id}</button>}
@@ -99,6 +103,12 @@ describe('area text interactions', () => {
     expect(view.queryByRole('button')).toBeNull()
     fireEvent.pointerUp(document)
     expect(view.getByRole('button', { name: 'action' })).toBeTruthy()
+    // Shift + navigation arrow enters keyboard selection until Shift releases
+    fireEvent.keyDown(source, { key: 'ArrowRight', metaKey: true, shiftKey: true })
+    expect(view.queryByRole('button')).toBeNull()
+    fireEvent.keyUp(source, { key: 'Shift' })
+    expect(view.getByRole('button', { name: 'action' })).toBeTruthy()
+
     fireEvent.keyDown(source, { key: 'Shift', shiftKey: true })
     expect(view.queryByRole('button')).toBeNull()
     const range = window.getSelection()!.getRangeAt(0)
@@ -160,16 +170,16 @@ describe('area text interactions', () => {
     expect(view.queryByRole('button')).toBeNull()
   })
 
-  it('places in content coordinates, flips below at the top and restores after scrolling offscreen', async () => {
+  it('places in content coordinates, flips above at the bottom and restores after scrolling offscreen', async () => {
     const view = render(<Area />)
     select(view.container.querySelector('[data-text-interaction-source]')!)
     const surface = view.container.querySelector<HTMLElement>('[data-surface]')!
     expect(surface.parentElement?.dataset.area).toBe('action')
-    expect(surface.style.left).toBe('40px')
-    expect(surface.style.top).toBe('-18px')
-    selectionRect = rect(100, 90, 40, 20)
+    expect(surface.style.left).toBe('60px')
+    expect(surface.style.top).toBe('48px')
+    selectionRect = rect(100, 330, 40, 20)
     await layout()
-    expect(surface.style.top).toBe('18px')
+    expect(surface.style.top).toBe('192px')
     selectionRect = rect(100, 10, 40, 20)
     fireEvent.scroll(view.container.querySelector('[data-viewport]')!)
     await layout()
@@ -179,27 +189,120 @@ describe('area text interactions', () => {
     fireEvent.scroll(view.container.querySelector('[data-viewport]')!)
     await layout()
     expect(view.getByRole('button')).toBeTruthy()
-    expect(surface.style.top).toBe('-18px')
+    expect(surface.style.top).toBe('48px')
     selectionFragments = []
     await layout()
-    expect(surface.style.left).toBe('40px')
+    expect(surface.style.left).toBe('60px')
   })
 
-  it('centers on the selected fragments of the first visible line', async () => {
+  it('follows the true active end across wrapped and formatted text, hides when the endpoint leaves view, and clamps at column edges', async () => {
     const view = render(<Area />)
     const line = [rect(160, 120, 20, 20), rect(180, 118, 65, 24), rect(245, 121, 75, 18)]
-    const nextLine = rect(60, 141, 70, 22)
-    const multilineBox = rect(60, 91, 70, 78)
-    selectionFragments = [rect(340, 100, 0, 20), ...line, multilineBox, nextLine]
-    select(view.container.querySelector('[data-text-interaction-source]')!)
+    const nextLine = rect(60, 145, 70, 22)
+    const singleLineBlockWrapper = rect(60, 145, 260, 22)
+    const multilineBox = rect(60, 91, 260, 78)
+    selectionFragments = [rect(340, 100, 0, 20), rect(340, 100, 20, 0), multilineBox, singleLineBlockWrapper, ...line, nextLine]
+    const source = view.container.querySelector('[data-text-interaction-source]')!
+    select(source)
     const surface = view.getByRole('button').parentElement!
-    expect(surface.style.left).toBe('160px')
+    expect(surface.style.left).toBe('50px')
+    expect(surface.style.top).toBe('75px')
+
+    // True forward endpoint scrolled below visible bottom hides the pill instead of floating mid-selection
+    selectionFragments = [rect(160, 350, 100, 20), rect(60, 385, 70, 22)]
+    await layout()
+    expect(view.queryByRole('button')).toBeNull()
+
+    // Single formatted line clamps horizontally against right column edge
+    selectionFragments = line
+    await layout()
+    expect(view.getByRole('button')).toBeTruthy()
+    expect(surface.style.left).toBe('220px')
+    expect(surface.style.top).toBe('50px')
+
+    // Inline stacked fraction (`Let \frac{a}{b} done`) keeps horizontal prose neighbors instead of dropping them
+    selectionFragments = [
+      rect(60, 120, 30, 20),
+      rect(95, 117, 12, 25),
+      rect(95, 118, 12, 10),
+      rect(95, 119, 12, 10),
+      rect(95, 117, 12, 10),
+      rect(95, 132, 12, 10),
+      rect(112, 120, 48, 20),
+    ]
+    await layout()
+    expect(surface.style.left).toBe('80px')
+    expect(surface.style.top).toBe('48px')
+
+    // Long unwrapped single-line code with 600 highlighted tokens resolves endpoint quickly and clamps within visible.right,
+    // while tokens scrolled completely past an inner horizontal scroller's bounds hide the pill
+    selectionFragments = Array.from({ length: 600 }, (_, index) => rect(40 + index * 20, 120, 20, 20))
+    await layout()
+    expect(view.getByRole('button')).toBeTruthy()
+    expect(surface.style.left).toBe('220px')
+
+    selectionFragments = [rect(360, 120, 60, 20)]
+    await layout()
+    expect(view.queryByRole('button')).toBeNull()
+
+    selectionFragments = [rect(-400, 120, 700, 20)]
+    await layout()
+    expect(view.getByRole('button')).toBeTruthy()
+
+    // Backward selection filters out multiline wrapper boxes and anchors above the first line's left edge
+    selectionFragments = [multilineBox, ...line, nextLine]
+    window.getSelection()!.setBaseAndExtent(source.firstChild!, 5, source.firstChild!, 0)
+    fireEvent(document, new Event('selectionchange'))
+    await layout()
+    expect(surface.style.left).toBe('80px')
     expect(surface.style.top).toBe('-20px')
 
-    selectionFragments = [...line.map(box => rect(box.left, box.top - 65, box.width, box.height)), nextLine]
+    // Backward selection whose active first-line fragment scrolls completely left of visible.left hides the pill
+    selectionFragments = [rect(-180, 120, 120, 20)]
     await layout()
-    expect(surface.style.left).toBe('15px')
-    expect(surface.style.top).toBe('3px')
+    expect(view.queryByRole('button')).toBeNull()
+
+    // Backward selection near top-left flips below and clamps to left column edge
+    selectionFragments = [rect(55, 100, 40, 20), nextLine]
+    await layout()
+    expect(surface.style.left).toBe('0px')
+    expect(surface.style.top).toBe('28px')
+
+    // Inner scroll containers (<pre> / QuotePreview) clip visibility without shrinking surface maxHeight or squashing top onto the line
+    const innerPre = document.createElement('pre')
+    innerPre.style.overflowX = 'auto'
+    innerPre.style.overflowY = 'auto'
+    const innerSpan = document.createElement('span')
+    innerSpan.textContent = 'const x = 1;'
+    innerPre.append(innerSpan)
+    innerPre.getBoundingClientRect = () => rect(60, 120, 120, 24)
+    source.replaceChildren(innerPre)
+    selectionFragments = [rect(70, 122, 60, 20)]
+    const preRange = document.createRange()
+    preRange.selectNodeContents(innerSpan.firstChild!)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(preRange)
+    fireEvent(document, new Event('selectionchange'))
+    await layout()
+    expect(view.getByRole('button')).toBeTruthy()
+    expect(surface.style.maxHeight).toBe('300px')
+    expect(surface.style.top).toBe('50px')
+
+    selectionFragments = [rect(200, 122, 40, 20)]
+    await layout()
+    expect(view.queryByRole('button')).toBeNull()
+
+    selectionFragments = [rect(70, 160, 40, 20)]
+    await layout()
+    expect(view.queryByRole('button')).toBeNull()
+
+    // Zero-dimension-only fragments and null getSelection() hide the surface cleanly
+    selectionFragments = [rect(100, 120, 0, 20)]
+    await layout()
+    expect(view.queryByRole('button')).toBeNull()
+    vi.spyOn(document, 'getSelection').mockReturnValueOnce(null)
+    fireEvent(document, new Event('selectionchange'))
+    expect(view.queryByRole('button')).toBeNull()
   })
 
   it('hides behind the composer and its dock, restores on resize, and keeps explicit dismissal final', async () => {
@@ -228,11 +331,115 @@ describe('area text interactions', () => {
     expect(surface.querySelector('button')).toBeNull()
   })
 
-  it('invalidates changed, disabled and removed sources', async () => {
-    const view = render(<Area />)
+  it('invalidates changed, disabled and removed sources, including across multi-source selections', async () => {
+    let binding: TextInteractionBinding | undefined
+    const view = render(<Area onBinding={(value) => { binding = value }} />)
     const sources = view.container.querySelectorAll<HTMLElement>('[data-text-interaction-source]')
+
+    // Multi-source forward and backward selections anchor on the active endpoint source and join both sources
+    act(() => {
+      window.getSelection()!.setBaseAndExtent(sources[0]!.firstChild!, 0, sources[1]!.firstChild!, 5)
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    expect(view.getByRole('button')).toBeTruthy()
+    expect(binding!.readText()).toBe('Hello action\n\nOther')
+
+    act(() => {
+      window.getSelection()!.setBaseAndExtent(sources[1]!.firstChild!, 5, sources[0]!.firstChild!, 0)
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    await layout()
+    expect(view.getByRole('button')).toBeTruthy()
+    expect(binding!.readText()).toBe('Hello action\n\nOther')
+
+    // Hiding a participating source after selection settles invalidates the multi-source interaction
+    sources[1]!.hidden = true
+    await layout()
+    expect(view.queryByRole('button')).toBeNull()
+    sources[1]!.hidden = false
+
+    // Unhiding an interleaved user steering row between two selected sources dismisses the pill without pointerdown,
+    // while unrelated mutations before `sources[0]` or after `sources[1]` keep the pill alive without re-serializing
+    const beforeSibling = document.createElement('div')
+    beforeSibling.textContent = 'earlier turn'
+    const foldedGap = document.createElement('div')
+    foldedGap.hidden = true
+    foldedGap.setAttribute('data-chat-flow-kind', 'steering')
+    foldedGap.innerHTML = '<div data-message-bubble="" data-text-interaction-source="">interleaved user</div>'
+    const secondWrap = document.createElement('div')
+    const afterSibling = document.createElement('div')
+    afterSibling.textContent = 'streaming tail'
+    const area = view.container.querySelector('[data-area]')!
+    area.insertBefore(beforeSibling, sources[0]!)
+    area.insertBefore(foldedGap, sources[1]!)
+    area.insertBefore(secondWrap, sources[1]!)
+    secondWrap.append(sources[1]!)
+    area.insertBefore(afterSibling, secondWrap.nextSibling)
+
+    act(() => {
+      window.getSelection()!.setBaseAndExtent(sources[0]!.firstChild!, 0, sources[1]!.firstChild!, 5)
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    expect(view.getByRole('button')).toBeTruthy()
+    // Unrelated mutations before `sources[0]`, after `sources[1]`, on `secondWrap`, and inside `sources[1]`
+    beforeSibling.setAttribute('data-tick', '1')
+    afterSibling.firstChild!.textContent = 'streaming token 2'
+    secondWrap.setAttribute('data-wrap', '1')
+    await layout()
+    expect(view.getByRole('button')).toBeTruthy()
+    // Mutating text inside `sources[1]` invalidates the active multi-source selection
+    sources[1]!.firstChild!.textContent = 'Other mutated'
+    await layout()
+    expect(view.queryByRole('button')).toBeNull()
+    sources[1]!.firstChild!.textContent = 'Other text'
+
+    // Re-select across `sources[0]..sources[1]` and unhide `foldedGap` (interleaved user boundary)
+    act(() => {
+      window.getSelection()!.setBaseAndExtent(sources[0]!.firstChild!, 0, sources[1]!.firstChild!, 5)
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    expect(view.getByRole('button')).toBeTruthy()
+    foldedGap.hidden = false
+    expect(binding!.readText()).toBeNull()
+    await layout()
+    expect(view.queryByRole('button', { name: 'action' })).toBeNull()
+    foldedGap.remove()
+
+    // Detail-mode selection (`data-chat-flow-kind="tool-call"`) opens and revalidates `toString()` on mutation
+    const toolRow = document.createElement('div')
+    toolRow.setAttribute('data-chat-flow-kind', 'tool-call')
+    toolRow.innerHTML = '<div>tool output line</div>'
+    area.append(toolRow)
+    select(toolRow.firstElementChild!)
+    expect(view.getByRole('button')).toBeTruthy()
+    expect(binding!.readText()).toBe('tool output line')
+    toolRow.firstElementChild!.firstChild!.textContent = 'tool output mutated'
+    await layout()
+    expect(view.queryByRole('button')).toBeNull()
+    toolRow.remove()
+    beforeSibling.remove()
+    afterSibling.remove()
+
     select(sources[0]!)
-    sources[0]!.firstChild!.textContent = 'Changed text'
+    // Unrelated mutation in `sources[1]` while only `sources[0]` is selected keeps the single-source pill without recheck
+    sources[1]!.setAttribute('data-unrelated', '1')
+    await layout()
+    expect(view.getByRole('button')).toBeTruthy()
+
+    select(sources[0]!)
+    const partialPre = document.createElement('pre')
+    partialPre.textContent = '   \nkeep'
+    sources[0]!.setAttribute('data-message-bubble', '')
+    sources[0]!.replaceChildren(partialPre)
+    act(() => {
+      window.getSelection()!.setBaseAndExtent(partialPre.firstChild!, 0, partialPre.firstChild!, 3)
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    expect(view.queryByRole('button')).toBeNull()
+    sources[0]!.removeAttribute('data-message-bubble')
+    sources[0]!.textContent = 'Changed text'
+    select(sources[0]!)
+    sources[0]!.firstChild!.textContent = 'Updated text'
     await layout()
     expect(view.queryByRole('button')).toBeNull()
     select(sources[1]!)
@@ -298,6 +505,11 @@ describe('text interaction lifecycle', () => {
     source.removeAttribute('data-text-interaction-source')
     expect(binding!.readText()).toBeNull()
     source.setAttribute('data-text-interaction-source', '')
+    const area = view.container.querySelector<HTMLElement>('[data-area]')!
+    const areaParent = area.parentElement!
+    area.remove()
+    expect(binding!.readText()).toBeNull()
+    areaParent.append(area)
     act(() => { binding!.clearSelection(); binding!.dismiss() })
     expect(selection.isCollapsed).toBe(true)
     expect(view.queryByRole('button')).toBeNull()
@@ -305,6 +517,23 @@ describe('text interaction lifecycle', () => {
     view.unmount()
     expect(binding!.readText()).toBeNull()
     binding!.clearSelection()
+  })
+
+  it('rejects captured text while the Markdown reader is detached and releases it on unmount', () => {
+    let binding: TextInteractionBinding | undefined
+    const view = render(<Area onBinding={(value) => { binding = value }} />)
+    select(view.container.querySelector('[data-text-interaction-source]')!)
+    const captured = binding!
+    expect(captured.readText()).toBe('Hello action')
+    expect(captured.selectionRef.current).not.toBeNull()
+    view.rerender(<Area withReader={false} />)
+    expect(captured.selectionRef.current).toBeNull()
+    expect(captured.readText()).toBeNull()
+    view.rerender(<Area />)
+    expect(captured.readText()).toBe('Hello action')
+    view.unmount()
+    expect(captured.selectionRef.current).toBeNull()
+    expect(captured.readText()).toBeNull()
   })
 
   it('supports an unmounted area', () => {
@@ -387,8 +616,8 @@ describe('text interaction lifecycle', () => {
     Object.defineProperties(area, { offsetWidth: { value: 150 }, offsetHeight: { value: 250 } })
     select(source)
     const surface = area.querySelector<HTMLElement>('[data-surface]')!
-    expect(surface.style.left).toBe('20px')
-    expect(surface.style.top).toBe('-9px')
+    expect(surface.style.left).toBe('30px')
+    expect(surface.style.top).toBe('24px')
     area.style.visibility = 'hidden'
     await layout()
     expect(view.queryByRole('button')).toBeNull()

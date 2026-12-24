@@ -2,6 +2,8 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* Only participating groups share spacing. An action card opts in through its body. */

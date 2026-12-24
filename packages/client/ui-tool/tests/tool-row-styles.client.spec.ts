@@ -107,4 +107,13 @@ describe('ProgramCallRow.module.css header line', () => {
     ]))
     expect(declarations('.detail', sheet)).toEqual(expect.arrayContaining(['flex: none', 'white-space: nowrap']))
   })
+
+  it('marks IO gutter labels and assistive state spans unselectable inside expanded tool rows', () => {
+    for (const selector of ['.ioLabel', '.visuallyHidden']) {
+      expect(declarations(selector)).toEqual(expect.arrayContaining([
+        '-webkit-user-select: none',
+        'user-select: none',
+      ]))
+    }
+  })
 })

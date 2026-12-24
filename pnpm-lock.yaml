@@ -6990,6 +6990,9 @@ importers:
       mdast-util-gfm:
         specifier: ^3.1.0
         version: 3.1.0(supports-color@9.4.0)
+      mdast-util-to-markdown:
+        specifier: ^2.1.2
+        version: 2.1.2
       micromark-core-commonmark:
         specifier: ^2.0.3
         version: 2.0.3

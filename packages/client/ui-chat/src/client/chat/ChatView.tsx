@@ -287,6 +287,7 @@ export function ChatView({
               </div>
             )}
             <MarkdownDelegateProvider
+              selectionRef={textInteraction.selectionRef}
               getTriggerProps={getMarkdownTriggerProps}
               openFile={requestOpenFile}
               openExternalLink={openExternalLink}

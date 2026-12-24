@@ -216,9 +216,9 @@ Chat 会在历史前插与 renderer 重新挂载时恢复语义锚点，并且�
 
 -----
 
-Chat view 在标记了 `data-text-interaction-source` 的业务节点上检测选区和右键手势。选区两端必须定位到同一个来源容器。三击最后一段时，选区可能跨过折叠的工具输出。Chat 会处理 Markdown 换行和隐藏内容，再将引用文本与浏览器选中的文字比较。若超出来源的部分没有增加可见文本，Chat 会将选区截到容器末尾。已展示的用户内容和已完成的 Assistant 文本或 reasoning 参与交互；Tool、注入上下文、流式或中断的 Assistant 文本以及 Markdown 控件不参与。
+Chat view 将文本选区限定在彼此隔离的可引用块内：单条用户消息气泡（`data-message-bubble`）或单个 Assistant Turn（`data-chat-turn`），跨越用户消息边界、Turn 边界或正在流式更新行的选区会被忽略。引用用户气泡时保留完整的引用标记，已脱敏的密钥仍保持遮蔽。在单个 Assistant Turn 内，只要选区触及至少一个已落定的 Assistant 回复正文来源（`data-text-interaction-source`），便只提取被选中的正文切片还原为以空行拼接的 GFM 与 TeX Markdown，自动排除中间的 reasoning 或工具详情；若选区完全位于已落定的详情块（展开的 reasoning、工具卡片或上下文展开体）内，则通过 `selection.toString()` 提取保留换行的纯文本。轮次和步骤分组标题、触发提示、压缩行与轮次尾部操作栏不参与文本选择。拖选详情行的标签或摘要不会触发展开或收起。展开后的详情内容仍可选中。段落选区会在尾部操作控件前自动截断。右键手势仍在 `data-text-interaction-source` 上分发。
 
-`ctx.uiConversation.interactions` 将有效手势分发给插件注册项，并把对应组件交给 Chat view。操作展示位置在已有 Chat 列内绝对定位，限制在 composer seat 及其 dock 上方。同一行的选区被行内格式分成多段时，选区操作以该行已选中各段的整体中心为定位基准。外层容器保留组件的外描边与阴影，内部滚动由组件负责。选区滚出该可见范围时暂时隐藏操作，滚回后恢复。Chat 负责视口可见性、定位、外部指针按下、Escape、新选区、来源失效与卸载清理；主动关闭保留浏览器选区，布局变化不会重新打开操作。[Message quotes](../../session/message-quotes/README.zh.md) 负责引用的接管条件和插入。
+`ctx.uiConversation.interactions` 将有效手势分发给插件注册项，并把对应组件交给 Chat view。操作展示位置在已有 Chat 列内绝对定位，限制在 composer seat 及其 dock 上方。正向选择时，选区操作水平居中对齐最后一行选中片段的右边缘并位于其下方 8px；反向选择时，镜像至第一行选中片段的左边缘并位于其上方 8px，垂直空间不足时翻转到另一侧并在可见列宽内贴边夹紧。外层容器保留组件的外描边与阴影，内部滚动由组件负责。活动选区终点滚出该可见范围时暂时隐藏操作，滚回后恢复。Chat 负责视口可见性、定位、外部指针按下、Escape、新选区、来源失效与卸载清理；主动关闭保留浏览器选区，布局变化不会重新打开操作。[Message quotes](../../session/message-quotes/README.zh.md) 负责引用的接管条件和插入。
 
 Markdown 文件、链接、图片、引用 chip 和工具文件控件将明确的右键目标转发给 [ui-context-menu](../ui-context-menu/README.zh.md)。文件目标保留工作目录和行号；普通链接点击仍遵循配置的打开偏好。
 

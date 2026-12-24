@@ -48,6 +48,10 @@ describe('chat flow font-size axis', () => {
 
   it('the message clock and action glyphs scale with the text they serve', () => {
     const actions = read('MessageIconActions.module.css')
+    expect(declarationsFrom(actions, '.actions')).toEqual(expect.arrayContaining([
+      '-webkit-user-select: none',
+      'user-select: none',
+    ]))
     // The user clock reads the secondary tier. The assistant tail is one
     // further pixel down, matching its usage trigger and supporting metadata.
     expect(declarationsFrom(actions, '.timeStart')).toEqual(expect.arrayContaining([
@@ -176,6 +180,29 @@ describe('chat flow font-size axis', () => {
     expect(declarationsFrom(read('AssistantMarkdown.module.css'), '.stopped')).toEqual(expect.arrayContaining([
       'font-size: 11px',
       'line-height: 18px',
+    ]))
+  })
+
+  it('marks Turn and Step process headers, triggers, compaction, and tails unselectable', () => {
+    expect(declarationsFrom(read('TurnProcessNodeView.module.css'), '.root')).toEqual(expect.arrayContaining([
+      '-webkit-user-select: none',
+      'user-select: none',
+    ]))
+    expect(declarationsFrom(read('ChatGroupSeat.module.css'), '.title')).toEqual(expect.arrayContaining([
+      '-webkit-user-select: none',
+      'user-select: none',
+    ]))
+    expect(declarationsFrom(read('TurnTriggerNodeView.module.css'), '.header')).toEqual(expect.arrayContaining([
+      '-webkit-user-select: none',
+      'user-select: none',
+    ]))
+    expect(declarationsFrom(read('TurnTailNodeView.module.css'), '.root')).toEqual(expect.arrayContaining([
+      '-webkit-user-select: none',
+      'user-select: none',
+    ]))
+    expect(declarationsFrom(read('MessageItem.module.css'), '.compactionRow')).toEqual(expect.arrayContaining([
+      '-webkit-user-select: none',
+      'user-select: none',
     ]))
   })
 })

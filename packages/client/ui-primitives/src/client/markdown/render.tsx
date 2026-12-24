@@ -4,8 +4,8 @@
  * @see [Rendering agent output](../../../README.md#rendering-agent-output)
  */
 
-import type { HTMLAttributes } from 'react'
-import { Fragment, createElement, useCallback, useState } from 'react'
+import type { HTMLAttributes, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { Fragment, createElement, useCallback, useMemo, useRef, useState } from 'react'
 import type { Key, ReactNode } from 'react'
 import clsx from 'clsx'
 import type * as Md from 'mdast'
@@ -22,6 +22,12 @@ import { DraggableImage } from '../DraggableImage.tsx'
 import { ImageLightbox } from '../ImageLightbox.tsx'
 import { ImagePreview } from '../ImagePreview.tsx'
 import type { PositionedBlock } from './incremental.ts'
+import {
+  FenceSourceContext,
+  useMarkdownNodeRef,
+  type FenceSourceMeta,
+  type MarkdownNodeMeta,
+} from './range-to-markdown.ts'
 import css from './MarkdownText.module.css'
 
 /** Copy-button labels forwarded to fence CodeBlocks (this package is cordis-free, so copy arrives via props). */
@@ -223,6 +229,8 @@ export interface MarkdownRenderContext {
   readonly pathImages: MarkdownPathImages | undefined
   /** Raw HTML renders nothing instead of literal text. */
   readonly omitHtml: boolean
+  /** Settled root opted into text selection interactions, retaining off-DOM local-link metadata even without openFile. */
+  readonly textInteractionSource?: boolean
   /** Inside an anchor's children: interactive mentions must not nest there. */
   readonly inLink?: boolean
   /** Reference targets visible to this pass. */
@@ -337,7 +345,9 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
       // authored text, not a parsed destination, so no normalizeUri: port,
       // path, and query render unchanged.
       const href = inlineCodeHttpUrl(value)
-      if (href !== undefined) return <code key={key}>{renderSafeLink(href, [value], 'link')}</code>
+      if (href !== undefined) {
+        return <code key={key}>{renderSafeLink(href, [value], 'link', true, href, context.textInteractionSource === true)}</code>
+      }
       // A token the owner's file-mention vocabulary recognizes opens that
       // file; the resolver, not this renderer, decides what names a file.
       // Inside an anchor the token stays inert — a button cannot nest there.
@@ -345,17 +355,7 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
       if (mention !== undefined) {
         return (
           <code key={key}>
-            <button
-              type="button"
-              className={css.fileMention}
-              title={mention.title}
-              aria-label={mention.label}
-              onClick={mention.open}
-              {...mention.contextMenuProps}
-            >
-              <LinkIconMedium kind={classifyLinkPath(value)} className={css.linkIcon} />
-              {value}
-            </button>
+            <InlineCodeFileMention value={value} mention={mention} />
           </code>
         )
       }
@@ -380,7 +380,7 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
     case 'link':
       return renderAnchor(
         node.url, renderChildren(node.children, { ...context, inLink: true }), key,
-        !anchorWrapsOnlyImages(node.children), context.streaming,
+        !anchorWrapsOnlyImages(node.children), context.streaming, context.textInteractionSource === true,
       )
     case 'linkReference':
       return renderLinkReference(node, key, context)
@@ -403,15 +403,25 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
   }
 }
 
+function EmptyFencePre({ authoredLang, meta }: {
+  readonly authoredLang: string | undefined
+  readonly meta: string | undefined
+}): ReactNode {
+  const nodeMeta = useMemo((): MarkdownNodeMeta => ({ kind: 'fence', lang: authoredLang, meta, code: '' }), [authoredLang, meta])
+  const preRef = useMarkdownNodeRef(nodeMeta)
+  return (
+    <pre ref={preRef}>
+      <code className={authoredLang === undefined ? undefined : `language-${authoredLang}`} />
+    </pre>
+  )
+}
+
 function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): ReactNode {
   const language = node.lang ?? undefined
+  const meta = node.meta ?? undefined
   if (node.value === '') {
     // Parity: the replaced pipeline kept the stock <pre> for an empty fence.
-    return (
-      <pre key={key}>
-        <code className={language === undefined ? undefined : `language-${language}`} />
-      </pre>
-    )
+    return <EmptyFencePre key={key} authoredLang={language} meta={meta} />
   }
   // The replaced pipeline recovered the grammar id from the hast class with
   // /language-([\w-]+)/, which truncates at the first non-word character.
@@ -421,11 +431,21 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
   // chunk. A fence whose info string is still mid-chunk has no content yet and
   // took the empty-fence arm above, so `lang` here is final.
   if (lang === undefined) {
-    return <FenceCodeBlock key={key} code={node.value} streaming={context.streaming} labels={context.labels.code} />
+    return (
+      <FenceSourceContext.Provider key={key} value={{ lang: language, meta, code: node.value }}>
+        <FenceCodeBlock code={node.value} streaming={context.streaming} labels={context.labels.code} />
+      </FenceSourceContext.Provider>
+    )
   }
   return (
     <MarkdownFenceSeat
-      key={key} lang={lang} meta={node.meta ?? undefined} code={node.value} streaming={context.streaming} labels={context.labels.code}
+      key={key}
+      lang={lang}
+      authoredLang={language}
+      meta={meta}
+      code={node.value}
+      streaming={context.streaming}
+      labels={context.labels.code}
     />
   )
 }
@@ -436,21 +456,39 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
  * delegate in this Component rather than in the render pass lets cached
  * streaming elements follow a provider change.
  */
-function MarkdownFenceSeat({ lang, meta, code, streaming, labels }: {
+function MarkdownFenceSeat({ lang, authoredLang, meta, code, streaming, labels }: {
   readonly lang: string
+  readonly authoredLang: string | undefined
   readonly meta: string | undefined
   readonly code: string
   readonly streaming: boolean
   readonly labels: MarkdownCodeLabels
 }): ReactNode {
   const { renderCode } = useMarkdownDelegate()
+  const sourceMeta = useMemo(
+    (): FenceSourceMeta => ({ lang: authoredLang, meta, code }),
+    [authoredLang, meta, code],
+  )
+  const fenceNodeMeta = useMemo(
+    (): MarkdownNodeMeta => ({ kind: 'fence', lang: authoredLang, meta, code }),
+    [authoredLang, meta, code],
+  )
+  const fenceRef = useMarkdownNodeRef(fenceNodeMeta)
   if (renderCode !== undefined) {
     // The seat box spaces the fence among its siblings, so the delegate's blocks carry no margins of their own.
-    return <div className={css.fenceSeat}>{renderCode({ lang: lang.toLowerCase(), code, streaming, meta })}</div>
+    return (
+      <FenceSourceContext.Provider value={sourceMeta}>
+        <div ref={fenceRef} className={css.fenceSeat}>{renderCode({ lang: lang.toLowerCase(), code, streaming, meta })}</div>
+      </FenceSourceContext.Provider>
+    )
   }
   // ```math fences render as display TeX once settled; while streaming they stay literal.
   if (!streaming && lang === 'math') return <FenceMathBlock code={code} />
-  return <FenceCodeBlock lang={lang} code={code} streaming={streaming} labels={labels} />
+  return (
+    <FenceSourceContext.Provider value={sourceMeta}>
+      <FenceCodeBlock lang={lang} code={code} streaming={streaming} labels={labels} />
+    </FenceSourceContext.Provider>
+  )
 }
 
 /** A list is loose when it or any of its items is spread; every item then keeps its paragraphs. */
@@ -577,28 +615,99 @@ function anchorWrapsOnlyImages(children: Md.PhrasingContent[]): boolean {
   return children.length > 0 && children.every(child => child.type === 'image' || child.type === 'imageReference')
 }
 
-/** Anchor over a safe absolute href, with optional owner navigation for HTTP(S). */
-function renderSafeLink(href: string, children: ReactNode[], key: Key, glyph = true): ReactNode {
-  const safeHref = sanitizeUrl(href)
-  if (safeHref === '') return <Fragment key={key}>{children}</Fragment>
-  return <MarkdownAnchor key={key} href={safeHref} glyph={glyph}>{children}</MarkdownAnchor>
+function useSelectionClickGuard(): {
+  readonly onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void
+  readonly shouldSuppressClick: (element: HTMLElement, event: ReactMouseEvent<HTMLElement>) => boolean
+} {
+  const originRef = useRef<{ readonly x: number; readonly y: number } | null>(null)
+  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    originRef.current = event.button === 0 ? { x: event.clientX, y: event.clientY } : null
+  }, [])
+  const shouldSuppressClick = useCallback((element: HTMLElement, event: ReactMouseEvent<HTMLElement>): boolean => {
+    const origin = originRef.current
+    originRef.current = null
+    if (event.detail > 1) return true
+    if (event.detail === 0) return false
+    if (origin !== null && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 4) return true
+    return element.ownerDocument.getSelection()?.isCollapsed === false
+  }, [])
+  return { onPointerDown, shouldSuppressClick }
 }
 
-function MarkdownAnchor({ href, glyph, children }: {
+function InlineCodeFileMention({ value, mention }: {
+  readonly value: string
+  readonly mention: NonNullable<ReturnType<MarkdownFileMentions['resolve']>>
+}): ReactNode {
+  const { onPointerDown, shouldSuppressClick } = useSelectionClickGuard()
+  return (
+    <button
+      type="button"
+      className={css.fileMention}
+      title={mention.title}
+      aria-label={mention.label}
+      onPointerDown={onPointerDown}
+      onClick={(event) => {
+        if (shouldSuppressClick(event.currentTarget, event)) return
+        mention.open()
+      }}
+      {...mention.contextMenuProps}
+    >
+      <LinkIconMedium kind={classifyLinkPath(value)} className={css.linkIcon} />
+      {value}
+    </button>
+  )
+}
+
+/** Anchor over a safe absolute href, with optional owner navigation for HTTP(S). */
+function renderSafeLink(
+  href: string,
+  children: ReactNode[],
+  key: Key,
+  glyph: boolean,
+  authoredUrl: string,
+  textInteractionSource: boolean,
+): ReactNode {
+  const safeHref = sanitizeUrl(href)
+  if (safeHref === '') return <Fragment key={key}>{children}</Fragment>
+  return (
+    <MarkdownAnchor key={key} href={safeHref} authoredUrl={authoredUrl} glyph={glyph} textInteractionSource={textInteractionSource}>
+      {children}
+    </MarkdownAnchor>
+  )
+}
+
+function MarkdownAnchor({ href, authoredUrl, glyph, textInteractionSource, children }: {
   readonly href: string
+  readonly authoredUrl: string
   readonly glyph: boolean
+  readonly textInteractionSource: boolean
   readonly children: ReactNode[]
 }): ReactNode {
   const { openExternalLink, getTriggerProps } = useMarkdownDelegate()
   const external = ['http:', 'https:'].includes(new URL(href).protocol)
   const open = external ? openExternalLink : undefined
+  const linkMeta = useMemo((): MarkdownNodeMeta => ({ kind: 'link', url: authoredUrl }), [authoredUrl])
+  const anchorRef = useMarkdownNodeRef(linkMeta)
+  const preventLinkDrag = textInteractionSource && glyph
+  const { onPointerDown, shouldSuppressClick } = useSelectionClickGuard()
   return (
     <a
+      ref={anchorRef}
       href={href}
+      draggable={preventLinkDrag ? false : undefined}
       {...external ? getTriggerProps?.({ kind: 'url', url: href }) : {}}
       {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-      onClick={open === undefined ? undefined : (event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      onPointerDown={onPointerDown}
+      onDragStart={(event) => {
+        if (event.target instanceof HTMLImageElement) return
+        event.preventDefault()
+      }}
+      onClick={(event) => {
+        if (shouldSuppressClick(event.currentTarget, event)) {
+          event.preventDefault()
+          return
+        }
+        if (open === undefined || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
         event.preventDefault()
         open(href)
       }}
@@ -610,34 +719,57 @@ function MarkdownAnchor({ href, glyph, children }: {
 }
 
 /** Local destinations use the scoped file delegate after settlement. */
-function renderAnchor(url: string, children: ReactNode[], key: Key, glyph = true, streaming = false): ReactNode {
+function renderAnchor(
+  url: string,
+  children: ReactNode[],
+  key: Key,
+  glyph = true,
+  streaming = false,
+  textInteractionSource = false,
+): ReactNode {
   const file = parseFileLink(url)
   if (file !== undefined) {
     if (streaming) return <Fragment key={key}>{children}</Fragment>
-    return <MarkdownFileLink key={key} file={file} glyph={glyph}>{children}</MarkdownFileLink>
+    return (
+      <MarkdownFileLink key={key} file={file} destination={url} glyph={glyph} textInteractionSource={textInteractionSource}>
+        {children}
+      </MarkdownFileLink>
+    )
   }
-  return renderSafeLink(normalizeUri(url), children, key, glyph)
+  return renderSafeLink(normalizeUri(url), children, key, glyph, url, textInteractionSource)
 }
 
-function MarkdownFileLink({ file, glyph, children }: {
+function MarkdownFileLink({ file, destination, glyph, textInteractionSource, children }: {
   readonly file: { path: string; line?: number }
+  readonly destination: string
   readonly glyph: boolean
+  readonly textInteractionSource: boolean
   readonly children: ReactNode[]
 }): ReactNode {
   const { openFile, fileImages, getTriggerProps } = useMarkdownDelegate()
   const [load] = useState(nextImageLoad)
-  if (openFile === undefined) return <>{children}</>
+  const linkMeta = useMemo((): MarkdownNodeMeta => ({ kind: 'link', url: destination }), [destination])
+  const linkRef = useMarkdownNodeRef(linkMeta)
+  const { onPointerDown, shouldSuppressClick } = useSelectionClickGuard()
+  if (openFile === undefined) {
+    return textInteractionSource ? <span ref={linkRef}>{children}</span> : <>{children}</>
+  }
   // Pure-image anchors already contain their preview and keep one navigation target.
   const preview = glyph && classifyLinkPath(file.path) === 'image' ? fileImages : undefined
   const resolved = preview?.resolve(file.path)
   const src = resolved === undefined ? undefined : freshImageUrl(resolved, load)
   const anchor = (
     <button
+      ref={linkRef}
       type="button"
       className={clsx(css.fileMention, css.fileLink)}
       title={src === undefined ? file.path : undefined}
       {...getTriggerProps?.({ kind: 'file', ...file })}
-      onClick={() => { openFile(file.path, file.line === undefined ? undefined : { line: file.line }) }}
+      onPointerDown={onPointerDown}
+      onClick={(event) => {
+        if (shouldSuppressClick(event.currentTarget, event)) return
+        openFile(file.path, file.line === undefined ? undefined : { line: file.line })
+      }}
     >
       {glyph && <LinkIconMedium kind={classifyLinkPath(file.path)} className={css.linkIcon} />}
       {children}
@@ -680,10 +812,12 @@ function MarkdownImage({ destination, alt, pathImages, streaming, inLink }: {
 }): ReactNode {
   const { fileImages } = useMarkdownDelegate()
   const [load] = useState(nextImageLoad)
+  const imageMeta = useMemo((): MarkdownNodeMeta => ({ kind: 'image', alt, url: destination }), [alt, destination])
+  const fallbackRef = useMarkdownNodeRef(imageMeta)
   const file = streaming ? undefined : parseFileLink(destination)
   const resolved = file === undefined ? undefined : fileImages?.resolve(file.path)
   const src = resolved === undefined ? imageSource(destination, pathImages, load) : freshImageUrl(resolved, load)
-  if (src === undefined) return <span className={css.imageAlt}>{alt}</span>
+  if (src === undefined) return <span ref={fallbackRef} className={css.imageAlt}>{alt}</span>
   return <LoadedMarkdownImage key={src} src={src} alt={alt} destination={destination} preview={inLink ? undefined : fileImages} />
 }
 
@@ -697,12 +831,14 @@ function LoadedMarkdownImage({ src, alt, destination, preview }: {
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const close = useCallback(() => { setOpen(false) }, [])
-  if (failed) return <span className={css.imageAlt}>{preview === undefined ? '' : `${preview.labels.failed} · `}{alt || destination}</span>
+  const imageMeta = useMemo((): MarkdownNodeMeta => ({ kind: 'image', alt, url: destination }), [alt, destination])
+  const imageRef = useMarkdownNodeRef(imageMeta)
+  if (failed) return <span ref={imageRef} className={css.imageAlt}>{preview === undefined ? '' : `${preview.labels.failed} · `}{alt || destination}</span>
   const file = parseFileLink(destination)
   const contextMenuProps = getTriggerProps?.({ kind: 'image', url: src, ...(file === undefined ? {} : { path: file.path }) })
   const imageProps = { className: css.image, src, alt, onError: () => { setFailed(true) },
     loading: 'lazy' as const, decoding: 'async' as const, referrerPolicy: 'no-referrer' as const }
-  if (preview === undefined) return <img {...imageProps} {...contextMenuProps} />
+  if (preview === undefined) return <img ref={imageRef} {...imageProps} {...contextMenuProps} />
   const localFileName = file?.path.split(/[\\/]/u).at(-1)
   const urlFileName = destination.split('/').at(-1)?.split(/[?#]/u)[0]
   const exportName = localFileName || urlFileName || 'image'
@@ -713,7 +849,7 @@ function LoadedMarkdownImage({ src, alt, destination, preview }: {
     name={exportName}
   />
   return <>
-    <button type="button" className={css.imageButton} title={preview.labels.open}
+    <button ref={imageRef} type="button" className={css.imageButton} title={preview.labels.open}
       {...contextMenuProps}
       aria-label={alt ? `${preview.labels.open}: ${alt}` : preview.labels.open}
       onClick={() => { setOpen(true) }}>{img}</button>
@@ -742,7 +878,10 @@ function renderLinkReference(
     return <Fragment key={key}>{'['}{renderChildren(node.children, context)}{referenceSuffix(node)}</Fragment>
   }
   const rendered = renderChildren(node.children, { ...context, inLink: true })
-  return renderAnchor(definition.url, rendered, key, !anchorWrapsOnlyImages(node.children), context.streaming)
+  return renderAnchor(
+    definition.url, rendered, key, !anchorWrapsOnlyImages(node.children),
+    context.streaming, context.textInteractionSource === true,
+  )
 }
 
 function renderImageReference(

@@ -42,4 +42,16 @@ describe('DisclosureRow.module.css font-size axis', () => {
       'height: calc(14px + var(--dsh-content-font-delta, 0px))',
     ]))
   })
+
+  it('allows selection of the row label and summary while excluding header accessories', () => {
+    expect(declarations('.header')).toEqual(expect.arrayContaining([
+      '-webkit-user-select: none',
+      'user-select: none',
+    ]))
+    expect(declarations('.row')).toEqual(expect.arrayContaining([
+      '-webkit-user-select: text',
+      'user-select: text',
+    ]))
+    expect(declarations('.root')).not.toContain('user-select: none')
+  })
 })
