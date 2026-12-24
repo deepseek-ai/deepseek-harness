@@ -3,7 +3,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-api-gateway/client'
-import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
+import type {} from '@deepseek-ai/dsh-client-connection/client'
 import { TerminalView, type TerminalRemote } from './model.ts'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -65,8 +65,7 @@ export class ClientTerminals extends Service {
     this.rosters = new TerminalRosters(ctx.remote, remote, (sessionId, terminals) => {
       this.inventories.get(sessionId)?.reconcile(terminals)
     }, (error) => { this.ctx.logger.warn('Terminal roster failed', error) })
-    const connection = ctx.get('connection') as ConnectionHandle
-    let connected = connection.generation.getSnapshot() !== undefined
+    let connected = ctx.connection.generation.getSnapshot() !== undefined
     ctx.on('connection/reset', () => {
       this.rosters.resume()
       if (!connected) { connected = true; return }

@@ -4,7 +4,7 @@
  * participates in method lookup, invocation, or type exposure.
  */
 
-import { Service } from '@deepseek-ai/cordis'
+import { FiberState, Service } from '@deepseek-ai/cordis'
 import { RemoteError, isRemoteUplinkItem, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 export type { TypertGatewayFaultDetails } from '../remote-error-codes.ts'
 import { Context } from '@deepseek-ai/cordis'
@@ -156,12 +156,13 @@ class ClientRemoteService extends Service implements ClientRemote {
   private hostFacts: RemoteHostFacts | undefined
   private readonly streams: RemoteStreamMuxClient
   private readonly events: ClientRemoteEvents | undefined
+  private disposed = false
   private mutations = Promise.resolve()
 
   constructor(ctx: Context) {
     super(ctx, 'remote')
     this.ownerCtx = ctx
-    const connection = ctx.get('connection') as ConnectionHandle
+    const connection = ctx.connection
     this.connection = connection
     this.streams = new RemoteStreamMuxClient(
       path => connection.openWebSocket(path),
@@ -178,10 +179,9 @@ class ClientRemoteService extends Service implements ClientRemote {
     // API callers retain a lifecycle socket even when they do not receive events.
     // HTTP dispatch never waits for this independent connection attempt.
     if (connection.rpc.open === undefined) this.streams.start()
-    let disposed = false
     let loop: ReturnType<ConnectionHandle['start']> | undefined
     const start = (): void => {
-      if (disposed || connection.interactions === 'none') return
+      if (this.stopping || connection.interactions === 'none') return
       if (connection.rpc.open === undefined) this.streams.start()
       loop = connection.start({
         onConnected: () => { this.ownerCtx.emit('connection/reset') },
@@ -194,7 +194,7 @@ class ClientRemoteService extends Service implements ClientRemote {
     if (loader === undefined) start()
     else void loader.await().then(start, () => {})
     ctx.effect(() => async () => {
-      disposed = true
+      this.disposed = true
       loop?.stop()
       await this.events?.dispose()
       await this.streams.close()
@@ -237,16 +237,26 @@ class ClientRemoteService extends Service implements ClientRemote {
     return this.events.subscribe(this.ctx, event, listener)
   }
 
+  // Cordis keeps injections readable while dependents drain, before transport disposal.
+  private get stopping(): boolean {
+    const fiber = this.ownerCtx.fiber
+    return this.disposed || fiber.uid === null || fiber.state === FiberState.UNLOADING
+  }
+
+  private activeConnection(endpoint: string): ConnectionHandle {
+    const connection = this.stopping ? undefined : this.ownerCtx.connection
+    if (connection === undefined) throw new Error(`client api: ${endpoint} has no active Connection`)
+    return connection
+  }
+
   /** Open one Remote stream and normalize a worker-local carrier's structural failures. */
   private openRemoteStream(
     endpoint: string,
     payload: unknown,
     signal: AbortSignal,
     uplink?: AsyncIterable<unknown>,
-    noConnection = `client api: ${endpoint} has no active Connection`,
   ): AsyncIterable<unknown> {
-    const connection = this.ownerCtx.get('connection')
-    if (connection === undefined) throw new Error(noConnection)
+    const connection = this.activeConnection(endpoint)
     const local = connection.rpc.open?.('/api', endpoint, payload, signal, uplink)
     return local === undefined
       ? this.streams.open(endpoint, payload, signal, uplink)
@@ -460,8 +470,7 @@ class ClientRemoteService extends Service implements ClientRemote {
     const endpoint = endpointOf(descriptor)
     if (!token.active) return withdrawn(endpoint)
     const prepared = this.prepareInvocation(descriptor, projection, token, callerCtx, values, boundIdentity)
-    const connection = this.ownerCtx.get('connection')
-    if (connection === undefined) throw new Error(`client api: ${endpoint} has no active Connection`)
+    const connection = this.activeConnection(endpoint)
     try {
       const result = await connection.rpc.call('/api', endpoint, { args: prepared.args }, prepared.signal)
       if (!mountActive(token)) return withdrawn(endpoint)

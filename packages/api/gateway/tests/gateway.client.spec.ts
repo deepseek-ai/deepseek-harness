@@ -2299,6 +2299,53 @@ describe('Client Typert API', () => {
     expect(ctx.get('remote')).toBeUndefined()
   })
 
+  it('rejects new dispatch but keeps cancellation live while Gateway dependents drain', async () => {
+    const reply = Promise.withResolvers<Awaited<ReturnType<ConnectionHandle['rpc']['call']>>>()
+    const call = vi.fn<ConnectionHandle['rpc']['call']>().mockReturnValue(reply.promise)
+    const open = vi.fn<NonNullable<ConnectionHandle['rpc']['open']>>(() => (async function *() { yield 'first' })())
+    const { ctx, client, generation } = await benchFiber(call, 'in-process', open)
+    const dispose = await ctx.remote.$mount({
+      package: '@fixture/probe', descriptors: [directDescriptor(), streamDescriptor()],
+    })
+    const draining = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const dependent = ctx.plugin({
+      inject: ['remote'],
+      apply(scope: Context) {
+        scope.effect(() => () => {
+          draining.resolve(undefined)
+          return release.promise
+        })
+      },
+    })
+    await dependent
+    const { create, watch } = ctx.remote.probe
+    const abort = new AbortController()
+    const pending = create('agent-1', { objective: 'ship' }, abort.signal)
+    const stream = watch('active')[Symbol.asyncIterator]()
+    const closing = client.dispose()
+    try {
+      await draining.promise
+      expect(ctx.connection).toBeDefined()
+      await expect(create('agent-1', { objective: 'late' })).rejects.toThrow('probe/create has no active Connection')
+      expect(() => watch('late')).toThrow('probe/watch has no active Connection')
+      await expect(generation.start().done).rejects.toThrow('$events has no active Connection')
+      expect(call).toHaveBeenCalledOnce()
+      expect(open).toHaveBeenCalledOnce()
+      abort.abort()
+      await stream.return?.()
+      expect(call.mock.calls[0]?.[3]?.aborted).toBe(true)
+      expect(open.mock.calls[0]?.[3]?.aborted).toBe(true)
+      reply.resolve({ ok: true, value: { ref: 'late' } })
+      await expect(pending).resolves.toMatchObject({ ok: false, error: { code: 'gateway/cancelled' } })
+    } finally {
+      release.resolve(undefined)
+      await closing
+      await dependent.dispose()
+      await dispose()
+    }
+  })
+
   it('rejects a generation when its Connection has been withdrawn', async () => {
     const carrier = new RemoteEventCarrier()
     const { ctx, client, generation } = await benchFiber(

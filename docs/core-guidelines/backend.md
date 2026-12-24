@@ -147,3 +147,30 @@ An independent entry is a value with its own identity, such as a provider route,
 ### Enforcement
 
 Review: flag a new or changed `Config` field whose array or dictionary values are independent entries.
+
+<a id="b3"></a>
+## B.3: Read injected Cordis services as properties and check shutdown separately
+
+### Reason
+
+`ctx.get(name)` looks up a service once. It does not declare a dependency, follow replacements, or tell you whether the caller may start work. A provider can still be available while its consumer is shutting down. Starting a reload then can deadlock if the reload waits for the plugin tree to settle and the tree waits for the reload to finish.
+
+### Example, bad
+
+After waiting for startup, a plugin that injects `sessions` checks `if (!ctx.get('sessions')) return` and then calls `ctx.get('sessions')!.get(id)`. The first lookup tests the registry instead of the caller's lifetime. The second hides a required dependency behind a non-null assertion.
+
+### Example
+
+After the wait, check the cancellation signal for this activation and whether the owner still accepts work. Then read `ctx.sessions.get(id)`. The registry is required; the Session can still be absent. Finish cleanup for work already accepted.
+
+### Alternative
+
+If only one feature needs a service, register it inside `ctx.inject(['tools'], scope => …)`. Use `scope.tools` and return the registration's disposer so that Cordis removes the feature when the provider goes away and reinstalls it when a provider returns. The parent does not inherit the child's injection.
+
+### Exception
+
+Use `ctx.get(name)` for runtime keys or an optional lookup with a defined response to absence. For example, Plugin Manager requires `ctx.profileContext` but checks `ctx.get('hmr')` to decide whether saved changes can take effect without a restart. Look up Agent-specific services on the Agent's context, even when the Host injects a service with the same name.
+
+### Enforcement
+
+Review: identify the receiving context and its declared dependencies. Flag `get()` for a service injected in that scope and lookups used as shutdown checks. For asynchronous startup, pause the operation, begin disposal, then release the wait before disposal finishes. Verify that no new work starts and disposal completes.

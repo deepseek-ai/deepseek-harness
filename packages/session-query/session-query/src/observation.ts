@@ -100,6 +100,11 @@ export class SessionObservationReader {
     private readonly cacheCapacity: number = SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE,
   ) {}
 
+  // SessionQuery injects this registry, but a standalone reader can operate without it.
+  private get registry(): Context['sessionProjections'] | undefined {
+    return this.ctx.sessionProjections
+  }
+
   /**
    * Observe one live-preferred Session and retain a cold preparation until disposal.
    * @param sessionId - logical Session identity.
@@ -302,7 +307,7 @@ export class SessionObservationReader {
     try {
       projections = projectionMode === 'none'
         ? undefined
-        : this.ctx.get('sessionProjections')?.getProjections(session)
+        : this.registry?.getProjections(session)
       // A unit stopped by a failed transition fails the read as its own fold did.
       if (projections !== undefined && 'error' in projections) throw projections.error
     } catch (error: unknown) {
@@ -338,7 +343,7 @@ export class SessionObservationReader {
   }
 
   private preparedProjections(entry: PreparedEntry): ProjectionSnapshot | undefined {
-    return this.ctx.get('sessionProjections')?.getProjections(entry.data)
+    return this.registry?.getProjections(entry.data)
   }
 }
 

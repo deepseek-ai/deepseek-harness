@@ -26,7 +26,7 @@ import {
   MemorySessionDataService, createInboxStub, createLiveSession, provideWorkingDirectoryFixture,
   registerTestAgent,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { apply, Config } from '../src/index.ts'
+import { apply, Config, inject } from '../src/index.ts'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { internals } from '../src/runner-internals.ts'
 
@@ -1331,27 +1331,33 @@ describe('headless runner', () => {
     await ctx.fiber.dispose()
   })
 
-  it('abandons a run when the tree is disposed during Loader settlement', async () => {
+  it.each(['unloading', 'disposed'])('abandons a run when the tree is %s during Loader settlement', async (state) => {
     const ctx = new Context()
-    let exited = false
+    const exit = vi.fn()
+    const create = vi.fn()
+    const currentSelection = vi.fn(() => ({ provider: 'p', model: 'm' }))
     internals.stdout = { write: () => true }
     internals.stderr = { write: () => true }
-    ctx.provide('appExit', () => { exited = true })
-    const services = ctx.use((child: Context) => {
-      child.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'p', model: 'm' }) } as never)
-      child.provide('sessions', {} as never)
-      child.provide('agents', {} as never)
+    ctx.provide('appExit', exit)
+    const settlement = Promise.withResolvers<undefined>()
+    const wait = vi.fn(() => settlement.promise)
+    ctx.provide('loader', { await: wait } as never)
+    await ctx.use(async (group: Context) => {
+      await group.use((child: Context) => {
+        child.provide('agentDefaultModel', { currentSelection } as never)
+        child.provide('sessions', {} as never)
+        child.provide('agents', { create } as never)
+      })
+      await group.use({ apply, inject, Config }, { task: 't' })
     })
-    await services
-    let release: () => void
-    const settlement = new Promise<void>((resolve) => { release = resolve })
-    ctx.provide('loader', { await: () => settlement } as never)
-    apply(ctx, { task: 't' })
-    await services.dispose()
-    release!()
-    await new Promise(resolve => setTimeout(resolve, 10))
-    expect(exited).toBe(false)
-    await ctx.fiber.dispose()
+    expect(wait).toHaveBeenCalledOnce()
+    const disposing = ctx.fiber.dispose()
+    if (state === 'disposed') await disposing
+    settlement.resolve(undefined)
+    await disposing
+    expect(currentSelection).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    expect(exit).not.toHaveBeenCalled()
   })
 
   it('fails loud without the launcher-provided exit request', () => {

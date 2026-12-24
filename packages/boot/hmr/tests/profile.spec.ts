@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { boot, initProfile, readProfileManifest, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
@@ -146,6 +146,35 @@ it('ignores dependency-only manifest changes and reloads a changed bundle list',
   expect([...f.ctx.loader.entries()].some(entry => entry.id === 'include:bundled')).toBe(true)
 })
 
+it('rejects queued mutations and ignores late patch events while Include still owns active HMR', async () => {
+  const f = await fixture()
+  f.commit()
+  const hmr = f.ctx.hmr
+  const provider = [...f.ctx.loader.entries()].find(entry => entry.id === 'include:hmr')!.fiber!
+  const reconcile = vi.spyOn(hmr, 'reconcileProfile')
+  const change = vi.fn(async () => {})
+  const queued = hmr.runExclusive(change)
+  const shutdown = f.ctx.fiber.dispose()
+  expect(f.ctx.fiber.state).toBe(FiberState.UNLOADING)
+  expect(provider.state).toBe(FiberState.ACTIVE)
+  f.emit(0, f.profile.patchPath)
+  await expect(queued).rejects.toThrow('HMR is disposed')
+  await shutdown
+  expect(change).not.toHaveBeenCalled()
+  expect(reconcile).not.toHaveBeenCalled()
+})
+
+it('does not start profile recomposition when shutdown interrupts a running transaction', async () => {
+  const f = await fixture()
+  f.commit()
+  const hmr = f.ctx.hmr
+  await hmr.runExclusive(async () => {
+    const shutdown = f.ctx.fiber.dispose()
+    await expect(hmr.reconcileProfile()).rejects.toThrow('HMR is disposed')
+    await shutdown
+  })
+})
+
 it('cancels queued reloads when the application exits before readiness', async () => {
   const f = await fixture()
   f.emit(0, f.profile.patchPath)
@@ -170,6 +199,36 @@ it('reports unreadable inputs and recovers after the file is corrected', async (
   f.emit(0, f.profile.patchPath)
   await f.drain()
   expect(readFileSync(f.profile.patchPath, 'utf8')).toBe(original)
+})
+
+it('releases profile watches and readiness on provider removal without stopping standalone HMR', async () => {
+  const { profile } = await fixture()
+  const ctx = new Context()
+  ctx.baseUrl = pathToFileURL(profile.dir + '/').href
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(Loader)
+  await ctx.plugin(Timer)
+  const unsubscribe = vi.fn()
+  ctx.provide('appReady', { onReady: () => unsubscribe })
+  const hmr = await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  for (let i = 0; i < 2; i++) {
+    const start = watchers.length
+    const active = Promise.withResolvers<undefined>()
+    const off = ctx.on('internal/status', (fiber) => {
+      if (fiber.parent.fiber === hmr && fiber.state === FiberState.ACTIVE) active.resolve(undefined)
+    }, { global: true })
+    const provider = await ctx.plugin((host) => { host.provide('profileContext', profile) })
+    await active.promise
+    off()
+    const watches = watchers.slice(start)
+    expect(watches).toHaveLength(3)
+    watches[0]!.emit('change', profile.patchPath)
+    await provider.dispose()
+    expect(watches.every(watcher => watcher.closed)).toBe(true)
+    expect(unsubscribe).toHaveBeenCalledTimes(i + 1)
+    expect(hmr.state).toBe(FiberState.ACTIVE)
+    await expect(ctx.hmr.runExclusive(() => ctx.hmr.reconcileProfile())).rejects.toThrow('requires profileContext')
+  }
 })
 
 it('rejects a profile launcher that omits application readiness', async () => {

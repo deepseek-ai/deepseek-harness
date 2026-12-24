@@ -8,7 +8,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { auditStartupEntries } from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/dsh-client-connection'
@@ -225,10 +225,14 @@ export function apply(ctx: Context, config: Config): void {
       lifetime.abort()
       await opening
     }, 'web-app: startup handoff')
+    const root = ctx[Context.root]
+    // The injected server remains accessible while dependents delay our disposer.
+    const stopping = () => lifetime.signal.aborted || ctx.fiber.state === FiberState.UNLOADING || root.fiber.state !== FiberState.ACTIVE
     const announceReady = (): void => {
-      if (lifetime.signal.aborted || ctx.get('webServer') === undefined || ANNOUNCED_ROOTS.has(ctx[Context.root])) return
+      if (stopping() || ANNOUNCED_ROOTS.has(root)) return
+      const server = ctx.webServer
       const entries: WebEntryUrl[] = []
-      ctx.emit(ctx.webServer, 'webserver/entry-url', appRootUrl(), entries)
+      ctx.emit(server, 'webserver/entry-url', appRootUrl(), entries)
       ANNOUNCED_ROOTS.add(ctx[Context.root])
       if (config.printUrl) {
         for (const entry of entries) console.log(`${entry.label}: ${entry.url}`)
@@ -247,8 +251,8 @@ export function apply(ctx: Context, config: Config): void {
     if (settled === undefined) announceReady()
     else {
       void settled.then(async () => {
-        if (lifetime.signal.aborted) return
-        await auditStartupEntries(ctx[Context.root], 'dsh web', () => {})
+        if (stopping()) return
+        await auditStartupEntries(root, 'dsh web', () => {})
         announceReady()
       }).catch(() => {
         // The Loader/startup audit owns failure diagnostics; failed startup remains unpublished.

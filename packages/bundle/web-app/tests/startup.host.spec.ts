@@ -5,7 +5,7 @@ import * as AppBoot from '@deepseek-ai/dsh-app-boot'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { createLaunchEnvironmentSnapshot, DSH_LAUNCH_ENVIRONMENT_KEY } from '@deepseek-ai/dsh-launch-environment'
 import type { WebServer } from '@deepseek-ai/dsh-host-webserver'
-import { apply, type Config, internals } from '../src/index.ts'
+import { apply, type Config, inject, internals } from '../src/index.ts'
 
 const originalOpen = internals.openBrowser
 afterEach(() => { internals.openBrowser = originalOpen; vi.restoreAllMocks() })
@@ -86,7 +86,7 @@ it('waits for Loader settlement and suppresses a disposed publication', async ()
   expect(first.open).not.toHaveBeenCalled()
 })
 
-it.each(['disposed', 'unavailable'] as const)('does not publish when startup becomes %s during the audit', async (state) => {
+it.each(['disposed', 'unavailable', 'unloading'] as const)('does not publish when startup becomes %s during the audit', async (state) => {
   const entered = Promise.withResolvers<undefined>()
   const audited = Promise.withResolvers<undefined>()
   const { ctx, baseUrl, log, open } = await setup({ settle: () => Promise.resolve() })
@@ -94,15 +94,24 @@ it.each(['disposed', 'unavailable'] as const)('does not publish when startup bec
     entered.resolve(undefined)
     return audited.promise
   })
-  const plugin = ctx.use({ apply(scope: Context) { publishStartup(scope, { printUrl: true, openBrowser: true }, baseUrl) } })
+  const plugin = ctx.use({ inject, apply }, { printUrl: true, openBrowser: true, publicUrl: baseUrl(), surfaceContext: false })
+  const release = Promise.withResolvers<undefined>()
+  let disposing: Promise<void> | undefined
   try {
     await plugin.await()
     await entered.promise
     if (state === 'disposed') await plugin.dispose()
-    else ctx.set('webServer', undefined)
+    else if (state === 'unavailable') ctx.set('webServer', undefined)
+    else {
+      await ctx.inject(['webApp'], (scope) => { scope.effect(() => () => release.promise) })
+      disposing = ctx.fiber.dispose()
+      expect(plugin.ctx.webServer).toBeDefined()
+    }
   } finally {
     audited.resolve(undefined)
     await audited.promise
+    release.resolve(undefined)
+    await disposing
   }
   expect(log).not.toHaveBeenCalled()
   expect(open).not.toHaveBeenCalled()

@@ -11,7 +11,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import type { Context } from '@deepseek-ai/cordis'
+import { type Context, FiberState } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
@@ -214,21 +214,21 @@ function assertAdoptable(header: AdoptableHeader, preset: string | null, session
  * first round omits the option instead, so a typo cannot pass as a brand-new
  * conversation.
  * @param ctx - plugin context carrying the Session query service.
- * @param agents - the core Agent registry.
+ * @param stopped - whether this activation or its owner is shutting down.
  * @param sessionId - exact Session identity to adopt.
  * @param agentOptions - provider/model pair for this run.
  * @param setup - per-Agent scope setup installing the model selection.
  * @param cwd - working directory resolved in the mounted filesystem.
- * @returns the resumed Agent.
+ * @returns the resumed Agent, or undefined if startup was cancelled.
  */
 async function resolveAgent(
   ctx: Context,
-  agents: Context['agents'],
+  stopped: () => boolean,
   sessionId: SessionId,
   agentOptions: AgentOptions,
   setup: (agentCtx: Context, agent: Agent) => void | Promise<void>,
   cwd: string,
-): Promise<Agent> {
+): Promise<Agent | undefined> {
   // Resuming promises the caller a log a later process can continue. Without a
   // durable log the run would succeed, print the id, and still lose the whole
   // history at exit, so a miscomposed profile fails loud before the resume.
@@ -242,7 +242,7 @@ async function resolveAgent(
     throw new Error('headless --session-id requires the sessionQuery service; dsh-base provides it')
   }
   const presets = requirePresets(ctx)
-  const live = agents.get(sessionId)
+  const live = ctx.agents.get(sessionId)
   if (live !== undefined) {
     // A live Agent already has an owner that may still drive it, and `whenIdle`
     // is not a single-message signal: folding its next interval into this run
@@ -255,12 +255,14 @@ async function resolveAgent(
   }
   try {
     using observation = await query.observeSession(sessionId)
+    if (stopped()) return
     const observedPreset = observation.projections?.values.agentPreset
     if (observedPreset === undefined) {
       throw new Error(`session "${sessionId}" was observed without its agent preset projection, so it cannot be adopted`)
     }
     assertAdoptable(observation.header, observedPreset, sessionId, cwd)
-    const { agent } = await agents.resume({ resumeSessionId: sessionId, agentOptions, setup })
+    const { agent } = await ctx.agents.resume({ resumeSessionId: sessionId, agentOptions, setup })
+    if (stopped()) return
     // The observation is a snapshot: another writer may have appended a preset
     // selection before this process took the write lease. Re-check the Session
     // resume actually attached, now that no other process can append.
@@ -292,14 +294,22 @@ function fail(io: HeadlessIo, error: unknown, json: boolean): void {
  * @param io - process-facing effects.
  */
 async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> {
+  // An ancestor can start unloading before this effect runs. A restart can
+  // then reuse the same fiber, but must not revive this activation.
+  let cancelled = false
+  ctx.effect(() => () => { cancelled = true })
+  const stopped = (): boolean => {
+    if (cancelled) return true
+    for (let owner = ctx.fiber; ; owner = owner.parent.fiber) {
+      if (owner.uid === null || owner.state === FiberState.UNLOADING) return true
+      if (owner.uid === 0) return false
+    }
+  }
   // Loader siblings mount concurrently. Await the complete application before
   // creating an Agent so its scoped tools and adapters are not half-composed.
   await ctx.get('loader')?.await()
-  const agents = ctx.get('agents')
-  const defaultModel = ctx.get('agentDefaultModel')
-  const sessions = ctx.get('sessions')
-  // Early process shutdown can dispose the tree while settlement is pending.
-  if (agents === undefined || defaultModel === undefined || sessions === undefined) return
+  if (stopped()) return
+  const sessions = ctx.sessions
 
   // A Cordis overlay sets the row directly and bypasses the CLI trim check, so
   // the same public setting must fail here rather than become a blank identity.
@@ -330,11 +340,12 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
   const task = config.task === undefined || config.task === '-'
     ? await internals.readStdin()
     : config.task
+  if (stopped()) return
   if (task.trim() === '') {
     throw new Error('a task is required, for example: dsh --profile headless "run the tests"')
   }
 
-  const selection = defaultModel.currentSelection()
+  const selection = ctx.agentDefaultModel.currentSelection()
   const agentOptions: AgentOptions = { ...selection }
   // This bundle composes no preset roster, so the model-facing rows sit in the
   // host plane and the agent reads them from the global layer. A deployment
@@ -357,15 +368,18 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
   const sessionId = brandString<SessionId>(config.sessionId ?? `session-${randomUUID()}`)
   const fs = ctx.get('fs')
   const cwd = fs === undefined ? process.cwd() : fs.processPath(await fs.resolve('.'))
+  if (stopped()) return
   const agent = config.sessionId === undefined
-    ? (await agents.create({
+    ? (await ctx.agents.create({
       sessionId,
       meta: { cwd },
       agentOptions,
       setup,
     })).agent
-    : await resolveAgent(ctx, agents, sessionId, agentOptions, setup, cwd)
+    : await resolveAgent(ctx, stopped, sessionId, agentOptions, setup, cwd)
+  if (agent === undefined || stopped()) return
   await agent.whenIdle()
+  if (stopped()) return
   if (config.sessionId !== undefined) {
     // The resume-time check read a snapshot; an overlay can still append a
     // preset selection between it and the interval this run now owns, so
@@ -402,6 +416,7 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
   })
   try {
     try {
+      if (stopped()) return
       agent.followup(createUserMessage({
         content: [{ type: 'text', text: task }],
         source: { kind: 'user' },
@@ -440,8 +455,7 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
  * @param config - validated task and run options.
  */
 export function apply(ctx: Context, config: Config): void {
-  // Read through the global service store, not the property proxy: appExit is
-  // an optional host value, never an injected dependency.
+  // appExit is an optional host value, not an injected dependency.
   const exit = ctx.get('appExit')
   if (exit === undefined) {
     throw new Error('headless-runner: the launcher must provide ctx.appExit before the tree mounts')

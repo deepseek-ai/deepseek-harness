@@ -45,6 +45,7 @@ function submittedCommandName(line: string): string {
 export class CommandUiRuntime extends CommandUi {
   static inject = ['inputTriggers', 'sessions', 'remote', 'remote:commands']
 
+  private readonly ownerFiber: Context['fiber']
   private readonly directory: CommandDirectory
   private readonly popups = new WeakMapWithValues<SessionBinding, PopupSelectController<ClientSessionContext>>()
   /** `command`-namespace translator (composer refusal notices). */
@@ -55,6 +56,7 @@ export class CommandUiRuntime extends CommandUi {
    */
   constructor(ctx: Context) {
     super(ctx)
+    this.ownerFiber = ctx.fiber
     const locale = ctx.get('locale')
     if (locale === undefined) throw new Error('ui-commands: locale service unavailable')
     this.t = locale.bind('command')
@@ -74,7 +76,9 @@ export class CommandUiRuntime extends CommandUi {
         return result.value
       })
     })
-    const inputTriggers = ctx.get('inputTriggers')
+    // Direct construction bypasses Cordis dependency checks.
+    const services: Partial<Context> = ctx
+    const inputTriggers = services.inputTriggers
     if (inputTriggers === undefined) throw new Error('ui-commands: slash service unavailable')
     ctx.effect(() => inputTriggers.registerSource({
       trigger: '/',
@@ -413,8 +417,8 @@ export class CommandUiRuntime extends CommandUi {
   }
 
   private sessions(): ISessions {
-    const sessions = this.ctx.get('sessions')
-    if (sessions === undefined) throw new Error('ui-commands: sessions service unavailable')
-    return sessions
+    // A retained command handle can outlive its registration while the old Sessions binding is still readable.
+    if (!this.ownerFiber.isLive) throw new Error('ui-commands: sessions service unavailable')
+    return this.ctx.sessions
   }
 }

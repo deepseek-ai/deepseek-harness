@@ -1387,13 +1387,10 @@ export async function boot(
     await prepare?.(ctx)
     stage = 'plugin tree failed to load'
     await mountRootInclude(ctx, absoluteConfigPath, patches, bareModuleBaseUrl, binName)
-    // A surface can finish and dispose the whole tree while startup is still
-    // in flight, before the last entry settles. The Loader service goes with
-    // it, and the activation audit describes a live tree — reading `ctx.loader`
-    // past this point would throw a TypeError over an app that exited exactly
-    // as asked. Re-check after settlement before auditing the tree.
+    // A surface can exit during startup. The root can already be unloading
+    // while the Loader is still available to finish dependent cleanup.
     await ctx.get('loader')?.await()
-    if (ctx.get('loader') === undefined) return ctx
+    if (ctx.fiber.state !== FIBER_ACTIVE || ctx.get('loader') === undefined) return ctx
     await auditStartupEntries(ctx, binName)
     return ctx
   } catch (cause) {
