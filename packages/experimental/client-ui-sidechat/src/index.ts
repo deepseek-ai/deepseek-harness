@@ -3,7 +3,7 @@
  * its source's latest event, records it on its source Session, and projects
  * the source's list of them, which the Client half lists in the Session panel.
  */
-import { Context, FiberState, Service } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -71,14 +71,14 @@ export default class SidechatController extends TypertRemoteService {
    */
   @Remote('fork')
   fork(request: SidechatForkRequest): Promise<SidechatForkValue> {
-    if (!this.active()) {
+    if (!this.isCurrent()) {
       return Promise.reject(new RemoteError('gateway/cancelled', 'sidechat service is unloading', {}))
     }
     const titlePrefix = resolveTitlePrefix(request.titlePrefix)
     const previous = this.sourceChains.get(request.sessionId)
     const run = this.serviceCtx.fiber.task<SidechatForkValue>(async () => {
       await previous
-      if (!this.active()) {
+      if (!this.isCurrent()) {
         throw new RemoteError('gateway/cancelled', 'sidechat service is unloading', {})
       }
       return forkSideConversation(this.serviceCtx, request.sessionId, titlePrefix)
@@ -98,14 +98,14 @@ export default class SidechatController extends TypertRemoteService {
    */
   @Remote('archiveUnused')
   archiveUnused(request: SidechatArchiveUnusedRequest): Promise<SidechatArchiveUnusedValue> {
-    if (!this.active()) {
+    if (!this.isCurrent()) {
       return Promise.reject(new RemoteError('gateway/cancelled', 'sidechat service is unloading', {}))
     }
     return this.serviceCtx.fiber.task<SidechatArchiveUnusedValue>(() => archiveUnusedSideConversation(this.serviceCtx, request.sessionId))
   }
 
-  private active(): boolean {
-    return this.serviceCtx.fiber.state === FiberState.ACTIVE && this.serviceCtx.fiber.signal === this.signal
+  private isCurrent(): boolean {
+    return this.serviceCtx.fiber.signal === this.signal
   }
 
   protected async [Service.init](): Promise<void> {
@@ -115,9 +115,10 @@ export default class SidechatController extends TypertRemoteService {
     const recordChains = new Map<SessionId, Promise<void>>()
     const inFlightChildren = new Set<SessionId>()
     ctx.on('session/event', (session, event) => {
-      if (!this.active()) return
       const { header } = session
       if (header.origin !== 'side' || header.parentSession === undefined || !isSideUsageEvent(event)) return
+      // The listener can receive usage during loading and while earlier tasks drain.
+      if (ctx.fiber.signal.aborted) return
       const source = header.parentSession
       if (inFlightChildren.has(header.id)) return
       const residentSource = ctx.sessions.get(source)
