@@ -111,8 +111,8 @@ export async function runApprovalCheck({ event, policySource, productApprovalTea
     write('Author credit: not evaluated (reviewer points suffice).')
   }
   write(`Approval score: ${result.state === 'success' ? formatPoints(result.points) : displayedPoints(result.points)}/${result.requiredPoints}.`)
-  writeList(write, 'Counted approvals', result.approvals.map(({ login, points, ownership, delegatedTo }) =>
-    `@${login}: ${result.state === 'success' ? formatPoints(points) : displayedPoints(points)}${delegatedTo ? ` (delegated to @${delegatedTo})` : ''}${ownership ? ` (${ownership.ownedLines}/${ownership.totalLines} old production lines)` : ''}`))
+  writeList(write, 'Counted approvals', result.approvals.map(({ login, points, ownership, delegatedTo, pointsOnly }) =>
+    `@${login}: ${result.state === 'success' ? formatPoints(points) : displayedPoints(points)}${delegatedTo ? ` (${delegationLabel(delegatedTo, pointsOnly)})` : ''}${ownership ? ` (${ownership.ownedLines}/${ownership.totalLines} old production lines)` : ''}`))
   writeList(write, 'Blocking change requests', result.blockers.map(login => `@${login}`))
   writeList(write, 'Ignored reviewers without write access', result.ignoredReviewers.map(login => `@${login}`))
   if (result.operatorApproved !== null) {
@@ -389,7 +389,7 @@ function teamSummary(name, approval) {
     })
     return `${name} approval: ${approvers.join(', ')}.`
   }
-  if (approval.requestedBy) return `@${approval.requestedBy} requested approval from the \`${approval.team}\` team.`
+  if (approval.requestedBy) return `@${approval.requestedBy} requested approval from a member of the \`${approval.team}\` team or their delegate.`
   return `${name} approval: not required.`
 }
 
@@ -412,11 +412,16 @@ function scoreBreakdown(result) {
   return lines
 }
 
+function delegationLabel(delegatedTo, pointsOnly) {
+  if (pointsOnly) return `points only because @${delegatedTo} delegated their review`
+  return `delegated to @${delegatedTo}`
+}
+
 function countedApprovalLines(result) {
   if (result.approvals.length === 0) return ['- (none)']
-  return result.approvals.map(({ login, points, delegatedTo, ownership }) => {
+  return result.approvals.map(({ login, points, delegatedTo, pointsOnly, ownership }) => {
     const details = [
-      delegatedTo ? `delegated to @${delegatedTo}` : undefined,
+      delegatedTo ? delegationLabel(delegatedTo, pointsOnly) : undefined,
       ownership && ownership.totalLines > 0 ? `${ownership.ownedLines}/${ownership.totalLines} changed production lines` : undefined,
     ].filter(detail => detail !== undefined)
     return `- @${login}: ${pointLabel(points)}${details.length > 0 ? ` (${details.join('; ')})` : ''}`

@@ -906,7 +906,7 @@ test('delegated points retain the sender production ownership and transfer only 
     getOwnership: async () => ({ totalLines: 8, reviewerLines: { owner: 1, writer: 7 } }),
   })
   assert.equal(result.points, 1.5)
-  assert.deepEqual(result.approvals, [{ login: 'owner', points: 1.5, delegatedTo: 'writer', ownership: { ownedLines: 1, totalLines: 8 } }])
+  assert.deepEqual(result.approvals, [{ login: 'owner', points: 1.5, delegatedTo: 'writer', pointsOnly: true, ownership: { ownedLines: 1, totalLines: 8 } }])
   const chain = await evaluateDelegation({ api: delegationApi({
     comments: [comment('owner', '/delegate @writer'), comment('writer', '/delegate @waiting')],
     reviews: [review('waiting', 'APPROVED')],

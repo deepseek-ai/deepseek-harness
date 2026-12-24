@@ -763,7 +763,7 @@ test('retracts a marked approval when a Tech Approver requests the waived Produc
   })
   assert.equal(result.state, 'pending')
   assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
-  assert.match(apis.comments[0].body, /## Product approval required\n\n@turtle1999 requested approval from the `product-approvers` team\./u)
+  assert.match(apis.comments[0].body, /## Product approval required\n\n@turtle1999 requested approval from a member of the `product-approvers` team or their delegate\./u)
   assert.doesNotMatch(apis.comments[0].body, /0 non-comment|waived by/u)
 })
 
@@ -1560,9 +1560,29 @@ test('attributes both delegated team approvals and retracts when only the Produc
   const pending = await run()
   assert.equal(pending.points, 2)
   assert.equal(pending.state, 'pending')
-  assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
+  const dismissals = apis.reviewCalls.filter(call => call.method === 'PUT')
+  assert.deepEqual(dismissals.map(call => call.path), ['/repos/deepseek-harness/deepseek-harness/pulls/42/reviews/200/dismissals'])
+  assert.equal(dismissals[0].body.event, 'DISMISS')
   assert.match(comments.at(-1).body, /## Product approval required/u)
   assert.doesNotMatch(comments.at(-1).body, /## Tech approval required/u)
+})
+
+test('explains why a delegate’s earlier review earns points but cannot satisfy team approval', async () => {
+  const comments = [comment('product-lead', '/delegate @writer'), comment('writer', '/delegate @other', undefined, 2)]
+  const reviews = [review('writer', 'APPROVED'), review('turtle1999', 'APPROVED')]
+  const { commentApi, commentCalls } = pilotApis()
+  const output = []
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(), policySource, commentApi, readApi: delegationApi({ comments, reviews }),
+    productApprovalTeamSource: 'product-approvers', teamApi: productTeamApi('product-lead'),
+    getApprovalScope: async () => ({ productFiles: ['apps/desktop/src/main.ts'] }),
+    write: line => output.push(line),
+  })
+  assert.equal(result.state, 'pending')
+  const reason = /@product-lead: 1(?: point)? \(points only because @writer delegated their review\)/u
+  assert.match(output.join('\n'), reason)
+  assert.match(commentCalls[0].body.body, reason)
+  assert.match(commentCalls[0].body.body, /## Product approval required/u)
 })
 
 test('records direct Product Approver in the submitted approval review body', async () => {
