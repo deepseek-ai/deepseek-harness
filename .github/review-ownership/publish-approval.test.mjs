@@ -785,11 +785,33 @@ test('refreshes a same-head approval for a different Operator and retains the ma
     [`${body}  \n`, []],
   ]) {
     const options = operatorPublication({
-      reviews: [review('CreatixChu', 'APPROVED'), { ...publisherReview(), body: previous }],
+      reviews: [review('CreatixChu', 'APPROVED'), review('turtle1999', 'APPROVED'), { ...publisherReview(), body: previous }],
     })
     assert.equal((await runApprovalCheck(options)).state, 'success')
     assert.deepEqual(options.reviewCalls.filter(call => call.method !== 'GET'), writes)
   }
+})
+
+test('retracts the approval and names the Operator until the Operator approves', async () => {
+  const output = []
+  const reviews = [review('CreatixChu', 'APPROVED'), publisherReview()]
+  const options = operatorPublication({ reviews })
+  const result = await runApprovalCheck({ ...options, write: line => output.push(line) })
+  assert.equal(result.state, 'pending')
+  assert.equal(result.points, 2)
+  assert.equal(options.reviewCalls.at(-1).body.event, 'DISMISS')
+  assert.ok(output.includes('Operator approval: required from @Turtle1999.'))
+  const sections = options.comments[0].body.split('\n## ')
+  assert.equal(sections.length, 4)
+  assert.equal(sections[1].trim(), 'Weighted approval: 2/2 points\n\nCounted approvals:\n- @CreatixChu: 2 points\n\nOperator: @Turtle1999')
+  assert.equal(sections[2].trim(), 'Operator approval required\n\n'
+    + '@Turtle1999 must approve this pull request. The approval confirms the Operator declaration and adds no points.')
+
+  reviews.push(review('turtle1999', 'APPROVED'))
+  assert.equal((await runApprovalCheck({ ...options, write: line => output.push(line) })).state, 'success')
+  assert.ok(output.includes('Operator approval: approved by @Turtle1999.'))
+  assert.equal(options.reviewCalls.at(-1).body.event, 'APPROVE')
+  assert.deepEqual(options.comments, [])
 })
 
 test('retracts the previous approval if the Operator changes during scoring', async () => {

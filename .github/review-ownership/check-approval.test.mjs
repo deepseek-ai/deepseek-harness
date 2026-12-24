@@ -524,6 +524,33 @@ test('turtle2099 PRs earn the Operator’s author credit and ignore both account
   }
 })
 
+test('a ready shared PR needs the Operator’s own approval, which adds no points', async () => {
+  const event = operatorEvent()
+  const operator = state => review('turtle1999', state)
+  for (const [operatorReviews, operatorApproved, permissions] of [
+    [[], false],
+    [[operator('COMMENTED')], false],
+    [[operator('APPROVED'), operator('CHANGES_REQUESTED')], false],
+    [[operator('APPROVED'), operator('DISMISSED')], false],
+    [[review('TURTLE2099', 'APPROVED')], false],
+    [[review('Turtle1999', 'APPROVED')], true],
+    [[operator('APPROVED'), operator('COMMENTED')], true],
+    [[operator('APPROVED')], true, { turtle1999: 'read' }],
+  ]) {
+    const result = await evaluateDelegation({
+      event,
+      readApi: operatorApi(event, { permissions, reviews: [review('CreatixChu', 'APPROVED'), ...operatorReviews] }),
+      getMergedCount: async () => assert.fail('reviewer points already suffice'),
+    })
+    assert.equal(result.operatorApproved, operatorApproved)
+    assert.equal(result.state, operatorApproved ? 'success' : 'pending')
+    assert.equal(result.points, 2)
+    assert.deepEqual(result.approvals, [{ login: 'CreatixChu', points: 2 }])
+    assert.deepEqual(result.blockers, [])
+    assert.deepEqual(result.ignoredReviewers, [])
+  }
+})
+
 test('an Operator line on an ordinary PR leaves the author and reviewer roles unchanged', async () => {
   const event = pullRequestEvent()
   event.pull_request.body = 'Operator: @Turtle1999'
@@ -532,6 +559,7 @@ test('an Operator line on an ordinary PR leaves the author and reviewer roles un
   })
   assert.equal(result.pull.author, 'author')
   assert.equal(result.pull.shared, false)
+  assert.equal(result.operatorApproved, null)
   assert.deepEqual(result.approvals, [{ login: 'turtle1999', points: 2 }])
   assert.equal(result.state, 'success')
 })
@@ -553,6 +581,7 @@ test('a ready shared PR requires one distinct Operator and the pinned shared acc
   const draft = await evaluateDelegation({ event: operatorEvent({ draft: true, body: null }), readApi })
   assert.equal(draft.state, 'pending')
   assert.equal(draft.pull.shared, true)
+  assert.equal(draft.operatorApproved, null)
   for (const [reason, bodies] of [
     [/Missing Operator/u, [null, '']],
     [/Duplicate Operator/u, ['Operator: @one\nOperator： @two', 'Operator: @one\nOperator: @one']],

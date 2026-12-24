@@ -115,6 +115,9 @@ export async function runApprovalCheck({ event, policySource, productApprovalTea
     `@${login}: ${result.state === 'success' ? formatPoints(points) : displayedPoints(points)}${delegatedTo ? ` (delegated to @${delegatedTo})` : ''}${ownership ? ` (${ownership.ownedLines}/${ownership.totalLines} old production lines)` : ''}`))
   writeList(write, 'Blocking change requests', result.blockers.map(login => `@${login}`))
   writeList(write, 'Ignored reviewers without write access', result.ignoredReviewers.map(login => `@${login}`))
+  if (result.operatorApproved !== null) {
+    write(`Operator approval: ${result.operatorApproved ? 'approved by' : 'required from'} @${result.pull.author}.`)
+  }
   for (const [name, approval] of teamResults(result)) {
     if (pull.draft) write(`${name} approval: not evaluated (draft).`)
     else if (!approval) write(`${name} approval: disabled or outside branch scope.`)
@@ -322,6 +325,10 @@ function statusCommentBody(result, reviewResult) {
   }
   for (const [name, approval] of teamResults(result)) {
     if (approval?.waivedBy) lines.push('', teamSummary(name, approval))
+  }
+  if (result.operatorApproved === false) {
+    lines.push('', '## Operator approval required', '',
+      `@${result.pull.author} must approve this pull request. The approval confirms the Operator declaration and adds no points.`)
   }
   if (result.blockers.length > 0) {
     lines.push('', '## Blocking change requests', '')
