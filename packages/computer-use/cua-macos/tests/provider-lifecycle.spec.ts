@@ -111,6 +111,7 @@ const config = {
   inputGap: NativeProvider.Config({}).inputGap,
   requireSystemInputApproval: true, approvalTimeoutMs: 30_000,
   agentPreset: false, offerSkill: false, simulateUserInput: false,
+  progressiveDisclosure: true,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000,
   helperPath: resolve('fixture-helper'), timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,

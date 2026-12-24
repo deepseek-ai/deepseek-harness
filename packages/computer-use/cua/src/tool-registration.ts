@@ -2,17 +2,26 @@
 import { extname } from 'node:path'
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
+import { createScope, type Scope, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { longEdgeDimensions, type ImageAttachmentRef, type ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
+import type { SkillCandidate, SkillProvider } from '@deepseek-ai/dsh-skill'
 import type { PromptSection } from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { CuaConfig } from './index.ts'
 import type { CuaScreenshotTargetConfig } from './config.ts'
 import { CUA_PROMPT_SECTION_NAME } from './guidance.ts'
+import {
+  COMPUTER_USE_API_ONLY_DESCRIPTION,
+  COMPUTER_USE_DISCLOSURE_DESCRIPTION,
+  COMPUTER_USE_SKILL_DESCRIPTION,
+  COMPUTER_USE_SKILL_NAME,
+  COMPUTER_USE_SKILL_PROVIDER,
+  readComputerUseRules,
+} from './skill.ts'
 
 const programDescription = 'Run a TypeScript program to observe and operate desktop applications. '
   + 'The global cua object is ready to use; retain application and window objects across calls. '
@@ -70,6 +79,49 @@ export function fixedScreenshotTarget(configured: CuaScreenshotTargetConfig, ima
   }
 }
 
+const CUA_SKILL_RANK = 250
+
+function registerComputerUseProvider(
+  ctx: Context,
+  rules: string | undefined,
+  getApiGuidance: () => string,
+  isDisclosing: () => boolean,
+  fallbackToRules: boolean,
+): () => void {
+  const includeRules = rules !== undefined
+  return ctx.skills.registerProvider((): SkillProvider => ({
+    name: COMPUTER_USE_SKILL_PROVIDER,
+    list: () => {
+      const disclosing = isDisclosing()
+      if (!disclosing && (!fallbackToRules || !includeRules)) return Promise.resolve([])
+      let description: string
+      if (disclosing) {
+        description = includeRules ? COMPUTER_USE_DISCLOSURE_DESCRIPTION : COMPUTER_USE_API_ONLY_DESCRIPTION
+      } else {
+        description = COMPUTER_USE_SKILL_DESCRIPTION
+      }
+      return Promise.resolve([{
+        name: COMPUTER_USE_SKILL_NAME,
+        description,
+        invocation: { modelInvocable: true, userInvocable: includeRules },
+        provider: COMPUTER_USE_SKILL_PROVIDER,
+        source: 'runtime',
+        rank: CUA_SKILL_RANK,
+        locator: COMPUTER_USE_SKILL_NAME,
+      } satisfies SkillCandidate])
+    },
+    get: (entry) => {
+      const { rank: _rank, locator: _locator, ...summary } = entry
+      const api = getApiGuidance().trim()
+      let content = api
+      if (rules !== undefined) {
+        content = isDisclosing() ? `# CUA API reference and platform rules\n\n${api}\n\n${rules}` : rules
+      }
+      return Promise.resolve({ ...summary, content })
+    },
+  }))
+}
+
 /**
  * Register raw CUA for Agents on the configured preset and a persistent program tool for every other Agent,
  * including Agents without a preset and compositions without a preset registry.
@@ -89,7 +141,7 @@ export function installCuaTools(
   const ptcBridgeUrl = JSON.stringify(new URL('../lib/bridge.js', import.meta.url).href)
   const programBridgeUrl = JSON.stringify(new URL(`./bridge${extname(new URL(import.meta.url).pathname)}`, import.meta.url).href)
   const prompt = { retirement: 'The CUA instructions no longer apply.', name: CUA_PROMPT_SECTION_NAME, order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE') }
-  const rawPrompt: PromptSection = { ...prompt, text: () => {
+  const rawText = (): string => {
     const runtime = ctx.get('ptcRuntime')
     if (runtime === undefined) return guidance
     return `${guidance}
@@ -104,18 +156,77 @@ ${runtime.retainsState ? 'Persistent' : 'Per-call'} PTC initialization:
 var { connectCua } = await import(${ptcBridgeUrl});
 var cua = connectCua(() => tools.cua);
 \`\`\``
-  } }
+  }
+  const canDisclose = (scope: Context, target?: ScopeKey): boolean =>
+    config.progressiveDisclosure && scope.get('skills') !== undefined && scope.tools.getRegistration('skill', target) !== undefined
+  const skillCallHint = (scope: Context, target?: ScopeKey): string =>
+    scope.tools.get('skill', target) !== undefined ? 'skill({ name: "computer-use" })' : 'inspect(await tools.skill({ name: "computer-use" }))'
+  const rawInstructions = (scope: Context): PromptSection => ({
+    ...prompt,
+    interpolate: false,
+    text: ({ agent, scope: assembleScope }) => {
+      const target = agent ?? assembleScope
+      if (!canDisclose(scope, target)) return rawText()
+      return scope.tools.get('skill', target) !== undefined
+        ? 'Use cua to observe and operate native applications. The cua API reference and platform rules are NOT in this prompt; before using cua, you MUST call skill({ name: "computer-use" }) to load them.'
+        : 'Use cua inside run_code to observe and operate native applications. The cua API reference, bridge initialization, and platform rules are NOT in this prompt; before using cua, you MUST call inspect(await tools.skill({ name: "computer-use" })) to load them.'
+    },
+  })
+  const programInstructions = (scope: Context): PromptSection => ({
+    ...prompt,
+    interpolate: false,
+    text: ({ agent, scope: assembleScope }) => {
+      const target = agent ?? assembleScope
+      return canDisclose(scope, target)
+        ? `Use cua_run_code (with preinstalled global cua) to observe and operate native applications. The cua API reference and platform rules are NOT in this prompt; before calling cua_run_code, you MUST call ${skillCallHint(scope, target)} to load them.`
+        : programGuidance
+    },
+  })
+  const mountCuaSkill = (scope: Context, getContent: () => string, agent?: Agent): Fiber | undefined => {
+    if (!config.progressiveDisclosure) return undefined
+    return scope.inject(['skills'], (skillCtx) => {
+      const computerUseRules = config.offerSkill ? readComputerUseRules() : undefined
+      skillCtx.effect(() => registerComputerUseProvider(
+        skillCtx,
+        computerUseRules,
+        getContent,
+        () => canDisclose(scope, agent),
+        agent === undefined,
+      ), 'cua.skill')
+      skillCtx.on('system-prompt/assemble', async (_assembly, context, next) => {
+        const nextAssembly = await next()
+        if (!canDisclose(scope, context.agent)) return nextAssembly
+        const targetScope = context.agent ?? context.scope
+        const listed = await skillCtx.skills.list(targetScope === undefined ? {} : { scope: targetScope })
+        const resolved = listed.find(summary => summary.name === COMPUTER_USE_SKILL_NAME)
+        if (resolved?.provider === COMPUTER_USE_SKILL_PROVIDER && resolved.invocation.modelInvocable) return nextAssembly
+        return {
+          ...nextAssembly,
+          sections: nextAssembly.sections.map(section =>
+            section.name === CUA_PROMPT_SECTION_NAME ? { ...section, text: getContent().trim() } : section),
+        }
+      })
+    })
+  }
   // Raw mode registers the native tool; program mode includes the private registry that offers cua_run_code.
   const register = (scope: Context, source: ToolDefinition | PtcToolRegistry, instructions: PromptSection): (() => void) => {
     const removeTool = source instanceof PtcToolRegistry ? scope.tools.include(source) : scope.tools.register(source)
-    let removePrompt: () => void
-    try { removePrompt = scope.systemPrompt.section(instructions) }
-    catch (error) { removeTool(); throw error }
-    return () => { try { removePrompt() } finally { removeTool() } }
+    try {
+      const removePrompt = scope.systemPrompt.section(instructions)
+      return () => { try { removePrompt() } finally { removeTool() } }
+    } catch (error) { removeTool(); throw error }
   }
-  if (config.agentPreset === false) return register(ctx, tool, rawPrompt)
+  if (config.agentPreset === false) {
+    const skillFiber = mountCuaSkill(ctx, rawText)
+    const remove = register(ctx, tool, rawInstructions(ctx))
+    return async () => { try { await skillFiber?.dispose() } finally { remove() } }
+  }
   return ctx.inject(['tools', 'agents', 'systemPrompt'], (base) => {
-    const scopes = new Map<Agent, { scope: Scope; current?: { source: ToolDefinition | PtcToolRegistry; remove: () => void } }>()
+    const scopes = new Map<Agent, {
+      scope: Scope
+      skillContent: () => string
+      current?: { source: ToolDefinition | PtcToolRegistry; remove: () => void }
+    }>()
     let program: PtcToolRegistry | undefined
     let programs: Fiber | undefined
     let closing = false
@@ -129,14 +240,22 @@ var cua = connectCua(() => tools.cua);
       if (entry?.current?.source === source) return
       if (entry?.current !== undefined) { entry.current.remove(); delete entry.current }
       if (source === undefined) return
+      const skillContent = mode === 'raw' ? rawText : () => programGuidance
       if (entry === undefined) {
         const scope = createScope(agent.ctx, agent)
-        entry = { scope }
-        scopes.set(agent, entry)
+        const active = { scope, skillContent }
+        entry = active
+        scopes.set(agent, active)
         scope.ctx.effect(() => () => { scopes.delete(agent) }, 'cua.agent-tools')
+        mountCuaSkill(scope.ctx, () => active.skillContent(), agent)
+      } else {
+        entry.skillContent = skillContent
       }
-      const remove = register(entry.scope.ctx, source,
-        mode === 'raw' ? rawPrompt : { ...prompt, text: programGuidance })
+      const remove = register(
+        entry.scope.ctx,
+        source,
+        mode === 'raw' ? rawInstructions(entry.scope.ctx) : programInstructions(entry.scope.ctx),
+      )
       entry.current = { source, remove }
     }
     const syncAll = (): void => { for (const agent of base.agents.list()) sync(agent) }

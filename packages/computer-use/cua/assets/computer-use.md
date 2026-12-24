@@ -1,5 +1,3 @@
-**Mandatory prerequisite:** Before calling **any `cua` tool**, you **MUST read this entire skill** and follow its requirements. This includes capability queries, accessibility reads, screenshots, app/window operations, and input actions. **Do not call `cua` before reading the skill in full. If this skill cannot be read, stop before using `cua`.**
-
 # Acting on the user’s computer
 
 Use the least disruptive action that can complete the task. `cua.getCapabilities()` reports permissions, `systemInput` and lock state for the current platform, and takes precedence over these notes.

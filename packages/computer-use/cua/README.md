@@ -130,6 +130,8 @@ When a skill registry is mounted, the native provider registers the [`computer-u
     offerSkill: false
 ```
 
+By default, `progressiveDisclosure` is `true`: when a skill registry (`skills`) is mounted, the `skill` tool is visible to the Agent (directly or via `tools.skill` inside `run_code`), and `computer-use` resolves to this provider's model-invocable skill, the system prompt keeps only a short instruction to load `skill({ name: "computer-use" })` for the full API reference, bridge setup, and platform rules (while `offerSkill` controls whether behavioral rules are included in that skill). Set `progressiveDisclosure: false` on the provider entry to restore full inline guidance in the system prompt.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -218,7 +220,7 @@ Results append to history. Retaining objects does not rewrite previous messages;
 
 #### What the model sees
 
-While a native provider's `offerSkill` is `true` and a skill registry is mounted, [`dsh-tool-skill`](../../skill/tool-skill/README.md) lists `computer-use` in the session skill catalog. The description asks the model to read the entire skill before any CUA call, including capability queries, and to stop using CUA if it cannot read the skill. `skill(computer-use)` returns the [packaged rules](assets/computer-use.md). A `/computer-use` token in the user’s own message injects the same rules. They cover background actions, when to change focus or request system input, recovery after failures, confirmation, privacy, and reporting.
+While a native provider's `offerSkill` is `true` and a skill registry is mounted, [`dsh-tool-skill`](../../skill/tool-skill/README.md) lists `computer-use` in the session skill catalog. The description asks the model to read the entire skill before any CUA call, including capability queries, and to stop using CUA if it cannot read the skill. `skill(computer-use)` returns the [packaged rules](assets/computer-use.md). A `/computer-use` token in the user’s own message injects the same rules. They cover background actions, when to change focus or request system input, recovery after failures, confirmation, privacy, and reporting. When `progressiveDisclosure` is `true` (the default) and the `skill` tool is available in that scope, the provider dynamically discloses the full API reference, PTC bridge initialization, and platform rules through `computer-use` per Agent scope (or globally when `agentPreset: false`) instead of inlining them in the system prompt — combined with the packaged rules when `offerSkill` is `true`, or as an API-only model-invocable skill (`userInvocable: false`) when `offerSkill` is `false`. If `progressiveDisclosure` is `false`, `skills` is absent, the `skill` tool is unavailable, or a same-name skill shadows `computer-use` or disables model invocation, the system prompt falls back to full inline CUA guidance.
 
 ##### Catalog description (verbatim)
 
