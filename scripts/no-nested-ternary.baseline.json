@@ -2483,9 +2483,6 @@
   "packages/host/open-in-app/src/resolver.ts": {
     "75038b929c875086fb522febc4d84689dee5f8af3bb0c7f95295fbd4e19e7a33": 1
   },
-  "packages/host/open-in-app/tests/launch-detached.spec.ts": {
-    "f56c66525e465a91d8ddf23e7dd2ed23ee6c134aceb1ff1479a15288d0974118": 1
-  },
   "packages/host/product-telemetry-otel/src/index.ts": {
     "85cb71587bdc8f830c259d7542d0a9900dc9b98aa3132e1f3e1db9db151d077b": 1
   },
