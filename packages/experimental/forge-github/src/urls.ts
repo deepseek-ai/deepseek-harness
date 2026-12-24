@@ -1,5 +1,6 @@
 /** GitHub remote URL and pull request URL parsing, and validation of the parts inlined into requests. */
 
+import { ForgeError } from '@deepseek-ai/dsh-experimental-forge'
 import type { ChangeRequestRef, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
 
 /** Characters GitHub permits in owner and repository names. */
@@ -32,12 +33,12 @@ export function isSegment(value: string): boolean {
  * a GraphQL document, a `gh` argument, or an API path.
  * @param ref - pull request on a GitHub host.
  * @returns its repository.
- * @throws when the owner or name is not a permitted segment or the number is not a positive integer.
+ * @throws ForgeError `FORGE_INVALID_ARGUMENT` when the owner or name is not a permitted segment or the number is not a positive integer.
  */
 export function checkedRepository(ref: ChangeRequestRef): ForgeRepository {
   const { owner, name } = ref.repository
-  if (!isSegment(owner) || !isSegment(name)) throw new Error(`forge-github: invalid repository ${JSON.stringify(`${owner}/${name}`)}`)
-  if (!Number.isSafeInteger(ref.number) || ref.number <= 0) throw new Error(`forge-github: invalid pull request number ${ref.number}`)
+  if (!isSegment(owner) || !isSegment(name)) throw new ForgeError(`forge-github: invalid repository ${JSON.stringify(`${owner}/${name}`)}`, 'FORGE_INVALID_ARGUMENT')
+  if (!Number.isSafeInteger(ref.number) || ref.number <= 0) throw new ForgeError(`forge-github: invalid pull request number ${ref.number}`, 'FORGE_INVALID_ARGUMENT')
   return ref.repository
 }
 

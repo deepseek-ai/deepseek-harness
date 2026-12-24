@@ -167,19 +167,22 @@
     - id: attachment-local
       name: '@deepseek-ai/dsh-attachment-local'
 
-    # Full-text session search is opt-in. `openAt: never` keeps
-    # ctx.sessionQuery mounted — exact reads, titles, and lineage traces
-    # (session export, subagent-fork Workspace inheritance) stay available —
-    # while search calls fail with SESSION_QUERY_SEARCH_DISABLED and SQLite is
-    # never opened; the Web sidebar search matches titles and workspace names
-    # only. Deployments enabling content search override `openAt` to
-    # `first-search` or `startup` in a later patch layer (profile
-    # cordis.patch.yml or a --patch overlay), typically with a durable `path`.
+    # ctx.sessionQuery serves exact reads, titles, and lineage traces (session
+    # export, subagent-fork Workspace inheritance). No shipped consumer uses its
+    # own full-text index, so `openAt: never` keeps its SQLite handle closed.
     - id: session-query-sqlite
       name: '@deepseek-ai/dsh-session-query-sqlite'
       config:
         path: ':memory:'
         openAt: never
+
+    # ctx.sessionSearch: substring search over titles, user prompts, assistant
+    # responses, thinking, and tool calls of Sessions read through
+    # ctx.sessionPersistence; the disposable index lives in the cache directory.
+    - id: session-search-sqlite
+      name: '@deepseek-ai/dsh-session-search-sqlite'
+      config:
+        warmup: false
 
     # Shared projection registry: subagent catalog identity (mode/label) folds
     # through its registered units, so the `list_agents` surface below fails
@@ -460,8 +463,8 @@
     - id: session-checkpoint-policy
       name: '@deepseek-ai/dsh-session-checkpoint-policy'
 
-    # Compacts oversized tool results before the broader conversation compactor
-    # runs, preserving the model-visible result within the configured budget.
+    # Shortens oversized tool results during context-overflow recovery, and in
+    # a summary request that does not fit its model.
     - id: tool-result-pruner
       name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
       config:

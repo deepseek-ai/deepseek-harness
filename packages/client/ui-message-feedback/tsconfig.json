@@ -48,7 +48,7 @@
       "path": "../../feedback/command-feedback"
     },
     {
-      "path": "../ui-commands"
+      "path": "../commands"
     },
     {
       "path": "../store"

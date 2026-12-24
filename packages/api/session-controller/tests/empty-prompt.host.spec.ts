@@ -1,7 +1,7 @@
 /** Empty prompt admission over the real AgentLoop and the Session Remote owner. */
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { expect, it, onTestFinished } from 'vitest'
@@ -19,7 +19,7 @@ async function setup() {
   const adapter = new MockAdapter([fail, fail, textResponse('done')])
   ctx.effect(() => ctx.llm.registerAdapter(['mock'], adapter))
   const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: '/workspace' })
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('empty-prompt'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('empty-prompt'), { provider: 'mock', model: 'mock' })
   const request = (id: string, mode: SessionPromptRequest['mode'] = 'queue'): SessionPromptRequest => ({
     sessionId: agent.id, requestId: id as SessionRequestId, content: [], mode,
   })

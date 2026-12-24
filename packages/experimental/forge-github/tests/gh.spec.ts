@@ -176,10 +176,10 @@ describe('gh runner GraphQL requests', () => {
     const gh = await answeringGh(counts)
     const provider = new GitHubProvider(ghRunner({ ghCommand: gh.command, timeoutMs: 30_000, maxOutputBytes: 100_000 }), ['github.com'], limits)
 
-    await expect(provider.countForViewer('github.com', signal))
+    await expect(provider.viewer.count('github.com', signal))
       .resolves.toEqual(new Map([['review-requested', 3], ['authored', 2], ['involved', 1]]))
     await writeFile(join(root, 'answer.json'), JSON.stringify({ data: { viewer: { login: 'lin' }, search: { issueCount: 0, nodes: [] } } }))
-    await expect(provider.listForViewer({
+    await expect(provider.viewer.list({
       host: 'github.com', filter: 'authored', state: 'open', order: 'updated', repository: null, author: null, limit: 20,
     }, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
 

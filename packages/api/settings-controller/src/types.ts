@@ -7,6 +7,7 @@
  * @module @deepseek-ai/dsh-api-settings-controller/types
  */
 
+import type { AuxiliarySlotDescriptor } from '@deepseek-ai/dsh-auxiliary-model/types'
 import type { LlmModelBadge } from '@deepseek-ai/dsh-llm/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -86,6 +87,10 @@ export interface ModelCatalogSelection {
 /** Host-generation model catalog and the default used by unconfigured Sessions. */
 export interface ModelCatalog {
   readonly default: ModelCatalogSelection
+  /** Tasks that offer model selection in this profile. Absent without the auxiliary service. */
+  readonly auxiliarySlots?: readonly AuxiliarySlotDescriptor[]
+  /** Automatic selection for these listings, 'primary' for fallback, or null when discovery failed. */
+  readonly auxiliaryAutomatic?: ModelCatalogSelection | 'primary' | null
   /** Provider routes with at least one currently available catalog model. */
   readonly routableProviders: readonly string[]
   readonly groups: readonly ModelProviderGroup[]

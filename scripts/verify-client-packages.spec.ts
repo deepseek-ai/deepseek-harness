@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { TypeScriptProject } from './ts-project.ts'
 import {
   collectClientPackageViolations,
   collectModuleReferences,
@@ -74,6 +75,7 @@ function facts(
   return {
     packages,
     declarations: options.declarations ?? packages,
+    clientProject: options.clientProject,
     staticLinkedPackages: options.staticLinkedPackages ?? new Set(
       packages.filter(item => item.staticLinked).map(item => item.name),
     ),
@@ -222,6 +224,104 @@ describe('package modes', () => {
   })
 })
 
+describe('Client Service Definition requests', () => {
+  const registry = declaration('registry')
+  const specifier = registry.name + '/client'
+  const file = 'packages/client/ui-registry/src/client/provider.ts'
+  const entry = 'packages/client/registry/src/client/index.ts'
+  const service = `import { Service } from '${CORDIS}'`
+  const definition = 'export abstract class Registry extends Service {}'
+  const base = `import { Registry } from '${specifier}'`
+  const provider = 'export class Provider extends Registry {}'
+
+  function request(source = base + '\n' + provider, supplier = service + '\n' + definition): ClientPackageFacts {
+    const root = mkdtempSync(join(tmpdir(), 'client-service-definition-'))
+    roots.push(root)
+    const files = {
+      [file]: source,
+      [entry]: supplier,
+      'cordis.ts': 'export class Service {}',
+      'tsconfig.client.json': JSON.stringify({
+        compilerOptions: { noLib: true, types: [], paths: { [specifier]: ['./' + entry], [CORDIS]: ['./cordis.ts'] } },
+      }),
+    }
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true })
+      writeFileSync(join(root, path), text)
+    }
+    const ui = declaration('ui-registry', {
+      external: [specifier],
+      runtimeSourceSpecifiers: Object.fromEntries([...collectRuntimeSourceSpecifiers(file, source)].map(id => [id, [file]])),
+    })
+    return facts([], { declarations: [ui, registry], clientProject: new TypeScriptProject(root, 'client') })
+  }
+
+  it('allows direct inheritance and type-only references to a Service Definition', () => {
+    const source = `${base}\n${provider}\nexport type Contract = Registry\nexport type { Registry }`
+    expect(collectClientPackageViolations(request(source))).toEqual([])
+  })
+
+  it('resolves named imports by their exported names, including aliases', () => {
+    const source = `import { Registry as Base } from '${specifier}'\nexport class Provider extends Base {}`
+    const supplier = `import { Service as S } from '${CORDIS}'\nexport abstract class Registry extends S {}`
+    expect(collectClientPackageViolations(request(source, supplier))).toEqual([])
+  })
+
+  it.each([
+    `import { Registry, helper } from '${specifier}'\n${provider}`,
+    `import { helper as Registry } from '${specifier}'\n${provider}`,
+    `import * as definitions from '${specifier}'\nexport class Provider extends definitions.Registry {}`,
+    `${base}\nexport class Provider implements Registry {}`,
+    `${base}\nexport declare class Provider extends Registry {}`,
+    `${base}\nexport abstract class Provider extends Registry {}`,
+    `${base}\nclass Provider extends Registry {}`,
+    `${base}\n${provider}\nexport { Registry }`,
+    `${base}\n${provider}\nexport * from '${specifier}'`,
+    `${base}\n${provider}\nimport { helper } from '${specifier}'`,
+    `${base}\n${provider}\nconst other = Registry`,
+    `${base}\n${provider}\nconst value = { Registry }`,
+    `${base}\n${provider}\nconst load = () => import('${specifier}')`,
+  ])('rejects non-provider uses: %s', (source) => {
+    expect(collectClientPackageViolations(request(source)).join('\n')).toContain('only as its direct base')
+  })
+
+  it.each([
+    `${service}\nexport class Registry extends Service {}`,
+    `${service}\nexport declare abstract class Registry extends Service {}`,
+    `${service}\nabstract class Registry extends Service {}`,
+    `${service}\nexport abstract class Registry {}`,
+    `${service}\nexport const Registry = Service`,
+    `${service}\nclass Intermediate extends Service {}\nexport abstract class Registry extends Intermediate {}`,
+    `class Service {}\n${definition}`,
+    `import type { Service } from '${CORDIS}'\n${definition}`,
+    `import { Service } from 'other'\n${definition}`,
+  ])('rejects a supplier without a runtime Cordis Service Definition: %s', (supplier) => {
+    expect(collectClientPackageViolations(request(undefined, supplier)).join('\n')).toContain('abstract Cordis Service Definition')
+  })
+
+  it('requires a single importing file, the exact /client external and a live supplier', () => {
+    const input = request()
+    const ui = input.declarations[0]!
+    const check = (...declarations: ClientDeclaration[]) => collectClientPackageViolations({ ...input, declarations }).join('\n')
+    expect(check({ ...ui, runtimeSourceSpecifiers: { [specifier]: [file, 'other.ts'] } }, registry)).toContain('direct base')
+    expect(check({ ...ui, external: [registry.name] }, registry)).toContain('client feature package requests runtime external')
+    expect(check(ui)).toContain('has no supplier')
+    expect(check({ ...ui, runtimeSourceSpecifiers: {} }, registry)).toContain('remove the stale declaration')
+  })
+
+  it('includes the provider edge in synchronous cycle detection', () => {
+    const input = request()
+    const ui = input.declarations[0]!
+    const api = {
+      ...declaration('@deepseek-ai/dsh-api-example'), manifest: 'packages/api/example/package.json', external: [ui.name],
+      runtimeSourceSpecifiers: { [ui.name]: ['packages/api/example/src/client/index.ts'] },
+    }
+    const supplier = { ...registry, external: [api.name], runtimeSourceSpecifiers: { [api.name]: [entry] } }
+    const violations = collectClientPackageViolations({ ...input, declarations: [ui, supplier, api] })
+    expect(violations).toEqual([expect.stringContaining('synchronous dsh.client.external cycle')])
+  })
+})
+
 describe('module requests', () => {
   it('accepts the iframe provider registry edge without allowing other client feature edges', () => {
     const registry = declaration('script-realm')
@@ -236,33 +336,34 @@ describe('module requests', () => {
       runtimeSourceSpecifiers: { [specifier]: ['packages/client/feature/src/client/index.ts'] },
     })
     expect(collectClientPackageViolations(facts([], { declarations: [feature, registry] })))
-      .toContain(feature.manifest + ': client feature package requests runtime external '
-        + JSON.stringify(specifier) + '; request only rows under packages/api/'
-        + ', import shared types only, or call an injected Cordis service')
+      .toEqual([expect.stringContaining(feature.manifest + ': client feature package requests runtime external '
+        + JSON.stringify(specifier))])
     const stale = { ...provider, runtimeSourceSpecifiers: {} }
     expect(collectClientPackageViolations(facts([], { declarations: [stale, registry] })))
       .toContain(provider.manifest + ': dsh.client.external ' + JSON.stringify(specifier)
         + ' has no runtime import or re-export in production source; remove the stale declaration')
     const other = declaration('other')
-    const unrelated = { ...provider, external: [other.name + '/client'] }
+    const unrelated = {
+      ...provider, external: [other.name + '/client'],
+      runtimeSourceSpecifiers: { [other.name + '/client']: ['packages/client/script-realm-iframe/src/client/iframe.ts'] },
+    }
     expect(collectClientPackageViolations(facts([], { declarations: [unrelated, registry, other] })))
-      .toContain(provider.manifest + ': client feature package requests runtime external '
-        + JSON.stringify(other.name + '/client') + '; request only rows under packages/api/'
-        + ', import shared types only, or call an injected Cordis service')
+      .toEqual([expect.stringContaining(provider.manifest + ': client feature package requests runtime external '
+        + JSON.stringify(other.name + '/client'))])
   })
 
-  it('rejects runtime requests from one client feature package to another dynamic row', () => {
+  it('rejects runtime requests to another feature without evidence of Service Definition inheritance', () => {
     const ui = declaration('ui', {
       external: ['@deepseek-ai/dsh-client-slots/client'],
-      runtimeSourceUses: {
-        '@deepseek-ai/dsh-client-slots': ['packages/client/ui/src/client/index.ts'],
+      runtimeSourceSpecifiers: {
+        '@deepseek-ai/dsh-client-slots/client': ['packages/client/ui/src/client/index.ts'],
       },
     })
     const slots = declaration('slots')
     expect(collectClientPackageViolations(facts([], { declarations: [ui, slots] }))).toEqual([
       ui.manifest + ': client feature package requests runtime external '
-      + '"@deepseek-ai/dsh-client-slots/client"; request only rows under packages/api/, import shared types only,'
-      + ' or call an injected Cordis service',
+      + '"@deepseek-ai/dsh-client-slots/client"; outside packages/api/, import only types or use an injected service.'
+      + ' A provider may import one abstract Cordis Service Definition from /client only as its direct base',
     ])
   })
 

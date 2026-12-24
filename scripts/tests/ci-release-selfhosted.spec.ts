@@ -11,6 +11,8 @@ const root = resolve(import.meta.dirname, '../..')
 const repository = 'deepseek-harness/deepseek-harness'
 const selfhosted = ['self-hosted', 'linux', 'x64', 'vm-backup']
 const hosted = 'ubuntu-24.04'
+/** GitHub-hosted runner with the memory for the Host aggregate check, which every pack build outside pull requests runs. */
+const largeHosted = 'dsh-ubuntu-24-04-8core'
 
 interface Step {
   env?: Record<string, string>
@@ -107,13 +109,15 @@ for (const [file, jobIds] of [['release.yml', ['dependencies', 'pack']], ['relea
     for (const jobId of jobIds) {
       describe(jobId, () => {
         const job = release.jobs[jobId]!
+        const fallback = (context: Record<string, string | boolean>): string =>
+          jobId === 'pack' && evaluate("github.event_name != 'pull_request'", context) === true ? largeHosted : hosted
         it('routes trusted PRs and master pushes onto the existing Linux pool', () => {
           expect(evaluate(job['runs-on'], trustedPr)).toEqual(selfhosted)
           expect(evaluate(job['runs-on'], trustedPush)).toEqual(selfhosted)
-          expect(evaluate(job['runs-on'], { ...trustedPush, 'vars.DSH_CI_FAILOVER_LINUX': '' })).toBe(hosted)
+          expect(evaluate(job['runs-on'], { ...trustedPush, 'vars.DSH_CI_FAILOVER_LINUX': '' })).toBe(fallback(trustedPush))
         })
         it.each(fallbackCases)('keeps %s hosted', (_name, context) => {
-          expect(evaluate(job['runs-on'], context)).toBe(hosted)
+          expect(evaluate(job['runs-on'], context)).toBe(fallback(context))
         })
         it('cleans stale checkout output and isolates setup before any pnpm invocation', () => {
           expect(job.steps[0]).toMatchObject({ uses: 'actions/checkout@v7.0.1', with: { clean: true, 'persist-credentials': false } })
@@ -180,7 +184,7 @@ for (const [file, jobIds] of [['release.yml', ['dependencies', 'pack']], ['relea
 it('keeps vendor publication manual and entirely hosted', () => {
   const publish = workflow('release-vendor-publish.yml')
   expect(Object.keys(publish.on)).toEqual(['workflow_dispatch'])
-  for (const job of Object.values(publish.jobs)) expect(job['runs-on']).toBe(hosted)
+  for (const [name, job] of Object.entries(publish.jobs)) expect(job['runs-on']).toBe(name === 'pack' ? largeHosted : hosted)
 })
 it('keeps DSH publication manual, selects the macOS and signed Windows helpers', () => {
   const publish = workflow('release-publish.yml')
@@ -193,16 +197,21 @@ it('keeps DSH publication manual, selects the macOS and signed Windows helpers',
   })
   expect(publish.jobs['cua-helper-windows']).toEqual({
     if: helper.if, uses: './.github/workflows/cua-helper-package-windows.yml',
-    with: { sign: true, cua_windows_run_id: '${{ inputs.cua_windows_run_id }}' },
+    with: {
+      sign: true,
+      'skip-signing-ref-check': '${{ inputs.skip-windows-signing-ref-check }}',
+      cua_windows_run_id: '${{ inputs.cua_windows_run_id }}',
+    },
   })
   expect(publish.on['workflow_dispatch']).toMatchObject({ inputs: { cua_windows_run_id: { type: 'string', default: '' } } })
   for (const [name, job] of Object.entries(publish.jobs)) {
-    if (name !== 'cua-helper-macos' && name !== 'cua-helper-windows') expect(job['runs-on']).toBe(hosted)
+    if (name !== 'cua-helper-macos' && name !== 'cua-helper-windows') expect(job['runs-on']).toBe(name === 'pack' ? largeHosted : hosted)
   }
   expect(JSON.stringify(publish)).not.toContain('cua_run_attempt')
   expect(publish.on['workflow_dispatch']).toMatchObject({ inputs: { 'skip-tag-check': {
     description: 'Skip release tag validation for the selected ref; other publication checks still apply.',
   } } })
+  expect(publish.on['workflow_dispatch']).toMatchObject({ inputs: { 'skip-windows-signing-ref-check': { type: 'boolean', default: false } } })
   expect(publish.jobs['pack']!.needs).toEqual(['cua-helper-macos', 'cua-helper-windows'])
   expect(publish.jobs['pack']!.if).toBeUndefined()
   expect(publish.jobs['publish']!.needs).toBe('pack')
@@ -346,6 +355,9 @@ it.each([
     expect(stage.run).toContain('.signing == "authenticode" and .commit == env.GITHUB_SHA and .buildKey == env.CUA_BUILD_KEY')
     expect(stage.run).toContain('dest=packages/computer-use/cua-windows/native/bin/win-x64')
     expect(stage.run).toContain('unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"')
+    expect(stage.run).toContain('test -f "$dest/dsh-app-cast-helper.exe"')
+    expect(stage.run).toContain('test -f "$dest/dsh-app-cast-helper.LICENSE"')
+    expect(stage.run).toContain('test -f "$dest/dsh-app-cast-helper.json"')
   }
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.findIndex(step => step.name === 'Build'))
@@ -368,18 +380,24 @@ function checkHelperRef(step: Step, env: NodeJS.ProcessEnv, allowed: boolean, di
 }
 
 it.each([
-  ['refs/heads/master', 'workflow_dispatch', true],
-  ['refs/tags/dsh-v1.2.3', 'workflow_dispatch', true],
-  ['refs/tags/dsh-v1.2.4', 'workflow_dispatch', false],
-  ['refs/heads/topic', 'workflow_dispatch', false],
-  ['refs/heads/dsh-v1.2.3', 'workflow_dispatch', false],
-  ['refs/heads/master', 'pull_request_target', false],
-] as const)('checks the Windows signing source %s on %s immediately after checkout', (ref, event, allowed) => {
+  ['refs/heads/master', 'workflow_dispatch', 'false', true],
+  ['refs/tags/dsh-v1.2.3', 'workflow_dispatch', 'false', true],
+  ['refs/tags/dsh-v1.2.4', 'workflow_dispatch', 'false', false],
+  ['refs/heads/topic', 'workflow_dispatch', 'false', false],
+  ['refs/heads/dsh-v1.2.3', 'workflow_dispatch', 'false', false],
+  ['refs/heads/master', 'pull_request_target', 'false', false],
+  // The option admits any ref and still requires a manual run.
+  ['refs/heads/topic', 'workflow_dispatch', 'true', true],
+  ['refs/heads/topic', 'workflow_dispatch', '', false],
+  ['refs/heads/topic', 'pull_request_target', 'true', false],
+] as const)('checks the Windows signing source %s on %s with the ref check option %j immediately after checkout', (ref, event, skip, allowed) => {
   const steps = workflow('cua-helper-package-windows.yml').jobs['package']!.steps
   const validation = steps[2]!
-  expect(validation).toMatchObject({ id: 'validate-signing-source', if: 'inputs.sign' })
+  expect(validation).toMatchObject({
+    id: 'validate-signing-source', if: 'inputs.sign', env: { SKIP_SIGNING_REF_CHECK: '${{ inputs.skip-signing-ref-check }}' },
+  })
   expect(validation).not.toHaveProperty('continue-on-error')
-  checkHelperRef(validation, { GITHUB_REF: ref, GITHUB_EVENT_NAME: event }, allowed, 'Windows npm signing requires')
+  checkHelperRef(validation, { GITHUB_REF: ref, GITHUB_EVENT_NAME: event, SKIP_SIGNING_REF_CHECK: skip }, allowed, 'Windows npm signing requires')
 })
 
 it('resets the persistent Windows signing checkout before Git can traverse pnpm junctions', () => {
@@ -411,7 +429,11 @@ it('signs only npm builds and hashes the verified files before archiving', () =>
   expect(Object.keys(helper.on).sort()).toEqual(['workflow_call', 'workflow_dispatch'])
   expect(helper.on['workflow_dispatch']).toBeNull()
   expect(helper.on['workflow_call']).toMatchObject({
-    inputs: { sign: { type: 'boolean', default: false }, cua_windows_run_id: { type: 'string', default: '' } },
+    inputs: {
+      sign: { type: 'boolean', default: false },
+      'skip-signing-ref-check': { type: 'boolean', default: false },
+      cua_windows_run_id: { type: 'string', default: '' },
+    },
   })
   expect(workflow('dsh-internal-release.yml').jobs['cua-helper-windows']!.with).toBeUndefined()
   expect(Object.keys(helper.jobs)).toEqual(['package'])
@@ -426,17 +448,25 @@ it('signs only npm builds and hashes the verified files before archiving', () =>
     .toBe('pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile')
   expect(evaluate(job['runs-on'], { 'inputs.sign': true })).toBe('dsh-win-package-trial')
   expect(evaluate(job['runs-on'], { 'inputs.sign': false })).toBe('windows-latest')
+  const buildAppCast = job.steps.find(step => step.name === 'Build Windows app-cast helper')!
+  expect(buildAppCast.if).toBe("inputs.sign && steps.retained.outputs.artifact-id == ''")
+  expect(buildAppCast.run).toContain('packages/computer-use/app-cast/native/build.mjs')
+  expect(buildAppCast.run).toContain("'--output-directory', 'dist/cua-helper-win-x64'")
   const signing = job.steps.find(step => step.run === 'node --import tsx/esm scripts/cua-helper/sign-windows.ts')!
   expect(signing).toMatchObject({ if: "inputs.sign && steps.retained.outputs.artifact-id == ''", id: 'signing' })
   const metadata = job.steps.find(step => step.name === 'Add helper metadata')!
   expect(metadata.env).toEqual({
-    SIGNED: "${{ steps.signing.outcome == 'success' }}", CUA_BUILD_KEY: '${{ steps.build-inputs.outputs.build-key }}',
+    SIGNED: "${{ steps.signing.outcome == 'success' }}",
+    INCLUDE_APP_CAST: '${{ inputs.sign }}',
+    CUA_BUILD_KEY: '${{ steps.build-inputs.outputs.build-key }}',
   })
   expect(metadata.run).toContain("signing = if ($env:SIGNED -eq 'true') { 'authenticode' } else { 'unsigned' }")
   expect(metadata.run).toContain('Get-FileHash $_.FullName -Algorithm SHA256')
+  expect(metadata.run).toContain('dsh-app-cast-helper.json')
   const names = job.steps.map(step => step.name)
   expect(names.indexOf('Publish Windows CUA helper')).toBeGreaterThan(-1)
-  expect(job.steps.indexOf(signing)).toBeGreaterThan(names.indexOf('Publish Windows CUA helper'))
+  expect(job.steps.indexOf(buildAppCast)).toBeGreaterThan(names.indexOf('Publish Windows CUA helper'))
+  expect(job.steps.indexOf(signing)).toBeGreaterThan(job.steps.indexOf(buildAppCast))
   expect(job.steps.indexOf(metadata)).toBeGreaterThan(job.steps.indexOf(signing))
   expect(names.indexOf('Archive publish output')).toBeGreaterThan(job.steps.indexOf(metadata))
 })
@@ -451,10 +481,12 @@ it('reuses the original Windows ZIP without signing or uploading a copy', () => 
     env: { GH_TOKEN: '${{ github.token }}', CUA_WINDOWS_RUN_ID: '${{ inputs.cua_windows_run_id }}', CUA_BUILD_KEY: '${{ steps.build-inputs.outputs.build-key }}' },
   })
   const inputs = job.steps.find(step => step.name === 'Record Windows CUA helper build inputs')!
-  expect(inputs.run).toContain('$env:GITHUB_SHA`n$sdk`nwin-x64')
+  expect(inputs.env).toEqual({ INCLUDE_APP_CAST: '${{ inputs.sign }}' })
+  expect(inputs.run).toContain('win-x64+app-cast')
+  expect(inputs.run).toContain('$env:GITHUB_SHA`n$sdk`n$scope')
   expect(job.steps.indexOf(inputs)).toBeLessThan(job.steps.indexOf(selection))
   const build = job.steps.slice(job.steps.indexOf(selection) + 1, -1)
-  expect(build).toHaveLength(8)
+  expect(build).toHaveLength(9)
   for (const step of build) {
     expect(evaluate(step.if!, { 'inputs.sign': true, 'steps.retained.outputs.artifact-id': '456' })).toBe(false)
     expect(evaluate(step.if!, { 'inputs.sign': true, 'steps.retained.outputs.artifact-id': '' })).toBe(true)

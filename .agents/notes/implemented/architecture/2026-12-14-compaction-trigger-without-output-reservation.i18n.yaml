@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for 2026-12-14-compaction-trigger-without-output-reservation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-14-compaction-trigger-without-output-reservation.md
+/agent-note-compaction-trigger-without-the-output-reservation:
+  en: 09a3e6bdffcdac98
+  zh: 2528cb810b66ea3d
+/agent-note-compaction-trigger-without-the-output-reservation/problem:
+  en: cb2aff4fd807a7fe
+  zh: d91f15229d2b74b5
+/agent-note-compaction-trigger-without-the-output-reservation/decision:
+  en: a15c7c13f167e5ac
+  zh: 63bcc2ef60c2f344
+/agent-note-compaction-trigger-without-the-output-reservation/decision/the-trigger-keeps-part-of-the-window-free-and-ignores-the-output-cap:
+  en: d541b8c0128dc204
+  zh: 614d9d7e71f92696
+/agent-note-compaction-trigger-without-the-output-reservation/decision/the-summary-cap-has-its-own-default:
+  en: d9f98d6982fc4fe3
+  zh: adc6e90221bd91cf
+/agent-note-compaction-trigger-without-the-output-reservation/decision/the-trigger-must-leave-a-summary-its-minimum-output:
+  en: a13886cd14ccdd03
+  zh: 12cecdc4125f175b
+/agent-note-compaction-trigger-without-the-output-reservation/decision/a-tail-retention-ratio-still-scales-the-window-less-the-output-cap:
+  en: 4b541ad4a5b76160
+  zh: df2e2e60e56196ae
+/agent-note-compaction-trigger-without-the-output-reservation/testing:
+  en: 8d355faa8eb59663
+  zh: e2feaad10868fe18
+/agent-note-compaction-trigger-without-the-output-reservation/alternatives-considered:
+  en: 1771e5f375810b6c
+  zh: 79ff1b8489539720
+/agent-note-compaction-trigger-without-the-output-reservation/deferred:
+  en: 8fa8565231964dcb
+  zh: d5c8845a7fc89363
+/agent-note-compaction-trigger-without-the-output-reservation/consequences:
+  en: da981d24c4405276
+  zh: e5e1636eccf88653

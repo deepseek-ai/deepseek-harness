@@ -6,6 +6,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type {
   FinishReason, LlmAttemptId, LlmCallConfig, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk, TokenUsage,
@@ -14,6 +15,9 @@ import type { AgentCancelCause, Session, SessionSeq, UserMessage } from '@deepse
 export type { AgentCancelCause } from '@deepseek-ai/dsh-session'
 import type { Agent, InboxTarget, ModelSelection } from './types.ts'
 export type { Agent } from './types.ts'
+
+/** Unique identity of one active blocking pause on a live agent. */
+export type AgentPauseId = Branded<'AgentPauseId'>
 import type {} from '@deepseek-ai/dsh-system-prompt'
 declare module '@deepseek-ai/dsh-system-prompt' {
   interface AssembleContext {
@@ -347,6 +351,28 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'agent/status'(this: Scoped<Agent>, payload: { agent: Agent; status: AgentStatus }): void
+    /**
+     * One blocking wait began on a live agent (for example, awaiting an
+     * approval decision or user answer during a turn or maintenance run).
+     * Multiple waits may overlap concurrently; each is paired by `agent/resumed`
+     * with the same `id` when that wait settles, aborts, or expires.
+     * @param payload.agent - the live agent blocked by the wait.
+     * @param payload.id - unique identity of this pause, paired with `agent/resumed`.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+     * @mode emit
+     */
+    'agent/paused'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId }): void
+    /**
+     * One blocking wait previously announced by `agent/paused` ended (settled,
+     * aborted, or timed out). Other overlapping waits on the same agent may
+     * still be active.
+     * @param payload.agent - the agent whose blocking wait ended.
+     * @param payload.id - identity of the pause that ended.
+     * @param payload.cancelled - true when the wait ended because its cancellation signal aborted.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+     * @mode emit
+     */
+    'agent/resumed'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId; cancelled?: boolean }): void
     /**
      * One message entered the live inbox.
      * @param payload.agent - the agent whose inbox changed.

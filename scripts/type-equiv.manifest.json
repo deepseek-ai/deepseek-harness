@@ -2536,6 +2536,56 @@
     },
     {
       "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeStatusProvider",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeBriefsProvider",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeActionProvider",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeReviewersProvider",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeCodeProvider",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeHistoryProvider",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeReviewProvider",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeViewedProvider",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeDiscussionProvider",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeViewerProvider",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeRegistrationHandle",
       "source": "packages/experimental/forge/src/types.ts"
     },
@@ -3328,6 +3378,76 @@
       "doc": "docs/subsystems/otel.md",
       "symbol": "ExecutionEnvironmentSnapshot",
       "source": "packages/telemetry/otel/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchField",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchScope",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchHighlightSpan",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchMatch",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchSessionHit",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchStreamFrame",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchResult",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchWithinResult",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchNumberRange",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchQuery",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchWithinQuery",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchErrorCode",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchOptions",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchCapabilities",
+      "source": "packages/session-search/session-search/src/types.ts"
     }
   ]
 }

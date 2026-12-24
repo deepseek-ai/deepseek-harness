@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { SelectOption } from '../src/client/contract.ts'
+import type { SelectOption } from '@deepseek-ai/dsh-client-commands/client'
 import type { PopupSpec, TokenSegment } from '../src/client/popup.ts'
 import { filterOptions, PopupSelectController } from '../src/client/popup.ts'
 

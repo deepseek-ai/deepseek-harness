@@ -89,7 +89,7 @@ Web 用户需要从同一个 `@` 补全菜单提及文件、文件夹或会话�
 
 以下页面覆盖建议机制、引用 seam 与输入流水线。
 
-- [ui-input-trigger](../ui-input-trigger/README.zh.md)——该 source 注册进的行内建议机制。
+- [input-trigger](../input-trigger/README.zh.md)——该 source 注册进的行内建议机制。
 - [file-reference](../../context/file-reference/README.zh.md)——`@file` seam 及其提供方约定。
 - [session-reference](../../context/session-reference/README.zh.md)——`@session` seam 与准备后快照的语义。
 - [Web 输入机器与 slash 流水线](../../../.agents/notes/archived/architecture/2026-07-25-web-input-machine-and-slash-pipeline.md)——引用与命令如何共享输入机器。

@@ -63,3 +63,9 @@
       - button "取消"
       - button "保存"
   - button "添加模型提供商"
+  - region "辅助模型":
+    - heading "辅助模型" [level=3]
+    - paragraph: 辅助模型用于生成会话标题、自动审查等任务。你可以在对应插件的设置里为某项任务单独选模型。
+    - text: 默认辅助模型
+    - button "默认辅助模型": 自动
+    - button "默认辅助模型 · 推理等级" [disabled]: 默认

@@ -25,6 +25,8 @@ import {
   comment,
   delegationApi,
   evaluateDelegation,
+  operatorEvent,
+  operatorResponse,
   pullRequestEvent,
   reviewResult,
   statusComment,
@@ -190,6 +192,7 @@ test('includes the review result in a pending status comment', async () => {
     getOwnership: noOwnership,
     readApi,
     commentApi,
+    reviewResultAuthor: '',
     reviewResult: reviewResult({ markdown: '### Review coverage\n\nAsk @dev-a to review' }),
     write: () => {},
   })
@@ -762,6 +765,74 @@ test('retracts a marked approval when a Tech Approver requests the waived Produc
   assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
   assert.match(apis.comments[0].body, /## Product approval required\n\n@turtle1999 requested a direct approval/u)
   assert.doesNotMatch(apis.comments[0].body, /0 non-comment|waived by/u)
+})
+
+function operatorPublication({ current = operatorEvent().pull_request, ...records }) {
+  const event = operatorEvent()
+  const apis = pilotApis(records)
+  const readApi = async (path, options) => {
+    if (path === '/graphql') return operatorResponse(event.pull_request.body)
+    if (path.endsWith('/pulls/42')) return current
+    return apis.readApi(path, options)
+  }
+  return { event, policySource, ...apis, readApi, write: () => {} }
+}
+
+test('refreshes a same-head approval for a different Operator and retains the matching body', async () => {
+  const body = `${fullApprovalBody('CreatixChu')}\nOperator: @Turtle1999\n`
+  for (const [previous, writes] of [
+    [body.replace('@Turtle1999', '@previous'), [approvalPost(HEAD_SHA, body)]],
+    [`${body}  \n`, []],
+  ]) {
+    const options = operatorPublication({
+      reviews: [review('CreatixChu', 'APPROVED'), { ...publisherReview(), body: previous }],
+    })
+    assert.equal((await runApprovalCheck(options)).state, 'success')
+    assert.deepEqual(options.reviewCalls.filter(call => call.method !== 'GET'), writes)
+  }
+})
+
+test('retracts the previous approval if the Operator changes during scoring', async () => {
+  const options = operatorPublication({
+    current: operatorEvent({ body: 'Operator: @CreatixChu' }).pull_request,
+    reviews: [review('CreatixChu', 'APPROVED'), publisherReview()],
+  })
+  await assert.rejects(runApprovalCheck(options), /Operator declaration may have changed/u)
+  assert.deepEqual(options.reviewCalls.map(call => `${call.method} ${call.path}`), [
+    'GET /user',
+    'PUT /repos/deepseek-harness/deepseek-harness/pulls/42/reviews/200/dismissals',
+  ])
+  assert.equal(options.reviewCalls.at(-1).body.event, 'DISMISS')
+})
+
+test('reports both the changed Operator and a failed approval dismissal', async () => {
+  const options = operatorPublication({
+    current: operatorEvent({ body: 'Operator: @CreatixChu' }).pull_request,
+    reviews: [review('CreatixChu', 'APPROVED'), publisherReview()],
+    dismissal: () => { throw new Error('dismissal denied') },
+  })
+  await assert.rejects(runApprovalCheck(options), /Operator declaration may have changed.*dismissal denied/su)
+})
+
+test('reports a failed status cleanup alongside the invalid declaration', async () => {
+  const options = operatorPublication({ comments: [statusComment()], reviews: [publisherReview()] })
+  options.event.pull_request.body = ''
+  await assert.rejects(runApprovalCheck({ ...options, commentApi: undefined }),
+    /Operator.*removing the shared PR status comment also failed.*COMMENT_TOKEN/su)
+  assert.equal(options.reviewCalls.at(-1).body.event, 'DISMISS')
+})
+
+test('removes stale status instead of publishing pending points for a superseded Operator', async () => {
+  const options = operatorPublication({
+    current: operatorEvent({ body: 'Operator: @CreatixChu' }).pull_request,
+    reviews: [review('turtle1999', 'APPROVED')],
+    comments: [statusComment()],
+  })
+  await assert.rejects(runApprovalCheck(options), /Operator declaration may have changed/u)
+  assert.deepEqual(options.comments, [])
+  assert.deepEqual(options.commentCalls.map(call => `${call.method} ${call.path}`), [
+    'DELETE /repos/deepseek-harness/deepseek-harness/issues/comments/90',
+  ])
 })
 
 test('does not approve after the head changes, the PR closes, or it becomes a draft', async () => {

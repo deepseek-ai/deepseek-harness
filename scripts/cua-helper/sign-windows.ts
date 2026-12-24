@@ -1,4 +1,4 @@
-/** Sign the freshly published win-x64 helper before computing the npm payload hashes. */
+/** Sign the freshly built Windows helpers before computing the npm payload hashes. */
 import { X509Certificate } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -14,7 +14,6 @@ async function main(): Promise<void> {
   const root = resolve(import.meta.dirname, '../..')
   const desktop = join(root, 'apps/desktop')
   const directory = join(root, 'dist/cua-helper-win-x64')
-  const executable = join(directory, 'dsh-cua-windows.exe')
   const environment = loadDesktopPackageEnvironment('win32', { ...process.env, DSH_PACKAGING_PRESET: 'production' })
   const certificateFile = environment.DSH_DESKTOP_WINDOWS_CER_FILE
   if (!certificateFile) throw new Error('Windows CUA signing requires the Desktop release certificate')
@@ -36,12 +35,14 @@ async function main(): Promise<void> {
         keyContainer: environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER, tokenPin: environment.DSH_DESKTOP_WINDOWS_TOKEN_PIN,
       })
       await signWindowsCode(directory, { sign, thumbprint, record })
-      // The shared signer preserves valid third-party signatures. The entry point must belong to this release.
-      const signature = await inspectWindowsRuntimeSignature(executable)
-      if (signature.status !== 'Valid' || !signature.timestamped || signature.thumbprint?.toUpperCase() !== thumbprint) {
-        throw new Error('Windows CUA helper requires the release certificate and a valid timestamp')
+      // The shared signer preserves valid third-party signatures. Each entry point must belong to this release.
+      for (const executable of ['dsh-cua-windows.exe', 'dsh-app-cast-helper.exe']) {
+        const signature = await inspectWindowsRuntimeSignature(join(directory, executable))
+        if (signature.status !== 'Valid' || !signature.timestamped || signature.thumbprint?.toUpperCase() !== thumbprint) {
+          throw new Error(`Windows helper ${executable} requires the release certificate and a valid timestamp`)
+        }
+        record({ type: 'cua-helper-verified', executable, ...signature })
       }
-      record({ type: 'cua-helper-verified', ...signature })
     })
   } catch (error) {
     const secrets = [environment.DSH_DESKTOP_WINDOWS_TOKEN_PIN ?? '', environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER ?? '']

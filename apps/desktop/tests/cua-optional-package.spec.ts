@@ -39,6 +39,8 @@ it('fetches the platform-declared CUA provider tarballs with an empty cache for 
   const bundle = await readManifest('packages/bundle/web-app')
   const native = await readManifest('packages/computer-use/cua-macos')
   const windows = await readManifest('packages/computer-use/cua-windows')
+  const appCast = await readManifest('packages/computer-use/app-cast')
+  expect((appCast.files as string[]).some(entry => entry.startsWith('native/bin'))).toBe(false)
   expect(cli.dependencies).toHaveProperty(bundleName)
   expect(bundle.dependencies).not.toHaveProperty(providerName)
   expect(bundle.dependencies).not.toHaveProperty(windowsProvider)
@@ -73,6 +75,13 @@ it('fetches the platform-declared CUA provider tarballs with an empty cache for 
       }
       await writeFile(join(directory, 'native/bin/darwin-arm64/current.json'), JSON.stringify({ bundle: generation }))
       await writeFile(join(directory, nativePayload), 'inert native payload')
+    } else if (name === windowsProvider) {
+      await mkdir(join(directory, 'native/bin/win-x64'), { recursive: true })
+      for (const file of ['.gitignore', '.npmignore']) {
+        await writeFile(join(directory, 'native', file), await readFile(join(repository, 'packages/computer-use/cua-windows/native', file)))
+      }
+      await writeFile(join(directory, 'native/bin/win-x64/dsh-cua-windows.exe'), 'inert windows helper')
+      await writeFile(join(directory, 'native/bin/win-x64/dsh-app-cast-helper.exe'), 'inert windows capture helper')
     }
     await command(['pack', '--out', 'package.tgz'], directory)
     const bytes = await readFile(join(directory, 'package.tgz'))
@@ -81,6 +90,10 @@ it('fetches the platform-declared CUA provider tarballs with an empty cache for 
       const result = await execa('tar', ['-tzf', join(directory, 'package.tgz')])
       expect(result.stdout).toContain('package/native/bin/darwin-arm64/current.json')
       expect(result.stdout).toContain(`package/${nativePayload}`)
+    } else if (name === windowsProvider) {
+      const result = await execa('tar', ['-tzf', join(directory, 'package.tgz')])
+      expect(result.stdout).toContain('package/native/bin/win-x64/dsh-cua-windows.exe')
+      expect(result.stdout).toContain('package/native/bin/win-x64/dsh-app-cast-helper.exe')
     }
   }
   const requests: string[] = []

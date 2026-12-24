@@ -6,7 +6,7 @@ import {
   REQUEST_REVIEWS_MUTATION, requestGitHubReviews, setGitHubAutoMerge, UPDATE_BRANCH_MUTATION, updateGitHubBranch,
 } from '../src/overview.ts'
 import { pullRequestNode } from '../src/pull-request-node.ts'
-import { pull, type GraphqlRequest } from './fixtures.ts'
+import { invalidArgument, pull, type GraphqlRequest } from './fixtures.ts'
 
 const HEAD = 'f'.repeat(40)
 const signal = new AbortController().signal
@@ -138,7 +138,7 @@ describe('branch updates', () => {
     expect(write).not.toHaveBeenCalled()
     const none = reader()
     await expect(updateGitHubBranch(none.read, write, pull(7), { method: 'merge', headSha: 'main' }, signal))
-      .rejects.toThrow('forge-github: invalid head commit "main"')
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid head commit "main"')))
     expect(none.calls).toEqual([])
   })
 })
@@ -177,7 +177,7 @@ describe('auto-merge', () => {
       .resolves.toEqual({ code: 'unauthenticated', message: 'signed out' })
     const none = reader()
     await expect(setGitHubAutoMerge(none.read, write, pull(7), { ...on, headSha: 'main' }, signal))
-      .rejects.toThrow('forge-github: invalid head commit "main"')
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid head commit "main"')))
     expect(none.calls).toEqual([])
     expect(write).not.toHaveBeenCalled()
   })

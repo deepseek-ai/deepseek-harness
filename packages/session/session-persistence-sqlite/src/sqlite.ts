@@ -176,6 +176,8 @@ export interface SqliteStoreOptions {
   readonly coldAfterDays?: number
   /** Report maintenance failures without treating the hot database as unavailable. */
   readonly reportArchive: (error: unknown) => void
+  /** Notify derived observers after a Session's durable SQLite rows commit or restore from cold storage. */
+  readonly notifyFlushed: (id: SessionId) => void
 }
 
 /** Session persistence over private predecessor-linked Segments in one SQLite database. */
@@ -198,6 +200,7 @@ export class SqliteStore {
   private readonly recovery: Recovery
   private readonly coldAfterMs: number | undefined
   private readonly reportArchive: SqliteStoreOptions['reportArchive']
+  private readonly notifyFlushed: SqliteStoreOptions['notifyFlushed']
   private readonly archiveDirectory: string
   private readonly archiveStop = new AbortController()
   private archiving: Promise<void> | undefined
@@ -242,6 +245,7 @@ export class SqliteStore {
       ? options.coldAfterDays * 86_400_000
       : undefined
     this.reportArchive = options.reportArchive
+    this.notifyFlushed = options.notifyFlushed
     this.archiveDirectory = `${this.path}.cold`
     this.published = options.publish
     this.acquireCreationLease = options.acquireCreationLease
@@ -747,7 +751,10 @@ export class SqliteStore {
         this.statement(db, 'cold/touch').run(now, header.id, now)
         return true
       })
-      if (restored) await this.removeArchive(locator.archive)
+      if (restored) {
+        await this.removeArchive(locator.archive)
+        this.notifyFlushed(header.id)
+      }
       return events
     } catch (error: unknown) {
       if (isBusy(error)) throw this.lockOutcome(error)
@@ -1054,6 +1061,7 @@ export class SqliteStore {
       throw new HarnessError('Session history committed, but routing publication failed; close and reopen the Session',
         'SESSION_STORAGE_PUBLICATION', { cause: error })
     }
+    this.notifyFlushed(id)
   }
 
   /** Hold both database-wide Session ownership and the root's artifact/creation guards. */
@@ -1433,10 +1441,18 @@ export class SqliteStore {
   /**
    * Register live-event and durability listeners for the provider lifetime.
    * @param ctx - owning parent scope, disposed after injected consumers.
-   * @param beforeClose - optional admitted-import settlement before handle teardown.
+   * @param beforeClose - admitted-import settlement before handle teardown.
+   * @param afterClose - callback invoked after handles close.
    */
-  install(ctx: Context, beforeClose?: () => Promise<void>): void {
-    ctx.effect(() => async () => { await beforeClose?.(); await this.close() })
+  install(ctx: Context, beforeClose: () => Promise<void>, afterClose: () => void): void {
+    ctx.effect(() => async () => {
+      try {
+        await beforeClose()
+        await this.close()
+      } finally {
+        afterClose()
+      }
+    })
     ctx.on('session/event', (session, event) => {
       const handle = this.writers.get(session.id)
       if (handle !== undefined) void handle.receive(event).catch((error: unknown) => {

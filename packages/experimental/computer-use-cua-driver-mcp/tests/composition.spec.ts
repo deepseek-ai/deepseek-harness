@@ -142,7 +142,10 @@ describe('installed Cua Driver Loader composition', () => {
     const fibers = [...ctx.loader.entries()].flatMap(entry => entry.fiber === undefined ? [] : [entry.fiber])
     expect(fibers.every(fiber => fiber.state === FiberState.ACTIVE)).toBe(true)
     expect(ctx.computerUse.providerName).toBe('cua-driver-mcp')
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('computer-use-composition'), { provider: 'fixture', model: 'vision' })
+    const { agent } = await ctx.agents.create({
+      sessionId: brandString<SessionId>('computer-use-composition'),
+      agentOptions: { provider: 'fixture', model: 'vision' },
+    })
     const idle = new Promise<void>((resolve) => {
       const dispose = ctx.on('agent/status', ({ agent: subject, status }) => {
         if (subject === agent && status === 'idle') { dispose(); resolve() }

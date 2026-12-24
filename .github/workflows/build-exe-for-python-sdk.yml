@@ -53,8 +53,8 @@ env:
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   # Job-level conditions cannot inspect `matrix`, so validate target names and
@@ -267,12 +267,12 @@ jobs:
         # payload measured 16.3 s at quality 9 against 132.8 s at pkg's default
         # quality 11, for an archive 10% larger. Which quality each lane uses is
         # therefore not a workflow choice.
+        # Every target emits artifacts only: standard runners lack the memory
+        # for the Host aggregate check, which ci.yml runs on pull requests and
+        # master pushes.
         run: >-
           pnpm exec tsx scripts/build-exe-for-python-sdk.ts --targets=${{ matrix.target }}
-          ${{ inputs.ci && !inputs.release
-              && (matrix.target == 'node24-linux-x64' || matrix.target == 'node24-win-x64')
-              && '--build-artifacts'
-              || runner.os == 'Linux' && '--serial-build' || '' }}
+          --build-artifacts
 
       - name: Resolve platform outputs (POSIX)
         id: runtime-posix

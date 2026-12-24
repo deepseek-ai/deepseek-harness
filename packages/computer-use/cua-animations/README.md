@@ -40,13 +40,14 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 
 | Feedback | Animations on | Static mode |
 |---|---|---|
-| Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward. The entrance takes two seconds. | The finished border appears immediately. |
+| Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward while a cobalt hint pill rises above the bottom rim (full text at ≥ 360 logical px, short “Operating” label at 180–359, hidden below 180). The entrance takes two seconds. | The finished border and hint pill appear immediately. |
+| Pause status | When every active Session holding a window is paused on a blocking wait (`agent/paused`), the border blends smoothly over 250 ms to cool mist gray while the pill fades out, swaps to the pause icon and unified paused message (“DeepSeek Harness is paused”, localized to the app language), and fades back in; both transition back to cobalt once any holder resumes (`agent/resumed`). | Both update immediately in place without transition. |
 | Pointer | The pointer travels to the target. Its idle glow pulses except while the pointer is shared with a preview. | The pointer jumps to the target and stays still. |
 | Click | The pointer presses down and a ripple expands. | The pointer shrinks and brightens with a fixed ripple for 200 ms. |
 | Drag | The pointer slides along the drag path. | The pointer shows the press at the start for 200 ms, then jumps to the end and shows a dashed line for 260 ms. |
 | Last owner releases the overlay | Fade out over one second. | Hide immediately. |
 
-Each Session keeps the border for 60 seconds after a window operation and the pointer for about 30 seconds after a pointer action. The Session releases both when its turn ends or its Agent is disposed. Other Sessions can keep either overlay visible. During a fade, a new operation can restore the border without replaying its entrance or continue from the pointer's current position.
+Each Session keeps the border for 60 seconds after a window operation and the pointer for about 30 seconds after a pointer action. While running, the hint pill fades out after 10 seconds while the border remains (reappearing only on fresh border entry, border restore from fade, or resume from pause); while paused, the pill stays visible until resumed or the border leaves. While a Session is paused, its remaining 60-second border hold freezes and resumes with the leftover time when the pause ends. When multiple Sessions hold the same window, each Session's timeout and pause state are tracked independently; the window shows as paused only when no running holder remains. The Session releases both overlays when its turn ends or its Agent is disposed. During a fade, a new operation can restore the border without replaying its entrance or continue from the pointer's current position.
 
 On macOS, the animator asks the system screenshot picker to skip the feedback panel. You can select the window beneath it while the border and pointer remain visible on screen. The window screenshot omits both overlays.
 
@@ -92,8 +93,10 @@ The Host plugin translates [`cua/*` events](../../../docs/subsystems/computer-us
 
 - On `cua/operation-prepare`, the plugin sends `point` only for pointer input targeting a window. The listener waits for the reply. If the helper requested a wait and the request is still active, the Host sends `dispatch` once the prepare listeners finish.
 - When the operation reported by `cua/operation-submit` finishes, the plugin sends `settle` for the specified window or the window returned by `activate` or `show`. Without either window ID it sends nothing.
-- On `turn/end` or `agent/disposed`, the plugin sends `clear` to the running animator.
-- Changes to `cuaAnimationPreference` send `configure` to the running animator. If the plugin preference blocks animations, a new animator receives `configure` before its first operation.
+- On `agent/paused` and `agent/resumed`, the plugin tracks active blocking waits per Session and sends `hint` (with `paused: true` and the localized unified paused message, or `text: null` and `paused: false`) when a Session enters or leaves the paused state. When the last wait ends with `cancelled: true`, the paused state stays until `clear` (avoiding a cobalt flash during turn cancellation) or a later operation. Active hints are replayed if a fresh animator starts while paused.
+- Changes to the `locale` settings namespace (falling back to the system locale and English across the eight baseline locales) send `configure` with `defaultHint` and `defaultShortHint` and refresh paused hints on the running animator.
+- On `turn/end` or `agent/disposed`, the plugin drops tracked pauses and sends `clear` to the running animator.
+- Changes to `cuaAnimationPreference` send `configure` to the running animator. A new animator receives `configure` with the current reduced-motion state and localized default hints before its first instruction; the animator carries no built-in hint copy.
 
 The plugin starts the animator through `ctx.subprocess` on the first instruction after plugin load or process exit. The executable is `native/bin/<platform>-<arch>/dsh-cua-animator`, with `.exe` on Windows, where [`native/build.mjs`](native/build.mjs) leaves it; inside a packaged Desktop it is the copy unpacked beside `app.asar`. The plugin registers no listener when that file does not exist. The animator needs no permission of its own: it reads window positions from the system window list, and uses neither the accessibility API nor screen capture.
 
@@ -101,7 +104,7 @@ The plugin starts the animator through `ctx.subprocess` on the first instruction
 
 SkyLight notifications on macOS and WinEvent hooks on Windows drive window updates. Both animators react to system motion preferences while overlays are visible. When the overlays are idle, neither animator polls window geometry. During a move or resize, macOS samples geometry on display frames until about 100 ms after the last change. Corners keep their size as edges stretch. After the entrance, lighting redraws at most once per 100 ms during continuous resizing and catches up after about 45 ms of quiet.
 
-For each border and pointer, the last owner's deadline determines when it can disappear. A single wake-up covers the earliest pending change across windows. Core Animation handles fades on macOS. Windows updates opacity about every 16 ms during a fade and schedules the last step at the fade deadline.
+For each border and pointer, the last running owner's deadline determines the next expiry wake-up (switching a mixed window to paused or starting a fade), and a running hint pill adds a wake-up at 10 seconds; while only paused owners remain, no expiry wake-up is scheduled. A single wake-up covers the earliest pending change across windows. Core Animation handles fades on macOS. Windows updates opacity about every 16 ms during a fade and schedules the last step at the fade deadline.
 
 ### Animator protocol
 
@@ -113,10 +116,11 @@ The animator reads UTF-8 JSON lines from stdin. For each instruction with a nume
 
 | Instruction | Effect | Answered |
 |---|---|---|
-| `{"id","method":"configure","reducedMotion"}` | Switches whether the animator forces its static reduced-motion presentation (combined with the operating system setting) and refreshes active overlays immediately. | At once. |
+| `{"id","method":"configure","reducedMotion","defaultHint","defaultShortHint"}` | Switches whether the animator forces its static reduced-motion presentation (combined with the operating system setting), sets the localized full and compact default automation hints, and refreshes active overlays immediately. | At once. |
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
 | `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
-| `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer. Other owners keep their holds. | At once. |
+| `{"id","method":"hint","owner","text","shortText","paused"}` | Marks `owner` paused (freezing its remaining border hold) or running (resuming it) and sets the localized full and compact paused hint text; a window blends both border and pill to cool mist gray only when all active owners are paused, blending back to cobalt when any owner is running. | At once. |
+| `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer and clears its hint override. Other owners keep their holds. | At once. |
 | `{"id","method":"watch","watch","owner","window"}` | Watch a Session’s pointer motion. For a transient, also pass its enclosing `document` window ID. | At once. |
 | `{"id","method":"unwatch","watch"}` | Stop the subscription. | At once. |
 

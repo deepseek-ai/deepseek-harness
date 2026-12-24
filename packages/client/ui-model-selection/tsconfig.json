@@ -33,7 +33,7 @@
       "path": "../store"
     },
     {
-      "path": "../ui-commands"
+      "path": "../commands"
     },
     {
       "path": "../ui-conversation/tsconfig.client.json"

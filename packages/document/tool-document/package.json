@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tool-document",
   "description": "Model-facing Office tools for rendering, converting, and recalculating documents",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },

@@ -11,7 +11,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 
 function message(text: string) {
@@ -31,7 +31,7 @@ async function harness(adapter = new MockAdapter([textResponse('done')])) {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('settlement'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('settlement'), { provider: 'mock', model: 'mock' })
   return { ctx, agent }
 }
 

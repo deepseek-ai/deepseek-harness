@@ -1,7 +1,7 @@
 /**
  * ui-commands browser half on a real cordis Context with fake slash/slots
  * faces and real session scopes: the plugin body mounts CommandUiRuntime as
- * `command`, the popupSelect shell registers into conversation.input.overlay
+ * `commandUi`, the popupSelect shell registers into conversation.input.overlay
  * through slot declaration injection with a per-session inject (sessionId →
  * scope → popupFor; unknown id fails loud), both fold up on fiber disposal
  * (HMR safety), and the service satisfies the frozen CommandUiContract.
@@ -11,9 +11,8 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { TestSessions } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
-import type { CommandUiContract } from '../src/client/contract.ts'
-import type { PopupSelectInjected } from '../src/client/PopupSelectView.tsx'
+import type { InputTriggerSource } from '@deepseek-ai/dsh-client-input-trigger/client'
+import { CommandUi, type CommandUiContract } from '@deepseek-ai/dsh-client-commands/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { apply, CommandUiRuntime, inject } from '../src/client/index.ts'
 
@@ -67,13 +66,15 @@ describe('apply', () => {
     const { ctx, fiber, sources, slots } = await bench()
     const command = ctx.get('commandUi')
     expect(command).toBeInstanceOf(CommandUiRuntime)
+    expect(command).toBeInstanceOf(CommandUi)
     // Frozen-contract conformance (compile-time check rides the assignment).
-    const contract: CommandUiContract = command as CommandUiRuntime
+    const contract: CommandUiContract = command!
     expect(typeof contract.register).toBe('function')
     expect(typeof contract.popupFor).toBe('function')
     expect([...sources.keys()]).toEqual(['/ command'])
     expect(slots.entries('conversation.input.overlay').map(entry => entry.options.id)).toEqual(['command-popup'])
     await fiber.dispose()
+    expect(ctx.get('commandUi')).toBeUndefined()
     expect(sources.size).toBe(0)
     expect(slots.entries('conversation.input.overlay')).toHaveLength(0)
   })
@@ -89,11 +90,11 @@ describe('apply', () => {
 
   it('the overlay inject resolves the per-session popup controller by sessionId and fails loud on an unknown id', async () => {
     const { ctx, slots, mint } = await bench()
-    const command = ctx.get('commandUi') as CommandUiRuntime
+    const command = ctx.commandUi
     const scope = mint('s1')
     const entry = slots.entries('conversation.input.overlay')[0]!
-    const injectEntry = entry.inject as unknown as (sessionId: SessionId) => PopupSelectInjected
-    expect(injectEntry(sid('s1')).popup).toBe(command.popupFor(scope.ctx))
+    const injectEntry = (id: SessionId): unknown => Reflect.apply(entry.inject!, undefined, [id])
+    expect(injectEntry(sid('s1'))).toEqual({ popup: command.popupFor(scope.ctx) })
     expect(() => injectEntry(sid('ghost'))).toThrow(/resolved no scope/)
   })
 })

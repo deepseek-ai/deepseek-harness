@@ -17,8 +17,8 @@ env:
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 # A reusable workflow inherits the caller’s name. Keep its group distinct
 # from the parent and the other platform, and supersede only PR runs.
@@ -363,6 +363,15 @@ jobs:
         run: |
           dotnet build packages/computer-use/cua-windows/native/cua-windows.slnx --configuration Release -p:RestoreLockedMode=true
           dotnet run --project packages/computer-use/cua-windows/native/tests/Protocol.Tests.csproj --configuration Release --no-build
+      - name: Build and test the Windows app-cast helper
+        shell: pwsh
+        run: |
+          node --input-type=module -e "
+            import { execFileSync } from 'node:child_process'
+            import { nativeBuildEnvironment } from './apps/desktop/scripts/native-package-builds.mjs'
+            execFileSync(process.execPath, ['packages/computer-use/app-cast/native/build.mjs'], { env: nativeBuildEnvironment(process.arch), stdio: 'inherit' })"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test packages/computer-use/app-cast/native/tests/protocol.test.mjs
       - name: Build and test the Windows CUA animator
         shell: pwsh
         run: |

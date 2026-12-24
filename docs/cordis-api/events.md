@@ -137,17 +137,17 @@ Each listener wraps the rest of the chain: calling `next()` invokes the next lis
  *
  * @param name — the event name to listen for.
  * @param listener — called with the dispatch arguments.
- * @param options — listener options; a boolean is shorthand for `prepend`.
+ * @param options — listener options.
  * @returns a disposer removing the listener; `true` if it was still registered.
  */
-on<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): () => boolean
+on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
 ```
 
 Register an event listener owned by the current fiber.
 
 - `name` — the event name to listen for.
 - `listener` — called with the dispatch arguments.
-- `options` — listener options; a boolean is shorthand for `prepend`.
+- `options` — listener options.
 
 **Returns** a disposer removing the listener; `true` if it was still registered.
 
@@ -161,17 +161,17 @@ Register an event listener owned by the current fiber.
  *
  * @param name — the event name to listen for.
  * @param listener — called at most once with the dispatch arguments.
- * @param options — listener options; a boolean is shorthand for `prepend`.
+ * @param options — listener options.
  * @returns a disposer removing the listener; `true` if it was still registered.
  */
-once<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): () => boolean
+once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
 ```
 
 Same as `on()`, but the listener disposes itself after its first call.
 
 - `name` — the event name to listen for.
 - `listener` — called at most once with the dispatch arguments.
-- `options` — listener options; a boolean is shorthand for `prepend`.
+- `options` — listener options.
 
 **Returns** a disposer removing the listener; `true` if it was still registered.
 

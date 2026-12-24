@@ -9,7 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { ok, type RemoteMock } from '@deepseek-ai/dsh-remote-mock'
+import { ok, streamHandle, type RemoteMock } from '@deepseek-ai/dsh-remote-mock'
 import {
   createClientTest, type ClientTestFixtures, webApp,
 } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-session-title/client'
 import { SessionManager } from '../src/client/sessions/manager.ts'
 import { ClientSessions } from '../src/client/sessions/service.ts'
 import type { SessionRemotes } from '../src/client/sessions/remotes.ts'
-import type { SessionProjectionHints } from '../src/types.ts'
+import type { SessionProjectionHints, SessionSearchFrame } from '../src/types.ts'
 import { entries, plainTurn } from './event-script.client.ts'
 import { FOLLOW, err, followScript, sessionWorld } from './remote/session.client.ts'
 
@@ -701,36 +701,19 @@ describe('list lifecycle', () => {
   })
 })
 
-describe('search', () => {
-  it('returns bounded Host results and forwards the caller signal', async ({ mock, remote }) => {
-    remote.session.search.mockResolvedValue(ok({
-      items: [{ sessionId: S1, snippet: 'matching excerpt' }],
-      hasMore: true,
-    }))
+describe('searchStream', () => {
+  it('returns the Host stream for the request and caller signal', ({ mock, remote }) => {
+    const frames = streamHandle((async function* (): AsyncGenerator<SessionSearchFrame> {
+      yield { type: 'matches', items: [{ sessionId: S1, field: 'response', snippet: 'matching excerpt', highlights: [{ start: 0, end: 8 }] }] }
+      yield { type: 'done', hasMore: true, available: true, complete: true }
+    })())
+    remote.session.searchStream.mockReturnValue(frames)
     const manager = makeManager(mock, remote)
     const signal = new AbortController().signal
+    const request = { query: 'exact phrase', archived: 'include' } as const
 
-    await expect(manager.search('exact phrase', signal)).resolves.toEqual({
-      ok: true,
-      value: {
-        items: [{ sessionId: S1, snippet: 'matching excerpt' }],
-        hasMore: true,
-      },
-    })
-    expect(remote.session.search).toHaveBeenCalledExactlyOnceWith({ query: 'exact phrase' }, signal)
-  })
-
-  it('preserves business errors and propagates a non-Remote throw', async ({ mock, remote }) => {
-    const manager = makeManager(mock, remote)
-    remote.session.search.mockResolvedValue(err(new RemoteError('gateway/internal', 'index unavailable', {})))
-    const signal = new AbortController().signal
-    await expect(manager.search('first', signal)).resolves.toMatchObject({
-      ok: false,
-      error: { code: 'gateway/internal', message: 'index unavailable' },
-    })
-
-    remote.session.search.mockRejectedValue(new Error('wire down'))
-    await expect(manager.search('second', signal)).rejects.toThrow('wire down')
+    expect(manager.searchStream(request, signal)).toBe(frames)
+    expect(remote.session.searchStream).toHaveBeenCalledExactlyOnceWith(request, signal)
   })
 })
 

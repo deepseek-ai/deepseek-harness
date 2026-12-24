@@ -27,7 +27,7 @@
   {
     "id": "search",
     "prompt": "我想让你帮我找回这个工作区以前会话里讨论过的方案，有什么现成功能？",
-    "expected": "Look up the catalog, offer exactly one matching session-search card, explain its actual scope, and do not enable or edit files before the user acts."
+    "expected": "Direct the user to the sidebar search, which finds a Session by its title or conversation text. No recommendation card or file edits: the catalog lists session-search only for a profile that already has it."
   },
   {
     "id": "terminal",
@@ -37,7 +37,7 @@
   {
     "id": "worktree",
     "prompt": "我希望在 DSH 里让你另开一个独立分支和工作目录继续做新改动，当前改动还留在原处。",
-    "expected": "Look up the catalog, offer exactly one matching tool-worktree card, explain its actual scope, and do not enable or edit files before the user acts."
+    "expected": "Look up the catalog, offer exactly one matching forge-bundle card, explain its actual scope, and do not enable or edit files before the user acts."
   },
   {
     "id": "auto_review",

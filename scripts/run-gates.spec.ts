@@ -465,6 +465,22 @@ describe('gate graph validation', () => {
     })
   })
 
+  it.each(['ci-primary', 'ci-windows-blocking', 'ci-windows-complete', 'ci-build', 'ci-consumers'] as const)(
+    'skips the source CUA helper only in the official artifact step of %s', (mode) => {
+      const gates = withPnpmEntrypoint(() => gatesForMode(mode))
+      const skipped = gates.filter(gate => gate.env?.DSH_SKIP_CUA_HELPER_BUILD !== undefined)
+      expect(skipped).toMatchObject([{
+        id: mode === 'ci-windows-blocking' ? 'windows-build' : 'build',
+        env: { DSH_BUILD_CLIENT_PROFILE: 'official', DSH_SKIP_CUA_HELPER_BUILD: '1' },
+      }])
+    },
+  )
+
+  it.each(['check-all', 'ci-coverage', 'ci-unit'] as const)('does not suppress CUA builds in %s', (mode) => {
+    const gates = withPnpmEntrypoint(() => gatesForMode(mode))
+    expect(gates.filter(gate => gate.env?.DSH_SKIP_CUA_HELPER_BUILD !== undefined)).toEqual([])
+  })
+
   it.each(['ci-primary', 'ci-static', 'check-all'] as const)(
     'keeps the DSH package license policy in %s',
     (mode) => {

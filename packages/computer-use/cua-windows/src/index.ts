@@ -1,11 +1,12 @@
 /** Windows C# provider for the shared Computer Use application and window API. */
+import { existsSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { CuaConfig, installCua, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
 import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
-import { prepareNativeExecutable, nativeHostArchitecture } from './native-build.ts'
+import { appCastExecutablePath, resolveNativeExecutable, nativeHostArchitecture, type NativeArchitecture } from './native-build.ts'
 import { WindowsNativeRuntime } from './native-runtime.ts'
 import { windowsGuidance } from './guidance.ts'
 import { InputGapConfig } from './input-gap.ts'
@@ -28,7 +29,7 @@ const CAPABILITIES: CuaStartupCapabilities = {
 
 /** Loader identity of the Windows provider. */
 export const name = 'cua-windows'
-/** Services required by shared CUA execution and managed native preparation. */
+/** Services required by shared CUA execution and the helper connection. */
 export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'agents']
 
 /** Windows native waiting policy, alongside shared CUA resource limits. */
@@ -67,36 +68,46 @@ export const Config = Schema.object({
 }) satisfies Schema<Record<string, unknown>, Config>
 
 /**
- * Prepare the Windows payload and install the shared authorized operation pipeline.
+ * Resolve the Windows helper and install the shared authorized operation pipeline.
+ * On native Windows, expose the bundled capture helper when present, independently of the CUA helper override.
  * @param ctx - Owning provider context.
  * @param config - Validated helper override, operation bounds, and application grants.
- * @returns Completion after preparation and reversible registrations.
+ * @returns Completion after registration, or without a provider if the build skipped the helper.
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const host = windowsHost()
   if (config.helperPath !== undefined && !isAbsolute(config.helperPath)) throw new Error('Windows CUA helperPath must be absolute')
-  const controller = new AbortController()
-  const prepare = async () => {
-    const wsl = host === 'wsl' ? await prepareWsl({ subprocess: ctx.subprocess, signal: controller.signal,
-      timeoutMs: config.timeoutMs, graceMs: config.graceMs, powershellPath: config.windowsPowerShellPath }) : undefined
-    let helperPath = config.helperPath
-    if (helperPath === undefined) {
-      const architecture = wsl?.architecture ?? nativeHostArchitecture(process.platform, process.arch)
-      helperPath = await prepareNativeExecutable({
-        packageRoot: resolve(fileURLToPath(new URL('..', import.meta.url))), architecture,
-        subprocess: ctx.subprocess, timeoutMs: config.buildTimeoutMs, graceMs: config.graceMs, signal: controller.signal,
-      })
+  const packageRoot = resolve(fileURLToPath(new URL('..', import.meta.url)))
+  const locate = (architecture: NativeArchitecture) => resolveNativeExecutable({
+    packageRoot, architecture, logger: ctx.logger,
+  })
+  let helperPath = config.helperPath
+  if (host === 'wsl') {
+    const controller = new AbortController()
+    const prepare = async () => {
+      const wsl = await prepareWsl({ subprocess: ctx.subprocess, signal: controller.signal,
+        timeoutMs: config.timeoutMs, graceMs: config.graceMs, powershellPath: config.windowsPowerShellPath })
+      const executable = config.helperPath ?? await locate(wsl.architecture)
+      if (executable === undefined) return undefined
+      return retainWslHelper(executable, wsl.cacheDirectory, controller.signal)
     }
-    return wsl ? retainWslHelper(helperPath, wsl.cacheDirectory, controller.signal) : helperPath
+    const prepared = prepare()
+    ctx.effect(() => async () => {
+      controller.abort()
+      // Activation owns preparation failures; disposal joins the same operation.
+      await prepared.catch(() => {})
+    }, 'cua-windows.wsl-preparation')
+    helperPath = await prepared
+    controller.signal.throwIfAborted()
+  } else if (helperPath === undefined) {
+    helperPath = await locate(nativeHostArchitecture(process.platform, process.arch))
+    ctx.fiber.assertActive()
   }
-  const prepared = prepare()
-  ctx.effect(() => async () => {
-    controller.abort()
-    // Activation owns preparation failures; disposal joins the same operation.
-    await prepared.catch(() => {})
-  }, 'cua-windows.native-preparation')
-  const helperPath = await prepared
-  controller.signal.throwIfAborted()
+  if (helperPath === undefined) return
+  if (host === 'windows' && (process.arch === 'x64' || process.arch === 'arm64')) {
+    const candidate = appCastExecutablePath(packageRoot, process.arch)
+    if (existsSync(candidate)) ctx.provide('cuaAppCastHelperPath', candidate)
+  }
   const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, host === 'wsl' ? 'stdio' : 'pipe')
   installCua(ctx, config, {
     helperPath,

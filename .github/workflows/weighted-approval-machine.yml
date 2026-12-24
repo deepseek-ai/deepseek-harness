@@ -28,8 +28,8 @@ on:
 permissions: {}
 
 env:
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   review_coverage:
@@ -42,6 +42,7 @@ jobs:
       (github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
       (github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') &&
       (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null ||
+        (github.event.changes.body != null && (github.event.pull_request.user.login == 'turtle2099' || github.event.pull_request.user.id == 324794412)) ||
         (github.event.changes.title != null &&
           ((contains(github.event.changes.title.from, '[no-product-change]') || contains(github.event.changes.title.from, '[no-product-changes]')) !=
            (contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) ||
@@ -59,7 +60,9 @@ jobs:
     concurrency:
       group: >-
         weighted-approval-review-coverage-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' ||
-        (github.event.action == 'edited' && github.event.changes.base.ref == null && (github.event.changes.title == null ||
+        (github.event.action == 'edited' && github.event.changes.base.ref == null &&
+        (github.event.changes.body == null || (github.event.pull_request.user.login != 'turtle2099' && github.event.pull_request.user.id != 324794412)) &&
+        (github.event.changes.title == null ||
         ((contains(github.event.changes.title.from, '[no-product-change]') || contains(github.event.changes.title.from, '[no-product-changes]')) ==
         (contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) &&
         (contains(github.event.changes.title.from, '[no-tech-change]') || contains(github.event.changes.title.from, '[no-tech-changes]')) ==
@@ -81,6 +84,7 @@ jobs:
     outputs:
       review_result: ${{ steps.review.outputs.review_result }}
       head_sha: ${{ steps.target.outputs.head_sha }}
+      pr_author: ${{ steps.target.outputs.pr_author }}
     steps:
       - name: Create read token
         id: read-token
@@ -158,7 +162,9 @@ jobs:
       # targets a different pull request's group, or no evaluation exists when the scope is unset.
       group: >-
         weighted-approval-machine-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' ||
-        (github.event.action == 'edited' && github.event.changes.base.ref == null && (github.event.changes.title == null ||
+        (github.event.action == 'edited' && github.event.changes.base.ref == null &&
+        (github.event.changes.body == null || (github.event.pull_request.user.login != 'turtle2099' && github.event.pull_request.user.id != 324794412)) &&
+        (github.event.changes.title == null ||
         ((contains(github.event.changes.title.from, '[no-product-change]') || contains(github.event.changes.title.from, '[no-product-changes]')) ==
         (contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) &&
         (contains(github.event.changes.title.from, '[no-tech-change]') || contains(github.event.changes.title.from, '[no-tech-changes]')) ==
@@ -182,6 +188,7 @@ jobs:
       (github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
       (github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') &&
       (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null ||
+        (github.event.changes.body != null && (github.event.pull_request.user.login == 'turtle2099' || github.event.pull_request.user.id == 324794412)) ||
         (github.event.changes.title != null &&
           ((contains(github.event.changes.title.from, '[no-product-change]') || contains(github.event.changes.title.from, '[no-product-changes]')) !=
            (contains(github.event.pull_request.title, '[no-product-change]') || contains(github.event.pull_request.title, '[no-product-changes]')) ||
@@ -274,6 +281,7 @@ jobs:
           COMMENT_APP_SLUG: ${{ steps.comment-token.outputs.app-slug }}
           REVIEW_RESULT_JSON: ${{ needs.review_coverage.outputs.review_result }}
           REVIEW_RESULT_HEAD_SHA: ${{ needs.review_coverage.outputs.head_sha }}
+          REVIEW_RESULT_AUTHOR: ${{ needs.review_coverage.outputs.pr_author }}
           DSH_APPROVAL_REVIEW_SCOPE: ${{ vars.DSH_APPROVAL_REVIEW_SCOPE }}
           DSH_PRODUCT_APPROVAL_TEAM: ${{ vars.DSH_PRODUCT_APPROVAL_TEAM }}
         run: node .github/review-ownership/publish-approval.mjs

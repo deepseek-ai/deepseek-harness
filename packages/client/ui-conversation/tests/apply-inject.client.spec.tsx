@@ -7,7 +7,7 @@ import { createUserTextFixture } from './user-text-component-fixture.client.tsx'
 import { registerComposerKeymap } from '../src/client/input/editor/keymap.ts'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { CommandContribution, CommandUiContract } from '@deepseek-ai/dsh-client-ui-commands/client'
+import type { CommandContribution, CommandUi } from '@deepseek-ai/dsh-client-commands/client'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { ISession, SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -321,7 +321,7 @@ describe('Conversation inject API', () => {
         contributions.set(contribution.name, contribution)
         return () => { contributions.delete(contribution.name) }
       },
-    } satisfies Pick<CommandUiContract, 'register'>
+    } satisfies Pick<CommandUi, 'register'>
     b.runtime.ctx.provide('commandUi', registry)
     await vi.waitFor(() => { expect(contributions.has('file')).toBe(true) })
     const file = contributions.get('file')!

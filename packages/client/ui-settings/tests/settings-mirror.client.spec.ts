@@ -85,13 +85,16 @@ describe('SettingsDescribeMirror', () => {
     expect(describeCall).toHaveBeenCalledTimes(2)
   })
 
-  it('treats ensure as a no-op once ready', async () => {
+  it('reuses a ready view unless the caller requests a fresh Host answer', async () => {
     const describeCall = vi.fn().mockResolvedValue(described([view('theme', 1)]))
     const mirror = new SettingsDescribeMirror(ctxWith(describeCall))
     await mirror.ensure()
-    await mirror.ensure()
-    await mirror.ensure()
+    await mirror.ensure({})
+    await mirror.ensure({ refresh: false })
     expect(describeCall).toHaveBeenCalledTimes(1)
+    describeCall.mockResolvedValueOnce(described([view('theme', 2)]))
+    await mirror.ensure({ refresh: true })
+    expect(mirror.namespace('theme')?.revision).toBe(2)
   })
 
   it('acceptView folds one write answer into the held view without a wire read', async () => {

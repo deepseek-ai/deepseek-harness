@@ -63,7 +63,7 @@ describe('GitHub descriptions', () => {
       labels: { totalCount: 3, nodes: [{ name: 'kind/feature', color: 'A2EEEF' }, { name: 'area/web', color: 'not-a-color' }] },
     })))
 
-    const result = await provider(gh.run).readDescription(pull(8149), signal)
+    const result = await provider(gh.run).discussion.readDescription(pull(8149), signal)
 
     expect(gh.calls.map(call => call.args)).toEqual([graphqlArgs('github.com')])
     expect(requestOf(gh.calls[0]?.input)).toEqual({ query: DESCRIPTION_QUERY, variables: { owner: 'octo', name: 'demo', number: 8149 } })
@@ -85,7 +85,7 @@ describe('GitHub descriptions', () => {
     const attachment = `https://github.com/user-attachments/assets/${FIRST}`
     const read = async (html: string): Promise<unknown> => await provider(fakeGh(() => output(descriptionBody({
       body: `![a](${attachment})`, bodyHTML: html, createdAt: '2026-11-08T12:00:00Z', labels: { totalCount: 0, nodes: [] },
-    }))).run).readDescription(pull(1), signal)
+    }))).run).discussion.readDescription(pull(1), signal)
 
     await expect(read(`<img src="${attachment}">`)).resolves.toMatchObject({ images: {}, imagesExpireAt: null, labelsTruncated: false })
     await expect(read(`<img src="${signed(SECOND, token({ exp: 1 }))}">`)).resolves.toMatchObject({ images: {}, imagesExpireAt: null })
@@ -100,12 +100,12 @@ describe('GitHub descriptions', () => {
     ['an unexpected answer', output(descriptionBody({ body: 1 })), { code: 'unavailable', message: 'unexpected GitHub response to the description read' }],
     ['a refusal', output('', 1, 'gh: Something went wrong (HTTP 502)'), { code: 'unavailable', message: 'gh: Something went wrong (HTTP 502)' }],
   ])('reports %s', async (_, answer, failure) => {
-    await expect(provider(fakeGh(() => answer).run).readDescription(pull(3), signal)).resolves.toEqual(failure)
+    await expect(provider(fakeGh(() => answer).run).discussion.readDescription(pull(3), signal)).resolves.toEqual(failure)
   })
 
   it('refuses an unconfigured host without asking GitHub', async () => {
     const gh = fakeGh(() => output(''))
-    await expect(provider(gh.run).readDescription(pull(1, { forge: 'github', host: 'other.example', owner: 'o', name: 'n' }), signal))
+    await expect(provider(gh.run).discussion.readDescription(pull(1, { forge: 'github', host: 'other.example', owner: 'o', name: 'n' }), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'forge-github: host "other.example" is not configured' })
     expect(gh.calls).toEqual([])
   })

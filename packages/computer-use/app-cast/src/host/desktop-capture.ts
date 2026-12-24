@@ -177,10 +177,13 @@ export class DesktopCapture {
     const launcher = this.ctx.get('cuaCompanionLauncher')
     if (launcher) return startCompanion(launcher)
     const suffix = process.platform === 'win32' ? '.exe' : ''
-    // A packaged Desktop loads this module from app.asar, while the helper it spawns is unpacked beside it.
-    const path = resolve(this.packageRoot, 'native/bin', `${process.platform}-${process.arch}`, 'dsh-app-cast-helper' + suffix)
+    // Source builds write native/bin in app-cast; packaged Desktop and npm releases ship the Windows helper in cua-windows.
+    const local = resolve(this.packageRoot, 'native/bin', `${process.platform}-${process.arch}`, 'dsh-app-cast-helper' + suffix)
       .replace(/([\\/])app\.asar(?=[\\/])/u, '$1app.asar.unpacked')
-    if (!existsSync(path)) throw new AppCastError('capture-unavailable', 'The application capture helper has not been built.')
+    const path = existsSync(local) ? local : this.ctx.get('cuaAppCastHelperPath')
+    if (path === undefined || !existsSync(path)) {
+      throw new AppCastError('capture-unavailable', 'The application capture helper has not been built.')
+    }
     return this.ctx.subprocess.spawn({ argv: [path], cwd: dirname(path),
       stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }, graceMs: this.config.helperTimeoutMs })
   }

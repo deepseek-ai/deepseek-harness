@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { expect, it, onTestFinished } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
@@ -26,8 +26,8 @@ async function setup(value: JsonValue = { answer: 42 }, config: Partial<Config> 
   })))
   await mountAgentLoopTestHarness(ctx)
   let agent!: Agent
-  const owner = ctx.plugin({ inject: ['agentLoop'], async apply(inner: Context) {
-    agent = await inner.agentLoop.create(brandString<SessionId>('live-values'))
+  const owner = ctx.plugin({ inject: ['agents'], async apply(inner: Context) {
+    agent = await createTestAgent(inner, brandString<SessionId>('live-values'))
   } })
   await owner
   const events: SessionEvent[] = []
@@ -83,7 +83,7 @@ it('retains the latest 1000 results and invalidates an inspector when its result
 it('keeps one result per Session with a limit of one, independently of other Sessions', async () => {
   const { ctx, execute, watch } = await setup(null, { maxResultsPerSession: 1 })
   const first = await execute()
-  const other = await ctx.agentLoop.create(brandString<SessionId>('other-values'))
+  const other = await createTestAgent(ctx, brandString<SessionId>('other-values'))
   await ctx.tools.execute({
     agent: other, signal: new AbortController().signal, log: { turn: 1, step: 1 },
     calls: [{ type: 'tool-call', id: brandString<ToolCallId>('other-call'), name: 'value', arguments: '{}' }],

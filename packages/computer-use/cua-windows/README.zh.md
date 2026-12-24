@@ -23,11 +23,15 @@ kind: "package-reference"
 <a id="setup"></a>
 ## 运行条件与配置
 
-Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 helper。在原生 Windows 的源码检出中，提供方启用时通过 PATH 中的 .NET 10 SDK 构建当前架构的 helper，输出到 `native/bin/win-<arch>`。`helperPath` 可指定现有 exe 的绝对路径，例如在已安装的 Windows ARM64 Host 上指向 ARM64 构建产物。手动构建时，在本包中执行 `pnpm run build:native:x64` 或 `pnpm run build:native:arm64`。使用独立 win-x64 ZIP 时，需要完整解压，并将 `helperPath` 指向其中的 exe。使用 `build:native` 生成的 `native/bin/local` 产物时，需要匹配的 Windows .NET 运行时，并显式配置 `helperPath`。
+Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 helper。在原生 Windows 上，[源码构建](../../../docs/development.zh.md#cua-helper-build)通过 PATH 中的 .NET 10 SDK 为当前主机架构生成自带运行时的 helper。在仓库根目录运行 `pnpm run build:native-cua` 可单独重建 helper。激活时读取 `native/.build/prepared/<arch>/selection.json`，不运行 `dotnet`。
+
+`helperPath` 可指定现有 exe 的绝对路径来覆盖构建选择，例如在已安装的 Windows ARM64 Host 上指向 ARM64 构建产物。包内命令 `pnpm run build:native:x64` 和 `pnpm run build:native:arm64` 将产物写入 `native/bin`，不改变本地构建选择。使用独立 win-x64 ZIP 时，需要完整解压，并将 `helperPath` 指向其中的 exe。使用 `build:native` 生成的 `native/bin/local` 产物时，需要匹配的 Windows .NET 运行时，并显式配置 `helperPath`。
+
+在原生 Windows 上，`helperPath` 只指定自动电脑操作的辅助程序。如果本包中有与 Host 架构匹配的采集程序，[app-cast](../app-cast/README.zh.md) 仍可用它预览窗口。
 
 共享服务在接受连接前加入命名的 kill-on-close Job，该 Job 的最后一个句柄关闭时 Windows 结束服务，指向安装目录外的 `helperPath` 同样适用。启动服务的 `--serve` 连接器以显式 breakaway 在自身的子进程 Job 之外启动服务。Windows 上的 Host 进程在启动连接器时得到一个句柄，并持有到进程退出或被终止，因此在所有此类 Host 退出后，最后一个剩余句柄关闭会结束服务。WSL 中的 Host 无法持有 Windows 句柄，由它的连接器持有到连接器退出。没有连接的服务也会在 `connectTimeoutMs` 后退出。
 
-`buildTimeoutMs` 默认 300000，`connectTimeoutMs` 默认 600000，`pollIntervalMs` 默认 25。辅助功能树默认最多读取 2000 个节点、深度 25。一次读取可传入 `maxElements` 和 `maxDepth`。组合包仅在原生 Windows 上加载此提供方。显式在 WSL 中配置提供方时，`windowsPowerShellPath` 默认是 `powershell.exe`。目前 WSL 缓存只复制 exe，多文件发布目录不能直接从该缓存启动。
+提供方仍接受 `buildTimeoutMs` 以兼容旧配置，但该字段不再生效。`connectTimeoutMs` 默认 600000，`pollIntervalMs` 默认 25。辅助功能树默认最多读取 2000 个节点、深度 25。一次读取可传入 `maxElements` 和 `maxDepth`。组合包仅在原生 Windows 上加载此提供方。在 WSL 的源码仓库中显式配置提供方时，请指定 `helperPath`；`windowsPowerShellPath` 默认是 `powershell.exe`。WSL 缓存只复制 exe，多文件发布目录不能直接从该缓存启动。
 
 <a id="interface-semantics"></a>
 ## 接口语义
@@ -91,7 +95,7 @@ inputGap:
 要测试智能体受到打扰时的反应，请在 Windows 提供方[设置 `simulateUserInput: true`](../cua/README.zh.md#simulate-user-input)。
 
 1. 选择操作前先检查 `cua.getCapabilities()`。Windows 的辅助功能和键盘输入仅支持窗口作用域；截图和指针操作也必须使用 Window 对象。
-2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`normalized: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。向窗口投递 `moveBy` 时，位移以物理像素为单位。投递鼠标消息前，按接收窗口 DPI 与系统 DPI 的比值换算客户区坐标。窗口所在显示器的缩放比例与系统不同时，落点可能有偏差。每次移动从客户区中心开始，横纵坐标超出范围时分别截到最近的边界像素。重复发送相同位移时落点相同，桌面指针保持不动。显式传入 `useSystemInput: true` 时，`moveBy` 将 `[dx, dy]` 直接传给 `SendInput`。目标窗口必须位于前台，指针可以在窗口外或其他窗口上。Windows 将移动事件交给捕获鼠标的窗口。没有窗口捕获鼠标时，由指针下方的窗口接收。鼠标速度和加速设置可能影响实际距离。系统输入的 `systemPointerMoved` 表示 Windows 是否接收了非零位移，即使应用锁定了光标也可能返回 `true`。
+2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`normalized: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。向窗口投递 `moveBy` 时，位移以物理像素为单位。投递鼠标消息前，按接收窗口 DPI 与其所在显示器 DPI 的比值换算客户区坐标。每次移动从客户区中心开始，横纵坐标超出范围时分别截到最近的边界像素。重复发送相同位移时落点相同，桌面指针保持不动。显式传入 `useSystemInput: true` 时，`moveBy` 将 `[dx, dy]` 直接传给 `SendInput`。目标窗口必须位于前台，指针可以在窗口外或其他窗口上。Windows 将移动事件交给捕获鼠标的窗口。没有窗口捕获鼠标时，由指针下方的窗口接收。鼠标速度和加速设置可能影响实际距离。系统输入的 `systemPointerMoved` 表示 Windows 是否接收了非零位移，即使应用锁定了光标也可能返回 `true`。
 3. `pressKey`、`click` 和 `drag` 都接受 `ctrl`（别名 `control`）、`alt` 和 `shift`。只有 `click` 和 `drag` 接受 `win`。使用 `useSystemInput: true` 时，键盘和指针输入要求目标窗口位于前台；解释必要的焦点切换，显式激活应用或让用户聚焦目标窗口，再重新观察。省略或传 false 则通过窗口消息投递，不改变前台。不要假定选择 App 或 Window 会改变焦点。
 4. 向窗口投递 `mouseMove` 时，`dispatched: true` 表示 helper 已找到接收窗口并调用 `PostMessage`。只有投递成功才更新记录的鼠标位置。继续操作前先观察结果。窗口变化、快照过期、超时或取消后，不要盲目重放输入，也不要自动切换目标窗口。
 5. 用户拒绝或撤销授权后，应停止访问该应用。重新连接后需要重新选择应用以取得新句柄。
@@ -105,7 +109,7 @@ inputGap:
 <a id="npm-release"></a>
 ## npm 发布与失败恢复
 
-发布 npm 包时，Windows 打包机使用 Authenticode 对 helper 签名，并验证发布证书和时间戳。执行任何 npm 命令前，发布器要求 `publish-order.txt` 中恰好有一个 `@deepseek-ai/dsh-cua-windows` 包。发布器检查包内清单的提交号与发布检出一致、签名状态为 Authenticode，并按清单逐一核对 `native/bin/win-x64` 下的文件哈希值。其他原生产物目录会被拒绝。
+发布 npm 包时，Windows 打包机还会一并把 `win32-x64` [app-cast](../app-cast/README.zh.md) helper 构建进同一 `native/bin/win-x64` 载荷目录，使用 Authenticode 为两个 helper 签名并验证发布证书和时间戳。执行任何 npm 命令前，发布器要求 `publish-order.txt` 中恰好有一个 `@deepseek-ai/dsh-cua-windows` 包。发布器检查包内清单的提交号与发布检出一致、签名状态为 Authenticode，并按清单逐一核对 `native/bin/win-x64` 下的全部文件（包括内置的 app-cast helper、许可证和构建记录）。其他原生产物目录会被拒绝。
 
 在 **Release publish (dsh)** 中，留空 `cua_windows_run_id` 会查找近 14 天内由同一提交和相同 .NET SDK 版本构建的已签名 win-x64 ZIP。找到后跳过依赖安装、编译和签名，找不到则重新构建。要指定某份 ZIP，请填写打包摘要中原始构建的 run ID。指定的产物不可用或不匹配时，发布流程会停止。手动打包和内部发布生成的未签名 ZIP 不能复用。
 
@@ -145,6 +149,7 @@ Recheck any listed window before relying on an earlier observation.
 - 已安装的包仅自带 win-x64 helper。在 Windows ARM64 上，将 `helperPath` 指向[匹配架构的构建产物](#setup)。
 - `scroll` 通过系统指针发送滚轮输入，没有窗口消息路径，也不接受 `useSystemInput` 选项。滚动不会单独申请系统输入授权。
 - 后台输入（`useSystemInput` 省略或为 false）的键盘不支持 UWP 应用，因为无法附加其输入线程；鼠标不支持启用 mouse-in-pointer 的 UI 框架（UWP、WPF、WinUI），Chromium 系应用已知可用。按住修饰键和多键组合依赖窗口消息投递，可能不可靠。
+- 窗口处于跨多个显示器的临界状态时，投递窗口消息的鼠标位置可能计算不正确。
 - 拖拽只检查起点处最上层的窗口。若其他应用遮住路径或终点，即使目标仍在前台，也可能把内容拖到其他应用。
 - 持有提醒和清理只依据 helper 自己派发的输入。如果你也按住同一个键或按钮，helper 之后发送的 up 可能打断你的按压。
 - Windows 通过桌面派发输入。焦点变化或原窗口关闭后，确认释放表示桌面接受了 up，原窗口可能收不到该事件。释放时直接发送保存的 up 事件，无需检查当前前台窗口或锁屏状态。显式 up 返回 `foregroundChanged: null`。若 Windows 在处理显式清理请求时拒绝 up，本任务不能继续使用 CUA。请先检查桌面，再开始新任务。

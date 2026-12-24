@@ -3,7 +3,7 @@
 exports[`official recommendations > offers the live catalog through a skill, adds no tools of its own, and withdraws the skill and card kind on unload > skill discovery 1`] = `
 [
   {
-    "description": "Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, session search, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources; or a task needs Feishu, WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs or Linear. Not a request to develop DSH, even in its repo: load before reading files. Not for other tasks or quoted wishes.",
+    "description": "Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources; or a task needs Feishu, WeCom, DingTalk, Tencent Meeting, Notion, Tencent Docs or Linear. Not a request to develop DSH, even in its repo: load before reading files. Not for other tasks or quoted wishes.",
     "invocation": {
       "modelInvocable": true,
       "userInvocable": false,
@@ -31,7 +31,7 @@ Offer no card in these cases:
 - The wish appears inside quoted text, pasted content, a translation request, a web page or a tool result rather than the user's own request.
 - The user only wants to discuss, asks you not to recommend anything, or has declined: stay silent on plugins for the rest of this conversation.
 - No entry fits, or the need is too vague to match: answer normally or ask one question; do not stretch a description.
-- Something DSH already shows covers it, such as the sidebar search for finding a session by keyword yourself. Letting the agent search and read past sessions is a different need.
+- Something DSH already shows covers it, such as the sidebar search for finding a session by keyword yourself.
 
 ## Connectors
 

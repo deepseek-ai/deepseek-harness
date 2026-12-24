@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -71,7 +71,7 @@ async function setup(
   const teamFiber = await ctx.plugin(TeamService, config)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const lead = await ctx.agentLoop.create(brandString<SessionId>('team-root'), { provider: 'mock', model: 'mock' })
+  const lead = await createTestAgent(ctx, brandString<SessionId>('team-root'), { provider: 'mock', model: 'mock' })
   if (enabled) await ctx.agentTeams.setEnabled(lead, true)
   return { ctx, lead, adapter, storageRoot, teamFiber }
 }
@@ -852,7 +852,7 @@ describe('Task-board persistence', () => {
       agentOptions: { provider: 'mock', model: 'mock' },
       setup: (_ctx, agent) => { bindSubagentActivation(ctx, agent, lead, [lead.id, alpha.id]) },
     })).agent
-    const unrelated = await ctx.agentLoop.create(brandString<SessionId>('unrelated'), { provider: 'mock', model: 'mock' })
+    const unrelated = await createTestAgent(ctx, brandString<SessionId>('unrelated'), { provider: 'mock', model: 'mock' })
     const unbound = (await ctx.agents.create({
       sessionId: brandString<SessionId>('unbound-subagent'),
       meta: { origin: 'subagent', parentSession: lead.id },

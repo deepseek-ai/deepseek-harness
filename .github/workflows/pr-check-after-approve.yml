@@ -2,7 +2,7 @@ name: Policy
 on:
   pull_request_target:
     branches: [master, 'release/dsh-[0-9]+.[0-9]+.[0-9]+']
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   pull_request_review:
     types: [submitted, dismissed]
 permissions:
@@ -12,8 +12,8 @@ concurrency:
   group: pr-check-after-approve-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 env:
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 jobs:
   approve:
     name: Approve Check
@@ -22,8 +22,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+          package-manager-cache: false
+
+      - name: Check out trusted approval policy
+        if: github.event.pull_request.user.login == 'turtle2099' || github.event.pull_request.user.id == 324794412
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .dsh-policy
+          sparse-checkout: .github/review-ownership
+          persist-credentials: false
+      - name: Resolve review target
+        id: target
+        if: github.event.pull_request.user.login == 'turtle2099' || github.event.pull_request.user.id == 324794412
+        continue-on-error: ${{ vars.MERGE_POLICY_HEAD_DIFF != 'block' }}
+        env:
+          READ_TOKEN: ${{ github.token }}
+        run: node .dsh-policy/.github/review-ownership/resolve-review-target.mjs
+      - name: Report unresolved Operator
+        if: steps.target.outcome == 'failure' && vars.MERGE_POLICY_HEAD_DIFF != 'block'
+        run: echo '::error::Approve Check skipped head-diff because the Operator could not be verified. See the Resolve review target step.'
+
       # The head checkout is only the Git repository the check fetches into; it needs no files and runs no code.
       - uses: actions/checkout@v7.0.1
+        if: steps.target.outcome == 'skipped' || (steps.target.outcome == 'success' && steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false')
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 1
@@ -31,12 +56,8 @@ jobs:
           sparse-checkout: README.md
           sparse-checkout-cone-mode: false
 
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: '^24.22.3'
-          package-manager-cache: false
-
       - uses: deepseek-harness/deepseek-harness-check@master
+        if: steps.target.outcome == 'skipped' || (steps.target.outcome == 'success' && steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false')
         env:
           CHECK_MODE: ${{ vars.MERGE_POLICY_HEAD_DIFF }}
         with:
@@ -44,4 +65,4 @@ jobs:
           base-branch: ${{ github.event.pull_request.base.ref }}
           head-sha: ${{ github.event.pull_request.head.sha }}
           pr-number: ${{ github.event.pull_request.number }}
-          pr-author: ${{ github.event.pull_request.user.login }}
+          pr-author: ${{ steps.target.outputs.pr_author || github.event.pull_request.user.login }}

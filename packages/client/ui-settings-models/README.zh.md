@@ -29,6 +29,12 @@ kind: "package-reference"
 
 分区标题与说明在提供商列表上方组成一组。模型展开字段的组间距大于标签与控件间距，模型列表操作沿用统一的控件圆角尺度。
 
+**辅助模型**用于设置共用的默认值。要单独配置某项任务，请在**插件**中打开对应组合包的**设置**选项卡。插件页的模型设置依赖 [ui-model-selection](../ui-model-selection/README.zh.md) 提供的 `modelDirectories` 服务。未启用该服务的配置档仍可通过 YAML 为任务指定模型。首轮标题使用内置的**会话标题**页面。启用**随对话更新的标题**后，同一设置移至该组合包页面。共用默认值与各项任务分别在自己的配置行中保存 `model` 和 `reasoningEffort`。选择模型或推理等级后立即保存，不受插件表单的**保存**和**放弃**按钮影响。更改模型会清除该行的等级。只更改等级时保留原有模型选择。
+
+Host 提供自动模式的模型预览。**使用主模型**（`model: primary`）跟随当前对话中选择的模型。菜单按默认主模型预览推理等级。标题和翻译默认显示模型支持的最低推理等级。继承共用等级的任务在跟随辅助模型时显示该等级。已保存的选项在不可用时仍会显示。任务明确指定的推理等级不受支持时，不会发起请求。
+
+模型和推理等级按钮使用与通用设置相同的下拉菜单。保存期间，选择框显示新选项。写入被拒绝时，选择框恢复为上次确认的值。写入冲突或无法确认写入结果时，仅暂停受影响行的编辑。收到更新的已确认版本，或点击**重试**从 Host 重新读取当前设置后，即可恢复编辑。在插件页，**重试**会等到模型目录和设置都加载成功后再恢复编辑。读取失败时无法编辑旧值。重试不会重复写入。自动选择的顺序和推理规则见[辅助模型选择](../../llm/auxiliary-model/README.zh.md)。
+
 保存凭据或自定义提供方时保留已选模型。用户可在 composer 中选择可用模型。
 
 提供方列表中 DeepSeek 账号排第一，DeepSeek API 排第二；第三方提供方保留目录中的相对顺序。
@@ -107,7 +113,7 @@ Models 页面包含 **DeepSeek 账号**（`deepseek-account`，英文为 **DeepS
 
 ### 并发与凭据
 
-每次 settings 写入都携带卡片当前的 `revision`，因此来自另一个标签页或外部 `cordis.patch.yml` 编辑的并发写入会以 `settings/conflict` 被拒绝。settings 提交后，卡片会在存储凭据前采纳返回的脱敏用户子树与 revision，因此失败的凭据阶段只重试该阶段。删除只会在 profile 指名本页派生的 `<ROUTE>_API_KEY` 目标时移除已配置且可写的凭据，然后 unset 该 profile；两个操作都幂等。加载完成后，页面订阅转发的 `settings/document-updated`、`credentials/reference-updated` 与 `llm/adapters-updated` 属主事件，以及本地 `connection/reset`，因此外部编辑无需轮询即可收敛。
+每次 settings 写入都携带卡片当前的 `revision`，因此来自另一个标签页或外部 `cordis.patch.yml` 编辑的并发写入会以 `settings/conflict` 被拒绝。settings 提交后，卡片会在存储凭据前采纳返回的脱敏用户子树与 revision，因此失败的凭据阶段只重试该阶段。删除只会在 profile 指名本页派生的 `<ROUTE>_API_KEY` 目标时移除已配置且可写的凭据，然后 unset 该 profile；两个操作都幂等。加载完成后，页面订阅转发的 `settings/document-updated`、`credentials/record-updated`、`credentials/reference-updated`、`llm/adapters-updated`、`llm/models-updated` 与 `auxiliary-model/changed` 属主事件，以及本地 `connection/reset`，因此外部编辑无需轮询即可收敛。
 
 并发的 `ModelsSettingsStore.load()` 调用会在当前刷新发布 ready 或 error 快照后 resolve，包括读取已被后续刷新取代的调用。旧响应不能发布快照或完成等待中的调用；快照订阅者同步发起的刷新负责等待中的调用。预期的 Remote 失败仍作为快照诊断展示，当前读取的意外拒绝则会拒绝所有等待中的调用。
 

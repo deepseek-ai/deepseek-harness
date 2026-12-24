@@ -6,6 +6,7 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
+import type { StorageBackend } from './backend.ts'
 import { StorageError } from './error.ts'
 import { BackendRegistry } from './registry.ts'
 
@@ -30,6 +31,8 @@ export function storageBackendServiceKey<Name extends string>(name: Name): `stor
 declare module '@deepseek-ai/cordis' {
   interface Context {
     storage: Storage
+    /** Lifecycle-only service of one mounted storage backend, keyed by backend name. */
+    [key: `storage.backend.${string}`]: StorageBackend
   }
 }
 

@@ -21,8 +21,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face
 // (the settings invalidation rides the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { CommandUiContract, SelectOption } from '@deepseek-ai/dsh-client-ui-commands/client'
-import type { ClientSessionContext } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { SelectOption } from '@deepseek-ai/dsh-client-commands/client'
+import type { ClientSessionContext } from '@deepseek-ai/dsh-client-input-trigger/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PermissionCatalogDirectory } from './catalog.ts'
 import { PermissionSelect } from './PermissionSelect.tsx'
@@ -100,7 +100,7 @@ function optionsOf(
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
-  const command = ctx.get('commandUi') as CommandUiContract
+  const command = ctx.commandUi
   const sessions = ctx.sessions
   const accessDictionaries = {
     zh: accessZh,

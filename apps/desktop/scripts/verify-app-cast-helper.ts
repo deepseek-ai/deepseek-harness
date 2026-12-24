@@ -12,9 +12,9 @@ import { matchingArchitecture } from './native-package-builds.mjs'
  */
 export function verifyAppCastHelper(root: string, arch: 'arm64' | 'x64', kitVersion: string): void {
   const platform = `win32-${arch}`
-  const directory = join(root, 'node_modules/@deepseek-ai/dsh-app-cast/native/bin', platform)
+  const directory = join(root, 'node_modules/@deepseek-ai/dsh-cua-windows/native/bin', `win-${arch}`)
   const helper = join(directory, 'dsh-app-cast-helper.exe')
-  if (!existsSync(helper)) throw new Error(`desktop runtime: ${helper} is missing; Desktop packaging builds it before packing @deepseek-ai/dsh-app-cast`)
+  if (!existsSync(helper)) throw new Error(`desktop runtime: ${helper} is missing; Desktop packaging builds it before packing @deepseek-ai/dsh-cua-windows`)
   const bytes = readFileSync(helper)
   const recordPath = join(directory, 'dsh-app-cast-helper.json')
   const record = existsSync(recordPath)

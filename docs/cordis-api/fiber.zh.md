@@ -174,6 +174,40 @@ assertActive()
 
 [源码](../../vendor/cordis/src/fiber.ts)
 
+### fiber.signal
+
+```ts cordis-catalog
+/**
+ * Abort signal for this fiber, aborted when the fiber starts unloading.
+ */
+get signal(): AbortSignal
+```
+
+此 fiber 的中止信号，在 fiber 开始卸载时中止。
+
+[源码](../../vendor/cordis/src/fiber.ts)
+
+### fiber.task(callback)
+
+```ts cordis-catalog
+/**
+ * Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.
+ *
+ * @param callback — the task body, invoked immediately.
+ * @returns a promise for the task's result.
+ * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is not running.
+ */
+task<T>(callback: () => Awaitable<T>): Promise<T>
+```
+
+将 `callback` 作为此 fiber 上的活动任务运行；卸载时，effect 的清理会延迟到任务结算之后。
+
+- `callback`：任务主体，会立即调用。
+
+**返回**：任务结果的 promise。
+
+[源码](../../vendor/cordis/src/fiber.ts)
+
 ### fiber.effect(execute, label?)
 
 ```ts cordis-catalog
