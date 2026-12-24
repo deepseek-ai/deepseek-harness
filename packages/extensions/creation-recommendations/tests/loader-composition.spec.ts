@@ -96,7 +96,11 @@ it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and insta
     textResponse(`After you click Create below, I will build it in the background.\n\n\`\`\`action-card\n${block}\n\`\`\`\n`),
   ])
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('creation-live'), { provider: 'mock', model: 'mock' }, { cwd: home })
+  const { agent } = await ctx.agents.create({
+    sessionId: brandString<SessionId>('creation-live'),
+    agentOptions: { provider: 'mock', model: 'mock' },
+    meta: { cwd: home },
+  })
   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'I want a counter that stays visible.' }], source: { kind: 'user' } }))
   await vi.waitFor(() => { expect(agent.session.snapshotEvents().some(event => event.type === 'turn/end')).toBe(true) })
   // The card comes from the block that ends the answer; no request declares a card tool.

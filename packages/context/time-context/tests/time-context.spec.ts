@@ -14,6 +14,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import {
+  createTestAgent,
   checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies, restoreCheckpoint,
   unsupportedInbox, unsupportedModel,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -619,7 +620,7 @@ describe('real agent-loop request history', () => {
       subject.cancel({ kind: 'user' })
       return next()
     })
-    const agent = await ctx.agentLoop.create(brandString<SessionId>(`late-${mode}`), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, brandString<SessionId>(`late-${mode}`), { provider: 'mock', model: 'mock' })
 
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'start' }], source: { kind: 'user' } }))
     await agent.whenIdle()
@@ -642,7 +643,7 @@ describe('real agent-loop request history', () => {
         return [{ type: 'text' as const, text: 'advanced' }]
       },
     }))
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('loop'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, brandString<SessionId>('loop'), { provider: 'mock', model: 'mock' })
 
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'start' }], source: { kind: 'user' } }))
     await agent.whenIdle()

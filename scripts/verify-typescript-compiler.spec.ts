@@ -78,7 +78,7 @@ describe('compiler invocations in command text', () => {
   it.each([
     'DSH_TYPESCRIPT_COMPILER=tsrs tsc-compat -b',
     'export DSH_TYPESCRIPT_COMPILER=tsrs',
-    'DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER=1 tsc-compat -b',
+    'DSH_LEGACY_TYPESCRIPT_COMPILER=1 tsc-compat -b',
     'bash -c "DSH_TYPESCRIPT_COMPILER=tsrs tsc-compat -b"',
     'echo "DSH_TYPESCRIPT_COMPILER=tsrs" >> "$GITHUB_ENV"',
   ])('admits a compiler selection: %j', (command) => {
@@ -399,9 +399,9 @@ describe('repository scan', () => {
 
 describe('installed compiler pair', () => {
   const installed: InstalledToolchain = {
-    pinned: { typescript7: 'npm:typescript@7.1.0-beta', tsrs: '7.1.0-beta.tsrs5' },
-    official: { name: 'typescript', version: '7.1.0-beta' },
-    tsrs: { name: 'tsrs', version: '7.1.0-beta.tsrs5', tsrs: { typescriptVersion: '7.1.0-beta' } },
+    pinned: { typescript7: 'npm:typescript@7.1.2', tsrs: '7.1.0' },
+    official: { name: 'typescript', version: '7.1.2' },
+    tsrs: { name: 'tsrs', version: '7.1.0', tsrs: { typescriptVersion: '7.1.2' } },
     typescript6Version: '6.0.3',
     oxlintVersion: '1.81.0',
   }
@@ -426,38 +426,38 @@ describe('installed compiler pair', () => {
   it('rejects an official compiler upgraded without tsrs', () => {
     const problems = toolchainProblems({
       ...installed,
-      pinned: { ...installed.pinned, typescript7: 'npm:typescript@7.1.1' },
-      official: { name: 'typescript', version: '7.1.1' },
+      pinned: { ...installed.pinned, typescript7: 'npm:typescript@7.1.3' },
+      official: { name: 'typescript', version: '7.1.3' },
     })
-    expect(problems).toEqual([expect.stringContaining('tsrs@7.1.0-beta.tsrs5 reproduces TypeScript 7.1.0-beta, but the official compiler is 7.1.1')])
+    expect(problems).toEqual([expect.stringContaining('tsrs@7.1.0 reproduces TypeScript 7.1.2, but the official compiler is 7.1.3')])
   })
 
   it('rejects tsrs upgraded without the official compiler', () => {
     const problems = toolchainProblems({
       ...installed,
-      pinned: { ...installed.pinned, tsrs: '7.2.0-tsrs1' },
-      tsrs: { name: 'tsrs', version: '7.2.0-tsrs1', tsrs: { typescriptVersion: '7.2.0' } },
+      pinned: { ...installed.pinned, tsrs: '7.2.0' },
+      tsrs: { name: 'tsrs', version: '7.2.0', tsrs: { typescriptVersion: '7.2.1' } },
     })
-    expect(problems).toEqual([expect.stringContaining('reproduces TypeScript 7.2.0, but the official compiler is 7.1.0-beta')])
+    expect(problems).toEqual([expect.stringContaining('reproduces TypeScript 7.2.1, but the official compiler is 7.1.2')])
   })
 
   it('rejects a tsrs manifest that names no TypeScript release', () => {
-    expect(toolchainProblems({ ...installed, tsrs: { name: 'tsrs', version: '7.1.0-beta.tsrs5' } }))
+    expect(toolchainProblems({ ...installed, tsrs: { name: 'tsrs', version: '7.1.0' } }))
       .toEqual([expect.stringContaining('reproduces TypeScript undefined')])
   })
 
   it.each([
-    ['a range for the official compiler', { typescript7: 'npm:typescript@^7.1.0-beta', tsrs: '7.1.0-beta.tsrs5' }, 'must pin the exact alias "npm:typescript@7.1.0-beta"'],
-    ['an alias of another package', { typescript7: 'npm:@typescript/native-preview@7.1.0-beta', tsrs: '7.1.0-beta.tsrs5' }, 'must pin the exact alias'],
-    ['a missing official compiler pin', { tsrs: '7.1.0-beta.tsrs5' }, 'typescript7 is pinned as undefined'],
-    ['a range for tsrs', { typescript7: 'npm:typescript@7.1.0-beta', tsrs: '^7.1.0-beta.tsrs5' }, 'tsrs is pinned as "^7.1.0-beta.tsrs5" but 7.1.0-beta.tsrs5 is installed'],
+    ['a range for the official compiler', { typescript7: 'npm:typescript@^7.1.2', tsrs: '7.1.0' }, 'must pin the exact alias "npm:typescript@7.1.2"'],
+    ['an alias of another package', { typescript7: 'npm:@typescript/native-preview@7.1.2', tsrs: '7.1.0' }, 'must pin the exact alias'],
+    ['a missing official compiler pin', { tsrs: '7.1.0' }, 'typescript7 is pinned as undefined'],
+    ['a range for tsrs', { typescript7: 'npm:typescript@7.1.2', tsrs: '^7.1.0' }, 'tsrs is pinned as "^7.1.0" but 7.1.0 is installed'],
   ])('rejects %s', (_label, pinned, message) => {
     expect(toolchainProblems({ ...installed, pinned })).toEqual([expect.stringContaining(message)])
   })
 
   it('rejects an installed official compiler that is not the pinned package', () => {
-    expect(toolchainProblems({ ...installed, official: { name: '@typescript/native-preview', version: '7.1.0-beta' } }))
-      .toEqual([expect.stringContaining('but @typescript/native-preview@7.1.0-beta is installed')])
+    expect(toolchainProblems({ ...installed, official: { name: '@typescript/native-preview', version: '7.1.2' } }))
+      .toEqual([expect.stringContaining('but @typescript/native-preview@7.1.2 is installed')])
   })
 
   it('rejects moving the typescript dependency off TypeScript 6', () => {

@@ -1,7 +1,7 @@
 /** Real Agent inboxes keep one queued delivery per Host task across a runtime restart and a running Goal round. */
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import GoalService from '@deepseek-ai/dsh-goal'
 import * as goalRoundDriver from '@deepseek-ai/dsh-goal-round-driver'
 import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
@@ -196,7 +196,7 @@ it('consolidates manual executions while a real Goal round is in flight', async 
     await ctx.plugin(AgentLoop, {})
     const adapter = new HangingAdapter()
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('goal-owner'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, brandString<SessionId>('goal-owner'), { provider: 'mock', model: 'mock' })
     ctx.goals.create(agent, { objective: 'Keep working while the schedule queues', maxGoalRounds: 2 })
     await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
     expect(agent.status).toBe('running')

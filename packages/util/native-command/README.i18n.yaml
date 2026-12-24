@@ -20,6 +20,9 @@
 /deepseek-ai-dsh-native-command/use-this-package/running-a-command:
   en: 6dbc6c9bf6db34be
   zh: 9ab16a86ca5abcc2
+/deepseek-ai-dsh-native-command/use-this-package/launching-a-desktop-application:
+  en: 73813bbb1c17b3e4
+  zh: 07e872b480e4e255
 /deepseek-ai-dsh-native-command/use-this-package/injecting-the-command-boundary:
   en: 987bed629737b59d
   zh: 258e30f813b0edcb
@@ -30,8 +33,8 @@
   en: 78e86818bea36f9f
   zh: 71dc1ad3e4cbe9f1
 /deepseek-ai-dsh-native-command/understand-the-implementation/source-map:
-  en: fe54b68049be8239
-  zh: 3766e0954df12917
+  en: 6d8e2272058c7407
+  zh: 2d25bf4a3437c6d3
 /deepseek-ai-dsh-native-command/understand-the-implementation/what-execfile-gives-the-runner:
   en: ce6180ce8209db94
   zh: 30000a1a073110e8

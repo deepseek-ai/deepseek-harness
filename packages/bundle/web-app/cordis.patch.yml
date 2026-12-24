@@ -485,8 +485,10 @@
     - id: ui-directory-picker-native
       name: '@deepseek-ai/dsh-client-ui-directory-picker-native'
 
-    # Input triggers: the '/' | '@' pipeline (ui-input-trigger), the command surface over
-    # it (ui-commands), and the reference sources (ui-skill / ui-reference).
+    # Input triggers: the '/' | '@' pipeline, candidate menu, commands and reference sources.
+    - id: input-trigger
+      name: '@deepseek-ai/dsh-client-input-trigger'
+
     - id: ui-input-trigger
       name: '@deepseek-ai/dsh-client-ui-input-trigger'
 

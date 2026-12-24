@@ -10,7 +10,8 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-api-session-controller/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { apply, inject, InputTriggerService } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import * as triggers from '@deepseek-ai/dsh-client-input-trigger/client'
+import { apply, inject } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { MenuViewInjected } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 
 const sid = (k: string): SessionId => k as SessionId
@@ -63,12 +64,13 @@ describe('apply', () => {
 
   it('mounts ctx.inputTriggers once sessions is up, before any conversation service exists', async () => {
     const { ctx } = await bench()
-    await ctx.plugin({ inject: [...inject], apply }).await()
-    expect(ctx.get('inputTriggers')).toBeInstanceOf(InputTriggerService)
+    await ctx.plugin(triggers).await()
+    expect(ctx.get('inputTriggers')).toBeInstanceOf(triggers.InputTriggerService)
   })
 
   it('registers MenuView into the overlay and resolves the per-session controller by slot sessionId', async () => {
     const { ctx, slots } = await bench()
+    await ctx.plugin(triggers).await()
     await ctx.plugin({ inject: [...inject], apply }).await()
     expect(slots.entries('conversation.input.overlay')).toHaveLength(1)
     const entries = slots.entries('conversation.input.overlay')
@@ -76,7 +78,7 @@ describe('apply', () => {
     // Copy rides the standard locale seat, not the business face.
     expect(entries[0]!.locale).toBe('slash.menu')
 
-    const inputTriggers = ctx.get('inputTriggers') as InputTriggerService
+    const inputTriggers = ctx.get('inputTriggers') as triggers.InputTriggerService
     // StoredEntry.inject is declaration-typed ((...args: never[]) shape);
     // the erased registration widens it past a direct cast, so hop unknown.
     const injectEntry = entries[0]!.inject as unknown as (sessionId: SessionId) => MenuViewInjected
@@ -104,12 +106,16 @@ describe('apply', () => {
 
   it('fiber teardown removes the overlay entry', async () => {
     const { ctx, slots } = await bench()
+    const engine = ctx.plugin(triggers)
+    await engine.await()
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
     expect(slots.entries('conversation.input.overlay')).toHaveLength(1)
 
     await fiber.dispose()
     expect(slots.entries('conversation.input.overlay')).toHaveLength(0)
+    expect(ctx.get('inputTriggers')).toBeInstanceOf(triggers.InputTriggerService)
+    await engine.dispose()
     expect(ctx.get('inputTriggers')).toBeUndefined()
   })
 })

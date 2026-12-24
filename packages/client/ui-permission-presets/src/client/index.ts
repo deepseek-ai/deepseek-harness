@@ -22,7 +22,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 // (the settings invalidation rides the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { CommandUiContract, SelectOption } from '@deepseek-ai/dsh-client-ui-commands/client'
-import type { ClientSessionContext } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { ClientSessionContext } from '@deepseek-ai/dsh-client-input-trigger/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PermissionCatalogDirectory } from './catalog.ts'
 import { PermissionSelect } from './PermissionSelect.tsx'

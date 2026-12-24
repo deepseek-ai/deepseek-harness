@@ -45,6 +45,13 @@ declare module '@deepseek-ai/dsh-client-ui-session/client' {
   }
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Session status table provided as the `uiSession:sessionStatus` service. */
+    'uiSession:sessionStatus': UiSessionStatus
+  }
+}
+
 /**
  * Session status table provided as the `uiSession:sessionStatus` service and read as `ctx.uiSession.sessionStatus`.
  * Completion reminders come from the Host reading records shared by every Client of one Host; the

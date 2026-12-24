@@ -39,7 +39,7 @@
       "path": "../ui-session"
     },
     {
-      "path": "../ui-input-trigger"
+      "path": "../input-trigger"
     },
     {
       "path": "../ui-slots"

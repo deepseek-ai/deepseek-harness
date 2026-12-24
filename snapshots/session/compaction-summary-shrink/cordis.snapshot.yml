@@ -1,8 +1,8 @@
-# The trigger is 7,298 tokens: the 10,098-token window less a 1,000-token
-# output reservation and 1,800 tokens of headroom. At the trigger the summary
-# request leaves less than the 2,700-token summary cap, which is also the
-# smallest cap a request is sent with, so it is resent with its long tool
-# result cut.
+# The trigger is 7,098 tokens: the 10,098-token window less 3,000 tokens of
+# headroom, which give a summary request at the trigger the 2,250 tokens it is
+# sent with at least. The second tool result takes the history past the
+# trigger, so the summary request leaves less than that and is resent with its
+# long tool result cut.
 
 
 - id: agent-instructions
@@ -22,9 +22,10 @@
   name: '@deepseek-ai/dsh-compaction-basic'
   config:
     thresholdRatio: 0.8
-    headroomTokens: 1800
+    headroomTokens: 3000
     quoteTokens: 20
     maxTokens: 2700
+    minSummaryTokens: 2250
 
 - insert:
     - id: llm-replay

@@ -14,9 +14,9 @@ import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
 
 /** Policy fields shared by the default policy and exact model overrides. */
 export interface CompactionPolicyConfig {
-  /** Window fraction for pressure; capped at context window minus reserved output and `headroomTokens`. Defaults to `0.8`. */
+  /** Window fraction for pressure; capped at context window minus `headroomTokens`. Defaults to `0.9`. */
   thresholdRatio?: number
-  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
+  /** Tokens of the context window the pressure trigger keeps free. Non-negative integer; defaults to `32768`. */
   headroomTokens?: number
   /**
    * `true` keeps the newest messages after the checkpoint; `false` records the newest messages and tool calls in
@@ -45,12 +45,17 @@ export interface CompactionPolicyConfig {
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
   summarizationModel?: string
-  /** Provider generation cap for summarization. Defaults to the resolved `headroomTokens`; an explicit cap must be positive. */
+  /**
+   * Provider generation cap for summarization. Defaults to a configured `headroomTokens`,
+   * otherwise `65536`; an explicit cap must be positive.
+   */
   maxTokens?: number
   /**
    * Smallest output cap a summary request is sent with; an input that leaves less in the summary model's context
    * window is made smaller first. Defaults to `16384`, or `maxTokens` when lower; an explicit value must be positive
-   * and at most `maxTokens`.
+   * and at most `maxTokens`. Unless a summarization model is configured, a routed model whose pressure trigger
+   * leaves less is a configuration error: steps after its first request warn once and skip automatic compaction,
+   * and a model switch to it is rejected.
    */
   minSummaryTokens?: number
   /** Most times one compaction drops its oldest messages from a summary request that did not fit; `0` never drops. Defaults to `3`. */
@@ -139,7 +144,7 @@ export type ResolvedCompactSpec = Omit<
 > & {
   /** Adapter-declared full window. */
   readonly contextWindow: number
-  /** Pressure threshold; excludes reserved output tokens and headroom. */
+  /** Pressure threshold; excludes headroom but not reserved output tokens. */
   readonly thresholdTokens: number
   /** Newest messages kept after the checkpoint; `0` without `retainTail`. */
   readonly retainTokens: number

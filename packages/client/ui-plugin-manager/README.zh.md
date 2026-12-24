@@ -97,7 +97,13 @@ Host 将网络失败或超时归因于 GitHub 地址，且提供 npmmirror 时�
 <a id="configuration-pages"></a>
 ### 配置页
 
-自带配置的插件把配置渲染在本页而不是设置里，通过本页声明的三个 slot：`plugins.item`（list）用于官方插件，按其 `label` 列在内置插件配置分组里；`plugins.bundle.config`（以组合包的包名为键）用于组合包自己的配置，显示在组合包页面的描述与行之间；`plugins.row.config`（以 `<包名>#<行 id>` 为键）用于某一行的配置，这一行由此多出一个**配置**控件，打开该行自己的页面。页面用 `view: 'page'` 渲染带自己保存控件的表单。官方插件卡片还在标题下渲染 `view: 'summary'`；行详情页只在缺少包描述时使用该视图。只有保存才写入：页面负责画标题、图标与面包屑，条目的表单在离开页面时丢弃暂存的修改。安装随附的四个宿主平面配置页——shell 执行器、agent loop、子智能体、DeepSeek 搜索提供方——各来自一个伴生包：[ui-settings-shell](../ui-settings-shell/README.zh.md)、[ui-settings-agent-loop](../ui-settings-agent-loop/README.zh.md)、[ui-settings-subagent](../ui-settings-subagent/README.zh.md) 与 [ui-settings-web-search](../ui-settings-web-search/README.zh.md)，在 Host 服务其命名空间期间注册。组合包的浏览器半侧用同样的方式注册：
+插件通过三个 slot 之一注册自己的配置页。`plugins.item` 按 `label` 将官方插件列在**内置**分组中。`plugins.bundle.config` 以组合包的包名为键，在组件列表前显示表单。`plugins.row.config` 以 `<包名>#<行 id>` 为键，为该行添加打开行配置页的**配置**控件。
+
+页面绘制标题、图标和面包屑。条目接收 `view: 'page'` 并负责保存。带**保存**按钮的表单在离开页面时丢弃未保存的修改。官方插件卡片还在标题下渲染 `view: 'summary'`。行详情页只在缺少包描述时使用该视图。
+
+要在组合包自己的表单之外补充设置，请注册一个 `plugins.bundle.settings` 列表条目。**设置**标签页在表单之后、**包含的组件**之前渲染该条目，即使组合包没有自己的表单也会显示。通过组合包 subject 的 `subject.pkg.rows` 识别相关组件，对无关的组合包返回 null。
+
+Host 为 [shell 设置](../ui-settings-shell/README.zh.md)、[agent loop](../ui-settings-agent-loop/README.zh.md)、[子智能体](../ui-settings-subagent/README.zh.md)和 [DeepSeek 搜索](../ui-settings-web-search/README.zh.md)提供命名空间。每个伴生包在 Host 提供相应命名空间期间注册自己的配置页。[模型设置](../ui-settings-models/README.zh.md)提供根据首条提示生成会话标题的内置配置页。组合包的浏览器插件可以按以下方式注册行配置页。
 
 ```tsx ignore-check
 ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
@@ -164,7 +170,7 @@ Host 入口通过生成的 Remote 接口暴露 `pluginRegistryProbe.fastest()`�
 
 自定义条目页以 Host 条目 id 作为注册 id；行页面使用 bundle 包名和行 id。当条目提供可编辑 Config 字段时，页面宿主传入 `form.state` 和 `form.mutate(operations, expectedRevision)`。自定义页面负责草稿和校验提示，并可复用 ui-primitives 的 `ConfigField`。整个 bundle 的页面可以包含多个条目，因此没有单一表单。
 
-页面的 `main` 注册把 `plugins.item`、`plugins.bundle.config` 与 `plugins.row.config` 声明为子 slot，因此它们与页面同生，注册方的 `ctx.slots.inject` 会等到它们出现。`configLedgerSource` 把四份账本投影成一个可观察对象——按账本顺序排列、标签按当前语言解析的官方条目与 `settings.section` 条目（每个条目在已知时带注册它的模块），以及组合包与行的键——在账本或语言变化前保持缓存；页面把它作为 `useConfigLedger` 绑在 store 旁边，自身从不点名任何可配置插件。注册拥有的导航 store 选择主列表、某个组合包、某个官方插件、组合包的某一行或扩展分组条目，并保存每个组合包的**设置** / **概述**标签状态（`detailTabs`，切换插件时重置为**设置**）、侧栏展开分组、侧栏/详情区滚动位置以及桌面端侧栏宽度（支持在 `228px` 到 `320px` 之间拖动调整，并以 `dsh.plugin-manager.sidebar-width` 持久化至 `localStorage`）。切换离开插件面板时保留「我的插件」选中项与滚动状态，仅将贡献标签页的 `tabPage` 子页关闭回列表；`followRemovedPackages` 在确认移除后将已删除的选中项清理回空详情状态，`followCompletedUpgrades` 在注册表、Git 或目录升级完成后立即定位到对应组合包，React 重新挂载时还原所记目标与滚动位置。新的注册从列表开始，不选中条目。安装后的高亮仅在对应条目在侧栏中可见时滚动并闪烁定位，不改变当前选中的条目。桌面端只滚动搜索框下方的列表，搜索框和详情区保持原位。其他 Client 插件经 `ctx.get` 或 `ctx.inject` 以可选方式读取 `pluginNavigation`，调用其 `openBundle(packageName)` 即可打开组合包详情，不改变当前 Session；把它写进插件的 `inject` 会让该插件在无权限的页面上一直等待。首次读取清单期间保留导航目标；组合包不存在时在右侧显示空状态提示。注册与做出它的浏览器半侧同生共死。`dsh-client-modules` 只把一个包的浏览器半侧挂在说明符恰为包名的那一行 Loader 行上，所以组合包为自己或任一行注册的页面，都会在那一行被关闭时一起消失；需要在其他行关闭时仍保留页面的子插件，应作为独立的包发布。侧栏行和详情页仅为 [`dsh-official-bundles`](../../util/official-bundles/README.zh.md#plugin-manager-lists) 中 `EXPERIMENTAL_BUNDLES` 名单内的包显示实验性标签，包名前缀不决定标签。
+页面的 `main` 注册把 `plugins.item`、`plugins.bundle.config`、`plugins.bundle.settings` 与 `plugins.row.config` 声明为子 slot，因此它们与页面同生，注册方的 `ctx.slots.inject` 会等到它们出现。`configLedgerSource` 把四份账本投影成一个可观察对象——按账本顺序排列、标签按当前语言解析的官方条目与 `settings.section` 条目（每个条目在已知时带注册它的模块），以及组合包与行的键——在账本或语言变化前保持缓存；页面把它作为 `useConfigLedger` 绑在 store 旁边，自身从不点名任何可配置插件。注册拥有的导航 store 选择主列表、某个组合包、某个官方插件、组合包的某一行或扩展分组条目，并保存每个组合包的**设置** / **概述**标签状态（`detailTabs`，切换插件时重置为**设置**）、侧栏展开分组、侧栏/详情区滚动位置以及桌面端侧栏宽度（支持在 `228px` 到 `320px` 之间拖动调整，并以 `dsh.plugin-manager.sidebar-width` 持久化至 `localStorage`）。切换离开插件面板时保留「我的插件」选中项与滚动状态，仅将贡献标签页的 `tabPage` 子页关闭回列表；`followRemovedPackages` 在确认移除后将已删除的选中项清理回空详情状态，`followCompletedUpgrades` 在注册表、Git 或目录升级完成后立即定位到对应组合包，React 重新挂载时还原所记目标与滚动位置。新的注册从列表开始，不选中条目。安装后的高亮仅在对应条目在侧栏中可见时滚动并闪烁定位，不改变当前选中的条目。桌面端只滚动搜索框下方的列表，搜索框和详情区保持原位。其他 Client 插件经 `ctx.get` 或 `ctx.inject` 以可选方式读取 `pluginNavigation`，调用其 `openBundle(packageName)` 即可打开组合包详情，不改变当前 Session；把它写进插件的 `inject` 会让该插件在无权限的页面上一直等待。首次读取清单期间保留导航目标；组合包不存在时在右侧显示空状态提示。注册与做出它的浏览器半侧同生共死。`dsh-client-modules` 只把一个包的浏览器半侧挂在说明符恰为包名的那一行 Loader 行上，所以组合包为自己或任一行注册的页面，都会在那一行被关闭时一起消失；需要在其他行关闭时仍保留页面的子插件，应作为独立的包发布。侧栏行和详情页仅为 [`dsh-official-bundles`](../../util/official-bundles/README.zh.md#plugin-manager-lists) 中 `EXPERIMENTAL_BUNDLES` 名单内的包显示实验性标签，包名前缀不决定标签。
 
 `plugins.bundle.config` 以 npm 包名为 key，提供 Bundle 详情配置。Client 插件可订阅只读的 `ctx.pluginChanges.bundle(packageName)`，在组合包或其组件行变更期间暂停查询。通知先于管理请求发出，页面关闭后仍会更新；订阅方在卸载时释放观察。`plugins.bundle.activation` 在用户从列表或详情页显式启用后提供 Bundle 自有引导，并传入关闭引导和打开详情的回调。仅列出已启用的 Bundle 不会触发引导。
 
@@ -180,7 +186,7 @@ Host 入口通过生成的 Remote 接口暴露 `pluginRegistryProbe.fastest()`�
 - [ui-sidebar](../ui-sidebar/README.zh.md)——插件入口注册进的面板列表；[ui-layout](../ui-layout/README.zh.md)——页面占用的主 slot。
 - [api-remotes](../../api/remotes/README.zh.md)——`pluginManager.*` 与 `pluginInventory.*` 背后的 Remote BFF 面。
 - [plugin-manager](../../boot/plugin-manager/README.zh.md)——本页驱动的 Host 侧管理器。
-- [ui-settings-shell](../ui-settings-shell/README.zh.md)、[ui-settings-agent-loop](../ui-settings-agent-loop/README.zh.md)、[ui-settings-subagent](../ui-settings-subagent/README.zh.md)、[ui-settings-web-search](../ui-settings-web-search/README.zh.md)——注册进本页 `plugins.item` slot 的官方配置页。
+- [ui-settings-shell](../ui-settings-shell/README.zh.md)、[ui-settings-agent-loop](../ui-settings-agent-loop/README.zh.md)、[ui-settings-subagent](../ui-settings-subagent/README.zh.md)、[ui-settings-web-search](../ui-settings-web-search/README.zh.md)、[ui-settings-models](../ui-settings-models/README.zh.md)——注册进本页 `plugins.item` slot 的官方配置页。
 
 -----
 

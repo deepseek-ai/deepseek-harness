@@ -58,6 +58,7 @@ import {
   CLIENT_BUILD_PROFILE_SELECTOR,
   clientBuildProcessEnvironment,
   repositoryClientBuildEnvironment,
+  resolveClientBuildEnvironment,
 } from './client-build-environment.ts'
 import { pnpmInvocation } from './pnpm-invocation.ts'
 import { IMPLEMENTATIONS, compilerDisplayCommand, implementationArgs, resolveCommandCompiler } from './typescript-compiler.ts'
@@ -78,7 +79,7 @@ const SHELL_PACKAGE = '@deepseek-ai/dsh-web-frontend'
 const TEST_INFRASTRUCTURE_PREFIX = 'packages/test-support/'
 
 /**
- * Sample one local public environment for every long-lived watcher stage.
+ * Keep all watcher stages on the build profile selected for the initial artifacts.
  * @param root - repository root supplying version and Git metadata.
  * @param environment - watcher launch environment supplying public extensions.
  * @returns process environment shared by tsdown and spawned watcher stages.
@@ -87,7 +88,8 @@ export function devWebBuildEnvironment(
   root: string,
   environment: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  return clientBuildProcessEnvironment(environment, repositoryClientBuildEnvironment(root, environment))
+  const repository = repositoryClientBuildEnvironment(root, environment)
+  return clientBuildProcessEnvironment(environment, resolveClientBuildEnvironment(repository, environment[CLIENT_BUILD_PROFILE_SELECTOR]))
 }
 
 /** Resolved `dev-web` command line: the script's own flags plus the arguments forwarded to `dsh web`. */

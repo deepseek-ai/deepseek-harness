@@ -25,6 +25,7 @@ it('stages provider and language together, rejects malformed codes, and resets t
   expect(view.getByLabelText(en.provider)).toHaveProperty('value', 'bing')
   expect(view.getByLabelText(en.targetLanguage)).toHaveProperty('value', 'auto')
   expect(view.getByText(en.privacy)).toBeTruthy()
+  expect(view.queryByText(/Translation model settings/)).toBeNull()
   fireEvent.change(view.getByLabelText(en.provider), { target: { value: 'google' } })
   fireEvent.change(view.getByLabelText(en.targetLanguage), { target: { value: 'invalid code!' } })
   expect(view.getByRole('button', { name: en.save })).toHaveProperty('disabled', true)
@@ -93,34 +94,50 @@ it('reports provider overrides, rejects an invalid draft, and resets to the inhe
 })
 
 
-it('offers the shared auxiliary model choice when mounted and keeps selection staged until Save', async () => {
+it.each(['bing', 'google'] as const)('previews the model cost but keeps the activation hint until switching from %s is saved', async (provider) => {
   const scope = stubConfigForm<CotTranslationPreferences>()
-  scope.publish({ status: 'ready', value: { provider: 'bing', targetLanguage: 'auto' },
-    base: { provider: 'bing', targetLanguage: 'auto' }, user: {}, writable: true, revision: 4 })
+  scope.publish({ status: 'ready', value: { provider, targetLanguage: 'auto' },
+    base: { provider, targetLanguage: 'auto' }, user: {}, writable: true, revision: 4 })
   const form = new TranslationPreferencesForm(scope.scope), { hooks, ...actions } = form.inject()
   const availability = createSnapshotStore<readonly TranslationProvider[]>(['bing', 'google', 'llm'])
   const refreshProviders = vi.fn(), t: TranslationSettingsProps['t'] = makeTranslate(en)
   const props = { view: 'page' as const, ...actions, useTranslationForm: bindSnapshotSelector(hooks.translationForm),
     useAvailableProviders: bindSnapshotSelector(availability), refreshProviders, t } as TranslationSettingsProps
   const view = render(<TranslationSettings {...props} />)
+  const hint = 'Translation model settings apply only after you choose “Selected model” as the translation service and save.'
   try {
     expect(refreshProviders).toHaveBeenCalledOnce()
-    expect(view.getByLabelText(en.provider)).toHaveProperty('value', 'bing')
+    expect(view.getByRole('combobox', { name: en.provider, description: hint })).toHaveProperty('value', provider)
     expect(view.getByRole('option', { name: en.selectedModel })).toBeTruthy()
     expect(view.getByText(en.anonymousNotice)).toBeTruthy()
     expect(view.queryByText(en.modelNotice)).toBeNull()
     fireEvent.change(view.getByLabelText(en.provider), { target: { value: 'llm' } })
+    expect(view.getByText(hint)).toBeTruthy()
     expect(view.getByText(en.modelNotice)).toBeTruthy()
     expect(view.getByText(en.privacy)).toBeTruthy()
     expect(view.queryByText(/billing account|Automatic prefers/)).toBeNull()
-    expect(en.modelNotice).toContain('Each uncached fragment is sent separately to the configured translation model and may incur provider charges')
+    expect(en.modelNotice).toContain('Each uncached fragment is sent in a separate request to the translation model you choose on this page')
+    expect(en.modelNotice).toContain('The model provider may charge for these requests')
     expect(en.modelNotice).toContain('Reopening reasoning reuses saved results')
-    expect(zh.modelNotice).toContain('每个未缓存片段都会单独发送给配置的翻译模型，模型提供商可能收取费用')
+    expect(zh.modelNotice).toContain('每个未缓存片段都会单独发送给本页选定的翻译模型')
+    expect(zh.modelNotice).toContain('模型提供商可能会收费')
     expect(zh.modelNotice).toContain('重新展开会复用已保存的译文')
     expect(view.queryByText(en.anonymousNotice)).toBeNull()
     expect(scope.mutate).not.toHaveBeenCalled()
+    scope.mutate.mockResolvedValueOnce(false)
     fireEvent.click(view.getByRole('button', { name: en.save }))
-    await vi.waitFor(() => { expect(scope.mutate).toHaveBeenCalledWith([{ op: 'set', path: ['provider'], value: 'llm' }], 4) })
+    expect(await view.findByText(en.saveFailed)).toBeTruthy()
+    expect(scope.mutate).toHaveBeenCalledWith([{ op: 'set', path: ['provider'], value: 'llm' }], 4)
+    expect(view.getByText(hint)).toBeTruthy()
+    scope.mutate.mockImplementationOnce(() => {
+      scope.publish({ value: { provider: 'llm', targetLanguage: 'auto' }, user: { provider: 'llm' }, revision: 5 })
+      return Promise.resolve(true)
+    })
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: en.save })) })
+    expect(view.queryByText(hint)).toBeNull()
+    expect(view.getByText(en.modelNotice)).toBeTruthy()
+    fireEvent.change(view.getByLabelText(en.provider), { target: { value: provider } })
+    expect(view.queryByText(hint)).toBeNull()
   } finally { view.unmount(); form.dispose() }
 })
 

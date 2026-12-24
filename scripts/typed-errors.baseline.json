@@ -1628,7 +1628,7 @@
     "53b315b8d863ed6aefb3f3dab6fef818a27fb7a9a8d6e3488c339b956a036722": 2,
     "a198be16b52359e0a5e7dda02526b56c24b0a653faefd737f75569a80b0f485c": 1
   },
-  "packages/client/ui-input-trigger/src/client/controller.ts": {
+  "packages/client/input-trigger/src/client/controller.ts": {
     "931cc1649097f5d46fae35cd8751f0d67db466597b0d90eeb80fee52c79db699": 1,
     "e0cf497eb9e699a2132a96ebd36d7ada429a2a3c05e07431db99f0dc7c7fa0aa": 1,
     "fecaa7091ebca4d7117e2e17eee86d796ee3f2c114414fdd9bff70864aa65b6a": 1
@@ -1636,7 +1636,7 @@
   "packages/client/ui-input-trigger/src/client/index.ts": {
     "f3a83f7182d5fd56b8e5cafb7c93845abb018f9a4bad9be3ac9f1bdb1e07e585": 1
   },
-  "packages/client/ui-input-trigger/src/client/service.ts": {
+  "packages/client/input-trigger/src/client/service.ts": {
     "10ef515e76d543e1cc414713b2c02a3d8d8fd36cc12bbbb91bf2de5861e9933f": 1,
     "3f2cc49bbbfc34b974fa565c5eee586e898fc1d7f32e4c312f8e3d6f76448670": 1,
     "6d208d273292cad628cc7d82d1aed3478ec7f2ed647dc8a23b6801e46af63d08": 1
@@ -4497,7 +4497,6 @@
     "d83c33db98d0e3bacb6b726c9ed4a66b714a336d42fd63eac4be1942d7973905": 1
   },
   "packages/host/open-in-app/src/resolver.ts": {
-    "96efcf030e75f52f1c46e58fd90e5fd454e8cb5acf5ef20829b4558346485204": 1,
     "a86bc7566f7b4b1a113e321ba118b9c0507768dd632a531b7dc9904d54a32e94": 1,
     "c16c5d8523241864b2c9110edfa6c50ccba3c5a00527f0420c15b4dbb2a1598a": 1
   },

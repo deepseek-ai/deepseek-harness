@@ -1,24 +1,133 @@
 /**
- * Input-trigger provider contract. Types only — no runtime code. The
- * conversation input layer owns and exports the shared machine currency;
- * this module re-exports it for trigger providers.
+ * Input-trigger sources, pick outcomes, and scoped input requests.
  *
  * Providers receive a {@link ClientSessionContext} projection per call —
  * never a Cordis context or the mutable Session. RPC and service access go
  * through the provider plugin's own root context captured at registration.
  */
 import type { ComponentType } from 'react'
-import type {
-  CommandClaim, PickOutcome, ReferenceInsert, TokenSpan,
-} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { Context } from '@deepseek-ai/cordis'
 import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
-export type {
-  ArbitrateKey, ArbitrateOutcome, BeginCommandRequest, CommandClaim, ConsumeTokenRequest,
-  InsertReferenceRequest, InsertTextRequest, PickOutcome, ReferenceInsert, SubmitAttachment,
-  SubmitOutcome, TokenSpan,
-} from '@deepseek-ai/dsh-client-ui-conversation/client'
+/** Pick-time draft span guarded by the input revision. */
+export interface TokenSpan {
+  readonly start: number
+  readonly end: number
+  readonly draftRev: number
+}
+
+/** Structured reference inserted by an input-trigger source. */
+export interface ReferenceInsert {
+  readonly source: string
+  readonly ref: string
+  readonly label: string
+  readonly appearance?: 'session' | 'file' | 'folder'
+  readonly clipboardText: string
+}
+
+/** Keyboard keys intercepted by an open trigger menu. */
+export type ArbitrateKey = 'up' | 'down' | 'enter' | 'escape' | 'tab' | 'tabBack'
+
+/** Trigger-menu keyboard routing result. */
+export type ArbitrateOutcome = 'consumed' | 'pick-highlighted' | 'pass'
+
+/** Attachment payload passed to a claimed command submission. */
+export type SubmitAttachment =
+  | {
+    readonly type: 'image'
+    readonly mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+    readonly data: string
+    readonly name?: string
+  }
+  | { readonly type: 'file'; readonly receiptId: string }
+
+/** Settled result of a command or default composer submission. */
+export interface SubmitOutcome {
+  readonly kind: 'success' | 'error'
+  readonly text?: string
+}
+
+/** Command-mode credential supplied by one input-trigger source. */
+export interface CommandClaim {
+  /** Catalog command name without the leading slash (the key of per-command composer copy such as `hint.*`). */
+  readonly name: string
+  /** Command spelling followed by its argument separator; the composer shows the spelling as a chip and inserts the separator after it. */
+  readonly token: string
+  readonly hint?: string
+  readonly attachments?: boolean
+  /**
+   * Submit the claimed command.
+   * @param args - command text after the claimed token.
+   * @param actx - current Session scope.
+   * @param attachments - serialized draft attachments accepted by the claim.
+   * @returns command settlement.
+   */
+  submit(args: string, actx: Context, attachments: readonly SubmitAttachment[]): Promise<SubmitOutcome>
+}
+
+/** Result of trigger-source adjudication. */
+export type PickOutcome =
+  | { readonly claim: CommandClaim }
+  | { readonly insert: ReferenceInsert }
+  | { readonly text: string; readonly continue?: boolean }
+  | 'handled'
+  | undefined
+
+/** Scoped request to enter command mode. */
+export interface BeginCommandRequest {
+  readonly claim: CommandClaim
+  readonly span: TokenSpan
+}
+
+/** Scoped request to insert a structured reference. */
+export interface InsertReferenceRequest {
+  readonly reference: ReferenceInsert
+  readonly span: TokenSpan
+}
+
+/** Scoped request to consume a command token after business settlement. */
+export interface ConsumeTokenRequest {
+  readonly guard:
+    | { readonly kind: 'span'; readonly span: TokenSpan }
+    | { readonly kind: 'bare-token'; readonly token: string }
+}
+
+/** Scoped request to insert ordinary completion text. */
+export interface InsertTextRequest {
+  readonly text: string
+  readonly span: TokenSpan
+  readonly continue?: boolean
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Claim a command token for the scoped input machine.
+     * @param request - command claim and span.
+     * @mode bail
+     */
+    'slash/input-begin-command'(request: BeginCommandRequest): true | undefined
+    /**
+     * Insert a structured reference into the scoped input machine.
+     * @param request - reference and span.
+     * @mode bail
+     */
+    'slash/input-insert-reference'(request: InsertReferenceRequest): true | undefined
+    /**
+     * Consume a trigger token without inserting replacement content.
+     * @param request - token guard.
+     * @mode bail
+     */
+    'slash/input-consume-token'(request: ConsumeTokenRequest): true | undefined
+    /**
+     * Insert plain text into the scoped input machine.
+     * @param request - plain text and span.
+     * @mode bail
+     */
+    'slash/input-insert-text'(request: InsertTextRequest): true | undefined
+  }
+}
 
 /**
  * The provider-facing projection of one client session. It carries stable

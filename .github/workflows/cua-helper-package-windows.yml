@@ -12,6 +12,10 @@ on:
         description: '在 Windows 发布机上为 npm 包签名'
         type: boolean
         default: false
+      skip-signing-ref-check:
+        description: '允许从 master 和匹配的 dsh-v* tag 以外的 ref 签名'
+        type: boolean
+        default: false
     outputs:
       artifact-id:
         description: '包含 win-x64 helper ZIP 的产物编号'
@@ -28,8 +32,8 @@ permissions:
   actions: read
 
 env:
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   package:
@@ -66,11 +70,13 @@ jobs:
       - name: Validate Windows signing source
         id: validate-signing-source
         if: inputs.sign
+        env:
+          SKIP_SIGNING_REF_CHECK: ${{ inputs.skip-signing-ref-check }}
         run: |
-          node -e 'const { GITHUB_EVENT_NAME, GITHUB_REF } = process.env;
+          node -e 'const { GITHUB_EVENT_NAME, GITHUB_REF, SKIP_SIGNING_REF_CHECK } = process.env;
           const version = JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version;
-          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (GITHUB_REF !== "refs/heads/master" && GITHUB_REF !== "refs/tags/dsh-v" + version))
-            throw Error("Windows npm signing requires a manual release from master or a matching dsh-v* tag");'
+          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (SKIP_SIGNING_REF_CHECK !== "true" && GITHUB_REF !== "refs/heads/master" && GITHUB_REF !== "refs/tags/dsh-v" + version))
+            throw Error("Windows npm signing requires a manual release from master or a matching dsh-v* tag, or the skip-windows-signing-ref-check input");'
       - name: Configure the signing runner's writable .NET directory
         if: inputs.sign
         run: '"DOTNET_INSTALL_DIR=$env:RUNNER_TOOL_CACHE/dotnet" >> $env:GITHUB_ENV'

@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-device-hub",
   "description": "Host device identities, authenticated presence, and the device directory",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },

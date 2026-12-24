@@ -97,6 +97,28 @@ describe('Python runtime executable builder CLI', () => {
       .toEqual([JSON.stringify(['run', 'verify-runtime-closure'])])
   })
 
+  it.each([
+    { flags: [], command: 'build' },
+    { flags: ['--build-artifacts'], command: 'build:artifacts' },
+  ])('omits the source CUA helper in the wheel’s $command step, not its closure check', ({ flags, command }) => {
+    const setup = mkdtempSync(join(tmpdir(), 'dsh-python-cua-'))
+    temporaryDirectories.push(setup)
+    const entrypoint = join(setup, 'pnpm.cjs')
+    // Stop before deployment, which replaces the workspace staging directory.
+    writeFileSync(entrypoint, [
+      'const command = process.argv[3]',
+      'console.log(`${command}: skip=${process.env.DSH_SKIP_CUA_HELPER_BUILD}`)',
+      "if (command !== 'verify-runtime-closure') process.exit(31)",
+      '',
+    ].join('\n'))
+    const result = run({ npm_execpath: entrypoint, DSH_SKIP_CUA_HELPER_BUILD: undefined }, '--targets=node24-macos-arm64', ...flags)
+    expect(result.error).toBeUndefined()
+    expect(result.signal).toBeNull()
+    expect(result.stderr).toContain('build failed (exit code 31)')
+    expect(result.stdout).toContain('verify-runtime-closure: skip=undefined')
+    expect(result.stdout).toContain(`${command}: skip=1`)
+  })
+
   it('keeps the single-file dispatcher on the Python packaging surface', () => {
     const bootstrapPath = resolve(root, 'python/sdk-runtime/runtime-bootstrap.mjs')
     const bootstrap = readFileSync(bootstrapPath, 'utf8')

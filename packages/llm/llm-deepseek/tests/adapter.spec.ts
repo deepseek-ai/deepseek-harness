@@ -36,7 +36,7 @@ import { resolveAdapterOptions } from '../src/config.ts'
 import * as Messages from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import * as AccountProvider from '@deepseek-ai/dsh-llm-deepseek-account'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { adapter, assemble, chunks, MODEL, options, prepareExtensions, server, sse, textEvents, user, sourceModuleLoader } from './helpers.ts'
 
 const cleanup: (() => Promise<unknown>)[] = []
@@ -561,7 +561,7 @@ describe('Cordis provider composition', () => {
       response.end(JSON.stringify({ error: { message: 'Authentication Fails (invalid dsh token)' } }))
     })
     ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token', reject: () => { ctx.emit('deepseek-account/signed-out') } }))
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('inference-account-expiry'), { provider: 'deepseek-account', model: MODEL })
+    const agent = await createTestAgent(ctx, brandString<SessionId>('inference-account-expiry'), { provider: 'deepseek-account', model: MODEL })
     agent.followup(user('hello'))
     await agent.whenIdle()
     expect(agent.session.snapshotEvents().at(-1)?.data).toMatchObject({
@@ -606,7 +606,7 @@ describe('Cordis provider composition', () => {
       response.setHeader('x-ds-trace-id', 'trace-turn')
       response.end(sse(textEvents))
     })
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('response-identifier'), { provider: 'deepseek-official', model: MODEL })
+    const agent = await createTestAgent(ctx, brandString<SessionId>('response-identifier'), { provider: 'deepseek-official', model: MODEL })
     await send(agent, 'hello')
     const logged = agent.session.snapshotEvents().filter(event => event.type === 'assistant/message')
     expect(logged.map(event => lastAssistantStreamChunk(event.data.stream, 'finish'))).toMatchObject([{ requestId: 'request-turn', traceId: 'trace-turn' }])
@@ -637,7 +637,7 @@ describe('Cordis provider composition', () => {
       ...await next(), sections: [{ name: 'test', text: prompt, replacement: prompt === '' ? 'The prior prompt is inactive.' : '', order: 0 }],
     }))
     const agentOptions = { provider: 'deepseek-official', model }
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('prompt-update'), agentOptions)
+    const agent = await createTestAgent(ctx, brandString<SessionId>('prompt-update'), agentOptions)
     await send(agent, 'first')
     prompt = 'second prompt'
     await send(agent, 'second')
@@ -683,7 +683,7 @@ describe('Cordis provider composition', () => {
       ...await next(), sections: [{ name: 'test', text: prompt, replacement: prompt === '' ? 'The prior prompt is inactive.' : '', order: 0 }],
     }))
     const agentOptions = { provider: 'deepseek-official', model: MODEL }
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('capability-switch'), agentOptions)
+    const agent = await createTestAgent(ctx, brandString<SessionId>('capability-switch'), agentOptions)
     await send(agent, 'first')
     prompt = 'current prompt'
     await send(agent, 'second')

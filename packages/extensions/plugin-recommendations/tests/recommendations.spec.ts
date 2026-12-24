@@ -60,7 +60,10 @@ describe('official recommendations', () => {
       textResponse(cardAnswer() + cardAnswer({ ...proposal, title: 'Second card' })),
     ])
     f.ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await f.ctx.agentLoop.create(brandString<SessionId>('answer-card'), { provider: 'mock', model: 'mock' })
+    const { agent } = await f.ctx.agents.create({
+      sessionId: brandString<SessionId>('answer-card'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Can DSH search my old conversations?' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     const answer = agent.session.snapshotEvents().findLast(event => event.type === 'assistant/message')

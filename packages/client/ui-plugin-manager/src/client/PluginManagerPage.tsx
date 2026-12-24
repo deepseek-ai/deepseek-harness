@@ -66,7 +66,8 @@ export type PluginManagerPageProps =
   PropsRuntime<'main'>
   & PropsLocale<'pluginManager'>
   & PropsRenderSlots<
-    | 'plugins.item' | 'plugins.item.preview' | 'plugins.item.control' | 'plugins.bundle.config' | 'plugins.row.config' | 'plugins.bundle.activation'
+    | 'plugins.item' | 'plugins.item.preview' | 'plugins.item.control' | 'plugins.row.config'
+    | 'plugins.bundle.config' | 'plugins.bundle.settings' | 'plugins.bundle.activation'
     | 'plugins.add.actions' | 'plugins.tab' | 'plugins.section.detail'
     | 'plugins.detail.actions' | 'plugins.detail.badge' | 'plugins.detail.section'
   >
@@ -866,6 +867,7 @@ function PackageDetail({
                   {renderFactory('settings.section.view', { id: entry.id, close: onBack })}
                 </section>
               ))}
+              {!skippedRows && renderSlot('plugins.bundle.settings', { subject })}
               {!skippedRows && (
                 <div className={unified.components}>
                   <RowsSection

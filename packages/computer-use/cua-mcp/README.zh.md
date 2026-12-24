@@ -71,9 +71,9 @@ claude mcp add-json dsh_cua '{"type":"stdio","command":"/absolute/path/to/dsh","
 
 按名称放行工具的客户端必须放行全部三个：缺少 `cua_get_api_reference` 时，它的模型拿不到 `cua` API 参考。服务器使用的 Harness home 不要与采用未压缩 Session 日志的 profile 共用：本 profile 在 `sessions` 下写入 zstd 压缩的日志，设置了 `compression: none` 的 profile（例如 `sdk-minimal`）在含有这些日志的目录上查询 Session 会失败。
 
-在 macOS 上，profile 首次启动时准备已签名的 Computer Use helper，并需要为其授予辅助功能与屏幕录制权限；[macOS 提供方](../cua-macos/README.zh.md)负责这部分设置。本 profile 没有权限页面，因此要在「系统设置 → 隐私与安全性」中添加 helper 应用来授予这两项权限：源码检出在 macOS 提供方包的 `native/.build/prepared/<arch>/<build>/` 目录下准备 `DSH Computer Use Dev.app`，其中 `current.json` 记录当前选中的构建；已安装的包附带 `DSH Computer Use.app`。两项权限都授予之前，`await cua.getCapabilities()` 会报告缺失的标志，应用操作会失败；桌面处于锁定状态时这些操作以 `SESSION_LOCKED` 失败。
+在 macOS 上，[macOS 提供方](../cua-macos/README.zh.md)使用构建时选定的已签名 helper。本 profile 没有权限页面，请在「系统设置 → 隐私与安全性」中授予辅助功能与屏幕录制权限。从源码运行时，按提供方包的 `native/.build/prepared/<arch>/selection.json` 查找选定的应用：开发构建为 `DSH Computer Use Dev.app`，正式构建为 `DSH Computer Use.app`。已安装的包附带 `DSH Computer Use.app`。两项权限都授予之前，`await cua.getCapabilities()` 会报告缺失的标志，应用操作会失败；桌面处于锁定状态时这些操作以 `SESSION_LOCKED` 失败。
 
-在原生 Windows 上，profile 挂载 [Windows 提供方](../cua-windows/README.zh.md)，helper 的准备由它负责：源码检出用 PATH 上的 .NET 10 SDK 构建 helper；npm 安装包自带 win-x64 helper。在 Windows ARM64 上，在 profile 的 `cordis.patch.yml` 中将 `cua-mcp-provider-windows` 行的 `helperPath` 设为 ARM64 构建的 `dsh-cua-windows.exe` 绝对路径。patch 会替换该行的整个 config，因此要重述组合包的字段：
+在原生 Windows 上，从源码运行时，[Windows 提供方](../cua-windows/README.zh.md)使用为本机架构构建的 helper。npm 安装包自带 win-x64 helper。在 Windows ARM64 上使用 npm 安装包时，在 profile 的 `cordis.patch.yml` 中将 `cua-mcp-provider-windows` 行的 `helperPath` 设为 ARM64 构建的 `dsh-cua-windows.exe` 绝对路径。patch 会替换该行的整个 config，因此要重述组合包的字段：
 
 ```yaml
 - id: cua-mcp-provider-windows

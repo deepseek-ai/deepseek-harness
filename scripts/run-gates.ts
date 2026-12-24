@@ -113,9 +113,6 @@ const PROGRAM_MODE_CAP = 8
 export const BUILD_BACKED_NODE_COMPAT_VERSION = '24.22.3'
 
 const root = resolve(import.meta.dirname, '..')
-if (import.meta.main) {
-  process.exitCode = await main(process.argv.slice(2))
-}
 
 async function main(args: string[]): Promise<number> {
   const mode = parseMode(args[0])
@@ -292,11 +289,14 @@ function pnpmScript(id: string, script: string, options: Partial<Gate> = {}): Ga
   }
 }
 
+// CI artifact consumers use fixture helpers. The Windows native job builds and tests its own solution.
+const CI_ARTIFACT_ENVIRONMENT = { [CLIENT_BUILD_PROFILE_SELECTOR]: 'official', DSH_SKIP_CUA_HELPER_BUILD: '1' }
+
 /** Build official client artifacts inside a CI aggregate without changing sibling gate environments. */
 function ciBuildGate(id = 'build', options: Partial<Gate> = {}): Gate {
   return pnpmScript(id, 'build', {
     ...options,
-    env: { ...options.env, [CLIENT_BUILD_PROFILE_SELECTOR]: 'official' },
+    env: { ...options.env, ...CI_ARTIFACT_ENVIRONMENT },
   })
 }
 
@@ -307,7 +307,7 @@ function ciBuildGate(id = 'build', options: Partial<Gate> = {}): Gate {
 function ciArtifactBuildGate(id = 'build', options: Partial<Gate> = {}): Gate {
   return pnpmScript(id, 'build:artifacts', {
     ...options,
-    env: { ...options.env, [CLIENT_BUILD_PROFILE_SELECTOR]: 'official' },
+    env: { ...options.env, ...CI_ARTIFACT_ENVIRONMENT },
   })
 }
 
@@ -1926,4 +1926,8 @@ function printOutput(output: GateOutputChunk[]): void {
     if (chunk.stream === 'stdout') process.stdout.write(chunk.text)
     else process.stderr.write(chunk.text)
   }
+}
+
+if (import.meta.main) {
+  process.exitCode = await main(process.argv.slice(2))
 }

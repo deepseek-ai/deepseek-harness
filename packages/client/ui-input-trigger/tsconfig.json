@@ -21,13 +21,10 @@
       "path": "../store"
     },
     {
-      "path": "../../context/file-reference/tsconfig.client.json"
+      "path": "../input-trigger"
     },
     {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../util/values"
     },
     {
       "path": "../ui-primitives"

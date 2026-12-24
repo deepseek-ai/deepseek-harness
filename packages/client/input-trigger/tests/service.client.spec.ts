@@ -12,13 +12,18 @@ import { describe, expect, it, vi } from 'vitest'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { InputTriggerController, InputTriggerService } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import { InputTriggerController, InputTriggerService } from '@deepseek-ai/dsh-client-input-trigger/client'
 import type {
   BeginCommandRequest, ClientSessionContext, CommandClaim, InsertReferenceRequest, PickOutcome,
   ReferenceInsert, InputTriggerCandidate, InputTriggerPick, InputTriggerSource, SourceRoster, TriggerChar,
-} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+} from '@deepseek-ai/dsh-client-input-trigger/client'
+import { apply as applyHost } from '../src/index.ts'
 
 const sid = (k: string): SessionId => k as SessionId
+
+it('keeps the host half empty', () => {
+  expect(() => { applyHost() }).not.toThrow()
+})
 
 interface PendingFetch {
   resolve: (items: readonly InputTriggerCandidate[]) => void

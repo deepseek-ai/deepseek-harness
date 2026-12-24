@@ -84,9 +84,10 @@ it.each([
     const invocation = parseDesktopPackageInvocation([target, ...(mode === undefined ? [] : [mode])], platform, host)
     await packageTarget(invocation, environment, run)
     const native = `run build:native --arch ${arch}`
-    expect(stages.filter(stage => stage.startsWith('run build'))).toEqual([
-      mode === '--unsigned' ? 'run build --profile local' : 'run build:official', native,
-    ])
+    const workspace = mode === '--unsigned' ? 'run build --profile local' : 'run build:official'
+    expect(stages.filter(stage => stage.startsWith('run build'))).toEqual([workspace, native])
+    expect(run.run.mock.calls.filter(([, , , options]) => options.env.DSH_SKIP_CUA_HELPER_BUILD === '1')
+      .map(([stage]) => stage)).toEqual([workspace])
     const pack = mode === '--unsigned' ? 'exec tsx apps/desktop/scripts/pack-local-packages.ts' : 'run release:pack'
     const packIndex = stages.findIndex(stage => stage.startsWith(pack))
     expect(stages.indexOf(native)).toBeLessThan(packIndex)

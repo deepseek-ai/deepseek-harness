@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### 创建或恢复 agent
 
-用 `ctx.agents.create()` 新建 Session，由注册表生成 ID，也可以用 `sessionId` 指定 ID。用 `ctx.agents.createFromData(data)` 接管新建、导入或 fork 得到的可写数据。要恢复已存储的 Session，调用 `ctx.agents.resume({ resumeSessionId })`。三者均返回 `AgentHandle`，其 `dispose()`（资源释放）负责拆除对应的 Agent。便捷方法 `ctx.agentLoop.create(id, options?, meta?)` 直接返回 Agent。
+用 `ctx.agents.create()` 新建 Session，由注册表生成 ID，也可以用 `sessionId` 指定 ID。用 `ctx.agents.createFromData(data)` 接管新建、导入或 fork 得到的可写数据。要恢复已存储的 Session，调用 `ctx.agents.resume({ resumeSessionId })`。三者均返回 `AgentHandle`。通过 `handle.agent` 访问 Agent，用 `await handle.dispose()` 拆除该 Agent 并释放资源。
 
 ```text
 const handle = await ctx.agents.create({

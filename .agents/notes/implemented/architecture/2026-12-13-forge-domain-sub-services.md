@@ -36,7 +36,7 @@ English | [中文](2026-12-13-forge-domain-sub-services.zh.md)
 
 ## Consequences
 
-- A plugin that reads a sub-service it does not list in `inject` throws at that read; the [upgrade guide](../../../../docs/upgrade-guide/v0.4.0-alpha.1/forge-service-domains/guide.md) lists the moves for third-party consumers and providers.
+- A plugin that reads a sub-service it does not list in `inject` throws at that read; the [upgrade guide](../../../../docs/upgrade-guide/v0.4.0-alpha.2/forge-service-domains/guide.md) lists the moves for third-party consumers and providers.
 - Polling, batching, failure classification, events, Config keys, error messages, and Session data are unchanged. The `forgePanel` Remote keeps its method names.
 - A provider with half of a set does not compile. One that is not type-checked fails with a `TypeError` where the registry reads the missing member.
 - [Forge subsystem](../../../../docs/subsystems/forge.md) describes each sub-service and provider group.

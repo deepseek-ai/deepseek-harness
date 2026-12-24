@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-session-environment",
   "description": "Records the saved environment a Session follows, keeps the Session's other directories in step with it, grants workspace-write under them, and lists them in the model context",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },
