@@ -141,6 +141,7 @@ function ConnectAction({ name, openDetails, t }: {
  * Display one plugin card: its current catalog title and description, the user's choice and its outcome.
  * Until the plugin's first catalog lookup returns, a placeholder line and the disabled actions hold the final layout;
  * after each action the card looks the plugin up again and keeps its current text until the answer arrives.
+ * A successful reconnect lookup clears the previous local action error without changing the recorded decision.
  * A lost lookup preserves cached details and actions. Without cached details, the card shows its identity alone.
  * An unnamed card shows the frame's fallback. Installed connectors open their bundle details even when Connectors is off. Only the
  * pre-installation preview requires Connectors. A failed installation that reported blocked install scripts offers to allow them. An
@@ -165,17 +166,25 @@ export function PluginCardBody({
   const [lookup, setLookup] = useState<RecommendationDetails | null>()
   const [attempt, setAttempt] = useState({ recovering: false })
   const [pending, setPending] = useState<CardVerb>()
-  const [error, setError] = useState<RecommendationKey>()
+  const [error, setError] = useState<{ key: RefusalKey | 'unconfirmed'; clearOn?: typeof attempt }>()
   const descriptionId = useId()
   const phase = decision?.phase
-  useEffect(() => subscribeReset(() => { setAttempt({ recovering: false }) }), [subscribeReset])
+  useEffect(() => subscribeReset(() => {
+    const refresh = { recovering: false }
+    // A later action may fail with the same message before this lookup returns.
+    setError(previous => previous && { key: previous.key, clearOn: refresh })
+    setAttempt(refresh)
+  }), [subscribeReset])
   useEffect(() => {
     if (name === undefined) return undefined
     let current = true
     describe(sessionId, proposal.cardId).then(
       (value) => {
         if (!current) return
-        if (value !== undefined && value.status !== 'refused') catalog.set({ ...catalog.getSnapshot(), [name]: value })
+        if (value !== undefined && value.status !== 'refused') {
+          catalog.set({ ...catalog.getSnapshot(), [name]: value })
+          setError(previous => previous?.clearOn === attempt ? undefined : previous)
+        }
         setLookup(value ?? null)
       },
       () => { if (current) setLookup(null) },
@@ -194,7 +203,10 @@ export function PluginCardBody({
   const run = useCallback(async (verb: CardVerb) => {
     const changeFailure = installable ? 'installFailedToast' : 'enableFailedToast'
     const failed = verb === 'dismiss' ? 'dismissFailedToast' : changeFailure
-    const reportProblem = versionConflict ? reportFailure : setError
+    const reportProblem = (key: RefusalKey | 'unconfirmed') => {
+      if (versionConflict) reportFailure(key)
+      else setError({ key })
+    }
     if (!connected()) {
       reportFailure(failed)
       return
@@ -249,7 +261,7 @@ export function PluginCardBody({
   const lookupProblem = !settled && current?.status === 'refused' ? current.reason : undefined
   const failure = phase === 'failed' && (!retryableFailure || data.errorCode === 'incompatible-version') ? failureKey(data, installable) : undefined
   // A failed follow-up read must not obscure the outcome of the user's action.
-  const actionProblem = offered ? error : undefined
+  const actionProblem = offered ? error?.key : undefined
   let warning: RecommendationKey | undefined
   if (versionConflict) warning = 'version-error'
   else if (lookupProblem !== undefined) warning = phase === 'unconfirmed' ? 'unconfirmed' : actionProblem ?? lookupProblem

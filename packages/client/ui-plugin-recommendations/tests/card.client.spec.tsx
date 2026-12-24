@@ -359,6 +359,48 @@ it.each([
   expect((await screen.findByRole('alert')).textContent).toBe(message)
 })
 
+it('clears a local refusal only after a successful reconnect lookup without replaying the action', async () => {
+  const value = props()
+  const subscribeReset = vi.fn<PluginCardProps['subscribeReset']>(() => () => {})
+  value.act.mockResolvedValue({ status: 'refused', reason: 'access-denied' })
+  await shown({ ...value, subscribeReset })
+  const reset = subscribeReset.mock.calls[0]![0]
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh.enable })) })
+  expect(screen.getByRole('alert').textContent).toBe(zh['access-denied'])
+  value.describe.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ status: 'refused', reason: 'closing' })
+  await act(async () => { reset() })
+  expect(screen.getByRole('alert').textContent).toBe(zh['access-denied'])
+  await act(async () => { reset() })
+  expect(screen.getByRole('alert').textContent).toBe(zh['access-denied'])
+  await act(async () => { reset() })
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('button', { name: zh.enable }).hasAttribute('disabled')).toBe(false)
+  expect(value.describe).toHaveBeenCalledTimes(5)
+  expect(value.act).toHaveBeenCalledTimes(1)
+})
+
+it.each([true, false])('keeps a repeated refusal across reconnect (lookup finishes first: %s)', async (lookupFirst) => {
+  const value = props()
+  const subscribeReset = vi.fn<PluginCardProps['subscribeReset']>(() => () => {})
+  const lookup = Promise.withResolvers<RecommendationDetails>()
+  await shown({ ...value, subscribeReset })
+  value.act.mockResolvedValue({ status: 'refused', reason: 'access-denied' })
+  const enable = screen.getByRole('button', { name: zh.enable })
+  await act(async () => { fireEvent.click(enable) })
+  expect(screen.getByRole('alert').textContent).toBe(zh['access-denied'])
+  value.describe.mockReturnValueOnce(lookup.promise)
+  await act(async () => { subscribeReset.mock.calls[0]![0]() })
+  const action = Promise.withResolvers<ActionCardResult>()
+  value.act.mockReturnValueOnce(action.promise)
+  await act(async () => {
+    fireEvent.click(enable)
+    if (lookupFirst) lookup.resolve(available)
+    action.resolve({ status: 'refused', reason: 'access-denied' })
+    if (!lookupFirst) lookup.resolve(available)
+  })
+  expect(screen.getByRole('alert').textContent).toBe(zh['access-denied'])
+})
+
 it.each([
   [{ status: 'refused', reason: 'access-denied' }, 'access-denied'],
   [{ status: 'unconfirmed', reason: 'closing' }, 'unconfirmed'],
