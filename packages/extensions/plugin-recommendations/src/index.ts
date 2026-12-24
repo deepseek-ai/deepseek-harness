@@ -135,10 +135,13 @@ export class PluginRecommendations extends TypertRemoteService {
     const { name } = details.data
     const target = targetOf(await this.ctx.pluginManager.listBundles({ names: [name] }), name, runsInDesktop(this.ctx))
     if (target === undefined) return { status: 'refused', reason: 'unavailable' }
-    if (target.kind === 'install') return { status: 'installable', title: target.connector.meta.title, description: target.connector.meta.description }
+    if (target.kind === 'install') {
+      const { title, description, icon } = target.connector.meta
+      return { status: 'installable', title, description, icon }
+    }
     const { bundle, connector } = target
     return { status: 'available', title: bundle.meta?.title ?? bundle.name, description: bundle.meta?.description ?? bundle.description ?? '',
-      enabled: bundle.enabled, ...connector === undefined ? {} : { connector: true } }
+      icon: connector?.meta.icon ?? bundle.meta?.icon, enabled: bundle.enabled, ...connector === undefined ? {} : { connector: true } }
   }
 
   private isStopping(): boolean {

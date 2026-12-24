@@ -80,7 +80,7 @@ describe('official recommendations', () => {
     expect(await f.ctx.pluginRecommendations.describe(f.agent, cardId)).toEqual({ status: 'refused', reason: 'unknown' })
     f.propose()
     expect(await f.ctx.pluginRecommendations.describe(f.agent, cardId)).toEqual({
-      status: 'available', title: { en: 'Search', zh: '搜索' }, description: 'Search past conversations.', enabled: false,
+      status: 'available', title: { en: 'Search', zh: '搜索' }, description: 'Search past conversations.', icon: bundle.meta!.icon, enabled: false,
     })
     expect(f.manager.listBundles).toHaveBeenCalledExactlyOnceWith({ names: [bundle.name] })
     const noMeta = { ...bundle }

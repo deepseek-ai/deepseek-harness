@@ -41,9 +41,11 @@ export type RecommendationDetails =
     readonly status: 'available'
     readonly title: LocalizedText
     readonly description: LocalizedText
+    /** Self-contained package artwork for the card, when available. */
+    readonly icon?: string | undefined
     readonly enabled: boolean
     /** Present for an official connector, whose account the user connects on its Plugins page. */
     readonly connector?: true
   }
-  | { readonly status: 'installable'; readonly title: LocalizedText; readonly description: LocalizedText }
+  | { readonly status: 'installable'; readonly title: LocalizedText; readonly description: LocalizedText; readonly icon: string }
   | { readonly status: 'refused'; readonly reason: 'unknown' | 'unavailable' | 'not-live-root' | 'closing' }
