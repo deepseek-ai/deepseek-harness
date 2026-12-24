@@ -168,6 +168,28 @@ describe('Cordis fiber tasks', () => {
     expect(fiber.signal.aborted).toBe(true)
   })
 
+  it('waits for a task whose callback starts unloading synchronously', async () => {
+    const ctx = root()
+    const gate = Promise.withResolvers<undefined>()
+    const timeline: string[] = []
+    const fiber = ctx.plugin((ctx) => {
+      ctx.effect(() => () => timeline.push('disposed'))
+    })
+    await fiber
+    let disposing: Promise<void> | undefined
+    const task = fiber.task(() => {
+      disposing = fiber.dispose()
+      return gate.promise
+    })
+    expect(disposing).toBeDefined()
+    await sleep()
+    expect(timeline).toEqual([])
+    gate.resolve(undefined)
+    await task
+    await disposing
+    expect(timeline).toEqual(['disposed'])
+  })
+
   it('supports the root fiber before its first restart', async () => {
     const ctx = root()
     const gate = Promise.withResolvers<undefined>()

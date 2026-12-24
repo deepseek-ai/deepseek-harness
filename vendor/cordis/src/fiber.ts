@@ -768,11 +768,13 @@ export class Fiber {
   }
 
   private async _unload() {
+    // A task callback may start unloading synchronously. Yield once before
+    // capturing the execution so its task is registered when the set is awaited.
+    if (this._execution) await Promise.resolve()
     const execution = this._execution
     this._execution = undefined
-    // The state transition happens after this callback returns; let abort
-    // listeners observe the new state before they run.
-    queueMicrotask(() => execution?.controller?.abort())
+    // Aborted after the transition completes, so that abort listeners may change the state.
+    execution?.controller?.abort()
     // Dependents are notified when this fiber leaves ACTIVE, but may still
     // access its services during their own teardown, so the effects of this
     // fiber are only disposed after every dependent has unloaded.
