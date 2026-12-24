@@ -414,7 +414,7 @@ export class ScheduleService extends TypertRemoteService {
   async submit(id: ScheduleId, candidate: AutomationCandidate): Promise<void> {
     this.ctx.fiber.assertActive()
     const runtime = this.runtime
-    if (this.ownerSignal.aborted || runtime === undefined) {
+    if (this.owner.signal !== this.ownerSignal || runtime === undefined) {
       throw new SourceError('The Schedule runtime is unavailable.', 'SOURCE_TASK_RECEIVER_UNAVAILABLE')
     }
     await runtime.deliverSource(id, candidate)
