@@ -71,6 +71,7 @@
     "duplication": "jscpd --config .jscpd.json packages scripts",
     "test": "pnpm run build:native-system && vitest run",
     "test:coverage": "pnpm run build:native-system && vitest run --coverage",
+    "build:native-cua": "tsx scripts/build-native-cua.ts",
     "build:native-system": "tsx native/system/scripts/build.ts --host-addon-only",
     "test:coverage:partitioned": "tsx scripts/run-coverage-partitions.ts",
     "test:coverage:merge-shards": "tsx scripts/merge-coverage-shards.ts",

@@ -1236,7 +1236,7 @@ export interface Config {
 - `source`: [`packages/computer-use/cua-macos/src/index.ts`](../packages/computer-use/cua-macos/src/index.ts)
 
 ```ts config-catalog
-/** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
+/** Helper selection, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
   /** Window watch lifetime in milliseconds after each use. The literal "off" disables watches for this connection. */
   recentActivityWindowMs: number | 'off'
@@ -1251,11 +1251,7 @@ export interface Config extends CuaConfig {
   }
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
-  /**
-   * Source-build signing: `ad-hoc` (default) binds grants to the code hash;
-   * an object selects an existing certificate in an explicitly configured keychain.
-   * Installed packages and `helperPath` keep their own signature.
-   */
+  /** Retained for existing profiles. Only the build environment selects the signing identity. */
   sourceSigning: SourceSigning
 }
 
@@ -1268,7 +1264,7 @@ interface InputGap {
   events: 'keyboard' | 'all'
 }
 
-/** Signature selected for source builds; certificates are created and unlocked by the developer. */
+/** Legacy signing selection accepted in profiles but ignored by the provider. */
 export type SourceSigning = 'ad-hoc' | {
   /** Existing codesign certificate name or SHA-1 fingerprint, without a leading dash or whitespace. */
   identity: string

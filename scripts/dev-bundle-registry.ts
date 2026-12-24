@@ -49,13 +49,16 @@ class Interrupted extends Error {
  * @param args - pnpm arguments.
  * @param signal - abort signal that stops the child on SIGINT/SIGTERM.
  * @param label - step name used in the failure message.
+ * @param env - environment overrides for this command only.
  */
-async function runStep(root: string, args: readonly string[], signal: AbortSignal, label: string): Promise<void> {
+async function runStep(
+  root: string, args: readonly string[], signal: AbortSignal, label: string, env: NodeJS.ProcessEnv = {},
+): Promise<void> {
   const invocation = pnpmInvocationFor(args)
   let result
   try {
     result = await execa(invocation.command, invocation.args, {
-      cwd: root, stdio: 'inherit', reject: false, killDescendants: true, cancelSignal: signal,
+      cwd: root, env, stdio: 'inherit', reject: false, killDescendants: true, cancelSignal: signal,
     })
   } catch (error) {
     if (signal.aborted) throw new Interrupted(label)
@@ -121,7 +124,7 @@ async function main(): Promise<void> {
     verifyReleaseVersions(root)
 
     // 2. Current official artifacts, so the run never serves an earlier build.
-    await runStep(root, ['run', 'build:official'], abort.signal, 'build:official')
+    await runStep(root, ['run', 'build:official'], abort.signal, 'build:official', { DSH_SKIP_CUA_HELPER_BUILD: '1' })
     verifyBuiltBundles({ entries, packages })
     if (selection.members.some(member => member.name === '@deepseek-ai/dsh-cua-macos')) {
       await runStep(root, ['--dir', 'packages/computer-use/cua-macos', 'run', 'build:native'], abort.signal, 'CUA native build')

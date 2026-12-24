@@ -1,26 +1,30 @@
-/** Managed native compilation and platform-owned executable resolution. */
-import { mkdir, readFile } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
-import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
-import type { SubprocessOutcome, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+/** Read the source checkout's native helper selection without changing any build output. */
+import { constants } from 'node:fs'
+import { access, readFile, stat } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { z } from 'zod'
+import { NativeError } from './native-client.ts'
 
-/** Compiler invocation and lock shared by preparations using the same scratch files. */
-interface NativeCompilerBuild {
+const Selection = z.union([
+  z.strictObject({ variant: z.literal('skipped') }),
+  z.strictObject({ variant: z.enum(['dev', 'release']), generation: z.string().regex(/^[a-f0-9]{64}$/) }),
+])
+
+/** Inputs for resolving a prebuilt helper at provider activation. */
+export interface NativeHelperSpec {
+  /** Platform provider package directory. */
   packageRoot: string
-  subprocess: Pick<SubprocessRuntime, 'spawn'>
-  signal: AbortSignal
-  timeoutMs: number
-  graceMs: number
-  argv: string[]
-  /** Compiler lock target; shared across outputs that write the same intermediate build files. */
-  lockPath: string
+  /** Architecture of the host that runs the helper. */
+  architecture: 'arm64' | 'x64'
+  /** Receives notices for skipped builds. */
+  logger: { warn(message: string): void }
 }
 
 /**
  * Recognize a declared package directory inside a DSH source checkout.
  * @param packageRoot - Real directory containing the platform package.
  * @param directory - Repository-relative source directory owned by that provider.
- * @returns Whether source compilation is permitted at this location.
+ * @returns Whether to use the checkout's selection instead of an installed payload.
  */
 export async function sourceNativePackage(packageRoot: string, directory: string): Promise<boolean> {
   const root = resolve(packageRoot, '../../..')
@@ -35,37 +39,30 @@ export async function sourceNativePackage(packageRoot: string, directory: string
 }
 
 /**
- * Run the compiler under its build lock, then resolve the platform-owned executable.
- * @param spec - Compiler and resource limits, with a callback locating the built executable.
- * @returns Platform executable path after managed process cleanup.
+ * Resolve the immutable generation selected by a local build, never a previous generation or installed binary.
+ * @param spec - Source package and host inputs.
+ * @param platform - Native provider that owns the selected executable.
+ * @returns The executable path, or undefined only if the build explicitly skipped this helper.
+ * @throws NativeError if the selection or its executable is missing or invalid.
  */
-export async function buildNativeExecutable(
-  spec: NativeCompilerBuild & { resolveExecutable: () => Promise<string> },
-): Promise<string> {
-  spec.signal.throwIfAborted()
-  await mkdir(dirname(spec.lockPath), { recursive: true })
-  const signal = AbortSignal.any([spec.signal, AbortSignal.timeout(spec.timeoutMs)])
-  return withFileLock(spec.lockPath, async () => {
-    await compileNative(spec, signal)
-    return spec.resolveExecutable()
-  }, { waitMs: spec.timeoutMs, signal })
-}
-
-async function compileNative(spec: NativeCompilerBuild, signal: AbortSignal): Promise<void> {
-  const handle = spec.subprocess.spawn({
-    argv: spec.argv,
-    cwd: spec.packageRoot, signal, graceMs: spec.graceMs,
-    stdio: { stdin: 'ignore', stdout: { maxBytes: 65_536 }, stderr: { maxBytes: 65_536 } },
-  })
-  let outcome: SubprocessOutcome
-  try { outcome = await handle.done } finally {
-    try { handle.terminate() } finally {
-      if (!await handle.waitForExit()) throw new Error('Computer use preparation did not release its managed process range')
+export async function sourceNativeHelper(spec: NativeHelperSpec, platform: 'macos' | 'windows'): Promise<string | undefined> {
+  const { packageRoot, architecture, logger } = spec
+  const directory = join(packageRoot, 'native', '.build', 'prepared', architecture)
+  const path = join(directory, 'selection.json')
+  try {
+    const selection = Selection.parse(JSON.parse(await readFile(path, 'utf8')))
+    if (selection.variant === 'skipped') {
+      logger.warn('The build skipped the Computer Use helper. Computer Use is unavailable. Run pnpm run build:native-cua and restart DSH to enable it.')
+      return undefined
     }
-  }
-  signal.throwIfAborted()
-  if (outcome.exitCode !== 0 || outcome.signal !== null) {
-    const diagnostics = `${handle.collected.stdout?.readFrom(0).text ?? ''}${handle.collected.stderr?.readFrom(0).text ?? ''}`
-    throw new Error(`Computer Use native preparation failed (${String(outcome.exitCode)}, ${String(outcome.signal)}): ${diagnostics}`)
+    const application = selection.variant === 'dev' ? 'DSH Computer Use Dev.app' : 'DSH Computer Use.app'
+    const executable = platform === 'macos'
+      ? join(directory, selection.generation, application, 'Contents', 'MacOS', 'dsh-cua-native')
+      : join(directory, selection.generation, 'dsh-cua-windows.exe')
+    if (!(await stat(executable)).isFile()) throw new NativeError('NATIVE_HELPER_INVALID', `Not a file: ${executable}`)
+    await access(executable, platform === 'macos' ? constants.X_OK : constants.R_OK)
+    return executable
+  } catch (cause) {
+    throw new NativeError('NATIVE_HELPER_UNAVAILABLE', `Cannot load the Computer Use helper selected by ${path}. Run pnpm run build:native-cua on the target platform and restart DSH.`, { cause })
   }
 }

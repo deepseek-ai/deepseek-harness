@@ -14,6 +14,7 @@
 - 启用 Node.js TypeScript 类型剥离。仓库构建脚本用 tsdown 的 native 配置加载器加载 `tsdown.config.ts`，并把[编译器入口](#typescript-project-layout)作为 TypeScript 文件启动，因此当 `NODE_OPTIONS` 含 `--no-experimental-strip-types` 或 Node.js 构建缺少 TypeScript 支持时会失败；`pnpm run build` 会先检查这一条件并指出原因。
 - 启用了 Corepack 的 pnpm。仓库在 `package.json` 中固定使用 `pnpm@11.28.5`；如果 `pnpm --version` 无法通过 Corepack 解析，请先运行 `corepack enable`。
 - Git 2.26 或更高版本；钩子设置会启用 Git 的 worktree 专属配置扩展。
+- 构建自动电脑操作辅助程序时，macOS 需要安装包含 Swift 6 和 Python 3 的 Apple Command Line Tools，Windows 需要安装 .NET 10 SDK。不需要自动电脑操作时，参见[辅助程序选择](#cua-helper-build)。
 - 可选：一个 DeepSeek API key，用于 Web、headless 和 ACP（Agent Client Protocol）自动化 agent（智能体）演示以及真实 API 的 e2e 测试。
 
 ### Windows 与 WSL 2
@@ -107,7 +108,15 @@ tsdown --env.DSH_BUILD_FACE client
 pnpm run build:web
 ```
 
-在 macOS 和 Windows 上，产物还包括自动电脑操作的 animator：机器上装有 Swift 工具链或 .NET SDK 时，`pnpm --dir packages/computer-use/cua-animations run build:native` 与上述步骤并行运行，它失败则 build 失败。机器上没有该工具链时，build 打印一条警告并跳过 animator。
+<a id="cua-helper-build"></a>
+
+**自动电脑操作辅助程序。** `pnpm run build:artifacts` 和 `pnpm run build` 还会为当前 macOS 或 Windows 主机的架构（arm64 或 x64）构建辅助程序。Linux 没有对应的构建目标。修改原生源码后，运行 `pnpm run build:native-cua` 可单独重建辅助程序，然后重启 DSH。启动 DSH 和激活插件时都不编译或签名。
+
+在 macOS 上，`--profile official` 或 `DSH_BUILD_CLIENT_PROFILE=official` 选择正式版 Bundle ID，需要 [Developer ID 签名](../packages/computer-use/cua-macos/README.zh.md#use-this-package)。其他构建使用开发版标识。[Windows 辅助程序](../packages/computer-use/cua-windows/README.zh.md#setup)自带运行时。本地构建在提供方包内写入 `native/.build/prepared/<arch>/selection.json`，与发布任务提供的 `native/bin` 产物分开存放。
+
+构建时不需要本地辅助程序（例如 CI 只检查客户端产物），可设置 `DSH_SKIP_CUA_HELPER_BUILD=1`。即使已有旧产物，构建也会记录本次跳过的选择。Host 能正常启动，但除非用 `helperPath` 指定绝对路径，否则提供方不注册自动电脑操作工具。取消设置并重新构建即可恢复本地辅助程序。选择记录缺失或无效会导致激活失败，不视为主动跳过。
+
+自动电脑操作的 animator 独立构建。在 macOS 和 Windows 上，机器装有 Swift 工具链或 .NET SDK 时，`pnpm --dir packages/computer-use/cua-animations run build:native` 与上述步骤并行运行。编译错误会导致构建失败。缺少工具链时，构建会警告并跳过 animator，但不会因此跳过辅助程序。
 
 `pnpm run build:check` 只并发运行 `tsc -p tsconfig.host.json` 与 `tsc -p tsconfig.client.json`。project mode 依据磁盘上已有的包声明检查各 aggregate 的仓库级测试和脚本 program，从不编译 reference，因此 `build:check` 既不检测也不重建缺失或过期的 `build:artifacts` 产物；产物缺失时表现为编译器错误。`pnpm run build` 把两组步骤作为一张[调度](../scripts/run-gates.ts)依赖图运行：每个 aggregate 检查在本 face 的包编译完成后立即开始，与其余产物步骤重叠执行。三个命令中，`DSH_GATE_CONCURRENCY` 限制并发步骤数（`1` 按依赖顺序执行），`DSH_GATE_FAIL_FAST=1` 在第一个失败时停止其余步骤；否则失败只跳过其依赖方，因此会报告所有相互独立的错误。失败步骤打印自身输出，任一失败都以非零状态退出且不写 client build record。
 
@@ -128,7 +137,9 @@ PR 产物 builder 运行 `build:artifacts`；必需的 Linux 与 Windows 普通�
 
 Typert 通过 `tsconfig.host.json` 分析 Host 类型，在包编译之前生成 Host 反射和 Host-for-Client Remote 声明。仅源码的 [`generate-typert.ts`](../scripts/generate-typert.ts) 阶段拒绝依赖构建产物的工作区导入，包括经由依赖回到生成声明的元数据依赖。Host tsdown 转换源码装饰器，但不重复生成元数据；Client tsdown 同样使用已有元数据。`pnpm run typecheck` 生成元数据，按 reference 顺序编译 Host 与 Client 包，并在每个 aggregate 的包编译完成后以 `tsc -b` 检查它。该命令跳过 native addon、bundle、Web 和 client build record。`lint`、`lint:fix` 与 `doc-typecheck` 通过 `compile-referenced-projects.ts host-contracts` 准备元数据与 Host 包声明；生成失败时不启动依赖它的编译。这些仅生成声明的命令不更新运行时 bundle；启动或测试构建产物之前应运行 `build:artifacts`。 文档围栏用 `ts` 表示 Host API，用 `ts client` 表示 Client API；检查器使用各自的聚合选项与包引用分别编译两侧。
 
-`pnpm run build` 与 `build:artifacts` 会内联根包版本、七位源码 commit，并在 Git 报告本地变化时内联 dirty 标记；调用方提供的其他 `DSH_CLIENT_*` 值也会被继承。`pnpm run build:official` 是与 CI 和 release 产物构建等价的跨平台本地命令，并省略本地 dirty 标记。每次 `build` 或 `build:artifacts` 成功后都会写入一份被 gitignore 的记录，把精确公开值与 Vite 输出及动态 client bundle 绑定；release 打包和 built Web 测试会拒绝缺少记录或被后续局部构建改动的产物。`pnpm run dev:web` 会先执行 `build:artifacts`（`--skip-build` 则复用现有产物树），再读取一次当前版本和 Git 状态，并在本次会话的所有 watcher stage 之间共享该环境；它不会校验完整构建记录，因为 watcher stage 会重写记录覆盖的产物。
+默认情况下，`pnpm run build` 与 `build:artifacts` 会内联根包版本、七位源码 commit，并在 Git 报告本地变化时内联 dirty 标记。除非指定了具名构建配置，否则还会继承调用方提供的其他 `DSH_CLIENT_*` 值。`pnpm run build:official` 选择 `official` 配置，省略本地 dirty 标记。每次产物构建成功后都会写入一份由 Git 忽略的记录，把精确公开值与 Vite 输出及动态 client bundle 绑定。发布打包和已构建 Web 测试会拒绝缺少记录或被后续局部构建改动的产物。
+
+`pnpm run dev:web` 先执行 `build:artifacts`（`--skip-build` 则复用现有产物）。设置 `DSH_BUILD_CLIENT_PROFILE=official` 可以让初次构建和后续客户端重建都使用正式配置。本次会话的所有 watcher 共享同一份版本、Git 状态和解析后的构建配置。由于 watcher 会重写客户端产物，`dev:web` 不校验完整构建记录。
 
 `pnpm run build --profile local` 显式选择本地客户端品牌，保留仓库版本、commit 与 dirty 元数据，并丢弃继承的客户端标题及其他公开覆盖值。`build:official` 保留其精确的官方值。[Desktop 打包](../apps/desktop/packaging/README.zh.md#configuration-and-local-builds) 按签名模式选择 profile。
 

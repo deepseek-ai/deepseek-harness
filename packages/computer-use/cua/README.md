@@ -137,7 +137,7 @@ When a skill registry is mounted, the native provider registers the [`computer-u
 
 Providers declaring `systemInput: true` implement explicit system input for all six methods, including keyboard modifiers around system clicks and drags. The shared executor uses `requireSystemInputApproval` for session consent, validates arguments, and rejects delegated system input before dispatch. After approval, the executor attempts to activate the target application before dispatching, and if reactivation fails, stops that call with `SYSTEM_INPUT_APPROVED` (including the activation failure) without sending input so the Agent can check the failure and window state before retrying. Providers without this capability reject the option and receive no new native parameters.
 
-Permission responses identify their platform and report only the state that platform can observe. The shared page renders the controls those observations support. Before platform identification, it shows neutral observation and input rows without system actions. Native providers use the shared build lock and compiler cleanup. The macOS provider reads its signed application receipt after compilation completes under the same lock.
+Permission responses identify their platform and report only the state that platform can observe. The shared page renders the controls those observations support. Before platform identification, it shows neutral observation and input rows without system actions. Native providers use a prebuilt helper. If the [source build](../../../docs/development.md#cua-helper-build) explicitly skipped it and no `helperPath` is set, the provider warns and registers neither its services nor its tools.
 
 <details>
 <summary>Shared execution and platform ownership</summary>

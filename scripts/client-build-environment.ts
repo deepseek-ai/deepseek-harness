@@ -180,37 +180,46 @@ function clientBuildEnvironment(environment: NodeJS.ProcessEnv): ClientBuildEnvi
 }
 
 /**
+ * Parse the explicit build selector independently of the public client environment.
+ * @param value - Profile argument or DSH_BUILD_CLIENT_PROFILE, absent for an inherited environment.
+ * @returns The requested profile, or undefined when no selector was supplied.
+ * @throws If the selector is not a supported profile name.
+ */
+export function parseClientBuildProfile(value: string | undefined): 'official' | 'local' | undefined {
+  if (value === undefined || value === 'official' || value === 'local') return value
+  throw new Error(`unknown client build profile ${JSON.stringify(value)}; expected "official" or "local"`)
+}
+
+/**
  * Resolve the exact public environment selected for a complete client build.
  * Named profiles discard inherited public overrides. Local builds retain the supplied
  * commit, version, and true dirty marker; repositoryClientBuildEnvironment supplies that metadata.
  * @param environment - parent process environment.
- * @param profile - explicit profile, or the non-public selector when omitted.
+ * @param selector - explicit profile, or the non-public selector when omitted.
  * @returns the inherited public values when no profile is selected, otherwise the named profile.
  */
 export function resolveClientBuildEnvironment(
   environment: NodeJS.ProcessEnv,
-  profile: string | undefined = environment[CLIENT_BUILD_PROFILE_SELECTOR],
+  selector: string | undefined = environment[CLIENT_BUILD_PROFILE_SELECTOR],
 ): ClientBuildEnvironment {
+  const profile = parseClientBuildProfile(selector)
   if (profile === undefined) return clientBuildEnvironment(environment)
-  if (profile === 'official' || profile === 'local') {
-    const commitHash = environment[CLIENT_COMMIT_HASH_VARIABLE]
-    const version = environment[CLIENT_VERSION_VARIABLE]
-    if (commitHash === undefined) {
-      throw new Error(`${CLIENT_COMMIT_HASH_VARIABLE} is required for the ${profile} client build profile`)
-    }
-    if (version === undefined) {
-      throw new Error(`${CLIENT_VERSION_VARIABLE} is required for the ${profile} client build profile`)
-    }
-    return {
-      DSH_CLIENT_COMMIT_HASH: commitHash,
-      DSH_CLIENT_VERSION: version,
-      ...(profile === 'official' ? OFFICIAL_CLIENT_BUILD_ENVIRONMENT : {
-        DSH_CLIENT_BUILD_PROFILE: 'local',
-        ...(environment.DSH_CLIENT_GIT_DIRTY === 'true' ? { DSH_CLIENT_GIT_DIRTY: 'true' } : {}),
-      }),
-    }
+  const commitHash = environment[CLIENT_COMMIT_HASH_VARIABLE]
+  const version = environment[CLIENT_VERSION_VARIABLE]
+  if (commitHash === undefined) {
+    throw new Error(`${CLIENT_COMMIT_HASH_VARIABLE} is required for the ${profile} client build profile`)
   }
-  throw new Error(`unknown client build profile ${JSON.stringify(profile)}; expected "official" or "local"`)
+  if (version === undefined) {
+    throw new Error(`${CLIENT_VERSION_VARIABLE} is required for the ${profile} client build profile`)
+  }
+  return {
+    DSH_CLIENT_COMMIT_HASH: commitHash,
+    DSH_CLIENT_VERSION: version,
+    ...(profile === 'official' ? OFFICIAL_CLIENT_BUILD_ENVIRONMENT : {
+      DSH_CLIENT_BUILD_PROFILE: 'local',
+      ...(environment.DSH_CLIENT_GIT_DIRTY === 'true' ? { DSH_CLIENT_GIT_DIRTY: 'true' } : {}),
+    }),
+  }
 }
 
 /**
