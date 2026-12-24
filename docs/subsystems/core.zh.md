@@ -626,22 +626,6 @@ Source: [`packages/core/agent-default-model/src/index.ts`](../../packages/core/a
 
 Concrete agent driver service that registers its creation factory on `ctx.agents`.
 
-```ts cordis-catalog
-/**
- * Create an agent and session under one caller-supplied identity, owned by
- * the accessing fiber. Delegates to `ctx.agents.create()`. When a persistence
- * backend is mounted, the session's durable identity is stored
- * before publication.
- * @param id - shared agent/session identity.
- * @param options - concrete loop options.
- * @param meta - optional fresh-session workspace metadata.
- * @returns the published running agent.
- */
-async create(id: SessionId, options: AgentOptions = {}, meta: Pick<SessionHeader, 'cwd'> = {}): Promise<Agent>
-```
-
-Types: [SessionHeader](persistence.zh.md)
-
 Source: [`packages/core/agent-loop/src/index.ts`](../../packages/core/agent-loop/src/index.ts)
 
 <a id="ctxagentpresets--agentpresetregistry"></a>

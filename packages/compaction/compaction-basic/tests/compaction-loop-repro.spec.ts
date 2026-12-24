@@ -8,7 +8,7 @@ import { type ToolCallId, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import * as LlmRetry from '@deepseek-ai/dsh-llm-retry'
@@ -214,7 +214,7 @@ describe('CBR-001: a real-loop checkpoint is a valid boundary on both sides', ()
   it('uses the recorded model selection for post-step pressure', async () => {
     const { ctx } = await harness(8)
     try {
-      const agent = await ctx.agentLoop.create(brandString<SessionId>('routed-pressure'), {
+      const agent = await createTestAgent(ctx, brandString<SessionId>('routed-pressure'), {
         provider: 'unconfigured-agent-fallback',
         model: 'unconfigured-agent-fallback',
       })
@@ -236,7 +236,7 @@ describe('CBR-001: a real-loop checkpoint is a valid boundary on both sides', ()
   it('runs automatic pressure between the completed tool step and the next step', async () => {
     const { ctx } = await harness(8)
     try {
-      const agent = await ctx.agentLoop.create(brandString<SessionId>('post-step-order'), { provider: 'mock', model: 'mock' })
+      const agent = await createTestAgent(ctx, brandString<SessionId>('post-step-order'), { provider: 'mock', model: 'mock' })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'do tool work' }], source: { kind: 'user' } }))
       await waitForIdle(ctx, agent)
 
@@ -268,7 +268,7 @@ describe('CBR-001: a real-loop checkpoint is a valid boundary on both sides', ()
   it('the head checkpoint the loop lands is a balanced cut on both sides', async () => {
     const { ctx } = await harness(8)
     try {
-      const agent = await ctx.agentLoop.create(brandString<SessionId>('repro'), { provider: 'mock', model: 'mock' })
+      const agent = await createTestAgent(ctx, brandString<SessionId>('repro'), { provider: 'mock', model: 'mock' })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'do a long multi-step task' }], source: { kind: 'user' } }))
       await waitForIdle(ctx, agent)
 
@@ -344,7 +344,7 @@ describe('token pressure after loop-admitted system prompts', () => {
         }, { surfaceOp: { op: 'replace', startSeq: node, endSeq: node }, sourceEventSeqs: [node] })
         return { kind: 'retry' }
       })
-      const agent = await ctx.agentLoop.create(brandString<SessionId>('prompt-pressure'), { provider: 'mock', model: 'mock' })
+      const agent = await createTestAgent(ctx, brandString<SessionId>('prompt-pressure'), { provider: 'mock', model: 'mock' })
       // Eager replay must observe the same anchor as a fresh reader of the finished log.
       ctx.tokenMeter.measure(agent.session)
       for (const nextPrompt of [prompt, 'expanded guidance '.repeat(20), 'short', '']) {
@@ -581,7 +581,7 @@ describe('summary route after a switch to a model that undercounts in the estima
     const adapter = new TwoWindowAdapter()
     ctx.llm.registerAdapter(['big', 'small', 'other'], adapter)
     const compact = new BasicCompactionEngine(ctx, { headroomTokens: 0, maxTokens: 64, maxOverflowRetries })
-    const agent = await ctx.agentLoop.create(brandString<SessionId>(`switch-${maxOverflowRetries}`), { provider: 'big', model: 'big' })
+    const agent = await createTestAgent(ctx, brandString<SessionId>(`switch-${maxOverflowRetries}`), { provider: 'big', model: 'big' })
     const prompt = async (text: string): Promise<void> => {
       agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
       await agent.whenIdle()
@@ -667,7 +667,7 @@ describe('model-switch pressure before the step opens', () => {
       await ctx.plugin(TokenMeter)
       ctx.llm.registerAdapter(['mock', 'small'], adapter)
       void new StoppableEngine(ctx, { auto: true, headroomTokens: 0, maxTokens: 32, thresholdRatio: 0.5, quoteTokens: 0 })
-      const agent = await ctx.agentLoop.create(brandString<SessionId>('switch-stop'), { provider: 'mock', model: 'mock' })
+      const agent = await createTestAgent(ctx, brandString<SessionId>('switch-stop'), { provider: 'mock', model: 'mock' })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } }))
       await agent.whenIdle()
       expect(ctx.tokenMeter.measure(agent.session).totalTokens).toBeGreaterThan(300)

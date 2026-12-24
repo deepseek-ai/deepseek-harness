@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import * as AgentInstructions from '@deepseek-ai/dsh-agent-instructions'
@@ -221,7 +222,7 @@ async function selectBuildHost(ctx: Context, agent: Agent, cwd: string): Promise
 }
 
 async function createAgent(ctx: Context, cwd: string): Promise<Agent> {
-  return await ctx.agentLoop.create(brandString<SessionId>('checkout-context'), { provider: 'scripted', model: 'scripted' }, { cwd })
+  return await createTestAgent(ctx, brandString<SessionId>('checkout-context'), { provider: 'scripted', model: 'scripted' }, { cwd })
 }
 
 /** Send one user turn and wait for the driver to return to idle. */
