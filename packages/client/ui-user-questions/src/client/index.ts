@@ -46,7 +46,7 @@ type ClientQuestionNext = Parameters<QuestionListener>[1]
 type ClientQuestionAnswer = Awaited<ReturnType<QuestionListener>>
 
 /** Required services: Agent scopes, Remote Events, Session UI, Slot registry, conversation nodes, and copy. */
-export const inject = ['sessions', 'remote', 'remote.userQuestions', 'uiSession', 'slots', 'locale', 'uiConversation']
+export const inject = ['sessions', 'remote', 'remote:userQuestions', 'uiSession', 'slots', 'locale', 'uiConversation']
 
 /** One card and the composer seat it moves in and out of. */
 interface QuestionCard {

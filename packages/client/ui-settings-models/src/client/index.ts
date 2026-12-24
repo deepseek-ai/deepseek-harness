@@ -18,6 +18,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face
 // (settings/credentials invalidations ride the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import { auxiliaryActions } from './AuxiliaryModels.tsx'
+import { registerPluginModels } from './PluginModels.tsx'
 import { ModelsSection } from './ModelsSection.tsx'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
@@ -70,7 +72,7 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
  * constrained; registration depends on each slot through `slots.inject()`.
  */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.models',
+  'slots', 'locale', 'remote', 'remote:credentials', 'remote:llm', 'remote:settings', 'remote:models',
   'configForms', 'settingsSchema',
 ]
 
@@ -105,6 +107,15 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
     schema,
     t,
   })
+  ctx.inject(['modelDirectories'], (child) => {
+    const settings = child.configForms.describe()
+    const catalog = child.modelDirectories.catalogState
+    registerPluginModels(child, {
+      ...auxiliaryActions(controller, operations),
+      t, hooks: { settings, catalog },
+      reload: () => controller.reloadAuxiliary(),
+    })
+  })
   const deepSeekOnboardingInjected = (): DeepSeekOnboardingInjected => ({
     track: (name, attributes) => ctx.get('productAnalytics')?.track(name, attributes),
     controller,
@@ -132,6 +143,8 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
       ctx.remote.$on('credentials/record-updated', refreshModels),
       ctx.remote.$on('credentials/reference-updated', refreshModels),
       ctx.remote.$on('llm/adapters-updated', refreshModels),
+      ctx.remote.$on('llm/models-updated', refreshModels),
+      ctx.remote.$on('auxiliary-model/changed', refreshModels),
       ctx.on('connection/reset', refreshModels),
     ]
     return () => {

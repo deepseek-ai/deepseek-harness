@@ -10,16 +10,22 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import Storage from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { RemoteError, type PeerId, type Principal, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
-import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import WorkspaceRegistry, {
+  EnvironmentResourcesInvalidError, EnvironmentUnknownError, type Environment,
+} from '@deepseek-ai/dsh-workspace'
+import type { EnvironmentId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import RemoteAccessService, { type RemoteAccessCondition, type RemoteAccessRole } from '@deepseek-ai/dsh-api-remote-access'
 import WorkspaceController from '../src/index.ts'
 import { DEFAULT_WORKSPACE_DIRECTORY } from '../src/default-workspace.ts'
 import { WorkspaceFeed } from '../src/feed.ts'
-import type { WorkspaceFollowFrame } from '../src/types.ts'
+import type { EnvironmentView, WorkspaceFollowFrame } from '../src/types.ts'
 import { MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { DirectoryResource } from '@deepseek-ai/dsh-workspace/types'
+
+/** Directory resources of the given paths, in order. */
+const dirs = (...paths: string[]): DirectoryResource[] => paths.map(path => ({ kind: 'dir', path }))
 
 // The controller relays whatever families the providers report; this suite merges its own.
 declare module '@deepseek-ai/dsh-workspace/types' {
@@ -121,6 +127,16 @@ async function nextFrame(
   return next.value
 }
 
+/** The Remote value the stream and the commands deliver for one registry environment. */
+function viewOf(environment: Environment): EnvironmentView {
+  return {
+    environmentId: environment.id,
+    resources: environment.resources.map(resource => ({ kind: 'dir', path: resource.path })),
+    createdAt: environment.createdAt,
+    updatedAt: environment.updatedAt,
+  }
+}
+
 describe('WorkspaceController commands', () => {
   it('serializes concurrent path adoption and preserves an existing title', async () => {
     const { controller, root } = await harness()
@@ -143,7 +159,7 @@ describe('WorkspaceController commands', () => {
     })
   })
 
-  it('maps invalid paths, blank names, conflicts, and unknown ids to stable failures', async () => {
+  it('maps invalid paths, blank names, and unknown ids to stable failures, and accepts a title that another workspace holds', async () => {
     const { controller, root } = await harness()
     const first = await controller.create({ path: stageDir(root, 'first') })
     const second = await controller.create({ path: stageDir(root, 'second') })
@@ -156,8 +172,9 @@ describe('WorkspaceController commands', () => {
     await expect(controller.rename({ workspaceId: first.workspace.workspaceId, title: '  ' }))
       .rejects.toMatchObject({ code: 'gateway/bad-request' })
     await controller.rename({ workspaceId: first.workspace.workspaceId, title: 'occupied' })
+    // Titles are not identities: a second Workspace takes a title that another one holds.
     await expect(controller.rename({ workspaceId: second.workspace.workspaceId, title: ' occupied ' }))
-      .rejects.toMatchObject({ code: 'workspace/name-conflict' })
+      .resolves.toMatchObject({ workspace: { workspaceId: second.workspace.workspaceId, title: 'occupied' } })
     await expect(controller.delete({ workspaceId: 'missing' as WorkspaceId }))
       .rejects.toMatchObject({ code: 'workspace/not-found' })
   })
@@ -367,6 +384,81 @@ describe('WorkspaceController commands', () => {
     await expect(controller.unpinSession({ sessionId: session.id }))
       .resolves.toEqual({ pinnedSessionIds: [] })
   })
+
+  it('replaces the resources of the environment a Workspace owns', async () => {
+    const { controller, ctx, root } = await harness()
+    const environments = ctx.workspaceRegistry.environments
+    const shop = stageDir(root, 'shop')
+    const docs = stageDir(root, 'docs')
+    const { workspace } = await controller.create({ path: shop })
+    const environmentId = workspace.defaultEnvironmentId
+    const { createdAt } = environments.require(environmentId)
+
+    const { environment: changed } = await controller.updateEnvironment({ environmentId, resources: dirs(docs, shop) })
+    expect(changed).toEqual({ environmentId, resources: [{ kind: 'dir', path: docs }, { kind: 'dir', path: shop }], createdAt, updatedAt: expect.any(String) })
+    expect(changed).toEqual(viewOf(environments.require(environmentId)))
+    // The Workspace keeps the environment, and its row reports the new main directory.
+    await expect(controller.create({ path: docs })).resolves.toMatchObject({
+      created: false, workspace: { workspaceId: workspace.workspaceId, defaultEnvironmentId: environmentId, path: docs },
+    })
+
+    await expect(controller.updateEnvironment({ environmentId, resources: dirs(shop) })).resolves.toMatchObject({
+      environment: { environmentId, resources: [{ kind: 'dir', path: shop }] },
+    })
+    // Dropping a directory from the record touches no directory.
+    expect(existsSync(docs)).toBe(true)
+  })
+
+  it('reports which resources are unavailable now, also for a list no environment stores', async () => {
+    const { controller, root } = await harness()
+    const shop = stageDir(root, 'shop')
+    const docs = stageDir(root, 'docs')
+    const { workspace } = await controller.create({ path: shop })
+    await controller.updateEnvironment({ environmentId: workspace.defaultEnvironmentId, resources: dirs(shop, docs) })
+    await expect(controller.checkResources({ resources: dirs(shop, docs) })).resolves.toEqual({ unavailable: [] })
+    // A stored directory that disappears is reported, and so is one that was never stored.
+    rmSync(docs, { recursive: true })
+    const never = join(root, 'never-there')
+    await expect(controller.checkResources({ resources: dirs(never, shop, docs) })).resolves.toEqual({ unavailable: dirs(never, docs) })
+  })
+
+  it('maps a refused directory list and an unknown environment to stable failures', async () => {
+    const { controller, ctx, root } = await harness()
+    const environments = ctx.workspaceRegistry.environments
+    const directory = stageDir(root, 'kept')
+    const missing = join(root, 'missing')
+    const environmentId = (await controller.create({ path: directory })).workspace.defaultEnvironmentId
+    const kept = environments.require(environmentId)
+
+    await expect(controller.updateEnvironment({ environmentId, resources: dirs(directory, missing) })).rejects.toMatchObject({
+      code: 'workspace/environment-resources-invalid',
+      details: { resources: dirs(directory, missing) },
+      cause: expect.any(EnvironmentResourcesInvalidError),
+    })
+    await expect(controller.updateEnvironment({ environmentId, resources: dirs(directory, directory) })).rejects.toMatchObject({
+      code: 'workspace/environment-resources-invalid', details: { resources: dirs(directory, directory) },
+    })
+    await expect(controller.updateEnvironment({ environmentId, resources: dirs() })).rejects.toMatchObject({
+      code: 'workspace/environment-resources-invalid', details: { resources: dirs() },
+    })
+    await expect(controller.updateEnvironment({ environmentId: 'missing' as EnvironmentId, resources: dirs(directory) })).rejects.toMatchObject({
+      code: 'workspace/environment-not-found',
+      message: 'environment "missing" not found',
+      details: { environmentId: 'missing' },
+      cause: expect.any(EnvironmentUnknownError),
+    })
+    expect(environments.require(environmentId)).toEqual(kept)
+  })
+
+  it('propagates an unexpected failure of an environment write as it is', async () => {
+    const { controller, ctx, root } = await harness()
+    const { workspace: created } = await controller.create({ path: stageDir(root, 'project') })
+    const failure = new Error('environment storage failed')
+
+    vi.spyOn(ctx.workspaceRegistry.environments, 'setResources').mockRejectedValueOnce(failure)
+    await expect(controller.updateEnvironment({ environmentId: created.defaultEnvironmentId, resources: dirs(created.path) }))
+      .rejects.toBe(failure)
+  })
 })
 
 describe('WorkspaceController follow', () => {
@@ -396,6 +488,71 @@ describe('WorkspaceController follow', () => {
     }))
   })
 
+  it('rejects a committed Workspace record that names a missing environment', async () => {
+    const { ctx, root } = await harness()
+    const existing = await ctx.workspaceRegistry.create(stageDir(root, 'existing'))
+
+    // The registry refuses to store such a record, so the commit is announced directly.
+    expect(() => {
+      ctx.emit('domain/changed', {
+        domain: 'workspace',
+        table: 'workspaces',
+        key: existing.id,
+        operation: 'put',
+        value: {
+          title: existing.title,
+          defaultEnvironmentId: 'missing-environment',
+          sessionIds: [],
+          createdAt: existing.createdAt,
+          updatedAt: existing.updatedAt,
+        },
+      })
+    }).toThrow(expect.objectContaining({
+      errors: [expect.objectContaining({ code: 'ENVIRONMENT_UNKNOWN', environmentId: 'missing-environment' })],
+    }))
+  })
+
+  it('publishes the new main directory of the Workspace whose environment changed and nothing for another', async () => {
+    const { controller, ctx, root } = await harness()
+    const firstPath = stageDir(root, 'first')
+    const first = await ctx.workspaceRegistry.create(firstPath)
+    const otherPath = stageDir(root, 'other')
+    const other = await ctx.workspaceRegistry.create(otherPath)
+    const abort = new AbortController()
+    const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
+    await nextFrame(iterator)
+
+    const moved = stageDir(root, 'moved')
+    // The environment changes at a later instant than the Workspace record did.
+    await new Promise(resolve => setTimeout(resolve, 5))
+    const changed = await ctx.workspaceRegistry.environments.setResources(
+      first.defaultEnvironmentId, [{ kind: 'dir', path: moved }, { kind: 'dir', path: firstPath }],
+    )
+    // The view carries the environment's later instant, so a client keeps it over a view from before the change.
+    expect(Date.parse(changed.updatedAt)).toBeGreaterThan(Date.parse(first.updatedAt))
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'environment',
+      environment: {
+        environmentId: first.defaultEnvironmentId,
+        resources: [{ kind: 'dir', path: moved }, { kind: 'dir', path: firstPath }],
+        createdAt: changed.createdAt,
+        updatedAt: changed.updatedAt,
+      },
+    })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert',
+      workspace: { workspaceId: first.id, defaultEnvironmentId: first.defaultEnvironmentId, path: moved, updatedAt: changed.updatedAt },
+    })
+    // The next frame is this later change, so the environment change published nothing for the other Workspace.
+    await controller.rename({ workspaceId: other.id, title: 'still elsewhere' })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert', workspace: { workspaceId: other.id, title: 'still elsewhere', path: otherPath },
+    })
+
+    abort.abort()
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+  })
+
   it('starts a fresh feed with existing pins and follows their removal', async () => {
     const { controller, ctx, root } = await harness()
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('already-pinned'), meta: { cwd: root } })
@@ -421,12 +578,16 @@ describe('WorkspaceController follow', () => {
     const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'baseline',
-      value: { items: [], archivedSessionIds: [], pinnedSessionIds: [] },
+      value: { items: [], environments: [], archivedSessionIds: [], pinnedSessionIds: [] },
     })
 
+    // The environment of a new Workspace precedes the Workspace that names it.
     const first = await controller.create({ path: stageDir(root, 'first') })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'environment', environment: viewOf(ctx.workspaceRegistry.environments.require(first.workspace.defaultEnvironmentId)),
+    })
     await expect(nextFrame(iterator)).resolves.toMatchObject({
-      type: 'upsert', workspace: { workspaceId: first.workspace.workspaceId },
+      type: 'upsert', workspace: { workspaceId: first.workspace.workspaceId, defaultEnvironmentId: first.workspace.defaultEnvironmentId },
     })
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'order', workspaceIds: [first.workspace.workspaceId],
@@ -437,6 +598,9 @@ describe('WorkspaceController follow', () => {
     })
 
     const second = await controller.create({ path: stageDir(root, 'second') })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'environment', environment: { environmentId: second.workspace.defaultEnvironmentId },
+    })
     await expect(nextFrame(iterator)).resolves.toMatchObject({
       type: 'upsert', workspace: { workspaceId: second.workspace.workspaceId },
     })
@@ -474,12 +638,16 @@ describe('WorkspaceController follow', () => {
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'pinned', pinnedSessionIds: [],
     })
+    // The registry deletes a Workspace's environment after the Workspace.
     await controller.delete({ workspaceId: second.workspace.workspaceId })
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'order', workspaceIds: [first.workspace.workspaceId],
     })
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'remove', workspaceId: second.workspace.workspaceId,
+    })
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'environmentRemoved', environmentId: second.workspace.defaultEnvironmentId,
     })
 
     abort.abort()
@@ -516,6 +684,7 @@ describe('WorkspaceController follow', () => {
       type: 'baseline',
       value: {
         items: [expect.objectContaining({ workspaceId: shownId, sessionIds: [shared.id] })],
+        environments: [expect.objectContaining({ environmentId: shown.workspace.defaultEnvironmentId })],
         archivedSessionIds: [],
         pinnedSessionIds: [shared.id],
       },
@@ -534,11 +703,14 @@ describe('WorkspaceController follow', () => {
     await expect(nextFrame(iterator)).resolves.toEqual({ type: 'pinned', pinnedSessionIds: [] })
     await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [] })
     await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [shared.id] })
+    // The deletion of a Workspace the guest never received sends no `remove`; the id of its environment reaches every caller.
     await controller.delete({ workspaceId: hiddenId })
     await expect(nextFrame(iterator)).resolves.toEqual({ type: 'order', workspaceIds: [shownId] })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'environmentRemoved', environmentId: hiddenWorkspace.workspace.defaultEnvironmentId })
     await controller.delete({ workspaceId: shownId })
     await expect(nextFrame(iterator)).resolves.toEqual({ type: 'order', workspaceIds: [] })
     await expect(nextFrame(iterator)).resolves.toEqual({ type: 'remove', workspaceId: shownId })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'environmentRemoved', environmentId: shown.workspace.defaultEnvironmentId })
 
     abort.abort()
     await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
@@ -546,7 +718,8 @@ describe('WorkspaceController follow', () => {
 
   it('sends a non-owner a replace increment when a delivered Workspace loses visibility, so it can reappear', async () => {
     const { controller, ctx, root } = await harness()
-    const first = (await controller.create({ path: stageDir(root, 'first') })).workspace.workspaceId
+    const firstWorkspace = (await controller.create({ path: stageDir(root, 'first') })).workspace
+    const first = firstWorkspace.workspaceId
     const second = (await controller.create({ path: stageDir(root, 'second') })).workspace.workspaceId
     // One Remote call reads its bindings once, so visibility changes during the stream come from the condition.
     const allowedWorkspaces = new Set<string>([first, second])
@@ -573,18 +746,189 @@ describe('WorkspaceController follow', () => {
     expect(withoutFirst.type).toBe('replace')
     expect(ids(withoutFirst)).toEqual([second])
     allowedWorkspaces.delete(second)
-    const third = (await controller.create({ path: stageDir(root, 'third') })).workspace.workspaceId
+    const thirdWorkspace = (await controller.create({ path: stageDir(root, 'third') })).workspace
+    const third = thirdWorkspace.workspaceId
     const empty = await nextFrame(iterator)
     expect(empty.type).toBe('replace')
     expect(ids(empty)).toEqual([])
-    // A deletion reaches only a Client that received the Workspace.
+    expect(empty).toMatchObject({ value: { environments: [] } })
+    // A Workspace deletion reaches only a Client that received the Workspace.
     await controller.delete({ workspaceId: third })
     await expect(nextFrame(iterator)).resolves.toEqual({ type: 'order', workspaceIds: [] })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'environmentRemoved', environmentId: thirdWorkspace.defaultEnvironmentId })
 
-    // Restored: the Workspace reappears through an ordinary upsert.
+    // Restored: the Workspace reappears through an ordinary upsert, after the default environment the last replace withheld.
     allowedWorkspaces.add(first)
     await controller.rename({ workspaceId: first, title: 'restored' })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'environment', environment: { environmentId: firstWorkspace.defaultEnvironmentId, resources: [{ kind: 'dir', path: firstWorkspace.path }] },
+    })
     await expect(nextFrame(iterator)).resolves.toMatchObject({ type: 'upsert', workspace: { workspaceId: first, title: 'restored' } })
+
+    abort.abort()
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+  })
+
+  it('withholds the changed environment of a Workspace a non-owner lost, and replaces the state', async () => {
+    const { controller, ctx, root } = await harness()
+    const environments = ctx.workspaceRegistry.environments
+    const keptPath = stageDir(root, 'kept')
+    const kept = (await controller.create({ path: keptPath })).workspace
+    const lostPath = stageDir(root, 'lost')
+    const lost = (await controller.create({ path: lostPath })).workspace
+    // One Remote call reads its bindings once, so visibility changes during the stream come from the condition.
+    const allowedWorkspaces = new Set<string>([kept.workspaceId, lost.workspaceId])
+    const stillShared: RemoteAccessCondition<'workspace'> = ({ resource }) =>
+      allowedWorkspaces.has(resource.id) ? { kind: 'allow' } : { kind: 'deny', reason: 'test:unshared' }
+    ctx.remoteAccess.registerPolicy('test-guest', {
+      bindings: () => [
+        { role: FOLLOWER, resource: { kind: 'global' } },
+        ...[kept.workspaceId, lost.workspaceId].map(id => (
+          { role: WORKSPACE_VIEWER, resource: { kind: 'workspace', id } as const, condition: stillShared }
+        )),
+      ],
+    })
+    const abort = new AbortController()
+    const iterator = followerContext(ctx, { kind: 'test-guest', guest: 'environment-after-loss' })
+      .workspaceController.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(nextFrame(iterator)).resolves.toMatchObject({ type: 'baseline', value: { items: [{}, {}] } })
+
+    // The folder list written after the loss never reaches the guest: the state is replaced without the Workspace.
+    allowedWorkspaces.delete(lost.workspaceId)
+    await environments.setResources(lost.defaultEnvironmentId, dirs(stageDir(root, 'after-loss'), lostPath))
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'replace',
+      value: {
+        items: [expect.objectContaining({ workspaceId: kept.workspaceId })],
+        environments: [viewOf(environments.require(kept.defaultEnvironmentId))],
+        archivedSessionIds: [],
+        pinnedSessionIds: [],
+      },
+    })
+    // The lost Workspace's own change that follows sends nothing; the next frames are the kept Workspace's.
+    const changed = await environments.setResources(kept.defaultEnvironmentId, dirs(keptPath, stageDir(root, 'kept-beside')))
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'environment', environment: viewOf(changed) })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({ type: 'upsert', workspace: { workspaceId: kept.workspaceId } })
+
+    abort.abort()
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+  })
+
+  it('gives the owner the default environment of every Workspace, in Workspace order', async () => {
+    const { controller, ctx, root } = await harness()
+    const environments = ctx.workspaceRegistry.environments
+    const older = await ctx.workspaceRegistry.create(stageDir(root, 'older'))
+    const newer = await ctx.workspaceRegistry.create(stageDir(root, 'newer'))
+    await environments.setResources(older.defaultEnvironmentId, dirs(stageDir(root, 'beside'), stageDir(root, 'older')))
+    const abort = new AbortController()
+    const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
+
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'baseline',
+      value: {
+        items: [
+          expect.objectContaining({ workspaceId: newer.id, defaultEnvironmentId: newer.defaultEnvironmentId }),
+          expect.objectContaining({ workspaceId: older.id, defaultEnvironmentId: older.defaultEnvironmentId }),
+        ],
+        environments: [newer, older].map(workspace => viewOf(environments.require(workspace.defaultEnvironmentId))),
+        archivedSessionIds: [],
+        pinnedSessionIds: [],
+      },
+    })
+
+    abort.abort()
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+  })
+
+  it('gives a non-owner only the default environments of the Workspaces delivered to it', async () => {
+    const { controller, ctx, root } = await harness()
+    const environments = ctx.workspaceRegistry.environments
+    const shownPath = stageDir(root, 'shown')
+    const shown = (await controller.create({ path: shownPath })).workspace
+    const hiddenPath = stageDir(root, 'hidden')
+    const hidden = (await controller.create({ path: hiddenPath })).workspace
+    ctx.remoteAccess.registerPolicy('test-guest', {
+      bindings: () => [
+        { role: FOLLOWER, resource: { kind: 'global' } },
+        { role: WORKSPACE_VIEWER, resource: { kind: 'workspace', id: shown.workspaceId } },
+      ],
+    })
+    const abort = new AbortController()
+    const iterator = followerContext(ctx, { kind: 'test-guest', guest: 'environments' })
+      .workspaceController.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'baseline',
+      value: {
+        items: [expect.objectContaining({ workspaceId: shown.workspaceId })],
+        environments: [viewOf(environments.require(shown.defaultEnvironmentId))],
+        archivedSessionIds: [],
+        pinnedSessionIds: [],
+      },
+    })
+
+    // A change of an environment whose Workspace the guest did not receive publishes nothing to the guest.
+    await environments.setResources(hidden.defaultEnvironmentId, dirs(stageDir(root, 'hidden-beside'), hiddenPath))
+    // A change of the delivered Workspace's environment reaches the guest, followed by the Workspace.
+    const moved = stageDir(root, 'moved')
+    const changed = await environments.setResources(shown.defaultEnvironmentId, dirs(moved, shownPath))
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'environment', environment: viewOf(changed) })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert', workspace: { workspaceId: shown.workspaceId, defaultEnvironmentId: shown.defaultEnvironmentId, path: moved },
+    })
+
+    // A Workspace created out of the guest's sight brings neither its environment nor its row.
+    const later = (await controller.create({ path: stageDir(root, 'later') })).workspace
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'order', workspaceIds: [shown.workspaceId] })
+    await environments.setResources(later.defaultEnvironmentId, dirs(stageDir(root, 'later-beside')))
+
+    // Once the Workspace is deleted, its environment is reported deleted after it.
+    await controller.delete({ workspaceId: shown.workspaceId })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'order', workspaceIds: [] })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'remove', workspaceId: shown.workspaceId })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'environmentRemoved', environmentId: shown.defaultEnvironmentId })
+
+    abort.abort()
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+  })
+
+  it('gives a late reader the environment a new Workspace had when it was committed, also after both were deleted', async () => {
+    const { ctx, root } = await harness()
+    const environments = ctx.workspaceRegistry.environments
+    /** Workspaces the guest may follow; the policy lists its bindings again at every check. */
+    const shared: WorkspaceId[] = []
+    ctx.remoteAccess.registerPolicy('test-guest', {
+      bindings: () => [
+        { role: FOLLOWER, resource: { kind: 'global' } },
+        ...shared.map(id => ({ role: WORKSPACE_VIEWER, resource: { kind: 'workspace', id } as const })),
+      ],
+    })
+    const abort = new AbortController()
+    const iterator = followerContext(ctx, { kind: 'test-guest', guest: 'late-reader' })
+      .workspaceController.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(nextFrame(iterator)).resolves.toMatchObject({ type: 'baseline', value: { items: [], environments: [] } })
+
+    // A follower that reads slowly takes none of these changes before the last one is committed.
+    const createdPath = stageDir(root, 'created')
+    const workspace = await ctx.workspaceRegistry.create(createdPath)
+    const workspaceId = workspace.id
+    shared.push(workspaceId)
+    const created = environments.require(workspace.defaultEnvironmentId)
+    const moved = stageDir(root, 'moved')
+    const changed = await environments.setResources(created.id, dirs(moved, createdPath))
+    await expect(ctx.workspaceRegistry.delete(workspaceId)).resolves.toBe(true)
+    expect(environments.get(created.id)).toBeUndefined()
+
+    // Every upsert follows the environment it names, in the state that upsert was committed with.
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'environment', environment: viewOf(created) })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert', workspace: { workspaceId, defaultEnvironmentId: created.id, path: createdPath },
+    })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'order', workspaceIds: [workspaceId] })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'environment', environment: viewOf(changed) })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({ type: 'upsert', workspace: { workspaceId, path: moved } })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'order', workspaceIds: [] })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'remove', workspaceId })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'environmentRemoved', environmentId: created.id })
 
     abort.abort()
     await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
@@ -609,7 +953,8 @@ describe('WorkspaceController follow', () => {
     })
     const pending = iterator.next()
     const created = await controller.create({ path: stageDir(root, 'visible') })
-    await expect(pending).resolves.toMatchObject({ value: { type: 'upsert' } })
+    await expect(pending).resolves.toMatchObject({ value: { type: 'environment' } })
+    await expect(iterator.next()).resolves.toMatchObject({ value: { type: 'upsert' } })
     await expect(iterator.next()).resolves.toEqual({
       done: false,
       value: { type: 'order', workspaceIds: [created.workspace.workspaceId] },

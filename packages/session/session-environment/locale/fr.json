@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Répertoires de l'environnement de session",
+    "description": "Maintient les autres répertoires d'une session à jour avec l'environnement enregistré qu'elle suit, autorise workspace-write à y modifier des fichiers et les indique au modèle."
+  }
+}

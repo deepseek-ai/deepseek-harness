@@ -30,7 +30,7 @@ function register(ctx: Context): void {
  */
 export async function mountFrameForwarding(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
-  const service = ctx.inject(['sharedTexture', 'remote.frameForwarding'], register)
+  const service = ctx.inject(['sharedTexture', 'remote:frameForwarding'], register)
   if (ctx.get('sharedTexture') !== undefined) {
     try { await service } catch (error) { await service.dispose(); await unmountRemote(); throw error }
   }

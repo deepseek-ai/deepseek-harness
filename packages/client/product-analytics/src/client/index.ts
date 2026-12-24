@@ -56,7 +56,7 @@ class ClientAnalytics extends Service {
 }
 
 /** Analytics consumes authenticated RPC and its reconnecting policy stream. */
-export const inject = ['remote', 'remote.productAnalytics']
+export const inject = ['remote', 'remote:productAnalytics']
 
 /** @param ctx - browser application context. */
 export function apply(ctx: Context): void { ctx.plugin(ClientAnalytics) }

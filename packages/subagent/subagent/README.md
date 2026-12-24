@@ -78,7 +78,7 @@ In-process spawn accepts an independent `agentPreset`; fork and external backend
 <a id="child-model-choices"></a>
 ### Child model choices
 
-A local child captures its creator's `agent.model.current()` choice once, then applies configured and requested overrides. Changing provider or model without naming an effort uses the selected model's default effort. Creation requires a complete provider/model choice. The manager captures it before asynchronous preparation and validates explicit model overrides before invoking the backend; a rejected override keeps its `LlmError` name, code, and message. Later creator selections do not change the child.
+A local child inherits the creator’s current model from `agent.model.current()` and its output limit from `agent.options.maxTokens`. Configured and requested overrides take precedence. The manager sets the child’s delegation depth independently. Changing provider or model without naming an effort uses the selected model's default effort. Creation requires a complete provider/model choice. The manager captures it before asynchronous preparation and validates explicit model overrides before invoking the backend; a rejected override keeps its `LlmError` name, code, and message. Later creator selections do not change the child.
 
 Before publication or initial input, the manager appends the descriptor and the child's own `model/selection` after any inherited fork history. The initial choice is recorded even when it equals the creator's choice. Subsequent choices use the child's `agent.model`; the descriptor records no model fields. An already prepared step retains its model, while later steps and cold resume use the child's recorded choice.
 
@@ -120,7 +120,7 @@ This section explains how the service is built and where the observable behavior
 | [`src/activation.ts`](src/activation.ts) | Execution records, capacity slots, child locks, and local output capture |
 | [`src/continuation-messages.ts`](src/continuation-messages.ts) | Agent messages, return guidance, and settlement notices |
 | [`src/types.ts`](src/types.ts) | Public request, result, and provider contracts |
-| [`src/descriptor.ts`](src/descriptor.ts) | Versioned `subagent/descriptor` session-event vocabulary |
+| [`src/descriptor.ts`](src/descriptor.ts) | Versioned `subagent/descriptor` event types and strict Zod validation for stored descriptors |
 | [`src/catalog.ts`](src/catalog.ts) | Parent-owned `subagent/catalog` event and chunked host projection |
 | [`src/child-agent.ts`](src/child-agent.ts) | Child composition, delegated policy, depth helpers |
 | [`src/model-selection.ts`](src/model-selection.ts) | Initial choice requirements and compatible restoration from the child model projection |

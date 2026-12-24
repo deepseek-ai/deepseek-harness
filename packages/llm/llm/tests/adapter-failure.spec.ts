@@ -52,6 +52,8 @@ describe('adapter failure normalization', () => {
     malformed.failure = { message: 'provider failed', code: 'FOREIGN', requestId: '' }
     malformed.code = 'FOREIGN'
     expect(normalizeLlmFailure(malformed)).toEqual({ message: 'provider failed', code: 'UNKNOWN' })
+    malformed.failure = { message: 'provider failed', code: 'FOREIGN', traceId: '' }
+    expect(normalizeLlmFailure(malformed)).toEqual({ message: 'provider failed', code: 'UNKNOWN' })
 
     const accessorBacked = new Error('provider failed') as Error & { failure: unknown }
     accessorBacked.failure = Object.defineProperty({}, 'message', {

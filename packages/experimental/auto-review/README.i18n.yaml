@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/auto-review/README.md
 /:
-  en: fdb9237f7c9ddfa6
-  zh: 3bb572e4a945183f
+  en: dc8b70d1e68e9d9c
+  zh: 0c6e76f7968f3a80
 /deepseek-ai-dsh-experimental-auto-review:
   en: 566562e610f1b52b
   zh: 88796a19ab0b98b8
 /deepseek-ai-dsh-experimental-auto-review/summary:
-  en: 10e8e61034f7706a
-  zh: 439e21bcff62a12d
+  en: e196033de30595a1
+  zh: b1129fd3e5f57a38
 /deepseek-ai-dsh-experimental-auto-review/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-experimental-auto-review/use-this-package:
-  en: 8f9e85817f05aa4d
-  zh: f60136fb39abcf29
+  en: 2d5452d6ab52ec0e
+  zh: a972f28d2139825e
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/install-into-a-profile:
   en: 6198fc176a1e77fc
   zh: f486661a0658f313
@@ -39,14 +39,14 @@
   en: 7ec217b1012cd8fa
   zh: 6188796b4990f2ef
 /deepseek-ai-dsh-experimental-auto-review/model-experience/per-call-reviewer/what-the-model-sees:
-  en: d1670b32b5be6795
-  zh: d6a6456f415b0daa
+  en: 91c4e147f034e007
+  zh: c75bfaaa6a5d3b65
 /deepseek-ai-dsh-experimental-auto-review/model-experience/per-call-reviewer/token-effect:
   en: 9c3e575c061d53fe
   zh: 74db1c5a77b2d2a7
 /deepseek-ai-dsh-experimental-auto-review/model-experience/per-call-reviewer/kv-cache-effect:
-  en: ec9e16640f1ea1bc
-  zh: 8052d486d61807c6
+  en: 83068892c84b536f
+  zh: fdcc9cc295c512ed
 /deepseek-ai-dsh-experimental-auto-review/model-experience/tool-denial:
   en: f9b4d7b686f14fc5
   zh: a2fac9a8eaf5e2a3

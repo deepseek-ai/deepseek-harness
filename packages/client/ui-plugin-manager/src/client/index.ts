@@ -29,8 +29,8 @@ import { installPluginReference } from './plugin-reference.ts'
 // Type-only: the forwarded events' own declaration (`$on`'s key face resolves
 // through the owning package's client-safe types subpath).
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
-import { PluginDetailShell } from './PluginDetailShell.tsx'
-import { PluginManagerPage } from './PluginManagerPage.tsx'
+import { BundleFeaturePreview, PluginDetailShell } from './PluginDetailShell.tsx'
+import { PluginEnableButton, PluginManagerPage } from './PluginManagerPage.tsx'
 import { PluginRefreshToast, type PluginRefreshToastFace } from './PluginRefreshToast.tsx'
 import { PluginsPanelIcon } from './PluginsPanelIcon.tsx'
 import { configLedgerSource } from './config-ledger.ts'
@@ -109,8 +109,8 @@ export const PANEL_ID = 'plugins' as MainPanelId
 
 /** Services required by the sidebar registration, responsive queries, Remote methods, and access. */
 export const inject = [
-  'slots', 'locale', 'theme', 'remote', 'remote.pluginManager', 'remote.pluginInventory',
-  'remote.pluginRegistryProbe', 'configForms', 'layout', 'remoteAccess', 'modules', 'uiResponsive',
+  'slots', 'locale', 'theme', 'remote', 'remote:pluginManager', 'remote:pluginInventory',
+  'remote:pluginRegistryProbe', 'configForms', 'layout', 'remoteAccess', 'modules', 'uiResponsive',
 ]
 
 /**
@@ -124,6 +124,12 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.slots.registerFactory({
     name: 'plugins.detail.shell', scope: 'root', locale: NS,
   }, PluginDetailShell), 'ui-plugin-manager: detail shell factory')
+  ctx.effect(() => ctx.slots.registerFactory({
+    name: 'plugins.detail.toggle', scope: 'root', locale: NS,
+  }, PluginEnableButton), 'ui-plugin-manager: detail enable button')
+  ctx.effect(() => ctx.slots.registerFactory({
+    name: 'plugins.detail.preview', scope: 'root', locale: NS,
+  }, BundleFeaturePreview), 'ui-plugin-manager: detail preview')
   const t = ctx.locale.bind(NS)
   installPluginReference(ctx, t)
   const controller = new PluginManagerController(ctx)
@@ -190,9 +196,11 @@ export function apply(ctx: ClientContext): void {
           'plugins.tab': { kind: 'list', scope: 'root' },
           'plugins.section.detail': { kind: 'keyed', scope: 'root' },
           'plugins.item': { kind: 'list', scope: 'root' },
+          'plugins.item.preview': { kind: 'keyed', scope: 'root' },
           'plugins.item.control': { kind: 'keyed', scope: 'root' },
           'plugins.bundle.activation': { kind: 'keyed', scope: 'root' },
           'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
+          'plugins.bundle.settings': { kind: 'list', scope: 'root' },
           'plugins.row.config': { kind: 'keyed', scope: 'root' },
           'plugins.detail.actions': { kind: 'list', scope: 'root' },
           'plugins.detail.badge': { kind: 'list', scope: 'root' },

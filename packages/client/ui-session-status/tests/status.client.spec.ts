@@ -293,8 +293,8 @@ describe('session-status apply', () => {
     const root = provideRoot.mock.calls[0]![0] as { hooks: { sessionStatus: UiSessionStatus } }
     expect(Object.keys(root)).toEqual(['hooks'])
     expect(Object.keys(root.hooks)).toEqual(['sessionStatus'])
-    const provided: unknown = b.ctx.get('uiSession.sessionStatus')
-    if (!(provided instanceof UiSessionStatus)) throw new Error('uiSession.sessionStatus is not provided')
+    const provided: unknown = b.ctx.get('uiSession:sessionStatus')
+    if (!(provided instanceof UiSessionStatus)) throw new Error('uiSession:sessionStatus is not provided')
     expect(root.hooks.sessionStatus.getSnapshot()).toBe(provided.getSnapshot())
   })
 })

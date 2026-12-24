@@ -8,7 +8,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@deepseek-ai/dsh-api-workspace-controller` 拥有 Host 的 `ctx.workspaceController` 服务和生成的 Client `ctx.remote.workspace` namespace。它的 Remote 方法负责创建、重命名、移除和重排 Workspace，在 Workspace 内重排 Session，归档与取消归档 Session，以及跟随完整的 Workspace 投影。当 Client 必须修改或跟随 Workspace 导航时，请通过 API 网关使用它。本包同时拥有 `ctx.directoryPickerController` 与生成的 `ctx.remote.directoryPicker` namespace，因为它承载的选目录 seam 是抽象的，自身从不作为 Loader entry。
+`@deepseek-ai/dsh-api-workspace-controller` 拥有 Host 的 `ctx.workspaceController` 服务和生成的 Client `ctx.remote.workspace` namespace。它的 Remote 方法负责创建、重命名、移除和重排 Workspace，替换 Workspace 已保存环境的资源，在 Workspace 内重排 Session，归档与取消归档 Session，以及跟随完整的 Workspace 投影。当 Client 必须修改或跟随 Workspace 导航时，请通过 API 网关使用它。本包同时拥有 `ctx.directoryPickerController` 与生成的 `ctx.remote.directoryPicker` namespace，因为它承载的选目录 seam 是抽象的，自身从不作为 Loader entry。
 
 ## 目录
 
@@ -22,11 +22,29 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-Host 控制器会串行执行正确性取决于当前注册表状态的变更，并为预期失败抛出带有稳定错误码的 `RemoteError`。它的 `follow()` 流会同步订阅持久 Workspace 变更，先发出一份完整 baseline，再按顺序发出 `upsert`、`remove`、`order`、`archived` 和 `pinned` 增量。归档与置顶集合都是会话 id 数组，置顶数组把最近置顶的 id 放在前面。重连会以替换 baseline 开始新一代，因此消费方不依赖收到断线期间的每个增量。不带 `stopActivity` 的 `archiveSession` 会以 `workspace/session-active` 拒绝仍有工作在跑的会话，其 details 按族（`turn`、`subagent`、`job`、`schedule`）列出这些工作及各项的 id 与名称；带 `stopActivity: true` 时注册表的提供方先停止这些工作，归档集合持久化后即返回响应，停止在后台收敛。`archiveAllSessions` 归档某个工作区所有未归档会话并保留工作区；只要其中任一会话仍有工作在跑，就一个都不归档，并以 `workspace/sessions-active` 失败，其 details 列出每个活跃会话及其活动。响应携带完整归档集合和本次归档的 id。
+Host 控制器会串行执行正确性取决于当前注册表状态的变更，并为预期失败抛出带有稳定错误码的 `RemoteError`。它的 `follow()` 流会同步订阅持久 Workspace 变更，先发出一份完整 baseline，再按顺序发出 `upsert`、`remove`、`order`、`archived`、`pinned`、`environment` 和 `environmentRemoved` 增量。归档与置顶集合都是会话 id 数组，置顶数组把最近置顶的 id 放在前面。重连会以替换 baseline 开始新一代，因此消费方不依赖收到断线期间的每个增量。不带 `stopActivity` 的 `archiveSession` 会以 `workspace/session-active` 拒绝仍有工作在跑的会话，其 details 按族（`turn`、`subagent`、`job`、`schedule`）列出这些工作及各项的 id 与名称；带 `stopActivity: true` 时注册表的提供方先停止这些工作，归档集合持久化后即返回响应，停止在后台收敛。`archiveAllSessions` 归档某个工作区所有未归档会话并保留工作区；只要其中任一会话仍有工作在跑，就一个都不归档，并以 `workspace/sessions-active` 失败，其 details 列出每个活跃会话及其活动。响应携带完整归档集合和本次归档的 id。
 
-控制器注入 `remoteAccess`，并经 `typert.resources` 以默认字段 `workspaceId` 登记 `workspace` 资源种类。`workspace/follow` 不读取资源，其调用访问 `global` 资源：principal 不是 owner 的 Peer 只有在其 principal kind 于 [`dsh-api-remote-access`](../remote-access/README.zh.md) 中的 policy 绑定了列出该 action 的 `global` role 时才能订阅它。对这类调用方，baseline、`upsert` 帧与 `order` 中的 id 只保留 `ctx.remoteAccess.allows()` 作为 `workspace` 资源允许的 Workspace，以及它作为 `session` 资源允许的会话 id（各 Workspace 内的会话以及归档与置顶集合），因此 `workspace` role 与 `session` role 也列出同一 action。流记录已下发的 Workspace。某个 Workspace 在下一次变化或新顺序中已不被允许时，流发送一个携带完整过滤后状态的 `replace` 增量帧而不是 `remove`，因为 Client 不会复活已移除的 id；`replace` 是普通增量帧，Client 像开场 baseline 一样整体替换状态，但它不开启新的一代，因此既不报告错误也不重连；访问恢复后，该 Workspace 经普通 `upsert` 重新出现。`remove` 帧表示删除，只发给收到过该 Workspace 的调用方。owner 的帧不过滤。
+控制器注入 `remoteAccess`，并经 `typert.resources` 以默认字段 `workspaceId` 登记 `workspace` 资源种类。`workspace/follow` 不读取资源，其调用访问 `global` 资源：principal 不是 owner 的 Peer 只有在其 principal kind 于 [`dsh-api-remote-access`](../remote-access/README.zh.md) 中的 policy 绑定了列出该 action 的 `global` role 时才能订阅它。对这类调用方，baseline、`upsert` 帧与 `order` 中的 id 只保留 `ctx.remoteAccess.allows()` 作为 `workspace` 资源允许的 Workspace，以及它作为 `session` 资源允许的会话 id（各 Workspace 内的会话以及归档与置顶集合），因此 `workspace` role 与 `session` role 也列出同一 action。流记录已下发的 Workspace。某个 Workspace 在下一次变化、其默认环境的下一次变化或新顺序中已不被允许时，流发送一个携带完整过滤后状态的 `replace` 增量帧而不是 `remove`，因为 Client 不会复活已移除的 id；`replace` 是普通增量帧，Client 像开场 baseline 一样整体替换状态，但它不开启新的一代，因此既不报告错误也不重连；访问恢复后，该 Workspace 经普通 `upsert` 重新出现。`remove` 帧表示删除，只发给收到过该 Workspace 的调用方。owner 的帧不过滤。
 
-Client 入口提供 `ClientWorkspaceModel` 和 `createWorkspaceStateStream()`。该模型拥有 Workspace 行、registry 顺序、归档与置顶会话身份、一元变更回显，以及流与一元调用的竞态处理。较新的 Host 行按 `updatedAt` 获胜；已提交的流顺序优先于较旧的一元响应；已经移除的 Workspace id 不会被延迟数据复活。置顶快照仅在会话身份或顺序变化时更新。该包公开与框架无关的快照和订阅，把导航策略与 React 钩子留给 UI owner。`WorkspaceController.archiveSession(sessionId, { stopActivity })` 抛出携带 Host `rpcError` 的 `WorkspaceArchiveError`，界面因此能区分"仍有工作在跑"的拒绝与会话缺失或载体故障，并提议停止这些工作。`archiveAllSessions(workspaceId)` 返回新归档的 id，其 `workspace/sessions-active` 拒绝也抛出同一错误类。
+Client 入口提供 `ClientWorkspaceModel` 和 `createWorkspaceStateStream()`。该模型拥有 Workspace 行、registry 顺序、[已保存环境](#environments)、归档与置顶会话身份、一元变更回显，以及流与一元调用的竞态处理。较新的 Host 行按 `updatedAt` 获胜；已提交的流顺序优先于较旧的一元响应；已经移除的 Workspace id 不会被延迟数据复活。置顶快照仅在会话身份或顺序变化时更新。该包公开与框架无关的快照和订阅，把导航策略与 React 钩子留给 UI owner。`WorkspaceController.archiveSession(sessionId, { stopActivity })` 抛出携带 Host `rpcError` 的 `WorkspaceArchiveError`，界面因此能区分"仍有工作在跑"的拒绝与会话缺失或载体故障，并提议停止这些工作。`archiveAllSessions(workspaceId)` 返回新归档的 id，其 `workspace/sessions-active` 拒绝也抛出同一错误类。其他命令（包括 `rename` 和 `updateEnvironment`）被拒绝时抛出 `WorkspaceCommandError`（错误码 `WORKSPACE_COMMAND_REFUSED`），带着 Host 的 `rpcError`，界面可以按其中的错误码说明原因。
+
+<a id="environments"></a>
+### 环境
+
+`WorkspaceView.defaultEnvironmentId` 指明该 Workspace 拥有的已保存环境，`path` 是这个环境的主目录，也就是该 Workspace 的新会话起始的目录。`EnvironmentView` 把一个已保存环境投影为 `environmentId`、`resources`、`createdAt` 和 `updatedAt`；一项资源就是注册表的 `EnvironmentResource`，Host 上的一个物理目录写作 `{ kind: 'dir', path }`，第一项资源是主目录。环境自成一个集合，通过 `defaultEnvironmentId` 与 Workspace 关联；Workspace 行不内嵌它的环境。baseline 的 `environments` 列出 `items` 中每个 Workspace 的默认环境，顺序与 `items` 相同。`environment` 帧携带一个环境：新 Workspace 的环境，它先于该 Workspace 的 `upsert`；或者被修改的环境，其后跟着拥有它的 Workspace 的 `upsert`，因为这次修改可能改变该 Workspace 的 `path`。`environmentRemoved` 帧携带被删除环境的 id。注册表在删除 Workspace 之后删除它的环境，因此这一帧跟在该 Workspace 的 `remove` 之后；创建 Workspace 失败时也会删除已存储的环境，这时帧中的环境没有任何调用方收到过。
+
+调用方收到下发给它的那些 Workspace 的默认环境：它的 baseline 与 `replace` 值只保留这些环境，`environment` 帧只在属于其中之一、且调用方仍可订阅指向它的 Workspace 时放行；否则流发送 `replace` 增量帧，变化后的环境不下发。owner 会收到每个 Workspace，因此也收到每个环境。流在某一代中首次下发一个 Workspace 时，该 Workspace 的环境会在它的 `upsert` 之前以 `environment` 帧送达。这一帧携带的是 Workspace 的变更提交时所存储的环境，因此较晚读取流的调用方在该环境已被修改或删除之后仍会收到它，其后的帧按原有顺序到达。`environmentRemoved` 帧只携带一个不透明的 id，发给所有调用方。
+
+`updateEnvironment` 用 `resources` 中的完整列表替换一个已保存环境的资源，主目录在前，并返回存储后的环境。每一项是一个 `EnvironmentResource`，写明自己的 `kind`；目录的 `path` 可以是任何完全限定的写法。资源是别的 `kind` 的请求由 Gateway 以 `gateway/input-invalid` 拒绝，此时还没有询问注册表。这次写入不改变任何会话；跟随该环境的会话在下一轮开始时采用新的目录。目录规则由 [Workspace 注册表](../../workspace/workspace/README.zh.md)负责。`create` 为新 Workspace 存储环境，请求的目录是它唯一的资源；`delete` 删除被移除 Workspace 的环境；没有 Remote 方法单独创建或删除环境，也没有 Remote 方法更换 Workspace 拥有的环境。请求不指明 Workspace，因此调用访问 `global` 资源：principal 不是 owner 的 Peer 只有在某个 `global` role 列出 `workspace/updateEnvironment` 时才能调用它。`updateEnvironment` 的预期失败如下：
+
+| Remote 错误 | 触发条件 |
+| --- | --- |
+| `workspace/environment-not-found` | 请求指明的已保存环境不存在 |
+| `workspace/environment-resources-invalid` | 资源列表为空、重复列出同一个目录，或新加入的条目不是现存目录；details 原样带回请求的 `resources` |
+
+`checkResources` 报告一份列表里哪些资源现在在 Host 上不可用：目录的路径不存在、不是目录，或者无法检查，这与 `updateEnvironment` 对新条目的规则相同。列表不必存储在某个环境里，所以调用方可以询问一次被拒绝的写入所给的列表；答案的 `unavailable` 按请求顺序列出不可用的资源。这次调用读取文件系统，不存储任何内容。Host 不监视目录，所以答案描述的是调用那一刻。请求不指明 Workspace，并且可以指明 Host 上的任何路径，因此调用访问 `global` 资源：principal 不是 owner 的 Peer 只有在某个 `global` role 列出 `workspace/checkResources` 时才能调用它。
+
+在 Client 一侧，`ctx.workspaces.environments` 是已下发环境的裸可观察源，独立于 `WorkspaceSnapshot`；消费方用 Workspace 行的 `defaultEnvironmentId` 找到该 Workspace 的环境。流的 baseline 到达之前它为空，之后按 baseline 的顺序列出其中的环境，再依次列出此后下发的每个环境；在有环境被添加、修改或移除之前，它的数组保持同一身份。同一个环境的两份投影中，模型按 `updatedAt` 保留较新的一份，延迟数据不会复活已删除的环境 id。`ctx.workspaces.updateEnvironment(environmentId, resources)` 在返回之前合并它的一元结果，失败时以 `WorkspaceCommandError` 拒绝，其 `rpcError` 携带 Host 的失败信息。`ctx.workspaces.checkResources(resources)` 询问 Host，答案记录之后以 `true` 完成；Host 拒绝调用或调用失败时以 `false` 完成，不抛出。`ctx.workspaces.unavailableDirectories` 是这些检查判定为不可用的目录路径的裸可观察源。一次检查为它指明的每个路径记录答案，不改动其他路径；两次检查指明同一个路径时，保留较晚发起的那次检查的答案，与到达的先后无关。在有路径加入或离开之前，这个集合保持同一身份；流的帧不会改变它。
 
 <a id="first-use-workspace"></a>
 ### 首次使用工作区
@@ -60,7 +78,7 @@ Documents 查询占用注册表变更队列，因此其他 Workspace 变更（�
 <a id="known-limitations-and-deferred-work"></a>
 
 - `follow()` 在重连后替换完整投影，不提供持久 cursor 或增量追赶协议。
-- 进程内删除标记只会在 Client 模型生命周期内阻止延迟数据复活已移除的 Workspace。
+- 进程内删除标记只会在 Client 模型生命周期内阻止延迟数据复活已移除的 Workspace 或已删除的环境。
 
 
 <a id="dev-note"></a>

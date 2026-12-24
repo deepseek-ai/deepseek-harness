@@ -145,6 +145,15 @@ describe('facade surface', () => {
     const bench = await boot(['flag'], { flag: 'on' })
     expect(bench.facade.flag).toBe('on')
   })
+
+  it('resolves a legacy dot-separated declaration and property read (P19)', async () => {
+    // Cordis normalizes the declaration to `probe:child`; the façade must
+    // normalize the requested property name the same way before gating it.
+    const bench = await boot(['probe.child'], { 'probe.child': { ping: () => 'pong' } })
+    const child = bench.facade['probe.child'] as { ping(): string }
+    expect(child.ping()).toBe('pong')
+    expect('probe.child' in bench.facade).toBe(true)
+  })
 })
 
 describe('slots seat', () => {

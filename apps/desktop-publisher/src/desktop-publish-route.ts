@@ -29,7 +29,7 @@ export interface DesktopPublishRoute {
   readonly channel: 'nightly' | 'stable' | 'develop'
   readonly runnerName: string
   readonly runnerLabel: string
-  readonly target: 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'
+  readonly target: keyof typeof desktopPackageWorkflows
   readonly preset: 'test' | 'production'
 }
 

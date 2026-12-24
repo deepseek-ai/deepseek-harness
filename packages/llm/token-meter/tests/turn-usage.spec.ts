@@ -135,6 +135,24 @@ describe('deriveTurnTokenUsage', () => {
     })
   })
 
+  it('counts each finished attempt that the step sends again without a retry record', () => {
+    const cut: StreamChunk = {
+      type: 'finish',
+      reason: { kind: 'max-tokens' },
+    }
+    const events = completeAttempt(
+      attempt(3, [{ type: 'usage', usage: usage() }, cut]),
+      attempt(5, [{ type: 'usage', usage: usage() }, cut]),
+      message(7, usage({ inputTokens: 40, outputTokens: 10, totalTokens: 70, cacheReadTokens: 20 })),
+    )
+    expect(deriveTurnTokenUsage(events)).toEqual({
+      uncachedInputTokens: 240,
+      outputTokens: 50,
+      totalTokens: 410,
+      cacheReadTokens: 120,
+    })
+  })
+
   it('does not invent an attempt for a scheduled retry that never started', () => {
     const result = deriveTurnTokenUsage(completeAttempt(
       attempt(3, [

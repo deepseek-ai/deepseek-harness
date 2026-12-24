@@ -92,7 +92,7 @@ kind: "package-reference"
 
 ### 表层约定
 
-成功的后端操作依次记录 `compaction/start`、仅写入日志的 `compaction/summary`、替换用的 `user/message` 检查点以及 `compaction/end`。检查点仅替换选中范围。[agent loop](../../core/agent-loop/README.zh.md#understand-the-implementation) 在下一次模型尝试前重建当前系统指令。
+成功的后端操作依次记录 `compaction/start`、仅写入日志的 `compaction/summary`、替换用的 `user/message` 检查点以及 `compaction/end`。检查点仅替换选中范围。摘要请求带不下整个范围时，`compaction/summary` 用 `omittedSeqs` 记录请求去掉的节点，用 `toolResultLimits` 记录工具结果被截短时所用的字符预算；`shadowedSeqs` 仍是完整的被替换范围。[agent loop](../../core/agent-loop/README.zh.md#understand-the-implementation) 在下一次模型尝试前重建当前系统指令。
 
 替换位于锁的起止范围**内**，因此 `compaction/start` 与 `compaction/end` 之间崩溃会留下可检测的遗留锁，而不是虚假声称成功的 `compaction/end`。`deriveMessages()` 在选区位置将摘要渲染为 user 角色消息；已遮蔽事件仍保留在原始日志中，因此回放具有确定性。每个事件的具体 payload 见[压缩子系统参考](../../../docs/subsystems/compaction.zh.md)。
 
@@ -125,7 +125,7 @@ kind: "package-reference"
 
 - [压缩子系统参考](../../../docs/subsystems/compaction.zh.md)——压缩词汇、结果与生成的 API。
 - [压缩基础后端](../compaction-basic/README.zh.md)——自动与按需压缩的随附后端。
-- [工具结果修剪器](../compaction-tool-result-pruner/README.zh.md)——先修剪超大工具输出的可选配套工具。
+- [工具结果修剪器](../compaction-tool-result-pruner/README.zh.md)——在溢出恢复中修剪超大工具输出的可选配套工具。
 - [面向用户的 /compact 命令](../command-compact/README.zh.md)——按需触发压缩的入口。
 - [Token meter](../../llm/token-meter/README.zh.md)——决定何时压缩的测量服务。
 - [历史压缩能力 seam Agent Note](../../../.agents/notes/archived/feature/2026-06-18-compaction-capability-seam.md)——拆分及 session/llm 依赖的依据。
@@ -143,7 +143,7 @@ kind: "package-reference"
 
 #### Token 影响
 
-该 Service Definition 不会直接产生 token。后端用一份摘要换取多个原本保留的历史 token，并保持近期尾部不变。
+该 Service Definition 不会直接产生 token。后端用一个检查点换取多个原本保留的历史 token，并保持被替换范围之外的消息不变。
 
 #### KV Cache 影响
 

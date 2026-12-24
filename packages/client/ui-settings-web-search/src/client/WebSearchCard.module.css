@@ -128,16 +128,6 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--dsw-alias-state-error-primary);
-}
-
 .link {
   color: var(--dsw-alias-link);
   text-decoration: none;

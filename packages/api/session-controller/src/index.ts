@@ -45,6 +45,8 @@ import type {
   SessionPromptValue,
   SessionRenameRequest,
   SessionRenameValue,
+  SessionResumeQueueRequest,
+  SessionResumeQueueValue,
   SessionSearchRequest,
   SessionSearchValue,
   SessionSelectModelRequest,
@@ -341,6 +343,16 @@ export class SessionController extends TypertRemoteService {
   @Remote('updateQueue')
   updateQueue(request: SessionUpdateQueueRequest): Promise<SessionUpdateQueueValue> {
     return this.commands.updateQueue(request)
+  }
+
+  /**
+   * Wake an idle Agent to consume its already-pending inbox in original order, resuming a cold Agent first.
+   * @param request - target Session.
+   * @returns acknowledgement that queue resumption was admitted.
+   */
+  @Remote('resumeQueue')
+  resumeQueue(request: SessionResumeQueueRequest): Promise<SessionResumeQueueValue> {
+    return this.commands.resumeQueue(request)
   }
 
   /**

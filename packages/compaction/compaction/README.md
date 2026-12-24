@@ -92,7 +92,7 @@ The Service Definition exports `toolPairingBalancedBefore(session, seq)` and `to
 
 ### The surface contract
 
-A successful backend run records `compaction/start`, a log-only `compaction/summary`, the replacement `user/message` checkpoint, and `compaction/end`. The checkpoint replaces only the selected range. The [agent loop](../../core/agent-loop/README.md#understand-the-implementation) rebuilds current system instructions before the next model attempt.
+A successful backend run records `compaction/start`, a log-only `compaction/summary`, the replacement `user/message` checkpoint, and `compaction/end`. The checkpoint replaces only the selected range. When the summary request could not carry all of that range, `compaction/summary` names the nodes it left out in `omittedSeqs` and the character budgets its tool results were cut to in `toolResultLimits`; `shadowedSeqs` stays the complete replaced range. The [agent loop](../../core/agent-loop/README.md#understand-the-implementation) rebuilds current system instructions before the next model attempt.
 
 The replacement sits inside the lock bracket, so a crash between `compaction/start` and `compaction/end` leaves a detectable orphaned lock rather than a `compaction/end` that falsely claims success. `deriveMessages()` renders the summary as a user-role message at the selected range’s position; the shadowed events stay in the raw log, so replay is deterministic. The per-event payloads are enumerated in the [compaction subsystem reference](../../../docs/subsystems/compaction.md).
 
@@ -125,7 +125,7 @@ Read these pages when the package-level contract is not enough; they move from t
 
 - [Compaction subsystem reference](../../../docs/subsystems/compaction.md) — the condensation vocabulary, results, and generated service API.
 - [Compaction basic backend](../compaction-basic/README.md) — the shipped backend that condenses automatically and on demand.
-- [Tool-result pruner](../compaction-tool-result-pruner/README.md) — the optional companion that trims oversized tool outputs first.
+- [Tool-result pruner](../compaction-tool-result-pruner/README.md) — the optional companion that trims oversized tool outputs during overflow recovery.
 - [Human /compact command](../command-compact/README.md) — the on-demand trigger for condensation.
 - [Token meter](../../llm/token-meter/README.md) — the measurement service that decides when to condense.
 - [historical Compaction capability-seam Agent Note](../../../.agents/notes/archived/feature/2026-06-18-compaction-capability-seam.md) — the split and the session/llm dependency rationale.
@@ -143,7 +143,7 @@ A successful backend replaces the selected conversation range with one user-role
 
 #### Token effect
 
-Zero direct tokens from this Service Definition. A backend trades many retained history tokens for one summary and leaves the recent tail unchanged.
+Zero direct tokens from this Service Definition. A backend trades many retained history tokens for one checkpoint and leaves messages outside the replaced range unchanged.
 
 #### KV Cache effect
 

@@ -63,7 +63,7 @@ function agentFor(ctx: Context, session: Session): Agent {
   const agent: Agent = {
     id: session.id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),
-    send() {}, followup() {}, steer() {}, inject() {}, cancel() {},
+    send() {}, followup() {}, steer() {}, inject() {}, wake() {}, cancel() {},
     whenIdle: async () => {}, runMaintenance: task => task(new AbortController().signal),
   }
   return agent

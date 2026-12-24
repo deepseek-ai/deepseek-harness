@@ -72,7 +72,7 @@ export class PermissionPresetSettingsController {
 
   /**
    * @param describeFace - the shared mirror's read/fold face (descriptor and schema source).
-   * @param ctx - the row plugin's context, whose `remote.settings` namespace
+   * @param ctx - the row plugin's context, whose `remote:settings` namespace
    * carries the `defaultPreset` write.
    * @param catalog - configured permission choices and their effective default.
    */

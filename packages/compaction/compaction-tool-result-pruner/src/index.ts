@@ -78,14 +78,20 @@ export class ToolResultPruner extends Service {
    * Text slicing is by Unicode code point, not UTF-16 code unit, so a retained
    * boundary cannot split a surrogate pair. Grapheme clusters may still split.
    * @param blocks - original tool-result content.
+   * @param limits - the three budgets for this call in place of the configured ones; validated like the plugin configuration.
    * @returns pruned content, or `null` when the text is within budget.
+   * @throws when `limits` is not a valid configuration.
    */
-  pruneContent(blocks: readonly ContentBlock[]): ContentBlock[] | null {
+  pruneContent(
+    blocks: readonly ContentBlock[],
+    limits?: { thresholdChars: number; headChars: number; tailChars: number },
+  ): ContentBlock[] | null {
+    const config = limits === undefined ? this.config : resolveConfig(limits)
     const totalChars = this.measureContent(blocks)
-    if (totalChars <= this.config.thresholdChars) return null
+    if (totalChars <= config.thresholdChars) return null
 
-    const removedStart = this.config.headChars
-    const removedEnd = totalChars - this.config.tailChars
+    const removedStart = config.headChars
+    const removedEnd = totalChars - config.tailChars
     const pruned: ContentBlock[] = []
     let consumed = 0
     let markerInserted = false
@@ -115,7 +121,7 @@ export class ToolResultPruner extends Service {
     if (!markerInserted) throw new Error('tool-result prune: failed to locate the removed text span')
     const charsAfter = this.measureContent(pruned)
     /* v8 ignore next -- config validation fixes the emitted head + marker + tail budget. */
-    if (charsAfter > this.config.thresholdChars || charsAfter >= totalChars) {
+    if (charsAfter > config.thresholdChars || charsAfter >= totalChars) {
       throw new Error('tool-result prune: replacement must be smaller and within threshold')
     }
     return pruned

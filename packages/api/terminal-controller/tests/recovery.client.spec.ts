@@ -72,7 +72,7 @@ function fixture() {
   async function service(connected = false) {
     const ctx = new Context()
     ctx.provide('remote', { ...gateway, terminal: remote } as never)
-    ctx.provide('remote.terminal', remote)
+    ctx.provide('remote:terminal', remote)
     ctx.provide('connection', { generation: createSnapshotStore(connected ? {} : undefined) } as never)
     const fiber = ctx.plugin(TerminalClient)
     cleanups.push(async () => { await ctx.fiber.dispose() })

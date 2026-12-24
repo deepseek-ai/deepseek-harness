@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "адаптация модели пи-ай",
-    "description": "Обеспечение адаптации модели DeepSeek через pi-ai для DeepSeek Harness в качестве проверенной реализации dsh-llm-deepseek."
+    "title": "Адаптер моделей на базе pi-ai",
+    "description": "Подключает модели DeepSeek к DeepSeek Harness через pi-ai и служит реализацией для проверки проектных решений dsh-llm-deepseek."
   }
 }

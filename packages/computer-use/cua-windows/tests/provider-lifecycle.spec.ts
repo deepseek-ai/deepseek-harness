@@ -2,14 +2,13 @@
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { WslPreparation } from '../src/windows-host.ts'
-import type { NativeBuildSpec } from '../src/native-build.ts'
 import type { installCua } from '@deepseek-ai/dsh-cua'
 import { beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { apply, Config } from '../src/index.ts'
 import { GUIDANCE } from '../src/guidance.ts'
 
 const native = vi.hoisted(() => ({
-  prepare: vi.fn<(spec: NativeBuildSpec) => Promise<string>>(),
+  prepare: vi.fn<typeof import('../src/native-build.ts')['resolveNativeExecutable']>(),
   host: vi.fn<() => 'windows' | 'wsl'>(() => 'windows'),
   wsl: vi.fn<(spec: WslPreparation) => Promise<{ architecture: 'arm64'; cacheDirectory: string }>>(),
   retain: vi.fn<(path: string, cache: string, signal: AbortSignal) => Promise<string>>(),
@@ -19,7 +18,7 @@ const native = vi.hoisted(() => ({
 vi.mock('../src/windows-host.ts', () => ({ windowsHost: native.host, prepareWsl: native.wsl, retainWslHelper: native.retain }))
 vi.mock('../src/native-build.ts', async original => ({
   ...await original<typeof import('../src/native-build.ts')>(),
-  prepareNativeExecutable: native.prepare, nativeHostArchitecture: native.architecture,
+  resolveNativeExecutable: native.prepare, nativeHostArchitecture: native.architecture,
 }))
 vi.mock('@deepseek-ai/dsh-cua', async original => ({
   ...await original<typeof import('@deepseek-ai/dsh-cua')>(), installCua: native.install,
@@ -66,20 +65,26 @@ it('provides the Host runtime cleanup to CUA when using an absolute helper overr
   await backend.disposeNative?.()
   expect(native.dispose).toHaveBeenCalledOnce()
 })
-it('prepares before installation and aborts the completed preparation scope on unload', async () => {
+it('resolves the selected helper before installation without a compiler or subprocess provider', async () => {
   const ctx = owner(), prepared = Promise.withResolvers<string>()
   native.prepare.mockReturnValueOnce(prepared.promise)
   const config = Config({ buildTimeoutMs: 90_000, graceMs: 250 })
   const pending = apply(ctx, config)
-  expect(native.prepare.mock.calls[0]![0]).toMatchObject({
-    subprocess: ctx.subprocess, timeoutMs: config.buildTimeoutMs, graceMs: config.graceMs,
-  })
+  expect(config.buildTimeoutMs).toBe(90_000)
+  expect(Object.keys(native.prepare.mock.calls[0]![0]).sort()).toEqual(['architecture', 'logger', 'packageRoot'])
   expect(native.install).not.toHaveBeenCalled()
   prepared.resolve(resolve('compiled.exe'))
   await pending
   expect(native.install.mock.calls[0]![2].helperPath).toBe(resolve('compiled.exe'))
-  await ctx.fiber.dispose()
-  expect(native.prepare.mock.calls[0]![0].signal.aborted).toBe(true)
+})
+it.each(['windows', 'wsl'] as const)('does not stage an executable or install a provider after a skipped %s build', async (host) => {
+  native.host.mockReturnValue(host)
+  native.wsl.mockResolvedValue({ architecture: 'arm64', cacheDirectory: '/mnt/c/cache' })
+  native.prepare.mockResolvedValueOnce(undefined)
+  await apply(owner(), Config({}))
+  expect(native.retain).not.toHaveBeenCalled()
+  expect(native.construct).not.toHaveBeenCalled()
+  expect(native.install).not.toHaveBeenCalled()
 })
 it('reports a missing helper without installing tool registrations', async () => {
   native.prepare.mockRejectedValueOnce(new Error('helper unavailable'))
@@ -88,14 +93,18 @@ it('reports a missing helper without installing tool registrations', async () =>
   await ctx.fiber.dispose()
   expect(native.install).not.toHaveBeenCalled()
 })
-it('joins canceled preparation and rejects its late success', async () => {
+it('joins canceled WSL staging and rejects its late success', async () => {
   const ctx = owner(), prepared = Promise.withResolvers<string>()
-  onTestFinished(() =>{  prepared.resolve(resolve('late.exe')) })
-  native.prepare.mockReturnValueOnce(prepared.promise)
-  const starting = apply(ctx, Config({}))
+  const entered = Promise.withResolvers<AbortSignal>()
+  native.host.mockReturnValue('wsl')
+  native.wsl.mockResolvedValue({ architecture: 'arm64', cacheDirectory: '/mnt/c/cache' })
+  native.retain.mockImplementationOnce((_path, _cache, signal) => { entered.resolve(signal); return prepared.promise })
+  onTestFinished(() => { prepared.resolve(resolve('late.exe')) })
+  const starting = apply(ctx, Config({ helperPath: resolve('override.exe') }))
   const rejected = expect(starting).rejects.toThrow()
-  const signal = native.prepare.mock.calls[0]![0].signal
-  const aborted = new Promise<void>((resolve) =>{  signal.addEventListener('abort', () =>{  resolve() }, { once: true }) })
+  const signal = await entered.promise
+  expect(native.prepare).not.toHaveBeenCalled()
+  const aborted = new Promise<void>((resolve) => { signal.addEventListener('abort', () => { resolve() }, { once: true }) })
   let closed = false
   const closing = ctx.fiber.dispose().then(() => { closed = true })
   await aborted

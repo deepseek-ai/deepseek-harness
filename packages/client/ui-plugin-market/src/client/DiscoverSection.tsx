@@ -1,7 +1,8 @@
 /** Discover: search one plugin market index, read an entry's page, and install or update a version. */
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
-  Button, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular,
+  Button, FailureNotice, useRetryNotice, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular,
+  IconSearchOutlineRegular,
   IconSlidersTwoOutlineRegular, IconTrashOutlineRegular, IconWarningOutlineRegular, Input, Menu, Modal, Pill,
   PluginArtworkDefault, StateDot, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -508,7 +509,6 @@ function NoResults({ listing, value, t }: {
     // Results are published together with the query they answer.
     return <p className={css.muted}>{t(unfiltered(listing.answered as DiscoverQuery) ? 'emptyIndex' : 'noMatches')}</p>
   }
-  if (listing.status !== 'loading') return null
   return <ListSkeleton label={t('loading')} />
 }
 
@@ -612,6 +612,8 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
   const { query, value } = listing
   const [text, setText] = useState(query.text)
   const [menu, setMenu] = useState<OpenMenu>(null)
+  const { message, ...feedback } = useRetryNotice(listing.failure === null ? undefined : t(FAILURE_KEYS[listing.failure]),
+    listing.status === 'loading' || listing.status === 'more', face.retry)
   const [opened, setOpened] = useState<MarketListingEntry | null>(null)
   useEffect(() => {
     if (text === query.text) return undefined
@@ -744,19 +746,14 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
           ))}
         </div>
       )}
-      {listing.failure === null ? null : (
-        <div className={css.failure}>
-          <p className={css.error} role="alert">
-            <StateDot state="error" />{t(FAILURE_KEYS[listing.failure])}
-          </p>
-          <Button variant="outline" size="sm" onClick={face.retry}>{t('retry')}</Button>
-        </div>
+      {message === undefined ? null : (
+        <FailureNotice message={message} retryLabel={t('retry')} {...feedback} />
       )}
       {value !== null && value.total > 0 ? (
         <ResultCards value={value} busy={busy} ready={listing.status === 'ready'} t={t} face={face} language={language}
           labels={declarations.labels} onOpen={setOpened} onInstall={onInstall} onUpdate={onUpdate} openPackage={openPackage} />
       ) : (
-        <NoResults listing={listing} value={value} t={t} />
+        message === undefined && <NoResults listing={listing} value={value} t={t} />
       )}
     </>
   )
@@ -781,15 +778,12 @@ export function DiscoverSection(props: DiscoverSectionProps): ReactNode {
     install({ ...version.install, title: entryTitle(entry, face), version: version.version })
   }, [face, install])
   let body: ReactNode
-  if (state.status === 'idle' || state.status === 'loading') {
+  const { message, ...feedback } = useRetryNotice(state.status === 'error' ? t('sourcesFailed') : undefined,
+    state.status === 'loading', props.reload)
+  if (message !== undefined) {
+    body = <FailureNotice message={message} retryLabel={t('retry')} {...feedback} />
+  } else if (state.status === 'idle' || state.status === 'loading') {
     body = <ListSkeleton label={t('loading')} />
-  } else if (state.status === 'error') {
-    body = (
-      <div className={css.failure}>
-        <p className={css.error} role="alert"><StateDot state="error" />{t('sourcesFailed')}</p>
-        <Button variant="outline" size="sm" onClick={props.reload}>{t('retry')}</Button>
-      </div>
-    )
   } else if (state.listing === null) {
     body = (
       <div className={css.empty}>

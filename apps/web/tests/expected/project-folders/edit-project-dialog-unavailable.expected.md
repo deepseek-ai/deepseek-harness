@@ -1,0 +1,17 @@
+- dialog "Edit workspace":
+  - heading "Edit workspace" [level=2]
+  - button "Close"
+  - textbox "Workspace name": Service
+  - text: Folders
+  - list "Folders":
+    - listitem:
+      - text: {{workspace}} {{parent}} Main folder
+      - button "Remove {{workspace}}"
+    - listitem:
+      - text: docs Unavailable
+      - button "Set as main folder" [disabled]
+      - button "Remove docs"
+  - button "Add folder"
+  - paragraph: Folder changes apply to every session in this workspace. Existing sessions use the new folders from their next turn.
+  - button "Cancel"
+  - button "Save"

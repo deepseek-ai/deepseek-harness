@@ -33,7 +33,7 @@ The loop ignores the legacy `agents` setting. Omitting it or supplying an empty 
 
 ### Create or resume agents
 
-Use `ctx.agents.create()` to start a fresh Session with a generated ID or pass `sessionId` to choose one. Pass writable data for a new, imported or forked Session to `ctx.agents.createFromData(data)`. Reopen a stored Session with `ctx.agents.resume({ resumeSessionId })`. Each returns an `AgentHandle` whose `dispose()` tears down that exact Agent. The convenience method `ctx.agentLoop.create(id, options?, meta?)` returns the Agent directly.
+Use `ctx.agents.create()` to start a fresh Session with a generated ID or pass `sessionId` to choose one. Pass writable data for a new, imported or forked Session to `ctx.agents.createFromData(data)`. Reopen a stored Session with `ctx.agents.resume({ resumeSessionId })`. Each returns an `AgentHandle`. Use `handle.agent` to access the Agent and `await handle.dispose()` to tear it down.
 
 ```text
 const handle = await ctx.agents.create({
@@ -111,7 +111,7 @@ The runtime-context projection compares the ordered names and text in committed 
 
 `turn/end` declares `TurnEndCancelCause`; cancellation records a fresh `AgentCancelCause` there, retaining the caller's `kind` and the hook's `reason` text. The live `AbortSignal.reason` remains the caller's object, which a transport may extend — Node's fetch assigns a `stack` onto it — so the copy keeps that trace out of the log and keeps the ending appendable.
 
-Final adapter selection, dispatch, and iteration failures arrive as terminal finishes and enter `agent/request-error`; a handling listener returns `{ kind: 'retry' }` without calling `next()`, while an unhandled failure is terminal. Middleware, result-processing, tool, and other extension failures remain thrown and close the turn directly — plugin failure ends the turn, not the loop. Undispatched model tool calls after cancellation receive synthetic `tool/call` plus `ABORTED_BEFORE_DISPATCH` result pairs.
+Every finished model-request attempt enters `agent/request-finish`; final adapter selection, dispatch, and iteration failures arrive as `error` or `aborted` finishes. A handling listener returns `{ kind: 'retry' }` without calling `next()`; an unhandled failure is terminal, and any other unhandled attempt becomes the step's assistant message. Middleware, result-processing, tool, and other extension failures remain thrown and close the turn directly — plugin failure ends the turn, not the loop. Undispatched model tool calls after cancellation receive synthetic `tool/call` plus `ABORTED_BEFORE_DISPATCH` result pairs.
 
 <a id="returned-input"></a>
 

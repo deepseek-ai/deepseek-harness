@@ -90,7 +90,7 @@ Linux 桌面文件字段和图标使用共享的 [native-command](../../util/nat
 
 - [dsh-client-ui-open-in-app](../../client/ui-open-in-app/README.zh.md)——消费这三条路由的浏览器分体按钮。
 - [dsh-subprocess](../../subprocess/subprocess/README.zh.md)——提供进程内 PATH 解析与清理过的子进程环境的能力。
-- [dsh-native-command](../../util/native-command/README.zh.md)——解析与图标命令的免 shell 主机命令运行器。
+- [dsh-native-command](../../util/native-command/README.zh.md)——执行解析与图标命令，并启动独立的桌面应用。
 - [dsh-host-webserver](../webserver/README.zh.md)——承载三条 HTTP 端点的路由注册表。
 - [Host 包地图](../README.zh.md)——本包所属的 GUI 主机家族。
 

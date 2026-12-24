@@ -16,6 +16,8 @@ interface HarnessOptions {
   failDetach?: boolean
   failDispose?: boolean
   abortAt?: 'workspace' | 'agent' | 'attach' | 'permission-continuation'
+  /** How many Workspaces start in the directory the registry resolves; one unless set. */
+  starting?: number
 }
 
 interface SessionHarness {
@@ -23,6 +25,8 @@ interface SessionHarness {
   readonly calls: string[]
   readonly messages: unknown[]
   readonly agentOptions: AgentOptions | undefined
+  /** Header fields the new Session was created with. */
+  readonly sessionMeta: unknown
   readonly agent: unknown
   readonly controller: AbortController
   readonly request: WebhookSessionRequest
@@ -39,6 +43,7 @@ function harness(options: HarnessOptions = {}): SessionHarness {
   const calls: string[] = []
   const messages: unknown[] = []
   let agentOptions: AgentOptions | undefined
+  let sessionMeta: unknown
   const controller = new AbortController()
   const session = {
     id: 'webhook-session',
@@ -61,7 +66,8 @@ function harness(options: HarnessOptions = {}): SessionHarness {
     },
   }
   const workspace = {
-    path: '/workspace',
+    id: 'workspace-1',
+    defaultEnvironmentId: 'environment-1',
     async attachSession() {
       calls.push('attach')
       if (options.abortAt === 'attach') controller.abort(new Error('abort after attach'))
@@ -112,18 +118,30 @@ function harness(options: HarnessOptions = {}): SessionHarness {
       },
     },
     workspaceRegistry: {
-      async create(path: string) {
+      // The registry resolves the requested path to the physical main directory of the default environment.
+      environments: { mainDirectory: () => '/physical/workspace' },
+      async findByMainDirectory(path: string) {
         calls.push(`workspace:${path}`)
         if (options.failAt === 'workspace') throw new Error('workspace failed')
         if (options.abortAt === 'workspace') controller.abort(new Error('abort after workspace'))
+        return Array.from({ length: options.starting ?? 1 }, () => workspace)
+      },
+      async create(path: string) {
+        calls.push(`workspace-create:${path}`)
         return workspace
       },
+      get: (id: string) => id === workspace.id ? workspace : undefined,
     },
     agents: {
-      async create(createOptions: { agentOptions: AgentOptions; setup?: (ctx: unknown, agent: unknown) => Promise<void> }) {
+      async create(createOptions: {
+        agentOptions: AgentOptions
+        meta: unknown
+        setup?: (ctx: unknown, agent: unknown) => Promise<void>
+      }) {
         calls.push('agent-create')
         if (options.failAt === 'agent') throw new Error('agent failed')
         agentOptions = createOptions.agentOptions
+        sessionMeta = createOptions.meta
         await createOptions.setup?.({}, agent)
         if (options.abortAt === 'agent') controller.abort(new Error('abort after agent'))
         return handle
@@ -142,6 +160,7 @@ function harness(options: HarnessOptions = {}): SessionHarness {
     calls,
     messages,
     get agentOptions() { return agentOptions },
+    get sessionMeta() { return sessionMeta },
     agent,
     controller,
     request: {
@@ -212,6 +231,46 @@ describe('webhook Session creation', () => {
     expect(test.agentOptions).toEqual({ provider: 'p', model: 'm', maxTokens: 10 })
   })
 
+  it('starts the Session in the main folder of the default environment of the Workspace', async () => {
+    const test = harness()
+    await create(test)
+    expect(test.sessionMeta).toEqual({ cwd: '/physical/workspace', agentPreset: 'standard' })
+  })
+
+  it('starts the Session in the Workspace a request names by id, without resolving or creating one by a path', async () => {
+    const test = harness()
+    const { workspacePath: _path, ...rest } = test.request
+    await create(test, { ...rest, workspaceId: 'workspace-1' as NonNullable<WebhookSessionRequest['workspaceId']> })
+    expect(test.calls.filter(call => call.startsWith('workspace:'))).toEqual([])
+    expect(test.calls).toContain('attach')
+    expect(test.sessionMeta).toEqual({ cwd: '/physical/workspace', agentPreset: 'standard' })
+  })
+
+  it('creates no Session for a request that names a Workspace id no Workspace has', async () => {
+    const test = harness()
+    const { workspacePath: _path, ...rest } = test.request
+    await expect(create(test, { ...rest, workspaceId: 'gone' as NonNullable<WebhookSessionRequest['workspaceId']> }))
+      .rejects.toThrow('names no existing Workspace: "gone"')
+    expect(test.calls).not.toContain('agent-create')
+  })
+
+  it('creates the Workspace of a directory that no Workspace starts in, and uses the one that does without creating', async () => {
+    const none = harness({ starting: 0 })
+    await create(none)
+    const lookup = none.calls.indexOf('workspace:/workspace')
+    expect(none.calls.slice(lookup, lookup + 2)).toEqual(['workspace:/workspace', 'workspace-create:/workspace'])
+    const one = harness()
+    await create(one)
+    expect(one.calls).not.toContain('workspace-create:/workspace')
+  })
+
+  it('creates no Session for a directory that several Workspaces start in, which only an id tells apart', async () => {
+    const test = harness({ starting: 2 })
+    await expect(create(test)).rejects.toThrow('2 Workspaces start in "/physical/workspace"; the webhook Session request must name one by workspaceId')
+    expect(test.calls).not.toContain('agent-create')
+    expect(test.calls).not.toContain('attach')
+  })
+
   it('passes the default route and reasoning effort as initial Agent options', async () => {
     const test = harness()
     await create(test)
@@ -222,7 +281,9 @@ describe('webhook Session creation', () => {
 
   it.each([
     [null, /must be null or a Session request object/],
-    [{}, /workspacePath/],
+    [{}, /workspaceId or by workspacePath/],
+    [{ workspaceId: 'w', workspacePath: '/w', title: 't', prompt: 'p', agentPreset: 'a', permissionPreset: 'x' }, /not both/],
+    [{ workspaceId: ' ', title: 't', prompt: 'p', agentPreset: 'a', permissionPreset: 'x' }, /workspaceId must be a non-empty string/],
     [{ workspacePath: 'relative', title: 't', prompt: 'p', agentPreset: 'a', permissionPreset: 'x' }, /must be absolute/],
     [{ workspacePath: '/w', title: ' ', prompt: 'p', agentPreset: 'a', permissionPreset: 'x' }, /title/],
     [{ workspacePath: '/w', title: 't', prompt: '', agentPreset: 'a', permissionPreset: 'x' }, /prompt/],

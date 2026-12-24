@@ -19,7 +19,7 @@ import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-
 import ScheduleService, { type Config } from '../src/index.ts'
 import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from '../src/storage.ts'
 
-import type { ScheduleCatalogEntry, ScheduleId, ScheduleRecord, ScheduleTarget } from '../src/types.ts'
+import type { ScheduleCatalogEntry, ScheduleId, ScheduleRecord } from '../src/types.ts'
 
 /** Creation, change, and prompt-change time of seeded tasks, earlier than every test clock. */
 export const SEED_TIME = '2000-01-01T00:00:00.000Z'
@@ -177,6 +177,7 @@ export async function agentFor(ctx: Context, id = 'original', meta?: SessionHead
   return {
     id: session.id, session, ctx: ctx.extend(), options: {}, status: 'idle', model: unsupportedModel(), inbox: unsupportedInbox(),
     followup: vi.fn<(message: UserMessage) => void>(), inject: vi.fn<(message: UserMessage) => void>(),
+    wake: () => {},
     send() {}, steer() {}, cancel() {},
     whenIdle: async () => {}, runMaintenance: operation => operation(new AbortController().signal),
   }
@@ -200,7 +201,7 @@ export function boundTask(sessionId: SessionId, rule: ScheduleRecord, fields: Pa
  * @param fields - Stored fields that replace the seeded defaults.
  * @returns Validated task value.
  */
-export function seededTask(record: ScheduleRecord, target: ScheduleTarget, fields: Partial<ScheduleTask> = {}): ScheduleTask {
+export function seededTask(record: ScheduleRecord, target: ScheduleTask['target'], fields: Partial<ScheduleTask> = {}): ScheduleTask {
   return scheduleTaskSchema.parse({
     record, target, involvedSessionIds: target.kind === 'new' ? [] : [target.sessionId], status: 'active',
     createdAt: SEED_TIME, updatedAt: SEED_TIME,

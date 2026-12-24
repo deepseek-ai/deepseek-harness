@@ -11,6 +11,7 @@ import LlmRuntime, {
   LlmAdapter,
   LlmError,
   type ProviderRequestId,
+  type ProviderTraceId,
   type ReasoningEffortId,
   resolveRetryPolicy,
   StreamChunk,
@@ -503,6 +504,7 @@ describe('LlmRuntime', () => {
       status: 429,
       providerRetryAfterMs: 1_500,
       requestId: brandString<ProviderRequestId>('req-7'),
+      traceId: brandString<ProviderTraceId>('trace-7'),
     })
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
@@ -524,6 +526,7 @@ describe('LlmRuntime', () => {
           status: 429,
           providerRetryAfterMs: 1_500,
           requestId: brandString<ProviderRequestId>('req-7'),
+          traceId: brandString<ProviderTraceId>('trace-7'),
         },
       },
     })
@@ -1485,6 +1488,57 @@ describe('LlmRuntime', () => {
     expect(chunks[0]).toMatchObject({ index: 99 })
   })
 
+  it.each([true, false])('lowers the output cap sent to the adapter when the context window leaves less room (frozen request: %s)', async (frozen) => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new RecordingAdapter(SCRIPT)
+    adapter.resolveModel = async (provider, model) => ({
+      provider,
+      id: model,
+      name: model,
+      context: { contextWindow: 4_000 },
+    })
+    ctx.llm.registerAdapter(['test-model'], adapter)
+    const request: GenerateOptions = {
+      provider: 'test-model',
+      model: 'm',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'x'.repeat(4_000) }], source: { kind: 'user' } })],
+      maxTokens: 3_000,
+    }
+    const options = frozen ? Object.freeze(request) : request
+
+    for await (const _chunk of ctx.llm.stream(options)) { /* drain */ }
+
+    expect(options.maxTokens).toBe(3_000)
+    expect(adapter.lastOptions?.maxTokens).toBeLessThan(3_000)
+    expect(adapter.lastOptions?.maxTokens).toBeGreaterThanOrEqual(1_024)
+    expect(Object.isFrozen(adapter.lastOptions)).toBe(frozen)
+  })
+
+  it.each([
+    { name: 'a request whose cap fits in the window', maxTokens: 1_000, contextWindow: 10_000 },
+    { name: 'a model without a declared context window', maxTokens: 3_000, contextWindow: undefined },
+    { name: 'a request without a cap', maxTokens: undefined, contextWindow: 4_000 },
+  ])('keeps the adapter request unchanged for $name', async ({ maxTokens, contextWindow }) => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new RecordingAdapter(SCRIPT)
+    adapter.resolveModel = async (provider, model) => ({
+      provider,
+      id: model,
+      name: model,
+      ...contextWindow === undefined ? {} : { context: { contextWindow } },
+    })
+    ctx.llm.registerAdapter(['test-model'], adapter)
+    const options: GenerateOptions = {
+      provider: 'test-model', model: 'm', messages: [], ...maxTokens === undefined ? {} : { maxTokens },
+    }
+
+    for await (const _chunk of ctx.llm.stream(options)) { /* drain */ }
+
+    expect(adapter.lastOptions).toBe(options)
+  })
+
   it('resolves the provider after llm/stream listeners have had a chance to route it', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
@@ -1622,6 +1676,8 @@ describe('LlmRuntime', () => {
     expect(() => new LlmError(1 as never, 'RATE_LIMIT')).toThrow(/message/)
     expect(() => new LlmError('busy', 1 as never)).toThrow(/code/)
     expect(() => new LlmError('busy', 'RATE_LIMIT', { requestId: 1 as never })).toThrow(/requestId/)
+    expect(() => new LlmError('busy', 'RATE_LIMIT', { traceId: brandString<ProviderTraceId>('') })).toThrow(/traceId/)
+    expect(() => new LlmError('busy', 'RATE_LIMIT', { traceId: 1 as never })).toThrow(/traceId/)
   })
 
   it('LlmError extends the shared HarnessError base', async () => {

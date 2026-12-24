@@ -41,6 +41,7 @@ async function liveAgent(ctx: Context, session: Session): Promise<Agent> {
     ctx,
     send: () => {},
     followup: () => {},
+    wake: () => {},
     steer: () => {},
     inject: () => {},
     cancel: () => {},

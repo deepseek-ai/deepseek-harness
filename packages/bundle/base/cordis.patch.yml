@@ -64,6 +64,18 @@
         fallbackMaxBytes: 40
         maxTitleBytes: 80
 
+    - id: auxiliary-model
+      name: '@deepseek-ai/dsh-auxiliary-model'
+
+    - id: auxiliary-model-session-title
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'
+    - id: auxiliary-model-timeline-report
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'
+    - id: auxiliary-model-translation
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'
+    - id: auxiliary-model-auto-review
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'
+
     - id: session-title-llm
       name: '@deepseek-ai/dsh-session-title-first-prompt-llm'
       config:
@@ -266,6 +278,11 @@
         mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'
         workspaceRoot: !!js process.cwd()
 
+    # Where a workspace registry is mounted, the row records the saved environment a Session follows at the
+    # first step of a turn, and makes that environment's other directories writable and model-visible.
+    - id: session-environment
+      name: '@deepseek-ai/dsh-session-environment'
+
     - id: bash-sandbox
       name: '@deepseek-ai/dsh-bash-sandbox'
       disabled: !!js process.platform === 'win32'
@@ -443,8 +460,8 @@
     - id: session-checkpoint-policy
       name: '@deepseek-ai/dsh-session-checkpoint-policy'
 
-    # Compacts oversized tool results before the broader conversation compactor
-    # runs, preserving the model-visible result within the configured budget.
+    # Shortens oversized tool results during context-overflow recovery, and in
+    # a summary request that does not fit its model.
     - id: tool-result-pruner
       name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
       config:

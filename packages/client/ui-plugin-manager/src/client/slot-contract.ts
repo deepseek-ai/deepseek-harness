@@ -151,7 +151,7 @@ export type PluginSectionAction =
     }[]
   }
 
-/** Quick switch rendered on a contributed workspace entry row. */
+/** Enablement state and action for a plugin entry. */
 export interface PluginSectionToggle {
   readonly checked: boolean
   readonly disabled?: boolean
@@ -237,6 +237,8 @@ export interface PluginDetailShellProps {
   readonly notice?: {
     readonly message: string
     readonly actionLabel?: string | undefined
+    readonly retryBusy?: boolean
+    readonly retryFailed?: boolean
     readonly onAction?: (() => void) | undefined
   } | undefined
   /** Optional primary action rendered in the hero's action row. */
@@ -269,6 +271,22 @@ export interface PluginSectionDetailProps {
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotFactoryMap {
+    /** Shared 16:9 feature image for the plugin detail header. */
+    'plugins.detail.preview': {
+      scope: 'root'
+      locale: 'pluginManager'
+      props: { readonly image: { readonly src: string; readonly alt: string }; readonly title: string }
+    }
+    /** Enable or disable a plugin from its detail header. */
+    'plugins.detail.toggle': {
+      scope: 'root'
+      locale: 'pluginManager'
+      props: PluginSectionToggle & {
+        readonly busy: boolean
+        readonly primary: boolean
+        readonly title?: string | undefined
+      }
+    }
     /**
      * Reusable unified detail shell (hero identity, optional 16:9 feature preview, and optional facts block)
      * shared by plugin detail views contributed through `plugins.section.detail`.
@@ -303,14 +321,22 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * `plugins.bundle.config` or `plugins.row.config` instead.
      */
     'plugins.item': { kind: 'list'; scope: 'root'; owner: PluginConfigViewProps }
+    /** Optional feature preview beside the built-in item's identity, keyed by registration id. */
+    'plugins.item.preview': { kind: 'keyed'; scope: 'root'; owner: {} }
     /** Optional control shared by a built-in item's card and detail header, keyed by its registration id. */
-    'plugins.item.control': { kind: 'keyed'; scope: 'root'; owner: {} }
+    'plugins.item.control': { kind: 'keyed'; scope: 'root'; owner: { view: 'sidebar' | 'detail' } }
     /**
      * A bundle's own configuration, keyed by the bundle's package name and
      * rendered on the bundle's page between its description and its rows
      * (`view: 'page'` only).
      */
     'plugins.bundle.config': { kind: 'keyed'; scope: 'root'; owner: PluginConfigViewProps }
+    /**
+     * Additional settings for a bundle, after its own configuration and before
+     * its component rows. Entries receive the bundle subject and render null
+     * when they have no settings for it.
+     */
+    'plugins.bundle.settings': { kind: 'list'; scope: 'root'; owner: PluginDetailProps }
     /**
      * The configuration of one row a bundle declares, keyed by
      * `<package name>#<row id>` with the row id as the bundle's patch declares

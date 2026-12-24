@@ -9,14 +9,16 @@
  */
 import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import type { AccessEffect, RemoteEndpoint, TypertResourceKind } from '@deepseek-ai/dsh-api-remote-access/client'
 import { ClientAccessState } from '@deepseek-ai/dsh-api-remote-access/src/client/state.ts'
 import { whenAllowed } from '@deepseek-ai/dsh-api-remote-access/src/client/when-allowed.ts'
-import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { EnvironmentId, WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
+import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { allowAllAccessPlugin, SlotTestRuntime, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -28,10 +30,15 @@ usePinnedBrowserLanguages('zh-CN')
 afterEach(cleanup)
 beforeEach(() => { localStorage.clear() })
 
-/** Test-owned sidebar shell role: declares and renders the browsing region. */
-type FrameProps = PropsRenderSlots<'sidebar.workspaces'>
+/** Test-owned shell role: declares and renders the browsing region and the frame-wide overlay list its dialogs mount in. */
+type FrameProps = PropsRenderSlots<'sidebar.workspaces' | 'shell.overlay'>
 function SidebarFrame({ renderSlot }: FrameProps) {
-  return <>{renderSlot('sidebar.workspaces', { wide: true, expandSidebar: () => {} }, { hookContext: SECTION_HOOK_CONTEXT })}</>
+  return (
+    <>
+      {renderSlot('sidebar.workspaces', { wide: true, expandSidebar: () => {} }, { hookContext: SECTION_HOOK_CONTEXT })}
+      {renderSlot('shell.overlay', {})}
+    </>
+  )
 }
 
 const WORKSPACE = 'w1' as WorkspaceId
@@ -62,6 +69,8 @@ async function bench(access: ClientAccessState, options: { ungroupedSession?: Se
   runtime.releaseWorkspaceSource()
   runtime.remote.provideNamespaces({ directoryPicker: {} })
   const locale = new LocaleRuntime(runtime.ctx)
+  // The locale plugin's apply registers the shared vocabulary the dialogs read.
+  locale.register('common', { zh: commonZh, en: commonEn })
   runtime.ctx.provide('locale', locale)
   runtime.slots.installLocale(locale)
   if (options.ungroupedSession !== undefined) {
@@ -72,12 +81,15 @@ async function bench(access: ClientAccessState, options: { ungroupedSession?: Se
   }
   await runtime.workspaces.update((draft) => {
     draft.items = [{
-      workspaceId: WORKSPACE, title: 'Project', path: '/projects/project',
+      workspaceId: WORKSPACE, defaultEnvironmentId: 'env-project' as EnvironmentId, title: 'Project', path: '/projects/project',
       sessionIds: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
-    }] as never
+    }]
   })
   await runtime.root.declare(
-    { 'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SECTION_INJECT } } as never,
+    {
+      'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SECTION_INJECT },
+      'shell.overlay': { kind: 'list', scope: 'root' },
+    } as never,
     SidebarFrame as never,
   )
   await runtime.mount({ inject: [...injectMenus], apply: applyMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
@@ -119,13 +131,23 @@ describe('Workspace header actions under the page access snapshot', () => {
       expect(screen.getByRole('button', { name: '工作区“Project”的操作' })).toBeTruthy()
       expect(screen.getByRole('treeitem').getAttribute('draggable')).toBe('true')
 
+      // The rename grant offers Edit workspace, which opens the dialog in the frame-wide overlay.
       const grantedMenu = runtime.ctx.contextMenus.resolve(target)
       await grantedMenu.ready
-      expect(grantedMenu.source.getSnapshot().map(item => item.id)).toEqual(['workspace.rename/rename'])
-      act(() => { access.replace({ type: 'baseline', owner: false, grants: [] }) })
-      grantedMenu.select('workspace.rename/rename')
+      expect(grantedMenu.source.getSnapshot().map(item => item.id)).toEqual(['workspace.edit/edit'])
+      act(() => { grantedMenu.select('workspace.edit/edit') })
+      expect(screen.getByRole('dialog', { name: '编辑工作区' })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: '取消' }))
       expect(screen.queryByRole('dialog')).toBeNull()
       grantedMenu.dispose()
+
+      // A menu resolved under the grant asks again at selection: a grant withdrawn meanwhile opens nothing.
+      const staleMenu = runtime.ctx.contextMenus.resolve(target)
+      await staleMenu.ready
+      act(() => { access.replace({ type: 'baseline', owner: false, grants: [] }) })
+      act(() => { staleMenu.select('workspace.edit/edit') })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      staleMenu.dispose()
 
       // The owner's snapshot answers every action.
       act(() => { access.replace({ type: 'baseline', owner: true }) })

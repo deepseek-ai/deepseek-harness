@@ -19,15 +19,16 @@ import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persis
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-session-title'
-import type {} from '@deepseek-ai/dsh-workspace'
+import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import {
   isRecurringScheduleRecord, MIN_EVERY_INTERVAL_SECONDS, renderRecurringReminderBatchFraming, renderReminderFraming,
   resolveRecurringOccurrence, type RecurringOccurrence,
 } from './domain.ts'
 import { formatScheduleLocalTime } from './domain.ts'
 import { appendDelivery } from './delivery-history.ts'
-import type { ScheduleTask } from './storage.ts'
-import type { DeliveryRetentionBounds, ScheduleDeliveryReceipt, ScheduleId, ScheduleSessionCreateSpec } from './types.ts'
+import { createSpecOf, destinationOf, legacyDirectoryOf } from './storage.ts'
+import type { ScheduleStoredCreate, ScheduleTask } from './storage.ts'
+import type { DeliveryRetentionBounds, ScheduleDeliveryReceipt, ScheduleId } from './types.ts'
 
 /** Fixed per-task delivery floor interval, timed or manual, of a target other than `new`; it matches the shortest recurrence spacing. */
 export const MIN_DELIVERY_INTERVAL_MS = MIN_EVERY_INTERVAL_SECONDS * 1_000
@@ -59,6 +60,9 @@ export interface ScheduleRuntimeLimits {
   /** Delivery floor interval of one task whose every delivery creates a Session. */
   readonly newSessionIntervalMs: number
 }
+
+/** What a delivery reads from the Workspace its Session belongs to. */
+export type TargetWorkspace = Pick<Workspace, 'id' | 'sessionIds' | 'attachSession'>
 
 /** Target Session of one delivery and its live Agent. */
 interface DeliveryTarget {
@@ -100,6 +104,8 @@ export class ScheduleRuntime {
    * @param limits - Resolved retention and new-Session admission limits.
    * @param resolveAgent - Host fallback after embedding activation handlers delegate.
    * @param sessionController - Acquire the creation provider, awaiting its binding and retaining it for this transaction.
+   * @param directoryWorkspace - Resolve the Workspace that a creation target's directory still names, or undefined
+   *   when it names none; only a directory stored before Schedule version 3 names one.
    */
   constructor(
     private readonly ctx: Context,
@@ -111,6 +117,7 @@ export class ScheduleRuntime {
     private readonly resolveAgent: (sessionId: SessionIdType) => Promise<Agent>,
     private readonly sessionController: () => Context['sessionController'] | undefined
       | Promise<Context['sessionController'] | undefined>,
+    private readonly directoryWorkspace: (directory: string) => Promise<TargetWorkspace | undefined>,
   ) {
     this.time = new TimeSource(async () => {
       try {
@@ -452,8 +459,12 @@ export class ScheduleRuntime {
    * A `new` target reserves its Session identity in the task before creation, so a failed delivery retries the same
    * Session instead of creating another. A stored reserved identity is resolved first and created only when no Session
    * has it, because the Session controller creates a Session with a different id when the named Session has already
-   * started a turn. A created Session joins the Workspace registered at `create.cwd` and takes the task title; a `new`
-   * target's title adds its launch time in the task's time zone. Neither step blocks delivery.
+   * started a turn. A target that names a project fails with `workspace/not-found` while no project has that id,
+   * before a Session identity is reserved; otherwise the created Session starts in the project's main directory and
+   * belongs to it. A Session that cannot join the project its target names fails the delivery, on the first attempt
+   * and on a retry, and keeps its reserved identity for the next pass. A created Session takes the task title; a
+   * `new` target's title adds its launch time in the task's time zone. The title does not block delivery, and
+   * neither does the Workspace that a directory written before version 3 still names.
    */
   private async resolveTarget(task: ScheduleTask): Promise<DeliveryTarget> {
     const { target } = task
@@ -465,6 +476,7 @@ export class ScheduleRuntime {
     if (target.kind === 'session') {
       return { sessionId: target.sessionId, agent: await this.activate(target.sessionId) }
     }
+    const workspace = this.targetWorkspace(target.create)
     let sessionId: SessionIdType
     let agent: Agent | undefined
     if (target.kind === 'new_once') {
@@ -478,7 +490,13 @@ export class ScheduleRuntime {
       agent = await this.reservedAgent(sessionId)
     }
     agent ??= await this.createAgent(sessionId, target.create)
-    await this.joinWorkspace(sessionId, target.create.cwd)
+    if (workspace === undefined) {
+      // The creation provider is bound after the Workspace registry, so this lookup sees a registry that became
+      // ready after the pass that would have given the directory target its Workspace id.
+      await this.joinWorkspace(sessionId, await this.storedDirectoryWorkspace(sessionId, legacyDirectoryOf(target.create)))
+    } else {
+      await this.requireMembership(sessionId, workspace)
+    }
     this.nameSession(agent, task)
     return { sessionId, agent }
   }
@@ -499,26 +517,69 @@ export class ScheduleRuntime {
     return this.ctx.waterfall('schedule/resolve-agent', sessionId, () => this.resolveAgent(sessionId))
   }
 
-  /** Create a reserved Session with the target's working directory and Agent preset, then resolve its live Agent. */
-  private async createAgent(sessionId: SessionIdType, create: ScheduleSessionCreateSpec): Promise<Agent> {
+  /**
+   * The project a creation target names, or undefined for a target that names none.
+   * @throws RemoteError `workspace/not-found` when no project has the id, which includes a Host without a Workspace registry.
+   */
+  private targetWorkspace(create: ScheduleStoredCreate): Workspace | undefined {
+    const destination = destinationOf(create)
+    if (destination.kind !== 'workspace') return undefined
+    const { workspaceId } = destination
+    const workspace = this.ctx.get('workspaceRegistry')?.get(workspaceId)
+    if (workspace === undefined) {
+      throw new RemoteError('workspace/not-found', `workspace "${workspaceId}" not found`, { workspaceId })
+    }
+    return workspace
+  }
+
+  /** Create a reserved Session in the target's project or directory with its Agent preset, then resolve its live Agent. */
+  private async createAgent(sessionId: SessionIdType, create: ScheduleStoredCreate): Promise<Agent> {
     const controller = await this.sessionController()
     if (controller === undefined) throw new Error('schedule: no Session creation provider')
-    await controller.create({
-      sessionId,
-      ...(create.cwd === undefined ? {} : { cwd: create.cwd }),
-      ...(create.agentPreset === undefined ? {} : { agentPreset: create.agentPreset }),
-    })
+    await controller.create({ sessionId, ...createSpecOf(create) })
     return this.activate(sessionId)
   }
 
-  /** Attach a created Session to the Workspace registered at its directory; a failure is logged and does not stop delivery. */
-  private async joinWorkspace(sessionId: SessionIdType, cwd: string | undefined): Promise<void> {
-    const registry = this.ctx.get('workspaceRegistry')
-    if (registry === undefined || cwd === undefined) return
+  /** The Workspace a creation target's directory still names; a failed lookup is logged and names none. */
+  private async storedDirectoryWorkspace(sessionId: SessionIdType, cwd: string | undefined): Promise<TargetWorkspace | undefined> {
+    if (cwd === undefined) return undefined
     try {
-      await (await registry.resolveByPath(cwd))?.attachSession(sessionId)
+      return await this.directoryWorkspace(cwd)
     } catch (error: unknown) {
-      this.ctx.logger.warn(`schedule: Session ${sessionId} did not join the Workspace at ${cwd}: ${String(error)}`)
+      this.ctx.logger.warn(`schedule: Session ${sessionId} joins no Workspace, because the directory ${JSON.stringify(cwd)} could not be inspected: ${String(error)}`)
+      return undefined
+    }
+  }
+
+  /**
+   * Make the Session of a target that names a project a member of it before the delivery. Creation already
+   * attached it; this covers the retry of a delivery whose reserved Session exists. Membership decides which
+   * environment the Session follows, so a delivery without it would run without the project's other directories.
+   * @throws RemoteError `session/workspace-attach-failed` when the project cannot account the Session.
+   */
+  private async requireMembership(sessionId: SessionIdType, workspace: Workspace): Promise<void> {
+    if (workspace.sessionIds.includes(sessionId)) return
+    try {
+      await workspace.attachSession(sessionId)
+    } catch (error: unknown) {
+      throw new RemoteError(
+        'session/workspace-attach-failed',
+        `session "${sessionId}" could not attach to workspace "${workspace.id}": ${String(error)}`,
+        { sessionId, workspaceId: workspace.id },
+      )
+    }
+  }
+
+  /**
+   * Attach a Session to the Workspace that its directory, written before version 3, still names. A failure is
+   * logged and does not stop delivery, as before that version.
+   */
+  private async joinWorkspace(sessionId: SessionIdType, workspace: TargetWorkspace | undefined): Promise<void> {
+    if (workspace === undefined || workspace.sessionIds.includes(sessionId)) return
+    try {
+      await workspace.attachSession(sessionId)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`schedule: Session ${sessionId} did not join the Workspace ${workspace.id}: ${String(error)}`)
     }
   }
 

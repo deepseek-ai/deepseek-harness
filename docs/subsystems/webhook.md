@@ -14,7 +14,7 @@ The Webhook subsystem turns authenticated external deliveries into optional ordi
 
 `WebhookRule<K>` contains a unique id, provider kind, and `run(delivery, signal)`. The callback may execute arbitrary trusted code. It returns `null` or one `WebhookSessionRequest`, and it must observe the signal for asynchronous work that should stop when the registration unloads.
 
-`WebhookSessionRequest` requires an absolute `workspacePath`, title, text prompt, agent preset, and permission preset. Optional `model` names an explicit provider/model route plus optional output-token cap and uses that adapter's reasoning default. Omission snapshots the complete current deployment selection, including reasoning effort, until the first request records its durable header.
+`WebhookSessionRequest` requires exactly one of `workspaceId` and an absolute `workspacePath`, plus title, text prompt, agent preset, and permission preset. Optional `model` names an explicit provider/model route plus optional output-token cap and uses that adapter's reasoning default. Omission snapshots the complete current deployment selection, including reasoning effort, until the first request records its durable header.
 
 ## Fire-and-forget dispatch
 
@@ -24,7 +24,7 @@ The runtime has no queue, retry, deduplication, execution status, crash replay, 
 
 ## Session creation
 
-A non-null result is snapshotted before asynchronous preflight. The runtime validates permission and agent presets, resolves or creates the canonical Workspace, creates an Agent whose Session cwd equals the Workspace path, mounts the selected agent preset before publication, and durably attaches the Session before applying permission, title, and the initial follow-up.
+A non-null result is snapshotted before asynchronous preflight. The runtime validates permission and agent presets, resolves the Workspace (the one `workspaceId` names, failing when none has that id; or the one Workspace that starts in `workspacePath`, created when none does, failing when several do), creates an Agent whose Session cwd is the main directory of that Workspace's default environment, mounts the selected agent preset before publication, and durably attaches the Session before applying permission, title, and the initial follow-up.
 
 The follow-up is a normal durable user-role message with `source.kind: "webhook"` and the provider, source, delivery, and rule identifiers. Its accepted inbox insertion commits the webhook operation. The runtime does not specially flush or wait for the turn; ordinary Session persistence and Agent lifecycle apply afterward.
 

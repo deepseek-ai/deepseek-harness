@@ -90,7 +90,7 @@ The package splits into a data table and three roles. [`src/catalog.ts`](src/cat
 
 - [dsh-client-ui-open-in-app](../../client/ui-open-in-app/README.md) — the browser split button consuming these routes.
 - [dsh-subprocess](../../subprocess/subprocess/README.md) — the capability providing in-process PATH resolution and the scrubbed child environment.
-- [dsh-native-command](../../util/native-command/README.md) — the no-shell host command runner for resolution and icon commands.
+- [dsh-native-command](../../util/native-command/README.md) — runs resolution and icon commands and launches detached applications.
 - [dsh-host-webserver](../webserver/README.md) — the route registry carrying the three HTTP endpoints.
 - [Host package map](../README.md) — the GUI-host family this package belongs to.
 

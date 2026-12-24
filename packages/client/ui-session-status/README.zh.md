@@ -29,7 +29,7 @@ Web bundle 中唯一的 `ui-session-status` 行同时加载两个面：宿主阅
 
 通过会话行菜单**标为已读**或**标为未读**，连接同一宿主的前端会共享结果；操作失败时保留原有提醒并报告失败。本轮宿主运行期间结束的轮次都会产生未读提醒，无论正常完成、失败还是取消。失败标记只适用于本轮宿主看到失败的轮次；宿主启动前就结束的失败无法得知。已有历史默认为已读。在可见且聚焦的窗口中打开会话后，主视图会在一个渲染帧之后确认已加载的完成内容。主视图切换到某个会话（包括刷新页面后恢复主视图）时，会在内容到达后清除其已有的手动提醒。窗口聚焦和在已打开会话中的其他操作都会保留手动未读。未读提醒不表示任务成功，与运行和待交互状态分别显示。
 
-组件通过根 hook `useSessionStatus` 读取状态表。读取 `ctx.uiSession.sessionStatus` 的前端插件需要在 `inject` 列表中加入 `'uiSession'` 和 `'uiSession.sessionStatus'`；否则 Cordis 会拒绝该属性读取。组件调用 `useSessionStatus` 的插件也注入 `'uiSession.sessionStatus'`，使插件随该 hook 一起卸载和重新加载。该成员声明在 ui-session 的 `UiSessionService`（`ctx.uiSession` 的类型）上；标注为 `UiSession` class 的值看不到它。
+组件通过根 hook `useSessionStatus` 读取状态表。读取 `ctx.uiSession.sessionStatus` 的前端插件需要在 `inject` 列表中加入 `'uiSession'` 和 `'uiSession:sessionStatus'`；否则 Cordis 会拒绝该属性读取。组件调用 `useSessionStatus` 的插件也注入 `'uiSession:sessionStatus'`，使插件随该 hook 一起卸载和重新加载。该成员声明在 ui-session 的 `UiSessionService`（`ctx.uiSession` 的类型）上；标注为 `UiSession` class 的值看不到它。
 
 | 成员 | 用途 |
 |---|---|
@@ -62,7 +62,7 @@ Web bundle 中唯一的 `ui-session-status` 行同时加载两个面：宿主阅
 
 只有有序订阅流更新前端记录，修改请求仅回复成功或失败。同步流先发送有权访问的完整快照，再推送完整记录。只有 `ctx.remoteAccess` 允许 `sessionStatus/follow` 时，前端才通过 `ctx.remote.$stream` 和 Gateway 的 `RemoteSnapshotStream` 跟随这些记录，因此 LiveShare 查看者不打开该流，`readingReady` 保持 false；流正常结束时返回带 Gateway `gateway/carrier-lost` code 的错误，因此流会重连，下一个快照替换记录。已有的访问流在授权变化时结束阅读订阅，前端重连后取得新快照。卸载会关闭订阅并清空记录，尚未返回的元数据查询不能再提交标记。
 
-前端插件把会话列表基线、`api-session/status` 事件、ui-session 的待交互请求和阅读记录汇总为状态表，并以 `uiSession.sessionStatus` 的名字挂在 `ctx.uiSession` 下。它还确认主视图持有的会话。确认需要窗口可见且聚焦、会话已打开、经过一个渲染帧，且已加载的正文到达完成轮次。窗口聚焦只推进自然已读位置。主视图切换到另一个会话时，插件会在阅读基线就绪后检查该会话的手动未读标记，并在下一次确认时清除已有标记；同一会话只是更换 binding 不算切换，之后的确认保留手动标记。
+前端插件把会话列表基线、`api-session/status` 事件、ui-session 的待交互请求和阅读记录汇总为状态表，并以 `uiSession:sessionStatus` 的名字挂在 `ctx.uiSession` 下。它还确认主视图持有的会话。确认需要窗口可见且聚焦、会话已打开、经过一个渲染帧，且已加载的正文到达完成轮次。窗口聚焦只推进自然已读位置。主视图切换到另一个会话时，插件会在阅读基线就绪后检查该会话的手动未读标记，并在下一次确认时清除已有标记；同一会话只是更换 binding 不算切换，之后的确认保留手动标记。
 
 </details>
 

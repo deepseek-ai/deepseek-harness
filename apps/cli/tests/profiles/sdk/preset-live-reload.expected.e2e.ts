@@ -1,11 +1,12 @@
 /**
  * Live reload in the shipped `sdk-preset` profile, which runs it as the Web app does, on one stdio connection: a
  * bundle the model enables through `plugin_manager` reaches the running Session, and an edit of a preset declaration
- * in the profile patch reaches Sessions created afterwards while a running Session keeps its composition. The `sdk`
- * profile keeps a plugin change pending until restart (plugin-manager.expected.e2e.ts).
+ * in the profile patch reaches Sessions created afterwards while a running Session keeps its composition. A bundle
+ * that orders the tools applies to the turn that installs it. The `sdk` profile keeps a plugin change pending until
+ * restart (plugin-manager.expected.e2e.ts).
  */
 import { createServer } from 'node:http'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -61,7 +62,7 @@ async function fixture(test: TestContext, reply: (request: number) => Parameters
     }
   })
   return {
-    harness, requests, profile: join(root, 'home/profiles/sdk-preset'),
+    harness, root, requests, profile: join(root, 'home/profiles/sdk-preset'),
     /** Tool names the request with the given 0-based index, or the latest one, offers. */
     advertised: (index = -1): string[] => requests.at(index)!.tools.map(tool => tool.name),
   }
@@ -107,4 +108,32 @@ it('applies a preset edit to Sessions created afterwards and keeps a running Ses
   expect(advertised()).toContain('bash')
   expect((await running.run('second')).finalResponse).toBe('done')
   expect(advertised()).toContain('web_fetch')
+})
+
+it('applies a bundle that orders the tools from the next step of the turn that installs it', async (test) => {
+  let bundle = ''
+  const { harness, root, requests, advertised } = await fixture(test, request => request === 1
+    ? [{ type: 'tool_use', id: 'install-order', name: 'plugin_manager', input: { action: 'install_bundle', target: bundle } }, 'tool_use']
+    : [{ type: 'text', text: 'done' }, 'end_turn'])
+  // A configuration-only bundle that puts `read` first among the tools a model is offered.
+  bundle = join(root, 'order-bundle')
+  await mkdir(bundle)
+  await writeFile(join(bundle, 'package.json'), JSON.stringify({
+    name: 'order-bundle', version: '1.0.0', type: 'module', dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }))
+  await writeFile(join(bundle, 'cordis.patch.yml'), stringifyEntryYaml([{ id: 'system-prompt', config: {
+    personaPrefix: 'You are a coding agent powered by the {{model}} model.', toolOrder: ['read', '<unlisted-tools>'],
+  } }]))
+
+  const session = harness.session('installer')
+  expect((await session.run('Install the bundle')).finalResponse).toBe('done')
+  expect(requests).toHaveLength(2)
+  const result = JSON.stringify(requests[1]!.messages)
+  expect(result).toContain('applied')
+  expect(result).not.toContain('restart-required')
+  expect(advertised(0)[0]).not.toBe('read')
+  // The tool order is read at each assembly, so the Session that installed the bundle keeps running with it.
+  expect(advertised(1)[0]).toBe('read')
+  expect((await session.run('Continue on the same connection')).finalResponse).toBe('done')
+  expect(advertised()[0]).toBe('read')
 })

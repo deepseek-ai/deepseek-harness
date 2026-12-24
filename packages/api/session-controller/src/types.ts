@@ -288,7 +288,7 @@ export interface SessionAttachmentRequest {
 
 /** Durable image read response value. */
 export interface SessionAttachmentValue {
-  /** Supplied reference after ID, format, byte length, and dimensions verification; display fields are preserved. */
+  /** Verified image reference with the supplied `name`, `originalDimensions`, and `coordinateSpace` unchanged. */
   readonly attachment: ImageAttachmentRef
   readonly data: string
 }
@@ -302,6 +302,16 @@ export interface SessionUpdateQueueRequest {
 
 /** Receipt after one pending queue mutation commits. */
 export interface SessionUpdateQueueValue {
+  readonly accepted: true
+}
+
+/** Idle-queue resume request: wakes the Agent to consume existing pending inbox work in order. */
+export interface SessionResumeQueueRequest {
+  readonly sessionId: SessionId
+}
+
+/** Receipt after resuming an idle Agent's pending queue. */
+export interface SessionResumeQueueValue {
   readonly accepted: true
 }
 

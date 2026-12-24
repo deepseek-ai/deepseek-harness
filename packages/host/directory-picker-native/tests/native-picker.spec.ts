@@ -47,7 +47,7 @@ describe('native directory picker', () => {
     expect(call[1][3] ?? '').toContain('canChooseDirectories = true')
     // A cancelled panel still lists its current directory in `URLs`.
     expect(call[1][3] ?? '').toContain("if (panel.runModal !== $.NSModalResponseOK) return '';")
-    expect(call[1][4]).toBe('Select Workspace Directory')
+    expect(call[1][4]).toBe('Select folder')
     expect(call[2]).toBeInstanceOf(AbortSignal)
     expect(call[3]).toBe('hidden')
 
@@ -136,13 +136,13 @@ describe('native directory picker', () => {
     const selectedPath = await pickNativeDirectory(signal(), { platform: 'darwin', run })
     expect(selectedPath).toBe(expected)
     expect(run).toHaveBeenCalledOnce()
-    expect(run.mock.calls[0]![1]).toEqual(['-l', 'JavaScript', '-e', expect.any(String), 'Select Workspace Directory'])
+    expect(run.mock.calls[0]![1]).toEqual(['-l', 'JavaScript', '-e', expect.any(String), 'Select folder'])
     expect(modalEntries).toEqual([{
       canChooseFiles: false,
       canChooseDirectories: true,
       canCreateDirectories: true,
       allowsMultipleSelection: false,
-      message: 'Select Workspace Directory',
+      message: 'Select folder',
       activationCount: 0,
       queuedOperationCount: 1,
     }])

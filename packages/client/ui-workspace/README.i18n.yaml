@@ -3,20 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-workspace/README.md
 /:
-  en: 7c0f613105d4008a
-  zh: c36c0cdff7e77576
+  en: 5940d8dd6fb05976
+  zh: 0699164bddc8f8d9
 /deepseek-ai-dsh-client-ui-workspace:
   en: fb4e0030003ca90e
   zh: a0febd5bc0e8907f
 /deepseek-ai-dsh-client-ui-workspace/summary:
-  en: 4da23e0757d7d72f
-  zh: c33c49723a16c411
+  en: 03faef219dc59c96
+  zh: f96785a630593346
 /deepseek-ai-dsh-client-ui-workspace/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-workspace/use-this-package:
-  en: 2e435d7c20a9e549
-  zh: 7eb26bbdacdc5b54
+  en: e66fc7c46e7054bb
+  zh: e9e2fa93961a24dc
+/deepseek-ai-dsh-client-ui-workspace/use-this-package/workspaces-and-their-folders:
+  en: 1efa053ebc37a914
+  zh: ebdc50a6f3c5aa55
 /deepseek-ai-dsh-client-ui-workspace/use-this-package/reordering-and-view-options:
   en: 3174cfef3ee2c574
   zh: 519612917d2cc1b8
@@ -33,14 +36,14 @@
   en: 27089341ac2cbcc4
   zh: 63d818a53a7c20e9
 /deepseek-ai-dsh-client-ui-workspace/use-this-package/active-schedule-markers:
-  en: 525140f677235ede
-  zh: 07fbe0fbcce1463c
+  en: de7b4ac49b078a12
+  zh: 28e1dd2f628d90dc
 /deepseek-ai-dsh-client-ui-workspace/understand-the-implementation:
   en: ff42a8a572df70c0
   zh: 03002e560b958f6a
 /deepseek-ai-dsh-client-ui-workspace/understand-the-implementation/the-directory-flow-hole:
-  en: b4c44f1b6d96966d
-  zh: 0058cd250c8fcc90
+  en: 8c0696f812ae3488
+  zh: ddcc26e98eff0afc
 /deepseek-ai-dsh-client-ui-workspace/understand-the-implementation/header-actions:
   en: 7ad3e14f4773255e
   zh: a6ec5eb148960128
@@ -72,8 +75,8 @@
   en: ca75c51c89c2c9b0
   zh: de54f3467ef3b9be
 /deepseek-ai-dsh-client-ui-workspace/known-limitations-and-deferred-work:
-  en: 8ced56799be83641
-  zh: 9a0b78e8eb75ccb0
+  en: 0108cd7a967431f9
+  zh: ebeab18f79d34699
 /deepseek-ai-dsh-client-ui-workspace/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

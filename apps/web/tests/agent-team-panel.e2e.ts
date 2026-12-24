@@ -756,8 +756,10 @@ describe('web e2e: agent teamwork panel', () => {
       await panel.hover({ position: { x: 20, y: 20 } })
       // A `scrollend` listener attached alongside the wheel can miss the event, which does not repeat; the offset
       // records the scroll either way.
+      // The press that opened the details can have scrolled its row into view, so the wheel is awaited from that offset.
+      const restingOffset = await panel.evaluate(element => element.scrollTop)
       await page.mouse.wheel(0, 180)
-      await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+      await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBeGreaterThan(restingOffset)
       await panel.evaluate((element) => { element.scrollTo({ top: 0 }) })
       await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBe(0)
       expect(await details.locator('p:not([data-team-task-owner])').evaluate(element => element.scrollHeight === element.clientHeight)).toBe(true)

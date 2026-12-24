@@ -65,6 +65,8 @@ export function workbench(data, embedded, lines, buildFileTree) {
     all: 'All changes',
     code: 'Core code',
     tests: 'Tests',
+    locale: 'Locale',
+    media: 'Media',
     docs: 'Docs',
     config: 'Config & tooling',
     generated: 'Generated',
@@ -84,6 +86,8 @@ export function workbench(data, embedded, lines, buildFileTree) {
     all: 'files',
     code: 'code-xml',
     tests: 'flask-conical',
+    locale: 'languages',
+    media: 'image',
     docs: 'book-open',
     config: 'settings',
     generated: 'archive',
@@ -109,6 +113,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
   }
   let pr, files, pull, view, arg, sub, stats, returnIndex, scopes, scope
   const folded = new Map()
+  let showEmpty = false
   function reviewerOptions() {
     const ids = [...files.keys()]
     const all = { id: 'reviewer-all', value: '', label: 'All files', files: ids }
@@ -197,7 +202,12 @@ export function workbench(data, embedded, lines, buildFileTree) {
     const target = file ? '<p>' + full(n.file, path(file.path)) + '</p>' : ''
     return more('Analysis limits · ' + scopeLabel(n), '<div class="pad">' + esc(n.message) + target + '</div>')
   }
-  function navigation(keys, label, heading) {
+  function navigation(keys, label, heading, fileGroups = false) {
+    const empty = fileGroups && keys.some(k => k !== 'all' && !stats[k])
+    const checked = showEmpty ? ' checked' : ''
+    const toggle = empty
+      ? `<label class="empty-groups"><input id="show-empty" type="checkbox"${checked}>Show empty groups</label>`
+      : ''
     return `<nav aria-label="${esc(label)}">${caption(label, heading)}${keys
       .map((k) => {
         const other =
@@ -207,14 +217,14 @@ export function workbench(data, embedded, lines, buildFileTree) {
         let number = format(stats[k])
         if (!stats[k] && other) number = 'src'
         if (!stats[k] && unread) number = '?'
-        const inactive = number === '0' ? 'empty' : ''
+        const inactive = number === '0' && k !== 'all' ? 'empty' : ''
         return link(
           route(k),
           `${icon(glyph[k])}<span>${names[k]}</span><b>${number}</b>`,
           'navlink ' + (view === k ? 'selected' : inactive),
         )
       })
-      .join('')}</nav>`
+      .join('')}${toggle}</nav>`
   }
   function side() {
     const stack = data.stack
@@ -231,13 +241,15 @@ export function workbench(data, embedded, lines, buildFileTree) {
       : `<div class="single">${icon('git-branch')}${code(pull.headRefName)}<small>into ${esc(pull.baseRefName)}</small></div>`
     const coverage = scope.value ? 'Entire PR' : ''
     return `<aside><div class="layers">${stack}</div>${reviewerPicker()}
-      ${navigation(Object.keys(roleNames), 'File groups', 'Files')}
+      ${navigation(Object.keys(roleNames), 'File groups', 'Files', true)}
       ${coverage && `<small class="report-label">${coverage}</small>`}
       ${navigation(['api', 'tools', 'persistence', 'dependencies'], 'Interfaces', coverage)}
       ${navigation(['repeat', 'replace', 'titles'], 'Review', coverage)}
       <div class="legend"><details><summary>File groups and symbols</summary>
-      Snapshots and fixtures with expected output use Expected output. Package and app SKILL.md files count as Core code.
-      Config &amp; tooling includes unclassified data. <b>src</b> marks source candidates. <b>?</b> means analysis was incomplete.</details></div></aside>`
+      Locale contains language dictionaries. Media contains images, fonts, audio and video.
+      Tests includes drivers and inputs. Expected output includes recorded sessions and expected files.
+      Package and app SKILL.md files count as Core code. Config &amp; tooling includes manifests and unclassified data.
+      <b>src</b> marks source candidates. <b>?</b> means analysis was incomplete.</details></div></aside>`
   }
   function banner() {
     const subject = pull.title.match(/^([a-z-]+(?:\([^)]*\))?!?): (.*)$/i)
@@ -362,10 +374,25 @@ export function workbench(data, embedded, lines, buildFileTree) {
       )
     return `<div class="line ${({ '+': 'add', '-': 'remove' })[l.op] || ''} ${sought ? 'sought' : ''}"><span>${l.base || ''}</span><span>${l.head || ''}</span><i>${l.op === '-' ? '−' : esc(l.op)}</i><code>${body || ' '}</code></div>`
   }
+  // Keep artwork in the browser's image context. Never insert a PR's SVG markup into the document.
+  function previewSvg(file, source, match = '') {
+    if (!file.svg) return source
+    function image(id, side, name) {
+      if (!id) return ''
+      return `<figure class="svg-side"><figcaption>${side}</figcaption>
+        <svg role="img" aria-label="${side} · ${esc(name)}"><use href="#${esc(id)}"/></svg></figure>`
+    }
+    const base = image(file.svg.base, 'Base', file.oldPath)
+    const head = image(file.svg.head, 'Head', file.path)
+    const diff = source && more('SVG source diff', source, /^[bh][1-9]\d*$/.test(match))
+    return `<div class="svg-comparison">${base}${head}</div>${diff}`
+  }
   function patch(i, match = 0) {
     let back = ''
     if (view === 'all' && String(i) === arg && pr.declarations[returnIndex]?.source?.file === i)
       back = to('api', 'Back to API', i, returnIndex)
+    if (view === 'all' && String(i) === arg && returnIndex === 'persistence')
+      back = to('persistence', 'Back to Persistence')
     const f = files[i]
     const onBase = f.status === 'D' || String(match).startsWith('b')
     const target =
@@ -384,9 +411,10 @@ export function workbench(data, embedded, lines, buildFileTree) {
             .join('')}`,
       )
       .join('')
+    const meta = f.metadata.length ? `<pre class="meta">${esc(f.metadata.join('\n'))}</pre>` : ''
+    const body = content || hint(f.binary ? 'Git reports binary content. Open the source to inspect the file.' : 'No changed text in this file.')
     return `<article class="patch" id="patch-${i}"><div class="filetop"><span class="status ${f.status}">${f.status}</span>${path(f.path)}<span class="space"></span>${diff(f.additions, f.deletions)}${back}${outbound(target, 'Source')}</div>
-  ${f.oldPath !== f.path ? `<div class="pad">From ${path(f.oldPath)}</div>` : ''}${f.metadata.length ? `<pre class="meta">${esc(f.metadata.join('\n'))}</pre>` : ''}
-  ${content || hint(f.binary ? 'Git reports binary content. Open the source to inspect the file.' : 'No changed text in this file.')}</article>`
+  ${f.oldPath !== f.path ? `<div class="pad">From ${path(f.oldPath)}</div>` : ''}${previewSvg(f, meta + body, match)}</article>`
   }
   function scopedTitle(title) {
     if (!scope.value) return title
@@ -396,13 +424,23 @@ export function workbench(data, embedded, lines, buildFileTree) {
     }
     return scope.label + ' · ' + title
   }
+  // A reviewer can own only a subset of the copies, including none of the original first files.
+  function duplicates(ids) {
+    const included = new Set(ids)
+    return pr.repeated.flatMap(group => group.filter(i => included.has(i)).slice(1))
+  }
+  const copyLabel = n => 'Show ' + count(n, 'duplicate patch', 'duplicate patches')
   function filesView() {
     const ids = filesInGroup(view)
     const filtered = ids.map((i) => files[i])
+    const copies = duplicates(ids)
+    const toggle = copies.length
+      ? `<label class="copies"><input id="show-copies" type="checkbox">${copyLabel(copies.length)}</label>`
+      : ''
     const head = heading(
       scopedTitle(roleNames[view]),
       `${count(ids.length, 'file')} ${roll(filtered)}`,
-      { tests: to('titles', 'Test titles'), output: to('repeat', 'Repeated patches') }[view] || '',
+      toggle + (view === 'tests' ? to('titles', 'Test titles') : ''),
     )
     if (!ids.length) return head + hint('No files in this selection.')
     return head + fileSplit(ids, 'Files', i => fullText(files[i]), i =>
@@ -530,7 +568,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
       grouped(groups, 'Copies', j => {
         const ids = pr.repeated[j]
         return caption('Group ' + (j + 1), count(ids.length, 'file')) +
-          ids.map(i => patch(i)).join('')
+          patch(ids[0]) + more(copyLabel(ids.length - 1), ids.slice(1).map(i => patch(i)).join(''), ids.some(i => String(i) === sub))
       })
     )
   }
@@ -771,31 +809,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
       .join('')
   }
 
-  // Group identical observed type changes, while retaining all source paths and decisions.
-  const missingDecision = pill('No matching record')
-  function rootCards(roots) {
-    const edits = roots.flatMap((root) => root.fields.map((f) => ({ root, f })))
-    const groups = group(edits, (x) => JSON.stringify([x.f.label, x.f.before, x.f.after]))
-    if (!groups.some(([, xs]) => xs.length > 1)) return ''
-    return groups
-      .map(([, xs]) => {
-        const { f } = xs[0]
-        const rows = xs.map(({ root, f }) => {
-          const rec = root.decision
-          return [
-            gotoRef(root.source, code(root.name)),
-            `<span class="trail">${fieldPath(f.path)}</span>`,
-            rec ? gotoRef(rec.source, pill(rec.value, 'blue')) : missingDecision,
-          ]
-        })
-        return panel(
-          esc(f.label) + ' · ' + count(xs.length, 'path'),
-          `<div class="shared">${f.before !== undefined ? `<div class="before">− ${val(f.before)}</div>` : ''}${f.after !== undefined ? `<div class="after">+ ${val(f.after)}</div>` : ''}</div>` +
-            columns(rows, ['Event or root', 'Field path', 'Recorded decision']),
-        )
-      })
-      .join('')
-  }
+
 
   function tools() {
     const list = pr.tools,
@@ -874,37 +888,112 @@ export function workbench(data, embedded, lines, buildFileTree) {
       )
     )
   }
-  function persistence() {
-    const { total, roots, artifacts, storage } = pr.persistence
-    const header = heading('Persistence', count(artifacts.length, 'artifact'))
-    const inventory =
-      total === undefined
-        ? hint('No comparable Session inventory. Inspect storage and projection matches separately.')
-        : metrics([
-            ['Changed roots', roots.length],
-            ['Head roots', total],
-            ['Matched decisions', roots.filter((r) => r.decision).length],
-          ])
-    const cards = roots
-      .map((r) => {
-        const ack = r.decision
-          ? gotoRef(r.decision.source, pill(r.decision.value, 'blue'))
-          : missingDecision
-        const meta = `<div class="artifactCount">${code(r.before?.slice(0, 12) || 'New root')}${icon('arrow-right', 15)}${code(r.after?.slice(0, 12) || 'Removed')}<span class="space"></span>${gotoRef(r.source, 'Inventory diff')}</div>`
-        return panel(code(r.name), meta + schemaFlow(r.fields), ack)
-      })
-      .join('')
-    const shared = rootCards(roots)
-    return (
-      header +
-      inventory +
-      (shared ? shared + more(count(roots.length, 'root') + ' · Digests and comparisons', cards, true) : cards) +
-      candidates(storage, 'Storage domains and projection source') +
-      (artifacts.length ? more('All persistence artifacts · ' + artifacts.length, fileRows(artifacts)) : '') +
-      hint(
-        'Paths come from the committed type graphs. A compatibility decision is linked only when its root and resulting digest match. Storage and projection candidates are syntax matches.',
+  function persistedLink(ref, label) {
+    const arrow = embedded ? '' : icon('arrow-right', 13)
+    return to('file', label + arrow, ref.file, atLine(ref.side, ref.line), 'persistence')
+  }
+  function objectName(owner) {
+    return owner.slice(owner.lastIndexOf('#') + 1)
+  }
+  function selectorText(selector) {
+    return selector.includes('][') ? selector : selector.slice(1, -1)
+  }
+  function objectCard({ owner, variant, context, edits }) {
+    const name = objectName(owner)
+    const file = owner.includes('#') ? owner.slice(0, owner.lastIndexOf('#')) : ''
+    const declaration = pr.declarations.find(d => {
+      const f = files[d.source.file]
+      const source = d.source.side === 'head' ? f.path : f.oldPath
+      return file === source && (d.name === name || edits.some(e => d.name === name + '.' + e.member.name))
+    })
+    const source = declaration?.source
+    const jump = source ? persistedLink(source, esc(file.split('/').at(-1)) + ':' + source.line) : ''
+    function property(key, optional, type, op) {
+      const marker = optional ? '?' : ''
+      const sign = { add: '+', remove: '−' }[op] || ''
+      const status = op === 'context' ? '<small>Unchanged</small>' : ''
+      const text = /^[a-zA-Z_$][\w$]*$/.test(key) ? key : JSON.stringify(key)
+      return `<div class="property-line ${op}"><b>${sign}</b><code>${esc(text)}${marker}: ${tokens(type)}</code>${status}</div>`
+    }
+    const existing = context.map(p => property(p.name, p.optional, p.type, 'context'))
+    const changes = edits.map(f => {
+      const added = f.before === undefined
+      return property(f.member.name, f.member.optional, added ? f.after : f.before, added ? 'add' : 'remove')
+    })
+    const tag = variant ? `<code class="variant">${esc(selectorText(variant))}</code>` : ''
+    return `<section class="object-card">
+      <div class="object-head">${icon('braces', 17)}<h3 title="${esc(owner)}">${code(name)}</h3>${tag}<span class="space"></span>${jump}</div>
+      ${existing.join('')}${changes.join('')}
+    </section>`
+  }
+
+  function eventCell(obj, matches) {
+    if (!matches) return '<span class="event-empty muted">—</span>'
+    const tags = unique(matches.map(f => f.member.selector))
+    const value = tags.map(tag => tag ? code(selectorText(tag)) : count(matches.filter(f => !f.member.selector).length, 'path')).join(' ')
+    return `<span class="event-cell"><small>${esc(objectName(obj.owner))}</small>${value}</span>`
+  }
+
+  function eventRow(root, objects) {
+    const byObject = Map.groupBy(root.fields, f => f.member?.object)
+    const name = root.name.replace(/^event:/, '')
+    const decision = root.decision
+      ? persistedLink(root.decision.source, esc(root.decision.value))
+      : pill('No matching record')
+    const listed = objects.length <= 2 ? objects : objects.filter(obj => byObject.has(obj.index))
+    const cells = listed.map(obj => eventCell(obj, byObject.get(obj.index))).join('')
+    const paths = listed.flatMap((obj) => {
+      const hits = byObject.get(obj.index) || []
+      return group(hits, f => f.path.slice(0, -f.member.name.length - 1)).map(([prefix, entries]) =>
+        `<div class="event-path"><strong>${esc(objectName(obj.owner))}</strong>
+          <span class="trail">${fieldPath(prefix)}<i>›</i><b>${entries.map(f => esc(f.member.name)).join(', ')}</b></span></div>`,
       )
-    )
+    })
+    const other = byObject.get(undefined) || []
+    const digest = [root.before, root.after].map(s => s ? `<code title="${esc(s)}">${esc(s.slice(0, 12))}</code>` : '—').join(' → ')
+    return `<details class="event-row"${other.length ? ' open' : ''}>
+      <summary class="event-grid">
+        <span class="event-name">${icon('chevron-right', 14)}${code(name)}</span>
+        ${cells}<span class="event-decision">${decision}</span>
+      </summary>
+      <div class="event-body">${paths.join('')}${schemaFlow(other)}
+        <div class="event-refs">${persistedLink(root.source, 'Inventory diff · L' + root.source.line)}<span>${digest}</span></div>
+      </div>
+    </details>`
+  }
+
+  function affectedRoots(roots, groups, pathCount) {
+    if (!roots.length) return ''
+    const events = roots.every(root => root.name.startsWith('event:'))
+    const columns = groups.map(obj => code(objectName(obj.owner))).join('')
+    const matrixView = groups.length === 1 || groups.length === 2 ? ' matrix-view' : ''
+    return `<div class="impact-head"><h3>${events ? 'Affected events' : 'Changed roots'}</h3>
+      <span>${count(roots.length, events ? 'event' : 'root')} · ${count(pathCount, 'field path')}</span></div>
+      <div class="event-table${matrixView}" style="--owners:${groups.length}">
+        <div class="event-grid event-heading"><span>${events ? 'Event' : 'Root'}</span>${columns}<span>Recorded decision</span></div>
+        ${roots.map(root => eventRow(root, groups)).join('')}
+      </div>`
+  }
+
+  function persistence() {
+    const { total, roots, artifacts, storage, objects = [] } = pr.persistence
+    const fields = roots.flatMap(root => root.fields)
+    const byObject = Map.groupBy(fields, f => f.member?.object)
+    const groups = objects.map((obj, index) => {
+      const members = byObject.get(index)
+      const edits = [...new Map(members.map(f => [f.member.name, f])).values()]
+      return { ...obj, index, edits }
+    }).sort((a, b) => b.edits.length - a.edits.length)
+    const edits = groups.flatMap(obj => obj.edits)
+    const onlyOptional = fields.every(f => f.member?.optional && f.before === undefined)
+    const summary = onlyOptional && edits.length ? count(edits.length, 'optional field') + ' added' : count(roots.length, 'changed root')
+    const header = heading('Persistence', total === undefined ? '' : summary)
+    const cards = groups.length ? `<div class="object-cards">${groups.map(objectCard).join('')}</div>` : ''
+    const inventory = total === undefined ? hint('No comparable Session inventory. Inspect storage and projection matches separately.') : ''
+    const meta = total === undefined ? '' : caption(count(total, 'root') + ' at head', count(roots.filter(r => r.decision).length, 'matched decision'))
+    return header + inventory + cards + affectedRoots(roots, groups, fields.length) +
+      candidates(storage, 'Storage domains and projection source') +
+      (artifacts.length ? more('Persistence files · ' + artifacts.length, meta + fileRows(artifacts)) : '')
   }
 
   // The index and reading column have the same order. Keep both mounted for
@@ -917,6 +1006,26 @@ export function workbench(data, embedded, lines, buildFileTree) {
     const next = rail.querySelector('[rel="next"]')
     const header = app.querySelector('header')
     const treeHeader = rail.querySelector('.tree-header')
+    const toggle = app.querySelector('#show-copies')
+    const order = links.map((_, i) => i)
+    let shown = order
+    function refreshVisible() {
+      entries[shown.at(-1)].classList.remove('last-shown')
+      shown = order.filter(i => !entries[i].hidden)
+      if (shown.length > 1) entries[shown.at(-1)].classList.add('last-shown')
+    }
+    if (toggle) {
+      const copies = duplicates(filesInGroup(view)).map(i => positions.get(route(view, i)))
+      function update() {
+        for (const i of copies) entries[i].hidden = !toggle.checked
+        refreshVisible()
+      }
+      toggle.onchange = () => {
+        update()
+        track()
+      }
+      update()
+    }
     let current
     function neighbor(button, link) {
       if (!button) return
@@ -949,17 +1058,23 @@ export function workbench(data, embedded, lines, buildFileTree) {
     function track() {
       // Only read the sections needed to locate the sticky file header.
       const top = header.offsetHeight + 12
-      let low = 0, high = entries.length
+      let low = 0, high = shown.length
       while (high - low > 1) {
         const mid = Math.floor((low + high) / 2)
-        if (entries[mid].getBoundingClientRect().top <= top) low = mid
+        if (entries[shown[mid]].getBoundingClientRect().top <= top) low = mid
         else high = mid
       }
-      select(low)
+      select(shown[low])
     }
     function jump(hash) {
       const i = positions.get(hash)
       if (i === undefined) return false
+      if (entries[i].hidden) {
+        entries[i].hidden = false
+        refreshVisible()
+        toggle.checked = shown.length === order.length
+        toggle.indeterminate = !toggle.checked
+      }
       for (let folder = links[i].closest('details'); folder; folder = folder.parentElement.closest('details'))
         folder.open = true
       select(i)
@@ -972,7 +1087,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
   let reading
   function render(event) {
     if (reading?.jump(location.hash)) return
-    const restoreFocus = Boolean(event || app.querySelector('main'))
+    const restoreFocus = Boolean(event)
     const reviewerFocused = document.activeElement?.id === 'reviewer'
     const previous = app.querySelector('.file-tree')
     if (previous) {
@@ -1014,6 +1129,15 @@ export function workbench(data, embedded, lines, buildFileTree) {
       `<div class="layout">${side()}<main>${banner()}${alerts}${content}</main></div>
     <dialog id="picker" aria-label="Find a file" closedby="any"><div class="search">${icon('search')}<input placeholder="Filter changed paths" aria-label="Filter changed paths"><button aria-label="Close">${icon('x')}</button></div><div id="matches"></div></dialog>`
     const picker = document.getElementById('reviewer')
+    const empty = document.getElementById('show-empty')
+    if (empty) {
+      const sync = () => {
+        showEmpty = empty.checked
+        for (const link of empty.closest('nav').querySelectorAll('.empty')) link.hidden = !showEmpty
+      }
+      empty.onchange = sync
+      sync()
+    }
     if (picker) picker.onchange = () => {
       location.hash = '#' + pull.number + '/all' + reviewerQuery(picker.value)
     }
@@ -1116,10 +1240,11 @@ export function workbench(data, embedded, lines, buildFileTree) {
         ),
       )
     }
-    pane('repeat', pr.repeated.map((ids, i) =>
-      more('Group ' + (i + 1) + ' · ' + count(ids.length, 'file'),
-        previewTree(ids, j => fullText(files[j]), inlinePatch), true),
-    ).join(''))
+    pane('repeat', pr.repeated.map((ids, i) => {
+      const tree = indices => previewTree(indices, j => fullText(files[j]), inlinePatch)
+      return more('Group ' + (i + 1) + ' · ' + count(ids.length, 'file'),
+        tree([ids[0]]) + more(copyLabel(ids.length - 1), tree(ids.slice(1))), true)
+    }).join(''))
     if (pr.replacements.length) pane('replace', substitutions())
     const titles = new Map(titleGroups())
     pane('titles', previewTree(
@@ -1144,18 +1269,27 @@ export function workbench(data, embedded, lines, buildFileTree) {
         })
         .join('')
       const meta = [...(f.oldPath === f.path ? [] : ['From ' + f.oldPath]), ...f.metadata]
-      return (meta.length ? `<pre>${esc(meta.join('\n'))}</pre>` : '') + raw
+      return previewSvg(f, (meta.length ? `<pre>${esc(meta.join('\n'))}</pre>` : '') + raw)
     }
     // File groups share one copy of each patch, including files with several reviewers.
     const reviewers = pr.reviewers ? scopes : []
     const byFile = files.map(() => [])
-    for (const s of reviewers) {
-      for (const i of s.files) byFile[i].push(s.id)
+    const copyCounts = new Map()
+    for (const s of scopes) {
+      const copies = new Set(duplicates(s.files))
+      if (copies.size) copyCounts.set(s.id, copies.size)
+      for (const i of s.files) {
+        byFile[i].push(s.id)
+        if (!copies.has(i)) byFile[i].push(s.id + '-first')
+      }
     }
     for (const key of Object.keys(roleNames)) {
       if (key === 'all') continue
-      const audience = pr.reviewers && { byFile, members: new Set() }
-      const tree = previewTree(filesInGroup(key), i => fullText(files[i]), inlinePatch, audience)
+      const ids = filesInGroup(key)
+      const copies = duplicates(ids)
+      if (copies.length) copyCounts.set('tab-' + key, copies.length)
+      const audience = pr.reviewers || copies.length ? { byFile, members: new Set() } : undefined
+      const tree = previewTree(ids, i => fullText(files[i]), inlinePatch, audience)
       pane(key, tree, audience?.members)
     }
     const views = panes.map(({ key }) => ({ id: 'tab-' + key, label: names[key], size: stats[key], key }))
@@ -1181,6 +1315,11 @@ export function workbench(data, embedded, lines, buildFileTree) {
     ).join('')
     const empty = filters.filter(s => !s.size).map(s => s.id)
     if (empty.length) contents += `<section${reviewerAttribute(empty)}>${hint('No files in this selection.')}</section>`
+    if (!pr.reviewers && pr.repeated.length) copyCounts.set('tab-all', copyCounts.get('reviewer-all'))
+    const copyLabels = controls.filter(({ id }) => copyCounts.has(id)).map(({ id }) =>
+      `<label for="preview-copies" class="copies-${id}">${copyLabel(copyCounts.get(id))}</label>`,
+    ).join('')
+    const copyToggle = copyLabels && '<input type="checkbox" id="preview-copies">' + copyLabels
     const styles = controls.map(({ id, key }) => {
       const radio = '#' + id
       const label = '.tabs label[for="' + id + '"]'
@@ -1190,10 +1329,15 @@ export function workbench(data, embedded, lines, buildFileTree) {
         ${radio}:checked ~ ${label}{background:var(--blue);color:white;font-weight:500}
         ${radio}:focus-visible ~ ${label}{outline:2px solid var(--blue);outline-offset:1px}`
       if (!key) rules += `${radio}:checked ~ section ${member}{display:block}`
+      if (copyCounts.has(id)) {
+        const primary = (key ? 'reviewer-all' : id) + '-first'
+        rules += `${radio}:checked ~ #preview-copies,${radio}:checked ~ .copies-${id}{display:inline-block}
+          ${radio}:checked ~ #preview-copies:not(:checked) ~ section [data-reviewers]:not([data-reviewers~="${primary}"]){display:none}`
+      }
       return rules
     }).join('')
     const alerts = pr.notices.map(analysisNotice).join('')
-    return `<main data-workbench-preview class="embedded"><style>@supports selector(input:checked ~ section){.embedded>section{display:none}${styles}}</style>${banner()}${radios}${picker}${sections}${alerts}${contents || hint('No changed files.')}</main>`
+    return `<main data-workbench-preview class="embedded"><style>@supports selector(input:checked ~ section){.embedded>section{display:none}${styles}}</style>${banner()}${radios}${picker}${sections}${copyToggle}${alerts}${contents || hint('No changed files.')}</main>`
   }
 
   if (embedded) return embeddedReview()

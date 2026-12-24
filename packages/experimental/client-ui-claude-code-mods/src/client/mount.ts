@@ -116,7 +116,7 @@ function registerUi(ctx: Context): void {
  */
 export async function mountModsBand(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.claudeCodeMods', 'slots', 'locale'], registerUi)
+  const ui = ctx.inject(['remote:claudeCodeMods', 'slots', 'locale'], registerUi)
   try {
     await ui
   } catch (error) {

@@ -18,7 +18,7 @@
 
 在仓库根目录使用 `pnpm run build:bench` 构建库和 worker，然后以本目录中某个基准文件的路径运行 `pnpm exec vitest run --config vitest.bench.config.ts`。不要让计时运行与构建或其他基准重叠。`session-corpus.bench.ts` 的播种会写入约 1.5 GB 的 Zstandard 日志，`workspace-startup.bench.ts` 的播种会写入 5,300 个只有 header 的日志和 760 个项目目录；每个文件都使用私有临时根目录，并在成功或失败后删除它。
 
-`session-corpus.bench.ts` 报告每个新进程样本、CPU 型号、可用并行度、平台和 Node 版本，并约束中位数预算。当该文件（包括播种）超过五分钟时，最后一个用例失败。Fork worker 使用固定的 V8 堆上限；峰值 RSS 仍测量整个进程。`workspace-startup.bench.ts` 每个终点运行一个新进程，要求每个持久化目录至多一次 `readdir`、每个项目目录至多一次 `realpath`，并且同时进行的 `realpath` 多于一个；它只记录计时而不设预算。worker 失败时报告退出状态、信号、超时和 stderr 末尾。必需基准通道自动发现本目录中的每个基准文件。
+`session-corpus.bench.ts` 报告每个新进程样本、CPU 型号、可用并行度、平台和 Node 版本，并约束中位数预算。当该文件（包括播种）超过五分钟时，最后一个用例失败。Fork worker 使用固定的 V8 堆上限；峰值 RSS 仍测量整个进程。`workspace-startup.bench.ts` 每个终点运行一个新进程，要求每个持久化目录至多一次 `readdir`；对把语料归组的首次注册表启动，要求每个项目目录至多一次 `realpath`，并且同时进行的多于一个；已初始化的注册表启动时不对任何项目目录调用 `realpath`。它只记录计时而不设预算。worker 失败时报告退出状态、信号、超时和 stderr 末尾。必需基准通道自动发现本目录中的每个基准文件。
 
 <a id="measurements"></a>
 

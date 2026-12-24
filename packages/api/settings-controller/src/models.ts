@@ -2,6 +2,7 @@
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-auxiliary-model'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -15,7 +16,7 @@ import type {
 /**
  * Build the browser model catalog without requiring a Session.
  * @param ctx - Host context carrying the live LLM registry.
- * @returns successful non-empty provider groups and isolated provider failures.
+ * @returns the catalog with non-empty provider groups, isolated failures and any active auxiliary tasks.
  */
 async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
   const defaultSelection = ctx.agentDefaultModel.currentSelection()
@@ -63,7 +64,14 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
   }))
   const groups = catalog.flatMap(item => item.kind === 'group' ? [item.group] : [])
     .filter(group => group.models.length > 0)
+  const auxiliary = ctx.get('auxiliaryModel')
   return {
+    ...auxiliary === undefined ? {} : {
+      auxiliarySlots: auxiliary.list(),
+      auxiliaryAutomatic: auxiliary.previewAutomatic(new Map(catalog.map(item => item.kind === 'group'
+        ? [item.group.id, item.group.models]
+        : [item.failure.id, null]))),
+    },
     default: { ...defaultSelection },
     routableProviders: groups.map(group => group.id),
     groups,
@@ -138,7 +146,8 @@ export class ModelController extends TypertRemoteService {
 
   /**
    * Describe every currently routable model for Host-generation selectors.
-   * @returns provider-grouped models, the deployment default, and isolated provider failures.
+   * @returns the deployment default, routable provider IDs, models and failures by provider,
+   * and active auxiliary tasks when the auxiliary model service is available.
    */
   @Remote
   catalog(): Promise<ModelCatalog> {

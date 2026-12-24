@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../animator/BorderGrid.cs;../animator/BorderShaders.cs;../animator/BorderLighting.cs;../animator/FeedbackPointer.cs;../animator/Instruction.cs;../animator/PointerMotion.cs;../animator/Presence.cs;../animator/Win32.cs"
+    <Compile Include="../animator/BorderGrid.cs;../animator/BorderShaders.cs;../animator/BorderLighting.cs;../animator/FeedbackPointer.cs;../animator/Instruction.cs;../animator/PointerMotion.cs;../animator/Presence.cs;../animator/Win32.cs;../animator/WindowHint.cs"
              Link="animator/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../tests/fixtures/window-border-pixels.csv" LogicalName="WindowBorder.TestPixels" />
   </ItemGroup>

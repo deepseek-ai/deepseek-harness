@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Assembled viewer page privacy against the production Owner reader; ordinary Session data uses a scripted Owner. */
-import type { ClientConnectionRpc, ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
+import type { ClientConnectionRpc } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
@@ -148,7 +148,7 @@ describe('Assembled viewer page global configuration privacy', () => {
     await waitFor(() => { expect(document.querySelector('[data-sample="bash"]')).not.toBeNull() }, { timeout: 30_000 })
 
     const context = input.context()
-    expect((context.get('connection') as ConnectionHandle | undefined)?.isLoopback).toBe(authority === 'loopback')
+    expect(context.get('connection')?.isLoopback).toBe(authority === 'loopback')
     expect(context.get('remote')?.$host.isLoopback).toBe(authority === 'loopback')
     const transport = Reflect.get(globalThis, '__DSH_TRANSPORT__') as { readonly ownsHost?: boolean }
     expect(transport.ownsHost).toBeUndefined()
@@ -160,7 +160,7 @@ describe('Assembled viewer page global configuration privacy', () => {
     expect(forms.describe().getSnapshot().error).toContain('settings/describe')
 
     // Direct callers still cross the production viewer transport; absence of Settings UI is not enforcement.
-    const connection = context.get('connection') as ConnectionHandle | undefined
+    const connection = context.get('connection')
     if (connection === undefined) throw new Error('assembled viewer page Connection did not activate')
     const denialCount = relay.answers.length
     // The Owner Gateway refuses each one through remote access: the share's provider names the

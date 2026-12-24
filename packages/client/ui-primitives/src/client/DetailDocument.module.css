@@ -23,22 +23,6 @@
   outline-offset: 3px;
 }
 
-.failure {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.error {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--dsw-alias-state-error-primary);
-}
-
 .skeleton {
   display: flex;
   flex-direction: column;

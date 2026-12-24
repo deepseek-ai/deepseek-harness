@@ -9,17 +9,17 @@ description: Proactively recommend a personal fixed signing key to macOS DSH dev
 
 When a macOS developer uses DSH Computer Use from a source checkout, proactively recommend a reusable personal signing identity. Relevant signals include launching DSH from source, rebuilding the helper, preparing another worktree, or investigating repeated permission prompts. The developer does not need to be editing CUA code, and does not need to ask about certificates first. Before a cross-worktree permission-retention test, establish that both builds select the same fixed identity.
 
-Use the task context and available configuration to choose the recommendation. If an identity is already configured, recommend reusing it and unlock it when needed; do not propose another key for each worktree. If signing is unset or `ad-hoc`, briefly explain that code-hash changes can require fresh grants, recommend creating one local identity under `~/.cua-macos-keys/`, and offer to configure `cordis.patch.yml` to select it. Mention that the first macOS grant remains manual. Follow the authorization rule below before creating keys or editing configuration; a recommendation alone does not authorize setup.
+Use the task context and build environment to choose the recommendation. If an identity is already configured, recommend reusing it and unlock it when needed; do not propose another key for each worktree. If signing is unset, briefly explain that code-hash changes can require fresh grants, recommend creating one local identity under `~/.cua-macos-keys/`, and offer to select it for development builds. Mention that the first macOS grant remains manual. Follow the authorization rule below before creating keys or editing configuration; a recommendation alone does not authorize setup.
 
-For example: “Since you are using Computer Use from source and switching worktrees, I recommend creating one personal signing identity and reusing it across builds to reduce repeated authorization. I can generate it under `~/.cua-macos-keys/` and configure this DSH home to use it. You will still grant macOS permissions once.” Adapt the wording to the user's language and task.
+For example: “Since you are using Computer Use from source and switching worktrees, I recommend creating one personal signing identity and reusing it across builds to reduce repeated authorization. I can generate it under `~/.cua-macos-keys/` and rebuild the development helper with it. You will still grant macOS permissions once.” Adapt the wording to the user's language and task.
 
 Do not recommend developer keys merely because a user is using the installed DSH app, working on an unrelated repository, or developing without Computer Use. If they choose to keep ad-hoc signing, continue their task and do not repeat the recommendation without a relevant change in circumstances.
 
 ## Understand the signing choices
 
-Source builds default to `sourceSigning: ad-hoc`. They need no developer certificate. An ad-hoc designated requirement includes the code hash, so changed binaries, clean rebuilds, or different worktrees can require fresh Accessibility and Screen Recording grants even when their sources are unchanged. For developers who want fewer repeated grants, configure one fixed certificate and use it across builds. The first grant is still manual; verify actual permission retention rather than claiming that matching signatures alone prove it.
+Development builds default to ad-hoc signing. They need no developer certificate. An ad-hoc designated requirement includes the code hash, so changed binaries, clean rebuilds, or different worktrees can require fresh Accessibility and Screen Recording grants even when their sources are unchanged. For developers who want fewer repeated grants, configure one fixed certificate and use it across builds. The first grant is still manual; verify actual permission retention rather than claiming that matching signatures alone prove it.
 
-The [macOS provider](../../../packages/computer-use/cua-macos/README.md#use-this-package) owns the two configuration choices: `ad-hoc`, or `{ identity, keychain }`. The build consumes an existing certificate; it never creates or unlocks one. Developer key material stays outside DSH home. DSH home stores only the configuration selecting it.
+The [macOS provider](../../../packages/computer-use/cua-macos/README.md#use-this-package) describes the signing variables. The build consumes an existing certificate; it never creates or unlocks one. Developer key material stays outside DSH home. An `official` build requires a Developer ID Application certificate; do not substitute a personal development key or change the requested build profile.
 
 ## Create or reuse an identity
 
@@ -39,19 +39,17 @@ If an existing record is damaged or its keychain/certificate is missing, setup s
 
 ## Configure the source build
 
-Resolve the DSH home used by the developer (`DSH_HOME`, otherwise `~/.dsh`). Merge the two printed values into its `cordis.patch.yml`, targeting the entry that loads `@deepseek-ai/dsh-cua-macos`. The shipped entry ID is `cua-macos`:
+Use the two printed values for the build process. From the repository root, replace the placeholders with the actual fingerprint and absolute path:
 
-```yaml
-- id: cua-macos
-  config:
-    sourceSigning:
-      identity: "<fingerprint printed by setup>"
-      keychain: "/Users/<user>/.cua-macos-keys/dev/signing.keychain-db"
+```sh
+DSH_CUA_SIGNING_IDENTITY='<fingerprint printed by setup>' \
+DSH_CUA_SIGNING_KEYCHAIN='/Users/<user>/.cua-macos-keys/dev/signing.keychain-db' \
+pnpm run build:native-cua
 ```
 
-Use the printed absolute path, not a literal `~`. Preserve unrelated patches and every existing field in this entry's effective config: a Cordis patch replaces the complete `config` object rather than deep-merging it. If the provider has `helperPath`, source signing is bypassed; remove that override only when the developer intends to test the source-built helper. Ensure the profile actually loads the provider before adding a patch for its ID.
+Use the printed absolute path, not a literal `~`. Confirm that `DSH_SKIP_CUA_HELPER_BUILD` is unset. If the provider has `helperPath`, it uses that executable instead; remove the override only when the developer intends to test the source-built helper. Do not add signing options to Cordis patches.
 
-Launch through the developer's existing `dsh` profile. The home-level patch shares the selection across profiles and worktrees that use that home. Other DSH homes can explicitly select the same certificate. Record the paths changed and the selected public fingerprint, never the password.
+Show the developer how to pass both variables to each development build, including `pnpm run build:artifacts` and `pnpm run dev:web`. Do not persist them in a shell startup file without permission. Launch through the developer's existing `dsh` profile. Record the paths changed and the selected public fingerprint, never the password.
 
 ## Unlock and verify
 
@@ -69,7 +67,7 @@ It creates an isolated identity, tests reuse and unlocking, signs changed binari
 
 ## Remove an identity
 
-First remove the selecting configuration or set `sourceSigning: ad-hoc` in each affected home. For an authorized removal, run:
+First unset `DSH_CUA_SIGNING_IDENTITY` and `DSH_CUA_SIGNING_KEYCHAIN` for future development builds. For an authorized removal, run:
 
 ```sh
 python3 .agents/skills/dsh-cua-macos-signing/scripts/signing_identity.py remove

@@ -559,14 +559,26 @@ describe('askTimed', () => {
       const ctx = await timedContext()
       const agent = await liveAgent('timed-unclaimed')
       ctx.agents.enter(agent)
+      const events: Array<{ type: 'paused' | 'resumed'; id: string; cancelled?: boolean }> = []
+      ctx.on('agent/paused', ({ agent: subject, id }) => {
+        if (subject === agent) events.push({ type: 'paused', id })
+      }, { global: true })
+      ctx.on('agent/resumed', ({ agent: subject, id, cancelled }) => {
+        if (subject === agent) events.push({ type: 'resumed', id, ...(cancelled === undefined ? {} : { cancelled }) })
+      }, { global: true })
       let settled = false
       const result = ctx.userQuestions.askTimed({ agent, questions: timedQuestions }, timedCallId, 5_000)
         .finally(() => { settled = true })
 
       await vi.advanceTimersByTimeAsync(4_999)
       expect(settled).toBe(false)
+      expect(events).toEqual([{ type: 'paused', id: events[0]!.id }])
       await vi.advanceTimersByTimeAsync(1)
       await expect(result).resolves.toEqual({ pending: true, callId: timedCallId })
+      expect(events).toEqual([
+        { type: 'paused', id: events[0]!.id },
+        { type: 'resumed', id: events[0]!.id },
+      ])
       await ctx.fiber.dispose()
     } finally {
       vi.useRealTimers()
@@ -579,6 +591,13 @@ describe('askTimed', () => {
       const ctx = await timedContext()
       const agent = await liveAgent('timed-aborted-hold')
       ctx.agents.enter(agent)
+      const events: Array<{ type: 'paused' | 'resumed'; id: string; cancelled?: boolean }> = []
+      ctx.on('agent/paused', ({ agent: subject, id }) => {
+        if (subject === agent) events.push({ type: 'paused', id })
+      }, { global: true })
+      ctx.on('agent/resumed', ({ agent: subject, id, cancelled }) => {
+        if (subject === agent) events.push({ type: 'resumed', id, ...(cancelled === undefined ? {} : { cancelled }) })
+      }, { global: true })
       const controller = new AbortController()
       const result = ctx.userQuestions.askTimed(
         { agent, questions: timedQuestions, signal: controller.signal }, timedCallId, 5_000,
@@ -586,9 +605,14 @@ describe('askTimed', () => {
       const rejection = expect(result).rejects.toMatchObject({ code: 'ASK_ABORTED' })
 
       await vi.advanceTimersByTimeAsync(1_000)
+      expect(events).toEqual([{ type: 'paused', id: events[0]!.id }])
       controller.abort()
 
       await rejection
+      expect(events).toEqual([
+        { type: 'paused', id: events[0]!.id },
+        { type: 'resumed', id: events[0]!.id, cancelled: true },
+      ])
       await ctx.fiber.dispose()
     } finally {
       vi.useRealTimers()
@@ -1132,5 +1156,61 @@ describe('blocking question timeout', () => {
     expect(ctx.userQuestions.holdTimeout(agent, id)).toBe(false)
     expect((await watch(agent).next()).done).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('emits paired agent/paused and agent/resumed across answers, timeouts, and aborts', async () => {
+    const ctx = await setup()
+    const agent = await liveAgent('pause-events')
+    ctx.agents.enter(agent)
+    const events: Array<{ type: 'paused' | 'resumed'; id: string; cancelled?: boolean }> = []
+    ctx.on('agent/paused', ({ agent: subject, id }) => {
+      if (subject === agent) events.push({ type: 'paused', id })
+    }, { global: true })
+    ctx.on('agent/resumed', ({ agent: subject, id, cancelled }) => {
+      if (subject === agent) events.push({ type: 'resumed', id, ...(cancelled === undefined ? {} : { cancelled }) })
+    }, { global: true })
+
+    // Normal answer emits paired paused and resumed events without cancelled.
+    const plain = Promise.withResolvers<AskUserQuestionAnswer>()
+    const disposePlain = ctx.on('user-questions/request', () => plain.promise)
+    const plainAsk = ctx.userQuestions.ask({ agent, questions: timedQuestions })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ type: 'paused' })
+    plain.resolve({ answers: [{ id: 'scope', selected: ['Tool only'] }] })
+    await expect(plainAsk).resolves.toEqual({ answers: [{ id: 'scope', selected: ['Tool only'] }] })
+    expect(events[1]).toEqual({ type: 'resumed', id: events[0]!.id })
+    disposePlain()
+
+    // Blocking timeout resumes without cancelled so the turn can continue.
+    events.length = 0
+    const hung = Promise.withResolvers<AskUserQuestionAnswer>()
+    ctx.on('user-questions/request', () => hung.promise)
+    const timed = ctx.userQuestions.ask({ agent, questions, timeoutMs: 1_000 })
+    const rejection = expect(timed).rejects.toMatchObject({ code: 'ASK_TIMED_OUT' })
+    expect(events).toEqual([{ type: 'paused', id: events[0]!.id }])
+    vi.advanceTimersByTime(1_000)
+    await rejection
+    expect(events).toEqual([
+      { type: 'paused', id: events[0]!.id },
+      { type: 'resumed', id: events[0]!.id },
+    ])
+
+    // A listener that aborts synchronously during agent/paused aborts immediately and marks resumed cancelled.
+    events.length = 0
+    const syncAbort = new AbortController()
+    const disposeSyncAbort = ctx.on('agent/paused', ({ agent: subject }) => {
+      if (subject === agent) syncAbort.abort()
+    }, { global: true })
+    await expect(ctx.userQuestions.ask({ agent, questions, signal: syncAbort.signal })).rejects.toMatchObject({ code: 'ASK_ABORTED' })
+    disposeSyncAbort()
+    expect(events).toEqual([
+      { type: 'paused', id: events[0]!.id },
+      { type: 'resumed', id: events[0]!.id, cancelled: true },
+    ])
+
+    // Validation failures (BAD_TIMEOUT) do not emit pause events.
+    events.length = 0
+    await expect(ctx.userQuestions.ask({ agent, questions, timeoutMs: 0 })).rejects.toMatchObject({ code: 'BAD_TIMEOUT' })
+    expect(events).toEqual([])
   })
 })

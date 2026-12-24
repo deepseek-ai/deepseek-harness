@@ -46,6 +46,9 @@
       "path": "../store"
     },
     {
+      "path": "../input-trigger"
+    },
+    {
       "path": "../ui-layout"
     },
     {

@@ -18,14 +18,14 @@
   en: 509f6420f69e3f35
   zh: 25299e2af015c3ce
 /deepseek-harness-architecture/core-packages:
-  en: 085658309003d2c0
-  zh: 75aca89669eb91ed
+  en: 5432b6c392f87fb4
+  zh: c15675b7ed2d858c
 /deepseek-harness-architecture/events:
   en: 71fd60b8d00a53e1
   zh: ff581359bb555377
 /deepseek-harness-architecture/turn-flow:
-  en: 704ef2721810273a
-  zh: 6ea654b49e46b77c
+  en: 5a9881e4ebdb6d75
+  zh: d2759947e3edabe5
 /deepseek-harness-architecture/session-log:
   en: 0b5bbfbc63b42ae7
   zh: 90b66dbe831bb905

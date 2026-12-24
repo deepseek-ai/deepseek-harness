@@ -40,7 +40,7 @@ function fixture(stream: () => AsyncIterable<unknown>, textures = true) {
   const ctx = new Context()
   if (textures) ctx.provide('sharedTexture', { onFrame } satisfies SharedTextureClientExport)
   ctx.provide('remote', remote as never)
-  ctx.provide('remote.frameForwarding', remote.frameForwarding as never)
+  ctx.provide('remote:frameForwarding', remote.frameForwarding as never)
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   const deliver = (lease: SharedTextureLease): void => { if (consumer === undefined) lease.release(); else consumer(lease) }
   return { ctx, remote, viewport, events, order, warn, deliver, options: () => streamOptions!, consuming: () => consumer !== undefined }

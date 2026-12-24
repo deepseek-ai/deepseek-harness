@@ -1,7 +1,7 @@
 import { defineProperty, isNullable } from '@deepseek-ai/cosmokit'
 import { Context } from './context.ts'
 import { locate } from './reflect.ts'
-import { createCallable, joinPrototype, symbols, type Tracker } from './utils.ts'
+import { createCallable, joinPrototype, normalizeServiceName, symbols, type Tracker } from './utils.ts'
 
 /**
  * Base class for services that expose a named API on `ctx`.
@@ -44,6 +44,7 @@ export abstract class Service<out T = never> {
    */
   constructor(protected ctx: Context, name: string) {
     name ??= this.constructor['provide'] as string
+    if (typeof name === 'string') name = normalizeServiceName(name)
 
     let self = this
     const tracker: Tracker = {

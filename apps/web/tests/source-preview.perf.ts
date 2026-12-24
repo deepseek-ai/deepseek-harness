@@ -2,15 +2,14 @@
  * Manual, threshold-free source-preview measurements through built Web assets and the shipped profile scaffold.
  *
  * After `pnpm run build`, run from the repository root:
- * DSH_PREVIEW_PERF=1 DSH_PREVIEW_PERF_VARIANT=shiki \
+ * DSH_PREVIEW_PERF=1 \
  *   pnpm run test:web:perf:built apps/web/tests/source-preview.perf.ts
- * Use VARIANT=codemirror to turn on the new file preview. Run the two variants serially, with other builds and
- * measured jobs stopped.
- * Results and methodology go to ignored .artifacts/source-preview-perf/<variant>-<unique run>/.
+ * Stop other builds and measured jobs before running.
+ * Results and methodology go to ignored .artifacts/source-preview-perf/codemirror-<unique run>/.
  * Without DSH_PREVIEW_PERF=1 the diagnostic collects and skips, without launching a browser or scaffold.
  *
  * Measurement card:
- * - Operation: real Files clicks, one explicit append, real wheel input, and candidate-only Find Enter after query setup.
+ * - Operation: real Files clicks, one explicit append, real wheel input, and Find Enter after query setup.
  * - Workload: deterministic TypeScript, 600/20,000 lines; default 5,000-line and 2 MiB page caps stay intact.
  * - Entry: launchWebScaffold composes the shipped base/Web bundles; seedSession creates a small synthetic Session.
  *   No model call or API mock participates. Built Client assets and scaffold-loaded Host packages must exist.
@@ -25,11 +24,11 @@
  *   Warm: the same file reopened after the Files tab unmounts its renderer, retaining document/module/browser caches.
  * - Memory: page-wide CDP heap requested at the endpoint (sample completion delay reported), then after observation,
  *   then after forced GC with the visible document retained. No forced GC during observation; not steady state, peak, or RSS.
- * - Validation: native copy/hash checks run after all measurements against the complete loaded prefix.
+ * - Validation: Mod+A/Mod+C copy and hash checks run after all measurements against the complete loaded prefix.
  * - Verdict: ten successful samples per workload, every raw sample plus median and nearest-rank p95 (at n=10, the maximum).
- *   No calibrated budget or automatic speedup claim. Shiki is the comparison control; functional tests own behavior.
+ *   No calibrated budget or automatic speedup claim. Functional tests own behavior.
  * - Exclusions: model/network-provider latency, cold application startup, full 20,000-line load, hidden views,
- *   continuous wheel gestures, peak allocations, and search parity (Shiki has no file-local Find).
+ *   continuous wheel gestures and peak allocations.
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -50,11 +49,10 @@ const FOLLOWUP_MS = 1_000
 const PAGE_LINES = 5_000
 const PAGE_BYTES = 2 * 1024 * 1024
 const FILE_BYTES = 32 * 1024 * 1024
-const CODE = '[data-code-preview]'
-const SCROLLER = `${CODE} .cm-scroller, ${CODE} [data-code-block-content]`
+const CODE = '[data-code-viewer]'
+const SCROLLER = `${CODE} .cm-scroller`
 const SOURCE_FILE = 'source-preview.perf.ts'
 const CASES = [{ name: 'typical', lines: 600 }, { name: 'tail', lines: 20_000 }] as const
-type Variant = 'shiki' | 'codemirror'
 type Operation = 'open' | 'append' | 'scroll' | 'search'
 
 interface Timing {
@@ -141,9 +139,9 @@ async function sessionFixture(): Promise<string> {
 
 /** Probe state belongs to one JSHandle and is disposed even when browser input fails. */
 async function measure(
-  page: Page, cdp: CDPSession, variant: Variant, operation: Operation, input: () => Promise<void>, query = '',
+  page: Page, cdp: CDPSession, operation: Operation, input: () => Promise<void>, query = '',
 ): Promise<Measurement> {
-  const probe = await page.evaluateHandle(({ operation, variant, codeSelector, scrollerSelector, query, followupMs }) => {
+  const probe = await page.evaluateHandle(({ operation, codeSelector, scrollerSelector, query, followupMs }) => {
     const scroller = () => document.querySelector<HTMLElement>(scrollerSelector)
     const initialTop = scroller()?.scrollTop ?? 0
     const initialHeight = scroller()?.scrollHeight ?? 0
@@ -197,10 +195,10 @@ async function measure(
               && rect.top < viewport.bottom && rect.bottom > viewport.top
               && rect.left < viewport.right && rect.right > viewport.left
           }
-          const lineSelector = variant === 'codemirror' ? '.cm-content > .cm-line' : 'pre code .line'
+          const lineSelector = '.cm-content > .cm-line'
           const firstLine = code?.querySelector(lineSelector)
           const hasSource = firstLine?.textContent?.startsWith('export const item_00001') === true
-          const token = code?.querySelector(variant === 'codemirror' ? '.cm-line .tok-keyword' : '.shiki .line span[style]')
+          const token = code?.querySelector('.cm-line span:not([data-diff-marker]):not(.cm-searchMatch)')
           const hasHighlight = token != null && visible(token)
           let ready = false
           if (operation === 'open') ready = hasSource && firstLine != null && visible(firstLine)
@@ -240,16 +238,16 @@ async function measure(
     raf = requestAnimationFrame(tick)
     const diagnostic = () => ({
       inputObserved: start !== undefined, readyAt, highlightedAt, endpointAt,
-      renderer: variant, codePresent: document.querySelector(codeSelector) !== null,
+      renderer: 'codemirror', codePresent: document.querySelector(codeSelector) !== null,
       scrollTop: scroller()?.scrollTop, scrollHeight: scroller()?.scrollHeight,
       clientHeight: scroller()?.clientHeight,
-      renderedLines: scroller()?.querySelectorAll(variant === 'codemirror' ? '.cm-line' : 'pre code .line').length,
+      renderedLines: scroller()?.querySelectorAll('.cm-line').length,
       query: document.querySelector<HTMLInputElement>('.cm-search input[name="search"]')?.value,
       selectedMatch: document.querySelector('.cm-searchMatch-selected')?.textContent,
       failure: document.querySelector('[data-textpreview-failed]')?.textContent,
     })
     return { result, endpoint, diagnostic, dispose }
-  }, { operation, variant, codeSelector: CODE, scrollerSelector: SCROLLER, query, followupMs: FOLLOWUP_MS })
+  }, { operation, codeSelector: CODE, scrollerSelector: SCROLLER, query, followupMs: FOLLOWUP_MS })
   try {
     await input()
     const endpointAt = await probe.evaluate(async value => await value.endpoint)
@@ -279,52 +277,45 @@ async function memory(page: Page, cdp: CDPSession): Promise<HeapSnapshot> {
   return { heapBytes: heap.usedSize, postGcHeapBytes: retained.usedSize, domNodes: counters.nodes, ...elements }
 }
 
-async function click(page: Page, cdp: CDPSession, variant: Variant, target: Locator, operation: 'open' | 'append'): Promise<Measurement> {
+async function click(page: Page, cdp: CDPSession, target: Locator, operation: 'open' | 'append'): Promise<Measurement> {
   // Trial click checks enabled/stable/hit-target readiness before the timed pointer input.
   await target.click({ trial: true })
   const rect = await target.boundingBox()
   if (rect === null) throw new Error(`${operation}: input target has no bounds`)
-  return await measure(page, cdp, variant, operation, async () => {
+  return await measure(page, cdp, operation, async () => {
     await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2)
   })
 }
 
-async function scroll(page: Page, cdp: CDPSession, variant: Variant): Promise<Measurement> {
+async function scroll(page: Page, cdp: CDPSession): Promise<Measurement> {
   const port = page.locator(SCROLLER)
   const rect = await port.boundingBox()
   if (rect === null) throw new Error('source scrollport has no bounds')
   await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
-  return await measure(page, cdp, variant, 'scroll', async () => { await page.mouse.wheel(0, 560) })
+  return await measure(page, cdp, 'scroll', async () => { await page.mouse.wheel(0, 560) })
 }
 
-/** Native editor selection/copy verifies the CodeMirror document; Shiki's copy reads its rendered pre. Both run outside timing. */
+/** Verify the loaded document outside timing: Mod+A selects it and Mod+C copies the editor text through the clipboard API. */
 async function verifyPrefix(page: Page, lines: readonly string[], loaded: number): Promise<number> {
   const expected = lines.slice(0, loaded).join('\n')
   const code = page.locator(CODE)
   const editor = code.locator('.cm-content')
   await page.evaluate(() => navigator.clipboard.writeText('unverified'))
-  if (await editor.count() > 0) {
-    await editor.press('ControlOrMeta+a')
-    await editor.press('ControlOrMeta+c')
-  } else {
-    const copy = code.getByRole('button', { name: 'Copy', exact: true })
-    await copy.waitFor()
-    await copy.click()
-  }
+  await editor.press('ControlOrMeta+a')
+  await editor.press('ControlOrMeta+c')
   await expect.poll(async () => sha256(await page.evaluate(() => navigator.clipboard.readText())),
     { timeout: 10_000 }).toBe(sha256(expected))
   expect(await page.locator('[data-textpreview-failed]').count()).toBe(0)
   return Buffer.byteLength(expected)
 }
 
-async function runSample(variant: Variant, workload: typeof CASES[number], sample: number): Promise<Sample> {
-  const stage = (name: string) => { console.log(`[${variant}/${workload.name}/${sample}] ${name}`) }
+async function runSample(workload: typeof CASES[number], sample: number): Promise<Sample> {
+  const stage = (name: string) => { console.log(`[codemirror/${workload.name}/${sample}] ${name}`) }
   stage('launch scaffold')
   const root = await mkdtemp(join(tmpdir(), 'dsh-source-preview-perf-'))
   try {
     const overlay = join(root, 'paging.patch.yml')
-    await writeFile(overlay, `- id: workspace-files\n  config:\n    maxLines: ${PAGE_LINES}\n    maxBytes: ${PAGE_BYTES}\n    maxFileBytes: ${FILE_BYTES}\n`
-      + `- id: ui-sidebar-documentpreview\n  config:\n    newFilePreview: ${String(variant === 'codemirror')}\n`)
+    await writeFile(overlay, `- id: workspace-files\n  config:\n    maxLines: ${PAGE_LINES}\n    maxBytes: ${PAGE_BYTES}\n    maxFileBytes: ${FILE_BYTES}\n`)
     const scaffold = await launchWebScaffold({ extraOverlayPath: overlay, profile: { packages: [], hmr: false } })
     let browser: Browser | undefined
     try {
@@ -361,50 +352,48 @@ async function runSample(variant: Variant, workload: typeof CASES[number], sampl
         workload: workload.name, sample, browser: browser.version(), totalLines: lines.length,
         totalBytes: Buffer.byteLength(source), initialLines, initialBytes: Buffer.byteLength(lines.slice(0, initialLines).join('\n')),
         appendedLines: null, appendedBytes: null, measurements: {}, beforeMemory: await memory(page, cdp),
-        search: { supported: variant === 'codemirror', query: null },
+        search: { supported: true, query: null },
       }
       stage('cold open')
-      report.measurements.coldOpen = await click(page, cdp, variant, file, 'open')
-      expect(await page.locator(`${CODE} .cm-editor`).count()).toBe(variant === 'codemirror' ? 1 : 0)
-      expect(await page.locator(`${CODE} .md-code-block`).count()).toBe(variant === 'shiki' ? 1 : 0)
+      report.measurements.coldOpen = await click(page, cdp, file, 'open')
+      expect(await page.locator(`${CODE} .cm-editor`).count()).toBe(1)
+      expect(await page.locator(`${CODE} .md-code-block`).count()).toBe(0)
       stage('unmount preview and warm open')
       await filesTab.click()
       await page.locator(CODE).waitFor({ state: 'detached' })
-      report.measurements.warmOpen = await click(page, cdp, variant, file, 'open')
+      report.measurements.warmOpen = await click(page, cdp, file, 'open')
       stage('scroll initial page')
-      report.measurements.scrollInitial = await scroll(page, cdp, variant)
+      report.measurements.scrollInitial = await scroll(page, cdp)
       if (lines.length > PAGE_LINES) {
         stage('return to top and append')
         await page.locator(SCROLLER).evaluate((node) => { node.scrollTop = 0 })
-        await page.waitForFunction(({ selector, variant }) => {
+        await page.waitForFunction((selector) => {
           const port = document.querySelector<HTMLElement>(selector)
-          const line = port?.querySelector(variant === 'codemirror' ? '.cm-content > .cm-line' : 'pre code .line')
+          const line = port?.querySelector('.cm-content > .cm-line')
           return port != null && port.scrollTop <= 1 && line?.textContent?.startsWith('export const item_00001') === true
             && line.getBoundingClientRect().bottom > port.getBoundingClientRect().top
-        }, { selector: SCROLLER, variant })
-        report.measurements.append = await click(page, cdp, variant, page.locator('[data-textpreview-more]'), 'append')
+        }, SCROLLER)
+        report.measurements.append = await click(page, cdp, page.locator('[data-textpreview-more]'), 'append')
         report.appendedLines = Math.min(PAGE_LINES * 2, lines.length)
         stage('scroll appended page')
-        report.measurements.scrollAppended = await scroll(page, cdp, variant)
+        report.measurements.scrollAppended = await scroll(page, cdp)
       }
-      if (variant === 'codemirror') {
-        const loaded = report.appendedLines ?? initialLines
-        const target = Math.floor(loaded * 0.8 / 4) * 4 + 1
-        const query = `PERF_NEEDLE_${String(target).padStart(5, '0')}`
-        expect(lines[target - 1]).toContain(query)
-        stage('prepare Find query')
-        await page.locator(CODE).getByRole('button', { name: 'Find in file', exact: true }).click()
-        const find = page.locator(CODE).getByRole('textbox', { name: 'Find', exact: true })
-        await find.pressSequentially(query, { delay: 0 })
-        expect(await find.inputValue()).toBe(query)
-        stage('Find Enter')
-        report.measurements.search = await measure(page, cdp, variant, 'search', async () => {
-          await find.press('Enter')
-        }, query)
-        report.search.query = query
-      }
+      const loaded = report.appendedLines ?? initialLines
+      const target = Math.floor(loaded * 0.8 / 4) * 4 + 1
+      const query = `PERF_NEEDLE_${String(target).padStart(5, '0')}`
+      expect(lines[target - 1]).toContain(query)
+      stage('prepare Find query')
+      await page.locator(CODE).getByRole('button', { name: 'Find in file', exact: true }).click()
+      const find = page.locator(CODE).getByRole('textbox', { name: 'Find', exact: true })
+      await find.pressSequentially(query, { delay: 0 })
+      expect(await find.inputValue()).toBe(query)
+      stage('Find Enter')
+      report.measurements.search = await measure(page, cdp, 'search', async () => {
+        await find.press('Enter')
+      }, query)
+      report.search.query = query
       stage('verify loaded content after all measurements')
-      const verifiedBytes = await verifyPrefix(page, lines, report.appendedLines ?? initialLines)
+      const verifiedBytes = await verifyPrefix(page, lines, loaded)
       if (report.appendedLines === null) expect(verifiedBytes).toBe(report.initialBytes)
       else report.appendedBytes = verifiedBytes
       expect(tripwire.pageErrors).toEqual([])
@@ -450,31 +439,31 @@ function summarize(samples: readonly Sample[]) {
 }
 
 describe.skipIf(process.env.DSH_PREVIEW_PERF !== '1')('source preview manual performance diagnostic', () => {
-  let variant: Variant
   let output: string
   let metadata: object
   const samples: Sample[] = []
   beforeAll(async () => {
-    const requested = process.env.DSH_PREVIEW_PERF_VARIANT
-    if (requested !== 'shiki' && requested !== 'codemirror') throw new Error('Set DSH_PREVIEW_PERF_VARIANT=shiki or codemirror')
     if (webSnapshotMode() !== 'replay') throw new Error('Performance diagnostic requires DSH_SNAPSHOT=replay')
-    variant = requested
     const parent = join(REPO_ROOT, '.artifacts/source-preview-perf')
     await mkdir(parent, { recursive: true })
-    output = await mkdtemp(join(parent, `${variant}-`))
+    output = await mkdtemp(join(parent, 'codemirror-'))
     const diagnostic = await readFile(fileURLToPath(import.meta.url), 'utf8')
-    const previewDir = 'packages/client/ui-sidebar-documentpreview'
-    const sourceFiles = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '--', `${previewDir}/src`,
-      `${previewDir}/package.json`, `${previewDir}/tsdown.config.ts`], { cwd: REPO_ROOT, encoding: 'utf8' }).trim().split('\n').sort()
+    const measuredDirs = ['packages/client/ui-sidebar-documentpreview', 'packages/client/ui-code-viewer'] as const
+    const sourceArgs = measuredDirs.flatMap(dir => [`${dir}/src`, `${dir}/package.json`, `${dir}/tsdown.config.ts`])
+    const sourceFiles = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '--', ...sourceArgs],
+      { cwd: REPO_ROOT, encoding: 'utf8' }).trim().split('\n').sort()
     const sourceHashes = Object.fromEntries(await Promise.all(sourceFiles.map(async path =>
       [path, sha256(await readFile(join(REPO_ROOT, path)))] as const)))
-    const builtDir = join(REPO_ROOT, previewDir, 'lib')
-    const builtFiles = (await readdir(builtDir)).filter(name => /^client(?:\.|-).*\.js$|^client\.js$/.test(name)).sort()
-    if (!builtFiles.includes('client.js')) throw new Error('Build the checkout before measuring its source preview')
-    const builtHashes = Object.fromEntries(await Promise.all(builtFiles.map(async name =>
-      [name, sha256(await readFile(join(builtDir, name)))] as const)))
+    const builtEntries = (await Promise.all(measuredDirs.map(async (dir) => {
+      const builtDir = join(REPO_ROOT, dir, 'lib')
+      const builtFiles = (await readdir(builtDir)).filter(name => /^client(?:\.|-).*\.js$|^client\.js$/.test(name)).sort()
+      if (!builtFiles.includes('client.js')) throw new Error(`Build ${dir} before measuring source preview`)
+      return Promise.all(builtFiles.map(async name =>
+        [`${dir}/lib/${name}`, sha256(await readFile(join(builtDir, name)))] as const))
+    }))).flat()
+    const builtHashes = Object.fromEntries(builtEntries)
     metadata = {
-      schemaVersion: 2, variant, samplesPerWorkload: SAMPLE_COUNT, followupTargetMs: FOLLOWUP_MS, startedAt: new Date().toISOString(),
+      schemaVersion: 2, variant: 'codemirror', samplesPerWorkload: SAMPLE_COUNT, followupTargetMs: FOLLOWUP_MS, startedAt: new Date().toISOString(),
       revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim(),
       trackedDiffSha256: sha256(execFileSync('git', ['diff', 'HEAD', '--', 'packages', 'apps', 'pnpm-lock.yaml'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })),
       sourceHashes, builtHashes, diagnosticSha256: sha256(diagnostic), methodology: diagnostic.slice(0, diagnostic.indexOf('*/') + 2),
@@ -490,7 +479,7 @@ describe.skipIf(process.env.DSH_PREVIEW_PERF !== '1')('source preview manual per
       memory: 'CDP endpoint heap with sample completion delay; post-observation heap before and after forced GC. Includes endpoint CDP sampling overhead; no steady-state or peak claim.',
       validation: 'Loaded prefix copied and hashed only after all measured operations; initial dimensions describe the fixture page cap.',
       quantiles: 'Median and nearest-rank p95. At ten samples p95 is the maximum; no robust population-tail estimate.',
-      negativeControl: 'Run the identical diagnostic against the Shiki revision; no timing assertion or calibrated CI gate.',
+      negativeControl: 'No comparison renderer, timing assertion, or calibrated CI gate.',
     }
     await writeFile(join(output, 'metadata.json'), JSON.stringify(metadata, null, 2) + '\n')
     console.log(`Source preview performance artifacts: ${output}`)
@@ -498,7 +487,7 @@ describe.skipIf(process.env.DSH_PREVIEW_PERF !== '1')('source preview manual per
   for (const workload of CASES) {
     for (let sample = 1; sample <= SAMPLE_COUNT; sample++) {
       it(`${workload.name} sample ${sample}/${SAMPLE_COUNT}`, async () => {
-        const result = await runSample(variant, workload, sample)
+        const result = await runSample(workload, sample)
         await writeFile(join(output, `${workload.name}-${sample}.json`), JSON.stringify(result, null, 2) + '\n')
         samples.push(result)
       })

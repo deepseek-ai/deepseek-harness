@@ -274,7 +274,7 @@ it.each([
         ...(writable ? {} : {
           approve: { en: 'Allow for this session', zh: '本会话允许', ja: 'このセッションで許可',
             es: 'Permitir durante esta sesión', fr: 'Autoriser pour cette session', de: 'Für diese Sitzung zulassen',
-            ru: 'Разрешить для этого сеанса', pt: 'Permitir nesta sessão' },
+            ru: 'Разрешить для этой сессии', pt: 'Permitir nesta sessão' },
         }),
       },
     },

@@ -25,13 +25,15 @@ export function matchingArchitecture(bytes, target) {
     return (target.arch === 'x64' && machine === 62) || (target.arch === 'arm64' && machine === 183)
   }
   if (target.platform === 'darwin') {
-    return bytes.length >= 8 && bytes.readUInt32LE(0) === 0xfeedfacf
-      && bytes.readUInt32LE(4) === (target.arch === 'arm64' ? 0x100000c : 0x1000007)
+    if (bytes.length < 8 || bytes.readUInt32LE(0) !== 0xfeedfacf) return false
+    const cpu = bytes.readUInt32LE(4)
+    return (target.arch === 'x64' && cpu === 0x1000007) || (target.arch === 'arm64' && cpu === 0x100000c)
   }
   if (target.platform === 'win32' && bytes.length >= 64 && bytes.readUInt16LE(0) === 0x5a4d) {
     const offset = bytes.readUInt32LE(0x3c)
-    return offset <= bytes.length - 6 && bytes.readUInt32LE(offset) === 0x4550
-      && bytes.readUInt16LE(offset + 4) === (target.arch === 'arm64' ? 0xaa64 : 0x8664)
+    if (offset > bytes.length - 6 || bytes.readUInt32LE(offset) !== 0x4550) return false
+    const machine = bytes.readUInt16LE(offset + 4)
+    return (target.arch === 'x64' && machine === 0x8664) || (target.arch === 'arm64' && machine === 0xaa64)
   }
   return false
 }
@@ -84,8 +86,13 @@ export function nativeBuildEnvironment(arch, environment = process.env) {
  * @returns {NodeJS.ProcessEnv} The packaging environment, or on Windows the target's MSVC developer environment.
  */
 function toolchainEnvironment(arch, environment) {
-  if (process.platform !== 'win32' || environment.VSCMD_ARG_TGT_ARCH === arch) return environment
-  const component = arch === 'arm64' ? 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' : 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+  if (process.platform !== 'win32') return environment
+  const component = new Map([
+    ['x64', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'],
+    ['arm64', 'Microsoft.VisualStudio.Component.VC.Tools.ARM64'],
+  ]).get(arch)
+  if (!component) throw new Error(`desktop native build: unsupported Windows architecture ${arch}`)
+  if (environment.VSCMD_ARG_TGT_ARCH === arch) return environment
   // Windows names are case-insensitive, but a copied environment object no longer is.
   const programFiles = Object.entries(environment).find(([name]) => name.toLowerCase() === 'programfiles(x86)')?.[1]
   const located = programFiles === undefined ? undefined : spawnSync(join(programFiles, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe'),

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
@@ -74,7 +74,7 @@ async function setup(replies: Record<string, Reply[]>, maxActiveSubagents = 16) 
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   const adapter = new RoutedAdapter(new Map(Object.entries(replies)))
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
+  const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
   ctx.on('agent/pre-step', async ({ agent }, next) => agent === parent ? { kind: 'reject' } : next())
   return { ctx, parent, adapter }
 }
@@ -154,7 +154,7 @@ describe('subagent sibling messages', () => {
 
   it('keeps unrelated parents outside sibling delivery even when descriptions match', async () => {
     const { ctx, parent } = await setup({ a: ['hang'], b: [textResponse('done'), textResponse('reply')] })
-    const other = await ctx.agentLoop.create(brandString<SessionId>('other-parent'), { provider: 'mock', model: 'mock' })
+    const other = await createTestAgent(ctx, brandString<SessionId>('other-parent'), { provider: 'mock', model: 'mock' })
     const a = await start(ctx, parent, 'a')
     const sender = await running(ctx, a)
     const b = await start(ctx, other, 'b')
@@ -469,7 +469,7 @@ describe('agent names', () => {
 
   it('addresses members below an unnamed historical creator by Session id', async () => {
     const { ctx, parent } = await setup({ legacy: ['hang'], leaf: ['hang'] })
-    const legacy = await ctx.agentLoop.create(brandString<SessionId>('legacy-child'), { provider: 'mock', model: 'mock' })
+    const legacy = await createTestAgent(ctx, brandString<SessionId>('legacy-child'), { provider: 'mock', model: 'mock' })
     bindSubagentActivation(ctx, legacy, parent)
     expect(ctx.subagents.namesOf(legacy)).toEqual({ self: 'legacy-child', parent: 'lead' })
     const leaf = await startNamed(ctx, legacy, 'leaf', 'checker')

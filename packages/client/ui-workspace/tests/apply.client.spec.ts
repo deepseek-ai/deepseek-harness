@@ -6,7 +6,9 @@ import type {
   ISessions, SessionListState, SessionReference, SessionSnapshot, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { SessionForkError } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type {
+  EnvironmentId, EnvironmentView, IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
+} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { HostObservable, PropsRenderSlots, StoredEntry } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -16,10 +18,11 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { apply, inject } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { WorkspaceBrowserInjected, WorkspacePickerInjected } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import {
-  type ArchiveSessionInjected, menuOpenStateFactory, type PinSessionInjected,
+  type ArchiveSessionInjected, type EditProjectDialogInjected, menuOpenStateFactory, type PinSessionInjected,
   type RowToastInjected, type SessionArchiveConfirmInjected, type SessionRenameDialogInjected,
   type WorkspaceViewStoreHandle,
 } from '../src/client/contract/slots.ts'
+import { EditProjectDialog } from '../src/client/EditProjectDialog.tsx'
 import { WorkspaceBrowser } from '../src/client/rows/WorkspaceBrowser.tsx'
 import { ArchiveSessionRowButton, SessionArchiveConfirmDialog } from '../src/client/session-actions/ArchiveSession.tsx'
 import { PinSessionRowButton } from '../src/client/session-actions/PinSession.tsx'
@@ -31,6 +34,10 @@ import { FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
 import { UNGROUPED_KEY } from '../src/client/tree.ts'
 import { SECTION_HOOK_CONTEXT, SECTION_INJECT } from './section-scroller.client.ts'
 import { provideSessionStatus } from './session-status.client.ts'
+import type { DirectoryResource } from '@deepseek-ai/dsh-workspace/types'
+
+/** Directory resources of the given paths, in order. */
+const dirs = (...paths: string[]): DirectoryResource[] => paths.map(path => ({ kind: 'dir', path }))
 
 const sid = (id: string) => id as SessionId
 const summary = (id: string, updatedAt: number): SessionSummary => ({
@@ -42,9 +49,16 @@ const sessionState = (items: readonly SessionSummary[]): SessionListState => ({
   phase: 'ready',
   projectionsBySession: {},
 })
+const eid = (id: string) => id as EnvironmentId
 const workspace = (id: string, sessionIds: readonly string[]): WorkspaceView => ({
-  workspaceId: id as WorkspaceId, path: `/projects/${id}`, title: id,
+  workspaceId: id as WorkspaceId, defaultEnvironmentId: eid(`env-${id}`), path: `/projects/${id}`, title: id,
   sessionIds: sessionIds.map(sid), createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+})
+const environment = (id: string, paths: readonly string[]): EnvironmentView => ({
+  environmentId: eid(id),
+  resources: dirs(...paths),
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
 })
 const workspaceState = (
   items: readonly WorkspaceView[],
@@ -77,12 +91,12 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   const whenResourceAccess = vi.fn((): () => void => stopGuard)
   if (access === 'static') new StaticRemoteAccess(ctx)
   else ctx.provide('remoteAccess', { source: accessSource, whenAccess: vi.fn(() => () => {}), whenResourceAccess })
-  const create = vi.fn(async (input: { name: string } | { path: string }) => ({
-    workspaceId: 'ws-new' as never,
-    path: 'name' in input ? `/projects/${input.name}` : input.path,
+  const create = vi.fn<IWorkspaces['create']>(async input => ({
+    workspaceId: 'ws-new' as WorkspaceId, defaultEnvironmentId: eid('env-ws-new'), path: input.path,
     title: 'new', sessionIds: [], createdAt: '0', updatedAt: '0',
   }))
-  const rename = vi.fn(async () => ({}))
+  const rename = vi.fn<IWorkspaces['rename']>(async (workspaceId, title) => ({ ...workspace(workspaceId, []), title }))
+  const updateEnvironment = vi.fn<IWorkspaces['updateEnvironment']>(async environmentId => environment(environmentId, ['/updated']))
   const selectPanel = vi.fn()
   ctx.provide('layout', { selectPanel, beginNavigation: () => new AbortController().signal })
   const search = vi.fn(async () => ({
@@ -128,12 +142,19 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   // keeps its identity between reads.
   let workspaceSnapshot = workspaceState([])
   let sessionSnapshot = sessionState([])
+  let environmentSnapshot: readonly EnvironmentView[] = []
+  let unavailableSnapshot: ReadonlySet<string> = new Set()
+  const checkResources = vi.fn<IWorkspaces['checkResources']>(async () => true)
   const subscribe = () => () => {}
   const workspacesSubscribe = vi.fn(subscribe)
   const initializeDefault = vi.fn(async (): Promise<WorkspaceView | undefined> => undefined)
   ctx.provide('workspaces', {
     list: { getSnapshot: () => workspaceSnapshot, subscribe: workspacesSubscribe },
+    environments: { getSnapshot: () => environmentSnapshot, subscribe },
+    unavailableDirectories: { getSnapshot: () => unavailableSnapshot, subscribe },
     create,
+    updateEnvironment,
+    checkResources,
     initializeDefault,
     rename,
     delete: vi.fn(async () => undefined),
@@ -145,9 +166,10 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     unpinSession,
     insertSessionBefore: vi.fn(async () => ({})),
   } as never)
+  const createSession = vi.fn<ISessions['create']>(async () => sid('created'))
   ctx.provide('sessions', {
     list: { getSnapshot: () => sessionSnapshot, subscribe },
-    create: vi.fn(async () => 'created' as never),
+    create: createSession,
     retain,
     using,
     search,
@@ -162,7 +184,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   const pickDirectory = vi.fn(() => Promise.resolve({ ok: true as const, value: '/projects/picked' }))
   const directoryPicker = { pick: pickDirectory }
   Object.assign(new TestRemote(ctx), { directoryPicker })
-  ctx.provide('remote.directoryPicker', directoryPicker as never)
+  ctx.provide('remote:directoryPicker', directoryPicker as never)
   const locale = new LocaleRuntime(ctx)
   // These specs assert the shipped Chinese copy. There is no jsdom `window`
   // in this lane, so browser-language detection never runs and the locale
@@ -170,12 +192,14 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   locale.setLocale('zh')
   ctx.provide('locale', locale)
   return {
-    ctx, slots: ctx.get('slots') as SlotRegistry, locale, create, rename, commands, accessSource,
+    ctx, slots: ctx.get('slots') as SlotRegistry, locale, create, rename, updateEnvironment, checkResources, createSession, commands, accessSource,
     whenResourceAccess, stopGuard, status,
     retain, using, selectPanel, search, renameSession, binding, fork, pickDirectory, pinSession, unpinSession,
     workspacesSubscribe, initializeDefault, history, scope, sessionOf,
     setWorkspaces: (snapshot: WorkspaceSnapshot): void => { workspaceSnapshot = snapshot },
     setSessions: (snapshot: SessionListState): void => { sessionSnapshot = snapshot },
+    setEnvironments: (snapshot: readonly EnvironmentView[]): void => { environmentSnapshot = snapshot },
+    setUnavailable: (paths: ReadonlySet<string>): void => { unavailableSnapshot = paths },
   }
 }
 
@@ -241,8 +265,8 @@ const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resol
 describe('ui-workspace apply', () => {
   it('declares the services it drives', () => {
     expect(inject).toEqual(['contextMenus',
-      'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
-      'uiSession', 'uiSession.sessionStatus',
+      'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote:directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
+      'uiSession', 'uiSession:sessionStatus',
     ])
   })
 
@@ -309,7 +333,7 @@ describe('ui-workspace apply', () => {
     // The row actions follow the browser's own declaration, whenever it lands.
     expect(after.slots.entries(MENU_ITEM)).toHaveLength(0)
     expect(after.slots.entries(ROW_ACTION)).toHaveLength(2)
-    expect(after.slots.entries('shell.overlay')).toHaveLength(3)
+    expect(after.slots.entries('shell.overlay')).toHaveLength(4)
   })
 
   it('declares the two Session row lists and registers the shipped actions and overlay surfaces into them', async () => {
@@ -336,7 +360,10 @@ describe('ui-workspace apply', () => {
       ['workspace.session-rename', undefined, SessionRenameDialog, 'workspace'],
       ['workspace.session-archive', undefined, SessionArchiveConfirmDialog, 'workspace'],
       ['workspace.row-toast', undefined, RowActionToast, undefined],
+      ['workspace.edit-project', undefined, EditProjectDialog, 'workspace'],
     ])
+    // The Edit workspace dialog declares the hole its Add folder action opens.
+    expect(b.slots.spec('workspace.dialogs.directoryFlow')).toEqual({ kind: 'single', scope: 'root' })
     // Only archive notice entries share the browser's viewing store.
     const browser = b.slots.entries('sidebar.workspaces')[0]!
     expect(browser.store).toBeDefined()
@@ -893,14 +920,16 @@ describe('ui-workspace apply', () => {
     })
     expect(b.search).toHaveBeenCalledWith('match', signal)
     expect(browser.searchResultLimit).toBe(20)
-    await browser.renameWorkspace('ws' as never, 'renamed')
-    expect(b.rename).toHaveBeenCalledWith('ws', 'renamed')
-    await browser.createWorkspace({ path: '/tmp/browser-project' })
+    // Renaming belongs to the Edit workspace dialog; the browser only adopts directories.
+    expect(browser).not.toHaveProperty('renameWorkspace')
+    await expect(browser.createWorkspace({ path: '/tmp/browser-project' })).resolves.toMatchObject({
+      workspaceId: 'ws-new', path: '/tmp/browser-project',
+    })
     expect(b.create).toHaveBeenCalledWith({ path: '/tmp/browser-project' })
 
     const picker = faceOf(b.slots.entries('conversation.hero.workspace')[0]!) as WorkspacePickerInjected
     await picker.createWorkspace({ path: '/tmp/project' })
-    expect(b.create).toHaveBeenCalledWith({ path: '/tmp/project' })
+    expect(b.create).toHaveBeenLastCalledWith({ path: '/tmp/project' })
   })
 
   it('declares the browser child slots and reports directory-flow occupancy per surface', async () => {
@@ -1010,10 +1039,11 @@ describe('ui-workspace apply', () => {
     await fiber.await()
     expect(b.slots.entries(MENU_ITEM)).toHaveLength(0)
     expect(b.slots.entries(ROW_ACTION)).toHaveLength(2)
-    expect(b.slots.entries('shell.overlay')).toHaveLength(3)
+    expect(b.slots.entries('shell.overlay')).toHaveLength(4)
     await fiber.dispose()
     expect(b.slots.entries('sidebar.workspaces')).toHaveLength(0)
     expect(b.slots.entries('conversation.hero.workspace')).toHaveLength(0)
+    expect(b.slots.spec('workspace.dialogs.directoryFlow')).toBeUndefined()
     // The row lists collapse with the browser declaration; the overlay list
     // (declared by the shell) keeps no ui-workspace entry behind.
     expect(b.slots.spec(MENU_ITEM)).toBeUndefined()
@@ -1089,18 +1119,28 @@ it('falls back to the ordinary notice when a follow-up notice provider fails', a
 it('captures Workspace menu requests, rechecks mutable access, and withdraws registrations on unload', async () => {
   const b = await bench()
   b.setWorkspaces(workspaceState([workspace('alpha', [])]))
-  declare(b.slots, 'sidebar.workspaces')
+  declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
   const fiber = b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
   await fiber.await()
   const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
+  const dialog = faceOf(entry(b.slots, 'shell.overlay', 'workspace.edit-project')) as EditProjectDialogInjected
   const target = { kind: 'workspace' as const, value: { workspaceId: 'alpha' as WorkspaceId, path: '/projects/alpha', displayTitle: 'Alpha' } }
   const menu = b.ctx.contextMenus.resolve(target)
   await menu.ready
   expect(menu.source.getSnapshot().map(item => item.id))
-    .toEqual(['workspace.rename/rename', 'workspace.archiveAllSessions/archiveAllSessions', 'workspace.delete/delete'])
-  menu.select('workspace.rename/rename')
-  expect(browser.hooks.workspaceActionRequest.getSnapshot()).toEqual({ action: 'rename', workspaceId: 'alpha', displayTitle: 'Alpha', storedTitle: 'alpha' })
-  browser.settleWorkspaceAction()
+    .toEqual(['workspace.edit/edit', 'workspace.archiveAllSessions/archiveAllSessions', 'workspace.delete/delete'])
+  expect(menu.source.getSnapshot()[0]).toMatchObject({ label: '编辑工作区…', icon: { key: 'workspace.rename' } })
+  // Edit workspace asks the plugin's dialog entry; the browser's own request stays for deletion.
+  menu.select('workspace.edit/edit')
+  expect(dialog.hooks.editProjectRequest.getSnapshot()).toBe('alpha')
+  expect(browser.hooks.workspaceActionRequest.getSnapshot()).toBeNull()
+  dialog.settleEditProject()
+  expect(dialog.hooks.editProjectRequest.getSnapshot()).toBeNull()
+  const editDenied = b.ctx.contextMenus.resolve(target)
+  await editDenied.ready
+  b.accessSource.mockReturnValueOnce(createSnapshotStore(false))
+  editDenied.select('workspace.edit/edit')
+  expect(dialog.hooks.editProjectRequest.getSnapshot()).toBeNull()
   const removed = b.ctx.contextMenus.resolve(target)
   await removed.ready
   b.setWorkspaces(workspaceState([]))
@@ -1115,7 +1155,14 @@ it('captures Workspace menu requests, rechecks mutable access, and withdraws reg
   const deletion = b.ctx.contextMenus.resolve(target)
   await deletion.ready
   deletion.select('workspace.delete/delete')
-  expect(browser.hooks.workspaceActionRequest.getSnapshot()?.action).toBe('delete')
+  expect(browser.hooks.workspaceActionRequest.getSnapshot()).toStrictEqual({ action: 'delete', workspaceId: 'alpha', displayTitle: 'Alpha' })
+  // Without the rename grant the menu offers no Edit workspace.
+  b.accessSource.mockImplementation((_kind, _id, action) => createSnapshotStore(action !== 'workspace/rename'))
+  const withoutEdit = b.ctx.contextMenus.resolve(target)
+  await withoutEdit.ready
+  expect(withoutEdit.source.getSnapshot().map(item => item.id))
+    .toEqual(['workspace.archiveAllSessions/archiveAllSessions', 'workspace.delete/delete'])
+  b.accessSource.mockImplementation(() => ALLOWED)
   const pending = b.ctx.contextMenus.resolve(target)
   await pending.ready
   await fiber.dispose()
@@ -1179,4 +1226,156 @@ it('archives a Workspace\'s Sessions from its menu and reports the outcome', asy
   // Without the endpoint grant the action is absent.
   b.accessSource.mockImplementation((_kind, _id, action) => createSnapshotStore(action !== 'workspace/archiveAllSessions'))
   expect((await itemOf('alpha')).item).toBeUndefined()
+})
+
+describe('Edit workspace wiring', () => {
+  /** The applied plugin over every hole its Workspace surfaces register into. */
+  async function applied() {
+    const b = await bench()
+    onTestFinished(() => b.ctx.fiber.dispose())
+    declare(b.slots, 'sidebar.workspaces', 'conversation.hero.workspace', 'shell.overlay')
+    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
+    // Startup restoration finds an empty installation and opens nothing.
+    await settled()
+    return {
+      ...b,
+      browser: faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected,
+      picker: faceOf(b.slots.entries('conversation.hero.workspace')[0]!) as WorkspacePickerInjected,
+      dialog: faceOf(entry(b.slots, 'shell.overlay', 'workspace.edit-project')) as EditProjectDialogInjected,
+    }
+  }
+
+  /** Show a blank Session of Workspace `alpha` on the New Session page. */
+  function showBlank(b: Awaited<ReturnType<typeof applied>>, blank: Partial<SessionSummary>): void {
+    b.setSessions(sessionState([{ ...summary('blank', 1), blank: true, ...blank }]))
+    b.ctx.uiWorkspace.openSession(sid('blank'))
+    b.createSession.mockClear()
+  }
+
+  /** Let the Host answer a folder change the way the Controller does: the environment list holds the new folders at once. */
+  function answerFolders(b: Awaited<ReturnType<typeof applied>>): void {
+    b.updateEnvironment.mockImplementationOnce(async (environmentId, resources) => {
+      const changed = environment(environmentId, resources.map(resource => resource.path))
+      b.setEnvironments([changed])
+      return changed
+    })
+  }
+
+  it('answers one request at a time, from other plugins through the navigation service', async () => {
+    const b = await applied()
+    b.setWorkspaces(workspaceState([workspace('alpha', []), workspace('beta', [])]))
+    const request = b.dialog.hooks.editProjectRequest
+    expect(request.getSnapshot()).toBeNull()
+    const asked = vi.fn()
+    const unsubscribe = request.subscribe(asked)
+
+    b.ctx.uiWorkspace.editProject('alpha' as WorkspaceId)
+    expect(request.getSnapshot()).toBe('alpha')
+    expect(b.accessSource).toHaveBeenLastCalledWith('workspace', 'alpha', 'workspace/rename')
+    expect(asked).toHaveBeenCalledOnce()
+    unsubscribe()
+    // A later request replaces the open one.
+    b.ctx.uiWorkspace.editProject('beta' as WorkspaceId)
+    expect(request.getSnapshot()).toBe('beta')
+    b.dialog.settleEditProject()
+    expect(request.getSnapshot()).toBeNull()
+
+    // Without the rename grant the request opens nothing.
+    b.accessSource.mockReturnValueOnce(createSnapshotStore(false))
+    b.ctx.uiWorkspace.editProject('alpha' as WorkspaceId)
+    expect(request.getSnapshot()).toBeNull()
+  })
+
+  it('hands the dialog the Controller environments, the Host facts, and its own directory-flow occupancy', async () => {
+    const b = await applied()
+    b.setEnvironments([environment('env-alpha', ['/projects/alpha'])])
+    expect(b.dialog.hooks.environments.getSnapshot()).toEqual([environment('env-alpha', ['/projects/alpha'])])
+    expect(b.dialog.hooks.hostInfo.getSnapshot()).toMatchObject({ home: undefined })
+    // Add folder is offered only while a picker package fills the dialog's own hole.
+    expect(b.dialog.hooks.directoryFlow.getSnapshot()).toBe(false)
+    const dispose = b.slots.register({ name: 'workspace.dialogs.directoryFlow' } as never, () => null)
+    expect(b.dialog.hooks.directoryFlow.getSnapshot()).toBe(true)
+    expect(b.browser.hooks.directoryFlow.getSnapshot()).toBe(false)
+    expect(b.picker.hooks.directoryFlow.getSnapshot()).toBe(false)
+    dispose()
+    expect(b.dialog.hooks.directoryFlow.getSnapshot()).toBe(false)
+  })
+
+  it('hands the dialog the folders the Controller holds unavailable, and forwards its checks to the Controller', async () => {
+    const b = await applied()
+    const gone = new Set(['/projects/gone'])
+    b.setUnavailable(gone)
+    expect(b.dialog.hooks.unavailableDirectories.getSnapshot()).toBe(gone)
+    b.dialog.checkFolders(dirs('/projects/alpha', '/projects/gone'))
+    expect(b.checkResources).toHaveBeenCalledExactlyOnceWith(dirs('/projects/alpha', '/projects/gone'))
+  })
+
+  it('saves a Workspace name alone without writing its environment or touching the New Session page', async () => {
+    const b = await applied()
+    b.setWorkspaces(workspaceState([workspace('alpha', ['blank'])]))
+    showBlank(b, { cwd: '/elsewhere' })
+    await b.dialog.saveProject(workspace('alpha', ['blank']), { title: 'Renamed' })
+    expect(b.rename).toHaveBeenCalledExactlyOnceWith('alpha', 'Renamed')
+    expect(b.updateEnvironment).not.toHaveBeenCalled()
+    await settled()
+    expect(b.createSession).not.toHaveBeenCalled()
+  })
+
+  it('saves the folders to the Workspace\'s environment after the name', async () => {
+    const b = await applied()
+    b.setWorkspaces(workspaceState([workspace('alpha', [])]))
+    b.setEnvironments([environment('env-alpha', ['/projects/alpha'])])
+    answerFolders(b)
+    await b.dialog.saveProject(workspace('alpha', []), { title: 'Renamed', resources: dirs('/projects/alpha', '/srv/shared') })
+    expect(b.rename).toHaveBeenCalledExactlyOnceWith('alpha', 'Renamed')
+    expect(b.updateEnvironment.mock.calls).toStrictEqual([['env-alpha', dirs('/projects/alpha', '/srv/shared')]])
+    expect(b.rename.mock.invocationCallOrder[0]).toBeLessThan(b.updateEnvironment.mock.invocationCallOrder[0]!)
+    // The main folder stayed, so the page that shows no blank Session of the Workspace is left alone.
+    await settled()
+    expect(b.createSession).not.toHaveBeenCalled()
+  })
+
+  it('moves the New Session page to a blank Session in the new main folder, before the Workspace row follows', async () => {
+    const b = await applied()
+    b.setWorkspaces(workspaceState([workspace('alpha', ['blank'])]))
+    b.setEnvironments([environment('env-alpha', ['/projects/alpha', '/srv/shared'])])
+    showBlank(b, { cwd: '/projects/alpha', projectionValues: { agentPreset: 'reviewer' } })
+    answerFolders(b)
+    await b.dialog.saveProject(workspace('alpha', ['blank']), { resources: dirs('/srv/shared', '/projects/alpha') })
+    expect(b.rename).not.toHaveBeenCalled()
+    // The Workspace row still carries the previous main folder: the blank created there is not named for reuse.
+    await vi.waitFor(() => {
+      expect(b.createSession).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'alpha', agentPreset: 'reviewer' })
+    })
+  })
+
+  it('keeps the New Session page when the folder change leaves the main folder where it was', async () => {
+    const b = await applied()
+    b.setWorkspaces(workspaceState([workspace('alpha', ['blank'])]))
+    b.setEnvironments([environment('env-alpha', ['/projects/alpha'])])
+    showBlank(b, { cwd: '/projects/alpha' })
+    answerFolders(b)
+    await b.dialog.saveProject(workspace('alpha', ['blank']), { resources: dirs('/projects/alpha', '/srv/shared') })
+    await settled()
+    expect(b.createSession).not.toHaveBeenCalled()
+  })
+
+  it('leaves the folders alone when the rename is refused', async () => {
+    const b = await applied()
+    b.setWorkspaces(workspaceState([workspace('alpha', [])]))
+    b.rename.mockRejectedValueOnce(new Error('name taken'))
+    await expect(b.dialog.saveProject(workspace('alpha', []), { title: 'Beta', resources: dirs('/srv/shared') }))
+      .rejects.toThrow('name taken')
+    expect(b.updateEnvironment).not.toHaveBeenCalled()
+  })
+
+  it('keeps the New Session page when the folder change is refused', async () => {
+    const b = await applied()
+    b.setWorkspaces(workspaceState([workspace('alpha', ['blank'])]))
+    showBlank(b, { cwd: '/elsewhere' })
+    b.updateEnvironment.mockRejectedValueOnce(new Error('not a directory'))
+    await expect(b.dialog.saveProject(workspace('alpha', ['blank']), { resources: dirs('/missing') })).rejects.toThrow('not a directory')
+    await settled()
+    expect(b.createSession).not.toHaveBeenCalled()
+  })
 })

@@ -147,7 +147,7 @@ describe('remote connection settings registration', () => {
     expect(slots.entries('settings.section')).toHaveLength(0)
     expect(slots.entries('shell.overlay')).toHaveLength(0)
     expect(call).not.toHaveBeenCalled()
-    expect(ctx.get('remote.remoteConnection')).toBeDefined()
+    expect(ctx.get('remote:remoteConnection')).toBeDefined()
   })
 
   it.each([true, false])('follows Device Hub directory access across plugin activation and disposal (list allowed: %s)', async (allowed) => {
@@ -234,14 +234,14 @@ describe('remote connection settings registration', () => {
       locale.setLocale(language)
       expect(resolveSlotLabel(entry.options.label)).toBe(title)
     }
-    expect(ctx.get('remote.remoteConnection')).toBeDefined()
+    expect(ctx.get('remote:remoteConnection')).toBeDefined()
     expect(slots.entries('shell.overlay')).toHaveLength(2)
     await fiber.dispose()
     expect(slots.entries('settings.section')).toEqual([])
     expect(slots.entries('settings.remoteConnection.content')).toEqual([])
     expect(slots.spec('settings.remoteConnection.content')).toBeUndefined()
     expect(slots.spec('settings.remoteConnection.extensions')).toBeUndefined()
-    expect(ctx.get('remote.remoteConnection')).toBeUndefined()
+    expect(ctx.get('remote:remoteConnection')).toBeUndefined()
     expect(slots.entries('shell.overlay')).toEqual([])
   })
 
@@ -297,7 +297,7 @@ describe('remote connection settings registration', () => {
     expect(requestSignals.every(signal => !signal.aborted)).toBe(true)
     await fiber.dispose()
     expect(requestSignals.every(signal => signal.aborted)).toBe(true)
-    expect(ctx.get('remote.remoteConnection')).toBeUndefined()
+    expect(ctx.get('remote:remoteConnection')).toBeUndefined()
     expect(slots.entries('settings.section')).toEqual([])
     expect(slots.entries('settings.remoteConnection.content')).toEqual([])
   })

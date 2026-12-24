@@ -8,4 +8,4 @@ header:
   class: model-switch-overflow-recovery
   pin: true
   changes: 2
-  promptChanges: 2
+  promptChanges: 3

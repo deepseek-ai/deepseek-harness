@@ -75,9 +75,9 @@ export interface CuaConfig {
     /** Unbranded digest at the profile configuration boundary; admitted by the Config schema. */
     id: string
   }>
-  /** Absolute executable inside the signed macOS helper .app; omission prepares the package-owned application. */
+  /** Absolute helper executable, inside the signed application on macOS. Omit to use the prebuilt helper. */
   helperPath?: string
-  /** Maximum time in milliseconds for native component preparation. */
+  /** Retained for existing profiles. The provider starts a prebuilt helper and ignores this timeout. */
   buildTimeoutMs: number
   /** Deadline for one native operation, including capture and AX traversal. */
   timeoutMs: number

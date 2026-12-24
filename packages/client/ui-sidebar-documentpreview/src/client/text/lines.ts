@@ -38,16 +38,13 @@ export function lastLineLoaded(pages: readonly LoadedPage[]): number {
 }
 
 /**
- * Reveal a plain-text or highlighted source line.
- * @param body - scrolling document body or code-content viewport.
+ * Reveal a source line rendered as a DOM row.
+ * @param body - scrolling document body.
  * @param line - 1-based source line to reveal.
  * @returns The revealed line element, or undefined when the current renderer does not expose that line.
  */
 export function scrollToLine(body: HTMLElement, line: number): HTMLElement | undefined {
-  const innerCode = body.hasAttribute('data-code-block-content')
-  const plain = body.querySelector(`[data-textpreview-line="${line}"]`)
-  const code = innerCode ? body.querySelectorAll('pre .line').item(line - 1) : null
-  const row = (plain ?? code) as HTMLElement | null
+  const row = body.querySelector<HTMLElement>(`[data-textpreview-line="${line}"]`)
   if (row === null) return undefined
   body.scrollTop = Math.max(0, row.offsetTop)
   return row

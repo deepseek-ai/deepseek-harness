@@ -130,7 +130,7 @@ function register(ctx: Context, reconnectDelay: () => number): void {
 export async function mountAppCast(ctx: Context, contribution: TypertRemoteContribution,
   reconnectDelay: () => number): Promise<() => Promise<void>> {
   const unmount = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.appCast', 'connection', 'slots', 'locale', 'sidebarRight', 'frameForwarding'], (scope) => { register(scope, reconnectDelay) })
+  const ui = ctx.inject(['remote:appCast', 'connection', 'slots', 'locale', 'sidebarRight', 'frameForwarding'], (scope) => { register(scope, reconnectDelay) })
   const dispose = ctx.effect(function* () { yield unmount; yield ui.dispose })
   try { await ui.await() } catch (error) { await dispose(); throw error }
   return dispose

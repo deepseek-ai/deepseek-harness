@@ -19,6 +19,7 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { stringifyEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { EnvironmentId } from '@deepseek-ai/dsh-workspace'
 import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
 
@@ -50,12 +51,12 @@ interface Copy {
 }
 
 const ENGLISH: Copy = {
-  add: 'Add workspace', browser: 'Select Workspace Directory', cancel: 'Cancel',
+  add: 'Add workspace', browser: 'Select folder', cancel: 'Cancel',
   hosts: 'Add a folder on another machine',
   hostBrowser: host => `Select a folder on ${host}`,
 }
 const CHINESE: Copy = {
-  add: '添加工作区', browser: '选择工作区目录', cancel: '取消',
+  add: '添加工作区', browser: '选择文件夹', cancel: '取消',
   hosts: '添加其他机器上的文件夹',
   hostBrowser: host => `选择 ${host} 上的文件夹`,
 }
@@ -238,6 +239,9 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
   let workspace: string
   let stagedHome: string
   let scaffold: WebScaffold
+  /** The directory a workspace's new Sessions start in. */
+  const mainDirectoryOf = (entry: { readonly defaultEnvironmentId: EnvironmentId }): string =>
+    scaffold.ctx.workspaceRegistry.environments.mainDirectory(entry.defaultEnvironmentId)
   let browser: Browser
   let page: Page
 
@@ -313,7 +317,7 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
     expect(await page.getByRole('dialog', { name: ENGLISH.hosts, exact: true }).count()).toBe(0)
     await local.getByRole('button', { name: ENGLISH.cancel, exact: true }).click()
     await local.waitFor({ state: 'detached' })
-    expect(scaffold.ctx.workspaceRegistry.list().map(entry => entry.path)).not.toContain(workspace)
+    expect(scaffold.ctx.workspaceRegistry.list().map(mainDirectoryOf)).not.toContain(workspace)
 
     // The workspace control of the New Session page has no workspace to list yet, so it opens the folder picker at
     // once, as it does without the bundle. A Session on this machine leaves the control its own name and no mark.
@@ -373,7 +377,7 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
     // The workspace is a directory of the configured store, named after the folder alone, as a local workspace is.
     const store = await realpath(join(world!, 'workspaces'))
     const titled = (name: string) => scaffold.ctx.workspaceRegistry.list()
-      .find(entry => entry.path.startsWith(store) && basename(entry.path) === name)
+      .find(entry => mainDirectoryOf(entry).startsWith(store) && basename(mainDirectoryOf(entry)) === name)
     await expect.poll(() => titled('workspace') !== undefined, { timeout: 15_000 }).toBe(true)
     const added = titled('workspace')!
     expect(added.title).toBe('workspace')
@@ -382,7 +386,7 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
     // The registry lists the Agent before host selection finishes. The workspace mark reflects the recorded host.
     const control = page.getByRole('button', { name: `Runs on ${EXEC_HOST} Choose workspace`, exact: true })
     await control.waitFor({ timeout: 15_000 })
-    const owner = scaffold.ctx.agents.list().find(agent => agent.session.header.cwd === added.path)
+    const owner = scaffold.ctx.agents.list().find(agent => agent.session.header.cwd === mainDirectoryOf(added))
     if (!owner) throw new Error('The execution host workspace has no live Agent')
     expect(scaffold.ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([{ kind: 'exec-host', id: 'build', cwd: workspace }])
     expect(scaffold.ctx.workingDirectory.host(owner.session)).toEqual({ id: 'build', cwd: workspace })
@@ -437,7 +441,7 @@ describe('web e2e: workspaces of folders on execution hosts, alongside the adapt
       signal: AbortSignal.timeout(30_000), agent: owner,
     })
     expect(results[0]?.result.content.map(block => block.type === 'text' ? block.text : '').join('')).toContain('on the execution host')
-    expect(await readdir(added.path)).toEqual([])
+    expect(await readdir(mainDirectoryOf(added))).toEqual([])
 
     // A Session on this machine has the workspace control it has without the bundle, also with a title too long for
     // the row: no mark, its own name, and a width the row does not shorten below the control's own limit.

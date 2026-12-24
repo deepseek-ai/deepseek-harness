@@ -11,9 +11,11 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
   CredentialInfo, LlmConfigurableProvider, LlmNativeAuth, LlmProviderInfo, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 
 /** Row id of the pi-ai adapter, whose `providers` dict holds the pi-ai routes that the page adds and edits. */
@@ -133,6 +135,16 @@ export interface ProviderRow {
   credentialChecks?: Readonly<Record<string, CredentialInfo>>
 }
 
+/** Shared preference namespace used on both the Models and Plugins pages. */
+export const AUXILIARY_NS = 'auxiliary-model'
+
+type CatalogResult = { catalog: ModelCatalog } | { error: string }
+
+/** The latest confirmed preferences and available models, or the catalog failure. */
+export type AuxiliarySettings =
+  | { catalog: ModelCatalog; namespace: SettingsNamespaceView }
+  | { error: string }
+
 /** Page snapshot. */
 export interface ModelsSettingsState {
   status: 'idle' | 'loading' | 'ready' | 'error'
@@ -144,6 +156,8 @@ export interface ModelsSettingsState {
   writable: boolean
   /** Every configurable provider joined with its configured/credential state. */
   rows: readonly ProviderRow[]
+  /** Configurable only in profiles serving auxiliary models. */
+  auxiliary?: AuxiliarySettings
   /** Namespace views by ns, for the editor's schema/layers/secrets. */
   namespaces: ReadonlyMap<string, SettingsNamespaceView>
 }
@@ -230,16 +244,96 @@ export class ModelsSettingsStore {
   private readonly pendingLoads = new Set<PromiseWithResolvers<void>>()
 
   /**
-   * @param ctx - the page plugin's context, whose `remote.llm` and
-   * `remote.credentials` namespaces carry the directory and credential reads.
+   * @param ctx - the page plugin's context, whose `remote:llm` and
+   * `remote:credentials` namespaces carry the directory and credential reads.
    * @param schema - settings-owned schema and immutable path operations.
    * @param describeFace - the shared mirror's describe face (namespace views and writability).
    */
   constructor(
     private readonly ctx: ClientContext,
-    private readonly schema: SettingsSchemaOperations,
+    readonly schema: SettingsSchemaOperations,
     private readonly describeFace: SettingsDescribeFace,
   ) {}
+
+  /**
+   * Apply the installed chat picker’s ordering and localized provider names.
+   * @param groups - Catalog groups from the current snapshot.
+   * @returns Shared picker choices, or the Host groups in profiles without the picker plugin.
+   */
+  pickerGroups(groups: ModelCatalog['groups']): ModelCatalog['groups'] {
+    return this.ctx.get('modelDirectories')?.pickerGroups(groups) ?? groups
+  }
+
+  /**
+   * Resolve a plugin's label in the current UI language.
+   * @param label - Localized name from the declaration.
+   * @returns Name for the current locale.
+   */
+  slotLabel(label: NonNullable<ModelCatalog['auxiliarySlots']>[number]['label']): string {
+    return this.ctx.locale.resolveText(label)
+  }
+
+  /**
+   * Fold a confirmed change only while the mirrored namespace still has the edited revision.
+   * @param previous - Snapshot used for the revision check.
+   * @param saved - Host response to the write.
+   */
+  acceptWrite(previous: SettingsNamespaceView, saved: SettingsNamespaceView): void {
+    const current = this.describeFace.getSnapshot().view?.namespaces.find(row => row.ns === previous.ns)
+    if (current?.revision === previous.revision) this.describeFace.acceptView(saved)
+    if (previous.ns === AUXILIARY_NS) this.updateAuxiliary(this.store.getSnapshot().auxiliary)
+  }
+
+  /**
+   * Revalidate settings and model discovery together for both settings pages.
+   * @returns The refresh failure, or null after both reads succeed.
+   */
+  async reloadAuxiliary(): Promise<string | null> {
+    const [, result] = await Promise.all([this.describeFace.ensure({ refresh: true }), this.readCatalog(true)])
+    if (this.describeFace.getSnapshot().error !== null) {
+      const error = this.ctx.locale.bind('settings.models')('auxiliarySettingsFailed')
+      this.store.update((s) => { if (s.auxiliary) s.auxiliary = { error } })
+      return error
+    }
+    this.updateAuxiliary(result)
+    return 'error' in result ? result.error : null
+  }
+
+  private async readCatalog(refresh = false): Promise<CatalogResult> {
+    const directory = this.ctx.get('modelDirectories')
+    if (directory) {
+      if (refresh) await directory.refreshCatalog()
+      const snapshot = await directory.readCatalog()
+      if (snapshot.status === 'ready' && snapshot.value !== null) return { catalog: snapshot.value }
+      return { error: this.ctx.locale.bind('settings.models')('loadFailed') }
+    }
+    const response = await this.ctx.remote.models.catalog()
+    if (!response.ok) return { error: response.error.message }
+    return { catalog: response.value }
+  }
+
+  /** Keep the provider join intact when only the auxiliary preferences change. */
+  private updateAuxiliary(result: CatalogResult | undefined): void {
+    const state = this.store.getSnapshot()
+    if (state.status === 'idle') return
+    this.store.update((s) => { this.publishNamespaces(s, new Map(state.namespaces), result) })
+  }
+
+  /** A write may have advanced the mirror while the page was waiting for credentials. */
+  private publishNamespaces(
+    state: ModelsSettingsState, namespaces: Map<string, SettingsNamespaceView>, result: CatalogResult | undefined,
+  ): void {
+    const { view } = this.describeFace.getSnapshot()
+    const namespace = view?.namespaces.find(row => row.ns === AUXILIARY_NS)
+    if (view) state.writable = view.writable
+    if (namespace) namespaces.set(AUXILIARY_NS, namespace)
+    else namespaces.delete(AUXILIARY_NS)
+    state.namespaces = namespaces
+    if (!namespace || !result) delete state.auxiliary
+    else if ('error' in result) state.auxiliary = result
+    else if (result.catalog.auxiliarySlots === undefined) delete state.auxiliary
+    else state.auxiliary = { namespace, catalog: result.catalog }
+  }
 
   /**
    * Refresh the whole page snapshot: the provider directory and the mirror's
@@ -281,7 +375,6 @@ export class ModelsSettingsStore {
       return
     }
     const providers = joinProviderDirectory(registered.value, declared.value)
-    const writable = mirrored.view.writable
     const views: readonly SettingsNamespaceView[] = mirrored.view.namespaces
     const namespaces = new Map(views.map(view => [view.ns, view]))
     const rows: ProviderRow[] = providers.map((entry) => {
@@ -301,13 +394,6 @@ export class ModelsSettingsStore {
         credential: undefined,
       }
     })
-    if (rows.some(row => row.entry.provider === 'deepseek-account')) {
-      const catalog = await this.ctx.remote.models.catalog()
-      for (const row of rows) {
-        if (row.entry.provider === 'deepseek-account') row.accountAvailable = catalog.ok
-          && catalog.value.groups.some(group => group.id === 'deepseek-account' && group.models.length > 0)
-      }
-    }
     const refs = [...new Set(rows.filter(row => row.entry.provider !== 'deepseek-account').flatMap(row =>
       row.apiKeyEnv === undefined ? [deriveKeyRef(row.entry.provider), ...row.entry.nativeAuth?.env ?? []] : [row.apiKeyEnv]))]
     const credentials: Record<string, CredentialInfo> = {}
@@ -322,11 +408,19 @@ export class ModelsSettingsStore {
       else { credentialError = response.error.message; break }
     }
     if (generation !== this.generation) return
+    let result: CatalogResult | undefined
+    if (namespaces.has(AUXILIARY_NS) || rows.some(row => row.entry.provider === 'deepseek-account')) {
+      result = await this.readCatalog()
+      if (generation !== this.generation) return
+      for (const row of rows) {
+        if (row.entry.provider === 'deepseek-account') row.accountAvailable = 'catalog' in result
+          && result.catalog.groups.some(group => group.id === 'deepseek-account' && group.models.length > 0)
+      }
+    }
     this.store.update((s) => {
       s.status = 'ready'
       s.error = null
       s.credentialError = credentialError
-      s.writable = writable
       s.rows = rows.filter(row => row.entry.provider !== 'deepseek-account' || row.accountAvailable === true).map((row) => {
         if (row.entry.provider === 'deepseek-account') return row
         const named = row.apiKeyEnv === undefined ? undefined : credentials[row.apiKeyEnv]
@@ -344,7 +438,7 @@ export class ModelsSettingsStore {
           ) } : {},
         }
       })
-      s.namespaces = namespaces
+      this.publishNamespaces(s, namespaces, result)
     })
   }
 

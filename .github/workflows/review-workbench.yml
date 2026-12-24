@@ -14,7 +14,7 @@ on:
 permissions: {}
 
 env:
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
   PULL_NUMBER: ${{ github.event.pull_request.number || inputs.pull_number }}
   EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
   EVENT_BASE: ${{ github.event.pull_request.base.ref }}

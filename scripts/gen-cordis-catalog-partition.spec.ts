@@ -196,8 +196,8 @@ describe('cordis-walk scan reach', () => {
       '  }',
       '  interface Context {',
       '    thing: ThingService',
-      "    'connection.authentication': AuthenticationService",
-      '    "connection.other": OtherService',
+      "    'connection:authentication': AuthenticationService",
+      '    "connection:other": OtherService',
       '  }',
       '}',
       '',
@@ -210,8 +210,8 @@ describe('cordis-walk scan reach', () => {
     expect(eventNameList(body, sf)).toEqual(['scope/list', 'plain'])
     expect([...contextKeyMap(body, sf)]).toEqual([
       ['thing', 'ThingService'],
-      ['connection.authentication', 'AuthenticationService'],
-      ['connection.other', 'OtherService'],
+      ['connection:authentication', 'AuthenticationService'],
+      ['connection:other', 'OtherService'],
     ])
   })
 })
