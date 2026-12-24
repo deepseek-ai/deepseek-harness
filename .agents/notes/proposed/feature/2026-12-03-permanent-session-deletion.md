@@ -18,7 +18,7 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 
 **Steps.** The registry checks the root and the backend and computes the deletion set. Then:
 
-1. `workspace/session-stop`, the archive stop event, is dispatched once with every member: providers stop the members' work, holders of live Agents drain their subagents and dispose them, and owners record what their clean-up needs, with a `deleteReleaseTimeoutMs` limit (default 3 seconds); a timeout throws `WorkspaceSessionReleaseTimeoutError`.
+1. `workspace/session-stop`, the archive stop event, is dispatched once with every member: providers stop the members' work, holders of live Agents dispose them, and owners record what their clean-up needs, with a `deleteReleaseTimeoutMs` limit (default 3 seconds); a timeout throws `WorkspaceSessionReleaseTimeoutError`.
 2. The registry takes a persistence deletion reservation (the cross-process write lock) for every member; a member another process still owns throws `SessionAlreadyOwnedError`. Either refusal ends the deletion without writing registry state.
 3. The reservations remove the stored history, descendants first; the JSONL backend renames the Session directory before removing it.
 4. After success or a removal failure, deleted members leave the header index, their Workspace accounts, and the archive and pin sets, and surviving members keep their registry state.
