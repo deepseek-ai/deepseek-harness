@@ -74,12 +74,13 @@ it.each(['C', 'D', 'E', 'z', 'V'])('extracts a bundled addon when the working di
   expect(files.get(loaded)).toEqual(content)
 })
 
-it.each(['D:\\snapshot\\external.node', 'D:\\project\\addon.node', 'C:\\snapshot\\external.node'])(
-  'passes the external addon %s directly to the native loader',
-  (path) => {
-    const filename = win32.toNamespacedPath(path)
-    const { loaded, files } = loadAddon(filename)
-    expect(loaded).toBe(filename)
-    expect(files.size).toBe(0)
-  },
-)
+it.each([
+  { path: 'D:\\snapshot\\external.node', scenario: 'snapshot prefix on another drive' },
+  { path: 'D:\\project\\addon.node', scenario: 'same name outside the snapshot' },
+  { path: 'C:\\snapshot\\external.node', scenario: 'default snapshot prefix' },
+])('passes unbundled $path directly to the native loader ($scenario)', ({ path }) => {
+  const filename = win32.toNamespacedPath(path)
+  const { loaded, files } = loadAddon(filename)
+  expect(loaded).toBe(filename)
+  expect(files.size).toBe(0)
+})
