@@ -143,7 +143,7 @@ export default class SessionAutoResume extends TypertRemoteService {
     // fails the start; the teardown then closes the domain.
     await domain.global.set({ settled: false })
     // A disposal during startup restores nothing; a later disposal's teardown stops workers before they deliver.
-    if (ctx.fiber.uid === null) return
+    if (ctx.fiber.isDisposed) return
     for (const [runId, report] of domain.table('runs').entries()) this.earlier.set(runId, report)
     this.view = { ...this.view, previousRun }
     // The first arming writes nothing: startup already stored the unsettled state.

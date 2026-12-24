@@ -361,7 +361,7 @@ describe('connection status surface', () => {
     try {
       await fiber.restart()
       await disposing
-      expect(fiber.uid).toBeNull()
+      expect(fiber.isDisposed).toBe(true)
       expect(handle.current()).toEqual({ state: 'closed', result: { closeConfirmed: true } })
       expect(mockConnect).toHaveBeenCalledTimes(1)
       expect(ctx.tools.getAll()).toEqual([])

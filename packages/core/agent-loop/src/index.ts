@@ -310,7 +310,7 @@ export class AgentLoop extends Service {
     const untrack = this.ownership.track(dispose)
     try {
       assertAgentOptions(agentOptions)
-      ownerCtx.fiber.assertActive()
+      ownerCtx.fiber.assertLive()
       if (!this.ownership.isActive()) throw new Error('agent loop is not active')
       if (callerSignal?.aborted) throw creationAborted(id, callerSignal.reason)
       const lastTurn = loopCtx.agents.turnBoundaryOf(session).lastTurn

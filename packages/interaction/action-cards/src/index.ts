@@ -40,7 +40,7 @@ const STATUS_CLOSING = 'Continue with the user’s current request.'
 
 /** The fiber fields the stopping check reads. */
 export interface PluginFiber {
-  readonly uid: number | null
+  readonly isDisposed: boolean
   readonly state: FiberState
   readonly parent: { readonly fiber: PluginFiber }
 }
@@ -54,7 +54,7 @@ export interface PluginFiber {
  */
 export function isPluginStopping(owner: PluginFiber, draining: boolean): boolean {
   for (let fiber = owner; ; fiber = fiber.parent.fiber) {
-    if (fiber.uid === null || fiber.state === FiberState.UNLOADING) return true
+    if (fiber.isDisposed || fiber.state === FiberState.UNLOADING) return true
     if (fiber.parent.fiber === fiber) return draining
   }
 }

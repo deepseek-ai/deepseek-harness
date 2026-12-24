@@ -357,7 +357,7 @@ async function recompose(
       entry: failure.entry, fiber: failure.entry?.fiber, options: JSON.stringify(failure.options),
       // An entry without a running fiber has no import error yet; the judgment after the update reads it.
       // Rejected options have no entry, and their diagnostic depends only on the options.
-      diagnostic: failure.entry === undefined || failure.entry.fiber?.uid ? reloadDiagnostic(failure) : undefined,
+      diagnostic: failure.entry === undefined || failure.entry.fiber?.isDisposed === false ? reloadDiagnostic(failure) : undefined,
     }))
     // Removed entries leave the Loader store before their async disposers finish.
     const previousFibers = [...ctx.loader.entries()].flatMap(row => row.fiber === undefined ? [] : [row.fiber])
@@ -500,7 +500,7 @@ function publish(ctx: Context, next: RuntimeResolution): void {
 
 /** Whether an enabled entry below a running parent has no fiber or keeps the disposed fiber of a failed import. */
 function importFailed(entry: Entry): boolean {
-  return enabledEntry(entry) && entry.parent.ctx.fiber.uid !== null
+  return enabledEntry(entry) && !entry.parent.ctx.fiber.isDisposed
     && (entry.fiber === undefined || entry.fiber.state === FIBER_DISPOSED)
 }
 
@@ -518,7 +518,7 @@ function enabledEntry(entry: Entry): boolean {
 async function resume(ctx: Context, invalidated: readonly Entry[]): Promise<void> {
   const entries = new Set(ctx.loader.entries())
   // A stopped entry starts again on update even with unchanged options; an unchanged Include does not update its rows.
-  for (const row of invalidated) if (entries.has(row) && !row.fiber?.uid) await row.update({}, false, true)
+  for (const row of invalidated) if (entries.has(row) && (!row.fiber || row.fiber.isDisposed)) await row.update({}, false, true)
   await ctx.loader.await()
 }
 

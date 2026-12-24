@@ -133,7 +133,7 @@ export class ScheduleRuntime {
   /** Request a time input after startup or a durable change; failures are reported without automatic retry. */
   requestDrive(): void {
     // Loading can finish after permanent disposal was requested. Do not start a new scan.
-    if (this.ctx.fiber.uid !== null) this.time.request()
+    if (!this.ctx.fiber.isDisposed) this.time.request()
   }
 
   /** Stop time production and await its accepted callback after the owner drains the shared FIFO. */

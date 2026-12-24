@@ -259,7 +259,7 @@ var cua = connectCua(() => tools.cua);
     let stackTransition: Promise<void> = Promise.resolve()
     let closing = false
     // Cordis drains injected consumers before running the provider's own disposers.
-    const isClosing = () => closing || base.fiber.uid === null || base.fiber.state === FiberState.UNLOADING
+    const isClosing = () => closing || base.fiber.isDisposed || base.fiber.state === FiberState.UNLOADING
     const scheduleReload = (): void => { if (!isClosing()) reload?.() }
     // The preset registry is optional; while none is mounted no Agent runs the configured preset.
     const modeOf = (agent: Agent): 'raw' | 'program' =>
@@ -397,7 +397,7 @@ var cua = connectCua(() => tools.cua);
         })
         return {
           async awaitReady(): Promise<void> {
-            if (runtime.uid !== null) await runtime.await()
+            if (!runtime.isDisposed) await runtime.await()
             await initializer.await()
             await programs?.await()
             if (failedRemoval) throw failedRemoval.error

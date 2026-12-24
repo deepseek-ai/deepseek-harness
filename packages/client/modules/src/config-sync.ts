@@ -40,16 +40,16 @@ export class SyncedConfigPublisher {
     const seen = (fiber: Fiber): void => {
       const entry = fiber.entry
       // Only an entry's live root plugin, by the Loader's own test: a child plugin inherits its parent's entry, and a
-      // replaced instance (its uid cleared at disposal) may report its teardown after its successor exists. The
+      // replaced instance may report its teardown after its successor exists. The
       // successor is not yet `entry.fiber` here, because the Loader assigns that after construction returns.
       if (entry === undefined || fiber.parent.fiber.entry === entry) return
       const name = entry.options.name
-      if (fiber.uid === null) {
+      if (fiber.isDisposed) {
         if (this.fibers.get(name) !== fiber) return
         // The selected instance is gone; a live entry of the same name, sharing its source, supplies the values.
         const live = [...ctx.loader.entries()]
           .map(candidate => candidate.options.name === name ? candidate.fiber?.ctx.fiber : undefined)
-          .find(candidate => candidate !== undefined && candidate.uid !== null)
+          .find(candidate => candidate !== undefined && !candidate.isDisposed)
         if (live === undefined) return
         fiber = live
       }

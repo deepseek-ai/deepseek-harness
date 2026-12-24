@@ -188,7 +188,7 @@ export default class RemoteConnection extends TypertRemoteService {
   }
 
   private isStopped(): boolean {
-    return this.disposed || this.owner.fiber.uid === null || this.owner.fiber.state === FiberState.UNLOADING
+    return this.disposed || this.owner.fiber.isDisposed || this.owner.fiber.state === FiberState.UNLOADING
   }
 
   private async readRoot(request: Request, admitted: PeerScope | undefined, reading: AbortSignal): Promise<Response> {

@@ -482,7 +482,7 @@ export abstract class SessionDataService extends Service {
   /** Observe disposal during the asynchronous registration handoff before exposing a reader. */
   private async handoff<S>(entry: StateEntry, dispose: () => Promise<void>): Promise<SessionStateHandle<S>> {
     await Promise.resolve()
-    this.ctx.fiber.assertActive()
+    this.ctx.fiber.assertLive()
     return this.states.handleFor<S>(entry, dispose)
   }
 
