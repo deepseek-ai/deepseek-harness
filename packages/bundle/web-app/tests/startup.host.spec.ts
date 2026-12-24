@@ -90,6 +90,7 @@ it.each(['disposed', 'unavailable', 'unloading'] as const)('does not publish whe
   const entered = Promise.withResolvers<undefined>()
   const audited = Promise.withResolvers<undefined>()
   const { ctx, baseUrl, log, open } = await setup({ settle: () => Promise.resolve() })
+  const server = ctx.webServer
   vi.spyOn(AppBoot, 'auditStartupEntries').mockImplementation(() => {
     entered.resolve(undefined)
     return audited.promise
@@ -115,6 +116,13 @@ it.each(['disposed', 'unavailable', 'unloading'] as const)('does not publish whe
   }
   expect(log).not.toHaveBeenCalled()
   expect(open).not.toHaveBeenCalled()
+  if (state === 'unavailable') {
+    // A missing server must not consume the one announcement for this application.
+    await plugin.dispose()
+    ctx.set('webServer', server)
+    publishStartup(ctx, { printUrl: true, openBrowser: false }, baseUrl)
+    await vi.waitFor(() => { expect(log).toHaveBeenCalledOnce() })
+  }
 })
 
 it('joins a cancelled browser handoff without reporting it as a launch failure', async () => {

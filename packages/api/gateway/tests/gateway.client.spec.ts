@@ -1,7 +1,7 @@
 import { queryObjects } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { RemoteError, typertOwnedValue } from '@deepseek-ai/dsh-typert-protocol'
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import type { Fiber } from '@deepseek-ai/cordis'
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -461,7 +461,9 @@ async function loaderReadinessBench(
   readiness: Promise<unknown>,
   carrier: 'in-process' | 'web' = 'in-process',
 ): Promise<{
+  readonly ctx: Context
   readonly client: Fiber
+  readonly call: ReturnType<typeof vi.fn<ConnectionHandle['rpc']['call']>>
   readonly start: ReturnType<typeof vi.fn<ConnectionHandle['start']>>
   readonly stop: ReturnType<typeof vi.fn<() => void>>
 }> {
@@ -471,7 +473,7 @@ async function loaderReadinessBench(
   const stop = vi.fn<() => void>()
   const start = vi.fn<ConnectionHandle['start']>(() => ({ stop }))
   const call = vi.fn<ConnectionHandle['rpc']['call']>()
-  ctx.provide('connection', {
+  const connection: ConnectionHandle = {
     interactions: 'answer',
     openWebSocket: openConnectionWebSocket,
     isLoopback: true,
@@ -481,11 +483,12 @@ async function loaderReadinessBench(
     rpc: carrier === 'web' ? { call } : { call, open: () => unexpectedInProcessStream() },
     registerGenerationSource: generation.register,
     start,
-  } satisfies ConnectionHandle)
+  }
+  await ctx.plugin((scope: Context) => { scope.provide('connection', connection) })
   ctx.provide('loader', { await: () => readiness })
   const client = ctx.use({ inject, apply })
   await client
-  return { client, start, stop }
+  return { ctx, client, call, start, stop }
 }
 
 type EventStreamItem =
@@ -760,6 +763,31 @@ describe('Client Remote transport readiness', () => {
 
     expect(start).not.toHaveBeenCalled()
     expect(stop).not.toHaveBeenCalled()
+  })
+
+  it('refuses dispatch and late Loader startup while the root drains before Gateway unload', async () => {
+    const readiness = deferredReadiness()
+    const { ctx, client, call, start } = await loaderReadinessBench(readiness.promise)
+    const release = deferredReadiness()
+    await ctx.plugin({
+      inject: ['loader'],
+      apply: () => () => release.promise,
+    })
+    await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor(), streamDescriptor()] })
+    const { create, watch } = ctx.remote.probe
+    const closing = ctx.fiber.dispose()
+    try {
+      expect(ctx.fiber.state).toBe(FiberState.UNLOADING)
+      expect(client.state).toBe(FiberState.ACTIVE)
+      readiness.resolve()
+      await expect(create('agent-1', { objective: 'late' })).rejects.toThrow('probe/create has no active Connection')
+      expect(() => watch('late')).toThrow('probe/watch has no active Connection')
+      expect(start).not.toHaveBeenCalled()
+      expect(call).not.toHaveBeenCalled()
+    } finally {
+      release.resolve()
+      await closing
+    }
   })
 
   it('leaves the transport stopped when Loader settlement rejects', async () => {

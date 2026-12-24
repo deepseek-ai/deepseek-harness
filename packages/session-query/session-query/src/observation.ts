@@ -94,15 +94,17 @@ export class SessionObservationReader {
   /**
    * @param ctx - context carrying Session and optional persistence/projection services.
    * @param cacheCapacity - maximum unpinned cold observations retained for reuse.
+   * @param projections - the registry injected into SessionQuery, if the reader belongs to it.
    */
   constructor(
     private readonly ctx: Context,
     private readonly cacheCapacity: number = SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE,
+    private readonly projections?: Context['sessionProjections'],
   ) {}
 
   // SessionQuery injects this registry, but a standalone reader can operate without it.
   private get registry(): Context['sessionProjections'] | undefined {
-    return this.ctx.sessionProjections
+    return this.projections ?? this.ctx.get('sessionProjections')
   }
 
   /**

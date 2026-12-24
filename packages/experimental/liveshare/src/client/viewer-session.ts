@@ -35,11 +35,11 @@ interface ViewerTargetWindow {
  * `uiWorkspace` for the same selection the sidebar's own Session rows ask for; the session list
  * says when the Host has published the Session this page presents.
  * @param ctx - browser context of the viewer's module table.
+ * @param sessions - the viewer's injected list, or an optional lookup for a standalone caller.
  */
-export function openSharedSession(ctx: Pick<ClientContext, 'effect' | 'uiWorkspace'> & Partial<Pick<ClientContext, 'sessions'>>): void {
+export function openSharedSession(ctx: ClientContext, sessions = ctx.get('sessions')): void {
   const target = (globalThis as ViewerTargetWindow).__DSH_LIVESHARE_VIEWER__
   if (target === undefined || target.sessionId === '') return
-  const sessions = ctx.sessions
   if (sessions === undefined) return
   const wanted = target.sessionId as SessionId
   const listed = (): boolean => sessions.list.getSnapshot().byId[wanted] !== undefined

@@ -843,7 +843,8 @@ describe('SessionObservationReader cold projections', () => {
     // The persisted provider opens the stored log without a registry; only the cold projections need one.
     await ctx.use(PersistedSessionDataService)
 
-    using observed = await new SessionObservationReader(ctx).read(meta.id)
+    const child = await ctx.inject(['sessions'], () => {})
+    using observed = await new SessionObservationReader(child.ctx).read(meta.id)
 
     expect(observed.source).toBe('prepared')
     expect(observed.projections).toBeUndefined()

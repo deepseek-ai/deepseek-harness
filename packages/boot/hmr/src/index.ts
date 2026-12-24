@@ -278,9 +278,9 @@ class Hmr extends Service {
    */
   runExclusive<T>(operation: () => Promise<T>): Promise<T> {
     if (this.executing.getStore()) return Promise.reject(new Error('HMR transactions cannot be nested'))
-    if (this.isClosing()) return Promise.reject(new Error('HMR is disposed'))
+    if (this.isClosing()) return Promise.reject(disposedError())
     const task = this.operations.then(async () => {
-      if (this.isClosing()) throw new Error('HMR is disposed')
+      if (this.isClosing()) throw disposedError()
       return this.executing.run(true, operation)
     })
     this.operations = task.catch(() => {})
@@ -957,7 +957,7 @@ class Hmr extends Service {
     if (this.executing.getStore() !== true) throw new Error('HMR profile reconciliation must run inside runExclusive')
     const scope = this.profileScope
     if (!scope) throw new Error('HMR profile reconciliation requires profileContext')
-    if (this.isClosing()) throw new Error('HMR is disposed')
+    if (this.isClosing()) throw disposedError()
     const profile = scope.ctx.profileContext
     // Entries this recomposition stops start again, and fail it when they cannot.
     const running = [...this.ctx.loader.entries()].filter(entry => entry.fiber?.isReady)
@@ -999,7 +999,7 @@ class Hmr extends Service {
           return job !== undefined && namespaceOf(job) === undefined
         }))
       }, undefined)
-      if (this.isClosing() || scope !== this.profileScope) throw new Error('HMR is disposed')
+      if (this.isClosing() || scope !== this.profileScope) throw disposedError()
       const result = await recomposeProfile(this.ownerContext[Context.root], patches, 'dsh', { requiredIds, running })
       const restartReason = compared === undefined || unavailable ? 'module-comparison' : result.restartReason
       return { warnings: result.warnings, pending, ...restartReason === undefined ? {} : { restartReason } }
@@ -1017,6 +1017,10 @@ class Hmr extends Service {
       }, undefined)
     }
   }
+}
+
+function disposedError(): Error {
+  return new Error('HMR is disposed')
 }
 
 /** Loaded profile modules compared with disk, with the roots that bound them. */

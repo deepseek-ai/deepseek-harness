@@ -1360,6 +1360,80 @@ describe('headless runner', () => {
     expect(exit).not.toHaveBeenCalled()
   })
 
+  it.each(['stdin', 'resolve', 'create', 'observeSession', 'resume', 'whenIdle'])(
+    'stops startup when the tree unloads during %s', async (stage) => {
+      const ctx = new Context()
+      const entered = Promise.withResolvers<undefined>()
+      const release = Promise.withResolvers<undefined>()
+      const calls: string[] = []
+      function step<T>(name: string, value: T): Promise<T> {
+        calls.push(name)
+        if (stage !== name) return Promise.resolve(value)
+        entered.resolve(undefined)
+        return release.promise.then(() => value)
+      }
+      const cwd = process.cwd()
+      const header = { cwd }
+      const close = vi.fn()
+      const agent = {
+        ctx, session: { header, seq: 0 },
+        whenIdle: () => step('whenIdle', undefined),
+        followup: () => calls.push('followup'),
+      }
+      const adopting = stage === 'observeSession' || stage === 'resume'
+      internals.readStdin = () => step('stdin', 'task')
+      internals.stderr = { write: (message: string) => calls.push(message) }
+      ctx.provide('appExit', () => { calls.push('exit') })
+      ctx.provide('agentDefaultModel', {
+        currentSelection() { calls.push('currentSelection'); return { provider: 'p', model: 'm' } },
+      } as never)
+      ctx.provide('sessions', {} as never)
+      ctx.provide('fs', { resolve: () => step('resolve', cwd), processPath: () => cwd } as never)
+      ctx.provide('permissionPresets', { resolve() {}, set() { calls.push('set') } } as never)
+      ctx.provide('agents', {
+        get: () => undefined,
+        create: () => step('create', { agent }),
+        resume: () => step('resume', { agent }),
+      } as never)
+      ctx.provide('sessionPersistence', {} as never)
+      ctx.provide('sessionQuery', {
+        observeSession: () => step('observeSession', {
+          header, projections: { values: { agentPreset: null } }, [Symbol.dispose]: close,
+        }),
+      } as never)
+      ctx.provide('agentPresets', {
+        presetForSession: () => { calls.push('presetForSession'); return null },
+      } as never)
+      await ctx.plugin({ apply, inject, Config }, {
+        permissionMode: 'workspace-write',
+        ...adopting ? { sessionId: 'session-exact' } : {},
+      })
+      await entered.promise
+      const before = [...calls]
+      const disposing = ctx.fiber.dispose()
+      release.resolve(undefined)
+      await disposing
+      expect(calls).toEqual(before)
+      expect(close).toHaveBeenCalledTimes(adopting ? 1 : 0)
+    },
+  )
+
+  it('does not submit a task when applying its permission preset starts shutdown', async () => {
+    const afterPrompt = vi.fn()
+    const { ctx } = await bench({ afterPrompt })
+    const exit = vi.fn()
+    ctx.provide('appExit', exit)
+    const disposed = Promise.withResolvers<undefined>()
+    ctx.provide('permissionPresets', {
+      resolve() {},
+      set() { void ctx.fiber.dispose().then(() => { disposed.resolve(undefined) }, disposed.reject) },
+    } as never)
+    apply(ctx, { task: 'task', permissionMode: 'workspace-write' })
+    await disposed.promise
+    expect(afterPrompt).not.toHaveBeenCalled()
+    expect(exit).not.toHaveBeenCalled()
+  })
+
   it('fails loud without the launcher-provided exit request', () => {
     const ctx = new Context()
     expect(() => { apply(ctx, { task: 't' }) }).toThrow('must provide ctx.appExit')

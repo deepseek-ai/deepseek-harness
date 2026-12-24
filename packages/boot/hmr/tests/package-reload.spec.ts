@@ -264,6 +264,32 @@ function resolution(
   return calls
 }
 
+it('does not publish or update Include if root teardown starts while computing the next resolution', async () => {
+  const f = await fixture()
+  const calls = resolution(f.ctx, table('/packages/addon-2'))
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  vi.spyOn(ProfileRuntimeResolution.prototype, 'computeLatestResolution').mockImplementationOnce(async () => {
+    entered.resolve(undefined)
+    await release.promise
+    return new ProfileRuntimeResolution({ installAnchor: '', home: '', profileDir: undefined }, table('/packages/addon-2'))
+  })
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = vi.spyOn(include, 'update')
+  const dispose = vi.fn()
+  const other = [...f.ctx.loader.entries()].find(entry => entry.id === 'include:other')!
+  other.fiber!.ctx.effect(() => dispose)
+  const operation = f.reconcile()
+  await entered.promise
+  const shutdown = f.ctx.fiber.dispose()
+  release.resolve(undefined)
+  await expect(operation).rejects.toMatchObject({ code: 'INACTIVE_EFFECT' })
+  await shutdown
+  expect(calls).toEqual([])
+  expect(update).not.toHaveBeenCalled()
+  expect(dispose).toHaveBeenCalledOnce()
+})
+
 it('stops the rows a generation drops before publishing its resolution, then applies it', async () => {
   const f = await fixture()
   f.trace.length = 0

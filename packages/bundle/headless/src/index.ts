@@ -390,6 +390,8 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
   if (approvalPolicy !== undefined && approval?.overrideOf(agent.session) !== approvalPolicy) {
     setApprovalPolicy(agent.session, approvalPolicy)
   }
+  // Policy changes can synchronously trigger disposal before we attach listeners.
+  if (stopped()) return
   const firstSeq = agent.session.seq
   const outcome: RunOutcome = { started: false, text: '', reason: undefined }
   const projection = config.json === true ? projectJsonRun(ctx, agent, io.stdout, { cwd }) : undefined
@@ -416,7 +418,6 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
   })
   try {
     try {
-      if (stopped()) return
       agent.followup(createUserMessage({
         content: [{ type: 'text', text: task }],
         source: { kind: 'user' },

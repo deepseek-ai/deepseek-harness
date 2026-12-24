@@ -236,7 +236,7 @@ export function apply(ctx: ClientContext): void {
       await Promise.all(reads)
     }
   }, 'liveshare: re-read the share when the reader returns')
-  openSharedSession(ctx)
+  openSharedSession(ctx, ctx.sessions)
   const sessionId = target?.sessionId
   if (sessionId === undefined || sessionId === '') return
   const sessions = ctx.sessions as SessionsView

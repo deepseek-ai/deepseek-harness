@@ -12,7 +12,7 @@ import { inspect, parseEnv } from 'node:util'
 import { captureStartupComposition, type StartupCompositionDiagnostic } from './startup-diagnostics.ts'
 export type { StartupCompositionDiagnostic, StartupPluginState, StartupServiceState } from './startup-diagnostics.ts'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
-import { Context, type Fiber, type FiberState } from '@deepseek-ai/cordis'
+import { Context, CordisError, type Fiber, type FiberState } from '@deepseek-ai/cordis'
 import Loader, {
   EntryTree, EntryValidationError, formatIssues, relocate, validateOptions, type Entry, type EntryGroup, type EntryOptions,
 } from '@deepseek-ai/cordis-plugin-loader'
@@ -310,7 +310,7 @@ export interface ProfileRecomposition {
  * packages; the generation is applied to the root Include; entries that ran, and enabled entries whose import failed,
  * start afterwards when the update left them without a running fiber; and activation is judged. A failure before the generation applies,
  * including a publication the resolution rejects, which reports `package-moved`, puts the removed rows back at their
- * places, starting them again, and starts the entries that ran again. An entry waiting for a service is reported as a
+ * places and restarts entries only while the root context is active. An entry waiting for a service is reported as a
  * warning unless it is required. Patches are copied with `structuredClone`, so they hold no functions.
  * @param ctx Booted root context.
  * @param patches Complete ordered patch list.
@@ -342,6 +342,11 @@ export async function reconcileProfilePatches(
   return (await recompose(ctx, patches, binName, { requiredIds }, false)).warnings
 }
 
+// Root teardown drains HMR, so recomposition must not start or wait for Include work during teardown.
+function assertComposing(ctx: Context): void {
+  if (ctx.fiber.state !== FIBER_ACTIVE) throw new CordisError('INACTIVE_EFFECT', 'Profile application is shutting down')
+}
+
 async function recompose(
   ctx: Context, patches: PatchOptions[], binName: string, options: ProfileRecompositionOptions, withResolution: boolean,
 ): Promise<ProfileRecomposition> {
@@ -365,6 +370,7 @@ async function recompose(
     const current = withResolution ? ctx.get('pluginPackages')?.resolution : undefined
     // A plain-data resolution has no inputs to recompute from.
     const successor = current instanceof ProfileRuntimeResolution ? await current.computeLatestResolution() : undefined
+    assertComposing(ctx)
     if (successor !== undefined) {
       // Rows the generation no longer lists stop, and their disposal finishes, while their packages are still mapped.
       const listed = rowIds(structuredClone(patches))
@@ -389,7 +395,9 @@ async function recompose(
           row.parent.remove(row.options.id)
         }
         await Promise.allSettled(fibers.map(fiber => fiber.await()))
+        assertComposing(ctx)
         await ctx.loader.await()
+        assertComposing(ctx)
       }
       try {
         publish(ctx, successor)
@@ -413,6 +421,7 @@ async function recompose(
       await resume(ctx, retried.filter(row => row.parent.data === priorData.get(row)))
     }
     await Promise.allSettled(previousFibers.map(fiber => fiber.await()))
+    assertComposing(ctx)
     await ctx.loader.await()
     const failures = await inactiveEntries(ctx)
     const introduced = failures.filter((failure) => {
@@ -428,7 +437,7 @@ async function recompose(
     return { warnings: failures.map(reloadDiagnostic) }
   } finally {
     // Before the generation applies, the rows removed first and the entries the caller stopped run again.
-    if (!applying && (stopped.length > 0 || running.length > 0)) {
+    if (!applying && ctx.fiber.state === FIBER_ACTIVE && (stopped.length > 0 || running.length > 0)) {
       try {
         // Ascending original positions put each row back where it was.
         for (const { group, options, index } of stopped.toSorted((left, right) => left.index - right.index)) {
@@ -516,9 +525,14 @@ function enabledEntry(entry: Entry): boolean {
 
 /** Start invalidated entries the Loader still holds without a running fiber, then wait until it settles. */
 async function resume(ctx: Context, invalidated: readonly Entry[]): Promise<void> {
+  assertComposing(ctx)
   const entries = new Set(ctx.loader.entries())
   // A stopped entry starts again on update even with unchanged options; an unchanged Include does not update its rows.
-  for (const row of invalidated) if (entries.has(row) && (!row.fiber || row.fiber.isDisposed)) await row.update({}, false, true)
+  for (const row of invalidated) {
+    if (!entries.has(row) || (row.fiber && !row.fiber.isDisposed)) continue
+    await row.update({}, false, true)
+    assertComposing(ctx)
+  }
   await ctx.loader.await()
 }
 

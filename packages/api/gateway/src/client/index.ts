@@ -4,7 +4,7 @@
  * participates in method lookup, invocation, or type exposure.
  */
 
-import { FiberState, Service } from '@deepseek-ai/cordis'
+import { type FiberState, Service } from '@deepseek-ai/cordis'
 import { RemoteError, isRemoteUplinkItem, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 export type { TypertGatewayFaultDetails } from '../remote-error-codes.ts'
 import { Context } from '@deepseek-ai/cordis'
@@ -178,7 +178,7 @@ class ClientRemoteService extends Service implements ClientRemote {
     }
     // API callers retain a lifecycle socket even when they do not receive events.
     // HTTP dispatch never waits for this independent connection attempt.
-    if (connection.rpc.open === undefined) this.streams.start()
+    if (connection.rpc.open === undefined && !this.stopping) this.streams.start()
     let loop: ReturnType<ConnectionHandle['start']> | undefined
     const start = (): void => {
       if (this.stopping || connection.interactions === 'none') return
@@ -186,7 +186,7 @@ class ClientRemoteService extends Service implements ClientRemote {
       loop = connection.start({
         onConnected: () => { this.ownerCtx.emit('connection/reset') },
         onReconnectRequested: () => {
-          if (connection.rpc.open === undefined) this.streams.reconnect()
+          if (connection.rpc.open === undefined && !this.stopping) this.streams.reconnect()
         },
       })
     }
@@ -237,10 +237,14 @@ class ClientRemoteService extends Service implements ClientRemote {
     return this.events.subscribe(this.ctx, event, listener)
   }
 
-  // Cordis keeps injections readable while dependents drain, before transport disposal.
+  // An ancestor can be draining its dependents while Gateway and Connection are still active.
   private get stopping(): boolean {
-    const fiber = this.ownerCtx.fiber
-    return this.disposed || fiber.uid === null || fiber.state === FiberState.UNLOADING
+    // Client bundles cannot import a const enum from the platform at runtime.
+    const unloading: FiberState.UNLOADING = 5
+    for (let fiber = this.ownerCtx.fiber; ; fiber = fiber.parent.fiber) {
+      if (fiber.uid === null || fiber.state === unloading) return true
+      if (fiber.parent.fiber === fiber) return this.disposed
+    }
   }
 
   private activeConnection(endpoint: string): ConnectionHandle {

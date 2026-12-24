@@ -230,10 +230,13 @@ export function apply(ctx: Context, config: Config): void {
     const stopping = () => lifetime.signal.aborted || ctx.fiber.state === FiberState.UNLOADING || root.fiber.state !== FiberState.ACTIVE
     const announceReady = (): void => {
       if (stopping() || ANNOUNCED_ROOTS.has(root)) return
-      const server = ctx.webServer
+      // The launcher can withdraw the server value while the audit is pending.
+      const services: Partial<Context> = ctx
+      const server = services.webServer
+      if (server === undefined) return
       const entries: WebEntryUrl[] = []
       ctx.emit(server, 'webserver/entry-url', appRootUrl(), entries)
-      ANNOUNCED_ROOTS.add(ctx[Context.root])
+      ANNOUNCED_ROOTS.add(root)
       if (config.printUrl) {
         for (const entry of entries) console.log(`${entry.label}: ${entry.url}`)
       }

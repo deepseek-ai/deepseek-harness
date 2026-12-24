@@ -164,6 +164,28 @@ it('rejects queued mutations and ignores late patch events while Include still o
   expect(reconcile).not.toHaveBeenCalled()
 })
 
+it('does not resume a patch waiting for readiness when shutdown starts in the ready callback turn', async () => {
+  const f = await fixture()
+  const reconcile = vi.spyOn(f.ctx.hmr, 'reconcileProfile')
+  f.emit(0, f.profile.patchPath)
+  await Promise.resolve()
+  f.commit()
+  await f.ctx.fiber.dispose()
+  expect(reconcile).not.toHaveBeenCalled()
+})
+
+it('does not enter app-boot when shutdown begins during module comparison', async () => {
+  const f = await fixture()
+  f.commit()
+  const hmr = f.ctx.hmr
+  await hmr.runExclusive(async () => {
+    const comparison = hmr.reconcileProfile()
+    const shutdown = f.ctx.fiber.dispose()
+    await expect(comparison).rejects.toThrow('HMR is disposed')
+    await shutdown
+  })
+})
+
 it('does not start profile recomposition when shutdown interrupts a running transaction', async () => {
   const f = await fixture()
   f.commit()
