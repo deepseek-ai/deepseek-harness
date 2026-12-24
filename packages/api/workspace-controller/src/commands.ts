@@ -3,7 +3,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { EnvironmentId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { EnvironmentId, EnvironmentResource, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import {
   EnvironmentResourcesInvalidError,
@@ -66,7 +66,6 @@ export class WorkspaceCommands {
         if (existing !== undefined) {
           return { workspace: workspaceView(existing, this.ctx.workspaceRegistry.environments), created: false }
         }
-        // The lookup above has rejected a path that is not fully qualified, so the comparison never resolves one.
         if (request.acceptInstallationDirectory !== true && this.installationDirectory !== undefined
           && insideInstallationDirectory(request.path, this.installationDirectory)) {
           throw new RemoteError(
@@ -107,28 +106,44 @@ export class WorkspaceCommands {
   }
 
   /**
-   * Ask the registry which of the given resources are unavailable on this Host now. Reads the filesystem
-   * alone; no record changes.
+   * Ask the registry which of the given resources are unavailable on this Host now, and name the ones inside the
+   * installation directory when one is configured. Reads the filesystem alone; no record changes.
    * @param request - resources to check.
-   * @returns the unavailable ones, in the given order.
+   * @returns the unavailable ones and, with an installation directory, the ones inside it, each in the given order.
    */
   async checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue> {
-    return { unavailable: await this.ctx.workspaceRegistry.environments.unavailable(request.resources) }
+    const unavailable = await this.ctx.workspaceRegistry.environments.unavailable(request.resources)
+    const { installationDirectory } = this
+    if (installationDirectory === undefined) return { unavailable }
+    return {
+      unavailable,
+      insideInstallationDirectory: request.resources
+        .filter(resource => insideInstallationDirectory(resource.path, installationDirectory)),
+    }
   }
 
   /**
    * Replace the resources of one saved environment with a complete list. No
    * Session changes: one that follows the environment takes the new
-   * directories when its next turn starts.
-   * @param request - environment identity and the complete new resource list.
+   * directories when its next turn starts. A list that adds a directory inside the installation directory is
+   * refused as `workspace/installation-directory` unless the request accepts it; a directory the environment
+   * already holds needs no acceptance.
+   * @param request - environment identity, the complete new resource list, and whether an added directory inside
+   * the installation directory is accepted.
    * @returns the stored environment after the change.
    */
   async updateEnvironment(request: EnvironmentUpdateRequest): Promise<EnvironmentValue> {
-    try {
-      const environment = await this.ctx.workspaceRegistry.environments.setResources(
-        brandString<EnvironmentId>(request.environmentId),
-        request.resources,
+    const environmentId = brandString<EnvironmentId>(request.environmentId)
+    const added = this.unacceptedAddition(environmentId, request)
+    if (added !== undefined) {
+      throw new RemoteError(
+        'workspace/installation-directory',
+        `"${added.path}" is inside the installation directory, which an application update replaces`,
+        { path: added.path },
       )
+    }
+    try {
+      const environment = await this.ctx.workspaceRegistry.environments.setResources(environmentId, request.resources)
       return { environment: environmentView(environment) }
     } catch (error) {
       if (error instanceof EnvironmentUnknownError) {
@@ -316,6 +331,20 @@ export class WorkspaceCommands {
   async unpinSession(request: WorkspaceUnpinSessionRequest): Promise<WorkspacePinValue> {
     await this.ctx.workspaceRegistry.unpinSession(request.sessionId)
     return { pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds] }
+  }
+
+  /**
+   * The first directory a list adds inside the installation directory without the request accepting it. A
+   * directory the environment already holds is no addition, and an unknown environment is left to the write.
+   */
+  private unacceptedAddition(environmentId: EnvironmentId, request: EnvironmentUpdateRequest): EnvironmentResource | undefined {
+    const { installationDirectory } = this
+    if (installationDirectory === undefined || request.acceptInstallationDirectory === true) return undefined
+    const environment = this.ctx.workspaceRegistry.environments.get(environmentId)
+    if (environment === undefined) return undefined
+    const held = new Set(environment.resources.map(resource => resource.path))
+    return request.resources.find(resource =>
+      !held.has(resource.path) && insideInstallationDirectory(resource.path, installationDirectory))
   }
 
   private requireWorkspace(workspaceId: WorkspaceId): Workspace {

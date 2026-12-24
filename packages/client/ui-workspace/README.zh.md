@@ -142,7 +142,7 @@ Session 行可通过 Tab 聚焦，使用不带修饰键的 Enter 或空格打开
 
 每个注册各自声明一个**目录流子 slot**（`single` kind：`conversation.hero.workspace.directoryFlow`／`sidebar.workspaces.directoryFlow`），`workspace.picker` Factory 声明 `workspace.picker.directoryFlow`，编辑工作区对话框条目声明 `workspace.dialogs.directoryFlow`；组合的选择器包 client half 向这四处填入其选取交互——`-native` 后端的无渲染 OS 选择器驱动，`-browse` 组合下则是应用内浏览对话框。平铺显示的**添加工作区…** 操作和对话框的**添加文件夹**仅在各自界面的 slot 被占用时渲染；slot 为空意味着该组合没有目录选择能力。侧栏的添加工作区操作保留已有空白 Session 及其草稿。本包持有触发与接纳：占用方通过 slot 的属主交互约定（`open`/`busy`/`onPicked`/`onCancel`/`onError`）每次打开上报一个所选路径，owner 通过对象层接纳它，并等待 Workspace 列表投影刷新后才选中已提交的 Workspace。Host 以 `workspace/installation-directory` 暂不创建某个目录时（该目录位于应用更新会整体替换的安装目录内），owner 显示自己的询问对话框，而不是文件夹错误对话框：**仍要添加**带上 `acceptInstallationDirectory` 重发请求，**重新选择**重新打开目录流，关闭对话框则不添加。在用户作答之前，接纳保持 busy。对话框的 slot 则把所选路径加入正在编辑的目录列表。
 
-编辑工作区对话框是 `shell.overlay` 条目 `workspace.edit-project`，一次只响应一个请求；后来的请求会替换已打开的对话框。工作区行菜单和 `ctx.uiWorkspace.editProject` 都通过设置这个请求来打开对话框。该条目经自己注入的 hook 从 `ctx.workspaces.environments` 读取环境，不经过 root 标准 Hook。
+编辑工作区对话框是 `shell.overlay` 条目 `workspace.edit-project`，一次只响应一个请求；后来的请求会替换已打开的对话框。工作区行菜单和 `ctx.uiWorkspace.editProject` 都通过设置这个请求来打开对话框。该条目经自己注入的 hook 从 `ctx.workspaces.environments` 读取环境，不经过 root 标准 Hook。经**添加文件夹**选中的文件夹先通过 `insideInstallationDirectory` 询问 Host。位于 Host 安装目录内的文件夹在加入列表前，对话框会先显示安装目录询问对话框：**仍要添加**把它加入列表，之后的保存带上 `acceptInstallationDirectory`；**重新选择**重新打开选择器；关闭对话框则不加入。无权调用 `workspace/checkResources` 的读者改为在 Host 拒绝保存时被询问，此时以**取消**代替**重新选择**。
 
 <a id="header-actions"></a>
 ### 区头 action

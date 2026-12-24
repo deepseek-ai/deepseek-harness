@@ -633,14 +633,25 @@ export type EditProjectDialogInjected = {
    */
   checkFolders: (resources: readonly EnvironmentResource[]) => void
   /**
+   * Ask the Host whether a folder is its installation directory or below it, where an application update
+   * replaces every file. Resolves false when it is not, and when the Host did not answer; never rejects.
+   */
+  insideInstallationDirectory: (path: string) => Promise<boolean>
+  /**
    * Save a Workspace's new name, the new resource list of its environment, or
    * both; an omitted field stays. `resources` is the complete list, the main
    * folder first. Resolves after the Host accepted every write and the local
-   * lists reflect them, and rejects with the failure the dialog shows.
+   * lists reflect them, and rejects with the failure the dialog shows. The Host
+   * refuses a list that adds a folder inside its installation directory as
+   * `workspace/installation-directory` unless `acceptInstallationDirectory` is set.
    */
   saveProject: (
     project: Pick<WorkspaceView, 'workspaceId' | 'defaultEnvironmentId'>,
-    change: { readonly title?: string; readonly resources?: readonly EnvironmentResource[] },
+    change: {
+      readonly title?: string
+      readonly resources?: readonly EnvironmentResource[]
+      readonly acceptInstallationDirectory?: boolean
+    },
   ) => Promise<void>
 }
 

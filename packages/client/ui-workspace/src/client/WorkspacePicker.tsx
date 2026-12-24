@@ -15,6 +15,7 @@ import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { DirectoryFlowOwnerProps, WorkspacePickerFactoryProps, WorkspacePickerProps } from './contract/slots.ts'
+import { InstallationDirectoryDialog } from './InstallationDirectoryDialog.tsx'
 import { distinguishingPathSuffixes } from './path-suffix.ts'
 import css from './WorkspacePicker.module.css'
 
@@ -77,12 +78,11 @@ interface InstallationDirectoryPrompt {
 }
 
 /**
- * The dialog that asks before a workspace is added inside the Host's installation directory. Choosing again is the
- * primary action; a directory that no directory flow picked offers Cancel in its place.
+ * The installation-directory dialog of one withheld adoption, answered through the flow.
  * @param props - the flow's locale seat, the withheld directory, and the flow's answers.
  * @returns the dialog element.
  */
-function InstallationDirectoryDialog({ t, prompt, flowAvailable, onAnswer, onChooseAgain }: {
+function AdoptionPrompt({ t, prompt, flowAvailable, onAnswer, onChooseAgain }: {
   t: WorkspacePickerProps['t']
   prompt: InstallationDirectoryPrompt
   /** Whether an occupant can serve the directory flow that Choose again reopens. */
@@ -99,20 +99,14 @@ function InstallationDirectoryDialog({ t, prompt, flowAvailable, onAnswer, onCho
     onChooseAgain()
   }, [onAnswer, onChooseAgain])
   return (
-    <Modal
-      open
-      onClose={decline}
-      closeLabel={t('close')}
+    <InstallationDirectoryDialog
+      t={t}
       title={t('installationDirectory.title')}
-      description={t('installationDirectory.body')}
-      footer={(
-        <>
-          <Button variant="outline" className={css.modalAction} onClick={accept}>{t('installationDirectory.proceed')}</Button>
-          {prompt.pickedInFlow
-            ? <Button variant="primary" className={css.modalAction} disabled={!flowAvailable} onClick={chooseAgain}>{t('folderError.retry')}</Button>
-            : <Button variant="primary" className={css.modalAction} onClick={decline}>{t('cancel')}</Button>}
-        </>
-      )}
+      chooseAgain={prompt.pickedInFlow}
+      flowAvailable={flowAvailable}
+      onProceed={accept}
+      onChooseAgain={chooseAgain}
+      onDecline={decline}
     />
   )
 }
@@ -359,7 +353,7 @@ export function WorkspacePickFlow({
         <div className={css.modalError} role="alert">{modalError}</div>
       </Modal>
       {installationPrompt !== null && (
-        <InstallationDirectoryDialog
+        <AdoptionPrompt
           t={t}
           prompt={installationPrompt}
           flowAvailable={flowAvailable}

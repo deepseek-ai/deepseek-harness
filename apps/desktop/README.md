@@ -163,7 +163,7 @@ The `dsh-app://shell/` origin serves packaged update documents, scripts, and sty
 
 The product UI retains Web actions, including "Open In..." through the shared authenticated HTTP routes. Desktop uses Web's automatic directory-picker selection and initializes new profiles with the shared Web template's bundles.
 
-The installed Windows application passes its executable's directory to the Host as `DSH_DESKTOP_INSTALLATION_DIRECTORY`, because the installer replaces that directory on every update. The `desktop` profile configures the [Workspace controller](../../packages/api/workspace-controller/README.md) with it, so adding a workspace in that directory or below it first asks **Add anyway** or **Choose again**. The check compares path spellings by Windows rules and does not resolve filesystem links. macOS, Linux, and development runs pass no directory.
+The installed Windows application passes its executable's directory to the Host as `DSH_DESKTOP_INSTALLATION_DIRECTORY`, because the installer replaces that directory on every update. The `desktop` profile configures the [Workspace controller](../../packages/api/workspace-controller/README.md) with it, so adding a workspace in that directory or below it, or adding such a folder to a workspace, first asks **Add anyway** or **Choose again**. The check compares path spellings by Windows rules and does not resolve filesystem links. macOS, Linux, and development runs pass no directory.
 
 Update copy preserves the complete version, including prerelease suffixes, without adding v or V. When no update is available, the dialog title reports the result and the body shows the current version.
 

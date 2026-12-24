@@ -216,6 +216,7 @@ class FakeWorkspaces implements IWorkspaces {
   declare readonly create: IWorkspaces['create']
   declare readonly updateEnvironment: IWorkspaces['updateEnvironment']
   declare readonly checkResources: IWorkspaces['checkResources']
+  readonly insideInstallationDirectory = vi.fn<IWorkspaces['insideInstallationDirectory']>(async () => false)
   declare readonly rename: IWorkspaces['rename']
   declare readonly delete: IWorkspaces['delete']
   declare readonly insertBefore: IWorkspaces['insertBefore']

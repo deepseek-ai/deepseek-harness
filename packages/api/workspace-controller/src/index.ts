@@ -47,9 +47,10 @@ export interface Config {
   documentsDirectory?: string
   /**
    * Fully qualified Windows path of the directory that an application update replaces as a whole; only the
-   * installed Windows application has one. A request to create a Workspace in it or below it is refused as
-   * `workspace/installation-directory` until the request accepts that location; an already registered Workspace
-   * still resolves. Omitted, no path is refused for this reason.
+   * installed Windows application has one. A request to create a Workspace in it or below it, or to add such a
+   * directory to an environment, is refused as `workspace/installation-directory` until the request accepts that
+   * location; an already registered Workspace still resolves, and a directory an environment already holds
+   * stays. Omitted, no path is refused for this reason.
    */
   installationDirectory?: string
   /** Maximum duration of the operating system's Documents lookup. */
@@ -146,8 +147,11 @@ export class WorkspaceController extends TypertRemoteService {
    * only kind. An unknown environment is refused as
    * `workspace/environment-not-found`, and a list that is empty, repeats a
    * directory, or names a new entry that is not an existing directory as
-   * `workspace/environment-resources-invalid`.
-   * @param request - environment identity and the complete new resource list.
+   * `workspace/environment-resources-invalid`. A list that adds a directory
+   * inside the configured installation directory is refused as
+   * `workspace/installation-directory` unless the request accepts it.
+   * @param request - environment identity, the complete new resource list, and whether an added directory inside
+   * the installation directory is accepted.
    * @returns the stored environment after the change.
    */
   @Remote('updateEnvironment')
@@ -162,8 +166,11 @@ export class WorkspaceController extends TypertRemoteService {
    * caller can ask about the list a refused write named. The request names
    * no Workspace, so the Host decides access on the `global` resource. The
    * Host watches no directory: the answer describes the moment of the call.
+   * With an installation directory configured, the answer also names the
+   * checked directories inside it, so a surface can ask the person before it
+   * adds one.
    * @param request - resources to check.
-   * @returns the unavailable ones, in the given order.
+   * @returns the unavailable ones and, with an installation directory, the ones inside it, each in the given order.
    */
   @Remote('checkResources')
   checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue> {

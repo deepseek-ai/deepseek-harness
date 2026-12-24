@@ -51,9 +51,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     /** The requested directory cannot back a Workspace. */
     'workspace/invalid-path': { readonly path: string }
     /**
-     * The requested directory is the Host's configured installation directory or below it, where an application
-     * update replaces every file, so no Workspace was created. A request that sets `acceptInstallationDirectory`
-     * creates it.
+     * The directory at `path` is the Host's configured installation directory or below it, where an application
+     * update replaces every file, so `create` created no Workspace or `updateEnvironment` stored no list. The same
+     * request with `acceptInstallationDirectory` set is carried out.
      */
     'workspace/installation-directory': { readonly path: string }
     /**
@@ -133,6 +133,11 @@ export interface EnvironmentUpdateRequest {
    * fully qualified spelling of it; the stored record holds the physical path.
    */
   readonly resources: readonly EnvironmentResource[]
+  /**
+   * Store the list although it adds a directory inside the Host's configured installation directory, instead of
+   * refusing the request as `workspace/installation-directory`.
+   */
+  readonly acceptInstallationDirectory?: boolean
 }
 
 /** Environment mutation returning the complete changed record. */
@@ -149,6 +154,11 @@ export interface EnvironmentResourcesCheckRequest {
 export interface EnvironmentResourcesCheckValue {
   /** The checked resources that are unavailable now, in the order they were given. */
   readonly unavailable: readonly EnvironmentResource[]
+  /**
+   * The checked directories that are the Host's configured installation directory or below it, in the order they
+   * were given; omitted while the Host has no installation directory configured.
+   */
+  readonly insideInstallationDirectory?: readonly EnvironmentResource[]
 }
 
 /** Workspace registration deletion. */

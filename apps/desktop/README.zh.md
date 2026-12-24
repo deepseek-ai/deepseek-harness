@@ -163,7 +163,7 @@ Electron 拥有 `$DSH_HOME/profiles/desktop`。其 `dependencies` 包含 pnpm �
 
 产品 UI 保留 Web 操作，包括通过共享认证 HTTP 路由执行的“打开方式…”。Desktop 使用 Web 的自动目录选择机制，并以共享 Web 模板的 bundle 列表初始化新 profile。
 
-Windows 安装版把可执行文件所在目录通过 `DSH_DESKTOP_INSTALLATION_DIRECTORY` 传给 Host，因为安装器每次更新都会整体替换该目录。`desktop` profile 用它配置 [Workspace 控制器](../../packages/api/workspace-controller/README.zh.md)，因此在该目录或其子目录中添加工作区时，界面会先询问**仍要添加**或**重新选择**。检查按 Windows 规则比较路径写法，不解析文件系统链接。macOS、Linux 和开发运行不传该目录。
+Windows 安装版把可执行文件所在目录通过 `DSH_DESKTOP_INSTALLATION_DIRECTORY` 传给 Host，因为安装器每次更新都会整体替换该目录。`desktop` profile 用它配置 [Workspace 控制器](../../packages/api/workspace-controller/README.zh.md)，因此在该目录或其子目录中添加工作区，或把这样的文件夹加入工作区时，界面会先询问**仍要添加**或**重新选择**。检查按 Windows 规则比较路径写法，不解析文件系统链接。macOS、Linux 和开发运行不传该目录。
 
 升级文案完整展示版本号（包括预发布后缀），不额外添加 v 或 V。无可用更新时，弹窗标题显示检查结果，正文显示当前版本。
 

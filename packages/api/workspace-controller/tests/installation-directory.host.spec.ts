@@ -13,6 +13,7 @@ describe('installation directory', () => {
     ['a path that leaves the directory again', 'D:\\DeepSeek Harness\\..\\projects', false],
     ['another drive', 'E:\\DeepSeek Harness\\workspace', false],
     ['a network share', '\\\\server\\share\\DeepSeek Harness', false],
+    ['a path that is not absolute', 'DeepSeek Harness\\workspace', false],
   ] as const)('judges %s by Windows path rules', (_case, path, inside) => {
     expect(insideInstallationDirectory(path, 'D:\\DeepSeek Harness')).toBe(inside)
   })

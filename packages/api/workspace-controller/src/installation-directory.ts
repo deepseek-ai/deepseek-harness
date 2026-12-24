@@ -18,14 +18,15 @@ export function validateInstallationDirectory(directory: string): void {
 }
 
 /**
- * Check whether a requested Workspace path names the installation directory or a location below it. The comparison
+ * Check whether a requested directory is the installation directory or a location below it. The comparison
  * follows Windows path rules and reads no file: letter case is ignored, a sibling whose name starts with the
  * directory's name is outside, and filesystem links are not resolved.
- * @param path - Fully qualified requested Workspace path.
+ * @param path - Requested directory.
  * @param installationDirectory - Fully qualified installation directory.
- * @returns Whether the path is the installation directory or below it.
+ * @returns Whether the path is the installation directory or below it; false for a path that is not absolute.
  */
 export function insideInstallationDirectory(path: string, installationDirectory: string): boolean {
+  if (!win32.isAbsolute(path)) return false
   const relative = win32.relative(installationDirectory, path)
   return relative !== '..' && !relative.startsWith(`..${win32.sep}`) && !win32.isAbsolute(relative)
 }
