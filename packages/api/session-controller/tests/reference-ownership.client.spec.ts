@@ -125,7 +125,7 @@ describe('Client reference sources', () => {
     const snapshot = source.getSnapshot()
     await b.feed(true)
     expect(b.svc.list.getSnapshot().byId[ID]?.retainedBy).toBe(snapshot.retainedBy)
-    b.svc.handleSessionRemoved(ID)
+    b.svc.handleSessionDeleted(ID)
     await vi.waitFor(() => {
       expect(b.svc.list.getSnapshot().byId[ID]).toBeUndefined()
     })

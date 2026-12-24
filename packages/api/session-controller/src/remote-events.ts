@@ -4,7 +4,6 @@ type SessionControllerRemoteEvent =
   | 'api-session/added'
   | 'api-session/deleted'
   | 'api-session/error'
-  | 'api-session/removed'
   | 'api-session/status'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {

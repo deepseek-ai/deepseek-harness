@@ -365,7 +365,7 @@ describe('manager frame routing', () => {
         type: 'projection', sessionId: sid('s1'), changes: [{ key: 'subagentCatalog', val: catalog }], seq: 4,
       })
     }
-    manager.handleSessionRemoved(sid('s1'))
+    manager.handleSessionDeleted(sid('s1'))
     expect(manager.getListSnapshot().projectionsBySession[sid('s1')]).toBeUndefined()
     expect(manager.get(sid('s1')).projections.get('title')).toBeUndefined()
     await manager.dispose()

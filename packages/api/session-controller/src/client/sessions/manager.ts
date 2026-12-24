@@ -192,7 +192,7 @@ export class SessionManager {
     const session = this.sessions.get(sessionId)
     if (session !== expected) return Promise.resolve()
     this.sessions.delete(sessionId)
-    if (session.getSnapshot().removed) this.discardRemovedProjections(sessionId)
+    if (session.getSnapshot().removed) this.projectionStores.delete(sessionId)
     this.addresses.delete(sessionId)
     this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
     return this.startSessionDisposal(session)
@@ -649,12 +649,19 @@ export class SessionManager {
    * @param summary - current Host summary for the added Session.
    */
   handleSessionAdded(summary: SessionSummary): void {
+    const { sessionId } = summary
+    const released = !summary.agentAvailable
+      && this.summaries.some(row => row.sessionId === sessionId && row.agentAvailable)
     this.mergeSummary(summary)
-    if (!this.disposed && summary.running) this.engagedSessions.add(summary.sessionId)
-    const session = this.sessions.get(summary.sessionId)
+    if (!this.disposed && summary.running) this.engagedSessions.add(sessionId)
+    const session = this.sessions.get(sessionId)
     session?.handleRemoved(false)
     session?.handleBlank(this.effectiveBlank(summary))
-    if (summary.projections !== undefined) this.applyListBlock(summary.sessionId, summary.projections)
+    if (released) {
+      session?.handleRunning(false)
+      this.discardReleasedProjections(sessionId)
+    }
+    if (summary.projections !== undefined) this.applyListBlock(sessionId, summary.projections)
   }
 
   /**
@@ -682,28 +689,9 @@ export class SessionManager {
   }
 
   /**
-   * Apply one Session removal forwarded through `ctx.remote.$on`.
-   * @param sessionId - removed Session identity.
-   */
-  handleSessionRemoved(sessionId: SessionId): void {
-    const durableSubagent = this.subagentAddress(sessionId) !== undefined
-      || this.summaries.some(summary => summary.sessionId === sessionId && summary.origin === 'subagent')
-    this.recordMutation(durableSubagent
-      ? { kind: 'status', sessionId, running: false, agentAvailable: false }
-      : { kind: 'remove', sessionId })
-    if (durableSubagent) this.sessions.get(sessionId)?.handleRunning(false)
-    else this.sessions.get(sessionId)?.handleRemoved(true)
-    if (!durableSubagent) this.discardRemovedProjections(sessionId)
-    this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
-    this.projectionInflight.get(sessionId)?.controller.abort()
-    this.projectionInflight.delete(sessionId)
-    this.projectionLoads.delete(sessionId)
-  }
-
-  /**
    * Apply one permanent-deletion notification forwarded through `ctx.remote.$on`.
    * The row and its cached projections go even for a durable subagent, whose
-   * history a release keeps readable but a deletion removes.
+   * history a release keeps listed but a deletion removes.
    * @param sessionId - deleted Session identity.
    */
   handleSessionDeleted(sessionId: SessionId): void {
@@ -718,16 +706,24 @@ export class SessionManager {
   }
 
   /**
-   * Discard the projections of a removed Session unless they hold a subagent catalog, which keeps its children addressable.
-   * A resident Session and its subscribers hold the store, so it is emptied in place and deleted when
-   * {@link drop} releases that Session.
+   * Discard the projections of a Session whose Agent the Host released. Their sequence numbers belong to
+   * the released Agent's Host Session, so the summary that reports the release re-seeds them. A durable
+   * subagent keeps its projections as readable history, and a store holding a subagent catalog keeps its
+   * children addressable. A resident Session and its subscribers hold the store, so it is emptied in place.
    */
-  private discardRemovedProjections(sessionId: SessionId): void {
+  private discardReleasedProjections(sessionId: SessionId): void {
+    const durableSubagent = this.subagentAddress(sessionId) !== undefined
+      || this.summaries.some(summary => summary.sessionId === sessionId && summary.origin === 'subagent')
+    if (durableSubagent) return
     const store = this.projectionStores.get(sessionId)
     const catalog = store?.values().subagentCatalog
     if (catalog !== undefined && catalog.length > 0) return
     if (this.sessions.has(sessionId)) store?.clear()
     else this.projectionStores.delete(sessionId)
+    this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
+    this.projectionInflight.get(sessionId)?.controller.abort()
+    this.projectionInflight.delete(sessionId)
+    this.projectionLoads.delete(sessionId)
     this.notifier.markDirty()
   }
 

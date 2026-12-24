@@ -291,7 +291,6 @@ export const VIEWER_FORWARDED_EVENTS = [
   'event:api-session/added',
   'event:api-session/deleted',
   'event:api-session/error',
-  'event:api-session/removed',
   'event:api-session/status',
 ] as const
 
