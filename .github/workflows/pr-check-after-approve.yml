@@ -9,11 +9,7 @@ permissions:
   contents: read
   pull-requests: read
 concurrency:
-  # An unrelated edit must not cancel a pending head check.
-  group: >-
-    pr-check-after-approve-${{ github.event.action == 'edited' &&
-    (github.event.pull_request.user.login != 'turtle2099' || github.event.changes.body == null) &&
-    format('ignored-{0}', github.run_id) || github.event.pull_request.number }}
+  group: pr-check-after-approve-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 env:
   # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
@@ -22,9 +18,7 @@ jobs:
   approve:
     name: Approve Check
     # Skipped while MERGE_POLICY_HEAD_DIFF is empty or `off`; `report` annotates without failing and `block` fails.
-    if: >-
-      vars.MERGE_POLICY_HEAD_DIFF != '' && vars.MERGE_POLICY_HEAD_DIFF != 'off' &&
-      (github.event.action != 'edited' || (github.event.pull_request.user.login == 'turtle2099' && github.event.changes.body != null))
+    if: ${{ vars.MERGE_POLICY_HEAD_DIFF != '' && vars.MERGE_POLICY_HEAD_DIFF != 'off' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

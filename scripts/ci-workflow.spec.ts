@@ -2963,33 +2963,15 @@ describe('Policy workflows', () => {
     expect(run).toContain('"$CHECK_MODE" = block')
   })
 
-  it('refreshes Approve Check for shared bot body edits without cancelling checks on unrelated edits', () => {
+  it('reruns the enabled Approve Check on every edit so a skip cannot replace a failure', () => {
     const workflow = loadWorkflow('.github/workflows/pr-check-after-approve.yml')
     expect(workflowEvent(workflow, 'pull_request_target').types).toEqual(['opened', 'synchronize', 'reopened', 'ready_for_review', 'edited'])
     expect(workflowEvent(workflow, 'pull_request_review').types).toEqual(['submitted', 'dismissed'])
-    const job = workflowJob(workflow, 'approve')
-    const concurrency = workflow.concurrency
-    if (typeof job.if !== 'string' || !isRecord(concurrency) || typeof concurrency.group !== 'string') {
-      throw new TypeError('Approve Check requires a condition and a concurrency group')
-    }
-    expect(concurrency['cancel-in-progress']).toBe(true)
-    for (const [login, action, changes, runs] of [
-      ['author', 'submitted', {}, true],
-      ['author', 'edited', { body: { from: 'Old' } }, false],
-      ['turtle2099', 'opened', {}, true],
-      ['turtle2099', 'edited', { title: { from: 'Old' } }, false],
-      ['turtle2099', 'edited', { body: { from: null } }, true],
-    ] as const) {
-      const github = { run_id: '9001', event: { action, changes, pull_request: { number: 42, user: { login } } } }
-      for (const mode of ['', 'off', 'report', 'block']) {
-        const vars = { MERGE_POLICY_HEAD_DIFF: mode }
-        expect(runInNewContext(job.if, { github, vars })).toBe(runs && mode !== '' && mode !== 'off')
-      }
-      const format = (pattern: string, value: string): string => pattern.replace('{0}', value)
-      const group = concurrency.group.replace(/\$\{\{([\s\S]+?)\}\}/u, (_match, expression: string) =>
-        String(runInNewContext(expression, { github, format })))
-      expect(group).toBe(runs ? 'pr-check-after-approve-42' : 'pr-check-after-approve-ignored-9001')
-    }
+    expect(workflow.concurrency).toEqual({
+      group: 'pr-check-after-approve-${{ github.event.pull_request.number }}',
+      'cancel-in-progress': true,
+    })
+    expect(workflowJob(workflow, 'approve').if).toBe("${{ vars.MERGE_POLICY_HEAD_DIFF != '' && vars.MERGE_POLICY_HEAD_DIFF != 'off' }}")
   })
 
   it('keeps Approve Check on the head-diff check without publishing a review check run', () => {
