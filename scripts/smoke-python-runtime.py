@@ -1951,7 +1951,9 @@ def smoke_sdk_restart_snapshot(base_url: str, executable: Path, update_snapshots
     """Check isolated sessions and explicit history restoration across runtime restarts."""
     from deepseek_harness import DeepSeekHarness
 
-    with tempfile.TemporaryDirectory(prefix="dsh-sdk-restart-") as temporary:
+    # Hosted Windows runners provide a workspace drive in RUNNER_TEMP while Python's temp dir can be on C:.
+    parent = os.environ.get("RUNNER_TEMP") if IS_WINDOWS else None
+    with tempfile.TemporaryDirectory(prefix="dsh-sdk-restart-", dir=parent) as temporary:
         root = Path(temporary).resolve()
         dsh_home = root / "home"
         sessions = dsh_home / "sessions"
