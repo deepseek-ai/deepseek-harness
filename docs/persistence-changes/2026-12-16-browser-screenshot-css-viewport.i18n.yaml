@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-16-browser-screenshot-css-viewport.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-16-browser-screenshot-css-viewport.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-16-browser-screenshot-css-viewport:
+  en: 656927ecf21331fc
+  zh: eaf28ec5739bfc32
+/2026-12-16-browser-screenshot-css-viewport/summary:
+  en: c3851ce251da135d
+  zh: 45e141418bc6421f
+/2026-12-16-browser-screenshot-css-viewport/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-16-browser-screenshot-css-viewport/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-16-browser-screenshot-css-viewport/compatibility:
+  en: f7fdc74875e57661
+  zh: e6dd5ee20b02bb22
+/2026-12-16-browser-screenshot-css-viewport/verification:
+  en: 5d7f9764989dcb3e
+  zh: 41195de396cbb1ed
+/2026-12-16-browser-screenshot-css-viewport/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269
