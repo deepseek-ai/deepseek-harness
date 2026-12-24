@@ -763,7 +763,7 @@ test('retracts a marked approval when a Tech Approver requests the waived Produc
   })
   assert.equal(result.state, 'pending')
   assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
-  assert.match(apis.comments[0].body, /## Product approval required\n\n@turtle1999 requested a direct approval/u)
+  assert.match(apis.comments[0].body, /## Product approval required\n\n@turtle1999 requested approval from the `product-approvers` team\./u)
   assert.doesNotMatch(apis.comments[0].body, /0 non-comment|waived by/u)
 })
 
@@ -1508,7 +1508,7 @@ test('holds approval and renders matched files in status comment when Product Ap
   const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
   assert.match(String(body), /## Weighted approval: 2\/2 points/u)
   assert.doesNotMatch(String(body), /more approval point/u)
-  assert.match(String(body), /^## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team \(22 non-comment product files changed\):/mu)
+  assert.match(String(body), /^## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team or their delegate \(22 non-comment product files changed\):/mu)
   assert.match(String(body), /- `packages\/client\/pkg-01\/src\/index\.ts`/u)
   assert.match(String(body), /- `packages\/client\/pkg-20\/src\/index\.ts`/u)
   assert.doesNotMatch(String(body), /pkg-21/u)
@@ -1533,6 +1533,36 @@ test('holds approval and renders matched files in status comment when Product Ap
   const sanitizedBody = sanitizedRun.commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
   assert.match(String(sanitizedBody), /- `packages\/client\/a\/src\/ \[click\]\(https:\/\/example\.invalid\) teamfile\.ts`\n/u)
   assert.doesNotMatch(String(sanitizedBody), /@team/u)
+})
+
+test('attributes both delegated team approvals and retracts when only the Product delegation is removed', async () => {
+  const comments = [comment('tech-lead', '/delegate @writer'), comment('product-lead', '/delegate @writer', undefined, 2)]
+  const reviews = [review('writer', 'APPROVED')]
+  const apis = pilotApis({ comments, reviews, currentBase: 'master' })
+  const editors = delegationApi({ comments })
+  const run = () => runApprovalCheck({
+    ...apis,
+    event: pullRequestEvent({ base: 'master' }),
+    policySource,
+    productApprovalTeamSource: 'product-approvers',
+    teamApi: async path => path.includes('/tech-approvers/') ? [accountUser('tech-lead')] : [accountUser('product-lead')],
+    readApi: (path, options) => path === '/graphql' ? editors(path, options) : apis.readApi(path, options),
+    getApprovalScope: async () => ({ productFiles: ['apps/desktop/src/main.ts'], techFiles: ['apps/desktop/src/main.ts'] }),
+    write: () => {},
+  })
+  assert.equal((await run()).state, 'success')
+  const body = apis.reviewCalls.find(call => call.method === 'POST').body.body
+  assert.match(body, /^Tech approval: @tech-lead via @writer\.$/mu)
+  assert.match(body, /^Product approval: @product-lead via @writer\.$/mu)
+
+  reviews.push({ ...publisherReview(), body })
+  comments.pop()
+  const pending = await run()
+  assert.equal(pending.points, 2)
+  assert.equal(pending.state, 'pending')
+  assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
+  assert.match(comments.at(-1).body, /## Product approval required/u)
+  assert.doesNotMatch(comments.at(-1).body, /## Tech approval required/u)
 })
 
 test('records direct Product Approver in the submitted approval review body', async () => {

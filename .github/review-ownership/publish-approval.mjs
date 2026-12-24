@@ -344,7 +344,7 @@ function statusCommentBody(result, reviewResult) {
     const count = approval.files.length
     const kind = name === 'Product' ? 'non-comment product' : 'technical'
     const noun = count === 1 ? 'file' : 'files'
-    lines.push(`${name} approval is required from a member of the \`${approval.team}\` team (${count} ${kind} ${noun} changed):`)
+    lines.push(`${name} approval is required from a member of the \`${approval.team}\` team or their delegate (${count} ${kind} ${noun} changed):`)
     for (const file of approval.files.slice(0, MAX_DISPLAYED_FILES)) {
       lines.push(`- \`${sanitizeDisplayPath(file)}\``)
     }
@@ -382,8 +382,14 @@ function teamResults(result) {
 
 function teamSummary(name, approval) {
   if (approval.waivedBy) return `${name} approval waived by \`${approval.waivedBy}\`.`
-  if (approval.approvers.length) return `${name} approval: ${approval.approvers.map(login => `@${login}`).join(', ')}.`
-  if (approval.requestedBy) return `@${approval.requestedBy} requested a direct approval from the \`${approval.team}\` team.`
+  if (approval.approvers.length) {
+    const approvers = approval.approvers.map(({ login, delegatedTo }) => {
+      if (delegatedTo) return `@${login} via @${delegatedTo}`
+      return `@${login}`
+    })
+    return `${name} approval: ${approvers.join(', ')}.`
+  }
+  if (approval.requestedBy) return `@${approval.requestedBy} requested approval from the \`${approval.team}\` team.`
   return `${name} approval: not required.`
 }
 

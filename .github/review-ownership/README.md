@@ -12,7 +12,7 @@ Ruleset `20925054` does not require the `weighted approval` commit status. The w
 - [PR title keywords](#pr-title-keywords)
 - [Approval scoring](#approval-scoring)
 - [Team approvals](#team-approvals)
-- [Delegating points](#delegating-points)
+- [Delegating points and team approval](#delegating-points-and-team-approval)
 - [Native review and status comment](#native-review-and-status-comment)
 - [Security](#security)
 - [Verification and recovery](#verification-and-recovery)
@@ -40,7 +40,7 @@ PR authors can put either or both bracketed keywords anywhere in the title. Matc
 
 For example, a PR titled `[no-tech-changes] Fix a typo in the guide` that changes only `docs/guide.md` needs neither team's approval. The file already falls outside the Product paths.
 
-Removing the last occurrence of either spelling for a team restores its normal path check. While a keyword is present, a reviewer from the other team can require direct approval by requesting the waived team or one of its members on GitHub. The bot checks current team membership and considers requests since the keyword was last added, including at PR creation. It ignores requests from the author. Switching between singular and plural, unrelated title edits and comment-only reviews preserve the request.
+Removing the last occurrence of either spelling for a team restores its normal path check. While a keyword is present, a reviewer from the other team can restore the team approval requirement by requesting the waived team or one of its members on GitHub. The bot checks current team membership and considers requests since the keyword was last added, including at PR creation. It ignores requests from the author. Switching between singular and plural, unrelated title edits and comment-only reviews preserve the request.
 
 ## Approval scoring
 
@@ -52,7 +52,7 @@ Separately, the author receives `min(100, mergedPRCount) × 11 / 1000` points fo
 
 ## Team approvals
 
-The [approval policy](approval-policy.json) lists ordered path globs for each team. The [classifier](product-approval.mjs) applies `*`, `?`, `**` and leading `!` negation in order. A matching change requires a direct, effective `APPROVED` review from a team member with current `write` or `admin` permission unless the team is exempt. The author cannot self-approve. Delegation transfers points only. A team member with an active outgoing delegation does not count directly.
+The [approval policy](approval-policy.json) lists ordered path globs for each team. The [classifier](product-approval.mjs) applies `*`, `?`, `**` and leading `!` negation in order. Unless a team is exempt, a matching change requires an effective `APPROVED` review from a current team member or [their delegate](#delegating-points-and-team-approval). The same rule applies when a cross-team review request restores a waived requirement. The author cannot self-approve.
 
 **Tech approval** applies to the default branch and `release/*`, excluding `release/*-to-master` and `release/session-log-*`. The policy names the `tech-approvers` team in `techApprovalTeam` and uses `techApprovalPaths` for all file types, including comment-only changes.
 
@@ -62,11 +62,15 @@ The publisher reads team members from GitHub. A malformed slug, missing team tok
 
 When team approval is missing, `deepseek-ai-harness` withholds or retracts its approval. The status comment lists up to 20 matched files per team and the overflow count, or identifies the reviewer who requested approval.
 
-## Delegating points
+## Delegating points and team approval
 
-Post `/delegate @username` as the entire text of a PR conversation comment. Both participants need write or admin permission; neither may be the PR author or a publisher account. Your points count only while the recipient has an effective approval. You transfer your own weight, not points delegated to you. Other reviewers' change requests still block approval.
+Post `/delegate @username` as the entire text of a PR conversation comment. Both participants need current `write` or `admin` permission. The PR author, Operator and publisher accounts cannot participate. Your points count while the recipient has an effective approval. Other reviewers’ change requests still block approval.
 
-The newest surviving eligible command wins, in comment creation order. Editing or deleting a command recomputes delegation; deleting the latest command can restore an earlier one. An edited command counts only if GitHub identifies its author as its latest editor. A subsequent submitted review, including a comment-only review, reclaims your points; a pending review does not. GitHub's inline “Add single comment” submits a comment-only review and therefore also reclaims your points. Dismissing a review that reclaimed your points does not restore the delegation; post a new command to delegate again. If the recipient's approval is dismissed or replaced by a change request, your delegated points stop counting, but the delegation remains active for their next effective approval. You can also post `/delegate @your-own-username` to cancel. Quoted commands, review bodies, and inline comments are not delegation commands.
+The recipient’s approval satisfies each Tech or Product requirement you could satisfy yourself. The recipient can be outside the team. For example, if a Tech member delegates to a writer outside both teams, the writer’s approval satisfies Tech. If Product approval is also required, a Product member or their delegate must approve. A new machine review identifies the member and the delegate.
+
+You can delegate only your own points and team approvals. While the recipient has an active outgoing delegation, their earlier review cannot satisfy a team requirement, even before GitHub dismisses it. The weighted policy uses current team membership. Existing delegations count the next time the publisher evaluates the PR. GitHub’s separate native review requirements still apply.
+
+The newest surviving eligible command wins, in comment creation order. Editing or deleting a command recomputes delegation. Deleting the latest command can restore an earlier one. An edited command counts only if GitHub identifies its author as its latest editor. A subsequent submitted review, including a comment-only review, ends the delegation. A pending review has no effect. GitHub's inline “Add single comment” submits a comment-only review and therefore also ends the delegation. Dismissing that review does not restore the delegation. Post a new command to delegate again. If the recipient's approval is dismissed or replaced by a change request, both the delegated points and team approval stop counting. The delegation remains active for the recipient’s next effective approval. You can also post `/delegate @your-own-username` to cancel. Quoted commands, review bodies, and inline comments are not delegation commands.
 
 On ready PRs the [delegation workflow](../workflows/weighted-approval.yml) dismisses the sender's superseded approvals and change requests, then requests review from recipients who have not already approved or been requested. It leaves other review requests alone. A dismissal failure stops new requests; a request failure is logged and can be retried on the next evaluation. A confirmed dismissal triggers native re-evaluation even if a later step fails. This workflow does not calculate or publish an approval score.
 

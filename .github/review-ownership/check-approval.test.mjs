@@ -1282,7 +1282,7 @@ const teamApiOf = (...logins) => async path => {
 
 const bothKeywords = '[no-product-changes][no-tech-changes] Fix a typo'
 const twoPoints = review('turtle1999', 'APPROVED')
-const noDiff = async () => assert.fail('all team requirements were waived or directly approved')
+const noDiff = async () => assert.fail('all team requirements were waived or satisfied')
 
 test('neither the Operator nor the shared account can satisfy or reinstate team requirements', async () => {
   const authors = ['turtle1999', 'TURTLE2099']
@@ -1293,7 +1293,9 @@ test('neither the Operator nor the shared account can satisfy or reinstate team 
   const reviews = [review('imccyu', 'APPROVED'), ...authors.map(login => review(login, 'APPROVED'))]
   const event = operatorEvent({ base: 'master' })
   const required = await evaluateDelegation({
-    ...options, event, readApi: operatorApi(event, { reviews }),
+    ...options, event, readApi: operatorApi(event, {
+      reviews, comments: authors.map((login, index) => comment(login, '/delegate @imccyu', undefined, index + 1)),
+    }),
     getApprovalScope: async () => ({ productFiles: ['app.ts'], techFiles: ['app.ts'] }),
   })
   assert.equal(required.state, 'pending')
@@ -1375,13 +1377,13 @@ test('two points and no blocking change requests remain mandatory with both titl
   }
 })
 
-test('Tech approval applies to the default and protected release branches and requires a direct eligible review', async () => {
+test('Tech approval applies to the default and protected release branches and requires an eligible review', async () => {
   const title = '[no-product-changes] Refactor the parser'
   const approved = review('tech-lead', 'APPROVED')
   for (const base of ['master', 'release/dsh-1.0.0']) {
     const result = await evaluateTeams({ title, base, reviews: [twoPoints, approved], getApprovalScope: noDiff })
     assert.equal(result.state, 'success')
-    assert.deepEqual(result.techApproval.approvers, ['tech-lead'])
+    assert.deepEqual(result.techApproval.approvers, [{ login: 'tech-lead' }])
   }
   for (const base of ['worktree/topic', 'release/dev-to-master', 'release/session-log-1', 'release/dev/nested']) {
     const result = await evaluateTeams({ title, base, getApprovalScope: noDiff })
@@ -1390,7 +1392,7 @@ test('Tech approval applies to the default and protected release branches and re
   }
   for (const overrides of [
     { permissions: { 'tech-lead': 'read' } },
-    { comments: [comment('tech-lead', '/delegate @turtle1999')] },
+    { comments: [comment('tech-lead', '/delegate @waiting')] },
     { reviews: [twoPoints, approved, review('tech-lead', 'DISMISSED')] },
   ]) {
     const result = await evaluateTeams({ title, reviews: [twoPoints, approved], ...overrides })
@@ -1422,7 +1424,7 @@ test('adding a second keyword preserves the first team’s outstanding review re
   assert.equal(result.techApproval.waivedBy, '[no-tech-changes]')
 })
 
-test('a cross-team review request after adding a keyword requires direct approval from the requested team', async () => {
+test('a cross-team request after a keyword accepts the requested team’s direct or delegated approval', async () => {
   for (const [keyword, alternate, requester, reviewer, target] of [
     ['[no-product-changes]', '[NO-PRODUCT-CHANGE]', 'tech-lead', 'product-lead', { requested_team: { slug: 'product-approvers' } }],
     ['[no-tech-change]', '[NO-TECH-CHANGES]', 'product-lead', 'tech-lead', { requested_reviewer: { login: 'tech-lead' } }],
@@ -1441,6 +1443,9 @@ test('a cross-team review request after adding a keyword requires direct approva
     assert.equal(renamed.state, 'pending')
     const approved = await evaluateTeams({ ...options, reviews: [...options.reviews, review(reviewer, 'APPROVED')] })
     assert.equal(approved.state, 'success')
+    const delegated = await evaluateTeams({ ...options, comments: [comment(reviewer, '/delegate @turtle1999')] })
+    assert.equal(delegated.state, 'success')
+    assert.equal(delegated.productApproval.requestedBy ?? delegated.techApproval.requestedBy, requester)
     for (const events of [
       [{ ...request, actor: { login: 'author' } }],
       [{ ...request, actor: { login: 'unrelated' } }],
@@ -1531,49 +1536,67 @@ test('skips diff inspection when a dynamically fetched team member directly appr
     team: 'product-approvers',
     required: null,
     satisfied: true,
-    approvers: ['product-reviewer'],
+    approvers: [{ login: 'product-reviewer' }],
     files: [],
   })
 })
 
-test('requires a direct write-capable team member review and does not allow self-approval or /delegate', async () => {
-  // Delegated team member counts for points, not Product Approval
-  const delegated = await evaluateDelegation({
-    productApprovalTeamSource: 'product-approvers',
-    teamApi: teamApiOf('product-reviewer'),
-    getApprovalScope: async () => ({ productFiles: ['apps/desktop/src/main.ts'] }),
-    readApi: delegationApi({
-      comments: [comment('product-reviewer', '/delegate @imccyu')],
-      reviews: [review('imccyu', 'APPROVED')],
-    }),
-  })
-  assert.equal(delegated.points, 3)
-  assert.equal(delegated.state, 'pending')
-  assert.deepEqual(delegated.productApproval, {
-    team: 'product-approvers',
-    required: true,
-    satisfied: false,
-    approvers: [],
-    files: ['apps/desktop/src/main.ts'],
-  })
+test('a delegate can approve for each team that delegated to them', async () => {
+  const tech = comment('Tech-Lead', '/delegate @writer')
+  const product = comment('product-lead', '/delegate @Writer', undefined, 2)
+  const reviews = [review('writer', 'APPROVED')]
+  const techOnly = await evaluateTeams({ reviews, comments: [tech] })
+  assert.equal(techOnly.points, 2)
+  assert.deepEqual(techOnly.techApproval.approvers, [{ login: 'Tech-Lead', delegatedTo: 'writer' }])
+  assert.equal(techOnly.productApproval.satisfied, false)
+  assert.equal(techOnly.state, 'pending')
 
-  // Team member who approved and then posted /delegate no longer counts directly
-  const superseded = await evaluateDelegation({
-    productApprovalTeamSource: 'product-approvers',
-    teamApi: teamApiOf('product-reviewer'),
-    getApprovalScope: async () => ({ productFiles: ['apps/desktop/src/main.ts'] }),
-    readApi: delegationApi({
-      comments: [comment('product-reviewer', '/delegate @imccyu', '2026-09-15T00:00:00Z')],
-      reviews: [
-        review('product-reviewer', 'APPROVED', '2026-09-14T00:00:00Z', 10),
-        review('imccyu', 'APPROVED', '2026-09-15T01:00:00Z', 11),
-      ],
-    }),
-  })
-  assert.equal(superseded.state, 'pending')
-  assert.equal(superseded.productApproval.satisfied, false)
+  const both = await evaluateTeams({ reviews, comments: [tech, product], getApprovalScope: noDiff })
+  assert.equal(both.state, 'success')
+  assert.equal(both.points, 3)
+  assert.deepEqual(both.techApproval.approvers, techOnly.techApproval.approvers)
+  assert.deepEqual(both.productApproval.approvers, [{ login: 'product-lead', delegatedTo: 'writer' }])
+})
 
-  // Read-only team member cannot satisfy Product Approval
+test('delegated team approval requires both writers and a standing decision from the named recipient', async () => {
+  const title = '[no-tech-changes] Update copy'
+  const delegate = comment('product-lead', '/delegate @writer')
+  const approved = review('writer', 'APPROVED')
+  for (const overrides of [
+    { permissions: { 'product-lead': 'read' } },
+    { permissions: { writer: 'read' } },
+    { reviews: [twoPoints, review('writer', 'COMMENTED')] },
+    { reviews: [twoPoints, approved, review('writer', 'DISMISSED')] },
+    { reviews: [twoPoints, approved, review('writer', 'CHANGES_REQUESTED')] },
+    { reviews: [twoPoints, approved, review('product-lead', 'COMMENTED', '2026-09-16T00:00:00Z')] },
+    { comments: [delegate, comment('product-lead', '/delegate @product-lead', undefined, 2)] },
+    { comments: [delegate, comment('writer', '/delegate @turtle1999', undefined, 2)] },
+    { comments: [delegate, comment('writer', '/delegate @product-lead', undefined, 2)] },
+    { comments: [comment('product-lead', '/delegate @author')], reviews: [twoPoints, review('author', 'APPROVED')] },
+  ]) {
+    const result = await evaluateTeams({ title, comments: [delegate], reviews: [twoPoints, approved], ...overrides })
+    assert.ok(result.points >= 2)
+    assert.equal(result.productApproval.satisfied, false)
+    assert.equal(result.state, 'pending')
+  }
+})
+
+test('an outgoing delegation replaces an earlier team approval until the recipient approves', async () => {
+  const options = {
+    title: '[no-tech-change] Update copy',
+    comments: [comment('product-lead', '/delegate @writer')],
+    reviews: [twoPoints, review('product-lead', 'APPROVED')],
+  }
+  assert.equal((await evaluateTeams(options)).state, 'pending')
+  const result = await evaluateTeams({
+    ...options, reviews: [...options.reviews, review('writer', 'APPROVED', '2026-09-16T00:00:00Z')],
+    getApprovalScope: noDiff,
+  })
+  assert.equal(result.state, 'success')
+  assert.deepEqual(result.productApproval.approvers, [{ login: 'product-lead', delegatedTo: 'writer' }])
+})
+
+test('read-only team members and PR authors cannot satisfy Product approval', async () => {
   const readOnly = await evaluateApproval({
     event: pullRequestEvent(),
     policySource,

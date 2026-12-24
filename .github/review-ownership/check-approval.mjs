@@ -306,7 +306,7 @@ async function resolveReviewState(pull, readApi, reviews, commands) {
   const blockers = decisions.filter(({ login, state }) => writers.has(login.toLowerCase()) && state === 'CHANGES_REQUESTED')
     .map(({ login }) => login)
   const approved = new Set(decisions.filter(({ state }) => state === 'APPROVED').map(({ login }) => login.toLowerCase()))
-  const directApprovals = []
+  const teamApprovals = []
   for (const key of writers) {
     const delegation = delegations.get(key)
     const target = delegation?.delegate
@@ -317,15 +317,15 @@ async function resolveReviewState(pull, readApi, reviews, commands) {
         && ['APPROVED', 'CHANGES_REQUESTED'].includes(review.state.toUpperCase()))
         .map(review => positiveInteger(review.id, 'delegated review ID')),
     })
-    if (!delegatedTo && approved.has(key)) directApprovals.push(participants.get(key))
     if (!approved.has(delegatedTo ?? key)) continue
-    approvals.push({
-      login: participants.get(key),
-      ...(delegatedTo ? { delegatedTo: participants.get(delegatedTo) } : {}),
-    })
+    const approval = { login: participants.get(key) }
+    if (delegatedTo) approval.delegatedTo = participants.get(delegatedTo)
+    approvals.push({ ...approval })
+    // A recipient's own outgoing delegation supersedes their review before GitHub dismisses it.
+    if (!delegatedTo || !delegations.has(delegatedTo)) teamApprovals.push(approval)
   }
-  directApprovals.sort((left, right) => left.localeCompare(right, 'en'))
-  return { approvals, directApprovals, delegations: activeDelegations, blockers, ignoredReviewers, authorApproved }
+  teamApprovals.sort((left, right) => left.login.localeCompare(right.login, 'en'))
+  return { approvals, teamApprovals, delegations: activeDelegations, blockers, ignoredReviewers, authorApproved }
 }
 
 const PRODUCT_KEYWORD = '[no-product-changes]'
@@ -370,9 +370,12 @@ function requestsAfterKeyword(events, keyword, authors) {
     && entry.actor?.login && !authors.has(entry.actor.login.toLowerCase()))
 }
 
-/** @typedef {{team: string, required: boolean | null, satisfied: boolean, approvers: string[], files: string[], waivedBy?: string, requestedBy?: string}} TeamApproval */
+/**
+ * Each approver names the team member and, for delegated reviews, the account that approved for them.
+ * @typedef {{team: string, required: boolean | null, satisfied: boolean, approvers: Array<{login: string, delegatedTo?: string}>, files: string[], waivedBy?: string, requestedBy?: string}} TeamApproval
+ */
 
-function teamDecision(team, members, directApprovals, waiver, requests, otherMembers) {
+function teamDecision(team, members, teamApprovals, waiver, requests, otherMembers) {
   if (!team) return null
   const request = requests.find(entry => otherMembers.has(entry.actor.login.toLowerCase())
     && (entry.requested_team?.slug?.toLowerCase() === team.toLowerCase()
@@ -380,13 +383,13 @@ function teamDecision(team, members, directApprovals, waiver, requests, otherMem
   if (waiver && !request) {
     return { team, required: false, satisfied: true, approvers: [], files: [], waivedBy: waiver }
   }
-  const approvers = directApprovals.filter(login => members.has(login.toLowerCase()))
+  const approvers = teamApprovals.filter(({ login }) => members.has(login.toLowerCase()))
   if (request) {
     const requestedBy = otherMembers.get(request.actor.login.toLowerCase())
     return { team, required: true, satisfied: approvers.length > 0, approvers, files: [], requestedBy }
   }
   if (approvers.length > 0) return { team, required: null, satisfied: true, approvers, files: [] }
-  // Only an unwaived team without a direct approval needs the diff.
+  // Only an unwaived team without an approval needs the diff.
   return undefined
 }
 
@@ -398,7 +401,7 @@ function decisionFromFiles(team, files, subject) {
   return { team, required: matches.length > 0, satisfied: matches.length === 0, approvers: [], files: matches }
 }
 
-async function evaluateTeams({ event, pull, policy, productTeam, directApprovals, readApi, teamApi, getApprovalScope }) {
+async function evaluateTeams({ event, pull, policy, productTeam, teamApprovals, readApi, teamApi, getApprovalScope }) {
   const keywords = approvalKeywords(event.pull_request.title)
   const techTeam = techReviewBranch(event) ? policy.techApprovalTeam : null
   const productWaiver = keywords.find(keyword => keyword === PRODUCT_KEYWORD)
@@ -414,8 +417,8 @@ async function evaluateTeams({ event, pull, policy, productTeam, directApprovals
     ? await listTeamApprovers(teamApi, pull.repository, productTeam) : null
   const techMembers = techTeam && (!techWaiver || checkRequests)
     ? await listTeamApprovers(teamApi, pull.repository, techTeam) : null
-  let productApproval = teamDecision(productTeam, productMembers, directApprovals, productWaiver, productRequests, techMembers)
-  let techApproval = teamDecision(techTeam, techMembers, directApprovals, techWaiver, techRequests, productMembers)
+  let productApproval = teamDecision(productTeam, productMembers, teamApprovals, productWaiver, productRequests, techMembers)
+  let techApproval = teamDecision(techTeam, techMembers, teamApprovals, techWaiver, techRequests, productMembers)
   if (productApproval === undefined || techApproval === undefined) {
     const scope = await getApprovalScope(pull, readApi, {
       productPatterns: productApproval === undefined ? policy.productApprovalPaths : undefined,
@@ -455,7 +458,7 @@ export async function evaluateApproval({
   const commands = await readCommands(pull, readApi)
   const {
     approvals,
-    directApprovals,
+    teamApprovals,
     delegations: activeDelegations,
     blockers,
     ignoredReviewers,
@@ -490,7 +493,7 @@ export async function evaluateApproval({
     return next
   }, authorCredit?.points ?? 0)
   const { productApproval, techApproval } = await evaluateTeams({
-    event, pull, policy, productTeam, directApprovals, readApi, teamApi, getApprovalScope,
+    event, pull, policy, productTeam, teamApprovals, readApi, teamApi, getApprovalScope,
   })
   // Tolerate floating-point addition error without rounding approval scores.
   const teamsSatisfied = [productApproval, techApproval].every(approval => approval === null || approval.satisfied)
