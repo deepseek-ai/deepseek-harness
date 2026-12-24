@@ -30,9 +30,11 @@ export function apply(ctx: Context): void {
   const catalog = createSnapshotStore<Readonly<Record<string, CatalogDetails>>>({})
   ctx.effect(() => ctx.locale.register('pluginRecommendations', { en, zh, ja, es, fr, de, ru, pt }), 'plugin-recommendations: locale')
   const notice = createSnapshotStore<{ seq: number; key: Parameters<PluginCardServices['reportFailure']>[0] } | null>(null)
+  const subscribeNotice = (listener: () => void) => notice.subscribe(listener)
+  const readNotice = () => notice.getSnapshot()
   let seq = 0
   function FailureToast({ t }: PropsLocale<'pluginRecommendations'>) {
-    const current = useSyncExternalStore(notice.subscribe, notice.getSnapshot)
+    const current = useSyncExternalStore(subscribeNotice, readNotice)
     return current === null ? null : createElement(Toast, {
       key: current.seq, text: t(current.key), icon: createElement(IconWarningOutlineRegular), onDone: () => { notice.set(null) },
     })

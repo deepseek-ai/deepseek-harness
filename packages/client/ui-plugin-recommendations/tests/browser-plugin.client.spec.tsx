@@ -29,7 +29,7 @@ function fixture() {
   }
   const overlay = vi.fn((_options: object, _view: ComponentType<PropsLocale<'pluginRecommendations'>>) => vi.fn())
   ctx.provide('slots', {
-    inject: (_slot: string, mount: () => void) => mount(),
+    inject: (_slot: string, mount: () => void) => { mount() },
     register: overlay,
     entries: (slot: string) => slot === 'plugins.section.detail' && connectors ? [{ options: { key: 'connectors' } }] : [],
     subscribe: (_slot: string, listener: () => void) => {
@@ -40,7 +40,7 @@ function fixture() {
   const unregister = vi.fn()
   const register = vi.fn((_descriptor: ActionCardDescriptor<'pluginRecommendations'>) => unregister)
   ctx.provide('actionCards', { register })
-  const describe = vi.fn().mockResolvedValue({ ok: true, value: { status: 'available', title: { en: 'Session search' },
+  const describe = vi.fn<(session: SessionId, card: ActionCardId) => Promise<unknown>>().mockResolvedValue({ ok: true, value: { status: 'available', title: { en: 'Session search' },
     description: { en: 'Search past conversations' }, enabled: false } })
   ctx.provide('connection', { state: { getSnapshot: () => 'connected' } })
   ctx.provide('remote', { pluginRecommendations: { describe } })

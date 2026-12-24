@@ -25,7 +25,7 @@
 .details:focus-visible::after { box-shadow: inset 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); }
 .icon { grid-area: 1 / 1 / 3 / 2; align-self: start; box-sizing: border-box; display: grid; place-items: center; width: 40px; height: 40px; margin-inline-end: 10px; overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
 .title { grid-area: 1 / 2; align-self: end; min-width: 0; display: flex; align-items: center; gap: 6px; }
-.details > .title:last-child { grid-row: 1 / 3; align-self: center; }
+.title:last-child { grid-row: 1 / 3; align-self: center; }
 .name { min-width: 0; font-size: 13px; font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
 .description, .warning { grid-area: 2 / 2 / 3 / -1; align-self: start; min-width: 0; display: block; margin: 2px 0 0; font-size: 10px; font-weight: 400; line-height: 16px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
 .warning { display: flex; align-items: flex-start; gap: 4px; color: var(--dsw-alias-label-secondary); }

@@ -22,7 +22,7 @@ type Describe = PluginCardProps['describe']
 const available: RecommendationDetails = {
   status: 'available', title: { en: 'Session search', zh: '会话搜索' }, description: { en: 'Search past conversations', zh: '检索过去的会话' }, enabled: false,
 }
-const proposal = { cardId, turn: 1, action: ACTION, title: '搜索旧会话', brief: '帮你找到上周讨论的方案', details: { name: 'official-search' } as ActionCardFields }
+const proposal = { cardId, turn: 1, action: ACTION, title: '搜索旧会话', brief: '帮你找到上周讨论的方案', details: { name: 'official-search' } }
 /** An installed official connector that is on, whose account the user connects on its page. */
 const connector: RecommendationDetails = {
   status: 'available', title: { en: 'Feishu', zh: '飞书' }, description: { en: 'Use Feishu documents', zh: '使用飞书文档' }, enabled: true, connector: true,
@@ -308,7 +308,7 @@ it.each([
   const value = props(decision, details)
   value.connected.mockReturnValue(false)
   value.describe.mockResolvedValue(undefined)
-  value.catalog.set({ [String(value.proposal.details.name)]: details })
+  value.catalog.set({ [value.proposal.details.name]: details })
   await shown(value)
   const before = buttonLabels()
   fireEvent.click(screen.getByRole('button', { name: label }))
@@ -351,7 +351,7 @@ it.each([
   expect((await screen.findByRole('alert')).textContent).toBe(message)
 })
 
-it.each([true, false])('reads once after a reload refusal without replaying the action (recovered: %s)', async (recovered) => {
+it.each([[zh.enable, true], [zh.enable, false], [zh.dismiss, false]] as const)('reads once after a reload refusal without replaying %s (recovered: %s)', async (label, recovered) => {
   const value = props(undefined, { ...connector, enabled: false })
   value.act.mockResolvedValue({ status: 'refused', reason: 'closing' })
   await shown(value)
@@ -359,7 +359,7 @@ it.each([true, false])('reads once after a reload refusal without replaying the 
   value.describe.mockReturnValueOnce(lookup.promise)
   vi.useFakeTimers()
   try {
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh.enable })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })) })
     expect(screen.getByRole('button', { name: zh.enable }).hasAttribute('disabled')).toBe(true)
     await act(async () => { lookup.resolve(recovered ? connector : undefined) })
     await act(async () => { await vi.runAllTimersAsync() })
@@ -379,7 +379,7 @@ it.each([true, false])('reports a lost reply once without assuming failure (thro
   else value.act.mockResolvedValue(undefined)
   await shown(value)
   fireEvent.click(screen.getByRole('button', { name: '启用' }))
-  await waitFor(() => expect(value.reportFailure).toHaveBeenCalledExactlyOnceWith('transport'))
+  await waitFor(() => { expect(value.reportFailure).toHaveBeenCalledExactlyOnceWith('transport') })
   expect(screen.queryByRole('alert')).toBeNull()
 })
 

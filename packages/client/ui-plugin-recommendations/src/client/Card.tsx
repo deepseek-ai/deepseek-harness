@@ -199,7 +199,7 @@ export function PluginCardBody({
     try {
       const result = await act(verb)
       if (result === undefined) reportFailure('transport')
-      else if (result.status === 'refused' && result.reason === 'closing' && verb !== 'dismiss') {
+      else if (result.status === 'refused' && result.reason === 'closing') {
         recovering = true
         reportFailure('closing')
       } else if (result.status === 'refused') setError(reasonKey(result.reason))
@@ -254,15 +254,15 @@ export function PluginCardBody({
   const connector = CONNECTOR_BUNDLES.some(bundle => bundle === name)
   const canOpenBundle = !connector || installed !== undefined
   const showDetails = current === null ? undefined : installable ? preview : canOpenBundle ? openDetails : undefined
-  const Description = showDetails === undefined ? 'p' : 'span'
+  const description = info === undefined ? <span className={css.placeholder} /> : resolveText(info.description)
   const identity = <>
     <PluginTitle title={title} icon={info?.icon} official={t('official')} />
     {warning !== undefined ? <span id={descriptionId} role="alert" className={css.warning}>
       <IconWarningOutlineRegular size={12} aria-hidden="true" />
       {t(warning)}
-    </span> : (loading || info !== undefined) && <Description id={descriptionId} className={css.description}>
-      {info === undefined ? <span className={css.placeholder} /> : resolveText(info.description)}
-    </Description>}
+    </span> : (loading || info !== undefined) && (showDetails === undefined
+      ? <p id={descriptionId} className={css.description}>{description}</p>
+      : <span id={descriptionId} className={css.description}>{description}</span>)}
   </>
   const busy = pending !== undefined
   const actions = offered && current !== null && !connect && <div className={css.actions}>
