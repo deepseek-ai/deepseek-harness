@@ -13,10 +13,12 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import { SESSION_SEARCH_RESULT_LIMIT } from './types.ts'
 import type {
-  SessionListMetadata, SessionProjectionHints, SessionSearchValue, SessionSummary,
+  SessionListMetadata, SessionProjectionHints, SessionSearchArchived, SessionSearchFrame,
+  SessionSearchStreamRequest, SessionSummary,
 } from './types.ts'
 
 const SESSION_SEARCH_QUERY_MAX_CHARS = 500
+const SESSION_SEARCH_ARCHIVED: ReadonlySet<unknown> = new Set<SessionSearchArchived>(['exclude', 'include', 'only'])
 
 const imageLimitsSchema = z.object({
   maxImageBytes: z.number().int().positive(),
@@ -32,8 +34,13 @@ export class ApiSessionList {
   /**
    * @param ctx - Host context carrying Session, query, persistence, and projection services.
    * @param workSliceMs - Resolved positive integral list-work budget in milliseconds.
+   * @param searchExpandedLimit - Maximum hits requested per expanded continuation window.
    */
-  constructor(private readonly ctx: Context, private readonly workSliceMs: number) {}
+  constructor(
+    private readonly ctx: Context,
+    private readonly workSliceMs: number,
+    private readonly searchExpandedLimit: number,
+  ) {}
 
   /**
    * Acquire projection readers before exposing dependent operations.
@@ -138,36 +145,57 @@ export class ApiSessionList {
 
   /**
    * Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch`
-   * without activating any matching Session. Subagent children, side conversations, and Sessions without a recorded
-   * working directory are not sidebar rows, so the query excludes them before ranking; rewind children remain. The
-   * page holds at most `SESSION_SEARCH_RESULT_LIMIT` hits, fewer when the provider's `maxLimit` is lower.
-   * @param query - search text; surrounding whitespace is ignored.
-   * @param signal - cancellation for the search.
-   * @returns ranked bounded hits with excerpts and whether they cover every stored Session.
+   * and stream ranked hits in the order the index ranks them, without activating any matching
+   * Session. Subagent children, side conversations, and Sessions without a recorded working directory are not sidebar
+   * rows, so the query excludes them before ranking; rewind children remain. The initial result and
+   * expanded window are both capped by the provider's `maxLimit`.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
+   * @param signal - cancellation for the search; aborting stops reading further batches.
+   * @returns `matches` batches followed by one `done` frame.
    */
-  async search(query: string, signal: AbortSignal): Promise<SessionSearchValue> {
-    const normalizedQuery = normalizeSearchQuery(query)
+  async *searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
+    const query = normalizeSearchQuery(request.query)
+    const choice = request.archived ?? 'exclude'
+    if (!SESSION_SEARCH_ARCHIVED.has(choice)) {
+      throw new RemoteError('gateway/bad-request', 'session search archived must be exclude, include, or only', {})
+    }
     signal.throwIfAborted()
     const service = this.ctx.get('sessionSearch')
     if (service === undefined || !service.capabilities().enabled) {
-      throw new RemoteError(
-        'gateway/internal',
-        'session search is unavailable: this deployment has no usable session search index',
-        {},
-      )
+      yield { type: 'done', hasMore: false, available: false, complete: true }
+      return
     }
+    const archived = this.ctx.workspaceRegistry.archivedSessionIds
+    const bound = request.expanded === true ? this.searchExpandedLimit : SESSION_SEARCH_RESULT_LIMIT
+    let excluded = choice === 'exclude' ? archived : undefined
+    if (request.seen?.length) excluded = [...(excluded ?? []), ...request.seen]
+    const frames = service.stream({
+      query,
+      origins: [null, 'rewind'],
+      requireCwd: true,
+      limit: Math.min(bound, service.capabilities().maxLimit),
+      ...excluded === undefined ? {} : { excludeSessionIds: excluded },
+      ...choice === 'only' ? { includeSessionIds: archived } : {},
+    }, { signal, preferContentExcerpt: true, continuation: request.continuation === true })
     try {
-      const result = await service.search({
-        query: normalizedQuery,
-        origins: [null, 'rewind'],
-        requireCwd: true,
-        limit: Math.min(SESSION_SEARCH_RESULT_LIMIT, service.capabilities().maxLimit),
-      }, { signal })
-      signal.throwIfAborted()
-      return {
-        items: result.items.map(hit => ({ sessionId: hit.sessionId, snippet: hit.match.snippet })),
-        hasMore: result.hasMore,
-        complete: result.complete,
+      for await (const frame of frames) {
+        signal.throwIfAborted()
+        if (frame.type === 'done') {
+          // Only the coverage state leaves the Host; store-wide counts stay with the provider.
+          yield { type: 'done', hasMore: frame.hasMore, available: true, complete: frame.complete,
+            ...frame.progress === undefined ? {} : { progress: { state: frame.progress.state } } }
+          return
+        }
+        yield {
+          type: 'matches',
+          items: frame.items.map(hit => ({
+            sessionId: hit.sessionId,
+            ...hit.title === undefined ? {} : { title: hit.title },
+            field: hit.match.field,
+            snippet: hit.match.snippet,
+            highlights: hit.match.highlights,
+          })),
+        }
       }
     } catch (error: unknown) {
       signal.throwIfAborted()
@@ -176,6 +204,8 @@ export class ApiSessionList {
       }
       throw new RemoteError('gateway/internal', `session search failed: ${String(error)}`, {})
     }
+    /* v8 ignore next -- a provider stream always ends with a done frame */
+    throw new RemoteError('gateway/internal', 'session search ended without a result', {})
   }
   private projectionsFor(
     header: SessionHeader,

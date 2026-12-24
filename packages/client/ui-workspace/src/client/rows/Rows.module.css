@@ -33,12 +33,13 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  gap: 2px;
   width: 100%;
   min-height: 48px;
   box-sizing: border-box;
   border: none;
   border-radius: var(--dsw-radius-lg);
-  padding: 4px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
+  padding: 6px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   background: transparent;
   background-clip: padding-box;
@@ -71,41 +72,49 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
+  font-weight: 400;
   line-height: 20px;
 }
 
+/* A content excerpt wraps to at most two lines, which keeps the list quick to scan. */
 .searchResultMeta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   min-width: 0;
   margin-left: calc(16px + var(--dsh-sidebar-label-gap));
-}
-
-.searchResultWorkspace,
-.searchResultSnippet {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 17px;
 }
 
 .searchResultWorkspace {
-  flex: none;
-  max-width: 40%;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* The 40% share only protects a snippet; a snippetless match keeps the row. */
-.searchResultWorkspace:only-child {
-  max-width: 100%;
+/* Excerpts are fragments of code and prose: break between any two characters, so a long token or the leading
+ * ellipsis never leaves a line partly empty inside the two-line clamp. */
+.searchResultSnippet {
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-all;
 }
 
-.searchResultSnippet {
-  flex: 1;
-  min-width: 0;
-  color: var(--dsw-alias-label-secondary);
+/* A background fills the unclipped inline box behind the browser’s ellipsis.
+ * A thick underline paints only under the visible match, including on a clamped last line. */
+.searchHighlight {
+  background: transparent;
+  color: color-mix(in srgb, var(--dsw-alias-label-primary) 80%, var(--dsw-alias-state-warn-secondary));
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline color-mix(in srgb, var(--dsw-alias-state-warn-primary) 24%, var(--dsw-alias-state-warn-tertiary)) 1.1em;
+  text-decoration-skip-ink: none;
+  text-underline-offset: -0.92em;
 }
 
 /* Compact one-line Workspace row after removing the session-count subtitle. */

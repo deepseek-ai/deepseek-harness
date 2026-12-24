@@ -385,7 +385,7 @@ it('keeps copy tooltips hidden during a WebKit touch copy', async () => {
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await connectFreshWorkspace(page, scaffold.workspaceCwd, 'tooltip-touch')
   await page.getByRole('button', { name: 'Search sessions' }).click()
-  await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(fixture.markers.user(1))
+  await page.getByRole('textbox', { name: 'Search sessions', exact: true }).fill(fixture.markers.user(1))
   const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   await expect.poll(() => result.count(), { timeout: 60_000 }).toBe(1)
   await result.click()

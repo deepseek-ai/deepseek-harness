@@ -47,3 +47,4 @@ The [Session Search subsystem reference](../../../../docs/subsystems/session-sea
 - Browser and wire packages can import `@deepseek-ai/dsh-session-search/types` with zero runtime dependencies.
 - The Session controller's `session.search` and the experimental `session_search` and `session_event_search` tools call `ctx.sessionSearch`. Shipped compositions mount [`dsh-session-search-sqlite`](../../../../packages/session-search/session-search-sqlite/README.md) reading Sessions through `ctx.sessionPersistence`, so search works with the default JSONL storage.
 - The `searchSessions` and `searchEvents` methods of `ctx.sessionQuery` remain for direct callers; no shipped consumer uses them.
+- The sidebar reads `session.searchStream`, which forwards each provider batch as it arrives, so the first hits render before the bounded result completes.

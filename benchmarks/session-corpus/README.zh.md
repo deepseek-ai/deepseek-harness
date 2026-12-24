@@ -29,7 +29,7 @@
 | 用例 | 语料 | 计时终点 |
 |---|---|---|
 | 列表 | 3,000 个 Session | Host 启动；首次和重复的 `session.list`，每次都返回全部 Session 及其缓存投影 |
-| 内容搜索 | 1,000 个 Session | 首次 `session.search`，用等待时间内已建立的部分索引作答；后台建立直到搜索覆盖全部语料；在完整索引上的第二次查询 |
+| 内容搜索 | 1,000 个 Session | 首次 `session.searchStream`，用等待时间内已建立的部分索引作答；后台建立直到搜索覆盖全部语料；在完整索引上的第二次查询 |
 | Fork | 1,000 个 Session | 十个长度分层、p99 Session 和最长 Session 的 `session.fork` 返回 |
 | Workspace 启动 | 760 个项目目录中的 5,300 个只有 header 的 Session，其中 30 个目录已删除 | 冷 `sessionPersistence.list()` 和 Workspace 注册表启动，各在一个新进程中 |
 

@@ -62,7 +62,7 @@ it.each([false, true])('keeps workspace and archived search actions reachable wi
   }
   const openFixture = async () => {
     await activate(page.getByRole('button', { name: 'Search sessions', exact: true }))
-    await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(fixture.markers.user(1))
+    await page.getByRole('textbox', { name: 'Search sessions', exact: true }).fill(fixture.markers.user(1))
     await activate(page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem'))
     await expect.poll(() => row.getAttribute('aria-selected')).toBe('true')
   }
@@ -132,7 +132,7 @@ it.each([false, true])('keeps workspace and archived search actions reachable wi
   await activate(page.getByRole('button', { name: 'View options', exact: true }))
   await activate(page.getByRole('menuitem', { name: 'All conversations (show archived)', exact: true }))
   await activate(page.getByRole('button', { name: 'Search sessions', exact: true }))
-  await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(fixture.markers.user(1))
+  await page.getByRole('textbox', { name: 'Search sessions', exact: true }).fill(fixture.markers.user(1))
   const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   await result.waitFor()
   const restore = result.getByRole('button', { name: 'Unarchive session', exact: true, includeHidden: true })
@@ -163,7 +163,7 @@ it.each([false, true])('keeps actions and focus usable with touch=%s across layo
   expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(!hasTouch)
 
   await page.getByRole('button', { name: 'Search sessions' }).click()
-  await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(fixture.markers.user(1))
+  await page.getByRole('textbox', { name: 'Search sessions', exact: true }).fill(fixture.markers.user(1))
   const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   await expect.poll(() => result.count()).toBe(1)
   await result.click()

@@ -430,23 +430,34 @@ describe('sessions', () => {
     await runtime.sessions.add({ id: 's1' })
     const signal = new AbortController().signal
     expect(runtime.sessions.searchResultLimit).toBeGreaterThan(0)
-    await expect(runtime.sessions.search('marker', signal))
-      .resolves.toEqual({ ok: true, value: { items: [], hasMore: false } })
-    runtime.sessions.stubSearch(query => ({
-      items: [{ sessionId: 's1' as SessionId, snippet: `hit: ${query}` }],
+    const request = { query: 'marker' }
+    expect(await collect(runtime.sessions.searchStream(request, signal)))
+      .toEqual([{ type: 'done', hasMore: false, available: true, complete: true }])
+    runtime.sessions.stubSearch(({ query }) => ({
+      items: [
+        { sessionId: 's1' as SessionId, field: 'response', snippet: `hit: ${query}`, highlights: [{ start: 5, end: 11 }] },
+        { sessionId: 's2' as SessionId, field: 'title', snippet: query, highlights: [] },
+      ],
       hasMore: true,
     }))
-    await expect(runtime.sessions.search('marker', signal)).resolves.toEqual({
-      ok: true,
-      value: { items: [{ sessionId: 's1', snippet: 'hit: marker' }], hasMore: true },
-    })
+    expect(await collect(runtime.sessions.searchStream(request, signal))).toEqual([
+      { type: 'matches', items: [{ sessionId: 's1', field: 'response', snippet: 'hit: marker', highlights: [{ start: 5, end: 11 }] }] },
+      { type: 'matches', items: [{ sessionId: 's2', field: 'title', snippet: 'marker', highlights: [] }] },
+      { type: 'done', hasMore: true, available: true, complete: true },
+    ])
     expect(runtime.sessions.calls).toEqual([
-      { method: 'search', args: ['marker', signal] },
-      { method: 'search', args: ['marker', signal] },
+      { method: 'searchStream', args: [request, signal] },
+      { method: 'searchStream', args: [request, signal] },
     ])
     await runtime.dispose()
   })
 })
+
+async function collect<T>(source: AsyncIterable<T>): Promise<T[]> {
+  const values: T[] = []
+  for await (const value of source) values.push(value)
+  return values
+}
 
 describe('stores', () => {
   const createSuiteStore = () => defineStore({

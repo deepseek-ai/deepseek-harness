@@ -9,6 +9,8 @@ import type {
   SessionControlFrame,
   SessionProjectionHints,
   SessionRenameValue,
+  SessionSearchFrame,
+  SessionSearchStreamRequest,
   SessionSummary,
 } from '../../types.ts'
 import { mergeOrderedBaseline } from '../ordered-baseline.ts'
@@ -40,12 +42,6 @@ function sessionSeqCursor(value: number): SessionSeqCursor {
  * (no `error` phase here; that would duplicate `state`).
  */
 export type SessionListPhase = 'pending' | 'ready'
-
-/** Request-local content hit returned to sidebar search consumers. */
-export interface SessionSearchResultItem {
-  sessionId: SessionId
-  snippet: string
-}
 
 /** Immutable session-list snapshot for useSessionList. */
 export interface SessionListSnapshot {
@@ -461,25 +457,14 @@ export class SessionManager {
   }
 
   /**
-   * Search visible session message content without adding transient query
-   * state to the list snapshot.
-   * @param query - non-blank literal phrase.
-   * @param signal - cancellation for superseded UI queries.
-   * @returns the Host result or a folded transport error.
+   * Stream ranked content search hits as the Host's index finds them, without adding transient
+   * query state to the list snapshot.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
+   * @param signal - cancellation for a superseded search; it closes the Remote stream.
+   * @returns `matches` batches followed by one `done` frame; a transport or Host failure rejects iteration.
    */
-  async search(
-    query: string,
-    signal: AbortSignal,
-  ): Promise<RemoteResult<{ items: SessionSearchResultItem[]; hasMore: boolean }>> {
-    const result = await this.remote.session.search({ query }, signal)
-    if (!result.ok) return result
-    return {
-      ok: true,
-      value: {
-        items: [...result.value.items],
-        hasMore: result.value.hasMore,
-      },
-    }
+  searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
+    return this.remote.session.searchStream(request, signal)
   }
 
   /**

@@ -1,6 +1,6 @@
 /**
- * Session Controller search over `ctx.sessionSearch`: sidebar visibility, excerpts,
- * query validation, and unavailable/failure mapping.
+ * Session Controller search over `ctx.sessionSearch`: sidebar visibility, highlighted
+ * excerpts, availability without an index, query validation, and failure mapping.
  */
 
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -23,15 +23,16 @@ import SessionSearchService, {
   type SessionSearchStreamFrame,
 } from '@deepseek-ai/dsh-session-search'
 import SqliteSessionSearch from '@deepseek-ai/dsh-session-search-sqlite'
+import type { SessionSearchArchived } from '../src/types.ts'
 import { createSessionTestRemote } from './test-remote.ts'
 
 const defaults = { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' }
 
-function hit(id: string, cwd: string | null = '/project', title?: string): SessionSearchSessionHit {
+function hit(id: string, title?: string): SessionSearchSessionHit {
   return {
     sessionId: SessionId(id),
     ...(title === undefined ? {} : { title }),
-    ...(cwd === null ? {} : { cwd }),
+    cwd: '/project',
     createdAt: 100,
     match: { field: 'response', seq: SessionSeq(3), time: 200, snippet: `found ${id}`, highlights: [{ start: 0, end: 5 }] },
   }
@@ -68,8 +69,14 @@ class StubSearch extends SessionSearchService {
   }
 }
 
-async function baseContext(): Promise<Context> {
+/** Workspace registry facts the search reads: the archive set. */
+function provideWorkspaces(ctx: Context, archived: readonly string[] = []): void {
+  ctx.provide('workspaceRegistry', { archivedSessionIds: archived.map(SessionId) } as never)
+}
+
+async function baseContext(archived: readonly string[] = []): Promise<Context> {
   const ctx = new Context()
+  provideWorkspaces(ctx, archived)
   await ctx.plugin(SessionStore)
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
@@ -78,78 +85,147 @@ async function baseContext(): Promise<Context> {
   return ctx
 }
 
-async function withStub(answer: (query: SessionSearchQuery) => SessionSearchStreamFrame[] | Error, enabled = true, maxLimit = 100) {
-  const ctx = await baseContext()
+async function withStub(
+  answer: (query: SessionSearchQuery) => SessionSearchStreamFrame[] | Error,
+  enabled = true,
+  archived: readonly string[] = [],
+  maxLimit = 100,
+) {
+  const ctx = await baseContext(archived)
   let stub!: StubSearch
   await ctx.plugin({ name: 'stub-search', apply: (child: Context) => { stub = new StubSearch(child, answer, enabled, maxLimit) } })
   return { remote: await createSessionTestRemote(ctx, defaults), stub }
 }
 
-describe('session.search', () => {
-  it('reports a deployment without a search index as an internal failure', async () => {
-    const unavailable = { ok: false, error: { code: 'gateway/internal', message: 'session search is unavailable: this deployment has no usable session search index' } }
-    const remote = await createSessionTestRemote(await baseContext(), defaults)
-    await expect(remote.search({ query: 'anything' })).resolves.toMatchObject(unavailable)
+async function collect<T>(source: AsyncIterable<T>): Promise<T[]> {
+  const values: T[] = []
+  for await (const value of source) values.push(value)
+  return values
+}
+
+describe('session.searchStream', () => {
+  it('forwards provider batches as they arrive and ends with the result bound', async () => {
+    const { remote, stub } = await withStub(() => [
+      { type: 'matches', items: [hit('first')] },
+      { type: 'matches', items: [hit('second')] },
+      { type: 'done', hasMore: true, complete: true },
+    ], true, ['archived'])
+    const signal = new AbortController().signal
+    expect(await collect(remote.searchStream({ query: ' needle ' }, signal))).toEqual([
+      { type: 'matches', items: [{ sessionId: 'first', field: 'response', snippet: 'found first', highlights: [{ start: 0, end: 5 }] }] },
+      { type: 'matches', items: [{ sessionId: 'second', field: 'response', snippet: 'found second', highlights: [{ start: 0, end: 5 }] }] },
+      { type: 'done', hasMore: true, available: true, complete: true },
+    ])
+    expect(stub.queries).toEqual([{
+      query: { query: 'needle', origins: [null, 'rewind'], requireCwd: true, limit: 20, excludeSessionIds: ['archived'] },
+      signal,
+    }])
+  })
+
+  it('excludes previous hits without dropping archive filters and forwards settled gaps', async () => {
+    const progress = { state: 'failed' as const, counts: { indexed: 8, total: 9 } }
+    const { remote, stub } = await withStub(() => [{ type: 'done', hasMore: false, complete: false, progress }], true, ['old'])
+    const next = { query: 'x', seen: [SessionId('first')], expanded: true, continuation: true }
+    // Store-wide counts stay on the Host; the sidebar reads only the coverage state.
+    expect(await collect(remote.searchStream(next))).toEqual([{ type: 'done', hasMore: false, available: true, complete: false, progress: { state: 'failed' } }])
+    expect(stub.queries[0]?.query.excludeSessionIds).toEqual(['old', 'first'])
+    await collect(remote.searchStream({ ...next, archived: 'only' }))
+    expect(stub.queries[1]?.query).toMatchObject({ includeSessionIds: ['old'], excludeSessionIds: ['first'] })
+  })
+
+  it('expands only on demand and respects the provider cap', async () => {
+    for (const max of [40, 200]) {
+      const { remote, stub } = await withStub(() => [{ type: 'done', hasMore: false, complete: true }], true, [], max)
+      await collect(remote.searchStream({ query: 'PR#', expanded: true }))
+      expect(stub.queries[0]?.query.limit).toBe(Math.min(100, max))
+    }
+  })
+
+  it('limits the query to the chosen archived Sessions and the provider limit', async () => {
+    const { remote, stub } = await withStub(() => [{ type: 'done', hasMore: false, complete: true }], true, ['old'], 5)
+    await collect(remote.searchStream({ query: 'x', archived: 'only' }))
+    await collect(remote.searchStream({ query: 'x', archived: 'include' }))
+    expect(stub.queries.map(({ query }) => query)).toEqual([
+      { query: 'x', origins: [null, 'rewind'], requireCwd: true, limit: 5, includeSessionIds: ['old'] },
+      { query: 'x', origins: [null, 'rewind'], requireCwd: true, limit: 5 },
+    ])
+  })
+
+  it('reports an unavailable index and maps failures', async () => {
     const disabled = await withStub(() => [], false)
-    await expect(disabled.remote.search({ query: 'anything' })).resolves.toMatchObject(unavailable)
+    expect(await collect(disabled.remote.searchStream({ query: 'x' }))).toEqual([{ type: 'done', hasMore: false, available: false, complete: true }])
+    const failed = await withStub(() => new Error('index unreadable'))
+    await expect(collect(failed.remote.searchStream({ query: 'x' }))).rejects.toMatchObject({ code: 'gateway/internal' })
+    const cancelled = await withStub(() => new SessionSearchError('stopped', 'SESSION_SEARCH_ABORTED'))
+    await expect(collect(cancelled.remote.searchStream({ query: 'x' }))).rejects.toMatchObject({ code: 'gateway/cancelled' })
+    await expect(collect(failed.remote.searchStream({ query: '' }))).rejects.toMatchObject({ code: 'gateway/bad-request' })
+  })
+
+  it('rejects an archived choice other than exclude, include, or only', async () => {
+    const { remote, stub } = await withStub(() => [])
+    const archived = 'all' as SessionSearchArchived
+    await expect(collect(remote.searchStream({ query: 'x', archived }))).rejects.toMatchObject({ code: 'gateway/bad-request' })
+    expect(stub.queries).toEqual([])
+  })
+
+  it('stops reading when the caller aborts between batches', async () => {
+    const controller = new AbortController()
+    const { remote } = await withStub(() => [
+      { type: 'matches', items: [hit('first')] },
+      { type: 'matches', items: [hit('second')] },
+      { type: 'done', hasMore: false, complete: true },
+    ])
+    const received: unknown[] = []
+    await expect((async () => {
+      for await (const frame of remote.searchStream({ query: 'x' }, controller.signal)) {
+        received.push(frame)
+        controller.abort()
+      }
+    })()).rejects.toThrow()
+    expect(received).toHaveLength(1)
+  })
+})
+
+describe('session.searchStream requests', () => {
+  it('reports a deployment without a search service as unavailable', async () => {
+    const remote = await createSessionTestRemote(await baseContext(), defaults)
+    expect(await collect(remote.searchStream({ query: 'anything' }))).toEqual([{ type: 'done', hasMore: false, available: false, complete: true }])
+    const disabled = await withStub(() => [], false)
+    await collect(disabled.remote.searchStream({ query: 'anything' }))
     expect(disabled.stub.queries).toEqual([])
   })
 
-  it('excludes non-sidebar Sessions in the query and returns excerpts', async () => {
-    const { remote, stub } = await withStub(() => [
-      { type: 'matches', items: [hit('first', '/project', 'First title')] },
-      { type: 'matches', items: [hit('second')] },
-      { type: 'done', hasMore: true, complete: false },
+  it('passes the title the index holds with each hit', async () => {
+    const { remote } = await withStub(() => [
+      { type: 'matches', items: [hit('first', 'First title')] },
+      { type: 'done', hasMore: false, complete: true },
     ])
-    const signal = new AbortController().signal
-    const response = await remote.search({ query: '  needle  ' }, signal)
-    expect(response).toEqual({
-      ok: true,
-      value: {
-        items: [
-          { sessionId: 'first', snippet: 'found first' },
-          { sessionId: 'second', snippet: 'found second' },
-        ],
-        hasMore: true,
-        complete: false,
-      },
+    expect((await collect(remote.searchStream({ query: 'needle' })))[0]).toEqual({
+      type: 'matches',
+      items: [{ sessionId: 'first', title: 'First title', field: 'response', snippet: 'found first', highlights: [{ start: 0, end: 5 }] }],
     })
-    expect(stub.queries).toEqual([{ query: { query: 'needle', origins: [null, 'rewind'], requireCwd: true, limit: 20 }, signal }])
-  })
-
-  it('asks for no more hits than the provider allows', async () => {
-    const { remote, stub } = await withStub(() => [{ type: 'done', hasMore: false, complete: true }], true, 10)
-    await expect(remote.search({ query: 'needle' })).resolves.toMatchObject({ ok: true })
-    expect(stub.queries[0]?.query.limit).toBe(10)
   })
 
   it('rejects invalid wire queries before searching', async () => {
     const { remote, stub } = await withStub(() => [])
     for (const query of ['', '   ', 'contains\0nul', 'x'.repeat(501)]) {
-      await expect(remote.search({ query })).resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
+      await expect(collect(remote.searchStream({ query }))).rejects.toMatchObject({ code: 'gateway/bad-request' })
     }
     expect(stub.queries).toEqual([])
   })
 
-  it('maps cancellation and failures', async () => {
-    const cancelled = await withStub(() => new SessionSearchError('stopped', 'SESSION_SEARCH_ABORTED'))
-    await expect(cancelled.remote.search({ query: 'x' })).resolves.toMatchObject({ ok: false, error: { code: 'gateway/cancelled' } })
-
+  it('reports the failure message and lets cancellation win over a failure or a result', async () => {
     const failed = await withStub(() => new Error('index unreadable'))
-    const response = await failed.remote.search({ query: 'x' })
-    expect(response).toMatchObject({ ok: false, error: { code: 'gateway/internal' } })
-    if (response.ok) throw new Error('unreachable')
-    expect(response.error.message).toContain('index unreadable')
+    await expect(collect(failed.remote.searchStream({ query: 'x' }))).rejects.toThrow('index unreadable')
 
     const controller = new AbortController()
     const aborting = await withStub(() => { controller.abort(); return new Error('late') })
-    await expect(aborting.remote.search({ query: 'x' }, controller.signal)).resolves.toMatchObject({ ok: false, error: { code: 'gateway/cancelled' } })
-    const preAborted = AbortSignal.abort()
-    await expect(aborting.remote.search({ query: 'x' }, preAborted)).resolves.toMatchObject({ ok: false, error: { code: 'gateway/cancelled' } })
+    await expect(collect(aborting.remote.searchStream({ query: 'x' }, controller.signal))).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(collect(aborting.remote.searchStream({ query: 'x' }, AbortSignal.abort()))).rejects.toMatchObject({ name: 'AbortError' })
 
     const lateAbort = new AbortController()
     const afterResult = await withStub(() => { lateAbort.abort(); return [{ type: 'done', hasMore: false, complete: true }] })
-    await expect(afterResult.remote.search({ query: 'x' }, lateAbort.signal)).resolves.toMatchObject({ ok: false, error: { code: 'gateway/cancelled' } })
+    await expect(collect(afterResult.remote.searchStream({ query: 'x' }, lateAbort.signal))).rejects.toMatchObject({ name: 'AbortError' })
   })
 
   it('searches SQLite Session history through the mounted provider', { timeout: 20_000 }, async () => {
@@ -174,14 +250,14 @@ describe('session.search', () => {
       warmup: false,
     })
     const remote = await createSessionTestRemote(ctx, defaults)
-    const response = await remote.search({ query: 'beam' })
-    expect(response).toEqual({
-      ok: true,
-      value: {
-        items: [{ sessionId: 'stored', snippet: 'The lighthouse beam is steady.' }],
-        hasMore: false,
-        complete: true,
+    expect(await collect(remote.searchStream({ query: 'beam' }))).toEqual([
+      {
+        type: 'matches',
+        items: [{
+          sessionId: 'stored', title: 'Lighthouse review', field: 'response', snippet: 'The lighthouse beam is steady.', highlights: [{ start: 15, end: 19 }],
+        }],
       },
-    })
+      { type: 'done', hasMore: false, available: true, complete: true },
+    ])
   })
 })

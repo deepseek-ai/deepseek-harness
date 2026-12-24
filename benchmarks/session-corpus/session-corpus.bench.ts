@@ -84,7 +84,7 @@ const CASES: Readonly<Record<CorpusName, BenchmarkCase>> = {
   },
   search: {
     id: 'session-corpus/search',
-    measures: `First session.search over ${CORPUS.search.toLocaleString('en-US')} unindexed JSONL Sessions, the background build until a search covers them all, then a second query.`,
+    measures: `First session.searchStream over ${CORPUS.search.toLocaleString('en-US')} unindexed JSONL Sessions, the background build until a search covers them all, then a second query.`,
     affects: 'Sidebar and model Session content search.',
   },
   fork: {

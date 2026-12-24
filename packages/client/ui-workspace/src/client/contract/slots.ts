@@ -14,7 +14,7 @@ import type {
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { EmptyWorkspaceOwnerProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { SessionSearchResultItem } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionSearchFrame, SessionSearchStreamRequest } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
   EnvironmentResource, EnvironmentView, SessionActivity, WorkspaceId, WorkspaceView,
@@ -332,6 +332,10 @@ export type WorkspaceBrowserInjected = {
      * saw. Select the field the surface needs (`info => info.home`).
      */
     hostInfo: HostObservable<RemoteHostFacts>
+    /** Synced initial pause in milliseconds before repeating an incomplete search. */
+    searchRetryMs: HostObservable<number | undefined>
+    /** Synced upper bound in milliseconds between repeated incomplete-search requests. */
+    searchRetryMaxMs: HostObservable<number | undefined>
     workspaceShortcuts: HostObservable<WorkspaceShortcutState>
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>
   }
@@ -352,14 +356,15 @@ export type WorkspaceBrowserInjected = {
   /** Open a real Session. */
   open: (sessionId: SessionId) => void
   /**
-   * Search current visible conversation messages. The Host fixes the result
-   * bound; `hasMore` means the query needs narrowing.
+   * Stream ranked Host content-search hits for one query: `matches` batches arrive best first,
+   * then one `done` frame. The Host fixes the result bound; `hasMore` means the query needs
+   * narrowing. Aborting `signal` ends the stream; a failure rejects iteration.
    */
   searchSessions: (
-    query: string,
+    request: SessionSearchStreamRequest,
     signal: AbortSignal,
-  ) => Promise<{ items: readonly SessionSearchResultItem[]; hasMore: boolean }>
-  /** Maximum number of merged rows rendered for one search. */
+  ) => AsyncIterable<SessionSearchFrame>
+  /** Number of merged rows revealed per page. */
   searchResultLimit: number
   /** Open the Session rename dialog (a row title double-click); the rename action entry raises the same request. */
   requestSessionRename: (sessionId: SessionId, currentTitle: string) => void

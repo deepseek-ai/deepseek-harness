@@ -29,7 +29,7 @@ From the repository root, build the libraries and workers with `pnpm run build:b
 | Case | Corpus | Timed endpoints |
 |---|---|---|
 | List | 3,000 Sessions | Host boot; first and repeated `session.list`, each returning every Session with cached projections |
-| Content search | 1,000 Sessions | First `session.search`, which answers from the part of the index built within its wait; the background build until a search covers the corpus; a second query over the complete index |
+| Content search | 1,000 Sessions | First `session.searchStream`, which answers from the part of the index built within its wait; the background build until a search covers the corpus; a second query over the complete index |
 | Fork | 1,000 Sessions | `session.fork` return for ten length strata, the p99 Session, and the longest Session |
 | Workspace startup | 5,300 header-only Sessions in 760 project directories, 30 of them removed | Cold `sessionPersistence.list()` and Workspace registry startup, each in a fresh process |
 
