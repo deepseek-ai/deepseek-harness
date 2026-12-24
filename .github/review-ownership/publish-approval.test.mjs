@@ -25,6 +25,8 @@ import {
   comment,
   delegationApi,
   evaluateDelegation,
+  operatorEvent,
+  operatorResponse,
   pullRequestEvent,
   reviewResult,
   statusComment,
@@ -762,6 +764,21 @@ test('retracts a marked approval when a Tech Approver requests the waived Produc
   assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
   assert.match(apis.comments[0].body, /## Product approval required\n\n@turtle1999 requested a direct approval/u)
   assert.doesNotMatch(apis.comments[0].body, /0 non-comment|waived by/u)
+})
+
+test('retracts the previous approval if the Operator changes during scoring', async () => {
+  const event = operatorEvent()
+  const apis = pilotApis({ reviews: [review('CreatixChu', 'APPROVED'), publisherReview()] })
+  const readApi = async path => {
+    if (path === '/graphql') return operatorResponse(event.pull_request.body)
+    if (path.endsWith('/pulls/42')) return operatorEvent({ body: 'Operator: @CreatixChu' }).pull_request
+    return apis.readApi(path)
+  }
+  await assert.rejects(runApprovalCheck({
+    event, policySource, ...apis, readApi, write: () => {},
+  }), /Operator declaration may have changed/u)
+  assert.deepEqual(apis.reviewCalls.map(call => call.method), ['GET', 'PUT'])
+  assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
 })
 
 test('does not approve after the head changes, the PR closes, or it becomes a draft', async () => {

@@ -5,12 +5,14 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
 import { productionOwnership, LOGIN, purgeWriteCredentials } from './blame-ownership.mjs'
-import { FIXED_AUTHOR_POINTS, authorCreditPoints, countMergedAuthorPulls } from './author-weight.mjs'
+import { authorCreditPoints, countMergedAuthorPulls } from './author-weight.mjs'
 import { compileApprovalGlobs, approvalScope } from './product-approval.mjs'
 
 const API_VERSION = '2026-03-10'
 const MAX_PULL_REQUEST_RECORDS = 3_000
 const PAGE_SIZE = 100
+const SHARED_LOGIN = 'turtle2099'
+const SHARED_USER_ID = 324_794_412
 export const PUBLISHER_LOGIN = 'deepseek-ai-harness'
 export const PUBLISHER_USER_ID = 359_032_549
 /** Dedicated comment App account, excluded from scoring and delegation. */
@@ -281,13 +283,12 @@ async function readCommands(pull, readApi) {
 async function resolveReviewState(pull, readApi, reviews, commands) {
   const reviewerReviews = reviews.filter(eligibleAuthor)
   const decisions = effectiveReviewDecisions(reviewerReviews)
-    .filter(({ login }) => login.toLowerCase() !== pull.author.toLowerCase())
   const participants = new Map(decisions.map(({ login }) => [login.toLowerCase(), login]))
   for (const { login, delegate } of commands) {
     participants.set(login.toLowerCase(), participants.get(login.toLowerCase()) ?? login)
     participants.set(delegate.toLowerCase(), participants.get(delegate.toLowerCase()) ?? delegate)
   }
-  participants.delete(pull.author.toLowerCase())
+  for (const login of pull.authors) participants.delete(login)
   participants.delete(PUBLISHER_LOGIN)
   participants.delete(APPROVAL_BOT_LOGIN)
   const writers = new Set()
@@ -354,7 +355,7 @@ function techReviewBranch(event) {
 
 // GitHub can clear a pending request after a comment-only review. A keyword in
 // the original title has no rename event, so its request history starts at PR creation.
-function requestsAfterKeyword(events, keyword, author) {
+function requestsAfterKeyword(events, keyword, authors) {
   if (!keyword || !events) return []
   const start = events.findLastIndex(entry => {
     if (entry.event !== 'renamed') return false
@@ -364,7 +365,7 @@ function requestsAfterKeyword(events, keyword, author) {
     return !approvalKeywords(entry.rename?.from).includes(keyword)
   })
   return events.slice(start + 1).filter(entry => entry.event === 'review_requested'
-    && entry.actor?.login && entry.actor.login.toLowerCase() !== author.toLowerCase())
+    && entry.actor?.login && !authors.has(entry.actor.login.toLowerCase()))
 }
 
 /** @typedef {{team: string, required: boolean | null, satisfied: boolean, approvers: string[], files: string[], waivedBy?: string, requestedBy?: string}} TeamApproval */
@@ -404,8 +405,8 @@ async function evaluateTeams({ event, pull, policy, productTeam, directApprovals
   if (keywords.length && productTeam && techTeam) {
     events = await listRecords(readApi, `/repos/${pull.repository}/issues/${pull.number}/events`, 'pull-request events')
   }
-  const productRequests = requestsAfterKeyword(events, productWaiver, pull.author)
-  const techRequests = requestsAfterKeyword(events, techWaiver, pull.author)
+  const productRequests = requestsAfterKeyword(events, productWaiver, pull.authors)
+  const techRequests = requestsAfterKeyword(events, techWaiver, pull.authors)
   const checkRequests = productRequests.length || techRequests.length
   const productMembers = productTeam && (!productWaiver || checkRequests)
     ? await listTeamApprovers(teamApi, pull.repository, productTeam) : null
@@ -427,7 +428,7 @@ async function evaluateTeams({ event, pull, policy, productTeam, directApprovals
 /**
  * Evaluate approval points and team requirements from current reviews and repository permissions.
  * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getApprovalScope?: typeof approvalScope}} options Runtime inputs; readApi performs every repository read with the read-only installation token, and teamApi reads organization team members with Organization Members (read).
- * @returns {Promise<{pull: {repository: string, number: number, headSha: string}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number | null, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: TeamApproval | null, techApproval: TeamApproval | null}>} Approval decision; approval login owns the points, delegatedTo supplies its decision, delegations contains eligible active commands and their superseded decision review IDs, null author credit means credit was not evaluated, null mergedCount means fixed author points, and a null team result means the team is disabled or out of scope.
+ * @returns {Promise<{pull: {repository: string, number: number, headSha: string, author: string}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: TeamApproval | null, techApproval: TeamApproval | null}>} Approval decision; approval login owns the points, delegatedTo supplies its decision, delegations contains eligible active commands and their superseded decision review IDs, null author credit means credit was not evaluated, and a null team result means the team is disabled or out of scope.
  */
 export async function evaluateApproval({
   event,
@@ -439,7 +440,7 @@ export async function evaluateApproval({
   getMergedCount = countMergedAuthorPulls,
   getApprovalScope = approvalScope,
 }) {
-  const pull = pullRequestFromEvent(event)
+  const pull = await resolveApprovalPull(event, readApi)
   const policy = parseApprovalPolicy(policySource)
   const productTeam = parseApprovalTeam(productApprovalTeamSource)
   if (pull.draft) {
@@ -459,9 +460,8 @@ export async function evaluateApproval({
   let authorCredit = null
   const reviewerPoints = approvals.reduce((sum, approval) => sum + approval.points, 0)
   if (blockers.length === 0 && reviewerPoints < policy.requiredPoints) {
-    const fixedPoints = FIXED_AUTHOR_POINTS.get(pull.author.toLowerCase())
-    const mergedCount = fixedPoints === undefined ? await getMergedCount(pull, readApi) : null
-    authorCredit = { mergedCount, points: fixedPoints ?? authorCreditPoints(mergedCount) }
+    const mergedCount = await getMergedCount(pull, readApi)
+    authorCredit = { mergedCount, points: authorCreditPoints(mergedCount) }
   }
   const pointsBeforeOwnership = reviewerPoints + (authorCredit?.points ?? 0)
   if (blockers.length === 0 && pointsBeforeOwnership < policy.requiredPoints
@@ -503,12 +503,19 @@ export async function evaluateApproval({
   )
 }
 
-async function readActiveDelegations(pull, readApi) {
+async function readActiveDelegations(event, pull, readApi) {
   if (pull.draft) return []
   const commands = await readCommands(pull, readApi)
   if (!commands.length) return []
   const reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
-  return (await resolveReviewState(pull, readApi, reviews, commands)).delegations
+  const { delegations } = await resolveReviewState(pull, readApi, reviews, commands)
+  if (delegations.length && pull.author !== event.pull_request.user.login) {
+    const current = await approvalEventFromPullRequest({ event, api: readApi })
+    if (!current || current.pull_request.draft || current.pull_request.body !== event.pull_request.body) {
+      throw new Error('The shared PR changed during delegation reconciliation')
+    }
+  }
+  return delegations
 }
 
 /**
@@ -518,8 +525,8 @@ async function readActiveDelegations(pull, readApi) {
  * @returns {Promise<void>} Completion of delegation reconciliation.
  */
 export async function reconcileDelegations({ event, readApi, writeApi, write = line => process.stdout.write(`${line}\n`) }) {
-  const pull = pullRequestFromEvent(event)
-  let delegations = await readActiveDelegations(pull, readApi)
+  const pull = await resolveApprovalPull(event, readApi)
+  let delegations = await readActiveDelegations(event, pull, readApi)
   let dismissedDelegation = false
   for (const delegation of delegations) {
     for (const reviewId of delegation.reviewIds) {
@@ -537,7 +544,7 @@ export async function reconcileDelegations({ event, readApi, writeApi, write = l
       write(`Dismissed @${delegation.login}'s review ${reviewId} for delegation to @${delegation.delegatedTo}.`)
     }
   }
-  if (dismissedDelegation) delegations = await readActiveDelegations(pull, readApi)
+  if (dismissedDelegation) delegations = await readActiveDelegations(event, pull, readApi)
   try {
     await requestDelegatedReviews(pull, delegations, readApi, writeApi, write)
   } catch (error) {
@@ -622,7 +629,7 @@ async function requestDelegatedReviews(pull, delegations, readApi, writeApi, wri
 
 function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReviewers, state, authorCredit = null, delegations = [], productApproval = null, techApproval = null) {
   return {
-    pull: { repository: pull.repository, number: pull.number, headSha: pull.headSha },
+    pull: { repository: pull.repository, number: pull.number, headSha: pull.headSha, author: pull.author },
     state,
     points: approvals.reduce((total, approval) => total + approval.points, authorCredit?.points ?? 0),
     authorCredit,
@@ -648,6 +655,76 @@ async function reviewerPermission(api, repository, login) {
     throw new Error(`collaborator permission response for @${login} has no permission`)
   }
   return response.permission.toLowerCase()
+}
+
+function operatorLogin(body) {
+  const lines = typeof body === 'string' ? body.split(/\r?\n/u) : []
+  const declarations = lines.filter(line => /^\s*operator\s*[:：]/iu.test(line))
+  const prefix = lines.slice(0, lines.indexOf(declarations[0]))
+  const match = /^ {0,3}operator[ \t]*[:：][ \t]*@([a-z0-9-]+)[ \t]*$/iu.exec(declarations[0])
+  if (declarations.length !== 1 || !match || !LOGIN.test(match[1])
+    || prefix.some(line => /<!--|^\s*(?:```|~~~|<)/u.test(line))) {
+    throw new Error('A turtle2099 PR requires exactly one line with Operator: @login or Operator： @login')
+  }
+  const login = match[1].toLowerCase()
+  if (login === SHARED_LOGIN || login === PUBLISHER_LOGIN) {
+    throw new Error('The Operator must be a different account from the shared bot and the approval publisher')
+  }
+  return login
+}
+
+/**
+ * Resolve the account that earns author credit and both logins excluded from review.
+ * Drafts need only the opener so that a missing declaration cannot prevent retraction.
+ * @param {unknown} event Refreshed pull-request event.
+ * @param {ReturnType<typeof createGitHubApi>} readApi Read-only GitHub client.
+ * @returns {Promise<ReturnType<typeof pullRequestFromEvent> & {authors: Set<string>}>} Pull request with its effective author.
+ */
+export async function resolveApprovalPull(event, readApi) {
+  const pull = pullRequestFromEvent(event)
+  const opener = pull.author.toLowerCase()
+  const authors = new Set([opener])
+  if (pull.draft || (opener !== SHARED_LOGIN && event.pull_request.user.id !== SHARED_USER_ID)) return { ...pull, authors }
+  if (opener !== SHARED_LOGIN || event.pull_request.user.id !== SHARED_USER_ID) {
+    throw new Error('The shared PR account no longer matches turtle2099')
+  }
+  const login = operatorLogin(event.pull_request.body)
+  const [owner, name] = pull.repository.split('/')
+  // Other writers can edit the description. Verify the current text and editor together with the account.
+  const response = await readApi('/graphql', {
+    method: 'POST',
+    body: {
+      query: `query($owner: String!, $name: String!, $number: Int!, $login: String!) {
+        user(login: $login) { id login }
+        repository(owner: $owner, name: $name) {
+          pullRequest(number: $number) {
+            body lastEditedAt editor { ... on Node { id } }
+            userContentEdits(first: 10) { nodes { diff editor { ... on Node { id } } } }
+          }
+        }
+      }`,
+      variables: { owner, name, number: pull.number, login },
+    },
+  })
+  const user = response?.data?.user
+  const current = response?.data?.repository?.pullRequest
+  if (response?.errors?.length || typeof user?.id !== 'string' || !user.id || user.id === pull.authorId
+    || validateLogin(user.login, 'Operator').toLowerCase() !== login) {
+    throw new Error('GitHub could not verify the Operator account')
+  }
+  if (current?.body !== event.pull_request.body || current.lastEditedAt === undefined) {
+    throw new Error('The PR description changed or GitHub could not verify its Operator')
+  }
+  if (current.lastEditedAt !== null && current.editor?.id !== pull.authorId) {
+    // GitHub lists the most recent description revisions first, including the initial body.
+    const edits = current.userContentEdits?.nodes
+    const botEdit = Array.isArray(edits) && edits.find(edit => edit?.editor?.id === pull.authorId)
+    if (!botEdit || operatorLogin(botEdit.diff) !== login) {
+      throw new Error('Ask turtle2099 to confirm the Operator in the PR description')
+    }
+  }
+  authors.add(login)
+  return { ...pull, author: user.login, authorId: user.id, authors }
 }
 
 function pullRequestFromEvent(event) {

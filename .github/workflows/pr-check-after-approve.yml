@@ -2,14 +2,18 @@ name: Policy
 on:
   pull_request_target:
     branches: [master, 'release/dsh-[0-9]+.[0-9]+.[0-9]+']
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   pull_request_review:
     types: [submitted, dismissed]
 permissions:
   contents: read
   pull-requests: read
 concurrency:
-  group: pr-check-after-approve-${{ github.event.pull_request.number }}
+  # An unrelated edit must not cancel a pending head check.
+  group: >-
+    pr-check-after-approve-${{ github.event.action == 'edited' &&
+    (github.event.pull_request.user.login != 'turtle2099' || github.event.changes.body == null) &&
+    format('ignored-{0}', github.run_id) || github.event.pull_request.number }}
   cancel-in-progress: true
 env:
   # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
@@ -18,12 +22,36 @@ jobs:
   approve:
     name: Approve Check
     # Skipped while MERGE_POLICY_HEAD_DIFF is empty or `off`; `report` annotates without failing and `block` fails.
-    if: ${{ vars.MERGE_POLICY_HEAD_DIFF != '' && vars.MERGE_POLICY_HEAD_DIFF != 'off' }}
+    if: >-
+      vars.MERGE_POLICY_HEAD_DIFF != '' && vars.MERGE_POLICY_HEAD_DIFF != 'off' &&
+      (github.event.action != 'edited' || (github.event.pull_request.user.login == 'turtle2099' && github.event.changes.body != null))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+          package-manager-cache: false
+
+      - name: Check out trusted approval policy
+        if: github.event.pull_request.user.login == 'turtle2099'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .dsh-policy
+          sparse-checkout: .github/review-ownership
+          persist-credentials: false
+      - name: Resolve review target
+        id: target
+        if: github.event.pull_request.user.login == 'turtle2099'
+        continue-on-error: ${{ vars.MERGE_POLICY_HEAD_DIFF != 'block' }}
+        env:
+          READ_TOKEN: ${{ github.token }}
+        run: node .dsh-policy/.github/review-ownership/resolve-review-target.mjs
+
       # The head checkout is only the Git repository the check fetches into; it needs no files and runs no code.
       - uses: actions/checkout@v7.0.1
+        if: github.event.pull_request.user.login != 'turtle2099' || (steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false')
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 1
@@ -31,12 +59,8 @@ jobs:
           sparse-checkout: README.md
           sparse-checkout-cone-mode: false
 
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: '^24.22.3'
-          package-manager-cache: false
-
       - uses: deepseek-harness/deepseek-harness-check@master
+        if: github.event.pull_request.user.login != 'turtle2099' || (steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false')
         env:
           CHECK_MODE: ${{ vars.MERGE_POLICY_HEAD_DIFF }}
         with:
@@ -44,4 +68,4 @@ jobs:
           base-branch: ${{ github.event.pull_request.base.ref }}
           head-sha: ${{ github.event.pull_request.head.sha }}
           pr-number: ${{ github.event.pull_request.number }}
-          pr-author: ${{ github.event.pull_request.user.login }}
+          pr-author: ${{ steps.target.outputs.pr_author || github.event.pull_request.user.login }}

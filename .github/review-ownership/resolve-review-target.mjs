@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import {
   createGitHubApi,
   isRecord,
-  pullRequestFromEvent,
+  resolveApprovalPull,
 } from './check-approval.mjs'
 import { resolveApprovalEvent } from './publish-approval.mjs'
 
@@ -19,7 +19,7 @@ import { resolveApprovalEvent } from './publish-approval.mjs'
 export async function reviewTargetFromEvent({ event, readApi }) {
   const resolved = await resolveApprovalEvent({ event, readApi })
   if (resolved === null) return null
-  const pull = pullRequestFromEvent(resolved)
+  const pull = await resolveApprovalPull(resolved, readApi)
   const base = isRecord(resolved) && isRecord(resolved.pull_request) && isRecord(resolved.pull_request.base)
     ? resolved.pull_request.base
     : undefined
