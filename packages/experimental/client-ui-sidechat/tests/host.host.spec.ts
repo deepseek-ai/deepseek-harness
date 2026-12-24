@@ -300,6 +300,15 @@ describe('side conversation Host half', () => {
     })
   })
 
+  it('rejects requests through the previous controller after the same fiber restarts', async () => {
+    const { ctx, sidechatFiber } = await harness()
+    const previous = ctx.sidechat
+    await sidechatFiber.restart()
+    const request = { sessionId: sid('stale') }
+    await expect(previous.fork(request)).rejects.toMatchObject({ code: 'gateway/cancelled' })
+    await expect(previous.archiveUnused(request)).rejects.toMatchObject({ code: 'gateway/cancelled' })
+  })
+
   it('rejects new work on unload and keeps projections registered until in-flight forks and cold-source records drain', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
@@ -361,7 +370,7 @@ describe('side conversation Host half', () => {
     expect(disposed).toBe(false)
     expect(Object.hasOwn(ctx.sessionProjections.getProjections(main).values, 'sideConversations')).toBe(true)
 
-    // Release in-flight forks first so unload enters the `recordChains` drain while `coldSource` resolves, then release `resumeGate`.
+    // A cold-source record still needs the projection after both forks settle.
     successGate.resolve(undefined)
     forkGate.reject(new RemoteError('gateway/internal', 'fork source unavailable: source closed', {}))
     const { sessionId: createdDuringUnload } = await succeedingFork
