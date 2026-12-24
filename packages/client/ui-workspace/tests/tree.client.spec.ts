@@ -767,7 +767,7 @@ describe('Sessions being deleted', () => {
     doomed.title = doomed.displayTitle = 'Needle doomed'
     const result = searchResults(
       list(kept, doomed), [], 'needle', [], 'default', noAttention,
-      { items: [{ sessionId: doomed.id, snippet: 'needle body' }], hasMore: false }, 10, archived('doomed'),
+      { items: [{ sessionId: doomed.id, field: 'response', snippet: 'needle body', highlights: [] }], hasMore: false }, 10, archived('doomed'),
     )
     expect(result.items.map(item => item.id)).toEqual([kept.id])
   })
