@@ -283,6 +283,8 @@ async function readCommands(pull, readApi) {
 async function resolveReviewState(pull, readApi, reviews, commands) {
   const reviewerReviews = reviews.filter(eligibleAuthor)
   const decisions = effectiveReviewDecisions(reviewerReviews)
+  const author = pull.author.toLowerCase()
+  const authorApproved = decisions.some(({ login, state }) => state === 'APPROVED' && login.toLowerCase() === author)
   const participants = new Map(decisions.map(({ login }) => [login.toLowerCase(), login]))
   for (const { login, delegate } of commands) {
     participants.set(login.toLowerCase(), participants.get(login.toLowerCase()) ?? login)
@@ -323,7 +325,7 @@ async function resolveReviewState(pull, readApi, reviews, commands) {
     })
   }
   directApprovals.sort((left, right) => left.localeCompare(right, 'en'))
-  return { approvals, directApprovals, delegations: activeDelegations, blockers, ignoredReviewers }
+  return { approvals, directApprovals, delegations: activeDelegations, blockers, ignoredReviewers, authorApproved }
 }
 
 const PRODUCT_KEYWORD = '[no-product-changes]'
@@ -427,9 +429,10 @@ async function evaluateTeams({ event, pull, policy, productTeam, directApprovals
 
 /**
  * Evaluate approval points and team requirements from a refreshed PR. A ready shared PR requires
- * a verified Operator. The Operator earns author credit and neither account can act as a reviewer.
+ * a verified Operator and that Operator's effective approval, which earns no points. The Operator
+ * earns author credit and neither account can act as a reviewer.
  * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getApprovalScope?: typeof approvalScope}} options Current PR event, policy and data sources. readApi uses the read-only installation token for every repository read. teamApi requires Organization Members (read) to list approvers.
- * @returns {Promise<{pull: {repository: string, number: number, headSha: string, author: string, shared: boolean}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: TeamApproval | null, techApproval: TeamApproval | null}>} Approval decision with the effective author and whether the shared account opened the PR. Each approval login owns the points and delegatedTo supplies its decision. Delegations include superseded review IDs. Null author credit means credit was not evaluated. A null team result means the team is disabled or out of scope.
+ * @returns {Promise<{pull: {repository: string, number: number, headSha: string, author: string, shared: boolean}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: TeamApproval | null, techApproval: TeamApproval | null, operatorApproved: boolean | null}>} Approval decision with the effective author and whether the shared account opened the PR. Each approval login owns the points and delegatedTo supplies its decision. Delegations include superseded review IDs. Null author credit means credit was not evaluated. A null team result means the team is disabled or out of scope. operatorApproved is null on drafts and on PRs that the shared account did not open.
  */
 export async function evaluateApproval({
   event,
@@ -456,7 +459,9 @@ export async function evaluateApproval({
     delegations: activeDelegations,
     blockers,
     ignoredReviewers,
+    authorApproved,
   } = await resolveReviewState(pull, readApi, reviews, commands)
+  const operatorApproved = pull.shared ? authorApproved : null
   for (const approval of approvals) approval.points = policy.reviewerPoints.get(approval.login.toLowerCase()) ?? policy.defaultPoints
   let authorCredit = null
   const reviewerPoints = approvals.reduce((sum, approval) => sum + approval.points, 0)
@@ -489,7 +494,8 @@ export async function evaluateApproval({
   })
   // Tolerate floating-point addition error without rounding approval scores.
   const teamsSatisfied = [productApproval, techApproval].every(approval => approval === null || approval.satisfied)
-  const state = blockers.length === 0 && points + 1e-12 >= policy.requiredPoints && teamsSatisfied ? 'success' : 'pending'
+  const state = blockers.length === 0 && points + 1e-12 >= policy.requiredPoints && teamsSatisfied && operatorApproved !== false
+    ? 'success' : 'pending'
   return approvalResult(
     pull,
     policy.requiredPoints,
@@ -501,6 +507,7 @@ export async function evaluateApproval({
     activeDelegations,
     productApproval,
     techApproval,
+    operatorApproved,
   )
 }
 
@@ -629,7 +636,7 @@ async function requestDelegatedReviews(pull, delegations, readApi, writeApi, wri
   write(`Requested delegated reviews from ${[...recipients.values()].map(login => `@${login}`).join(', ')}.`)
 }
 
-function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReviewers, state, authorCredit = null, delegations = [], productApproval = null, techApproval = null) {
+function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReviewers, state, authorCredit = null, delegations = [], productApproval = null, techApproval = null, operatorApproved = null) {
   return {
     pull: { repository: pull.repository, number: pull.number, headSha: pull.headSha, author: pull.author, shared: pull.shared },
     state,
@@ -642,6 +649,7 @@ function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReview
     ignoredReviewers,
     productApproval,
     techApproval,
+    operatorApproved,
   }
 }
 
