@@ -28,7 +28,7 @@ jobs:
           package-manager-cache: false
 
       - name: Check out trusted approval policy
-        if: github.event.pull_request.user.login == 'turtle2099'
+        if: github.event.pull_request.user.login == 'turtle2099' || github.event.pull_request.user.id == 324794412
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -37,15 +37,18 @@ jobs:
           persist-credentials: false
       - name: Resolve review target
         id: target
-        if: github.event.pull_request.user.login == 'turtle2099'
+        if: github.event.pull_request.user.login == 'turtle2099' || github.event.pull_request.user.id == 324794412
         continue-on-error: ${{ vars.MERGE_POLICY_HEAD_DIFF != 'block' }}
         env:
           READ_TOKEN: ${{ github.token }}
         run: node .dsh-policy/.github/review-ownership/resolve-review-target.mjs
+      - name: Report unresolved Operator
+        if: steps.target.outcome == 'failure' && vars.MERGE_POLICY_HEAD_DIFF != 'block'
+        run: echo '::error::Approve Check skipped head-diff because the Operator could not be verified. See the Resolve review target step.'
 
       # The head checkout is only the Git repository the check fetches into; it needs no files and runs no code.
       - uses: actions/checkout@v7.0.1
-        if: github.event.pull_request.user.login != 'turtle2099' || (steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false')
+        if: steps.target.outcome == 'skipped' || (steps.target.outcome == 'success' && steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false')
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 1
@@ -54,7 +57,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - uses: deepseek-harness/deepseek-harness-check@master
-        if: github.event.pull_request.user.login != 'turtle2099' || (steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false')
+        if: steps.target.outcome == 'skipped' || (steps.target.outcome == 'success' && steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false')
         env:
           CHECK_MODE: ${{ vars.MERGE_POLICY_HEAD_DIFF }}
         with:

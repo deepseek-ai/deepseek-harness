@@ -13,7 +13,9 @@ import {
   listPullRequestReviews,
   parseApprovalPolicy,
   parseApprovalTeam,
+  pullRequestFromEvent,
   reconcileDelegations,
+  resolveApprovalPull,
 } from './check-approval.mjs'
 import {
   HEAD_SHA,
@@ -515,6 +517,7 @@ test('turtle2099 PRs earn the Operator’s author credit and ignore both account
       },
     })
     assert.equal(result.pull.author, 'Turtle1999')
+    assert.equal(result.pull.shared, true)
     assert.deepEqual(result.authorCredit, { mergedCount: 90, points: 0.99 })
     assert.deepEqual(result.approvals.map(entry => entry.login), ['writer'])
     assert.equal(result.state, 'pending')
@@ -528,47 +531,105 @@ test('an Operator line on an ordinary PR leaves the author and reviewer roles un
     event, readApi: delegationApi({ reviews: [review('author', 'CHANGES_REQUESTED'), review('turtle1999', 'APPROVED')] }),
   })
   assert.equal(result.pull.author, 'author')
+  assert.equal(result.pull.shared, false)
   assert.deepEqual(result.approvals, [{ login: 'turtle1999', points: 2 }])
   assert.equal(result.state, 'success')
+})
+
+test('only the plain header after leading template comments declares the Operator', async () => {
+  const template = readFileSync(new URL('../pull_request_template.md', import.meta.url), 'utf8')
+  const body = template.replace('## Motivation', '<!--\nTemplate instructions\n-->\nOperator: @turtle1999\n\n## Motivation')
+  for (const example of ['```md\nOperator: @other\n```', '~~~\nOperator: @other\n~~~',
+    '<!--\nOperator: @other\n-->', '<details>\nOperator: @other\n</details>']) {
+    const event = operatorEvent({ body: body.replace('## Motivation', example) })
+    const pull = await resolveApprovalPull(event, operatorApi(event, {}))
+    assert.equal(pull.author, 'Turtle1999')
+    assert.deepEqual(pull.authors, new Set(['turtle2099', 'turtle1999']))
+  }
 })
 
 test('a ready shared PR requires one distinct Operator and the pinned shared account', async () => {
   const readApi = async () => assert.fail('invalid declarations must fail before lookup')
   const draft = await evaluateDelegation({ event: operatorEvent({ draft: true, body: null }), readApi })
   assert.equal(draft.state, 'pending')
-  for (const body of [null, '', '> Operator: @name', 'Operator: @one @two', 'Operator: @one\nOperator： @two',
-    'Operator: @Turtle2099', 'Operator: @deepseek-ai-harness', 'Operator: @bad_name',
-    '```md\nOperator: @name\n```', '<!--\nOperator: @name\n-->']) {
-    await assert.rejects(evaluateDelegation({ event: operatorEvent({ body }), readApi }), /Operator/u)
+  assert.equal(draft.pull.shared, true)
+  for (const [reason, bodies] of [
+    [/Missing Operator/u, [null, '']],
+    [/Duplicate Operator/u, ['Operator: @one\nOperator： @two', 'Operator: @one\nOperator: @one']],
+    [/different account/u, ['Operator: @Turtle2099', 'Operator: @deepseek-ai-harness']],
+    [/Invalid Operator format/u, ['Operator: @one @two', 'Operator: @bad_name', '    Operator: @indented']],
+    [/Move the Operator line/u, [
+      '> Operator: @quoted', '```md\nOperator: @name\n```', '~~~\nexample\n~~~\nOperator: @late',
+      '<!--\nOperator: @hidden\n-->', '<!-- unclosed\nOperator: @hidden', '<pre>\nOperator: @name\n</pre>',
+      '<!-- template --> <details>\nOperator: @hidden', 'Summary\n<!-- block -->\nOperator: @late',
+    ]],
+  ]) {
+    for (const body of bodies) await assert.rejects(evaluateDelegation({ event: operatorEvent({ body }), readApi }), reason, body)
   }
   for (const change of [{ login: 'renamed' }, { id: 1 }]) {
     const event = operatorEvent()
     Object.assign(event.pull_request.user, change)
+    assert.equal(pullRequestFromEvent(event).shared, true)
     await assert.rejects(evaluateDelegation({ event, readApi }), /shared PR account/u)
   }
 })
 
-test('unverified Operator accounts, changed descriptions and third-party edits prevent scoring', async () => {
+test('the Operator query requests identity, current editor and the ten most recent revisions together', async () => {
+  const event = operatorEvent()
+  let query
+  await resolveApprovalPull(event, async (path, options) => {
+    assert.equal(path, '/graphql')
+    query = options.body.query.replace(/\s+/gu, ' ')
+    return operatorResponse(event.pull_request.body)
+  })
+  assert.ok(query.includes('user(login: $login) { id login }'))
+  assert.ok(query.includes('pullRequest(number: $number) { body lastEditedAt editor { ... on Node { id } }'))
+  assert.ok(query.includes('userContentEdits(first: 10) { nodes { diff editor { ... on Node { id } } } }'))
+})
+
+test('Operator verification distinguishes lookup errors, changed text and missing edit metadata', async () => {
   const event = operatorEvent()
   const body = event.pull_request.body
   const { repository } = operatorResponse(body).data
-  const reassigned = operatorResponse(body, 'operator-id')
-  reassigned.data.repository.pullRequest.userContentEdits = {
-    nodes: [
-      { editor: { id: 'operator-id' }, diff: body },
-      { editor: { id: 'shared-id' }, diff: 'Operator: @other' },
-      { editor: { id: 'shared-id' }, diff: body },
-    ],
+  const verify = response => resolveApprovalPull(event, async () => response)
+  const queryFailure = error => {
+    assert.match(error.message, /could not complete the Operator query/u)
+    assert.doesNotMatch(error.message, /private details/u)
+    return true
   }
-  for (const response of [
-    { errors: [{ message: 'unavailable' }], ...operatorResponse(body) },
-    { data: { repository, user: null } },
-    { data: { repository, user: { login: 'someone', id: 'operator-id' } } },
-    { data: { repository, user: { login: 'Turtle1999', id: 'shared-id' } } },
-    operatorResponse('Operator: @someone'),
-    operatorResponse(body, 'third-party'), reassigned,
+  await assert.rejects(verify({ errors: [{ message: 'private details' }], ...operatorResponse(body) }), queryFailure)
+  await assert.rejects(resolveApprovalPull(event, async () => { throw new Error('private details') }), queryFailure)
+  for (const user of [null, { id: 'operator-id' }, { login: 'Turtle1999' },
+    { login: 'someone', id: 'operator-id' }, { login: 'Turtle1999', id: 'shared-id' }]) {
+    await assert.rejects(verify({ data: { repository, user } }), /could not verify the Operator account/u)
+  }
+  await assert.rejects(verify(operatorResponse('Operator: @someone')), /description changed/u)
+  for (const field of ['body', 'lastEditedAt', 'editor']) {
+    const response = operatorResponse(body)
+    delete response.data.repository.pullRequest[field]
+    await assert.rejects(verify(response), /description and edit metadata/u)
+  }
+  const anonymous = operatorResponse(body, 'third-party')
+  anonymous.data.repository.pullRequest.editor = null
+  await assert.rejects(verify(anonymous), /did not identify the latest PR edit/u)
+  await assert.rejects(verify(operatorResponse(body, 'third-party')), /did not return the PR edit history/u)
+})
+
+test('third-party description edits must preserve the latest identifiable bot declaration', async () => {
+  const event = operatorEvent()
+  const body = event.pull_request.body
+  const editor = { id: 'shared-id' }
+  const confirmed = { editor, diff: body }
+  for (const [nodes, reason] of [
+    [[{ editor: { id: 'operator-id' }, diff: body }], /No turtle2099 revision/u],
+    [[{ editor: null }, confirmed], /did not return the PR edit history/u],
+    [[{ editor, diff: null }, confirmed], /did not return the PR edit history/u],
+    [[{ editor, diff: 'No declaration' }, confirmed], /revision has no valid Operator/u],
+    [[{ editor, diff: 'Operator: @other' }, confirmed], /Operator differs/u],
   ]) {
-    await assert.rejects(evaluateDelegation({ event, readApi: async () => response }), /Operator/u)
+    const response = operatorResponse(body, 'operator-id')
+    response.data.repository.pullRequest.userContentEdits = { nodes }
+    await assert.rejects(resolveApprovalPull(event, async () => response), reason)
   }
 })
 

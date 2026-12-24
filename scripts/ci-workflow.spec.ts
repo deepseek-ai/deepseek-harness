@@ -1967,7 +1967,7 @@ describe('Weighted approval workflow', () => {
     expect(publisher.concurrency).toEqual({
       group: "weighted-approval-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' || "
         + "(github.event.action == 'edited' && github.event.changes.base.ref == null && "
-        + "(github.event.pull_request.user.login != 'turtle2099' || github.event.changes.body == null)))) || "
+        + "(github.event.changes.body == null || (github.event.pull_request.user.login != 'turtle2099' && github.event.pull_request.user.id != 324794412))))) || "
         + "(github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') || "
         + "(github.event_name == 'issue_comment' && (!github.event.issue.pull_request || github.event.issue.state != 'open' || "
         + 'github.event.comment.user.id == 345756341 || '
@@ -1980,7 +1980,7 @@ describe('Weighted approval workflow', () => {
     expect(job).toMatchObject({
       if: "(github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') && "
         + "(github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null ||\n"
-        + "  (github.event.pull_request.user.login == 'turtle2099' && github.event.changes.body != null)) &&\n"
+        + "  (github.event.changes.body != null && (github.event.pull_request.user.login == 'turtle2099' || github.event.pull_request.user.id == 324794412))) &&\n"
         + "(github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && "
         + "(github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&\n"
         + '  github.event.comment.user.id != 345756341 &&\n'
@@ -2073,10 +2073,11 @@ describe('Weighted approval workflow', () => {
     // JavaScript evaluation.
     const approvalAppUserId = 345_756_341
     const pullRequest = { number: 42 }
-    const pullRequestEvent = (action: string, changes: Record<string, unknown>, title = 'New title', login = 'author'): Record<string, unknown> => ({
+    const sharedBot = { login: 'turtle2099', id: 324_794_412 }
+    const pullRequestEvent = (action: string, changes: Record<string, unknown>, title = 'New title', user = { login: 'author', id: 1 }): Record<string, unknown> => ({
       event_name: 'pull_request_target',
       run_id: '9001',
-      event: { action, changes, pull_request: { ...pullRequest, state: 'open', title, user: { login } } },
+      event: { action, changes, pull_request: { ...pullRequest, state: 'open', title, user } },
     })
     const titleEdit = (from: string, title: string): Record<string, unknown> =>
       pullRequestEvent('edited', { base: {}, title: { from } }, title)
@@ -2115,8 +2116,10 @@ describe('Weighted approval workflow', () => {
     const cases: Array<[string, Record<string, unknown>, boolean]> = [
       ['title edit', titleEdit('Old title', 'New title'), false],
       ['body edit', pullRequestEvent('edited', { base: {}, body: { from: 'Old body' } }), false],
-      ['shared bot body edit', pullRequestEvent('edited', { base: {}, body: { from: null } }, 'New title', 'turtle2099'), true],
-      ['shared bot title edit', pullRequestEvent('edited', { base: {}, title: { from: 'Old' } }, 'New title', 'turtle2099'), false],
+      ['shared bot body edit', pullRequestEvent('edited', { base: {}, body: { from: null } }, 'New title', sharedBot), true],
+      ['shared bot renamed', pullRequestEvent('edited', { base: {}, body: { from: 'Old' } }, 'New title', { ...sharedBot, login: 'renamed' }), true],
+      ['shared bot login reused', pullRequestEvent('edited', { base: {}, body: { from: 'Old' } }, 'New title', { ...sharedBot, id: 1 }), true],
+      ['shared bot title edit', pullRequestEvent('edited', { base: {}, title: { from: 'Old' } }, 'New title', sharedBot), false],
       ['base retarget', pullRequestEvent('edited', { base: { ref: { from: '0' } } }), true],
       ['current /delegate', comment('/delegate @reviewer'), true],
       ['previous /delegate', comment('plain text', '/delegate @reviewer'), true],
@@ -2221,7 +2224,7 @@ describe('Weighted approval machine workflow', () => {
     expect(job.concurrency).toEqual({
       group: "weighted-approval-machine-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' || "
         + "(github.event.action == 'edited' && github.event.changes.base.ref == null && "
-        + "(github.event.pull_request.user.login != 'turtle2099' || github.event.changes.body == null) && "
+        + "(github.event.changes.body == null || (github.event.pull_request.user.login != 'turtle2099' && github.event.pull_request.user.id != 324794412)) && "
         + '(github.event.changes.title == null || '
         + `(${previousProduct} == ${currentProduct} && ${previousTech} == ${currentTech}))) || `
         + `(github.event.action == 'review_requested' && !${currentProduct} && !${currentTech}))) || `
@@ -2243,7 +2246,7 @@ describe('Weighted approval machine workflow', () => {
         + "(github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && "
         + "(github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') && "
         + "(github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null ||\n"
-        + "  (github.event.pull_request.user.login == 'turtle2099' && github.event.changes.body != null) ||\n"
+        + "  (github.event.changes.body != null && (github.event.pull_request.user.login == 'turtle2099' || github.event.pull_request.user.id == 324794412)) ||\n"
         + '  (github.event.changes.title != null &&\n'
         + `    (${previousProduct} !=\n     ${currentProduct} ||\n`
         + `     ${previousTech} !=\n     ${currentTech}))) &&\n`
@@ -2974,6 +2977,41 @@ describe('Policy workflows', () => {
     expect(workflowJob(workflow, 'approve').if).toBe("${{ vars.MERGE_POLICY_HEAD_DIFF != '' && vars.MERGE_POLICY_HEAD_DIFF != 'off' }}")
   })
 
+  it('annotates Operator lookup failures in report mode and fails Approve Check in block mode', () => {
+    const workflow = loadWorkflow('.github/workflows/pr-check-after-approve.yml')
+    const steps = stepsOf(workflowJob(workflow, 'approve'))
+    const resolver = steps.find(step => step.id === 'target')
+    const report = steps.find(step => step.name === 'Report unresolved Operator')
+    const check = steps.find(step => isRecord(step.with) && step.with.check === 'head-diff')
+    if (typeof resolver?.if !== 'string' || typeof report?.if !== 'string' || typeof check?.if !== 'string') {
+      throw new TypeError('Approve Check requires conditional resolution, reporting and head-diff steps')
+    }
+    for (const [login, id, resolve] of [
+      ['author', 1, false],
+      ['turtle2099', 324_794_412, true],
+      ['turtle2099', 1, true],
+      ['renamed', 324_794_412, true],
+    ] as const) {
+      const github = { event: { pull_request: { user: { login, id } } } }
+      expect(runInNewContext(resolver.if, { github }, { timeout: 1000 })).toBe(resolve)
+    }
+    for (const mode of ['report', 'block']) {
+      const vars = { MERGE_POLICY_HEAD_DIFF: mode }
+      expect(evaluateRunsOn(resolver['continue-on-error'], { vars })).toBe(mode === 'report')
+      for (const [outcome, outputs, run] of [
+        ['failure', {}, false],
+        ['skipped', {}, true],
+        ['success', { found: 'false' }, false],
+        ['success', { found: 'true', draft: 'true' }, false],
+        ['success', { found: 'true', draft: 'false' }, true],
+      ] as const) {
+        const context = { vars, steps: { target: { outcome, outputs } } }
+        expect(runInNewContext(report.if, context, { timeout: 1000 })).toBe(mode === 'report' && outcome === 'failure')
+        expect(runInNewContext(check.if, context, { timeout: 1000 })).toBe(run)
+      }
+    }
+  })
+
   it('keeps Approve Check on the head-diff check without publishing a review check run', () => {
     const workflow = loadWorkflow('.github/workflows/pr-check-after-approve.yml')
     if (!isRecord(workflow.jobs)) throw new TypeError('the workflow must define jobs')
@@ -2988,22 +3026,22 @@ describe('Policy workflows', () => {
     const resolver = steps.findIndex(step => step.id === 'target')
     const head = steps.findIndex(step => isRecord(step.with) && step.with.ref === '${{ github.event.pull_request.head.sha }}')
     expect(steps[policy]).toMatchObject({
-      if: "github.event.pull_request.user.login == 'turtle2099'",
+      if: steps[resolver]?.if,
       uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
       with: { ref: '${{ github.event.repository.default_branch }}', path: '.dsh-policy', 'persist-credentials': false },
     })
     expect(steps[resolver]).toMatchObject({
-      if: "github.event.pull_request.user.login == 'turtle2099'",
-      'continue-on-error': "${{ vars.MERGE_POLICY_HEAD_DIFF != 'block' }}",
       env: { READ_TOKEN: '${{ github.token }}' },
       run: 'node .dsh-policy/.github/review-ownership/resolve-review-target.mjs',
     })
     expect(resolver).toBeGreaterThan(policy)
-    expect(head).toBeGreaterThan(resolver)
+    const report = steps.findIndex(step => step.name === 'Report unresolved Operator')
+    expect(report).toBeGreaterThan(resolver)
+    expect(head).toBeGreaterThan(report)
+    expect(steps[report]?.run).toContain('::error::Approve Check skipped head-diff')
     const check = stepsOf(job).find(step => typeof step.uses === 'string' && step.uses.startsWith('deepseek-harness/deepseek-harness-check@'))
     if (check === undefined || !isRecord(check.env) || !isRecord(check.with)) throw new TypeError('the job must run the check action with env and inputs')
     expect(steps.indexOf(check)).toBeGreaterThan(head)
-    expect(check.if).toBe("github.event.pull_request.user.login != 'turtle2099' || (steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false')")
     expect(steps[head]?.if).toBe(check.if)
     expect(check.uses).toBe('deepseek-harness/deepseek-harness-check@master')
     expect(check.env).toEqual({ CHECK_MODE: '${{ vars.MERGE_POLICY_HEAD_DIFF }}' })

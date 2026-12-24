@@ -357,11 +357,22 @@ test('refreshes the Operator on the same head and retracts an approval that reli
   assert.ok(stub.requestsFor('read').some(request => request.body?.variables?.login === 'turtle1999'))
 
   stub.state.reviews.push({ ...humanReview('APPROVED', 12), user: { id: 6, login: 'CreatixChu' } })
-  await runCli(stub, eventPath, { REVIEW_RESULT_AUTHOR: 'turtle1999' })
+  await runCli(stub, eventPath, {
+    REVIEW_RESULT_AUTHOR: 'turtle1999',
+    REVIEW_RESULT_JSON: JSON.stringify({
+      schemaVersion: 1,
+      complete: false,
+      markdown: '### Review coverage\n\nReview needed: docs-reviewer',
+    }),
+  })
   assert.match(stub.state.reviews.at(-1).body, /- @CreatixChu: 2 points\n\nOperator: @Turtle1999/u)
+  assert.equal(stub.state.comments.length, 1)
+  assert.match(stub.state.comments[0].body, /Review coverage\n\nReview needed: docs-reviewer/u)
+  assert.match(stub.state.comments[0].body, /The weighted approval policy is satisfied\./u)
   stub.state.pull.body = ''
   await assert.rejects(runCli(stub, eventPath), /requires exactly one line/u)
   assert.equal(stub.state.reviews.at(-1).state, 'DISMISSED')
+  assert.deepEqual(stub.state.comments, [])
 })
 
 test('keeps the machine PAT for review writes and the approval App token for the comment lifecycle', async t => {

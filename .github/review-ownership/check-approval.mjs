@@ -426,9 +426,10 @@ async function evaluateTeams({ event, pull, policy, productTeam, directApprovals
 }
 
 /**
- * Evaluate approval points and team requirements from current reviews and repository permissions.
- * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getApprovalScope?: typeof approvalScope}} options Runtime inputs; readApi performs every repository read with the read-only installation token, and teamApi reads organization team members with Organization Members (read).
- * @returns {Promise<{pull: {repository: string, number: number, headSha: string, author: string}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: TeamApproval | null, techApproval: TeamApproval | null}>} Approval decision; approval login owns the points, delegatedTo supplies its decision, delegations contains eligible active commands and their superseded decision review IDs, null author credit means credit was not evaluated, and a null team result means the team is disabled or out of scope.
+ * Evaluate approval points and team requirements from a refreshed PR. A ready shared PR requires
+ * a verified Operator. The Operator earns author credit and neither account can act as a reviewer.
+ * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getApprovalScope?: typeof approvalScope}} options Current PR event, policy and data sources. readApi uses the read-only installation token for every repository read. teamApi requires Organization Members (read) to list approvers.
+ * @returns {Promise<{pull: {repository: string, number: number, headSha: string, author: string, shared: boolean}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: TeamApproval | null, techApproval: TeamApproval | null}>} Approval decision with the effective author and whether the shared account opened the PR. Each approval login owns the points and delegatedTo supplies its decision. Delegations include superseded review IDs. Null author credit means credit was not evaluated. A null team result means the team is disabled or out of scope.
  */
 export async function evaluateApproval({
   event,
@@ -509,7 +510,7 @@ async function readActiveDelegations(event, pull, readApi) {
   if (!commands.length) return []
   const reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
   const { delegations } = await resolveReviewState(pull, readApi, reviews, commands)
-  if (delegations.length && pull.author !== event.pull_request.user.login) {
+  if (delegations.length && pull.shared) {
     const current = await approvalEventFromPullRequest({ event, api: readApi })
     if (!current || current.pull_request.draft || current.pull_request.body !== event.pull_request.body) {
       throw new Error('The shared PR changed during delegation reconciliation')
@@ -519,9 +520,10 @@ async function readActiveDelegations(event, pull, readApi) {
 }
 
 /**
- * Dismiss superseded decisions and request outstanding delegated reviews. The first confirmed
+ * Dismiss superseded decisions and request outstanding delegated reviews. Neither the opener
+ * nor the verified Operator can delegate or receive points. The first confirmed
  * dismissal sets the workflow output even if a later dismissal or refresh fails.
- * @param {{event: unknown, readApi: ReturnType<typeof createGitHubApi>, writeApi: ReturnType<typeof createGitHubApi>, write?: (line: string) => void}} options Trusted event, repository read client, and delegation write client.
+ * @param {{event: unknown, readApi: ReturnType<typeof createGitHubApi>, writeApi: ReturnType<typeof createGitHubApi>, write?: (line: string) => void}} options Refreshed PR event, repository read client and delegation write client.
  * @returns {Promise<void>} Completion of delegation reconciliation.
  */
 export async function reconcileDelegations({ event, readApi, writeApi, write = line => process.stdout.write(`${line}\n`) }) {
@@ -629,7 +631,7 @@ async function requestDelegatedReviews(pull, delegations, readApi, writeApi, wri
 
 function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReviewers, state, authorCredit = null, delegations = [], productApproval = null, techApproval = null) {
   return {
-    pull: { repository: pull.repository, number: pull.number, headSha: pull.headSha, author: pull.author },
+    pull: { repository: pull.repository, number: pull.number, headSha: pull.headSha, author: pull.author, shared: pull.shared },
     state,
     points: approvals.reduce((total, approval) => total + approval.points, authorCredit?.points ?? 0),
     authorCredit,
@@ -657,15 +659,35 @@ async function reviewerPermission(api, repository, login) {
   return response.permission.toLowerCase()
 }
 
+// The first code fence or HTML block ends the header. Later examples cannot declare an Operator.
 function operatorLogin(body) {
-  const lines = typeof body === 'string' ? body.split(/\r?\n/u) : []
-  const declarations = lines.filter(line => /^\s*operator\s*[:：]/iu.test(line))
-  const prefix = lines.slice(0, lines.indexOf(declarations[0]))
-  const match = /^ {0,3}operator[ \t]*[:：][ \t]*@([a-z0-9-]+)[ \t]*$/iu.exec(declarations[0])
-  if (declarations.length !== 1 || !match || !LOGIN.test(match[1])
-    || prefix.some(line => /<!--|^\s*(?:```|~~~|<)/u.test(line))) {
-    throw new Error('A turtle2099 PR requires exactly one line with Operator: @login or Operator： @login')
+  const lines = typeof body === 'string' ? body.split(/\r\n?|\n/u) : []
+  let leading = true
+  let declaration
+  let inComment = false
+  for (const line of lines) {
+    if (!line.trim()) continue
+    // The repository template starts with a standalone HTML comment.
+    if (inComment || (leading && /^ {0,3}<!--/u.test(line))) {
+      const end = line.indexOf('-->')
+      inComment = end === -1
+      if (!inComment && line.slice(end + 3).trim()) break
+      continue
+    }
+    leading = false
+    if (/<!--|^\s*(?:```|~~~|<)/u.test(line)) break
+    if (!/^\s*operator\s*[:：]/iu.test(line)) continue
+    if (declaration) throw new Error('Duplicate Operator declarations. Keep only one plain Operator line in the PR header.')
+    declaration = line
   }
+  if (!declaration) {
+    if (typeof body === 'string' && /operator\s*[:：]/iu.test(body)) {
+      throw new Error('Move the Operator line to the plain PR header, before code fences and HTML blocks.')
+    }
+    throw new Error('Missing Operator. A turtle2099 PR requires exactly one line with Operator: @login or Operator： @login.')
+  }
+  const match = /^ {0,3}operator[ \t]*[:：][ \t]*@([a-z0-9-]+)[ \t]*$/iu.exec(declaration)
+  if (!match || !LOGIN.test(match[1])) throw new Error('Invalid Operator format. Use Operator: @login or Operator： @login on its own line.')
   const login = match[1].toLowerCase()
   if (login === SHARED_LOGIN || login === PUBLISHER_LOGIN) {
     throw new Error('The Operator must be a different account from the shared bot and the approval publisher')
@@ -673,25 +695,55 @@ function operatorLogin(body) {
   return login
 }
 
+function verifyOperatorDescription(current, body, openerId, login) {
+  if (typeof current?.body !== 'string' || current.lastEditedAt === undefined || current.editor === undefined) {
+    throw new Error('GitHub did not return the PR description and edit metadata. Retry Operator verification.')
+  }
+  if (current.body !== body) throw new Error('The PR description changed during Operator verification. Retry with the current description.')
+  if (current.lastEditedAt === null) return
+  if (typeof current.lastEditedAt !== 'string' || !current.lastEditedAt || !current.editor?.id) {
+    throw new Error('GitHub did not identify the latest PR edit. Ask turtle2099 to confirm the Operator by saving the description.')
+  }
+  if (current.editor.id === openerId) return
+  // Revisions are newest first. An unidentified editor could be a more recent bot edit.
+  const edits = current.userContentEdits?.nodes
+  const unavailable = 'GitHub did not return the PR edit history needed to verify the Operator. Ask turtle2099 to save the description.'
+  if (!Array.isArray(edits)) throw new Error(unavailable)
+  for (const edit of edits) {
+    if (!edit?.editor?.id) throw new Error(unavailable)
+    if (edit.editor.id !== openerId) continue
+    if (typeof edit.diff !== 'string') throw new Error(unavailable)
+    let confirmed
+    try {
+      confirmed = operatorLogin(edit.diff)
+    } catch (error) {
+      throw new Error('The latest turtle2099 revision has no valid Operator. Ask the bot to save a valid declaration.', { cause: error })
+    }
+    if (confirmed !== login) throw new Error('The Operator differs from the latest turtle2099 revision. Ask the bot to confirm the change.')
+    return
+  }
+  throw new Error('No turtle2099 revision in the last ten edits. Ask the bot to confirm the Operator by saving the description.')
+}
+
 /**
- * Resolve the account that earns author credit and both logins excluded from review.
- * Drafts need only the opener so that a missing declaration cannot prevent retraction.
+ * Resolve a ready shared PR's Operator from the verified description. Drafts keep the
+ * opener so that a missing declaration cannot prevent retraction.
  * @param {unknown} event Refreshed pull-request event.
  * @param {ReturnType<typeof createGitHubApi>} readApi Read-only GitHub client.
- * @returns {Promise<ReturnType<typeof pullRequestFromEvent> & {authors: Set<string>}>} Pull request with its effective author.
+ * @returns {Promise<ReturnType<typeof pullRequestFromEvent> & {authors: Set<string>}>} The effective author's login (author) and GitHub node ID (authorId), the shared account flag and the lowercase logins excluded from review (authors).
  */
 export async function resolveApprovalPull(event, readApi) {
   const pull = pullRequestFromEvent(event)
   const opener = pull.author.toLowerCase()
   const authors = new Set([opener])
-  if (pull.draft || (opener !== SHARED_LOGIN && event.pull_request.user.id !== SHARED_USER_ID)) return { ...pull, authors }
+  if (pull.draft || !pull.shared) return { ...pull, authors }
   if (opener !== SHARED_LOGIN || event.pull_request.user.id !== SHARED_USER_ID) {
     throw new Error('The shared PR account no longer matches turtle2099')
   }
   const login = operatorLogin(event.pull_request.body)
   const [owner, name] = pull.repository.split('/')
   // Other writers can edit the description. Verify the current text and editor together with the account.
-  const response = await readApi('/graphql', {
+  const request = {
     method: 'POST',
     body: {
       query: `query($owner: String!, $name: String!, $number: Int!, $login: String!) {
@@ -705,24 +757,21 @@ export async function resolveApprovalPull(event, readApi) {
       }`,
       variables: { owner, name, number: pull.number, login },
     },
-  })
+  }
+  const lookupError = 'GitHub could not complete the Operator query. Check the login and PR read access, then retry.'
+  let response
+  try {
+    response = await readApi('/graphql', request)
+  } catch (error) {
+    throw new Error(lookupError, { cause: error })
+  }
+  if (response?.errors?.length) throw new Error(lookupError)
   const user = response?.data?.user
-  const current = response?.data?.repository?.pullRequest
-  if (response?.errors?.length || typeof user?.id !== 'string' || !user.id || user.id === pull.authorId
-    || validateLogin(user.login, 'Operator').toLowerCase() !== login) {
-    throw new Error('GitHub could not verify the Operator account')
+  if (typeof user?.id !== 'string' || !user.id || user.id === pull.authorId
+    || typeof user.login !== 'string' || !LOGIN.test(user.login) || user.login.toLowerCase() !== login) {
+    throw new Error('GitHub could not verify the Operator account. Check the declared login and use a different account from turtle2099.')
   }
-  if (current?.body !== event.pull_request.body || current.lastEditedAt === undefined) {
-    throw new Error('The PR description changed or GitHub could not verify its Operator')
-  }
-  if (current.lastEditedAt !== null && current.editor?.id !== pull.authorId) {
-    // GitHub lists the most recent description revisions first, including the initial body.
-    const edits = current.userContentEdits?.nodes
-    const botEdit = Array.isArray(edits) && edits.find(edit => edit?.editor?.id === pull.authorId)
-    if (!botEdit || operatorLogin(botEdit.diff) !== login) {
-      throw new Error('Ask turtle2099 to confirm the Operator in the PR description')
-    }
-  }
+  verifyOperatorDescription(response.data.repository?.pullRequest, event.pull_request.body, pull.authorId, login)
   authors.add(login)
   return { ...pull, author: user.login, authorId: user.id, authors }
 }
@@ -746,6 +795,7 @@ function pullRequestFromEvent(event) {
     draft: pull.draft,
     author,
     authorId: pull.user.node_id,
+    shared: author.toLowerCase() === SHARED_LOGIN || pull.user.id === SHARED_USER_ID,
     headSha,
   }
 }
