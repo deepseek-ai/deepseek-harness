@@ -3054,17 +3054,10 @@
     "d8296c2a2fe9a34d057a4b0ef5e79377f182ea7e187d7a12c5b02e703dea843b": 1,
     "df335f707be30f9333ecc111c09f29e2f56a46cade55a453d8268124ef49b48e": 1
   },
-  "packages/experimental/forge-github/src/compare.ts": {
-    "9592c96b44fa701ab5eb583321f8594a2948029c2e67b98582a64f7c4cf6fbf4": 1
-  },
   "packages/experimental/forge-github/src/gh.ts": {
     "4a1ca28c98e52694c05920449f4eaf7384b33453a3d0ea3df88999524d624f01": 1,
     "5b105ad391e47270b86019df10d3109e65b7b4c2ad521c0ab75eba5b20b4ce69": 1,
     "77dc264a60bbd067511acd75c24565323af7dfaf0ca165de56e8c3a6db170ead": 1
-  },
-  "packages/experimental/forge-github/src/graphql.ts": {
-    "30e7430f27d1e0430ac0d6a446bf46e40da58bf341f85643077a224162143cad": 1,
-    "da8f009e26bebfbb13fc769217746cc04ceca3a5e0c0858a43b9d49856092e42": 1
   },
   "packages/experimental/forge-github/src/index.ts": {
     "46d2068ce11842bf007170134bc4057b298e0085ac448bc0fedf0eaab55da341": 1,
@@ -3072,30 +3065,8 @@
     "7d9222a50aaf93b896f18f682376e725910d5c3c272fb1d130a0046f9d70622e": 1,
     "d5b0b961af72356cc6cb2cf39441d7e0c281c4f1360089aa06a8b8dce379d429": 1
   },
-  "packages/experimental/forge-github/src/overview.ts": {
-    "768ddf51732106996ad2ba12e41f946b10e1928cea8da103b2421830a0290182": 1,
-    "e64ee0e18e2ee9c4341439902e6d3ea08bd6b091e532eda043b0f8abbb81e686": 1
-  },
-  "packages/experimental/forge-github/src/provider.ts": {
-    "552517c5b4e5c5f6e508ad1db9965a3c7897c0a4ec0e83faddcf6b904bfec099": 1,
-    "7653095000893040d08f5d2d460284fec06aa508259ec0be51198f2126e551d6": 1,
-    "768ddf51732106996ad2ba12e41f946b10e1928cea8da103b2421830a0290182": 2,
-    "9592c96b44fa701ab5eb583321f8594a2948029c2e67b98582a64f7c4cf6fbf4": 2,
-    "a6e3736c61760e2a23775c6b86cac9e387be0bcc598d0dfc45fad48bbeb36636": 1,
-    "adebaee6a9db61f676c158feb84da507e3fbe088a6da12b35823a23545458127": 1,
-    "d5e38620ee47b0d04c293dc976ac87b709d4c9ee36c57d33eeffa430847e23da": 1,
-    "e64ee0e18e2ee9c4341439902e6d3ea08bd6b091e532eda043b0f8abbb81e686": 2
-  },
   "packages/experimental/forge-github/src/review.ts": {
     "d1c0979e81447685a3aab698f9c7be89bcf9e244b28a6a684a636ee8107506d2": 1
-  },
-  "packages/experimental/forge-github/src/urls.ts": {
-    "6a5efbc7a1a64f39db74e980e54e32697ea9fd604da476b19d7983e07a511abf": 1,
-    "740e9ee4151a27e8e591774f1c726787cd64d5714605c5685d5aa4125affa3d6": 1
-  },
-  "packages/experimental/forge-github/src/viewed.ts": {
-    "768ddf51732106996ad2ba12e41f946b10e1928cea8da103b2421830a0290182": 1,
-    "e64ee0e18e2ee9c4341439902e6d3ea08bd6b091e532eda043b0f8abbb81e686": 1
   },
   "packages/experimental/forge-gitlab/src/glab.ts": {
     "1faa98e12d88ab2a5aae32b20225e044dc1ac48635da87ce0ae204cd6e1c74ca": 1,
@@ -3106,20 +3077,6 @@
     "449b7eaf43660da8e9c7b8430b13d5b478aba4af0413d8978a98ab0ebd8cca10": 1,
     "a46ca21c8ac3ea0ba9af42c3f190254103d5e2f55b92d9ddab05b8ea5662ca6b": 1,
     "c4fe2972ad5253943f43fff8b0d30d2abd31a5b5d06648b393195d9652009dec": 1
-  },
-  "packages/experimental/forge-gitlab/src/provider.ts": {
-    "47a2f85f28502761553862f5c8a3762216277fbd4292f29bde616bc878b01992": 1,
-    "645fa9ffe240559f1fd545d799065fe705db36eb1567020cf46bfd34ba653ee9": 1,
-    "7653095000893040d08f5d2d460284fec06aa508259ec0be51198f2126e551d6": 1,
-    "831919fb1349a4031cbf66a7ee732030f1d900a34cf006386c0936db212e7f4f": 2,
-    "978bdf196255cc335bcd6a3cdea44c45909047bc929bf5802c8445b789f271c6": 1,
-    "99453b622143c1a4965390de36d93695f9a33705ed57b84bacb1941fe68975ba": 2,
-    "c8468cf164b5d5a291c66c43c7f5e13497eba3a81cc804ad8ce2728b23f9372e": 1,
-    "e015f7738ccf68385a46f66f588632e466a6416e0941eb1a3fc7f73fac3e8387": 1
-  },
-  "packages/experimental/forge-gitlab/src/urls.ts": {
-    "3b820707a77db0d4c2cd439a3104cd875b45783ecd9d529fcecc208510363e7e": 1,
-    "941e656fdb429c5621f4abb03ceb86ea17614b37f0dd02024cd78d9962702208": 1
   },
   "packages/experimental/forge-session/src/commands.ts": {
     "317d02fca8a4b72c65e5be9190c12d675292e834ae186766f470d6c567a72c39": 1,
@@ -3156,7 +3113,6 @@
     "859a5ad39d670eb8012620932abb08a15db6dfd090ab34f0f04dd6eec3c054d2": 1,
     "9089923833e657fd959726f34f1d645ace93400a7bf6f4e2a98048d3d3ddca45": 1,
     "9d9187f5530a3e47ed89df74e68dad4562582667f49d122e900e5b03d5a944a5": 1,
-    "afaaf2f39f8fd2654666c86d99d3707f98b73f59b0f5ecc11d9282249c7ec1fd": 1,
     "d71df37fe8b3d07c49afd8f63c5e53782d29ba7090fb1691bc657bf6f49dbf48": 1
   },
   "packages/shared-texture/frame-forwarding/src/client/content.ts": {

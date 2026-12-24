@@ -1810,7 +1810,7 @@ export interface CotTranslationPreferences {
 
 ## `@deepseek-ai/dsh-experimental-client-ui-forge`
 
-- `inject`: `forge` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
+- `inject`: `forge` · `forge:status` · `forge:actions` · `forge:code` · `forge:review` · `forge:discussion` · `forge:viewer` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
 - `source`: [`packages/experimental/client-ui-forge/src/types.ts`](../packages/experimental/client-ui-forge/src/types.ts)
 
 ```ts config-catalog
@@ -1981,7 +1981,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-experimental-forge-session`
 
-- `inject`: `forge` · `sessions` · `sessionProjections`
+- `inject`: `forge` · `forge:status` · `sessions` · `sessionProjections`
 - `source`: [`packages/experimental/forge-session/src/types.ts`](../packages/experimental/forge-session/src/types.ts)
 
 ```ts config-catalog

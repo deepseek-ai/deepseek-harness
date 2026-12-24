@@ -4,10 +4,10 @@ import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
-  ChangeRequestActivity, ChangeRequestDescription, ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure,
-  ForgeFailure, ForgeProvider,
-  ForgeReadiness, ForgeRepository, ForgeReviewData, ForgeReviewWrite, ForgeReviewWriteResult, ForgeThreadId, ForgeViewerFilter,
-  ForgeViewerList, ForgeViewerQuery,
+  ChangeRequestActivity, ChangeRequestDescription, ChangeRequestRef, ForgeActionFailure, ForgeActionProvider, ForgeCodeProvider,
+  ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRepository, ForgeReviewData, ForgeReviewersProvider, ForgeReviewProvider,
+  ForgeReviewWrite, ForgeReviewWriteResult, ForgeStatusProvider, ForgeThreadId, ForgeViewedProvider, ForgeViewerFilter, ForgeViewerList,
+  ForgeViewerProvider, ForgeViewerQuery,
 } from '@deepseek-ai/dsh-experimental-forge'
 import ForgePanelController from '../src/index.ts'
 import type {
@@ -122,7 +122,6 @@ class ViewerProvider implements ForgeProvider {
   readonly hosts = ['view.test']
   readonly label = 'Viewer'
   readonly changeRequestNoun = 'pull-request'
-  readonly viewer = { hosts: this.hosts, filters: new Set<ForgeViewerFilter>(['review-requested', 'authored']), maxItems: 30 }
   /** List reads in call order. */
   readonly queries: ForgeViewerQuery[] = []
   /** Answers each list read. */
@@ -130,13 +129,23 @@ class ViewerProvider implements ForgeProvider {
   /** Answers each count read. */
   count: () => Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure> = () => Promise.resolve(new Map([['review-requested', 4]]))
 
-  listForViewer(query: ForgeViewerQuery): Promise<ForgeViewerList | ForgeFailure> {
-    this.queries.push(query)
-    return this.list(query)
+  readonly viewer: ForgeViewerProvider = {
+    hosts: this.hosts, filters: new Set<ForgeViewerFilter>(['review-requested', 'authored']), maxItems: 30,
+    list: (query) => {
+      this.queries.push(query)
+      return this.list(query)
+    },
+    count: () => this.count(),
   }
 
-  countForViewer(): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure> {
-    return this.count()
+  readonly status: ForgeStatusProvider = {
+    fetch: refs => Promise.resolve(new Map(refs.map(target => [changeRequestKey(target), snapshot(target)]))),
+  }
+
+  readonly actions: ForgeActionProvider = { markReady: () => Promise.resolve(undefined), merge: () => Promise.resolve(undefined) }
+
+  readonly code: ForgeCodeProvider = {
+    diff: () => Promise.resolve(UNREAD), fileText: () => Promise.resolve(UNREAD), fileUrl: () => 'https://view.test/',
   }
 
   repositoryFromRemote(): ForgeRepository | undefined {
@@ -152,36 +161,12 @@ class ViewerProvider implements ForgeProvider {
     return `https://view.test/octo/demo/pull/${target.number}`
   }
 
-  fetch(refs: readonly ChangeRequestRef[]): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>> {
-    return Promise.resolve(new Map(refs.map(target => [changeRequestKey(target), snapshot(target)])))
-  }
-
   findByHead(): Promise<readonly ChangeRequestRef[]> {
     return Promise.resolve([])
   }
 
   readiness(): Promise<ForgeReadiness> {
     return Promise.resolve({ state: 'ready', message: null, signIn: null })
-  }
-
-  markReady(): Promise<ForgeActionFailure | undefined> {
-    return Promise.resolve(undefined)
-  }
-
-  merge(): Promise<ForgeActionFailure | undefined> {
-    return Promise.resolve(undefined)
-  }
-
-  diff(): Promise<string | ForgeFailure> {
-    return Promise.resolve(UNREAD)
-  }
-
-  fileText(): Promise<string | ForgeFailure> {
-    return Promise.resolve(UNREAD)
-  }
-
-  fileUrl(): string {
-    return 'https://view.test/'
   }
 }
 
@@ -221,7 +206,7 @@ describe('forgePanel.reviewChangeRequest', () => {
 
     await Promise.all([stream.stop(), joined.stop(), late.stop()])
     await expect(stream.pull()).resolves.toBeUndefined()
-    expect(opened.ctx.forge.latest(ref(7))).toBeUndefined()
+    expect(opened.ctx.forge.status.latest(ref(7))).toBeUndefined()
   })
 
   it('reads a change request at once for a stream that starts once its latest status is older than statusMaxAgeMs', async () => {
@@ -253,7 +238,7 @@ describe('forgePanel.reviewChangeRequest', () => {
 
   it('publishes a streamed change request again with the count of review changes announced for it', async () => {
     const opened = await page()
-    Object.assign(opened.provider, { writeReview: (): Promise<ForgeReviewWriteResult> => Promise.resolve({ ok: true }) })
+    Object.assign(opened.provider.review, { write: (): Promise<ForgeReviewWriteResult> => Promise.resolve({ ok: true }) })
     const seven = changeRequest(opened, pullUrl(7))
     const eight = changeRequest(opened, pullUrl(8))
     await seven.until(polled)
@@ -263,7 +248,7 @@ describe('forgePanel.reviewChangeRequest', () => {
     await expect(opened.ctx.forgePanel.reviewThreadWrite(pullUrl(7), write, signal)).resolves.toEqual({ ok: true })
     await seven.until(frame => frame.reviewRevision === 1)
     // A write of another plugin through `ctx.forge` counts as well.
-    await opened.ctx.forge.writeReview(ref(7), write, signal)
+    await opened.ctx.forge.review.write(ref(7), write, signal)
     await seven.until(frame => frame.reviewRevision === 2)
 
     await expect(changeRequest(opened, pullUrl(7)).pull()).resolves.toMatchObject({ reviewRevision: 2 })
@@ -283,7 +268,7 @@ describe('forgePanel review page reads', () => {
       body: 'Fixes the parser', labels: [{ name: 'bug', color: 'd73a4a' }], labelsTruncated: false, images: {}, imagesExpireAt: null,
       createdAt: '2026-11-01T00:00:00Z',
     }
-    Object.assign(opened.provider, { readDescription: () => Promise.resolve(description) })
+    Object.assign(opened.provider.discussion, { readDescription: () => Promise.resolve(description) })
     await expect(panel.reviewDescription(url, signal)).resolves.toEqual(description)
 
     // A provider that reads no activity has none to show; a read the host refused names the host's reason.
@@ -293,7 +278,7 @@ describe('forgePanel review page reads', () => {
       truncated: false, viewerCanComment: true,
     }
     const readActivity = vi.fn<() => Promise<ChangeRequestActivity | ForgeFailure>>(() => Promise.resolve(activity))
-    Object.assign(opened.provider, { readActivity })
+    Object.assign(opened.provider.discussion, { readActivity })
     await expect(panel.reviewActivity(url, signal)).resolves.toEqual(activity)
     readActivity.mockResolvedValueOnce({ code: 'rate-limited', message: 'slow down' })
     await expect(panel.reviewActivity(url, signal)).rejects.toMatchObject({ code: 'forgePanel/activity-failed', message: 'slow down' })
@@ -302,7 +287,7 @@ describe('forgePanel review page reads', () => {
     await expect(panel.reviewComment(url, 'Thanks', signal))
       .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider adds no comments' })
     const addComment = vi.fn<() => Promise<ForgeActionFailure | undefined>>(() => Promise.resolve(undefined))
-    Object.assign(opened.provider, { addComment })
+    Object.assign(opened.provider.discussion, { addComment })
     await expect(panel.reviewComment(url, ' Thanks\n', signal)).resolves.toBeUndefined()
     expect(addComment).toHaveBeenCalledWith(ref(7), ' Thanks\n', expect.any(AbortSignal))
     await expect(panel.reviewComment(url, ' \n', signal)).rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'The comment is empty' })
@@ -312,7 +297,7 @@ describe('forgePanel review page reads', () => {
 
     await expect(panel.reviewChecks(url, HEAD, signal))
       .rejects.toMatchObject({ code: 'forgePanel/checks-failed', message: 'This provider does not support complete check reads' })
-    Object.assign(opened.provider, { fetchChecks: () => Promise.resolve(snapshot(ref(7))) })
+    Object.assign(opened.provider.status, { fetchChecks: () => Promise.resolve(snapshot(ref(7))) })
     await expect(panel.reviewChecks(url, HEAD, signal)).resolves.toEqual(snapshot(ref(7)))
     await expect(panel.reviewChecks(url, 'b'.repeat(40), signal)).rejects.toMatchObject({ code: 'forgePanel/stale-head' })
 
@@ -321,7 +306,7 @@ describe('forgePanel review page reads', () => {
     await expect(panel.reviewCommits(url, signal)).resolves.toEqual(list)
     opened.provider.commitLists.set(7, { code: 'rate-limited', message: 'slow down' })
     await expect(panel.reviewCommits(url, signal)).rejects.toMatchObject({ code: 'forgePanel/diff-failed', message: 'slow down' })
-    delete opened.provider.commits
+    delete opened.provider.code.history
     await expect(panel.reviewCommits(url, signal)).resolves.toBeNull()
 
     opened.provider.texts.set(`${HEAD}:src/a.ts`, 'new\n')
@@ -331,8 +316,8 @@ describe('forgePanel review page reads', () => {
 
     await expect(panel.reviewViewed(url, HEAD, false, signal)).resolves.toBeNull()
     const marks = { headSha: HEAD, files: { 'src/a.ts': 'dismissed' as const }, truncated: false }
-    const viewedFiles = vi.fn<NonNullable<ForgeProvider['viewedFiles']>>(() => Promise.resolve(marks))
-    Object.assign(opened.provider, { viewedFiles, setViewed: () => Promise.resolve(undefined) })
+    const viewedFiles = vi.fn<NonNullable<ForgeViewedProvider['viewedFiles']>>(() => Promise.resolve(marks))
+    Object.assign(opened.provider.review, { viewed: { viewedFiles, setViewed: () => Promise.resolve(undefined) } })
     await expect(panel.reviewViewed(url, HEAD, false, signal)).resolves.toEqual(marks)
     // The marks are kept for the next read that is not fresh.
     await expect(panel.reviewViewed(url, HEAD, false, signal)).resolves.toEqual(marks)
@@ -346,8 +331,8 @@ describe('forgePanel review page reads', () => {
     const opened = await page()
     const panel = opened.ctx.forgePanel
     const url = pullUrl(7)
-    const readReview = vi.fn<NonNullable<ForgeProvider['readReview']>>((_ref, headSha) => Promise.resolve(review(headSha)))
-    Object.assign(opened.provider, { readReview, writeReview: (): Promise<ForgeReviewWriteResult> => Promise.resolve({ ok: true }) })
+    const readReview = vi.fn<NonNullable<ForgeReviewProvider['read']>>((_ref, headSha) => Promise.resolve(review(headSha)))
+    Object.assign(opened.provider.review, { read: readReview, write: (): Promise<ForgeReviewWriteResult> => Promise.resolve({ ok: true }) })
     opened.provider.patches.set(7, PATCH)
 
     await expect(panel.reviewDiff(url, null, signal))
@@ -389,8 +374,10 @@ describe('forgePanel review page actions', () => {
 
     await expect(panel.reviewSetViewed(url, viewed, signal))
       .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider keeps no viewed marks' })
-    const setViewed = vi.fn<NonNullable<ForgeProvider['setViewed']>>(() => Promise.resolve(undefined))
-    Object.assign(opened.provider, { viewedFiles: () => Promise.resolve({ headSha: HEAD, files: {}, truncated: false }), setViewed })
+    const setViewed = vi.fn<NonNullable<ForgeViewedProvider['setViewed']>>(() => Promise.resolve(undefined))
+    Object.assign(opened.provider.review, {
+      viewed: { viewedFiles: () => Promise.resolve({ headSha: HEAD, files: {}, truncated: false }), setViewed },
+    })
     await expect(panel.reviewSetViewed(url, viewed, signal)).resolves.toBeUndefined()
     await expect(panel.reviewSetViewed(url, { ...viewed, path: '' }, signal)).rejects.toThrow('Invalid viewed file')
     expect(setViewed).toHaveBeenCalledOnce()
@@ -403,24 +390,24 @@ describe('forgePanel review page actions', () => {
       .rejects.toMatchObject({ code: 'forgePanel/stale-head', message: 'Head branch was modified' })
     opened.provider.actionResult = { code: 'failed', message: 'Not a draft' }
     await expect(panel.reviewMarkReady(url, signal)).rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'Not a draft' })
-    expect(opened.provider.actions).toEqual(['ready 7', `merge 7 squash ${HEAD}`, `merge 7 rebase ${HEAD}`, 'ready 7'])
+    expect(opened.provider.calls).toEqual(['ready 7', `merge 7 squash ${HEAD}`, `merge 7 rebase ${HEAD}`, 'ready 7'])
 
     // A change of state reaches the provider as asked, and its refusal comes back with the host's reason.
-    opened.provider.actions.length = 0
+    opened.provider.calls.length = 0
     opened.provider.actionResult = undefined
     await panel.reviewChangeState(url, 'draft', signal)
     await panel.reviewChangeState(url, 'close', signal)
     opened.provider.actionResult = { code: 'failed', message: 'Already closed' }
     await expect(panel.reviewChangeState(url, 'reopen', signal)).rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'Already closed' })
-    expect(opened.provider.actions).toEqual(['state 7 draft', 'state 7 close', 'state 7 reopen'])
+    expect(opened.provider.calls).toEqual(['state 7 draft', 'state 7 close', 'state 7 reopen'])
     opened.provider.actionResult = undefined
 
     // The automatic merge reaches the provider as asked; one that sets none fails without asking the host.
     const on = { enabled: true as const, method: 'squash' as const, headSha: HEAD }
     await expect(panel.reviewSetAutoMerge(url, on, signal))
       .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider sets no automatic merge' })
-    const setAutoMerge = vi.fn<NonNullable<ForgeProvider['setAutoMerge']>>(() => Promise.resolve(undefined))
-    Object.assign(opened.provider, { setAutoMerge })
+    const setAutoMerge = vi.fn<NonNullable<ForgeActionProvider['setAutoMerge']>>(() => Promise.resolve(undefined))
+    Object.assign(opened.provider.actions, { setAutoMerge })
     await expect(panel.reviewSetAutoMerge(url, on, signal)).resolves.toBeUndefined()
     await expect(panel.reviewSetAutoMerge(url, { enabled: false }, signal)).resolves.toBeUndefined()
     expect(setAutoMerge.mock.calls.map(([target, request]) => [target, request])).toEqual([[ref(7), on], [ref(7), { enabled: false }]])
@@ -435,10 +422,11 @@ describe('forgePanel review page actions', () => {
       .rejects.toMatchObject({ code: 'forgePanel/reviewers-failed', message: 'This provider requests no reviews' })
     const candidates = [{ login: 'mona', name: 'Mona', avatarUrl: null, suggested: true }]
     const reviewers = [{ kind: 'user' as const, login: 'mona' }]
-    const requestReviews = vi.fn<NonNullable<ForgeProvider['requestReviews']>>(() => Promise.resolve(undefined))
-    const updateBranch = vi.fn<NonNullable<ForgeProvider['updateBranch']>>(() => Promise.resolve(undefined))
-    Object.assign(opened.provider, {
-      rerunChecks: () => Promise.resolve(undefined), requestReviews, reviewerCandidates: () => Promise.resolve(candidates), updateBranch,
+    const requestReviews = vi.fn<NonNullable<ForgeReviewersProvider['requestReviews']>>(() => Promise.resolve(undefined))
+    const updateBranch = vi.fn<NonNullable<ForgeActionProvider['updateBranch']>>(() => Promise.resolve(undefined))
+    Object.assign(opened.provider.actions, {
+      rerunChecks: () => Promise.resolve(undefined), updateBranch,
+      reviewers: { requestReviews, reviewerCandidates: () => Promise.resolve(candidates) },
     })
     await expect(panel.reviewRerunChecks(url, { headSha: HEAD }, signal)).resolves.toBeUndefined()
     await expect(panel.reviewReviewerCandidates(url, 'mo', signal)).resolves.toEqual(candidates)
@@ -466,9 +454,9 @@ describe('forgePanel review page actions', () => {
     await expect(panel.reviewSubmit(url, comment, signal)).resolves.toMatchObject({ ok: false, code: 'unsupported' })
     await expect(panel.reviewThreadWrite(url, write, signal))
       .resolves.toEqual({ ok: false, code: 'unsupported', message: 'This provider does not support review writes' })
-    const submitReview = vi.fn<NonNullable<ForgeProvider['submitReview']>>(() => Promise.resolve({ ok: true, url: `${url}#discussion_r1` }))
-    const writeReview = vi.fn<NonNullable<ForgeProvider['writeReview']>>(() => Promise.resolve({ ok: true }))
-    Object.assign(opened.provider, { submitReview, writeReview })
+    const submitReview = vi.fn<NonNullable<ForgeReviewProvider['submit']>>(() => Promise.resolve({ ok: true, url: `${url}#discussion_r1` }))
+    const writeReview = vi.fn<NonNullable<ForgeReviewProvider['write']>>(() => Promise.resolve({ ok: true }))
+    Object.assign(opened.provider.review, { submit: submitReview, write: writeReview })
     await expect(panel.reviewSubmit(url, comment, signal)).resolves.toEqual({ ok: true, url: `${url}#discussion_r1` })
     await expect(panel.reviewThreadWrite(url, write, signal)).resolves.toEqual({ ok: true })
 
@@ -483,7 +471,7 @@ describe('forgePanel review page actions', () => {
     const opened = await page()
     const panel = opened.ctx.forgePanel
     const fetchChecks = vi.fn(() => Promise.resolve(snapshot(ref(7))))
-    Object.assign(opened.provider, { fetchChecks })
+    Object.assign(opened.provider.status, { fetchChecks })
     const write: ForgeReviewWrite = { kind: 'resolve', headSha: HEAD, thread: brandString<ForgeThreadId>('thread-1'), resolved: true }
     const comment = { kind: 'comment' as const, headSha: HEAD, comment: { path: 'src/a.ts', side: 'R' as const, startLine: 1, endLine: 1, body: 'Nit' } }
     const requests: (() => Promise<unknown>)[] = [
@@ -515,7 +503,7 @@ describe('forgePanel review page actions', () => {
     for (const request of requests) {
       await expect(request()).rejects.toMatchObject({ code: 'forgePanel/unrecognized-url', message: 'No provider serves this change request URL' })
     }
-    expect([opened.provider.actions, opened.provider.fetches, fetchChecks.mock.calls]).toEqual([[], [], []])
+    expect([opened.provider.calls, opened.provider.fetches, fetchChecks.mock.calls]).toEqual([[], [], []])
   })
 
   it('refuses review page requests whose signal already aborted', async () => {
@@ -546,7 +534,7 @@ describe('forgePanel review page actions', () => {
     ]
 
     for (const request of requests) await expect(request()).rejects.toThrow('closed')
-    expect(opened.provider.actions).toEqual([])
+    expect(opened.provider.calls).toEqual([])
   })
 })
 

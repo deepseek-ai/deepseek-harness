@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { GitLabApi } from '../src/api.ts'
 import { DESCRIPTION_QUERY, readDescription } from '../src/description.ts'
 import type { GlabOutput } from '../src/glab.ts'
-import { app, fakeGlab, HOST, json, merge, output, sent } from './fixtures.ts'
+import { app, fakeGlab, HOST, invalidArgument, json, merge, output, sent } from './fixtures.ts'
 
 const signal = new AbortController().signal
 
@@ -77,7 +77,7 @@ describe('GitLab descriptions', () => {
   it('rejects a project path GitLab cannot hold before any request', async () => {
     const { subject, calls } = api(answer(null))
     await expect(readDescription(subject, merge(6, { ...app, name: 'a b' }), signal))
-      .rejects.toThrow('forge-gitlab: invalid project "group/sub/a b"')
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid project "group/sub/a b"')))
     expect(calls).toEqual([])
   })
 })

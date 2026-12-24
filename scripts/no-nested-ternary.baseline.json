@@ -2004,9 +2004,6 @@
     "e486aae257a62ad44bf26b95555e32ddef88fbb673d2b085bef9c9362ccf106f": 1,
     "eb5fb7b70bb901c915c5c0ebe4bdcc997e72b7e14634809d55162177ae85130e": 1
   },
-  "packages/experimental/forge-github/src/provider.ts": {
-    "b71a331d99d98740719aae1cd2b6683352cc6236b505641727be356341fd537c": 1
-  },
   "packages/experimental/forge-github/src/threads.ts": {
     "409b6a5c8de46a620210628fd8f0e6a8dd548309c51ba551935f8896ec132f36": 1,
     "7ade03115ad2889dab8226cd43069f5a6ad69091bb7c97dc691e750ad2131e29": 1,
@@ -2026,9 +2023,6 @@
   },
   "packages/experimental/forge-gitlab/src/diff.ts": {
     "76b1ae71385a799fec32596431c5f00a9c0f319bfbe89268502c02d0f6419384": 1
-  },
-  "packages/experimental/forge-gitlab/src/provider.ts": {
-    "e85b8263c0e8b08d9c393a7b402749e6106c38a9e27e4f2651db8d4ef03e4ff6": 1
   },
   "packages/experimental/forge-gitlab/src/review.ts": {
     "008735f88c3009d2b2998bfe9b71b93ea707639ad88920e2aedfdac0dd220533": 1
@@ -2062,9 +2056,6 @@
   },
   "packages/experimental/forge-session/src/commands.ts": {
     "592721e6e652415452227d7456fc7a75edfbb8c0e2b7b4cb1cfce0425587a609": 1
-  },
-  "packages/experimental/forge/src/index.ts": {
-    "02ed44196808b194ebfaba5387ef95eb75f5a5f0f536452ddb2bd60ac8377fef": 2
   },
   "packages/experimental/hooks-claude-code/src/config.ts": {
     "48df439b8a2ef987a1734e1d58b48348b4fafb2bb2109c6781247ca4163c6ba1": 1

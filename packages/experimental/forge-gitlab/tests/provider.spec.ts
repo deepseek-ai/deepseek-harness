@@ -7,7 +7,7 @@ import { GitLabProvider } from '../src/provider.ts'
 import type { GitLabLimits } from '../src/provider.ts'
 import type { MergeRequestNode } from '../src/status.ts'
 import { VIEWER_COUNT_QUERY, VIEWER_INVOLVED_QUERY, VIEWER_LIST_QUERIES, VIEWER_NAME_QUERY } from '../src/viewer.ts'
-import { app, fakeGlab, HOST, json, merge, mrPath, output, pathOf, sent, sha } from './fixtures.ts'
+import { app, fakeGlab, HOST, invalidArgument, json, merge, mrPath, output, pathOf, sent, sha } from './fixtures.ts'
 import type { GlabCall } from './fixtures.ts'
 import { job, mergeRequestNode, PIPELINE } from './status.spec.ts'
 
@@ -85,7 +85,7 @@ describe('GitLab provider addressing', () => {
 
   it('builds canonical merge request and file URLs', () => {
     expect(subject.changeRequestUrl(merge(6))).toBe(`https://${HOST}/group/sub/app/-/merge_requests/6`)
-    expect(subject.fileUrl(merge(6), sha('a'), 'docs/a b.md')).toBe(`https://${HOST}/group/sub/app/-/blob/${sha('a')}/docs/a%20b.md`)
+    expect(subject.code.fileUrl(merge(6), sha('a'), 'docs/a b.md')).toBe(`https://${HOST}/group/sub/app/-/blob/${sha('a')}/docs/a%20b.md`)
   })
 })
 
@@ -95,7 +95,7 @@ describe('GitLab provider status', () => {
       if (path === 'graphql') return statusAnswer(call, { 1: project(mergeRequestNode({ iid: '1' })), 2: project(mergeRequestNode({ iid: '2' }), true), 3: null })
       return json([{ iid: 9, title: 'Bug', state: 'opened', web_url: `https://${HOST}/group/sub/app/-/issues/9` }])
     })
-    const results = await subject.fetch([merge(1), merge(2), merge(3), merge(4), merge(5, { ...app, host: 'elsewhere.test' })], signal)
+    const results = await subject.status.fetch([merge(1), merge(2), merge(3), merge(4), merge(5, { ...app, host: 'elsewhere.test' })], signal)
     expect(results.get(changeRequestKey(merge(1)))).toMatchObject({ state: 'open', mergeMethods: ['merge', 'squash'], closingIssues: [{ number: 9 }] })
     expect(results.get(changeRequestKey(merge(2)))).toMatchObject({ mergeMethods: ['rebase', 'squash'] })
     expect(results.get(changeRequestKey(merge(3)))).toEqual({ code: 'not-found', message: 'merge request 3 was not found' })
@@ -119,7 +119,7 @@ describe('GitLab provider status', () => {
       if (count > 1) return output(JSON.stringify({ errors: [{ message: 'Query has complexity of 270, which exceeds max complexity of 250' }] }), 1)
       return sent(call).variables.i0 === '3' ? output('', 1, 'glab: 502 Bad Gateway (HTTP 502)') : statusAnswer(call, { 1: project(mergeRequestNode()), 2: project(mergeRequestNode()) })
     }, { statusBatchSize: 3 })
-    const results = await subject.fetch([merge(1), merge(2), merge(3)], signal)
+    const results = await subject.status.fetch([merge(1), merge(2), merge(3)], signal)
     expect([...results.values()].map(result => 'code' in result ? result.code : result.state)).toEqual(['open', 'open', 'unavailable'])
     expect(calls.filter(call => call.args.includes('graphql'))).toHaveLength(5)
   })
@@ -128,7 +128,7 @@ describe('GitLab provider status', () => {
     const { subject, calls } = provider((path, call) => path === 'graphql'
       ? statusAnswer(call, { 1: project(mergeRequestNode({ mergeStatusEnum: 'CANNOT_BE_MERGED_RECHECK', detailedMergeStatus: 'CONFLICT' })), 2: project(mergeRequestNode()) })
       : path === mrPath(1) ? json({ iid: 1 }) : noIssues())
-    const results = await subject.fetch([merge(1), merge(2)], signal)
+    const results = await subject.status.fetch([merge(1), merge(2)], signal)
     expect([...results.values()].map(result => 'code' in result ? result.code : result.mergeability)).toEqual(['unknown', 'mergeable'])
     expect(calls.filter(call => call.args.at(-1) === mrPath(1))).toHaveLength(1)
     expect(calls.filter(call => call.args.at(-1) === mrPath(2))).toHaveLength(0)
@@ -139,7 +139,7 @@ describe('GitLab provider status', () => {
     const on = mergeRequestNode({ autoMergeEnabled: true, mergeUser: { username: 'lin' }, userPermissions })
     const readAs = async (viewer: string) => {
       const { subject } = provider((path, call) => path === 'graphql' ? statusAnswer(call, { 1: project(on) }, viewer) : noIssues())
-      return (await subject.fetch([merge(1)], signal)).get(changeRequestKey(merge(1)))
+      return (await subject.status.fetch([merge(1)], signal)).get(changeRequestKey(merge(1)))
     }
     await expect(readAs('octo')).resolves.toMatchObject({
       autoMerge: { enabled: true, method: 'merge', enabledBy: 'lin', canEnable: false, canDisable: true },
@@ -149,7 +149,7 @@ describe('GitLab provider status', () => {
 
   it('reports an answer it cannot read as unavailable', async () => {
     const { subject } = provider((path, call) => path === 'graphql' ? statusAnswer(call, { 1: { mergeRequestsFfOnlyEnabled: 'no' } }) : noIssues())
-    await expect(subject.fetch([merge(1)], signal)).resolves.toEqual(new Map([[changeRequestKey(merge(1)), { code: 'unavailable', message: 'unexpected GitLab response to the status read' }]]))
+    await expect(subject.status.fetch([merge(1)], signal)).resolves.toEqual(new Map([[changeRequestKey(merge(1)), { code: 'unavailable', message: 'unexpected GitLab response to the status read' }]]))
   })
 
   it('reuses closing issues read at the same update time and keeps the last list when a read fails', async () => {
@@ -157,7 +157,7 @@ describe('GitLab provider status', () => {
     let issues: GlabOutput = json([{ iid: 9, title: 'Bug', state: 'closed', web_url: `https://${HOST}/group/sub/app/-/issues/9` }])
     const { subject, calls } = provider((path, call) => path === 'graphql' ? statusAnswer(call, { 1: project(mergeRequestNode({ updatedAt })) }) : issues)
     const closing = async () => {
-      const result = (await subject.fetch([merge(1)], signal)).get(changeRequestKey(merge(1))) as ChangeRequestSnapshot
+      const result = (await subject.status.fetch([merge(1)], signal)).get(changeRequestKey(merge(1))) as ChangeRequestSnapshot
       return [result.closingIssues.map(issue => issue.number), result.closingIssuesTruncated]
     }
     await expect(closing()).resolves.toEqual([[9], false])
@@ -167,7 +167,7 @@ describe('GitLab provider status', () => {
     issues = output('', 1, 'glab: (HTTP 500)')
     await expect(closing()).resolves.toEqual([[9], true])
     const { subject: fresh } = provider((path, call) => path === 'graphql' ? statusAnswer(call, { 1: project(mergeRequestNode()) }) : json({ unexpected: true }))
-    expect((await fresh.fetch([merge(1)], signal)).get(changeRequestKey(merge(1))))
+    expect((await fresh.status.fetch([merge(1)], signal)).get(changeRequestKey(merge(1))))
       .toMatchObject({ closingIssues: [], closingIssuesTruncated: true })
   })
 
@@ -181,7 +181,7 @@ describe('GitLab provider status', () => {
       }
       return statusAnswer(call, { 6: project(mergeRequestNode({ headPipeline: pipeline(page(['a'], 'c1')) })) })
     })
-    const result = await subject.fetchChecks(merge(6), signal)
+    const result = await subject.status.fetchChecks(merge(6), signal)
     expect('checks' in result ? [result.checks.map(check => check.name), result.checksTruncated] : result).toEqual([['a', 'b', 'c'], false])
     expect(sent(calls.find(call => call.args.includes('graphql'))).variables.jobs).toBe(100)
   })
@@ -200,16 +200,16 @@ describe('GitLab provider status', () => {
       if (sent(call).query.includes('after: $cursor')) return next()
       return statusAnswer(call, { 6: project(mergeRequestNode({ headPipeline: pipeline({ pageInfo: pageInfo ?? { hasNextPage: true, endCursor: 'c1' }, nodes: [] }) })) })
     }, { maxOutputBytes: 4000 })
-    await expect(subject.fetchChecks(merge(6), signal)).resolves.toEqual(failure)
+    await expect(subject.status.fetchChecks(merge(6), signal)).resolves.toEqual(failure)
   })
 
   it('reads a merge request without a pipeline as having no checks', async () => {
     const { subject } = provider((path, call) => path === 'graphql' ? statusAnswer(call, { 6: project(mergeRequestNode({ headPipeline: null })) }) : noIssues())
-    await expect(subject.fetchChecks(merge(6), signal)).resolves.toMatchObject({ checks: [], checksTruncated: false, checksRollup: 'none' })
+    await expect(subject.status.fetchChecks(merge(6), signal)).resolves.toMatchObject({ checks: [], checksTruncated: false, checksRollup: 'none' })
   })
 
   it('refuses a check read on an unserved host', async () => {
-    await expect(provider(() => json({})).subject.fetchChecks(merge(6, { ...app, host: 'elsewhere.test' }), signal)).resolves.toMatchObject({ code: 'unavailable' })
+    await expect(provider(() => json({})).subject.status.fetchChecks(merge(6, { ...app, host: 'elsewhere.test' }), signal)).resolves.toMatchObject({ code: 'unavailable' })
   })
 })
 
@@ -223,15 +223,19 @@ describe('GitLab provider lookups and readiness', () => {
   })
 
   it.each([
-    [(path: string) => path.endsWith('app') ? output('', 1, 'glab: (HTTP 404)') : json([]), 'forge-gitlab: head branch lookup failed: (HTTP 404)'],
-    [(path: string) => path.endsWith('app') ? json({ default_branch: null }) : output('', 1, 'glab: (HTTP 500)'), 'forge-gitlab: head branch lookup failed: (HTTP 500)'],
-    [(path: string) => path.endsWith('app') ? json({}) : json([]), 'forge-gitlab: unexpected GitLab response to the head branch lookup'],
-  ])('rejects a lookup GitLab did not answer', async (answer, message) => {
-    await expect(provider(answer).subject.findByHead(app, 'feat', signal)).rejects.toThrow(message)
+    [(path: string) => path.endsWith('app') ? output('', 1, 'glab: (HTTP 404)') : json([]),
+      'not-found', 'forge-gitlab: head branch lookup failed: (HTTP 404)'],
+    [(path: string) => path.endsWith('app') ? json({ default_branch: null }) : output('', 1, 'glab: (HTTP 500)'),
+      'unavailable', 'forge-gitlab: head branch lookup failed: (HTTP 500)'],
+    [(path: string) => path.endsWith('app') ? json({}) : json([]),
+      'unavailable', 'forge-gitlab: unexpected GitLab response to the head branch lookup'],
+  ])('reports a lookup GitLab did not answer', async (answer, code, message) => {
+    await expect(provider(answer).subject.findByHead(app, 'feat', signal)).resolves.toEqual({ code, message })
   })
 
-  it('rejects a lookup on an unserved host', async () => {
-    await expect(provider(() => json([])).subject.findByHead({ ...app, host: 'elsewhere.test' }, 'feat', signal)).rejects.toThrow('does not serve elsewhere.test')
+  it('reports a lookup on an unserved host', async () => {
+    await expect(provider(() => json([])).subject.findByHead({ ...app, host: 'elsewhere.test' }, 'feat', signal))
+      .resolves.toEqual({ code: 'unavailable', message: "forge-gitlab does not serve elsewhere.test; add it to the provider's hosts setting" })
   })
 
   it('reports readiness with the sign-in command glab needs', async () => {
@@ -249,7 +253,7 @@ describe('GitLab provider lookups and readiness', () => {
 describe('GitLab provider actions', () => {
   it('marks a draft ready through GraphQL', async () => {
     const { subject, calls } = provider(() => json({ data: { mergeRequestSetDraft: { errors: [] } } }))
-    await expect(subject.markReady(merge(6), signal)).resolves.toBeUndefined()
+    await expect(subject.actions.markReady(merge(6), signal)).resolves.toBeUndefined()
     expect(calls[0]?.args).toEqual(['api', '--hostname', HOST, 'graphql', '--input', '-', '-H', 'Content-Type: application/json'])
     expect(sent(calls[0]).variables).toEqual({ path: 'group/sub/app', iid: '6' })
   })
@@ -260,7 +264,7 @@ describe('GitLab provider actions', () => {
     ['reopen', 'mergeRequestUpdate', 'state: OPEN'],
   ] as const)('makes the change of state %s through the %s mutation', async (change, mutation, input) => {
     const { subject, calls } = provider(() => json({ data: { [mutation]: { errors: [] } } }))
-    await expect(subject.changeState(merge(6), change, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.changeState(merge(6), change, signal)).resolves.toBeUndefined()
     expect(sent(calls[0])).toEqual({
       query: `mutation($path: ID!, $iid: String!) { ${mutation}(input: { projectPath: $path, iid: $iid, ${input} }) { errors } }`,
       variables: { path: 'group/sub/app', iid: '6' },
@@ -269,9 +273,9 @@ describe('GitLab provider actions', () => {
 
   it('reports a change of state GitLab did not take, and refuses an unserved host', async () => {
     const refused = json({ data: { mergeRequestUpdate: { errors: ['Cannot close a merged merge request'] } } })
-    await expect(provider(() => refused).subject.changeState(merge(6), 'close', signal))
+    await expect(provider(() => refused).subject.actions.changeState(merge(6), 'close', signal))
       .resolves.toEqual({ code: 'failed', message: 'Cannot close a merged merge request' })
-    await expect(provider(() => json({})).subject.changeState(merge(6, { ...app, host: 'elsewhere.test' }), 'close', signal))
+    await expect(provider(() => json({})).subject.actions.changeState(merge(6, { ...app, host: 'elsewhere.test' }), 'close', signal))
       .resolves.toMatchObject({ code: 'failed' })
   })
 
@@ -281,13 +285,13 @@ describe('GitLab provider actions', () => {
     [json({ unexpected: true }), { code: 'unknown', message: 'unexpected GitLab response to mergeRequestSetDraft' }],
     [output('', 1, 'glab: 401 Unauthorized (HTTP 401)'), { code: 'unauthenticated', message: '401 Unauthorized (HTTP 401)' }],
   ])('reports a ready mark GitLab did not take', async (answer, failure) => {
-    await expect(provider(() => answer).subject.markReady(merge(6), signal)).resolves.toEqual(failure)
+    await expect(provider(() => answer).subject.actions.markReady(merge(6), signal)).resolves.toEqual(failure)
   })
 
   it('merges at the confirmed head with the chosen squashing', async () => {
     const { subject, calls } = provider(() => json({ state: 'merged' }))
-    await expect(subject.merge(merge(6), { method: 'squash', headSha: sha('a') }, signal)).resolves.toBeUndefined()
-    await expect(subject.merge(merge(6), { method: 'rebase', headSha: sha('a') }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.merge(merge(6), { method: 'squash', headSha: sha('a') }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.merge(merge(6), { method: 'rebase', headSha: sha('a') }, signal)).resolves.toBeUndefined()
     expect(calls.map(call => call.args.slice(3))).toEqual([
       ['-X', 'PUT', `${mrPath(6)}/merge`, '-f', `sha=${sha('a')}`, '-F', 'squash=true'],
       ['-X', 'PUT', `${mrPath(6)}/merge`, '-f', `sha=${sha('a')}`, '-F', 'squash=false'],
@@ -295,21 +299,21 @@ describe('GitLab provider actions', () => {
   })
 
   it('reports a merge GitLab refused, and refuses an unserved host or an invalid head', async () => {
-    await expect(provider(() => output('', 1, 'glab: 409 SHA does not match HEAD of source branch (HTTP 409)')).subject.merge(merge(6), { method: 'merge', headSha: sha('a') }, signal))
+    await expect(provider(() => output('', 1, 'glab: 409 SHA does not match HEAD of source branch (HTTP 409)')).subject.actions.merge(merge(6), { method: 'merge', headSha: sha('a') }, signal))
       .resolves.toEqual({ code: 'stale', message: '409 SHA does not match HEAD of source branch (HTTP 409)' })
-    await expect(provider(() => output('', 1, 'glab: 405 Method Not Allowed (HTTP 405)')).subject.merge(merge(6), { method: 'merge', headSha: sha('a') }, signal))
+    await expect(provider(() => output('', 1, 'glab: 405 Method Not Allowed (HTTP 405)')).subject.actions.merge(merge(6), { method: 'merge', headSha: sha('a') }, signal))
       .resolves.toEqual({ code: 'failed', message: '405 Method Not Allowed (HTTP 405)' })
     const unserved = merge(6, { ...app, host: 'elsewhere.test' })
-    await expect(provider(() => json({})).subject.merge(unserved, { method: 'merge', headSha: sha('a') }, signal)).resolves.toMatchObject({ code: 'failed' })
-    await expect(provider(() => json({})).subject.markReady(unserved, signal)).resolves.toMatchObject({ code: 'failed' })
-    await expect(provider(() => json({})).subject.merge(merge(6), { method: 'merge', headSha: 'HEAD' }, signal)).rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
+    await expect(provider(() => json({})).subject.actions.merge(unserved, { method: 'merge', headSha: sha('a') }, signal)).resolves.toMatchObject({ code: 'failed' })
+    await expect(provider(() => json({})).subject.actions.markReady(unserved, signal)).resolves.toMatchObject({ code: 'failed' })
+    await expect(provider(() => json({})).subject.actions.merge(merge(6), { method: 'merge', headSha: 'HEAD' }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
   })
 
   it('turns the automatic merge on at the confirmed head through GraphQL and off through one REST request', async () => {
     const accepted = json({ data: { mergeRequestAccept: { errors: [] } } })
     const { subject, calls } = provider(path => path === 'graphql' ? accepted : json({ iid: 6 }))
-    await expect(subject.setAutoMerge(merge(6), { enabled: true, method: 'squash', headSha: sha('a') }, signal)).resolves.toBeUndefined()
-    await expect(subject.setAutoMerge(merge(6), { enabled: false }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.setAutoMerge(merge(6), { enabled: true, method: 'squash', headSha: sha('a') }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.setAutoMerge(merge(6), { enabled: false }, signal)).resolves.toBeUndefined()
     expect(calls.map(call => call.args.slice(3))).toEqual([
       ['graphql', '--input', '-', '-H', 'Content-Type: application/json'], ['-X', 'POST', `${mrPath(6)}/cancel_auto_merge`],
     ])
@@ -320,18 +324,18 @@ describe('GitLab provider actions', () => {
     const unserved = merge(6, { ...app, host: 'elsewhere.test' })
     const { subject, calls } = provider(() => json({}))
     for (const request of [{ enabled: true, method: 'merge', headSha: sha('a') }, { enabled: false }] as const) {
-      await expect(subject.setAutoMerge(unserved, request, signal)).resolves.toEqual({
+      await expect(subject.actions.setAutoMerge(unserved, request, signal)).resolves.toEqual({
         code: 'failed', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting',
       })
     }
-    await expect(subject.setAutoMerge(merge(6), { enabled: true, method: 'merge', headSha: 'HEAD' }, signal))
-      .rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
+    await expect(subject.actions.setAutoMerge(merge(6), { enabled: true, method: 'merge', headSha: 'HEAD' }, signal))
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
     expect(calls).toEqual([])
   })
 
   it('adds a comment through one request that creates a note', async () => {
     const { subject, calls } = provider(() => json({ id: 41, body: 'Thanks.\n\nMerging after the pipeline.' }))
-    await expect(subject.addComment(merge(6), 'Thanks.\n\nMerging after the pipeline.', signal)).resolves.toBeUndefined()
+    await expect(subject.discussion.addComment(merge(6), 'Thanks.\n\nMerging after the pipeline.', signal)).resolves.toBeUndefined()
     expect(calls.map(call => call.args)).toEqual([
       ['api', '--hostname', HOST, '-X', 'POST', `${mrPath(6)}/notes`, '--input', '-', '-H', 'Content-Type: application/json'],
     ])
@@ -349,13 +353,13 @@ describe('GitLab provider actions', () => {
       { code: 'unknown', message: 'unexpected GitLab response to the comment' }],
   ])('reports a comment GitLab %s, sending it once', async (_label, answer, failure) => {
     const { subject, calls } = provider(() => answer)
-    await expect(subject.addComment(merge(6), '/close', signal)).resolves.toEqual(failure)
+    await expect(subject.discussion.addComment(merge(6), '/close', signal)).resolves.toEqual(failure)
     expect(calls).toHaveLength(1)
   })
 
   it('refuses a comment on an unserved host without a request', async () => {
     const { subject, calls } = provider(() => json({ id: 41 }))
-    await expect(subject.addComment(merge(6, { ...app, host: 'elsewhere.test' }), 'Thanks.', signal)).resolves.toEqual({
+    await expect(subject.discussion.addComment(merge(6, { ...app, host: 'elsewhere.test' }), 'Thanks.', signal)).resolves.toEqual({
       code: 'failed', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting',
     })
     expect(calls).toEqual([])
@@ -380,22 +384,22 @@ describe('GitLab provider reads', () => {
       if (path.includes('/raw?ref=')) return output(path.includes(sha('b')) ? 'a\n' : 'b\n')
       return files('', { collapsed: true })
     })
-    await expect(subject.diff(merge(6), sha('a'), signal)).resolves.toBe('diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,1 @@\n-a\n+b\n')
+    await expect(subject.code.diff(merge(6), sha('a'), signal)).resolves.toBe('diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,1 @@\n-a\n+b\n')
     expect(calls.map(call => call.args.at(-1))).toContain(`${mrPath(6)}/versions/41?unidiff=true`)
   })
 
   it('reports a moved head, and refuses unserved hosts and invalid commits', async () => {
-    await expect(provider(() => versions).subject.diff(merge(6), sha('d'), signal)).resolves.toMatchObject({ code: 'stale' })
+    await expect(provider(() => versions).subject.code.diff(merge(6), sha('d'), signal)).resolves.toMatchObject({ code: 'stale' })
     const unserved = merge(6, { ...app, host: 'elsewhere.test' })
     const { subject } = provider(() => json({}))
     for (const read of [
-      subject.diff(unserved, sha('a'), signal), subject.fileText(unserved, sha('a'), 'a', signal), subject.commits(unserved, signal),
-      subject.compare(unserved, sha('a'), sha('b'), signal), subject.mergeBase(unserved, sha('a'), sha('b'), signal), subject.readReview(unserved, sha('a'), signal),
+      subject.code.diff(unserved, sha('a'), signal), subject.code.fileText(unserved, sha('a'), 'a', signal), subject.code.history.commits(unserved, signal),
+      subject.code.history.compare(unserved, sha('a'), sha('b'), signal), subject.code.mergeBase(unserved, sha('a'), sha('b'), signal), subject.review.read(unserved, sha('a'), signal),
     ]) await expect(read).resolves.toMatchObject({ code: 'unavailable' })
-    await expect(subject.diff(merge(6), 'HEAD', signal)).rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
-    await expect(subject.fileText(merge(6), 'HEAD', 'a', signal)).rejects.toThrow('forge-gitlab: invalid commit "HEAD"')
-    await expect(subject.compare(merge(6), 'HEAD', sha('a'), signal)).rejects.toThrow('forge-gitlab: invalid commits')
-    await expect(subject.mergeBase(merge(6), sha('a'), 'HEAD', signal)).rejects.toThrow('forge-gitlab: invalid commits')
+    await expect(subject.code.diff(merge(6), 'HEAD', signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
+    await expect(subject.code.fileText(merge(6), 'HEAD', 'a', signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid commit "HEAD"')))
+    await expect(subject.code.history.compare(merge(6), 'HEAD', sha('a'), signal)).rejects.toThrow(expect.objectContaining(invalidArgument(`forge-gitlab: invalid commits "HEAD..${sha('a')}"`)))
+    await expect(subject.code.mergeBase(merge(6), sha('a'), 'HEAD', signal)).rejects.toThrow(expect.objectContaining(invalidArgument(`forge-gitlab: invalid commits "${sha('a')}..HEAD"`)))
   })
 
   it('reads file texts, commits, comparisons, and merge bases', async () => {
@@ -406,15 +410,15 @@ describe('GitLab provider reads', () => {
       if (path.includes('/compare?')) return json({ diffs: [], compare_timeout: false })
       return json({})
     })
-    await expect(subject.fileText(merge(6), sha('a'), 'a.ts', signal)).resolves.toBe('text')
-    await expect(subject.commits(merge(6), signal)).resolves.toMatchObject({ headSha: sha('a'), truncated: false })
-    await expect(subject.compare(merge(6), sha('b'), sha('a'), signal)).resolves.toBe('')
+    await expect(subject.code.fileText(merge(6), sha('a'), 'a.ts', signal)).resolves.toBe('text')
+    await expect(subject.code.history.commits(merge(6), signal)).resolves.toMatchObject({ headSha: sha('a'), truncated: false })
+    await expect(subject.code.history.compare(merge(6), sha('b'), sha('a'), signal)).resolves.toBe('')
     const collapsed = provider(path => path.includes('/raw?ref=') ? output('x\n') : json({ diffs: [{
       old_path: 'a.ts', new_path: 'a.ts', a_mode: '100644', b_mode: '100644', new_file: true, renamed_file: false, deleted_file: false, diff: '', collapsed: true,
     }] }))
-    await expect(collapsed.subject.compare(merge(6), sha('b'), sha('a'), signal))
+    await expect(collapsed.subject.code.history.compare(merge(6), sha('b'), sha('a'), signal))
       .resolves.toBe('diff --git a/a.ts b/a.ts\nnew file mode 100644\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,1 @@\n+x\n')
-    await expect(subject.mergeBase(merge(6), sha('b'), sha('a'), signal)).resolves.toBe(sha('c'))
+    await expect(subject.code.mergeBase(merge(6), sha('b'), sha('a'), signal)).resolves.toBe(sha('c'))
   })
 
   /** A merge request whose only thread is outdated at version `version` and whose newest version is at `sha('a')`. */
@@ -437,24 +441,24 @@ describe('GitLab provider reads', () => {
 
   it('cuts an outdated thread\'s hunk from its version and keeps the version for later reads', async () => {
     const { subject, calls } = provider(outdated('collected', () => files('--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n'), () => output('')))
-    expect(hunkOf(await subject.readReview(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
-    expect(hunkOf(await subject.readReview(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
+    expect(hunkOf(await subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
+    expect(hunkOf(await subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
     expect(calls.filter(call => call.args.at(-1)?.includes('/versions/40'))).toHaveLength(1)
   })
 
   it('compares the file\'s texts when GitLab dropped the version\'s files or the version lacks the file', async () => {
     const raw = (path: string): GlabOutput => output(path.includes(sha('8')) ? 'a\nb\n' : 'a\nB\n')
     const dropped = provider(outdated('without_files', () => output('', 1, 'not read'), raw))
-    expect(hunkOf(await dropped.subject.readReview(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
+    expect(hunkOf(await dropped.subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
     expect(dropped.calls.some(call => call.args.at(-1)?.includes('/versions/40'))).toBe(false)
     const empty = provider(outdated('collected', () => files(''), raw))
-    expect(hunkOf(await empty.subject.readReview(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
+    expect(hunkOf(await empty.subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
     const unreadable = provider(outdated('collected', () => output('', 1, 'glab: (HTTP 500)'), raw))
-    expect(hunkOf(await unreadable.subject.readReview(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
+    expect(hunkOf(await unreadable.subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
     const added = provider(outdated('without_files', () => json({}), path => path.includes(sha('8')) ? output('', 1, 'glab: (HTTP 404)') : output('a\nB\n')))
-    expect(hunkOf(await added.subject.readReview(merge(6), sha('a'), signal))).toBe('@@ -0,0 +1,2 @@\n+a\n+B')
+    expect(hunkOf(await added.subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -0,0 +1,2 @@\n+a\n+B')
     const failing = provider(outdated('without_files', () => json({}), () => output('', 1, 'glab: (HTTP 500)')))
-    expect(hunkOf(await failing.subject.readReview(merge(6), sha('a'), signal))).toBeNull()
+    expect(hunkOf(await failing.subject.review.read(merge(6), sha('a'), signal))).toBeNull()
   })
 
   it('shares one cache fill among threads on one file and drops the least recently read entries over its limit', async () => {
@@ -476,7 +480,7 @@ describe('GitLab provider reads', () => {
       return new Promise((resolve) => { releases.push(() => { resolve(versionBody([{ old_path: file, new_path: file, diff: `@@ -0,0 +1 @@\n+${'x'.repeat(40)}\n` }])) }) })
     }
     const { subject } = provider(answer, { maxCachedVersionBytes: 60, maxConcurrentRequests: 3 })
-    const first = subject.readReview(merge(6), sha('a'), signal)
+    const first = subject.review.read(merge(6), sha('a'), signal)
     await new Promise(resolve => setTimeout(resolve, 20))
     for (const release of releases) release()
     releases = []
@@ -484,7 +488,7 @@ describe('GitLab provider reads', () => {
     if ('code' in read) throw new Error(read.message)
     expect(read.threads.map(thread => thread.diffHunk?.split('\n')[0])).toEqual(['@@ -0,0 +1,1 @@', '@@ -0,0 +1,1 @@', '@@ -0,0 +1,1 @@'])
     expect(reads.filter(path => path.includes('/versions/40'))).toHaveLength(1)
-    const again = subject.readReview(merge(6), sha('a'), signal)
+    const again = subject.review.read(merge(6), sha('a'), signal)
     await new Promise(resolve => setTimeout(resolve, 20))
     for (const release of releases) release()
     await again
@@ -504,8 +508,8 @@ describe('GitLab provider writes', () => {
       if (path.endsWith('/discussions')) return json({ id: 'd', notes: [{ id: 9 }] })
       return json({ id: 3 })
     })
-    await expect(subject.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual({ ok: true })
-    await expect(subject.submitReview(merge(6), { kind: 'comment', headSha: sha('a'), comment }, signal))
+    await expect(subject.review.write(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual({ ok: true })
+    await expect(subject.review.submit(merge(6), { kind: 'comment', headSha: sha('a'), comment }, signal))
       .resolves.toEqual({ ok: true, url: `https://${HOST}/group/sub/app/-/merge_requests/6#note_9` })
     expect(calls.filter(call => call.args.at(-1)?.endsWith('/versions/41?unidiff=true'))).toHaveLength(1)
     expect(JSON.parse(calls.find(call => pathOf(call.args).endsWith('/draft_notes'))?.input ?? '{}')).toMatchObject({
@@ -518,7 +522,7 @@ describe('GitLab provider writes', () => {
     const { subject, calls } = provider(path => path.endsWith('versions?per_page=1') ? versions : path.endsWith('/versions/41?unidiff=true') ? big : json({ id: 3 }),
       { maxCachedVersionBytes: 32 })
     for (let write = 0; write < 2; write++) {
-      await expect(subject.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual({ ok: true })
+      await expect(subject.review.write(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual({ ok: true })
     }
     expect(calls.filter(call => call.args.at(-1)?.endsWith('/versions/41?unidiff=true'))).toHaveLength(2)
   })
@@ -529,7 +533,7 @@ describe('GitLab provider writes', () => {
       { old_path: 'b.txt', new_path: 'c.txt', renamed_file: true, diff: '@@ -1,1 +1,1 @@\n-x\n+c\n' },
     ])
     const { subject, calls } = provider(path => path.endsWith('versions?per_page=1') ? versions : path.endsWith('/versions/41?unidiff=true') ? renamed : json({ id: 3 }))
-    await expect(subject.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment: { ...comment, path: 'b.txt' } }, signal))
+    await expect(subject.review.write(merge(6), { kind: 'add-pending', headSha: sha('a'), comment: { ...comment, path: 'b.txt' } }, signal))
       .resolves.toEqual({ ok: true })
     expect(JSON.parse(calls.find(call => pathOf(call.args).endsWith('/draft_notes'))?.input ?? '{}')).toMatchObject({
       position: { old_path: 'a.txt', new_path: 'b.txt', new_line: 1, old_line: null },
@@ -541,13 +545,13 @@ describe('GitLab provider writes', () => {
     const answer = (raw: (path: string) => GlabOutput) => (path: string): GlabOutput => path.endsWith('versions?per_page=1') ? versions
       : path.endsWith('/versions/41?unidiff=true') ? collapsed : path.includes('/raw?ref=') ? raw(path) : json({ id: 3 })
     const readable = provider(answer(path => output(path.includes(sha('b')) ? 'a\n' : 'a\nb\n')))
-    await expect(readable.subject.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment: { ...comment, startLine: 2, endLine: 2 } }, signal))
+    await expect(readable.subject.review.write(merge(6), { kind: 'add-pending', headSha: sha('a'), comment: { ...comment, startLine: 2, endLine: 2 } }, signal))
       .resolves.toEqual({ ok: true })
     expect(JSON.parse(readable.calls.find(call => pathOf(call.args).endsWith('/draft_notes'))?.input ?? '{}')).toMatchObject({
       position: { new_line: 2, old_line: null },
     })
     const unreadable = provider(answer(() => output('', 1, 'glab: (HTTP 500)')))
-    await expect(unreadable.subject.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal))
+    await expect(unreadable.subject.review.write(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal))
       .resolves.toEqual({ ok: false, code: 'failed', message: 'GitLab did not list the changed files of the merge request' })
   })
 
@@ -564,10 +568,10 @@ describe('GitLab provider writes', () => {
       if (path.endsWith('?include_rebase_in_progress=true')) return json({ sha: sha('a') })
       return path.endsWith('/closes_issues?per_page=26') ? noIssues() : json({})
     })
-    await expect(subject.rerunChecks(merge(6), { headSha: sha('a') }, signal)).resolves.toBeUndefined()
-    await expect(subject.requestReviews(merge(6), { reviewers: [{ kind: 'user', login: 'zhou' }] }, signal)).resolves.toBeUndefined()
-    await expect(subject.reviewerCandidates(merge(6), 'zh', signal)).resolves.toEqual([{ login: 'zhou', name: 'Zhou', avatarUrl: null, suggested: false }])
-    await expect(subject.updateBranch(merge(6), { method: 'rebase', headSha: sha('a') }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.rerunChecks(merge(6), { headSha: sha('a') }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.reviewers.requestReviews(merge(6), { reviewers: [{ kind: 'user', login: 'zhou' }] }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.reviewers.reviewerCandidates(merge(6), 'zh', signal)).resolves.toEqual([{ login: 'zhou', name: 'Zhou', avatarUrl: null, suggested: false }])
+    await expect(subject.actions.updateBranch(merge(6), { method: 'rebase', headSha: sha('a') }, signal)).resolves.toBeUndefined()
     expect(calls.filter(call => call.args.includes('-X')).map(call => call.args.slice(3, 6))).toEqual([
       ['-X', 'POST', 'projects/group%2Fsub%2Fapp/pipelines/77/retry'], ['-X', 'PUT', `${mrPath(6)}/rebase`],
     ])
@@ -578,17 +582,17 @@ describe('GitLab provider writes', () => {
     const unserved = merge(6, { ...app, host: 'elsewhere.test' })
     const { subject, calls } = provider(() => json({}))
     const refused = { ok: false, code: 'failed', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting' }
-    await expect(subject.writeReview(unserved, { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual(refused)
-    await expect(subject.submitReview(unserved, { kind: 'comment', headSha: sha('a'), comment }, signal)).resolves.toEqual(refused)
+    await expect(subject.review.write(unserved, { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual(refused)
+    await expect(subject.review.submit(unserved, { kind: 'comment', headSha: sha('a'), comment }, signal)).resolves.toEqual(refused)
     for (const action of [
-      subject.rerunChecks(unserved, { headSha: sha('a') }, signal), subject.requestReviews(unserved, { reviewers: [] }, signal),
-      subject.updateBranch(unserved, { method: 'rebase', headSha: sha('a') }, signal),
+      subject.actions.rerunChecks(unserved, { headSha: sha('a') }, signal), subject.actions.reviewers.requestReviews(unserved, { reviewers: [] }, signal),
+      subject.actions.updateBranch(unserved, { method: 'rebase', headSha: sha('a') }, signal),
     ]) await expect(action).resolves.toMatchObject({ code: 'failed' })
-    await expect(subject.reviewerCandidates(unserved, '', signal)).resolves.toMatchObject({ code: 'unavailable' })
-    await expect(subject.writeReview(merge(6), { kind: 'add-pending', headSha: 'HEAD', comment }, signal)).rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
-    await expect(subject.submitReview(merge(6), { kind: 'comment', headSha: 'HEAD', comment }, signal)).rejects.toThrow('invalid head commit')
-    await expect(subject.rerunChecks(merge(6), { headSha: 'HEAD' }, signal)).rejects.toThrow('invalid head commit')
-    await expect(subject.updateBranch(merge(6), { method: 'rebase', headSha: 'HEAD' }, signal)).rejects.toThrow('invalid head commit')
+    await expect(subject.actions.reviewers.reviewerCandidates(unserved, '', signal)).resolves.toMatchObject({ code: 'unavailable' })
+    await expect(subject.review.write(merge(6), { kind: 'add-pending', headSha: 'HEAD', comment }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
+    await expect(subject.review.submit(merge(6), { kind: 'comment', headSha: 'HEAD', comment }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
+    await expect(subject.actions.rerunChecks(merge(6), { headSha: 'HEAD' }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
+    await expect(subject.actions.updateBranch(merge(6), { method: 'rebase', headSha: 'HEAD' }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: invalid head commit "HEAD"')))
     expect(calls).toEqual([])
   })
 })
@@ -626,7 +630,8 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
   const opened = { state: 'opened', sort: 'UPDATED_DESC' }
 
   it('offers the three lists on every host it serves, up to GitLab\'s page of 100', () => {
-    expect(provider(() => json({})).subject.viewer).toEqual({
+    const { hosts, filters, maxItems } = provider(() => json({})).subject.viewer
+    expect({ hosts, filters, maxItems }).toEqual({
       hosts: [HOST, 'gitlab.com'], filters: new Set(['review-requested', 'authored', 'involved']), maxItems: 100,
     })
   })
@@ -634,32 +639,32 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
   it('refuses lists, counts, descriptions, and activity on an unserved host without a request', async () => {
     const { subject, calls } = provider(() => json({}))
     const refused = { code: 'unavailable', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting' }
-    await expect(subject.listForViewer({ ...involved, host: 'elsewhere.test' }, signal)).resolves.toEqual(refused)
-    await expect(subject.countForViewer('elsewhere.test', signal)).resolves.toEqual(refused)
-    await expect(subject.readDescription(merge(6, { ...app, host: 'elsewhere.test' }), signal)).resolves.toEqual(refused)
-    await expect(subject.readActivity(merge(6, { ...app, host: 'elsewhere.test' }), signal)).resolves.toEqual(refused)
+    await expect(subject.viewer.list({ ...involved, host: 'elsewhere.test' }, signal)).resolves.toEqual(refused)
+    await expect(subject.viewer.count('elsewhere.test', signal)).resolves.toEqual(refused)
+    await expect(subject.discussion.readDescription(merge(6, { ...app, host: 'elsewhere.test' }), signal)).resolves.toEqual(refused)
+    await expect(subject.discussion.readActivity(merge(6, { ...app, host: 'elsewhere.test' }), signal)).resolves.toEqual(refused)
     expect(calls).toEqual([])
   })
 
   it.each([0, -1, 1.5, 101])('rejects a list limit of %s outside 1 to 100', async (limit) => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, 'lin'))
-    await expect(subject.listForViewer({ ...involved, filter: 'authored', limit }, signal))
-      .rejects.toThrow('forge-gitlab: viewer list limit must be a positive integer no greater than 100')
+    await expect(subject.viewer.list({ ...involved, filter: 'authored', limit }, signal))
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-gitlab: viewer list limit must be a positive integer no greater than 100')))
     expect(calls).toEqual([])
   })
 
   it('reads a list of 100 merge requests in one request', async () => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, 'lin'))
     const authored = { ...involved, filter: 'authored', repository: { owner: 'group/sub', name: 'app' }, limit: 100 } as const
-    await expect(subject.listForViewer(authored, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
+    await expect(subject.viewer.list(authored, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
     expect(viewerRequests(calls)).toEqual([['authored', { first: 100, project: 'group/sub/app', ...opened }]])
   })
 
   it('reads the username once for the reads that name the user, and keeps it for later ones', async () => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, 'lin'))
-    await expect(subject.countForViewer(HOST, signal)).resolves.toEqual(counts(1))
-    await expect(subject.listForViewer(involved, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
-    await expect(subject.countForViewer(HOST, signal)).resolves.toEqual(counts(1))
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(counts(1))
+    await expect(subject.viewer.list(involved, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(counts(1))
     expect(viewerRequests(calls)).toEqual([
       ['name', {}], ['count', { me: 'lin' }], ['involved', { first: 20, project: null, ...opened, author: null, me: 'lin' }], ['count', { me: 'lin' }],
     ])
@@ -667,9 +672,9 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
 
   it('keeps the username a list answered as, per host', async () => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, call.args.includes(HOST) ? 'lin' : 'zhou'))
-    await subject.listForViewer({ ...involved, filter: 'review-requested' }, signal)
-    await expect(subject.countForViewer(HOST, signal)).resolves.toEqual(counts(1))
-    await expect(subject.countForViewer('gitlab.com', signal)).resolves.toEqual(counts(10))
+    await subject.viewer.list({ ...involved, filter: 'review-requested' }, signal)
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(counts(1))
+    await expect(subject.viewer.count('gitlab.com', signal)).resolves.toEqual(counts(10))
     expect(viewerRequests(calls)).toEqual([
       ['review-requested', { first: 20, project: null, ...opened, author: null }], ['count', { me: 'lin' }], ['name', {}], ['count', { me: 'zhou' }],
     ])
@@ -679,10 +684,10 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
   it('reads once more as the user GitLab answered as when it is another one, and keeps that user', async () => {
     let user = 'lin'
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, user))
-    await subject.countForViewer(HOST, signal)
+    await subject.viewer.count(HOST, signal)
     user = 'zhou'
-    await expect(subject.countForViewer(HOST, signal)).resolves.toEqual(counts(10))
-    await expect(subject.listForViewer(involved, signal)).resolves.toMatchObject({ viewer: 'zhou' })
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(counts(10))
+    await expect(subject.viewer.list(involved, signal)).resolves.toMatchObject({ viewer: 'zhou' })
     expect(viewerRequests(calls).slice(2)).toEqual([
       ['count', { me: 'lin' }], ['count', { me: 'zhou' }], ['involved', { first: 20, project: null, ...opened, author: null, me: 'zhou' }],
     ])
@@ -691,7 +696,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
   it('reads at most twice when every answer names another user', async () => {
     const users = ['lin', 'zhou', 'wang']
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, users.shift() ?? 'chen'))
-    await expect(subject.listForViewer(involved, signal)).resolves.toMatchObject({ viewer: 'wang' })
+    await expect(subject.viewer.list(involved, signal)).resolves.toMatchObject({ viewer: 'wang' })
     expect(viewerRequests(calls)).toEqual([
       ['name', {}], ['involved', { first: 20, project: null, ...opened, author: null, me: 'lin' }], ['involved', { first: 20, project: null, ...opened, author: null, me: 'zhou' }],
     ])
@@ -701,12 +706,12 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
     let user: string | null = null
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, user))
     const signedOut = { code: 'unauthenticated', message: `GitLab named no signed-in user on ${HOST}` }
-    await expect(subject.listForViewer({ ...involved, filter: 'authored' }, signal)).resolves.toEqual(signedOut)
-    await expect(subject.countForViewer(HOST, signal)).resolves.toEqual(signedOut)
+    await expect(subject.viewer.list({ ...involved, filter: 'authored' }, signal)).resolves.toEqual(signedOut)
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(signedOut)
     user = 'lin'
-    await expect(subject.countForViewer(HOST, signal)).resolves.toEqual(counts(1))
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(counts(1))
     user = null
-    await expect(subject.listForViewer(involved, signal)).resolves.toEqual(signedOut)
+    await expect(subject.viewer.list(involved, signal)).resolves.toEqual(signedOut)
     expect(viewerRequests(calls)).toEqual([
       ['authored', { first: 20, project: null, ...opened }], ['name', {}], ['name', {}], ['count', { me: 'lin' }],
       ['involved', { first: 20, project: null, ...opened, author: null, me: 'lin' }],
@@ -717,7 +722,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
     const { subject, calls } = provider(() => json({ data: { project: { id: 'gid://gitlab/Project/278', mergeRequest: {
       description: 'Why', createdAt: '2026-11-08T12:00:00Z', labels: { count: 1, nodes: [{ title: 'bug', color: '#d9534f' }] },
     } } } }))
-    await expect(subject.readDescription(merge(6), signal)).resolves.toEqual({
+    await expect(subject.discussion.readDescription(merge(6), signal)).resolves.toEqual({
       body: 'Why', labels: [{ name: 'bug', color: 'd9534f' }], labelsTruncated: false, images: {}, imagesExpireAt: null,
       createdAt: '2026-11-08T12:00:00Z',
     })
@@ -733,7 +738,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
         systemNoteMetadata: null,
       }] } },
     } } }))
-    await expect(subject.readActivity(merge(6), signal)).resolves.toEqual({
+    await expect(subject.discussion.readActivity(merge(6), signal)).resolves.toEqual({
       items: [{
         at: '2026-11-08T12:00:00Z', actor: { login: 'lin', avatarUrl: null, bot: false }, kind: 'comment',
         body: 'Ready for another look.', url: null,
@@ -758,7 +763,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
     ])}`
     const read = async (commits: GlabOutput) => {
       const { subject, calls } = provider(path => path === 'graphql' ? notes : path.includes('/commits?') ? commits : json([]))
-      const activity = await subject.readActivity(merge(6), signal)
+      const activity = await subject.discussion.readActivity(merge(6), signal)
       if ('code' in activity) throw new Error(activity.message)
       return { names: activity.items.map(item => item.kind === 'commit' ? item.sha : item.kind), paths: calls.map(call => pathOf(call.args)) }
     }

@@ -1,5 +1,6 @@
 /** The signed-in user's viewed marks on pull request files through GraphQL, pinned to one head commit. */
 
+import { ForgeError } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   ChangeRequestRef, ForgeActionFailure, ForgeFailure, ForgeViewedFiles, ForgeViewedRequest, ForgeViewedState,
 } from '@deepseek-ai/dsh-experimental-forge'
@@ -59,7 +60,7 @@ const pageSchema = z.object({
  * @param limit - most files listed.
  * @param signal - cancellation of every page.
  * @returns the marks at `headSha`, `stale` once the head is another commit, or why GitHub did not list them.
- * @throws when `headSha` is not a full commit object name.
+ * @throws ForgeError `FORGE_INVALID_ARGUMENT` when `headSha` is not a full commit object name.
  */
 export async function readViewed(
   read: GraphqlReader,
@@ -69,7 +70,7 @@ export async function readViewed(
   signal: AbortSignal,
 ): Promise<ForgeViewedFiles | ForgeFailure> {
   const { host, owner, name } = checkedRepository(ref)
-  if (!isCommit(headSha)) throw new Error(`forge-github: invalid head commit ${JSON.stringify(headSha)}`)
+  if (!isCommit(headSha)) throw new ForgeError(`forge-github: invalid head commit ${JSON.stringify(headSha)}`, 'FORGE_INVALID_ARGUMENT')
   // A map keeps a path such as `__proto__`, which assignment to a plain object drops.
   const files = new Map<string, ForgeViewedState>()
   let listed = 0
@@ -110,7 +111,7 @@ export async function readViewed(
  * @param request - the file, its mark, and the head commit the user saw.
  * @param signal - cancellation of both requests.
  * @returns undefined once GitHub saved the mark, `stale` when the head moved, or why GitHub refused.
- * @throws when `request.headSha` is not a full commit object name.
+ * @throws ForgeError `FORGE_INVALID_ARGUMENT` when `request.headSha` is not a full commit object name.
  */
 export async function writeViewed(
   read: GraphqlReader,
@@ -119,7 +120,7 @@ export async function writeViewed(
   request: ForgeViewedRequest,
   signal: AbortSignal,
 ): Promise<ForgeActionFailure | undefined> {
-  if (!isCommit(request.headSha)) throw new Error(`forge-github: invalid head commit ${JSON.stringify(request.headSha)}`)
+  if (!isCommit(request.headSha)) throw new ForgeError(`forge-github: invalid head commit ${JSON.stringify(request.headSha)}`, 'FORGE_INVALID_ARGUMENT')
   const id = await pullRequestNode(read, ref, request.headSha, signal)
   if (typeof id !== 'string') return id
   const variables = { id, path: request.path }

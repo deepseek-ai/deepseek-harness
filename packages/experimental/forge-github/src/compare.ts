@@ -1,5 +1,6 @@
 /** Reads GitHub's patch between two commits through the REST compare endpoint. */
 
+import { ForgeError } from '@deepseek-ai/dsh-experimental-forge'
 import type { ForgeFailure, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
 import { isCommit } from './urls.ts'
 
@@ -27,13 +28,13 @@ const UNKNOWN_ALLOW_ESCAPES = `unknown flag: ${ALLOW_ESCAPES}`
  * @param head - commit the patch ends at.
  * @param signal - cancellation of the read.
  * @returns the patch with `a/` and `b/` path prefixes, or why GitHub did not provide it.
- * @throws when `base` or `head` is not a full commit object name.
+ * @throws ForgeError `FORGE_INVALID_ARGUMENT` when `base` or `head` is not a full commit object name.
  */
 export async function readComparison(
   read: GhTextReader, repository: ForgeRepository, base: string, head: string, signal: AbortSignal,
 ): Promise<string | ForgeFailure> {
   for (const commit of [base, head]) {
-    if (!isCommit(commit)) throw new Error(`forge-github: invalid commit ${JSON.stringify(commit)}`)
+    if (!isCommit(commit)) throw new ForgeError(`forge-github: invalid commit ${JSON.stringify(commit)}`, 'FORGE_INVALID_ARGUMENT')
   }
   const { host, owner, name } = repository
   const request = ['-H', 'Accept: application/vnd.github.diff', `repos/${owner}/${name}/compare/${base}...${head}`]

@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-13-forge-domain-sub-services.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-13-forge-domain-sub-services.md
+/agent-note-forge-domain-sub-services:
+  en: ef4099cb1c6ba40c
+  zh: 8e2b1839a1c4b036
+/agent-note-forge-domain-sub-services/problem:
+  en: f23ca87c14d59d83
+  zh: 48957dc8a47cfda8
+/agent-note-forge-domain-sub-services/decision:
+  en: 0f275ac531c98fc5
+  zh: 51eaf745417e640f
+/agent-note-forge-domain-sub-services/alternatives-considered:
+  en: 0f975422a68dee4c
+  zh: 0903d67c4d7fb5b5
+/agent-note-forge-domain-sub-services/consequences:
+  en: 06f07f37707f072d
+  zh: cf2caeae126687d1

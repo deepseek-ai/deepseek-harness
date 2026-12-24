@@ -1,10 +1,11 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Fiber } from '@deepseek-ai/cordis'
 import ForgeService, { changeRequestKey } from '../src/index.ts'
-import type { Config } from '../src/index.ts'
+import type { Config, ForgeError } from '../src/index.ts'
 import type {
-  ChangeRequestBrief, ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeFailure, ForgeProvider,
-  ForgeReadiness, ForgeRepository, MergeRequest,
+  ChangeRequestBrief, ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeActionProvider,
+  ForgeBriefsProvider, ForgeCodeProvider, ForgeDiscussionProvider, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRepository,
+  ForgeReviewProvider, ForgeStatusProvider, ForgeViewerProvider,
 } from '../src/types.ts'
 
 type FetchResult = ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>
@@ -54,7 +55,10 @@ export function snapshot(target: ChangeRequestRef, overrides: Partial<ChangeRequ
   }
 }
 
-/** A scripted provider that records every call. */
+/** A group of a provider whose members a test may add or replace. */
+export type Writable<T> = { -readonly [K in keyof T]: T[K] }
+
+/** A scripted provider that records every call. Its optional groups are absent until a test sets them. */
 export class FakeProvider implements ForgeProvider {
   readonly forge: string
   readonly hosts: readonly string[]
@@ -67,10 +71,50 @@ export class FakeProvider implements ForgeProvider {
   fetchImpl: ((refs: readonly ChangeRequestRef[], signal: AbortSignal) => Promise<FetchResult>) | undefined
   readinessResult: ForgeReadiness = { state: 'ready', message: null, signIn: null }
   /** Every action in call order, such as `ready 7` or `merge 7 squash <sha>`. */
-  readonly actions: string[] = []
+  readonly calls: string[] = []
   actionResult: ForgeActionFailure | undefined
   /** Patch or file text the reads return. */
   readResult: string | ForgeFailure = ''
+
+  readonly status: Writable<ForgeStatusProvider> = {
+    fetch: async (refs, signal) => {
+      this.fetches.push(refs)
+      this.signals.push(signal)
+      if (this.fetchImpl !== undefined) return await this.fetchImpl(refs, signal)
+      return new Map(refs.map((target) => {
+        const key = changeRequestKey(target)
+        return [key, this.results.get(key) ?? { code: 'not-found', message: 'missing' }] as const
+      }))
+    },
+  }
+
+  readonly actions: Writable<ForgeActionProvider> = {
+    markReady: async (target) => {
+      this.calls.push(`ready ${target.number}`)
+      return this.actionResult
+    },
+    merge: async (target, request) => {
+      this.calls.push(`merge ${target.number} ${request.method} ${request.headSha}`)
+      return this.actionResult
+    },
+  }
+
+  readonly code: Writable<ForgeCodeProvider> = {
+    diff: async (target, headSha) => {
+      this.calls.push(`diff ${target.number} ${headSha}`)
+      return this.readResult
+    },
+    fileText: async (target, commit, path) => {
+      this.calls.push(`text ${target.number} ${commit} ${path}`)
+      return this.readResult
+    },
+    fileUrl: (target, commit, path) =>
+      `https://${target.repository.host}/${target.repository.owner}/${target.repository.name}/file/${commit}/${path}`,
+  }
+
+  review?: Writable<ForgeReviewProvider>
+  discussion?: Writable<ForgeDiscussionProvider>
+  viewer?: ForgeViewerProvider
 
   constructor(forge = 'fake', hosts: readonly string[] = [`${forge}.test`]) {
     this.forge = forge
@@ -100,46 +144,12 @@ export class FakeProvider implements ForgeProvider {
     return `https://${target.repository.host}/${target.repository.owner}/${target.repository.name}/change/${target.number}`
   }
 
-  async fetch(refs: readonly ChangeRequestRef[], signal: AbortSignal): Promise<FetchResult> {
-    this.fetches.push(refs)
-    this.signals.push(signal)
-    if (this.fetchImpl !== undefined) return await this.fetchImpl(refs, signal)
-    return new Map(refs.map((target) => {
-      const key = changeRequestKey(target)
-      return [key, this.results.get(key) ?? { code: 'not-found', message: 'missing' }] as const
-    }))
-  }
-
-  async findByHead(repository: ForgeRepository, branch: string): Promise<readonly ChangeRequestRef[]> {
+  async findByHead(repository: ForgeRepository, branch: string): Promise<readonly ChangeRequestRef[] | ForgeFailure> {
     return this.heads.get(`${repository.owner}/${repository.name}:${branch}`) ?? []
   }
 
-  async readiness(): Promise<ForgeReadiness> {
+  async readiness(_host: string, _signal: AbortSignal): Promise<ForgeReadiness> {
     return this.readinessResult
-  }
-
-  async markReady(target: ChangeRequestRef): Promise<ForgeActionFailure | undefined> {
-    this.actions.push(`ready ${target.number}`)
-    return this.actionResult
-  }
-
-  async merge(target: ChangeRequestRef, request: MergeRequest): Promise<ForgeActionFailure | undefined> {
-    this.actions.push(`merge ${target.number} ${request.method} ${request.headSha}`)
-    return this.actionResult
-  }
-
-  async diff(target: ChangeRequestRef, headSha: string, _signal: AbortSignal, _base?: string): Promise<string | ForgeFailure> {
-    this.actions.push(`diff ${target.number} ${headSha}`)
-    return this.readResult
-  }
-
-  async fileText(target: ChangeRequestRef, commit: string, path: string): Promise<string | ForgeFailure> {
-    this.actions.push(`text ${target.number} ${commit} ${path}`)
-    return this.readResult
-  }
-
-  fileUrl(target: ChangeRequestRef, commit: string, path: string): string {
-    return `https://${target.repository.host}/${target.repository.owner}/${target.repository.name}/file/${commit}/${path}`
   }
 }
 
@@ -153,15 +163,22 @@ export function brief(value: ChangeRequestSnapshot): ChangeRequestBrief {
 export class BriefProvider extends FakeProvider {
   readonly briefFetches: (readonly ChangeRequestRef[])[] = []
   briefImpl: ((refs: readonly ChangeRequestRef[], signal: AbortSignal) => Promise<BriefResult>) | undefined
+  /** The brief reads this provider declares; a test sets `briefBatchSize` on it. */
+  readonly briefs: Writable<ForgeBriefsProvider> = {
+    fetchBriefs: async (refs, signal) => {
+      this.briefFetches.push(refs)
+      if (this.briefImpl !== undefined) return await this.briefImpl(refs, signal)
+      return new Map(refs.map((target) => {
+        const key = changeRequestKey(target)
+        const result = this.results.get(key) ?? { code: 'not-found', message: 'missing' }
+        return [key, 'code' in result ? result : brief(result)] as const
+      }))
+    },
+  }
 
-  async fetchBriefs(refs: readonly ChangeRequestRef[], signal: AbortSignal): Promise<BriefResult> {
-    this.briefFetches.push(refs)
-    if (this.briefImpl !== undefined) return await this.briefImpl(refs, signal)
-    return new Map(refs.map((target) => {
-      const key = changeRequestKey(target)
-      const result = this.results.get(key) ?? { code: 'not-found', message: 'missing' }
-      return [key, 'code' in result ? result : brief(result)] as const
-    }))
+  constructor(...args: ConstructorParameters<typeof FakeProvider>) {
+    super(...args)
+    this.status.briefs = this.briefs
   }
 }
 
@@ -182,4 +199,13 @@ export async function provide(ctx: Context, provider: ForgeProvider): Promise<Fi
   })
   await fiber
   return fiber
+}
+
+/**
+ * The fields of the `ForgeError` the registry throws for a forge family without a provider.
+ * @param forge - forge family the call named.
+ * @returns the fields for `expect.objectContaining`.
+ */
+export function noProvider(forge: string): Pick<ForgeError, 'name' | 'code' | 'message'> {
+  return { name: 'ForgeError', code: 'FORGE_PROVIDER_UNAVAILABLE', message: `forge: no provider is registered for "${forge}"` }
 }
