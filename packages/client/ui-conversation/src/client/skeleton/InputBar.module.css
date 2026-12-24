@@ -233,6 +233,9 @@
   transition: opacity 100ms ease-out;
 }
 
+.resizeButton:disabled { cursor: default; }
+.resizeButton:disabled > svg { opacity: 0.5; }
+
 @media (hover: hover) {
   .resizeButton { opacity: 0; pointer-events: none; }
   .card:hover .resizeButton,
@@ -241,7 +244,7 @@
     opacity: 1;
     pointer-events: auto;
   }
-  .resizeButton:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .resizeButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 }
 
 /* The card's corner arc still overlaps the scrollport's top (8px top

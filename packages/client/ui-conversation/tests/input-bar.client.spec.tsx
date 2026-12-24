@@ -434,6 +434,9 @@ describe('composer expansion', () => {
     await act(async () => { fireEvent.click(expand) })
     const collapse = view.getByRole('button', { name: 'Collapse composer', expanded: true })
     expect(card.hasAttribute('data-composer-expanded')).toBe(true)
+    const scroll = textarea.closest('[data-input-scroll]')!
+    expect(scroll.id).not.toBe('')
+    expect(collapse.getAttribute('aria-controls')).toBe(scroll.id)
     expect(view.getByRole('textbox')).toBe(textarea)
     expect(textarea.textContent).toBe(draft)
     expect(shell.caretSpan()).toEqual(selection)
@@ -462,6 +465,71 @@ describe('composer expansion', () => {
     expect(view.queryByRole('button', { name: /^(Expand|Collapse) composer$/ })).toBeNull()
   })
 
+  it('advertises a mobile newline key only while expanded and keeps focus on the editor', async () => {
+    const { view, textarea } = bench({ mobile: true, draft: 'draft' })
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: '放大输入框' })) })
+    expect(document.activeElement).toBe(textarea)
+    expect(textarea.getAttribute('enterkeyhint')).toBe('enter')
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: '收起输入框' })) })
+    expect(textarea.hasAttribute('enterkeyhint')).toBe(false)
+  })
+
+  it('reveals the active end of a backward selection when the focused draft collapses', () => {
+    const { view, textarea } = bench({ draft: 'Line one\nLine two' })
+    fireEvent.click(view.getByRole('button', { name: '放大输入框' }))
+    const scrollport = view.container.querySelector<HTMLElement>('[data-input-scroll]')!
+    Object.defineProperties(scrollport, { clientHeight: { value: 100 }, scrollHeight: { value: 500 } })
+    scrollport.scrollTop = 200
+    const text = textarea.querySelector('[data-lexical-text]')!.firstChild!
+    const selection = document.getSelection()!
+    selection.setBaseAndExtent(text, 7, text, 2)
+    const measure = vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
+      return this.collapsed && this.startOffset === 2 ? new DOMRect(0, -60, 1, 24) : new DOMRect(0, 200, 1, 24)
+    })
+    const measurePort = vi.spyOn(scrollport, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100))
+    onTestFinished(() => { measure.mockRestore(); measurePort.mockRestore() })
+    fireEvent.click(view.getByRole('button', { name: '收起输入框' }))
+    expect(scrollport.scrollTop).toBe(140)
+    expect(selection.anchorOffset).toBe(7)
+    expect(selection.focusOffset).toBe(2)
+  })
+
+  it('restores expansion when a temporary block clears', () => {
+    const { view, props } = bench()
+    fireEvent.click(view.getByRole('button', { name: '放大输入框' }))
+    view.rerender(<InputBar {...props} blocked={{ reason: 'Select a model' }} />)
+    expect(view.queryByRole('button', { name: '收起输入框' })).toBeNull()
+    expect(view.container.querySelector('[data-composer-expanded]')).toBeNull()
+    view.rerender(<InputBar {...props} />)
+    expect(view.getByRole('button', { name: '收起输入框', expanded: true })).toBeTruthy()
+  })
+
+  it.each(['queue', 'steer'] as const)('keeps %s on Send and the other mode on expanded Cmd/Ctrl+Enter', (busyEnter) => {
+    const options = { draft: 'follow up', running: true, busyEnter }
+    const primary = bench(options)
+    fireEvent.click(primary.view.getByRole('button', { name: '放大输入框' }))
+    fireEvent.click(primary.button)
+    expect(primary.sink).toHaveBeenCalledWith('follow up', [], busyEnter, expect.any(AbortSignal), expect.any(Function))
+
+    const alternative = busyEnter === 'queue' ? 'steer' : 'queue'
+    for (const modifier of ['metaKey', 'ctrlKey']) {
+      const { view, textarea, sink } = bench(options)
+      fireEvent.click(within(view.container).getByRole('button', { name: '放大输入框' }))
+      fireEvent.keyDown(textarea, { key: 'Enter', [modifier]: true })
+      expect(sink).toHaveBeenCalledWith('follow up', [], alternative, expect.any(AbortSignal), expect.any(Function))
+    }
+  })
+
+  it('keeps the empty-draft queue shortcut and hint while expanded', () => {
+    const steerQueue = vi.fn()
+    const { view, textarea, sink } = bench({ running: true, queue: [row('pending')], steerQueue })
+    fireEvent.click(view.getByRole('button', { name: '放大输入框' }))
+    expect(placeholderOf(view.container)).toBe(zh['placeholder.steerQueue'])
+    fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true })
+    expect(steerQueue).toHaveBeenCalledOnce()
+    expect(sink).not.toHaveBeenCalled()
+  })
+
   it('starts collapsed when the resident composer switches Sessions', () => {
     const { view, props } = bench({ t: makeTranslate(en) })
     fireEvent.click(view.getByRole('button', { name: 'Expand composer' }))
@@ -471,20 +539,14 @@ describe('composer expansion', () => {
     expect(view.getByRole('button', { name: 'Expand composer', expanded: false })).toBeTruthy()
   })
 
-  it('uses Enter for a newline while expanded and keeps Cmd/Ctrl+Enter for sending', async () => {
-    const expanded = bench({ draft: 'first line', t: makeTranslate(en) })
-    await act(async () => {
-      fireEvent.click(expanded.view.getByRole('button', { name: 'Expand composer' }))
-    })
-    fireEvent.keyDown(expanded.textarea, { key: 'Enter' })
-    expect(expanded.sink).not.toHaveBeenCalled()
-
-    const accelerated = bench({ draft: 'send me', t: makeTranslate(en) })
-    await act(async () => {
-      fireEvent.click(accelerated.view.getByRole('button', { name: 'Expand composer' }))
-    })
-    fireEvent.keyDown(accelerated.textarea, { key: 'Enter', metaKey: true })
-    expect(accelerated.sink).toHaveBeenCalledWith('send me', [], 'queue', expect.any(AbortSignal), expect.any(Function))
+  it('sends an expanded idle draft with Cmd+Enter after leaving IME Enter to the browser', () => {
+    const { view, textarea, sink } = bench({ draft: 'first line' })
+    fireEvent.click(view.getByRole('button', { name: '放大输入框' }))
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true })
+    expect(sink).not.toHaveBeenCalled()
+    expect(textarea.textContent).toBe('first line')
+    fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true })
+    expect(sink).toHaveBeenCalledWith('first line', [], 'queue', expect.any(AbortSignal), expect.any(Function))
   })
 
   it('collapses after an accepted send clears the draft', async () => {
@@ -492,8 +554,12 @@ describe('composer expansion', () => {
     await act(async () => { fireEvent.click(b.view.getByRole('button', { name: 'Expand composer' })) })
     expect(b.view.getByRole('button', { name: 'Collapse composer', expanded: true })).toBeTruthy()
 
+    let settle!: (outcome: SubmitOutcome) => void
+    b.sink.mockImplementationOnce(() => new Promise<SubmitOutcome>((resolve) => { settle = resolve }))
     fireEvent.click(b.view.getByRole('button', { name: 'Send message' }))
     await vi.waitFor(() => { expect(b.sink).toHaveBeenCalledOnce() })
+    expect(b.view.getByRole('button', { name: 'Collapse composer' }).hasAttribute('disabled')).toBe(true)
+    await act(async () => { settle({ kind: 'success' }) })
     await vi.waitFor(() => { expect(b.shell.snapshot.draft).toBe('') })
     await vi.waitFor(() => { expect(b.view.getByRole('button', { name: 'Expand composer', expanded: false })).toBeTruthy() })
   })

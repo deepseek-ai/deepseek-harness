@@ -260,7 +260,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   const stopShortcut = createSnapshotStore<readonly string[]>([])
   ctx.inject(['shortcuts'], (scope) => {
     const fixedInputs: readonly ShortcutFixedCommand[] = [
-      { id: 'fixed.send' as ShortcutCommandId, label: () => t('input.send'), keys: ['Enter'],
+      { id: 'fixed.send' as ShortcutCommandId, label: () => t('shortcut.sendCollapsed'), keys: ['Enter'],
         bindings: [{ code: 'Enter', modifiers: [] }], group: 'input' },
       { id: 'fixed.newline' as ShortcutCommandId, label: () => t('shortcut.newline'),
         keys: scope.shortcuts.describeBinding({ code: 'Enter', modifiers: ['shift'] }).keys,

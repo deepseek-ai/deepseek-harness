@@ -236,6 +236,15 @@ describe('web e2e: composer draft scrolling', () => {
     await scaffold?.close()
   })
 
+  async function openHistory(): Promise<void> {
+    await page.getByRole('button', { name: 'Search sessions' }).click()
+    await page.getByRole('textbox', { name: 'Search sessions', exact: true }).fill(HISTORY.markers.user(1))
+    const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
+    await expect.poll(() => result.count(), { timeout: 60_000 }).toBe(1)
+    await result.click()
+    await page.getByText(HISTORY.markers.assistant(HISTORY.turns), { exact: false }).last().waitFor()
+  }
+
   it('caps the draft box at its default height with a single scroll offset', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-draft-scroll-top'))
     // Vacuity guard: without an overflowing draft there is nothing to scroll and
@@ -469,12 +478,7 @@ describe('web e2e: composer draft scrolling', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded-short'))
     const viewport = page.viewportSize()
     if (viewport === null) throw new Error('the Composer test needs a fixed viewport')
-    await page.getByRole('button', { name: 'Search sessions' }).click()
-    await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(HISTORY.markers.user(1))
-    const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
-    await expect.poll(() => result.count(), { timeout: 60_000 }).toBe(1)
-    await result.click()
-    await page.getByText(HISTORY.markers.assistant(HISTORY.turns), { exact: false }).last().waitFor()
+    await openHistory()
     await page.setViewportSize({ width: 900, height: 300 })
     try {
       await typeDraft(page, DRAFT_ROWS)
@@ -527,12 +531,7 @@ describe('web e2e: composer draft scrolling', () => {
     // macOS key bindings map Home and End to scrolling the document, which in
     // the composer scrolled the conversation instead of moving the caret.
     // Other platforms move the caret natively, so the case holds everywhere.
-    await page.getByRole('button', { name: 'Search sessions' }).click()
-    await page.getByRole('textbox', { name: 'Search sessions', exact: true }).fill(HISTORY.markers.user(1))
-    const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
-    await expect.poll(() => result.count(), { timeout: 60_000 }).toBe(1)
-    await result.click()
-    await page.getByText(HISTORY.markers.assistant(HISTORY.turns), { exact: false }).last().waitFor()
+    await openHistory()
     // A line break rather than wrapping keeps both line ends independent of font metrics.
     await typeDraft(page, LINE_ROWS)
     const [first, second] = LINE_ROWS

@@ -4,7 +4,7 @@
  * @see [Shell and standard props](../../../README.md#shell-and-standard-props)
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
 import {
@@ -140,6 +140,7 @@ export const InputBar = memo(function InputBar({
     return observeControlRow(row)
   }, [])
   const cardRef = useRef<HTMLDivElement | null>(null)
+  const scrollId = useId()
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
   const continuable = subagent?.address.mode === 'continuable'
@@ -163,6 +164,7 @@ export const InputBar = memo(function InputBar({
   const canExpand = !locked && sessionId !== undefined
   const expanded = canExpand && expandedSession === sessionId
   const expandLabel = t(expanded ? 'input.collapseComposer' : 'input.expandComposer')
+  const expandHint = t(expanded ? 'input.collapseComposerHint' : 'input.expandComposerHint')
   const steeringAvailable = subagent === null || subagent.address.mode === 'continuable'
   const canSteerQueue = !locked && !machineBusy && !commandMenuOpen && empty && running && steeringAvailable
     && input.queue.length > 0
@@ -487,7 +489,7 @@ export const InputBar = memo(function InputBar({
         onTransitionEnd={(event) => {
           const scroll = scrollRef.current
           if (scroll === null || event.target !== scroll || event.propertyName !== 'height') return
-          if (scroll.contains(scroll.ownerDocument.getSelection()?.anchorNode ?? null)) revealSelection()
+          revealSelection()
         }}
         onClick={workspaceTrigger ? onRequestWorkspace : undefined}
         onPointerDown={workspaceTrigger ? (e) => { e.stopPropagation() } : undefined}
@@ -497,24 +499,28 @@ export const InputBar = memo(function InputBar({
           <div className={css.overlayAnchor} data-composer-overlay>{renderSlot('conversation.input.overlay', {})}</div>
         )}
         {accessory !== undefined && <div className={css.accessory}>{accessory}</div>}
-        {renderSlot('conversation.input.attachments', {
-          attachments,
-          canAcceptDrop,
-          onAddFiles: intakeFiles,
-          onRemoveAttachment: (id) => { removeAttachment?.(id) },
-          uploads,
-          onRetryFile: (id) => { retryFileUpload?.(id) },
-          uploadFailureText: reason => attachmentErrorText(t, reason, imageLimits),
-          dropLimits: imageLimits === undefined ? undefined : {
-            count: imageLimits.maxImagesPerMessage,
-            size: imageSizeText(imageLimits.maxImageBytes),
-          },
-        })}
+        <div className={css.attachments}>
+          {renderSlot('conversation.input.attachments', {
+            attachments,
+            canAcceptDrop,
+            onAddFiles: intakeFiles,
+            onRemoveAttachment: (id) => { removeAttachment?.(id) },
+            uploads,
+            onRetryFile: (id) => { retryFileUpload?.(id) },
+            uploadFailureText: reason => attachmentErrorText(t, reason, imageLimits),
+            dropLimits: imageLimits === undefined ? undefined : {
+              count: imageLimits.maxImagesPerMessage,
+              size: imageSizeText(imageLimits.maxImageBytes),
+            },
+          })}
+        </div>
         <div className={css.draft}>
           <DraftEditor
             classNames={css}
             editor={editor}
             scrollRef={scrollRef}
+            scrollId={scrollId}
+            expanded={expanded}
             editable={editable}
             editorDisabled={editorDisabled}
             phase={input?.phase ?? 'inert'}
@@ -530,18 +536,22 @@ export const InputBar = memo(function InputBar({
             showPlaceholder={draft === '' && attachments.length === 0 && !claimActive}
           />
           {canExpand && (
-            <Tooltip label={expandLabel} side="top" delayMs={500} disabled={mobile} portal>
+            <Tooltip label={expandHint} side="top" delayMs={500} disabled={mobile || machineBusy} portal>
               <button
                 type="button"
                 className={css.resizeButton}
                 aria-label={expandLabel}
+                aria-controls={scrollId}
                 aria-expanded={expanded}
+                disabled={machineBusy}
                 onMouseDown={(event) => {
                   if (editor?.getRootElement() === event.currentTarget.ownerDocument.activeElement) event.preventDefault()
                 }}
                 onClick={() => {
                   const root = editor?.getRootElement() ?? null
                   const wasFocused = root !== null && root.ownerDocument.activeElement === root
+                  keyboard.dismissPopup()
+                  keyboard.arbitrate('escape', false)
                   setExpandedSession(expanded ? undefined : sessionId)
                   if (!wasFocused && editor !== null) focusDraftEditor(editor, revealSelection)
                 }}

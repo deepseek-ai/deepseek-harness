@@ -58,24 +58,25 @@ interface DraftViewGate {
 }
 
 /**
- * Reveal the DOM selection within the draft's own scrollport.
+ * Keep the active end of the selection visible, including when selecting backwards.
  * @param scrollRef - the InputBar-owned scrollport reference.
  */
 export function revealDraftSelection(scrollRef: RefObject<HTMLDivElement | null>): void {
   const scrollEl = scrollRef.current
   if (scrollEl === null || scrollEl.scrollHeight <= scrollEl.clientHeight) return
-  const selection = window.getSelection()
-  if (selection === null || selection.rangeCount === 0) return
-  const range = selection.getRangeAt(0)
+  const selection = scrollEl.ownerDocument.getSelection()
+  if (selection === null) return
+  const focus = selection.focusNode
+  if (focus === null || !scrollEl.contains(focus)) return
+  const range = scrollEl.ownerDocument.createRange()
+  range.setStart(focus, selection.focusOffset)
+  range.collapse(true)
   let rect = range.getBoundingClientRect()
   if (rect.height === 0 && rect.width === 0) {
-    // A collapsed caret at an empty line reports a zero rect in some
-    // engines; the anchor's element box is the line the caret sits on. A
-    // text anchor has no box of its own, so its parent element's box is used.
-    const anchor = selection.anchorNode
-    const line = (anchor as Partial<Element> | null)?.getBoundingClientRect?.() ?? anchor?.parentElement?.getBoundingClientRect()
-    if (line === undefined) return
-    rect = line
+    // Some browsers expose only the line box for a caret on an empty line.
+    const line = focus instanceof Element ? focus : focus.parentElement
+    if (line === null) return
+    rect = line.getBoundingClientRect()
   }
   const box = scrollEl.getBoundingClientRect()
   if (rect.bottom > box.bottom) scrollEl.scrollTop += rect.bottom - box.bottom
