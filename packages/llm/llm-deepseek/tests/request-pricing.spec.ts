@@ -89,13 +89,17 @@ describe('DeepSeek request-image pricing', () => {
     }])
   })
 
-  it('honors the low-detail pixel budget preset', () => {
-    const image = ref('photo', 4096, 4096)
+  it('honors the low-detail pixel budget preset aligned with the 544x544 scale-up floor', () => {
+    const square = ref('photo', 4096, 4096)
+    const wide = ref('wide', 1920, 1080)
     const options = resolveAdapterOptions({
       models: [{ ...VISION_MODEL, imagePixelBudget: 'low' as const }],
     })
-    const prices = deepSeekImageRequestPricing(options, 'vision').priceImages([block(image)])
-    expect(prices[0]!.visualTokens).toBe(184)
+    const prices = deepSeekImageRequestPricing(options, 'vision').priceImages([block(square), block(wide)])
+    expect(prices).toEqual([
+      { visualTokens: 184, text: requestImageHandleText(square, { width: 544, height: 544 }) },
+      { visualTokens: 192, text: requestImageHandleText(wide, { width: 725, height: 408 }) },
+    ])
   })
 
   it('builds handle and placeholder text through the supplied access resolution', () => {

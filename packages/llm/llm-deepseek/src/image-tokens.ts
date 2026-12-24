@@ -14,7 +14,7 @@ const DOWNSAMPLE_RATIO = 3
 /** Provider cap on tokens for one request image. */
 const MAX_IMAGE_TOKENS = 1024
 /** Total-pixel floor; smaller images are scaled up before grid projection. */
-const MIN_PIXELS = 544 * 544
+export const MIN_IMAGE_PIXELS = 544 * 544
 /** Pixels covered by one token cell along either axis. */
 const CELL_SIZE = PATCH_SIZE * DOWNSAMPLE_RATIO
 
@@ -94,8 +94,8 @@ function resizeOnce(width: number, height: number): GridResize {
   let scaledWidth = width
   let scaledHeight = height
   const pixels = scaledWidth * scaledHeight
-  if (pixels < MIN_PIXELS && pixels > 0) {
-    const scale = Math.sqrt(MIN_PIXELS / pixels)
+  if (pixels < MIN_IMAGE_PIXELS && pixels > 0) {
+    const scale = Math.sqrt(MIN_IMAGE_PIXELS / pixels)
     scaledWidth = Math.trunc(scaledWidth * scale)
     scaledHeight = Math.trunc(scaledHeight * scale)
   }

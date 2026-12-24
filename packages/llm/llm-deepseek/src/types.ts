@@ -26,8 +26,8 @@ export interface DeepSeekCatalogModel {
   inputModalities?: ModelModality[]
   /**
    * Total-pixel budget replacing the published token-grid projection for one
-   * deterministic request preview, or the 512-by-512 `low` preset; omission
-   * projects onto the token grid.
+   * deterministic request preview, or the 544-by-544 `low` preset matching
+   * the provider's scale-up floor; omission projects onto the token grid.
    */
   imagePixelBudget?: number | 'low'
   /** Encoded-byte target for one deterministic request preview; the smallest quality-ladder output is used when no quality fits. */
