@@ -179,7 +179,8 @@ describe('SessionController release notifications', () => {
       cwd: '/workspace',
     })
     await storeSession(ctx, meta)
-    if (stat !== undefined) vi.spyOn(ctx.sessionPersistence, 'stat').mockImplementation(stat)
+    const read = vi.spyOn(ctx.sessionPersistence, 'stat')
+    if (stat !== undefined) read.mockImplementation(stat)
     const scope = ctx.plugin({
       name: 'release-notification-session',
       inject: ['sessions', 'sessionData'],
@@ -191,25 +192,40 @@ describe('SessionController release notifications', () => {
     ctx.on('api-session/added', (summary) => { added.push(summary) })
     ctx.on('api-session/deleted', (sessionId) => { deleted.push(sessionId) })
     await scope.dispose()
-    await vi.waitFor(() => { expect(added.length + deleted.length).toBeGreaterThan(0) })
-    return { added, deleted }
+    await vi.waitFor(() => { expect(read).toHaveBeenCalledWith(meta.id) })
+    const settled = (): Promise<unknown> => Promise.allSettled(read.mock.results.map((result): unknown => result.value))
+    return { ctx, added, deleted, settled }
   }
 
   it('re-lists a stored Session as a cold row once it leaves the Host registry', async () => {
-    const { added, deleted } = await released(header('stored'))
+    const { added, deleted, settled } = await released(header('stored'))
+    await settled()
+    await vi.waitFor(() => { expect(added.at(-1)).toMatchObject({ sessionId: 'stored', agentAvailable: false, running: false, cwd: '/workspace' }) })
     expect(deleted).toEqual([])
-    expect(added.at(-1)).toMatchObject({ sessionId: 'stored', agentAvailable: false, running: false, cwd: '/workspace' })
   })
 
   it('deletes a Session that storage does not hold once it leaves the Host registry', async () => {
     const { added, deleted } = await released(header('unstored'), () => Promise.resolve(undefined))
+    await vi.waitFor(() => { expect(deleted).toEqual(['unstored']) })
     expect(added).toEqual([])
-    expect(deleted).toEqual(['unstored'])
   })
 
-  it('keeps the row of a Session whose stored record cannot be read', async () => {
-    const { added, deleted } = await released(header('unreadable'), () => Promise.reject(new Error('disk failed')))
+  it('publishes nothing for a Session whose stored record cannot be read', async () => {
+    const { added, deleted, settled } = await released(header('unreadable'), () => Promise.reject(new Error('disk failed')))
+    await settled()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(added).toEqual([])
     expect(deleted).toEqual([])
-    expect(added.at(-1)).toMatchObject({ sessionId: 'unreadable', agentAvailable: false, running: false })
+  })
+
+  it('publishes no cold row for a Session a deletion announced while its record was read', async () => {
+    const read = Promise.withResolvers<undefined>()
+    const { ctx, added, deleted } = await released(header('racing'), () => read.promise)
+    await ctx.parallel('workspace/session-deleted', { sessionIds: [id('racing')] })
+    expect(deleted).toEqual(['racing'])
+    read.resolve(undefined)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(deleted).toEqual(['racing'])
+    expect(added).toEqual([])
   })
 })
