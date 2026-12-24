@@ -355,6 +355,9 @@ it.each([
     expect(stage.run).toContain('.signing == "authenticode" and .commit == env.GITHUB_SHA and .buildKey == env.CUA_BUILD_KEY')
     expect(stage.run).toContain('dest=packages/computer-use/cua-windows/native/bin/win-x64')
     expect(stage.run).toContain('unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"')
+    expect(stage.run).toContain('test -f "$dest/dsh-app-cast-helper.exe"')
+    expect(stage.run).toContain('test -f "$dest/dsh-app-cast-helper.LICENSE"')
+    expect(stage.run).toContain('test -f "$dest/dsh-app-cast-helper.json"')
   }
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.findIndex(step => step.name === 'Build'))
@@ -445,17 +448,25 @@ it('signs only npm builds and hashes the verified files before archiving', () =>
     .toBe('pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile')
   expect(evaluate(job['runs-on'], { 'inputs.sign': true })).toBe('dsh-win-package-trial')
   expect(evaluate(job['runs-on'], { 'inputs.sign': false })).toBe('windows-latest')
+  const buildAppCast = job.steps.find(step => step.name === 'Build Windows app-cast helper')!
+  expect(buildAppCast.if).toBe("inputs.sign && steps.retained.outputs.artifact-id == ''")
+  expect(buildAppCast.run).toContain('packages/computer-use/app-cast/native/build.mjs')
+  expect(buildAppCast.run).toContain("'--output-directory', 'dist/cua-helper-win-x64'")
   const signing = job.steps.find(step => step.run === 'node --import tsx/esm scripts/cua-helper/sign-windows.ts')!
   expect(signing).toMatchObject({ if: "inputs.sign && steps.retained.outputs.artifact-id == ''", id: 'signing' })
   const metadata = job.steps.find(step => step.name === 'Add helper metadata')!
   expect(metadata.env).toEqual({
-    SIGNED: "${{ steps.signing.outcome == 'success' }}", CUA_BUILD_KEY: '${{ steps.build-inputs.outputs.build-key }}',
+    SIGNED: "${{ steps.signing.outcome == 'success' }}",
+    INCLUDE_APP_CAST: '${{ inputs.sign }}',
+    CUA_BUILD_KEY: '${{ steps.build-inputs.outputs.build-key }}',
   })
   expect(metadata.run).toContain("signing = if ($env:SIGNED -eq 'true') { 'authenticode' } else { 'unsigned' }")
   expect(metadata.run).toContain('Get-FileHash $_.FullName -Algorithm SHA256')
+  expect(metadata.run).toContain('dsh-app-cast-helper.json')
   const names = job.steps.map(step => step.name)
   expect(names.indexOf('Publish Windows CUA helper')).toBeGreaterThan(-1)
-  expect(job.steps.indexOf(signing)).toBeGreaterThan(names.indexOf('Publish Windows CUA helper'))
+  expect(job.steps.indexOf(buildAppCast)).toBeGreaterThan(names.indexOf('Publish Windows CUA helper'))
+  expect(job.steps.indexOf(signing)).toBeGreaterThan(job.steps.indexOf(buildAppCast))
   expect(job.steps.indexOf(metadata)).toBeGreaterThan(job.steps.indexOf(signing))
   expect(names.indexOf('Archive publish output')).toBeGreaterThan(job.steps.indexOf(metadata))
 })
@@ -470,10 +481,12 @@ it('reuses the original Windows ZIP without signing or uploading a copy', () => 
     env: { GH_TOKEN: '${{ github.token }}', CUA_WINDOWS_RUN_ID: '${{ inputs.cua_windows_run_id }}', CUA_BUILD_KEY: '${{ steps.build-inputs.outputs.build-key }}' },
   })
   const inputs = job.steps.find(step => step.name === 'Record Windows CUA helper build inputs')!
-  expect(inputs.run).toContain('$env:GITHUB_SHA`n$sdk`nwin-x64')
+  expect(inputs.env).toEqual({ INCLUDE_APP_CAST: '${{ inputs.sign }}' })
+  expect(inputs.run).toContain('win-x64+app-cast')
+  expect(inputs.run).toContain('$env:GITHUB_SHA`n$sdk`n$scope')
   expect(job.steps.indexOf(inputs)).toBeLessThan(job.steps.indexOf(selection))
   const build = job.steps.slice(job.steps.indexOf(selection) + 1, -1)
-  expect(build).toHaveLength(8)
+  expect(build).toHaveLength(9)
   for (const step of build) {
     expect(evaluate(step.if!, { 'inputs.sign': true, 'steps.retained.outputs.artifact-id': '456' })).toBe(false)
     expect(evaluate(step.if!, { 'inputs.sign': true, 'steps.retained.outputs.artifact-id': '' })).toBe(true)

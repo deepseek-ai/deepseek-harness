@@ -31,6 +31,17 @@ export function nativeExecutablePath(packageRoot: string, architecture: NativeAr
 }
 
 /**
+ * Locate the bundled application-capture helper shipped beside an installed Windows CUA helper.
+ * @param packageRoot Directory containing the Windows provider manifest.
+ * @param architecture Architecture of the process running the helper.
+ * @returns Absolute companion payload path.
+ */
+export function appCastExecutablePath(packageRoot: string, architecture: NativeArchitecture): string {
+  const root = packageRoot.replace(/([\\/])app\.asar(?=[\\/])/u, '$1app.asar.unpacked')
+  return join(root, 'native', 'bin', `win-${architecture}`, 'dsh-app-cast-helper.exe')
+}
+
+/**
  * Resolve the source build selection or installed executable for the Windows host.
  * @param spec Package location and host architecture.
  * @returns The executable, or undefined when the source build explicitly skipped it.

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { nativeExecutablePath, nativeHostArchitecture, resolveNativeExecutable, type NativeArchitecture } from '../src/native-build.ts'
+import { appCastExecutablePath, nativeExecutablePath, nativeHostArchitecture, resolveNativeExecutable, type NativeArchitecture } from '../src/native-build.ts'
 
 async function fixture(source: boolean, architecture: NativeArchitecture = 'x64', asar = false) {
   const root = await mkdtemp(join(tmpdir(), 'cua-native-build-'))
@@ -60,4 +60,5 @@ it('uses the unpacked Electron payload', async () => {
   const f = await fixture(false, 'x64', true)
   expect(await resolveNativeExecutable(f.spec)).toBe(f.executable)
   expect(f.executable).toContain('app.asar.unpacked')
+  expect(appCastExecutablePath(f.spec.packageRoot, 'x64')).toBe(join(dirname(f.executable), 'dsh-app-cast-helper.exe'))
 })
