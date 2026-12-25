@@ -17,7 +17,7 @@ import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-a
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import TeamService from '../src/index.ts'
+import TeamService, { type Config } from '../src/index.ts'
 import type { TeamId, TeamTaskId } from '../src/types.ts'
 import { teamProjectionDefinition } from '../src/projection.ts'
 import type { TeamProjectionState } from '../src/projection.ts'
@@ -53,7 +53,7 @@ function durable(agent: Agent): TeamProjectionState {
 
 async function setup(
   script: ConstructorParameters<typeof MockAdapter>[0],
-  config: ConstructorParameters<typeof TeamService>[1] = {},
+  config: Config = {},
   enabled = true,
 ) {
   const ctx = new Context()
@@ -405,6 +405,9 @@ describe('Tree-owned task boards', () => {
     }
     const direct = new DirectTeamService(ctx)
     await direct.initialize()
+    const next = await ctx.agents.create({ sessionId: brandString<SessionId>('direct-root') })
+    expect(direct.isEnabled(next.agent)).toBe(false)
+    await next.dispose()
     expect(direct.isEnabled(lead)).toBe(false)
     await direct.setEnabled(lead, true)
     const [first, second] = await Promise.all([

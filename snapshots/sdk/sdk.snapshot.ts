@@ -174,7 +174,6 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
   'team-default-enabled': {
     expectedFinalResponse: 'TEAM_CONFIG_OK',
     patches: [
-      fileURLToPath(new URL('../../apps/cli/config/examples/team-mode.yml', import.meta.url)),
       fileURLToPath(new URL('./team-default-enabled/capture.cordis.yml', import.meta.url)),
     ],
     modelRequestsFile: 'team-requests.jsonl',
@@ -836,6 +835,12 @@ async function runScenario(scenario: CorpusScenario): Promise<{
   const cwd = await realpath(await mkdtemp(join(workspaceParent, workspacePrefix)))
   if (fixedWidthCwd) expect(JSON.stringify(cwd)).toHaveLength(192)
   const dshHome = join(cwd, '.dsh')
+  if (scenario.name === 'team-default-enabled') {
+    // Start with the profile preference the Team switch persists.
+    const profile = join(dshHome, 'profiles', scenario.manifest.profile)
+    await mkdir(profile, { recursive: true })
+    await cp(new URL('../../apps/cli/config/examples/team-mode.yml', import.meta.url), join(profile, 'cordis.patch.yml'))
+  }
   const sessionsRoot = join(dshHome, 'sessions')
   const replayFixtures = recording ? [] : await hydrateReplayFixtures(scenario, cwd)
   const fixtureContents = await Promise.all((await fixtureFiles(scenario)).map(file => readFile(file, 'utf8')))

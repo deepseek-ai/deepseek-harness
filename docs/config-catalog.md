@@ -178,10 +178,13 @@ export interface Config {
 ## `@deepseek-ai/dsh-agent-team`
 
 - `inject`: `agents` · `sessions` · `sessionPersistence` · `sessionProjections` · `subagents`
-- `source`: [`packages/team/agent-team/src/types.ts`](../packages/team/agent-team/src/types.ts)
+- `source`: [`packages/team/agent-team/src/index.ts`](../packages/team/agent-team/src/index.ts)
 
 ```ts config-catalog
-/** Team-service defaults and deployment limits. */
+/** Plain options for direct construction or live settings supplied by Cordis. */
+export type TeamServiceConfig = Config | ReturnType<typeof TeamService.Config>
+
+/** Plain Team service options for plugin registration and direct construction. */
 export interface Config {
   /** Enable new roots without a saved selection before their first step; defaults to false. Resumes retain saved mode. */
   readonly defaultEnabled?: boolean

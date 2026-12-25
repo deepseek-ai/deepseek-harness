@@ -100,24 +100,36 @@ it('disables the originating Session once and blocks cancellation until success'
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it.each(['returned', 'error', 'string'] as const)('keeps a %s failure visible and allows retry', async (failure) => {
+it('replaces the confirmation with a warning when only the default could not be saved', async () => {
+  const warning = zh['mode.defaultFailed']
+  const input = props({ sessionId: ORIGINAL }, vi.fn(async () => warning))
+  const view = render(<TeamDisableConfirmation {...input.props} />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh['disable.confirm'] })) })
+  expect(input.cancelDisable).toHaveBeenCalledExactlyOnceWith(ORIGINAL, warning)
+  vi.useFakeTimers()
+  onTestFinished(() => { vi.useRealTimers() })
+  view.rerender(<TeamDisableConfirmation {...input.props} useDisableRequest={select => select({ sessionId: ORIGINAL, warning })} />)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('alert').textContent).toBe(warning)
+  act(() => { vi.runAllTimers() })
+  expect(input.cancelDisable).toHaveBeenLastCalledWith(ORIGINAL)
+})
+
+it.each(['error', 'string'] as const)('keeps a %s failure visible and allows retry', async (failure) => {
   const result = pendingDisable()
   const disableTeam = vi.fn<TeamDisableConfirmationProps['disableTeam']>()
-    .mockImplementationOnce(async () => {
-      if (failure === 'error') throw new Error('offline')
-      if (failure === 'string') throw 'offline'
-      return 'offline'
-    })
+    .mockRejectedValueOnce(failure === 'error' ? new Error('offline') : 'offline')
     .mockImplementationOnce(() => result.promise)
   const input = props({ sessionId: ORIGINAL }, disableTeam)
   const view = render(<TeamDisableConfirmation {...input.props} />)
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh['disable.confirm'] })) })
-  expect(screen.getByRole('alert').textContent).toBe(input.props.t('mode.failed', { message: 'offline' }))
+  const message = input.props.t('mode.failed', { message: 'offline' })
+  expect(screen.getByRole('alert').textContent).toBe(message)
   expect(input.cancelDisable).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: zh['disable.cancel'] }).hasAttribute('disabled')).toBe(false)
   expect(screen.getByRole('button', { name: zh['disable.confirm'] }).hasAttribute('disabled')).toBe(false)
   view.rerender(<TeamDisableConfirmation {...input.props} useDisableRequest={select => select({ sessionId: ORIGINAL })} />)
-  expect(screen.getByRole('alert').textContent).toContain('offline')
+  expect(screen.getByRole('alert').textContent).toBe(message)
   fireEvent.click(screen.getByRole('button', { name: zh['disable.confirm'] }))
   expect(disableTeam.mock.calls).toEqual([[ORIGINAL], [ORIGINAL]])
   expect(screen.queryByRole('alert')).toBeNull()
@@ -128,7 +140,7 @@ it.each(['returned', 'error', 'string'] as const)('keeps a %s failure visible an
 
 it('clears the previous failure when the request targets a different Session', async () => {
   const input = props({ sessionId: ORIGINAL }, vi.fn<TeamDisableConfirmationProps['disableTeam']>()
-    .mockResolvedValueOnce('old failure').mockResolvedValueOnce(null))
+    .mockRejectedValueOnce(new Error('old failure')).mockResolvedValueOnce(null))
   const view = render(<TeamDisableConfirmation {...input.props} />)
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh['disable.confirm'] })) })
   expect(screen.getByRole('alert').textContent).toContain('old failure')
@@ -163,11 +175,12 @@ it.each(['success', 'returned', 'error'] as const)('isolates a replacement reque
   expect(screen.queryByRole('alert')).toBeNull()
   expect(confirm.hasAttribute('disabled')).toBe(true)
   if (outcome === 'success') expect(input.cancelDisable).toHaveBeenCalledExactlyOnceWith(ORIGINAL)
+  else if (outcome === 'returned') expect(input.cancelDisable).toHaveBeenCalledExactlyOnceWith(ORIGINAL, 'old failure')
   else expect(input.cancelDisable).not.toHaveBeenCalled()
   fireEvent.click(confirm)
   fireEvent.keyDown(document, { key: 'Escape' })
   expect(input.disableTeam).toHaveBeenCalledTimes(2)
   expect(input.cancelDisable).not.toHaveBeenCalledWith(REPLACEMENT)
   await act(async () => { replacement.resolve(null) })
-  expect(input.cancelDisable.mock.calls).toEqual(outcome === 'success' ? [[ORIGINAL], [REPLACEMENT]] : [[REPLACEMENT]])
+  expect(input.cancelDisable).toHaveBeenLastCalledWith(REPLACEMENT)
 })

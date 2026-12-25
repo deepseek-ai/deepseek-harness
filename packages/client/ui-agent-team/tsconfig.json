@@ -21,6 +21,7 @@
     { "path": "../../util/values" },
     { "path": "../ui-primitives" },
     { "path": "../ui-renderer" },
+    { "path": "../ui-settings/tsconfig.client.json" },
     { "path": "../ui-slots" },
     { "path": "../../core/session" }
   ]
