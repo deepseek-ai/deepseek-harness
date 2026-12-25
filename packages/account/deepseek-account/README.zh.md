@@ -17,7 +17,7 @@ getPlatformSession 仅在已存授权的 issuer 与 platformOrigin 一致时导�
 
 对于模型 API 的目标，来源返回可直接发送的 `headers`（含 `x-dsh-auth-token`、`x-client-platform` 和 `x-client-version`），以及仅含 `x-dsh-auth-token` 的 `credentialHeaders`。平台值由 `desktopPlatform` 决定。账号 token 请求不依赖 UI，因此使用 Host 上安装的 `@deepseek-ai/dsh-deepseek-account` 包版本；Platform HTTP 请求则使用 UI 提供的 `client.version`。使用 API 密钥的请求不使用此凭据。
 
-来源还服务名为 `harness` 的部署，其地址为 `harnessOrigin`。消费方用 `destination: { deployment: 'harness', path }` 调用 `ctx.deepseekAuth.authorize()`。来源要求授权由 `platformOrigin` 签发，并返回部署请求头、由请求的 `client` 得出的五个客户端请求头和 token；请求不带 `client` 时，改为携带 Host 的平台和版本。Harness 凭据的 `revoked` 信号在存储的授权被移除或替换时中止，所以迟到的应答不会出现在另一个账号的界面上；模型 API 凭据的信号只在退出登录时中止。其余目标一律拒绝。
+发往 Harness API 的请求不经过这个来源。仅供 Host 使用的 `ctx.deepseekAccount.authorize(domain, path, client)` 为调用方插件自己发送的一个请求授权。`domain` 是 `AccountBizApiDomain`，它只有 `harness` 一个成员，地址为 `harnessOrigin`，由常量 `HARNESS_BIZ_API_DOMAIN` 指名。服务要求授权由 `platformOrigin` 签发，并返回 `endpoint`、含部署请求头、由 `client` 得出的五个客户端请求头和 token 的 `headers`、`reject()` 以及 `revoked` 信号；未登录时返回 `undefined`，路径离开该域的地址时失败。这个 `revoked` 信号在存储的授权被移除或替换时中止，所以迟到的应答不会出现在另一个账号的界面上；模型 API 凭据的信号只在退出登录时中止。
 
 ## 概述
 
@@ -36,13 +36,13 @@ getPlatformSession 仅在已存授权的 issuer 与 platformOrigin 一致时导�
 <a id="use-this-package"></a>
 ## 使用此包
 
-服务通过 `account` Remote 命名空间暴露可供客户端使用的操作。应用加载其生成的 `./remote` 贡献，无需单独的 controller。登录、资料、余额、退出影响检查和凭据过期操作均通过 `ctx.remote.account` 调用。Remote `watch` 不接受仅供 Host 使用的身份订阅选项。`getPlatformSession` 和 `getDeviceIdentity` 仅供 Host 使用。
+服务通过 `account` Remote 命名空间暴露可供客户端使用的操作。应用加载其生成的 `./remote` 贡献，无需单独的 controller。登录、资料、余额、退出影响检查和凭据过期操作均通过 `ctx.remote.account` 调用。Remote `watch` 不接受仅供 Host 使用的身份订阅选项。`authorize`、`getPlatformSession` 和 `getDeviceIdentity` 仅供 Host 使用。
 
 `DeepSeekAccount` 是具体服务，拥有登录、凭证和 Remote 操作。`/types` 提供不加载服务实现的类型出口。`watch` 返回完整状态与 `snapshot` 或 `credentials-changed` 类型；仅 Host 的 `watch(signal, true)` 还接收资料身份变化，Remote 订阅不启用该选项。
 
 `/client-metadata` 为 Host 使用方提供纯函数形式的 Platform 请求头和 Cookie 辅助函数。配置 schema 为 `DeepSeekAccount.Config`；插件入口不导出辅助函数。
 
-`/api-response` 入口导出 `parseAccountApiResponse(response, signal?)`，用来解析 Harness 和 Platform API 应答共用的外壳 `{ code, data: { biz_code, biz_data } }`。它最多读取 64 KiB；HTTP 401 或代码 40003 时返回 `{ rejected: true }`，否则返回业务码和业务数据；其他状态码和不符合外壳的应答按失败处理。[账号通知](../deepseek-account-notifications/README.zh.md)和 [DeepSeek 会话导入](../deepseek-chat-import/README.zh.md)用 `ctx.deepseekAuth` 释放的地址和请求头自己发送 Harness API 请求，用这个函数解析响应，并在凭据被拒绝后调用授权的 `reject()`。
+`/api-response` 入口导出域名常量 `HARNESS_BIZ_API_DOMAIN` 和 `parseAccountApiResponse(response, signal?)`，后者用来解析 Harness 和 Platform API 应答共用的外壳 `{ code, data: { biz_code, biz_data } }`。它最多读取 64 KiB；HTTP 401 或代码 40003 时返回 `{ rejected: true }`，否则返回业务码和业务数据；其他状态码和不符合外壳的应答按失败处理。[账号通知](../deepseek-account-notifications/README.zh.md)和 [DeepSeek 会话导入](../deepseek-chat-import/README.zh.md)用 `authorize()` 释放的地址和请求头自己发送 Harness API 请求，用这个函数解析响应，并在凭据被拒绝后调用授权的 `reject()`。
 
 `hasRunningAccountTasks()` 通过模型路由在 `ctx.effect()` 内用 `registerRunningTaskReport()` 注册的报告作答；没有报告时视为没有运行中的工作。`llm-deepseek-account` 路由注册一份报告，并负责在退登后取消其运行中的 Agent。
 
@@ -54,7 +54,7 @@ getProfile / getBalance 将保存的授权 token 通过 x-dsh-auth-token 请求�
 
 余额请求使用 balanceTimeoutMs（默认 30,000ms）；超时返回失败结果，不清除账号，也不制造零余额。在插件行配置 platformOrigin、allowLoopbackHttp、requestTimeoutMs、balanceTimeoutMs 和 attemptTimeoutMs。HTTP 仅用于显式启用的本机开发。服务先在现有 Host webServer 注册 /oauth/callback，再调用 auth_init；校验 state、使用 S256 PKCE 授权码兑换一次，并在跳转 auth_exchange.biz_data.authorized_url 前提交授权记录。浏览器地址默认要求匹配配置的平台来源，并始终要求固定的 /dsh/authorize 或 /dsh/authorized 路径。完成页地址将 `login_source` 设为发起登录的客户端类型（`web` 或 `desktop`），并保留平台返回的其他查询参数。设备标识是独立的随机 UUID 记录，由使用同一凭证存储的进程共享；device_model 报告操作系统和架构。
 
-platformOrigin 默认为 `https://platform.deepseek.com`，用于登录、资料、余额、退出登录、外部导航和原生内嵌页面。harnessOrigin 默认为 `https://harness.deepseek.com`，是账号来源所服务的 `harness` 部署的地址。私有部署需显式设置 harnessOrigin。二者均接受 HTTPS；启用 allowLoopbackHttp 后也接受回环 HTTP。模型和文件 token 目标使用 inferenceOrigin。
+platformOrigin 默认为 `https://platform.deepseek.com`，用于登录、资料、余额、退出登录、外部导航和原生内嵌页面。harnessOrigin 默认为 `https://harness.deepseek.com`，是 `authorize()` 所服务的 `harness` 域的地址。私有部署需显式设置 harnessOrigin。二者均接受 HTTPS；启用 allowLoopbackHttp 后也接受回环 HTTP。模型和文件 token 目标使用 inferenceOrigin。
 
 `requestHeaders` 为 Platform 和 Harness API 请求添加仅 Host 使用的请求头。`accountRequestHeaders` 为资料、余额、Harness API 请求和原生内嵌页面覆盖这些请求头；Cookie 按名称合并。请求头值属于敏感配置，不包含在账号 UI 状态中。Authorization、X-DSH-Auth-Token、Host、Content-Type 及连接和消息分帧请求头由服务保留。客户端身份请求头覆盖部署配置中的同名请求头。重定向会失败，不会转发请求头。开发环境 Cookie 应保存在私有配置或环境变量中；不会自动收集浏览器 Cookie。
 

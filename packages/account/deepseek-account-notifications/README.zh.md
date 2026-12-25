@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-deepseek-account-notifications` 在 Remote 命名空间 `accountNotifications` 下向浏览器提供已登录 DeepSeek 账号的通知。它读取未消费的通知列表和单条通知的本地化内容，并上报展示、操作点击和关闭。每个请求都带着 [`ctx.deepseekAuth`](../deepseek-auth/README.zh.md) 释放的账号登录发往 Harness API。浏览器包 [`dsh-client-ui-account-notifications`](../../client/ui-account-notifications/README.zh.md) 轮询它并渲染卡片。
+`dsh-deepseek-account-notifications` 在 Remote 命名空间 `accountNotifications` 下向浏览器提供已登录 DeepSeek 账号的通知。它读取未消费的通知列表和单条通知的本地化内容，并上报展示、操作点击和关闭。每个请求都带着 [`ctx.deepseekAccount`](../deepseek-account/README.zh.md) 释放的授权发往 Harness API。浏览器包 [`dsh-client-ui-account-notifications`](../../client/ui-account-notifications/README.zh.md) 轮询它并渲染卡片。
 
 ## 目录
 
@@ -27,7 +27,7 @@ kind: "package-reference"
 
 ### 何时使用
 
-在浏览器要显示账号通知的组合里挂载它。`web-app` Bundle 在浏览器包旁边带有它的行。它要求 `ctx.deepseekAuth`，在该服务挂载之前一直等待。没有已注册的账号来源时，每个操作都返回未登录的结果，不发送任何请求。
+在浏览器要显示账号通知的组合里挂载它。`web-app` Bundle 在浏览器包旁边带有它的行。它要求 `ctx.deepseekAccount`，在该服务挂载之前一直等待。没有登录账号时，每个操作都返回未登录的结果，不发送任何请求。
 
 ### 配置
 
@@ -35,11 +35,11 @@ kind: "package-reference"
 |---|---|---|
 | `requestTimeoutMs` | `30000` | 每个通知请求的截止时间，单位毫秒；取值 1 到 120,000 |
 
-Harness API 的 origin 和请求头属于账号服务，由它声明 `harness` 部署；见[账号包](../deepseek-account/README.zh.md)。
+Harness API 的 origin 和请求头属于账号服务，它的 `authorize()` 服务 `harness` 域；见[账号包](../deepseek-account/README.zh.md)。
 
 ### Remote 操作
 
-每个操作都接收发起请求的界面的身份 `AccountClientMetadata`，账号来源把它转成客户端请求头；其中的语言决定服务端文案的语言。
+每个操作都接收发起请求的界面的身份 `AccountClientMetadata`，账号服务把它转成客户端请求头；其中的语言决定服务端文案的语言。
 
 | 操作 | 请求 | 返回 |
 |---|---|---|
@@ -55,7 +55,7 @@ Harness API 的 origin 和请求头属于账号服务，由它声明 `harness` �
 - 业务码不为零、列表不是列表、内容含有不支持的字段，以及返回了另一条通知的内容，都抛出 `ACCOUNT_NOTIFICATION_INVALID_ANSWER`。消息里写明被拒绝的字段，不含字段的值。
 - 列表里某一条含有不支持的字段时，跳过这一条并在 Host 上记一条警告；其余条目照常返回。
 - HTTP 401 和代码 40003 会通过授权的 `reject()` 作废这次登录，并返回未登录的结果。
-- 凭据存储的失败从 `ctx.deepseekAuth.authorize()` 原样抛出。
+- 凭据存储的失败从 `ctx.deepseekAccount.authorize()` 原样抛出。
 
 -----
 
@@ -67,9 +67,9 @@ Harness API 的 origin 和请求头属于账号服务，由它声明 `harness` �
 
 ### 设计理念
 
-- **它是请求鉴权的消费方。**服务指名 `harness` 部署，只接受账号登录。它不读取凭据，也不拼请求头：地址和请求头都来自授权。
+- **账号服务授权，本服务发送。**服务向 `ctx.deepseekAccount.authorize()` 索取 `harness` 域的授权。它不读取凭据，也不拼请求头：地址和请求头都来自授权。
 - **它自己发请求。**账号包只提供响应外壳的解析函数 [`parseAccountApiResponse`](../deepseek-account/README.zh.md)，别的都不提供。路径、业务码和通知的字段在本包里定义。
-- **登录变化会结束请求。**每个请求都在授权的 `revoked` 信号下运行；存储的授权被移除或替换时，账号来源会中止这个信号。
+- **登录变化会结束请求。**每个请求都在授权的 `revoked` 信号下运行；存储的授权被移除或替换时，账号服务会中止这个信号。
 
 ### 源码地图
 
@@ -91,7 +91,7 @@ Harness API 的 origin 和请求头属于账号服务，由它声明 `harness` �
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [账号包地图](../README.zh.md)——账号服务、请求鉴权和本服务。
+- [账号包地图](../README.zh.md)——账号服务和本服务。
 - [DeepSeek 账号子系统](../../../docs/subsystems/account.zh.md)——通知类型和生成的 Remote 参考。
 - [DeepSeek 账号凭据来源](../../../.agents/notes/implemented/architecture/2026-12-25-deepseek-credential-sources.zh.md)——通知请求为什么放在账号服务之外。
 

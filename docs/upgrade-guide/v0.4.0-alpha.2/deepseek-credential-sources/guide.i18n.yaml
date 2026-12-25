@@ -5,12 +5,12 @@
 /:
   en: 2d6700129848d247
   zh: 0ea5fe05bb317f8f
-/the-deepseek-account-service-stops-sending-harness-requests-and-releasing-credentials-directly:
-  en: 9a80a92ddae5f4fa
-  zh: a5f4827108d1bc10
-/the-deepseek-account-service-stops-sending-harness-requests-and-releasing-credentials-directly/change:
-  en: d645bd60cf111167
-  zh: 0eadd7237726eb70
-/the-deepseek-account-service-stops-sending-harness-requests-and-releasing-credentials-directly/migration:
-  en: 4e4b39187225818e
-  zh: c5389041ae97b527
+/the-deepseek-account-service-stops-sending-harness-api-requests-for-other-plugins:
+  en: b6272352110e7d8a
+  zh: b9365366a10c9d9d
+/the-deepseek-account-service-stops-sending-harness-api-requests-for-other-plugins/change:
+  en: b1bae0e307424fa7
+  zh: 37b14c5131f1749a
+/the-deepseek-account-service-stops-sending-harness-api-requests-for-other-plugins/migration:
+  en: a66b1c3f4d8a153f
+  zh: 6d08ad31fd1f2eea

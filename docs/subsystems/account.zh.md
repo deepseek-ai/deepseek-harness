@@ -2,15 +2,15 @@
 
 [English](account.md) | 中文
 
-[dsh-deepseek-account](../../packages/account/deepseek-account) 的账号服务通过系统浏览器完成登录，把得到的授权作为[凭据 seam](credentials.zh.md) 的一条凭据记录保存，并把账号登录注册为 [`ctx.deepseekAuth`](../../packages/account/deepseek-auth/README.zh.md) 的凭据来源。消费方向该服务说明一次请求的目标地址并取得该请求所携带的请求头；它们既不读取已存 token，也不选择其请求头，也不决定哪个来源可以接收它。客户端通过不携带凭据的 `account` Remote 命名空间观察账号状态。
+[dsh-deepseek-account](../../packages/account/deepseek-account) 的账号服务通过系统浏览器完成登录，把得到的授权作为[凭据 seam](credentials.zh.md) 的一条凭据记录保存，并为模型 API 把账号登录注册为 [`ctx.deepseekAuth`](../../packages/account/deepseek-auth/README.zh.md) 的凭据来源。模型 API 的消费方向该服务说明一次请求的目标地址，Harness API 的调用方向账号服务说明请求的路径；两者都取得该请求所携带的请求头，既不读取已存授权，也不选择其请求头，也不决定哪个来源可以接收它。客户端通过不携带凭据的 `account` Remote 命名空间观察账号状态。
 
 来源：[`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 
 ## 请求凭据
 
-`ctx.deepseekAuth` 挂载后，账号服务把账号登录注册为它的 `account` 来源；消费方向该服务索取凭据，不向账号服务索取。对模型 API 的 endpoint，未登录、凭据删除进行中，以及目标地址不在配置的 `inferenceOrigin` 之内时，来源回答 `undefined`；否则返回一个 `DeepSeekAuthCredential`：可直接发送的 `headers` 以 `x-dsh-auth-token` 携带 token，并包含 Host 的客户端元数据；`reject()` 仅在已存授权仍与该 token 一致时删除它，并隔离存储失败，使调用方报告的是目标地址的拒绝。使用 `credentialHeaders ?? headers` 计算按凭据区分的缓存键，不计入客户端元数据。其 `revoked` 信号在账号退出该 token 所属的登录时中止，无论退登由用户发起还是由拒绝触发，且在 `deepseek-account/signed-out` 的监听器返回之后；账号模型路由和 DeepSeek Web 提供方让携带该 token 的每个模型、Files、Search 与 Fetch 请求受它约束，因此即使发出请求的插件已卸载，退登仍会结束这些请求。`ctx.deepseekAuth` 代 `deepseek-account` 模型路由和 DeepSeek Web 提供方向来源索取这份凭据，目标地址位于该路由基础地址的 origin 之下；没有该路由时，位于 `DEEPSEEK_BASE_URL` 的 origin 之下。`reject()` 在被调用时挂载的账号服务上执行，因此请求与目的地应答之间发生的重载仍会移除授权；没有挂载的服务时，授权留给下一个挂载的服务处理。已被替换的账号服务释放的凭据，其信号保持未中止，因为替换后的服务只撤回自己释放的凭据。
+`ctx.deepseekAuth` 挂载后，账号服务把账号登录注册为它的 `account` 来源；模型 API 的消费方向该服务索取凭据，不向账号服务索取。对模型 API 的 endpoint，未登录、凭据删除进行中，以及目标地址不在配置的 `inferenceOrigin` 之内时，来源回答 `undefined`；否则返回一个 `DeepSeekAuthCredential`：可直接发送的 `headers` 以 `x-dsh-auth-token` 携带 token，并包含 Host 的客户端元数据；`reject()` 仅在已存授权仍与该 token 一致时删除它，并隔离存储失败，使调用方报告的是目标地址的拒绝。使用 `credentialHeaders ?? headers` 计算按凭据区分的缓存键，不计入客户端元数据。其 `revoked` 信号在账号退出该 token 所属的登录时中止，无论退登由用户发起还是由拒绝触发，且在 `deepseek-account/signed-out` 的监听器返回之后；账号模型路由和 DeepSeek Web 提供方让携带该 token 的每个模型、Files、Search 与 Fetch 请求受它约束，因此即使发出请求的插件已卸载，退登仍会结束这些请求。`ctx.deepseekAuth` 代 `deepseek-account` 模型路由和 DeepSeek Web 提供方向来源索取这份凭据，目标地址位于该路由基础地址的 origin 之下；没有该路由时，位于 `DEEPSEEK_BASE_URL` 的 origin 之下。`reject()` 在被调用时挂载的账号服务上执行，因此请求与目的地应答之间发生的重载仍会移除授权；没有挂载的服务时，授权留给下一个挂载的服务处理。已被替换的账号服务释放的凭据，其信号保持未中止，因为替换后的服务只撤回自己释放的凭据。
 
-来源还服务名为 `harness` 的部署，其地址是配置的 `harnessOrigin`；消费方用 `destination: { deployment: 'harness', path }` 索取。来源要求授权由所配置的 Platform 签发，并返回部署请求头、由请求的 `client` 得出的客户端请求头和 token。Harness 凭据的 `revoked` 信号在存储的授权被移除或替换时中止，所以另一个账号登录之后才到达的应答会被丢弃。消费方自己发请求，并用账号包 `api-response` 入口里的 `parseAccountApiResponse` 解析响应；该函数把 HTTP 401 和代码 40003 报告为登录被拒绝，否则返回外壳 `{ code, data: { biz_code, biz_data } }` 里的业务码和业务数据。既不是模型 API、也不是 Harness 部署的目标，来源一律拒绝。
+Harness API 只由账号登录鉴权，发往它的请求不经过 `ctx.deepseekAuth`。仅供 Host 使用的 `ctx.deepseekAccount.authorize(domain, path, client)` 为它授权：`domain` 是 `AccountBizApiDomain`，它唯一的成员 `harness` 的地址是配置的 `harnessOrigin`，由 `HARNESS_BIZ_API_DOMAIN` 指名。服务要求授权由所配置的 Platform 签发，并返回 `AccountBizApiAuthorization`，其中有地址、部署请求头、由 `client` 得出的客户端请求头、token、`reject()` 和 `revoked` 信号；未登录时返回 `undefined`，路径离开该域的地址时失败。这个 `revoked` 信号在存储的授权被移除或替换时中止，所以另一个账号登录之后才到达的应答会被丢弃。调用方自己发请求，并用账号包 `api-response` 入口里的 `parseAccountApiResponse` 解析响应；该函数把 HTTP 401 和代码 40003 报告为登录被拒绝，否则返回外壳 `{ code, data: { biz_code, biz_data } }` 里的业务码和业务数据。模型 API 之外的目标，来源一律拒绝。
 
 按账号计费的模型路由在 `ctx.effect()` 内用 `registerRunningTaskReport(report)` 注册运行中任务报告；只要有报告回答 true，`hasRunningAccountTasks()` 就回答 true，使退登确认能够提醒退登将打断的工作。`deepseek-account/signed-out` 之后取消这些工作由路由插件负责；比插件存活更久的请求通过其凭据的 `revoked` 信号结束，插件为该请求提供的失败回调随后取消这些工作。
 
@@ -20,7 +20,7 @@ PlatformSession 是 getPlatformSession 返回的仅限 Host 快照：origin 指�
 
 AccountDetails.balance 将充值钱包投影为 value、赠送钱包投影为 bonusWallets，分别保留币种和十进制余额字符串。查询失败不包含钱包数组。
 
-[dsh-deepseek-account-notifications](../../packages/account/deepseek-account-notifications/README.zh.md) 的通知服务把请求发往 Harness 部署，并提供 `accountNotifications` Remote 命名空间。它的查询返回 AccountNotificationBatch，包含服务端的 nextPollAfterSeconds 和按服务端顺序排列的通知。每条 AccountNotification 携带不透明 id、createdAt、可为 null 的 displayUntil、本地化的 title 与 body、有序 actions 以及可选的 JSON data，绝不包含凭证。getNotificationContent 按 id 读取一条通知，包括已消费的通知；reportNotificationEvent 为其上报 displayed、cta_clicked 或 dismissed。通知操作通过 x-client-locale 传递发起界面的语言，不使用语言查询参数。
+[dsh-deepseek-account-notifications](../../packages/account/deepseek-account-notifications/README.zh.md) 的通知服务把请求发往 Harness API，并提供 `accountNotifications` Remote 命名空间。它的查询返回 AccountNotificationBatch，包含服务端的 nextPollAfterSeconds 和按服务端顺序排列的通知。每条 AccountNotification 携带不透明 id、createdAt、可为 null 的 displayUntil、本地化的 title 与 body、有序 actions 以及可选的 JSON data，绝不包含凭证。getNotificationContent 按 id 读取一条通知，包括已消费的通知；reportNotificationEvent 为其上报 displayed、cta_clicked 或 dismissed。通知操作通过 x-client-locale 传递发起界面的语言，不使用语言查询参数。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -71,6 +71,20 @@ async getDeviceIdentity(): Promise<{ deviceId?: string; userId?: AccountUserId; 
  * @returns a Host-only snapshot, or null while signed out or when the credential changed during the read.
  */
 async getPlatformSession(): Promise<PlatformSession | null>
+
+/**
+ * Authorize one request to a business API of `domain` with the stored sign-in. Host-only. The caller sends the
+ * request and reads the answer; a consumer of the model API asks `ctx.deepseekAuth` instead, which chooses
+ * between this sign-in and the API key.
+ * @param domain - the domain the request goes to.
+ * @param path - path and query under the domain's origin, starting with `/`.
+ * @param client - identity of the requesting UI, sent as client headers.
+ * @returns the endpoint, the request headers, the invalidation, and the withdrawal signal, or undefined while
+ *   signed out.
+ * @throws {PlatformAuthError} `protocol` for a path that leaves the domain's origin or a grant another Platform
+ *   issued, `storage` for an unreadable grant.
+ */
+async authorize( domain: AccountBizApiDomain, path: string, client: AccountClientMetadata, ): Promise<AccountBizApiAuthorization | undefined>
 
 /**
  * Join an active attempt or start browser authorization.
@@ -183,7 +197,7 @@ Source: [`packages/account/deepseek-account-notifications/src/index.ts`](../../p
  * Register the provider of one credential kind. Call it from within `ctx.effect()`. The API-key source is built
  * into this service, so only another kind can be registered. `deepseek-auth/sources-changed` fires after the
  * registration and after its disposal.
- * @param source - the kind it provides, the named deployments it serves, and how it releases a credential.
+ * @param source - the kind it provides and how it releases a credential for an endpoint.
  * @returns the disposer removing the source.
  * @throws {DeepSeekAuthError} code `DUPLICATE_SOURCE` when the kind already has a source.
  */
@@ -211,8 +225,7 @@ routeKind(route: string | undefined): DeepSeekAuthKind | undefined
  * Nothing is read from a credential store.
  * @param request - the request.
  * @returns candidates and unresolved kinds, first preferred; empty when the destination accepts no kind the
- *   billing allows, no allowed kind serves an absolute destination, or no allowed kind has a source serving a
- *   named deployment.
+ *   billing allows or no allowed kind serves an absolute destination.
  */
 candidates(request: DeepSeekAuthRequest): (DeepSeekAuthCandidate | DeepSeekAuthUnresolved)[]
 

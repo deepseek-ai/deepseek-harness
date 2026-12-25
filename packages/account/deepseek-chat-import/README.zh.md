@@ -31,7 +31,7 @@ kind: "package-reference"
   name: '@deepseek-ai/dsh-deepseek-chat-import'
 ```
 
-Host 半包注入 `typert`、`connection`、`agents`、`sessionData`、`sessionPersistence` 和 `workspaceRegistry`，因此只有挂载了存储后端和 Agent factory 时才会运行导入，并在挂载了 `attachments` 与 `deepseekAuth` 时读取它们。浏览器半包注入 `remote`、`slots`、`locale` 和 `sessions`，挂载了 `accountUi`、`accountSignIn` 与 `remote:account` 时读取它们，注册一个 order 为 92 的 `settings.general.group.data.item` 行，位于[“数据管理”分组](../../client/ui-settings-general/README.zh.md#the-general-section)中 Session Log 上传行之后。只有 owner 能导入：两条导入路由只接受 owner Peer，`limits()` 拒绝其他所有 principal，该行也只对能调用 `deepseekChatImport/limits` 的 Peer 渲染。
+Host 半包注入 `typert`、`connection`、`agents`、`sessionData`、`sessionPersistence` 和 `workspaceRegistry`，因此只有挂载了存储后端和 Agent factory 时才会运行导入，并在挂载了 `attachments` 与 `deepseekAccount` 时读取它们。浏览器半包注入 `remote`、`slots`、`locale` 和 `sessions`，挂载了 `accountUi`、`accountSignIn` 与 `remote:account` 时读取它们，注册一个 order 为 92 的 `settings.general.group.data.item` 行，位于[“数据管理”分组](../../client/ui-settings-general/README.zh.md#the-general-section)中 Session Log 上传行之后。只有 owner 能导入：两条导入路由只接受 owner Peer，`limits()` 拒绝其他所有 principal，该行也只对能调用 `deepseekChatImport/limits` 的 Peer 渲染。
 
 ### 导入会话导出
 
@@ -43,7 +43,7 @@ Host 半包注入 `typert`、`connection`、`agents`、`sessionData`、`sessionP
 
 ### 从 DeepSeek 账号导入
 
-Host 能发送导出请求（需要 `ctx.deepseekAuth` 以及一个服务 Harness API 的账号来源）、页面也有账号界面时，对话框多出第二个来源“从账号导入”，打开后默认选中它，无论是否已登录账号。两者缺一时，对话框只有上传一种来源。
+Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框多出第二个来源“从账号导入”，打开后默认选中它，无论是否已登录账号。两者缺一时，对话框只有上传一种来源。
 
 1. 按上文打开对话框，“从账号导入”已被选中。卡片显示已登录账号的头像、名称和掩码后的联系方式，对话框打开期间保存的账号发生变化时会重新读取；没有登录时显示“登录”，点击后打开 DeepSeek 登录对话框。
 2. 选择工作区，点击“导入”。Host 请求 DeepSeek 导出该账号的会话，等待导出完成，下载导出文件，再按上传压缩包的方式导入。对话框依次显示各阶段：请求导出、等待 DeepSeek、下载百分比，然后是“正在导入 n/K”。
@@ -91,7 +91,7 @@ Host 能发送导出请求（需要 `ctx.deepseekAuth` 以及一个服务 Harnes
 | `no-conversations` | `chat_session_index.json` 没有列出任何会话。 |
 | `workspace-not-found` | 所选工作区已不存在。导入过程中出现时，导入停止，已写入的会话保留。 |
 | `busy` | 该 Host 上已有另一个导入正在进行。 |
-| `signed-out` | 账号导入：没有登录 DeepSeek 账号，登录在导入期间失效，或 Host 没有带账号来源的 DeepSeek 鉴权服务。 |
+| `signed-out` | 账号导入：没有登录 DeepSeek 账号，登录在导入期间失效，或 Host 没有账号服务。 |
 | `no-chat-account` | 账号导入：已登录的账号从未使用过 DeepSeek 聊天。 |
 | `account-request-failed` | 账号导入：对 DeepSeek 账号 API 的请求失败。 |
 | `export-failed` | 账号导入：服务端未能写出导出，导入再次请求后仍然如此。 |
@@ -130,7 +130,7 @@ Host 能发送导出请求（需要 `ctx.deepseekAuth` 以及一个服务 Harnes
 
 ### 账号导入
 
-浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明是否有已注册的来源在 Harness API 上服务账号登录，`maxSessions` 字段是对话框提示里写出的上限，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号来源把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAuth` 服务。`downloadAccountExport()` 先打开一次导出请求，调用 `request()`，再每隔 `exportPollIntervalMs` 调用一次 `read()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。每个请求都向 `ctx.deepseekAuth.authorize()` 索取 `harness` 部署上的账号登录，带着释放的请求头发往 `GET /api/v0/chat_history/export` 或 `GET /api/v0/chat_history/download`，在 `exportRequestTimeoutMs` 后结束，并用账号包的 `parseAccountApiResponse` 解析。这些请求属于为第一个请求鉴权的那次登录：等待期间该登录被替换或移除时，导入以 `signed-out` 结束，既不读取也不下载另一个账号的导出。HTTP 401 和代码 40003 会通过授权的 `reject()` 作废这次登录。导出请求的业务码 0、1、2 分别表示 `created`、`no-chat-user`、`exists`；任务读取的业务码 1、2、3 分别表示 `no-chat-user`、`none`、`expired`，0 带有任务。未在文档中列出的业务码或格式不符的任务按 `account-request-failed` 失败。失败、不存在或已过期的任务会再请求一次。令牌和 Harness API 地址由账号来源负责；两条路径及其业务码由本包负责。完成的任务带有签名链接，为 HTTPS，或者在 Harness API 本身是回环 HTTP 时为回环 HTTP。Host 不带账号令牌和任何账号请求头去下载，暂存到 `stagingDirectory`，以 `maxUploadBytes` 为上限。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
+浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，`maxSessions` 字段是对话框提示里写出的上限，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先打开一次导出请求，调用 `request()`，再每隔 `exportPollIntervalMs` 调用一次 `read()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。每个请求都向 `ctx.deepseekAccount.authorize()` 索取 `harness` 域的授权，带着释放的地址和请求头发往 `GET /api/v0/chat_history/export` 或 `GET /api/v0/chat_history/download`，在 `exportRequestTimeoutMs` 后结束，并用账号包的 `parseAccountApiResponse` 解析。这些请求属于为第一个请求授权的那次登录：等待期间该登录被替换或移除时，导入以 `signed-out` 结束，既不读取也不下载另一个账号的导出。HTTP 401 和代码 40003 会通过授权的 `reject()` 作废这次登录。导出请求的业务码 0、1、2 分别表示 `created`、`no-chat-user`、`exists`；任务读取的业务码 1、2、3 分别表示 `no-chat-user`、`none`、`expired`，0 带有任务。未在文档中列出的业务码或格式不符的任务按 `account-request-failed` 失败。失败、不存在或已过期的任务会再请求一次。令牌和 Harness API 地址由账号服务负责；两条路径及其业务码由本包负责。完成的任务带有签名链接，为 HTTPS，或者在 Harness API 本身是回环 HTTP 时为回环 HTTP。Host 不带账号令牌和任何账号请求头去下载，暂存到 `stagingDirectory`，以 `maxUploadBytes` 为上限。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
 
 ### 事件映射
 

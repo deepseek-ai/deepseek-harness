@@ -2,15 +2,15 @@
 
 English | [中文](account.zh.md)
 
-The account service of [dsh-deepseek-account](../../packages/account/deepseek-account) signs the user in through the system browser, stores the resulting grant as a credential record of the [credential seam](credentials.md), and registers the sign-in as a credential source with [`ctx.deepseekAuth`](../../packages/account/deepseek-auth/README.md). Consumers name the destination of one request to that service and receive the headers that request carries; they never read the stored token, choose its header, or decide which origin may receive it. Clients observe account state through the `account` Remote namespace, which carries no credential.
+The account service of [dsh-deepseek-account](../../packages/account/deepseek-account) signs the user in through the system browser, stores the resulting grant as a credential record of the [credential seam](credentials.md), and registers the sign-in as a credential source with [`ctx.deepseekAuth`](../../packages/account/deepseek-auth/README.md) for the model API. A consumer of the model API names the destination of one request to that service, and a caller of the Harness API names its path to the account service; each receives the headers that request carries and never reads the stored grant, chooses its header, or decides which origin may receive it. Clients observe account state through the `account` Remote namespace, which carries no credential.
 
 Source: [`packages/account/deepseek-account/src/index.ts`](../../packages/account/deepseek-account/src/index.ts)
 
 ## Request credentials
 
-The account service registers the sign-in as the `account` source of `ctx.deepseekAuth` once that service is mounted, and consumers ask that service, never the account service. For a model API endpoint the source answers `undefined` while signed out, during credential removal, and for any destination outside the configured `inferenceOrigin`; otherwise it returns a `DeepSeekAuthCredential` whose ready-to-send `headers` carry the token as `x-dsh-auth-token` and include the Host's client metadata, and whose `reject()` removes the stored grant only while it still matches that token, containing storage failures so the caller reports the destination's rejection. Use `credentialHeaders ?? headers` for credential-scoped cache keys to exclude client metadata. Its `revoked` signal aborts when the account signs out of the sign-in that token belongs to, by the user or after a rejection, once the `deepseek-account/signed-out` listeners have returned; the account model route and the DeepSeek web providers run each model, Files, Search, and Fetch request that carries the token under it, so a sign-out ends those requests even after the plugin that sent them has unloaded. `ctx.deepseekAuth` asks the source on behalf of the `deepseek-account` model route and the DeepSeek web providers, for a destination under the origin of that route's base URL or, without that route, of `DEEPSEEK_BASE_URL`. `reject()` runs on the account service mounted when it is called, so a reload between a request and the destination's answer still removes the grant; without a mounted service it leaves the grant for the next one to reject. A credential released by an account service that has since been replaced keeps an unaborted signal, because the replacement withdraws only the credentials it released.
+The account service registers the sign-in as the `account` source of `ctx.deepseekAuth` once that service is mounted, and consumers of the model API ask that service, never the account service. For a model API endpoint the source answers `undefined` while signed out, during credential removal, and for any destination outside the configured `inferenceOrigin`; otherwise it returns a `DeepSeekAuthCredential` whose ready-to-send `headers` carry the token as `x-dsh-auth-token` and include the Host's client metadata, and whose `reject()` removes the stored grant only while it still matches that token, containing storage failures so the caller reports the destination's rejection. Use `credentialHeaders ?? headers` for credential-scoped cache keys to exclude client metadata. Its `revoked` signal aborts when the account signs out of the sign-in that token belongs to, by the user or after a rejection, once the `deepseek-account/signed-out` listeners have returned; the account model route and the DeepSeek web providers run each model, Files, Search, and Fetch request that carries the token under it, so a sign-out ends those requests even after the plugin that sent them has unloaded. `ctx.deepseekAuth` asks the source on behalf of the `deepseek-account` model route and the DeepSeek web providers, for a destination under the origin of that route's base URL or, without that route, of `DEEPSEEK_BASE_URL`. `reject()` runs on the account service mounted when it is called, so a reload between a request and the destination's answer still removes the grant; without a mounted service it leaves the grant for the next one to reject. A credential released by an account service that has since been replaced keeps an unaborted signal, because the replacement withdraws only the credentials it released.
 
-The source also serves the deployment named `harness` at the configured `harnessOrigin`; a consumer asks for it with `destination: { deployment: 'harness', path }`. The source requires a grant the configured Platform issued and returns the deployment headers, the client headers derived from the request's `client`, and the token. A Harness credential's `revoked` signal aborts when the stored grant is removed or replaced, so an answer that arrives after another account signed in is discarded. The consumer sends the request itself and parses the response with `parseAccountApiResponse` from the `api-response` entry of the account package, which reports HTTP 401 and code 40003 as a rejected sign-in and otherwise returns the business code and data of the envelope `{ code, data: { biz_code, biz_data } }`. The source refuses every destination that is neither the model API nor the Harness deployment.
+A request to the Harness API, which only the account sign-in authenticates, does not pass through `ctx.deepseekAuth`. Host-only `ctx.deepseekAccount.authorize(domain, path, client)` authorizes it: `domain` is an `AccountBizApiDomain`, whose one member `harness` is served at the configured `harnessOrigin` and named by `HARNESS_BIZ_API_DOMAIN`. The service requires a grant the configured Platform issued and returns an `AccountBizApiAuthorization` with the endpoint, the deployment headers, the client headers derived from `client`, the token, a `reject()`, and a `revoked` signal, or `undefined` while signed out; a path that leaves the domain's origin fails. This `revoked` signal aborts when the stored grant is removed or replaced, so an answer that arrives after another account signed in is discarded. The caller sends the request itself and parses the response with `parseAccountApiResponse` from the `api-response` entry of the account package, which reports HTTP 401 and code 40003 as a rejected sign-in and otherwise returns the business code and data of the envelope `{ code, data: { biz_code, biz_data } }`. The source refuses every destination outside the model API.
 
 Model routes that bill the account register a running-task report with `registerRunningTaskReport(report)` inside `ctx.effect()`; `hasRunningAccountTasks()` answers true while any report does, so the sign-out confirmation can warn about work the sign-out interrupts. The route plugin owns cancellation of that work after `deepseek-account/signed-out`; a request that outlives the plugin ends through its credential's `revoked` signal, and the plugin's failure callback for that request cancels the work.
 
@@ -20,7 +20,7 @@ PlatformSession is a Host-only snapshot from getPlatformSession: origin names th
 
 AccountDetails.balance projects recharge wallets in value and promotional wallets in bonusWallets, with independent currency and decimal balance strings. Failed queries contain no wallet arrays.
 
-The notification service of [dsh-deepseek-account-notifications](../../packages/account/deepseek-account-notifications/README.md) sends its requests to the Harness deployment and serves the `accountNotifications` Remote namespace. Its queries return an AccountNotificationBatch with the server's nextPollAfterSeconds and its notifications in server order. Each AccountNotification carries an opaque id, createdAt, a nullable displayUntil, localized title and body, ordered actions, and optional JSON data, never credentials. getNotificationContent reads one notification by id, including consumed ones, and reportNotificationEvent reports displayed, cta_clicked, or dismissed for it. Notification operations use the initiating UI language through x-client-locale, without a language query parameter.
+The notification service of [dsh-deepseek-account-notifications](../../packages/account/deepseek-account-notifications/README.md) sends its requests to the Harness API and serves the `accountNotifications` Remote namespace. Its queries return an AccountNotificationBatch with the server's nextPollAfterSeconds and its notifications in server order. Each AccountNotification carries an opaque id, createdAt, a nullable displayUntil, localized title and body, ordered actions, and optional JSON data, never credentials. getNotificationContent reads one notification by id, including consumed ones, and reportNotificationEvent reports displayed, cta_clicked, or dismissed for it. Notification operations use the initiating UI language through x-client-locale, without a language query parameter.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -71,6 +71,20 @@ async getDeviceIdentity(): Promise<{ deviceId?: string; userId?: AccountUserId; 
  * @returns a Host-only snapshot, or null while signed out or when the credential changed during the read.
  */
 async getPlatformSession(): Promise<PlatformSession | null>
+
+/**
+ * Authorize one request to a business API of `domain` with the stored sign-in. Host-only. The caller sends the
+ * request and reads the answer; a consumer of the model API asks `ctx.deepseekAuth` instead, which chooses
+ * between this sign-in and the API key.
+ * @param domain - the domain the request goes to.
+ * @param path - path and query under the domain's origin, starting with `/`.
+ * @param client - identity of the requesting UI, sent as client headers.
+ * @returns the endpoint, the request headers, the invalidation, and the withdrawal signal, or undefined while
+ *   signed out.
+ * @throws {PlatformAuthError} `protocol` for a path that leaves the domain's origin or a grant another Platform
+ *   issued, `storage` for an unreadable grant.
+ */
+async authorize( domain: AccountBizApiDomain, path: string, client: AccountClientMetadata, ): Promise<AccountBizApiAuthorization | undefined>
 
 /**
  * Join an active attempt or start browser authorization.
@@ -183,7 +197,7 @@ Source: [`packages/account/deepseek-account-notifications/src/index.ts`](../../p
  * Register the provider of one credential kind. Call it from within `ctx.effect()`. The API-key source is built
  * into this service, so only another kind can be registered. `deepseek-auth/sources-changed` fires after the
  * registration and after its disposal.
- * @param source - the kind it provides, the named deployments it serves, and how it releases a credential.
+ * @param source - the kind it provides and how it releases a credential for an endpoint.
  * @returns the disposer removing the source.
  * @throws {DeepSeekAuthError} code `DUPLICATE_SOURCE` when the kind already has a source.
  */
@@ -211,8 +225,7 @@ routeKind(route: string | undefined): DeepSeekAuthKind | undefined
  * Nothing is read from a credential store.
  * @param request - the request.
  * @returns candidates and unresolved kinds, first preferred; empty when the destination accepts no kind the
- *   billing allows, no allowed kind serves an absolute destination, or no allowed kind has a source serving a
- *   named deployment.
+ *   billing allows or no allowed kind serves an absolute destination.
  */
 candidates(request: DeepSeekAuthRequest): (DeepSeekAuthCandidate | DeepSeekAuthUnresolved)[]
 

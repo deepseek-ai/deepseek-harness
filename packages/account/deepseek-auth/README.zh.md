@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-deepseek-auth` 通过 `ctx.deepseekAuth` 为发往 DeepSeek API 的请求鉴权。消费方给出其 API 接受的凭据种类（API 密钥、账号登录，或两者）以及其设置选择的计费方式。服务排定种类的顺序，把每一种绑定到其凭据所属的部署，并释放第一个持有凭据的种类的请求头。模型路由、Search 与 Fetch API、Messages 搜索、语音 Provider、账号通知和会话导入都使用它。它不存储任何东西：密钥来自凭据存储或启动环境，登录凭据来自账号服务注册的来源。
+`dsh-deepseek-auth` 通过 `ctx.deepseekAuth` 为发往 DeepSeek API 的请求鉴权。消费方给出其 API 接受的凭据种类（API 密钥、账号登录，或两者）以及其设置选择的计费方式。服务排定种类的顺序，把每一种绑定到其凭据所属的部署，并释放第一个持有凭据的种类的请求头。模型路由、Search 与 Fetch API、Messages 搜索和语音 Provider 都使用它。它不存储任何东西：密钥来自凭据存储或启动环境，登录凭据来自账号服务注册的来源。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 何时使用
 
-Host 插件发往 DeepSeek 部署的每一个请求都使用它。凡是挂载了 DeepSeek 模型路由或 DeepSeek Web 提供方的组合都要挂载它，这些插件依赖它。它不需要配置。凭据服务已挂载时它会读取凭据服务；有来源为账号登录注册时它释放账号登录；两者都没有时也能工作。
+Host 插件发往 DeepSeek 模型 API 的每一个请求都使用它，这类 API 接受 API 密钥、账号登录或两者。发往 Harness API 的请求只由账号登录鉴权，改为向[账号服务](../deepseek-account/README.zh.md)索取授权。凡是挂载了 DeepSeek 模型路由或 DeepSeek Web 提供方的组合都要挂载它，这些插件依赖它。它不需要配置。凭据服务已挂载时它会读取凭据服务；有来源为账号登录注册时它释放账号登录；两者都没有时也能工作。
 
 ### 为请求鉴权
 
@@ -66,9 +66,9 @@ await fetch(authorization.endpoint, {
 
 只有注册某条路由的插件已挂载并登记了它，该路由才属于前两行 `auto`。记录在 `deepseek-account` 或 `deepseek-official` 上的会话，在对应插件未挂载时按最后一行处理。
 
-`destination` 是拼接到所选种类部署 origin 之后的路径，或一个绝对 `url`。只有当绝对 URL 位于某种类部署的 origin 之下且不内嵌凭据时，该种类才为它服务，因此密钥不会被发往其他 origin。第三种写法 `{ deployment: 'harness', path }` 指名账号来源声明的 Harness 部署：endpoint 是该 origin 之下的这条路径；没有账号来源时没有任何种类是候选，此时 `authorize()` 返回 `undefined`。`client` 带有发起请求的界面的版本、语言和 UTC 偏移；服务把它交给来源，来源据此得出客户端请求头。
+`destination` 是拼接到所选种类部署 origin 之后的路径，或一个绝对 `url`。只有当绝对 URL 位于某种类部署的 origin 之下且不内嵌凭据时，该种类才为它服务，因此密钥不会被发往其他 origin。
 
-授权结果包含 `kind`、`endpoint` 和可直接发送的 `headers`。API 密钥默认通过 `Authorization: Bearer` 发送；`apiKeyHeaders` 可指定使用 `x-api-key` 或同时使用两种请求头。对于使用 DSH 账号 token 的请求，鉴权服务原样返回来源提供的 `headers` 和可选的 `credentialHeaders`。计算凭据指纹时使用 `credentialHeaders ?? headers`，不计入客户端元数据。账号授权的请求在目的地拒绝凭据后，调用 `reject()` 使凭据失效。`revoked` 信号中止时，结束请求并报告请求失败，而不是调用方取消；何时中止由来源决定，对账号登录来说是退出登录时，对 Harness 凭据来说还包括被另一次登录替换时。
+授权结果包含 `kind`、`endpoint` 和可直接发送的 `headers`。API 密钥默认通过 `Authorization: Bearer` 发送；`apiKeyHeaders` 可指定使用 `x-api-key` 或同时使用两种请求头。对于使用 DSH 账号 token 的请求，鉴权服务原样返回来源提供的 `headers` 和可选的 `credentialHeaders`。计算凭据指纹时使用 `credentialHeaders ?? headers`，不计入客户端元数据。账号授权的请求在目的地拒绝凭据后，调用 `reject()` 使凭据失效。`revoked` 信号中止时，结束请求并报告请求失败，而不是调用方取消；何时中止由来源决定，对账号登录来说是退出登录时。
 
 `candidates(request)` 以相同顺序返回相同的种类，但不读取凭据。每个候选用 `configured()` 回答就绪检查，用 `resolve(signal)` 给出凭据，并给出 `endpoint`，API 密钥还给出供诊断使用的 `reference`。`routeKind(route)` 给出已挂载的模型路由插件在该路由 id 下登记的种类，其他路由一律为 `undefined`。
 
@@ -101,13 +101,13 @@ ctx.effect(() => ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => 
 
 ### 账号来源
 
-账号登录通过 `registerSource()` 进入本服务。本服务挂载后，[账号服务](../deepseek-account/README.zh.md)在 `ctx.effect()` 内调用它，传入种类 `account`、它的 `harness` 部署的 origin，以及一个 `resolve` 函数。
+账号登录通过 `registerSource()` 进入本服务。本服务挂载后，[账号服务](../deepseek-account/README.zh.md)在 `ctx.effect()` 内调用它，传入种类 `account` 和一个 `resolve` 函数。
 
-`resolve` 收到 endpoint、消费方按名字索取时的部署名，以及消费方的 `client`。它返回请求头、`reject()` 和 `revoked` 信号；没有存储登录或账号服务不服务该 endpoint 时返回 `undefined`。哪些 endpoint 能拿到登录凭据由账号服务决定。API 密钥的来源内置在本服务里。注册之后和注销之后都会发出 `deepseek-auth/sources-changed`，显示可用状态的消费方据此重新读取 `candidates()`。
+`resolve` 收到 endpoint，返回请求头、`reject()` 和 `revoked` 信号；没有存储登录或账号服务不服务该 endpoint 时返回 `undefined`。哪些 endpoint 能拿到登录凭据由账号服务决定。API 密钥的来源内置在本服务里。注册之后和注销之后都会发出 `deepseek-auth/sources-changed`，显示可用状态的消费方据此重新读取 `candidates()`。
 
 ### 可能出错的地方
 
-- 没有候选持有凭据时，以及没有来源服务所指名的部署时，`authorize()` 返回 `undefined`。失败的措辞由消费方决定；`candidates()` 提供要指出的种类和密钥引用。
+- 没有候选持有凭据时，`authorize()` 返回 `undefined`。失败的措辞由消费方决定；`candidates()` 提供要指出的种类和密钥引用。
 - 空白的或含有 HTTP 请求头无法携带的字符的 API 密钥，以 `DeepSeekAuthError`（代码 `INVALID_CREDENTIAL`）失败。消息指出属主和要修正的引用，不包含密钥。
 - 连接无法解析的种类（路由设置抛出、base URL 无法解析，或 `DEEPSEEK_BASE_URL` 不是 HTTP(S) URL）在 `candidates()` 中表现为未解析条目。`authorize()` 在此以代码 `UNRESOLVED_CONNECTION` 停止，不再尝试后面的种类。
 - 对同一种类第二次 `connect()` 抛出 `DUPLICATE_CONNECTION`；对同一种类第二次 `registerSource()`，或为 `api-key` 注册，抛出 `DUPLICATE_SOURCE`。
@@ -151,7 +151,7 @@ ctx.effect(() => ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => 
 - [账号包映射](../README.zh.md)——账号服务与本服务。
 - [DeepSeek 账号子系统](../../../docs/subsystems/account.zh.md)——账号登录以及本服务释放的请求凭据。
 - [凭据引用 seam](../../credentials/credentials/README.zh.md)——密钥引用如何读取与检查。
-- [DeepSeek 账号凭据来源](../../../.agents/notes/implemented/architecture/2026-12-25-deepseek-credential-sources.zh.md)——账号服务为什么注册账号登录，以及通知和会话导入怎样鉴权。
+- [DeepSeek 账号凭据来源](../../../.agents/notes/implemented/architecture/2026-12-25-deepseek-credential-sources.zh.md)——账号服务为什么注册账号登录，以及 Harness API 请求为什么向账号服务索取授权。
 
 -----
 
