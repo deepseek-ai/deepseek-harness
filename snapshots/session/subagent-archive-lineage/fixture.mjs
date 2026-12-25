@@ -15,11 +15,15 @@ export function apply(ctx) {
     leafEntered.resolve()
     leafRelease.resolve()
   })
-  ctx.on('agent/pre-step', async ({ agent }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
     if (agent.id === 'archive-owner' || agent.id === 'archive-creator') await creators.promise
     if (agent.id === 'archive-leaf') {
       leafEntered.resolve()
-      await leafRelease.promise
+      // Archiving with stopActivity disposes the leaf and waits for its turn, so its cancel must end this wait.
+      const aborted = Promise.withResolvers()
+      if (signal.aborted) aborted.resolve()
+      else signal.addEventListener('abort', () => aborted.resolve(), { once: true })
+      await Promise.race([leafRelease.promise, aborted.promise])
     }
     return next()
   })

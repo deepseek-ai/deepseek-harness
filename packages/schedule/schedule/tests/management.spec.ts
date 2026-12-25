@@ -525,25 +525,32 @@ it('tells other live involved Sessions about Session-bound updates and deletions
   expect(test.resolve).not.toHaveBeenCalled()
 })
 
-it('stops the Host tasks of an archived Session and tells the other live involved Sessions', async () => {
+it('stops the Host tasks of every stopped Session without a change notice', async () => {
   const test = await setup()
   const editor = await agentFor(test.ctx, 'editor')
   const archived = await agentFor(test.ctx, 'archived')
+  const nested = await agentFor(test.ctx, 'nested')
   await registerTestAgent(test.ctx, editor)
   await registerTestAgent(test.ctx, archived)
+  await registerTestAgent(test.ctx, nested)
   const stopped = await test.service.create({
     title: 'Stopped', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'session', sessionId: archived.session.id },
+  }, editor.session.id)
+  await test.service.create({
+    title: 'Nested', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'session', sessionId: nested.session.id },
   }, editor.session.id)
   const kept = await test.service.remoteCreate({ title: 'Kept', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'new' } })
   const activity = () => test.ctx.waterfall('workspace/session-activity', { sessionId: archived.session.id }, () => Promise.resolve([]))
   expect(await activity()).toEqual([{ kind: 'schedule', items: [{ id: stopped.id, label: 'Stopped' }] }])
-  await test.ctx.parallel('workspace/session-stop', { sessionId: archived.session.id })
+  await test.ctx.parallel('workspace/session-stop', { sessionIds: [archived.session.id, nested.session.id] })
   expect((await test.service.list({})).items.map(item => item.id)).toEqual([kept.id])
   expect(await activity()).toEqual([])
-  // The archived Session caused the stop, so only the editor hears about the deletion.
+  // Notices are delivered in order, so a later notice to the editor proves the stop queued none.
+  await test.service.create({
+    title: 'Later', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'session', sessionId: editor.session.id },
+  }, archived.session.id)
   await vi.waitFor(() => { expect(editor.inject).toHaveBeenCalledOnce() })
-  expect(notices(editor)).toEqual([expect.stringContaining('change: deleted')])
-  expect(notices(archived)).toEqual([expect.stringContaining('change: created')])
+  expect(notices(editor)).toEqual([expect.stringContaining('change: created')])
 })
 
 it('commits runtime delivery through the service and exposes its receipt', async () => {

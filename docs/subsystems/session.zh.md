@@ -892,6 +892,11 @@ type ForkPlanner = (source: SessionObservation) => ForkPlan | Promise<ForkPlan>
 
 两个钩子都在子会话的 setup 内、其 Agent 发布之前运行，并收到子 Agent，其 Session 已持有继承的前缀。`beforePresetMount` 在安装模型选择和挂载 Agent preset 之前运行；`afterPresetMount` 在 preset 挂载其投影单元之后运行。钩子抛出异常会使 fork 失败：子会话仍是完整的已存储 Session，但不会被发布。
 
+<a id="session-deletion-set"></a>
+## 会话删除集合
+
+永久删除一个会话（[Workspace 子系统](workspace.zh.md#session-deletion)）时，也会删除只作为它的组成部分而存在的会话。删除集合从被请求删除的会话出发，沿 `SessionHeader.parentSession` 从每个成员传递地进入 `origin` 为 `subagent` 或 `side` 的子会话。普通 fork（包括在 `parentSession` 中仍记录来源的历史 fork）和 `rewind` 子会话不是成员：它们是独立的会话，fork 保留自己继承的历史副本。`subagent` 会话不能作为被请求删除的会话；它只随创建它的会话一起删除。
+
 <a id="session-data"></a>
 
 ## Session 数据

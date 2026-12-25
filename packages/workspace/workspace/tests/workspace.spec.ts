@@ -1316,7 +1316,7 @@ describe('registry-global session archive', () => {
       order.push(`activity:${sessionId}`)
       return [{ kind: 'probe' }, ...(await next())]
     })
-    result.ctx.on('workspace/session-stop', ({ sessionId }) => { order.push(`stop:${sessionId}`) })
+    result.ctx.on('workspace/session-stop', ({ sessionIds }) => { order.push(`stop:${sessionIds.join(',')}`) })
     result.ctx.on('workspace/session-stop', () => { throw new Error('job kill exploded') })
     result.ctx.on('domain/changed', (change) => { if (change.table === '') order.push('write') })
     const warn = vi.spyOn(result.ctx.logger, 'warn').mockImplementation(() => {})

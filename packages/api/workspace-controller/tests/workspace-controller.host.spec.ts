@@ -307,7 +307,7 @@ describe('WorkspaceController commands', () => {
     // Asking to stop the work archives the still-active Session and reaches
     // the stop providers first.
     const stops: string[] = []
-    const stopListening = ctx.on('workspace/session-stop', ({ sessionId }) => { stops.push(String(sessionId)) })
+    const stopListening = ctx.on('workspace/session-stop', ({ sessionIds }) => { stops.push(...sessionIds.map(String)) })
     await expect(controller.archiveSession({ sessionId: session.id, stopActivity: true }))
       .resolves.toEqual({ archivedSessionIds: [session.id] })
     expect(stops).toEqual([String(session.id)])
