@@ -106,8 +106,9 @@ async function fixture() {
     // The exact path is the assertion: a query parameter would fall through to the 404 below.
     if (req.url === '/api/v0/users/notifications/events') {
       await beforeEventResponse?.()
+      const bizMessage = ackBizCode === 0 ? '' : 'NOTIFICATION_NOT_FOUND'
       res.writeHead(ackStatus).end(JSON.stringify(ackStatus === 200
-        ? { code: 0, msg: '', data: { biz_code: ackBizCode, biz_msg: ackBizCode === 0 ? '' : 'NOTIFICATION_NOT_FOUND', biz_data: { acked } } }
+        ? { code: 0, msg: '', data: { biz_code: ackBizCode, biz_msg: bizMessage, biz_data: { acked } } }
         : { code: 1, msg: 'INTERNAL', data: null }))
       return
     }
@@ -550,7 +551,8 @@ it.each(['list', 'content', 'display'] as const)('discards a successful %s respo
   const f = await fixture()
   await f.grant('test-account-token')
   await f.account.getProfile(clientMetadata())
-  const payload = operation === 'list' ? { next_poll_after: 300, notifications: [wire(ORDER)] } : operation === 'content' ? wire(ORDER) : { acked: true }
+  const payloads = { list: { next_poll_after: 300, notifications: [wire(ORDER)] }, content: wire(ORDER), display: { acked: true } }
+  const payload = payloads[operation]
   const response = new Response(JSON.stringify({ code: 0, data: { biz_code: 0, biz_data: payload } }))
   const body = response.body!
   const reader = body.getReader()
@@ -562,9 +564,12 @@ it.each(['list', 'content', 'display'] as const)('discards a successful %s respo
   const getReader = vi.spyOn(body, 'getReader').mockReturnValue(reader)
   const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response)
   try {
-    const result = operation === 'list' ? await f.api.getNotifications(clientMetadata())
-      : operation === 'content' ? await f.api.getNotificationContent(ORDER as AccountNotificationId, clientMetadata())
-        : await f.api.reportNotificationEvent(ORDER as AccountNotificationId, 'displayed', clientMetadata())
+    const run = {
+      list: () => f.api.getNotifications(clientMetadata()),
+      content: () => f.api.getNotificationContent(ORDER as AccountNotificationId, clientMetadata()),
+      display: () => f.api.reportNotificationEvent(ORDER as AccountNotificationId, 'displayed', clientMetadata()),
+    }[operation]
+    const result = await run()
     expect(result).toBe(operation === 'display' ? false : null)
     expect(cleanup).toHaveBeenCalledOnce()
     expect(await f.ctx.credentials.readRecord(f.key)).toMatchObject({ payload: { token: 'replacement-token' } })
