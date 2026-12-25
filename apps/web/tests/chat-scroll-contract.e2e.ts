@@ -1901,11 +1901,21 @@ describe('web e2e: long Chat scroll contract', () => {
       seeds: [{ fixture, id: 'chat-tail-width-e2e' }],
     }, async (world) => {
       const { page } = world
+      /** Wait until the scrollport has kept its position and size for ten frames, so its scroll events are delivered. */
+      const settled = () => page.locator('[data-conversation-scroll]').evaluate(async (element) => {
+        let last = ''
+        for (let still = 0; still < 10; still++) {
+          await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
+          const now = [element.scrollTop, element.scrollHeight, element.clientWidth, element.clientHeight].join()
+          if (now !== last) still = 0
+          last = now
+        }
+      })
       const setWidth = async (width: number): Promise<void> => {
         await page.setViewportSize({ width, height: 1000 })
-        await nextPaint(page)
+        await settled()
       }
-      await setWidth(1680)
+      await page.setViewportSize({ width: 1680, height: 1000 })
       await openSeed(page, fixture, fixture.markers.assistant(fixture.turns))
       await expectBottom(page)
       const input = page.locator('[data-composer-input][contenteditable="true"]').last()
@@ -1922,6 +1932,7 @@ describe('web e2e: long Chat scroll contract', () => {
       await page.keyboard.press('Backspace')
       await expect.poll(height).toBe(resting)
       await expectBottom(page)
+      await settled()
       for (const width of [800, 600, 1680]) {
         await setWidth(width)
         await expectBottom(page)
