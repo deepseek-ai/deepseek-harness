@@ -152,6 +152,15 @@ describe('web e2e: mid-turn steering lands durably and visibly', () => {
       expect(await page.getByText(STEER, { exact: true }).count()).toBe(1)
       expect(await pendingSteering.count()).toBe(1)
       expect(await page.getByRole('button', { name: 'Edit queued message' }).count()).toBe(0)
+      // From the prompt down: 16px to the question's process row, although the Turn's duration between them is still
+      // empty; 12px and a line to the running status; and nothing to the waiting message.
+      expect(await page.locator('[data-chat-running]').evaluate((status) => {
+        const rows = [...status.parentElement!.children].map(row => row.getBoundingClientRect()).filter(row => row.height > 0)
+        return {
+          gaps: rows.slice(1).map((row, index) => row.top - rows[index]!.bottom),
+          line: [...status.children].some(child => child.getBoundingClientRect().height < 1 && getComputedStyle(child).opacity === '1'),
+        }
+      })).toEqual({ gaps: [16, 12, 0], line: true })
       const snapshot = await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd)
       await compareOrRefreshGolden(MID_EXPECTED, snapshot, MODE)
     }
