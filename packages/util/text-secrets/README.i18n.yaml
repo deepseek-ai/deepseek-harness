@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/util/text-secrets/README.md
+/:
+  en: ac994b3c9555e92d
+  zh: c81c674612275b94
+/dsh-util-text-secrets:
+  en: 7c256f24a231d3f7
+  zh: 7f79f87c31246333
+/dsh-util-text-secrets/summary:
+  en: 83028a3289a0230a
+  zh: ff5821a9fef97c98
+/dsh-util-text-secrets/table-of-contents:
+  en: c869e35d33834461
+  zh: 125ca46a67b841d8
+/dsh-util-text-secrets/use-this-package:
+  en: 4f8674c4ce06d5c9
+  zh: 94ee17e9731cda31
+/dsh-util-text-secrets/recognized-formats:
+  en: 58dd327f83c51708
+  zh: db361e12792007bf
+/dsh-util-text-secrets/understand-the-implementation:
+  en: 65cb6dc20987a5c9
+  zh: 4a443620e0a7404b
+/dsh-util-text-secrets/known-limitations-and-deferred-work:
+  en: fe8164dbdb90b3fd
+  zh: d01e1331d70fc1d0
+/dsh-util-text-secrets/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea
