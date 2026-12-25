@@ -56,18 +56,18 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
   const { viewport, listRef, columnRef } = useChatViewport()
   const [historyInputHeld, setHistoryInputHeld] = useState(false)
   const { reading, state } = useChatReading(viewport, chatScroll, loadedTurns.at(-1)?.turn ?? null)
-  // A surrounding Conversation scrollport reads these marks on itself; Chat's own scroller has its own rules.
+  // A Conversation scrollport reads these marks on itself; Chat's own list has its own rules.
   useLayoutEffect(() => {
-    const scrollport = listRef.current?.closest('[data-conversation-scroll]')
-    scrollport?.setAttribute('data-conversation-overscroll', 'none')
-    return () => { scrollport?.removeAttribute('data-conversation-overscroll') }
-  }, [listRef])
+    const { scroller } = viewport
+    scroller?.setAttribute('data-conversation-overscroll', 'none')
+    return () => { scroller?.removeAttribute('data-conversation-overscroll') }
+  }, [viewport])
   useLayoutEffect(() => {
     if (!state.followingTail) return
-    const scrollport = listRef.current?.closest('[data-conversation-scroll]')
-    scrollport?.setAttribute('data-conversation-scroll-anchor', 'none')
-    return () => { scrollport?.removeAttribute('data-conversation-scroll-anchor') }
-  }, [listRef, state.followingTail])
+    const { scroller } = viewport
+    scroller?.setAttribute('data-conversation-scroll-anchor', 'none')
+    return () => { scroller?.removeAttribute('data-conversation-scroll-anchor') }
+  }, [viewport, state.followingTail])
   const navigationInput = useMemo(() => ({
     firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, loadOlder, consumeOlder, loadThrough,
   }), [firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, loadOlder, consumeOlder, loadThrough])
