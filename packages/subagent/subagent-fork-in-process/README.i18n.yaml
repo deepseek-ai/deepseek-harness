@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/subagent/subagent-fork-in-process/README.md
 /:
-  en: a4a75d423f70c4de
-  zh: a60816274b877a80
+  en: 8c2e14ea2527bd97
+  zh: b21f37b0c67913bb
 /deepseek-ai-dsh-subagent-fork-in-process:
   en: c3a79ac7f78122a5
   zh: 6617b74690e8a8fb
 /deepseek-ai-dsh-subagent-fork-in-process/summary:
-  en: 97309f84ffe50ba9
-  zh: ce4121b0823b7c7f
+  en: 2f98a294c5246300
+  zh: 1bc4bb175799c258
 /deepseek-ai-dsh-subagent-fork-in-process/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,11 +18,11 @@
   en: 71affc798c840594
   zh: 258a2932c3c04841
 /deepseek-ai-dsh-subagent-fork-in-process/use-this-package/when-to-choose-it:
-  en: 05090df7cc302c6a
-  zh: bd988019ba062e0a
+  en: a960932e8ca64547
+  zh: 39fb43b2256f163e
 /deepseek-ai-dsh-subagent-fork-in-process/use-this-package/seed-boundary:
-  en: f4dfd1ce652f019b
-  zh: 9bb75239491f07cc
+  en: 71915051c231c208
+  zh: d2f1578794074cb6
 /deepseek-ai-dsh-subagent-fork-in-process/use-this-package/minimal-configuration:
   en: d6058c358890c64c
   zh: 93f8cc2b60975d42
@@ -33,14 +33,14 @@
   en: 6a0fe4b9cc780aaa
   zh: 50cd69ceb8296827
 /deepseek-ai-dsh-subagent-fork-in-process/understand-the-implementation/design-concept:
-  en: 0eaf30caa93df2ee
-  zh: 75218e13ad649aad
+  en: 4befa6d7c7e00af8
+  zh: 7353c982607e716a
 /deepseek-ai-dsh-subagent-fork-in-process/understand-the-implementation/source-map:
   en: 36ca9ec367e19d34
   zh: c8d3b82dfaf84ac7
 /deepseek-ai-dsh-subagent-fork-in-process/understand-the-implementation/run-flow:
-  en: fad4d9bf8fa53c16
-  zh: 399a6927dd652ea0
+  en: 9712aea40cb9e105
+  zh: 9fa8baf8adbddac3
 /deepseek-ai-dsh-subagent-fork-in-process/understand-the-implementation/lifecycle-binding:
   en: b4dee8f57a537f0a
   zh: 0c759154a69de3ba
@@ -54,11 +54,11 @@
   en: 91a5bd22001586e9
   zh: 456e5bf20881a70d
 /deepseek-ai-dsh-subagent-fork-in-process/model-experience/child-agent-history-and-envelope/what-the-model-sees:
-  en: e0ffa0178f44124d
-  zh: efa7301b02e60479
+  en: 6e8616ad02fc124b
+  zh: 81fc85f2efec55fb
 /deepseek-ai-dsh-subagent-fork-in-process/model-experience/child-agent-history-and-envelope/token-effect:
-  en: 19b588baaa87126b
-  zh: 7010e93bbe7d71ba
+  en: f383879847391262
+  zh: 642cfcb575aed54c
 /deepseek-ai-dsh-subagent-fork-in-process/model-experience/child-agent-history-and-envelope/kv-cache-effect:
   en: 6d0bfa80ef45e45c
   zh: afec97f19d09490c
@@ -75,8 +75,8 @@
   en: f5d5f97a153f7c70
   zh: 3d6bc05b9eadfbc2
 /deepseek-ai-dsh-subagent-fork-in-process/known-limitations-and-deferred-work:
-  en: 24617ec4e538bd60
-  zh: 7493bffafe446475
+  en: 07a182752cea085c
+  zh: 2a5dc73d40034f74
 /deepseek-ai-dsh-subagent-fork-in-process/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

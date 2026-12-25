@@ -1,5 +1,5 @@
 ---
-description: "In-process fork subagent backend for users and maintainers choosing, configuring, or debugging children seeded with the parent's completed turns."
+description: "How to delegate work to an in-process subagent that inherits completed steps from its parent's conversation."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-subagent-fork-in-process` is an in-process subagent backend that seeds each child with the parent's completed conversation turns: the child sees every finished turn and none of the in-flight one, so follow-up work builds on the conversation without duplicating it. A delegation tool reaches it under the `fork` provider name, and its behavior matches the spawn backend except for the session seed. Choose it when a subtask continues this conversation; choose spawn when the child must stand alone. The seed is a one-time snapshot taken at fork time: later parent turns never reach the child.
+Use the `fork` provider to give a subagent the parent's history, including results from earlier steps in the same turn. The child misses the step in progress, so include any new instructions from that step in the task. Choose `spawn` for a task that needs no conversation history.
 
 ## Table of Contents
 
@@ -29,11 +29,14 @@ Mount this backend when delegated work must build on the parent's conversation. 
 
 ### When to choose it
 
-Choose fork when the child needs the conversation's completed turns — a follow-up analysis, a review, a continuation. Choose spawn when the child should start clean, or an out-of-process backend when the child must not share this process. The seed carries conversation history only: the child still gets a fresh tool scope and none of the parent's authority.
+Choose fork for follow-up analysis, review, or other work that needs the conversation. The child gets its own tool scope. Choose an out-of-process backend when the child must run outside this process.
 
+<a id="seed-boundary"></a>
 ### Seed boundary
 
-The seed ends at the parent's last completed turn. A parent's current tool-calling turn is still open when a subagent starts, so that in-flight turn is never included; before the first completed turn the seed is empty and the child behaves like a fresh spawn.
+A step includes its new input, one model request, and that request's tool calls. If the parent looks up a file in one step and delegates in the next, the child sees the lookup result. The child inherits every parent event before the delegating step starts, including work done between steps such as context compaction. It misses that step's new input, the parent's reply, and all tool calls in the step. On the first step of a turn, the child sees only the conversation from previous turns.
+
+When a plugin calls `startActivation()` outside a step, the child inherits every event the parent has recorded by then. This includes changes made while idle, events before the first step, and work between steps. An empty parent log gives the child no history.
 
 ### Minimal configuration
 
@@ -69,7 +72,7 @@ This section explains the design decisions behind the backend and where the beha
 
 ### Design concept
 
-This backend declares that its children inherit parent context. The subagent manager selects the parent log through its last `turn/end` and records the inherited range.
+The manager reads `turnBoundaryOf(parent.session)` synchronously when it accepts the request. It cuts the history immediately before the active `step/start`, or at the end of the log if no step is active. Neither case requires a log scan. Later parent events cannot move the cut.
 
 ### Source map
 
@@ -79,7 +82,11 @@ This backend declares that its children inherit parent context. The subagent man
 
 ### Run flow
 
-During `startActivation()`, the manager forks the parent through the last completed turn with `parent.session.readonlyView().fork(childId, { at, meta, signal })`. It passes the result to `agents.createFromData(data, options)`. If no turn has completed, it uses `agents.create` for a fresh child. The child inherits the parent's preset. The subagent service rejects an explicit `agentPreset`. The provider supports model overrides and a depth limit.
+The manager passes the result of `parent.session.readonlyView().fork(childId, { at, meta, signal })` to `agents.createFromData(data, options)`. For an empty log it calls `agents.create`. Session Data closes an open turn as `forked` after the inherited prefix. Inheriting a `turn/start` under a recorded preset locks that preset for the child, even before the first step. The service rejects an explicit `agentPreset` and allows model overrides and a depth limit.
+
+The inherited log can contain queued input. The `session/end-seed` marker discards the parent's pending claims, and setup clears the child's copy of the queue. Only the parent processes that input.
+
+The manager applies permission overrides captured at delegation after the inherited events. These overrides take precedence over earlier settings in the log.
 
 ### Lifecycle binding
 
@@ -108,11 +115,11 @@ Read these pages when the package-level contract is not enough; they move from t
 
 #### What the model sees
 
-The child receives the parent's balanced completed-turn prefix, then the new task as a message from the parent agent: `Agent <parent name> sent a message: ` followed by the task content verbatim. It joins the parent's preset revision, which supplies persona and tools. Parent agent-local restrictions are not copied. The parent's current in-flight turn is excluded.
+The child's model receives the inherited history followed by `Agent <parent name> sent a message: ` and the task content verbatim. The parent's preset revision supplies persona and tools. Parent agent-local restrictions are not copied.
 
 #### Token effect
 
-Forking duplicates retained completed history into the child's request, which then accumulates its own tokens independently. A first-turn fork has no inherited history.
+The child's request includes retained history even on the first turn if the parent has completed a step. The child then accumulates its own tokens independently.
 
 #### KV Cache effect
 
@@ -139,7 +146,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 These limits define when the backend is the wrong choice; they are current package constraints.
 
-- **The seed is a one-time snapshot** — the child sees the parent's completed turns as of the fork and nothing the parent logs afterwards; there is no live context sharing.
+- **One-time snapshot** — later parent events do not reach the child through the fork.
 - **Prefix reuse depends on matching request inputs** — parent and child messaging definitions match byte for byte; generated SDK differences, route changes, or restored historical overrides can still break equality.
 - **Shipped fork tools do not expose child LLM route selection** — they inherit the parent's provider and model so the copied history remains eligible for KV Cache reuse. Route selection stays disabled until a change can preserve reuse or expose a bounded recomputation cost.
 

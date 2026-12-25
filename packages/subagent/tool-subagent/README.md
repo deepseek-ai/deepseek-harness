@@ -104,7 +104,7 @@ The canonical tool result is `{ kind: 'activation', name }`. It contains no exec
 
 ### Context-sensitive wording
 
-The tool's description derives from `provider.inheritsParentContext`: a fresh child gets "it does not see this conversation" wording, a forked child gets "it does not see the current in-flight turn" wording, so the model never restates or omits context that does not exist.
+The tool derives its description from `provider.inheritsParentContext`. A fresh child needs a self-contained task. The fork description recommends follow-up analysis or review that relies on completed steps, including earlier tool results in the same turn. The `prompt` parameter asks the parent to include any new instructions or context from the current step that the child needs.
 
 ### Source map
 

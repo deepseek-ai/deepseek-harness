@@ -104,7 +104,7 @@ kind: "package-reference"
 
 ### 随上下文变化的措辞
 
-工具描述源自 `provider.inheritsParentContext`：全新子 agent 得到「it does not see this conversation」措辞，fork 子 agent 得到「it does not see the current in-flight turn」措辞，因此模型既不会复述、也不会省略并不存在的上下文。
+工具根据 `provider.inheritsParentContext` 生成描述。全新子 agent 需要完整、独立的任务说明。当后续分析或审查需要用到已完成步骤的内容，包括本轮先前的工具结果时，工具描述建议使用 fork。`prompt` 参数提示父级补充子级所需的当前步骤中的新指令或上下文。
 
 ### 源码地图
 

@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-23-subagent-step-fork.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-12-23-subagent-step-fork.md
+/agent-note-fork-subagents-before-the-delegating-step:
+  en: 2d55325d13904db0
+  zh: 8522e71ee43759e7
+/agent-note-fork-subagents-before-the-delegating-step/problem:
+  en: 488cb5a164f79d67
+  zh: 4d39daafd2972460
+/agent-note-fork-subagents-before-the-delegating-step/decision:
+  en: fefe3377c8b1f3e5
+  zh: 551d95b6777daadb
+/agent-note-fork-subagents-before-the-delegating-step/alternatives-considered:
+  en: d156499efa271ba3
+  zh: d0ddc8c3b1f2f0a8
+/agent-note-fork-subagents-before-the-delegating-step/consequences:
+  en: 4ae197fc8b8a4edd
+  zh: 1ab7073e92ffac2c

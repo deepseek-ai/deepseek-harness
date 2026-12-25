@@ -1,5 +1,5 @@
 ---
-description: "面向用户与维护者的进程内 fork subagent 后端说明，用于选择、配置或排查以父级已完成轮次作初始内容的子 agent（智能体）。"
+description: "如何向进程内子 agent（智能体）委派任务，让它继承父级对话中已完成的步骤。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-subagent-fork-in-process` 是一个进程内 subagent 后端：它以父级已完成的对话轮次作为每个子 agent 的初始内容——子 agent 能看到所有已完成轮次，但看不到进行中的轮次，因此后续工作可以在对话基础上继续，而无需重复提供对话内容。委派工具以 `fork` 提供方名称找到它，其行为与 spawn 后端一致，唯一差异是会话初始内容。当子任务延续当前对话时选择它；当子 agent 必须独立运行时选择 spawn。初始内容是 fork 时的一次性快照：此后父级记录的任何内容都不会到达子 agent。
+用 `fork` 提供方委派任务时，子 agent 会继承父级历史，包括本轮先前步骤的结果。子 agent 看不到正在执行的步骤，因此请在任务中写明该步骤新增的指令。任务无需对话历史时，选择 `spawn`。
 
 ## 目录
 
@@ -29,11 +29,14 @@ kind: "package-reference"
 
 ### 何时选择
 
-当子 agent 需要对话的已完成轮次时——后续分析、审查、延续——选择 fork。当子 agent 应全新开始时选择 spawn；当子 agent 不能共享本进程时选择进程外后端。初始内容只传递对话历史：子 agent 仍获得全新的工具作用域，且不继承父级的任何权限。
+后续分析、审查等工作需要对话上下文时，选择 fork。子 agent 有独立的工具作用域。如果子 agent 必须在本进程外运行，选择进程外后端。
 
+<a id="seed-boundary"></a>
 ### 初始内容边界
 
-初始内容止于父级最后一个已完成的轮次。subagent 启动时，父级当前的工具调用轮次仍在进行，因此该进行中的轮次绝不会被包含；在第一个已完成轮次之前，初始内容为空，子 agent 的行为与全新 spawn 相同。
+一个步骤包含它的新输入、一次模型请求及该请求的工具调用。父级先查询文件，在下一步委派任务时，子 agent 能看到查询结果。子 agent 继承委派步骤开始前父级的全部事件，包括步骤之间完成的工作，例如上下文压缩（context compaction）。它看不到该步骤的新输入、父级的回复和其中的任何工具调用。在一轮的第一步委派时，子 agent 只能看到以往轮次的对话。
+
+插件在步骤外调用 `startActivation()` 时，子 agent 继承父级截至调用时已记录的全部事件，包括空闲时的变更、首步开始前的事件和步骤之间的工作。父级日志为空时，子 agent 从空历史开始。
 
 ### 最小配置
 
@@ -69,7 +72,7 @@ kind: "package-reference"
 
 ### 设计理念
 
-本后端声明子级继承父级对话。subagent 管理器选取父日志中截至最后一条 `turn/end` 的前缀并记录继承范围。
+管理器在受理委派时同步读取 `turnBoundaryOf(parent.session)`。如果父级正在执行某个步骤，切点就在该步骤的 `step/start` 之前，否则就在日志末尾。两种情况都无需扫描日志。父级后续的事件不会改变切点。
 
 ### 源码地图
 
@@ -79,7 +82,11 @@ kind: "package-reference"
 
 ### 运行流程
 
-在 `startActivation()` 中，管理器通过 `parent.session.readonlyView().fork(childId, { at, meta, signal })` 继承截至最后一个已完成轮次的历史，再将结果交给 `agents.createFromData(data, options)`。尚无已完成轮次时，管理器用 `agents.create` 新建空白子会话。子 agent 继承父 agent 的预设。subagent 服务拒绝显式指定 `agentPreset` 的请求。提供方支持覆盖模型和限制深度。
+管理器把 `parent.session.readonlyView().fork(childId, { at, meta, signal })` 的结果交给 `agents.createFromData(data, options)`。日志为空时，管理器调用 `agents.create`。Session Data 在继承的前缀之后以 `forked` 结束尚未闭合的轮次。子 agent 继承已记录预设下的 `turn/start` 时，该预设随之锁定，即使首步尚未开始。服务拒绝显式指定 `agentPreset`，允许覆盖模型和限制深度。
+
+继承的日志中可能包含排队输入。`session/end-seed` 标记会丢弃父级已取走但尚未交给步骤的输入，初始化时再清空子级的队列副本。这些输入只由父级处理。
+
+管理器在继承的事件之后写入委派时获取的权限设置，覆盖日志中对应的旧设置。
 
 ### 生命周期绑定
 
@@ -108,11 +115,11 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-子 agent 先接收由父级已配平的已完成轮次构成的前缀，再接收一条来自父 agent 的新任务消息：`Agent <parent name> sent a message: ` 后接逐字任务内容。它加入父级的 preset 代际，由 preset 提供 persona 和工具。父级 agent 局部限制不会被复制。父级当前进行中的轮次会被排除。
+子 agent 的模型先收到继承的历史，再收到 `Agent <parent name> sent a message: ` 和原样传递的任务内容。父级的预设版本提供角色设定和工具。父级 agent 的局部限制不会复制到子级。
 
 #### Token 影响
 
-fork 会把保留的已完成历史复制到子 agent 的请求中，子 agent 随后独立累积自己的 token。首轮 fork 没有继承历史。
+只要父级已完成一个步骤，即使在首轮委派，子 agent 的请求也会包含保留的历史。此后子 agent 独立累积 token。
 
 #### KV Cache 影响
 
@@ -139,7 +146,7 @@ fork 会把保留的已完成历史复制到子 agent 的请求中，子 agent �
 
 这些限制说明何时选择该后端是错误的；它们是当前包约束。
 
-- **初始内容是一次性快照**——子 agent 只能看到 fork 时父级已完成的轮次，看不到父级此后记录的任何内容；不会实时共享上下文。
+- **一次性快照**——父级后续的事件不会通过 fork 传给子 agent。
 - **前缀复用取决于请求输入是否匹配**——父级与子级的消息定义都逐字节相同；生成的 SDK 差异、路由变化或恢复的历史覆盖仍可破坏相等性。
 - **随附 fork 工具不公开子级 LLM（大语言模型）路由选择**——它们继承父级提供方与模型，使复制的历史仍有资格复用 KV Cache。在某项改动能保留复用或公开有界重算成本前，路由选择保持禁用。
 

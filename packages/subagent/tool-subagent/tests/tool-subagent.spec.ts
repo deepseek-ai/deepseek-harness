@@ -662,11 +662,16 @@ describe('dsh-tool-subagent', () => {
       toolName: 'subagent',
     }, { inheritsParentContext: true })
     const schema = ctx.tools.getAll().find(s => s.name === 'subagent')!
-    expect(schema.description).toContain('inherits this conversation')
-    expect(schema.description).not.toContain('does not see this conversation')
+    expect(schema.description).toContain(
+      'Delegate a task to a subagent that inherits this conversation through the last completed step, '
+      + 'including earlier tool results in this turn. '
+      + 'Use it for follow-up analysis, review, or other work that needs this context.',
+    )
     expect(schema.description).not.toContain('Inspect options with `list_subagent_models`')
     const props = (schema.parameters as { properties: Record<string, { description: string }> }).properties
-    expect(props['prompt']!.description).toContain('completed turns')
+    expect(props['prompt']!.description).toBe(
+      'The task for the subagent. Include any new instructions or context from the current step that it needs.',
+    )
   })
 
   it('skips provider startup for an already-aborted signal', async () => {
