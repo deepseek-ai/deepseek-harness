@@ -111,6 +111,7 @@
     { "path": "./packages/host/device-hub/tsconfig.client.json" },
     { "path": "./packages/client/remote-connection/tsconfig.client.json" },
     { "path": "./packages/typert/registry" },
+    { "path": "./packages/typert/api-extractor/tsconfig.client.json" },
     { "path": "./packages/api/gateway/tsconfig.client.json" },
     { "path": "./packages/api/session-controller/tsconfig.client.json" },
     { "path": "./packages/api/job-controller/tsconfig.client.json" },

@@ -24,6 +24,7 @@
   ],
   "references": [
     { "path": "../../packages/experimental/auto-review" },
+    { "path": "../../packages/experimental/webworker-runtime" },
     {
       "path": "../../packages/client/store"
     },

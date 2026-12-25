@@ -5869,7 +5869,7 @@
     "c2bfebfbaf868dd25731cb90360958c31ee2cfe71b2f9a64e371bab297cc8265": 1,
     "e031c367612e82a4a76ed9e42c893ce383fa1dda0772d13921a98fb942602f96": 1
   },
-  "packages/typert/generator/src/analyzer.ts": {
+  "packages/typert/generator/src/compiler/analyzer.ts": {
     "32d5c11f93a65fa1165d237cc8192e2f0a673477e4b5b197b23d3693c72c56a5": 1,
     "419440b1ca130f4d52a80d28c2595d238b27acb456ee777e2e89e3ff0a7ed0b3": 1
   },
@@ -5878,17 +5878,17 @@
     "42d6dc6bccb8e511d12dc4127355616d792b45d5ee18f0008243a5c8f982920b": 1,
     "adbd63a3097bb10414a07544cdc77501f61e55f9439cb21a88467407bb37fdb0": 1
   },
-  "packages/typert/generator/src/emitter.ts": {
+  "packages/typert/generator/src/emit/emitter.ts": {
     "f9bface89f991fa0769bfd50d22733134d7843d3e353d50a55be6d3aff2be6be": 1
   },
-  "packages/typert/generator/src/model.ts": {
+  "packages/typert/generator/src/emit/tool-schema.ts": {
+    "02850c86889c52f3f0cbd3a5e2264fc895cbe8f297cab80f428ae4d72d70ba3c": 1
+  },
+  "packages/typert/generator/src/model/model.ts": {
     "be41f16e75f58ea860cda8f7eb0514d2ab4d504c15de7763629cdfc844394545": 1
   },
-  "packages/typert/generator/src/renderer.ts": {
+  "packages/typert/generator/src/model/renderer.ts": {
     "3a8a92a404a2c0279f33aedf890c29efe0686e2adbd450cd12c4bca0a4f1903d": 1
-  },
-  "packages/typert/generator/src/tool-schema.ts": {
-    "02850c86889c52f3f0cbd3a5e2264fc895cbe8f297cab80f428ae4d72d70ba3c": 1
   },
   "packages/typert/generator/src/tsdown-plugin.ts": {
     "5191b7eca30d3654c3a7f2da074ba9ee6d93537d377e11985ae4902d1b472d9c": 1,

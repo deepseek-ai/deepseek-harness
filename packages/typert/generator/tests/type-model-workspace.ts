@@ -147,6 +147,12 @@ function removeTree(root: string): void {
  */
 export function memoryFileSystem(real: FileSystem): Record<string, unknown> {
   realFileSystem = real
+  const withMemoryPaths = (realpath: typeof real.realpathSync.native) =>
+    (path: NodeFileSystem.PathLike, options?: NodeFileSystem.EncodingOption): string => {
+      if (!isMemoryPath(path)) return realpath(path, options)
+      if (!files.has(key(path)) && !directories.has(key(path))) throw fileSystemError('ENOENT', 'realpath', path)
+      return resolve(path)
+    }
   const memory = {
     existsSync(path: NodeFileSystem.PathLike): boolean {
       if (!isMemoryPath(path)) return real.existsSync(path)
@@ -182,11 +188,7 @@ export function memoryFileSystem(real: FileSystem): Record<string, unknown> {
       if (!isMemoryPath(path)) return real.mkdirSync(path, options)
       return makeMemoryDirectory(path, typeof options === 'object' && options?.recursive === true)
     },
-    realpathSync(path: NodeFileSystem.PathLike, options?: NodeFileSystem.EncodingOption): string {
-      if (!isMemoryPath(path)) return real.realpathSync(path, options)
-      if (!files.has(key(path)) && !directories.has(key(path))) throw fileSystemError('ENOENT', 'realpath', path)
-      return resolve(path)
-    },
+    realpathSync: Object.assign(withMemoryPaths(real.realpathSync), { native: withMemoryPaths(real.realpathSync.native) }),
   }
   return { ...real, ...memory, default: { ...real, ...memory } }
 }

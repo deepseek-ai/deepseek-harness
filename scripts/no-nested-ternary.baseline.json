@@ -2890,7 +2890,7 @@
   "packages/test-support/llm-replay/src/index.ts": {
     "b91918c03304dfe10ae219159f3dc0acde9b66b8edcbec4ecdae7134f3392e38": 1
   },
-  "packages/typert/generator/src/analyzer.ts": {
+  "packages/typert/generator/src/compiler/analyzer.ts": {
     "261ffc01b7d80264f2f935604e2638ff03c7af173ed4e9cb8b2cfa58ca0b33eb": 2,
     "3f0578b456663f8e5e5ee14e9caa7eaa50244974f5654c0fd1c21c82e6d39fdd": 1,
     "694d4bc74d5d4f705858c36285c5f1401b79ed489fc63c78f542cf01e134d799": 1,
@@ -2899,14 +2899,14 @@
     "e807f5d88b4ab08693000a4e82a8274ecf48a0409d0ac4f4748d3ba09c1d68c7": 1,
     "eb12c89c847e730eeb1cfd319bb9073739a9fc5a7e7d20e6a0826d5d188b8ba6": 2
   },
-  "packages/typert/generator/src/build-output-guard.ts": {
+  "packages/typert/generator/src/compiler/build-output-guard.ts": {
     "b79898d508bd71e914d64539508df875ef12bc221b0787aca5c9784b126a8adc": 1
   },
-  "packages/typert/generator/src/emitter.ts": {
+  "packages/typert/generator/src/emit/emitter.ts": {
     "07b68f482379d5db43f3d7d73bf1b9f2f52562f3d80c3696850c7c78bcf869e0": 1,
     "d83045fd4eb898d2d3d8ba1ee80e56e5fd6b2a27846ddc285e229c2d4c291852": 1
   },
-  "packages/typert/generator/src/renderer.ts": {
+  "packages/typert/generator/src/model/renderer.ts": {
     "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 2,
     "b27801d2524342b01a0de5e6a90bb5e079074648a8575c2335b63bf07aa9f7ff": 1,
     "fb81f07448e1cf06cbd12c8d2d46f8cb469fe8aec4c5fac908fa77b3e5b5ade3": 1

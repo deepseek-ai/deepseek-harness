@@ -5,11 +5,114 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { TypertAnalysisError, WorkspaceAnalyzer, WorkspaceCaches } from './analyzer.ts'
-import type { DiscoveredTypertPackage } from './analyzer.ts'
-import { FaceModelEmitter } from './emitter.ts'
-import type { ModelEmitResult } from './emitter.ts'
-import type { TypertFace } from './model.ts'
+import { TypertAnalysisError, WorkspaceAnalyzer, WorkspaceCaches } from './compiler/analyzer.ts'
+import type { DiscoveredTypertPackage } from './compiler/analyzer.ts'
+import type { SourceProjection, SourceSnapshot } from './source/analysis.ts'
+import type { SourceItem } from './source/model.ts'
+import { FaceModelEmitter } from './emit/emitter.ts'
+import type { ModelEmitResult } from './emit/emitter.ts'
+import type { FaceModel, InvocationModel, TypertFace } from './model/model.ts'
+
+/** One Host invocation and the declarations that implement or expose it in this workspace. */
+export interface SourceRemote {
+  readonly invocation: InvocationModel
+  readonly handler?: SourceItem
+  readonly proxies: readonly SourceItem[]
+}
+
+/** A workspace's Remote queries, independent of what a source projection returns. */
+export interface SourceRemotes extends Iterable<SourceRemote> {
+  /** Look up an invocation by its canonical Typert id. */
+  get(invocation: string): SourceRemote | undefined
+  /** Resolve a generated Client member, not a similarly named implementation. */
+  forProxy(proxy: string): SourceRemote | undefined
+  /** Find the invocations of a particular Host implementation. */
+  forHandler(handler: string): readonly SourceRemote[]
+  /** Project each bound Client declaration once in source order. */
+  mapProxies<U>(read: (proxy: SourceItem, remote: SourceRemote) => U): U[]
+}
+
+/** Per-face results can be summaries: Remote identities always come from the underlying analysis. */
+export interface WorkspaceSources<T = SourceSnapshot> {
+  readonly host: T | undefined
+  readonly client: T | undefined
+  readonly remotes: SourceRemotes
+}
+
+/**
+ * One generator pass owns the virtual files until both faces have been read. The public result
+ * retains just the invocations and their resolved declarations, not the compiler or generated text.
+ */
+class GeneratedSources<T> implements WorkspaceSources<T> {
+  readonly host: T | undefined
+  readonly client: T | undefined
+  readonly remotes: SourceRemotes
+
+  constructor(analyzer: WorkspaceAnalyzer, host: FaceModel | undefined, project: SourceProjection<T>) {
+    const remotes = new Map<InvocationModel, Remote>()
+    const proxies = new Map<string, ProxyMember>()
+    const files = host ? [...new FaceModelEmitter(host).remoteDeclarations()] : []
+    const remoteOf = (invocation: InvocationModel): Remote => {
+      const existing = remotes.get(invocation)
+      if (existing) return existing
+      const remote: Remote = { invocation, proxies: [] }
+      remotes.set(invocation, remote)
+      return remote
+    }
+    const results = analyzer.analyzeSources((context) => {
+      const plan = project(context)
+      return {
+        roots: plan.roots,
+        read(face) {
+          if (face.face === 'host') {
+            for (const pkg of host?.packages ?? []) for (const invocation of pkg.invocations) {
+              const remote = remoteOf(invocation)
+              const handler = face.memberAt(invocation.location)
+              if (handler) remote.handler = handler
+            }
+          } else {
+            for (const { file, links } of files) for (const { invocation, line, column } of links) {
+              const proxy = face.memberAt({ file, line, column })
+              if (!proxy || proxies.has(proxy.id)) continue
+              const remote = remoteOf(invocation)
+              remote.proxies.push(proxy)
+              proxies.set(proxy.id, { proxy, remote, order: face.snapshot.indexOf(proxy.id) })
+            }
+          }
+          return [face.face, plan.read(face)] as const
+        },
+      }
+    }, new Map(files.map(file => [file.file, file.text])))
+    const faces = new Map(results)
+    this.host = faces.get('host')
+    this.client = faces.get('client')
+    this.remotes = new RemoteIndex([...remotes.values()], proxies)
+  }
+}
+
+type Remote = { invocation: InvocationModel; handler?: SourceItem; proxies: SourceItem[] }
+type ProxyMember = { proxy: SourceItem; remote: SourceRemote; order: number }
+
+class RemoteIndex implements SourceRemotes {
+  readonly #invocations: ReadonlyMap<string, SourceRemote>
+  readonly #handlers: ReadonlyMap<string | undefined, SourceRemote[]>
+  readonly #proxies: ReadonlyMap<string, ProxyMember>
+
+  constructor(remotes: readonly SourceRemote[], proxies: ReadonlyMap<string, ProxyMember>) {
+    this.#invocations = new Map(remotes.map(remote => [remote.invocation.id, remote]))
+    this.#handlers = Map.groupBy(remotes, remote => remote.handler?.id)
+    this.#proxies = proxies
+  }
+
+  [Symbol.iterator](): IterableIterator<SourceRemote> { return this.#invocations.values() }
+  toJSON(): readonly SourceRemote[] { return [...this] }
+  get(id: string): SourceRemote | undefined { return this.#invocations.get(id) }
+  forProxy(id: string): SourceRemote | undefined { return this.#proxies.get(id)?.remote }
+  forHandler(id: string): readonly SourceRemote[] { return this.#handlers.get(id) ?? [] }
+  mapProxies<U>(read: (proxy: SourceItem, remote: SourceRemote) => U): U[] {
+    return [...this.#proxies.values()].sort((a, b) => a.order - b.order).map(({ proxy, remote }) => read(proxy, remote))
+  }
+}
 
 /** One emitted artifact paired with its source package root. */
 export interface WorkspaceEmitResult extends ModelEmitResult {
@@ -19,15 +122,13 @@ export interface WorkspaceEmitResult extends ModelEmitResult {
 /** Behavior switches for one {@link WorkspaceTypertGenerator}. */
 export interface WorkspaceTypertGeneratorOptions {
   /**
-   * Run the per-package syntactic/semantic diagnostic pass before analysis
-   * (default true). Pass false only when the same orchestration already
-   * verified the workspace with tsc; the Typert-specific analysis checks
-   * (annotation coverage, private cross-package references, unretainable
-   * merges) run regardless.
+   * Check syntax and types before extraction (default true). Model extraction checks each package project;
+   * source analysis checks the selected files in each face with its current virtual declarations.
+   * Pass false only when the caller already verified the workspace with tsc. Typert-specific checks still run.
    */
   readonly checkDiagnostics?: boolean
   /**
-   * Fail when an analyzed face program loads a file from a workspace
+   * Fail when an analyzed face program loads a disk file from a workspace
    * package's `lib/` directory or cannot resolve an import of a workspace
    * package (default false); see
    * `WorkspaceAnalyzerOptions.rejectBuildOutputs`.
@@ -61,11 +162,7 @@ export class WorkspaceTypertGenerator {
     faces?: readonly TypertFace[],
     includeManifest?: (manifest: Readonly<Record<string, unknown>>) => boolean,
   ): DiscoveredTypertPackage[] {
-    return new WorkspaceAnalyzer({
-      root: this.root,
-      caches: this.caches,
-      ...(faces === undefined ? {} : { faces }),
-    }).discoverPackages(includeManifest)
+    return this.analyzer(undefined, faces).discoverPackages(includeManifest)
   }
 
   /**
@@ -77,14 +174,7 @@ export class WorkspaceTypertGenerator {
   generate(packages?: readonly string[], faces?: readonly TypertFace[]): WorkspaceEmitResult[] {
     const contributors = this.discover(faces).map(candidate => candidate.package)
     const selected = new Set(packages ?? contributors)
-    const workspace = new WorkspaceAnalyzer({
-      root: this.root,
-      packages: contributors,
-      caches: this.caches,
-      ...(faces === undefined ? {} : { faces }),
-      ...(this.options.checkDiagnostics === undefined ? {} : { checkDiagnostics: this.options.checkDiagnostics }),
-      ...(this.options.rejectBuildOutputs === undefined ? {} : { rejectBuildOutputs: this.options.rejectBuildOutputs }),
-    }).analyze()
+    const workspace = this.analyzer(contributors, faces).analyze()
     const artifacts: WorkspaceEmitResult[] = []
     for (const face of workspace.faces) {
       const emitter = new FaceModelEmitter(face)
@@ -111,6 +201,38 @@ export class WorkspaceTypertGenerator {
     const packages = this.discover(faces, manifest => hasTypertExport(manifest.exports))
       .map(candidate => candidate.package)
     return packages.length === 0 ? [] : this.generate(packages, faces)
+  }
+
+  /**
+   * Analyze both faces together with the virtual Remote declarations freshly emitted from the Host.
+   * @returns compiler-independent snapshots and bindings without writing build artifacts.
+   * @throws TypertAnalysisError for syntax or type errors when diagnostics are enabled (default).
+   */
+  analyzeSources(): WorkspaceSources
+  /**
+   * Project completed source faces without making Remote resolution depend on the reader's result.
+   * @param project - select roots and read each face before its compiler host is released.
+   * @returns Host and Client results and the Remote queries of this analysis.
+   * @throws TypertAnalysisError before projecting a face with syntax or type errors when diagnostics are enabled (default).
+   */
+  analyzeSources<T>(project: SourceProjection<T>): WorkspaceSources<T>
+  analyzeSources<T>(project?: SourceProjection<T>): WorkspaceSources<T | SourceSnapshot> {
+    const names = this.discover(['host']).map(candidate => candidate.package)
+    const [host] = this.analyzer(names, ['host']).analyze().faces
+    const analyzer = this.analyzer()
+    if (project) return new GeneratedSources(analyzer, host, project)
+    return new GeneratedSources(analyzer, host, () => ({ roots: [], read: face => face.snapshot }))
+  }
+
+  private analyzer(packages?: readonly string[], faces?: readonly TypertFace[]): WorkspaceAnalyzer {
+    return new WorkspaceAnalyzer({
+      root: this.root,
+      caches: this.caches,
+      ...(packages === undefined ? {} : { packages }),
+      ...(faces === undefined ? {} : { faces }),
+      ...(this.options.checkDiagnostics === undefined ? {} : { checkDiagnostics: this.options.checkDiagnostics }),
+      ...(this.options.rejectBuildOutputs === undefined ? {} : { rejectBuildOutputs: this.options.rejectBuildOutputs }),
+    })
   }
 
   private validateExport(artifact: WorkspaceEmitResult): void {

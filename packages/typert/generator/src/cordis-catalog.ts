@@ -5,9 +5,9 @@
  * @module @deepseek-ai/dsh-typert-generator
  */
 
-import { WorkspaceAnalyzer, WorkspaceCaches } from './analyzer.ts'
-import { childTypeNodeIds } from './model.ts'
-import { TypeGraphRenderer } from './renderer.ts'
+import { WorkspaceAnalyzer, WorkspaceCaches } from './compiler/analyzer.ts'
+import { childTypeNodeIds } from './model/model.ts'
+import { TypeGraphRenderer } from './model/renderer.ts'
 import type {
   FaceModel,
   MemberModel,
@@ -21,7 +21,7 @@ import type {
   TypeNodeId,
   TypeNodeModel,
   TypeTargetModel,
-} from './model.ts'
+} from './model/model.ts'
 
 type Mode = 'emit' | 'bail' | 'waterfall' | 'parallel' | 'serial'
 

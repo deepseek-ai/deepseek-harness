@@ -397,6 +397,7 @@
     { "path": "./packages/sdk/server" },
     { "path": "./packages/test-support/llm-replay" },
     { "path": "./packages/typert/generator" },
+    { "path": "./packages/typert/api-extractor/tsconfig.host.json" },
     { "path": "./packages/test-support/session-snapshot" },
     { "path": "./packages/test-support/loader-smoke" },
     { "path": "./packages/test-support/llm-mock-server" },

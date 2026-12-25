@@ -13,9 +13,9 @@
  */
 
 import { performance } from 'node:perf_hooks'
-import { writeWorkspaceArtifacts } from '../packages/typert/generator/src/artifact-files.ts'
-import { TypertAnalysisError } from '../packages/typert/generator/src/analyzer.ts'
-import { TypertEmitError } from '../packages/typert/generator/src/emitter.ts'
+import { writeWorkspaceArtifacts } from '../packages/typert/generator/src/emit/artifact-files.ts'
+import { TypertAnalysisError } from '../packages/typert/generator/src/compiler/analyzer.ts'
+import { TypertEmitError } from '../packages/typert/generator/src/emit/emitter.ts'
 import { findWorkspaceRoot, WorkspaceTypertGenerator } from '../packages/typert/generator/src/workspace.ts'
 import type { WorkspaceEmitResult } from '../packages/typert/generator/src/workspace.ts'
 import { WORKSPACE_TYPERT_FACES } from './typert-faces.ts'

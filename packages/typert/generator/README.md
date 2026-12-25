@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-This package is for package and repository maintainers who wire Typert generation into a build or consume generated artifacts. Publication is opt-in: declare the export entries, run the build, and the artifacts appear in `lib/`; static analysis needs no artifact.
+This package is for package and repository maintainers who wire Typert generation into a build or consume generated artifacts. Import analyzers, source-query types, models and emitters from `@deepseek-ai/dsh-typert-generator`; build plugins use `@deepseek-ai/dsh-typert-generator/tsdown`. Publication is opt-in: declare the export entries, run the build, and the artifacts appear in `lib/`; static analysis needs no artifact.
 
 ### Publishing Typert artifacts from a package
 
@@ -62,11 +62,29 @@ Every generated parameter spec contains both `codec` and `strictCodec`, derived 
 
 Static consumers call `WorkspaceAnalyzer` directly against the workspace's `tsconfig.host.json` and `tsconfig.client.json` aggregates, select a face and package subset, and read the resulting `FaceModel` and type graph without emitting or loading runtime artifacts. `analyzeInBatches()` processes a large package selection through bounded compiler programs with the same model shape, and `discoverPackages()` finds contributing packages without building a type-checker program; its optional `package.json` predicate skips a package before its sources or project config are read. Typert parses only the tsconfigs of packages it analyzes; validating every referenced tsconfig belongs to package compilation with `tsc -b`.
 
+`new WorkspaceTypertGenerator(root).analyzeSources()` returns `host`, `client` and `remotes`. A missing face is `undefined`. Each available snapshot supports `declaration(id)`, `membersOf(id)`, `callersOf(id)` and `referencesTo(id)`. Callers exclude candidates and shared signatures. Snapshots keep the underlying `files`, `declarations`, `calls` and `typeUses` as serializable data. `WorkspaceAnalyzer.analyzeSources()` returns just the selected face snapshots without generating Remote declarations.
+
+`checkDiagnostics` defaults to `true`. `analyze()` checks each package project. `analyzeSources()` checks the selected files in each face's Program, including the current virtual Client declarations. The Client scan resolves imports against these declarations independently of earlier disk-only analyses. Syntax and type errors raise `TypertAnalysisError` before projection. Setting `checkDiagnostics: false` does not disable `rejectBuildOutputs`.
+
+Source calls are indexed by compiler-resolved symbols and receiver types. Every scanned branch and function body contributes source evidence; assignments, short-circuit expressions and possible execution order do not invalidate it. `target` names the callee declaration, while `signatureTarget` names a distinct signature origin and is not another invocation. Properties with the same function type keep separate identities. `aliasesOf(callableId)` records callable property initializer references identified by their symbol or signature; it does not prove runtime function equality. Constructor parameter properties follow the same member signature rules as fields.
+
+`container` is the nearest indexed lexical source owner, not the function proven to execute a call. Named function variables and members retain their own bodies; anonymous bodies remain part of their enclosing source declaration. Fields, computed names and parameter defaults retain their source ownership without synthetic constructor execution edges. Construction targets and `inheritedConstructionsOf(id)` follow written class and `extends` declarations, including const-bound classes and direct aliases, without predicting runtime execution.
+
+Signatures preserve quotes and escapes of literal member names and omit default expressions. A defaulted parameter before a required parameter keeps its position: `run(a: number = 1, b: string)` appears as `run(a: number | undefined, b: string)`. A trailing defaulted parameter is optional; a rest parameter has `...` and no `?`.
+
+Parentheses, type assertions and `satisfies` preserve the variable that owns a function expression or arrow function. A call's access path includes the selected properties of a `const` object binding, including renamed and nested bindings. Each step names its receiver expression or object binding pattern. Mutable, defaulted and rest bindings do not establish an access path to the original object.
+
+Untyped fields keep their name and modifiers without the initializer. Paired accessors share a declaration and report the getter before the setter. External module bases use the package name and the declaration file within that package, not the installation directory. Global bases use the global scope.
+
+`remotes.get(invocationId)` and `remotes.forProxy(clientMemberId)` return the same Remote object. It contains the invocation, the Host handler when available, and its Client proxies. `remotes.forHandler(hostMemberId)` lists the invocations of that implementation. A missing Client leaves the proxies empty. `mapProxies()` visits each bound proxy once in source order.
+
+For a source-specific projection, pass a `SourceProjection` that selects `direct` or `nested` roots and supplies a synchronous `read` callback. The generator resolves Remote identities against each completed `SourceFace` before calling `read`. The callback can inspect its compiler-independent `snapshot`, selected `surface` and syntax `sites`, and use the borrowed `checker` and symbol queries. Root selection and `read` must finish synchronously; do not retain or return the checker, symbols or syntax nodes. Return the snapshot or compiler-independent projected data; returning just a count does not lose Remote links. The generator releases each face's compiler host even if selection or reading throws.
+
 JSON, YAML, SVG, PNG, JPEG, and WebP resource exports contribute no TypeScript declarations and are excluded from the API model. Missing JavaScript or TypeScript export sources remain errors.
 
 ### Running generation inside a tsdown build
 
-The `./tsdown` subpath exports `decoratorPlugin()` and `typertPlugin()`. The `./tsdown` subpath exports `decoratorPlugin()` and `typertPlugin()`. `decoratorPlugin()` lowers standard TypeScript decorators without reading or writing metadata. The repository build uses it after source-only generation; consumers that generate metadata during bundling use `typertPlugin()`.
+The `./tsdown` subpath exports `decoratorPlugin()` and `typertPlugin()`. `decoratorPlugin()` lowers standard TypeScript decorators without reading or writing metadata. The repository build uses it after source-only generation; consumers that generate metadata during bundling use `typertPlugin()`.
 
 `typertPlugin()` serves builds that generate metadata during bundling: it lowers standard decorators in TypeScript dependencies before bundling and emits the model-driven face artifacts at the package output root. A module-id filter on its `transform` hook keeps non-TypeScript modules out of JavaScript. The workspace root is the nearest ancestor of the bundle that contains both `tsconfig.host.json` and `packages/`, so a package's own face leaf config never qualifies. In `package` mode it generates synchronously in the bundled package's `writeBundle` and emits only that package.
 
@@ -76,7 +94,9 @@ In `workspace` mode it emits every explicit contributor once without blocking bu
 
 `writeWorkspaceArtifacts()` and `writePackageArtifacts()` are the plugin's file writers: each artifact becomes `lib/typert.<face>.{js,d.ts}`, plus `lib/typert.remote-client.{js,d.ts,d.ts.map}` when it carries Remote methods, and a Host artifact without Remote methods removes stale Remote client files. Writing the result of `WorkspaceTypertGenerator.generateContributors()` through them leaves the same bytes as the `workspace`-mode plugin, and `findWorkspaceRoot()` applies the plugin's workspace-root rule. The repository's bundle-free pass, [`scripts/generate-typert.ts`](../../../scripts/generate-typert.ts), generates the Host face this way before package compilation for artifact and declaration-only builds.
 
-With `rejectBuildOutputs: true`, analysis fails with a `TypertAnalysisError` when a face program loads a file from a workspace package's `lib/` directory, or cannot resolve an import of a workspace package, as on a tree whose packages are not yet compiled. The error names each such import specifier and the source file a `paths` alias should map it to, so a passing generation depends only on workspace source and can run before or beside package compilation. Leave it off for a face whose sources import generated outputs, such as a Client face importing `/remote`.
+With `rejectBuildOutputs: true`, both `analyze()` and `analyzeSources()` fail with a `TypertAnalysisError` when a face program loads a workspace package's `lib/` files from disk or cannot resolve a linked workspace import. The diagnostic identifies the imports and suggests source mappings when available. Virtual Remote declarations supplied to this analysis are valid inputs. Their own imports must resolve too.
+
+The [API Extractor](../api-extractor/README.md) selects its own roots and interprets framework operations. `literalDeclaration()` and `readSourceLiterals()` read named strings, arrays and records without evaluating expressions.
 
 -----
 
@@ -94,16 +114,16 @@ The generator is built on one separation: extraction and emission are decoupled 
 
 ### Source map
 
-| File | Role |
+| Entry or directory | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Public API: analyzer, emitter, workspace generator, renderer, catalog projection |
-| [`src/analyzer.ts`](src/analyzer.ts) | `WorkspaceAnalyzer`: face programs, check/write modes, batching, discovery, source index |
-| [`src/model.ts`](src/model.ts) | Compiler-independent model types |
-| [`src/emitter.ts`](src/emitter.ts) | `FaceModelEmitter`: Zod schema and declaration emission, Remote declarations |
-| [`src/workspace.ts`](src/workspace.ts) | `WorkspaceTypertGenerator`: discovery, generation, export and files validation; workspace-root lookup |
+| [`src/workspace.ts`](src/workspace.ts) | `WorkspaceTypertGenerator`: discovery, generation, Remote projection and workspace queries |
+| [`src/compiler/`](src/compiler/) | `WorkspaceAnalyzer`: face programs, caches, batching, check/write modes and build-output checks |
+| [`src/model/`](src/model/) | Compiler-independent type graph and its renderer |
+| [`src/source/`](src/source/) | Source snapshots, declaration and member identities, call targets, written signatures and explicit references |
+| [`src/emit/`](src/emit/) | `FaceModelEmitter`, Remote declarations, tool schemas and artifact writers |
+| [`src/literals.ts`](src/literals.ts) | Static literal data without executing the module |
 | [`src/tsdown-plugin.ts`](src/tsdown-plugin.ts) | tsdown plugin face: decorator lowering and artifact emission |
-| [`src/artifact-files.ts`](src/artifact-files.ts) | Package-local artifact writers shared by the plugin and bundle-free generation |
-| [`src/build-output-guard.ts`](src/build-output-guard.ts) | Detection of workspace `lib/` files and unresolved workspace imports in a face program for `rejectBuildOutputs` |
 | [`src/worker.ts`](src/worker.ts) | Worker Thread entry for workspace-mode generation |
 | [`src/cordis-catalog.ts`](src/cordis-catalog.ts) | Catalog projection used by the generated Cordis catalogs |
 
@@ -161,6 +181,9 @@ These limits define what the generator cannot model or emit; they are current pa
 - **Strict indexed object merging has limits** — named-field and index-value unions are combined branch by branch when their object members are concrete properties. Recursive references, nested index signatures, and computed members retain separate schema intersections; strict parsing can reject otherwise valid values whose fields come from different operands.
 - **No generated schema imports across faces** — cross-face links are represented for analysis, but no generated schema requires a runtime cross-face Zod import.
 - **Discovery covers concrete public exports only** — declarations neither exported nor imported by the reachable graph are intentionally outside the package model.
+- **Source queries are type-based** — targets and signature origins name declarations, not runtime objects or execution counts. The scanner does not choose branches, evaluate factories, track writes or prove callback execution. Compiler-resolved unions can supply several declaration candidates; missing symbol or type declarations remain unresolved.
+- **Source ownership is lexical** — callback, decorator and initializer sites can belong to an enclosing declaration without implying an immediate invocation. Use the graph to find source dependencies, not executable control-flow paths.
+- **Unsupported implementation syntax is not published** — a computed member name or heritage expression that embeds a function or class body is shown as `<computed>`. The signature is descriptive source evidence, not a complete emitted declaration for unsupported expressions.
 
 <a id="dev-note"></a>
 ### Dev Note

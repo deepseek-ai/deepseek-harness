@@ -13,10 +13,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import ts from 'typescript'
-import { writePackageArtifacts, writeWorkspaceArtifacts } from './artifact-files.ts'
+import { writePackageArtifacts, writeWorkspaceArtifacts } from './emit/artifact-files.ts'
 import { findWorkspaceRoot, hasTypertExport, WorkspaceTypertGenerator } from './workspace.ts'
 import type { WorkspaceEmitResult } from './workspace.ts'
-import type { TypertFace } from './model.ts'
+import type { TypertFace } from './model/model.ts'
 import type { WorkspaceWorkerRequest, WorkspaceWorkerResponse } from './worker.ts'
 
 /** The subset of the rolldown plugin contract used here (structural; avoids a rolldown type dependency). */

@@ -1,0 +1,14 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": "src", "outDir": "lib/types", "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo" },
+  "include": ["src"],
+  "exclude": ["src/api-export/client.ts"],
+  "references": [
+    { "path": "../generator" },
+    { "path": "../protocol" },
+    { "path": "../../boot/app-boot" },
+    { "path": "../../../vendor/cordis" },
+    { "path": "../../../vendor/include" },
+    { "path": "../../../vendor/loader" }
+  ]
+}

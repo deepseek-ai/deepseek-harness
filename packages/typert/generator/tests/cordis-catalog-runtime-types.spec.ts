@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { CordisCatalogProjector, projectCordisCatalog } from '../src/cordis-catalog.ts'
 import type { CordisCatalogModel, CordisCatalogPolicy, EventEntry, ServiceMethodEntry } from '../src/cordis-catalog.ts'
-import type { SourceDeclarationModel } from '../src/model.ts'
+import type { SourceDeclarationModel } from '../src/model/model.ts'
 import { emptyWorkspace, useMemoryWorkspaces } from './type-model-workspace.ts'
 
 vi.mock('node:fs', async (importOriginal) => {
