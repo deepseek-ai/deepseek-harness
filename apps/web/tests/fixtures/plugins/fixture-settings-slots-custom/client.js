@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(ns, { zh, en }))
         ctx.slots.inject("settings.general.group", () => ctx.slots.register({ name: "settings.general.group", id: "repro", order: 15, label: () => ctx.locale.bind(ns)("group"), children: { "settings.general.group.repro.item": { kind: "list", scope: "root" } } }, Group))
         ctx.slots.inject("settings.general.group.repro.item", function* () {
+          yield ctx.slots.register({ name: "settings.general.group.repro.item", id: "repro-custom-leading", order: -1, locale: ns }, Empty)
           yield ctx.slots.register({ name: "settings.general.group.repro.item", id: "repro-custom-0", order: 100, locale: ns }, Single)
           yield ctx.slots.register({ name: "settings.general.group.repro.item", id: "repro-custom-1", order: 110, locale: ns }, Empty)
           yield ctx.slots.register({ name: "settings.general.group.repro.item", id: "repro-custom-2", order: 120, locale: ns }, Pair)

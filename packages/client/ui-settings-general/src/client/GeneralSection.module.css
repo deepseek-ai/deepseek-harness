@@ -45,14 +45,17 @@
   display: none;
 }
 
-/* Each registration owns its internal layout; only its final root receives a shared divider. */
-.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item] > :last-child,
-.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error] {
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+/* One line between two registrations. It is drawn before the lower one: taking a line away below the last one needs
+   :has(), which makes Chromium restyle the whole Conversation on small changes anywhere on the page.
+   A registration that renders nothing has an empty wrapper and gets no line; a failed one counts as a row. */
+.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > :is([data-slot-item]:not(:empty), [data-slot-error]) ~ [data-slot-item]:not(:empty)::before,
+.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > :is([data-slot-item]:not(:empty), [data-slot-error]) ~ [data-slot-error]::before {
+  content: '';
+  display: block;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-/* css-selector-gate: Only sibling output in this settings outlet determines the final registration; null entries retain empty wrappers. */
-.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) > :last-child,
-.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-error]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) {
+/* The line above replaces the bottom border that rows draw themselves. */
+.card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item] > :last-child {
   border-bottom: none;
 }

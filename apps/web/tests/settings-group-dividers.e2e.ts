@@ -1,4 +1,4 @@
-/** Real external settings plugins retain internal lines and share only registration-end dividers. */
+/** Real external settings plugins keep their internal lines and get one line between two registrations. */
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { chromium, type Locator, type Page } from 'playwright'
@@ -19,6 +19,30 @@ async function setTheme(page: Page, colorScheme: 'dark' | 'light') {
     .toBe(colorScheme === 'dark')
 }
 
+/**
+ * Assert one line between each two adjacent rows of a card, none above the first row and none below the last.
+ * Rows and card have no other vertical space between them, so its height is the line, whichever element draws it.
+ */
+async function assertLines(outlet: Locator, hairline: string) {
+  const { above, between, below } = await outlet.evaluate((element) => {
+    const inside = (box: Element) => {
+      const { top, bottom } = box.getBoundingClientRect()
+      const style = getComputedStyle(box)
+      return { top: top + Number.parseFloat(style.borderTopWidth), bottom: bottom - Number.parseFloat(style.borderBottomWidth) }
+    }
+    const height = (from: number, to: number) => `${String(Math.round((to - from) * 100) / 100)}px`
+    const card = inside(element.parentElement!.parentElement!.parentElement!)
+    const rows = [...element.querySelectorAll(':scope > [data-slot-item] > *')].map(inside)
+    return {
+      above: height(card.top, rows[0]!.top),
+      between: rows.slice(1).map((row, index) => height(rows[index]!.bottom, row.top)),
+      below: height(rows.at(-1)!.bottom, card.bottom),
+    }
+  })
+  expect({ above, below }).toEqual({ above: '0px', below: '0px' })
+  expect(between).toEqual(between.map(() => hairline))
+}
+
 async function assertBuiltInCardEdges(settings: Locator, hairline: string) {
   // The default composition registers two Data management rows, Session-log upload and the DeepSeek chat import,
   // and one Updates row.
@@ -27,22 +51,14 @@ async function assertBuiltInCardEdges(settings: Locator, hairline: string) {
     const roots = outlet.locator(':scope > [data-slot-item] > *')
     await roots.last().waitFor()
     expect(await roots.count()).toBe(registrations)
-    for (let index = 0; index < registrations - 1; index += 1) expect((await borders(roots.nth(index))).bottom).toBe(hairline)
-    expect((await borders(roots.last())).bottom).toBe('0px')
+    await assertLines(outlet, hairline)
     expect(await outlet.evaluate(element => getComputedStyle(element.parentElement!.parentElement!.parentElement!).borderBottomWidth))
       .toBe(hairline)
   }
 }
 
-async function borders(row: Locator) {
-  return row.evaluate((element) => {
-    const style = getComputedStyle(element)
-    return { top: style.borderTopWidth, bottom: style.borderBottomWidth }
-  })
-}
-
 for (const { fixture, slot } of CASES) {
-  it(`keeps registration-end dividers in ${slot} across themes, null output and Loader removal`, async () => {
+  it(`draws one line between registrations in ${slot} across themes, null output and Loader removal`, async () => {
     const scaffold = await launchWebScaffold({
       extraInstallAnchors: [join(FIXTURES, `fixture-settings-slots-${fixture}`, 'package.json')],
     })
@@ -60,8 +76,8 @@ for (const { fixture, slot } of CASES) {
     const outlet = settings.locator(`[data-slot="${slot}"]`)
     const row = (id: string) => outlet.locator(`[data-slot-repro-row="${id}"]`)
     await row('bordered').waitFor()
-    expect(await outlet.locator(':scope > [data-slot-item]').count()).toBeGreaterThanOrEqual(5)
-    expect(await outlet.locator(':scope > [data-slot-item]:empty').count()).toBe(2)
+    expect(await outlet.locator(':scope > [data-slot-item]').count()).toBeGreaterThanOrEqual(6)
+    expect(await outlet.locator(':scope > [data-slot-item]:empty').count()).toBe(3)
     expect(await outlet.locator('[data-slot-repro-row]').evaluateAll(elements => elements.map(element => element.getAttribute('data-slot-repro-row'))))
       .toEqual(['single', 'pairA', 'pairB', 'bordered'])
     expect(await row('pairA').locator('..').evaluate(element => [...element.children].map(child => child.getAttribute('data-slot-repro-row'))))
@@ -70,25 +86,20 @@ for (const { fixture, slot } of CASES) {
     for (const theme of ['light', 'dark'] as const) {
       await setTheme(page, theme)
       // Chromium can quantize the fixture's declared 0.5px internal line to one CSS pixel.
-      const hairline = (await borders(row('pairB'))).top
+      const hairline = await row('pairB').evaluate(element => getComputedStyle(element).borderTopWidth)
       expect(['0.5px', '1px']).toContain(hairline)
-      expect(await borders(row('single'))).toEqual({ top: '0px', bottom: hairline })
-      expect(await borders(row('pairA'))).toEqual({ top: '0px', bottom: '0px' })
-      expect(await borders(row('pairB'))).toEqual({ top: hairline, bottom: hairline })
-      expect(await borders(row('bordered'))).toEqual({ top: '0px', bottom: '0px' })
+      await assertLines(outlet, hairline)
       await assertBuiltInCardEdges(settings, hairline)
     }
 
     await row('bordered').getByRole('checkbox').click()
     await row('bordered').waitFor({ state: 'detached' })
-    await expect.poll(() => outlet.locator(':scope > [data-slot-item]:empty').count()).toBe(3)
+    await expect.poll(() => outlet.locator(':scope > [data-slot-item]:empty').count()).toBe(4)
     for (const theme of ['light', 'dark'] as const) {
       await setTheme(page, theme)
-      const hairline = (await borders(row('pairB'))).top
+      const hairline = await row('pairB').evaluate(element => getComputedStyle(element).borderTopWidth)
       expect(['0.5px', '1px']).toContain(hairline)
-      expect(await borders(row('single'))).toEqual({ top: '0px', bottom: hairline })
-      expect(await borders(row('pairA'))).toEqual({ top: '0px', bottom: '0px' })
-      expect(await borders(row('pairB'))).toEqual({ top: hairline, bottom: '0px' })
+      await assertLines(outlet, hairline)
     }
 
     scaffold.ctx.loader.remove(entryId)

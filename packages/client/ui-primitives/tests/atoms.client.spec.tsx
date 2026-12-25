@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createRef, useState } from 'react'
+import { createRef, useLayoutEffect, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Button, ConnectionIndicator, Input, Menu, MenuItemButton, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -469,6 +469,63 @@ describe('Menu', () => {
     expect(onClose).toHaveBeenCalledOnce()
     expect(onSelect).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(trigger)
+  })
+
+  describe('with autoFocus rows that arrive after the menu opens', () => {
+    const loading = [{ id: 'loading', label: 'Loading', disabled: true }]
+    const loaded = [{ id: 'bash', label: 'bash' }, { id: 'zsh', label: 'zsh' }]
+    /** `onLoaded` runs in the commit that adds the rows, before the menu's own focus effect. */
+    function LateRows({ rows, onLoaded, ignoreClose = false }: {
+      readonly rows: typeof loading | typeof loaded
+      readonly onLoaded?: () => void
+      readonly ignoreClose?: boolean
+    }) {
+      const [open, setOpen] = useState(false)
+      useLayoutEffect(() => { if (rows === loaded) onLoaded?.() }, [rows])
+      return <Menu open={open} autoFocus items={rows} onClose={() => { if (!ignoreClose) setOpen(false) }}
+        anchor={<button type="button" onClick={() => { setOpen(true) }}>shells</button>} />
+    }
+    const openMenu = (): HTMLElement => {
+      const trigger = screen.getByRole('button', { name: 'shells' })
+      act(() => { trigger.focus() })
+      fireEvent.click(trigger)
+      return trigger
+    }
+
+    it('focuses the first row when the rows arrive', () => {
+      const { rerender } = render(<LateRows rows={loading} />)
+      const trigger = openMenu()
+      expect(document.activeElement).toBe(trigger)
+      rerender(<LateRows rows={loaded} />)
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'bash' }))
+    })
+
+    it.each([
+      { name: 'Escape', init: { key: 'Escape' } },
+      { name: 'Shift+Tab', init: { key: 'Tab', shiftKey: true } },
+    ])('keeps focus on the trigger when $name closes the menu before the rows take focus, then focuses them on reopening', ({ init }) => {
+      // Testing Library's fireEvent would flush the pending focus effect before the key.
+      const press = (): void => {
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }))
+      }
+      const { rerender } = render(<LateRows rows={loading} onLoaded={press} />)
+      const trigger = openMenu()
+      rerender(<LateRows rows={loaded} onLoaded={press} />)
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(document.activeElement).toBe(trigger)
+
+      openMenu()
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'bash' }))
+    })
+
+    it('focuses late rows when the owner keeps the menu open after Escape', () => {
+      const { rerender } = render(<LateRows rows={loading} ignoreClose />)
+      const trigger = openMenu()
+      fireEvent.keyDown(trigger, { key: 'Escape' })
+      expect(document.activeElement).toBe(trigger)
+      rerender(<LateRows rows={loaded} ignoreClose />)
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'bash' }))
+    })
   })
 
   it('walks the list with the arrows without autoFocus, wrapping at both ends', () => {

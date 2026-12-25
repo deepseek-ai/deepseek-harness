@@ -25,6 +25,7 @@ window.__ModuleLoader__.load({
           en = { single: "Plugin row without a divider", pairA: "Fragment row A", pairB: "Fragment row B", bordered: "Trailing row with its own divider", detail: "Separator fixture only; local state does not save preferences", group: "Plugin divider experiment" }
         ctx.effect(() => ctx.locale.register(ns, { zh, en }))
         ctx.slots.inject("settings.general.item", function* () {
+          yield ctx.slots.register({ name: "settings.general.item", id: "repro-legacy-leading", order: -1, locale: ns }, Empty)
           yield ctx.slots.register({ name: "settings.general.item", id: "repro-legacy-0", order: 100, locale: ns }, Single)
           yield ctx.slots.register({ name: "settings.general.item", id: "repro-legacy-1", order: 110, locale: ns }, Empty)
           yield ctx.slots.register({ name: "settings.general.item", id: "repro-legacy-2", order: 120, locale: ns }, Pair)
