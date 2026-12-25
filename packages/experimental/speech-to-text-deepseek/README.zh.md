@@ -39,7 +39,7 @@ Provider 先向 `ctx.deepseekAuth` 请求账号登录凭据，再请求 API Key�
 <details>
 <summary>维护者信息 — 点击展开</summary>
 
-凭据记录或引用变化、账号服务挂载或移除、调用 `prepare()` 时都会重新检查就绪状态；以最新一次检查为准，卸载后不再发布。某种凭据的路由配置无法解析时发布 `failed`，录音也在此停止并报告 `service-error`，与 `authorize()` 一致。没有需要下载或取消的资源。
+凭据记录或引用变化、凭据来源向 `ctx.deepseekAuth` 注册或被移除、调用 `prepare()` 时都会重新检查就绪状态；以最新一次检查为准，卸载后不再发布。某种凭据的路由配置无法解析时发布 `failed`，录音也在此停止并报告 `service-error`，与 `authorize()` 一致。没有需要下载或取消的资源。
 
 录音先按规范 WAV 校验，确认时长不超过 `maxDurationSeconds`、大小不超过 `maxRequestBytes`，再原样作为唯一的 multipart 字段 `file` 发送。请求体按字节编码而不使用 `FormData`，因为上传被提前取消时，undici 的 `FormData` 写入流程会产生未处理的 rejection。服务自动判断语言，所以 Provider 只声明 `auto`。请求拒绝重定向。
 

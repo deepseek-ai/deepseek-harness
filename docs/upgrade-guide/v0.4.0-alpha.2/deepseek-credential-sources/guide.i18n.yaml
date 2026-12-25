@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.2/deepseek-credential-sources/guide.md
+/:
+  en: 2d6700129848d247
+  zh: 0ea5fe05bb317f8f
+/the-deepseek-account-service-stops-sending-harness-requests-and-releasing-credentials-directly:
+  en: 9a80a92ddae5f4fa
+  zh: a5f4827108d1bc10
+/the-deepseek-account-service-stops-sending-harness-requests-and-releasing-credentials-directly/change:
+  en: 5c9d5dd9ba3d140f
+  zh: f423810d53c63cb5
+/the-deepseek-account-service-stops-sending-harness-requests-and-releasing-credentials-directly/migration:
+  en: aa0b71e6118f516e
+  zh: d60530c58e009c8b
