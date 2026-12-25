@@ -292,6 +292,10 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
    */
   const triggerRef = useRef<HTMLElement | null>(null)
   const selectingWithTab = useRef(false)
+  // Whether focus went back to the trigger since the last render. React runs a pending autoFocus effect before the
+  // closing render; it must not focus a row that is about to unmount, which would drop focus to the page body.
+  const focusReturned = useRef(false)
+  focusReturned.current = false
 
   /**
    * Hand the keyboard back to the trigger that opened the menu — or, when the
@@ -306,6 +310,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     const target = trigger !== null && document.contains(trigger) && !(trigger as HTMLButtonElement).disabled
       ? trigger : rootRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
     if (target == null) return
+    focusReturned.current = true
     if (navigation) target.focus()
     else focusWithoutRing(target)
   }, [anchorRef, returnFocus])
@@ -396,7 +401,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
   }, [open, positioned, exiting, hasSearch, skipAutoFocusOnTouch])
 
   useEffect(() => {
-    if (!open || !positioned || exiting !== undefined || !autoFocus || hasSearch
+    if (focusReturned.current || !open || !positioned || exiting !== undefined || !autoFocus || hasSearch
       || listRef.current?.contains(document.activeElement) || submenu.contains(document.activeElement)) return
     const first = menuButtons(listRef.current)[0]
     walkIndex.current = first === undefined ? null : 0
